@@ -24,6 +24,7 @@ COMPONENTS=(
     spectrogram
     levelmeter
     shell
+    bpm
 )
 
 echo "=== foobar2000 Worktree Setup ==="

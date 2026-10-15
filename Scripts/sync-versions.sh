@@ -26,6 +26,7 @@ VERSION_MAP=(
     [spectrogram]="SPECTROGRAM_VERSION"
     [levelmeter]="LEVELMETER_VERSION"
     [shell]="SHELL_VERSION"
+    [bpm]="BPM_VERSION"
 )
 
 typeset -A DISPLAY_MAP
@@ -41,6 +42,7 @@ DISPLAY_MAP=(
     [spectrogram]="Spectrogram"
     [levelmeter]="Level Meter"
     [shell]="JL Shell"
+    [bpm]="BPM Analyzer"
 )
 
 echo "=== Syncing versions from version.h to README.md ==="

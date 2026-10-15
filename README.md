@@ -15,6 +15,7 @@ DISCLAIMER: All of this is a WIP, actively tested on my foobar2000 instance, but
 | [Vectorscope](#vectorscope) | Stereo goniometer with afterglow and phase correlation meter | 1.1.2 | [📖](docs/vectorscope.md) |
 | [Spectrogram](#spectrogram) | Scrolling spectrogram with sharp bass lines and transients | 0.1.1 | [📖](docs/spectrogram.md) |
 | [Level Meter](#level-meter) | Peak, RMS, loudness (LUFS) and analog VU meter | 0.1.1 | [📖](docs/levelmeter.md) |
+| [BPM Analyzer](#bpm-analyzer) | Tempo analysis and BPM tagging, with TIDAL lookup | 0.1.0 | [📖](docs/bpm.md) |
 | [Album Art (Extended)](#album-art-extended) | Multi-type album art viewer with selection support | 1.2.0 | [📖](docs/albumart.md) |
 | [Queue Manager](#queue-manager) | Visual playback queue management | 1.2.1 | [📖](docs/queuemanager.md) |
 | [Last.fm Scrobbler](#lastfm-scrobbler) | Last.fm integration and scrobbling | 1.4.1 | – |
@@ -165,6 +166,18 @@ Peak, RMS and loudness meter with an optional analog VU look, fed by foobar2000'
 
 ---
 
+### BPM Analyzer
+
+Finds the tempo of tracks and writes the `BPM` tag, from the track context menu (**BPM > Analyze BPM...**).
+
+**Features:**
+- Uses TIDAL's tempo for tracks it matches exactly by ISRC when the Tidal component is installed
+- Analyzes everything else locally, several tracks at a time
+- Review window before anything is written: current tag, new value, source, and whether they agree
+- Double BPM and Halve BPM for half/double tempo tags
+
+---
+
 ### Album Art (Extended)
 
 Extended album art viewer with support for multiple artwork types and selection-based display. Unlike the built-in album art element, this one can show back covers, disc art, and more.
@@ -246,6 +259,7 @@ Each effect registers as a separate DSP in foobar2000's chain (Preferences > Pla
 | Vectorscope | [All Releases](https://github.com/JendaT/fb2k-components-mac-suite/releases?q=vectorscope) | TBD |
 | Spectrogram | [All Releases](https://github.com/JendaT/fb2k-components-mac-suite/releases?q=spectrogram) | TBD |
 | Level Meter | [All Releases](https://github.com/JendaT/fb2k-components-mac-suite/releases?q=levelmeter) | TBD |
+| BPM Analyzer | [All Releases](https://github.com/JendaT/fb2k-components-mac-suite/releases?q=bpm) | TBD |
 | Album Art (Extended) | [1.0.1](https://github.com/JendaT/fb2k-components-mac-suite/releases/tag/albumart-v1.0.1) | TBD |
 | Queue Manager | [All Releases](https://github.com/JendaT/fb2k-components-mac-suite/releases?q=Queue+Manager) | [Hydrogenaudio](https://hydrogenaudio.org/index.php/topic,129975.new.html) |
 | Last.fm Scrobbler | [All Releases](https://github.com/JendaT/fb2k-components-mac-suite/releases?q=scrobble) | TBD |
@@ -330,6 +344,7 @@ cd extensions/foo_jl_<name>_mac  # e.g., foo_jl_simplaylist_mac
 - [Vectorscope](docs/vectorscope.md) - Features, configuration, and usage
 - [Spectrogram](docs/spectrogram.md) - Features, configuration, and usage
 - [Level Meter](docs/levelmeter.md) - Features, configuration, and usage
+- [BPM Analyzer](docs/bpm.md) - Commands, sources, and how the analysis works
 
 ### Development
 - [Knowledge Base](knowledge_base/) - SDK patterns and best practices

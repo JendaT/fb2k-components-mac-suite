@@ -58,6 +58,8 @@ typeset -A COMPONENT_MAP=(
     ["jl_shell"]="foo_jl_shell_mac"
     ["playback_controls"]="foo_jl_playback_controls_ext"
     ["playback-controls"]="foo_jl_playback_controls_ext"
+    ["bpm"]="foo_jl_bpm_mac"
+    ["jl_bpm"]="foo_jl_bpm_mac"
 )
 
 # Version constant mapping in shared/version.h
@@ -95,6 +97,8 @@ typeset -A VERSION_MAP=(
     ["jl_shell"]="SHELL_VERSION"
     ["playback_controls"]="PLAYBACK_CONTROLS_VERSION"
     ["playback-controls"]="PLAYBACK_CONTROLS_VERSION"
+    ["bpm"]="BPM_VERSION"
+    ["jl_bpm"]="BPM_VERSION"
 )
 
 # Display names for release titles
@@ -132,6 +136,8 @@ typeset -A DISPLAY_NAME_MAP=(
     ["jl_shell"]="JL Shell"
     ["playback_controls"]="Playback Controls"
     ["playback-controls"]="Playback Controls"
+    ["bpm"]="BPM Analyzer"
+    ["jl_bpm"]="BPM Analyzer"
 )
 
 show_help() {
@@ -152,6 +158,7 @@ show_help() {
     echo "  levelmeter    - Level Meter (peak / RMS / loudness / VU)"
     echo "  shell         - JL Shell (experimental; never marked Latest)"
     echo "  playback-controls - Playback Controls (transport, volume and track info)"
+    echo "  bpm           - BPM Analyzer (tempo analysis and BPM tagging)"
     echo ""
     echo "Options:"
     echo "  --draft       Create as draft release (not published)"
@@ -315,6 +322,11 @@ if [ "$COMPONENT" = "shell" ] || [ "$COMPONENT" = "jl_shell" ]; then
     TAG_NAME="shell-v${VERSION}"
     # Experimental: a shell release must not become the repository's "Latest"
     LATEST="--latest=false"
+fi
+
+if [ "$COMPONENT" = "bpm" ] || [ "$COMPONENT" = "jl_bpm" ]; then
+    COMPONENT_FILE="foo_jl_bpm.fb2k-component"
+    TAG_NAME="bpm-v${VERSION}"
 fi
 
 echo "=== Releasing $DISPLAY_NAME v$VERSION ==="
