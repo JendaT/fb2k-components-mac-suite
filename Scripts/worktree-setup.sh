@@ -25,6 +25,7 @@ COMPONENTS=(
     levelmeter
     shell
     bpm
+    remote
 )
 
 echo "=== foobar2000 Worktree Setup ==="

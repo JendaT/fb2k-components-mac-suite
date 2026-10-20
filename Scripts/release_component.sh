@@ -60,6 +60,8 @@ typeset -A COMPONENT_MAP=(
     ["playback-controls"]="foo_jl_playback_controls_ext"
     ["bpm"]="foo_jl_bpm_mac"
     ["jl_bpm"]="foo_jl_bpm_mac"
+    ["remote"]="foo_jl_remote_mac"
+    ["jl_remote"]="foo_jl_remote_mac"
 )
 
 # Version constant mapping in shared/version.h
@@ -99,6 +101,8 @@ typeset -A VERSION_MAP=(
     ["playback-controls"]="PLAYBACK_CONTROLS_VERSION"
     ["bpm"]="BPM_VERSION"
     ["jl_bpm"]="BPM_VERSION"
+    ["remote"]="REMOTE_VERSION"
+    ["jl_remote"]="REMOTE_VERSION"
 )
 
 # Display names for release titles
@@ -138,6 +142,8 @@ typeset -A DISPLAY_NAME_MAP=(
     ["playback-controls"]="Playback Controls"
     ["bpm"]="BPM Analyzer"
     ["jl_bpm"]="BPM Analyzer"
+    ["remote"]="LAN Remote"
+    ["jl_remote"]="LAN Remote"
 )
 
 show_help() {
@@ -159,6 +165,7 @@ show_help() {
     echo "  shell         - JL Shell (experimental; never marked Latest)"
     echo "  playback-controls - Playback Controls (transport, volume and track info)"
     echo "  bpm           - BPM Analyzer (tempo analysis and BPM tagging)"
+    echo "  remote        - LAN Remote (phone web remote)"
     echo ""
     echo "Options:"
     echo "  --draft       Create as draft release (not published)"
@@ -327,6 +334,11 @@ fi
 if [ "$COMPONENT" = "bpm" ] || [ "$COMPONENT" = "jl_bpm" ]; then
     COMPONENT_FILE="foo_jl_bpm.fb2k-component"
     TAG_NAME="bpm-v${VERSION}"
+fi
+
+if [ "$COMPONENT" = "remote" ] || [ "$COMPONENT" = "jl_remote" ]; then
+    COMPONENT_FILE="foo_jl_remote.fb2k-component"
+    TAG_NAME="remote-v${VERSION}"
 fi
 
 echo "=== Releasing $DISPLAY_NAME v$VERSION ==="
