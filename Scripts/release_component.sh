@@ -52,6 +52,8 @@ typeset -A COMPONENT_MAP=(
     ["jl_spectrogram"]="foo_jl_spectrogram_mac"
     ["levelmeter"]="foo_jl_levelmeter_mac"
     ["jl_levelmeter"]="foo_jl_levelmeter_mac"
+    ["remote"]="foo_jl_remote_mac"
+    ["jl_remote"]="foo_jl_remote_mac"
 )
 
 # Version constant mapping in shared/version.h
@@ -85,6 +87,8 @@ typeset -A VERSION_MAP=(
     ["jl_spectrogram"]="SPECTROGRAM_VERSION"
     ["levelmeter"]="LEVELMETER_VERSION"
     ["jl_levelmeter"]="LEVELMETER_VERSION"
+    ["remote"]="REMOTE_VERSION"
+    ["jl_remote"]="REMOTE_VERSION"
 )
 
 # Display names for release titles
@@ -118,6 +122,8 @@ typeset -A DISPLAY_NAME_MAP=(
     ["jl_spectrogram"]="Spectrogram"
     ["levelmeter"]="Level Meter"
     ["jl_levelmeter"]="Level Meter"
+    ["remote"]="LAN Remote"
+    ["jl_remote"]="LAN Remote"
 )
 
 show_help() {
@@ -136,6 +142,7 @@ show_help() {
     echo "  vectorscope   - Vectorscope (goniometer + correlation meter)"
     echo "  spectrogram   - Spectrogram"
     echo "  levelmeter    - Level Meter (peak / RMS / loudness / VU)"
+    echo "  remote        - LAN Remote (phone web remote)"
     echo ""
     echo "Options:"
     echo "  --draft       Create as draft release (not published)"
@@ -286,6 +293,11 @@ fi
 if [ "$COMPONENT" = "levelmeter" ] || [ "$COMPONENT" = "jl_levelmeter" ]; then
     COMPONENT_FILE="foo_jl_levelmeter.fb2k-component"
     TAG_NAME="levelmeter-v${VERSION}"
+fi
+
+if [ "$COMPONENT" = "remote" ] || [ "$COMPONENT" = "jl_remote" ]; then
+    COMPONENT_FILE="foo_jl_remote.fb2k-component"
+    TAG_NAME="remote-v${VERSION}"
 fi
 
 echo "=== Releasing $DISPLAY_NAME v$VERSION ==="

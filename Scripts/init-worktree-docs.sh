@@ -26,6 +26,7 @@ DISPLAY_NAMES=(
     [vectorscope]="Vectorscope"
     [spectrogram]="Spectrogram"
     [levelmeter]="Level Meter"
+    [remote]="LAN Remote"
 )
 
 # Generate BACKLOG.md for a component

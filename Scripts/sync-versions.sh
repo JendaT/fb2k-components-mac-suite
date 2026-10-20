@@ -25,6 +25,7 @@ VERSION_MAP=(
     [vectorscope]="VECTORSCOPE_VERSION"
     [spectrogram]="SPECTROGRAM_VERSION"
     [levelmeter]="LEVELMETER_VERSION"
+    [remote]="REMOTE_VERSION"
 )
 
 typeset -A DISPLAY_MAP
@@ -39,6 +40,7 @@ DISPLAY_MAP=(
     [vectorscope]="Vectorscope"
     [spectrogram]="Spectrogram"
     [levelmeter]="Level Meter"
+    [remote]="LAN Remote"
 )
 
 echo "=== Syncing versions from version.h to README.md ==="
