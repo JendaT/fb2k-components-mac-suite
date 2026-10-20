@@ -23,6 +23,7 @@ DISCLAIMER: All of this is a WIP, actively tested on my foobar2000 instance, but
 | [Last.fm Scrobbler](#lastfm-scrobbler) | Scrobbles to Last.fm, ListenBrainz, Libre.fm and more, with a Last.fm stats widget | 1.5.0 | [📖](docs/scrobbler.md) |
 | [Effects DSP](#effects-dsp) | 11 audio effects (echo, reverb, pitch shift, etc.) | 1.0.0 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#effects_dsp) |
 | [Playback Controls](extensions/foo_jl_playback_controls_ext/README.md) | Transport buttons, volume and track info in one panel | 0.2.0 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#playback-controls) |
+| [LAN Remote](#lan-remote) | Control playback and fine dB volume from a phone on your local network | 0.1.0 | – |
 | [JL Shell](extensions/foo_jl_shell_mac/README.md) | Experimental: one window hosting JL components in a fixed sidebar, pages and inspector layout | 0.2.1 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#shell) |
 
 ---
@@ -268,6 +269,27 @@ Each effect registers as a separate DSP in foobar2000's chain (Preferences > Pla
 
 ---
 
+### LAN Remote
+
+Control foobar2000 from your phone's browser. The component runs a small web server on your Mac; open its address on any phone, tablet or computer on the same Wi-Fi. No app to install.
+
+**Features:**
+- Now playing (title, artist, album) with a progress bar; tap it to seek
+- Play/pause, stop, previous and next
+- Fine volume control in dB: a slider over an adjustable range, and −/+ buttons with a selectable step (0.1 to 2 dB) that repeat when held
+- Volume ceiling: + never goes above the slider's top, so a quiet setting can't jump loud by accident
+- Dark, Dim and Red themes for use at night
+- Local network only: outside addresses and foreign websites are refused
+
+**Setup:**
+1. Open Preferences > Tools > LAN Remote and check that it says "Listening on port 8890"
+2. Scan the QR code with your phone, or type the address shown
+3. Optional: in Chrome on Android, use ⋮ > Add to Home screen for an app icon
+
+The first time it starts, macOS may ask whether foobar2000 may accept incoming network connections. Click Allow.
+
+---
+
 ## Downloads
 
 | Component | Download | Forum |
@@ -284,6 +306,7 @@ Each effect registers as a separate DSP in foobar2000's chain (Preferences > Pla
 | Queue Manager | [All Releases](https://github.com/JendaT/fb2k-components-mac-suite/releases?q=Queue+Manager) | [Hydrogenaudio](https://hydrogenaudio.org/index.php/topic,129975.new.html) |
 | Last.fm Scrobbler | [All Releases](https://github.com/JendaT/fb2k-components-mac-suite/releases?q=scrobble) | TBD |
 | Effects DSP | [All Releases](https://github.com/JendaT/fb2k-components-mac-suite/releases?q=effects-dsp) | TBD |
+| LAN Remote | [All Releases](https://github.com/JendaT/fb2k-components-mac-suite/releases?q=remote) | TBD |
 
 ## Installation
 
