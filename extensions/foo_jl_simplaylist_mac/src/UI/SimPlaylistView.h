@@ -97,6 +97,7 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 @property (nonatomic, readonly) NSInteger displaySize;  // 0 = compact, 1 = normal, 2 = large
 @property (nonatomic, readonly) BOOL glassFinish;  // User choice, independent of the host backdrop
 @property (nonatomic, readonly) BOOL glassBackground;  // No fill of its own: glass mode, or hosted by the shell
+@property (nonatomic, strong, nullable) NSColor *customBackground;  // Shared panel color; nil = system
 @property (nonatomic, readonly) NSInteger inlineAlbumSpacing;  // List: untinted rows between albums (0-2)
 // Album colors (P13 S1, experimental, off by default): each album group washed in a colour from its cover, which the cover
 // image carries (Core/ArtWash.h); a cover with none, the placeholder, or a List with no art column draws no wash. List and

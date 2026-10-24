@@ -17,6 +17,7 @@
 #import "../Core/TitleFormatHelper.h"
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
+#include "../../../../shared/PanelBackground.h"
 #include "../Core/BrowsingPrefs.h"
 #include "../Core/PanelHostParams.h"
 #include "../Core/PatternWarnings.h"
@@ -75,6 +76,8 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSPopUpButton *groupHeaderSpacingPopup;
 @property (nonatomic, strong) NSPopUpButton *inlineAlbumSpacingPopup;
 @property (nonatomic, strong) NSButton *glassBackgroundCheckbox;
+@property (nonatomic, strong) NSPopUpButton *panelBackgroundPopup;
+@property (nonatomic, strong) NSColorWell *panelBackgroundWell;
 @property (nonatomic, strong) NSButton *albumColorsCheckbox;
 @property (nonatomic, strong) NSButton *debugRenderingCheckbox;
 @property (nonatomic, strong) NSButton *dragToFinderMoveCheckbox;
@@ -195,6 +198,8 @@ static std::string shellDateText(int64_t seconds) {
     _rowsGroupHeadersPopup = c.rowsGroupHeadersPopup;
     _gridTileSizePopup = c.gridTileSizePopup;
     _glassBackgroundCheckbox = c.glassBackgroundCheckbox;
+    _panelBackgroundPopup = c.panelBackgroundPopup;
+    _panelBackgroundWell = c.panelBackgroundWell;
     _albumColorsCheckbox = c.albumColorsCheckbox;
     _displaySizePopup = c.displaySizePopup;
     _nowPlayingShadingCheckbox = c.nowPlayingShadingCheckbox;
@@ -347,6 +352,7 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
         simplaylist_config::kGlassBackground,
         simplaylist_config::kDefaultGlassBackground);
     _glassBackgroundCheckbox.state = glassBackground ? NSControlStateValueOn : NSControlStateValueOff;
+    jl_panel_bg::syncControls(_panelBackgroundPopup, _panelBackgroundWell);
 
     // Load album colors (experimental)
     const bool albumColors = simplaylist_config::getConfigBool(simplaylist_config::kAlbumColors,
@@ -978,6 +984,15 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     simplaylist_config::setConfigBool(simplaylist_config::kAlbumColors, enabled);
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
                                                         object:nil];
+}
+
+// Panels pick the change up through the shared config listener
+- (void)panelBackgroundPopupChanged:(id)sender {
+    jl_panel_bg::popupChanged(_panelBackgroundPopup, _panelBackgroundWell);
+}
+
+- (void)panelBackgroundWellChanged:(id)sender {
+    jl_panel_bg::wellChanged(_panelBackgroundPopup, _panelBackgroundWell);
 }
 
 - (void)debugRenderingChanged:(id)sender {

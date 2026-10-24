@@ -105,8 +105,9 @@ static const CGFloat kBandInset = 8;
 // The column header's background, its top highlight and its bottom line, then the text from the left, up to the button.
 - (void)drawRect:(NSRect)dirtyRect {
     const NSRect bounds = self.bounds;
-    NSColor *background = _glassBackground ? fb2k_ui::headerBackgroundColorForGlass(_accentMode)
-                                           : fb2k_ui::headerBackgroundColor(_accentMode);
+    NSColor *background = _customBackground
+        ?: (_glassBackground ? fb2k_ui::headerBackgroundColorForGlass(_accentMode)
+                             : fb2k_ui::headerBackgroundColor(_accentMode));
     if (background) {
         [background setFill];
         NSRectFill(bounds);
