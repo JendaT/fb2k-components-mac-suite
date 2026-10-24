@@ -23,6 +23,8 @@ static const char* const kDisplayMode = "display_mode";
 static const char* const kVolumeOrientation = "volume_orientation";
 static const char* const kShowVolume = "show_volume";
 static const char* const kShowTrackInfo = "show_track_info";
+static const char* const kTrackInfoPosition = "track_info_position";
+static const char* const kShowTime = "show_time";
 
 // Default values
 static const char* const kDefaultTopRowFormat = "%artist% - %title%";
@@ -39,6 +41,14 @@ enum DisplayMode {
 enum VolumeOrientation {
     VolumeOrientationHorizontal = 0,
     VolumeOrientationVertical = 1
+};
+
+// Where the track info sits relative to the buttons
+enum TrackInfoPosition {
+    TrackInfoPositionInline = 0,   // in the button row
+    TrackInfoPositionTop = 1,      // own line above the buttons
+    TrackInfoPositionBottom = 2,   // own line below the buttons
+    TrackInfoPositionHidden = 3
 };
 
 // Button types (for ordering)
@@ -192,6 +202,24 @@ inline bool isTrackInfoVisible(const char* instanceId = nullptr) {
 
 inline void setTrackInfoVisible(bool visible, const char* instanceId = nullptr) {
     setConfigBool(kShowTrackInfo, visible, instanceId);
+}
+
+inline TrackInfoPosition getTrackInfoPosition(const char* instanceId = nullptr) {
+    int64_t v = getConfigInt(kTrackInfoPosition, TrackInfoPositionInline, instanceId);
+    if (v < TrackInfoPositionInline || v > TrackInfoPositionHidden) return TrackInfoPositionInline;
+    return static_cast<TrackInfoPosition>(v);
+}
+
+inline void setTrackInfoPosition(TrackInfoPosition position, const char* instanceId = nullptr) {
+    setConfigInt(kTrackInfoPosition, static_cast<int64_t>(position), instanceId);
+}
+
+inline bool isTimeVisible(const char* instanceId = nullptr) {
+    return getConfigBool(kShowTime, true, instanceId);
+}
+
+inline void setTimeVisible(bool visible, const char* instanceId = nullptr) {
+    setConfigBool(kShowTime, visible, instanceId);
 }
 
 } // namespace playback_controls_config

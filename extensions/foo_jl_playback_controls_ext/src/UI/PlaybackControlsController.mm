@@ -113,6 +113,10 @@ static __weak PlaybackControlsController *s_activeController = nil;
     self.controlsView = [[PlaybackControlsView alloc] initWithCompactMode:compact];
     self.controlsView.delegate = self;
 
+    self.controlsView.trackInfoPosition = static_cast<PlaybackTrackInfoPosition>(
+        playback_controls_config::getTrackInfoPosition(_instanceId.UTF8String));
+    self.controlsView.showsTime = playback_controls_config::isTimeVisible(_instanceId.UTF8String);
+
     // Load button order from config
     [self loadButtonOrder];
 
@@ -490,6 +494,36 @@ static __weak PlaybackControlsController *s_activeController = nil;
     modeItem.submenu = modeSubmenu;
     [menu addItem:modeItem];
 
+    // Track info position submenu
+    NSMenuItem *infoItem = [[NSMenuItem alloc] initWithTitle:@"Track Info" action:nil keyEquivalent:@""];
+    NSMenu *infoSubmenu = [[NSMenu alloc] init];
+    struct { NSString *title; PlaybackTrackInfoPosition pos; } infoOptions[] = {
+        {@"Right of Buttons", PlaybackTrackInfoPositionInline},
+        {@"Above Buttons", PlaybackTrackInfoPositionTop},
+        {@"Below Buttons", PlaybackTrackInfoPositionBottom},
+        {@"Hidden", PlaybackTrackInfoPositionHidden},
+    };
+    for (const auto &opt : infoOptions) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:opt.title
+                                                      action:@selector(setTrackInfoPositionFromMenu:)
+                                               keyEquivalent:@""];
+        item.target = self;
+        item.tag = opt.pos;
+        item.state = (self.controlsView.trackInfoPosition == opt.pos) ? NSControlStateValueOn
+                                                                       : NSControlStateValueOff;
+        [infoSubmenu addItem:item];
+    }
+    [infoSubmenu addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *timeItem = [[NSMenuItem alloc] initWithTitle:@"Show Time"
+                                                      action:@selector(toggleShowTime:)
+                                               keyEquivalent:@""];
+    timeItem.target = self;
+    timeItem.state = self.controlsView.showsTime ? NSControlStateValueOn : NSControlStateValueOff;
+    [infoSubmenu addItem:timeItem];
+
+    infoItem.submenu = infoSubmenu;
+    [menu addItem:infoItem];
+
     [menu popUpMenuPositioningItem:nil atLocation:point inView:view];
 }
 
@@ -499,6 +533,19 @@ static __weak PlaybackControlsController *s_activeController = nil;
     } else {
         [self enterEditingMode];
     }
+}
+
+- (void)setTrackInfoPositionFromMenu:(NSMenuItem *)sender {
+    auto pos = static_cast<PlaybackTrackInfoPosition>(sender.tag);
+    self.controlsView.trackInfoPosition = pos;
+    playback_controls_config::setTrackInfoPosition(
+        static_cast<playback_controls_config::TrackInfoPosition>(pos), _instanceId.UTF8String);
+}
+
+- (void)toggleShowTime:(id)sender {
+    BOOL show = !self.controlsView.showsTime;
+    self.controlsView.showsTime = show;
+    playback_controls_config::setTimeVisible(show, _instanceId.UTF8String);
 }
 
 - (void)setDisplayModeFull:(id)sender {
