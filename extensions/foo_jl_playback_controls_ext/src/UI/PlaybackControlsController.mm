@@ -23,6 +23,8 @@ using playback_controls_host::Layout;
 @implementation PlaybackControlsView (PlaybackControlsDisplay)
 @end
 
+#include "../../../../shared/PanelBackground.h"
+
 NSNotificationName const PlaybackControlsStateDidChangeNotification = @"PlaybackControlsStateDidChangeNotification";
 
 // Weak reference to active controller for callbacks
@@ -46,6 +48,9 @@ static __weak PlaybackControlsController *s_activeController = nil;
 // Compiled titleformat scripts
 @property (nonatomic, assign) titleformat_object::ptr topRowScript;
 @property (nonatomic, assign) titleformat_object::ptr bottomRowScript;
+
+// Keeps the shared background listener alive
+@property (nonatomic, assign) fb2k::objRef backgroundObserver;
 
 @end
 
@@ -132,6 +137,10 @@ static __weak PlaybackControlsController *s_activeController = nil;
     // Set as active controller
     s_activeController = self;
 
+    [self applyBackground];
+    __weak typeof(self) weakSelf = self;
+    self.backgroundObserver = jl_panel_bg::observe([weakSelf] { [weakSelf applyBackground]; });
+
     // Initial state update
     [self updatePlaybackState];
     [self updateTrackInfo];
@@ -149,6 +158,36 @@ static __weak PlaybackControlsController *s_activeController = nil;
     if (s_activeController == self) {
         s_activeController = nil;
     }
+}
+
+#pragma mark - Background
+
+- (void)applyBackground {
+    NSColor *color = jl_panel_bg::customColor();
+    self.controlsView.backgroundFill = color;
+    self.controlsView.appearance = jl_panel_bg::appearanceForBackground(color);
+}
+
+- (void)setBackgroundSystem:(id)sender {
+    jl_panel_bg::setSystem();
+}
+
+- (void)setBackgroundCustom:(id)sender {
+    jl_panel_bg::setCustom(true);
+}
+
+- (void)chooseBackgroundColor:(id)sender {
+    NSColorPanel *panel = [NSColorPanel sharedColorPanel];
+    panel.showsAlpha = NO;
+    panel.color = jl_panel_bg::colorFromARGB(jl_panel_bg::lastCustomColor());
+    [panel setTarget:self];
+    [panel setAction:@selector(backgroundColorPicked:)];
+    panel.continuous = YES;
+    [panel makeKeyAndOrderFront:nil];
+}
+
+- (void)backgroundColorPicked:(NSColorPanel *)panel {
+    jl_panel_bg::setCustomColor(jl_panel_bg::argbFromColor(panel.color));
 }
 
 #pragma mark - Titleformat Compilation
@@ -573,6 +612,36 @@ static __weak PlaybackControlsController *s_activeController = nil;
 
     infoItem.submenu = infoSubmenu;
     [menu addItem:infoItem];
+
+    // Background submenu (shared with Playlist Organizer and SimPlaylist)
+    BOOL custom = jl_panel_bg::isCustom();
+    NSMenuItem *bgItem = [[NSMenuItem alloc] initWithTitle:@"Background" action:nil keyEquivalent:@""];
+    NSMenu *bgSubmenu = [[NSMenu alloc] init];
+    NSMenuItem *bgSystem = [[NSMenuItem alloc] initWithTitle:@"System"
+                                                      action:@selector(setBackgroundSystem:)
+                                               keyEquivalent:@""];
+    bgSystem.target = self;
+    bgSystem.state = custom ? NSControlStateValueOff : NSControlStateValueOn;
+    [bgSubmenu addItem:bgSystem];
+    NSMenuItem *bgCustom = [[NSMenuItem alloc] initWithTitle:@"Custom Color"
+                                                      action:@selector(setBackgroundCustom:)
+                                               keyEquivalent:@""];
+    bgCustom.target = self;
+    bgCustom.state = custom ? NSControlStateValueOn : NSControlStateValueOff;
+    [bgSubmenu addItem:bgCustom];
+    NSMenuItem *bgChoose = [[NSMenuItem alloc] initWithTitle:@"Choose Color…"
+                                                      action:@selector(chooseBackgroundColor:)
+                                               keyEquivalent:@""];
+    bgChoose.target = self;
+    [bgSubmenu addItem:bgChoose];
+    [bgSubmenu addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *bgNote = [[NSMenuItem alloc] initWithTitle:@"Shared with Playlist Organizer and SimPlaylist"
+                                                    action:nil
+                                             keyEquivalent:@""];
+    bgNote.enabled = NO;
+    [bgSubmenu addItem:bgNote];
+    bgItem.submenu = bgSubmenu;
+    [menu addItem:bgItem];
 
     [menu popUpMenuPositioningItem:nil atLocation:point inView:view];
 }

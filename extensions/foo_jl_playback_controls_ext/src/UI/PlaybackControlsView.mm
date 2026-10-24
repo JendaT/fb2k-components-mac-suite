@@ -832,8 +832,18 @@ static const CGFloat kExpandedMargin = 6;
 
 #pragma mark - Drawing
 
+- (void)setBackgroundFill:(NSColor *)backgroundFill {
+    _backgroundFill = backgroundFill;
+    [self setNeedsDisplay:YES];
+}
+
 - (void)drawRect:(NSRect)dirtyRect {
     [super drawRect:dirtyRect];
+
+    if (self.backgroundFill) {
+        [self.backgroundFill setFill];
+        NSRectFill(dirtyRect);
+    }
 
     // Draw drop indicator in editing mode
     if (self.isEditingMode && self.dropTargetIndex >= 0) {

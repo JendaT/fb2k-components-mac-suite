@@ -15,6 +15,7 @@
 #import "../Integration/PlaylistCallbacks.h"
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
+#include "../../../../shared/PanelBackground.h"
 #include "../Integration/ComponentInfo.h"
 
 // Flipped view for top-to-bottom layout (unique class name per extension)
@@ -48,6 +49,8 @@
 @property (nonatomic, strong) NSPopUpButton *inlineAlbumSpacingPopup;  // shown instead of the above for Inline
 @property (nonatomic, strong) NSTextField *inlineAlbumSpacingLabel;
 @property (nonatomic, strong) NSButton *glassBackgroundCheckbox;
+@property (nonatomic, strong) NSPopUpButton *panelBackgroundPopup;
+@property (nonatomic, strong) NSColorWell *panelBackgroundWell;
 @property (nonatomic, strong) NSButton *debugRenderingCheckbox;
 @property (nonatomic, strong) NSButton *dragToFinderMoveCheckbox;
 @property (nonatomic, strong) NSButton *preserveQueueCheckbox;
@@ -76,7 +79,7 @@
 - (void)loadView {
     // Build the preferences inside a flipped container, then wrap it in a scroll view
     // so users can scroll if their preferences window is shorter than the content.
-    NSView *container = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 820, 1045)];
+    NSView *container = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 820, 1075)];
     container.autoresizingMask = 0;  // Fixed size so side-by-side layout stays intact
 
     NSScrollView *scrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 820, 600)];
@@ -243,12 +246,12 @@
     CGFloat displayBoxY = y;
     CGFloat displayContentY = 22;
 
-    NSBox *displayBox = [[NSBox alloc] initWithFrame:NSMakeRect(leftMargin, displayBoxY, 460, 425)];
+    NSBox *displayBox = [[NSBox alloc] initWithFrame:NSMakeRect(leftMargin, displayBoxY, 460, 455)];
     displayBox.title = @"Display Settings";
     displayBox.titlePosition = NSAtTop;
     [container addSubview:displayBox];
 
-    NSView *displayContent = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 440, 395)];
+    NSView *displayContent = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 440, 425)];
     displayBox.contentView = displayContent;
 
     // Header Display Style
@@ -383,6 +386,17 @@
     [displayContent addSubview:_glassBackgroundCheckbox];
     displayContentY += rowHeight;
 
+    // Shared panel background (a custom color overrides Glass background)
+    NSPopUpButton *bgPopup = nil;
+    NSColorWell *bgWell = nil;
+    displayContentY += jl_panel_bg::addPreferencesRow(
+        displayContent, boxMargin, boxMargin + labelWidth, displayContentY, labelWidth,
+        @"Shared with Playlist Organizer and Playback Controls",
+        self, @selector(panelBackgroundPopupChanged:), @selector(panelBackgroundWellChanged:),
+        &bgPopup, &bgWell);
+    _panelBackgroundPopup = bgPopup;
+    _panelBackgroundWell = bgWell;
+
     // Debug Rendering
     _debugRenderingCheckbox = [NSButton checkboxWithTitle:@"Show debug rendering diagnostics"
                                                    target:self
@@ -406,7 +420,7 @@
     dragWarning.lineBreakMode = NSLineBreakByWordWrapping;
     [displayContent addSubview:dragWarning];
 
-    y = displayBoxY + 455;
+    y = displayBoxY + 485;
 
     // ==================== BEHAVIOR SETTINGS ====================
     CGFloat behaviorBoxY = y;
@@ -654,6 +668,7 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
         simplaylist_config::kGlassBackground,
         simplaylist_config::kDefaultGlassBackground);
     _glassBackgroundCheckbox.state = glassBackground ? NSControlStateValueOn : NSControlStateValueOff;
+    jl_panel_bg::syncControls(_panelBackgroundPopup, _panelBackgroundWell);
 
     // Load debug rendering
     bool debugRendering = simplaylist_config::getConfigBool(
@@ -1110,6 +1125,15 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     // Needs full rebuild - container view type changes
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
                                                         object:nil];
+}
+
+// Panels pick the change up through the shared config listener
+- (void)panelBackgroundPopupChanged:(id)sender {
+    jl_panel_bg::popupChanged(_panelBackgroundPopup, _panelBackgroundWell);
+}
+
+- (void)panelBackgroundWellChanged:(id)sender {
+    jl_panel_bg::wellChanged(_panelBackgroundPopup, _panelBackgroundWell);
 }
 
 - (void)debugRenderingChanged:(id)sender {

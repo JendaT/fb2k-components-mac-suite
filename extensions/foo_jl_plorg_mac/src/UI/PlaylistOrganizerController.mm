@@ -19,6 +19,7 @@
 
 // For playlist_manager access
 #include "../fb2k_sdk.h"
+#include "../../../../shared/PanelBackground.h"
 
 static const char *kTreeNodeKey = "treeNode";
 
@@ -454,6 +455,12 @@ static NSString* makeUniquePlaylistName(NSString* baseName) {
 @property (nonatomic, assign) BOOL showTreeLines;  // Show Windows Explorer-style tree lines
 @property (nonatomic, assign) BOOL transparentBackground;  // Glass effect background
 @property (nonatomic, assign) BOOL isImporting;  // Suppress outline view callbacks during import
+// Shared panel background (SimPlaylist, Playback Controls): listener handle and
+// the look before any override, so switching back to System restores it
+@property (nonatomic, assign) fb2k::objRef backgroundObserver;
+@property (nonatomic, assign) BOOL originalDrawsBackground;
+@property (nonatomic, strong) NSColor *originalScrollBackground;
+@property (nonatomic, strong) NSColor *originalOutlineBackground;
 
 // Actions
 - (void)reloadTree;
@@ -575,16 +582,38 @@ static NSString *leafNameForNode(TreeNode *node) {
     // Style as source list (the selectionHighlightStyle form is deprecated in macOS 12)
     self.outlineView.style = NSTableViewStyleSourceList;
 
-    // Apply opaque background if transparent is disabled
-    // (Source list style provides glass effect by default - only override when user wants opaque)
-    if (!self.transparentBackground) {
+    self.scrollView.documentView = self.outlineView;
+    self.view = self.scrollView;
+
+    self.originalDrawsBackground = self.scrollView.drawsBackground;
+    self.originalScrollBackground = self.scrollView.backgroundColor;
+    self.originalOutlineBackground = self.outlineView.backgroundColor;
+    [self applyBackground];
+
+    __weak typeof(self) weakBgSelf = self;
+    self.backgroundObserver = jl_panel_bg::observe([weakBgSelf] { [weakBgSelf applyBackground]; });
+}
+
+// Shared custom color first, then the opaque/transparent preference.
+// (Source list style provides the glass effect by default - only override when
+// the user wants opaque or a custom color.)
+- (void)applyBackground {
+    NSColor *custom = jl_panel_bg::customColor();
+    if (custom) {
+        self.scrollView.drawsBackground = YES;
+        self.scrollView.backgroundColor = custom;
+        self.outlineView.backgroundColor = custom;
+    } else if (!self.transparentBackground) {
         self.scrollView.drawsBackground = YES;
         self.scrollView.backgroundColor = [NSColor windowBackgroundColor];
         self.outlineView.backgroundColor = [NSColor windowBackgroundColor];
+    } else {
+        self.scrollView.drawsBackground = self.originalDrawsBackground;
+        self.scrollView.backgroundColor = self.originalScrollBackground;
+        self.outlineView.backgroundColor = self.originalOutlineBackground;
     }
-
-    self.scrollView.documentView = self.outlineView;
-    self.view = self.scrollView;
+    self.scrollView.appearance = jl_panel_bg::appearanceForBackground(custom);
+    [self.outlineView setNeedsDisplay:YES];
 }
 
 - (void)viewDidLoad {

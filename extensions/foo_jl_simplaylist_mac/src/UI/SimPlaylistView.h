@@ -69,6 +69,7 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 @property (nonatomic, assign) NSInteger queueDisplayStyle;  // 0 = brackets [1], 1 = accent color
 @property (nonatomic, assign) NSInteger displaySize;  // 0 = compact, 1 = normal, 2 = large
 @property (nonatomic, assign) BOOL glassBackground;  // Transparent mode for glass effect
+@property (nonatomic, strong, nullable) NSColor *customBackground;  // Shared panel color; nil = system
 @property (nonatomic, assign) NSInteger groupHeaderSpacing;  // 0 = compact, 1 = normal, 2 = larger
 @property (nonatomic, assign) NSInteger inlineAlbumSpacing;  // Inline style: empty rows between albums (0-2)
 

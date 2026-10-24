@@ -580,6 +580,16 @@ static NSString *formatGroupDuration(double seconds) {
 
 #pragma mark - Drawing (Virtual Scrolling - SPARSE MODEL)
 
+// Custom shared panel color when set, else the system background
+- (NSColor *)panelBackgroundColor {
+    return _customBackground ?: fb2k_ui::backgroundColor();
+}
+
+- (void)setCustomBackground:(NSColor *)customBackground {
+    _customBackground = customBackground;
+    [self setNeedsDisplay:YES];
+}
+
 - (void)drawRect:(NSRect)dirtyRect {
     [super drawRect:dirtyRect];
 
@@ -593,7 +603,7 @@ static NSString *formatGroupDuration(double seconds) {
 
     // Background - skip for glass mode to let underlying effect show through
     if (!_glassBackground) {
-        [fb2k_ui::backgroundColor() setFill];
+        [[self panelBackgroundColor] setFill];
         NSRectFill(dirtyRect);
     }
 
@@ -1205,7 +1215,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
             // Fill only below the header row
             NSRect groupColRect = NSMakeRect(0, groupTop + headerOffset, _groupColumnWidth, groupHeight - headerOffset);
             if (NSIntersectsRect(groupColRect, dirtyRect)) {
-                [fb2k_ui::backgroundColor() setFill];
+                [[self panelBackgroundColor] setFill];
                 NSRectFill(NSIntersectionRect(groupColRect, dirtyRect));
             }
         }
@@ -1213,7 +1223,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         // Styles 0, 2, 3: Fill entire group column with background
         NSRect groupColRect = NSMakeRect(0, NSMinY(visibleRect), _groupColumnWidth, visibleRect.size.height);
         if (NSIntersectsRect(groupColRect, dirtyRect)) {
-            [fb2k_ui::backgroundColor() setFill];
+            [[self panelBackgroundColor] setFill];
             NSRectFill(NSIntersectionRect(groupColRect, dirtyRect));
         }
     }
