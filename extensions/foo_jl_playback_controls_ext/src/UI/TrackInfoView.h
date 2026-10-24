@@ -39,6 +39,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) NSColor *topRowColor;
 @property (nonatomic, strong) NSColor *bottomRowColor;
 
+// NO: two lines (title over time). YES: one line, title left, time right.
+@property (nonatomic, assign) BOOL singleLine;
+
+// Shows the second (time) row. Default YES.
+@property (nonatomic, assign) BOOL showsBottomRow;
+
 @end
 
 NS_ASSUME_NONNULL_END

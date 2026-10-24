@@ -14,7 +14,9 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 
 @interface PlaybackControlsView () <TrackInfoViewDelegate, VolumeSliderViewDelegate>
 
-@property (nonatomic, strong) NSStackView *stackView;
+@property (nonatomic, strong) NSStackView *rootStack;   // rows: [info?] controls [info?]
+@property (nonatomic, strong) NSStackView *stackView;  // the button row
+@property (nonatomic, strong) NSLayoutConstraint *volumeFixedWidth;
 @property (nonatomic, strong) NSMutableArray<NSView *> *buttonViews;
 @property (nonatomic, strong) NSMutableArray<NSNumber *> *currentOrder;
 
@@ -42,7 +44,7 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 @implementation PlaybackControlsView
 
 - (instancetype)initWithCompactMode:(BOOL)compact {
-    self = [super initWithFrame:NSMakeRect(0, 0, 400, compact ? 32 : 50)];
+    self = [super initWithFrame:NSMakeRect(0, 0, 400, compact ? 28 : 36)];
     if (self) {
         _isCompactMode = compact;
         _isEditingMode = NO;
@@ -58,21 +60,34 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 }
 
 - (void)setupViews {
-    // Create stack view
+    // Outer column: the button row, plus the track info line when it sits above or below
+    self.rootStack = [[NSStackView alloc] init];
+    self.rootStack.orientation = NSUserInterfaceLayoutOrientationVertical;
+    self.rootStack.spacing = 1;
+    self.rootStack.alignment = NSLayoutAttributeLeading;
+    self.rootStack.translatesAutoresizingMaskIntoConstraints = NO;
+
+    [self addSubview:self.rootStack];
+
+    // Content stays centered vertically; extra panel height becomes empty space.
+    // The 2pt margins set the panel's minimum height.
+    [NSLayoutConstraint activateConstraints:@[
+        [self.rootStack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:6],
+        [self.rootStack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-6],
+        [self.rootStack.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+        [self.rootStack.topAnchor constraintGreaterThanOrEqualToAnchor:self.topAnchor constant:2],
+        [self.rootStack.bottomAnchor constraintLessThanOrEqualToAnchor:self.bottomAnchor constant:-2]
+    ]];
+
     self.stackView = [[NSStackView alloc] init];
     self.stackView.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    self.stackView.spacing = 4;
+    self.stackView.spacing = 2;
     self.stackView.alignment = NSLayoutAttributeCenterY;
     self.stackView.distribution = NSStackViewDistributionFill;
     self.stackView.translatesAutoresizingMaskIntoConstraints = NO;
 
-    [self addSubview:self.stackView];
-    [NSLayoutConstraint activateConstraints:@[
-        [self.stackView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:8],
-        [self.stackView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8],
-        [self.stackView.topAnchor constraintEqualToAnchor:self.topAnchor constant:4],
-        [self.stackView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-4]
-    ]];
+    [self.rootStack addArrangedSubview:self.stackView];
+    [self.stackView.widthAnchor constraintEqualToAnchor:self.rootStack.widthAnchor].active = YES;
 
     // Create buttons
     [self createTransportButtons];
@@ -129,8 +144,8 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     button.translatesAutoresizingMaskIntoConstraints = NO;
 
     [NSLayoutConstraint activateConstraints:@[
-        [button.widthAnchor constraintEqualToConstant:28],
-        [button.heightAnchor constraintEqualToConstant:28]
+        [button.widthAnchor constraintEqualToConstant:24],
+        [button.heightAnchor constraintEqualToConstant:24]
     ]];
 
     return button;
@@ -141,10 +156,14 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     self.volumeSlider.delegate = self;
     self.volumeSlider.translatesAutoresizingMaskIntoConstraints = NO;
 
+    // Fixed width next to inline track info; otherwise it stretches to fill the row
     CGFloat width = self.isCompactMode ? 60 : 100;
+    self.volumeFixedWidth = [self.volumeSlider.widthAnchor constraintEqualToConstant:width];
+    [self.volumeSlider setContentHuggingPriority:NSLayoutPriorityDefaultLow - 1
+                                  forOrientation:NSLayoutConstraintOrientationHorizontal];
     [NSLayoutConstraint activateConstraints:@[
-        [self.volumeSlider.widthAnchor constraintEqualToConstant:width],
-        [self.volumeSlider.heightAnchor constraintEqualToConstant:24]
+        [self.volumeSlider.widthAnchor constraintGreaterThanOrEqualToConstant:50],
+        [self.volumeSlider.heightAnchor constraintEqualToConstant:22]
     ]];
 
     [self.buttonViews addObject:self.volumeSlider];
@@ -182,9 +201,69 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
                     continue;
                 }
             }
+            // Track info only joins the button row when inline
+            if (idx == PlaybackButtonTypeTrackInfo &&
+                self.trackInfoPosition != PlaybackTrackInfoPositionInline) {
+                continue;
+            }
 
             [self.stackView addArrangedSubview:view];
         }
+    }
+
+    [self applyRowSpacing];
+    [self placeTrackInfo];
+}
+
+// Small gap between the transport icons and the volume slider, on whichever side they meet
+- (void)applyRowSpacing {
+    static const CGFloat kVolumeGap = 8;
+    NSArray<NSView *> *row = self.stackView.arrangedSubviews;
+    for (NSView *view in row) {
+        [self.stackView setCustomSpacing:NSStackViewSpacingUseDefault afterView:view];
+    }
+    NSUInteger v = [row indexOfObject:self.volumeSlider];
+    if (v == NSNotFound) return;
+    if (v > 0 && row[v - 1] != self.trackInfoView) {
+        [self.stackView setCustomSpacing:kVolumeGap afterView:row[v - 1]];
+    }
+    if (v + 1 < row.count && row[v + 1] != self.trackInfoView) {
+        [self.stackView setCustomSpacing:kVolumeGap afterView:self.volumeSlider];
+    }
+}
+
+- (BOOL)showsTime {
+    return self.trackInfoView.showsBottomRow;
+}
+
+- (void)setShowsTime:(BOOL)showsTime {
+    self.trackInfoView.showsBottomRow = showsTime;
+}
+
+- (void)setTrackInfoPosition:(PlaybackTrackInfoPosition)position {
+    if (_trackInfoPosition == position) return;
+    _trackInfoPosition = position;
+    [self arrangeViewsInOrder];
+}
+
+// Put the track info on its own line above/below the buttons, or leave it in the row
+- (void)placeTrackInfo {
+    PlaybackTrackInfoPosition pos = self.trackInfoPosition;
+    BOOL ownLine = (pos == PlaybackTrackInfoPositionTop || pos == PlaybackTrackInfoPositionBottom);
+
+    if (self.trackInfoView.superview == self.rootStack) {
+        [self.rootStack removeArrangedSubview:self.trackInfoView];
+        [self.trackInfoView removeFromSuperview];
+    }
+
+    self.trackInfoView.hidden = self.isCompactMode || pos == PlaybackTrackInfoPositionHidden;
+    self.trackInfoView.singleLine = ownLine;
+    self.volumeFixedWidth.active = (pos == PlaybackTrackInfoPositionInline && !self.isCompactMode);
+
+    if (ownLine && !self.isCompactMode) {
+        NSUInteger index = (pos == PlaybackTrackInfoPositionTop) ? 0 : self.rootStack.arrangedSubviews.count;
+        [self.rootStack insertArrangedSubview:self.trackInfoView atIndex:index];
+        [self.trackInfoView.widthAnchor constraintEqualToAnchor:self.rootStack.widthAnchor].active = YES;
     }
 }
 
@@ -313,7 +392,7 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 
     // Find which view was clicked
     for (NSView *view in self.stackView.arrangedSubviews) {
-        if (NSPointInRect(location, view.frame)) {
+        if (NSPointInRect(location, [self rowFrameOf:view])) {
             self.draggedView = view;
             break;
         }
@@ -328,7 +407,8 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 
     // Calculate drag distance
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
-    NSPoint viewCenter = NSMakePoint(NSMidX(self.draggedView.frame), NSMidY(self.draggedView.frame));
+    NSRect draggedFrame = [self rowFrameOf:self.draggedView];
+    NSPoint viewCenter = NSMakePoint(NSMidX(draggedFrame), NSMidY(draggedFrame));
     CGFloat distance = hypot(location.x - viewCenter.x, location.y - viewCenter.y);
 
     // Start drag if moved enough
@@ -347,7 +427,7 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 
         // Create drag image
         NSImage *dragImage = [self imageOfView:self.draggedView];
-        draggingItem.draggingFrame = self.draggedView.frame;
+        draggingItem.draggingFrame = draggedFrame;
         draggingItem.imageComponentsProvider = ^NSArray<NSDraggingImageComponent *> *{
             NSDraggingImageComponent *component =
                 [NSDraggingImageComponent draggingImageComponentWithKey:NSDraggingImageComponentIconKey];
@@ -400,7 +480,7 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     // Find target index based on position
     NSInteger targetIndex = 0;
     for (NSView *view in self.stackView.arrangedSubviews) {
-        if (location.x > NSMidX(view.frame)) {
+        if (location.x > NSMidX([self rowFrameOf:view])) {
             targetIndex++;
         } else {
             break;
@@ -448,6 +528,7 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     if (dstIdx < 0) dstIdx = 0;
 
     [self.stackView insertArrangedSubview:view atIndex:dstIdx];
+    [self applyRowSpacing];
 
     // Update current order
     [self updateOrderFromStackView];
@@ -468,6 +549,18 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
             [self.currentOrder addObject:@(idx)];
         }
     }
+    // Keep items that are not in the row right now (track info on its own line,
+    // stop in compact mode) so they come back when shown again
+    for (NSInteger idx = 0; idx < (NSInteger)self.buttonViews.count; idx++) {
+        if (![self.currentOrder containsObject:@(idx)]) {
+            [self.currentOrder addObject:@(idx)];
+        }
+    }
+}
+
+// Frame of a button-row item in this view's coordinates
+- (NSRect)rowFrameOf:(NSView *)view {
+    return [self convertRect:view.frame fromView:self.stackView];
 }
 
 #pragma mark - Drawing
@@ -482,10 +575,10 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
         CGFloat x = 8;
         if (self.dropTargetIndex < (NSInteger)self.stackView.arrangedSubviews.count) {
             NSView *targetView = self.stackView.arrangedSubviews[self.dropTargetIndex];
-            x = NSMinX(targetView.frame) - 2;
+            x = NSMinX([self rowFrameOf:targetView]) - 2;
         } else if (self.stackView.arrangedSubviews.count > 0) {
             NSView *lastView = self.stackView.arrangedSubviews.lastObject;
-            x = NSMaxX(lastView.frame) + 2;
+            x = NSMaxX([self rowFrameOf:lastView]) + 2;
         }
 
         NSRect indicator = NSMakeRect(x, 4, 3, self.bounds.size.height - 8);

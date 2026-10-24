@@ -39,11 +39,21 @@ typedef NS_ENUM(NSInteger, PlaybackButtonType) {
     PlaybackButtonTypeTrackInfo = 5
 };
 
+// Where the track info sits (values match playback_controls_config::TrackInfoPosition)
+typedef NS_ENUM(NSInteger, PlaybackTrackInfoPosition) {
+    PlaybackTrackInfoPositionInline = 0,
+    PlaybackTrackInfoPositionTop = 1,
+    PlaybackTrackInfoPositionBottom = 2,
+    PlaybackTrackInfoPositionHidden = 3
+};
+
 @interface PlaybackControlsView : NSView <NSDraggingSource, NSDraggingDestination>
 
 @property (nonatomic, weak, nullable) id<PlaybackControlsViewDelegate> delegate;
 @property (nonatomic, assign, readonly) BOOL isCompactMode;
 @property (nonatomic, assign, readonly) BOOL isEditingMode;
+@property (nonatomic, assign) PlaybackTrackInfoPosition trackInfoPosition;
+@property (nonatomic, assign) BOOL showsTime;
 
 // Initialize with display mode
 - (instancetype)initWithCompactMode:(BOOL)compact;
