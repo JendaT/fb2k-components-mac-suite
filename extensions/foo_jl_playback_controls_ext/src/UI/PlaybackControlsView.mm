@@ -10,6 +10,12 @@
 #import "TrackInfoView.h"
 #import "VolumeSliderView.h"
 
+static const CGFloat kButtonSize = 24;  // compact layout
+// Three-lane layout: transport buttons get bigger boxes and glyphs, play the biggest
+static const CGFloat kLaneButtonSize = 28;
+static const CGFloat kLaneGlyphSize = 14;
+static const CGFloat kLanePlayGlyphSize = 18;
+
 static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.playbackcontrols.button";
 
 @interface PlaybackControlsView () <TrackInfoViewDelegate, VolumeSliderViewDelegate>
@@ -19,7 +25,9 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 @property (nonatomic, strong) NSLayoutConstraint *volumeFixedWidth;
 @property (nonatomic, strong) NSArray<NSLayoutConstraint *> *edgeMargins;       // compact layout
 @property (nonatomic, strong) NSArray<NSLayoutConstraint *> *expandedSizing;    // three-lane layout
-@property (nonatomic, strong) NSTextField *laneTimeLabel;  // time at the end of the button lane
+@property (nonatomic, strong) NSTextField *laneTimeLabel;  // time at the start of the button lane
+@property (nonatomic, strong) NSView *laneTimeView;        // its lane item, inset to line up with the title
+@property (nonatomic, strong) NSView *transportLane;       // three lanes: time on the left, buttons centered
 @property (nonatomic, assign, readwrite) BOOL isExpanded;
 @property (nonatomic, assign) BOOL expandCheckPending;
 @property (nonatomic, strong) NSMutableArray<NSView *> *buttonViews;
@@ -97,8 +105,9 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     self.stackView.distribution = NSStackViewDistributionFill;
     self.stackView.translatesAutoresizingMaskIntoConstraints = NO;
 
-    [self.rootStack addArrangedSubview:self.stackView];
-    [self.stackView.widthAnchor constraintEqualToAnchor:self.rootStack.widthAnchor].active = YES;
+    // arrangeViewsInOrder places the row in rootStack, or in transportLane for three lanes
+    self.transportLane = [[NSView alloc] init];
+    self.transportLane.translatesAutoresizingMaskIntoConstraints = NO;
 
     // Create buttons
     [self createTransportButtons];
@@ -198,15 +207,27 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     NSTextField *label = [NSTextField labelWithString:@""];
     label.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
     label.textColor = [NSColor secondaryLabelColor];
-    label.alignment = NSTextAlignmentRight;
+    label.alignment = NSTextAlignmentLeft;
     label.lineBreakMode = NSLineBreakByClipping;
     label.translatesAutoresizingMaskIntoConstraints = NO;
-    // Takes the free space after the buttons, so the text sits at the lane's end
-    [label setContentHuggingPriority:NSLayoutPriorityDefaultLow - 1
+    // Keeps its full width over button centering; clips only when the buttons can't fit
+    [label setContentHuggingPriority:NSLayoutPriorityDefaultHigh
                       forOrientation:NSLayoutConstraintOrientationHorizontal];
-    [label setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+    [label setContentCompressionResistancePriority:NSLayoutPriorityDefaultHigh
                                     forOrientation:NSLayoutConstraintOrientationHorizontal];
     self.laneTimeLabel = label;
+
+    // Same 4pt inset as the title text in TrackInfoView, so the two line up
+    NSView *container = [[NSView alloc] init];
+    container.translatesAutoresizingMaskIntoConstraints = NO;
+    [container addSubview:label];
+    [NSLayoutConstraint activateConstraints:@[
+        [label.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:4],
+        [label.trailingAnchor constraintEqualToAnchor:container.trailingAnchor],
+        [label.topAnchor constraintEqualToAnchor:container.topAnchor],
+        [label.bottomAnchor constraintEqualToAnchor:container.bottomAnchor],
+    ]];
+    self.laneTimeView = container;
 }
 
 - (void)arrangeViewsInOrder {
@@ -215,13 +236,14 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
         [self.stackView removeArrangedSubview:view];
         [view removeFromSuperview];
     }
-    for (NSView *view in @[self.trackInfoView, self.volumeSlider]) {
-        if (view.superview == self.rootStack) {
-            [self.rootStack removeArrangedSubview:view];
-            [view removeFromSuperview];
-        }
+    for (NSView *view in self.rootStack.arrangedSubviews.copy) {
+        [self.rootStack removeArrangedSubview:view];
+        [view removeFromSuperview];
     }
+    [self.stackView removeFromSuperview];
+    [self.laneTimeView removeFromSuperview];
     BOOL expanded = self.isExpanded;
+    [self applyButtonSizes];
 
     // Add views in current order
     for (NSNumber *index in self.currentOrder) {
@@ -249,7 +271,10 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
         }
     }
     if (expanded) {
-        [self.stackView addArrangedSubview:self.laneTimeLabel];
+        [self buildTransportLane];
+    } else {
+        [self.rootStack addArrangedSubview:self.stackView];
+        [self.stackView.widthAnchor constraintEqualToAnchor:self.rootStack.widthAnchor].active = YES;
     }
 
     [self applyRowSpacing];
@@ -264,7 +289,53 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 
 #pragma mark - Three-lane layout
 
-static const CGFloat kButtonSize = 24;
+// Time on the left, buttons centered in the space between the end of the
+// time and the end of the lane. On a narrow panel the buttons give up
+// centering first; the time clips only when the buttons can't fit at all.
+- (void)buildTransportLane {
+    NSView *lane = self.transportLane;
+    [lane addSubview:self.laneTimeView];
+    [lane addSubview:self.stackView];
+    [self.rootStack addArrangedSubview:lane];
+
+    NSLayoutGuide *space = [[NSLayoutGuide alloc] init];
+    [lane addLayoutGuide:space];
+    NSLayoutConstraint *center = [self.stackView.centerXAnchor constraintEqualToAnchor:space.centerXAnchor];
+    center.priority = NSLayoutPriorityDefaultLow;
+    [NSLayoutConstraint activateConstraints:@[
+        [lane.widthAnchor constraintEqualToAnchor:self.rootStack.widthAnchor],
+        [lane.heightAnchor constraintEqualToConstant:kLaneButtonSize],
+        [self.laneTimeView.leadingAnchor constraintEqualToAnchor:lane.leadingAnchor],
+        [self.laneTimeView.centerYAnchor constraintEqualToAnchor:lane.centerYAnchor],
+        [self.stackView.centerYAnchor constraintEqualToAnchor:lane.centerYAnchor],
+        [self.stackView.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.laneTimeView.trailingAnchor
+                                                                  constant:8],
+        [self.stackView.trailingAnchor constraintLessThanOrEqualToAnchor:lane.trailingAnchor],
+        [space.leadingAnchor constraintEqualToAnchor:self.laneTimeView.trailingAnchor],
+        [space.trailingAnchor constraintEqualToAnchor:lane.trailingAnchor],
+        center,
+    ]];
+}
+
+// Bigger boxes and glyphs for the transport buttons in three lanes
+- (void)applyButtonSizes {
+    BOOL big = self.isExpanded;
+    CGFloat box = big ? kLaneButtonSize : kButtonSize;
+    for (NSButton *button in @[self.previousButton, self.stopButton, self.playPauseButton, self.nextButton]) {
+        for (NSLayoutConstraint *c in button.constraints) {
+            if (c.firstItem == button && c.secondItem == nil &&
+                (c.firstAttribute == NSLayoutAttributeWidth || c.firstAttribute == NSLayoutAttributeHeight)) {
+                c.constant = box;
+            }
+        }
+        CGFloat glyph = (button == self.playPauseButton) ? kLanePlayGlyphSize : kLaneGlyphSize;
+        button.symbolConfiguration = big ? [NSImageSymbolConfiguration configurationWithPointSize:glyph
+                                                                                           weight:NSFontWeightRegular]
+                                         : nil;
+    }
+    self.stackView.spacing = big ? 6 : 2;
+}
+
 static const CGFloat kVolumeHeight = 22;
 static const CGFloat kExpandedMargin = 6;
 
@@ -282,10 +353,10 @@ static const CGFloat kExpandedMargin = 6;
     }
 }
 
-// Content height of title / buttons + time / volume
+// Content height of title / time + buttons / volume
 - (CGFloat)expandedContentHeight {
     return [self.trackInfoView heightForSingleLine:YES showsTime:NO]
-           + self.rootStack.spacing + kButtonSize + self.rootStack.spacing + kVolumeHeight;
+           + self.rootStack.spacing + kLaneButtonSize + self.rootStack.spacing + kVolumeHeight;
 }
 
 - (BOOL)shouldExpand {
@@ -503,7 +574,6 @@ static const CGFloat kExpandedMargin = 6;
 
 - (void)startJiggleAnimation {
     for (NSView *view in self.stackView.arrangedSubviews) {
-        if (view == self.laneTimeLabel) continue;
         view.wantsLayer = YES;
 
         CABasicAnimation *rotation = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
@@ -534,7 +604,6 @@ static const CGFloat kExpandedMargin = 6;
 
     // Find which view was clicked
     for (NSView *view in self.stackView.arrangedSubviews) {
-        if (view == self.laneTimeLabel) continue;  // not movable
         if (NSPointInRect(location, [self rowFrameOf:view])) {
             self.draggedView = view;
             break;
@@ -662,9 +731,6 @@ static const CGFloat kExpandedMargin = 6;
     if (dstIdx > (NSInteger)self.stackView.arrangedSubviews.count) {
         dstIdx = self.stackView.arrangedSubviews.count;
     }
-    // The time stays at the end of the lane
-    NSUInteger timeIdx = [self.stackView.arrangedSubviews indexOfObject:self.laneTimeLabel];
-    if (timeIdx != NSNotFound && dstIdx > (NSInteger)timeIdx) dstIdx = timeIdx;
 
     // Reorder in stack view
     NSView *view = self.stackView.arrangedSubviews[srcIdx];
@@ -739,7 +805,7 @@ static const CGFloat kExpandedMargin = 6;
             x = NSMaxX([self rowFrameOf:lastView]) + 2;
         }
 
-        NSRect lane = [self convertRect:self.stackView.frame fromView:self.rootStack];
+        NSRect lane = [self convertRect:self.stackView.frame fromView:self.stackView.superview];
         NSRect indicator = NSMakeRect(x, NSMinY(lane) - 2, 3, NSHeight(lane) + 4);
         [[NSBezierPath bezierPathWithRoundedRect:indicator xRadius:1.5 yRadius:1.5] fill];
     }

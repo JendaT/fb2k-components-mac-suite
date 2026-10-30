@@ -526,7 +526,7 @@ static __weak PlaybackControlsController *s_activeController = nil;
                                                  keyEquivalent:@""];
     expandItem.target = self;
     expandItem.state = self.controlsView.expandsWhenTall ? NSControlStateValueOn : NSControlStateValueOff;
-    expandItem.toolTip = @"Title, then buttons and time, then volume, when the panel has room";
+    expandItem.toolTip = @"Title, then time and buttons, then volume, when the panel has room";
     [infoSubmenu addItem:expandItem];
 
     infoItem.submenu = infoSubmenu;
