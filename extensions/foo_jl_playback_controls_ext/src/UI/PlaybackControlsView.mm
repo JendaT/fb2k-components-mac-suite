@@ -63,17 +63,17 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     // Outer column: the button row, plus the track info line when it sits above or below
     self.rootStack = [[NSStackView alloc] init];
     self.rootStack.orientation = NSUserInterfaceLayoutOrientationVertical;
-    self.rootStack.spacing = 1;
+    self.rootStack.spacing = 4;  // between the track info line and the buttons
     self.rootStack.alignment = NSLayoutAttributeLeading;
     self.rootStack.translatesAutoresizingMaskIntoConstraints = NO;
 
     [self addSubview:self.rootStack];
 
     // Content stays centered vertically; extra panel height becomes empty space.
-    // The 2pt margins set the panel's minimum height.
+    // The 2pt top/bottom margins set the panel's minimum height; 10pt at the sides.
     [NSLayoutConstraint activateConstraints:@[
-        [self.rootStack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:6],
-        [self.rootStack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-6],
+        [self.rootStack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:10],
+        [self.rootStack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-10],
         [self.rootStack.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
         [self.rootStack.topAnchor constraintGreaterThanOrEqualToAnchor:self.topAnchor constant:2],
         [self.rootStack.bottomAnchor constraintLessThanOrEqualToAnchor:self.bottomAnchor constant:-2]
