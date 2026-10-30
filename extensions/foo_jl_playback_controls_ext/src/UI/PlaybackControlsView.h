@@ -59,6 +59,8 @@ typedef NS_ENUM(NSInteger, PlaybackTrackInfoPosition) {
 @property (nonatomic, assign, readonly) BOOL isExpanded;
 // Three lanes: time at the left end of the button lane instead of the right
 @property (nonatomic, assign) BOOL laneTimeOnLeft;
+// Three lanes: artist/title aligned to the right end of its lane instead of the left
+@property (nonatomic, assign) BOOL laneTitleOnRight;
 
 // Initialize with display mode
 - (instancetype)initWithCompactMode:(BOOL)compact;

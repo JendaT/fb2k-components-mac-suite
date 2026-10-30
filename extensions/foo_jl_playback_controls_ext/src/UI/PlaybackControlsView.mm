@@ -346,6 +346,12 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     ]];
 }
 
+- (void)setLaneTitleOnRight:(BOOL)laneTitleOnRight {
+    if (_laneTitleOnRight == laneTitleOnRight) return;
+    _laneTitleOnRight = laneTitleOnRight;
+    [self applyTimeVisibility];
+}
+
 - (void)setLaneTimeOnLeft:(BOOL)laneTimeOnLeft {
     if (_laneTimeOnLeft == laneTimeOnLeft) return;
     _laneTimeOnLeft = laneTimeOnLeft;
@@ -428,6 +434,8 @@ static const CGFloat kExpandedMargin = 6;
 - (void)applyTimeVisibility {
     // In three lanes the time moves from the title line to the button lane
     self.trackInfoView.showsBottomRow = self.showsTime && !self.isExpanded;
+    self.trackInfoView.titleAlignment = (self.isExpanded && self.laneTitleOnRight) ? NSTextAlignmentRight
+                                                                                  : NSTextAlignmentLeft;
     // Transparent rather than hidden: it is the lane's stretching item, and a
     // hidden view would leave the stack with only fixed-width buttons
     self.laneTimeLabel.alphaValue = self.showsTime ? 1.0 : 0.0;

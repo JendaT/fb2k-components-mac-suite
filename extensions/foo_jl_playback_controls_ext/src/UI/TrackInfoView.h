@@ -45,6 +45,9 @@ NS_ASSUME_NONNULL_BEGIN
 // Shows the second (time) row. Default YES.
 @property (nonatomic, assign) BOOL showsBottomRow;
 
+// Alignment of the title text. Default left.
+@property (nonatomic, assign) NSTextAlignment titleAlignment;
+
 // Height the view needs in the given line mode, with or without the time
 - (CGFloat)heightForSingleLine:(BOOL)singleLine showsTime:(BOOL)showsTime;
 
