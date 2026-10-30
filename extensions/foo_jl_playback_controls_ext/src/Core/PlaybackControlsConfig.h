@@ -25,6 +25,7 @@ static const char* const kShowVolume = "show_volume";
 static const char* const kShowTrackInfo = "show_track_info";
 static const char* const kTrackInfoPosition = "track_info_position";
 static const char* const kShowTime = "show_time";
+static const char* const kExpandWhenTall = "expand_when_tall";
 
 // Default values
 static const char* const kDefaultTopRowFormat = "%artist% - %title%";
@@ -220,6 +221,15 @@ inline bool isTimeVisible(const char* instanceId = nullptr) {
 
 inline void setTimeVisible(bool visible, const char* instanceId = nullptr) {
     setConfigBool(kShowTime, visible, instanceId);
+}
+
+// Three lanes (title / buttons + time / volume) when the panel is tall enough
+inline bool isExpandWhenTall(const char* instanceId = nullptr) {
+    return getConfigBool(kExpandWhenTall, true, instanceId);
+}
+
+inline void setExpandWhenTall(bool expand, const char* instanceId = nullptr) {
+    setConfigBool(kExpandWhenTall, expand, instanceId);
 }
 
 } // namespace playback_controls_config

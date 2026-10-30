@@ -45,6 +45,12 @@ NS_ASSUME_NONNULL_BEGIN
 // Shows the second (time) row. Default YES.
 @property (nonatomic, assign) BOOL showsBottomRow;
 
+// Height the view needs in the given line mode, with or without the time
+- (CGFloat)heightForSingleLine:(BOOL)singleLine showsTime:(BOOL)showsTime;
+
+// Font of the time in single-line mode, for time shown elsewhere
++ (NSFont *)singleLineTimeFont;
+
 @end
 
 NS_ASSUME_NONNULL_END

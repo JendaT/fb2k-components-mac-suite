@@ -116,6 +116,7 @@ static __weak PlaybackControlsController *s_activeController = nil;
     self.controlsView.trackInfoPosition = static_cast<PlaybackTrackInfoPosition>(
         playback_controls_config::getTrackInfoPosition(_instanceId.UTF8String));
     self.controlsView.showsTime = playback_controls_config::isTimeVisible(_instanceId.UTF8String);
+    self.controlsView.expandsWhenTall = playback_controls_config::isExpandWhenTall(_instanceId.UTF8String);
 
     // Load button order from config
     [self loadButtonOrder];
@@ -520,6 +521,13 @@ static __weak PlaybackControlsController *s_activeController = nil;
     timeItem.target = self;
     timeItem.state = self.controlsView.showsTime ? NSControlStateValueOn : NSControlStateValueOff;
     [infoSubmenu addItem:timeItem];
+    NSMenuItem *expandItem = [[NSMenuItem alloc] initWithTitle:@"Three Lanes When Tall"
+                                                        action:@selector(toggleExpandWhenTall:)
+                                                 keyEquivalent:@""];
+    expandItem.target = self;
+    expandItem.state = self.controlsView.expandsWhenTall ? NSControlStateValueOn : NSControlStateValueOff;
+    expandItem.toolTip = @"Title, then buttons and time, then volume, when the panel has room";
+    [infoSubmenu addItem:expandItem];
 
     infoItem.submenu = infoSubmenu;
     [menu addItem:infoItem];
@@ -546,6 +554,12 @@ static __weak PlaybackControlsController *s_activeController = nil;
     BOOL show = !self.controlsView.showsTime;
     self.controlsView.showsTime = show;
     playback_controls_config::setTimeVisible(show, _instanceId.UTF8String);
+}
+
+- (void)toggleExpandWhenTall:(id)sender {
+    BOOL expand = !self.controlsView.expandsWhenTall;
+    self.controlsView.expandsWhenTall = expand;
+    playback_controls_config::setExpandWhenTall(expand, _instanceId.UTF8String);
 }
 
 - (void)setDisplayModeFull:(id)sender {
