@@ -26,6 +26,7 @@ static const char* const kShowTrackInfo = "show_track_info";
 static const char* const kTrackInfoPosition = "track_info_position";
 static const char* const kShowTime = "show_time";
 static const char* const kExpandWhenTall = "expand_when_tall";
+static const char* const kLaneTimeOnLeft = "lane_time_on_left";
 
 // Default values
 static const char* const kDefaultTopRowFormat = "%artist% - %title%";
@@ -223,13 +224,22 @@ inline void setTimeVisible(bool visible, const char* instanceId = nullptr) {
     setConfigBool(kShowTime, visible, instanceId);
 }
 
-// Three lanes (title / time + buttons / volume) when the panel is tall enough
+// Three lanes (title / buttons + time / volume) when the panel is tall enough
 inline bool isExpandWhenTall(const char* instanceId = nullptr) {
     return getConfigBool(kExpandWhenTall, true, instanceId);
 }
 
 inline void setExpandWhenTall(bool expand, const char* instanceId = nullptr) {
     setConfigBool(kExpandWhenTall, expand, instanceId);
+}
+
+// Three lanes: time at the left end of the button lane (default: right end)
+inline bool isLaneTimeOnLeft(const char* instanceId = nullptr) {
+    return getConfigBool(kLaneTimeOnLeft, false, instanceId);
+}
+
+inline void setLaneTimeOnLeft(bool left, const char* instanceId = nullptr) {
+    setConfigBool(kLaneTimeOnLeft, left, instanceId);
 }
 
 } // namespace playback_controls_config

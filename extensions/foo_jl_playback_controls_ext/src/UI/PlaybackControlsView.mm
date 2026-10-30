@@ -25,9 +25,11 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 @property (nonatomic, strong) NSLayoutConstraint *volumeFixedWidth;
 @property (nonatomic, strong) NSArray<NSLayoutConstraint *> *edgeMargins;       // compact layout
 @property (nonatomic, strong) NSArray<NSLayoutConstraint *> *expandedSizing;    // three-lane layout
-@property (nonatomic, strong) NSTextField *laneTimeLabel;  // time at the start of the button lane
+@property (nonatomic, strong) NSTextField *laneTimeLabel;  // time at one end of the button lane
+@property (nonatomic, strong) NSLayoutConstraint *laneTimeLeading;
+@property (nonatomic, strong) NSLayoutConstraint *laneTimeTrailing;
 @property (nonatomic, strong) NSView *laneTimeView;        // its lane item, inset to line up with the title
-@property (nonatomic, strong) NSView *transportLane;       // three lanes: time on the left, buttons centered
+@property (nonatomic, strong) NSView *transportLane;       // three lanes: buttons centered beside the time
 @property (nonatomic, assign, readwrite) BOOL isExpanded;
 @property (nonatomic, assign) BOOL expandCheckPending;
 @property (nonatomic, strong) NSMutableArray<NSView *> *buttonViews;
@@ -64,6 +66,7 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
         _dropTargetIndex = -1;
         _showsTime = YES;
         _expandsWhenTall = YES;
+        _laneTimeOnLeft = NO;
         _buttonViews = [NSMutableArray array];
         _currentOrder = [NSMutableArray arrayWithArray:@[@0, @1, @2, @3, @4, @5]];
 
@@ -207,7 +210,7 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     NSTextField *label = [NSTextField labelWithString:@""];
     label.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
     label.textColor = [NSColor secondaryLabelColor];
-    label.alignment = NSTextAlignmentLeft;
+    label.alignment = NSTextAlignmentRight;
     label.lineBreakMode = NSLineBreakByClipping;
     label.translatesAutoresizingMaskIntoConstraints = NO;
     // Keeps its full width over button centering; clips only when the buttons can't fit
@@ -221,9 +224,12 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     NSView *container = [[NSView alloc] init];
     container.translatesAutoresizingMaskIntoConstraints = NO;
     [container addSubview:label];
+    // Inset on the outer side; buildTransportLane sets which side that is
+    self.laneTimeLeading = [label.leadingAnchor constraintEqualToAnchor:container.leadingAnchor];
+    self.laneTimeTrailing = [label.trailingAnchor constraintEqualToAnchor:container.trailingAnchor];
     [NSLayoutConstraint activateConstraints:@[
-        [label.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:4],
-        [label.trailingAnchor constraintEqualToAnchor:container.trailingAnchor],
+        self.laneTimeLeading,
+        self.laneTimeTrailing,
         [label.topAnchor constraintEqualToAnchor:container.topAnchor],
         [label.bottomAnchor constraintEqualToAnchor:container.bottomAnchor],
     ]];
@@ -289,32 +295,61 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 
 #pragma mark - Three-lane layout
 
-// Time on the left, buttons centered in the space between the end of the
-// time and the end of the lane. On a narrow panel the buttons give up
-// centering first; the time clips only when the buttons can't fit at all.
+// The time sits at one end of the lane (laneTimeOnLeft) and the buttons are
+// centered in the space between the time and the other end. On a narrow panel
+// the buttons give up centering first; the time clips only when the buttons
+// can't fit at all.
 - (void)buildTransportLane {
     NSView *lane = self.transportLane;
     [lane addSubview:self.laneTimeView];
     [lane addSubview:self.stackView];
     [self.rootStack addArrangedSubview:lane];
 
+    BOOL left = self.laneTimeOnLeft;
+    // 4pt on the outer side, same as the title text in TrackInfoView, so the two line up
+    self.laneTimeLabel.alignment = left ? NSTextAlignmentLeft : NSTextAlignmentRight;
+    self.laneTimeLeading.constant = left ? 4 : 0;
+    self.laneTimeTrailing.constant = left ? 0 : -4;
+
     NSLayoutGuide *space = [[NSLayoutGuide alloc] init];
     [lane addLayoutGuide:space];
     NSLayoutConstraint *center = [self.stackView.centerXAnchor constraintEqualToAnchor:space.centerXAnchor];
     center.priority = NSLayoutPriorityDefaultLow;
+
+    NSArray<NSLayoutConstraint *> *sides;
+    if (left) {
+        sides = @[
+            [self.laneTimeView.leadingAnchor constraintEqualToAnchor:lane.leadingAnchor],
+            [self.stackView.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.laneTimeView.trailingAnchor
+                                                                      constant:8],
+            [self.stackView.trailingAnchor constraintLessThanOrEqualToAnchor:lane.trailingAnchor],
+            [space.leadingAnchor constraintEqualToAnchor:self.laneTimeView.trailingAnchor],
+            [space.trailingAnchor constraintEqualToAnchor:lane.trailingAnchor],
+        ];
+    } else {
+        sides = @[
+            [self.laneTimeView.trailingAnchor constraintEqualToAnchor:lane.trailingAnchor],
+            [self.stackView.leadingAnchor constraintGreaterThanOrEqualToAnchor:lane.leadingAnchor],
+            [self.stackView.trailingAnchor constraintLessThanOrEqualToAnchor:self.laneTimeView.leadingAnchor
+                                                                    constant:-8],
+            [space.leadingAnchor constraintEqualToAnchor:lane.leadingAnchor],
+            [space.trailingAnchor constraintEqualToAnchor:self.laneTimeView.leadingAnchor],
+        ];
+    }
+    [NSLayoutConstraint activateConstraints:sides];
     [NSLayoutConstraint activateConstraints:@[
         [lane.widthAnchor constraintEqualToAnchor:self.rootStack.widthAnchor],
         [lane.heightAnchor constraintEqualToConstant:kLaneButtonSize],
-        [self.laneTimeView.leadingAnchor constraintEqualToAnchor:lane.leadingAnchor],
         [self.laneTimeView.centerYAnchor constraintEqualToAnchor:lane.centerYAnchor],
         [self.stackView.centerYAnchor constraintEqualToAnchor:lane.centerYAnchor],
-        [self.stackView.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.laneTimeView.trailingAnchor
-                                                                  constant:8],
-        [self.stackView.trailingAnchor constraintLessThanOrEqualToAnchor:lane.trailingAnchor],
-        [space.leadingAnchor constraintEqualToAnchor:self.laneTimeView.trailingAnchor],
-        [space.trailingAnchor constraintEqualToAnchor:lane.trailingAnchor],
         center,
     ]];
+}
+
+- (void)setLaneTimeOnLeft:(BOOL)laneTimeOnLeft {
+    if (_laneTimeOnLeft == laneTimeOnLeft) return;
+    _laneTimeOnLeft = laneTimeOnLeft;
+    if (self.isExpanded) [self refreshLayout];
 }
 
 // Bigger boxes and glyphs for the transport buttons in three lanes
@@ -353,7 +388,7 @@ static const CGFloat kExpandedMargin = 6;
     }
 }
 
-// Content height of title / time + buttons / volume
+// Content height of title / buttons + time / volume
 - (CGFloat)expandedContentHeight {
     return [self.trackInfoView heightForSingleLine:YES showsTime:NO]
            + self.rootStack.spacing + kLaneButtonSize + self.rootStack.spacing + kVolumeHeight;

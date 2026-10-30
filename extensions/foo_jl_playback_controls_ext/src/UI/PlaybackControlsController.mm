@@ -117,6 +117,7 @@ static __weak PlaybackControlsController *s_activeController = nil;
         playback_controls_config::getTrackInfoPosition(_instanceId.UTF8String));
     self.controlsView.showsTime = playback_controls_config::isTimeVisible(_instanceId.UTF8String);
     self.controlsView.expandsWhenTall = playback_controls_config::isExpandWhenTall(_instanceId.UTF8String);
+    self.controlsView.laneTimeOnLeft = playback_controls_config::isLaneTimeOnLeft(_instanceId.UTF8String);
 
     // Load button order from config
     [self loadButtonOrder];
@@ -526,8 +527,28 @@ static __weak PlaybackControlsController *s_activeController = nil;
                                                  keyEquivalent:@""];
     expandItem.target = self;
     expandItem.state = self.controlsView.expandsWhenTall ? NSControlStateValueOn : NSControlStateValueOff;
-    expandItem.toolTip = @"Title, then time and buttons, then volume, when the panel has room";
+    expandItem.toolTip = @"Title, then buttons and time, then volume, when the panel has room";
     [infoSubmenu addItem:expandItem];
+
+    // Which end of the button lane the time sits at, in three lanes
+    NSMenuItem *sideItem = [[NSMenuItem alloc] initWithTitle:@"Three-Lane Time" action:nil keyEquivalent:@""];
+    NSMenu *sideSubmenu = [[NSMenu alloc] init];
+    struct { NSString *title; BOOL left; } sideOptions[] = {
+        {@"Left of Buttons", YES},
+        {@"Right of Buttons", NO},
+    };
+    for (const auto &opt : sideOptions) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:opt.title
+                                                      action:@selector(setLaneTimeSideFromMenu:)
+                                               keyEquivalent:@""];
+        item.target = self;
+        item.tag = opt.left ? 1 : 0;
+        item.state = (self.controlsView.laneTimeOnLeft == opt.left) ? NSControlStateValueOn
+                                                                     : NSControlStateValueOff;
+        [sideSubmenu addItem:item];
+    }
+    sideItem.submenu = sideSubmenu;
+    [infoSubmenu addItem:sideItem];
 
     infoItem.submenu = infoSubmenu;
     [menu addItem:infoItem];
@@ -554,6 +575,12 @@ static __weak PlaybackControlsController *s_activeController = nil;
     BOOL show = !self.controlsView.showsTime;
     self.controlsView.showsTime = show;
     playback_controls_config::setTimeVisible(show, _instanceId.UTF8String);
+}
+
+- (void)setLaneTimeSideFromMenu:(NSMenuItem *)sender {
+    BOOL left = (sender.tag == 1);
+    self.controlsView.laneTimeOnLeft = left;
+    playback_controls_config::setLaneTimeOnLeft(left, _instanceId.UTF8String);
 }
 
 - (void)toggleExpandWhenTall:(id)sender {
