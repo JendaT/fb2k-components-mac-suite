@@ -53,6 +53,7 @@
     _bottomRowColor = [NSColor secondaryLabelColor];
     _isHovering = NO;
     _showsBottomRow = YES;
+    _titleAlignment = NSTextAlignmentLeft;
     if (_singleRow) {
         _topRowFont = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
     }
@@ -148,6 +149,11 @@ static CGFloat labelHeight(NSFont *font) {
     }
     CGFloat h = labelHeight(self.topRowFont);
     return showsTime ? h + labelHeight(self.bottomRowFont) : h;
+}
+
+- (void)setTitleAlignment:(NSTextAlignment)titleAlignment {
+    _titleAlignment = titleAlignment;
+    self.topRowLabel.alignment = titleAlignment;
 }
 
 - (void)setShowsBottomRow:(BOOL)showsBottomRow {

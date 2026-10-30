@@ -118,6 +118,7 @@ static __weak PlaybackControlsController *s_activeController = nil;
     self.controlsView.showsTime = playback_controls_config::isTimeVisible(_instanceId.UTF8String);
     self.controlsView.expandsWhenTall = playback_controls_config::isExpandWhenTall(_instanceId.UTF8String);
     self.controlsView.laneTimeOnLeft = playback_controls_config::isLaneTimeOnLeft(_instanceId.UTF8String);
+    self.controlsView.laneTitleOnRight = playback_controls_config::isLaneTitleOnRight(_instanceId.UTF8String);
 
     // Load button order from config
     [self loadButtonOrder];
@@ -550,6 +551,26 @@ static __weak PlaybackControlsController *s_activeController = nil;
     sideItem.submenu = sideSubmenu;
     [infoSubmenu addItem:sideItem];
 
+    // Which side the artist/title lines up with, in three lanes
+    NSMenuItem *titleSideItem = [[NSMenuItem alloc] initWithTitle:@"Three-Lane Title" action:nil keyEquivalent:@""];
+    NSMenu *titleSideSubmenu = [[NSMenu alloc] init];
+    struct { NSString *title; BOOL right; } titleOptions[] = {
+        {@"Left", NO},
+        {@"Right", YES},
+    };
+    for (const auto &opt : titleOptions) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:opt.title
+                                                      action:@selector(setLaneTitleSideFromMenu:)
+                                               keyEquivalent:@""];
+        item.target = self;
+        item.tag = opt.right ? 1 : 0;
+        item.state = (self.controlsView.laneTitleOnRight == opt.right) ? NSControlStateValueOn
+                                                                        : NSControlStateValueOff;
+        [titleSideSubmenu addItem:item];
+    }
+    titleSideItem.submenu = titleSideSubmenu;
+    [infoSubmenu addItem:titleSideItem];
+
     infoItem.submenu = infoSubmenu;
     [menu addItem:infoItem];
 
@@ -575,6 +596,12 @@ static __weak PlaybackControlsController *s_activeController = nil;
     BOOL show = !self.controlsView.showsTime;
     self.controlsView.showsTime = show;
     playback_controls_config::setTimeVisible(show, _instanceId.UTF8String);
+}
+
+- (void)setLaneTitleSideFromMenu:(NSMenuItem *)sender {
+    BOOL right = (sender.tag == 1);
+    self.controlsView.laneTitleOnRight = right;
+    playback_controls_config::setLaneTitleOnRight(right, _instanceId.UTF8String);
 }
 
 - (void)setLaneTimeSideFromMenu:(NSMenuItem *)sender {

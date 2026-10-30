@@ -27,6 +27,7 @@ static const char* const kTrackInfoPosition = "track_info_position";
 static const char* const kShowTime = "show_time";
 static const char* const kExpandWhenTall = "expand_when_tall";
 static const char* const kLaneTimeOnLeft = "lane_time_on_left";
+static const char* const kLaneTitleOnRight = "lane_title_on_right";
 
 // Default values
 static const char* const kDefaultTopRowFormat = "%artist% - %title%";
@@ -240,6 +241,15 @@ inline bool isLaneTimeOnLeft(const char* instanceId = nullptr) {
 
 inline void setLaneTimeOnLeft(bool left, const char* instanceId = nullptr) {
     setConfigBool(kLaneTimeOnLeft, left, instanceId);
+}
+
+// Three lanes: artist/title aligned right (default: left)
+inline bool isLaneTitleOnRight(const char* instanceId = nullptr) {
+    return getConfigBool(kLaneTitleOnRight, false, instanceId);
+}
+
+inline void setLaneTitleOnRight(bool right, const char* instanceId = nullptr) {
+    setConfigBool(kLaneTitleOnRight, right, instanceId);
 }
 
 } // namespace playback_controls_config
