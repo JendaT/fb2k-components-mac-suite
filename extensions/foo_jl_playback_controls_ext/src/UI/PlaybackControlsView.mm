@@ -17,6 +17,11 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 @property (nonatomic, strong) NSStackView *rootStack;   // rows: [info?] controls [info?]
 @property (nonatomic, strong) NSStackView *stackView;  // the button row
 @property (nonatomic, strong) NSLayoutConstraint *volumeFixedWidth;
+@property (nonatomic, strong) NSArray<NSLayoutConstraint *> *edgeMargins;       // compact layout
+@property (nonatomic, strong) NSArray<NSLayoutConstraint *> *expandedSizing;    // three-lane layout
+@property (nonatomic, strong) NSTextField *laneTimeLabel;  // time at the end of the button lane
+@property (nonatomic, assign, readwrite) BOOL isExpanded;
+@property (nonatomic, assign) BOOL expandCheckPending;
 @property (nonatomic, strong) NSMutableArray<NSView *> *buttonViews;
 @property (nonatomic, strong) NSMutableArray<NSNumber *> *currentOrder;
 
@@ -49,6 +54,8 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
         _isCompactMode = compact;
         _isEditingMode = NO;
         _dropTargetIndex = -1;
+        _showsTime = YES;
+        _expandsWhenTall = YES;
         _buttonViews = [NSMutableArray array];
         _currentOrder = [NSMutableArray arrayWithArray:@[@0, @1, @2, @3, @4, @5]];
 
@@ -70,14 +77,18 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     [self addSubview:self.rootStack];
 
     // Content stays centered vertically; extra panel height becomes empty space.
-    // The 2pt top/bottom margins set the panel's minimum height; 10pt at the sides.
+    // 10pt at the sides. In the compact layout the 2pt top/bottom margins set the
+    // panel's minimum height (see updateSizingConstraints for the three-lane one).
     [NSLayoutConstraint activateConstraints:@[
         [self.rootStack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:10],
         [self.rootStack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-10],
         [self.rootStack.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+    ]];
+    self.edgeMargins = @[
         [self.rootStack.topAnchor constraintGreaterThanOrEqualToAnchor:self.topAnchor constant:2],
         [self.rootStack.bottomAnchor constraintLessThanOrEqualToAnchor:self.bottomAnchor constant:-2]
-    ]];
+    ];
+    [NSLayoutConstraint activateConstraints:self.edgeMargins];
 
     self.stackView = [[NSStackView alloc] init];
     self.stackView.orientation = NSUserInterfaceLayoutOrientationHorizontal;
@@ -97,6 +108,7 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 
     // Create track info view
     [self createTrackInfoView];
+    [self createLaneTimeLabel];
 
     // Add views in default order
     [self arrangeViewsInOrder];
@@ -182,12 +194,34 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     [self.buttonViews addObject:self.trackInfoView];
 }
 
+- (void)createLaneTimeLabel {
+    NSTextField *label = [NSTextField labelWithString:@""];
+    label.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
+    label.textColor = [NSColor secondaryLabelColor];
+    label.alignment = NSTextAlignmentRight;
+    label.lineBreakMode = NSLineBreakByClipping;
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    // Takes the free space after the buttons, so the text sits at the lane's end
+    [label setContentHuggingPriority:NSLayoutPriorityDefaultLow - 1
+                      forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [label setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                    forOrientation:NSLayoutConstraintOrientationHorizontal];
+    self.laneTimeLabel = label;
+}
+
 - (void)arrangeViewsInOrder {
-    // Remove all arranged subviews
+    // Take everything out of both stacks, then rebuild
     for (NSView *view in self.stackView.arrangedSubviews.copy) {
         [self.stackView removeArrangedSubview:view];
         [view removeFromSuperview];
     }
+    for (NSView *view in @[self.trackInfoView, self.volumeSlider]) {
+        if (view.superview == self.rootStack) {
+            [self.rootStack removeArrangedSubview:view];
+            [view removeFromSuperview];
+        }
+    }
+    BOOL expanded = self.isExpanded;
 
     // Add views in current order
     for (NSNumber *index in self.currentOrder) {
@@ -203,16 +237,125 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
             }
             // Track info only joins the button row when inline
             if (idx == PlaybackButtonTypeTrackInfo &&
-                self.trackInfoPosition != PlaybackTrackInfoPositionInline) {
+                (expanded || self.trackInfoPosition != PlaybackTrackInfoPositionInline)) {
+                continue;
+            }
+            // Three lanes: volume gets its own lane
+            if (idx == PlaybackButtonTypeVolume && expanded) {
                 continue;
             }
 
             [self.stackView addArrangedSubview:view];
         }
     }
+    if (expanded) {
+        [self.stackView addArrangedSubview:self.laneTimeLabel];
+    }
 
     [self applyRowSpacing];
     [self placeTrackInfo];
+    if (expanded) {
+        [self.rootStack addArrangedSubview:self.volumeSlider];
+        [self.volumeSlider.widthAnchor constraintEqualToAnchor:self.rootStack.widthAnchor].active = YES;
+    }
+    [self applyTimeVisibility];
+    [self updateSizingConstraints];
+}
+
+#pragma mark - Three-lane layout
+
+static const CGFloat kButtonSize = 24;
+static const CGFloat kVolumeHeight = 22;
+static const CGFloat kExpandedMargin = 6;
+
+// Content height of the compact layout for the current settings
+- (CGFloat)compactContentHeight {
+    switch (self.trackInfoPosition) {
+        case PlaybackTrackInfoPositionInline:
+            return fmax(kButtonSize, [self.trackInfoView heightForSingleLine:NO showsTime:self.showsTime]);
+        case PlaybackTrackInfoPositionTop:
+        case PlaybackTrackInfoPositionBottom:
+            return [self.trackInfoView heightForSingleLine:YES showsTime:self.showsTime]
+                   + self.rootStack.spacing + kButtonSize;
+        default:
+            return kButtonSize;
+    }
+}
+
+// Content height of title / buttons + time / volume
+- (CGFloat)expandedContentHeight {
+    return [self.trackInfoView heightForSingleLine:YES showsTime:NO]
+           + self.rootStack.spacing + kButtonSize + self.rootStack.spacing + kVolumeHeight;
+}
+
+- (BOOL)shouldExpand {
+    if (self.isCompactMode || !self.expandsWhenTall) return NO;
+    if (self.trackInfoPosition == PlaybackTrackInfoPositionHidden) return NO;
+    return NSHeight(self.bounds) >= self.expandedContentHeight + 2 * kExpandedMargin;
+}
+
+// The panel's minimum height must stay the compact one, or it could never be
+// dragged small enough to switch back. So in three lanes the edge margins
+// become optional and a plain minimum height takes over.
+- (void)updateSizingConstraints {
+    if (self.expandedSizing) {
+        [NSLayoutConstraint deactivateConstraints:self.expandedSizing];
+        self.expandedSizing = nil;
+    }
+    if (!self.isExpanded) {
+        [NSLayoutConstraint activateConstraints:self.edgeMargins];
+        return;
+    }
+    [NSLayoutConstraint deactivateConstraints:self.edgeMargins];
+    NSLayoutConstraint *top = [self.rootStack.topAnchor constraintGreaterThanOrEqualToAnchor:self.topAnchor
+                                                                                     constant:kExpandedMargin];
+    NSLayoutConstraint *bottom = [self.rootStack.bottomAnchor constraintLessThanOrEqualToAnchor:self.bottomAnchor
+                                                                                         constant:-kExpandedMargin];
+    top.priority = NSLayoutPriorityDefaultLow;
+    bottom.priority = NSLayoutPriorityDefaultLow;
+    NSLayoutConstraint *minHeight = [self.heightAnchor constraintGreaterThanOrEqualToConstant:
+                                     self.compactContentHeight + 4];
+    self.expandedSizing = @[top, bottom, minHeight];
+    [NSLayoutConstraint activateConstraints:self.expandedSizing];
+}
+
+- (void)applyTimeVisibility {
+    // In three lanes the time moves from the title line to the button lane
+    self.trackInfoView.showsBottomRow = self.showsTime && !self.isExpanded;
+    // Transparent rather than hidden: it is the lane's stretching item, and a
+    // hidden view would leave the stack with only fixed-width buttons
+    self.laneTimeLabel.alphaValue = self.showsTime ? 1.0 : 0.0;
+}
+
+// Rebuild if the layout should switch between compact and three lanes
+- (void)refreshLayout {
+    BOOL editing = self.isEditingMode;
+    if (editing) [self stopJiggleAnimation];
+    self.isExpanded = [self shouldExpand];
+    [self arrangeViewsInOrder];
+    if (editing) [self startJiggleAnimation];
+}
+
+- (void)setFrameSize:(NSSize)newSize {
+    [super setFrameSize:newSize];
+    // Switch after the current layout pass, not inside it
+    if (self.expandCheckPending) return;
+    self.expandCheckPending = YES;
+    __weak PlaybackControlsView *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        PlaybackControlsView *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf.expandCheckPending = NO;
+        if ([strongSelf shouldExpand] != strongSelf.isExpanded) {
+            [strongSelf refreshLayout];
+        }
+    });
+}
+
+- (void)setExpandsWhenTall:(BOOL)expandsWhenTall {
+    if (_expandsWhenTall == expandsWhenTall) return;
+    _expandsWhenTall = expandsWhenTall;
+    [self refreshLayout];
 }
 
 // Small gap between the transport icons and the volume slider, on whichever side they meet
@@ -232,36 +375,33 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     }
 }
 
-- (BOOL)showsTime {
-    return self.trackInfoView.showsBottomRow;
-}
-
 - (void)setShowsTime:(BOOL)showsTime {
-    self.trackInfoView.showsBottomRow = showsTime;
+    if (_showsTime == showsTime) return;
+    _showsTime = showsTime;
+    [self refreshLayout];  // changes the heights the layouts need
 }
 
 - (void)setTrackInfoPosition:(PlaybackTrackInfoPosition)position {
     if (_trackInfoPosition == position) return;
     _trackInfoPosition = position;
-    [self arrangeViewsInOrder];
+    [self refreshLayout];
 }
 
-// Put the track info on its own line above/below the buttons, or leave it in the row
+// Put the track info on its own line above/below the buttons, or leave it in the row.
+// Three lanes always put it on top.
 - (void)placeTrackInfo {
     PlaybackTrackInfoPosition pos = self.trackInfoPosition;
-    BOOL ownLine = (pos == PlaybackTrackInfoPositionTop || pos == PlaybackTrackInfoPositionBottom);
-
-    if (self.trackInfoView.superview == self.rootStack) {
-        [self.rootStack removeArrangedSubview:self.trackInfoView];
-        [self.trackInfoView removeFromSuperview];
-    }
+    BOOL ownLine = self.isExpanded ||
+                   (pos == PlaybackTrackInfoPositionTop || pos == PlaybackTrackInfoPositionBottom);
 
     self.trackInfoView.hidden = self.isCompactMode || pos == PlaybackTrackInfoPositionHidden;
     self.trackInfoView.singleLine = ownLine;
-    self.volumeFixedWidth.active = (pos == PlaybackTrackInfoPositionInline && !self.isCompactMode);
+    self.volumeFixedWidth.active = (pos == PlaybackTrackInfoPositionInline && !self.isCompactMode &&
+                                    !self.isExpanded);
 
     if (ownLine && !self.isCompactMode) {
-        NSUInteger index = (pos == PlaybackTrackInfoPositionTop) ? 0 : self.rootStack.arrangedSubviews.count;
+        BOOL onTop = self.isExpanded || pos == PlaybackTrackInfoPositionTop;
+        NSUInteger index = onTop ? 0 : self.rootStack.arrangedSubviews.count;
         [self.rootStack insertArrangedSubview:self.trackInfoView atIndex:index];
         [self.trackInfoView.widthAnchor constraintEqualToAnchor:self.rootStack.widthAnchor].active = YES;
     }
@@ -335,6 +475,7 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 - (void)updateTrackInfoWithTopRow:(NSString *)topRow bottomRow:(NSString *)bottomRow {
     self.trackInfoView.topRowText = topRow;
     self.trackInfoView.bottomRowText = bottomRow;
+    self.laneTimeLabel.stringValue = bottomRow ?: @"";
 }
 
 #pragma mark - Button Order
@@ -362,6 +503,7 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 
 - (void)startJiggleAnimation {
     for (NSView *view in self.stackView.arrangedSubviews) {
+        if (view == self.laneTimeLabel) continue;
         view.wantsLayer = YES;
 
         CABasicAnimation *rotation = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
@@ -392,6 +534,7 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 
     // Find which view was clicked
     for (NSView *view in self.stackView.arrangedSubviews) {
+        if (view == self.laneTimeLabel) continue;  // not movable
         if (NSPointInRect(location, [self rowFrameOf:view])) {
             self.draggedView = view;
             break;
@@ -519,6 +662,9 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     if (dstIdx > (NSInteger)self.stackView.arrangedSubviews.count) {
         dstIdx = self.stackView.arrangedSubviews.count;
     }
+    // The time stays at the end of the lane
+    NSUInteger timeIdx = [self.stackView.arrangedSubviews indexOfObject:self.laneTimeLabel];
+    if (timeIdx != NSNotFound && dstIdx > (NSInteger)timeIdx) dstIdx = timeIdx;
 
     // Reorder in stack view
     NSView *view = self.stackView.arrangedSubviews[srcIdx];
@@ -542,20 +688,32 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 }
 
 - (void)updateOrderFromStackView {
-    [self.currentOrder removeAllObjects];
+    NSMutableArray<NSNumber *> *row = [NSMutableArray array];
     for (NSView *view in self.stackView.arrangedSubviews) {
         NSInteger idx = [self.buttonViews indexOfObject:view];
         if (idx != NSNotFound) {
-            [self.currentOrder addObject:@(idx)];
+            [row addObject:@(idx)];
         }
     }
-    // Keep items that are not in the row right now (track info on its own line,
-    // stop in compact mode) so they come back when shown again
+    // Items not in the row right now (track info or volume on their own lane,
+    // stop in compact mode) keep their slots; the row items fill the rest in
+    // their new order
+    NSSet<NSNumber *> *inRow = [NSSet setWithArray:row];
+    NSMutableArray<NSNumber *> *merged = [NSMutableArray array];
+    NSUInteger next = 0;
+    for (NSNumber *idx in self.currentOrder) {
+        if ([inRow containsObject:idx] && next < row.count) {
+            [merged addObject:row[next++]];
+        } else if (![inRow containsObject:idx]) {
+            [merged addObject:idx];
+        }
+    }
     for (NSInteger idx = 0; idx < (NSInteger)self.buttonViews.count; idx++) {
-        if (![self.currentOrder containsObject:@(idx)]) {
-            [self.currentOrder addObject:@(idx)];
+        if (![merged containsObject:@(idx)]) {
+            [merged addObject:@(idx)];
         }
     }
+    self.currentOrder = merged;
 }
 
 // Frame of a button-row item in this view's coordinates
@@ -581,7 +739,8 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
             x = NSMaxX([self rowFrameOf:lastView]) + 2;
         }
 
-        NSRect indicator = NSMakeRect(x, 4, 3, self.bounds.size.height - 8);
+        NSRect lane = [self convertRect:self.stackView.frame fromView:self.rootStack];
+        NSRect indicator = NSMakeRect(x, NSMinY(lane) - 2, 3, NSHeight(lane) + 4);
         [[NSBezierPath bezierPathWithRoundedRect:indicator xRadius:1.5 yRadius:1.5] fill];
     }
 }

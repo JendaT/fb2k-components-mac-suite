@@ -116,8 +116,8 @@
         self.rowStack.alignment = NSLayoutAttributeFirstBaseline;
         self.rowStack.distribution = NSStackViewDistributionFill;
         self.rowStack.spacing = 6;
-        self.topRowLabel.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
-        self.bottomRowLabel.font = [NSFont monospacedDigitSystemFontOfSize:10 weight:NSFontWeightRegular];
+        self.topRowLabel.font = [TrackInfoView singleLineTitleFont];
+        self.bottomRowLabel.font = [TrackInfoView singleLineTimeFont];
     } else {
         self.rowStack.orientation = NSUserInterfaceLayoutOrientationVertical;
         self.rowStack.alignment = NSLayoutAttributeLeading;
@@ -125,6 +125,29 @@
         self.topRowLabel.font = self.topRowFont;
         self.bottomRowLabel.font = self.bottomRowFont;
     }
+}
+
++ (NSFont *)singleLineTitleFont {
+    return [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
+}
+
++ (NSFont *)singleLineTimeFont {
+    return [NSFont monospacedDigitSystemFontOfSize:10 weight:NSFontWeightRegular];
+}
+
+static CGFloat labelHeight(NSFont *font) {
+    NSTextField *probe = [NSTextField labelWithString:@"Ag"];
+    probe.font = font;
+    return ceil(probe.fittingSize.height);
+}
+
+- (CGFloat)heightForSingleLine:(BOOL)singleLine showsTime:(BOOL)showsTime {
+    if (singleLine) {
+        CGFloat h = labelHeight([TrackInfoView singleLineTitleFont]);
+        return showsTime ? fmax(h, labelHeight([TrackInfoView singleLineTimeFont])) : h;
+    }
+    CGFloat h = labelHeight(self.topRowFont);
+    return showsTime ? h + labelHeight(self.bottomRowFont) : h;
 }
 
 - (void)setShowsBottomRow:(BOOL)showsBottomRow {
