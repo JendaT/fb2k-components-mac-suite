@@ -223,7 +223,7 @@ inline void setTimeVisible(bool visible, const char* instanceId = nullptr) {
     setConfigBool(kShowTime, visible, instanceId);
 }
 
-// Three lanes (title / buttons + time / volume) when the panel is tall enough
+// Three lanes (title / time + buttons / volume) when the panel is tall enough
 inline bool isExpandWhenTall(const char* instanceId = nullptr) {
     return getConfigBool(kExpandWhenTall, true, instanceId);
 }
