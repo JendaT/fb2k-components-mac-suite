@@ -54,9 +54,11 @@ typedef NS_ENUM(NSInteger, PlaybackTrackInfoPosition) {
 @property (nonatomic, assign, readonly) BOOL isEditingMode;
 @property (nonatomic, assign) PlaybackTrackInfoPosition trackInfoPosition;
 @property (nonatomic, assign) BOOL showsTime;
-// When the panel is tall enough: title / time + buttons / volume on three lanes
+// When the panel is tall enough: title / buttons + time / volume on three lanes
 @property (nonatomic, assign) BOOL expandsWhenTall;
 @property (nonatomic, assign, readonly) BOOL isExpanded;
+// Three lanes: time at the left end of the button lane instead of the right
+@property (nonatomic, assign) BOOL laneTimeOnLeft;
 
 // Initialize with display mode
 - (instancetype)initWithCompactMode:(BOOL)compact;
