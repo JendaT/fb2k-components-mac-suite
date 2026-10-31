@@ -29,6 +29,7 @@
 #import "../Integration/OpenPathProbe.h"
 #endif
 #import "../../../../shared/UIStyles.h"
+#import "../../../../shared/ThemeColor.h"
 #include "../../../../shared/jl_pasteboard.h"
 
 #include <cmath>
@@ -113,6 +114,9 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 // until the next -draggingUpdated:. -performDragOperation: asks again for itself.
 @property (nonatomic, assign) NSInteger dropTargetRow;
 @property (nonatomic, assign) BOOL debugRendering;   // Show diagnostic text on rendering anomalies
+// The custom selection color and the text color on it, both nil for the system's.
+@property (nonatomic, strong) NSColor *customSelectionColor;
+@property (nonatomic, strong) NSColor *customSelectionTextColor;
 @property (nonatomic, assign) BOOL dragToFinderMove;  // A drag to Finder moves files by default, instead of copying
 @property (nonatomic, strong) NSDictionary *currentDragData;  // Internal drag data, passed via draggingSource
 @property (nonatomic, strong) id currentDragSnapshot;  // Delegate's capture at drag start, read via draggingSource. Never archived.
@@ -304,6 +308,10 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     _debugRendering = settings.debugRendering;
     _dragToFinderMove = settings.dragToFinderMove;
     _albumColors = settings.albumColors;
+    _customSelectionColor =
+        settings.customSelectionColor ? JLColorFromARGB((uint32_t)settings.customSelectionColor) : nil;
+    _customSelectionTextColor =
+        _customSelectionColor ? simplaylist::drawing::contrastingText(_customSelectionColor) : nil;
     _displayStyle = (simplaylist::DisplayStyle)settings.displayStyle;
     _gridTileSize = settings.gridTileSize;
 }
@@ -979,6 +987,20 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     }
 }
 
+- (NSColor *)selectionFillColor {
+    if (_customSelectionColor && !simplaylist::drawing::inactive(self.window)) return _customSelectionColor;
+    return simplaylist::drawing::selectionFill(self.window);
+}
+
+- (NSColor *)selectionTextColor {
+    if (_customSelectionTextColor && !simplaylist::drawing::inactive(self.window)) return _customSelectionTextColor;
+    return simplaylist::drawing::selectionText(self.window);
+}
+
+- (NSColor *)customSelectionColorOr:(NSColor *)systemColor {
+    return _customSelectionColor ?: systemColor;
+}
+
 // List, Rows and the expanded Grid share one selection and playback treatment.
 - (void)drawTrackBackground:(NSRect)rect row:(NSInteger)row index:(NSInteger)index selected:(BOOL)selected echo:(BOOL)echo {
     using namespace simplaylist::drawing;
@@ -991,7 +1013,7 @@ static void postRevealedIfShown(SimPlaylistView *view) {
             }
             return [_layout playlistIndexForRow:row + delta] == index + delta;
         };
-        drawSelection(rect, selectionFill(self.window), !joins(-1), !joins(1), _glassFinish);
+        drawSelection(rect, [self selectionFillColor], !joins(-1), !joins(1), _glassFinish);
     } else {
         [(echo ? echoBackgroundColor() : fb2k_ui::nowPlayingBackgroundColor()) setFill];
         if (_albumColors) NSRectFillUsingOperation(rect, NSCompositingOperationSourceOver);
@@ -1275,7 +1297,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
     // Draw columns (shifted right by the decoration gutter when providers exist)
     CGFloat x = _groupColumnWidth + _decorationGutterWidth;
-    NSColor *textColor = selected ? simplaylist::drawing::selectionText(self.window) : fb2k_ui::textColor();
+    NSColor *textColor = selected ? [self selectionTextColor] : fb2k_ui::textColor();
     NSColor *credit = selected ? textColor : simplaylist::drawing::supportingText();
     NSColor *metadata = selected ? textColor : simplaylist::drawing::metadataText();
     // Only the dim-parentheses path reads this; deriving it unconditionally
@@ -1820,8 +1842,8 @@ static const CGFloat kAlbumGlowScale = 4.5;
 - (void)drawFocusRingForRect:(NSRect)rect {
     // Only draw focus ring in columns area, not album art column
     const BOOL selected = _selection.focusIndex >= 0 && [_selectedIndices containsIndex:_selection.focusIndex];
-    NSColor *stroke = selected ? [simplaylist::drawing::selectionText(self.window) colorWithAlphaComponent:0.55]
-                               : fb2k_ui::selectedBackgroundColor();
+    NSColor *stroke = selected ? [[self selectionTextColor] colorWithAlphaComponent:0.55]
+                               : [self customSelectionColorOr:fb2k_ui::selectedBackgroundColor()];
     [stroke setStroke];
     NSRect focusRect = NSMakeRect(_groupColumnWidth, rect.origin.y,
                                   rect.size.width - _groupColumnWidth, rect.size.height);

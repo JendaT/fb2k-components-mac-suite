@@ -24,6 +24,8 @@ static const bool kDefaultHideSingleSubgroup = false;  // Don't hide single subg
 static const int64_t kDefaultDisplaySize = 1;  // 0=compact, 1=normal, 2=large
 static const int64_t kDefaultColumnHeaderSize = 1;  // 0=compact, 1=normal, 2=large
 static const int64_t kDefaultHeaderAccentColor = 0;  // 0=none, 1=tinted
+static const int64_t kDefaultSelectionColorMode = 0;  // 0=system accent, 1=custom
+static const int64_t kDefaultSelectionColor = 0xFFE0A526;  // Amber
 static const bool kDefaultGlassBackground = false;   // Opaque background by default
 static const bool kDefaultAlbumColors = false;       // Album colors are opt-in (experimental)
 static const int64_t kDefaultGroupHeaderSpacing = 1; // 0=compact, 1=normal, 2=larger

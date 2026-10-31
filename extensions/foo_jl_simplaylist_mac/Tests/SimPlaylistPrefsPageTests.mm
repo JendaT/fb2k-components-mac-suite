@@ -105,6 +105,8 @@ RECORD(glassBackgroundChanged)
 RECORD(albumColorsChanged)
 RECORD(showWelcomeSheet)
 RECORD(displaySizeChanged)
+RECORD(selectionColorModeChanged)
+RECORD(selectionColorChanged)
 RECORD(nowPlayingShadingChanged)
 RECORD(dimParenthesesChanged)
 RECORD(queueDisplayStyleChanged)
@@ -514,6 +516,11 @@ void checkMainPage() {
     }
     CHECK(cardOf(c.cards, c.displaySizePopup) == cardTitled(page, c.cards, prefs_text::kTrackLinesCard),
           "Row size in Track Lines");
+    CHECK(c.selectionColorWell.target == target && c.selectionColorWell.action == @selector(selectionColorChanged:) &&
+              cardOf(c.cards, c.selectionColorWell) == cardTitled(page, c.cards, prefs_text::kTrackLinesCard) &&
+              cardOf(c.cards, c.selectionColorPopup) == cardOf(c.cards, c.selectionColorWell) &&
+              NSMinX(c.selectionColorWell.frame) >= NSMaxX(c.selectionColorPopup.frame),
+          "the selection color's well right of its pop-up, in Track Lines");
     CHECK(cardOf(c.cards, c.albumArtSizeSlider) == cardTitled(page, c.cards, prefs_text::kAlbumArtCard),
           "the art size in Album Art");
     CHECK(cardOf(c.cards, c.layoutLineCopyButton) == cardTitled(page, c.cards, prefs_text::kLayoutLinesCard),

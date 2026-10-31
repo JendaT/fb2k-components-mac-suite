@@ -17,6 +17,7 @@
 #import "../Core/TitleFormatHelper.h"
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
+#import "../../../../shared/ThemeColor.h"
 #include "../Core/BrowsingPrefs.h"
 #include "../Core/PanelHostParams.h"
 #include "../Core/PatternWarnings.h"
@@ -72,6 +73,8 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSPopUpButton *displaySizePopup;
 @property (nonatomic, strong) NSPopUpButton *headerSizePopup;
 @property (nonatomic, strong) NSPopUpButton *headerAccentPopup;
+@property (nonatomic, strong) NSPopUpButton *selectionColorPopup;
+@property (nonatomic, strong) NSColorWell *selectionColorWell;
 @property (nonatomic, strong) NSPopUpButton *groupHeaderSpacingPopup;
 @property (nonatomic, strong) NSPopUpButton *inlineAlbumSpacingPopup;
 @property (nonatomic, strong) NSButton *glassBackgroundCheckbox;
@@ -158,6 +161,8 @@ static std::string shellDateText(int64_t seconds) {
     // run loop; firing it after the page closes would touch dead fields.
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    // Unhook the shared color panel so it stops sending to a dead well.
+    [_selectionColorWell deactivate];
 }
 
 - (void)loadView {
@@ -188,6 +193,8 @@ static std::string shellDateText(int64_t seconds) {
     _showGroupDurationCheckbox = c.showGroupDurationCheckbox;
     _headerSizePopup = c.headerSizePopup;
     _headerAccentPopup = c.headerAccentPopup;
+    _selectionColorPopup = c.selectionColorPopup;
+    _selectionColorWell = c.selectionColorWell;
     _albumArtSizeSlider = c.albumArtSizeSlider;
     _albumArtSizeLabel = c.albumArtSizeLabel;
     _artCacheSizeLabel = c.artCacheSizeLabel;
@@ -335,6 +342,17 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
         simplaylist_config::kHeaderAccentColor,
         simplaylist_config::kDefaultHeaderAccentColor);
     selectClampedItem(_headerAccentPopup, headerAccent);
+
+    // Load selection color (0=system accent, 1=custom)
+    int64_t selectionColorMode = simplaylist_config::getConfigInt(
+        simplaylist_config::kSelectionColorMode,
+        simplaylist_config::kDefaultSelectionColorMode);
+    selectClampedItem(_selectionColorPopup, selectionColorMode);
+    uint32_t selectionArgb = (uint32_t)simplaylist_config::getConfigInt(
+        simplaylist_config::kSelectionColor,
+        simplaylist_config::kDefaultSelectionColor);
+    _selectionColorWell.color = JLColorFromARGB(selectionArgb | 0xFF000000u);
+    _selectionColorWell.enabled = (_selectionColorPopup.indexOfSelectedItem == 1);
 
     // Load group header spacing (0=normal, 1=larger)
     int64_t groupHeaderSpacing = simplaylist_config::getConfigInt(
@@ -949,6 +967,25 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 
     // Notify views to refresh
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
+                                                        object:nil];
+}
+
+- (void)selectionColorModeChanged:(id)sender {
+    NSInteger mode = _selectionColorPopup.indexOfSelectedItem;
+    simplaylist_config::setConfigInt(simplaylist_config::kSelectionColorMode, mode);
+    _selectionColorWell.enabled = (mode == 1);
+    if (mode != 1) [_selectionColorWell deactivate];
+
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistRedrawNeededNotification
+                                                        object:nil];
+}
+
+- (void)selectionColorChanged:(id)sender {
+    // Stored opaque: the text color is chosen against this color alone.
+    uint32_t argb = JLARGBFromColor(_selectionColorWell.color) | 0xFF000000u;
+    simplaylist_config::setConfigInt(simplaylist_config::kSelectionColor, (int64_t)argb);
+
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistRedrawNeededNotification
                                                         object:nil];
 }
 

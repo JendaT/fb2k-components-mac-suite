@@ -516,6 +516,8 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSButton *albumColorsCheckbox;
 @property (nonatomic, readwrite) NSButton *welcomeSheetButton;
 @property (nonatomic, readwrite) NSPopUpButton *displaySizePopup;
+@property (nonatomic, readwrite) NSPopUpButton *selectionColorPopup;
+@property (nonatomic, readwrite) NSColorWell *selectionColorWell;
 @property (nonatomic, readwrite) NSButton *nowPlayingShadingCheckbox;
 @property (nonatomic, readwrite) NSButton *dimParenthesesCheckbox;
 @property (nonatomic, readwrite) NSPopUpButton *queueDisplayStylePopup;
@@ -1186,6 +1188,23 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     [self addHeading:prefs_text::kRowSizeHeading x:x y:&y width:w];
     _c.displaySizePopup = [_cards addPopup:itemsOf(prefs_text::kSizeItems) action:@selector(displaySizeChanged:) x:x y:&y width:w];
     _c.displaySizePopup.identifier = @"display_size";
+    y += kRowGap;
+    [self addHeading:prefs_text::kSelectionColorHeading x:x y:&y width:w];
+    // The custom color's well right of the pop-up, on its row.
+    constexpr CGFloat kWellWidth = 44;
+    _c.selectionColorWell = [[NSColorWell alloc] initWithFrame:NSMakeRect(x + w - kWellWidth, y + 1, kWellWidth, 24)];
+    if (@available(macOS 13.0, *)) _c.selectionColorWell.colorWellStyle = NSColorWellStyleMinimal;
+    _c.selectionColorWell.target = _target;
+    _c.selectionColorWell.action = @selector(selectionColorChanged:);
+    _c.selectionColorWell.identifier = @"selection_color";
+    _c.selectionColorWell.accessibilityLabel = ns(prefs_text::kSelectionColorHeading);
+    [_page addSubview:_c.selectionColorWell];
+    _c.selectionColorPopup = [_cards addPopup:itemsOf(prefs_text::kSelectionColorItems)
+                                       action:@selector(selectionColorModeChanged:)
+                                            x:x
+                                            y:&y
+                                        width:w - kWellWidth - 10];
+    _c.selectionColorPopup.identifier = @"selection_color_mode";
     y += kRowGap;
     _c.nowPlayingShadingCheckbox = [self addCheckbox:prefs_text::kNowPlayingShadingCheckbox
                                                 hint:nullptr

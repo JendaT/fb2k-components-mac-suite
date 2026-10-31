@@ -37,8 +37,8 @@ constexpr double groupColumnWidthFittingArt(double width, double albumArtSize) {
     return width < albumArtSize + 12 ? albumArtSize + 12 : width;
 }
 
-// Field order is for the sizeof check in SimPlaylistSettings.mm and its test, 192 bytes since
-// album colors (184 since the group pattern, 160 before it): the bools come last. With 8 of them
+// Field order is for the sizeof check in SimPlaylistSettings.mm and its test, 200 bytes since
+// the selection color (192 since album colors, 184 since the group pattern, 160 before it): the bools come last. With 8 of them
 // one more couldn't hide in padding; the ninth, albumColors, took the struct to 192 and left 7
 // bytes of padding after it. So a tenth bool would leave the size as it is and pass the check:
 // a new bool needs its diff line and its rows in the tests without the check's help.
@@ -76,6 +76,7 @@ struct SimPlaylistSettings {
     long groupHeaderSpacing = simplaylist_config::kDefaultGroupHeaderSpacing;
     long headerBarSize = simplaylist_config::kDefaultColumnHeaderSize;
     long accentMode = simplaylist_config::kDefaultHeaderAccentColor;
+    long customSelectionColor = 0;  // Opaque 0xFFRRGGBB in Display P3 (shared/ThemeColor.h), 0 for the system's color
 
     // Classes as marked.
     bool showFirstSubgroup = simplaylist_config::kDefaultShowFirstSubgroupHeader;  // kGrouping

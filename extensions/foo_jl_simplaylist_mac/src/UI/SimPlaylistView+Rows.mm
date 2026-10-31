@@ -117,7 +117,8 @@ CGFloat lineHeight(NSFont *font) {
     return font.ascender - font.descender;
 }
 
-RowsText makeRowsText(NSInteger displaySize, BOOL dimParentheses, CGFloat textX, BOOL iconSlot, NSWindow *window) {
+RowsText makeRowsText(NSInteger displaySize, BOOL dimParentheses, CGFloat textX, BOOL iconSlot,
+                      NSColor *selectedText) {
     RowsText text;
     text.textX = textX;
     text.dimParentheses = dimParentheses;
@@ -130,7 +131,6 @@ RowsText makeRowsText(NSInteger displaySize, BOOL dimParentheses, CGFloat textX,
     text.artistHeight = lineHeight(artistFont);
     text.lengthHeight = lineHeight(lengthFont);
 
-    NSColor *selectedText = simplaylist::drawing::selectionText(window);
     text.textColor[0] = fb2k_ui::textColor();
     text.textColor[1] = selectedText;
     NSColor *secondary[2] = {simplaylist::drawing::supportingText(), selectedText};
@@ -300,7 +300,7 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
     // The icon slot only while a provider exists (G1), so with none every row draws as before.
     const RowsText text = onlyCell ? RowsText{}
                                    : makeRowsText(self.displaySize, self.dimParentheses, rowsTextX(grouped, side),
-                                                  self.decorationGutterWidth > 0, self.window);
+                                                  self.decorationGutterWidth > 0, [self selectionTextColor]);
     NSIndexSet *selected = self.selectedIndices;
     const NSInteger playingIndex = self.playingIndex;
     const NSInteger echoIndex = self.echoIndex;
@@ -569,7 +569,8 @@ static NSRect probeCellInRow(SimPlaylistView *view, NSInteger row, CGFloat side)
     if (!values) return NSZeroRect;
     const BOOL grouped = self.layout.groupStarts.count > 0;
     const RowsText text = makeRowsText(self.displaySize, self.dimParentheses,
-                                       rowsTextX(grouped, simplaylist::rowsArtSide(self.displaySize)), YES, self.window);
+                                       rowsTextX(grouped, simplaylist::rowsArtSide(self.displaySize)), YES,
+                                       [self selectionTextColor]);
     const NSRect rect = [self rectForRow:row];
     NSString *length = values.count > 2 ? values[2] : @"";
     const NSRect slot = rowsIconSlot(rect, rowsTrailing(rect, length, text.length[0], text.lengthHeight).textRight);

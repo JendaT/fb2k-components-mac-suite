@@ -485,7 +485,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
                 const CGFloat out = kGridRingGap + width / 2;
                 const NSRect ring = NSInsetRect(artRect, -out, -out);
                 if (NSIntersectsRect(NSInsetRect(ring, -width / 2, -width / 2), dirtyRect)) {
-                    [fb2k_ui::accentColor() setStroke];
+                    [[self customSelectionColorOr:fb2k_ui::accentColor()] setStroke];
                     strokeRect(ring, width);
                 }
             }
@@ -527,7 +527,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
             if (NSIntersectsRect(row, dirtyRect)) [self drawFocusRingForRect:row];
         } else if (g >= tiles.begin && g < tiles.end) {
             const GridRect cover = grid->coverRect(g);
-            [fb2k_ui::focusRingColor() setStroke];
+            [[self customSelectionColorOr:fb2k_ui::focusRingColor()] setStroke];
             strokeRect(NSInsetRect([self artRectAtX:cover.x y:cover.y points:side], 1, 1), 2);
         }
     }

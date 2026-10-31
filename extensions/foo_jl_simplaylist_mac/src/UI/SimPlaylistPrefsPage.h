@@ -143,6 +143,8 @@ extern NSString *const SimPlaylistPrefsShellPreviewId;           // the drawing 
 - (void)albumColorsChanged:(id)sender;
 - (void)showWelcomeSheet:(id)sender;
 - (void)displaySizeChanged:(id)sender;
+- (void)selectionColorModeChanged:(id)sender;
+- (void)selectionColorChanged:(id)sender;
 - (void)nowPlayingShadingChanged:(id)sender;
 - (void)dimParenthesesChanged:(id)sender;
 - (void)queueDisplayStyleChanged:(id)sender;
@@ -253,6 +255,8 @@ typedef struct {
 @property (nonatomic, readonly) NSButton *welcomeSheetButton;
 // Track Lines
 @property (nonatomic, readonly) NSPopUpButton *displaySizePopup;
+@property (nonatomic, readonly) NSPopUpButton *selectionColorPopup;
+@property (nonatomic, readonly) NSColorWell *selectionColorWell;
 @property (nonatomic, readonly) NSButton *nowPlayingShadingCheckbox;
 @property (nonatomic, readonly) NSButton *dimParenthesesCheckbox;
 @property (nonatomic, readonly) NSPopUpButton *queueDisplayStylePopup;

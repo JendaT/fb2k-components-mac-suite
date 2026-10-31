@@ -27,7 +27,7 @@ struct FieldRow {
 
 // One row per field. The same check as in SimPlaylistSettings.mm, so that a new field stops
 // the tests from compiling here too, next to the table it needs a row in.
-static_assert(sizeof(SimPlaylistSettings) == 192, "A settings field changed: add its row below, then update this");
+static_assert(sizeof(SimPlaylistSettings) == 200, "A settings field changed: add its row below, then update this");
 
 std::vector<FieldRow> fieldRows() {
     return {
@@ -58,6 +58,7 @@ std::vector<FieldRow> fieldRows() {
         {"groupHeaderSpacing", kAppearance, [](SimPlaylistSettings &s) { s.groupHeaderSpacing += 1; }},
         {"headerBarSize", kAppearance, [](SimPlaylistSettings &s) { s.headerBarSize += 1; }},
         {"accentMode", kAppearance, [](SimPlaylistSettings &s) { s.accentMode += 1; }},
+        {"customSelectionColor", kAppearance, [](SimPlaylistSettings &s) { s.customSelectionColor = 0xFFE0A526; }},
     };
 }
 
@@ -82,7 +83,7 @@ int main() {
         CHECK_EQ(diffSettings(base, base), 0, "nothing differs");
 
         const std::vector<FieldRow> rows = fieldRows();
-        CHECK_EQ(rows.size(), 25, "a row per field");
+        CHECK_EQ(rows.size(), 26, "a row per field");
         for (const FieldRow &row : rows) {
             g_context = row.name;
             SimPlaylistSettings changed = base;
@@ -217,6 +218,7 @@ int main() {
         CHECK(!base.debugRendering, "debug rendering");
         CHECK(!base.dragToFinderMove, "drag to Finder copies");
         CHECK(!base.albumColors, "album colors off (opt-in)");
+        CHECK_EQ(base.customSelectionColor, 0, "the system's selection color");
         CHECK_EQ(base.displayStyle, 0, "List");
         CHECK_EQ(base.rowsGroupHeaders, 1, "Rows' headers light");
         CHECK_EQ(base.gridTileSize, 1, "Grid's tiles medium");

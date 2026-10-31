@@ -71,6 +71,7 @@ inline constexpr const char *kStyleHeading = "Style";
 inline constexpr const char *kRowsHeading = "Rows";
 inline constexpr const char *kGridHeading = "Grid";
 inline constexpr const char *kRowSizeHeading = "Row size";
+inline constexpr const char *kSelectionColorHeading = "Selection color";
 inline constexpr const char *kQueueColumnHeading = "Queue column";
 inline constexpr const char *kOpenFromFinderHeading = "Open from Finder";
 
@@ -349,6 +350,7 @@ inline constexpr const char *kSizeItems[] = {"Compact", "Normal", "Large"};  // 
 inline constexpr const char *kGroupHeaderSpacingItems[] = {"Compact", "Normal", "Larger"};
 inline constexpr const char *kAlbumSpacingItems[] = {"Close", "One row", "Two rows", "Inset"};
 inline constexpr const char *kAccentItems[] = {"None", "Tinted"};
+inline constexpr const char *kSelectionColorItems[] = {"System accent", "Custom"};
 inline constexpr const char *kQueueColumnItems[] = {"Brackets [1]", "Accent color"};
 inline constexpr const char *kFinderOpenItems[] = {"Replace active playlist", "Append to active playlist",
                                                    "Send to named playlist"};
@@ -390,6 +392,7 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kRowsHeading", kRowsHeading, false},
     {"kGridHeading", kGridHeading, false},
     {"kRowSizeHeading", kRowSizeHeading, false},
+    {"kSelectionColorHeading", kSelectionColorHeading, false},
     {"kQueueColumnHeading", kQueueColumnHeading, false},
     {"kOpenFromFinderHeading", kOpenFromFinderHeading, false},
     {"kShowFirstSubgroupCheckbox", kShowFirstSubgroupCheckbox, false},
@@ -509,6 +512,7 @@ inline constexpr PrefsItemList kPrefsItemLists[] = {
     {"kGroupHeaderSpacingItems", kGroupHeaderSpacingItems, std::size(kGroupHeaderSpacingItems)},
     {"kAlbumSpacingItems", kAlbumSpacingItems, std::size(kAlbumSpacingItems)},
     {"kAccentItems", kAccentItems, std::size(kAccentItems)},
+    {"kSelectionColorItems", kSelectionColorItems, std::size(kSelectionColorItems)},
     {"kQueueColumnItems", kQueueColumnItems, std::size(kQueueColumnItems)},
     {"kFinderOpenItems", kFinderOpenItems, std::size(kFinderOpenItems)},
 };
