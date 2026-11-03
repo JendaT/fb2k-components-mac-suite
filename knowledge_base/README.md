@@ -119,6 +119,15 @@ Hosting contract so every UI element works inside the JL Shell as well as the la
 - Colour via UIStyles roles / "Follow theme" (jl_theme palette), multi-instance safety, pure Core models
 - Per-component audit as of 2026-10-30; design in `docs/design/2026-10-30-jl-shell.md`
 
+### Machine Learning
+
+#### [16_COREML_MODELS.md](16_COREML_MODELS.md)
+Bundling and running a Core ML model in a component:
+- Compiling a committed .mlpackage at build time; finding it in the bundle
+- PyTorch conversion pitfalls (rotary embeddings, NumPy 2, tracing)
+- float16 vs float32 and compute units, measured
+- Matching the training front end (resampling, spectrogram precision)
+
 ---
 
 ## Prerequisites
@@ -158,6 +167,7 @@ The SDK should be located at:
 | **Debugging** | 07 | All developers |
 | **Settings & UI** | 08 | UI component developers |
 | **Tooling & Pipelines** | 14 | Intake/tools developers |
+| **Machine Learning** | 15 | Components that bundle a model |
 
 ## Reference Implementations
 
@@ -176,6 +186,9 @@ The SDK should be located at:
 - 08_SETTINGS_AND_UI_PATTERNS.md: card design with container cards (Intake preferences)
   - NSBox + stack measured by fittingSize, frame-placed page, move-only column switch, one reflow trigger
   - Gotchas: preferredMaxLayoutWidth is the alignment rect's width; row hugging vs compression resistance
+
+### 2026-11-03
+- Created 16_COREML_MODELS.md - bundling the Beat This! model in foo_jl_bpm: conversion, precision, front-end parity
 
 ### 2026-10-30
 - Created 15_SHELL_READINESS.md - component hosting contract for the JL Shell (draft)
