@@ -2,6 +2,11 @@
 
 All notable changes to BPM Analyzer will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- **Phrase rule**: A Beat This! grid's phrase is judged by the beats heard, so sparse build-ups and half-time breakdowns read Locked when those beats sit on the grid (corpus: Locked 62.8% to 66.2%, Drifting 10.4% to 7.5%); also the console's share of bars locked.
+
 ## [0.1.0] - 2026-11-03
 
 Initial release.

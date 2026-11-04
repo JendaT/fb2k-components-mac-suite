@@ -989,6 +989,11 @@ Display P3 colors contributed by @Scannou (#55).
 
 ## BPM Analyzer
 
+### [Unreleased]
+
+#### Changed
+- **Phrase rule**: Beat This! phrases are judged by the beats heard; sparse build-ups no longer read as drifting.
+
 ### [0.1.0] - 2026-11-03
 
 #### Added
