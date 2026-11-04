@@ -100,7 +100,7 @@ void logGrid(const metadb_handle_ptr &item, const StoredGrid &stored, double sec
             << stored.regions.size() << (stored.regions.size() == 1 ? " region, " : " regions, ")
             << (stored.sections.empty() ? 1 : stored.sections.size())
             << (stored.sections.size() > 1 ? " grids, " : " grid, ")
-            << pfc::format_int(static_cast<int64_t>(std::lround(lockedShare(stored.bars) * 100.0)))
+            << pfc::format_int(static_cast<int64_t>(std::lround(lockedShare(stored.bars, stored.summary.source) * 100.0)))
             << "% of bars locked, " << phases << " (" << pfc::format_float(seconds, 0, 2) << " s): "
             << item->get_path();
     } else {

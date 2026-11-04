@@ -81,7 +81,8 @@ BeatGrid analyse(const Track &t, const BeatGridHints &hints = {}) {
 std::vector<jl_phrase_state> phrases(const BeatGrid &g, size_t barsPerPhrase = 8) {
     std::vector<jl_phrase_state> out;
     for (size_t b = 0; b < g.bars.size(); b += barsPerPhrase) {
-        out.push_back(jl_classify_phrase(g.bars.data() + b, std::min(barsPerPhrase, g.bars.size() - b)));
+        out.push_back(jl_classify_phrase(g.bars.data() + b, std::min(barsPerPhrase, g.bars.size() - b),
+                                         static_cast<uint8_t>(g.source)));
     }
     return out;
 }
@@ -112,10 +113,11 @@ std::vector<double> phaseErrors(const BeatGrid &g, const std::vector<double> &cl
 }
 
 // A section's phrases from its bar 0, as the tests count them
-std::vector<jl_phrase_state> sectionPhrases(const GridSection &s, size_t barsPerPhrase = 8) {
+std::vector<jl_phrase_state> sectionPhrases(const GridSection &s, BeatSource source, size_t barsPerPhrase = 8) {
     std::vector<jl_phrase_state> out;
     for (size_t b = 0; b < s.bars.size(); b += barsPerPhrase) {
-        out.push_back(jl_classify_phrase(s.bars.data() + b, std::min(barsPerPhrase, s.bars.size() - b)));
+        out.push_back(jl_classify_phrase(s.bars.data() + b, std::min(barsPerPhrase, s.bars.size() - b),
+                                         static_cast<uint8_t>(source)));
     }
     return out;
 }
@@ -348,7 +350,7 @@ void testPhaseJump() {
     CHECK(std::fabs(b.anchorSeconds - firstShifted) <= 0.005, "its beat 0 is the first shifted click");
     CHECK(worstSectionError(a, t.clicks, 0.0, b.startSeconds - kBeatTolerance) < 0.005, "clicks before the jump on the first grid");
     CHECK(worstSectionError(b, t.clicks, b.startSeconds, t.seconds) < 0.005, "clicks after it on the second");
-    const std::vector<jl_phrase_state> pa = sectionPhrases(a), pb = sectionPhrases(b);
+    const std::vector<jl_phrase_state> pa = sectionPhrases(a, g.source), pb = sectionPhrases(b, g.source);
     printPhrases(pa);
     printPhrases(pb);
     CHECK_EQ(unlockedBeforeLast(pa), 0, "first section Locked");
@@ -696,7 +698,7 @@ void testSectionsTempoChange() {
     CHECK(worstSectionError(a, t.clicks, 0.0, b.startSeconds - kBeatTolerance) < 0.005, "clicks before the change on the first grid");
     CHECK(worstSectionError(b, t.clicks, b.startSeconds, t.seconds) < 0.005, "clicks after it on the second");
     CHECK(a.barPhase == 0 && b.barPhase >= 0, "bars from each section's downbeats");
-    const std::vector<jl_phrase_state> pa = sectionPhrases(a), pb = sectionPhrases(b);
+    const std::vector<jl_phrase_state> pa = sectionPhrases(a, g.source), pb = sectionPhrases(b, g.source);
     printPhrases(pa);
     printPhrases(pb);
     CHECK_EQ(unlockedBeforeLast(pa), 0, "first section Locked");
@@ -741,7 +743,7 @@ void testInvalid() {
     const BandEnergies none;
     CHECK(!analyseBeatGrid({}, none, 172.0, 0.0, 0.0).valid, "no envelope");
     CHECK(!analyseBeatGrid(std::vector<float>(2000, 0.0f), none, 172.0, 0.0, 11.6).valid, "silence");
-    CHECK(jl_classify_phrase(nullptr, 0) == jl_phrase_no_pulse, "no bars");
+    CHECK(jl_classify_phrase(nullptr, 0, jl_beatgrid_source_classic) == jl_phrase_no_pulse, "no bars");
 }
 
 // Hour-long mixes have ~8000 beats; the region search must stay fast

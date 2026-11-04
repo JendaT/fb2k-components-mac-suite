@@ -200,10 +200,10 @@ bool sectionsOf(const StoredGrid &grid, std::vector<jl_grid_section> &sections, 
     return true;
 }
 
-double lockedShare(const std::vector<jl_bar_stat> &bars) {
+double lockedShare(const std::vector<jl_bar_stat> &bars, uint8_t source) {
     if (bars.empty()) return 0.0;
     size_t locked = 0;
-    for (const jl_bar_stat &b : bars) locked += jl_classify_phrase(&b, 1) == jl_phrase_locked;
+    for (const jl_bar_stat &b : bars) locked += jl_classify_phrase(&b, 1, source) == jl_phrase_locked;
     return static_cast<double>(locked) / static_cast<double>(bars.size());
 }
 

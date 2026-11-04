@@ -162,8 +162,13 @@ void testLockedShare() {
     g_context = "locked share";
     std::vector<jl_bar_stat> bars(4, jl_bar_stat{ 0, 4, 64, 0 });
     bars[3] = { 40, 0, 64, 0 };
-    CHECK_FLOAT_EQ(lockedShare(bars), 0.75, "three of four bars");
-    CHECK_FLOAT_EQ(lockedShare({}), 0.0, "no bars");
+    CHECK_FLOAT_EQ(lockedShare(bars, jl_beatgrid_source_classic), 0.75, "three of four bars");
+    CHECK_FLOAT_EQ(lockedShare({}, jl_beatgrid_source_classic), 0.0, "no bars");
+    // Beat This!: two beats heard and both matched is a Locked bar; classic
+    // looks for all four
+    const std::vector<jl_bar_stat> sparse(2, jl_bar_stat{ 0, 2, 32, 0 });
+    CHECK_FLOAT_EQ(lockedShare(sparse, jl_beatgrid_source_beat_this), 1.0, "Beat This!: the beats heard");
+    CHECK_FLOAT_EQ(lockedShare(sparse, jl_beatgrid_source_classic), 0.0, "classic: half missing");
 }
 
 } // namespace

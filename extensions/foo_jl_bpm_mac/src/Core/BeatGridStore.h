@@ -54,6 +54,6 @@ std::optional<StoredGrid> decodeStoredGrid(const uint8_t *data, size_t size);
 bool sectionsOf(const StoredGrid &grid, std::vector<jl_grid_section> &sections, std::vector<jl_bar_stat> &bars);
 
 // Share of bars that are Locked on their own, for the console line
-double lockedShare(const std::vector<jl_bar_stat> &bars);
+double lockedShare(const std::vector<jl_bar_stat> &bars, uint8_t source);
 
 } // namespace bpm
