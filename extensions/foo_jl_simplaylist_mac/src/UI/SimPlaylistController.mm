@@ -930,6 +930,15 @@ struct ReloadOperation {
     // the user's position and anchors must keep being saved.
     if (isSwitchingPlaylist) {
         _scrollPositionEstablished = NO;
+        // A restore still waiting on the outgoing playlist dies with it. One that
+        // waits out a first-visit detection can be pending for seconds. Left set,
+        // the next playlist's completion would schedule a restore aimed at the old
+        // playlist, which does nothing, and its position would never be established.
+        _scrollRestorePlaylistIndex = -1;
+        if (_pendingCenterPlaylist != (NSInteger)activePlaylist) {
+            _pendingCenterIndex = -1;
+            _pendingCenterPlaylist = -1;
+        }
     }
     _currentPlaylistInitialized = NO;
 
@@ -988,6 +997,10 @@ struct ReloadOperation {
 
     BOOL useGrouping = (activePreset && activePreset.headerPattern.length > 0);
 
+    // Read before detection: the sync path's inline restore consumes it.
+    BOOL wantsPendingCenter = (_pendingCenterIndex >= 0 &&
+                               _pendingCenterPlaylist == (NSInteger)activePlaylist);
+
     if (useGrouping) {
         // Try loading cached group data first for instant rendering
         BOOL cacheHit = [self loadGroupCacheForPlaylist:activePlaylist itemCount:itemCount preset:activePreset];
@@ -1036,14 +1049,26 @@ struct ReloadOperation {
     [_playlistView reloadData];
 
     // Scroll restoration
-    BOOL wantsPendingCenter = (_pendingCenterIndex >= 0 &&
-                               _pendingCenterPlaylist == (NSInteger)activePlaylist);
-    if (isSwitchingPlaylist) {
+    //
+    // If the sync path's inline restore centered the pending track, a deferred
+    // restore would find no pending center left and scroll to the saved anchor,
+    // undoing a cross-playlist Focus Playing Now. Only a pending center skips the
+    // deferred restore: on cold start the inline one ran in loadView against the
+    // placeholder frame, so that second run stays.
+    BOOL centeredInline = wantsPendingCenter && _pendingCenterIndex < 0;
+    if (isSwitchingPlaylist && !centeredInline) {
         if (useGrouping && (_scrollAnchorIndices[@(activePlaylist)] != nil || wantsPendingCenter)) {
             // Sync or cache-hit path set _scrollRestorePlaylistIndex above;
             // ensure it is set for the pending-center and async cases too.
             _scrollRestorePlaylistIndex = activePlaylist;
-            [self scheduleDeferredScrollRestore];
+            if (!_currentPlaylistInitialized && _scrollAnchorIndices[@(activePlaylist)] == nil) {
+                // Progressive path: only flat rows exist so far. Center on them
+                // now and leave the pending center and the restore marker set, so
+                // the completion centers again on the grouped layout.
+                [self scrollPlaylistIndexToCenter:_pendingCenterIndex];
+            } else {
+                [self scheduleDeferredScrollRestore];
+            }
         } else if (!useGrouping) {
             _scrollRestorePlaylistIndex = activePlaylist;
             [self scheduleDeferredScrollRestore];
@@ -1573,6 +1598,17 @@ struct ReloadOperation {
             if (!strongSelf) return;
             if (*generationCounter != currentGeneration) return;
 
+            // Headers are about to appear above the viewport, so capture the
+            // position against the flat rows to re-establish it afterwards. Not
+            // when a restore is pending, which positions the viewport itself
+            // below. Not at the very top either: the flat anchor there is track 0,
+            // and re-anchoring on it would push the first group header off screen.
+            NSDictionary *applyAnchor = nil;
+            if (strongSelf->_scrollRestorePlaylistIndex < 0 &&
+                NSMinY(strongSelf->_scrollView.contentView.bounds) > 0) {
+                applyAnchor = [strongSelf captureScrollAnchor];
+            }
+
             // The captured itemCount is the count these groups were detected
             // against; reading it back off the view could pick up a newer one.
             [strongSelf applyGroupData:groupStarts
@@ -1582,6 +1618,11 @@ struct ReloadOperation {
                        subgroupHeaders:subgroupHeaders
                           lastGroupEnd:(NSInteger)itemCount
                        updateFrameSize:YES];
+
+            if (applyAnchor) {
+                [strongSelf scrollToPlaylistIndex:[applyAnchor[kAnchorIndexKey] integerValue]
+                                      pixelOffset:[applyAnchor[kAnchorOffsetKey] doubleValue]];
+            }
 
             // Full detection complete - safe to save scroll positions now
             strongSelf->_currentPlaylistInitialized = YES;
