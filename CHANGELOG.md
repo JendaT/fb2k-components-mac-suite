@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Album Art Size slider**: Applies once on release instead of rebuilding the list at every step of a drag.
 - **Multiple panels**: Column edits reach the other panels instead of being overwritten by their next save; the header follows a group column width changed elsewhere.
 - **Mouse and keys**: Ctrl+click opens the context menu on tracks and the column menu on the header; forward delete and keypad Enter work; holding Return, Space or Q fires once.
+- **List shortcuts**: Cmd+Z, Cmd+Shift+Z and Cmd+F act on the list only while it has focus, so undo in another panel's text field no longer changes the playlist.
 
 ### [1.6.2] - 2026-11-05
 
