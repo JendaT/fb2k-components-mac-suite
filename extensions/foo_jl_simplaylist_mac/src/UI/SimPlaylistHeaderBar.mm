@@ -298,6 +298,13 @@ static const NSInteger kGroupColumn = -2;
 #pragma mark - Mouse Events
 
 - (void)mouseDown:(NSEvent *)event {
+    // Ctrl+click is the Mac's secondary click: the column menu, not a resize
+    // or a column drag.
+    if (event.modifierFlags & NSEventModifierFlagControl) {
+        [self rightMouseDown:event];
+        return;
+    }
+
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
 
     // Check for resize handle first

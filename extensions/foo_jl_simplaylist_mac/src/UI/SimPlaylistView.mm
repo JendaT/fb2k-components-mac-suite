@@ -1464,6 +1464,13 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 #pragma mark - Mouse Events
 
 - (void)mouseDown:(NSEvent *)event {
+    // Ctrl+click is the Mac's secondary click: same selection and menu as a
+    // right-click, and it must not start a selection change or a drag here.
+    if (event.modifierFlags & NSEventModifierFlagControl) {
+        [self rightMouseDown:event];
+        return;
+    }
+
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
     NSInteger row = [self rowAtPoint:location];
 
@@ -1842,6 +1849,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
         case ' ':  // Space - toggle play/pause (consistent with foobar2000 convention)
         {
+            if (event.isARepeat) break;  // Holding the key must not flip it back and forth
             runGuardedSDKAction("Play/pause", ^{
                 auto pc = playback_control::get();
                 if (pc->is_playing() || pc->is_paused()) {
@@ -1853,7 +1861,9 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
             break;
         }
 
-        case '\r':  // Enter - execute default action on focused track
+        case '\r':  // Return - execute default action on focused track
+        case NSEnterCharacter:  // Keypad Enter
+            if (event.isARepeat) break;  // Holding the key must not restart the track
             if (_selection.focusIndex >= 0 &&
                 [_delegate respondsToSelector:@selector(playlistView:didDoubleClickRow:)]) {
                 NSInteger row = [self rowForPlaylistIndex:_selection.focusIndex];
@@ -1865,6 +1875,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
         case NSDeleteCharacter:
         case NSBackspaceCharacter:
+        case NSDeleteFunctionKey:  // Forward delete
             if ([_delegate respondsToSelector:@selector(playlistViewDidRequestRemoveSelection:)]) {
                 [_delegate playlistViewDidRequestRemoveSelection:self];
             }
@@ -1874,8 +1885,9 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
             if (hasCmd && (key == 'a' || key == 'A')) {
                 [self selectAll];
             } else if (!hasCmd && (key == 'q' || key == 'Q')) {
-                // Q: queue all selected tracks
-                if (_selectedIndices.count > 0 &&
+                // Q: queue all selected tracks, once per press. A repeat stops
+                // here instead of going up the responder chain.
+                if (!event.isARepeat && _selectedIndices.count > 0 &&
                     [_delegate respondsToSelector:@selector(playlistView:didRequestQueueTracks:)]) {
                     [_delegate playlistView:self didRequestQueueTracks:[_selectedIndices copy]];
                 }

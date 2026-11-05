@@ -44,18 +44,19 @@ Efficiently handles playlists of any size with smooth scrolling performance.
 
 ### Keyboard Navigation
 
-Full keyboard support (hold Shift with the movement keys to extend the selection):
+Keyboard support (hold Shift with the movement keys to extend the selection). The context and column menus need the mouse or Ctrl+click:
 - **Arrow keys** - Move between tracks
 - **Page Up/Down** - Move the focus by a page
 - **Home/End** - Jump to the first/last track
-- **Enter** - Play the focused track
+- **Return/keypad Enter** - Play the focused track
 - **Space** - Toggle play/pause
-- **Delete/Backspace** - Remove the selected tracks
+- **Delete/Backspace/Forward Delete** - Remove the selected tracks
 - **Q** - Add the selected tracks to the playback queue
 - **Cmd+A** - Select all
 - **Cmd+Z / Cmd+Shift+Z** - Undo / redo playlist changes
 - **Cmd+F** - foobar2000's search
 - **Ctrl+scroll** - Resize the album art column
+- **Ctrl+click** - Same as a right-click: the context menu on a track, the column menu on the header
 
 ### Drag & Drop Reordering
 
@@ -63,7 +64,7 @@ Reorder tracks within the playlist using drag and drop.
 
 ### Context Menu
 
-Right-click for the standard foobar2000 context menu with all playback and metadata options, plus Remove, Sort, Reload Info and Focus Playing Now.
+Right-click or Ctrl+click for the standard foobar2000 context menu with all playback and metadata options, plus Remove, Sort, Reload Info and Focus Playing Now.
 
 ### Keep Playback in Its Playlist
 

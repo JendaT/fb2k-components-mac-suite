@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Replaced tracks**: The list refreshes when a playlist item is replaced in place.
 - **Album Art Size slider**: Applies once on release instead of rebuilding the list at every step of a drag.
 - **Multiple panels**: Column edits reach the other panels instead of being overwritten by their next save; the header follows a group column width changed elsewhere.
+- **Mouse and keys**: Ctrl+click opens the context menu on tracks and the column menu on the header; forward delete and keypad Enter work; holding Return, Space or Q fires once.
 
 ### [1.6.2] - 2026-11-05
 
