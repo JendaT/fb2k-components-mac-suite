@@ -315,6 +315,79 @@ int main(void) {
                    @[], "nil name is never known");
     }
 
+    // ------------------------------------------- resolving against catalogue
+    {
+        g_context = "resolve-takes-pattern-and-alignment";
+        ColumnDefinition *visible = col(@"MyCustom", @"%old%", 180);
+        visible.autoResize = YES;
+        visible.alignment = ColumnAlignmentLeft;
+        NSArray<ColumnDefinition *> *layout = @[col(@"Title", @"%title%", 250), visible];
+
+        ColumnDefinition *entry = col(@"MyCustom", @"%new%", 100);
+        entry.alignment = ColumnAlignmentRight;
+
+        NSArray<ColumnDefinition *> *resolved = [ColumnDefinition columns:layout
+                                                 resolvedAgainstCatalogue:@[entry]];
+        CHECK(resolved != nil, "changed column returns a result");
+        checkArray(namesOf(resolved), (@[@"Title", @"MyCustom"]), "order preserved");
+        CHECK([resolved[1].pattern isEqualToString:@"%new%"], "pattern taken from the entry");
+        CHECK_EQ(resolved[1].alignment, ColumnAlignmentRight, "alignment taken from the entry");
+        CHECK_FLOAT_EQ(resolved[1].width, 180, "width stays with the layout");
+        CHECK(resolved[1].autoResize, "autoResize stays with the layout");
+
+        // The original may still be the layout a live panel is drawing from.
+        CHECK(resolved[1] != visible, "resolved entry is a copy");
+        CHECK(resolved[0] == layout[0], "untouched entries are shared, not copied");
+        CHECK([visible.pattern isEqualToString:@"%old%"], "input pattern unchanged");
+        CHECK_EQ(visible.alignment, ColumnAlignmentLeft, "input alignment unchanged");
+    }
+
+    {
+        g_context = "resolve-alignment-only";
+        ColumnDefinition *entry = col(@"MyCustom", @"%same%", 100);
+        entry.alignment = ColumnAlignmentCenter;
+        NSArray<ColumnDefinition *> *resolved =
+            [ColumnDefinition columns:@[col(@"MyCustom", @"%same%", 100)]
+             resolvedAgainstCatalogue:@[entry]];
+        CHECK(resolved != nil, "an alignment difference alone counts as a change");
+        CHECK_EQ(resolved[0].alignment, ColumnAlignmentCenter, "alignment taken");
+    }
+
+    {
+        g_context = "resolve-no-op";
+        NSArray<ColumnDefinition *> *layout = @[col(@"MyCustom", @"%same%", 180)];
+        // nil means "nothing changed", so the caller doesn't rewrite the layout.
+        CHECK([ColumnDefinition columns:layout
+               resolvedAgainstCatalogue:@[col(@"Other", @"%other%", 100)]] == nil,
+              "no name match -> nil");
+        CHECK([ColumnDefinition columns:layout
+               resolvedAgainstCatalogue:@[col(@"MyCustom", @"%same%", 100)]] == nil,
+              "same pattern and alignment -> nil, whatever the entry's width");
+        CHECK([ColumnDefinition columns:layout resolvedAgainstCatalogue:@[]] == nil,
+              "empty catalogue -> nil");
+        CHECK([ColumnDefinition columns:@[] resolvedAgainstCatalogue:@[col(@"A", @"%a%", 1)]] == nil,
+              "empty layout -> nil");
+    }
+
+    {
+        g_context = "resolve-first-match-wins";
+        NSArray<ColumnDefinition *> *resolved =
+            [ColumnDefinition columns:@[col(@"Dup", @"%old%", 100), col(@"Dup", @"%second%", 120)]
+             resolvedAgainstCatalogue:@[col(@"Dup", @"%first%", 100), col(@"Dup", @"%second%", 100)]];
+        CHECK([resolved[0].pattern isEqualToString:@"%first%"], "first catalogue entry wins");
+        CHECK([resolved[1].pattern isEqualToString:@"%first%"], "for every column of that name");
+    }
+
+    {
+        g_context = "resolve-nil-names";
+        // Same hostile input as the filter: no crash, and nil never matches.
+        ColumnDefinition *nameless = [[ColumnDefinition alloc] init];
+        nameless.name = nilString();
+        NSArray<ColumnDefinition *> *catalogue = @[nameless, col(@"A", @"%a%", 1)];
+        CHECK([ColumnDefinition columns:@[nameless] resolvedAgainstCatalogue:catalogue] == nil,
+              "nil names are skipped on both sides");
+    }
+
     // -------------------------------------------------------------- renaming
     {
         g_context = "rename";

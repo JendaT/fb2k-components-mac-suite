@@ -80,6 +80,14 @@ typedef NS_ENUM(NSInteger, ColumnAlignment) {
                                       renamedFrom:(NSString *)oldName
                                                to:(NSString *)newName;
 
+// Give every column whose name is in the catalogue that entry's pattern and
+// alignment; width and autoResize stay with the column, since they belong to
+// the layout. The first catalogue entry of a name wins. Changed columns are
+// copies, so the input is not mutated. Returns nil when nothing changed, so the
+// caller can skip persisting.
++ (nullable NSArray<ColumnDefinition *> *)columns:(NSArray<ColumnDefinition *> *)columns
+                         resolvedAgainstCatalogue:(NSArray<ColumnDefinition *> *)catalogue;
+
 // Strip the legacy "$if(%isplaying%,>,)" pattern from Playing columns, now that
 // SimPlaylistView draws the indicator natively. Returns nil when no column
 // needed migrating.

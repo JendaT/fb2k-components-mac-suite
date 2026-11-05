@@ -60,6 +60,14 @@ static void persistColumnsJSON(const char *key, NSString *json, const char *what
                 [self columnsByMigratingLegacyPlayingPattern:repaired];
             if (migrated) repaired = migrated;
 
+            // The custom-column editor writes only the catalogue, while the
+            // layout holds its own copy of pattern and alignment. Resolving here
+            // applies an edit at once (the editor's notification reloads through
+            // this method) and heals columns that diverged before this existed.
+            NSArray<ColumnDefinition *> *resolved =
+                [self columns:repaired resolvedAgainstCatalogue:[self catalogueNotNamedLikeBuiltIns]];
+            if (resolved) repaired = resolved;
+
             if (orphansRemoved > 0) {
                 FB2K_console_formatter() << "[SimPlaylist] Removed "
                     << orphansRemoved << " orphaned custom column(s)";
@@ -67,7 +75,9 @@ static void persistColumnsJSON(const char *key, NSString *json, const char *what
             if (migrated) {
                 FB2K_console_formatter() << "[SimPlaylist] Migrated Playing column: removed legacy > pattern";
             }
-            if (outNeedsPersist) *outNeedsPersist = (orphansRemoved > 0 || migrated != nil);
+            if (outNeedsPersist) {
+                *outNeedsPersist = (orphansRemoved > 0 || migrated != nil || resolved != nil);
+            }
 
             return repaired;
         }
@@ -219,6 +229,33 @@ static void persistColumnsJSON(const char *key, NSString *json, const char *what
         [columns removeObjectAtIndex:index];
         [self saveCustomColumns:columns];
     }
+}
+
+// Custom-column entries the layout may resolve against. A column named like a
+// built-in template or SDK column stays as it is in the layout: the name alone
+// can't say which of the two it was added from. Empty when the SDK enumeration
+// is incomplete, because a provider's column past the throw would look custom,
+// and the resolved pattern would be saved over it.
++ (NSArray<ColumnDefinition *> *)catalogueNotNamedLikeBuiltIns {
+    BOOL sdkComplete = YES;
+    NSArray<ColumnDefinition *> *sdkColumns = [self columnsFromSDKProvidersComplete:&sdkComplete];
+    if (!sdkComplete) return @[];
+
+    NSMutableSet<NSString *> *builtInNames = [NSMutableSet set];
+    for (ColumnDefinition *col in [self availableColumnTemplates]) {
+        [builtInNames addObject:col.name];
+    }
+    for (ColumnDefinition *col in sdkColumns) {
+        [builtInNames addObject:col.name];
+    }
+
+    NSMutableArray<ColumnDefinition *> *catalogue = [NSMutableArray array];
+    for (ColumnDefinition *col in [self customColumns]) {
+        if (![builtInNames containsObject:col.name]) {
+            [catalogue addObject:col];
+        }
+    }
+    return catalogue;
 }
 
 #pragma mark - Layout repair

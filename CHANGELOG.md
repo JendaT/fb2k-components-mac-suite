@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Fixed
 - **Custom column named "Track no"**: Survives a restart instead of being dropped on load.
+- **Custom columns**: Visible columns follow pattern and alignment edits at once and after a restart.
 
 ### [1.6.2] - 2026-11-05
 

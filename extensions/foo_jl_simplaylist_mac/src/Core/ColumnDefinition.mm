@@ -212,6 +212,33 @@
     return changed ? updated : nil;
 }
 
++ (nullable NSArray<ColumnDefinition *> *)columns:(NSArray<ColumnDefinition *> *)columns
+                         resolvedAgainstCatalogue:(NSArray<ColumnDefinition *> *)catalogue {
+    NSMutableDictionary<NSString *, ColumnDefinition *> *entriesByName =
+        [NSMutableDictionary dictionaryWithCapacity:catalogue.count];
+    for (ColumnDefinition *entry in catalogue) {
+        if (entry.name && !entriesByName[entry.name]) {
+            entriesByName[entry.name] = entry;
+        }
+    }
+
+    BOOL changed = NO;
+    NSMutableArray<ColumnDefinition *> *updated = [NSMutableArray arrayWithCapacity:columns.count];
+    for (ColumnDefinition *col in columns) {
+        ColumnDefinition *entry = col.name ? entriesByName[col.name] : nil;
+        if (entry && (![col.pattern isEqualToString:entry.pattern] || col.alignment != entry.alignment)) {
+            ColumnDefinition *resolved = [col copy];
+            resolved.pattern = entry.pattern;
+            resolved.alignment = entry.alignment;
+            [updated addObject:resolved];
+            changed = YES;
+        } else {
+            [updated addObject:col];
+        }
+    }
+    return changed ? updated : nil;
+}
+
 + (nullable NSArray<ColumnDefinition *> *)columnsByMigratingLegacyPlayingPattern:
     (NSArray<ColumnDefinition *> *)columns {
     static NSString *const kLegacyPlayingPattern = @"$if(%isplaying%,>,)";

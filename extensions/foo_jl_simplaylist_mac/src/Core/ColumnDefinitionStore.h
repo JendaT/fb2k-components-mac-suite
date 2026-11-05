@@ -31,8 +31,9 @@ NS_ASSUME_NONNULL_BEGIN
 // Visible column layout, from persisted config with a fallback chain: stored
 // JSON, then the compiled-in default JSON, then a hardcoded five-column set.
 //
-// Also applies two silent repairs to the stored layout — orphan removal and the
-// legacy Playing-pattern migration — but does NOT write them back. On return
+// Also applies three silent repairs to the stored layout — orphan removal, the
+// legacy Playing-pattern migration and resolving custom columns against their
+// catalogue entries — but does NOT write them back. On return
 // *outNeedsPersist says whether a repair changed anything, leaving the decision
 // to save with the owner of the live layout.
 //
