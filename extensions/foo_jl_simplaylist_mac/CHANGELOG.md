@@ -2,7 +2,7 @@
 
 All notable changes to SimPlaylist will be documented in this file.
 
-## [Unreleased]
+## [1.6.2] - 2026-11-05
 
 ### Changed
 - **TIDAL browser drops**: Tracks keep the order they were dragged in (albums in browser order, a TIDAL playlist in playlist order) instead of being re-sorted by album artist and album; Finder drops sort as before.
