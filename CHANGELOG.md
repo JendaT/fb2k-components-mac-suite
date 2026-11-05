@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## SimPlaylist
 
+### [Unreleased]
+
+#### Fixed
+- **Custom column named "Track no"**: Survives a restart instead of being dropped on load.
+
 ### [1.6.2] - 2026-11-05
 
 #### Changed

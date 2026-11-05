@@ -182,16 +182,30 @@ int main(void) {
     }
 
     {
-        g_context = "fromJSON-track-no-migration";
-        // "Track no" was replaced by "#" in v1.1.7; a stored layout containing
-        // both must not end up with a duplicate column.
+        g_context = "fromJSON-keeps-track-no";
+        // The decoder also reads the custom-column catalogue, so a user's column
+        // named "Track no" has to survive it. The legacy built-in of that name
+        // (replaced by "#" in v1.1.7) goes through orphan removal instead: no
+        // template carries the name, so only a catalogue entry can keep it.
         NSString *json = @"{\"columns\":["
                           "{\"name\":\"Track no\",\"pattern\":\"%tracknumber%\"},"
                           "{\"name\":\"#\",\"pattern\":\"%tracknumber%\"},"
                           "{\"name\":\"Title\",\"pattern\":\"%title%\"}"
                           "]}";
-        checkArray(namesOf([ColumnDefinition columnsFromJSON:json]),
-                   (@[@"#", @"Title"]), "legacy Track no dropped");
+        NSArray<ColumnDefinition *> *decoded = [ColumnDefinition columnsFromJSON:json];
+        checkArray(namesOf(decoded), (@[@"Track no", @"#", @"Title"]),
+                   "decoder keeps Track no");
+
+        NSArray<NSString *> *templateNames = namesOf([ColumnDefinition availableColumnTemplates]);
+        CHECK(![templateNames containsObject:@"Track no"], "no template named Track no");
+
+        NSMutableSet<NSString *> *known = [NSMutableSet setWithArray:templateNames];
+        checkArray(namesOf([ColumnDefinition columns:decoded filteredToKnownNames:known]),
+                   (@[@"#", @"Title"]), "legacy visible entry dropped by the orphan filter");
+
+        [known addObject:@"Track no"];
+        checkArray(namesOf([ColumnDefinition columns:decoded filteredToKnownNames:known]),
+                   (@[@"Track no", @"#", @"Title"]), "kept when the catalogue defines it");
     }
 
     // ----------------------------------------------------------- JSON: write

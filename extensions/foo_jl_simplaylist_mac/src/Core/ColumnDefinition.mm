@@ -282,11 +282,6 @@
         if (autoResizeNum && ![autoResizeNum isKindOfClass:[NSNumber class]]) autoResizeNum = nil;
         if (clickableNum && ![clickableNum isKindOfClass:[NSNumber class]]) clickableNum = nil;
 
-        // Migration: "Track no" removed - use "#" instead (v1.1.7+)
-        if ([name isEqualToString:@"Track no"]) {
-            continue;  // Skip - duplicate of "#"
-        }
-
         ColumnDefinition *col = [[ColumnDefinition alloc] init];
         col.name = name;
         col.pattern = pattern;
