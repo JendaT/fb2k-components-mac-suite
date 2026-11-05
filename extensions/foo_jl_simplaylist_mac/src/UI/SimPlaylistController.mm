@@ -836,8 +836,9 @@ struct ReloadOperation {
     // reorder callbacks are already queued on the main queue. Skipping the
     // capture there left the anchor from the last rebuild BEFORE the user
     // scrolled away, and the synchronous detection path's inline restore then
-    // jumped the view back to it (every same-playlist refresh takes that path).
-    // The viewport at the drop is exactly the position to keep.
+    // jumped the view back to it (the playlist over 500 groups has no group
+    // cache, so every drop took that path). The viewport at the drop is
+    // exactly the position to keep.
     const BOOL dragSwitch = isSwitchingPlaylist && _playlistView.isDragging;
     if (!isFirstLoad && !dragSwitch) {
         // Only save when the viewport reflects the user's position (a restore
@@ -933,12 +934,8 @@ struct ReloadOperation {
                                _pendingCenterPlaylist == (NSInteger)activePlaylist);
 
     if (useGrouping) {
-        // Try loading cached group data first for instant rendering, on switch-in
-        // and cold start only. Sorts, reorders and tag edits keep the item count, so
-        // on a same-playlist refresh the entry would pass its checks and show the
-        // pre-change layout until background validation landed.
-        BOOL cacheHit = isSwitchingPlaylist &&
-            [self loadGroupCacheForPlaylist:activePlaylist itemCount:itemCount preset:activePreset];
+        // Try loading cached group data first for instant rendering
+        BOOL cacheHit = [self loadGroupCacheForPlaylist:activePlaylist itemCount:itemCount preset:activePreset];
 
         if (cacheHit) {
             // Cache loaded valid data - view is immediately usable
@@ -948,7 +945,7 @@ struct ReloadOperation {
             _scrollRestorePlaylistIndex = activePlaylist;
             [self detectGroupsForPlaylistBackground:activePlaylist itemCount:itemCount preset:activePreset];
         } else {
-            // Cache miss or same-playlist refresh - fall back to existing detection paths
+            // Cache miss - fall back to existing detection paths
             BOOL hasSavedPosition = (_scrollAnchorIndices[@(activePlaylist)] != nil);
 
             if (hasSavedPosition) {
