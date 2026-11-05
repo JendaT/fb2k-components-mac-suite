@@ -443,7 +443,12 @@ static void applyFinderOpenOverride(t_size playlist, int64_t behavior, metadb_ha
             FB2K_console_formatter() << "[SimPlaylist] Finder-open override (append): playlist is locked for add, leaving replacement as-is";
             return;
         }
-        pm->playlist_undo_restore(playlist);
+        // The replacement is still in place if this fails (for example a locked
+        // playlist), so appending would leave the tracks in it twice.
+        if (!pm->playlist_undo_restore(playlist)) {
+            FB2K_console_formatter() << "[SimPlaylist] Finder-open override (append): undo failed, leaving replacement as-is";
+            return;
+        }
         // After undo, append captured items at the end
         t_size endPos = pm->playlist_get_item_count(playlist);
         pfc::bit_array_false selectNone;
@@ -473,7 +478,12 @@ static void applyFinderOpenOverride(t_size playlist, int64_t behavior, metadb_ha
 
         // Restore active playlist's previous content if possible
         if (undoAvailable) {
-            pm->playlist_undo_restore(playlist);
+            // As above: on failure the replacement stays, so adding to the target
+            // would leave the tracks in both playlists.
+            if (!pm->playlist_undo_restore(playlist)) {
+                FB2K_console_formatter() << "[SimPlaylist] Finder-open override (send to playlist): undo failed, leaving replacement as-is";
+                return;
+            }
         } else {
             // No undo: clear the active playlist (user's previous content is lost).
             FB2K_console_formatter() << "[SimPlaylist] Finder-open override (send to playlist): no undo available, clearing active playlist";

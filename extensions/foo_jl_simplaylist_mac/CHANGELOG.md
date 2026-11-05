@@ -18,6 +18,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Focus Playing Now**: Centers the playing track when switching to a large or not yet opened playlist, instead of jumping back to the old position or drifting once albums load; scrolling during a first load keeps your place.
 - **Sorting and tag edits**: The list shows the new grouping at once instead of the old layout until detection catches up.
 - **Finder-open override**: Runs once per open however many panels exist, including none, so it no longer unwinds extra undo steps, adds duplicates or clears the active playlist.
+- **Finder-open override on a locked playlist**: A failed undo leaves the replacement as it is instead of adding the tracks a second time.
 
 ## [1.6.2] - 2026-11-05
 
