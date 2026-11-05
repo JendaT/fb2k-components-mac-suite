@@ -55,49 +55,53 @@ class SimPlaylistImportNotify : public process_locations_notify {
 public:
     t_size m_playlistIndex;
     t_size m_insertAt;
+    bool m_keepOrder;  // the source chose the order; do not re-sort
     pfc::string_list_impl m_paths;  // Keeps paths alive during async operation
 
-    SimPlaylistImportNotify(t_size playlistIndex, t_size insertAt)
-        : m_playlistIndex(playlistIndex), m_insertAt(insertAt) {}
+    SimPlaylistImportNotify(t_size playlistIndex, t_size insertAt, bool keepOrder = false)
+        : m_playlistIndex(playlistIndex), m_insertAt(insertAt), m_keepOrder(keepOrder) {}
 
     void on_completion(metadb_handle_list_cref items) override {
         if (items.get_count() > 0) {
             auto pm = playlist_manager::get();
             if (m_playlistIndex < pm->get_playlist_count()) {
-                // Ordering lives in the pure simplaylist::planImportOrder so the
-                // compilation rule (see ImportSorter.h) is unit-tested; here we
-                // only format the titleformat fields it needs.
                 metadb_handle_list itemsCopy(items);
                 t_size count = itemsCopy.get_count();
-
-                auto albumArtistScript = simplaylist::TitleFormatHelper::compileWithCache("%album artist%");
-                auto albumScript       = simplaylist::TitleFormatHelper::compileWithCache("%album%");
-                auto discNumScript     = simplaylist::TitleFormatHelper::compileWithCache("%discnumber%");
-                auto trackNumScript    = simplaylist::TitleFormatHelper::compileWithCache("%tracknumber%");
-                auto pathScript        = simplaylist::TitleFormatHelper::compileWithCache("%path_sort%");
-
-                std::vector<simplaylist::ImportSortKey> keys;
-                keys.reserve(count);
-                for (t_size i = 0; i < count; i++) {
-                    auto h = itemsCopy.get_item(i);
-                    simplaylist::ImportSortKey k;
-                    k.albumArtist = simplaylist::TitleFormatHelper::format(h, albumArtistScript);
-                    k.album       = simplaylist::TitleFormatHelper::format(h, albumScript);
-                    k.path        = simplaylist::TitleFormatHelper::format(h, pathScript);
-                    std::string discStr  = simplaylist::TitleFormatHelper::format(h, discNumScript);
-                    std::string trackStr = simplaylist::TitleFormatHelper::format(h, trackNumScript);
-                    // atoi yields 0 for the "?" titleformat emits when a field is absent
-                    k.disc  = discStr.empty()  ? 0 : std::atoi(discStr.c_str());
-                    k.track = trackStr.empty() ? 0 : std::atoi(trackStr.c_str());
-                    keys.push_back(std::move(k));
-                }
-
-                std::vector<size_t> order = simplaylist::planImportOrder(keys);
-
                 metadb_handle_list sortedItems;
-                sortedItems.prealloc(count);
-                for (t_size i : order) {
-                    sortedItems.add_item(itemsCopy.get_item(i));
+                if (m_keepOrder) {
+                    sortedItems = itemsCopy;
+                } else {
+                    // Ordering lives in the pure simplaylist::planImportOrder so the
+                    // compilation rule (see ImportSorter.h) is unit-tested; here we
+                    // only format the titleformat fields it needs.
+                    auto albumArtistScript = simplaylist::TitleFormatHelper::compileWithCache("%album artist%");
+                    auto albumScript       = simplaylist::TitleFormatHelper::compileWithCache("%album%");
+                    auto discNumScript     = simplaylist::TitleFormatHelper::compileWithCache("%discnumber%");
+                    auto trackNumScript    = simplaylist::TitleFormatHelper::compileWithCache("%tracknumber%");
+                    auto pathScript        = simplaylist::TitleFormatHelper::compileWithCache("%path_sort%");
+
+                    std::vector<simplaylist::ImportSortKey> keys;
+                    keys.reserve(count);
+                    for (t_size i = 0; i < count; i++) {
+                        auto h = itemsCopy.get_item(i);
+                        simplaylist::ImportSortKey k;
+                        k.albumArtist = simplaylist::TitleFormatHelper::format(h, albumArtistScript);
+                        k.album       = simplaylist::TitleFormatHelper::format(h, albumScript);
+                        k.path        = simplaylist::TitleFormatHelper::format(h, pathScript);
+                        std::string discStr  = simplaylist::TitleFormatHelper::format(h, discNumScript);
+                        std::string trackStr = simplaylist::TitleFormatHelper::format(h, trackNumScript);
+                        // atoi yields 0 for the "?" titleformat emits when a field is absent
+                        k.disc  = discStr.empty()  ? 0 : std::atoi(discStr.c_str());
+                        k.track = trackStr.empty() ? 0 : std::atoi(trackStr.c_str());
+                        keys.push_back(std::move(k));
+                    }
+
+                    std::vector<size_t> order = simplaylist::planImportOrder(keys);
+
+                    sortedItems.prealloc(count);
+                    for (t_size i : order) {
+                        sortedItems.add_item(itemsCopy.get_item(i));
+                    }
                 }
 
                 pm->playlist_undo_backup(m_playlistIndex);
@@ -132,7 +136,11 @@ public:
     }
 };
 
-static void importFilesToPlaylistAsync(t_size playlistIndex, t_size insertAt, NSArray<NSURL*>* urls) {
+// keepOrder: the URLs arrive in an order the source chose (a TIDAL browser
+// drag: albums in list order, a playlist in playlist order) and are inserted
+// as given instead of sorted.
+static void importFilesToPlaylistAsync(t_size playlistIndex, t_size insertAt, NSArray<NSURL*>* urls,
+                                       bool keepOrder = false) {
     if (urls.count == 0) return;
 
     auto pm = playlist_manager::get();
@@ -140,11 +148,11 @@ static void importFilesToPlaylistAsync(t_size playlistIndex, t_size insertAt, NS
 
     // Sort URLs by filename (last path component) for proper track ordering
     // Files are typically named with track numbers (e.g., "01 - Song.mp3")
-    NSArray<NSURL*>* sortedURLs = [urls sortedArrayUsingComparator:^NSComparisonResult(NSURL* a, NSURL* b) {
+    NSArray<NSURL*>* sortedURLs = keepOrder ? urls : [urls sortedArrayUsingComparator:^NSComparisonResult(NSURL* a, NSURL* b) {
         return [a.lastPathComponent localizedStandardCompare:b.lastPathComponent];
     }];
 
-    auto notify = fb2k::service_new<SimPlaylistImportNotify>(playlistIndex, insertAt);
+    auto notify = fb2k::service_new<SimPlaylistImportNotify>(playlistIndex, insertAt, keepOrder);
 
     for (NSURL* url in sortedURLs) {
         // Scheme-less absolute path: a file, and absoluteString would stay percent-encoded.
@@ -3597,6 +3605,15 @@ static NSInteger insertionIndexForDropRow(SimPlaylistView *view, NSInteger row) 
 }
 
 - (void)playlistView:(SimPlaylistView *)view didReceiveDroppedURLs:(NSArray<NSURL *> *)urls atRow:(NSInteger)row {
+    [self importDroppedURLs:urls fromView:view atRow:row keepOrder:NO];
+}
+
+- (void)playlistView:(SimPlaylistView *)view didReceiveOrderedURLs:(NSArray<NSURL *> *)urls atRow:(NSInteger)row {
+    [self importDroppedURLs:urls fromView:view atRow:row keepOrder:YES];
+}
+
+- (void)importDroppedURLs:(NSArray<NSURL *> *)urls fromView:(SimPlaylistView *)view
+                    atRow:(NSInteger)row keepOrder:(BOOL)keepOrder {
     if (_currentPlaylistIndex < 0) return;
     if (urls.count == 0) return;
     // Previously unguarded: a -1 _currentPlaylistIndex cast straight to t_size
@@ -3619,7 +3636,7 @@ static NSInteger insertionIndexForDropRow(SimPlaylistView *view, NSInteger row) 
     t_size insertAt = (dropIdx >= 0) ? (t_size)dropIdx : SIZE_MAX;  // SIZE_MAX: append at end
 
     // Use async import to avoid crash from synchronous process_location
-    importFilesToPlaylistAsync(activePlaylist, insertAt, urls);
+    importFilesToPlaylistAsync(activePlaylist, insertAt, urls, keepOrder);
 }
 
 - (void)playlistView:(SimPlaylistView *)view didReceiveDroppedLocations:(NSArray<NSString *> *)paths subsongs:(NSArray<NSNumber *> *)subsongs atRow:(NSInteger)row {

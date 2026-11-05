@@ -2207,7 +2207,13 @@ static NSDictionary *validatedDragData(id unarchived) {
                         }
                     }
 
-                    if (urls.count > 0 && [_delegate respondsToSelector:@selector(playlistView:didReceiveDroppedURLs:atRow:)]) {
+                    // The browser already ordered these (albums in list order,
+                    // a playlist in playlist order); a Finder-style sort by
+                    // album artist and album would undo it.
+                    if (urls.count > 0 && [_delegate respondsToSelector:@selector(playlistView:didReceiveOrderedURLs:atRow:)]) {
+                        [_delegate playlistView:self didReceiveOrderedURLs:urls atRow:_dropTargetRow];
+                        handled = YES;
+                    } else if (urls.count > 0 && [_delegate respondsToSelector:@selector(playlistView:didReceiveDroppedURLs:atRow:)]) {
                         [_delegate playlistView:self didReceiveDroppedURLs:urls atRow:_dropTargetRow];
                         handled = YES;
                     }

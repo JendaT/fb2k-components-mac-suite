@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## SimPlaylist
 
+### [Unreleased]
+
+#### Changed
+- **TIDAL browser drops**: Keep the dragged order instead of being re-sorted by album artist and album.
+
 ### [1.6.1] - 2026-11-04
 
 Albums stay in date order while browsing ReFacets; Inline header spacing fixed.
