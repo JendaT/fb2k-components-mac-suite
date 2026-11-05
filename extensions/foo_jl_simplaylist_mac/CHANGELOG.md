@@ -14,6 +14,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Mouse and keys**: Ctrl+click opens the context menu on tracks and the column menu on the header; forward delete and keypad Enter work; holding Return, Space or Q fires once.
 - **List shortcuts**: Cmd+Z, Cmd+Shift+Z and Cmd+F act on the list only while it has focus, so undo in another panel's text field no longer changes the playlist.
 - **Focused track**: Clicks and arrow keys in the list now set foobar2000's focused track, so the focus ring no longer jumps back on a tag update and Enter plays the track you clicked.
+- **Hide subgroups if only one in album**: Albums keep their disc headers once a large playlist finishes loading; switching to a playlist no longer redoes its layout every time.
 
 ## [1.6.2] - 2026-11-05
 

@@ -239,6 +239,12 @@ struct ReloadOperation {
     // another's in-flight detection. Heap-allocated so background blocks can
     // observe it by value without keeping the controller alive.
     std::shared_ptr<std::atomic<NSInteger>> _groupDetectionGeneration;
+    // The subgroup arrays as detection produced them. The view holds the
+    // hideSingle-filtered projection, which can't be merged, compared or cached
+    // as if it were detection output. Written with the view's arrays in
+    // applyGroupData and clearGroupData; never nil.
+    NSArray<NSNumber *> *_rawSubgroupStarts;
+    NSArray<NSString *> *_rawSubgroupHeaders;
 }
 @property (nonatomic, strong) SimPlaylistView *playlistView;
 @property (nonatomic, strong) SimPlaylistHeaderBar *headerBar;
@@ -295,6 +301,8 @@ struct ReloadOperation {
         _pendingCenterIndex = -1;
         _pendingCenterPlaylist = -1;
         _groupDetectionGeneration = std::make_shared<std::atomic<NSInteger>>(0);
+        _rawSubgroupStarts = @[];
+        _rawSubgroupHeaders = @[];
     }
     return self;
 }
@@ -1185,8 +1193,10 @@ struct ReloadOperation {
     _playlistView.groupHeaders = @[];
     _playlistView.groupArtKeys = @[];
     _playlistView.groupPaddingRows = @[];
-    _playlistView.subgroupStarts = @[];
-    _playlistView.subgroupHeaders = @[];
+    _rawSubgroupStarts = @[];
+    _rawSubgroupHeaders = @[];
+    _playlistView.subgroupStarts = _rawSubgroupStarts;
+    _playlistView.subgroupHeaders = _rawSubgroupHeaders;
     _playlistView.subgroupCountPerGroup = @[];
     [_playlistView rebuildPaddingCache];
     [_playlistView rebuildSubgroupRowCache];
@@ -1212,8 +1222,10 @@ struct ReloadOperation {
     _playlistView.groupStarts = groupStarts;
     _playlistView.groupHeaders = groupHeaders;
     _playlistView.groupArtKeys = groupArtKeys;
-    _playlistView.subgroupStarts = subgroupStarts ?: @[];
-    _playlistView.subgroupHeaders = subgroupHeaders ?: @[];
+    _rawSubgroupStarts = [subgroupStarts copy] ?: @[];
+    _rawSubgroupHeaders = [subgroupHeaders copy] ?: @[];
+    _playlistView.subgroupStarts = _rawSubgroupStarts;
+    _playlistView.subgroupHeaders = _rawSubgroupHeaders;
     [self updateSubgroupCountPerGroup];
     [self filterSingleSubgroupsIfNeeded];
 
@@ -1342,11 +1354,12 @@ struct ReloadOperation {
     if (detectUpTo < itemCount) {
         auto handlesPtr = std::make_shared<metadb_handle_list>(std::move(handles));
         NSString *headerPattern = preset.headerPattern;
-        NSString *lastHeader = (groupHeaders.count > 0) ? [groupHeaders lastObject] : @"";
         // IMPORTANT: Use the actual subgroup state from detector, not subgroupHeaders.lastObject
         // because if showFirstSubgroup=OFF, the first subgroup wasn't added to the list.
-        // Kept as std::string: the NSString round-trip yielded nil for invalid
-        // UTF-8, which silently reset the continuation state at the seam.
+        // Both kept as std::string: the NSString round-trip yielded nil for invalid
+        // UTF-8, which silently reset the continuation state at the seam. The header
+        // array holds @"" for such a header, so it can't seed the continuation either.
+        std::string seamHeader(currentHeader);
         std::string lastSubgroup(subgroupDetector.getCurrentSubgroup());
 
         __weak typeof(self) weakSelf = self;
@@ -1360,7 +1373,7 @@ struct ReloadOperation {
             NSMutableArray<NSNumber *> *moreSubgroupStarts = [NSMutableArray array];
             NSMutableArray<NSString *> *moreSubgroupHeaders = [NSMutableArray array];
 
-            std::string bgCurrentHeader([lastHeader UTF8String]);
+            std::string bgCurrentHeader(seamHeader);
             pfc::string8 bgFormattedHeader;
             pfc::string8 bgFormattedSubgroup;
 
@@ -1425,9 +1438,11 @@ struct ReloadOperation {
                 [allHeaders addObjectsFromArray:moreGroupHeaders];
                 [allArtKeys addObjectsFromArray:moreGroupArtKeys];
 
-                // Merge subgroups
-                NSMutableArray *allSubgroupStarts = [strongSelf.playlistView.subgroupStarts mutableCopy];
-                NSMutableArray *allSubgroupHeaders = [strongSelf.playlistView.subgroupHeaders mutableCopy];
+                // Merge subgroups. Raw on both sides: the view's arrays had the
+                // prefix filtered, so a group straddling the seam would lose the
+                // headers it had before the seam, and then the rest on refiltering.
+                NSMutableArray *allSubgroupStarts = [strongSelf->_rawSubgroupStarts mutableCopy];
+                NSMutableArray *allSubgroupHeaders = [strongSelf->_rawSubgroupHeaders mutableCopy];
                 [allSubgroupStarts addObjectsFromArray:moreSubgroupStarts];
                 [allSubgroupHeaders addObjectsFromArray:moreSubgroupHeaders];
 
@@ -1606,6 +1621,10 @@ struct ReloadOperation {
 // validation re-applied — the exact path whose comments describe historic
 // scroll-anchor corruption. Extending the string invalidates every existing
 // cache entry once, which is the intended effect.
+//
+// New entries hold raw subgroup arrays, which hideSingleSubgroup no longer
+// shapes. The flag stays in the key because older entries hold filtered arrays,
+// and accepting one of those with the flag off would show too few headers.
 static NSString *presetHashForPreset(GroupPreset *preset) {
     NSString *sub = [preset subgroupPattern] ?: @"";
     bool showFirst = simplaylist_config::getConfigBool(
@@ -1699,8 +1718,8 @@ static std::string scrollAnchorKeyForName(const char *playlistName) {
     // Capture snapshot on main thread
     NSArray<NSNumber *> *groupStarts = [_playlistView.groupStarts copy];
     NSArray<NSString *> *groupHeaders = [_playlistView.groupHeaders copy];
-    NSArray<NSNumber *> *subgroupStarts = [_playlistView.subgroupStarts copy];
-    NSArray<NSString *> *subgroupHeaders = [_playlistView.subgroupHeaders copy];
+    NSArray<NSNumber *> *subgroupStarts = _rawSubgroupStarts;
+    NSArray<NSString *> *subgroupHeaders = _rawSubgroupHeaders;
     NSInteger itemCount = _playlistView.itemCount;
 
     // Legacy cache fields, kept for older builds reading this entry. The
@@ -1968,8 +1987,13 @@ static BOOL validCachedStringArray(NSArray *arr) {
             // corrupt the saved scroll anchor on the way out.
             BOOL groupsChanged = ![groupStarts isEqualToArray:strongSelf.playlistView.groupStarts] ||
                                  ![groupHeaders isEqualToArray:strongSelf.playlistView.groupHeaders];
-            BOOL subgroupsChanged = ![subgroupStarts isEqualToArray:strongSelf.playlistView.subgroupStarts] ||
-                                    ![subgroupHeaders isEqualToArray:strongSelf.playlistView.subgroupHeaders];
+            // Raw against raw: with hideSingle on, the view's filtered arrays differ
+            // from detection output on any playlist with a single-subgroup group,
+            // which forced a reapply and a cache rewrite on every switch-in. An
+            // entry written filtered by an older build mismatches once and is
+            // rewritten raw below.
+            BOOL subgroupsChanged = ![subgroupStarts isEqualToArray:strongSelf->_rawSubgroupStarts] ||
+                                    ![subgroupHeaders isEqualToArray:strongSelf->_rawSubgroupHeaders];
 
             BOOL dataChanged = (groupsChanged || subgroupsChanged);
             strongSelf->_currentPlaylistInitialized = YES;
