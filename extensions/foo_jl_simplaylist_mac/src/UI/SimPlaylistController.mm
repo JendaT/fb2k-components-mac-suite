@@ -2053,6 +2053,8 @@ static BOOL validCachedStringArray(NSArray *arr) {
 #pragma mark - Playlist Event Handlers
 
 - (void)handlePlaylistSwitched {
+    // A pushed index means nothing in another playlist.
+    g_lastPushedFocus = simplaylist::kNoPushedFocus;
     [self rebuildFromPlaylist];
     [self refreshSelectionTracking];
 }
@@ -3002,6 +3004,10 @@ static const NSInteger kSortSelectionOnlyFlag = 1 << 16;
     // indices are dropped above, so derive all counts from what actually goes
     // into the mask (itemCount - selectedIndices.count could wrap otherwise).
     if (removedCount == 0) return;
+
+    // The focus set below can equal the last pushed index, and it has to read as
+    // external so the list scrolls to it.
+    g_lastPushedFocus = simplaylist::kNoPushedFocus;
 
     // Calculate new focus position BEFORE removal
     // Focus should move to the next item after the last selected, or previous if at end
