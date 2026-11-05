@@ -976,6 +976,11 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     NSInteger size = _albumArtSizeSlider.integerValue;
     _albumArtSizeLabel.stringValue = [NSString stringWithFormat:@"%ld px", (long)size];
 
+    // The slider is continuous so the label can follow it, but saving posts a
+    // settings change that rebuilds every panel. Do that once, on mouse-up.
+    NSEventType type = NSApp.currentEvent.type;
+    if (type == NSEventTypeLeftMouseDown || type == NSEventTypeLeftMouseDragged) return;
+
     // Save album art size setting
     simplaylist_config::setConfigInt(simplaylist_config::kAlbumArtSize, size);
 
