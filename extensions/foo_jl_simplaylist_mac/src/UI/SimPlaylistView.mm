@@ -9,6 +9,7 @@
 #import "../Core/AlbumArtCache.h"
 #import "../Core/ColumnDefinition.h"
 #import "../Core/ConfigHelper.h"
+#include "../Core/DragPayload.h"
 #include "../Core/GroupPadding.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "../Core/PlaylistLayoutModel.h"
@@ -2190,33 +2191,31 @@ static NSDictionary *validatedDragData(id unarchived) {
         BOOL handled = NO;
         NSData *data = [pb dataForType:TidalBrowserPasteboardType];
         if (data) {
-            NSDictionary *dragData = [NSKeyedUnarchiver unarchivedObjectOfClasses:
-                                      [NSSet setWithObjects:[NSDictionary class], [NSArray class], [NSString class], nil]
-                                                                         fromData:data
-                                                                            error:nil];
-            if (dragData) {
-                NSArray<NSString *> *urlStrings = dragData[@"urls"];
-                if (urlStrings.count > 0) {
-                    FB2K_console_formatter() << "[SimPlaylist] Tidal browser drop: " << urlStrings.count << " tracks";
+            id unarchived = [NSKeyedUnarchiver unarchivedObjectOfClasses:
+                             [NSSet setWithObjects:[NSDictionary class], [NSArray class], [NSString class], nil]
+                                                                fromData:data
+                                                                   error:nil];
+            NSArray<NSString *> *urlStrings = simplaylist::validatedTidalDragURLs(unarchived);
+            if (urlStrings.count > 0) {
+                FB2K_console_formatter() << "[SimPlaylist] Tidal browser drop: " << urlStrings.count << " tracks";
 
-                    NSMutableArray<NSURL *> *urls = [NSMutableArray array];
-                    for (NSString *urlStr in urlStrings) {
-                        NSURL *url = [NSURL URLWithString:urlStr];
-                        if (url) {
-                            [urls addObject:url];
-                        }
+                NSMutableArray<NSURL *> *urls = [NSMutableArray array];
+                for (NSString *urlStr in urlStrings) {
+                    NSURL *url = [NSURL URLWithString:urlStr];
+                    if (url) {
+                        [urls addObject:url];
                     }
+                }
 
-                    // The browser already ordered these (albums in list order,
-                    // a playlist in playlist order); a Finder-style sort by
-                    // album artist and album would undo it.
-                    if (urls.count > 0 && [_delegate respondsToSelector:@selector(playlistView:didReceiveOrderedURLs:atRow:)]) {
-                        [_delegate playlistView:self didReceiveOrderedURLs:urls atRow:_dropTargetRow];
-                        handled = YES;
-                    } else if (urls.count > 0 && [_delegate respondsToSelector:@selector(playlistView:didReceiveDroppedURLs:atRow:)]) {
-                        [_delegate playlistView:self didReceiveDroppedURLs:urls atRow:_dropTargetRow];
-                        handled = YES;
-                    }
+                // The browser already ordered these (albums in list order,
+                // a playlist in playlist order); a Finder-style sort by
+                // album artist and album would undo it.
+                if (urls.count > 0 && [_delegate respondsToSelector:@selector(playlistView:didReceiveOrderedURLs:atRow:)]) {
+                    [_delegate playlistView:self didReceiveOrderedURLs:urls atRow:_dropTargetRow];
+                    handled = YES;
+                } else if (urls.count > 0 && [_delegate respondsToSelector:@selector(playlistView:didReceiveDroppedURLs:atRow:)]) {
+                    [_delegate playlistView:self didReceiveDroppedURLs:urls atRow:_dropTargetRow];
+                    handled = YES;
                 }
             }
         }
