@@ -272,15 +272,12 @@ struct ReloadOperation {
 @property (nonatomic, assign) NSInteger pendingCenterPlaylist;
 @property (nonatomic, strong) NSDictionary<NSNumber *, NSNumber *> *queuePositionMap;  // item_index → 1-based queue position
 @property (nonatomic, assign) BOOL hasQueueColumn;  // True if any visible column uses __queue_position__
-@property (nonatomic, assign) BOOL activePlaylistJustCleared;  // Finder-open detection: full clear of active playlist
-@property (nonatomic, assign) BOOL internalModification;  // True while we are mutating playlist programmatically
 
 - (void)recomputeGroupDurations;
 - (void)recomputeGroupDurationsWithHandles:(const metadb_handle_list &)handles;
 - (void)clearGroupData;
 - (void)persistColumns;
 - (void)persistColumnsAndNotifyPanels;
-- (void)maybeApplyFinderOpenOverride:(std::shared_ptr<metadb_handle_list>)addedHandles;
 - (void)refreshSelectionTracking;
 @end
 
@@ -797,90 +794,6 @@ struct ReloadOperation {
         [durations addObject:@(total)];
     }
     _playlistView.groupDurations = durations;
-}
-
-// Apply user's "Finder open" override behavior when an external replacement of the
-// active playlist is detected (full clear immediately followed by mass add at base 0).
-//
-// Behavior modes:
-//   0 = default — do nothing, leave the replacement as-is.
-//   1 = append to current — undo the replacement (restoring previous content) and
-//       append the imported items to the end of the active playlist.
-//   2 = send to named playlist — undo the replacement and add the imported items
-//       to a configured target playlist (created on demand).
-- (void)maybeApplyFinderOpenOverride:(std::shared_ptr<metadb_handle_list>)addedHandles {
-    int64_t behavior = simplaylist_config::getConfigInt(
-        simplaylist_config::kFinderOpenBehavior,
-        simplaylist_config::kDefaultFinderOpenBehavior);
-    if (behavior == 0 || !addedHandles || addedHandles->get_count() == 0) return;
-
-    auto pm = playlist_manager::get();
-    t_size active = pm->get_active_playlist();
-    if (active == SIZE_MAX) return;
-
-    metadb_handle_list captured = *addedHandles;
-    BOOL undoAvailable = pm->playlist_is_undo_available(active);
-
-    _internalModification = YES;
-
-    if (behavior == 1) {
-        // Append to current: requires undo to restore previous content
-        if (!undoAvailable) {
-            FB2K_console_formatter() << "[SimPlaylist] Finder-open override (append): no undo available, leaving replacement as-is";
-            _internalModification = NO;
-            return;
-        }
-        // Respect the add lock (as every drop handler does) before mutating
-        if (pm->playlist_lock_is_present(active) &&
-            (pm->playlist_lock_get_filter_mask(active) & playlist_lock::filter_add)) {
-            FB2K_console_formatter() << "[SimPlaylist] Finder-open override (append): playlist is locked for add, leaving replacement as-is";
-            _internalModification = NO;
-            return;
-        }
-        pm->playlist_undo_restore(active);
-        // After undo, append captured items at the end
-        t_size endPos = pm->playlist_get_item_count(active);
-        pfc::bit_array_false selectNone;
-        pm->playlist_insert_items(active, endPos, captured, selectNone);
-    } else if (behavior == 2) {
-        // Send to named playlist
-        std::string targetName = simplaylist_config::getConfigString(
-            simplaylist_config::kFinderOpenTargetPlaylist,
-            simplaylist_config::kDefaultFinderOpenTargetPlaylist);
-        if (targetName.empty()) {
-            targetName = simplaylist_config::kDefaultFinderOpenTargetPlaylist;
-        }
-
-        // Find or create target playlist BEFORE touching the active playlist,
-        // so a missing or add-locked target does not cost the restore.
-        t_size target = pm->find_or_create_playlist(targetName.c_str(), pfc_infinite);
-        if (target == SIZE_MAX) {
-            FB2K_console_formatter() << "[SimPlaylist] Finder-open override: could not find or create target playlist \"" << targetName.c_str() << "\"";
-            _internalModification = NO;
-            return;
-        }
-        // Respect the add lock (as every drop handler does) before mutating
-        if (pm->playlist_lock_is_present(target) &&
-            (pm->playlist_lock_get_filter_mask(target) & playlist_lock::filter_add)) {
-            FB2K_console_formatter() << "[SimPlaylist] Finder-open override: target playlist \"" << targetName.c_str() << "\" is locked for add, leaving replacement as-is";
-            _internalModification = NO;
-            return;
-        }
-
-        // Restore active playlist's previous content if possible
-        if (undoAvailable) {
-            pm->playlist_undo_restore(active);
-        } else {
-            // No undo — clear the active playlist (user's previous content is lost).
-            FB2K_console_formatter() << "[SimPlaylist] Finder-open override (send to playlist): no undo available, clearing active playlist";
-            pm->playlist_clear(active);
-        }
-        t_size endPos = pm->playlist_get_item_count(target);
-        pfc::bit_array_false selectNone;
-        pm->playlist_insert_items(target, endPos, captured, selectNone);
-    }
-
-    _internalModification = NO;
 }
 
 - (void)rebuildFromPlaylist {
@@ -2181,29 +2094,11 @@ static BOOL validCachedStringArray(NSArray *arr) {
     return YES;
 }
 
-- (void)handleItemsAdded:(NSInteger)base count:(NSInteger)count addedHandles:(std::shared_ptr<metadb_handle_list>)handles {
-    // Detect Finder-open replacement pattern before doing the standard rebuild.
-    if (base == 0 && count > 0 && _activePlaylistJustCleared && !_internalModification) {
-        [self maybeApplyFinderOpenOverride:handles];
-    }
-    _activePlaylistJustCleared = NO;
+- (void)handleItemsAdded:(NSInteger)base count:(NSInteger)count {
     [self rebuildFromPlaylist];
 }
 
 - (void)handleItemsRemoved:(NSInteger)newCount {
-    // Track full clear of active playlist as part of Finder-open detection.
-    // The single-impl callback fires only for the active playlist, so newCount==0
-    // means the active playlist is now empty.
-    //
-    // The flag is reset on the next run loop iteration so an items_added enqueued
-    // by the same SDK operation still sees it; unrelated later events do not.
-    if (newCount == 0 && !_internalModification) {
-        _activePlaylistJustCleared = YES;
-        __weak typeof(self) weakSelf = self;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            weakSelf.activePlaylistJustCleared = NO;
-        });
-    }
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     [self rebuildFromPlaylist];

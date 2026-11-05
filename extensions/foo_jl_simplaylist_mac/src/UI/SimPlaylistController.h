@@ -21,7 +21,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Playlist event handlers (called from PlaylistCallbacks)
 - (void)handlePlaylistSwitched;
-- (void)handleItemsAdded:(NSInteger)base count:(NSInteger)count addedHandles:(std::shared_ptr<metadb_handle_list>)handles;
+- (void)handleItemsAdded:(NSInteger)base count:(NSInteger)count;
 - (void)handleItemsRemoved:(NSInteger)newCount;
 - (void)handleItemsReordered;
 // A playlist was created, removed or the tab order rearranged, so every raw

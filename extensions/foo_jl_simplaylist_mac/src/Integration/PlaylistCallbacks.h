@@ -22,7 +22,7 @@ public:
 
     // Playlist event dispatch
     void onPlaylistSwitched();
-    void onItemsAdded(t_size base, t_size count, std::shared_ptr<metadb_handle_list> handles);
+    void onItemsAdded(t_size base, t_size count);
     void onItemsRemoved(t_size newCount);
     void onItemsReordered();
     // The set of playlists changed (created / removed / reordered), so every

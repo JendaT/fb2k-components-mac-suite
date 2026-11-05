@@ -8,6 +8,7 @@
 #import "PlaylistCallbacks.h"
 #import "../UI/SimPlaylistController.h"
 #import "../Core/ConfigHelper.h"
+#include "../Core/FinderOpenDetector.h"
 #import <atomic>
 #import <mutex>
 
@@ -79,12 +80,11 @@ void SimPlaylistCallbackManager::onPlaylistSwitched() {
     });
 }
 
-void SimPlaylistCallbackManager::onItemsAdded(t_size base, t_size count, std::shared_ptr<metadb_handle_list> handles) {
+void SimPlaylistCallbackManager::onItemsAdded(t_size base, t_size count) {
     NSInteger b = base;
     NSInteger cnt = count;
-    auto handlesCopy = handles;  // captured by block
     dispatchToControllers(^(SimPlaylistController *c) {
-        [c handleItemsAdded:b count:cnt addedHandles:handlesCopy];
+        [c handleItemsAdded:b count:cnt];
     });
 }
 
@@ -177,9 +177,7 @@ public:
     ) {}
 
     void on_items_added(t_size base, metadb_handle_list_cref data, const bit_array& selection) override {
-        if (!hasControllers()) return;  // skip the list copy when no panel exists
-        auto copy = std::make_shared<metadb_handle_list>(data);
-        SimPlaylistCallbackManager::instance().onItemsAdded(base, data.get_count(), copy);
+        SimPlaylistCallbackManager::instance().onItemsAdded(base, data.get_count());
     }
 
     void on_items_removed(const bit_array& mask, t_size old_count, t_size new_count) override {
@@ -401,6 +399,143 @@ void SimPlaylistCallbackManager::sortLibrarySelection() {
     runLibrarySelectionSort();
 }
 
+// Finder-open override
+//
+// Opening files from Finder makes the host replace the active playlist: a clear
+// to zero items, then an add at base 0. The user's preference can turn that into
+// something else:
+//   0 = default: do nothing, leave the replacement as-is.
+//   1 = append to current: undo the replacement (restoring previous content) and
+//       append the imported items to the end of the active playlist.
+//   2 = send to named playlist: undo the replacement and add the imported items
+//       to a configured target playlist (created on demand).
+//
+// This lives here and not in a panel so that one replacement runs one override,
+// however many panels exist, including none: the preference is global. A second
+// run would see the first one's result, and unwind more undo history, add
+// another copy, or clear what was just restored.
+//
+// Modifying a playlist isn't allowed inside its callbacks, so the override runs
+// a hop later on the main queue. Its own events are suppressed during that run
+// and for one more hop. Whether playlist_undo_restore reports removed-to-zero
+// then added is unverified; suppression covers it either way.
+
+static simplaylist::FinderOpenDetector g_finderOpenDetector;
+static std::atomic<bool> g_finderOpenPolicyActive{false};
+
+static void applyFinderOpenOverride(t_size playlist, int64_t behavior, metadb_handle_list_cref handles) {
+    auto pm = playlist_manager::get();
+    // The event is a hop old. If the user moved on, or the tab order changed
+    // what its index means, the replacement stays as-is.
+    if (pm->get_active_playlist() != playlist) return;
+
+    bool undoAvailable = pm->playlist_is_undo_available(playlist);
+
+    if (behavior == 1) {
+        // Append to current: requires undo to restore previous content
+        if (!undoAvailable) {
+            FB2K_console_formatter() << "[SimPlaylist] Finder-open override (append): no undo available, leaving replacement as-is";
+            return;
+        }
+        // Respect the add lock (as every drop handler does) before mutating
+        if (pm->playlist_lock_is_present(playlist) &&
+            (pm->playlist_lock_get_filter_mask(playlist) & playlist_lock::filter_add)) {
+            FB2K_console_formatter() << "[SimPlaylist] Finder-open override (append): playlist is locked for add, leaving replacement as-is";
+            return;
+        }
+        pm->playlist_undo_restore(playlist);
+        // After undo, append captured items at the end
+        t_size endPos = pm->playlist_get_item_count(playlist);
+        pfc::bit_array_false selectNone;
+        pm->playlist_insert_items(playlist, endPos, handles, selectNone);
+    } else if (behavior == 2) {
+        // Send to named playlist
+        std::string targetName = simplaylist_config::getConfigString(
+            simplaylist_config::kFinderOpenTargetPlaylist,
+            simplaylist_config::kDefaultFinderOpenTargetPlaylist);
+        if (targetName.empty()) {
+            targetName = simplaylist_config::kDefaultFinderOpenTargetPlaylist;
+        }
+
+        // Find or create target playlist BEFORE touching the active playlist,
+        // so a missing or add-locked target does not cost the restore.
+        t_size target = pm->find_or_create_playlist(targetName.c_str(), pfc_infinite);
+        if (target == SIZE_MAX) {
+            FB2K_console_formatter() << "[SimPlaylist] Finder-open override: could not find or create target playlist \"" << targetName.c_str() << "\"";
+            return;
+        }
+        // Respect the add lock (as every drop handler does) before mutating
+        if (pm->playlist_lock_is_present(target) &&
+            (pm->playlist_lock_get_filter_mask(target) & playlist_lock::filter_add)) {
+            FB2K_console_formatter() << "[SimPlaylist] Finder-open override: target playlist \"" << targetName.c_str() << "\" is locked for add, leaving replacement as-is";
+            return;
+        }
+
+        // Restore active playlist's previous content if possible
+        if (undoAvailable) {
+            pm->playlist_undo_restore(playlist);
+        } else {
+            // No undo: clear the active playlist (user's previous content is lost).
+            FB2K_console_formatter() << "[SimPlaylist] Finder-open override (send to playlist): no undo available, clearing active playlist";
+            pm->playlist_clear(playlist);
+        }
+        t_size endPos = pm->playlist_get_item_count(target);
+        pfc::bit_array_false selectNone;
+        pm->playlist_insert_items(target, endPos, handles, selectNone);
+    }
+}
+
+static void runFinderOpenOverride(t_size playlist, int64_t behavior, metadb_handle_list_cref handles) {
+    if (!g_finderOpenPolicyActive) return;  // a block queued just before shutdown
+    g_finderOpenDetector.setSuppressed(true);
+    // Runs in a main-queue block, which is not exception-transparent.
+    try {
+        applyFinderOpenOverride(playlist, behavior, handles);
+    } catch (const std::exception &e) {
+        FB2K_console_formatter() << "[SimPlaylist] Finder-open override failed: " << e.what();
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Finder-open override failed";
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        g_finderOpenDetector.setSuppressed(false);
+    });
+}
+
+// Watches all playlists (unlike simplaylist_playlist_callback above, which is
+// active-playlist only) so an add can be matched to the playlist that was
+// cleared, whatever is active by then.
+class simplaylist_finder_open_policy : public playlist_callback_impl_base {
+public:
+    simplaylist_finder_open_policy() : playlist_callback_impl_base(
+        flag_on_items_added |
+        flag_on_items_removed
+    ) {}
+
+    void on_items_removed(t_size p_playlist, const bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {
+        if (p_new_count != 0 || p_playlist != playlist_manager::get()->get_active_playlist()) return;
+        g_finderOpenDetector.noteCleared(p_playlist);
+        // An add raised by the same host operation arrives before this block
+        // runs; a later, unrelated add does not.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            g_finderOpenDetector.disarm();
+        });
+    }
+
+    void on_items_added(t_size p_playlist, t_size p_start, metadb_handle_list_cref p_data, const bit_array& p_selection) override {
+        if (!g_finderOpenDetector.noteAdded(p_playlist, p_start, p_data.get_count())) return;
+        int64_t behavior = simplaylist_config::getConfigInt(
+            simplaylist_config::kFinderOpenBehavior,
+            simplaylist_config::kDefaultFinderOpenBehavior);
+        if (behavior == 0) return;
+        auto handles = std::make_shared<metadb_handle_list>(p_data);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            runFinderOpenOverride(p_playlist, behavior, *handles);
+        });
+    }
+};
+
+static simplaylist_finder_open_policy* g_finder_open_policy = nullptr;
+
 // Watches the *set* of playlists rather than their contents.
 //
 // Almost every piece of per-playlist state the controller keeps —
@@ -461,6 +596,10 @@ void SimPlaylistCallbackManager::initCallbacks() {
     if (!g_library_selection_sorter) {
         g_library_selection_sorter = new simplaylist_library_selection_sorter();
     }
+    if (!g_finder_open_policy) {
+        g_finder_open_policy = new simplaylist_finder_open_policy();
+    }
+    g_finderOpenPolicyActive = true;
     g_librarySortActive = true;
     g_playingGuardActive = true;
     if (!g_playingGuardTimer) {
@@ -495,6 +634,7 @@ void SimPlaylistCallbackManager::onShutdown() {
 
 void SimPlaylistCallbackManager::shutdownCallbacks() {
     onShutdown();
+    g_finderOpenPolicyActive = false;
     g_librarySortActive = false;
     g_playingGuardActive = false;
     [g_playingGuardTimer invalidate];
@@ -505,6 +645,8 @@ void SimPlaylistCallbackManager::shutdownCallbacks() {
     g_playlist_set_callback = nullptr;
     delete g_library_selection_sorter;
     g_library_selection_sorter = nullptr;
+    delete g_finder_open_policy;
+    g_finder_open_policy = nullptr;
     delete g_playlist_callback;
     g_playlist_callback = nullptr;
     delete g_metadb_callback;
