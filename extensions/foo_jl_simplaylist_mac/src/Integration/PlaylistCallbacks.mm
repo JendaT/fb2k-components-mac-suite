@@ -172,6 +172,7 @@ public:
         flag_on_items_selection_change |
         flag_on_item_focus_change |
         flag_on_items_modified |
+        flag_on_items_replaced |
         flag_on_playlist_switch
     ) {}
 
@@ -201,12 +202,13 @@ public:
         SimPlaylistCallbackManager::instance().onItemsModified();
     }
 
-    void on_playlist_switch() override {
-        SimPlaylistCallbackManager::instance().onPlaylistSwitched();
+    void on_items_replaced(const bit_array& mask,
+                           const pfc::list_base_const_t<playlist_callback::t_on_items_replaced_entry>& data) override {
+        SimPlaylistCallbackManager::instance().onItemsModified();
     }
 
-    void on_item_ensure_visible(t_size p_idx) override {
-        SimPlaylistCallbackManager::instance().onEnsureVisible(p_idx);
+    void on_playlist_switch() override {
+        SimPlaylistCallbackManager::instance().onPlaylistSwitched();
     }
 };
 
