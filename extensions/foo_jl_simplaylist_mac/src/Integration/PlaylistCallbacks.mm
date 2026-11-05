@@ -463,6 +463,15 @@ static void applyFinderOpenOverride(const GUID &playlistGuid, t_size addedCount,
         pm->playlist_insert_items(playlist, endPos, handles, selectNone);
     } else if (behavior == 2) {
         // Send to named playlist
+        // With no undo, only a clear takes the tracks out of the active playlist.
+        // If its lock refuses that, adding to the target would leave them in both.
+        // Checked before the target is looked up, which may create it.
+        if (!undoAvailable && pm->playlist_lock_is_present(playlist) &&
+            (pm->playlist_lock_get_filter_mask(playlist) & playlist_lock::filter_remove)) {
+            FB2K_console_formatter() << "[SimPlaylist] Finder-open override (send to playlist): no undo available and playlist is locked for removal, leaving replacement as-is";
+            return;
+        }
+
         std::string targetName = simplaylist_config::getConfigString(
             simplaylist_config::kFinderOpenTargetPlaylist,
             simplaylist_config::kDefaultFinderOpenTargetPlaylist);

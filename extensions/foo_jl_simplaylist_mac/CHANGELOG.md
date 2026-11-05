@@ -17,7 +17,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Hide subgroups if only one in album**: Albums keep their disc headers once a large playlist finishes loading; switching to a playlist no longer redoes its layout every time.
 - **Focus Playing Now**: Centers the playing track when switching to a large or not yet opened playlist, instead of jumping back to the old position or drifting once albums load; scrolling during a first load keeps your place.
 - **Finder-open override**: Runs once per open however many panels exist, including none, so it no longer unwinds extra undo steps, adds duplicates or clears the active playlist.
-- **Finder-open override on a locked playlist**: A failed undo leaves the replacement as it is instead of adding the tracks a second time.
+- **Finder-open override on a locked playlist**: A failed undo or a clear the lock would refuse leaves the replacement as it is instead of adding the tracks a second time.
 - **Moving tracks by drag**: Tracks go into the destination before leaving the source, so a failed import can no longer lose them; exact tracks and order are kept, and if the source changed during the drag they are copied, not moved.
 
 ## [1.6.2] - 2026-11-05
