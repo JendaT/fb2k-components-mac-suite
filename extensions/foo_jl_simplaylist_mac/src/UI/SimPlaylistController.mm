@@ -18,6 +18,7 @@
 #import "../Core/AlbumArtCache.h"
 #import "../Core/ReorderPlanner.h"
 #include "../Core/DragSourceCheck.h"
+#include "../Core/FocusEcho.h"
 #import "../Core/ImportSorter.h"
 #include "../Core/GroupPadding.h"
 #import "../Core/SubgroupDetector.h"
@@ -47,6 +48,15 @@ static std::atomic<bool> g_subgroupDebugEnabled{false};
 // per-playlist anchors - do not rename.
 static NSString * const kAnchorIndexKey = @"index";
 static NSString * const kAnchorOffsetKey = @"offset";
+
+// The focus index a panel last pushed to the host, and the panel that pushed it,
+// for telling the echo apart in -handleFocusChanged:to:. Set at the push, cleared
+// by the first focus change that differs. One value and no count of pending
+// echoes: a count stays pending when a push fires no callback, and then swallows
+// the next external change. __weak so a closed panel can't match a new panel
+// allocated at the same address. Main thread only.
+static NSInteger g_lastPushedFocus = simplaylist::kNoPushedFocus;
+static __weak SimPlaylistController *g_lastFocusPusher = nil;
 
 // =============================================================================
 // ASYNC FILE IMPORT (copied from Plorg's working implementation)
@@ -2138,14 +2148,25 @@ static BOOL validCachedStringArray(NSArray *arr) {
 }
 
 - (void)handleFocusChanged:(NSInteger)fromPlaylistIndex to:(NSInteger)toPlaylistIndex {
-    // The view's own focus push echoes back here. It must not scroll: a group
-    // click focuses the group's first track, which can be far above the click.
-    BOOL alreadyFocused = (_playlistView.focusIndex == toPlaylistIndex);
+    // A panel's focus push echoes back here, in every panel. The panel that pushed
+    // ignores it: the echo is late, so under key repeat the view is already ahead
+    // of it, and it must not scroll, since a group click focuses the group's first
+    // track, which can be far above the click. Other panels take the focus and
+    // stay put. Any other index came from outside (another component, Delete, a
+    // drop), so forget the push and reveal it; panels later in this fan-out then
+    // see nothing pushed, which they treat the same way.
+    simplaylist::FocusEchoAction action =
+        simplaylist::focusEchoAction(g_lastPushedFocus, g_lastFocusPusher == self, toPlaylistIndex);
+    if (action == simplaylist::FocusEchoAction::Ignore) return;
+
     _playlistView.focusIndex = toPlaylistIndex;
-    if (!alreadyFocused && toPlaylistIndex >= 0) {
-        NSInteger row = [_playlistView rowForPlaylistIndex:toPlaylistIndex];
-        if (row >= 0) {
-            [_playlistView scrollRowToVisible:row];
+    if (action == simplaylist::FocusEchoAction::SetAndScroll) {
+        g_lastPushedFocus = simplaylist::kNoPushedFocus;
+        if (toPlaylistIndex >= 0) {
+            NSInteger row = [_playlistView rowForPlaylistIndex:toPlaylistIndex];
+            if (row >= 0) {
+                [_playlistView scrollRowToVisible:row];
+            }
         }
     }
     [_playlistView setNeedsDisplay:YES];
@@ -2319,6 +2340,8 @@ static BOOL validCachedStringArray(NSArray *arr) {
         NSInteger focus = strongSelf.playlistView.focusIndex;
         if (focus >= 0 && (t_size)focus < itemCount &&
             pm->playlist_get_focus_item(activePlaylist) != (t_size)focus) {
+            g_lastPushedFocus = focus;
+            g_lastFocusPusher = strongSelf;
             pm->playlist_set_focus_item(activePlaylist, (t_size)focus);
         }
 
