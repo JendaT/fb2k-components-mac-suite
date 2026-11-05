@@ -24,6 +24,7 @@
 #import "../Core/SubgroupDetector.h"
 #import "../Core/GroupBuilder.h"
 #import "../Core/DecorationStore.h"
+#include "../Core/OpenPathTimers.h"
 #import "../Integration/DecorationCoordinator.h"
 #import "../Integration/PlaylistCallbacks.h"
 #import "../../../../shared/UIStyles.h"
@@ -334,6 +335,7 @@ struct ReloadOperation {
 }
 
 - (void)loadView {
+    SPL_BEGIN(load_view);
     // Load style settings from config
     BOOL glassBackground = simplaylist_config::getConfigBool(
         simplaylist_config::kGlassBackground,
@@ -471,6 +473,7 @@ struct ReloadOperation {
 
     // Auto-resize columns to fit view
     [self autoResizeColumns];
+    SPL_END(load_view);
 }
 
 - (void)scrollViewDidScroll:(NSNotification *)notification {
@@ -784,7 +787,9 @@ struct ReloadOperation {
 
     auto pm = playlist_manager::get();
     metadb_handle_list handles;
+    SPL_BEGIN(dur_handles);
     pm->playlist_get_all_items((t_size)_currentPlaylistIndex, handles);
+    SPL_END(dur_handles, (int32_t)handles.get_count());
     [self recomputeGroupDurationsWithHandles:handles];
 }
 
@@ -808,6 +813,7 @@ struct ReloadOperation {
 
     t_size itemCount = handles.get_count();
 
+    SPL_BEGIN(dur_walk);
     NSMutableArray<NSNumber *> *durations = [NSMutableArray arrayWithCapacity:starts.count];
     for (NSUInteger g = 0; g < starts.count; g++) {
         t_size gs = (t_size)[starts[g] integerValue];
@@ -823,9 +829,11 @@ struct ReloadOperation {
         [durations addObject:@(total)];
     }
     _playlistView.groupDurations = durations;
+    SPL_END(dur_walk, (int32_t)itemCount);
 }
 
 - (void)rebuildFromPlaylist {
+    SPL_SCOPE(rebuild);
     auto pm = playlist_manager::get();
     t_size activePlaylist = pm->get_active_playlist();
 
@@ -851,6 +859,7 @@ struct ReloadOperation {
     // exactly the position to keep.
     const BOOL dragSwitch = isSwitchingPlaylist && _playlistView.isDragging;
     if (!isFirstLoad && !dragSwitch) {
+        SPL_BEGIN(out_save);
         // Only save when the viewport reflects the user's position (a restore
         // has run, or there was nothing to restore) - never overwrite a good
         // anchor with a pre-restore viewport.
@@ -865,6 +874,7 @@ struct ReloadOperation {
         if (isSwitchingPlaylist && _currentPlaylistIndex >= 0) {
             [self saveGroupCacheForPlaylist:(t_size)_currentPlaylistIndex synchronous:NO];
         }
+        SPL_END(out_save, (int32_t)_playlistView.groupStarts.count);
     }
 
     // Reset flags for the new playlist. The established flag survives
@@ -907,6 +917,8 @@ struct ReloadOperation {
         _currentPlaylistIndex = -1;
         _playlistView.sourcePlaylistIndex = -1;  // For drag validation
         [_playlistView reloadData];
+        SPL_DETECTED_UPTO(0);
+        SPL_MARK(groups_complete, spl_probe::complete_empty);
         return;
     }
 
@@ -918,7 +930,9 @@ struct ReloadOperation {
     // persisted entry (independent of the group cache, so it exists for
     // ungrouped and over-limit playlists too). In-memory always wins.
     if (!_scrollAnchorIndices[@(activePlaylist)]) {
+        SPL_BEGIN(anchor_load);
         NSDictionary *persistedAnchor = [self loadPersistedScrollAnchorForPlaylist:activePlaylist];
+        SPL_END(anchor_load);
         if (persistedAnchor) {
             _scrollAnchorIndices[@(activePlaylist)] = persistedAnchor;
         }
@@ -928,6 +942,8 @@ struct ReloadOperation {
         _playlistView.itemCount = 0;
         [self clearGroupData];
         [_playlistView reloadData];
+        SPL_DETECTED_UPTO(0);
+        SPL_MARK(groups_complete, spl_probe::complete_empty);
         return;
     }
 
@@ -945,7 +961,9 @@ struct ReloadOperation {
 
     if (useGrouping) {
         // Try loading cached group data first for instant rendering
+        SPL_BEGIN(cache);
         BOOL cacheHit = [self loadGroupCacheForPlaylist:activePlaylist itemCount:itemCount preset:activePreset];
+        SPL_END(cache, cacheHit ? 1 : 0);
 
         if (cacheHit) {
             // Cache loaded valid data - view is immediately usable
@@ -971,24 +989,34 @@ struct ReloadOperation {
         // No grouping - just set item count
         _playlistView.itemCount = itemCount;
         [self clearGroupData];
+        SPL_DETECTED_UPTO(itemCount);
+        SPL_MARK(groups_complete, spl_probe::complete_ungrouped);
     }
 
     // Set frame size
+    SPL_BEGIN(frame);
     CGFloat totalHeight = [_playlistView totalContentHeightCached];
     [_playlistView setFrameSize:NSMakeSize(_playlistView.frame.size.width, totalHeight)];
+    SPL_END(frame);
 
     // Sync selection
+    SPL_BEGIN(sel_sync);
     [self syncSelectionFromPlaylist];
+    SPL_END(sel_sync);
 
     // Set focus
     t_size focusItem = pm->playlist_get_focus_item(activePlaylist);
     _playlistView.focusIndex = (focusItem != SIZE_MAX) ? (NSInteger)focusItem : -1;
 
     // Update playing indicator
+    SPL_BEGIN(playing);
     [self updatePlayingIndicator];
+    SPL_END(playing);
 
     // Display
+    SPL_BEGIN(reload);
     [_playlistView reloadData];
+    SPL_END(reload);
 
     // Scroll restoration
     //
@@ -1041,7 +1069,9 @@ struct ReloadOperation {
         if (strongSelf.scrollRestorePlaylistIndex != targetPlaylist) return;
         if (strongSelf.currentPlaylistIndex != targetPlaylist) return;
 
+        SPL_BEGIN(restore_deferred);
         [strongSelf performScrollRestore];
+        SPL_END(restore_deferred);
     });
 }
 
@@ -1186,6 +1216,7 @@ struct ReloadOperation {
        subgroupHeaders:(NSArray<NSString *> *)subgroupHeaders
           lastGroupEnd:(NSInteger)lastGroupEnd
        updateFrameSize:(BOOL)updateFrameSize {
+    SPL_BEGIN(apply);
     _playlistView.groupStarts = groupStarts;
     _playlistView.groupHeaders = groupHeaders;
     _playlistView.groupArtKeys = groupArtKeys;
@@ -1193,9 +1224,12 @@ struct ReloadOperation {
     _rawSubgroupHeaders = [subgroupHeaders copy] ?: @[];
     _playlistView.subgroupStarts = _rawSubgroupStarts;
     _playlistView.subgroupHeaders = _rawSubgroupHeaders;
+    SPL_BEGIN(apply_filter);
     [self updateSubgroupCountPerGroup];
     [self filterSingleSubgroupsIfNeeded];
+    SPL_END(apply_filter);
 
+    SPL_BEGIN(apply_pad);
     CGFloat rowHeight = _playlistView.rowHeight;
     CGFloat albumArtSize = _playlistView.albumArtSize;
     NSInteger headerStyle = _playlistView.headerDisplayStyle;
@@ -1212,17 +1246,22 @@ struct ReloadOperation {
                                                                   rowHeight, headerStyle, inlineSpacing))];
     }
     _playlistView.groupPaddingRows = paddingRows;
+    SPL_END(apply_pad);
+    SPL_BEGIN(apply_cache);
     [_playlistView rebuildPaddingCache];
     [_playlistView rebuildSubgroupRowCache];
+    SPL_END(apply_cache);
 
     if (updateFrameSize) {
         CGFloat newHeight = [_playlistView totalContentHeightCached];
         [_playlistView setFrameSize:NSMakeSize(_playlistView.frame.size.width, newHeight)];
     }
+    SPL_END(apply, (int32_t)groupStarts.count);
 }
 
 // FAST PARTIAL GROUP DETECTION: Only detect groups up to scroll anchor for instant restore
 - (void)detectGroupsForPlaylistSync:(t_size)playlist itemCount:(t_size)itemCount preset:(GroupPreset *)preset {
+    SPL_BEGIN(sync);
     // Get the anchor position we need to scroll to
     NSDictionary *anchor = _scrollAnchorIndices[@(playlist)];
     NSInteger anchorIndex = anchor ? [anchor[kAnchorIndexKey] integerValue] : 0;
@@ -1243,9 +1282,12 @@ struct ReloadOperation {
     // the rest of the list.
     auto pm = playlist_manager::get();
     metadb_handle_list handles;
+    SPL_BEGIN(sync_handles);
     pm->playlist_get_all_items(playlist, handles);
+    SPL_END(sync_handles);
 
     // Compile header pattern
+    SPL_BEGIN(sync_compile);
     titleformat_object::ptr headerScript =
         simplaylist::TitleFormatHelper::compileWithFallback([preset.headerPattern UTF8String], nullptr);
 
@@ -1256,6 +1298,7 @@ struct ReloadOperation {
     if (hasSubgroups) {
         subgroupScript = simplaylist::TitleFormatHelper::compileWithFallback([subgroupPattern UTF8String], nullptr);
     }
+    SPL_END(sync_compile);
 
     // Build group data synchronously - only up to detectUpTo
     NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
@@ -1291,15 +1334,18 @@ struct ReloadOperation {
     }
     buildCb.artKey = [&](size_t i) { return handles[i]->get_path(); };
 
+    SPL_BEGIN(sync_build);
     simplaylist::buildGroups(0, MIN((size_t)detectUpTo, (size_t)handles.get_count()),
                              hasSubgroups, /* forceFirstNewGroup */ true,
                              currentHeader, subgroupDetector, buildCb,
                              groupStarts, groupHeaders, groupArtKeys,
                              subgroupStarts, subgroupHeaders);
+    SPL_END(sync_build);
 
     // Set partial data immediately - enough for visible area. The last group
     // ends at detectUpTo, not itemCount: the rest is still undetected.
     // Frame size gets updated again when full detection completes.
+    SPL_BEGIN(sync_apply);
     _playlistView.itemCount = itemCount;
     [self applyGroupData:groupStarts
                  headers:groupHeaders
@@ -1308,13 +1354,19 @@ struct ReloadOperation {
          subgroupHeaders:subgroupHeaders
             lastGroupEnd:(NSInteger)detectUpTo
          updateFrameSize:YES];
+    SPL_END(sync_apply);
+    SPL_DETECTED_UPTO(detectUpTo);
 
     // Restore scroll position immediately (we have enough groups)
+    SPL_BEGIN(sync_restore);
     [self performScrollRestore];
+    SPL_END(sync_restore);
 
     // handles is still owned here (moved into handlesPtr below), so reuse it
     // instead of refetching the same list.
+    SPL_BEGIN(sync_dur);
     [self recomputeGroupDurationsWithHandles:handles];
+    SPL_END(sync_dur);
     [_playlistView setNeedsDisplay:YES];
 
     // Continue detecting remaining groups in background
@@ -1330,7 +1382,9 @@ struct ReloadOperation {
         std::string lastSubgroup(subgroupDetector.getCurrentSubgroup());
 
         __weak typeof(self) weakSelf = self;
+        SPL_BEGIN(cont_wait);
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            SPL_END(cont_wait);
             if (*generationCounter != currentGeneration) return;
 
             // Continue from where we left off
@@ -1377,6 +1431,7 @@ struct ReloadOperation {
             buildCb.artKey = [&](size_t i) { return (*handlesPtr)[i]->get_path(); };
             buildCb.isCancelled = [&]() { return *generationCounter != currentGeneration; };
 
+            SPL_BEGIN(cont_build);
             if (!simplaylist::buildGroups(detectUpTo, handlesPtr->get_count(),
                                           hasSubgroups, /* forceFirstNewGroup */ false,
                                           bgCurrentHeader, bgSubgroupDetector, buildCb,
@@ -1384,15 +1439,19 @@ struct ReloadOperation {
                                           moreSubgroupStarts, moreSubgroupHeaders)) {
                 return;
             }
+            SPL_END(cont_build);
 
             if (*generationCounter != currentGeneration) return;
 
             // Merge results on main thread
+            SPL_BEGIN(cont_hop);
             dispatch_async(dispatch_get_main_queue(), ^{
+                SPL_END(cont_hop);
                 __strong typeof(weakSelf) strongSelf = weakSelf;
                 if (!strongSelf) return;
                 if (*generationCounter != currentGeneration) return;
 
+                SPL_BEGIN(cont_merge);
                 // Save scroll anchor BEFORE merging groups (new groups shift items)
                 NSDictionary *mergeAnchor = [strongSelf captureScrollAnchor];
 
@@ -1421,21 +1480,32 @@ struct ReloadOperation {
                            subgroupHeaders:allSubgroupHeaders
                               lastGroupEnd:(NSInteger)itemCount
                            updateFrameSize:YES];
+                SPL_END(cont_merge);
+                SPL_DETECTED_UPTO(itemCount);
 
                 // Restore scroll position pixel-exactly (new groups shifted items down)
+                SPL_BEGIN(cont_anchor);
                 if (mergeAnchor) {
                     [strongSelf scrollToPlaylistIndex:[mergeAnchor[kAnchorIndexKey] integerValue]
                                           pixelOffset:[mergeAnchor[kAnchorOffsetKey] doubleValue]];
                 }
+                SPL_END(cont_anchor);
 
                 // NOW it's safe to save scroll positions - full data available
                 strongSelf->_currentPlaylistInitialized = YES;
 
                 // Persist group cache after full detection
+                SPL_BEGIN(cont_save);
                 [strongSelf saveGroupCacheForPlaylist:playlist synchronous:NO];
+                SPL_END(cont_save);
 
+                SPL_BEGIN(cont_dur);
                 [strongSelf recomputeGroupDurations];
+                SPL_END(cont_dur);
+                SPL_BEGIN(cont_reload);
                 [strongSelf.playlistView reloadData];
+                SPL_END(cont_reload);
+                SPL_MARK(groups_complete, spl_probe::complete_sync_merge);
             });
         });
     } else {
@@ -1444,7 +1514,9 @@ struct ReloadOperation {
         _currentPlaylistInitialized = YES;
         // Persist group cache
         [self saveGroupCacheForPlaylist:playlist synchronous:NO];
+        SPL_MARK(groups_complete, spl_probe::complete_sync_full);
     }
+    SPL_END(sync, (int32_t)detectUpTo, (int32_t)_playlistView.groupStarts.count, (int32_t)itemCount);
 }
 
 // PROGRESSIVE GROUP DETECTION: Shows UI immediately, detects groups without freezing
@@ -1454,18 +1526,23 @@ struct ReloadOperation {
     NSInteger currentGeneration = ++(*generationCounter);
 
     // IMMEDIATE: Set item count and show flat list right away
+    SPL_BEGIN(async_flat);
     _playlistView.itemCount = itemCount;
     [self clearGroupData];
+    SPL_DETECTED_UPTO(0);
 
     // Set frame size and display immediately
     CGFloat totalHeight = [_playlistView totalContentHeightCached];
     [_playlistView setFrameSize:NSMakeSize(_playlistView.frame.size.width, totalHeight)];
     [_playlistView setNeedsDisplay:YES];
+    SPL_END(async_flat);
 
     // Get all handles NOW (on main thread, this is fast as it's just pointer copies)
     auto pm = playlist_manager::get();
     metadb_handle_list handles;
+    SPL_BEGIN(async_handles);
     pm->playlist_get_all_items(playlist, handles);
+    SPL_END(async_handles);
 
     // Copy handles to a shared_ptr for thread safety
     auto handlesPtr = std::make_shared<metadb_handle_list>(std::move(handles));
@@ -1474,7 +1551,9 @@ struct ReloadOperation {
 
     // PROGRESSIVE: Detect groups in background without blocking UI
     __weak typeof(self) weakSelf = self;
+    SPL_BEGIN(async_wait);
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        SPL_END(async_wait);
         if (*generationCounter != currentGeneration) return;
 
         // Compile header pattern
@@ -1524,6 +1603,7 @@ struct ReloadOperation {
         buildCb.artKey = [&](size_t i) { return (*handlesPtr)[i]->get_path(); };
         buildCb.isCancelled = [&]() { return *generationCounter != currentGeneration; };
 
+        SPL_BEGIN(async_build);
         if (!simplaylist::buildGroups(0, handlesPtr->get_count(),
                                       hasSubgroups, /* forceFirstNewGroup */ true,
                                       currentHeader, subgroupDetector, buildCb,
@@ -1531,15 +1611,19 @@ struct ReloadOperation {
                                       subgroupStarts, subgroupHeaders)) {
             return;
         }
+        SPL_END(async_build);
 
         if (*generationCounter != currentGeneration) return;
 
         // Update UI on main thread
+        SPL_BEGIN(async_hop);
         dispatch_async(dispatch_get_main_queue(), ^{
+            SPL_END(async_hop);
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (!strongSelf) return;
             if (*generationCounter != currentGeneration) return;
 
+            SPL_BEGIN(async_apply);
             // Headers are about to appear above the viewport, so capture the
             // position against the flat rows to re-establish it afterwards. Not
             // when a restore is pending, which positions the viewport itself
@@ -1565,6 +1649,8 @@ struct ReloadOperation {
                 [strongSelf scrollToPlaylistIndex:[applyAnchor[kAnchorIndexKey] integerValue]
                                       pixelOffset:[applyAnchor[kAnchorOffsetKey] doubleValue]];
             }
+            SPL_END(async_apply);
+            SPL_DETECTED_UPTO(itemCount);
 
             // Full detection complete - safe to save scroll positions now
             strongSelf->_currentPlaylistInitialized = YES;
@@ -1582,8 +1668,13 @@ struct ReloadOperation {
                 strongSelf->_scrollPositionEstablished = YES;
             }
 
+            SPL_BEGIN(async_dur);
             [strongSelf recomputeGroupDurations];
+            SPL_END(async_dur);
+            SPL_BEGIN(async_reload);
             [strongSelf.playlistView reloadData];
+            SPL_END(async_reload);
+            SPL_MARK(groups_complete, spl_probe::complete_async);
         });
     });
 }
@@ -1795,10 +1886,13 @@ static BOOL validCachedStringArray(NSArray *arr) {
     pm->playlist_get_name(playlist, nameStr);
     std::string cacheKey = simplaylist_config::groupCacheKey(nameStr.c_str());
 
+    SPL_BEGIN(cache_get);
     std::string jsonStr = simplaylist_config::getConfigString(cacheKey.c_str(), "");
+    SPL_END(cache_get, (int32_t)jsonStr.size());
     if (jsonStr.empty()) return NO;
 
     // Parse JSON
+    SPL_BEGIN(cache_parse);
     NSData *jsonData = [[NSString stringWithUTF8String:jsonStr.c_str()] dataUsingEncoding:NSUTF8StringEncoding];
     if (!jsonData) return NO;
 
@@ -1809,7 +1903,9 @@ static BOOL validCachedStringArray(NSArray *arr) {
     id root = [NSJSONSerialization JSONObjectWithData:jsonData options:0 error:&error];
     if (error || ![root isKindOfClass:[NSDictionary class]]) return NO;
     NSDictionary *cache = root;
+    SPL_END(cache_parse);
 
+    SPL_BEGIN(cache_valid);
     // Validate schema version. JSON can put an array/dictionary/null in any of
     // these three fields; NSArray does not respond to integerValue and neither
     // NSNumber nor NSArray responds to isEqualToString:, so an unguarded read
@@ -1854,7 +1950,9 @@ static BOOL validCachedStringArray(NSArray *arr) {
          !validCachedStringArray(subgroupHeaders))) return NO;
     if (scrollAnchor && ![scrollAnchor isKindOfClass:[NSNumber class]]) scrollAnchor = nil;
     if (scrollOffset && ![scrollOffset isKindOfClass:[NSNumber class]]) scrollOffset = nil;
+    SPL_END(cache_valid);
 
+    SPL_BEGIN(cache_apply);
     // Generate placeholder art keys — the view only checks count, not values.
     // Actual art paths are resolved from track handles by the delegate.
     NSMutableArray<NSString *> *groupArtKeys = [NSMutableArray arrayWithCapacity:groupStarts.count];
@@ -1874,6 +1972,8 @@ static BOOL validCachedStringArray(NSArray *arr) {
          subgroupHeaders:subgroupHeaders
             lastGroupEnd:(NSInteger)itemCount
          updateFrameSize:NO];
+    SPL_END(cache_apply);
+    SPL_DETECTED_UPTO(itemCount);
 
     // Seed the scroll anchor from the persisted cache ONLY when this session
     // has none yet (cold start). The in-memory anchor is always fresher than
@@ -1895,13 +1995,16 @@ static BOOL validCachedStringArray(NSArray *arr) {
     // Get all handles on main thread
     auto pm = playlist_manager::get();
     metadb_handle_list handles;
+    SPL_BEGIN(val_handles);
     pm->playlist_get_all_items(playlist, handles);
+    SPL_END(val_handles);
 
     auto handlesPtr = std::make_shared<metadb_handle_list>(std::move(handles));
     NSString *headerPattern = preset.headerPattern;
     NSString *subgroupPattern = [preset subgroupPattern];
 
     __weak typeof(self) weakSelf = self;
+    SPL_BEGIN(val_bg);
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         if (*generationCounter != currentGeneration) return;
 
@@ -1946,6 +2049,7 @@ static BOOL validCachedStringArray(NSArray *arr) {
         buildCb.artKey = [&](size_t i) { return (*handlesPtr)[i]->get_path(); };
         buildCb.isCancelled = [&]() { return *generationCounter != currentGeneration; };
 
+        SPL_BEGIN(val_build);
         if (!simplaylist::buildGroups(0, handlesPtr->get_count(),
                                       hasSubgroups, /* forceFirstNewGroup */ true,
                                       currentHeader, subgroupDetector, buildCb,
@@ -1953,10 +2057,13 @@ static BOOL validCachedStringArray(NSArray *arr) {
                                       subgroupStarts, subgroupHeaders)) {
             return;
         }
+        SPL_END(val_build);
 
         if (*generationCounter != currentGeneration) return;
+        SPL_END(val_bg);
 
         // Compare with current cached data on main thread
+        SPL_BEGIN(val_main);
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (!strongSelf) return;
@@ -1979,6 +2086,7 @@ static BOOL validCachedStringArray(NSArray *arr) {
                                     ![subgroupHeaders isEqualToArray:strongSelf->_rawSubgroupHeaders];
 
             BOOL dataChanged = (groupsChanged || subgroupsChanged);
+            SPL_END(val_main, dataChanged ? 1 : 0);
             strongSelf->_currentPlaylistInitialized = YES;
 
             if (dataChanged) {
@@ -2009,6 +2117,7 @@ static BOOL validCachedStringArray(NSArray *arr) {
                 // and rewriting it is pure work.
                 [strongSelf saveGroupCacheForPlaylist:playlist synchronous:NO];
             }
+            SPL_MARK(groups_complete, spl_probe::complete_validate);
         });
     });
 }
@@ -2053,6 +2162,7 @@ static BOOL validCachedStringArray(NSArray *arr) {
 #pragma mark - Playlist Event Handlers
 
 - (void)handlePlaylistSwitched {
+    SPL_MARK(h_switch);
     // A pushed index means nothing in another playlist.
     g_lastPushedFocus = simplaylist::kNoPushedFocus;
     [self rebuildFromPlaylist];
@@ -2123,10 +2233,12 @@ static BOOL validCachedStringArray(NSArray *arr) {
 }
 
 - (void)handleItemsAdded:(NSInteger)base count:(NSInteger)count {
+    SPL_MARK(h_added);
     [self rebuildFromPlaylist];
 }
 
 - (void)handleItemsRemoved:(NSInteger)newCount {
+    SPL_MARK(h_removed);
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     [self rebuildFromPlaylist];
@@ -2134,6 +2246,7 @@ static BOOL validCachedStringArray(NSArray *arr) {
 }
 
 - (void)handleItemsReordered {
+    SPL_MARK(h_reordered);
     [self rebuildFromPlaylist];
 }
 
@@ -2183,6 +2296,7 @@ static BOOL validCachedStringArray(NSArray *arr) {
 }
 
 - (void)handleItemsModified {
+    SPL_MARK(h_modified);
     // Metadata changed - rebuild groups since discovery can change grouping
     // (e.g. tracks going from unknown to resolved album/artist)
     // rebuildFromPlaylist preserves scroll position via anchor mechanism
@@ -2234,6 +2348,7 @@ static BOOL validCachedStringArray(NSArray *arr) {
 #pragma mark - Metadb Event Handlers
 
 - (void)handleMetadbChanged:(std::shared_ptr<metadb_handle_list>)changed {
+    SPL_MARK(h_metadb, changed ? (int32_t)changed->get_count() : 0);
     // Refresh when foobar2000 reads/updates tags for any track in the current
     // playlist (e.g., on first playback of an unanalyzed file). Filter to only
     // changes that affect our current playlist to avoid unnecessary rebuilds.
@@ -3131,6 +3246,7 @@ static BOOL isRemotePath(const char *path) {
 }
 
 - (void)performDelayedRedraw {
+    SPL_MARK(art_redraw);
     _artRedrawScheduled = NO;
     [_playlistView setNeedsDisplay:YES];
 }
@@ -3858,3 +3974,17 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
 }
 
 @end
+
+#if SIMPLAYLIST_PROBE
+@implementation SimPlaylistController (OpenPathProbe)
+
+- (BOOL)probeAnchorIndex:(NSInteger *)outIndex offset:(double *)outOffset {
+    NSDictionary *anchor = [self captureScrollAnchor];
+    if (!anchor) return NO;
+    *outIndex = [anchor[kAnchorIndexKey] integerValue];
+    *outOffset = [anchor[kAnchorOffsetKey] doubleValue];
+    return YES;
+}
+
+@end
+#endif  // SIMPLAYLIST_PROBE

@@ -9,6 +9,7 @@
 #import "../UI/SimPlaylistController.h"
 #import "../Core/ConfigHelper.h"
 #include "../Core/FinderOpenDetector.h"
+#include "../Core/OpenPathTimers.h"
 #import <atomic>
 #import <mutex>
 
@@ -206,6 +207,7 @@ public:
     }
 
     void on_playlist_switch() override {
+        SPL_MARK(cb_switch);
         SimPlaylistCallbackManager::instance().onPlaylistSwitched();
     }
 };

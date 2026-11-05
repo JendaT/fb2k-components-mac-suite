@@ -4,6 +4,7 @@
 //
 
 #import "AlbumArtCache.h"
+#include "OpenPathTimers.h"
 
 // Maximum entries in the no-image tracking set
 static const NSUInteger kMaxNoImageKeySetSize = 50000;
@@ -233,6 +234,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     }
 
     // Mark as loading
+    SPL_MARK(art_req);
     [_pendingLoads addObject:key];
     if (completion) {
         _pendingCompletions[key] = [NSMutableArray arrayWithObject:[completion copy]];
@@ -247,6 +249,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     // Add to load queue - process entirely on background thread
     [_loadQueue addOperationWithBlock:^{
         @autoreleasepool {
+        SPL_MARK(art_op);
         NSImage *image = nil;
 
         // First try: look for cover image files in the same directory (fast, no SDK needed)
@@ -356,6 +359,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         // that query_paths() reports a source in the same directory as the track.
         // Embedded art (no external path) is always accepted.
         if (!image) {
+            SPL_BEGIN(art_mgr);
             @try {
                 if (handleCopy.is_valid()) {
                     const char *rawPath = handleCopy->get_path();
@@ -433,6 +437,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
             } @catch (NSException *exception) {
                 FB2K_console_formatter() << "[SimPlaylist] Album art SDK error: " << (exception.reason.UTF8String ?: "unknown");
             }
+            SPL_END(art_mgr, image ? 1 : 0);
         }
 
         // Update cache and call completions on main thread
@@ -441,6 +446,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (!strongSelf) return;
 
+            SPL_MARK(art_done, image ? 1 : 0);
             [strongSelf->_pendingLock lock];
             [strongSelf->_pendingLoads removeObject:keyCopy];
             NSArray *completions = [strongSelf->_pendingCompletions[keyCopy] copy];

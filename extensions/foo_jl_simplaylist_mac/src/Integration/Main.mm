@@ -9,6 +9,7 @@
 #include "../../../../shared/common_about.h"
 #include "ComponentInfo.h"
 #include "../../../../shared/version.h"
+#include "../Core/OpenPathTimers.h"
 
 #import "../UI/SimPlaylistView.h"
 #import "../UI/SimPlaylistController.h"
@@ -47,6 +48,7 @@ namespace {
     class simplaylist_ui_element : public ui_element_mac {
     public:
         service_ptr instantiate(service_ptr arg) override {
+            SPL_MARK(instantiate);
             @autoreleasepool {
                 SimPlaylistController* controller = [[SimPlaylistController alloc] init];
                 return fb2k::wrapNSObject(controller);
@@ -77,6 +79,7 @@ namespace {
 class simplaylist_init : public initquit {
 public:
     void on_init() override {
+        SPL_MARK(on_init);
         SimPlaylistCallbackManager::instance().initCallbacks();
         console::info("[SimPlaylist] Component initialized");
     }

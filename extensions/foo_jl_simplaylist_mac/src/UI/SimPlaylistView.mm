@@ -15,6 +15,10 @@
 #import "../Core/PlaylistLayoutModel.h"
 #import "../Core/PlaylistSelectionModel.h"
 #import "../Core/DecorationStore.h"
+#include "../Core/OpenPathTimers.h"
+#if SIMPLAYLIST_PROBE
+#import "../Integration/OpenPathProbe.h"
+#endif
 #import "../../../../shared/UIStyles.h"
 
 #include <unistd.h>
@@ -583,6 +587,7 @@ static NSString *formatGroupDuration(double seconds) {
 #pragma mark - Drawing (Virtual Scrolling - SPARSE MODEL)
 
 - (void)drawRect:(NSRect)dirtyRect {
+    SPL_BEGIN(draw);
     [super drawRect:dirtyRect];
 
     // After group data changes, NSScrollView's copy-on-scroll may have copied stale
@@ -602,11 +607,15 @@ static NSString *formatGroupDuration(double seconds) {
     NSInteger totalRows = [self rowCount];
     if (totalRows == 0) {
         [self drawEmptyStateInRect:dirtyRect];
+        SPL_END(draw);
+        SPL_ON_DRAW(self, dirtyRect);
         return;
     }
 
     // Draw using sparse model
     [self drawSparseModelInRect:dirtyRect];
+    SPL_END(draw);
+    SPL_ON_DRAW(self, dirtyRect);
 }
 
 #pragma mark - Sparse Model Drawing
@@ -652,7 +661,9 @@ static NSString *formatGroupDuration(double seconds) {
 
     // STEP 3: Draw album art on top (after all row content)
     if (_groupColumnWidth > 0 && _layout.groupStarts.count > 0) {
+        SPL_BEGIN(draw_art);
         [self drawAlbumArtInRect:dirtyRect firstRow:firstRow lastRow:lastRow];
+        SPL_END(draw_art);
     }
 
     // Draw focus ring - only on valid track rows, not during drag operations
@@ -1269,6 +1280,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         if (g < (NSInteger)_groupArtKeys.count && _delegate && _delegateHasAlbumArt) {
             albumArt = [_delegate playlistView:self albumArtForGroupAtPlaylistIndex:groupStart];
         }
+        SPL_NOTE_ART(albumArt);
 
         if (albumArt) {
             [albumArt drawInRect:artRect
@@ -2314,3 +2326,23 @@ static NSDictionary *validatedDragData(id unarchived) {
 }
 
 @end
+
+#if SIMPLAYLIST_PROBE
+@implementation SimPlaylistView (OpenPathProbe)
+
+- (void)probeRowsInRect:(NSRect)rect first:(NSInteger *)outFirst last:(NSInteger *)outLast {
+    NSInteger firstRow = [self rowAtPoint:NSMakePoint(0, NSMinY(rect))];
+    NSInteger lastRow = [self rowAtPoint:NSMakePoint(0, NSMaxY(rect))];
+    NSInteger totalRows = [self rowCount];
+    if (firstRow < 0) firstRow = 0;
+    if (lastRow < 0 || lastRow >= totalRows) lastRow = totalRows - 1;
+    *outFirst = firstRow;
+    *outLast = lastRow;
+}
+
+- (NSInteger)probeGroupCount {
+    return (NSInteger)self.groupStarts.count;
+}
+
+@end
+#endif  // SIMPLAYLIST_PROBE

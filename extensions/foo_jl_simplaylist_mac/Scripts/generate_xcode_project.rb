@@ -15,6 +15,11 @@ PROJECT_NAME = "foo_jl_simplaylist"
 BUNDLE_ID = "com.foobar2000.foo-jl-simplaylist"
 SDK_PATH = Fb2kSdk.path
 
+# Compiled only by Scripts/build_probe.sh, whose xcconfig clears this setting.
+# An #if around the whole file isn't enough to keep a normal build unchanged: the
+# prefix header alone gives a translation unit a static initializer from the SDK.
+PROBE_ONLY_SOURCES = "OpenPathProbe.mm"
+
 # Version from shared/version.h (single source of truth)
 COMPONENT_VERSION = Fb2kVersions.get("simplaylist")
 BUILD_NUMBER = Fb2kVersions.get_build_number("simplaylist")
@@ -514,6 +519,7 @@ pbxproj_content += <<~PBXPROJ
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = #{BUILD_NUMBER};
+				EXCLUDED_SOURCE_FILE_NAMES = "#{PROBE_ONLY_SOURCES}";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Resources/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
@@ -547,6 +553,7 @@ pbxproj_content += <<~PBXPROJ
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = #{BUILD_NUMBER};
+				EXCLUDED_SOURCE_FILE_NAMES = "#{PROBE_ONLY_SOURCES}";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Resources/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";

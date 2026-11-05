@@ -1,0 +1,139 @@
+//
+//  OpenPathTimers.h
+//  foo_simplaylist_mac
+//
+//  Timer macros for the playlist open path: cold start, switch-in, detection,
+//  paint and art. Compiled out of normal builds: without SIMPLAYLIST_PROBE every
+//  macro below is empty and its arguments are not evaluated. See
+//  docs/OPEN_PATH_PROBE.md.
+//
+//  Code that moves keeps its macros: a moved timer is part of the move.
+//
+//  Free of the foobar2000 SDK, so files that include it can become SDK-free.
+//
+
+#pragma once
+
+#if SIMPLAYLIST_PROBE
+
+#include <atomic>
+#include <cstdint>
+
+// Instants. The name is the event in the TSV. Logged integers (a b c), 0 if unset:
+//   init_stage         a = the stage id from init_stages
+//   h_metadb           a = changed item count
+//   groups_complete    a = CompletionPath
+//   art_done           a = 1 with an image
+//   mark_ns            a = cost of one mark in 1/100 ns, b = calls timed
+//   draw_r1            a = first row, b = last row (of the dirty rect), c = groups
+//   draw_r2            a = top index, b = top offset in 1/100 px, c = detected up to
+//   draw_r3            a = placeholders, b = DrawFlags, c = NSWindow occlusionState
+#define SPL_PROBE_POINTS(X)                                                        \
+    X(proc_start) X(comp_loaded) X(init_stage) X(on_init) X(instantiate)           \
+    X(switch_req) X(switch_ret) X(cb_switch) X(h_switch)                           \
+    X(h_metadb) X(h_modified) X(h_added) X(h_removed) X(h_reordered)               \
+    X(groups_complete) X(mark_ns)                                                  \
+    X(draw_r1) X(draw_r2) X(draw_r3)                                               \
+    X(art_req) X(art_op) X(art_done) X(art_redraw)
+
+// Spans: <name>_b and <name>_e. A span whose code returns early has no _e. Logged
+// integers go on the _e:
+//   out_save, apply    a = group count
+//   cache              a = 1 on a hit
+//   cache_get          a = JSON bytes
+//   val_main           a = 1 if the groups changed
+//   sync               a = detectUpTo, b = group count, c = itemCount
+//   dur_handles        a = handle count
+//   dur_walk           a = handle count
+//   art_mgr            a = 1 with an image
+#define SPL_PROBE_SPANS(X)                                                         \
+    X(load_view)                                                                   \
+    X(rebuild) X(out_save) X(anchor_load)                                          \
+    X(frame) X(sel_sync) X(playing) X(reload)                                      \
+    X(cache) X(cache_get) X(cache_parse) X(cache_valid) X(cache_apply)             \
+    X(val_handles) X(val_bg) X(val_build) X(val_main)                              \
+    X(sync) X(sync_handles) X(sync_compile) X(sync_build) X(sync_apply)            \
+    X(sync_restore) X(sync_dur)                                                    \
+    X(cont_wait) X(cont_build) X(cont_hop) X(cont_merge)                           \
+    X(cont_anchor) X(cont_save) X(cont_dur) X(cont_reload)                         \
+    X(async_flat) X(async_handles) X(async_wait) X(async_build)                    \
+    X(async_hop) X(async_apply) X(async_dur) X(async_reload)                       \
+    X(apply) X(apply_filter) X(apply_pad) X(apply_cache)                           \
+    X(dur_handles) X(dur_walk) X(restore_deferred)                                 \
+    X(draw) X(draw_art)                                                            \
+    X(art_mgr)
+
+namespace spl_probe {
+
+enum Event : uint16_t {
+#define SPL_PROBE_POINT_ENUM(name) name,
+    SPL_PROBE_POINTS(SPL_PROBE_POINT_ENUM)
+#undef SPL_PROBE_POINT_ENUM
+#define SPL_PROBE_SPAN_ENUM(name) name##_b, name##_e,
+    SPL_PROBE_SPANS(SPL_PROBE_SPAN_ENUM)
+#undef SPL_PROBE_SPAN_ENUM
+    event_count
+};
+
+// Which code path finished, on groups_complete. Ungrouped and empty playlists
+// signal too: "settled" needs a completion signal on every path.
+enum CompletionPath : int32_t {
+    complete_sync_merge = 1,   // the sync path's background continuation merged
+    complete_async = 2,        // async detection applied
+    complete_validate = 3,     // validation after a cache hit finished
+    complete_sync_full = 4,    // the sync prefix already covered the whole list
+    complete_ungrouped = 5,    // no grouping, nothing to detect
+    complete_empty = 6         // no active playlist, or no items
+};
+
+// Bits of draw_r3's b.
+enum DrawFlags : int32_t {
+    draw_full_visible = 1,     // the dirty rect covers the whole visible rect
+    draw_window_visible = 2,   // -[NSWindow isVisible]
+    draw_not_occluded = 4      // occlusionState has NSWindowOcclusionStateVisible
+};
+
+// True from the constructor in OpenPathProbe.mm if SPL_PROBE_PLAN is set, until
+// the interlock refuses.
+extern std::atomic<bool> armed;
+
+void mark(uint16_t ev, int32_t a = 0, int32_t b = 0, int32_t c = 0);
+
+// How far group detection has got, for draw_r2. A global, so one panel per process.
+void setDetectedUpTo(int32_t n);
+
+// For functions with several returns.
+struct Scope {
+    uint16_t e;
+    Scope(uint16_t b, uint16_t endEvent) : e(endEvent) {
+        if (__builtin_expect(armed.load(std::memory_order_relaxed), 0)) mark(b);
+    }
+    ~Scope() {
+        if (__builtin_expect(armed.load(std::memory_order_relaxed), 0)) mark(e);
+    }
+};
+
+}  // namespace spl_probe
+
+#define SPL_PROBE_ARMED() __builtin_expect(spl_probe::armed.load(std::memory_order_relaxed), 0)
+
+#define SPL_MARK(ev, ...)          do { if (SPL_PROBE_ARMED()) spl_probe::mark(spl_probe::ev, ##__VA_ARGS__); } while (0)
+#define SPL_BEGIN(ev)              SPL_MARK(ev##_b)
+#define SPL_END(ev, ...)           SPL_MARK(ev##_e, ##__VA_ARGS__)
+#define SPL_SCOPE(ev)              spl_probe::Scope _splScope(spl_probe::ev##_b, spl_probe::ev##_e)
+#define SPL_DETECTED_UPTO(n)       do { if (SPL_PROBE_ARMED()) spl_probe::setDetectedUpTo((int32_t)(n)); } while (0)
+// Need Integration/OpenPathProbe.h at the call site.
+#define SPL_ON_DRAW(view, rect)    do { if (SPL_PROBE_ARMED()) spl_probe::onDraw((view), (rect)); } while (0)
+#define SPL_NOTE_ART(image)        do { if (SPL_PROBE_ARMED()) spl_probe::noteArt((image)); } while (0)
+
+#else  // !SIMPLAYLIST_PROBE
+
+#define SPL_MARK(ev, ...)          ((void)0)
+#define SPL_BEGIN(ev)              ((void)0)
+#define SPL_END(ev, ...)           ((void)0)
+#define SPL_SCOPE(ev)              ((void)0)
+#define SPL_DETECTED_UPTO(n)       ((void)0)
+#define SPL_ON_DRAW(view, rect)    ((void)0)
+#define SPL_NOTE_ART(image)        ((void)0)
+
+#endif  // SIMPLAYLIST_PROBE

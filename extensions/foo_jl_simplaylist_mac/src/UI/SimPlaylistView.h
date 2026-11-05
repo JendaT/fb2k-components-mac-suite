@@ -191,4 +191,14 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 
 @end
 
+#if SIMPLAYLIST_PROBE
+// What Integration/OpenPathProbe.mm reads from the view, and the only way it reads
+// it. Compiled out of normal builds. Code that moves keeps this working.
+@interface SimPlaylistView (OpenPathProbe)
+// The rows a draw of this rect covers, derived as -drawSparseModelInRect: does.
+- (void)probeRowsInRect:(NSRect)rect first:(NSInteger *)outFirst last:(NSInteger *)outLast;
+- (NSInteger)probeGroupCount;
+@end
+#endif
+
 NS_ASSUME_NONNULL_END

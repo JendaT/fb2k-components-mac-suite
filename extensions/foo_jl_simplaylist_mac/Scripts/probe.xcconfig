@@ -1,0 +1,7 @@
+// Compiles the open-path probe in. Applied by Scripts/build_probe.sh through
+// XCODE_XCCONFIG_FILE, never by the normal build. See docs/OPEN_PATH_PROBE.md.
+
+GCC_PREPROCESSOR_DEFINITIONS = $(inherited) SIMPLAYLIST_PROBE=1
+
+// The normal project excludes the probe's source (generate_xcode_project.rb).
+EXCLUDED_SOURCE_FILE_NAMES =
