@@ -1112,7 +1112,9 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     bool enabled = (_glassBackgroundCheckbox.state == NSControlStateValueOn);
     simplaylist_config::setConfigBool(simplaylist_config::kGlassBackground, enabled);
 
-    // Needs full rebuild - container view type changes
+    // Applied by -handleSettingsChanged:, which toggles the background subview in
+    // place; the root view isn't replaced. -handleRedrawNeeded: doesn't read this
+    // setting, so the redraw notification wouldn't apply it.
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
                                                         object:nil];
 }
