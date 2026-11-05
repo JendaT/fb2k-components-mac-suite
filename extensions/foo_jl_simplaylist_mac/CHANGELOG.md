@@ -10,13 +10,13 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Group detection**: Stops when a panel closes or the app quits instead of running on in the background.
 - **Replaced tracks**: The list refreshes when a playlist item is replaced in place.
 - **Album Art Size slider**: Applies once on release instead of rebuilding the list at every step of a drag.
-- **Multiple panels**: Column edits reach the other panels instead of being overwritten by their next save; the header follows a group column width changed elsewhere.
+- **Multiple panels**: Column edits reach the other panels instead of being overwritten by their next save; when a settings change picks up a group column width set in another panel, the header moves with the rows.
 - **Mouse and keys**: Ctrl+click opens the context menu on tracks and the column menu on the header; forward delete and keypad Enter work; holding Return, Space or Q fires once.
 - **List shortcuts**: Cmd+Z, Cmd+Shift+Z and Cmd+F act on the list only while it has focus, so undo in another panel's text field no longer changes the playlist.
 - **Focused track**: Clicks and arrow keys in the list now set foobar2000's focused track, so the focus ring no longer jumps back on a tag update and Enter plays the track you clicked.
 - **Hide subgroups if only one in album**: Albums keep their disc headers once a large playlist finishes loading; switching to a playlist no longer redoes its layout every time.
 - **Focus Playing Now**: Centers the playing track when switching to a large or not yet opened playlist, instead of jumping back to the old position or drifting once albums load; scrolling during a first load keeps your place.
-- **Finder-open override**: Runs once per open however many panels exist, including none, so it no longer unwinds extra undo steps, adds duplicates or clears the active playlist.
+- **Finder-open override**: Runs once per open however many panels exist, including none, so it no longer unwinds extra undo steps, adds duplicates or clears what it just restored.
 - **Finder-open override on a locked playlist**: A failed undo or a clear the lock would refuse leaves the replacement as it is instead of adding the tracks a second time.
 - **Moving tracks by drag**: Tracks go into the destination before leaving the source, so a failed import can no longer lose them; exact tracks and order are kept, and if the source changed during the drag they are copied, not moved.
 
