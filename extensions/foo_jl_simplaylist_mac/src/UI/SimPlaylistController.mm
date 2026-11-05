@@ -621,7 +621,15 @@ struct ReloadOperation {
     }
 }
 
+// Detection runs on a background queue and polls this counter per track, so a
+// bump stops it there. It holds its own reference to the counter, and nothing
+// else stops it once the panel or the app is on the way out.
+- (void)cancelGroupDetection {
+    if (_groupDetectionGeneration) ++(*_groupDetectionGeneration);
+}
+
 - (void)dealloc {
+    [self cancelGroupDetection];
     // Remove notification observers
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     // Unregister from callbacks

@@ -486,6 +486,8 @@ void SimPlaylistCallbackManager::onShutdown() {
         } catch (...) {
             FB2K_console_formatter() << "[SimPlaylist] Group cache save on shutdown failed";
         }
+        // Outside the try: a failed save must not leave detection running.
+        [c cancelGroupDetection];
     }
 }
 

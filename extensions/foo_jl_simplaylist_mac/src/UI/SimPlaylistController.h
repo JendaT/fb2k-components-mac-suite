@@ -50,6 +50,9 @@ NS_ASSUME_NONNULL_BEGIN
 // Save group cache for current playlist (synchronous, for shutdown)
 - (void)saveGroupCacheForCurrentPlaylist;
 
+// Stop any running group detection (called at shutdown, after the save above)
+- (void)cancelGroupDetection;
+
 @end
 
 NS_ASSUME_NONNULL_END
