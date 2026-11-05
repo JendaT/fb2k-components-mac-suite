@@ -149,6 +149,7 @@ static NSString *formatGroupDuration(double seconds) {
 @property (nonatomic, assign) BOOL needsFullRedraw;  // Force full visible rect redraw after group data changes
 @property (nonatomic, assign) BOOL debugRendering;   // Show diagnostic text on rendering anomalies
 @property (nonatomic, strong) NSDictionary *currentDragData;  // Internal drag data, passed via draggingSource
+@property (nonatomic, strong) id currentDragSnapshot;  // Delegate's capture at drag start, read via draggingSource. Never archived.
 // Pure geometry/index model — owns the row-mapping arithmetic. The view mirrors
 // its geometry ivars into this model (see the custom setters below) and forwards
 // all mapping queries to it. Extracted for unit-testing without an NSView/host.
@@ -1557,8 +1558,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         return;
     }
 
-    // Create dragging item with selected row indices, source playlist, AND file paths
-    // File paths ensure drag works correctly even if active playlist changes mid-drag
+    // Create dragging item with selected row indices, source playlist, AND file paths.
+    // This is the archived payload that Playlist Organizer and Queue Manager read.
     NSMutableDictionary *dragData = [NSMutableDictionary dictionary];
     dragData[@"sourcePlaylist"] = @(_sourcePlaylistIndex);
 
@@ -1568,7 +1569,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     }];
     dragData[@"indices"] = rowNumbers;
 
-    // Capture file paths for cross-playlist drops
+    // Capture file paths for Finder and for readers of the archived payload
     BOOL hasPathsMethod = [_delegate respondsToSelector:@selector(playlistView:filePathsForPlaylistIndices:)];
 
     if (hasPathsMethod) {
@@ -1586,6 +1587,12 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     // Store internal drag data on the view — retrieved via draggingSource in performDragOperation
     // This avoids putting custom pasteboard types alongside file URLs, which breaks Finder drops
     _currentDragData = dragData;
+
+    // What a drop in this process acts on. Must be taken now: by the drop, the
+    // indices may name other tracks, or another playlist.
+    _currentDragSnapshot = [_delegate respondsToSelector:@selector(playlistView:dragSnapshotForPlaylistIndices:)]
+        ? [_delegate playlistView:self dragSnapshotForPlaylistIndices:_selectedIndices]
+        : nil;
 
     // Build file URLs for Finder compatibility
     // Uses SDK filesystem::g_get_native_path() to resolve all foobar2000 path schemes
@@ -1666,6 +1673,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         // requires nonnull), so abort the drag.
         if (!internalData) {
             _isDragging = NO;
+            _currentDragData = nil;
+            _currentDragSnapshot = nil;
             return;
         }
         NSPasteboardItem *pbItem = [[NSPasteboardItem alloc] init];
@@ -1929,6 +1938,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     _isDragging = NO;
     _dropTargetRow = -1;
     _currentDragData = nil;
+    _currentDragSnapshot = nil;
     // Suppress focus ring briefly to avoid flash on wrong item during rebuild
     _suppressFocusRing = YES;
     [self setNeedsDisplay:YES];
@@ -1954,13 +1964,16 @@ static BOOL isSupportedURLString(NSString *str) {
 // Shared operation resolution for draggingEntered/draggingUpdated.
 - (NSDragOperation)dragOperationForInfo:(id<NSDraggingInfo>)sender {
     NSPasteboard *pb = [sender draggingPasteboard];
+    id source = [sender draggingSource];
+    BOOL isSimPlaylistSource = [source isKindOfClass:[SimPlaylistView class]];
 
-    BOOL isInternalDrag = [[sender draggingSource] isKindOfClass:[SimPlaylistView class]]
-                          || [pb.types containsObject:SimPlaylistPasteboardType];
-    if (isInternalDrag) {
+    if (isSimPlaylistSource && ((SimPlaylistView *)source).currentDragSnapshot) {
         // Option key = copy, otherwise move
         BOOL optionKeyHeld = ([NSEvent modifierFlags] & NSEventModifierFlagOption) != 0;
         return optionKeyHeld ? NSDragOperationCopy : NSDragOperationMove;
+    } else if (isSimPlaylistSource || [pb.types containsObject:SimPlaylistPasteboardType]) {
+        // No snapshot: such a drop can only copy
+        return NSDragOperationCopy;
     } else if ([pb.types containsObject:Fb2kLocationsPasteboardType] ||
                [pb.types containsObject:Fb2kLocationPasteboardType] ||
                [pb.types containsObject:NSPasteboardTypeFileURL]) {
@@ -2078,13 +2091,12 @@ static BOOL isSupportedURLString(NSString *str) {
 
 // The unarchiver's class allowlist restricts which classes may appear, not
 // where: a crafted pasteboard can still deliver an NSArray root, NSString
-// indices or NSNumber paths, and the typed sends below would then throw an
-// uncaught unrecognized-selector exception. Accept only the exact shape
+// indices or NSNumber paths, and typed sends on them would throw an uncaught
+// unrecognized-selector exception. Accept only the exact shape
 // {sourcePlaylist: NSNumber >= 0, indices: [NSNumber >= 0], paths: [NSString]}.
-// Values are range-checked too: a negative index maps to a huge NSUInteger and
-// -[NSMutableIndexSet addIndex:] raises for values >= NSNotFound, and a missing
-// sourcePlaylist would alias playlist 0 in the drop handler. Array sizes are
-// capped to bound the drop handler's work on a hostile payload.
+// Array sizes are capped to bound the drop handler's work on a hostile payload.
+// The drop handler uses only the paths: without a snapshot, sourcePlaylist and
+// indices name another process's playlists, not ours.
 static NSDictionary *validatedDragData(id unarchived) {
     static const NSUInteger kMaxDragEntries = 1000000;
     if (![unarchived isKindOfClass:[NSDictionary class]]) return nil;
@@ -2117,16 +2129,30 @@ static NSDictionary *validatedDragData(id unarchived) {
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
     NSPasteboard *pb = [sender draggingPasteboard];
 
-    // Internal drag (reorder or cross-playlist move)
     // Drag data is stored on the source view to avoid pasteboard type conflicts with Finder
     SimPlaylistView *sourceView = nil;
     if ([[sender draggingSource] isKindOfClass:[SimPlaylistView class]]) {
         sourceView = (SimPlaylistView *)[sender draggingSource];
     }
 
+    // A drag from a view in this process (reorder, copy or move): the delegate
+    // works out which from the snapshot, whichever playlist is showing by now.
+    id snapshot = sourceView.currentDragSnapshot;
+    if (snapshot) {
+        // Option key = copy, otherwise move (same check as draggingUpdated)
+        BOOL optionKeyHeld = ([NSEvent modifierFlags] & NSEventModifierFlagOption) != 0;
+        NSDragOperation operation = optionKeyHeld ? NSDragOperationCopy : NSDragOperationMove;
+        if ([_delegate respondsToSelector:@selector(playlistView:didReceiveLocalDrag:atRow:operation:)]) {
+            [_delegate playlistView:self didReceiveLocalDrag:snapshot atRow:_dropTargetRow operation:operation];
+        }
+        _dropTargetRow = -1;
+        [self setNeedsDisplay:YES];
+        return YES;
+    }
+
+    // No snapshot: another process's payload, or one whose capture failed. Copy only.
     NSDictionary *dragData = sourceView.currentDragData;
     if (!dragData && [pb.types containsObject:SimPlaylistPasteboardType]) {
-        // Fallback: read from pasteboard (for non-local file drags that use the old path)
         NSData *data = [pb dataForType:SimPlaylistPasteboardType];
         if (data) {
             NSError *unarchiveError = nil;
@@ -2146,56 +2172,12 @@ static NSDictionary *validatedDragData(id unarchived) {
     }
 
     if (dragData) {
-        NSNumber *sourcePlaylist = dragData[@"sourcePlaylist"];
-        NSArray<NSNumber *> *rowNumbers = dragData[@"indices"];
         NSArray<NSString *> *paths = dragData[@"paths"];
-
-        BOOL samePlaylist = (sourcePlaylist && [sourcePlaylist integerValue] == _sourcePlaylistIndex);
         if (_debugRendering) {
-            FB2K_console_formatter() << "[SimPlaylist] DROP: sourcePlaylist=" << [sourcePlaylist integerValue]
-                                     << ", currentPlaylist=" << _sourcePlaylistIndex
-                                     << ", samePlaylist=" << (samePlaylist ? "YES" : "NO")
-                                     << ", paths=" << (paths ? paths.count : 0)
-                                     << ", indices=" << (rowNumbers ? rowNumbers.count : 0);
+            FB2K_console_formatter() << "[SimPlaylist] DROP without snapshot: paths=" << (paths ? paths.count : 0);
         }
-
-        if (samePlaylist) {
-            // Same playlist - reorder or duplicate based on modifier key
-            if (rowNumbers && rowNumbers.count > 0) {
-                NSMutableIndexSet *sourceRows = [NSMutableIndexSet indexSet];
-                for (NSNumber *num in rowNumbers) {
-                    [sourceRows addIndex:[num unsignedIntegerValue]];
-                }
-
-                // Option key = copy (duplicate), otherwise move (reorder)
-                BOOL optionKeyHeld = ([NSEvent modifierFlags] & NSEventModifierFlagOption) != 0;
-                NSDragOperation operation = optionKeyHeld ? NSDragOperationCopy : NSDragOperationMove;
-
-                if ([_delegate respondsToSelector:@selector(playlistView:didReorderRows:toRow:operation:)]) {
-                    [_delegate playlistView:self didReorderRows:sourceRows toRow:_dropTargetRow operation:operation];
-                }
-            }
-        } else {
-            // Different playlist - use paths to move/copy items
-            if (paths && paths.count > 0 && rowNumbers && rowNumbers.count > 0) {
-                // Build source indices from row numbers
-                NSMutableIndexSet *sourceIndices = [NSMutableIndexSet indexSet];
-                for (NSNumber *num in rowNumbers) {
-                    [sourceIndices addIndex:[num unsignedIntegerValue]];
-                }
-
-                // Get operation from modifier keys (same check as draggingUpdated)
-                BOOL optionKeyHeld = ([NSEvent modifierFlags] & NSEventModifierFlagOption) != 0;
-                NSDragOperation operation = optionKeyHeld ? NSDragOperationCopy : NSDragOperationMove;
-
-                if ([_delegate respondsToSelector:@selector(playlistView:didReceiveDroppedPaths:fromPlaylist:sourceIndices:atRow:operation:)]) {
-                    [_delegate playlistView:self didReceiveDroppedPaths:paths
-                               fromPlaylist:[sourcePlaylist integerValue]
-                              sourceIndices:sourceIndices
-                                      atRow:_dropTargetRow
-                                  operation:operation];
-                }
-            }
+        if (paths.count > 0 && [_delegate respondsToSelector:@selector(playlistView:didReceiveDroppedPaths:atRow:)]) {
+            [_delegate playlistView:self didReceiveDroppedPaths:paths atRow:_dropTargetRow];
         }
         _dropTargetRow = -1;
         [self setNeedsDisplay:YES];

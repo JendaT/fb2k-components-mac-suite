@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Sorting and tag edits**: The list shows the new grouping at once instead of the old layout until detection catches up.
 - **Finder-open override**: Runs once per open however many panels exist, including none, so it no longer unwinds extra undo steps, adds duplicates or clears the active playlist.
 - **Finder-open override on a locked playlist**: A failed undo leaves the replacement as it is instead of adding the tracks a second time.
+- **Moving tracks by drag**: Tracks go into the destination before leaving the source, so a failed import can no longer lose them; exact tracks and order are kept, and if the source changed during the drag they are copied, not moved.
 
 ### [1.6.2] - 2026-11-05
 

@@ -147,13 +147,20 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // Called when group column width changes (Ctrl+scroll resize)
 - (void)playlistView:(SimPlaylistView *)view didChangeGroupColumnWidth:(CGFloat)newWidth;
 
-// Drag & drop - reorder/duplicate within playlist
-// operation: NSDragOperationMove reorders, NSDragOperationCopy duplicates
-- (void)playlistView:(SimPlaylistView *)view didReorderRows:(NSIndexSet *)sourceRows toRow:(NSInteger)destinationRow operation:(NSDragOperation)operation;
+// Drag & drop - capture what a drag carries, at drag start. Opaque to the view,
+// which keeps it for the length of the drag and never archives it. nil is
+// allowed: the drag then behaves like a payload from another process.
+- (nullable id)playlistView:(SimPlaylistView *)view dragSnapshotForPlaylistIndices:(NSIndexSet *)indices;
 
-// Drag & drop - move/copy items from different playlist (cross-playlist drop)
-// operation: NSDragOperationMove removes from source, NSDragOperationCopy leaves source unchanged
-- (void)playlistView:(SimPlaylistView *)view didReceiveDroppedPaths:(NSArray<NSString *> *)paths fromPlaylist:(NSInteger)sourcePlaylist sourceIndices:(NSIndexSet *)sourceIndices atRow:(NSInteger)row operation:(NSDragOperation)operation;
+// Drag & drop - a drop whose drag began in a SimPlaylist view in this process,
+// in this playlist or another. snapshot is what the source view's delegate
+// returned at drag start.
+// operation: NSDragOperationMove moves, NSDragOperationCopy leaves the source unchanged
+- (void)playlistView:(SimPlaylistView *)view didReceiveLocalDrag:(id)snapshot atRow:(NSInteger)row operation:(NSDragOperation)operation;
+
+// Drag & drop - paths from a payload with no snapshot, such as another process's.
+// Copy only: its indices name that process's playlists.
+- (void)playlistView:(SimPlaylistView *)view didReceiveDroppedPaths:(NSArray<NSString *> *)paths atRow:(NSInteger)row;
 
 // Drag & drop - import files from Finder
 - (void)playlistView:(SimPlaylistView *)view didReceiveDroppedURLs:(NSArray<NSURL *> *)urls atRow:(NSInteger)row;

@@ -5,8 +5,8 @@
 //  Pure permutation planning for drag-reorder within a playlist.
 //
 //  No foobar2000 SDK dependency (size_t instead of t_size) so it can be
-//  unit-tested standalone. Extracted verbatim from
-//  SimPlaylistController's didReorderRows: MOVE branch.
+//  unit-tested standalone. Used by SimPlaylistController for a same-playlist
+//  Move drop and for Sort > Reverse.
 //
 
 #pragma once

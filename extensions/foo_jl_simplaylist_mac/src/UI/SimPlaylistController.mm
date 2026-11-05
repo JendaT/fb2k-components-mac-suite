@@ -17,6 +17,7 @@
 #import "../Core/SimPlaylistNotifications.h"
 #import "../Core/AlbumArtCache.h"
 #import "../Core/ReorderPlanner.h"
+#include "../Core/DragSourceCheck.h"
 #import "../Core/ImportSorter.h"
 #include "../Core/GroupPadding.h"
 #import "../Core/SubgroupDetector.h"
@@ -201,6 +202,24 @@ static void importFb2kPathsToPlaylistAsync(t_size playlistIndex, t_size insertAt
 
     notify->startImport();
 }
+
+// What a drag from a SimPlaylist view picked up, captured at drag start: at the
+// drop there is nothing else to verify against, since the archived paths aren't
+// 1:1 with the indices and carry no subsong. handles[k] was at indices[k]
+// (ascending) in the playlist sourceGuid names. The GUID stays guid_null on a
+// host without playlist_manager_v5 (since 2.0), which then only ever copies.
+// Opaque to the view, which keeps it for the length of the drag and never
+// archives it.
+@interface SimPlaylistDragSnapshot : NSObject {
+@public
+    metadb_handle_list handles;
+    std::vector<size_t> indices;
+    GUID sourceGuid;
+}
+@end
+
+@implementation SimPlaylistDragSnapshot
+@end
 
 // Track reload operations for progress display. Identified by a monotonic ID,
 // not by position: completed entries are compacted out whenever the context
@@ -3510,102 +3529,153 @@ static NSInteger insertionIndexForDropRow(SimPlaylistView *view, NSInteger row) 
     return -1;
 }
 
-- (void)playlistView:(SimPlaylistView *)view didReorderRows:(NSIndexSet *)sourceRowIndices toRow:(NSInteger)destinationRow operation:(NSDragOperation)operation {
-    t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return;
+// The playlist a drag's tracks came from, by identity: by the drop its raw index
+// may name another playlist. SIZE_MAX if it is gone.
+static t_size resolveDragSource(SimPlaylistDragSnapshot *snapshot) {
+    playlist_manager_v5::ptr pm5;
+    if (!playlist_manager_v5::tryGet(pm5)) return SIZE_MAX;
+    size_t index = pm5->find_playlist_by_guid(snapshot->sourceGuid);
+    return index < pm5->get_playlist_count() ? index : SIZE_MAX;
+}
 
+// True if the playlist holds handles[k] at positions[k], for every k.
+static bool handlesInPlace(t_size playlist, const std::vector<size_t> &positions, metadb_handle_list_cref handles) {
+    if (positions.size() != handles.get_count()) return false;
     auto pm = playlist_manager::get();
-    BOOL isDuplicate = (operation == NSDragOperationCopy);
+    return simplaylist::allStillInPlace(positions, pm->playlist_get_item_count(playlist),
+                                        [&](size_t k, size_t position) {
+        metadb_handle_ptr item;
+        return pm->playlist_get_item_handle(item, playlist, position) && item == handles[k];
+    });
+}
 
-    // Check if playlist is locked
-    if (pm->playlist_lock_is_present(activePlaylist)) {
-        t_uint32 lockMask = pm->playlist_lock_get_filter_mask(activePlaylist);
-        if (isDuplicate) {
-            // For duplicate, check add permission
-            if (lockMask & playlist_lock::filter_add) {
-                return;
-            }
-        } else {
-            // For reorder, check reorder permission
-            if (lockMask & playlist_lock::filter_reorder) {
-                return;
-            }
-        }
+// Moves the items at sources (ascending, all in range) to before dropIndex, or
+// to the end if it is out of range: permutation planned by Core/ReorderPlanner
+// (pure, unit-tested).
+static void reorderItems(t_size playlist, const std::vector<size_t> &sources, NSInteger dropIndex) {
+    auto pm = playlist_manager::get();
+    t_size itemCount = pm->playlist_get_item_count(playlist);
+    size_t destIndex = (dropIndex >= 0 && (t_size)dropIndex < itemCount) ? (size_t)dropIndex : itemCount;
+
+    std::vector<size_t> order = simplaylist::planReorder(itemCount, sources, destIndex);
+    size_t adjustedDest = simplaylist::adjustedReorderDestination(sources, destIndex);
+
+    pm->playlist_undo_backup(playlist);
+    static_assert(sizeof(t_size) == sizeof(size_t), "reorder array assumes t_size == size_t");
+    if (!pm->playlist_reorder_items(playlist, order.data(), itemCount)) {
+        FB2K_console_formatter() << "[SimPlaylist] Reordering " << sources.size() << " dropped tracks failed";
+        return;
     }
 
-    t_size itemCount = pm->playlist_get_item_count(activePlaylist);
-    if (itemCount == 0) return;
+    // Set focus and selection to the moved items at their new position
+    pm->playlist_set_focus_item(playlist, adjustedDest);
+    pfc::bit_array_bittable selMask(itemCount);
+    for (size_t i = 0; i < sources.size(); i++) {
+        selMask.set(adjustedDest + i, true);
+    }
+    pm->playlist_set_selection(playlist, pfc::bit_array_true(), selMask);
+}
 
-    // sourceRowIndices actually contains playlist indices (from _selectedIndices in view)
-    // They're already playlist indices, no conversion needed
-    NSMutableArray<NSNumber *> *sourcePlaylistIndices = [NSMutableArray array];
-    [sourceRowIndices enumerateIndexesUsingBlock:^(NSUInteger playlistIdx, BOOL *stop) {
-        if (playlistIdx < itemCount) {
-            [sourcePlaylistIndices addObject:@(playlistIdx)];
+// Inserts the captured handles before dropIndex, or at the end if it is out of
+// range, and selects them. No re-import, so order and subsongs stay exact.
+// Returns the first inserted index, or SIZE_MAX if nothing went in.
+static t_size insertCapturedHandles(t_size playlist, NSInteger dropIndex, metadb_handle_list_cref handles) {
+    auto pm = playlist_manager::get();
+    if (pm->playlist_lock_is_present(playlist) &&
+        (pm->playlist_lock_get_filter_mask(playlist) & playlist_lock::filter_add)) {
+        FB2K_console_formatter() << "[SimPlaylist] Playlist drop: destination is locked";
+        return SIZE_MAX;
+    }
+
+    t_size itemCount = pm->playlist_get_item_count(playlist);
+    t_size insertAt = (dropIndex >= 0 && (t_size)dropIndex < itemCount) ? (t_size)dropIndex : itemCount;
+
+    pm->playlist_undo_backup(playlist);
+    pm->playlist_set_selection(playlist, pfc::bit_array_true(), pfc::bit_array_false());
+    t_size first = pm->playlist_insert_items(playlist, insertAt, handles, pfc::bit_array_val(true));
+    if (first == SIZE_MAX) {
+        FB2K_console_formatter() << "[SimPlaylist] Inserting " << handles.get_count() << " dropped tracks failed";
+        return SIZE_MAX;
+    }
+    pm->playlist_set_focus_item(playlist, first);
+    return first;
+}
+
+// The last step of a cross-playlist Move, and the only removal a drop can make.
+// The tracks are in the destination by then, so every way out of here but the
+// last leaves them in both playlists: duplicates, not a wrong removal.
+static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_size firstInserted) {
+    auto pm = playlist_manager::get();
+
+    // The insert reported success. Read it back before taking anything away.
+    std::vector<size_t> inserted(snapshot->handles.get_count());
+    std::iota(inserted.begin(), inserted.end(), (size_t)firstInserted);
+    if (!handlesInPlace(dest, inserted, snapshot->handles)) {
+        FB2K_console_formatter() << "[SimPlaylist] dropped tracks not found where they were inserted; tracks copied, not moved";
+        return;
+    }
+
+    // Resolved again: the insert's callbacks run other components' code.
+    t_size source = resolveDragSource(snapshot);
+    if (source == SIZE_MAX || source == dest ||
+        !handlesInPlace(source, snapshot->indices, snapshot->handles)) {
+        FB2K_console_formatter() << "[SimPlaylist] source changed during the drag; tracks copied, not moved";
+        return;
+    }
+    if (pm->playlist_lock_is_present(source) &&
+        (pm->playlist_lock_get_filter_mask(source) & playlist_lock::filter_remove)) {
+        FB2K_console_formatter() << "[SimPlaylist] source is locked for removal; tracks copied, not moved";
+        return;
+    }
+
+    pfc::bit_array_bittable removeMask(pm->playlist_get_item_count(source));
+    for (size_t index : snapshot->indices) {
+        removeMask.set(index, true);
+    }
+    pm->playlist_undo_backup(source);
+    if (!pm->playlist_remove_items(source, removeMask)) {
+        FB2K_console_formatter() << "[SimPlaylist] removing from the source failed; tracks copied, not moved";
+    }
+}
+
+- (void)playlistView:(SimPlaylistView *)view didReceiveLocalDrag:(id)snapshot atRow:(NSInteger)row operation:(NSDragOperation)operation {
+    if (![snapshot isKindOfClass:[SimPlaylistDragSnapshot class]]) return;
+    // Removal is the last step, so an exception anywhere leaves the source intact.
+    runGuardedSDKAction("Playlist drop", ^{
+        [self applyLocalDrag:snapshot inView:view atRow:row operation:operation];
+    });
+}
+
+- (void)applyLocalDrag:(SimPlaylistDragSnapshot *)snapshot inView:(SimPlaylistView *)view
+                 atRow:(NSInteger)row operation:(NSDragOperation)operation {
+    if (snapshot->handles.get_count() == 0) return;
+
+    t_size dest;
+    if (![self resolveActivePlaylist:&dest]) return;
+
+    auto pm = playlist_manager::get();
+    const BOOL isMove = (operation == NSDragOperationMove);
+    const BOOL samePlaylist = (resolveDragSource(snapshot) == dest);
+    const NSInteger dropIndex = insertionIndexForDropRow(view, row);
+
+    if (isMove && samePlaylist) {
+        if (pm->playlist_lock_is_present(dest) &&
+            (pm->playlist_lock_get_filter_mask(dest) & playlist_lock::filter_reorder)) {
+            return;
         }
-    }];
-
-    if (sourcePlaylistIndices.count == 0) return;
-
-    // Already sorted: NSIndexSet enumerates in ascending index order.
-
-    // Convert destination row to playlist index
-    NSInteger dropIdx = insertionIndexForDropRow(view, destinationRow);
-    NSInteger destPlaylistIndex = (dropIdx >= 0) ? dropIdx : (NSInteger)itemCount;
-
-    pm->playlist_undo_backup(activePlaylist);
-
-    if (isDuplicate) {
-        // COPY: Duplicate items at destination (insert copies, keep originals)
-        metadb_handle_list items;
-        for (NSNumber *num in sourcePlaylistIndices) {
-            metadb_handle_ptr item;
-            if (pm->playlist_get_item_handle(item, activePlaylist, [num unsignedLongValue])) {
-                items.add_item(item);
-            }
+        if (handlesInPlace(dest, snapshot->indices, snapshot->handles)) {
+            reorderItems(dest, snapshot->indices, dropIndex);
+            return;
         }
+        // The indices would now move other tracks. Copy what was dragged instead.
+        FB2K_console_formatter() << "[SimPlaylist] source changed during the drag; tracks copied, not moved";
+    }
 
-        if (items.get_count() > 0) {
-            t_size insertPos = (destPlaylistIndex < itemCount) ? destPlaylistIndex : itemCount;
-            pm->playlist_insert_items(activePlaylist, insertPos, items, pfc::bit_array_false());
+    t_size first = insertCapturedHandles(dest, dropIndex, snapshot->handles);
+    if (first == SIZE_MAX) return;  // Nothing went in, so nothing may come out.
 
-            // Select the duplicated items
-            t_size newItemCount = pm->playlist_get_item_count(activePlaylist);
-            bit_array_bittable selMask(newItemCount);
-            for (t_size i = 0; i < items.get_count(); i++) {
-                selMask.set(insertPos + i, true);
-            }
-            pm->playlist_set_selection(activePlaylist, pfc::bit_array_true(), selMask);
-            pm->playlist_set_focus_item(activePlaylist, insertPos);
-        }
-    } else {
-        // MOVE: permutation planned by Core/ReorderPlanner (pure, unit-tested)
-        std::vector<size_t> sources;
-        sources.reserve(sourcePlaylistIndices.count);
-        for (NSNumber *num in sourcePlaylistIndices) {
-            sources.push_back([num unsignedLongValue]);
-        }
-
-        std::vector<size_t> order =
-            simplaylist::planReorder(itemCount, sources, (size_t)destPlaylistIndex);
-        size_t adjustedDest =
-            simplaylist::adjustedReorderDestination(sources, (size_t)destPlaylistIndex);
-
-        static_assert(sizeof(t_size) == sizeof(size_t), "reorder array assumes t_size == size_t");
-        pm->playlist_reorder_items(activePlaylist, order.data(), itemCount);
-
-        // Set focus and selection to the moved items at their new position
-        if (sourcePlaylistIndices.count > 0) {
-            t_size newFocusPos = adjustedDest;
-            pm->playlist_set_focus_item(activePlaylist, newFocusPos);
-
-            // Select all moved items
-            bit_array_bittable selMask(itemCount);
-            for (t_size i = 0; i < sourcePlaylistIndices.count; i++) {
-                selMask.set(adjustedDest + i, true);
-            }
-            pm->playlist_set_selection(activePlaylist, pfc::bit_array_true(), selMask);
-        }
+    if (isMove && !samePlaylist) {
+        removeMovedItems(snapshot, dest, first);
     }
 }
 
@@ -3705,7 +3775,37 @@ static NSInteger insertionIndexForDropRow(SimPlaylistView *view, NSInteger row) 
     return paths;
 }
 
-- (void)playlistView:(SimPlaylistView *)view didReceiveDroppedPaths:(NSArray<NSString *> *)paths fromPlaylist:(NSInteger)sourcePlaylist sourceIndices:(NSIndexSet *)sourceIndices atRow:(NSInteger)row operation:(NSDragOperation)operation {
+- (nullable id)playlistView:(SimPlaylistView *)view dragSnapshotForPlaylistIndices:(NSIndexSet *)indices {
+    __block SimPlaylistDragSnapshot *snapshot = nil;
+    runGuardedSDKAction("Drag snapshot", ^{
+        t_size playlist;
+        if (![self resolveActivePlaylist:&playlist]) return;
+
+        auto pm = playlist_manager::get();
+        t_size itemCount = pm->playlist_get_item_count(playlist);
+
+        SimPlaylistDragSnapshot *captured = [[SimPlaylistDragSnapshot alloc] init];
+        playlist_manager_v5::ptr pm5;
+        if (playlist_manager_v5::tryGet(pm5)) {
+            captured->sourceGuid = pm5->playlist_get_guid(playlist);
+        }
+        captured->handles.prealloc(indices.count);
+        captured->indices.reserve(indices.count);
+        for (NSUInteger idx = indices.firstIndex; idx != NSNotFound; idx = [indices indexGreaterThanIndex:idx]) {
+            metadb_handle_ptr handle;
+            if (idx < itemCount && pm->playlist_get_item_handle(handle, playlist, idx)) {
+                captured->handles.add_item(handle);
+                captured->indices.push_back(idx);
+            }
+        }
+        if (captured->handles.get_count() > 0) snapshot = captured;
+    });
+    return snapshot;
+}
+
+// A payload with no snapshot. Copy only: its indices name another process's
+// playlists, and paths can't say which of a file's subsongs was dragged.
+- (void)playlistView:(SimPlaylistView *)view didReceiveDroppedPaths:(NSArray<NSString *> *)paths atRow:(NSInteger)row {
     if (_currentPlaylistIndex < 0) return;
     if (paths.count == 0) return;
     // Previously unguarded, same SIZE_MAX hazard as the URL drop above.
@@ -3713,7 +3813,6 @@ static NSInteger insertionIndexForDropRow(SimPlaylistView *view, NSInteger row) 
     if (![self resolveActivePlaylist:&destPlaylist]) return;
 
     auto pm = playlist_manager::get();
-    BOOL isMove = (operation == NSDragOperationMove);
 
     // Check if destination playlist is locked for add
     if (pm->playlist_lock_is_present(destPlaylist)) {
@@ -3724,38 +3823,9 @@ static NSInteger insertionIndexForDropRow(SimPlaylistView *view, NSInteger row) 
         }
     }
 
-    // Check if source playlist is locked for remove (only for move operations)
-    t_size srcPlaylist = (t_size)sourcePlaylist;
-    if (isMove && srcPlaylist < pm->get_playlist_count() && pm->playlist_lock_is_present(srcPlaylist)) {
-        t_uint32 lockMask = pm->playlist_lock_get_filter_mask(srcPlaylist);
-        if (lockMask & playlist_lock::filter_remove) {
-            FB2K_console_formatter() << "[SimPlaylist] Cross-playlist drop: source is locked for removal, falling back to copy";
-            isMove = NO;  // Fall back to copy
-        }
-    }
-
     // Convert row index to playlist index for insertion point
     NSInteger dropIdx = insertionIndexForDropRow(view, row);
     t_size insertAt = (dropIdx >= 0) ? (t_size)dropIdx : SIZE_MAX;  // SIZE_MAX: append at end
-
-    // For MOVE: remove items from source playlist (do this before inserting)
-    if (isMove && srcPlaylist < pm->get_playlist_count() && sourceIndices.count > 0) {
-        pm->playlist_undo_backup(srcPlaylist);
-
-        // Build bit_array for removal
-        t_size srcItemCount = pm->playlist_get_item_count(srcPlaylist);
-        pfc::bit_array_bittable removeMask(srcItemCount);
-
-        NSUInteger idx = [sourceIndices firstIndex];
-        while (idx != NSNotFound) {
-            if (idx < srcItemCount) {
-                removeMask.set(idx, true);
-            }
-            idx = [sourceIndices indexGreaterThanIndex:idx];
-        }
-
-        pm->playlist_remove_items(srcPlaylist, removeMask);
-    }
 
     // Insert into destination playlist using foobar2000 native paths
     importFb2kPathsToPlaylistAsync(destPlaylist, insertAt, paths);
