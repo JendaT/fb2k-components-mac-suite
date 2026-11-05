@@ -2222,13 +2222,6 @@ static BOOL validCachedStringArray(NSArray *arr) {
     // changes that affect our current playlist to avoid unnecessary rebuilds.
     if (_currentPlaylistIndex < 0 || !changed || changed->get_count() == 0) return;
 
-    // Cached decorations for changed handles are stale regardless of whether
-    // the change also triggers a grouping rebuild below.
-    if (_decorationCoordinator) {
-        [_decorationCoordinator handleMetadbChanged:*changed];
-        _decorPreparedRange = NSMakeRange(NSNotFound, 0);
-    }
-
     auto pm = playlist_manager::get();
     metadb_handle_list playlistHandles;
     pm->playlist_get_all_items((t_size)_currentPlaylistIndex, playlistHandles);
@@ -2248,6 +2241,14 @@ static BOOL validCachedStringArray(NSArray *arr) {
         }
     }
     if (!anyMatch) return;
+
+    // Cached decorations for changed handles are stale. This comes after the
+    // filter because invalidating bumps the coordinator's generation and resets
+    // the prepared range, which a change in another playlist has no reason to do.
+    if (_decorationCoordinator) {
+        [_decorationCoordinator handleMetadbChanged:*changed];
+        _decorPreparedRange = NSMakeRange(NSNotFound, 0);
+    }
 
     // Metadata may have changed grouping (e.g., album/artist resolved from ?).
     // rebuildFromPlaylist preserves scroll position via its anchor mechanism.
