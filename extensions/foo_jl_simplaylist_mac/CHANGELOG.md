@@ -16,6 +16,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Focused track**: Clicks and arrow keys in the list now set foobar2000's focused track, so the focus ring no longer jumps back on a tag update and Enter plays the track you clicked.
 - **Hide subgroups if only one in album**: Albums keep their disc headers once a large playlist finishes loading; switching to a playlist no longer redoes its layout every time.
 - **Focus Playing Now**: Centers the playing track when switching to a large or not yet opened playlist, instead of jumping back to the old position or drifting once albums load; scrolling during a first load keeps your place.
+- **Sorting and tag edits**: The list shows the new grouping at once instead of the old layout until detection catches up.
 
 ## [1.6.2] - 2026-11-05
 
