@@ -2159,8 +2159,11 @@ static BOOL validCachedStringArray(NSArray *arr) {
 }
 
 - (void)handleFocusChanged:(NSInteger)fromPlaylistIndex to:(NSInteger)toPlaylistIndex {
+    // The view's own focus push echoes back here. It must not scroll: a group
+    // click focuses the group's first track, which can be far above the click.
+    BOOL alreadyFocused = (_playlistView.focusIndex == toPlaylistIndex);
     _playlistView.focusIndex = toPlaylistIndex;
-    if (toPlaylistIndex >= 0) {
+    if (!alreadyFocused && toPlaylistIndex >= 0) {
         NSInteger row = [_playlistView rowForPlaylistIndex:toPlaylistIndex];
         if (row >= 0) {
             [_playlistView scrollRowToVisible:row];
@@ -2330,6 +2333,15 @@ static BOOL validCachedStringArray(NSArray *arr) {
                 newState.set((t_size)idx, true);
             }
         }];
+
+        // Push focus with the selection, or the next rebuild reads the host's
+        // old focus back over the view's. Read after the hop, not before it:
+        // Cmd+click sets focus only after notifying.
+        NSInteger focus = strongSelf.playlistView.focusIndex;
+        if (focus >= 0 && (t_size)focus < itemCount &&
+            pm->playlist_get_focus_item(activePlaylist) != (t_size)focus) {
+            pm->playlist_set_focus_item(activePlaylist, (t_size)focus);
+        }
 
         pm->playlist_set_selection(activePlaylist, bit_array_true(), newState);
     });
