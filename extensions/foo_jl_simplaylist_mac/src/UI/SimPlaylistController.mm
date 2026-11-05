@@ -273,6 +273,7 @@ struct ReloadOperation {
 - (void)recomputeGroupDurationsWithHandles:(const metadb_handle_list &)handles;
 - (void)clearGroupData;
 - (void)persistColumns;
+- (void)persistColumnsAndNotifyPanels;
 - (void)maybeApplyFinderOpenOverride:(std::shared_ptr<metadb_handle_list>)addedHandles;
 - (void)refreshSelectionTracking;
 @end
@@ -553,7 +554,12 @@ struct ReloadOperation {
 // drops columns whose custom definition no longer exists, and applies the
 // Playing migration — so a deleted custom column also disappears from the
 // header here rather than at the next restart.
+//
+// Another panel's column edit arrives here too, so this panel's next write can't
+// put back a layout it never saw. The poster already holds what it just saved.
 - (void)handleColumnsChanged:(NSNotification *)notification {
+    if (notification.object == self) return;
+
     [self reloadColumnsFromConfig];
 
     _headerBar.columns = _columns;
@@ -562,12 +568,18 @@ struct ReloadOperation {
     // Cached strings are keyed by column position; the set just changed.
     [_playlistView clearFormattedValuesCache];
     [_playlistView setNeedsDisplay:YES];
+    // Stored widths were fitted to the panel that saved them.
+    [self autoResizeColumns];
 }
 
 - (void)handleRedrawNeeded:(NSNotification *)notification {
     // Keep the view's own config-derived state current first, for the same
     // reason as in -handleSettingsChanged:.
     [_playlistView reloadSettings];
+    // reloadSettings re-reads the group column width, which another panel may
+    // have changed; the header has to stay lined up with the rows.
+    _headerBar.groupColumnWidth = _playlistView.groupColumnWidth;
+    [_headerBar setNeedsDisplay:YES];
 
     // Lightweight redraw for settings that don't affect grouping (e.g., dim parentheses, now playing shading)
     // Re-read group duration setting in case it just toggled, then refresh the durations array.
@@ -3277,6 +3289,15 @@ static NSString *const kQueuePositionSentinel = @"__queue_position__";
     [ColumnDefinition persistVisibleColumns:_columns reason:"panel column layout"];
 }
 
+// For a user's column edit, so other panels pick the layout up. Repair writes use
+// -persistColumns alone: they run inside -handleColumnsChanged:, and posting there
+// would make two panels ping-pong whenever a write is refused.
+- (void)persistColumnsAndNotifyPanels {
+    [self persistColumns];
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistColumnsChangedNotification
+                                                        object:self];
+}
+
 // Read the visible layout from config into _columns, applying whatever repairs
 // the store reports and writing them back exactly once.
 //
@@ -3312,7 +3333,7 @@ static NSString *const kQueuePositionSentinel = @"__queue_position__";
 
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didFinishResizingColumn:(NSInteger)columnIndex {
     // Persist column widths
-    [self persistColumns];
+    [self persistColumnsAndNotifyPanels];
 }
 
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didReorderColumnFrom:(NSInteger)fromIndex to:(NSInteger)toIndex {
@@ -3342,7 +3363,7 @@ static NSString *const kQueuePositionSentinel = @"__queue_position__";
     [_playlistView setNeedsDisplay:YES];
 
     // Persist column order
-    [self persistColumns];
+    [self persistColumnsAndNotifyPanels];
 }
 
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didClickColumn:(NSInteger)columnIndex {
@@ -3478,7 +3499,7 @@ static NSString *const kQueuePositionSentinel = @"__queue_position__";
     [_playlistView setNeedsDisplay:YES];
 
     // Save to config
-    [self persistColumns];
+    [self persistColumnsAndNotifyPanels];
 }
 
 // GUID for custom columns preferences page

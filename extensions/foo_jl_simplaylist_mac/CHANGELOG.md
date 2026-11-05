@@ -10,6 +10,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Group detection**: Stops when a panel closes or the app quits instead of running on in the background.
 - **Replaced tracks**: The list refreshes when a playlist item is replaced in place.
 - **Album Art Size slider**: Applies once on release instead of rebuilding the list at every step of a drag.
+- **Multiple panels**: Column edits reach the other panels instead of being overwritten by their next save; the header follows a group column width changed elsewhere.
 
 ## [1.6.2] - 2026-11-05
 

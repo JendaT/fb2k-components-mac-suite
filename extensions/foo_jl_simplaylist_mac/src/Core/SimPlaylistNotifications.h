@@ -21,9 +21,11 @@
 //                       layout. Observers re-read config and rebuild. Expensive.
 //    RedrawNeeded     — appearance-only settings that leave the layout intact.
 //                       Observers re-read config and redraw. Cheap.
-//    ColumnsChanged   — the custom-column catalogue itself changed (added,
-//                       removed, renamed). Observers re-read the column list and
-//                       recompile their title-format scripts.
+//    ColumnsChanged   — the custom-column catalogue changed (added, removed,
+//                       renamed), or a panel changed the visible layout (resized,
+//                       reordered, added, removed). Observers re-read the column
+//                       list and recompile their title-format scripts. A panel
+//                       posts with object:self and ignores its own posts.
 //
 
 #import <Foundation/Foundation.h>
