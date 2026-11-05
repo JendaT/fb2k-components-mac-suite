@@ -423,11 +423,19 @@ void SimPlaylistCallbackManager::sortLibrarySelection() {
 static simplaylist::FinderOpenDetector g_finderOpenDetector;
 static std::atomic<bool> g_finderOpenPolicyActive{false};
 
-static void applyFinderOpenOverride(t_size playlist, int64_t behavior, metadb_handle_list_cref handles) {
+static void applyFinderOpenOverride(const GUID &playlistGuid, t_size addedCount, int64_t behavior, metadb_handle_list_cref handles) {
     auto pm = playlist_manager::get();
-    // The event is a hop old. If the user moved on, or the tab order changed
-    // what its index means, the replacement stays as-is.
-    if (pm->get_active_playlist() != playlist) return;
+    // The event is a hop old and undo history is about to be spent. Go on only if
+    // the replaced playlist is still the active one and holds just what was added.
+    // By GUID, as its index may name another playlist by now. An edit or a second
+    // replacement that leaves the same count still gets through.
+    playlist_manager_v5::ptr pm5;
+    t_size playlist = playlist_manager_v5::tryGet(pm5) ? pm5->find_playlist_by_guid(playlistGuid) : SIZE_MAX;
+    if (playlist >= pm->get_playlist_count() || playlist != pm->get_active_playlist() ||
+        pm->playlist_get_item_count(playlist) != addedCount) {
+        FB2K_console_formatter() << "[SimPlaylist] Finder-open override: the playlist changed before the override could run, leaving it as-is";
+        return;
+    }
 
     bool undoAvailable = pm->playlist_is_undo_available(playlist);
 
@@ -495,12 +503,12 @@ static void applyFinderOpenOverride(t_size playlist, int64_t behavior, metadb_ha
     }
 }
 
-static void runFinderOpenOverride(t_size playlist, int64_t behavior, metadb_handle_list_cref handles) {
+static void runFinderOpenOverride(const GUID &playlistGuid, t_size addedCount, int64_t behavior, metadb_handle_list_cref handles) {
     if (!g_finderOpenPolicyActive) return;  // a block queued just before shutdown
     g_finderOpenDetector.setSuppressed(true);
     // Runs in a main-queue block, which is not exception-transparent.
     try {
-        applyFinderOpenOverride(playlist, behavior, handles);
+        applyFinderOpenOverride(playlistGuid, addedCount, behavior, handles);
     } catch (const std::exception &e) {
         FB2K_console_formatter() << "[SimPlaylist] Finder-open override failed: " << e.what();
     } catch (...) {
@@ -537,9 +545,17 @@ public:
             simplaylist_config::kFinderOpenBehavior,
             simplaylist_config::kDefaultFinderOpenBehavior);
         if (behavior == 0) return;
+        // Stays guid_null on a host without playlist_manager_v5 (since 2.0), which
+        // then resolves to nothing, so the replacement stays as-is.
+        GUID playlistGuid = pfc::guid_null;
+        playlist_manager_v5::ptr pm5;
+        if (playlist_manager_v5::tryGet(pm5)) {
+            playlistGuid = pm5->playlist_get_guid(p_playlist);
+        }
+        t_size addedCount = p_data.get_count();
         auto handles = std::make_shared<metadb_handle_list>(p_data);
         dispatch_async(dispatch_get_main_queue(), ^{
-            runFinderOpenOverride(p_playlist, behavior, *handles);
+            runFinderOpenOverride(playlistGuid, addedCount, behavior, *handles);
         });
     }
 };
