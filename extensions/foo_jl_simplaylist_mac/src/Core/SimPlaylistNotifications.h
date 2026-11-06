@@ -17,10 +17,10 @@
 //
 //  Channel contract:
 //
-//    SettingsChanged  — grouping, geometry or anything that invalidates the row
-//                       layout. Observers re-read config and rebuild. Expensive.
-//    RedrawNeeded     — appearance-only settings that leave the layout intact.
-//                       Observers re-read config and redraw. Cheap.
+//    SettingsChanged, RedrawNeeded — a setting changed. They mean the same now:
+//                       observers re-read config, compare with what they hold
+//                       (SimPlaylistSettings.h) and pay for what differs, so a
+//                       poster can't choose wrong.
 //    ColumnsChanged   — the custom-column catalogue changed (added, removed,
 //                       renamed), or a panel changed the visible layout (resized,
 //                       reordered, added, removed) or the group column width.

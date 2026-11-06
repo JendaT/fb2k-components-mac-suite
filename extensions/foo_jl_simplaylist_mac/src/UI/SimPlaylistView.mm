@@ -232,10 +232,8 @@ static NSString *formatGroupDuration(double seconds) {
     // Size and Header Style preferences that exist to change geometry.
     //
     // The controller owns this view and is its only constructor, so it now
-    // calls -applySettings: explicitly in both handlers. The ordering is a
-    // program statement rather than a delivery-order accident, and
-    // -applySettings: (which ends in -reloadData) runs once per change instead
-    // of twice.
+    // calls -applySettings: explicitly. The ordering is a program statement
+    // rather than a delivery-order accident.
 }
 
 // The draw path queries two optional delegate methods per row / per group, so
@@ -278,7 +276,6 @@ static NSString *formatGroupDuration(double seconds) {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
-// No sizing here: -applySettings: does that, once, when everything is in.
 - (void)takeSettings:(const simplaylist::SimPlaylistSettings &)settings {
     // Row metrics live on the layout model
     _layout.rowHeight = settings.rowHeight;
@@ -298,9 +295,7 @@ static NSString *formatGroupDuration(double seconds) {
 
 - (void)applySettings:(const simplaylist::SimPlaylistSettings &)settings {
     [self takeSettings:settings];
-
-    // Update frame size to reflect new row heights (header height affects total content height)
-    [self reloadData];
+    [self setNeedsDisplay:YES];
 }
 
 #pragma mark - View Configuration

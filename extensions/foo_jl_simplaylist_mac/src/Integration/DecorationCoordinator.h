@@ -54,6 +54,10 @@ NS_ASSUME_NONNULL_BEGIN
 // batch per visible screen).
 - (void)noteIndexMappingChanged;
 
+// The groups changed and the tracks didn't: group decorations are stale, per-track ones
+// aren't. Answers in flight are dropped, and the next draw asks again.
+- (void)noteGroupsChanged;
+
 // foobar2000 reported metadata changes for these handles.
 - (void)handleMetadbChanged:(metadb_handle_list_cref)changed;
 

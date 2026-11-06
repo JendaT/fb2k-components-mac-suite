@@ -100,6 +100,7 @@ std::atomic<uint64_t> g_rebuildsBegun{0};
 std::atomic<uint64_t> g_completions{0};
 std::atomic<bool> g_detectionOpen{false};
 std::atomic<uint64_t> g_drawsAtLastRebuild{0};
+std::atomic<uint64_t> g_settingsApplied{0};
 
 // A cold trial's watch on the host's own switch (D46), from mark(). Main thread, where the load
 // view, rebuild and cb_switch marks are.
@@ -1535,7 +1536,9 @@ void runFixturesTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t nex
 // perhaps a selection, a playing row or a queue entry. So any subset of a set can run alone. Its
 // steps, each only once the one before has settled:
 //   1. Switch to the playlist, if it isn't active. Wait for the layout.
-//   2. Apply settings and appearance, if they differ from the last shot's. Wait for the layout.
+//   2. Apply settings and appearance, if they differ from the last shot's. Wait for the layout: a
+//      change with no detection in it ends with the panel's settings_applied, one with detection
+//      with its groups_complete.
 //   3. Scroll to the position, and set the selection, playing row or queue entry.
 //   4. Render until the art is in: a render asks for art, and a render with no group still loading
 //      and no load pending says it has arrived (isShotArtSettled).
@@ -1735,6 +1738,7 @@ void shotStep(const ShotsRunPtr &run, const ShotPtr &shot, const std::function<v
 struct LayoutMark {
     uint64_t rebuilds = 0;
     uint64_t completions = 0;
+    uint64_t settingsApplied = 0;
     uint64_t startNs = 0;
 };
 
@@ -1742,6 +1746,7 @@ LayoutMark markLayoutStart() {
     LayoutMark mark;
     mark.rebuilds = g_rebuildsBegun.load(std::memory_order_relaxed);
     mark.completions = g_completions.load(std::memory_order_relaxed);
+    mark.settingsApplied = g_settingsApplied.load(std::memory_order_relaxed);
     mark.startNs = nowNs();
     return mark;
 }
@@ -1754,6 +1759,7 @@ void waitForShotLayout(LayoutMark mark, std::function<void(bool)> done) {
     progress.rebuilds = g_rebuildsBegun.load(std::memory_order_relaxed) - mark.rebuilds;
     progress.completions = g_completions.load(std::memory_order_relaxed) - mark.completions;
     progress.detectionOpen = g_detectionOpen.load(std::memory_order_relaxed);
+    progress.settingsApplied = g_settingsApplied.load(std::memory_order_relaxed) - mark.settingsApplied;
     if (isShotLayoutSettled(progress)) {
         dispatch_async(dispatch_get_main_queue(), ^{
             done(true);
@@ -2290,6 +2296,9 @@ void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
         case groups_complete:
             g_completions.fetch_add(1, std::memory_order_relaxed);
             g_detectionOpen.store(false, std::memory_order_relaxed);
+            break;
+        case settings_applied:
+            g_settingsApplied.fetch_add(1, std::memory_order_relaxed);
             break;
         case load_view_b:
             if (g_loadViewNs == 0) g_loadViewNs = t;

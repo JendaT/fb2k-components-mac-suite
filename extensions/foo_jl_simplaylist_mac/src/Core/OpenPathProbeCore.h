@@ -225,13 +225,17 @@ inline bool isColdSettled(const TrialProgress &p) {
 // panel's. Nothing draws by itself in a window that's never shown, so unlike isSettled this has no
 // draw in it: art comes after, because only a render asks for art.
 struct ShotLayoutProgress {
-    uint64_t rebuilds = 0;       // rebuilds begun
-    uint64_t completions = 0;    // groups_complete signals
-    bool detectionOpen = false;  // the latest rebuild hasn't signalled completion yet
+    uint64_t rebuilds = 0;         // rebuilds begun
+    uint64_t completions = 0;      // groups_complete signals
+    bool detectionOpen = false;    // the latest rebuild hasn't signalled completion yet
+    uint64_t settingsApplied = 0;  // settings_applied signals
 };
 
+// A settings change that needs no detection begins no rebuild, and when the panel says it has
+// applied it, that's all there is. One that does begin one has the rebuild's completion to wait for.
 inline bool isShotLayoutSettled(const ShotLayoutProgress &p) {
-    return p.rebuilds > 0 && p.completions > 0 && !p.detectionOpen;
+    if (p.rebuilds == 0) return p.settingsApplied > 0;
+    return p.completions > 0 && !p.detectionOpen;
 }
 
 // Whether a shot's art is in, read after a render. A group with art still loading draws the

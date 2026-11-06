@@ -16,6 +16,10 @@
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Integration/ComponentInfo.h"
+#include "../Integration/SimPlaylistSettingsLoader.h"
+
+// What artDragBaseColumnWidth holds between drags. No width is below 0.
+static const double kNoArtDrag = -1;
 
 // Flipped view for top-to-bottom layout (unique class name per extension)
 @interface SimPlaylistFlippedView : NSView
@@ -63,6 +67,7 @@
 @property (nonatomic, weak)   NSView *finderOpenTargetPopupParent;
 @property (nonatomic, strong) NSArray<GroupPreset *> *presets;
 @property (nonatomic, assign) NSInteger currentPresetIndex;
+@property (nonatomic, assign) double artDragBaseColumnWidth;  // From before the slider drag, kNoArtDrag between drags
 @end
 
 @implementation SimPlaylistPreferencesController
@@ -276,6 +281,7 @@
     _albumArtSizeSlider.maxValue = 300;
     _albumArtSizeSlider.target = self;
     _albumArtSizeSlider.action = @selector(albumArtSizeChanged:);
+    _artDragBaseColumnWidth = kNoArtDrag;
     [displayContent addSubview:_albumArtSizeSlider];
 
     _albumArtSizeLabel = [NSTextField labelWithString:@"80 px"];
@@ -901,7 +907,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     // A pending debounced save belongs to the preset that is on its way out.
     // Cancel it before the index moves — once -updateFieldsForPreset: below
     // repopulates the fields, a late firing would write the incoming preset's
-    // own values back over itself and post a second, pointless rebuild — then
+    // own values back over itself and post again, for nothing — then
     // flush it by hand against the outgoing index.
     [NSObject cancelPreviousPerformRequestsWithTarget:self
                                              selector:@selector(saveAndNotify)
@@ -934,8 +940,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
         return;
     }
     // Cancel the debounced save first: otherwise tabbing out of a field saves
-    // here and again when the pending perform fires, posting
-    // SimPlaylistSettingsChanged twice = two full rebuilds per panel.
+    // here and again when the pending perform fires, for nothing.
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveAndNotify) object:nil];
     [self saveAndNotify];
 }
@@ -976,22 +981,17 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     NSInteger size = _albumArtSizeSlider.integerValue;
     _albumArtSizeLabel.stringValue = [NSString stringWithFormat:@"%ld px", (long)size];
 
-    // The slider is continuous so the label can follow it, but saving posts a
-    // settings change that rebuilds every panel. Do that once, on mouse-up.
+    // The slider is continuous, and every step previews in the panels: a change of art size
+    // costs them a derive and a draw, no detection. The last step, on mouse-up, is what stays.
     NSEventType type = NSApp.currentEvent.type;
-    if (type == NSEventTypeLeftMouseDown || type == NSEventTypeLeftMouseDragged) return;
-
-    // Save album art size setting
-    simplaylist_config::setConfigInt(simplaylist_config::kAlbumArtSize, size);
-
-    // Also ensure column width is at least large enough to fit the art + padding
-    int64_t currentColWidth = simplaylist_config::getConfigInt(
-        simplaylist_config::kGroupColumnWidth,
-        simplaylist_config::kDefaultGroupColumnWidth);
-    int64_t minColWidth = size + 12;  // art size + padding on both sides
-    if (currentColWidth < minColWidth) {
-        simplaylist_config::setConfigInt(simplaylist_config::kGroupColumnWidth, minColWidth);
+    const BOOL dragging = (type == NSEventTypeLeftMouseDown || type == NSEventTypeLeftMouseDragged);
+    if (dragging && _artDragBaseColumnWidth == kNoArtDrag) {
+        _artDragBaseColumnWidth = simplaylist::loadGroupColumnWidth();
     }
+    simplaylist::saveAlbumArtSize(size, _artDragBaseColumnWidth != kNoArtDrag
+                                            ? _artDragBaseColumnWidth
+                                            : simplaylist::loadGroupColumnWidth());
+    if (!dragging) _artDragBaseColumnWidth = kNoArtDrag;
 
     // Notify views to refresh
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
@@ -1012,7 +1012,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     NSInteger spacing = _inlineAlbumSpacingPopup.indexOfSelectedItem;
     simplaylist_config::setConfigInt(simplaylist_config::kInlineAlbumSpacing, spacing);
 
-    // Group padding changes, so the groups are rebuilt
+    // Notify views to refresh
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
                                                         object:nil];
 }
@@ -1031,7 +1031,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     bool enabled = (_nowPlayingShadingCheckbox.state == NSControlStateValueOn);
     simplaylist_config::setConfigBool(simplaylist_config::kNowPlayingShading, enabled);
 
-    // Only needs redraw, not full rebuild
+    // Notify views to refresh
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistRedrawNeededNotification
                                                         object:nil];
 }
@@ -1049,7 +1049,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     bool enabled = (_hideSingleSubgroupCheckbox.state == NSControlStateValueOn);
     simplaylist_config::setConfigBool(simplaylist_config::kHideSingleSubgroup, enabled);
 
-    // Notify views to refresh (needs full rebuild to filter subgroups)
+    // Notify views to refresh
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
                                                         object:nil];
 }
@@ -1058,7 +1058,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     bool enabled = (_dimParenthesesCheckbox.state == NSControlStateValueOn);
     simplaylist_config::setConfigBool(simplaylist_config::kDimParentheses, enabled);
 
-    // Only needs redraw, not full rebuild
+    // Notify views to refresh
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistRedrawNeededNotification
                                                         object:nil];
 }
@@ -1067,7 +1067,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     bool enabled = (_showGroupDurationCheckbox.state == NSControlStateValueOn);
     simplaylist_config::setConfigBool(simplaylist_config::kShowGroupDuration, enabled);
 
-    // Controller's redraw handler will re-read the flag and recompute durations
+    // Notify views to refresh
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistRedrawNeededNotification
                                                         object:nil];
 }
@@ -1076,7 +1076,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     NSInteger size = _displaySizePopup.indexOfSelectedItem;
     simplaylist_config::setConfigInt(simplaylist_config::kDisplaySize, size);
 
-    // Needs full rebuild because row height changes
+    // Notify views to refresh
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
                                                         object:nil];
 }
@@ -1085,7 +1085,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     NSInteger size = _headerSizePopup.indexOfSelectedItem;
     simplaylist_config::setConfigInt(simplaylist_config::kColumnHeaderSize, size);
 
-    // Needs full rebuild because header height changes
+    // Notify views to refresh
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
                                                         object:nil];
 }
@@ -1094,7 +1094,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     NSInteger accent = _headerAccentPopup.indexOfSelectedItem;
     simplaylist_config::setConfigInt(simplaylist_config::kHeaderAccentColor, accent);
 
-    // Needs redraw for header color change
+    // Notify views to refresh
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
                                                         object:nil];
 }
@@ -1103,7 +1103,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     NSInteger spacing = _groupHeaderSpacingPopup.indexOfSelectedItem;
     simplaylist_config::setConfigInt(simplaylist_config::kGroupHeaderSpacing, spacing);
 
-    // Needs settings reload for spacing change
+    // Notify views to refresh
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
                                                         object:nil];
 }
@@ -1113,8 +1113,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     simplaylist_config::setConfigBool(simplaylist_config::kGlassBackground, enabled);
 
     // Applied by -handleSettingsChanged:, which toggles the background subview in
-    // place; the root view isn't replaced. -handleRedrawNeeded: doesn't read this
-    // setting, so the redraw notification wouldn't apply it.
+    // place; the root view isn't replaced.
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
                                                         object:nil];
 }
@@ -1123,7 +1122,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     bool enabled = (_debugRenderingCheckbox.state == NSControlStateValueOn);
     simplaylist_config::setConfigBool(simplaylist_config::kDebugRendering, enabled);
 
-    // Only needs redraw, not full rebuild
+    // Notify views to refresh
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistRedrawNeededNotification
                                                         object:nil];
 }

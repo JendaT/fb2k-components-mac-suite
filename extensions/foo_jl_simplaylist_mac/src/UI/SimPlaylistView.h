@@ -116,8 +116,9 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // Update playing state
 - (void)setPlayingIndex:(NSInteger)index;
 
-// Takes everything it holds from the snapshot, then sizes itself once. Not the group
-// column width, which has its own writer (above).
+// Takes everything it holds from the snapshot and redraws. Not the group column width,
+// which has its own writer (above). It doesn't size itself: if the rows move,
+// -applyDisplayLayout: follows, and that sizes once, with everything in.
 - (void)applySettings:(const simplaylist::SimPlaylistSettings &)settings;
 
 @end

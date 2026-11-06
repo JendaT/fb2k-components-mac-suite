@@ -100,6 +100,12 @@ int main() {
             CHECK_EQ(policyMoved, row.expected == kLayout && std::string(row.name) != "headerHeight", "policy");
         }
 
+        g_context = "group column fits the art";
+        CHECK_EQ(groupColumnWidthFittingArt(80, 64), 80, "room to spare");
+        CHECK_EQ(groupColumnWidthFittingArt(76, 64), 76, "just fits");
+        CHECK_EQ(groupColumnWidthFittingArt(75, 64), 76, "a point short");
+        CHECK_EQ(groupColumnWidthFittingArt(80, 300), 312, "the slider's largest");
+
         g_context = "projection values";
         SimPlaylistSettings projected;
         projected.headerPattern = "%album%";

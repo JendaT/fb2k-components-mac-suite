@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Stored columns**: A column from a disabled component returns at its old position and width; a corrupt column list is copied aside (`columns.corrupt`, `custom_columns.corrupt`) before anything replaces it, and a failed read can't overwrite the saved layout.
 - **Group detection**: Stops when a panel closes or the app quits instead of running on in the background.
 - **Replaced tracks**: The list refreshes when a playlist item is replaced in place.
-- **Album Art Size slider**: Applies once on release instead of rebuilding the list at every step of a drag.
+- **Layout settings**: Album Art Size previews live during a drag; it, Display Size, Header Style, spacing and Hide subgroups if only one in album apply without detecting groups again, and a settings change no longer undoes a group column resize in progress.
 - **Multiple panels**: Column edits and group column width changes, by header drag or Ctrl+scroll, reach the other panels when the gesture ends, instead of being overwritten by their next save; header and rows move together.
 - **Column fit**: Adding, removing or reordering a column and changing the group column width fit stretch columns at once instead of at the next panel resize.
 - **Horizontal scrollbar**: Stretch columns leave room for a decorator gutter and a visible scroller, so neither leaves a permanent horizontal scrollbar.

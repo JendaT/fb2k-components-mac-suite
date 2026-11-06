@@ -97,7 +97,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     SimPlaylistContextMenu *_contextMenu;
     // The column list, the header bar's delegate, and row formatting.
     SimPlaylistColumnsController *_columnsController;
-    // The settings as last loaded, in -loadView and the two settings handlers. Detection
+    // The settings as last loaded, in -loadView and -handleSettingsChanged:. Detection
     // workers get what they need from it by value, so none of them reads config.
     simplaylist::SimPlaylistSettings _settings;
     // Blur layer behind the header and scroll view while glass mode is on.
@@ -146,6 +146,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 - (void)recomputeGroupDurations;
 - (void)recomputeGroupDurationsWithHandles:(const metadb_handle_list &)handles;
 - (void)applyRawLayout:(const simplaylist::GroupLayout &)layout;
+- (void)pushDisplayLayout;
 - (void)refreshSelectionTracking;
 @end
 
@@ -247,15 +248,14 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // Observe settings changes from preferences. The controller is the sole
     // observer for the whole panel: it drives [_playlistView applySettings:]
     // explicitly rather than letting the view register alongside it and relying
-    // on notification delivery order (see the note in SimPlaylistView.mm).
+    // on notification delivery order (see the note in SimPlaylistView.mm). Both
+    // names land in one handler, which goes by what differs.
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(handleSettingsChanged:)
                                                  name:SimPlaylistSettingsChangedNotification
                                                object:nil];
-
-    // Observe lightweight redraw requests (for settings that don't affect grouping)
     [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(handleRedrawNeeded:)
+                                             selector:@selector(handleSettingsChanged:)
                                                  name:SimPlaylistRedrawNeededNotification
                                                object:nil];
 
@@ -330,74 +330,105 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     }
 }
 
+// A change costs what differs, whichever notification brought it: a redraw, a derive from
+// the raw layout, or detection. No difference, no work.
 - (void)handleSettingsChanged:(NSNotification *)notification {
     simplaylist::runGuarded("Settings change", ^{
-        // Before anything changes. Row heights and padding are about to move under the
-        // viewport, and its pixel offset read through new geometry names the wrong track.
-        NSDictionary *savedAnchor = [self captureScrollAnchor];
-
-        _settings = simplaylist::loadSettings();
-
-        // Before the rebuild, which computes group padding from the rowHeight and
-        // headerDisplayStyle the view holds. Reading them before the view had taken
-        // the new values yielded padding for the OLD Display Size / Header Style, which
-        // is what made those two preferences depend on notification delivery order.
-        [_playlistView applySettings:_settings];
-
-        // Update header bar properties and frames
-        fb2k_ui::SizeVariant headerSize = static_cast<fb2k_ui::SizeVariant>(_settings.headerBarSize);
-        CGFloat headerHeight = fb2k_ui::headerHeight(headerSize);
-        _headerBar.headerSize = headerSize;
-        _headerBar.accentMode = static_cast<fb2k_ui::AccentMode>(_settings.accentMode);
-        CGFloat containerHeight = self.view.bounds.size.height;
-        _headerBar.frame = NSMakeRect(0, containerHeight - headerHeight, self.view.bounds.size.width, headerHeight);
-        _scrollView.frame = NSMakeRect(0, 0, self.view.bounds.size.width, containerHeight - headerHeight);
-
-        // Handle glass background toggle without requiring restart
-        [self updateGlassEffectView:_settings.glass];
-        _headerBar.glassBackground = _settings.glass;
-        fb2k_ui::configureScrollViewForGlass(_scrollView, _settings.glass);
-
-        [_columnsController applyGroupColumnWidth:_settings.groupColumnWidth];
-
-        // Store scroll anchor for current playlist so it gets restored after rebuild
-        const NSInteger anchoredPlaylist = _currentPlaylistIndex;
-        if (savedAnchor && anchoredPlaylist >= 0) {
-            _scrollAnchorIndices[@(anchoredPlaylist)] = savedAnchor;
-            _scrollRestorePlaylistIndex = anchoredPlaylist;
-        }
-
-        // Rebuild with new settings (recalculates group padding based on new album art
-        // size). It would capture its own anchor from the moved viewport, over this one.
-        [self rebuildFromPlaylistCapturingAnchor:(savedAnchor == nil)];
-
-        // Detection's sync path has restored it. The cache-hit and ungrouped paths leave
-        // a same-playlist refresh's viewport where it is, at a pixel offset that now shows
-        // other tracks. If the rebuild switched playlists, it has scheduled its own restore.
-        if (savedAnchor && anchoredPlaylist >= 0 && _currentPlaylistIndex == anchoredPlaylist &&
-            _scrollRestorePlaylistIndex == anchoredPlaylist) {
-            [self performScrollRestore];
-        }
-        [_headerBar setNeedsDisplay:YES];
+        const simplaylist::SimPlaylistSettings next = simplaylist::loadSettings();
+        const unsigned classes = simplaylist::diffSettings(_settings, next);
+        if (classes != 0) [self applySettings:next classes:classes];
+        // When this is marked everything but detection is done. The probe's shots go by it,
+        // since a change that needs no detection begins no rebuild.
+        SPL_MARK(settings_applied, (int32_t)classes);
     });
 }
 
-- (void)handleRedrawNeeded:(NSNotification *)notification {
-    simplaylist::runGuarded("Redraw notification", ^{
-        _settings = simplaylist::loadSettings();
+- (void)applySettings:(const simplaylist::SimPlaylistSettings &)next classes:(unsigned)classes {
+    // Before anything changes. Row heights and padding are about to move under the
+    // viewport, and its pixel offset read through new geometry names the wrong track.
+    NSDictionary *anchor = [self captureScrollAnchor];
 
-        // Keep the view's settings current first, for the same reason as in
-        // -handleSettingsChanged:.
-        [_playlistView applySettings:_settings];
-        // Preferences may have changed it; the header has to stay lined up with the rows.
+    const simplaylist::SimPlaylistSettings previous = _settings;
+    _settings = next;
+    [_playlistView applySettings:_settings];
+
+    if (classes & simplaylist::kAppearance) {
+        [self applyAppearanceChangedFrom:previous];
+    }
+
+    if (classes & simplaylist::kGrouping) {
+        [self redetectKeepingAnchor:anchor];
+        return;
+    }
+
+    if (classes & simplaylist::kLayout) {
+        // Raw hasn't changed, so what's detecting or waiting to restore carries on: it lands
+        // through the new policy.
+        [self pushDisplayLayout];
+    }
+
+    if (anchor && ((classes & simplaylist::kLayout) || previous.headerBarSize != _settings.headerBarSize)) {
+        [self scrollToPlaylistIndex:[anchor[kAnchorIndexKey] integerValue]
+                        pixelOffset:[anchor[kAnchorOffsetKey] doubleValue]];
+    }
+}
+
+- (void)applyAppearanceChangedFrom:(const simplaylist::SimPlaylistSettings &)previous {
+    _headerBar.accentMode = static_cast<fb2k_ui::AccentMode>(_settings.accentMode);
+
+    if (previous.headerBarSize != _settings.headerBarSize) {
+        fb2k_ui::SizeVariant headerSize = static_cast<fb2k_ui::SizeVariant>(_settings.headerBarSize);
+        CGFloat headerHeight = fb2k_ui::headerHeight(headerSize);
+        _headerBar.headerSize = headerSize;
+        CGFloat containerHeight = self.view.bounds.size.height;
+        _headerBar.frame = NSMakeRect(0, containerHeight - headerHeight, self.view.bounds.size.width, headerHeight);
+        _scrollView.frame = NSMakeRect(0, 0, self.view.bounds.size.width, containerHeight - headerHeight);
+        // The clip view's height moved, and a short list's document is as tall as that.
+        [_playlistView reloadData];
+    }
+
+    // Handle glass background toggle without requiring restart
+    [self updateGlassEffectView:_settings.glass];
+    _headerBar.glassBackground = _settings.glass;
+    fb2k_ui::configureScrollViewForGlass(_scrollView, _settings.glass);
+
+    // Only if the stored width has moved. This panel's own Ctrl+scroll or header drag isn't
+    // stored until the gesture ends, and reapplying the old value would undo it. After a
+    // gesture, or another panel's, this is behind the view by one change: the difference
+    // reaches here once, and the width is already in place.
+    if (previous.groupColumnWidth != _settings.groupColumnWidth) {
         [_columnsController applyGroupColumnWidth:_settings.groupColumnWidth];
+    }
 
-        // Lightweight redraw for settings that don't affect grouping (e.g., dim parentheses, now playing shading)
-        // The group duration setting may have just toggled, so refresh the durations array.
+    // A walk over every track, so only when it's the setting that changed.
+    if (previous.showGroupDuration != _settings.showGroupDuration) {
         [self recomputeGroupDurations];
-        [_playlistView clearFormattedValuesCache];
-        [_playlistView setNeedsDisplay:YES];
-    });
+    }
+
+    // The queue style is in the strings. The view has already asked for its redraw.
+    [_playlistView clearFormattedValuesCache];
+    [_headerBar setNeedsDisplay:YES];
+}
+
+// The groups themselves change, so this is the one settings path with detection in it.
+- (void)redetectKeepingAnchor:(NSDictionary *)anchor {
+    // Store scroll anchor for current playlist so it gets restored after rebuild
+    const NSInteger anchoredPlaylist = _currentPlaylistIndex;
+    if (anchor && anchoredPlaylist >= 0) {
+        _scrollAnchorIndices[@(anchoredPlaylist)] = anchor;
+        _scrollRestorePlaylistIndex = anchoredPlaylist;
+    }
+
+    // It would capture its own anchor from the moved viewport, over this one.
+    [self rebuildFromPlaylistCapturingAnchor:(anchor == nil)];
+
+    // Detection's sync path has restored it. The cache-hit and ungrouped paths leave
+    // a same-playlist refresh's viewport where it is, at a pixel offset that now shows
+    // other tracks. If the rebuild switched playlists, it has scheduled its own restore.
+    if (anchor && anchoredPlaylist >= 0 && _currentPlaylistIndex == anchoredPlaylist &&
+        _scrollRestorePlaylistIndex == anchoredPlaylist) {
+        [self performScrollRestore];
+    }
 }
 
 // Detection runs on a background queue and polls this counter per track, so a
@@ -563,12 +594,9 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // here.
     [_columnsController invalidateQueueMap];
 
-    // Decoration index bindings and group badges are keyed by playlist
-    // position/grouping and are stale after any rebuild.
-    if (_decorationCoordinator) {
-        [_decorationCoordinator noteIndexMappingChanged];
-        _decorPreparedRange = NSMakeRange(NSNotFound, 0);
-    }
+    // Decoration index bindings are keyed by playlist position and are stale
+    // after any rebuild.
+    [_decorationCoordinator noteIndexMappingChanged];
 
     if (activePlaylist == SIZE_MAX) {
         [self applyRawLayout:simplaylist::flatLayout(0)];
@@ -826,11 +854,20 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 }
 
 // The one way the groups change. What detection found becomes the model of record, and the
-// view takes what the settings make of it, once. The frame is right when this returns.
+// view takes what the settings make of it. Group badges go by group index, which can now mean
+// another group, and answers still in flight are dropped.
 - (void)applyRawLayout:(const simplaylist::GroupLayout &)layout {
-    SPL_BEGIN(apply);
     _rawLayout = std::make_shared<const simplaylist::GroupLayout>(layout);
+    [_decorationCoordinator noteGroupsChanged];
+    [self pushDisplayLayout];
+}
+
+// The one way the rows change, with new groups or new settings. Once, and the frame is right
+// when this returns. The prepared range counts rows, so it goes with them, here and only here.
+- (void)pushDisplayLayout {
+    SPL_BEGIN(apply);
     [_playlistView applyDisplayLayout:simplaylist::deriveDisplayLayout(*_rawLayout, simplaylist::displayPolicy(_settings))];
+    _decorPreparedRange = NSMakeRange(NSNotFound, 0);
     SPL_END(apply, (int32_t)_rawLayout->groupStarts.count);
 }
 

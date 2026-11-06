@@ -375,6 +375,12 @@ struct DecorationCaptures {
     _generation++;
 }
 
+- (void)noteGroupsChanged {
+    [_store clearGroupDecorations];
+    _inflightGroups.clear();
+    _generation++;
+}
+
 - (void)handleMetadbChanged:(metadb_handle_list_cref)changed {
     if (changed.get_count() == 0) return;
     std::vector<uintptr_t> keys;

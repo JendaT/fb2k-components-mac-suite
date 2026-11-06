@@ -22,6 +22,7 @@
 // Instants. The name is the event in the TSV. Logged integers (a b c), 0 if unset:
 //   init_stage         a = the stage id from init_stages
 //   h_metadb           a = changed item count
+//   settings_applied   a = the SettingsClass bits that differed, 0 if none did
 //   groups_complete    a = CompletionPath
 //   art_done           a = 1 with an image
 //   mark_ns            a = cost of one mark in 1/100 ns, b = calls timed
@@ -32,7 +33,7 @@
     X(proc_start) X(comp_loaded) X(init_stage) X(on_init) X(instantiate)           \
     X(switch_req) X(switch_ret) X(cb_switch) X(h_switch)                           \
     X(h_metadb) X(h_modified) X(h_added) X(h_removed) X(h_reordered)               \
-    X(groups_complete) X(mark_ns)                                                  \
+    X(groups_complete) X(settings_applied) X(mark_ns)                              \
     X(draw_r1) X(draw_r2) X(draw_r3)                                               \
     X(art_req) X(art_op) X(art_done) X(art_redraw)
 

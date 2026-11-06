@@ -539,8 +539,9 @@ Each shot says its whole state, so any subset can run alone. Each step waits for
 
 1. **Layout** (`isShotLayoutSettled`, with table tests): after a change of playlist or settings, a
    rebuild has begun, the latest has signalled `groups_complete`, and a main-queue hop has let a
-   deferred restore run. There is no draw in it, because nothing draws by itself in a window that's
-   never shown.
+   deferred restore run. A settings change with no detection in it, which is any that doesn't change
+   the groups, begins no rebuild: it ends with the panel's `settings_applied` instead. There is no
+   draw in it, because nothing draws by itself in a window that's never shown.
 2. **Position and state:** scroll, then set the selection, playing row or queue entry, then a hop for
    the host's callbacks.
 3. **Art** (`isShotArtSettled`, with table tests): only a render asks for art, so it renders, waits

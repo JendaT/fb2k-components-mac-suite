@@ -31,6 +31,11 @@ constexpr double groupHeaderHeight(double rowHeight, long headerStyle, long spac
     return rowHeight + 6;
 }
 
+// The group column has to fit the album art, with 6 px of padding on each side.
+constexpr double groupColumnWidthFittingArt(double width, double albumArtSize) {
+    return width < albumArtSize + 12 ? albumArtSize + 12 : width;
+}
+
 // Field order is for the sizeof check in SimPlaylistSettings.mm: the bools come last and
 // there are exactly 8 of them, so one more can't hide in padding.
 //

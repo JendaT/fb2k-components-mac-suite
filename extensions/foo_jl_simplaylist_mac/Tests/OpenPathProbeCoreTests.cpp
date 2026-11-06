@@ -371,6 +371,25 @@ void testShotLayoutSettled() {
     ShotLayoutProgress noCompletion = p;
     noCompletion.completions = 0;
     CHECK(!isShotLayoutSettled(noCompletion), "no completion yet, even with the flag down");
+
+    ShotLayoutProgress applied;
+    applied.settingsApplied = 1;
+    CHECK(isShotLayoutSettled(applied), "settings applied with no rebuild: nothing to wait for");
+
+    ShotLayoutProgress appliedDetecting;
+    appliedDetecting.settingsApplied = 1;
+    appliedDetecting.rebuilds = 1;
+    appliedDetecting.detectionOpen = true;
+    CHECK(!isShotLayoutSettled(appliedDetecting), "settings applied, and the rebuild they began is detecting");
+
+    ShotLayoutProgress appliedNoCompletion;
+    appliedNoCompletion.settingsApplied = 1;
+    appliedNoCompletion.rebuilds = 1;
+    CHECK(!isShotLayoutSettled(appliedNoCompletion), "settings applied, the rebuild's completion not in yet");
+
+    ShotLayoutProgress appliedComplete = appliedNoCompletion;
+    appliedComplete.completions = 1;
+    CHECK(isShotLayoutSettled(appliedComplete), "settings applied, the rebuild complete");
 }
 
 void testShotArtSettled() {

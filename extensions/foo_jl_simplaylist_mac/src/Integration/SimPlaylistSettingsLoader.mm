@@ -16,6 +16,14 @@ double loadGroupColumnWidth() {
                                             simplaylist_config::kDefaultGroupColumnWidth);
 }
 
+void saveAlbumArtSize(long size, double baseColumnWidth) {
+    simplaylist_config::setConfigInt(simplaylist_config::kAlbumArtSize, size);
+    const double width = groupColumnWidthFittingArt(baseColumnWidth, (double)size);
+    if (width != loadGroupColumnWidth()) {
+        simplaylist_config::setConfigInt(simplaylist_config::kGroupColumnWidth, (int64_t)width);
+    }
+}
+
 SimPlaylistSettings loadSettings() {
     using namespace simplaylist_config;
     SimPlaylistSettings s;
