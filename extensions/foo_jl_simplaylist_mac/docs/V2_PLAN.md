@@ -129,6 +129,17 @@ Verified on foobar2000 2.26 preview (build 66) by the TIDAL worker's probe, and 
 
 **Order:** Rows and Grid (phase 6) can start once step 5 has landed; the live preview needs phase 4. Browsing needs phase 3 (fast replace) and master design phase A.
 
+**Added 2026-11-06.** Measured over SMB, each cover through the host takes about 115 ms median and up to 1.7 s, so art moved ahead of detection inside phase 3 and a local store is no longer conditional (`docs/ART_STORE.md`):
+
+| Id | What | When |
+|---|---|---|
+| T1 | A timing row with the music volume out of reach for the second process only, so normal minus cut is the remote share | Before the art work |
+| N1 | Background layout builder: after launch, at low priority, build the layout file for each playlist that has none, one at a time, through `GroupDetectionService` and `GroupCacheStore`. Yields to any open or scroll, stops at quit through `ShutdownGate`, never activates or changes a playlist. Report what it costs on a full profile | Right after S18, in the detection batch |
+| N2 | First-screen text in the layout file: the visible rows' column text saved with the layout, so a cold start paints them before the metadata database is read, then replaced by real text. Optional codec field, so old files still decode | After the phase 3 exit matrix, and only if OS-cold hit paint misses 100 ms. Otherwise report the number and skip |
+| N3 | Find the constant 100 ms between panel creation and first draw, which doesn't change with playlist size. Investigation first; a fix only if the cost is ours | Read-only analysis done; extra timers with the next batch |
+| N4 | Keep the thumbnail store reusable: Grid (phase 6), the shell's library grid, the Album Art panel. No other component uses it in this plan. The Album Art panel's abort handling goes into the phases 6-8 plan | Checked against the store as built |
+| N5 | Generalise the sandbox into a suite tool: timing, reference shots, quit stress for any component | After v2 |
+
 ### 4.1 Checking that classic is unchanged
 
 "Unchanged" means:
