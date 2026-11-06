@@ -2313,7 +2313,13 @@ static BOOL isRemotePath(const char *path) {
     _artRedrawScheduled = NO;
     const NSRect column = _playlistView.artColumnRectInView;
     SPL_MARK(art_redraw, NSIsEmptyRect(column) ? 0 : 1);
-    [_playlistView setNeedsDisplayInRect:column];
+    // A hidden view has no visible rect, so its column rect marks nothing, and coming back brings no draw of
+    // its own. So the whole view stays owed: nothing draws until then, and then once.
+    if (_playlistView.isHiddenOrHasHiddenAncestor) {
+        [_playlistView setNeedsDisplay:YES];
+    } else {
+        [_playlistView setNeedsDisplayInRect:column];
+    }
 }
 
 - (void)playlistView:(SimPlaylistView *)view didRequestQueueTracks:(NSIndexSet *)playlistIndices {

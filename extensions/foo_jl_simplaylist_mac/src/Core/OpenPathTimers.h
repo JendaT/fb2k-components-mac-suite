@@ -31,8 +31,8 @@
 //   art_req_over       a load started for a key only near the view
 //   art_done           a load answered for a key in view. a = 1 with an image
 //   art_done_over      a load answered for a key that isn't. a = 1 with an image
-//   art_redraw         the panel's 16 ms batch of answers fired. a = 1 if that asked for a draw, 0 with no
-//                      art column in view
+//   art_redraw         the panel's 16 ms batch of answers fired. a = 1 if a draw is on its way, 0 with no
+//                      art column in view. A hidden panel reads 0: its draw waits for it to come back
 //   art_stale          tracks changed that the art cache has seen this session. a = tracks in the
 //                      change, b = of those, c = rechecks queued for them
 //   flick_b, flick_e   a flick trial's scrolling. flick_b: a = steps, b = ms per step, c = points per step

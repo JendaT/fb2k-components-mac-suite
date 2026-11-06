@@ -43,8 +43,12 @@ most of a full draw. Those headers are clipped at the column's edge, a whole dev
 Selection, the playing row, a decorator's tint and icon, the focus ring and the drop line all start at the column's right edge or later.
 
 Nothing keeps a cover inside its column, as the two are separate settings. One wider than its column runs on from the 6 pt gap, so the
-rect reaches as far as a cover at this size can (`artColumnReach`), and that draw lays the rows out as a full one does. A column
-scrolled out of view gives an empty rect and no draw, and the draw that brings it back asks for whatever's owed.
+rect reaches as far as a cover at this size can (`artColumnReach`), and that draw lays the rows out as a full one does.
+
+A hidden panel has no visible rect, and coming back brings no draw of its own, as with the shell's pages. So an answer there marks the
+whole panel: nothing draws until it's back, and then once, which looks up what's owed. A column scrolled out sideways gives an empty
+rect and no draw too, and that's open: in a standalone view set up like this one, scrolling the column back drew nothing, as the layer
+keeps what it last drew, so a placeholder could stay until something else redraws it. Not checked in the panel (DEVLOG, 2026-11-07).
 
 ## Sizes
 
