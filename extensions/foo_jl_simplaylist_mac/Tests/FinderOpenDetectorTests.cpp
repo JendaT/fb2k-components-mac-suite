@@ -13,126 +13,197 @@
 
 using simplaylist::FinderOpenDetector;
 
+// Redo unavailable throughout, as in a plain replacement.
+static void clear(FinderOpenDetector &d, size_t playlist) {
+    d.noteRemoving(playlist, false);
+    d.noteCleared(playlist);
+}
+
+static bool add(FinderOpenDetector &d, size_t playlist, size_t base, size_t count) {
+    return d.noteAdded(playlist, base, count, false);
+}
+
 int main() {
     g_context = "fires once";
     {
         FinderOpenDetector d;
-        d.noteCleared(3);
-        CHECK(d.noteAdded(3, 0, 5), "clear then add at base 0 fires");
-        CHECK(!d.noteAdded(3, 0, 5), "a second add does not fire");
+        clear(d, 3);
+        CHECK(add(d, 3, 0, 5), "clear then add at base 0 fires");
+        CHECK(!add(d, 3, 0, 5), "a second add does not fire");
     }
 
     g_context = "each replacement fires";
     {
         FinderOpenDetector d;
-        d.noteCleared(3);
-        CHECK(d.noteAdded(3, 0, 5), "first replacement");
-        d.noteCleared(3);
-        CHECK(d.noteAdded(3, 0, 2), "second replacement");
+        clear(d, 3);
+        CHECK(add(d, 3, 0, 5), "first replacement");
+        clear(d, 3);
+        CHECK(add(d, 3, 0, 2), "second replacement");
     }
 
     g_context = "no clear";
     {
         FinderOpenDetector d;
-        CHECK(!d.noteAdded(3, 0, 5), "add without a clear");
+        CHECK(!add(d, 3, 0, 5), "add without a clear");
         // Playlist 0 is a real index: the unarmed state must not read as armed.
-        CHECK(!d.noteAdded(0, 0, 5), "add on playlist 0 without a clear");
+        CHECK(!add(d, 0, 0, 5), "add on playlist 0 without a clear");
     }
 
     g_context = "playlist 0";
     {
         FinderOpenDetector d;
-        d.noteCleared(0);
-        CHECK(d.noteAdded(0, 0, 1), "playlist 0 is detected like any other");
+        clear(d, 0);
+        CHECK(add(d, 0, 0, 1), "playlist 0 is detected like any other");
     }
 
     g_context = "base other than 0";
     {
         FinderOpenDetector d;
-        d.noteCleared(3);
-        CHECK(!d.noteAdded(3, 2, 5), "add at base 2");
-        CHECK(!d.noteAdded(3, 0, 5), "that add used up the clear");
+        clear(d, 3);
+        CHECK(!add(d, 3, 2, 5), "add at base 2");
+        CHECK(!add(d, 3, 0, 5), "that add used up the clear");
     }
 
     g_context = "nothing added";
     {
         FinderOpenDetector d;
-        d.noteCleared(3);
-        CHECK(!d.noteAdded(3, 0, 0), "an empty add does not fire");
-        CHECK(!d.noteAdded(3, 0, 5), "that add used up the clear");
+        clear(d, 3);
+        CHECK(!add(d, 3, 0, 0), "an empty add does not fire");
+        CHECK(!add(d, 3, 0, 5), "that add used up the clear");
     }
 
     g_context = "another playlist";
     {
         FinderOpenDetector d;
-        d.noteCleared(3);
-        CHECK(!d.noteAdded(4, 0, 5), "add on another playlist");
-        CHECK(d.noteAdded(3, 0, 5), "unrelated add leaves the clear armed");
+        clear(d, 3);
+        CHECK(!add(d, 4, 0, 5), "add on another playlist");
+        CHECK(add(d, 3, 0, 5), "unrelated add leaves the clear armed");
     }
 
     g_context = "a later clear replaces an earlier one";
     {
         FinderOpenDetector d;
-        d.noteCleared(3);
-        d.noteCleared(4);
-        CHECK(!d.noteAdded(3, 0, 5), "earlier playlist");
-        CHECK(d.noteAdded(4, 0, 5), "later playlist");
+        clear(d, 3);
+        clear(d, 4);
+        CHECK(!add(d, 3, 0, 5), "earlier playlist");
+        CHECK(add(d, 4, 0, 5), "later playlist");
     }
 
     g_context = "disarm";
     {
         FinderOpenDetector d;
-        d.noteCleared(3);
+        clear(d, 3);
         d.disarm();
-        CHECK(!d.noteAdded(3, 0, 5), "add after disarm");
+        CHECK(!add(d, 3, 0, 5), "add after disarm");
 
         // A disarm queued by an earlier clear runs after the add it guards.
-        d.noteCleared(3);
-        CHECK(d.noteAdded(3, 0, 5), "disarm does not stop later detection");
+        clear(d, 3);
+        CHECK(add(d, 3, 0, 5), "disarm does not stop later detection");
         d.disarm();
-        d.noteCleared(3);
-        CHECK(d.noteAdded(3, 0, 5), "disarm with nothing armed is harmless");
+        clear(d, 3);
+        CHECK(add(d, 3, 0, 5), "disarm with nothing armed is harmless");
     }
 
     g_context = "suppressed";
     {
         FinderOpenDetector d;
         d.setSuppressed(true);
-        d.noteCleared(3);
-        CHECK(!d.noteAdded(3, 0, 5), "clear and add while suppressed");
+        clear(d, 3);
+        CHECK(!add(d, 3, 0, 5), "clear and add while suppressed");
         d.setSuppressed(false);
-        CHECK(!d.noteAdded(3, 0, 5), "a suppressed clear never armed");
+        CHECK(!add(d, 3, 0, 5), "a suppressed clear never armed");
 
-        d.noteCleared(3);
-        CHECK(d.noteAdded(3, 0, 5), "detection returns once lifted");
+        clear(d, 3);
+        CHECK(add(d, 3, 0, 5), "detection returns once lifted");
     }
 
     g_context = "armed, then suppressed";
     {
         FinderOpenDetector d;
-        d.noteCleared(3);
+        clear(d, 3);
         d.setSuppressed(true);
-        CHECK(!d.noteAdded(3, 0, 5), "add while suppressed");
+        CHECK(!add(d, 3, 0, 5), "add while suppressed");
         d.setSuppressed(false);
-        CHECK(!d.noteAdded(3, 0, 5), "that add used up the clear");
+        CHECK(!add(d, 3, 0, 5), "that add used up the clear");
     }
 
-    // The sequence the policy produces. Whether playlist_undo_restore reports
-    // removed-to-zero then added is unverified, so assume the worst case.
+    // The sequence the policy produces: playlist_undo_restore reports
+    // removed-to-zero then added, like any undo.
     g_context = "the override's own events";
     {
         FinderOpenDetector d;
-        d.noteCleared(3);
-        CHECK(d.noteAdded(3, 0, 5), "the external replacement");
+        clear(d, 3);
+        CHECK(add(d, 3, 0, 5), "the external replacement");
 
         d.setSuppressed(true);
-        d.noteCleared(3);                     // undo restore, or the no-undo clear
-        CHECK(!d.noteAdded(3, 0, 8), "restored content at base 0");
-        CHECK(!d.noteAdded(3, 8, 5), "append after the restored content");
-        CHECK(!d.noteAdded(7, 0, 5), "insert into an empty target playlist");
+        clear(d, 3);                     // undo restore, or the no-undo clear
+        CHECK(!add(d, 3, 0, 8), "restored content at base 0");
+        CHECK(!add(d, 3, 8, 5), "append after the restored content");
+        CHECK(!add(d, 7, 0, 5), "insert into an empty target playlist");
         d.setSuppressed(false);
 
-        CHECK(!d.noteAdded(3, 0, 5), "nothing left armed after the override");
+        CHECK(!add(d, 3, 0, 5), "nothing left armed after the override");
+    }
+
+    // Undo and redo raise the same events as a replacement. Redo availability on
+    // either side of them is what's left to tell them apart.
+    g_context = "redo availability";
+    {
+        const struct {
+            bool redoBefore;
+            bool redoAfter;
+            bool fires;
+            const char *what;
+        } cases[] = {
+            {false, false, true, "a plain replacement"},
+            {false, true, false, "an undo: leaves a redo point"},
+            {true, false, false, "a redo: used the last redo point"},
+            {true, true, false, "an undo with redo already there, or a redo with more left"},
+        };
+        for (const auto &c : cases) {
+            FinderOpenDetector d;
+            d.noteRemoving(3, c.redoBefore);
+            d.noteCleared(3);
+            CHECK(d.noteAdded(3, 0, 5, c.redoAfter) == c.fires, c.what);
+        }
+    }
+
+    g_context = "a rejected undo";
+    {
+        FinderOpenDetector d;
+        d.noteRemoving(3, false);
+        d.noteCleared(3);
+        CHECK(!d.noteAdded(3, 0, 5, true), "the undo does not fire");
+        CHECK(!add(d, 3, 0, 5), "that add used up the clear");
+        clear(d, 3);
+        CHECK(add(d, 3, 0, 5), "a later replacement fires");
+    }
+
+    // A false negative only keeps the host's replacement, so unknown means no.
+    g_context = "redo state before the clear not known";
+    {
+        FinderOpenDetector d;
+        d.noteCleared(3);
+        CHECK(!add(d, 3, 0, 5), "no removing noted");
+
+        d.noteRemoving(4, false);
+        d.noteCleared(3);
+        CHECK(!add(d, 3, 0, 5), "removing noted on another playlist");
+
+        clear(d, 3);
+        CHECK(add(d, 3, 0, 5), "noted on this playlist");
+        d.noteCleared(3);
+        CHECK(!add(d, 3, 0, 5), "the earlier clear used up the note");
+    }
+
+    g_context = "a note taken while suppressed";
+    {
+        FinderOpenDetector d;
+        d.setSuppressed(true);
+        clear(d, 3);
+        d.setSuppressed(false);
+        d.noteCleared(3);
+        CHECK(!add(d, 3, 0, 5), "the suppressed clear used up the note");
     }
 
     TEST_MAIN_END();

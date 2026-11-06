@@ -214,7 +214,8 @@ It creates one playlist in the run copy, and writes to no media file.
 | Lines | Question |
 |---|---|
 | `l13 startup_count`, `l13 event=ensure_visible` | Does the host fire ensure-visible at startup, or on a switch? `control_ensure_visible` is the control. Per track is not covered: the playback guard allows no playback |
-| `m4 step=... event=...` | The event order of a clear-then-add, of the undo after it, and of the undo after a plain remove |
+| `m4 step=... event=...` | The event order of a clear-then-add, of the undo and redo after it, and of the undo after a plain remove |
+| `redo_before`, `redo_after`, `after_backup redo`, `after_clear redo` on the `m4` lines | Does redo availability tell undo and redo from a replacement? On `event=removing` and `event=added` they are the values the Finder-open detector gets. `clear_add_on_redo` and `plain_clear_add_on_redo` show whether a backup or a clear resets redo |
 | `m8 resolved shown disabled ran windows_opened` | Does `main_playlist_search` resolve, is it enabled, and does running it open a window? |
 
 The `on_init` order is in every events file: `comp_loaded`, `init_stage`, `on_init`,

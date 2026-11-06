@@ -16,8 +16,9 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Focused track**: Clicks and arrow keys in the list now set foobar2000's focused track, so the focus ring no longer jumps back on a tag update and Enter plays the track you clicked.
 - **Hide subgroups if only one in album**: Albums keep their disc headers once a large playlist finishes loading; switching to a playlist no longer redoes its layout every time.
 - **Focus Playing Now**: Centers the playing track when switching to a large or not yet opened playlist, instead of jumping back to the old position or drifting once albums load; scrolling during a first load keeps your place.
-- **Finder-open override**: Runs once per open however many panels exist, including none, so it no longer unwinds extra undo steps, adds duplicates or clears what it just restored.
+- **Finder-open override**: Runs at most once per open however many panels exist, including none, so it no longer unwinds extra undo steps, adds duplicates or clears what it just restored.
 - **Finder-open override on a locked playlist**: A failed undo or a clear the lock would refuse leaves the replacement as it is instead of adding the tracks a second time.
+- **Finder-open override on undo and redo**: Cmd+Z and Cmd+Shift+Z no longer set off the append and send-to-playlist modes, which unwound another undo step and added tracks.
 - **Moving tracks by drag**: Tracks go into the destination before leaving the source, so a failed import can no longer lose them; exact tracks and order are kept, and if the source changed during the drag they are copied, not moved.
 
 ## [1.6.2] - 2026-11-05

@@ -417,10 +417,13 @@ void SimPlaylistCallbackManager::sortLibrarySelection() {
 // run would see the first one's result, and unwind more undo history, add
 // another copy, or clear what was just restored.
 //
+// Every undo and redo raises the same clear and add, whatever edit it undoes, so
+// the detector also takes the redo state on either side of them. Without that,
+// Cmd+Z would run the override, which unwinds another undo step and adds tracks.
+//
 // Modifying a playlist isn't allowed inside its callbacks, so the override runs
 // a hop later on the main queue. Its own events are suppressed during that run
-// and for one more hop. Whether playlist_undo_restore reports removed-to-zero
-// then added is unverified; suppression covers it either way.
+// and for one more hop, as its playlist_undo_restore raises them too.
 
 static simplaylist::FinderOpenDetector g_finderOpenDetector;
 static std::atomic<bool> g_finderOpenPolicyActive{false};
@@ -537,8 +540,14 @@ class simplaylist_finder_open_policy : public playlist_callback_impl_base {
 public:
     simplaylist_finder_open_policy() : playlist_callback_impl_base(
         flag_on_items_added |
+        flag_on_items_removing |
         flag_on_items_removed
     ) {}
+
+    void on_items_removing(t_size p_playlist, const bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {
+        if (p_new_count != 0) return;
+        g_finderOpenDetector.noteRemoving(p_playlist, playlist_manager::get()->playlist_is_redo_available(p_playlist));
+    }
 
     void on_items_removed(t_size p_playlist, const bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {
         if (p_new_count != 0 || p_playlist != playlist_manager::get()->get_active_playlist()) return;
@@ -551,7 +560,8 @@ public:
     }
 
     void on_items_added(t_size p_playlist, t_size p_start, metadb_handle_list_cref p_data, const bit_array& p_selection) override {
-        if (!g_finderOpenDetector.noteAdded(p_playlist, p_start, p_data.get_count())) return;
+        const bool redoAfter = playlist_manager::get()->playlist_is_redo_available(p_playlist);
+        if (!g_finderOpenDetector.noteAdded(p_playlist, p_start, p_data.get_count(), redoAfter)) return;
         int64_t behavior = simplaylist_config::getConfigInt(
             simplaylist_config::kFinderOpenBehavior,
             simplaylist_config::kDefaultFinderOpenBehavior);

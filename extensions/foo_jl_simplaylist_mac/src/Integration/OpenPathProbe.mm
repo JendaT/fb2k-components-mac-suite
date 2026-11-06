@@ -814,9 +814,14 @@ void runSmokeTrial(dispatch_block_t next) {
 
 // --- Trial kind "probes": phase 1 step 2b, on a playlist only this sandbox has. ---
 
+int redoAvailable(size_t playlist) {
+    return playlist_manager::get()->playlist_is_redo_available(playlist) ? 1 : 0;
+}
+
 // Logs what the host does to the watched playlist, in order (M4), and every
 // ensure-visible on any playlist (L13). Created at on_init, so a startup
-// ensure-visible after that point is seen.
+// ensure-visible after that point is seen. redo_before on removing and redo_after
+// on added are the values the Finder-open detector gets, read at the same points.
 class probe_playlist_watch : public playlist_callback_impl_base {
 public:
     probe_playlist_watch()
@@ -825,10 +830,10 @@ public:
                                       flag_on_item_ensure_visible) {}
 
     void on_items_added(t_size playlist, t_size start, metadb_handle_list_cref data, const bit_array &) override {
-        if (playlist == g_watchedPlaylist) note("probe", "m4 event=added base=%zu count=%zu", start, data.get_count());
+        if (playlist == g_watchedPlaylist) note("probe", "m4 event=added base=%zu count=%zu redo_after=%d", start, data.get_count(), redoAvailable(playlist));
     }
     void on_items_removing(t_size playlist, const bit_array &, t_size oldCount, t_size newCount) override {
-        if (playlist == g_watchedPlaylist) note("probe", "m4 event=removing old=%zu new=%zu", oldCount, newCount);
+        if (playlist == g_watchedPlaylist) note("probe", "m4 event=removing old=%zu new=%zu redo_before=%d", oldCount, newCount, redoAvailable(playlist));
     }
     void on_items_removed(t_size playlist, const bit_array &, t_size oldCount, t_size newCount) override {
         if (playlist == g_watchedPlaylist) note("probe", "m4 event=removed old=%zu new=%zu", oldCount, newCount);
@@ -896,12 +901,29 @@ void collectProbeItems(metadb_handle_list &out) {
     }
 }
 
-void undoRestoreStep(const ProbesState &state, const char *label) {
+// The shape a Finder open has: clear, then add at 0. Redo is read after each call, as a
+// reset by the backup or by the clear is what lets the detector pass an open that follows
+// an undo, including the undo in the override itself.
+void clearAddStep(const ProbesState &state, const char *label, bool backup) {
     auto manager = playlist_manager::get();
-    note("probe", "m4 step=%s begin", label);
-    const bool restored = manager->playlist_undo_restore(state.playlist);
-    note("probe", "m4 step=%s end returned=%d count=%zu", label, restored ? 1 : 0,
-         manager->playlist_get_item_count(state.playlist));
+    note("probe", "m4 step=%s begin redo_before=%d", label, redoAvailable(state.playlist));
+    if (backup) {
+        manager->playlist_undo_backup(state.playlist);
+        note("probe", "m4 step=%s after_backup redo=%d", label, redoAvailable(state.playlist));
+    }
+    manager->playlist_clear(state.playlist);
+    note("probe", "m4 step=%s after_clear redo=%d", label, redoAvailable(state.playlist));
+    manager->playlist_add_items(state.playlist, state.items, pfc::bit_array_false());
+    note("probe", "m4 step=%s end redo_after=%d", label, redoAvailable(state.playlist));
+}
+
+void restoreStep(const ProbesState &state, const char *label, bool undo) {
+    auto manager = playlist_manager::get();
+    note("probe", "m4 step=%s begin redo_before=%d", label, redoAvailable(state.playlist));
+    const bool restored = undo ? manager->playlist_undo_restore(state.playlist)
+                               : manager->playlist_redo_restore(state.playlist);
+    note("probe", "m4 step=%s end returned=%d count=%zu redo_after=%d", label, restored ? 1 : 0,
+         manager->playlist_get_item_count(state.playlist), redoAvailable(state.playlist));
 }
 
 // M8: is the search command there, is it enabled, and does running it open a window.
@@ -956,19 +978,35 @@ void runProbesTrial(dispatch_block_t next) {
         manager->playlist_add_items(state->playlist, state->items, pfc::bit_array_false());
     });
 
-    // M4: the shape a Finder open has, clear then add at 0, then the undo that puts the
-    // list back.
+    // M4: a clear then add at 0, then the undo that puts the list back and the redo that
+    // takes it forward again. Before any undo, so redo has never been available: first with
+    // no backup, then with one.
     steps->push_back([state] {
-        if (state->playlist == SIZE_MAX) return;
-        auto manager = playlist_manager::get();
-        note("probe", "m4 step=clear_add begin");
-        manager->playlist_undo_backup(state->playlist);
-        manager->playlist_clear(state->playlist);
-        manager->playlist_add_items(state->playlist, state->items, pfc::bit_array_false());
-        note("probe", "m4 step=clear_add end");
+        if (state->playlist != SIZE_MAX) clearAddStep(*state, "plain_clear_add", false);
     });
     steps->push_back([state] {
-        if (state->playlist != SIZE_MAX) undoRestoreStep(*state, "undo_after_clear_add");
+        if (state->playlist != SIZE_MAX) clearAddStep(*state, "clear_add", true);
+    });
+    steps->push_back([state] {
+        if (state->playlist != SIZE_MAX) restoreStep(*state, "undo_after_clear_add", true);
+    });
+    steps->push_back([state] {
+        if (state->playlist != SIZE_MAX) restoreStep(*state, "redo_after_undo", false);
+    });
+
+    // M4: the same clear then add while an undo has left redo available, with a backup and
+    // without, which shows which call resets it, if any does.
+    steps->push_back([state] {
+        if (state->playlist != SIZE_MAX) restoreStep(*state, "undo_before_backup_clear_add", true);
+    });
+    steps->push_back([state] {
+        if (state->playlist != SIZE_MAX) clearAddStep(*state, "clear_add_on_redo", true);
+    });
+    steps->push_back([state] {
+        if (state->playlist != SIZE_MAX) restoreStep(*state, "undo_before_plain_clear_add", true);
+    });
+    steps->push_back([state] {
+        if (state->playlist != SIZE_MAX) clearAddStep(*state, "plain_clear_add_on_redo", false);
     });
 
     // M4 and D42: an undo of a plain edit, which the detector must not take for a Finder
@@ -976,13 +1014,13 @@ void runProbesTrial(dispatch_block_t next) {
     steps->push_back([state] {
         if (state->playlist == SIZE_MAX) return;
         auto manager = playlist_manager::get();
-        note("probe", "m4 step=remove_two begin");
+        note("probe", "m4 step=remove_two begin redo_before=%d", redoAvailable(state->playlist));
         manager->playlist_undo_backup(state->playlist);
         manager->playlist_remove_items(state->playlist, pfc::bit_array_range(0, 2));
-        note("probe", "m4 step=remove_two end");
+        note("probe", "m4 step=remove_two end redo_after=%d", redoAvailable(state->playlist));
     });
     steps->push_back([state] {
-        if (state->playlist != SIZE_MAX) undoRestoreStep(*state, "undo_after_remove_two");
+        if (state->playlist != SIZE_MAX) restoreStep(*state, "undo_after_remove_two", true);
     });
 
     // L13: the control, so a count of 0 above means something, then a switch.
