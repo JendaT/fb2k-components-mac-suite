@@ -13,6 +13,8 @@
 
 #import "../../../../shared/jl_decorator_api.h"
 
+#include "../Core/ShutdownGate.h"
+
 #include <exception>
 #include <unordered_map>
 #include <unordered_set>
@@ -194,12 +196,17 @@ bool apiDecorationIsEmpty(const jl_row_decoration &d) {
     __weak DecorationCoordinator *weakSelf = self;
 
     dispatch_async(_queryQueue, ^{
+        // Batches still queued at quit stop here, and on_quit's wait covers the one running.
+        simplaylist::ShutdownGate::Entry gateEntry(simplaylist::hostShutdownGate());
+        if (!gateEntry) return;
+
         const t_size count = items.get_count();
         NSMutableArray<RowDecoration *> *resolved = [NSMutableArray arrayWithCapacity:count];
         std::vector<bool> taken(count, false);
         std::vector<jl_row_decoration> merged(count);
 
         for (auto &provider : providers) {
+            if (simplaylist::hostIsShuttingDown()) return;
             pfc::list_t<jl_row_decoration> out;
             try {
                 provider->decorate(items, out);
@@ -280,12 +287,16 @@ bool apiDecorationIsEmpty(const jl_row_decoration &d) {
     __weak DecorationCoordinator *weakSelf = self;
 
     dispatch_async(_queryQueue, ^{
+        simplaylist::ShutdownGate::Entry gateEntry(simplaylist::hostShutdownGate());
+        if (!gateEntry) return;
+
         jl_group_key key;
         key.header_text = headerText;
         key.first_member = members[0];
 
         GroupDecoration *result = nil;
         for (auto &provider : providers) {
+            if (simplaylist::hostIsShuttingDown()) return;
             jl_group_decoration out;
             bool decorated = false;
             try {

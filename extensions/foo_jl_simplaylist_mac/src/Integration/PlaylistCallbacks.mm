@@ -7,10 +7,13 @@
 
 #import "PlaylistCallbacks.h"
 #import "../UI/SimPlaylistController.h"
+#import "../Core/AlbumArtCache.h"
 #import "../Core/ConfigHelper.h"
 #include "../Core/FinderOpenDetector.h"
 #include "../Core/OpenPathTimers.h"
+#include "../Core/ShutdownGate.h"
 #import <atomic>
+#import <chrono>
 #import <mutex>
 
 // Global controller storage - NSHashTable with weak memory properly supports ARC zeroing
@@ -40,6 +43,8 @@ static bool hasControllers() {
 static void dispatchToControllers(void (^perController)(SimPlaylistController *)) {
     if (!hasControllers()) return;
     dispatch_async(dispatch_get_main_queue(), ^{
+        // Queued before on_quit, running after it. A handler could start new workers.
+        if (simplaylist::hostIsShuttingDown()) return;
         for (SimPlaylistController *c in copyControllers()) {
             // The SDK raises C++ exceptions. Escaping this block they would
             // unwind into libdispatch frames that are not exception-transparent
@@ -678,7 +683,16 @@ void SimPlaylistCallbackManager::onShutdown() {
     }
 }
 
+// How long on_quit waits for workers. A worker that polls gets out in a host call's
+// time, so this is only reached by a call that ignores its abort on a slow mount.
+static const std::chrono::milliseconds kWorkerDrainTimeout{300};
+
 void SimPlaylistCallbackManager::shutdownCallbacks() {
+    // First: nothing started from here on reaches the host from a worker. The saves
+    // in onShutdown are synchronous and don't go through the gate.
+    auto &gate = simplaylist::hostShutdownGate();
+    gate.beginShutdown();
+    [AlbumArtCache stopLoadsForHostShutdown];
     onShutdown();
     g_finderOpenPolicyActive = false;
     g_librarySortActive = false;
@@ -697,6 +711,15 @@ void SimPlaylistCallbackManager::shutdownCallbacks() {
     g_playlist_callback = nullptr;
     delete g_metadb_callback;
     g_metadb_callback = nullptr;
+
+    // Last. No worker waits for main: their hops are all dispatch_async, and a hop
+    // holds no place in the gate. If a host call does wait for main inside, this
+    // costs the timeout and no more.
+    const size_t stillRunning = gate.waitForDrain(kWorkerDrainTimeout);
+    if (stillRunning > 0) {
+        FB2K_console_formatter() << "[SimPlaylist] " << (unsigned)stillRunning
+                                 << " background task(s) still running at quit";
+    }
 }
 
 // Playback callback implementation

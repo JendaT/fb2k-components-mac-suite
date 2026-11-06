@@ -8,6 +8,9 @@
 //  cachedImageForKey:, clearCache and completion delivery all run on the main
 //  thread; only the decode/resize work happens on the internal load queue.
 //
+//  Shutdown: once it has begun, loadImageForKey: starts nothing and calls no
+//  completion. See ShutdownGate.h and stopLoadsForHostShutdown.
+//
 
 #import <Cocoa/Cocoa.h>
 #import "../fb2k_sdk.h"
@@ -17,6 +20,11 @@ NS_ASSUME_NONNULL_BEGIN
 @interface AlbumArtCache : NSObject
 
 + (instancetype)sharedCache;
+
+// For on_quit, on the main thread, after the shutdown gate has closed: cancels
+// queued loads, aborts the host calls of those running, and drops every pending
+// completion. It doesn't wait. The load's ticket in the gate is what's waited for.
++ (void)stopLoadsForHostShutdown;
 
 // Load album art asynchronously
 // key: unique identifier (e.g., album path or hash)

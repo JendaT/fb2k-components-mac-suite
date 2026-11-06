@@ -1,0 +1,259 @@
+//
+//  ShutdownGateTests.mm
+//  foo_simplaylist_mac
+//
+//  Unit tests for ShutdownGate. The operation queue cases use a real
+//  NSOperationQueue, shaped like AlbumArtCache's: the wait in on_quit only ends
+//  early if a cancelled operation gives up what its block captured, which is
+//  Foundation's behaviour and nothing this code controls. Run by Scripts/build.sh.
+//
+
+#include "../src/Core/ShutdownGate.h"
+#include "TestHarness.h"
+
+#import <Foundation/Foundation.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <memory>
+#include <thread>
+#include <vector>
+
+using simplaylist::ShutdownGate;
+using Entry = simplaylist::ShutdownGate::Entry;
+using Clock = std::chrono::steady_clock;
+using std::chrono::milliseconds;
+
+namespace {
+
+// Far longer than any wait here should take. A check against it fails on a wait
+// that ran out instead of being woken, without timing anything closely.
+const milliseconds kLongWait{10000};
+
+long long elapsedMs(Clock::time_point start) {
+    return std::chrono::duration_cast<milliseconds>(Clock::now() - start).count();
+}
+
+void testEntryCountsWhileOpen() {
+    g_context = "entry counts while open";
+    ShutdownGate gate;
+    CHECK(!gate.isShuttingDown(), "a new gate is open");
+    CHECK_EQ(gate.waitForDrain(milliseconds(0)), 0, "no holders at first");
+    {
+        Entry first(gate);
+        Entry second(gate);
+        CHECK(bool(first), "first entry granted");
+        CHECK(bool(second), "second entry granted");
+        CHECK_EQ(gate.waitForDrain(milliseconds(0)), 2, "both counted");
+    }
+    CHECK_EQ(gate.waitForDrain(milliseconds(0)), 0, "both gave up their place");
+}
+
+void testClosedGateRefuses() {
+    g_context = "closed gate refuses";
+    ShutdownGate gate;
+    gate.beginShutdown();
+    CHECK(gate.isShuttingDown(), "flag is on");
+    {
+        Entry refused(gate);
+        CHECK(!refused, "entry refused");
+        CHECK_EQ(gate.waitForDrain(milliseconds(0)), 0, "a refused entry isn't counted");
+    }
+    CHECK_EQ(gate.waitForDrain(milliseconds(0)), 0, "a refused entry doesn't leave");
+    gate.beginShutdown();
+    CHECK(gate.isShuttingDown(), "a second call changes nothing");
+}
+
+void testHolderFromBeforeShutdownStaysCounted() {
+    g_context = "holder from before shutdown";
+    ShutdownGate gate;
+    {
+        Entry held(gate);
+        gate.beginShutdown();
+        CHECK(bool(held), "the entry stays valid");
+        CHECK_EQ(gate.waitForDrain(milliseconds(0)), 1, "still counted");
+    }
+    CHECK_EQ(gate.waitForDrain(milliseconds(0)), 0, "left after shutdown began");
+}
+
+void testWaitWakesOnLastLeave() {
+    g_context = "wait wakes on last leave";
+    ShutdownGate gate;
+    auto first = std::make_unique<Entry>(gate);
+    auto second = std::make_unique<Entry>(gate);
+    gate.beginShutdown();
+    std::thread leaver([&] {
+        std::this_thread::sleep_for(milliseconds(10));
+        first.reset();
+        std::this_thread::sleep_for(milliseconds(10));
+        second.reset();
+    });
+    const auto start = Clock::now();
+    CHECK_EQ(gate.waitForDrain(kLongWait), 0, "drained");
+    CHECK(elapsedMs(start) < kLongWait.count(), "woken, not timed out");
+    leaver.join();
+}
+
+void testWaitIsBounded() {
+    g_context = "wait is bounded";
+    ShutdownGate gate;
+    auto stuck = std::make_unique<Entry>(gate);
+    gate.beginShutdown();
+    const auto start = Clock::now();
+    CHECK_EQ(gate.waitForDrain(milliseconds(30)), 1, "reports the holder still in");
+    const long long took = elapsedMs(start);
+    CHECK(took >= 29, "waited for the timeout");
+    CHECK(took < kLongWait.count(), "came back");
+    // A worker that outlasts the wait still leaves later.
+    stuck.reset();
+    CHECK_EQ(gate.waitForDrain(milliseconds(0)), 0, "late leave counted");
+}
+
+// The property on_quit relies on: when the wait returns 0, no worker is inside and
+// none gets in afterwards, whichever way the workers and the close interleave.
+void testNoWorkerInsideAfterDrain() {
+    g_context = "no worker inside after drain";
+    for (int round = 0; round < 50; round++) {
+        ShutdownGate gate;
+        std::atomic<int> inside{0};
+        std::atomic<int> started{0};
+        std::vector<std::thread> workers;
+        for (int i = 0; i < 8; i++) {
+            workers.emplace_back([&] {
+                for (;;) {
+                    Entry entry(gate);
+                    if (!entry) return;
+                    inside.fetch_add(1);
+                    started.fetch_add(1);
+                    std::this_thread::yield();
+                    inside.fetch_sub(1);
+                }
+            });
+        }
+        while (started.load() < round) std::this_thread::yield();
+        gate.beginShutdown();
+        CHECK_EQ(gate.waitForDrain(kLongWait), 0, "drained");
+        CHECK_EQ(inside.load(), 0, "nobody inside at return");
+        const int startedAtDrain = started.load();
+        for (auto &worker : workers) worker.join();
+        CHECK_EQ(started.load(), startedAtDrain, "nobody got in after the drain");
+    }
+}
+
+struct Ticket {
+    Entry entry;
+    std::atomic<int> *released;
+    Ticket(ShutdownGate &gate, std::atomic<int> *counter) : entry(gate), released(counter) {}
+    ~Ticket() { released->fetch_add(1); }
+};
+
+// What the operation blocks share. Blocks copy what they capture, and none of this
+// can be copied, so they capture a pointer to it.
+struct QueueState {
+    ShutdownGate gate;
+    std::atomic<int> released{0};
+    std::atomic<int> running{0};
+    std::atomic<int> started{0};
+    std::atomic<bool> unstick{false};
+};
+
+// As AlbumArtCache does at quit: the operations running stop on the flag, those
+// still queued are cancelled, and every block's capture goes.
+void testOperationQueueDrains() {
+    g_context = "operation queue drains";
+    const int kQueued = 500;
+    QueueState stateStorage;
+    QueueState *state = &stateStorage;
+
+    @autoreleasepool {
+        NSOperationQueue *queue = [[NSOperationQueue alloc] init];
+        queue.maxConcurrentOperationCount = 4;
+        queue.qualityOfService = NSQualityOfServiceUserInitiated;
+        for (int i = 0; i < kQueued; i++) {
+            auto ticket = std::make_shared<Ticket>(state->gate, &state->released);
+            // addOperationWithBlock: autoreleases the operation on the calling
+            // thread, and that keeps the block alive past the wait unless the pool
+            // ends first. AlbumArtCache has the same pool around its call.
+            @autoreleasepool {
+                [queue addOperationWithBlock:^{
+                    (void)ticket;
+                    state->started.fetch_add(1);
+                    state->running.fetch_add(1);
+                    while (!state->gate.isShuttingDown()) std::this_thread::yield();
+                    state->running.fetch_sub(1);
+                }];
+            }
+        }
+        while (state->started.load() < 4) std::this_thread::yield();
+        CHECK_EQ(state->gate.waitForDrain(milliseconds(0)), kQueued, "every queued load holds a place");
+
+        const auto start = Clock::now();
+        state->gate.beginShutdown();
+        // cancelAllOperations autoreleases its list of operations, which has the
+        // same effect. AlbumArtCache has the same pool around this call too.
+        @autoreleasepool {
+            [queue cancelAllOperations];
+        }
+        const size_t left = state->gate.waitForDrain(kLongWait);
+        const long long took = elapsedMs(start);
+        CHECK_EQ(left, 0, "drained");
+        CHECK(took < kLongWait.count(), "woken, not timed out");
+        CHECK_EQ(state->released.load(), kQueued, "every block gave up its capture");
+        CHECK_EQ(state->running.load(), 0, "none running");
+        printf("%d queued operations drained in %lld ms\n", kQueued, took);
+    }
+}
+
+// An operation that won't stop keeps the rest of the queue waiting for a slot, and
+// the wait gives up on time. The cancelled ones still go once it's out.
+void testStuckOperationDoesNotHoldTheWait() {
+    g_context = "stuck operation";
+    const int kQueued = 50;
+    QueueState stateStorage;
+    QueueState *state = &stateStorage;
+
+    @autoreleasepool {
+        NSOperationQueue *queue = [[NSOperationQueue alloc] init];
+        queue.maxConcurrentOperationCount = 4;
+        for (int i = 0; i < kQueued; i++) {
+            auto ticket = std::make_shared<Ticket>(state->gate, &state->released);
+            @autoreleasepool {
+                [queue addOperationWithBlock:^{
+                    (void)ticket;
+                    state->started.fetch_add(1);
+                    while (!state->unstick.load()) std::this_thread::yield();
+                }];
+            }
+        }
+        while (state->started.load() < 4) std::this_thread::yield();
+
+        state->gate.beginShutdown();
+        @autoreleasepool {
+            [queue cancelAllOperations];
+        }
+        const auto start = Clock::now();
+        const size_t left = state->gate.waitForDrain(milliseconds(30));
+        const long long took = elapsedMs(start);
+        CHECK(left >= 4, "the stuck ones are reported");
+        CHECK(took < kLongWait.count(), "came back");
+
+        state->unstick.store(true);
+        CHECK_EQ(state->gate.waitForDrain(kLongWait), 0, "drained once they stop");
+        CHECK_EQ(state->released.load(), kQueued, "every block gave up its capture");
+    }
+}
+
+}  // namespace
+
+int main() {
+    testEntryCountsWhileOpen();
+    testClosedGateRefuses();
+    testHolderFromBeforeShutdownStaysCounted();
+    testWaitWakesOnLastLeave();
+    testWaitIsBounded();
+    testNoWorkerInsideAfterDrain();
+    testOperationQueueDrains();
+    testStuckOperationDoesNotHoldTheWait();
+    TEST_MAIN_END();
+}

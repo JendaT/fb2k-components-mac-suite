@@ -5,9 +5,31 @@
 
 #import "AlbumArtCache.h"
 #include "OpenPathTimers.h"
+#include "ShutdownGate.h"
 
 // Maximum entries in the no-image tracking set
 static const NSUInteger kMaxNoImageKeySetSize = 50000;
+
+namespace {
+
+// One art load's place in the shutdown gate, taken when the load is queued. The
+// operation's block owns it, so on_quit's wait covers the load until the block is
+// gone, whether it ran or was cancelled unstarted. Members go in reverse order: the
+// handle's release is a host call, and it comes before the place is given up.
+struct ArtLoadTicket {
+    simplaylist::ShutdownGate::Entry entry;
+    metadb_handle_ptr handle;
+
+    explicit ArtLoadTicket(const metadb_handle_ptr &track)
+        : entry(simplaylist::hostShutdownGate()), handle(track) {}
+};
+
+// For the manager calls, whose catches already take the same way out as an abort.
+inline void throwIfHostShuttingDown() {
+    if (simplaylist::hostIsShuttingDown()) throw foobar2000_io::exception_aborted();
+}
+
+}  // namespace
 
 @interface AlbumArtCache ()
 // Strong image storage — no surprise evictions unlike NSCache
@@ -23,19 +45,44 @@ static const NSUInteger kMaxNoImageKeySetSize = 50000;
 @property (nonatomic, strong) NSMutableSet<NSString *> *pendingLoads;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSMutableArray *> *pendingCompletions;
 @property (nonatomic, strong) NSLock *pendingLock;
+
+// Passed to the album art manager and aborted at shutdown, so a load held up on a
+// network mount comes back early. Never deleted: a worker that outlasts on_quit's
+// wait can still be inside a host call that reads it.
+@property (nonatomic, assign) abort_callback_impl *artAbort;
 @end
 
 @implementation AlbumArtCache
 
 static NSImage *_placeholderImage = nil;
+static AlbumArtCache *g_sharedCache = nil;
 
 + (instancetype)sharedCache {
-    static AlbumArtCache *instance = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        instance = [[AlbumArtCache alloc] init];
+        g_sharedCache = [[AlbumArtCache alloc] init];
     });
-    return instance;
+    return g_sharedCache;
+}
+
++ (void)stopLoadsForHostShutdown {
+    // Nil if nothing has asked for art, and then there's nothing to stop.
+    AlbumArtCache *cache = g_sharedCache;
+    if (!cache) return;
+
+    [cache->_pendingLock lock];
+    // cancelAllOperations autoreleases its list of the operations, and that keeps
+    // their blocks, and so their tickets, alive. on_quit's wait runs in this thread's
+    // pool, so without this one it would run out every time a load was queued.
+    // Tests/ShutdownGateTests.mm shows it.
+    @autoreleasepool {
+        [cache->_loadQueue cancelAllOperations];
+    }
+    [cache->_pendingLoads removeAllObjects];
+    [cache->_pendingCompletions removeAllObjects];
+    [cache->_pendingLock unlock];
+
+    cache->_artAbort->abort();
 }
 
 - (instancetype)init {
@@ -58,6 +105,8 @@ static NSImage *_placeholderImage = nil;
         _pendingLoads = [NSMutableSet set];
         _pendingCompletions = [NSMutableDictionary dictionary];
         _pendingLock = [[NSLock alloc] init];
+
+        _artAbort = new abort_callback_impl();
 
         // When a volume mounts, purge any noImageKeys that live under it so that
         // cover art that was missed because the drive wasn't ready (e.g. at startup)
@@ -199,6 +248,8 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
              completion:(void (^)(NSImage * _Nullable image))completion {
     dispatch_assert_queue(dispatch_get_main_queue());
 
+    if (simplaylist::hostIsShuttingDown()) return;
+
     // Check image store first (strong references — no surprise eviction)
     NSImage *cached = _imageStore[key];
     if (cached) {
@@ -242,14 +293,21 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 
     [_pendingLock unlock];
 
-    // Copy handle for use in block
-    metadb_handle_ptr handleCopy = handle;
+    // Holds the handle for the block, and the load's place in the shutdown gate
+    auto ticket = std::make_shared<ArtLoadTicket>(handle);
     NSString *keyCopy = [key copy];
 
     // Add to load queue - process entirely on background thread
+    // addOperationWithBlock: autoreleases the operation on this thread, which keeps
+    // the block and its ticket alive until the pool ends, however soon it finishes.
+    // The pool here ends it now, so a load can't hold up on_quit's wait that way.
+    @autoreleasepool {
     [_loadQueue addOperationWithBlock:^{
         @autoreleasepool {
         SPL_MARK(art_op);
+        if (simplaylist::hostIsShuttingDown()) return;
+        const metadb_handle_ptr &handleCopy = ticket->handle;
+        abort_callback &artAbort = *self->_artAbort;
         NSImage *image = nil;
 
         // First try: look for cover image files in the same directory (fast, no SDK needed)
@@ -284,6 +342,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
                         // 1. Metadata-derived candidates
                         pfc::string8 albumStr, artistStr;
                         try {
+                            throwIfHostShuttingDown();
                             metadb_info_container::ptr infoContainer;
                             if (handleCopy->get_info_ref(infoContainer) && infoContainer.is_valid()) {
                                 const file_info &fi = infoContainer->info();
@@ -326,6 +385,9 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
                         ]];
 
                         for (NSString *name in coverNames) {
+                            // Not a host call, but each check can be slow on a
+                            // network mount, and on_quit is waiting for this.
+                            if (simplaylist::hostIsShuttingDown()) break;
                             // Tag-derived names must stay inside the track's directory:
                             // a "/" or ".." in ALBUM/ARTIST could never match a real
                             // in-directory file anyway, only escape it.
@@ -347,7 +409,9 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
                 }
             }
         } @catch (NSException *exception) {
-            FB2K_console_formatter() << "[SimPlaylist] Album art file load error: " << (exception.reason.UTF8String ?: "unknown");
+            if (!simplaylist::hostIsShuttingDown()) {
+                FB2K_console_formatter() << "[SimPlaylist] Album art file load error: " << (exception.reason.UTF8String ?: "unknown");
+            }
         }
 
         // Second try: use album_art_manager_v2 which handles all fb2k path schemes
@@ -361,18 +425,20 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         if (!image) {
             SPL_BEGIN(art_mgr);
             @try {
-                if (handleCopy.is_valid()) {
+                if (handleCopy.is_valid() && !simplaylist::hostIsShuttingDown()) {
                     const char *rawPath = handleCopy->get_path();
                     if (rawPath) {
                         try {
+                            throwIfHostShuttingDown();
                             auto mgr = album_art_manager_v2::get();
                             metadb_handle_list handleList;
                             handleList.add_item(handleCopy);
                             pfc::list_t<GUID> artIds;
                             artIds.add_item(album_art_ids::cover_front);
 
+                            throwIfHostShuttingDown();
                             album_art_extractor_instance_v2::ptr instance =
-                                mgr->open(handleList, artIds, fb2k::noAbort);
+                                mgr->open(handleList, artIds, artAbort);
 
                             // Bleed-through guard: if the manager found art via an
                             // external file, confirm it lives in the track's directory.
@@ -384,9 +450,10 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
                             // need no adjustment.
                             bool accepted = true;
                             try {
+                                throwIfHostShuttingDown();
                                 album_art_path_list::ptr paths =
                                     instance->query_paths(album_art_ids::cover_front,
-                                                          fb2k::noAbort);
+                                                          artAbort);
                                 if (paths.is_valid() && paths->get_count() > 0) {
                                     // Normalise track path: strip file:// scheme prefix.
                                     const char *trackPath = rawPath;
@@ -413,8 +480,9 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 
                             if (accepted) {
                                 try {
+                                    throwIfHostShuttingDown();
                                     album_art_data::ptr data =
-                                        instance->query(album_art_ids::cover_front, fb2k::noAbort);
+                                        instance->query(album_art_ids::cover_front, artAbort);
                                     if (data.is_valid() && data->size() > 0) {
                                         NSData *imageData = [NSData dataWithBytes:data->data()
                                                                            length:data->size()];
@@ -435,16 +503,23 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
                     }
                 }
             } @catch (NSException *exception) {
-                FB2K_console_formatter() << "[SimPlaylist] Album art SDK error: " << (exception.reason.UTF8String ?: "unknown");
+                if (!simplaylist::hostIsShuttingDown()) {
+                    FB2K_console_formatter() << "[SimPlaylist] Album art SDK error: " << (exception.reason.UTF8String ?: "unknown");
+                }
             }
             SPL_END(art_mgr, image ? 1 : 0);
         }
+
+        if (simplaylist::hostIsShuttingDown()) return;
 
         // Update cache and call completions on main thread
         __weak typeof(self) weakSelf = self;
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (!strongSelf) return;
+            // A hop queued before on_quit runs after it. The panels are on their
+            // way out, and no completion goes to them.
+            if (simplaylist::hostIsShuttingDown()) return;
 
             SPL_MARK(art_done, image ? 1 : 0);
             [strongSelf->_pendingLock lock];
@@ -478,6 +553,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         });
         } // @autoreleasepool
     }];
+    } // @autoreleasepool
 }
 
 // Pixel dimensions of the largest representation, or NSZeroSize if none of the

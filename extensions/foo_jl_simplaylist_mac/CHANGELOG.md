@@ -20,6 +20,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Finder-open override on a locked playlist**: A failed undo or a clear the lock would refuse leaves the replacement as it is instead of adding the tracks a second time.
 - **Finder-open override on undo and redo**: Cmd+Z and Cmd+Shift+Z no longer set off the append and send-to-playlist modes, which unwound another undo step and added tracks.
 - **Moving tracks by drag**: Tracks go into the destination before leaving the source, so a failed import can no longer lose them; exact tracks and order are kept, and if the source changed during the drag they are copied, not moved.
+- **Quit**: Album art, group detection and row decoration work now stop at quit, with a wait of up to 300 ms, instead of calling into foobar2000 while it shuts down, which could crash it.
 
 ## [1.6.2] - 2026-11-05
 

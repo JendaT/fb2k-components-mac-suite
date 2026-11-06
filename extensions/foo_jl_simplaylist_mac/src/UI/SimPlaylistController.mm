@@ -25,6 +25,7 @@
 #import "../Core/GroupBuilder.h"
 #import "../Core/DecorationStore.h"
 #include "../Core/OpenPathTimers.h"
+#include "../Core/ShutdownGate.h"
 #import "../Integration/DecorationCoordinator.h"
 #import "../Integration/PlaylistCallbacks.h"
 #import "../../../../shared/UIStyles.h"
@@ -241,6 +242,31 @@ struct ReloadOperation {
     t_size processedCount;
     bool completed;
 };
+
+// The track list a detection worker reads, with the worker's place in the shutdown
+// gate. Taken when the worker is queued, and held by the worker's block, so on_quit's
+// wait lasts until the block is gone. Members go in reverse order: releasing a large
+// list is a run of host calls, and it comes before the place is given up. No hop to
+// main may capture the list, or the wait would be waiting for itself.
+namespace {
+struct DetectionTrackList {
+    simplaylist::ShutdownGate::Entry entry;
+    metadb_handle_list handles;
+
+    explicit DetectionTrackList(metadb_handle_list &&tracks)
+        : entry(simplaylist::hostShutdownGate()), handles(std::move(tracks)) {}
+};
+}  // namespace
+
+static std::shared_ptr<metadb_handle_list> makeDetectionTrackList(metadb_handle_list &&tracks) {
+    auto list = std::make_shared<DetectionTrackList>(std::move(tracks));
+    return std::shared_ptr<metadb_handle_list>(list, &list->handles);
+}
+
+// Whether a detection worker should stop: the panel has moved on, or the host is going down.
+static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>> &counter, NSInteger generation) {
+    return *counter != generation || simplaylist::hostIsShuttingDown();
+}
 
 @interface SimPlaylistController () <SimPlaylistViewDelegate, SimPlaylistHeaderBarDelegate> {
     // Context menu manager - must be stored for execute_by_id to work
@@ -672,7 +698,8 @@ struct ReloadOperation {
 
 // Detection runs on a background queue and polls this counter per track, so a
 // bump stops it there. It holds its own reference to the counter, and nothing
-// else stops it once the panel or the app is on the way out.
+// else stops it once the panel is on the way out. At quit the shutdown gate's
+// flag, which it polls too, stops a run this bump can't reach.
 - (void)cancelGroupDetection {
     if (_groupDetectionGeneration) ++(*_groupDetectionGeneration);
 }
@@ -1371,7 +1398,7 @@ struct ReloadOperation {
 
     // Continue detecting remaining groups in background
     if (detectUpTo < itemCount) {
-        auto handlesPtr = std::make_shared<metadb_handle_list>(std::move(handles));
+        auto handlesPtr = makeDetectionTrackList(std::move(handles));
         NSString *headerPattern = preset.headerPattern;
         // IMPORTANT: Use the actual subgroup state from detector, not subgroupHeaders.lastObject
         // because if showFirstSubgroup=OFF, the first subgroup wasn't added to the list.
@@ -1385,7 +1412,7 @@ struct ReloadOperation {
         SPL_BEGIN(cont_wait);
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
             SPL_END(cont_wait);
-            if (*generationCounter != currentGeneration) return;
+            if (detectionIsStale(generationCounter, currentGeneration)) return;
 
             // Continue from where we left off
             NSMutableArray<NSNumber *> *moreGroupStarts = [NSMutableArray array];
@@ -1429,7 +1456,7 @@ struct ReloadOperation {
                 };
             }
             buildCb.artKey = [&](size_t i) { return (*handlesPtr)[i]->get_path(); };
-            buildCb.isCancelled = [&]() { return *generationCounter != currentGeneration; };
+            buildCb.isCancelled = [&]() { return detectionIsStale(generationCounter, currentGeneration); };
 
             SPL_BEGIN(cont_build);
             if (!simplaylist::buildGroups(detectUpTo, handlesPtr->get_count(),
@@ -1545,7 +1572,7 @@ struct ReloadOperation {
     SPL_END(async_handles);
 
     // Copy handles to a shared_ptr for thread safety
-    auto handlesPtr = std::make_shared<metadb_handle_list>(std::move(handles));
+    auto handlesPtr = makeDetectionTrackList(std::move(handles));
     NSString *headerPattern = preset.headerPattern;
     NSString *subgroupPattern = [preset subgroupPattern];  // Get first subgroup pattern
 
@@ -1554,7 +1581,7 @@ struct ReloadOperation {
     SPL_BEGIN(async_wait);
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         SPL_END(async_wait);
-        if (*generationCounter != currentGeneration) return;
+        if (detectionIsStale(generationCounter, currentGeneration)) return;
 
         // Compile header pattern
         titleformat_object::ptr headerScript =
@@ -1601,7 +1628,7 @@ struct ReloadOperation {
             };
         }
         buildCb.artKey = [&](size_t i) { return (*handlesPtr)[i]->get_path(); };
-        buildCb.isCancelled = [&]() { return *generationCounter != currentGeneration; };
+        buildCb.isCancelled = [&]() { return detectionIsStale(generationCounter, currentGeneration); };
 
         SPL_BEGIN(async_build);
         if (!simplaylist::buildGroups(0, handlesPtr->get_count(),
@@ -1848,7 +1875,12 @@ static std::string scrollAnchorKeyForName(const char *playlistName) {
             sSaveQueue = dispatch_queue_create("simplaylist.groupcache.save",
                 dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
         });
-        dispatch_async(sSaveQueue, doSave);
+        dispatch_async(sSaveQueue, ^{
+            // One still queued at quit is dropped. on_quit's synchronous save has
+            // covered each panel's current playlist, and the rest is only a cache.
+            simplaylist::ShutdownGate::Entry entry(simplaylist::hostShutdownGate());
+            if (entry) doSave();
+        });
     }
 }
 
@@ -1999,14 +2031,14 @@ static BOOL validCachedStringArray(NSArray *arr) {
     pm->playlist_get_all_items(playlist, handles);
     SPL_END(val_handles);
 
-    auto handlesPtr = std::make_shared<metadb_handle_list>(std::move(handles));
+    auto handlesPtr = makeDetectionTrackList(std::move(handles));
     NSString *headerPattern = preset.headerPattern;
     NSString *subgroupPattern = [preset subgroupPattern];
 
     __weak typeof(self) weakSelf = self;
     SPL_BEGIN(val_bg);
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        if (*generationCounter != currentGeneration) return;
+        if (detectionIsStale(generationCounter, currentGeneration)) return;
 
         // Compile patterns
         titleformat_object::ptr headerScript =
@@ -2047,7 +2079,7 @@ static BOOL validCachedStringArray(NSArray *arr) {
             };
         }
         buildCb.artKey = [&](size_t i) { return (*handlesPtr)[i]->get_path(); };
-        buildCb.isCancelled = [&]() { return *generationCounter != currentGeneration; };
+        buildCb.isCancelled = [&]() { return detectionIsStale(generationCounter, currentGeneration); };
 
         SPL_BEGIN(val_build);
         if (!simplaylist::buildGroups(0, handlesPtr->get_count(),

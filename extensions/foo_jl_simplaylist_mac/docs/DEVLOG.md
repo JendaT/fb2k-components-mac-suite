@@ -359,3 +359,47 @@ no saved position to find, so 76 ms there isn't the grouped paint the target ask
 
 These are one machine on one day, under load. They are a baseline to compare with, not a
 claim about other setups.
+
+## 2026-11-06: Crash at quit from an art worker (L5)
+
+Seen once in about 70 sandbox launches. Not a proof either way: see the numbers below.
+
+### What the report shows
+
+- The worker faults in `mgr->open(...)`, reached from the art operation. The return address,
+  offset 0x4818 in the component, sits straight after the vtable call to `open` in a probe
+  build of the same source. The report's own binary is gone, so this is by matching offset.
+- Top host frame: an `unordered_map` lookup. `x0` points into the host's data segment, the
+  bucket count `x8` is 2, and the bucket array pointer `x12` is null, which is the state of
+  a map whose destructor has run. `x9` holds bytes of `c-volu`, so it's probably a lookup
+  keyed on the path's scheme (`mac-volume://`).
+- Main is in `-[NSApplication terminate:]`, `exit`, `__cxa_finalize_ranges`, host code. So the
+  host's static destructors were running with the worker still inside the host. `on_quit` had
+  been and gone, and nothing had told the worker.
+
+### What changed
+
+`Core/ShutdownGate.h`: a process-wide gate. `on_quit` closes it first, stops the art queue,
+saves, then waits up to 300 ms for every holder to leave. Holders:
+
+- Art loads: a ticket owned by the operation's block, taken when queued.
+- Detection workers: the same, through the track list their block owns.
+- Async cache saves and decoration batches: an entry on the stack for the block's run.
+
+### Things that don't look like they matter, and do
+
+- **Autorelease pools decide the wait.** `addOperationWithBlock:` and `cancelAllOperations`
+  both autorelease operations on the calling thread, and an operation keeps its block. With
+  the wait in the same pool, 500 queued operations gave up nothing in 10 s. With a pool around
+  each call they drain in about 2 ms. `Tests/ShutdownGateTests.mm` has both calls, so taking
+  either pool out of the test fails it. It can't see `AlbumArtCache`'s own two: those are in
+  the code only, and missing ones would show as the timeout line in the console at quit.
+- **A block's capture outlives the block's run.** A cancelled operation never runs, and a run
+  that returned hasn't released its handles yet. So the place in the gate lives in the same
+  object as the handles, ordered so the handles go first. A place on the worker's stack would
+  be given up before those releases.
+- **`abort_callback_impl::abort()` runs its `on_abort` notifications** synchronously on the
+  caller, under the object's mutex. For us that's main, in `on_quit`, outside the timed wait.
+  Who registers there is the host's business and can't be read from here.
+- **Static destructors run in this image too.** The gate and the abort object are leaked on
+  purpose, since a worker that outlasted the wait may still touch them during `exit`.
