@@ -558,6 +558,10 @@ static NSString *formatGroupDuration(double seconds) {
     return [_layout rowAtPoint:point];
 }
 
+- (NSInteger)insertionPlaylistIndexForDropRow:(NSInteger)row {
+    return [_layout insertionPlaylistIndexForDropRow:row];
+}
+
 - (CGFloat)totalContentHeightCached {
     return [_layout totalContentHeightCached];
 }
@@ -2007,72 +2011,14 @@ static BOOL isSupportedURLString(NSString *str) {
 
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
     NSPoint location = [self convertPoint:[sender draggingLocation] fromView:nil];
-    NSInteger totalRows = [self rowCount];
-
-    if (totalRows == 0) {
-        [self updateDropTargetRow:0];
-        return NSDragOperationCopy;
-    }
-
-    // Simple distance-based logic: find the closest valid drop position
-    // A drop position N means "insert before row N"; its true Y is
-    // yOffsetForRow:N, the same geometry drawDropIndicatorAtRow: renders at.
-    // Scoring must use that geometry: group headers are taller than rows, so
-    // pos * rowHeight would drift below the cursor by the accumulated extra
-    // header height.
-    // Valid positions: before any track, or after last track of album (at album boundary)
-
-    NSInteger baseRow = [self rowAtPoint:location];
-    if (baseRow < 0) {
-        baseRow = (location.y <= 0) ? 0 : totalRows;
-    }
 
     // Only positions near the cursor can win the distance test; 32 rows each
     // way covers any run of header/padding rows between albums while keeping
     // the scan O(1) per mouse-move instead of O(totalRows).
-    NSInteger scanStart = MAX((NSInteger)0, baseRow - 32);
-    NSInteger scanEnd = MIN(totalRows, baseRow + 32);
+    [self updateDropTargetRow:[_layout dropPositionNearY:location.y radius:32]];
 
-    CGFloat cursorY = location.y;
-    NSInteger bestPosition = totalRows;  // Default to end
-    CGFloat bestDistance = CGFLOAT_MAX;
-
-    // A position is valid if:
-    // 1. It's before a track row (inserting before that track)
-    // 2. It's after a track row that's followed by padding/header/end (album boundary)
-    // playlistIndexForRow: is a nested binary search, and each position needs the
-    // index at pos and at pos-1 — carry the previous iteration's value forward
-    // instead of re-deriving it (this runs per mouse-move during a drag).
-    NSInteger prevIdx = (scanStart > 0) ? [self playlistIndexForRow:scanStart - 1] : -1;
-    for (NSInteger pos = scanStart; pos <= scanEnd; pos++) {
-        BOOL isValid = NO;
-        NSInteger curIdx = (pos < totalRows) ? [self playlistIndexForRow:pos] : -1;
-
-        if (curIdx >= 0) {
-            // Row at 'pos' is a track - we can drop before it
-            isValid = YES;
-        } else if (pos > 0 && prevIdx >= 0) {
-            // Row at 'pos-1' is a track and this one is padding/header/end of
-            // playlist - an album boundary
-            isValid = YES;
-        }
-
-        prevIdx = curIdx;
-
-        if (isValid) {
-            CGFloat posY = (pos >= totalRows) ? [self totalContentHeightCached]
-                                              : [self yOffsetForRow:pos];
-            CGFloat dist = fabs(cursorY - posY);
-            if (dist < bestDistance) {
-                bestDistance = dist;
-                bestPosition = pos;
-            }
-        }
-    }
-
-    [self updateDropTargetRow:bestPosition];
-
-    return [self dragOperationForInfo:sender];
+    // An empty list takes any drag, as a copy.
+    return ([self rowCount] == 0) ? NSDragOperationCopy : [self dragOperationForInfo:sender];
 }
 
 - (void)draggingExited:(id<NSDraggingInfo>)sender {

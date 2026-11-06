@@ -8,6 +8,7 @@
 
 #import "PlaylistLayoutModel.h"
 
+#include <cmath>
 #include <vector>
 
 // Test-only count of reads of the precomputed vector below, which the counting
@@ -500,6 +501,80 @@ static inline NSInteger readGroupHeaderRow(const std::vector<NSInteger> &rows, N
         } else {
             return mid;
         }
+    }
+    return -1;
+}
+
+#pragma mark - Drop geometry
+
+- (NSInteger)dropPositionNearY:(CGFloat)y radius:(NSInteger)radius {
+    NSInteger totalRows = [self rowCount];
+    if (totalRows == 0) return 0;
+
+    // Simple distance-based logic: find the closest valid drop position
+    // A drop position N means "insert before row N"; its true Y is
+    // yOffsetForRow:N, the same geometry the view's drop indicator renders at.
+    // Scoring must use that geometry: group headers are taller than rows, so
+    // pos * rowHeight would drift below the cursor by the accumulated extra
+    // header height.
+    // Valid positions: before any track, or after last track of album (at album boundary)
+
+    NSInteger baseRow = [self rowAtPoint:NSMakePoint(0, y)];
+    if (baseRow < 0) {
+        baseRow = (y <= 0) ? 0 : totalRows;
+    }
+
+    NSInteger scanStart = MAX((NSInteger)0, baseRow - radius);
+    NSInteger scanEnd = MIN(totalRows, baseRow + radius);
+
+    NSInteger bestPosition = totalRows;  // Default to end
+    CGFloat bestDistance = CGFLOAT_MAX;
+
+    // A position is valid if:
+    // 1. It's before a track row (inserting before that track)
+    // 2. It's after a track row that's followed by padding/header/end (album boundary)
+    // playlistIndexForRow: is a nested binary search, and each position needs the
+    // index at pos and at pos-1 — carry the previous iteration's value forward
+    // instead of re-deriving it (this runs per mouse-move during a drag).
+    NSInteger prevIdx = (scanStart > 0) ? [self playlistIndexForRow:scanStart - 1] : -1;
+    for (NSInteger pos = scanStart; pos <= scanEnd; pos++) {
+        BOOL isValid = NO;
+        NSInteger curIdx = (pos < totalRows) ? [self playlistIndexForRow:pos] : -1;
+
+        if (curIdx >= 0) {
+            // Row at 'pos' is a track - we can drop before it
+            isValid = YES;
+        } else if (pos > 0 && prevIdx >= 0) {
+            // Row at 'pos-1' is a track and this one is padding/header/end of
+            // playlist - an album boundary
+            isValid = YES;
+        }
+
+        prevIdx = curIdx;
+
+        if (isValid) {
+            CGFloat posY = (pos >= totalRows) ? [self totalContentHeightCached]
+                                              : [self yOffsetForRow:pos];
+            CGFloat dist = fabs(y - posY);
+            if (dist < bestDistance) {
+                bestDistance = dist;
+                bestPosition = pos;
+            }
+        }
+    }
+
+    return bestPosition;
+}
+
+- (NSInteger)insertionPlaylistIndexForDropRow:(NSInteger)row {
+    NSInteger totalRows = [self rowCount];
+    if (row < 0 || row >= totalRows) return -1;
+    NSInteger playlistIdx = [self playlistIndexForRow:row];
+    if (playlistIdx >= 0) return playlistIdx;
+    // Row is header/subgroup/padding - find next valid track
+    for (NSInteger r = row + 1; r < totalRows; r++) {
+        NSInteger idx = [self playlistIndexForRow:r];
+        if (idx >= 0) return idx;
     }
     return -1;
 }

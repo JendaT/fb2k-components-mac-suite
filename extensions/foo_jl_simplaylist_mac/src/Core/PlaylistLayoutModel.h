@@ -76,6 +76,16 @@ NS_ASSUME_NONNULL_BEGIN
 - (CGFloat)pixelHeightForGroup:(NSInteger)groupIndex;
 - (NSInteger)rowAtPoint:(NSPoint)point;  // Binary-search row at a y-coordinate (uses point.y only)
 
+// --- Drop geometry (pure) ---
+// Closest valid drop position to y: before a track, or after the last track of a group.
+// Position N means "insert before row N"; N == rowCount is the end of the list.
+// Searches +/- radius rows around the row at y, and returns rowCount if none of them
+// is valid. No rows returns 0.
+- (NSInteger)dropPositionNearY:(CGFloat)y radius:(NSInteger)radius;
+// Playlist index a drop at this row inserts before; header, subgroup and padding rows
+// resolve to the next track. -1 means append: out of range, or no track follows.
+- (NSInteger)insertionPlaylistIndexForDropRow:(NSInteger)row;
+
 @end
 
 NS_ASSUME_NONNULL_END

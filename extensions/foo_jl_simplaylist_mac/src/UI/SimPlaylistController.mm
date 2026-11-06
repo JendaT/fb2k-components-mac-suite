@@ -3512,22 +3512,6 @@ static const GUID guid_simplaylist_custom_columns =
 
 #pragma mark - Drag & Drop
 
-// Convert a drop row to the playlist index the drop should insert before.
-// Header/subgroup/padding rows resolve to the next track row. Returns -1 when
-// the row is out of range or no track row follows (callers append at end).
-static NSInteger insertionIndexForDropRow(SimPlaylistView *view, NSInteger row) {
-    NSInteger totalRows = [view rowCount];
-    if (row < 0 || row >= totalRows) return -1;
-    NSInteger playlistIdx = [view playlistIndexForRow:row];
-    if (playlistIdx >= 0) return playlistIdx;
-    // Row is header/subgroup/padding - find next valid track
-    for (NSInteger r = row + 1; r < totalRows; r++) {
-        NSInteger idx = [view playlistIndexForRow:r];
-        if (idx >= 0) return idx;
-    }
-    return -1;
-}
-
 // The playlist a drag's tracks came from, by identity: by the drop its raw index
 // may name another playlist. SIZE_MAX if it is gone.
 static t_size resolveDragSource(SimPlaylistDragSnapshot *snapshot) {
@@ -3655,7 +3639,7 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
     auto pm = playlist_manager::get();
     const BOOL isMove = (operation == NSDragOperationMove);
     const BOOL samePlaylist = (resolveDragSource(snapshot) == dest);
-    const NSInteger dropIndex = insertionIndexForDropRow(view, row);
+    const NSInteger dropIndex = [view insertionPlaylistIndexForDropRow:row];
 
     if (isMove && samePlaylist) {
         if (pm->playlist_lock_is_present(dest) &&
@@ -3706,7 +3690,7 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
     }
 
     // Convert row index to playlist index for insertion point
-    NSInteger dropIdx = insertionIndexForDropRow(view, row);
+    NSInteger dropIdx = [view insertionPlaylistIndexForDropRow:row];
     t_size insertAt = (dropIdx >= 0) ? (t_size)dropIdx : SIZE_MAX;  // SIZE_MAX: append at end
 
     // Use async import to avoid crash from synchronous process_location
@@ -3727,7 +3711,7 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
         }
     }
 
-    NSInteger dropIdx = insertionIndexForDropRow(view, row);
+    NSInteger dropIdx = [view insertionPlaylistIndexForDropRow:row];
     t_size insertAt = (dropIdx >= 0) ? (t_size)dropIdx : SIZE_MAX;  // SIZE_MAX: append at end
 
     // Direct handles keep source order and exact subsongs; process_locations would expand cue sheets.
@@ -3823,7 +3807,7 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
     }
 
     // Convert row index to playlist index for insertion point
-    NSInteger dropIdx = insertionIndexForDropRow(view, row);
+    NSInteger dropIdx = [view insertionPlaylistIndexForDropRow:row];
     t_size insertAt = (dropIdx >= 0) ? (t_size)dropIdx : SIZE_MAX;  // SIZE_MAX: append at end
 
     // Insert into destination playlist using foobar2000 native paths

@@ -106,6 +106,7 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 - (NSInteger)groupIndexForRow:(NSInteger)row;  // Which group does row belong to
 - (NSInteger)rowForGroupHeader:(NSInteger)groupIndex;  // Row number for group header
 - (NSInteger)rowForPlaylistIndex:(NSInteger)playlistIndex;  // Convert playlist index to row
+- (NSInteger)insertionPlaylistIndexForDropRow:(NSInteger)row;  // Index a drop at this row inserts before; -1 = append
 
 // Clear cached data (call when playlist changes)
 - (void)clearFormattedValuesCache;

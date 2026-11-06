@@ -18,6 +18,7 @@
 #import "../src/Core/PlaylistLayoutModel.h"
 #import "TestHarness.h"
 
+#include <cmath>
 #include <vector>
 #include <string>
 
@@ -136,6 +137,28 @@ static PlaylistLayoutModel *buildModel(const Fixture &f) {
     return m;
 }
 
+// The view's search radius.
+static const NSInteger kDropRadius = 32;
+
+// Full scan: the closest position to y, the first of equals, where position N is
+// valid if row N or row N-1 is a track. An empty list is position 0.
+static NSInteger referenceDropPosition(const std::vector<RefRow> &ref,
+                                       const std::vector<CGFloat> &refY, CGFloat y) {
+    NSInteger best = 0;
+    CGFloat bestDistance = CGFLOAT_MAX;
+    for (size_t pos = 0; pos <= ref.size(); pos++) {
+        bool beforeTrack = pos < ref.size() && ref[pos].kind == RefRowTrack;
+        bool afterTrack = pos > 0 && ref[pos - 1].kind == RefRowTrack;
+        if (!beforeTrack && !afterTrack) continue;
+        CGFloat distance = fabs(y - refY[pos]);
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            best = (NSInteger)pos;
+        }
+    }
+    return best;
+}
+
 // ---------------------------------------------------------------------------
 // Per-fixture verification
 // ---------------------------------------------------------------------------
@@ -247,6 +270,29 @@ static void verifyFixture(const Fixture &f, const char *name) {
         CHECK_EQ([m hasSubgroupAtPlaylistIndex:p], hasAt, "hasSubgroupAtPlaylistIndex");
     }
 
+    // Drop mapping: every row inserts before the walk's next track.
+    NSInteger nextTrack = -1;
+    for (NSInteger r = refCount - 1; r >= 0; r--) {
+        if (ref[(size_t)r].kind == RefRowTrack) nextTrack = ref[(size_t)r].playlistIndex;
+        CHECK_EQ([m insertionPlaylistIndexForDropRow:r], nextTrack, "insertionPlaylistIndexForDropRow");
+    }
+    CHECK_EQ([m insertionPlaylistIndexForDropRow:-1], -1, "insertionPlaylistIndexForDropRow(-1)");
+    CHECK_EQ([m insertionPlaylistIndexForDropRow:refCount], -1, "insertionPlaylistIndexForDropRow(count)");
+
+    // Drop position: full scan of the walk's positions. On these short header runs
+    // the model's radius must not change the answer.
+    std::vector<CGFloat> sampleYs = {-5, refY[ref.size()], refY[ref.size()] + 5};
+    for (size_t r = 0; r < ref.size(); r++) {
+        CGFloat h = refY[r + 1] - refY[r];
+        sampleYs.push_back(refY[r]);
+        sampleYs.push_back(refY[r] + h / 2);
+        sampleYs.push_back(refY[r] + h - 0.5);
+    }
+    for (CGFloat y : sampleYs) {
+        CHECK_EQ([m dropPositionNearY:y radius:kDropRadius], referenceDropPosition(ref, refY, y),
+                 "dropPositionNearY");
+    }
+
     // Out-of-range behavior
     CHECK_EQ([m playlistIndexForRow:-1], -1, "playlistIndexForRow(-1)");
     CHECK_EQ([m playlistIndexForRow:refCount], -1, "playlistIndexForRow(count)");
@@ -309,6 +355,32 @@ int main(void) {
         verifyFixture({6, {0, 1, 2, 3, 4, 5}, {}, {0, 0, 0, 0, 0, 0}, style, 22, 34}, "6x1");
         // Compact header (headerHeight == rowHeight)
         verifyFixture({5, {0, 2}, {1}, {1, 0}, style, 22, 22}, "compact-header");
+    }
+
+    // --- Drop position by hand, where the radius and the geometry matter ---
+    {
+        g_context = "drop-by-hand";
+        // Rows: H T T P H T. Heights 28 and 22: tops 0 28 50 72 94 122, end 144.
+        PlaylistLayoutModel *m = buildModel({3, {0, 2}, {}, {1, 0}, 0, 22, 28});
+        CHECK_EQ([m dropPositionNearY:-100 radius:kDropRadius], 1, "above the list: before the first track");
+        CHECK_EQ([m dropPositionNearY:30 radius:kDropRadius], 1, "at the first track's top");
+        CHECK_EQ([m dropPositionNearY:60 radius:kDropRadius], 2, "nearest top of the second track");
+        // Position 3 (top 72) follows a track. Position 4 (the next header, top 94)
+        // follows padding, so it is not valid and position 5 (top 122) is next.
+        CHECK_EQ([m dropPositionNearY:95 radius:kDropRadius], 3, "padding closer to the album end");
+        CHECK_EQ([m dropPositionNearY:100 radius:kDropRadius], 5, "header closer to the next track");
+        CHECK_EQ([m dropPositionNearY:200 radius:kDropRadius], 6, "below the list: the end");
+
+        // Pinned from the view: with no valid position inside the radius the search
+        // falls back to the end of the list. Rows: H T, 100 padding, H T.
+        PlaylistLayoutModel *longRun = buildModel({2, {0, 1}, {}, {100, 0}, 0, 22, 28});
+        CGFloat midPadding = [longRun yOffsetForRow:52];
+        CHECK_EQ([longRun rowCount], 104, "long-run fixture");
+        CHECK_EQ([longRun dropPositionNearY:midPadding radius:kDropRadius], 104, "nothing valid in radius: the end");
+        CHECK_EQ([longRun dropPositionNearY:midPadding radius:100], 2, "a wider radius finds the album end");
+
+        PlaylistLayoutModel *emptyModel = buildModel({0, {}, {}, {}, 0, 22, 28});
+        CHECK_EQ([emptyModel dropPositionNearY:50 radius:kDropRadius], 0, "no rows: position 0");
     }
 
     // --- Randomized sweep (deterministic seed) ---
