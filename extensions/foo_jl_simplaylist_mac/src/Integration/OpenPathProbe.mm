@@ -1794,7 +1794,7 @@ void finishShot(ShotsRunPtr run, ShotPtr shot, const char *status, bool written 
     note("shot",
          "name=%s status=%s written=%d no_image=%u loading=%u art=%u art_rects=%zu art_bucket=%d art_px=%ld top_index=%ld top_offset=%.2f groups=%ld subgroups=%ld selected=%lu playing=%ld queue=%zu perturbed=%u pending=%lu elapsed_ms=%llu",
          shot->name.c_str(), status, written ? 1 : 0, g_shotDraw.noImage, g_shotDraw.loading, g_shotDraw.art,
-         g_shotDraw.rects.size(), view.artBucket, g_shotDraw.artPixels, (long)shot->topIndex, shot->topOffset, (long)groups, (long)subgroups, selected,
+         g_shotDraw.rects.size(), view.artPixels, g_shotDraw.artPixels, (long)shot->topIndex, shot->topOffset, (long)groups, (long)subgroups, selected,
          (long)playing, queue, g_perturbations - shot->perturbationsAtStart,
          (unsigned long)[[AlbumArtCache sharedCache] probePendingLoadCount],
          (nowNs() - shot->startNs) / NSEC_PER_MSEC);
@@ -1899,8 +1899,10 @@ void shotWaitForArt(ShotsRunPtr run, ShotPtr shot) {
         shot->art.renders++;
         shot->art.loading = g_shotDraw.loading;
         // After the render, which is what asks for art. A stale plan is a key owed a load, and it may
-        // be drawing the cover at another size until then, which isn't a placeholder.
-        shot->art.pending = [cache probePendingLoadCount] + ([run->controller probeArtPlanStale] ? 1 : 0);
+        // be drawing the cover at another size until then, which isn't a placeholder. A size still
+        // holding is the same: it hasn't asked, and it draws what it has.
+        shot->art.pending = [cache probePendingLoadCount] + ([run->controller probeArtPlanStale] ? 1 : 0) +
+                            ([run->controller probeArtSizeHolding] ? 1 : 0);
         if (isShotArtSettled(shot->art)) {
             shotFinalRenders(run, shot, "ok");
             return;

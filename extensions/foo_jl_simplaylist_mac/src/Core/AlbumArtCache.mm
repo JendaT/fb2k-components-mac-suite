@@ -33,7 +33,7 @@ namespace {
 
 using ArtQueue = simplaylist::art::ArtRequestQueue<metadb_handle_ptr>;
 
-static_assert(simplaylist::art::kArtBuckets.back() == (int)simplaylist::art::kArtStorePixels,
+static_assert(simplaylist::art::kArtMaxPixels == (int)simplaylist::art::kArtStorePixels,
               "the largest size in memory is what the store has");
 
 // How many covers load at once.
@@ -344,6 +344,8 @@ ArtAsked askHostForArt(const metadb_handle_ptr &handle, abort_callback &abort, s
     // on screen. The two always hold the same keys.
     std::unordered_map<std::string, NSImage *> _imageStore;
     simplaylist::art::ArtBudget _budget;
+    // Every size in those, smallest first, and how to reach a cover at any size. See artAddSize.
+    std::vector<int> _sizes;
 
     ArtQueue _queue;
     std::unordered_map<std::string, RunningLoad> _loads;
@@ -493,9 +495,9 @@ static AlbumArtCache *g_sharedCache = nil;
     return _budget.isOutOfDate(key);
 }
 
-- (nullable NSImage *)standInImageForCover:(const std::string &)cover bucket:(int)bucket {
-    for (const int other : simplaylist::art::artStandInBuckets(bucket)) {
-        NSImage *image = [self cachedImageForKey:simplaylist::art::artBucketKey(cover, other)];
+- (nullable NSImage *)standInImageForCover:(const std::string &)cover pixels:(int)pixels {
+    for (const int other : simplaylist::art::artStandInSizes(_sizes, pixels)) {
+        NSImage *image = [self cachedImageForKey:simplaylist::art::artSizeKey(cover, other)];
         if (image) return image;
     }
     return nil;
@@ -565,8 +567,8 @@ static AlbumArtCache *g_sharedCache = nil;
 }
 
 // Decoded footprint of an image: 4 bytes per pixel at its largest
-// representation. Art is downscaled to its bucket on load, so this is 64 KB at
-// the default size and about 1 MB at the largest.
+// representation. Art is downscaled to what it's drawn at on load, so this is
+// 64 KB at the default size and about 1 MB at the largest.
 static NSUInteger EstimatedImageBytes(NSImage *image) {
     NSUInteger widest = 0;
     NSUInteger tallest = 0;
@@ -589,6 +591,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     if (!_budget.admit(key, EstimatedImageBytes(image), evicted)) return NO;
     for (const std::string &gone : evicted) _imageStore.erase(gone);
     _imageStore[key] = image;
+    simplaylist::art::artAddSize(_sizes, simplaylist::art::artKeyPixels(key));
     return YES;
 }
 
@@ -622,7 +625,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     std::optional<ArtEntry> entry = _store->read(cover, &corrupt);
     NSImage *image = nil;
     if (entry && entry->kind != ArtKind::NoArt) {
-        image = simplaylist::art::artDecode(entry->payload, simplaylist::art::artKeyBucket(key));
+        image = simplaylist::art::artDecode(entry->payload, simplaylist::art::artKeyPixels(key));
         if (!image) {
             // It hashed right and doesn't decode, so what wrote it was wrong. A fetch writes a new one.
             _store->remove(cover);
@@ -691,7 +694,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     const uint64_t generation = self.generation;
     const std::string key = start.key;
     const std::string cover(simplaylist::art::artKeyCover(key));
-    const CGFloat maxSize = simplaylist::art::artKeyBucket(key);
+    const CGFloat maxSize = simplaylist::art::artKeyPixels(key);
 
     // Holds the track and the abort for the block, and the load's place in the shutdown gate
     auto ticket = std::make_shared<ArtTicket>(simplaylist::hostShutdownGate(), start.payload);
@@ -830,7 +833,12 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         }
     }
 
-    _queue.finished(key);
+    // A size of this cover that was waiting goes back to the store, or with no image it has its answer too.
+    if (image) {
+        _queue.finished(key);
+    } else {
+        _queue.finishedWithNoImage(key);
+    }
     [self pumpLoads];
     [self postArtChangedForCover:&cover];
 }
@@ -909,16 +917,16 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 - (void)recheckOfCover:(const std::string &)cover decided:(const ArtDecision &)decision generation:(uint64_t)generation {
     if (generation != self.generation) return;
     if (decision.show == ArtDecision::Negative) {
-        for (const int bucket : simplaylist::art::kArtBuckets) {
-            const std::string key = simplaylist::art::artBucketKey(cover, bucket);
+        for (const int pixels : _sizes) {
+            const std::string key = simplaylist::art::artSizeKey(cover, pixels);
             _budget.remove(key);
             _imageStore.erase(key);
         }
         _negatives.record(cover, ArtAnswer::NotFound, true, artClockNow());
     } else {
         _negatives.forget(cover);
-        for (const int bucket : simplaylist::art::kArtBuckets) {
-            _budget.markOutOfDate(simplaylist::art::artBucketKey(cover, bucket));
+        for (const int pixels : _sizes) {
+            _budget.markOutOfDate(simplaylist::art::artSizeKey(cover, pixels));
         }
     }
     [self postArtChangedForCover:&cover];
@@ -996,6 +1004,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     dispatch_assert_queue(dispatch_get_main_queue());
     _imageStore.clear();
     _budget.clear();
+    _sizes.clear();
 
     [self cancelQueuedWork];
     sendAborts([self takeRunningTickets]);

@@ -7,7 +7,7 @@
 
 #import "SimPlaylistView.h"
 #import "../Core/AlbumArtCache.h"
-#include "../Core/ArtBucket.h"
+#include "../Core/ArtSize.h"
 #import "../Core/ColumnDefinition.h"
 #include "../Core/DragPayload.h"
 #include "../Core/GroupPadding.h"
@@ -1224,12 +1224,31 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
                                            : _albumArtSize;
 }
 
-- (int)artBucket {
+// Device pixels per point for a cover. A view with no window has 0, which counts as 1.
+- (CGFloat)artScale {
     CGFloat scale = self.window.backingScaleFactor;
 #if SIMPLAYLIST_PROBE
     if (self.probeArtScale > 0) scale = self.probeArtScale;
 #endif
-    return simplaylist::art::decodeBucket(MAX([self configuredArtSize], kMinArtSize), scale);
+    return scale > 0 ? scale : 1;
+}
+
+- (int)artPixels {
+    return simplaylist::art::artDecodePixels(MAX([self configuredArtSize], kMinArtSize), [self artScale]);
+}
+
+// Where a cover goes: on whole device pixels, and a whole number of them on a side, which is what makes a
+// cover decoded to -artPixels a 1:1 draw. An odd gap in the group column centres it on half a point, and
+// at 1x that resamples every pixel of it. Done in the window's coordinates, as a scroll can leave the
+// view itself on no whole pixel.
+- (NSRect)artRectAtX:(CGFloat)x y:(CGFloat)y points:(CGFloat)points {
+    const CGFloat scale = [self artScale];
+    const CGFloat side = simplaylist::art::artDrawnPixels(points, scale) / scale;
+    NSPoint corner = [self convertPoint:NSMakePoint(x, y) toView:nil];
+    corner.x = simplaylist::art::artOnWholePixels(corner.x, scale);
+    corner.y = simplaylist::art::artOnWholePixels(corner.y, scale);
+    corner = [self convertPoint:corner fromView:nil];
+    return NSMakeRect(corner.x, corner.y, side, side);
 }
 
 // On another display a cover may want another size. The next draw asks for it, before it looks any up.
@@ -1276,7 +1295,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         CGFloat artY = groupTop + headerOffset + inset;
         CGFloat artX = (_groupColumnWidth - artSize) / 2;  // Center horizontally
         if (artX < padding) artX = padding;
-        NSRect artRect = NSMakeRect(artX, artY, artSize, artSize);
+        NSRect artRect = [self artRectAtX:artX y:artY points:artSize];
 
         // Get album art from cache or delegate
         NSImage *albumArt = nil;

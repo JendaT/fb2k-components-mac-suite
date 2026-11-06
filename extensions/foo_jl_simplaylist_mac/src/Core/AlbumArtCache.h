@@ -11,8 +11,8 @@
 //  case it's changed. When an answer comes, SimPlaylistArtChangedNotification says so, and each panel showing
 //  that cover redraws. See docs/ART_LOADING.md and docs/ART_STORE.md.
 //
-//  A cover is what ArtStore.h's artStoreKey makes of a track. A key is a cover at a size, from ArtBucket.h's
-//  artBucketKey. What's known about missing art goes by the cover: a track with no art has none at any size.
+//  A cover is what ArtStore.h's artStoreKey makes of a track. A key is a cover at a size, from ArtSize.h's
+//  artSizeKey. What's known about missing art goes by the cover: a track with no art has none at any size.
 //
 //  A cover whose recheck finds other bytes goes out of date in memory: it's still drawn, and it's asked for
 //  again until the row just written replaces it, or a fetch does if the disk refused the row. See "When a
@@ -29,8 +29,8 @@
 #include <string>
 #include <vector>
 #import "../fb2k_sdk.h"
-#include "ArtBucket.h"
 #include "ArtRequestQueue.h"
+#include "ArtSize.h"
 
 // A panel's wish: a key and the track to load it for.
 using ArtWant = simplaylist::art::ArtRequestQueue<metadb_handle_ptr>::Want;
@@ -77,7 +77,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)isKeyOutOfDate:(const std::string &)key;
 
 // The cover at another size, for a panel to scale until its own comes, or nil. Counts as a use.
-- (nullable NSImage *)standInImageForCover:(const std::string &)cover bucket:(int)bucket;
+- (nullable NSImage *)standInImageForCover:(const std::string &)cover pixels:(int)pixels;
 
 // Check if there's no image to draw for this cover: a load found none and the track was
 // there, or the load said nothing either way and the next try isn't due yet.

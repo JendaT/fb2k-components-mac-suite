@@ -35,7 +35,9 @@ There's no album key and no dedupe. 11,025 keys against 9,935 directories, so ab
 the 86 directories that hold over 5 first tracks. Two volumes with the same relative path share a cover until a recheck.
 
 **The pixels.** One copy per cover, at most 512 px on its longer side and in its own shape, JPEG at quality 0.9, or PNG if any
-alpha is below 255. A fetch shows the decode of what it encoded, so a hit and a miss draw the same pixels.
+alpha is below 255. A panel's image is this copy resampled once, to the exact device pixels the panel draws at (`docs/ART_LOADING.md`,
+"Sizes"), up to 512. A fetch shows the decode of what it encoded, through the same call a hit makes, so a hit and a miss draw the same
+pixels.
 
 ## The budget
 
@@ -79,7 +81,9 @@ and main holds the image and tells the panels. If this session hasn't checked th
 
 **A miss.** The lane adds the cover to `_checked`, and main lets it go to the workers, in view first. A worker fetches, hashes the bytes,
 encodes and decodes, then posts to the lane, which asks `decideArtAction` and writes, then hops to main. A failed write still
-delivers. Going through the lane means a read after it sees the write.
+delivers. Going through the lane means a read after it sees the write. There's one fetch out per cover: another size that misses waits for
+it, and is read again once it's back. A read that missed before the write is back on main before the load is, as the lane is serial and its
+hops keep their order, so a waiting size can't miss that.
 
 **A recheck.** Once a cover per session, one at a time, with at most 64 queued and suspended while a load runs. It's the same fetch.
 The same bytes end there. Other bytes that the disk refuses take the old row with them, so the read after it misses and the fetch delivers: a changed cover still shows, at one fetch per launch until there's room. A directory that refuses the delete as well keeps the old cover until there's a launch that can write. With the queue full a cover stays unchecked, for a later read or the next launch. A change of tags in the session

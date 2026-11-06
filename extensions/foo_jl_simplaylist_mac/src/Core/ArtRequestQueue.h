@@ -15,6 +15,10 @@
 //  its end, as what it finds is kept for next time, and an abort can't cut a kernel wait anyway. A key
 //  that got an answer leaves every list, whatever the answer was.
 //
+//  A load is by the cover and not by the size, as the store holds one copy of it. So one cover has one
+//  load out, whatever sizes are wanted. Another size that finds nothing in the store waits for that load,
+//  and is read again once it's back.
+//
 //  It holds no images, and doesn't know what's in memory: a caller passes only what it wants loaded.
 //  Payload is what a load needs, which it gets back on starting. A want holds its copy until the key
 //  leaves the lists.
@@ -33,6 +37,8 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+
+#include "ArtSize.h"
 
 namespace simplaylist::art {
 
@@ -102,23 +108,47 @@ public:
     // What this read found no longer holds, so a key still wanted is read again.
     void readDropped(const std::string &key) { m_reads.erase(key); }
 
-    // The next key to load, or nothing if all that's wanted has started or hasn't been looked for in
-    // the store. It counts as started from here. Only rank decides between panels, so one with a long
-    // list can't hold another's first key back, and a panel's own order always holds.
+    // The next key to load, or nothing if all that's wanted has started, hasn't been looked for in the
+    // store, or has its cover out loading at another size. It counts as started from here. Only rank
+    // decides between panels, so one with a long list can't hold another's first key back, and a panel's
+    // own order always holds.
     std::optional<Start> popNext() {
         const std::optional<Start> next = firstWanted([this](const std::string &key) {
             const auto read = m_reads.find(key);
-            return read != m_reads.end() && read->second == Read::Missed && m_started.count(key) == 0;
+            return read != m_reads.end() && read->second == Read::Missed && m_started.count(key) == 0 && !coverIsOut(key);
         });
         if (next) m_started.insert(next->key);
         return next;
     }
 
-    // A started load has come back with an answer, even "none", so nobody's asking any more.
+    // A started load has come back with an image, so nobody's asking any more. The store has it now, so
+    // the same cover at another size goes back to be read. If the store refused it that read misses, and
+    // a load is the only way left to the pixels.
     void finished(const std::string &key) {
         m_started.erase(key);
         m_reads.erase(key);
         eraseEverywhere(key);
+        for (auto read = m_reads.begin(); read != m_reads.end();) {
+            if (read->second == Read::Missed && artKeyCover(read->first) == artKeyCover(key)) {
+                read = m_reads.erase(read);
+            } else {
+                ++read;
+            }
+        }
+    }
+
+    // A started load has come back with no image, which goes for every size. Nobody's asking about the
+    // cover any more, and another fetch has nothing to add. A read of another size that's still out
+    // comes back to nobody wanting it.
+    void finishedWithNoImage(const std::string &key) {
+        const std::string cover(artKeyCover(key));
+        m_started.erase(key);
+        m_reads.erase(key);
+        for (Panel &panel : m_panels) {
+            eraseCover(panel.visible, cover);
+            eraseCover(panel.overscan, cover);
+        }
+        forgetUnwantedMisses();
     }
 
     // Everything goes, panels included.
@@ -206,6 +236,16 @@ private:
 
     static void eraseKey(std::vector<Want> &list, const std::string &key) {
         list.erase(std::remove_if(list.begin(), list.end(), [&](const Want &want) { return want.key == key; }), list.end());
+    }
+
+    static void eraseCover(std::vector<Want> &list, std::string_view cover) {
+        list.erase(std::remove_if(list.begin(), list.end(), [&](const Want &want) { return artKeyCover(want.key) == cover; }), list.end());
+    }
+
+    // There are only as many of these as there are slots.
+    bool coverIsOut(const std::string &key) const {
+        const std::string_view cover = artKeyCover(key);
+        return std::any_of(m_started.begin(), m_started.end(), [&](const std::string &started) { return artKeyCover(started) == cover; });
     }
 
     bool wantedByAnyone(const std::string &key) const {

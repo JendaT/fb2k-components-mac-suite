@@ -1,7 +1,7 @@
 # Album art loading
 
 How a cover gets from the track to the screen. Code: `Core/AlbumArtCache.mm`, `Core/ArtRequestQueue.h`,
-`Core/ArtBudget.h`, `Core/ArtBucket.h`, `Core/ArtNegatives.h`, and the Album Art part of
+`Core/ArtBudget.h`, `Core/ArtSize.h`, `Core/ArtNegatives.h`, and the Album Art part of
 `UI/SimPlaylistController.mm`. The local store has `docs/ART_STORE.md`.
 
 ## The flow
@@ -12,7 +12,7 @@ How a cover gets from the track to the screen. Code: `Core/AlbumArtCache.mm`, `C
 2. **The panel makes a plan** when that changes: the playlist, the layout generation (every
    `-reloadData`), the decode size, the two ranges, or the cache's generation (a mount or a clear). Otherwise
    it returns at once, and that's what most draws cost. The plan leaves out what's in memory and up to date,
-   and what's known to have none.
+   and what's known to have none. A new decode size waits until it has held: see Sizes.
 3. **The queue merges the panels' plans.** The art cache is one per process, so each panel has its own
    lists. Everything in view comes before anything that's only near the view, and each panel's keys come
    in its own order, panels taking turns.
@@ -28,26 +28,44 @@ How a cover gets from the track to the screen. Code: `Core/AlbumArtCache.mm`, `C
 
 ## Sizes
 
-A panel draws its covers at one size, so a cover is decoded to that size and no larger, from the store's one copy of at
-most 512 px. `-artBucket` on the view gives it: the configured art size in points, with inline style's whole rows and the
-32 pt floor, at the window's backing scale, rounded up to one of `kArtBuckets` in `ArtBucket.h`. At the default 64 pt at 2x
-it's 128 px and 64 KB, against 512 px and 1 MB before. Above 256 pt at 2x a cover is 512 px and drawn up, as it always was.
+A panel draws its covers at one size, so a cover is decoded to exactly the device pixels it's drawn at, from the store's one
+copy of at most 512 px: resampled once, then drawn 1:1, with no resample per draw. `-artPixels` on the view gives it: the
+configured art size in points, with inline style's whole rows and the 32 pt floor, times the window's backing scale, rounded,
+between 32 and 512 (`artDecodePixels` in `ArtSize.h`). At the default 64 pt at 2x it's 128 px and 64 KB, against 512 px and 1 MB
+before S26. At 154 pt at 2x it's 308 px and 379 KB. Above 256 pt at 2x a cover is 512 px and drawn up, as it always was.
 
 Each side is capped on its own: a 1500 x 750 cover at 128 is 128 x 128, and a 300 x 100 one is 128 x 100. A
 draw stretches every cover to a square, so this doesn't change its shape on screen, and it never blows the
-short side up. These images aren't for anything that keeps a cover's shape. The store's copy does keep it.
+short side up. These images aren't for anything that keeps a cover's shape. The store's copy does keep it. So a 2:1 cover at
+308 is 308 x 256, from the store's 512 x 256, and only its long side is 1:1. A cover whose source is smaller than the size stays
+that small and is drawn up.
 
-- **The key is `<cover>#<bucket>`,** where a cover is `artStoreKey` of the track's path and subsong. Images, wanted keys
-  and running loads go by it. Two panels on displays of different scale read one cover twice, from the one copy if it's
-  there. If it isn't, each fetches: a load doesn't know about the other's.
+- **A 1:1 draw needs a rect on whole device pixels.** `-artRectAtX:y:points:` puts the corner on the nearest device pixel,
+  in the window's coordinates, and makes the side a whole number of them. An odd gap in the group column centres a cover on half a
+  point, which at 1x is half a pixel, and AppKit leaves a scroll at any position it's given. Off a whole pixel, every pixel of a cover
+  is resampled. A cover moves by at most half a device pixel for this. At 2x with whole-point metrics, which is
+  every reference shot, it doesn't move at all, so the shots' art rects stay as they were. A group too short for its art draws it
+  smaller, and that one resamples at draw.
+- **The key is `<cover>#<pixels>`,** where a cover is `artStoreKey` of the track's path and subsong. Images, wanted keys
+  and running loads go by it. Two panels on displays of different scale read one cover twice, from the one copy.
+- **One fetch for a cover, at any number of sizes.** The store holds one copy, so `ArtRequestQueue` lets one load per cover out. Another
+  size that misses waits for it. An image sends that size back to the store, where the row now is. No image answers it as well, as
+  that goes for every size, and an error waits its 60 s with no second fetch. If the disk refused the row, the read misses again and
+  that size is fetched, as nothing else has the pixels.
 - **What's missing goes by the cover.** A track with no art has none at any size, and a retry waits for all of
   them. So a plan and a draw ask `-hasNoImageForCover:`, and an answer is announced by cover.
 - **Another size stands in** while the panel's own comes, larger ones first, or if it can't come: with the
-  volume away, a cover held at another size stays up rather than going blank. Lookups for a stand-in cost about
-  240 ns a group, as measured with all eight sizes missing.
+  volume away, a cover held at another size stays up rather than going blank.
+- **Every size in memory is on one list,** `_sizes` in the cache, smallest first. A stand-in and a change of a cover's bytes walk it to
+  reach a cover at each size. Nothing bounds it but how many sizes a panel has held for 150 ms in a session, and at most 481 exist. A
+  size stays on it after its images age out. A stand-in lookup costs about 100 ns a group with 2 sizes on it, 360 ns with 8 and 11.5 us with
+  241, on all of them missing, in a scratch measurement off the panel.
 - **The size changes** with Album Art Size, with Header Style and Display Size (inline sizes to rows), and with
-  the window's display (`-viewDidChangeBackingProperties`). Each ends in a draw, and a draw asks first, so that's
-  all it takes. For a cover in the store it's a read, with no network.
+  the window's display (`-viewDidChangeBackingProperties`). Each ends in a draw, and a draw looks first.
+- **A size that's still changing asks for nothing** (`ArtSizeHold`). A panel's first size asks at once, so opening a list doesn't wait. A
+  later change withdraws the plan and draws what's held at any size, scaled, until the size has held for 150 ms, and one redraw then
+  makes the plan. So a drag of the slider previews live, and reads covers only where it stops. A cover with nothing held at any size
+  stays on the placeholder for that time. For a cover in the store the plan is then a read, with no network.
 - **Sizes left behind** age out of the budget. Nothing removes them early, because another panel may be using
   them.
 
@@ -59,7 +77,7 @@ short side up. These images aren't for anything that keeps a cover's shape. The 
 - **A draw can find a key that's neither held nor wanted**: a retry that's now due, an evicted image, a
   track swapped under the same number. That marks the plan stale and hops to make a new one. The hop
   doesn't draw, so it can't loop. It's also how the "try again after 60 s, on the next draw" rule of
-  `ArtNegatives` still works with a plan that hasn't changed.
+  `ArtNegatives` still works with a plan that hasn't changed. A size still holding doesn't do this, as it isn't asking yet.
 - **A key that leaves every panel's lists:** not started, it's just gone, and nothing is recorded. Started, it runs to its
   end, as what it finds is kept for next time. A panel that wants it again while it runs waits for that one.
 - **An abort isn't "no image"**: it goes out only at quit and on a clear. `answerGivenAbort` turns any answer but an image
@@ -110,8 +128,8 @@ on_quit's wait covers it. A lane block returns at once on the flag, which gives 
   them away from playback on a slow route, and that hasn't been checked. After that they're store reads.
 - **A recheck is a network read**, once a cover per session, for what's been read from the store. One at a time, after
   any load. Nothing here keeps it from waking a NAS, and that hasn't been checked.
-- **A change of size is store reads**, for every cover in view and near it when the size crosses a bucket. What's held at
-  the old size is what shows until then, so it doesn't blink. On the way down it's memory the read saves, and the read isn't
+- **A change of size is store reads**, for every cover in view and near it, once the size has held. What's held at
+  another size is what shows until then, so it doesn't blink. On the way down it's memory the read saves, and the read isn't
   skipped: if a larger size could stay, what a shot shows would depend on what came before it.
 - **Overscan can delay the next view's first sight.** Once what's in view has started it can hold all four slots, and
   none frees until its load is back. Switching or scrolling while it runs makes the new view's keys beyond the free slots

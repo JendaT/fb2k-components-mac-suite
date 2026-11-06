@@ -5,6 +5,7 @@
 //  Who loads next when two panels share one cache: disjoint visible ranges, scrolling one panel,
 //  closing one with the other's loads pending, and a load nobody wants any more. And the store first:
 //  a key is looked for there, and only loads if it isn't there, and a load that's stuck holds no read up.
+//  And one load for a cover, whatever sizes are wanted.
 //
 
 #include "TestHarness.h"
@@ -406,6 +407,138 @@ int main() {
         CHECK_EQ(queue.startedCount(), 1, "one still out");
         queue.finished("o4");
         CHECK_EQ(queue.startedCount(), 0, "none out");
+    }
+
+    {
+        // A cover's life across sizes: c#128 goes out loading, then these are wanted, and each finds nothing
+        // in the store while it's out.
+        enum class Back { Image, None };
+        const struct {
+            const char *what;
+            Names wanted;
+            Names startsBeside;  // Loads that start while it's out
+            Back back;           // What it comes back with
+            Names wantedAfter;   // Still on the list after that
+            Names readAgain;     // Goes back to the store
+        } kRows[] = {
+            {"a second size waits, and is read once the image is in the store",
+             {"c#308"}, {}, Back::Image, {"c#308"}, {"c#308"}},
+            {"three sizes, one load",
+             {"c#308", "c#296"}, {}, Back::Image, {"c#308", "c#296"}, {"c#308", "c#296"}},
+            {"no image means none at any size",
+             {"c#308", "c#296"}, {}, Back::None, {}, {}},
+            {"another cover isn't held up, by an image",
+             {"c#308", "d#308"}, {"d#308"}, Back::Image, {"c#308", "d#308"}, {"c#308"}},
+            {"or by no image",
+             {"c#308", "d#308"}, {"d#308"}, Back::None, {"d#308"}, {}},
+        };
+        for (const auto &row : kRows) {
+            g_context = row.what;
+            Plain queue;
+            queue.setWanted(kA, wants({"c#128"}), {});
+            queue.readFinished(queue.popNextRead()->key, false);
+            CHECK(queue.popNext().has_value(), "the first size goes out loading");
+
+            queue.setWanted(kA, wants(row.wanted), {});
+            while (const auto read = queue.popNextRead()) queue.readFinished(read->key, false);
+            Names started;
+            while (const auto load = queue.popNext()) started.push_back(load->key);
+            CHECK(started == row.startsBeside, "what starts while it's out");
+
+            if (row.back == Back::Image) {
+                queue.finished("c#128");
+            } else {
+                queue.finishedWithNoImage("c#128");
+            }
+
+            for (const std::string &key : row.wanted) {
+                const bool stays = std::find(row.wantedAfter.begin(), row.wantedAfter.end(), key) != row.wantedAfter.end();
+                CHECK(queue.isWanted(kA, key) == stays, key.c_str());
+            }
+            Names readAgain;
+            while (const auto read = queue.popNextRead()) {
+                readAgain.push_back(read->key);
+                queue.readFinished(read->key, true);
+            }
+            CHECK(readAgain == row.readAgain, "what goes back to the store");
+            CHECK(!queue.popNext(), "and with the store answering, nothing more loads");
+        }
+    }
+
+    {
+        g_context = "a read of another size that's out when the load comes back";
+        // The lane is serial and its hops to main keep their order, so a read that got a miss is back
+        // before the load that wrote, and one out when the load comes back saw the write.
+        Plain queue;
+        queue.setWanted(kA, wants({"c#128"}), {});
+        queue.readFinished(queue.popNextRead()->key, false);
+        CHECK(queue.popNext().has_value(), "out loading");
+        queue.setWanted(kA, wants({"c#308"}), {});
+        const auto out = queue.popNextRead();
+        CHECK(out && out->key == "c#308", "read, and not back yet");
+        queue.finished("c#128");
+        CHECK(!queue.popNextRead(), "it isn't read twice");
+        queue.readFinished("c#308", true);
+        CHECK_EQ(queue.pendingVisible(), 0, "and that answers it");
+
+        queue.setWanted(kA, wants({"d#128"}), {});
+        queue.readFinished(queue.popNextRead()->key, false);
+        CHECK(queue.popNext().has_value(), "out loading");
+        queue.setWanted(kA, wants({"d#308"}), {});
+        CHECK(queue.popNextRead().has_value(), "the other size is out too");
+        queue.finishedWithNoImage("d#128");
+        CHECK_EQ(queue.pendingVisible(), 0, "no image: nobody's asking");
+        queue.readFinished("d#308", false);
+        CHECK(!queue.popNext(), "so what it finds starts nothing");
+        CHECK(!queue.popNextRead(), "and it isn't read again");
+    }
+
+    {
+        g_context = "a load nobody wants any more still answers for its cover";
+        Plain queue;
+        queue.setWanted(kA, wants({"c#128"}), {});
+        queue.readFinished(queue.popNextRead()->key, false);
+        CHECK(queue.popNext().has_value(), "out loading");
+        queue.setWanted(kA, {}, {});
+        queue.setWanted(kB, wants({"c#308"}), {});
+        queue.readFinished(queue.popNextRead()->key, false);
+        CHECK(!queue.popNext(), "another panel's size waits for it");
+        CHECK(queue.isWanted(kB, "c#308"), "still wanted");
+        CHECK_EQ(queue.pendingVisible(), 1, "with no answer yet");
+        queue.finished("c#128");
+        const auto again = queue.popNextRead();
+        CHECK(again && again->key == "c#308" && again->tier == ArtTier::Visible, "then it's read");
+        queue.readFinished("c#308", false);
+        const auto load = queue.popNext();
+        CHECK(load && load->key == "c#308", "and if the store refused the write, it loads");
+        queue.finished("c#308");
+        CHECK(!queue.popNextRead() && !queue.popNext(), "nothing's left");
+    }
+
+    {
+        g_context = "two sizes both found missing start one load";
+        Plain queue;
+        queue.setWanted(kA, wants({"c#128"}), {});
+        queue.setWanted(kB, wants({"c#308"}), {});
+        queue.readFinished(queue.popNextRead()->key, false);
+        queue.readFinished(queue.popNextRead()->key, false);
+        const auto load = queue.popNext();
+        CHECK(load && load->key == "c#128", "the first panel's");
+        CHECK(!queue.popNext(), "and not the other's");
+        queue.finishedWithNoImage("c#128");
+        CHECK(!queue.isWanted(kB, "c#308"), "no image goes for the other panel too");
+        CHECK(!queue.popNextRead() && !queue.popNext(), "nothing's left");
+    }
+
+    {
+        g_context = "a cover with a # of its own";
+        Plain queue;
+        queue.setWanted(kA, wants({"a#1#128", "a#128"}), {});
+        queue.readFinished(queue.popNextRead()->key, false);
+        queue.readFinished(queue.popNextRead()->key, false);
+        const auto first = queue.popNext();
+        const auto second = queue.popNext();
+        CHECK(first && second, "two covers, two loads");
     }
 
     {

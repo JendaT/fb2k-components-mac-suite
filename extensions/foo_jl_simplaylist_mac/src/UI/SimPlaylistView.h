@@ -50,9 +50,9 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 @property (nonatomic, readonly) CGFloat rowHeight;
 @property (nonatomic, readonly) CGFloat headerHeight;
 @property (nonatomic, readonly) CGFloat albumArtSize;  // Preferred album art size (actual may be smaller)
-// What this panel's covers are decoded to, in pixels: the bucket for the size it draws them at, at its
-// window's backing scale. See Core/ArtBucket.h.
-@property (nonatomic, readonly) int artBucket;
+// What this panel's covers are decoded to, in pixels: the device pixels it draws them at, as far as
+// the store has them. See Core/ArtSize.h.
+@property (nonatomic, readonly) int artPixels;
 // SimPlaylistColumnsController is the one writer: it keeps the header bar and the fit in step.
 @property (nonatomic, assign) CGFloat groupColumnWidth;
 

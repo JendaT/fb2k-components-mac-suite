@@ -115,20 +115,21 @@ missing_art_count() {
 }
 
 # What says art was lost when its pixels don't count. Prints a line for each thing, or nothing.
-# art_px above art_bucket is another size standing in, as a load is at most its bucket on either side.
+# art_px above art_bucket is another size standing in, as a load is at most the size it's for on either
+# side. art_bucket is that size, the exact pixels since AF1, and the bucket above them in a set before then.
 # Below it says nothing: a small source stays small, and art_px is only the shot's largest. A reference
 # from before S26 has neither column, so this goes by the new set alone.
 masked_art_notes() {
-    local ref="$1" new="$2" name="$3" column ref_count new_count bucket pixels
+    local ref="$1" new="$2" name="$3" column ref_count new_count asked pixels
     for column in no_image art loading; do
         ref_count="$(manifest_field "$ref" "$name" "$column")"
         new_count="$(manifest_field "$new" "$name" "$column")"
         [ "$ref_count" = "$new_count" ] || printf '    %s: %s in the reference, %s in the new shot\n' "$column" "$ref_count" "$new_count"
     done
-    bucket="$(manifest_field "$new" "$name" art_bucket)"
+    asked="$(manifest_field "$new" "$name" art_bucket)"
     pixels="$(manifest_field "$new" "$name" art_px)"
-    if [ -n "$bucket" ] && [ -n "$pixels" ] && [ "$pixels" -gt "$bucket" ]; then
-        printf '    art_px %s is above art_bucket %s: another size stands in\n' "$pixels" "$bucket"
+    if [ -n "$asked" ] && [ -n "$pixels" ] && [ "$pixels" -gt "$asked" ]; then
+        printf '    art_px %s is above art_bucket %s: another size stands in\n' "$pixels" "$asked"
     fi
 }
 
@@ -549,11 +550,11 @@ self_test() {
 
     next; masked_sets "$DIR"
     add_art_counts "$DIR/ref" 0 0 1; add_art_counts "$DIR/new" 0 0 1 128 128
-    expect_exit "masked: a cover at its bucket is the same" 0 "$DIR/ref" "$DIR/new" "$DIR/diff" --masked
+    expect_exit "masked: a cover at its size is the same" 0 "$DIR/ref" "$DIR/new" "$DIR/diff" --masked
 
     next; masked_sets "$DIR"
     add_art_counts "$DIR/ref" 0 0 1; add_art_counts "$DIR/new" 0 0 1 128 96
-    expect_exit "masked: a small source below its bucket is the same, by number" 0 "$DIR/ref" "$DIR/new" "$DIR/diff" --masked
+    expect_exit "masked: a small source below its size is the same, by number" 0 "$DIR/ref" "$DIR/new" "$DIR/diff" --masked
 
     next; fresh_sets "$DIR"
     printf '2\t1\t1\t1\n' > "$DIR/ref/a.art.tsv"; printf '3\t1\t1\t1\n' > "$DIR/new/a.art.tsv"

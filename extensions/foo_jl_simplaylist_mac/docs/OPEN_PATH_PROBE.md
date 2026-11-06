@@ -669,7 +669,8 @@ The shot panel is a real `SimPlaylistController` in a borderless window at 1280 
 in and never first responder, so no focus ring, with its scrollers off, because their style is a system
 preference and an overlay scroller's fade would be in the shot. It renders at 2x whatever the display, and
 its covers are decoded for 2x as well (`-probeSetArtScale:`), or the art would depend on the display too. The
-manifest's `art_bucket` is the size it asked for and `art_px` the largest side of any cover it drew, which
+manifest's `art_bucket` is the size it asked for: since AF1 the exact pixels it draws at, 2 x points between 32 and 512, where a set
+from before then has the bucket above that, which is why the name. `art_px` is the largest side of any cover it drew, which
 can't be above `art_bucket`, and is below it only if every cover's source is.
 
 Each shot says its whole state, so any subset can run alone. Each step waits for the one before:
@@ -684,7 +685,8 @@ Each shot says its whole state, so any subset can run alone. Each step waits for
 3. **Art** (`isShotArtSettled`, with table tests): only a render asks for art, so it renders, waits
    while a key in view is waiting, and renders again, until no group in a render is still on the
    placeholder with nothing pending. Overscan isn't waited for: it draws nothing in the shot. A panel whose
-   plan is stale counts as pending: it may be showing a cover at another size, which isn't a placeholder.
+   plan is stale counts as pending: it may be showing a cover at another size, which isn't a placeholder. So does
+   a panel whose size is still holding (`ArtSizeHold`, 150 ms): it hasn't asked yet, and it draws what it has.
 4. **Two renders**, 500 ms apart. They must match byte for byte, or the status is `unstable`.
 
 Then the undo, and the `# shot` line. 60 s without settling is `layout_timeout` or `art_timeout`: a
@@ -728,7 +730,7 @@ mount is refused before the launch, and stops the capture storing anything after
 **What `--masked` can't see in the pixels.** A cover that's gone keeps its rect, and what's drawn instead is
 inside it, so no pixel that counts changes. So with no pixel differing, a shot whose `no_image`, `art` or
 `loading` differs between the sets is a retry, with the counts printed under it. So is one in the new set
-with `art_px` above `art_bucket`: a load is at most its bucket, so that's a larger size standing in for one
+with `art_px` above `art_bucket`: a load is at most the size it's for, so that's a larger size standing in for one
 that didn't come. A loss that repeats stays a retry, and never reads as `same`, so the same shot retrying
 twice is a bug to find rather than a capture to repeat. A set with no manifest, or without one of the three
 counts, is an error. A wrong cover, and a smaller size standing in, still show only to the look by eye:

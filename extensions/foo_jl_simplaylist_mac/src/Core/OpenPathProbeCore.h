@@ -259,7 +259,7 @@ inline bool isShotLayoutSettled(const ShotLayoutProgress &p) {
 struct ShotArtProgress {
     uint64_t renders = 0;   // renders since the layout settled
     uint64_t loading = 0;   // in the latest render, groups waiting for art
-    uint64_t pending = 0;   // keys in view with no answer yet, and one more for a stale plan
+    uint64_t pending = 0;   // keys in view with no answer yet, and one more each for a stale plan and a size still holding
 };
 
 inline bool isShotArtSettled(const ShotArtProgress &p) {

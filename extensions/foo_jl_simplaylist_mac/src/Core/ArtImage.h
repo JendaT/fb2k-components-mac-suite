@@ -19,13 +19,14 @@
 
 namespace simplaylist::art {
 
-// What the store holds of a cover, on its longer side. Nothing is drawn larger than this.
+// What the store holds of a cover, on its longer side. Nothing is decoded larger than this: a cover
+// drawn larger is drawn up.
 inline constexpr CGFloat kArtStorePixels = 512;
 
-// The decoded image, for a panel at this size. Each side is capped on its own, so a cover that isn't
-// square comes out stretched to the square every draw stretches it to anyway. Kept in shape, a 2:1
-// cover at 128 px would be 128 x 64, and the draw would blow its short side up. Nothing that
-// keeps a cover's shape reads these images.
+// The decoded image, for a panel drawing at this many pixels (ArtSize.h). Each side is capped on its
+// own, so a cover that isn't square comes out stretched to the square every draw stretches it to anyway.
+// Kept in shape, a 2:1 cover at 128 px would be 128 x 64, and the draw would blow its short side up.
+// Nothing that keeps a cover's shape reads these images.
 NSImage *artResize(NSImage *source, CGFloat maxSize);
 
 // What's encoded for the store: at most kArtStorePixels on its longer side, in its own shape. A later

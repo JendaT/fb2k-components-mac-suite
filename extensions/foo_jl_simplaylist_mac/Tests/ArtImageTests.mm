@@ -9,6 +9,7 @@
 
 #import <Cocoa/Cocoa.h>
 #import "../src/Core/ArtImage.h"
+#include "../src/Core/ArtSize.h"
 #import "TestHarness.h"
 
 #include <cstdlib>
@@ -137,11 +138,70 @@ void testHitEqualsMiss() {
     g_context = "a hit shows what a miss shows";
     ArtKind kind = ArtKind::NoArt;
     NSData *encoded = artEncode(artForStore(artFromBytes(opaqueFile(1400, 1400))), &kind);
-    for (const CGFloat size : {64.0, 128.0, 256.0, 512.0}) {
+    for (const CGFloat size : {32.0, 64.0, 127.0, 128.0, 256.0, 296.0, 308.0, 511.0, 512.0}) {
         CHECK(samePixels(artDecode(encoded, size), artDecode(encoded, size)), "the same bytes make the same pixels");
+        CHECK(NSEqualSizes(pixels(artDecode(encoded, size)), NSMakeSize(size, size)), "and exactly that many");
     }
     NSData *second = artEncode(artForStore(artFromBytes(opaqueFile(1400, 1400))), &kind);
     CHECK([encoded isEqualToData:second], "and the same source makes the same bytes");
+}
+
+// What a panel's draw does with a decoded cover. Sized by ArtSize.h and on whole device pixels, what lands
+// is the decode's own pixels, so there's one resample and not two. Off them, all of it is resampled.
+void testDrawnOneToOne() {
+    ArtKind kind = ArtKind::NoArt;
+    NSData *encoded = artEncode(artForStore(artFromBytes(opaqueFile(1400, 1400))), &kind);
+    const struct {
+        CGFloat scale;
+        CGFloat points;
+        CGFloat x;
+        CGFloat y;
+        bool oneToOne;
+        const char *what;
+    } kCases[] = {
+        {2, 154, 6, 20, true, "at 2x"},
+        {2, 148, 6, 20, true, "at inline's rows"},
+        {2, 64, 6, 20, true, "at the default"},
+        {2, 154, 6.5, 20.5, true, "half a point is a whole pixel at 2x"},
+        {1, 154, 6, 20, true, "at 1x"},
+        {1, 65, 7, 20, true, "an odd size at 1x"},
+        {2, 154, 6.25, 20, false, "a quarter point at 2x is half a pixel"},
+        {1, 154, 6.5, 20, false, "half a point at 1x is half a pixel"},
+        {1, 154, 6, 20.5, false, "and across as down"},
+    };
+    for (const auto &c : kCases) {
+        g_context = c.what;
+        NSImage *cover = artDecode(encoded, artDecodePixels(c.points, c.scale));
+        NSBitmapImageRep *decoded = bitmapOf(cover);
+        CHECK(decoded != nil, "it decodes");
+        if (!decoded) continue;
+        const CGFloat page = 400;
+        NSBitmapImageRep *out = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:(NSInteger)(page * c.scale) pixelsHigh:(NSInteger)(page * c.scale)
+                                                                     bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+                                                                    colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:32];
+        out.size = NSMakeSize(page, page);
+        [NSGraphicsContext saveGraphicsState];
+        [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:out]];
+        [cover drawInRect:NSMakeRect(c.x, c.y, artDrawnPixels(c.points, c.scale) / c.scale, artDrawnPixels(c.points, c.scale) / c.scale)
+                 fromRect:NSZeroRect
+                operation:NSCompositingOperationSourceOver
+                 fraction:1.0
+           respectFlipped:YES
+                    hints:@{NSImageHintInterpolation: @(NSImageInterpolationHigh)}];
+        [NSGraphicsContext restoreGraphicsState];
+
+        const NSInteger left = lround(c.x * c.scale);
+        const NSInteger top = (NSInteger)(page * c.scale) - lround(c.y * c.scale) - decoded.pixelsHigh;
+        long differing = 0;
+        for (NSInteger y = 0; y < decoded.pixelsHigh; y++) {
+            for (NSInteger x = 0; x < decoded.pixelsWide; x++) {
+                const unsigned char *want = decoded.bitmapData + y * decoded.bytesPerRow + x * 4;
+                const unsigned char *got = out.bitmapData + (y + top) * out.bytesPerRow + (x + left) * 4;
+                if (memcmp(want, got, 3) != 0) differing++;
+            }
+        }
+        CHECK((differing == 0) == c.oneToOne, c.oneToOne ? "every pixel is the decode's" : "and this one isn't");
+    }
 }
 
 void testColourBias() {
@@ -216,6 +276,7 @@ int main() {
         testSizes();
         testFormats();
         testHitEqualsMiss();
+        testDrawnOneToOne();
         testColourBias();
         testGarbage();
         testDrawThatRaises();

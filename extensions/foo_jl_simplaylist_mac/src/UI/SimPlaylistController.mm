@@ -88,7 +88,7 @@ struct ArtPlanInputs {
     std::optional<simplaylist::PlaylistRef> playlist;
     uint64_t layoutGeneration;
     uint64_t cacheGeneration;
-    int bucket;
+    int pixels;
     NSUInteger groupsFirst;
     NSUInteger groupsLength;
     NSUInteger visibleFirst;
@@ -192,6 +192,7 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
     NSSet<NSString *> *_artVisibleCovers;  // In view at that plan, whether they needed a load or not
     BOOL _artPlanStale;   // A draw found a key neither held nor wanted, so a new plan is on its way
     BOOL _artPanelClosed;
+    simplaylist::art::ArtSizeHold _artSizeHold;  // Whether the size may ask yet
 }
 @property (nonatomic, strong) SimPlaylistView *playlistView;
 @property (nonatomic, strong) SimPlaylistHeaderBar *headerBar;
@@ -2146,22 +2147,23 @@ static BOOL isRemotePath(const char *path) {
     // nil on invalid UTF-8. No plan asks for these, as an answer couldn't be announced.
     if (![NSString stringWithUTF8String:path]) return nil;
     AlbumArtCache *cache = [AlbumArtCache sharedCache];
-    const int bucket = view.artBucket;
+    const int pixels = view.artPixels;
     const std::string cover = simplaylist::art::artStoreKey(path, handle->get_subsong_index());
-    const std::string cacheKey = simplaylist::art::artBucketKey(cover, bucket);
+    const std::string cacheKey = simplaylist::art::artSizeKey(cover, pixels);
     NSImage *cached = [cache cachedImageForKey:cacheKey];
     if (cached && ![cache isKeyOutOfDate:cacheKey]) {
         return cached;
     }
 
-    NSImage *standIn = cached ?: [cache standInImageForCover:cover bucket:bucket];
+    NSImage *standIn = cached ?: [cache standInImageForCover:cover pixels:pixels];
 
     // Check if already known to have no image
     if ([cache hasNoImageForCover:cover]) {
         return standIn;  // No album art for this track, or none to be had right now
     }
 
-    if (!_artPlanStale && !_artPanelClosed && !simplaylist::hostIsShuttingDown() &&
+    // A size that's still changing isn't owed anything yet.
+    if (!_artPlanStale && !_artPanelClosed && !_artSizeHold.holding() && !simplaylist::hostIsShuttingDown() &&
         ![cache isKey:cacheKey wantedByPanel:_artPanel]) {
         _artPlanStale = YES;
         // A restore pending asks when it ends.
@@ -2184,12 +2186,16 @@ static BOOL isRemotePath(const char *path) {
     prepareArtForGroupRange:(NSRange)groups
           visibleGroupRange:(NSRange)visibleGroups
            layoutGeneration:(uint64_t)layoutGeneration {
+    if (_artPanelClosed || simplaylist::hostIsShuttingDown()) return;
+
+    const int pixels = view.artPixels;
+    if ([self artSizeIsHoldingAt:pixels]) return;
+
     // Until a restore has run, this is the wrong place in the list, and its art isn't what's wanted.
-    if (_scrollRestoreRef || _artPanelClosed || simplaylist::hostIsShuttingDown()) return;
+    if (_scrollRestoreRef) return;
 
     AlbumArtCache *cache = [AlbumArtCache sharedCache];
-    const int bucket = view.artBucket;
-    const ArtPlanInputs inputs{_currentRef, layoutGeneration, cache.generation, bucket,
+    const ArtPlanInputs inputs{_currentRef, layoutGeneration, cache.generation, pixels,
                                groups.location, groups.length, visibleGroups.location, visibleGroups.length};
     if (!_artPlanStale && _artPlan == inputs) return;
 
@@ -2214,7 +2220,7 @@ static BOOL isRemotePath(const char *path) {
         NSString *announced = [NSString stringWithUTF8String:cover.c_str()];
         if (!announced) return;
         if (inView) [visibleCovers addObject:announced];
-        std::string key = simplaylist::art::artBucketKey(cover, bucket);
+        std::string key = simplaylist::art::artSizeKey(cover, pixels);
         const bool held = [cache cachedImageForKey:key] && ![cache isKeyOutOfDate:key];
         if (held || [cache hasNoImageForCover:cover]) return;
         list.push_back(ArtWant{std::move(key), handle});
@@ -2233,6 +2239,23 @@ static BOOL isRemotePath(const char *path) {
     _artVisibleCovers = visibleCovers;
     _artPlanStale = NO;
     SPL_END(art_plan, visibleCount, overscanCount);
+}
+
+// Every draw comes through here first, so this is where a change of size is seen. While it's holding the panel
+// asks for nothing, and draws what any other size has. Once it has held, one redraw makes the plan: it's what
+// brings a draw after the last step of a slider, as nothing else would.
+- (BOOL)artSizeIsHoldingAt:(int)pixels {
+    const double left = _artSizeHold.draw(pixels, [NSProcessInfo processInfo].systemUptime);
+    if (left <= 0) return NO;
+    if (_artPlan) [self withdrawArtPlan];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(artSizeHeld) object:nil];
+    // In common modes, as a slider's drag runs in the tracking mode.
+    [self performSelector:@selector(artSizeHeld) withObject:nil afterDelay:left inModes:@[NSRunLoopCommonModes]];
+    return YES;
+}
+
+- (void)artSizeHeld {
+    [_playlistView setNeedsDisplay:YES];
 }
 
 // Asks for nothing until the next plan. What hadn't started for this panel is gone, and what has runs on.
@@ -2714,6 +2737,10 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
 
 - (BOOL)probeArtPlanStale {
     return _artPlanStale;
+}
+
+- (BOOL)probeArtSizeHolding {
+    return _artSizeHold.holding();
 }
 
 @end

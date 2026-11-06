@@ -73,6 +73,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)probeScrollToTop;
 // A draw found a key neither held nor wanted, and it may be showing another size meanwhile.
 - (BOOL)probeArtPlanStale;
+- (BOOL)probeArtSizeHolding;
 // The scroll position moves by this much, clamped to the list, as a scroll would.
 - (void)probeScrollBy:(double)points;
 @end
