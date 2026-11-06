@@ -500,6 +500,25 @@ int main() {
         }
 
         {
+            // The art store lives in here, and a clear leaves its old directory beside it.
+            g_context = "sweep: a subdirectory that isn't ours";
+            Sandbox box;
+            box.makeDirectory();
+            auto store = box.store();
+            writeText(box.path(a), "gone");
+            for (const std::string &name : {std::string("art"), std::string("art.trash.1.2")}) {
+                mkdir((box.directory + "/" + name).c_str(), 0755);
+                writeText(box.directory + "/" + name + "/0123456789abcdef0123456789abcdef.art", "a cover");
+            }
+
+            store->sweep({b});
+            store->waitForQueueForTesting();
+            CHECK(!fileExists(box.path(a)), "the sweep did run");
+            CHECK(fileExists(box.directory + "/art/0123456789abcdef0123456789abcdef.art"), "the store is left alone");
+            CHECK(fileExists(box.directory + "/art.trash.1.2/0123456789abcdef0123456789abcdef.art"), "and what a clear left");
+        }
+
+        {
             g_context = "sweep: the guard";
             Sandbox box;
             box.makeDirectory();

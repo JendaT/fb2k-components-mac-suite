@@ -1,0 +1,564 @@
+//
+//  ArtStoreTests.mm
+//  foo_simplaylist_mac
+//
+//  The local art store, in a temporary directory, and the table of what an answer does to it.
+//
+
+#import <Foundation/Foundation.h>
+#import "../src/Core/ArtStore.h"
+#import "TestHarness.h"
+
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <unistd.h>
+
+#include <fstream>
+#include <set>
+#include <string>
+#include <vector>
+
+using namespace simplaylist;
+using namespace simplaylist::art;
+
+namespace {
+
+std::string makeTempDirectory() {
+    char pattern[] = "/tmp/spl_artstore_XXXXXX";
+    const char *made = mkdtemp(pattern);
+    return made ? made : "";
+}
+
+void removeAll(const std::string &path) {
+    [[NSFileManager defaultManager] removeItemAtPath:@(path.c_str()) error:nil];
+}
+
+bool exists(const std::string &path) {
+    struct stat info;
+    return lstat(path.c_str(), &info) == 0;
+}
+
+std::vector<uint8_t> readBytes(const std::string &path) {
+    std::ifstream file(path, std::ios::binary);
+    return std::vector<uint8_t>((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+}
+
+void writeBytes(const std::string &path, const std::vector<uint8_t> &bytes) {
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    file.write((const char *)bytes.data(), (std::streamsize)bytes.size());
+}
+
+// So many days ago.
+void setAge(const std::string &path, int days) {
+    struct timeval now;
+    gettimeofday(&now, nullptr);
+    now.tv_sec -= days * 24 * 60 * 60;
+    struct timeval times[2] = {now, now};
+    utimes(path.c_str(), times);
+}
+
+time_t modifiedAt(const std::string &path) {
+    struct stat info;
+    return stat(path.c_str(), &info) == 0 ? info.st_mtimespec.tv_sec : 0;
+}
+
+NSData *payloadOf(size_t length, uint8_t fill = 0x5A) {
+    NSMutableData *data = [NSMutableData dataWithLength:length];
+    memset(data.mutableBytes, fill, length);
+    return data;
+}
+
+ArtEntry imageEntry(NSData *payload, uint64_t hash = 7, ArtKind kind = ArtKind::Jpeg) {
+    ArtEntry entry;
+    entry.kind = kind;
+    entry.sourceHash = hash;
+    entry.payload = payload;
+    return entry;
+}
+
+ArtStore::Limits openLimits() {
+    ArtStore::Limits limits;
+    limits.minFreeBytes = 0;  // Whatever the disk running this has free.
+    return limits;
+}
+
+// A store on a directory of its own, removed afterwards, with its log lines.
+struct Box {
+    std::string root = makeTempDirectory();
+    std::string directory = root + "/art";
+    ShutdownGate gate;
+    std::vector<std::string> lines;
+    std::unique_ptr<ArtStore> store;
+
+    explicit Box(ArtStore::Limits limits = openLimits()) {
+        store = std::make_unique<ArtStore>(directory, limits, gate, [this](const std::string &line) { lines.push_back(line); });
+    }
+    ~Box() {
+        // A test that made it read-only.
+        chmod(directory.c_str(), 0755);
+        removeAll(root);
+    }
+};
+
+void testKeys() {
+    g_context = "keys";
+    CHECK(artStoreKey("mac-volume://AAAA-1/music/a.flac", 0) == artStoreKey("mac-volume://BBBB-2/music/a.flac", 0),
+          "two UUIDs of one share give one key");
+    CHECK(artStoreKey("mac-volume://AAAA-1/music/a.flac", 0) == "v:music/a.flac#0", "the form");
+    CHECK(artStoreKey("mac-volume://AAAA-1/music/a.flac", 0) != artStoreKey("mac-volume://AAAA-1/music/a.flac", 1),
+          "a subsong is its own cover");
+    CHECK(artStoreKey("mac-volume://AAAA-1/music/a.cue", 12) == "v:music/a.cue#12", "with its number");
+    CHECK(artStoreKey("file:///Music/a.flac", 0) == "f:/Music/a.flac#0", "file:// keeps its path as it is");
+    CHECK(artStoreKey("file:///Music/a%20b.flac", 0) == "f:/Music/a%20b.flac#0", "with nothing decoded");
+    CHECK(artStoreKey("tidal://track/1", 0) == "o:tidal://track/1#0", "any other scheme, whole");
+    CHECK(artStoreKey("/Music/a.flac", 0) == "o:/Music/a.flac#0", "a bare path");
+    CHECK(artStoreKey("mac-volume://no-slash", 0) == "o:mac-volume://no-slash#0", "a volume with no path has nothing to drop");
+    CHECK(artStoreKey(nullptr, 0) == "o:#0", "no path");
+
+    // e + combining acute against the one code point: two names, as the disk has them.
+    const std::string nfd = artStoreKey("mac-volume://A/caf\x65\xCC\x81.flac", 0);
+    const std::string nfc = artStoreKey("mac-volume://A/caf\xC3\xA9.flac", 0);
+    CHECK(nfd == "v:caf\x65\xCC\x81.flac#0", "NFD bytes stay");
+    CHECK(nfd != nfc, "and aren't folded into NFC");
+}
+
+void testRoundTrip() {
+    g_context = "round trip";
+    Box box;
+    const std::string jpeg = artStoreKey("mac-volume://A/j.flac", 0);
+    const std::string png = artStoreKey("mac-volume://A/p.flac", 0);
+    const std::string none = artStoreKey("mac-volume://A/n.flac", 0);
+
+    CHECK(!box.store->read(jpeg), "nothing there yet");
+    CHECK(!box.store->header(jpeg), "and no header");
+
+    NSData *payload = payloadOf(1000);
+    CHECK(box.store->write(jpeg, imageEntry(payload, 0x1122334455667788ull)), "a JPEG is written");
+    CHECK(box.store->write(png, imageEntry(payloadOf(10), 9, ArtKind::Png)), "a PNG is written");
+    ArtEntry noArt;
+    noArt.sourceHash = 123;  // Means nothing here.
+    noArt.payload = payloadOf(4);
+    CHECK(box.store->write(none, noArt), "no art is written");
+
+    const std::optional<ArtEntry> readBack = box.store->read(jpeg);
+    CHECK(readBack.has_value(), "reads back");
+    CHECK(readBack && readBack->kind == ArtKind::Jpeg, "its kind");
+    CHECK(readBack && readBack->sourceHash == 0x1122334455667788ull, "its hash");
+    CHECK(readBack && !readBack->noArtSeen, "no flag");
+    CHECK(readBack && [readBack->payload isEqualToData:payload], "its payload");
+
+    const std::optional<ArtEntry> png2 = box.store->read(png);
+    CHECK(png2 && png2->kind == ArtKind::Png, "a PNG stays one");
+
+    const std::optional<ArtEntry> none2 = box.store->read(none);
+    CHECK(none2 && none2->kind == ArtKind::NoArt, "no art reads as that");
+    CHECK(none2 && none2->payload == nil, "with no payload");
+    CHECK(none2 && none2->sourceHash == 0, "and a hash of 0");
+    CHECK_EQ(readBytes(box.store->pathForTesting(none)).size(), 24, "and is just the header");
+
+    const std::optional<ArtStore::Header> header = box.store->header(jpeg);
+    CHECK(header && header->kind == ArtKind::Jpeg && header->sourceHash == 0x1122334455667788ull, "the header alone");
+
+    CHECK(box.store->write(jpeg, imageEntry(payloadOf(20, 1), 2)), "written again");
+    const std::optional<ArtEntry> again = box.store->read(jpeg);
+    CHECK(again && again->sourceHash == 2 && again->payload.length == 20, "the new one replaces it");
+
+    box.store->remove(jpeg);
+    CHECK(!box.store->read(jpeg), "removed");
+
+    const std::string path = box.store->pathForTesting(png);
+    const std::string name = path.substr(path.rfind('/') + 1);
+    CHECK_EQ(name.size(), 36, "32 hex digits and .art");
+    CHECK(path.compare(0, box.directory.size(), box.directory) == 0, "in the directory given");
+    CHECK(box.lines.empty(), "nothing to log");
+}
+
+void testCorruption() {
+    g_context = "corruption";
+    Box box;
+    const std::string key = artStoreKey("mac-volume://A/c.flac", 0);
+    CHECK(box.store->write(key, imageEntry(payloadOf(100))), "written");
+    const std::string path = box.store->pathForTesting(key);
+    const std::vector<uint8_t> good = readBytes(path);
+
+    const auto expectMiss = [&](const std::vector<uint8_t> &bytes, const char *what) {
+        writeBytes(path, bytes);
+        bool corrupt = false;
+        CHECK(!box.store->read(key, &corrupt), what);
+        CHECK(corrupt, "it says so");
+        CHECK(!exists(path), "and the file is gone");
+    };
+
+    std::vector<uint8_t> bytes = good;
+    bytes[0] = 'X';
+    expectMiss(bytes, "bad magic");
+    bytes = good;
+    bytes[3] = '2';
+    expectMiss(bytes, "another format");
+    bytes = good;
+    bytes[4] = 3;
+    expectMiss(bytes, "bad kind");
+    bytes = good;
+    bytes[6] = 1;
+    expectMiss(bytes, "reserved bytes set");
+    bytes = good;
+    bytes[bytes.size() - 1] ^= 0xFF;
+    expectMiss(bytes, "a flipped payload byte");
+    bytes = good;
+    bytes[16] ^= 0xFF;
+    expectMiss(bytes, "a flipped payload hash");
+    bytes = good;
+    bytes.resize(50);
+    expectMiss(bytes, "cut short");
+    bytes.resize(23);
+    expectMiss(bytes, "shorter than a header");
+    expectMiss({}, "empty");
+
+    // A kind that needs a payload, with none. The hash of nothing is right, so only the kind can say.
+    CHECK(box.store->write(key, imageEntry(nil)), "an image with no payload gets written");
+    CHECK(!box.store->read(key), "and doesn't read");
+    CHECK(!exists(path), "and goes");
+
+    // No art with a payload of its own, in a file that hashes right.
+    ArtEntry withPayload = imageEntry(payloadOf(8));
+    CHECK(box.store->write(key, withPayload), "written");
+    bytes = readBytes(path);
+    bytes[4] = 0;
+    writeBytes(path, bytes);
+    CHECK(!box.store->read(key), "no art doesn't have a payload");
+    CHECK(!exists(path), "and it goes");
+
+    // A directory under that name isn't a file to hand out.
+    mkdir(path.c_str(), 0755);
+    bool corrupt = false;
+    CHECK(!box.store->read(key, &corrupt), "a directory reads as nothing");
+
+    // What the header alone can't see still reads as that header. read() is what removes the file.
+    rmdir(path.c_str());
+    CHECK(box.store->write(key, imageEntry(payloadOf(100))), "written");
+    bytes = readBytes(path);
+    bytes[bytes.size() - 1] ^= 0xFF;
+    writeBytes(path, bytes);
+    CHECK(box.store->header(key).has_value(), "the header is fine");
+    CHECK(!box.store->read(key), "the whole file isn't");
+    bytes = good;
+    bytes[0] = 'X';
+    writeBytes(path, bytes);
+    CHECK(!box.store->header(key).has_value(), "and a header can be bad too");
+    CHECK(box.lines.empty(), "none of this is worth a line");
+}
+
+void testFlag() {
+    g_context = "the flag byte";
+    Box box;
+    const std::string key = artStoreKey("mac-volume://A/f.flac", 0);
+    CHECK(box.store->write(key, imageEntry(payloadOf(64))), "written");
+    const std::string path = box.store->pathForTesting(key);
+    const std::vector<uint8_t> before = readBytes(path);
+
+    box.store->setNoArtSeen(key, true);
+    std::vector<uint8_t> after = readBytes(path);
+    CHECK_EQ(after[5], 1, "bit 0 of byte 5");
+    after[5] = before[5];
+    CHECK(after == before, "and only that byte");
+    const std::optional<ArtEntry> flagged = box.store->read(key);
+    CHECK(flagged && flagged->noArtSeen, "reads as set, outside both hashes");
+    CHECK(box.store->header(key)->noArtSeen, "in the header as well");
+
+    box.store->setNoArtSeen(key, false);
+    CHECK(readBytes(path) == before, "cleared, the file is as it was");
+    const std::optional<ArtEntry> cleared = box.store->read(key);
+    CHECK(cleared && !cleared->noArtSeen, "and reads as clear");
+
+    box.store->setNoArtSeen(artStoreKey("mac-volume://A/nothing.flac", 0), true);
+    CHECK(!exists(box.store->pathForTesting(artStoreKey("mac-volume://A/nothing.flac", 0))), "no file, none made");
+}
+
+void testTouch() {
+    g_context = "a hit counts as a use";
+    Box box;
+    const std::string key = artStoreKey("mac-volume://A/t.flac", 0);
+    CHECK(box.store->write(key, imageEntry(payloadOf(64))), "written");
+    const std::string path = box.store->pathForTesting(key);
+
+    struct timeval now;
+    gettimeofday(&now, nullptr);
+    setAge(path, 3);
+    const time_t old = modifiedAt(path);
+    CHECK(box.store->read(key).has_value(), "reads");
+    CHECK(modifiedAt(path) > old + 2 * 24 * 60 * 60, "an old one is touched");
+
+    // Under a day: no write for a hit.
+    struct timeval recent = now;
+    recent.tv_sec -= 3600;
+    struct timeval times[2] = {recent, recent};
+    utimes(path.c_str(), times);
+    const time_t hourAgo = modifiedAt(path);
+    CHECK(box.store->read(key).has_value(), "reads");
+    CHECK_EQ(modifiedAt(path), hourAgo, "a recent one isn't");
+
+    CHECK(box.store->header(key).has_value(), "a look at the header");
+    setAge(path, 3);
+    const time_t oldAgain = modifiedAt(path);
+    (void)box.store->header(key);
+    CHECK_EQ(modifiedAt(path), oldAgain, "isn't a use");
+}
+
+void testSweepOrder() {
+    g_context = "sweep: the cap";
+    ArtStore::Limits limits = openLimits();
+    limits.maxBytes = 1 << 20;
+    limits.floorBytes = 1 << 20;
+    Box box(limits);
+    std::vector<std::string> keys;
+    for (int i = 0; i < 20; i++) {
+        keys.push_back(artStoreKey(("mac-volume://A/" + std::to_string(i) + ".flac").c_str(), 0));
+        CHECK(box.store->write(keys[i], imageEntry(payloadOf(64 * 1024))), "written");
+        setAge(box.store->pathForTesting(keys[i]), 100 - i);  // keys[0] is the oldest
+    }
+    // The oldest but one is used, so it's the newest now, and the oldest goes in its place.
+    CHECK(box.store->read(keys[1]).has_value(), "reads");
+    const uint64_t before = box.store->bytesOnDisk();
+    CHECK(before > limits.maxBytes, "over the cap to begin with");
+
+    box.store->sweep();
+    const uint64_t after = box.store->bytesOnDisk();
+    CHECK(after <= limits.maxBytes / 10 * 9, "down to 90% of the cap");
+    CHECK(after > limits.maxBytes / 10 * 8, "and no further");
+    CHECK(!exists(box.store->pathForTesting(keys[0])), "the oldest went");
+    CHECK(exists(box.store->pathForTesting(keys[1])), "the one that was used stayed");
+    CHECK(!exists(box.store->pathForTesting(keys[2])), "the next oldest went");
+    CHECK(exists(box.store->pathForTesting(keys[19])), "the newest stayed");
+
+    box.store->sweep();
+    CHECK_EQ(box.store->bytesOnDisk(), after, "under the cap a sweep takes nothing");
+}
+
+void testSweepEntries() {
+    g_context = "sweep: the entries";
+    ArtStore::Limits limits = openLimits();
+    limits.maxEntries = 5;
+    Box box(limits);
+    std::vector<std::string> keys;
+    for (int i = 0; i < 8; i++) {
+        keys.push_back(artStoreKey(("mac-volume://A/" + std::to_string(i) + ".flac").c_str(), 0));
+        CHECK(box.store->write(keys[i], ArtEntry{}), "written");
+        setAge(box.store->pathForTesting(keys[i]), 100 - i);
+    }
+    box.store->sweep();
+    for (int i = 0; i < 8; i++) {
+        CHECK(exists(box.store->pathForTesting(keys[i])) == (i >= 3), "the oldest over the count");
+    }
+}
+
+void testSweepLeftovers() {
+    g_context = "sweep: temp files and trash";
+    Box box;
+    const std::string key = artStoreKey("mac-volume://A/l.flac", 0);
+    CHECK(box.store->write(key, imageEntry(payloadOf(64))), "written");
+
+    const std::string temp = box.directory + "/0123456789abcdef0123456789abcdef.tmp";
+    writeBytes(temp, {1, 2, 3});
+    const std::string foreign = box.directory + "/notes.txt";
+    writeBytes(foreign, {1});
+    const std::string trash = box.directory + ".trash.1.2";
+    mkdir(trash.c_str(), 0755);
+    writeBytes(trash + "/a.art", {1});
+    const std::string neighbour = box.root + "/art.other";
+    writeBytes(neighbour, {1});
+
+    box.store->sweep();
+    CHECK(!exists(temp), "a temp file from a crash goes");
+    CHECK(!exists(trash), "so does a clear's leftovers");
+    CHECK(exists(box.store->pathForTesting(key)), "an entry stays");
+    CHECK(exists(foreign), "as does a file that isn't ours");
+    CHECK(exists(neighbour), "and a neighbour");
+
+    Box empty;
+    empty.store->sweep();
+    CHECK(!exists(empty.directory), "no directory, none made");
+}
+
+void testCapFormula() {
+    g_context = "the cap";
+    const ArtStore::Limits limits;
+    const uint64_t GiB = 1ull << 30;
+    const uint64_t MiB = 1ull << 20;
+    CHECK_EQ(artStoreCap(100 * GiB, 0, limits), GiB, "a roomy disk stops at 1 GiB");
+    CHECK_EQ(artStoreCap(11 * GiB, 0, limits), GiB, "11 GiB free would be 1.1, so 1 GiB");
+    CHECK_EQ(artStoreCap(5 * GiB, 0, limits), 5 * GiB / 10, "5 GiB free: a tenth");
+    CHECK_EQ(artStoreCap(5 * GiB, GiB, limits), 6 * GiB / 10, "what the store holds counts as free");
+    CHECK_EQ(artStoreCap(100 * MiB, 0, limits), 128 * MiB, "the floor");
+    CHECK_EQ(artStoreCap(0, 0, limits), 128 * MiB, "even with nothing free");
+}
+
+void testFreeSpaceGuard() {
+    g_context = "the guard on free space";
+    ArtStore::Limits limits = openLimits();
+    limits.minFreeBytes = UINT64_MAX;
+    Box box(limits);
+    const std::string key = artStoreKey("mac-volume://A/g.flac", 0);
+    CHECK(!box.store->write(key, imageEntry(payloadOf(64))), "no room, no write");
+    CHECK(!exists(box.store->pathForTesting(key)), "no file");
+    CHECK(!box.store->write(key, imageEntry(payloadOf(64))), "again");
+    CHECK_EQ(box.lines.size(), 1, "and one line for all of them");
+}
+
+void testReadOnlyDirectory() {
+    g_context = "a directory that refuses";
+    Box box;
+    const std::string first = artStoreKey("mac-volume://A/1.flac", 0);
+    CHECK(box.store->write(first, imageEntry(payloadOf(64))), "written while it could");
+    chmod(box.directory.c_str(), 0555);
+    const std::string second = artStoreKey("mac-volume://A/2.flac", 0);
+    CHECK(!box.store->write(second, imageEntry(payloadOf(64))), "refused");
+    CHECK(!box.store->write(artStoreKey("mac-volume://A/3.flac", 0), imageEntry(payloadOf(64))), "refused again");
+    CHECK_EQ(box.lines.size(), 1, "logs once");
+    CHECK(box.store->read(first).has_value(), "what's there still reads");
+}
+
+void testBackupExclusion() {
+    g_context = "not in backups";
+    Box box;
+    CHECK(box.store->write(artStoreKey("mac-volume://A/b.flac", 0), imageEntry(payloadOf(64))), "written");
+    NSURL *url = [NSURL fileURLWithPath:@(box.directory.c_str()) isDirectory:YES];
+    NSNumber *excluded = nil;
+    [url getResourceValue:&excluded forKey:NSURLIsExcludedFromBackupKey error:nil];
+    CHECK(excluded.boolValue, "set when the directory is made");
+
+    box.store->clear();
+    box.store->waitForBackgroundForTesting();
+    url = [NSURL fileURLWithPath:@(box.directory.c_str()) isDirectory:YES];
+    excluded = nil;
+    [url getResourceValue:&excluded forKey:NSURLIsExcludedFromBackupKey error:nil];
+    CHECK(excluded.boolValue, "and when a clear makes it again");
+}
+
+void testClear() {
+    g_context = "clear";
+    Box box;
+    std::vector<std::string> keys;
+    for (int i = 0; i < 10; i++) {
+        keys.push_back(artStoreKey(("mac-volume://A/" + std::to_string(i) + ".flac").c_str(), 0));
+        CHECK(box.store->write(keys[i], imageEntry(payloadOf(4096))), "written");
+    }
+    CHECK(box.store->bytesOnDisk() >= 10 * 4096, "bytes counted");
+
+    box.store->clear();
+    CHECK(!box.store->read(keys[0]), "gone at once");
+    CHECK_EQ(box.store->bytesOnDisk(), 0, "nothing counted");
+    CHECK(box.store->write(keys[0], imageEntry(payloadOf(64))), "and it works from there");
+    CHECK(box.store->read(keys[0]).has_value(), "and reads");
+
+    box.store->waitForBackgroundForTesting();
+    NSArray<NSString *> *left = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:@(box.root.c_str()) error:nil];
+    CHECK_EQ(left.count, 1, "the old directory is deleted, off the thread");
+
+    Box never;
+    never.store->clear();
+    never.store->waitForBackgroundForTesting();
+    CHECK(exists(never.directory), "a store with no directory yet ends up with one");
+}
+
+void testGateClosed() {
+    g_context = "after quit has begun";
+    Box box;
+    const std::string key = artStoreKey("mac-volume://A/q.flac", 0);
+    CHECK(box.store->write(key, imageEntry(payloadOf(64))), "written");
+    const std::string temp = box.directory + "/0123456789abcdef0123456789abcdef.tmp";
+    writeBytes(temp, {1});
+    const std::vector<uint8_t> before = readBytes(box.store->pathForTesting(key));
+
+    box.gate.beginShutdown();
+    const std::string other = artStoreKey("mac-volume://A/r.flac", 0);
+    CHECK(!box.store->write(other, imageEntry(payloadOf(64))), "no write");
+    CHECK(!exists(box.store->pathForTesting(other)), "no file");
+    box.store->setNoArtSeen(key, true);
+    CHECK(readBytes(box.store->pathForTesting(key)) == before, "no flag");
+    box.store->sweep();
+    CHECK(exists(temp), "no sweep");
+    box.store->clear();
+    box.store->waitForBackgroundForTesting();
+    CHECK(box.store->read(key).has_value(), "no clear, and a read still works");
+}
+
+void testDecisionTable() {
+    g_context = "what an answer does";
+    const uint64_t kHash = 42;
+    const ArtStored none;
+    ArtStored image;
+    image.present = true;
+    image.kind = ArtKind::Jpeg;
+    image.sourceHash = kHash;
+    ArtStored imageFlagged = image;
+    imageFlagged.noArtSeen = true;
+    ArtStored noArt;
+    noArt.present = true;
+    noArt.kind = ArtKind::NoArt;
+
+    const struct {
+        ArtAnswer answer;
+        bool reachable;
+        ArtStored stored;
+        uint64_t hash;
+        bool seenThisSession;
+        ArtDecision::Write write;
+        ArtDecision::Show show;
+        const char *what;
+    } kRows[] = {
+        {ArtAnswer::Image, true, none, kHash, false, ArtDecision::WriteImage, ArtDecision::Image, "image, nothing stored"},
+        {ArtAnswer::Image, true, image, kHash, false, ArtDecision::None, ArtDecision::Keep, "image, same hash"},
+        {ArtAnswer::Image, true, imageFlagged, kHash, false, ArtDecision::ClearSeen, ArtDecision::Keep, "image, same hash, flag set"},
+        {ArtAnswer::Image, true, imageFlagged, kHash, true, ArtDecision::ClearSeen, ArtDecision::Keep, "also when set this session"},
+        {ArtAnswer::Image, true, image, kHash + 1, false, ArtDecision::WriteImage, ArtDecision::Image, "image, another hash"},
+        {ArtAnswer::Image, true, imageFlagged, kHash + 1, false, ArtDecision::WriteImage, ArtDecision::Image, "another hash, flag set"},
+        {ArtAnswer::Image, true, noArt, kHash, false, ArtDecision::WriteImage, ArtDecision::Image, "image, no art stored"},
+        {ArtAnswer::Image, false, none, kHash, false, ArtDecision::WriteImage, ArtDecision::Image, "an image needs no reachability"},
+        {ArtAnswer::NotFound, true, none, 0, false, ArtDecision::WriteNoArt, ArtDecision::Negative, "not found, nothing stored"},
+        {ArtAnswer::NotFound, true, noArt, 0, false, ArtDecision::None, ArtDecision::Keep, "not found, no art stored"},
+        {ArtAnswer::NotFound, true, image, 0, false, ArtDecision::SetSeen, ArtDecision::Keep, "not found, image: the first"},
+        {ArtAnswer::NotFound, true, imageFlagged, 0, true, ArtDecision::None, ArtDecision::Keep, "the second, this session"},
+        {ArtAnswer::NotFound, true, imageFlagged, 0, false, ArtDecision::WriteNoArt, ArtDecision::Negative, "the second, an earlier launch"},
+        {ArtAnswer::NotFound, false, none, 0, false, ArtDecision::None, ArtDecision::RetryLater, "not reachable, nothing stored"},
+        {ArtAnswer::NotFound, false, image, 0, false, ArtDecision::None, ArtDecision::Keep, "not reachable, image"},
+        {ArtAnswer::NotFound, false, imageFlagged, 0, false, ArtDecision::None, ArtDecision::Keep, "not reachable, image, flag set"},
+        {ArtAnswer::NotFound, false, noArt, 0, false, ArtDecision::None, ArtDecision::Keep, "not reachable, no art"},
+        {ArtAnswer::Failed, true, none, 0, false, ArtDecision::None, ArtDecision::RetryLater, "failed, nothing stored"},
+        {ArtAnswer::Failed, false, none, 0, false, ArtDecision::None, ArtDecision::RetryLater, "failed and not reachable"},
+        {ArtAnswer::Failed, true, image, 0, false, ArtDecision::None, ArtDecision::Keep, "failed, image"},
+        {ArtAnswer::Failed, true, imageFlagged, 0, false, ArtDecision::None, ArtDecision::Keep, "failed, image, flag set"},
+        {ArtAnswer::Failed, true, noArt, 0, false, ArtDecision::None, ArtDecision::Keep, "failed, no art"},
+        {ArtAnswer::Aborted, true, none, 0, false, ArtDecision::None, ArtDecision::Keep, "aborted, nothing stored"},
+        {ArtAnswer::Aborted, true, image, 0, false, ArtDecision::None, ArtDecision::Keep, "aborted, image"},
+        {ArtAnswer::Aborted, true, imageFlagged, 0, false, ArtDecision::None, ArtDecision::Keep, "aborted, image, flag set"},
+        {ArtAnswer::Aborted, true, noArt, 0, false, ArtDecision::None, ArtDecision::Keep, "aborted, no art"},
+    };
+    for (const auto &row : kRows) {
+        const ArtDecision decision = decideArtAction(row.answer, row.reachable, row.stored, row.hash, row.seenThisSession);
+        CHECK(decision.write == row.write, row.what);
+        CHECK(decision.show == row.show, row.what);
+    }
+}
+
+}  // namespace
+
+int main() {
+    @autoreleasepool {
+        testKeys();
+        testRoundTrip();
+        testCorruption();
+        testFlag();
+        testTouch();
+        testSweepOrder();
+        testSweepEntries();
+        testSweepLeftovers();
+        testCapFormula();
+        testFreeSpaceGuard();
+        testReadOnlyDirectory();
+        testBackupExclusion();
+        testClear();
+        testGateClosed();
+        testDecisionTable();
+    }
+    TEST_MAIN_END();
+}

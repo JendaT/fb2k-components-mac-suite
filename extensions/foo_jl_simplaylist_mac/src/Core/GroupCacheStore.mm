@@ -9,6 +9,7 @@
 
 #import "GroupCacheCodec.h"
 
+#include "AtomicFile.h"
 #include "OpenPathTimers.h"
 
 #include <algorithm>
@@ -38,39 +39,6 @@ size_t estimatedBytes(const GroupLayout &layout) {
 bool sameContents(const GroupLayout &a, const GroupLayout &b) {
     return a.fingerprint == b.fingerprint && a.specKey == b.specKey && equalRaw(a, b) &&
            [a.groupDurations isEqualToArray:b.groupDurations];
-}
-
-bool writeAll(int fd, const void *bytes, size_t length) {
-    const char *at = (const char *)bytes;
-    while (length > 0) {
-        const ssize_t written = write(fd, at, length);
-        if (written < 0) {
-            if (errno == EINTR) continue;
-            return false;
-        }
-        at += written;
-        length -= (size_t)written;
-    }
-    return true;
-}
-
-// Whole or not at all under the final name. A crash leaves the old file, and at worst a temp file
-// the sweep removes. Returns 0 or the errno.
-int writeAtomically(const std::string &directory, const std::string &path, const std::string &temp, NSData *data) {
-    int fd = open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-    if (fd < 0 && errno == ENOENT) {
-        [[NSFileManager defaultManager] createDirectoryAtPath:@(directory.c_str())
-                                  withIntermediateDirectories:YES
-                                                   attributes:nil
-                                                        error:nil];
-        fd = open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-    }
-    if (fd < 0) return errno;
-    int failure = writeAll(fd, data.bytes, data.length) ? 0 : errno;
-    if (close(fd) != 0 && failure == 0) failure = errno;
-    if (failure == 0 && rename(temp.c_str(), path.c_str()) != 0) failure = errno;
-    if (failure != 0) unlink(temp.c_str());
-    return failure;
 }
 
 }  // namespace
