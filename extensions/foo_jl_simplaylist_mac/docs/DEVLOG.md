@@ -516,3 +516,14 @@ round by the next load.
 
 The rollback check by launching 1.6.2 on a migrated run copy is the orchestrator's, in the
 sandbox. Nothing here has been run in the host yet: the tables are in `Tests/ColumnMigrationTests.mm`.
+
+## 2026-11-06: Header cursors
+
+`NSTrackingCursorUpdate` sends `cursorUpdate:` on entering the tracking area, not on moving inside
+it. With one area for the whole bar, a move along it onto a divider sends nothing, so `mouseMoved:`
+still asks for an update when the answer changes. The cursor rects are gone: nothing invalidated
+them on a scroll, which is how the resize cursor came to show where there was no divider.
+
+The header's group column now scrolls with the content, which draws that column at document x = 0.
+Nothing draws behind it any more, so the clip and the two "behind the strip" hit-test bounds went.
+None of that changes anything at scroll offset 0.

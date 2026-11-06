@@ -101,6 +101,7 @@ static const NSInteger kGroupColumn = -2;
                      initWithRect:self.bounds
                           options:(NSTrackingMouseMoved |
                                    NSTrackingMouseEnteredAndExited |
+                                   NSTrackingCursorUpdate |
                                    NSTrackingActiveInKeyWindow |
                                    NSTrackingInVisibleRect)
                             owner:self
@@ -109,6 +110,12 @@ static const NSInteger kGroupColumn = -2;
 }
 
 #pragma mark - Layout
+
+// The right edge of the group column on screen. The content draws that column at document
+// x = 0, so it scrolls away sideways, and the header's part of it goes with it.
+- (CGFloat)groupColumnEdge {
+    return _groupColumnWidth - _scrollOffset;
+}
 
 - (CGFloat)xOffsetForColumn:(NSInteger)columnIndex {
     CGFloat x = _groupColumnWidth + _decorationGutterWidth - _scrollOffset;
@@ -119,13 +126,6 @@ static const NSInteger kGroupColumn = -2;
 }
 
 - (NSInteger)columnAtX:(CGFloat)x {
-    // drawRect: clips cells to x >= _groupColumnWidth. Without the same bound
-    // here, a column scrolled behind the album-art strip stays hit-testable and
-    // clicking the visually empty group-column header starts its drag/reorder.
-    if (x < _groupColumnWidth) {
-        return kNoColumn;
-    }
-
     CGFloat currentX = _groupColumnWidth + _decorationGutterWidth - _scrollOffset;
 
     for (NSInteger i = 0; i < (NSInteger)_columns.count; i++) {
@@ -142,7 +142,7 @@ static const NSInteger kGroupColumn = -2;
 - (NSInteger)resizeHandleAtX:(CGFloat)x {
     // Check group column resize handle first (right edge of group column)
     if (_groupColumnWidth > 0) {
-        CGFloat groupHandleX = _groupColumnWidth - fb2k_ui::kResizeHandleWidth / 2;
+        CGFloat groupHandleX = [self groupColumnEdge] - fb2k_ui::kResizeHandleWidth / 2;
         if (x >= groupHandleX && x <= groupHandleX + fb2k_ui::kResizeHandleWidth) {
             return kGroupColumn;  // Special value for group column
         }
@@ -154,10 +154,7 @@ static const NSInteger kGroupColumn = -2;
         CGFloat colWidth = _columns[i].width;
         CGFloat handleX = currentX + colWidth - fb2k_ui::kResizeHandleWidth / 2;
 
-        // Handles scrolled entirely behind the album-art strip are not drawn,
-        // so they must not be grabbable either.
-        if (handleX + fb2k_ui::kResizeHandleWidth >= _groupColumnWidth &&
-            x >= handleX && x <= handleX + fb2k_ui::kResizeHandleWidth) {
+        if (x >= handleX && x <= handleX + fb2k_ui::kResizeHandleWidth) {
             return i;
         }
         currentX += colWidth;
@@ -195,7 +192,7 @@ static const NSInteger kGroupColumn = -2;
     // Just draw a subtle separator at the right edge
     if (_groupColumnWidth > 0) {
         [fb2k_ui::headerDividerColor() setFill];
-        NSRectFill(NSMakeRect(_groupColumnWidth - 1, 5, 1, height - 10));
+        NSRectFill(NSMakeRect([self groupColumnEdge] - 1, 5, 1, height - 10));
     }
 
     // Draw column headers - start right after group column
@@ -206,14 +203,7 @@ static const NSInteger kGroupColumn = -2;
         NSRect colRect = NSMakeRect(x, 0, col.width, height);
 
         // Only draw if visible
-        if (NSMaxX(colRect) > _groupColumnWidth && NSMinX(colRect) < self.bounds.size.width) {
-            // Clip to after group column
-            if (NSMinX(colRect) < _groupColumnWidth) {
-                CGFloat clipAmount = _groupColumnWidth - NSMinX(colRect);
-                colRect.origin.x = _groupColumnWidth;
-                colRect.size.width -= clipAmount;
-            }
-
+        if (NSMaxX(colRect) > 0 && NSMinX(colRect) < self.bounds.size.width) {
             BOOL isHighlighted = (i == _hoveredColumn);
             BOOL isDragging = (i == _draggingColumn);
 
@@ -450,21 +440,30 @@ static const NSInteger kGroupColumn = -2;
     }
 }
 
+#pragma mark - Cursor
+
+- (BOOL)hasResizeHandleAtX:(CGFloat)x {
+    NSInteger resizeHandle = [self resizeHandleAtX:x];
+    return resizeHandle == kGroupColumn || resizeHandle >= 0;
+}
+
+// From the geometry as it is now, so a scroll or a resize can't leave it stale. A resize
+// gesture has pushed its own cursor, and keeps it wherever the pointer goes.
+- (void)cursorUpdate:(NSEvent *)event {
+    if (_resizingColumn != kNoColumn) return;
+
+    NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
+    _resizeCursorShown = [self hasResizeHandleAtX:location.x];
+    [(_resizeCursorShown ? [NSCursor resizeLeftRightCursor] : [NSCursor arrowCursor]) set];
+}
+
 - (void)mouseMoved:(NSEvent *)event {
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
 
-    // Update cursor for resize handles. mouseMoved: fires at 60-120 Hz, so only
-    // touch the cursor on a transition; resetCursorRects already registers the
-    // steady-state shapes.
-    NSInteger resizeHandle = [self resizeHandleAtX:location.x];
-    BOOL wantsResizeCursor = (resizeHandle == kGroupColumn || resizeHandle >= 0);
-    if (wantsResizeCursor != _resizeCursorShown) {
-        _resizeCursorShown = wantsResizeCursor;
-        if (wantsResizeCursor) {
-            [[NSCursor resizeLeftRightCursor] set];
-        } else {
-            [[NSCursor arrowCursor] set];
-        }
+    // cursorUpdate: only comes on entering the tracking area, which is the whole bar, so
+    // moving along it onto a divider has to ask too. This fires at 60-120 Hz: only on a change.
+    if ([self hasResizeHandleAtX:location.x] != _resizeCursorShown) {
+        [self cursorUpdate:event];
     }
 
     // Update hovered column
@@ -481,31 +480,6 @@ static const NSInteger kGroupColumn = -2;
     if (_hoveredColumn >= 0) {
         _hoveredColumn = kNoColumn;
         [self setNeedsDisplay:YES];
-    }
-}
-
-- (void)resetCursorRects {
-    [super resetCursorRects];
-
-    // Group column resize handle
-    if (_groupColumnWidth > 0) {
-        NSRect groupHandleRect = NSMakeRect(_groupColumnWidth - fb2k_ui::kResizeHandleWidth / 2, 0,
-                                            fb2k_ui::kResizeHandleWidth, fb2k_ui::headerHeight(_headerSize));
-        [self addCursorRect:groupHandleRect cursor:[NSCursor resizeLeftRightCursor]];
-    }
-
-    CGFloat x = _groupColumnWidth + _decorationGutterWidth - _scrollOffset;
-
-    for (NSInteger i = 0; i < (NSInteger)_columns.count; i++) {
-        CGFloat colWidth = _columns[i].width;
-        NSRect handleRect = NSMakeRect(x + colWidth - fb2k_ui::kResizeHandleWidth / 2, 0,
-                                       fb2k_ui::kResizeHandleWidth, fb2k_ui::headerHeight(_headerSize));
-        // Mirrors the bound in resizeHandleAtX:: handles hidden behind the
-        // album-art strip must not offer a resize cursor.
-        if (NSMaxX(handleRect) >= _groupColumnWidth) {
-            [self addCursorRect:handleRect cursor:[NSCursor resizeLeftRightCursor]];
-        }
-        x += colWidth;
     }
 }
 
