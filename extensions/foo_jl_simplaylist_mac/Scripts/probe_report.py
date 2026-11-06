@@ -715,7 +715,8 @@ def volume_cut_lines(launches):
     lines = ["Volume cut: the run copy had no volume bookmarks in %d of %d launches, so the second process "
              "couldn't reach the music volume. Set against a normal label on the same commit, the difference is "
              "the remote share. Every load here comes back with no image, and that asks for no redraw, so Visible "
-             "art has no number. Last art answer is what compares, and its difference holds the decode as well."
+             "art has no number. Last art answer is what compares, and its difference holds the decode and the "
+             "not-found's check of the track as well."
              % (len(cut), len(launches))]
     trials = [t for l in cut for t in l.trials if column_of(l, t)]
     requests = sum(t.metrics.get("art_requests", 0) for t in trials)

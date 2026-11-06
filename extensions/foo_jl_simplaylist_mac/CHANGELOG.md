@@ -34,6 +34,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Scroll positions**: Each playlist keeps its position by identity instead of by name, so a rename keeps it, a new playlist with an old name no longer inherits one, and two names that differ only in accents no longer share one.
 - **Large playlists**: Playlists over 500 groups now use the layout cache, which moves from the config database to one file per playlist in the profile (`simplaylist_layout/`) and is read only when opening a playlist; album durations come from it too.
 - **Saved group presets**: Fields from a newer version survive a save, and a preset list that can't be read in full is copied to `group_presets.corrupt` before anything replaces it.
+- **Album art on a volume that isn't ready**: A cover that fails to load tries again after a minute, and any volume mounting retries every missing cover, instead of staying blank until a restart; a folder with a literal `%` in its name finds its cover file. Not yet checked with a real volume loss.
 
 ## [1.6.2] - 2026-11-05
 

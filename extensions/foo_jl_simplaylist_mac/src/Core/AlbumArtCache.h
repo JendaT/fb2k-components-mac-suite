@@ -41,7 +41,8 @@ NS_ASSUME_NONNULL_BEGIN
 // Check if image is being loaded
 - (BOOL)isLoadingKey:(NSString *)key;
 
-// Check if we already tried loading this key and found no image
+// Check if there's no image to draw for this key: a load found none and the track was
+// there, or the load said nothing either way and the next try isn't due yet.
 - (BOOL)hasNoImageForKey:(NSString *)key;
 
 // Clear all cached images

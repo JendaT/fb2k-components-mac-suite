@@ -610,3 +610,15 @@ volume cut. None of it observed in a run yet. The host's own build, so it can ch
   its guard stops any playback start.
 - **The app isn't sandboxed:** no `app-sandbox` entitlement, so the bookmark isn't what grants access.
   A POSIX path on the mount opens without it.
+
+
+## 2026-11-06: What an art load's answer means
+
+From the SDK's source. The host's own behaviour on a lost volume isn't observed yet.
+
+- **Answers.** `exception_album_art_not_found`, `_unsupported_entry`, `_unsupported_format`, empty data, a source the guard rejects and bytes nothing can decode are not-found. `exception_aborted` is an abort. Anything else is a failure, including plain `exception_io_not_found`, which `exception_album_art_not_found` derives from, so the catch order matters.
+- **A not-found needs a reachable track to count.** `filesystem::g_exists` returns false only on `exception_io_not_found`. Any other I/O error comes out of it, which is what a `mac-volume://` path with no bookmark does (`exception_io_denied`, or `exception_io_timeout` on a resolve that takes too long). Both count as unreachable.
+- **No filesystem for the scheme counts as reachable.** `g_exists` throws `exception_io_no_handler_for_path` for `tidal://` and `mixcloud://`, which only have an input and an art extractor. Treating that as unreachable would ask those services again every minute for a track with no art.
+- **`file://` paths aren't percent-encoded.** `extract_native_path` only takes the scheme off. So a literal `%` is the normal case, and `stringByRemovingPercentEncoding` returned nil for most of them, which skipped the cover files. `normalizePath` decodes only a path that reads as encoded in full. A directory named with what looks like a valid escape, such as `a%20b`, still decodes to a path that isn't there, as before, and its art comes through the manager.
+- **The mount clears everything.** A mount can't be tied to keys: see `docs/VOLUME_UUID_ISSUE.md`. A load running across the mount records nothing, so it can't put its key back. Both tables are in `ArtPathPolicy.h` and `ArtNegatives.h`, the only parts of this path a test can link.
+- **What retry costs.** A file that's gone for good, as with a dead `file://` entry, now gets asked about every 60 s while it's drawn, where it used to be remembered for the session. Nothing asks by timer: only a draw does.

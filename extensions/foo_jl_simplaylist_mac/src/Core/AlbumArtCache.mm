@@ -4,17 +4,122 @@
 //
 
 #import "AlbumArtCache.h"
+#include "ArtNegatives.h"
+#include "ArtPathPolicy.h"
 #include "OpenPathTimers.h"
 #include "ShutdownGate.h"
 
-// Maximum entries in the no-image tracking set
-static const NSUInteger kMaxNoImageKeySetSize = 50000;
+using simplaylist::art::ArtAnswer;
 
 namespace {
 
 // For the manager calls, whose catches already take the same way out as an abort.
 inline void throwIfHostShuttingDown() {
     if (simplaylist::hostIsShuttingDown()) throw foobar2000_io::exception_aborted();
+}
+
+// What the host said, and the source's own bytes if it had an image.
+struct ArtFetch {
+    ArtAnswer answer;
+    NSData *bytes;
+};
+
+ArtFetch artFetchAnswer(ArtAnswer answer) {
+    return ArtFetch{answer, nil};
+}
+
+// Seconds for ArtNegatives, which only go forward.
+inline double artClockNow() {
+    return [NSProcessInfo processInfo].systemUptime;
+}
+
+// Keys come from stringWithUTF8String:, so they always have a UTF-8 form.
+inline std::string artNegativeKey(NSString *key) {
+    const char *utf8 = key.UTF8String;
+    return utf8 ? utf8 : "";
+}
+
+// album_art_manager_v2, which handles all fb2k path schemes natively, including mac-volume://UUID
+// for external volumes, and searches both embedded art and companion files (cover.jpg etc.).
+//
+// Bleed-through guard: the manager can fall back to library-wide stubs that return art from
+// unrelated tracks. We prevent this by checking that query_paths() reports a source in the same
+// directory as the track. Embedded art (no external path) is always accepted.
+//
+// Which exception came back is the answer. Only a real no-art answer may end up as a negative: an
+// unreachable volume or a read error says nothing about the art, and plain exception_io_not_found
+// isn't one of the album art exceptions.
+ArtFetch fetchArtFromHost(const metadb_handle_ptr &handle, abort_callback &abort) {
+    @try {
+        if (!handle.is_valid() || simplaylist::hostIsShuttingDown()) return artFetchAnswer(ArtAnswer::Failed);
+        const char *rawPath = handle->get_path();
+        if (!rawPath) return artFetchAnswer(ArtAnswer::Failed);
+        try {
+            throwIfHostShuttingDown();
+            auto mgr = album_art_manager_v2::get();
+            metadb_handle_list handleList;
+            handleList.add_item(handle);
+            pfc::list_t<GUID> artIds;
+            artIds.add_item(album_art_ids::cover_front);
+
+            throwIfHostShuttingDown();
+            album_art_extractor_instance_v2::ptr instance = mgr->open(handleList, artIds, abort);
+
+            bool accepted = true;
+            try {
+                throwIfHostShuttingDown();
+                album_art_path_list::ptr paths = instance->query_paths(album_art_ids::cover_front, abort);
+                // Empty path list: embedded art, no bleed-through risk.
+                if (paths.is_valid() && paths->get_count() > 0) {
+                    accepted = false;
+                    for (t_size i = 0; i < paths->get_count(); i++) {
+                        if (simplaylist::art::isInsideDirectory(paths->get_path(i), rawPath)) {
+                            accepted = true;
+                            break;
+                        }
+                    }
+                }
+            } catch (const foobar2000_io::exception_aborted &) {
+                throw;
+            } catch (...) {
+                accepted = true;  // query_paths unavailable: be permissive
+            }
+            if (!accepted) return artFetchAnswer(ArtAnswer::NotFound);
+
+            throwIfHostShuttingDown();
+            album_art_data::ptr data = instance->query(album_art_ids::cover_front, abort);
+            if (!data.is_valid() || data->size() == 0) return artFetchAnswer(ArtAnswer::NotFound);
+            return ArtFetch{ArtAnswer::Image, [NSData dataWithBytes:data->data() length:data->size()]};
+        } catch (const foobar2000_io::exception_aborted &) {
+            return artFetchAnswer(ArtAnswer::Aborted);
+        } catch (const exception_album_art_not_found &) {
+            return artFetchAnswer(ArtAnswer::NotFound);
+        } catch (const exception_album_art_unsupported_entry &) {
+            return artFetchAnswer(ArtAnswer::NotFound);
+        } catch (const exception_album_art_unsupported_format &) {
+            return artFetchAnswer(ArtAnswer::NotFound);
+        } catch (...) {
+            return artFetchAnswer(ArtAnswer::Failed);
+        }
+    } @catch (NSException *exception) {
+        if (!simplaylist::hostIsShuttingDown()) {
+            FB2K_console_formatter() << "[SimPlaylist] Album art SDK error: " << (exception.reason.UTF8String ?: "unknown");
+        }
+        return artFetchAnswer(ArtAnswer::Failed);
+    }
+}
+
+// Whether a not-found can be believed. A throw means no, as a volume that's away may answer in any
+// number of ways. The one exception is no filesystem for the scheme at all, as with tidal:// or
+// mixcloud://: there's no volume there to come back, so the answer stands.
+bool trackIsReachable(const metadb_handle_ptr &handle, abort_callback &abort) {
+    try {
+        return foobar2000_io::filesystem::g_exists(handle->get_path(), abort);
+    } catch (const foobar2000_io::exception_io_no_handler_for_path &) {
+        return true;
+    } catch (...) {
+        return false;
+    }
 }
 
 }  // namespace
@@ -25,9 +130,6 @@ inline void throwIfHostShuttingDown() {
 @property (nonatomic, strong) NSMutableArray<NSString *> *imageKeyOrder;  // Insertion order, oldest first (FIFO eviction; hits do not refresh recency)
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *imageBytes;  // Per-key decoded size, for the byte budget
 @property (nonatomic, assign) NSUInteger imageStoreBytes;  // Running sum of imageBytes
-
-@property (nonatomic, strong) NSMutableSet<NSString *> *noImageKeys;  // Keys where we tried and found no art
-@property (nonatomic, strong) NSMutableArray<NSString *> *noImageKeyOrder;   // Insertion order for FIFO eviction
 
 @property (nonatomic, strong) NSOperationQueue *loadQueue;
 @property (nonatomic, strong) NSMutableSet<NSString *> *pendingLoads;
@@ -44,6 +146,12 @@ inline void throwIfHostShuttingDown() {
     // The abort's place in the shutdown gate. Taken with the cache, as the gate has
     // closed by the time the abort is sent, and given up once the abort has returned.
     std::shared_ptr<simplaylist::ShutdownGate::Entry> _abortPlace;
+
+    // Both under pendingLock. Tracks with no image to draw, and those waiting to try again. The
+    // generation moves on when they're cleared: a load begun before that knows what it knows from
+    // before the mount, so it doesn't get to put its key straight back.
+    simplaylist::art::ArtNegatives _negatives;
+    uint64_t _negativesGeneration;
 }
 
 static NSImage *_placeholderImage = nil;
@@ -102,9 +210,6 @@ static AlbumArtCache *g_sharedCache = nil;
         _maxImageCount = 1000;
         _maxImageBytes = 256 * 1024 * 1024;
 
-        _noImageKeys = [NSMutableSet set];
-        _noImageKeyOrder = [NSMutableArray array];
-
         _loadQueue = [[NSOperationQueue alloc] init];
         _loadQueue.maxConcurrentOperationCount = 4;
         _loadQueue.qualityOfService = NSQualityOfServiceUserInitiated;
@@ -116,9 +221,9 @@ static AlbumArtCache *g_sharedCache = nil;
         _artAbort = new abort_callback_impl();
         _abortPlace = std::make_shared<simplaylist::ShutdownGate::Entry>(simplaylist::hostShutdownGate());
 
-        // When a volume mounts, purge any noImageKeys that live under it so that
-        // cover art that was missed because the drive wasn't ready (e.g. at startup)
-        // is retried on the next draw cycle.
+        // When a volume mounts, forget what's known about missing art, so that cover
+        // art that was missed because the drive wasn't ready (e.g. at startup) is
+        // retried on the next draw cycle.
         [[[NSWorkspace sharedWorkspace] notificationCenter]
             addObserver:self
                selector:@selector(volumeDidMount:)
@@ -169,8 +274,10 @@ static AlbumArtCache *g_sharedCache = nil;
 }
 
 - (BOOL)hasNoImageForKey:(NSString *)key {
+    const std::string negativeKey = artNegativeKey(key);
+    const double now = artClockNow();
     [_pendingLock lock];
-    BOOL noImage = [_noImageKeys containsObject:key];
+    BOOL noImage = _negatives.hasNoImage(negativeKey, now);
     [_pendingLock unlock];
     return noImage;
 }
@@ -198,8 +305,8 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 // caller's back, which is why this is a plain dictionary and not an NSCache
 // (a surprise eviction would blank art that is currently on screen).
 // Must be called on main thread (imageStore/imageKeyOrder are main-thread-only).
-// Returns NO when the image was rejected: the caller must then blacklist the key,
-// or the next draw pass finds it neither cached nor known-bad and decodes it again.
+// Returns NO when the image was rejected: the caller must then record the key as having
+// none, or the next draw pass finds it neither cached nor known-bad and decodes it again.
 - (BOOL)storeImage:(NSImage *)image forKey:(NSString *)key {
     dispatch_assert_queue(dispatch_get_main_queue());
     if (_imageStore[key]) {
@@ -267,9 +374,11 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         return;
     }
 
-    // Check if we already know there's no image for this key
+    // Check if we already know there's no image for this key, or are waiting to try again
+    const std::string negativeKey = artNegativeKey(key);
+    const double now = artClockNow();
     [_pendingLock lock];
-    if ([_noImageKeys containsObject:key]) {
+    if (_negatives.hasNoImage(negativeKey, now)) {
         [_pendingLock unlock];
         if (completion) {
             completion(nil);
@@ -298,6 +407,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     if (completion) {
         _pendingCompletions[key] = [NSMutableArray arrayWithObject:[completion copy]];
     }
+    const uint64_t generation = _negativesGeneration;
 
     [_pendingLock unlock];
 
@@ -316,207 +426,27 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         if (simplaylist::hostIsShuttingDown()) return;
         const metadb_handle_ptr &handleCopy = ticket->value();
         abort_callback &artAbort = *self->_artAbort;
-        NSImage *image = nil;
 
         // First try: look for cover image files in the same directory (fast, no SDK needed)
-        @try {
-            if (handleCopy.is_valid()) {
-                const char *path = handleCopy->get_path();
-                if (path) {
-                    NSString *filePath = [NSString stringWithUTF8String:path];
-                    // Normalise to a POSIX path that NSFileManager understands.
-                    // foobar2000 uses file:// for paths on the startup volume and
-                    // mac-volume://UUID/... for external volumes. The mac-volume://
-                    // UUID is fb2k-internal and does not match any macOS volume UUID
-                    // (NSURLVolumeUUIDStringKey, diskutil, IOKit etc.), so we cannot
-                    // resolve it here. mac-volume:// paths are handled by the
-                    // album_art_manager_v2 fallback below.
-                    if ([filePath hasPrefix:@"file://"]) {
-                        filePath = [filePath substringFromIndex:7];
-                        filePath = [filePath stringByRemovingPercentEncoding];
-                    }
+        NSImage *image = [self imageFromCoverFileBesideTrack:handleCopy];
+        ArtAnswer answer = ArtAnswer::Image;
 
-                    NSString *directory = [[filePath stringByDeletingLastPathComponent] stringByResolvingSymlinksInPath];
-                    NSFileManager *fm = [NSFileManager defaultManager];
-
-                    if (directory.length > 0 && [fm fileExistsAtPath:directory]) {
-                        // Build candidate names:
-                        // - metadata-driven files (%album%.* and %artist% - %album%.* patterns)
-                        // - conventional fallbacks
-                        // Using metadata-derived names is *safer* than a hardcoded list since a file named after the
-                        // album is far less likely to be a false match in a flat directory full of unrelated files.
-                        NSMutableArray<NSString *> *coverNames = [NSMutableArray array];
-
-                        // 1. Metadata-derived candidates
-                        pfc::string8 albumStr, artistStr;
-                        try {
-                            throwIfHostShuttingDown();
-                            metadb_info_container::ptr infoContainer;
-                            if (handleCopy->get_info_ref(infoContainer) && infoContainer.is_valid()) {
-                                const file_info &fi = infoContainer->info();
-                                const char *album = fi.meta_get("ALBUM", 0);
-                                if (album) albumStr = album;
-                                const char *artist = fi.meta_get("ARTIST", 0);
-                                if (artist) artistStr = artist;
-                            }
-                        } catch (...) {}
-
-                        // stringWithUTF8String: returns nil on invalid UTF-8 in tags
-                        NSString *album = (albumStr.length() > 0)
-                            ? [NSString stringWithUTF8String:albumStr.get_ptr()] : nil;
-                        NSString *artist = (artistStr.length() > 0)
-                            ? [NSString stringWithUTF8String:artistStr.get_ptr()] : nil;
-                        if (album) {
-                            for (NSString *ext in @[@"jpg", @"png", @"jpeg"]) {
-                                // %album%.ext  e.g. "().jpg", "Revolver.jpg"
-                                NSString *name = [album stringByAppendingPathExtension:ext];
-                                if (name) [coverNames addObject:name];
-                            }
-                            if (artist) {
-                                for (NSString *ext in @[@"jpg", @"png", @"jpeg"]) {
-                                    // %artist% - %album%.ext  e.g. "Sigur Ros - ().jpg"
-                                    NSString *name = [[NSString stringWithFormat:@"%@ - %@", artist, album]
-                                                      stringByAppendingPathExtension:ext];
-                                    if (name) [coverNames addObject:name];
-                                }
-                            }
-                        }
-
-                        // 2. Conventional fallback names
-                        [coverNames addObjectsFromArray:@[
-                            @"cover.jpg",  @"cover.png",
-                            @"folder.jpg", @"folder.png",
-                            @"front.jpg",  @"front.png",
-                            @"album.jpg",  @"album.png",
-                            @"Cover.jpg",  @"Cover.png",
-                            @"Folder.jpg", @"Folder.png"
-                        ]];
-
-                        for (NSString *name in coverNames) {
-                            // Not a host call, but each check can be slow on a
-                            // network mount, and on_quit is waiting for this.
-                            if (simplaylist::hostIsShuttingDown()) break;
-                            // Tag-derived names must stay inside the track's directory:
-                            // a "/" or ".." in ALBUM/ARTIST could never match a real
-                            // in-directory file anyway, only escape it.
-                            if ([name containsString:@"/"] || [name containsString:@".."]) continue;
-                            NSString *coverPath = [directory stringByAppendingPathComponent:name];
-                            if ([fm fileExistsAtPath:coverPath]) {
-                                image = [[NSImage alloc] initWithContentsOfFile:coverPath];
-                                if (image) {
-                                    // resizeImage: returns nil for an image it
-                                    // cannot render; keep trying the remaining
-                                    // candidate names rather than giving up on
-                                    // the directory because of one bad file.
-                                    image = [self resizeImage:image toMaxSize:512];
-                                    if (image) break;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } @catch (NSException *exception) {
-            if (!simplaylist::hostIsShuttingDown()) {
-                FB2K_console_formatter() << "[SimPlaylist] Album art file load error: " << (exception.reason.UTF8String ?: "unknown");
-            }
-        }
-
-        // Second try: use album_art_manager_v2 which handles all fb2k path schemes
-        // natively — including mac-volume://UUID for external volumes — and searches
-        // both embedded art and companion files (cover.jpg etc.).
-        //
-        // Bleed-through guard: album_art_manager_v2 can fall back to library-wide
-        // stubs that return art from unrelated tracks. We prevent this by checking
-        // that query_paths() reports a source in the same directory as the track.
-        // Embedded art (no external path) is always accepted.
+        // Second try: album_art_manager_v2
         if (!image) {
             SPL_BEGIN(art_mgr);
-            @try {
-                if (handleCopy.is_valid() && !simplaylist::hostIsShuttingDown()) {
-                    const char *rawPath = handleCopy->get_path();
-                    if (rawPath) {
-                        try {
-                            throwIfHostShuttingDown();
-                            auto mgr = album_art_manager_v2::get();
-                            metadb_handle_list handleList;
-                            handleList.add_item(handleCopy);
-                            pfc::list_t<GUID> artIds;
-                            artIds.add_item(album_art_ids::cover_front);
-
-                            throwIfHostShuttingDown();
-                            album_art_extractor_instance_v2::ptr instance =
-                                mgr->open(handleList, artIds, artAbort);
-
-                            // Bleed-through guard: if the manager found art via an
-                            // external file, confirm it lives in the track's directory.
-                            //
-                            // Strip "file://" before comparing: fb2k get_path() returns
-                            // "file:///Users/..." for local tracks but query_paths() may
-                            // return bare POSIX paths ("/Users/..."). mac-volume:// paths
-                            // are consistent between get_path() and query_paths() so they
-                            // need no adjustment.
-                            bool accepted = true;
-                            try {
-                                throwIfHostShuttingDown();
-                                album_art_path_list::ptr paths =
-                                    instance->query_paths(album_art_ids::cover_front,
-                                                          artAbort);
-                                if (paths.is_valid() && paths->get_count() > 0) {
-                                    // Normalise track path: strip file:// scheme prefix.
-                                    const char *trackPath = rawPath;
-                                    if (strncmp(trackPath, "file://", 7) == 0) trackPath += 7;
-
-                                    const char *lastSlash = strrchr(trackPath, '/');
-                                    if (lastSlash) {
-                                        size_t dirLen = (size_t)(lastSlash - trackPath) + 1;
-                                        accepted = false;
-                                        for (t_size i = 0; i < paths->get_count(); i++) {
-                                            const char *artPath = paths->get_path(i);
-                                            if (strncmp(artPath, "file://", 7) == 0) artPath += 7;
-                                            if (strncmp(artPath, trackPath, dirLen) == 0) {
-                                                accepted = true;
-                                                break;
-                                            }
-                                        }
-                                    }
-                                }
-                                // Empty path list → embedded art → no bleed-through risk
-                            } catch (...) {
-                                accepted = true; // query_paths unavailable → be permissive
-                            }
-
-                            if (accepted) {
-                                try {
-                                    throwIfHostShuttingDown();
-                                    album_art_data::ptr data =
-                                        instance->query(album_art_ids::cover_front, artAbort);
-                                    if (data.is_valid() && data->size() > 0) {
-                                        NSData *imageData = [NSData dataWithBytes:data->data()
-                                                                           length:data->size()];
-                                        if (imageData) {
-                                            image = [[NSImage alloc] initWithData:imageData];
-                                            if (image) {
-                                                image = [self resizeImage:image toMaxSize:512];
-                                            }
-                                        }
-                                    }
-                                } catch (...) {
-                                    // No art or unsupported format — not an error
-                                }
-                            }
-                        } catch (...) {
-                            // Manager unavailable
-                        }
-                    }
-                }
-            } @catch (NSException *exception) {
-                if (!simplaylist::hostIsShuttingDown()) {
-                    FB2K_console_formatter() << "[SimPlaylist] Album art SDK error: " << (exception.reason.UTF8String ?: "unknown");
-                }
+            const ArtFetch fetch = fetchArtFromHost(handleCopy, artAbort);
+            answer = fetch.answer;
+            if (fetch.bytes) {
+                image = [self renderArtData:fetch.bytes];
+                // An image nothing can decode is the same as none.
+                if (!image) answer = ArtAnswer::NotFound;
             }
             SPL_END(art_mgr, image ? 1 : 0);
         }
+
+        if (simplaylist::hostIsShuttingDown()) return;
+
+        const bool reachable = answer != ArtAnswer::NotFound || trackIsReachable(handleCopy, artAbort);
 
         if (simplaylist::hostIsShuttingDown()) return;
 
@@ -530,28 +460,19 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
             if (simplaylist::hostIsShuttingDown()) return;
 
             SPL_MARK(art_done, image ? 1 : 0);
+            const double doneAt = artClockNow();
             [strongSelf->_pendingLock lock];
             [strongSelf->_pendingLoads removeObject:keyCopy];
             NSArray *completions = [strongSelf->_pendingCompletions[keyCopy] copy];
             [strongSelf->_pendingCompletions removeObjectForKey:keyCopy];
 
-            // A rejected image (too large for the byte budget) must be blacklisted
-            // like a missing one, or every redraw re-decodes it.
             BOOL stored = image && [strongSelf storeImage:image forKey:keyCopy];
-            if (!stored) {
-                // Mark this key as having no image to prevent repeated load attempts
-                if (![strongSelf->_noImageKeys containsObject:keyCopy]) {
-                    if (strongSelf->_noImageKeys.count >= kMaxNoImageKeySetSize) {
-                        NSUInteger evictCount = kMaxNoImageKeySetSize / 10;
-                        NSArray *toEvict = [strongSelf->_noImageKeyOrder subarrayWithRange:NSMakeRange(0, evictCount)];
-                        for (NSString *key in toEvict) {
-                            [strongSelf->_noImageKeys removeObject:key];
-                        }
-                        [strongSelf->_noImageKeyOrder removeObjectsInRange:NSMakeRange(0, evictCount)];
-                    }
-                    [strongSelf->_noImageKeys addObject:keyCopy];
-                    [strongSelf->_noImageKeyOrder addObject:keyCopy];
-                }
+            if (generation == strongSelf->_negativesGeneration) {
+                // A rejected image (too large for the byte budget) must be remembered
+                // like a missing one, or every redraw re-decodes it.
+                const bool rejected = image && !stored;
+                strongSelf->_negatives.record(artNegativeKey(keyCopy), rejected ? ArtAnswer::NotFound : answer,
+                                              rejected || reachable, doneAt);
             }
             [strongSelf->_pendingLock unlock];
 
@@ -562,6 +483,70 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         } // @autoreleasepool
     }];
     } // @autoreleasepool
+}
+
+// The first cover file beside the track that renders, or nil. Only for paths macOS can open itself:
+// a mac-volume:// path has no POSIX form here.
+- (nullable NSImage *)imageFromCoverFileBesideTrack:(const metadb_handle_ptr &)handle {
+    NSImage *image = nil;
+    @try {
+        if (!handle.is_valid()) return nil;
+        const char *path = handle->get_path();
+        if (!path) return nil;
+
+        const std::string posixPath = simplaylist::art::normalizePath(path);
+        NSString *filePath = posixPath.empty() ? nil : [NSString stringWithUTF8String:posixPath.c_str()];
+        NSString *directory = [[filePath stringByDeletingLastPathComponent] stringByResolvingSymlinksInPath];
+        NSFileManager *fm = [NSFileManager defaultManager];
+        if (directory.length == 0 || ![fm fileExistsAtPath:directory]) return nil;
+
+        pfc::string8 albumStr, artistStr;
+        try {
+            throwIfHostShuttingDown();
+            metadb_info_container::ptr infoContainer;
+            if (handle->get_info_ref(infoContainer) && infoContainer.is_valid()) {
+                const file_info &fi = infoContainer->info();
+                const char *album = fi.meta_get("ALBUM", 0);
+                if (album) albumStr = album;
+                const char *artist = fi.meta_get("ARTIST", 0);
+                if (artist) artistStr = artist;
+            }
+        } catch (...) {}
+
+        for (const std::string &candidate : simplaylist::art::candidateNames(albumStr.get_ptr(), artistStr.get_ptr())) {
+            // Not a host call, but each check can be slow on a
+            // network mount, and on_quit is waiting for this.
+            if (simplaylist::hostIsShuttingDown()) break;
+            // nil on invalid UTF-8 in a tag
+            NSString *name = [NSString stringWithUTF8String:candidate.c_str()];
+            if (!name) continue;
+            NSString *coverPath = [directory stringByAppendingPathComponent:name];
+            if (![fm fileExistsAtPath:coverPath]) continue;
+            NSData *bytes = [NSData dataWithContentsOfFile:coverPath];
+            // A file that can't be read or rendered: keep trying the remaining
+            // candidate names rather than giving up on the directory because of it.
+            image = bytes ? [self renderArtData:bytes] : nil;
+            if (image) break;
+        }
+    } @catch (NSException *exception) {
+        if (!simplaylist::hostIsShuttingDown()) {
+            FB2K_console_formatter() << "[SimPlaylist] Album art file load error: " << (exception.reason.UTF8String ?: "unknown");
+        }
+    }
+    return image;
+}
+
+// The bytes of an image file, decoded and at most 512 px, or nil if they can't be rendered.
+- (nullable NSImage *)renderArtData:(NSData *)bytes {
+    @try {
+        NSImage *source = [[NSImage alloc] initWithData:bytes];
+        return source ? [self resizeImage:source toMaxSize:512] : nil;
+    } @catch (NSException *exception) {
+        if (!simplaylist::hostIsShuttingDown()) {
+            FB2K_console_formatter() << "[SimPlaylist] Album art decode error: " << (exception.reason.UTF8String ?: "unknown");
+        }
+        return nil;
+    }
 }
 
 // Pixel dimensions of the largest representation, or NSZeroSize if none of the
@@ -642,55 +627,21 @@ static NSSize LargestPixelSize(NSImage *image) {
 }
 
 // Called on the main thread by NSWorkspace when a volume finishes mounting.
-// Purges noImageKeys whose path starts with the mount path so that cover art
-// that failed to load at startup (drive not yet ready) is retried on the next
-// draw cycle instead of staying permanently blacklisted for the session.
+// Forgets every key with no image, whatever volume it's on, so that cover art that
+// failed to load at startup (drive not yet ready) is retried on the next draw cycle
+// instead of staying missing for the session. There's no telling which keys a mount
+// concerns: foobar2000's mac-volume:// UUIDs match nothing macOS reports (see
+// docs/VOLUME_UUID_ISSUE.md). Only what's drawn gets asked again.
 - (void)volumeDidMount:(NSNotification *)notification {
-    NSURL *mountURL = notification.userInfo[NSWorkspaceVolumeURLKey];
-    if (!mountURL) return;
-
-    NSString *mountPath = mountURL.path;
-    if (!mountPath.length) return;
-
-    // POSIX prefix for keys stored as "/Volumes/SSD_EVO2/..." or "file:///Volumes/SSD_EVO2/..."
-    NSString *posixPrefix = [mountPath hasSuffix:@"/"] ? mountPath : [mountPath stringByAppendingString:@"/"];
-
-    // foobar2000 macOS also uses "mac-volume://UUID/..." paths for external volumes.
-    // Fetch the UUID of the newly-mounted volume so we can match those keys too.
-    NSString *volumeUUID = nil;
-    [mountURL getResourceValue:&volumeUUID forKey:NSURLVolumeUUIDStringKey error:nil];
-    NSString *macVolumePrefix = volumeUUID
-        ? [NSString stringWithFormat:@"mac-volume://%@/", volumeUUID]
-        : nil;
-
     [_pendingLock lock];
-
-    NSMutableSet<NSString *> *staleKeys = [NSMutableSet set];
-    for (NSString *key in _noImageKeys) {
-        if ([key containsString:posixPrefix] ||
-                (macVolumePrefix && [key hasPrefix:macVolumePrefix])) {
-            [staleKeys addObject:key];
-        }
-    }
-
-    if (staleKeys.count > 0) {
-        [_noImageKeys minusSet:staleKeys];
-        // One filtered pass instead of removeObjectsInArray:, which is O(n*m)
-        // under the lock on the main thread.
-        NSMutableArray<NSString *> *keptOrder =
-            [NSMutableArray arrayWithCapacity:_noImageKeyOrder.count];
-        for (NSString *key in _noImageKeyOrder) {
-            if (![staleKeys containsObject:key]) {
-                [keptOrder addObject:key];
-            }
-        }
-        [_noImageKeyOrder setArray:keptOrder];
-        FB2K_console_formatter() << "[SimPlaylist] Volume mounted at "
-            << mountPath.UTF8String << " — cleared " << (int)staleKeys.count
-            << " stale noImageKey(s); cover art will be retried.";
-    }
-
+    const size_t cleared = _negatives.clear();
+    _negativesGeneration++;
     [_pendingLock unlock];
+
+    if (cleared > 0) {
+        FB2K_console_formatter() << "[SimPlaylist] A volume mounted: cleared " << (int)cleared
+            << " missing art key(s); cover art will be retried.";
+    }
 }
 
 - (void)clearCache {
@@ -701,11 +652,14 @@ static NSSize LargestPixelSize(NSImage *image) {
     _imageStoreBytes = 0;
 
     [_pendingLock lock];
-    [_loadQueue cancelAllOperations];
+    // As in stopLoadsForHostShutdown: the list this autoreleases holds the tickets.
+    @autoreleasepool {
+        [_loadQueue cancelAllOperations];
+    }
     [_pendingLoads removeAllObjects];
     [_pendingCompletions removeAllObjects];
-    [_noImageKeys removeAllObjects];
-    [_noImageKeyOrder removeAllObjects];
+    _negatives.clear();
+    _negativesGeneration++;
     [_pendingLock unlock];
 }
 

@@ -1,0 +1,195 @@
+//
+//  ArtPathPolicyTests.cpp
+//  foo_simplaylist_mac
+//
+//  The path rules of album art lookup, as tables. They stood inline in an operation block that no
+//  test could link, and art resolution kept regressing there.
+//
+
+#include "TestHarness.h"
+#include "../src/Core/ArtPathPolicy.h"
+
+using namespace simplaylist::art;
+
+namespace {
+
+struct PathRow {
+    const char *path;
+    const char *expected;
+    const char *what;
+};
+
+const PathRow kNormalizeRows[] = {
+    {"file:///Users/a/Music/x.mp3", "/Users/a/Music/x.mp3", "file:// comes off"},
+    {"/Volumes/Disk/a/x.flac", "/Volumes/Disk/a/x.flac", "a bare path stays"},
+    {"/a%20b/x.mp3", "/a%20b/x.mp3", "a bare path isn't a URL, so nothing in it is an escape"},
+    {"file://~/Music/x.mp3", "~/Music/x.mp3", "the host's compact home stays for the caller to expand"},
+    {"file:///a/b://c/x.mp3", "/a/b://c/x.mp3", "only the front of a file:// path is the scheme"},
+    {"", "", "nothing"},
+
+    {"mac-volume://4FA6D2C1/music/x.flac", "", "mac-volume has no POSIX path here"},
+    {"mac-volume://4FA6D2C1/music%20x/x.flac", "", "mac-volume, with an escape"},
+    {"http://host/x.mp3", "", "http"},
+    {"unpack://zip|5|file:///a/b.zip|x.flac", "", "inside an archive"},
+    {"tidal://track/1", "", "another component's scheme"},
+    {"/a/b://c/x.mp3", "", "any :// in a bare path is a scheme, as the SDK has it"},
+
+    // Encoded, decoded once.
+    {"file:///a%20b/x.mp3", "/a b/x.mp3", "an escape"},
+    {"file:///a/caf%C3%A9/x.mp3", "/a/caf\xC3\xA9/x.mp3", "a two-byte character"},
+    {"file:///a/%F0%9F%8E%B5/x.mp3", "/a/\xF0\x9F\x8E\xB5/x.mp3", "a four-byte character"},
+    {"file:///a/100%25/x.mp3", "/a/100%/x.mp3", "an encoded percent"},
+    {"file:///a/100%2525/x.mp3", "/a/100%25/x.mp3", "only once"},
+    {"file:///a%2fb/x.mp3", "/a/b/x.mp3", "lower-case hex"},
+
+    // The defect: a literal % made the decode return nil, and the cover files were never looked at.
+    {"file:///a/100% Hits/x.mp3", "/a/100% Hits/x.mp3", "a % and a space"},
+    {"file:///a/50%/x.mp3", "/a/50%/x.mp3", "a % and a slash"},
+    {"file:///a/x50%", "/a/x50%", "a % at the end"},
+    {"file:///a/x5%e", "/a/x5%e", "half an escape at the end"},
+    {"file:///a/%zz/x.mp3", "/a/%zz/x.mp3", "not hex"},
+    {"file:///a%20b/100% Hits/x.mp3", "/a%20b/100% Hits/x.mp3", "one literal % means none of it was encoded"},
+    {"file:///a/100%Best/x.mp3", "/a/100%Best/x.mp3", "hex, but it decodes to a lone continuation byte"},
+    {"file:///a/%FF/x.mp3", "/a/%FF/x.mp3", "a byte UTF-8 never uses"},
+    {"file:///a/%C3/x.mp3", "/a/%C3/x.mp3", "a character cut short"},
+    {"file:///a/%C0%AF/x.mp3", "/a/%C0%AF/x.mp3", "an overlong form"},
+    {"file:///a/%ED%A0%80/x.mp3", "/a/%ED%A0%80/x.mp3", "a surrogate"},
+    {"file:///a/%F4%90%80%80/x.mp3", "/a/%F4%90%80%80/x.mp3", "past U+10FFFF"},
+    {"file:///a/%00/x.mp3", "/a/%00/x.mp3", "a NUL would cut the path short"},
+
+    // Bytes stay as they are: names on SMB are NFD, and nothing here may normalize them.
+    {"file:///a/cafe\xCC\x81/x.mp3", "/a/cafe\xCC\x81/x.mp3", "NFD"},
+    {"file:///a/caf\xC3\xA9/x.mp3", "/a/caf\xC3\xA9/x.mp3", "NFC"},
+    {"file:///a/\xFF/x.mp3", "/a/\xFF/x.mp3", "bad bytes with no % aren't this function's to judge"},
+};
+
+struct InsideRow {
+    const char *art;
+    const char *track;
+    bool expected;
+    const char *what;
+};
+
+const InsideRow kInsideRows[] = {
+    {"/m/Album/cover.jpg", "file:///m/Album/x.mp3", true, "bare art, file:// track"},
+    {"file:///m/Album/cover.jpg", "file:///m/Album/x.mp3", true, "both file://"},
+    {"file:///m/Album/cover.jpg", "/m/Album/x.mp3", true, "file:// art, bare track"},
+    {"/m/Album/cover.jpg", "/m/Album/x.mp3", true, "both bare"},
+    {"mac-volume://U/m/Album/cover.jpg", "mac-volume://U/m/Album/x.flac", true, "both mac-volume"},
+
+    // Pinned: the prefix test also accepts subdirectories, and art may rely on that.
+    {"/m/Album/scans/cover.jpg", "file:///m/Album/x.mp3", true, "a subdirectory"},
+    {"/m/Album/CD1/scans/cover.jpg", "file:///m/Album/x.mp3", true, "two levels down"},
+    {"mac-volume://U/m/Album/scans/cover.jpg", "mac-volume://U/m/Album/x.flac", true, "a subdirectory, mac-volume"},
+    // Pinned too: nobody ever resolved "..".
+    {"/m/Album/../Other/cover.jpg", "file:///m/Album/x.mp3", true, "the guard doesn't resolve .."},
+
+    {"/m/Other/cover.jpg", "file:///m/Album/x.mp3", false, "a library-wide stub"},
+    {"/m/cover.jpg", "file:///m/Album/x.mp3", false, "the parent directory"},
+    {"/m/Album 2/cover.jpg", "file:///m/Album/x.mp3", false, "a name that only starts the same"},
+    {"/m/Album", "file:///m/Album/x.mp3", false, "the directory's own name"},
+    {"/m/album/cover.jpg", "file:///m/Album/x.mp3", false, "case counts"},
+    {"", "file:///m/Album/x.mp3", false, "no path"},
+    {"mac-volume://V/m/Album/cover.jpg", "mac-volume://U/m/Album/x.flac", false, "another volume"},
+    {"/m/Album/cover.jpg", "mac-volume://U/m/Album/x.flac", false, "a bare path against mac-volume"},
+    {"mac-volume://U/m/Album/cover.jpg", "file:///m/Album/x.mp3", false, "mac-volume against a file"},
+
+    {"/anything/cover.jpg", "x.mp3", true, "a track path with no directory has nothing to compare"},
+    {"/anything/cover.jpg", "file://x.mp3", true, "the same with file://"},
+    {"/anything/cover.jpg", "/x.mp3", true, "a track at the root"},
+
+    // Consistent %: the decode and the guard read a path the same way.
+    {"/m/100% Hits/cover.jpg", "file:///m/100% Hits/x.mp3", true, "a literal % on both sides"},
+    {"/m/a%20b/cover.jpg", "file:///m/a%20b/x.mp3", true, "an escape on both sides"},
+    {"/m/a b/cover.jpg", "file:///m/a%20b/x.mp3", true, "encoded track, plain art"},
+    {"/m/a%20b/cover.jpg", "file:///m/a b/x.mp3", true, "plain track, encoded art"},
+    {"/m/a%20b/cover.jpg", "/m/a b/x.mp3", true, "bare track, bare art, one encoded"},
+    {"/m/a%20b/100% cover.jpg", "file:///m/a%20b/x.mp3", true, "a literal % only in the art's name"},
+    {"/m/a%20c/cover.jpg", "file:///m/a%20b/x.mp3", false, "two different directories, encoded"},
+    {"/m/a c/cover.jpg", "file:///m/a%20b/x.mp3", false, "two different directories, one encoded"},
+    {"mac-volume://U/m/a%20b/cover.jpg", "mac-volume://U/m/a%20b/x.flac", true, "mac-volume, as it is"},
+    {"mac-volume://U/m/a b/cover.jpg", "mac-volume://U/m/a%20b/x.flac", false, "mac-volume doesn't decode"},
+};
+
+const std::vector<std::string> kConventionalNames = {
+    "cover.jpg",  "cover.png",  "folder.jpg", "folder.png", "front.jpg", "front.png",
+    "album.jpg",  "album.png",  "Cover.jpg",  "Cover.png",  "Folder.jpg", "Folder.png",
+};
+
+std::vector<std::string> withConventional(std::vector<std::string> names) {
+    names.insert(names.end(), kConventionalNames.begin(), kConventionalNames.end());
+    return names;
+}
+
+struct CandidateRow {
+    const char *album;
+    const char *artist;
+    std::vector<std::string> expected;
+    const char *what;
+};
+
+const std::vector<CandidateRow> kCandidateRows = {
+    {"", "", withConventional({}), "no tags"},
+    {"", "Sigur Ros", withConventional({}), "an artist alone names nothing"},
+    {"Revolver", "", withConventional({"Revolver.jpg", "Revolver.png", "Revolver.jpeg"}), "an album"},
+    {"()", "Sigur Ros",
+     withConventional({"().jpg", "().png", "().jpeg", "Sigur Ros - ().jpg", "Sigur Ros - ().png", "Sigur Ros - ().jpeg"}),
+     "an album and an artist, in that order"},
+    {"AC/DC", "", withConventional({}), "a slash in the album"},
+    {"AC/DC", "Someone", withConventional({}), "a slash in the album takes both forms"},
+    {"Back", "AC/DC", withConventional({"Back.jpg", "Back.png", "Back.jpeg"}), "a slash in the artist takes one"},
+    {"..", "", withConventional({}), "just dots"},
+    {"Wait...", "", withConventional({}), "dots in a name, as ever"},
+    {"Wait", "A..B", withConventional({"Wait.jpg", "Wait.png", "Wait.jpeg"}), "dots in the artist"},
+    {"Foo.", "", withConventional({}), "a dot that the extension's dot makes two"},
+    {"/", "", withConventional({}), "nothing left without the slash"},
+    {"/", "Someone", withConventional({"Someone - .jpg", "Someone - .png", "Someone - .jpeg"}),
+     "and the artist form's trailing slash comes off"},
+    {"Foo/", "", withConventional({"Foo.jpg", "Foo.png", "Foo.jpeg"}), "a trailing slash came off in the old code too"},
+    {"Foo/", "Bar",
+     withConventional({"Foo.jpg", "Foo.png", "Foo.jpeg", "Bar - Foo.jpg", "Bar - Foo.png", "Bar - Foo.jpeg"}),
+     "and off the whole of the artist form"},
+    {"Foo", "Bar/", withConventional({"Foo.jpg", "Foo.png", "Foo.jpeg"}), "a slash inside the artist form stays one"},
+    {"Cafe\xCC\x81", "", withConventional({"Cafe\xCC\x81.jpg", "Cafe\xCC\x81.png", "Cafe\xCC\x81.jpeg"}), "bytes stay"},
+    {"A.B", "", withConventional({"A.B.jpg", "A.B.png", "A.B.jpeg"}), "a dot alone is fine"},
+};
+
+}  // namespace
+
+int main() {
+    {
+        g_context = "normalizePath";
+        for (const PathRow &row : kNormalizeRows) {
+            CHECK(normalizePath(row.path) == row.expected, row.what);
+        }
+    }
+
+    {
+        g_context = "isInsideDirectory";
+        for (const InsideRow &row : kInsideRows) {
+            CHECK(isInsideDirectory(row.art, row.track) == row.expected, row.what);
+        }
+    }
+
+    {
+        g_context = "candidateNames";
+        for (const CandidateRow &row : kCandidateRows) {
+            CHECK(candidateNames(row.album, row.artist) == row.expected, row.what);
+        }
+    }
+
+    {
+        g_context = "candidateNames, no name leaves the directory";
+        const std::string pieces[] = {"", "/", "..", ".", "a", "../..", "a/b", "/a", "a/", "~", " "};
+        for (const std::string &album : pieces) {
+            for (const std::string &artist : pieces) {
+                for (const std::string &name : candidateNames(album, artist)) {
+                    CHECK(name.find('/') == std::string::npos, "no slash");
+                    CHECK(name.find("..") == std::string::npos, "no double dot");
+                }
+            }
+        }
+    }
+
+    TEST_MAIN_END();
+}
