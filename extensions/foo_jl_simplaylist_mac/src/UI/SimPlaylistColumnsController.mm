@@ -36,6 +36,9 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     // What the last load said: a failed read mustn't let the fallback overwrite the real
     // layout. The next load that reads it says otherwise.
     BOOL _layoutPersistable;
+    // A header drag or a Ctrl+scroll has moved the group column and hasn't ended: the view
+    // holds a width that isn't stored yet.
+    BOOL _groupColumnGestureActive;
 }
 // The stored layout, with any hidden columns in their places. It and columns share their
 // objects, so a width set through one is in the other.
@@ -60,8 +63,7 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
 
 - (void)attachHeaderBar:(SimPlaylistHeaderBar *)bar
                    view:(SimPlaylistView *)view
-             scrollView:(NSScrollView *)scrollView
-       groupColumnWidth:(CGFloat)groupColumnWidth {
+             scrollView:(NSScrollView *)scrollView {
     _headerBar = bar;
     _playlistView = view;
     _scrollView = scrollView;
@@ -69,6 +71,7 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     bar.columns = _columns;
     view.columns = _columns;
     // First values: the panel fits its columns at the end of -loadView.
+    const CGFloat groupColumnWidth = simplaylist::loadGroupColumnWidth();
     bar.groupColumnWidth = groupColumnWidth;
     view.groupColumnWidth = groupColumnWidth;
 
@@ -97,7 +100,7 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     simplaylist::runGuarded("Column change", ^{
         if (notification.object == self) return;
 
-        [self applyGroupColumnWidth:simplaylist::loadGroupColumnWidth()];
+        [self applyStoredGroupColumnWidth];
         [self reloadColumnsFromConfig];
     });
 }
@@ -262,6 +265,7 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
 
 #pragma mark - Group column
 
+// The one writer of the group column width on this panel's view and header.
 - (void)applyGroupColumnWidth:(CGFloat)width {
     if (width == _playlistView.groupColumnWidth) return;
 
@@ -273,23 +277,35 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     [_headerBar setNeedsDisplay:YES];
 }
 
+- (void)applyStoredGroupColumnWidth {
+    if (_groupColumnGestureActive) return;
+    [self applyGroupColumnWidth:simplaylist::loadGroupColumnWidth()];
+}
+
+// Each tick of a gesture. A Ctrl+scroll's delayed end may still be waiting when a header drag
+// starts, and that drag has an end of its own.
+- (void)groupColumnGestureMovedTo:(CGFloat)width {
+    _groupColumnGestureActive = YES;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self
+                                             selector:@selector(finishGroupColumnGesture)
+                                               object:nil];
+    [self applyGroupColumnWidth:width];
+}
+
 // Once per gesture: both the save and what the other panels do with the post are too
 // much per mouse move or scroll tick.
 - (void)finishGroupColumnGesture {
     [NSObject cancelPreviousPerformRequestsWithTarget:self
                                              selector:@selector(finishGroupColumnGesture)
                                                object:nil];
+    _groupColumnGestureActive = NO;
     simplaylist_config::setConfigInt(simplaylist_config::kGroupColumnWidth,
                                      (int64_t)_playlistView.groupColumnWidth);
     [self notifyPanels];
 }
 
 - (void)viewDidChangeGroupColumnWidth:(CGFloat)newWidth {
-    [self applyGroupColumnWidth:newWidth];
-
-    [NSObject cancelPreviousPerformRequestsWithTarget:self
-                                             selector:@selector(finishGroupColumnGesture)
-                                               object:nil];
+    [self groupColumnGestureMovedTo:newWidth];
     [self performSelector:@selector(finishGroupColumnGesture)
                withObject:nil
                afterDelay:kGroupColumnScrollEndDelay];
@@ -352,7 +368,7 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
 }
 
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didResizeGroupColumnToWidth:(CGFloat)newWidth {
-    [self applyGroupColumnWidth:newWidth];
+    [self groupColumnGestureMovedTo:newWidth];
 }
 
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didFinishResizingGroupColumn:(CGFloat)finalWidth {

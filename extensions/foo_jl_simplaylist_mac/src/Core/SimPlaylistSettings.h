@@ -4,7 +4,8 @@
 //
 //  One value holding the panel settings, and what a change to each of them costs.
 //  Integration/SimPlaylistSettingsLoader.mm fills it from config. No SDK here, so the
-//  diff is tested standalone. Columns aren't in it: SimPlaylistColumnsController owns those.
+//  diff is tested standalone. Columns and the group column width aren't in it:
+//  SimPlaylistColumnsController owns those, and it knows when a gesture is under way.
 //
 
 #pragma once
@@ -57,7 +58,6 @@ struct SimPlaylistSettings {
     long inlineSpacingRows = simplaylist_config::kDefaultInlineAlbumSpacing;
 
     // kAppearance
-    double groupColumnWidth = simplaylist_config::kDefaultGroupColumnWidth;
     long queueStyle = simplaylist_config::kDefaultQueueDisplayStyle;
     long displaySize = simplaylist_config::kDefaultDisplaySize;
     long groupHeaderSpacing = simplaylist_config::kDefaultGroupHeaderSpacing;

@@ -197,7 +197,7 @@ static NSString *formatGroupDuration(double seconds) {
     // Plain defaults: the controller applies the real settings before the view is shown.
     const simplaylist::SimPlaylistSettings defaults;
     [self takeSettings:defaults];
-    _groupColumnWidth = defaults.groupColumnWidth;
+    _groupColumnWidth = simplaylist_config::kDefaultGroupColumnWidth;
 
     // PERFORMANCE: Enable layer-backed async drawing
     self.wantsLayer = YES;

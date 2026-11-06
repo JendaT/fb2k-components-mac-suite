@@ -30,7 +30,7 @@ DisplayPolicy displayPolicy(const SimPlaylistSettings &settings) {
 unsigned diffSettings(const SimPlaylistSettings &a, const SimPlaylistSettings &b) {
     // Fails on a new field, whose diff line would otherwise be easy to forget: give it a
     // class here and a row in Tests/SimPlaylistSettingsTests.mm, then update the number.
-    static_assert(sizeof(SimPlaylistSettings) == 144, "A settings field changed: see the comment above");
+    static_assert(sizeof(SimPlaylistSettings) == 136, "A settings field changed: see the comment above");
 
     unsigned classes = 0;
     if (a.headerPattern != b.headerPattern ||
@@ -56,8 +56,7 @@ unsigned diffSettings(const SimPlaylistSettings &a, const SimPlaylistSettings &b
         a.displaySize != b.displaySize ||
         a.groupHeaderSpacing != b.groupHeaderSpacing ||
         a.headerBarSize != b.headerBarSize ||
-        a.accentMode != b.accentMode ||
-        a.groupColumnWidth != b.groupColumnWidth) {
+        a.accentMode != b.accentMode) {
         classes |= kAppearance;
     }
     return classes;

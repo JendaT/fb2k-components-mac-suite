@@ -212,8 +212,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     _playlistView.delegate = self;
     [_columnsController attachHeaderBar:_headerBar
                                    view:_playlistView
-                             scrollView:_scrollView
-                       groupColumnWidth:_settings.groupColumnWidth];
+                             scrollView:_scrollView];
     _playlistView.wantsLayer = YES;  // Layer backing for smooth drawing
     // Row height, header style and spacing come from the settings here, the same
     // as after a settings change. commonInit has only plain defaults, so without
@@ -334,6 +333,10 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 // the raw layout, or detection. No difference, no work.
 - (void)handleSettingsChanged:(NSNotification *)notification {
     simplaylist::runGuarded("Settings change", ^{
+        // Not one of the settings: the art size can pull it wider, and a gesture here may be
+        // ahead of what's stored.
+        [_columnsController applyStoredGroupColumnWidth];
+
         const simplaylist::SimPlaylistSettings next = simplaylist::loadSettings();
         const unsigned classes = simplaylist::diffSettings(_settings, next);
         if (classes != 0) [self applySettings:next classes:classes];
@@ -391,14 +394,6 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     [self updateGlassEffectView:_settings.glass];
     _headerBar.glassBackground = _settings.glass;
     fb2k_ui::configureScrollViewForGlass(_scrollView, _settings.glass);
-
-    // Only if the stored width has moved. This panel's own Ctrl+scroll or header drag isn't
-    // stored until the gesture ends, and reapplying the old value would undo it. After a
-    // gesture, or another panel's, this is behind the view by one change: the difference
-    // reaches here once, and the width is already in place.
-    if (previous.groupColumnWidth != _settings.groupColumnWidth) {
-        [_columnsController applyGroupColumnWidth:_settings.groupColumnWidth];
-    }
 
     // A walk over every track, so only when it's the setting that changed.
     if (previous.showGroupDuration != _settings.showGroupDuration) {

@@ -47,7 +47,6 @@ SimPlaylistSettings loadSettings() {
     s.inlineSpacingRows = getConfigInt(kInlineAlbumSpacing, kDefaultInlineAlbumSpacing);
     s.hideSingleSubgroup = getConfigBool(kHideSingleSubgroup, kDefaultHideSingleSubgroup);
 
-    s.groupColumnWidth = loadGroupColumnWidth();
     s.queueStyle = getConfigInt(kQueueDisplayStyle, kDefaultQueueDisplayStyle);
     s.headerBarSize = getConfigInt(kColumnHeaderSize, kDefaultColumnHeaderSize);
     s.accentMode = getConfigInt(kHeaderAccentColor, kDefaultHeaderAccentColor);

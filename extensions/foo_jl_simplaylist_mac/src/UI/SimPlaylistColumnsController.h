@@ -36,8 +36,7 @@ NS_ASSUME_NONNULL_BEGIN
 // and starts listening for changes from other panels and the custom-column editor.
 - (void)attachHeaderBar:(SimPlaylistHeaderBar *)bar
                    view:(SimPlaylistView *)view
-             scrollView:(NSScrollView *)scrollView
-       groupColumnWidth:(CGFloat)groupColumnWidth;
+             scrollView:(NSScrollView *)scrollView;
 
 // What the panel shows. The stored layout may also hold hidden columns.
 @property (nonatomic, readonly) NSArray<ColumnDefinition *> *columns;
@@ -61,8 +60,9 @@ NS_ASSUME_NONNULL_BEGIN
 // The view changed the group column width itself (Ctrl+scroll).
 - (void)viewDidChangeGroupColumnWidth:(CGFloat)newWidth;
 
-// The one writer of the group column width on this panel's view and header.
-- (void)applyGroupColumnWidth:(CGFloat)width;
+// What's stored for the group column width may have moved. It's shown unless a gesture on this
+// panel is under way: the view is ahead of what's stored then, and the gesture's end stores it.
+- (void)applyStoredGroupColumnWidth;
 
 @end
 

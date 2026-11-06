@@ -13,7 +13,7 @@ namespace simplaylist {
 
 SimPlaylistSettings loadSettings();
 
-// That one field, for what a panel hears of it on the columns channel.
+// The group column width, which isn't in the settings: see SimPlaylistSettings.h.
 double loadGroupColumnWidth();
 
 // Stores the album art size, and the group column width that fits it, starting from

@@ -27,7 +27,7 @@ struct FieldRow {
 
 // One row per field. The same check as in SimPlaylistSettings.mm, so that a new field stops
 // the tests from compiling here too, next to the table it needs a row in.
-static_assert(sizeof(SimPlaylistSettings) == 144, "A settings field changed: add its row below, then update this");
+static_assert(sizeof(SimPlaylistSettings) == 136, "A settings field changed: add its row below, then update this");
 
 std::vector<FieldRow> fieldRows() {
     return {
@@ -53,7 +53,6 @@ std::vector<FieldRow> fieldRows() {
         {"groupHeaderSpacing", kAppearance, [](SimPlaylistSettings &s) { s.groupHeaderSpacing += 1; }},
         {"headerBarSize", kAppearance, [](SimPlaylistSettings &s) { s.headerBarSize += 1; }},
         {"accentMode", kAppearance, [](SimPlaylistSettings &s) { s.accentMode += 1; }},
-        {"groupColumnWidth", kAppearance, [](SimPlaylistSettings &s) { s.groupColumnWidth += 1; }},
     };
 }
 
@@ -78,7 +77,7 @@ int main() {
         CHECK_EQ(diffSettings(base, base), 0, "nothing differs");
 
         const std::vector<FieldRow> rows = fieldRows();
-        CHECK_EQ(rows.size(), 21, "a row per field");
+        CHECK_EQ(rows.size(), 20, "a row per field");
         for (const FieldRow &row : rows) {
             g_context = row.name;
             SimPlaylistSettings changed = base;
@@ -174,7 +173,6 @@ int main() {
         CHECK_FLOAT_EQ(base.rowHeight, 22, "row height");
         CHECK_FLOAT_EQ(base.headerHeight, 28, "header height");
         CHECK_FLOAT_EQ(base.albumArtSize, 64, "art size");
-        CHECK_FLOAT_EQ(base.groupColumnWidth, 80, "group column width");
         CHECK_EQ(base.headerStyle, 0, "header style");
         CHECK_EQ(base.inlineSpacingRows, 1, "inline spacing");
         CHECK_EQ(base.displaySize, 1, "display size");
