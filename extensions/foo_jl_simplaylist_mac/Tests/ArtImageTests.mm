@@ -15,6 +15,17 @@
 
 using namespace simplaylist::art;
 
+// A source whose first real draw raises, which is where a lazy decode is forced.
+@interface RaisingRep : NSImageRep
+@end
+
+@implementation RaisingRep
+- (BOOL)draw {
+    [NSException raise:NSImageCacheException format:@"drawn in a test"];
+    return NO;
+}
+@end
+
 namespace {
 
 NSBitmapImageRep *bitmapOf(NSImage *image) {
@@ -181,6 +192,23 @@ void testGarbage() {
     CHECK(artDecode([real subdataWithRange:NSMakeRange(0, 40)], 128) == nil, "a file cut off in its headers gives nil");
 }
 
+// Nothing on a worker catches what gets past these: an exception would take the host down, and with no
+// row written, it would again each launch that draws this cover.
+void testDrawThatRaises() {
+    g_context = "a draw that raises";
+    RaisingRep *rep = [[RaisingRep alloc] init];
+    rep.size = NSMakeSize(64, 64);
+    rep.pixelsWide = 64;
+    rep.pixelsHigh = 64;
+    NSImage *image = [[NSImage alloc] initWithSize:rep.size];
+    [image addRepresentation:rep];
+
+    CHECK(artForStore(image) == nil, "for the store it gives nil");
+    CHECK(artResize(image, 32) == nil, "at a panel's size too");
+    CHECK([NSGraphicsContext currentContext] == nil, "and the thread's drawing state is as it was");
+    CHECK(artForStore(artFromBytes(opaqueFile(64, 64))) != nil, "so the next cover on this thread draws");
+}
+
 }  // namespace
 
 int main() {
@@ -190,6 +218,7 @@ int main() {
         testHitEqualsMiss();
         testColourBias();
         testGarbage();
+        testDrawThatRaises();
     }
     TEST_MAIN_END();
 }

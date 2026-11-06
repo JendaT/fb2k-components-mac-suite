@@ -63,19 +63,21 @@ NSImage *RenderToBitmap(NSImage *source, NSSize newSize) {
     if (!rep) return nil;
     rep.size = newSize;
 
+    // The source's first real draw, which forces a lazy decode and can raise. Whichever way it goes, the
+    // worker's thread gets its drawing state back. The callers have the catch.
     [NSGraphicsContext saveGraphicsState];
-    NSGraphicsContext *ctx = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
-    if (!ctx) {
+    @try {
+        NSGraphicsContext *ctx = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+        if (!ctx) return nil;
+        [NSGraphicsContext setCurrentContext:ctx];
+        ctx.imageInterpolation = NSImageInterpolationHigh;
+        [source drawInRect:NSMakeRect(0, 0, newSize.width, newSize.height)
+                  fromRect:NSZeroRect
+                 operation:NSCompositingOperationSourceOver
+                  fraction:1.0];
+    } @finally {
         [NSGraphicsContext restoreGraphicsState];
-        return nil;
     }
-    [NSGraphicsContext setCurrentContext:ctx];
-    ctx.imageInterpolation = NSImageInterpolationHigh;
-    [source drawInRect:NSMakeRect(0, 0, newSize.width, newSize.height)
-              fromRect:NSZeroRect
-             operation:NSCompositingOperationSourceOver
-              fraction:1.0];
-    [NSGraphicsContext restoreGraphicsState];
 
     NSImage *resizedImage = [[NSImage alloc] initWithSize:newSize];
     [resizedImage addRepresentation:rep];
@@ -99,17 +101,25 @@ bool IsOpaque(NSBitmapImageRep *rep) {
 }  // namespace
 
 NSImage *artResize(NSImage *source, CGFloat maxSize) {
-    const NSSize size = SourceSize(source);
-    if (size.width <= 0) return nil;
-    return RenderToBitmap(source, NSMakeSize(MAX(1.0, round(MIN(size.width, maxSize))),
-                                             MAX(1.0, round(MIN(size.height, maxSize)))));
+    @try {
+        const NSSize size = SourceSize(source);
+        if (size.width <= 0) return nil;
+        return RenderToBitmap(source, NSMakeSize(MAX(1.0, round(MIN(size.width, maxSize))),
+                                                 MAX(1.0, round(MIN(size.height, maxSize)))));
+    } @catch (NSException *) {
+        return nil;
+    }
 }
 
 NSImage *artForStore(NSImage *source) {
-    const NSSize size = SourceSize(source);
-    if (size.width <= 0) return nil;
-    const CGFloat scale = MIN(1.0, kArtStorePixels / MAX(size.width, size.height));
-    return RenderToBitmap(source, NSMakeSize(MAX(1.0, round(size.width * scale)), MAX(1.0, round(size.height * scale))));
+    @try {
+        const NSSize size = SourceSize(source);
+        if (size.width <= 0) return nil;
+        const CGFloat scale = MIN(1.0, kArtStorePixels / MAX(size.width, size.height));
+        return RenderToBitmap(source, NSMakeSize(MAX(1.0, round(size.width * scale)), MAX(1.0, round(size.height * scale))));
+    } @catch (NSException *) {
+        return nil;
+    }
 }
 
 NSData *artEncode(NSImage *resized, ArtKind *kindOut) {
@@ -143,12 +153,8 @@ NSImage *artFromBytes(NSData *bytes) {
 }
 
 NSImage *artDecode(NSData *payload, CGFloat maxSize) {
-    @try {
-        NSImage *source = artFromBytes(payload);
-        return source ? artResize(source, maxSize) : nil;
-    } @catch (NSException *) {
-        return nil;
-    }
+    NSImage *source = artFromBytes(payload);
+    return source ? artResize(source, maxSize) : nil;
 }
 
 }  // namespace simplaylist::art
