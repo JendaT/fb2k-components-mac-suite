@@ -687,11 +687,15 @@ void SimPlaylistCallbackManager::onShutdown() {
         // Runs during on_quit; a throw here would abort the host's shutdown and
         // cost every remaining panel its cache.
         try {
+            // Like the cache: a Ctrl+scroll's width waits 0.3 s for its end, which quitting
+            // would skip. A plain config write, with no post: a post's handlers could start
+            // workers, and the gate has closed.
+            [c storeColumnGestureForQuit];
             [c saveGroupCacheForCurrentPlaylist];
         } catch (const std::exception &e) {
-            FB2K_console_formatter() << "[SimPlaylist] Group cache save on shutdown failed: " << e.what();
+            FB2K_console_formatter() << "[SimPlaylist] Save on shutdown failed: " << e.what();
         } catch (...) {
-            FB2K_console_formatter() << "[SimPlaylist] Group cache save on shutdown failed";
+            FB2K_console_formatter() << "[SimPlaylist] Save on shutdown failed";
         }
         // Outside the try: a failed save must not leave detection running.
         [c cancelGroupDetection];

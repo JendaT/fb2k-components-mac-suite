@@ -44,6 +44,9 @@ NS_ASSUME_NONNULL_BEGIN
 // Rebuild the view from current playlist
 - (void)rebuildFromPlaylist;
 
+// For on_quit: a column gesture that hasn't ended is stored now.
+- (void)storeColumnGestureForQuit;
+
 // Save group cache for current playlist (synchronous, for shutdown)
 - (void)saveGroupCacheForCurrentPlaylist;
 

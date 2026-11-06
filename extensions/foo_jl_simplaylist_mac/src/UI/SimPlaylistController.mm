@@ -1400,6 +1400,10 @@ static std::string scrollAnchorKeyForName(const char *playlistName) {
     }
 }
 
+- (void)storeColumnGestureForQuit {
+    [_columnsController storeGroupColumnGestureForQuit];
+}
+
 - (void)saveGroupCacheForCurrentPlaylist {
     if (_currentPlaylistIndex < 0) return;
     [self saveGroupCacheForPlaylist:(t_size)_currentPlaylistIndex synchronous:YES];

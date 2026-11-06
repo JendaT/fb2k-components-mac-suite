@@ -11,6 +11,7 @@
 #import "../Core/ColumnDefinitionStore.h"
 #import "../Core/ColumnMigration.h"
 #import "../Core/ConfigHelper.h"
+#include "../Core/ShutdownGate.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "../Core/TitleFormatHelper.h"
 #include "../Integration/SDKGuard.h"
@@ -301,13 +302,24 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
 // Once per gesture: both the save and what the other panels do with the post are too
 // much per mouse move or scroll tick.
 - (void)finishGroupColumnGesture {
+    // A tick or a mouse-up that came after on_quit, which stored what there was.
+    if (simplaylist::hostIsShuttingDown()) return;
+
+    [self storeGroupColumnGestureWidth];
+    [self notifyPanels];
+}
+
+- (void)storeGroupColumnGestureWidth {
     [NSObject cancelPreviousPerformRequestsWithTarget:self
                                              selector:@selector(finishGroupColumnGesture)
                                                object:nil];
     _groupColumnGestureActive = NO;
     simplaylist_config::setConfigInt(simplaylist_config::kGroupColumnWidth,
                                      (int64_t)_playlistView.groupColumnWidth);
-    [self notifyPanels];
+}
+
+- (void)storeGroupColumnGestureForQuit {
+    if (_groupColumnGestureActive) [self storeGroupColumnGestureWidth];
 }
 
 - (void)viewDidChangeGroupColumnWidth:(CGFloat)newWidth {

@@ -64,6 +64,10 @@ NS_ASSUME_NONNULL_BEGIN
 // panel is under way: the view is ahead of what's stored then, and the gesture's end stores it.
 - (void)applyStoredGroupColumnWidth;
 
+// For on_quit: a gesture that hasn't ended, or whose delayed end is still waiting, is stored
+// now. Posts nothing: what the other panels would do with a post is not for a host shutting down.
+- (void)storeGroupColumnGestureForQuit;
+
 @end
 
 #if SIMPLAYLIST_PROBE
