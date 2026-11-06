@@ -1,0 +1,50 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# prefs_diverted	1	set	SENTINEL key name
+# state	1	playlists=41	is_playing=0
+# trial_begin	1001500000000	index=0 kind=cold label=cached anchor=saved visit=cold expect=hit target=39 items=1968 resolved_by=name	loadavg=2.50 1.00 1.00
+# trial_end	1002600000000	index=0 status=settled elapsed_ms=1000 draws=4 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=775 anchor_offset=0.00
+t_ns	event	thread	a	b	c
+1000000000000	proc_start	259	0	0	0
+1000100000000	comp_loaded	259	0	0	0
+1001000000000	on_init	259	0	0	0
+1001200000000	mark_ns	259	2100	1000000	0
+1001500000000	instantiate	259	0	0	0
+1002000000000	load_view_b	259	0	0	0
+1002001000000	rebuild_b	259	0	0	0
+1002001000000	anchor_load_b	259	0	0	0
+1002002000000	anchor_load_e	259	0	0	0
+1002002000000	cache_b	259	0	0	0
+1002002000000	cache_get_b	259	0	0	0
+1002003000000	cache_get_e	259	6500	0	0
+1002003000000	cache_parse_b	259	0	0	0
+1002004000000	cache_parse_e	259	0	0	0
+1002004000000	cache_valid_b	259	0	0	0
+1002005000000	cache_valid_e	259	0	0	0
+1002005000000	cache_apply_b	259	0	0	0
+1002006000000	cache_apply_e	259	0	0	0
+1002006000000	cache_e	259	1	0	0
+1002006000000	val_handles_b	259	0	0	0
+1002007000000	val_handles_e	259	0	0	0
+1002007000000	val_bg_b	259	0	0	0
+1002008000000	rebuild_e	259	0	0	0
+1002008000000	val_build_b	300	0	0	0
+1002009000000	load_view_e	259	0	0	0
+1002020000000	draw_b	259	0	0	0
+1002030000000	draw_e	259	0	0	0
+1002030000000	draw_r1	259	0	30	233
+1002030000000	draw_r2	259	775	0	1968
+1002030000000	draw_r3	259	1	3	8192
+1002108000000	val_build_e	300	0	0	0
+1002108000000	val_bg_e	300	0	0	0
+1002108000000	val_main_b	300	0	0	0
+1002112000000	val_main_e	259	0	0	0
+1002112000000	groups_complete	259	3	0	0
+1002200000000	draw_b	259	0	0	0
+1002210000000	draw_e	259	0	0	0
+1002210000000	draw_r1	259	0	30	233
+1002210000000	draw_r2	259	775	0	1968
+1002210000000	draw_r3	259	0	3	8192

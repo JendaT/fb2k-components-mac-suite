@@ -16,6 +16,9 @@
 # Tests run under ASan+UBSan (tests only — never the component build).
 # UBSan findings abort (-fno-sanitize-recover) so they gate like any failure.
 #
+# Tests/probe_report_check.py checks Scripts/probe_report.py the same way: python3 comes
+# with the Command Line Tools, like clang.
+#
 # Usage: run_tests.sh [--coverage]
 #   --coverage  Recompile with llvm source coverage instead of sanitizers and
 #               print a per-Core-file line coverage report after the run.
@@ -116,6 +119,9 @@ for bin in "${BINARIES[@]}"; do
         "$bin"
     fi
 done
+
+echo "==> Checking the probe report against its fixtures..."
+python3 -I -B "$PROJECT_DIR/Tests/probe_report_check.py"
 
 if [ "$COVERAGE" = "1" ]; then
     echo "==> Coverage report (src/Core)..."

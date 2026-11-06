@@ -1,0 +1,717 @@
+#!/usr/bin/env python3
+"""probe_report.py - The open-path timing table, from what the probe wrote.
+
+Usage:
+    probe_report.py <out folder> --label <label> [--output <file>]
+
+Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
+latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
+anchor. Cold columns count from loadView (D10), with rows from p_starttime beside them; switch
+columns count from switch_req. Every trial counts in its medians, whatever its flags say, and
+the flags are listed so a number can be thrown out by a person.
+
+The output holds labels and counts only, never a playlist name, a GUID or a path, so it can be
+pasted into docs/DEVLOG.md. Tests/probe_report_check.py runs it on fixtures. Python 3.9: this is
+what the Command Line Tools have.
+"""
+
+import argparse
+import json
+import os
+import re
+import statistics
+import sys
+from collections import Counter, defaultdict
+
+# draw_r3's b. OpenPathTimers.h, DrawFlags.
+DRAW_FULL_VISIBLE = 1
+DRAW_WINDOW_VISIBLE = 2
+DRAW_NOT_OCCLUDED = 4
+
+# groups_complete's a. OpenPathTimers.h, CompletionPath.
+COMPLETION_PATHS = {
+    1: "sync merge",
+    2: "async",
+    3: "validate",
+    4: "sync full",
+    5: "ungrouped",
+    6: "empty",
+}
+
+# Anything here in a trial's window marks it perturbed (design, Points).
+PERTURBING = ("h_metadb", "h_modified", "h_added", "h_removed", "h_reordered")
+
+# A cache span may return early, and then it ends where cache ends.
+ENDS_AT_CACHE_E = ("cache_get", "cache_parse", "cache_valid", "cache_apply")
+
+# Runs on several threads at once, so a begin pairs with an end on its own thread. Every other
+# span runs one at a time, and may end on another thread than it began on.
+PER_THREAD_SPANS = ("art_mgr",)
+
+ANCHOR_TOLERANCE_PX = 1.0
+
+COLUMNS = ("cold OS", "cold app", "first visit", "revisit")
+TARGET_ORDER = ("10k", "50k", "p4", "p2", "cached")
+ANCHOR_ORDER = ("none", "mid", "deep", "saved")
+
+# (row title, metric). Milestones first, then where the time went.
+TIME_ROWS = (
+    ("First paint", "first_paint"),
+    ("Positioned paint", "positioned_paint"),
+    ("Grouped paint (target under 100)", "grouped_paint"),
+    ("Visible art (target under 300)", "art_complete"),
+    ("Full detection", "detection_complete"),
+    ("Launch to loadView (p_starttime)", "launch_to_load_view"),
+    ("First paint from p_starttime", "first_paint_launch"),
+    ("Grouped paint from p_starttime", "grouped_paint_launch"),
+    ("Visible art from p_starttime", "art_complete_launch"),
+    ("Full detection from p_starttime", "detection_complete_launch"),
+    ("Unaccounted before first paint", "unaccounted"),
+    ("Host callbacks in the switch", "host_switch"),
+    ("Rebuild, whole", "rebuild"),
+    ("Outgoing save", "out_save"),
+    ("Anchor read", "anchor_read"),
+    ("Handle copy", "handle_copy"),
+    ("Cache read", "cache_read"),
+    ("Cache: config read", "cache_get"),
+    ("Cache: parse", "cache_parse"),
+    ("Cache: validate", "cache_valid"),
+    ("Cache: apply", "cache_apply"),
+    ("Sync detection, prefix", "sync_build"),
+    ("Sync path, whole", "sync_whole"),
+    ("Sync: restore", "sync_restore"),
+    ("Durations", "durations"),
+    ("Group apply", "apply"),
+    ("Apply: filter", "apply_filter"),
+    ("Apply: padding", "apply_pad"),
+    ("Apply: cache", "apply_cache"),
+    ("Rest of the rebuild", "rebuild_rest"),
+    ("Deferred restore", "restore_deferred"),
+    ("First draw", "first_draw"),
+    ("Background wait", "background_wait"),
+    ("Background detection", "background_build"),
+    ("Hop back to main", "hop_back"),
+    ("Merge on main", "merge"),
+    ("After the merge", "after_merge"),
+    ("Art through the manager, summed", "art_manager"),
+)
+
+COUNT_ROWS = (
+    ("Groups", "groups"),
+    ("Anchor shift, rows", "anchor_shift_rows"),
+    ("Anchor shift, px", "anchor_shift_px"),
+    ("Art requests", "art_requests"),
+)
+
+
+class Event:
+    __slots__ = ("t", "name", "thread", "a", "b", "c")
+
+    def __init__(self, t, name, thread, a, b, c):
+        self.t, self.name, self.thread, self.a, self.b, self.c = t, name, thread, a, b, c
+
+
+class Trial:
+    def __init__(self, index):
+        self.index = index
+        self.begin_t = None
+        self.end_t = None
+        self.fields = {}
+        self.end_fields = {}
+        self.loadavg = None
+        self.metrics = {}
+        self.flags = []
+        self.perturbed = False
+        self.cache = None
+        self.completion = None
+
+
+class Launch:
+    def __init__(self, name, row, rep, phase, attempt, folder):
+        self.name, self.row, self.rep, self.phase, self.attempt = name, row, rep, phase, attempt
+        self.folder = folder
+        self.done = {}
+        self.plan = {}
+        self.events = []
+        self.main_thread = None
+        self.trials = []
+        self.dropped = 0
+        self.guard_stops = 0
+        self.errors = []
+        self.mark_ns = None
+
+    def describe(self):
+        return "%s r%s %s" % (self.row, self.rep, self.phase)
+
+
+def key_values(text):
+    out = {}
+    for part in text.split():
+        if "=" in part:
+            key, value = part.split("=", 1)
+            out[key] = value
+    return out
+
+
+def to_int(text, default=None):
+    try:
+        return int(text)
+    except (TypeError, ValueError):
+        return default
+
+
+def to_float(text, default=None):
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return default
+
+
+def events_path(folder):
+    pid_path = os.path.join(folder, "launch.pid")
+    if os.path.exists(pid_path):
+        with open(pid_path, encoding="utf-8") as f:
+            candidate = os.path.join(folder, "events-%s.tsv" % f.read().strip())
+        if os.path.exists(candidate):
+            return candidate
+    found = sorted(n for n in os.listdir(folder) if re.fullmatch(r"events-\d+\.tsv", n))
+    return os.path.join(folder, found[-1]) if found else None
+
+
+def read_events(launch):
+    path = events_path(launch.folder)
+    if not path:
+        launch.errors.append("no events file")
+        return
+    trials = {}
+
+    def trial_at(index):
+        if index not in trials:
+            trials[index] = Trial(index)
+        return trials[index]
+
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            line = line.rstrip("\n")
+            if not line or line.startswith("t_ns\t"):
+                continue
+            parts = line.split("\t")
+            if line.startswith("# "):
+                tag = parts[0][2:]
+                if tag == "main_thread" and len(parts) > 1:
+                    launch.main_thread = to_int(parts[1])
+                elif tag == "dropped" and len(parts) > 1:
+                    launch.dropped += to_int(parts[1], 0)
+                elif tag == "guard":
+                    launch.guard_stops += 1
+                elif tag == "trial_begin" and len(parts) > 2:
+                    fields = key_values(parts[2])
+                    trial = trial_at(to_int(fields.get("index"), -1))
+                    trial.begin_t = to_int(parts[1])
+                    trial.fields = fields
+                    if len(parts) > 3 and parts[3].startswith("loadavg="):
+                        trial.loadavg = to_float(parts[3][len("loadavg="):].split(" ")[0])
+                elif tag == "trial_end" and len(parts) > 2:
+                    fields = key_values(parts[2])
+                    trial = trial_at(to_int(fields.get("index"), -1))
+                    trial.end_t = to_int(parts[1])
+                    trial.end_fields = fields
+                elif tag in ("trial_error", "trial_skipped") and len(parts) > 2:
+                    if tag == "trial_error":
+                        launch.errors.append("trial error: " + key_values(parts[2]).get("reason", "unknown"))
+                continue
+            if len(parts) < 6:
+                continue
+            t = to_int(parts[0])
+            if t is None:
+                continue
+            launch.events.append(Event(t, parts[1], to_int(parts[2], 0), to_int(parts[3], 0),
+                                       to_int(parts[4], 0), to_int(parts[5], 0)))
+    launch.events.sort(key=lambda e: e.t)
+    launch.trials = [trials[i] for i in sorted(trials) if i >= 0]
+    if launch.main_thread is None:
+        for event in launch.events:
+            if event.name in ("load_view_b", "draw_b", "rebuild_b"):
+                launch.main_thread = event.thread
+                break
+    for event in launch.events:
+        if event.name == "mark_ns":
+            launch.mark_ns = event.a / 100.0
+            break
+
+
+def load_launches(out, label):
+    """The launches of this label to use, and how many folders were left out."""
+    pattern = re.compile(r"%s\.([^.]+)\.r(\d+)\.([a-z]+)\.a(\d+)" % re.escape(label))
+    latest = {}
+    left_out = 0
+    for name in sorted(os.listdir(out)):
+        match = pattern.fullmatch(name)
+        folder = os.path.join(out, name)
+        if not match or not os.path.isdir(folder):
+            continue
+        if not os.path.exists(os.path.join(folder, "measure.done")):
+            left_out += 1
+            continue
+        launch = Launch(name, match.group(1), int(match.group(2)), match.group(3), int(match.group(4)), folder)
+        key = (launch.row, launch.rep, launch.phase)
+        if key in latest:
+            left_out += 1
+            if latest[key].attempt > launch.attempt:
+                continue
+        latest[key] = launch
+    launches = [latest[key] for key in sorted(latest)]
+    for launch in launches:
+        with open(os.path.join(launch.folder, "measure.done"), encoding="utf-8") as f:
+            launch.done = dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
+        plan_path = os.path.join(launch.folder, "plan.json")
+        if os.path.exists(plan_path):
+            with open(plan_path, encoding="utf-8") as f:
+                launch.plan = json.load(f)
+        read_events(launch)
+    return launches, left_out
+
+
+def spans_of(events, name):
+    """(begin, end) event pairs of a span. A begin with no end is left out, except that a
+    cache span that returned early ends where cache ends."""
+    begin_name, end_name = name + "_b", name + "_e"
+    closes_at = "cache_e" if name in ENDS_AT_CACHE_E else None
+    per_thread = name in PER_THREAD_SPANS
+    pairs = []
+    open_begins = {}
+    for event in events:
+        key = event.thread if per_thread else None
+        if event.name == begin_name:
+            open_begins[key] = event
+        elif key in open_begins and (event.name == end_name or event.name == closes_at):
+            pairs.append((open_begins.pop(key), event))
+    return pairs
+
+
+def span_ms(events, *names):
+    """The summed length of these spans, or None if none of them ran."""
+    total = None
+    for name in names:
+        for begin, end in spans_of(events, name):
+            total = (total or 0) + (end.t - begin.t) / 1e6
+    return total
+
+
+def span_names(events):
+    return sorted({e.name[:-2] for e in events if e.name.endswith("_b")})
+
+
+def main_thread_covered_ms(events, main_thread, low, high):
+    """How much of [low, high] the main thread spent inside measured spans, nesting counted once."""
+    intervals = []
+    for name in span_names(events):
+        for begin, end in spans_of(events, name):
+            if begin.thread != main_thread or end.thread != main_thread:
+                continue
+            start, stop = max(begin.t, low), min(end.t, high)
+            if start < stop:
+                intervals.append((start, stop))
+    covered = 0
+    position = low
+    for start, stop in sorted(intervals):
+        start = max(start, position)
+        if start < stop:
+            covered += stop - start
+            position = stop
+    return covered / 1e6
+
+
+def draw_records(events, main_thread):
+    records = []
+    begin_t = None
+    current = None
+    for event in events:
+        if event.thread != main_thread:
+            continue
+        if event.name == "draw_b":
+            begin_t = event.t
+        elif event.name == "draw_e":
+            current = {"t": event.t, "begin": begin_t if begin_t is not None else event.t, "complete": False}
+            records.append(current)
+        elif current is not None and event.name == "draw_r1":
+            current.update(first_row=event.a, last_row=event.b, groups=event.c)
+        elif current is not None and event.name == "draw_r2":
+            current.update(top=event.a, offset=event.b / 100.0, detected_upto=event.c)
+        elif current is not None and event.name == "draw_r3":
+            current.update(placeholders=event.a, flags=event.b, occlusion=event.c, complete=True)
+    return [r for r in records if r["complete"]]
+
+
+def first_where(records, test):
+    for record in records:
+        if test(record):
+            return record
+    return None
+
+
+def analyse_trial(launch, trial, window_events):
+    fields, end_fields, metrics = trial.fields, trial.end_fields, trial.metrics
+    kind = fields.get("kind")
+    main_thread = launch.main_thread
+    events = window_events
+
+    status = end_fields.get("status")
+    if status is None:
+        trial.flags.append("unfinished")
+    elif status != "settled":
+        trial.flags.append(status)
+    if end_fields.get("active_ok") == "0":
+        trial.flags.append("another playlist was active")
+    if end_fields.get("anchor_ok") == "0":
+        trial.flags.append("the seeded anchor wasn't what the panel had")
+    if end_fields.get("ordered_front") == "1":
+        trial.flags.append("the window was ordered front")
+
+    origin_name = "load_view_b" if kind == "cold" else "switch_req"
+    origin_event = next((e for e in events if e.name == origin_name), None)
+    if origin_event is None:
+        trial.flags.append("no " + origin_name)
+        return
+    origin = origin_event.t
+    rebuild_event = next((e for e in events if e.name == "rebuild_b" and e.t >= origin), None)
+    if rebuild_event is None:
+        trial.flags.append("no rebuild")
+        return
+    rebuild_t = rebuild_event.t
+
+    # What this row is about: the first rebuild's cache span and completion.
+    cache_event = next((e for e in events if e.name == "cache_e" and e.t >= rebuild_t), None)
+    if cache_event is not None:
+        trial.cache = "hit" if cache_event.a == 1 else "miss"
+    complete_event = next((e for e in events if e.name == "groups_complete" and e.t >= rebuild_t), None)
+    if complete_event is not None:
+        trial.completion = COMPLETION_PATHS.get(complete_event.a, "path %d" % complete_event.a)
+
+    expected = fields.get("expect")
+    if trial.cache and expected in ("hit", "miss") and trial.cache != expected:
+        trial.flags.append("cache %s, label %s" % (trial.cache, expected))
+
+    # Perturbed: anything else that rebuilds or walks the list in the window.
+    reasons = Counter(e.name for e in events if e.name in PERTURBING)
+    rebuild_count = sum(1 for e in events if e.name == "rebuild_b")
+    if rebuild_count > 1:
+        reasons["rebuilds"] = rebuild_count
+    if reasons:
+        trial.perturbed = True
+        trial.flags.append("perturbed: " + ", ".join("%s %d" % item for item in sorted(reasons.items())))
+
+    def since_origin(event_t):
+        return (event_t - origin) / 1e6
+
+    records = [r for r in draw_records(events, main_thread) if r["t"] >= rebuild_t]
+    visible = [r for r in records if r["flags"] & DRAW_WINDOW_VISIBLE]
+    anchor_index = to_int(end_fields.get("anchor_index"), -2)
+    anchor_offset = to_float(end_fields.get("anchor_offset"), 0.0)
+
+    first = visible[0] if visible else None
+    if first is None:
+        trial.flags.append("no visible paint")
+    positioned = None
+    grouped = None
+    art = None
+    if first is not None:
+        if anchor_index >= 0:
+            positioned = first_where(visible, lambda r: r["top"] == anchor_index and
+                                     abs(r["offset"] - anchor_offset) <= ANCHOR_TOLERANCE_PX)
+            if positioned is None:
+                trial.flags.append("never at the anchor")
+        elif anchor_index == -1:
+            positioned = first  # nothing to reach
+        else:
+            trial.flags.append("anchor not known")
+    if positioned is not None:
+        after = [r for r in visible if r["t"] >= positioned["t"]]
+        grouped = first_where(after, lambda r: r["groups"] > 0 and 0 <= r["top"] < r["detected_upto"])
+        if grouped is None:
+            trial.flags.append("never a grouped paint")
+        shift_rows = max((abs(r["top"] - positioned["top"]) for r in after), default=0)
+        shift_px = max((abs(r["offset"] - positioned["offset"]) for r in after if r["top"] == positioned["top"]),
+                       default=0.0)
+        metrics["anchor_shift_rows"] = shift_rows
+        metrics["anchor_shift_px"] = shift_px
+    if grouped is not None:
+        later = [r for r in visible if r["t"] >= grouped["t"]]
+        art = first_where(later, lambda r: r["flags"] & DRAW_FULL_VISIBLE and r["placeholders"] == 0)
+        if art is None:
+            trial.flags.append("never a full draw with all art")
+
+    if first is not None:
+        metrics["first_paint"] = since_origin(first["t"])
+        metrics["first_draw"] = (first["t"] - first["begin"]) / 1e6
+        trial.metrics["occluded"] = 0 if first["flags"] & DRAW_NOT_OCCLUDED else 1
+        window_ms = since_origin(first["t"])
+        covered = main_thread_covered_ms(events, main_thread, origin, first["t"])
+        metrics["unaccounted"] = window_ms - covered
+    if positioned is not None:
+        metrics["positioned_paint"] = since_origin(positioned["t"])
+    if grouped is not None:
+        metrics["grouped_paint"] = since_origin(grouped["t"])
+    if art is not None:
+        metrics["art_complete"] = since_origin(art["t"])
+    if complete_event is not None:
+        metrics["detection_complete"] = since_origin(complete_event.t)
+    if records:
+        metrics["groups"] = records[-1]["groups"]
+
+    if kind == "cold":
+        start_event = next((e for e in events if e.name == "proc_start"), None)
+        if start_event is not None:
+            to_load_view = (origin - start_event.t) / 1e6
+            metrics["launch_to_load_view"] = to_load_view
+            for name in ("first_paint", "grouped_paint", "art_complete", "detection_complete"):
+                if name in metrics:
+                    metrics[name + "_launch"] = metrics[name] + to_load_view
+    else:
+        return_event = next((e for e in events if e.name == "switch_ret"), None)
+        if return_event is not None:
+            metrics["host_switch"] = (return_event.t - origin) / 1e6
+
+    def put(metric, value):
+        if value is not None:
+            metrics[metric] = value
+
+    from_rebuild = [e for e in events if e.t >= rebuild_t]
+    put("rebuild", span_ms(from_rebuild, "rebuild"))
+    put("out_save", span_ms(from_rebuild, "out_save"))
+    put("anchor_read", span_ms(from_rebuild, "anchor_load"))
+    put("handle_copy", span_ms(from_rebuild, "sync_handles", "async_handles", "val_handles", "dur_handles"))
+    put("cache_read", span_ms(from_rebuild, "cache"))
+    for name in ENDS_AT_CACHE_E:
+        put(name, span_ms(from_rebuild, name))
+    put("sync_build", span_ms(from_rebuild, "sync_build"))
+    put("sync_whole", span_ms(from_rebuild, "sync"))
+    put("sync_restore", span_ms(from_rebuild, "sync_restore"))
+    put("durations", span_ms(from_rebuild, "dur_walk"))
+    put("apply", span_ms(from_rebuild, "apply"))
+    put("apply_filter", span_ms(from_rebuild, "apply_filter"))
+    put("apply_pad", span_ms(from_rebuild, "apply_pad"))
+    put("apply_cache", span_ms(from_rebuild, "apply_cache"))
+    put("rebuild_rest", span_ms(from_rebuild, "frame", "sel_sync", "playing", "reload"))
+    put("restore_deferred", span_ms(from_rebuild, "restore_deferred"))
+    put("background_wait", span_ms(from_rebuild, "cont_wait", "async_wait"))
+    put("background_build", span_ms(from_rebuild, "cont_build", "async_build", "val_build"))
+    put("hop_back", span_ms(from_rebuild, "cont_hop", "async_hop", "val_main"))
+    put("merge", span_ms(from_rebuild, "cont_merge", "async_apply"))
+    put("after_merge", span_ms(from_rebuild, "cont_anchor", "cont_save", "cont_dur", "cont_reload",
+                               "async_dur", "async_reload"))
+    put("art_manager", span_ms(from_rebuild, "art_mgr"))
+    metrics["art_requests"] = sum(1 for e in events if e.name == "art_req")
+
+
+def analyse_launch(launch):
+    trials = launch.trials
+    for position, trial in enumerate(trials):
+        kind = trial.fields.get("kind")
+        if kind not in ("cold", "switch"):
+            continue
+        if kind == "cold":
+            low = 0
+        else:
+            low = trial.begin_t if trial.begin_t is not None else 0
+        if trial.end_t is not None:
+            high = trial.end_t
+        else:
+            later = [t.begin_t for t in trials[position + 1:] if t.begin_t is not None]
+            high = later[0] if later else float("inf")
+        analyse_trial(launch, trial, [e for e in launch.events if low <= e.t <= high])
+
+
+def column_of(launch, trial):
+    kind = trial.fields.get("kind")
+    if kind == "cold":
+        return "cold OS" if launch.phase == "os" else "cold app"
+    if kind == "switch":
+        return "first visit" if trial.fields.get("visit") == "first" else "revisit"
+    return None
+
+
+def order_key(value, order):
+    return (order.index(value) if value in order else len(order), value)
+
+
+def fmt_ms(values):
+    if not values:
+        return "-"
+    return "%.1f / %.1f" % (statistics.median(values), min(values))
+
+
+def fmt_count(values):
+    if not values:
+        return "-"
+    median = statistics.median(values)
+    return ("%d" % median) if float(median).is_integer() else ("%.1f" % median)
+
+
+def fmt_tally(values):
+    if not values:
+        return "-"
+    return ", ".join("%s %d" % item for item in sorted(Counter(values).items()))
+
+
+def table_rows(cells):
+    """cells: column name -> list of Trial. Returns the table's lines."""
+
+    def by_column(render):
+        return [render(cells.get(column, [])) for column in COLUMNS]
+
+    def metric_values(trials, metric):
+        return [t.metrics[metric] for t in trials if metric in t.metrics]
+
+    def cache_cell(trials):
+        if not trials:
+            return "-"
+        tally = fmt_tally([t.cache or "none" for t in trials])
+        labels = sorted({t.fields.get("expect", "-") for t in trials})
+        mismatch = any(t.cache and t.cache != t.fields.get("expect") for t in trials)
+        return "%s (label %s)%s" % (tally, "/".join(labels), " FLAG" if mismatch else "")
+
+    def of_total(test):
+        def render(trials):
+            return "%d of %d" % (sum(1 for t in trials if test(t)), len(trials)) if trials else "-"
+        return render
+
+    lines = ["| Row | " + " | ".join(COLUMNS) + " |", "|---|" + "---|" * len(COLUMNS)]
+
+    def add(title, values):
+        lines.append("| %s | %s |" % (title, " | ".join(values)))
+
+    add("Samples", by_column(lambda trials: str(len(trials)) if trials else "-"))
+    add("Cache", by_column(cache_cell))
+    add("Completion", by_column(lambda trials: fmt_tally([t.completion for t in trials if t.completion])))
+    for title, metric in COUNT_ROWS:
+        add(title, by_column(lambda trials: fmt_count(metric_values(trials, metric))))
+    for title, metric in TIME_ROWS:
+        rendered = by_column(lambda trials: fmt_ms(metric_values(trials, metric)))
+        if any(cell != "-" for cell in rendered):
+            add(title, rendered)
+    add("Perturbed", by_column(of_total(lambda t: t.perturbed)))
+    add("Timed out or unfinished", by_column(of_total(lambda t: t.end_fields.get("status") != "settled")))
+    add("Load average, 1 min, highest",
+        by_column(lambda trials: "%.1f" % max(v for v in (t.loadavg for t in trials) if v is not None)
+                  if any(t.loadavg is not None for t in trials) else "-"))
+    return lines
+
+
+def heading(target, anchor, trials):
+    items = sorted({t.fields.get("items") for t in trials if to_int(t.fields.get("items"), -1) >= 0}, key=int)
+    indices = sorted({to_int(t.end_fields.get("anchor_index"), -2) for t in trials
+                      if t.fields.get("kind") == "cold" or t.fields.get("visit") == "first"})
+    indices = [i for i in indices if i >= 0]
+    parts = ["## %s, anchor %s" % (target, anchor)]
+    details = []
+    if len(items) == 1:
+        details.append("%s tracks" % items[0])
+    if len(indices) == 1:
+        details.append("position %d" % indices[0])
+    elif indices:
+        details.append("positions %d to %d" % (indices[0], indices[-1]))
+    if details:
+        parts.append(" (" + ", ".join(details) + ")")
+    return "".join(parts)
+
+
+def build_report(label, launches, left_out):
+    lines = ["# Open-path timings: %s" % label, ""]
+    matrices = sorted({str(l.plan.get("matrix")) for l in launches if l.plan.get("matrix")})
+    reuse = any(l.plan.get("reuse_run") for l in launches)
+    lines.append("Matrix: %s%s. Launches used: %d. Attempts left out: %d." %
+                 ("/".join(matrices) or "unknown", ", reused run copy" if reuse else "", len(launches), left_out))
+    marks = [l.mark_ns for l in launches if l.mark_ns is not None]
+    if marks:
+        lines.append("A mark costs %.1f ns (median)." % statistics.median(marks))
+    loads = [v for v in (to_float((l.done.get("loadavg_before") or "").split(" ")[0]) for l in launches) if v is not None]
+    if loads:
+        lines.append("Load average before a launch: %.1f median, %.1f highest." % (statistics.median(loads), max(loads)))
+    stats = [v for v in (to_float(l.done.get("stat_ms")) for l in launches) if v is not None]
+    if stats:
+        lines.append("Mount stat before a launch: %.2f ms median, %.2f ms highest." % (statistics.median(stats), max(stats)))
+    absent = sum(1 for l in launches if l.done.get("stat_ms") == "absent")
+    if absent:
+        lines.append("The music mount was absent before %d launches: their art rows mean nothing." % absent)
+    occluded = [t.metrics["occluded"] for l in launches for t in l.trials if "occluded" in t.metrics]
+    if occluded:
+        lines.append("First paint with the window occluded: %d of %d trials." % (sum(occluded), len(occluded)))
+    lines.append("")
+    lines.append("Times in ms, median / min. Cold columns count from loadView (D10), switch columns from "
+                 "switch_req. Every trial counts, whatever its flags say.")
+    lines.append("")
+
+    groups = defaultdict(lambda: defaultdict(list))
+    for launch in launches:
+        for trial in launch.trials:
+            column = column_of(launch, trial)
+            if column:
+                groups[(trial.fields.get("label", "-"), trial.fields.get("anchor", "-"))][column].append(trial)
+
+    keys = sorted(groups, key=lambda k: (order_key(k[0], TARGET_ORDER), order_key(k[1], ANCHOR_ORDER)))
+    for target, anchor in keys:
+        cells = groups[(target, anchor)]
+        all_trials = [t for trials in cells.values() for t in trials]
+        lines.append(heading(target, anchor, all_trials))
+        lines.append("")
+        lines.extend(table_rows(cells))
+        lines.append("")
+
+    flags = []
+    for launch in launches:
+        where = launch.describe()
+        for error in launch.errors:
+            flags.append("%s: %s" % (where, error))
+        if launch.dropped:
+            flags.append("%s: %d events dropped" % (where, launch.dropped))
+        if launch.guard_stops:
+            flags.append("%s: the playback guard stopped playback %d times" % (where, launch.guard_stops))
+        panels = sum(1 for e in launch.events if e.name == "instantiate")
+        if panels > 1:
+            flags.append("%s: %d panels, and draw records assume one" % (where, panels))
+        if launch.done.get("prefs") not in (None, "clean"):
+            flags.append("%s: prefs %s" % (where, launch.done.get("prefs")))
+        for trial in launch.trials:
+            if column_of(launch, trial) is None:
+                continue
+            for flag in trial.flags:
+                flags.append("%s, trial %d (%s %s): %s" % (where, trial.index, trial.fields.get("kind", "-"),
+                                                           trial.fields.get("label", "-"), flag))
+    lines.append("## Flags")
+    lines.append("")
+    if flags:
+        lines.extend("- " + flag for flag in flags)
+    else:
+        lines.append("None.")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def make_report(out, label):
+    launches, left_out = load_launches(out, label)
+    for launch in launches:
+        analyse_launch(launch)
+    return build_report(label, launches, left_out), len(launches)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="The open-path timing table.")
+    parser.add_argument("out", help="the folder holding the launches' folders")
+    parser.add_argument("--label", required=True)
+    parser.add_argument("--output", help="where to write it; default <out>/<label>.report.md")
+    args = parser.parse_args()
+
+    if not os.path.isdir(args.out):
+        sys.exit("no such folder: " + args.out)
+    report, count = make_report(args.out, args.label)
+    if count == 0:
+        sys.exit("no finished launches for the label '%s'" % args.label)
+    target = args.output or os.path.join(args.out, args.label + ".report.md")
+    with open(target, "w", encoding="utf-8") as f:
+        f.write(report)
+    print("%d launches, written to %s" % (count, target))
+
+
+if __name__ == "__main__":
+    main()

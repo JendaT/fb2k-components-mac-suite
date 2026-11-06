@@ -1,0 +1,17 @@
+{
+ "row": "10k-deep",
+ "rep": 2,
+ "phase": "os",
+ "trials": [
+  {
+   "kind": "cold",
+   "label": "10k",
+   "anchor": "deep",
+   "guid": "AAAAAAAA-0000-0000-0000-000000000001",
+   "name": "SENTINEL playlist"
+  }
+ ],
+ "matrix": "full",
+ "sandbox": "/Users/SENTINEL/Projects/Foobar2000-probe/run",
+ "out": "/Users/SENTINEL/Projects/Foobar2000-probe/out/fixture.10k-deep.r2.os.a1"
+}

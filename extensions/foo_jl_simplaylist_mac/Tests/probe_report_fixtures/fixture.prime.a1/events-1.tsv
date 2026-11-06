@@ -1,0 +1,11 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# prefs_diverted	1	set	SENTINEL key name
+# state	1	playlists=41	is_playing=0
+# trial_begin	1001500000000	index=0 kind=switch label=10k anchor=prime visit=prime expect=miss target=39 items=10000 resolved_by=name	loadavg=2.50 1.00 1.00
+# trial_end	1002000000000	index=0 status=settled elapsed_ms=1000 draws=4 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=8000 anchor_offset=0.00
+t_ns	event	thread	a	b	c
+1001501000000	switch_req	259	0	0	0

@@ -1,0 +1,55 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# prefs_diverted	1	set	SENTINEL key name
+# state	1	playlists=41	is_playing=0
+# trial_begin	1002500000000	index=0 kind=cold label=50k anchor=none visit=cold expect=miss target=39 items=50000 resolved_by=name	loadavg=2.50 1.00 1.00
+# trial_end	1004600000000	index=0 status=settled elapsed_ms=1000 draws=4 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=-1 anchor_offset=0.00
+t_ns	event	thread	a	b	c
+1000000000000	proc_start	259	0	0	0
+1000100000000	comp_loaded	259	0	0	0
+1002000000000	on_init	259	0	0	0
+1002200000000	mark_ns	259	2100	1000000	0
+1002500000000	instantiate	259	0	0	0
+1003000000000	load_view_b	259	0	0	0
+1003001000000	rebuild_b	259	0	0	0
+1003001000000	anchor_load_b	259	0	0	0
+1003002000000	anchor_load_e	259	0	0	0
+1003002000000	cache_b	259	0	0	0
+1003002000000	cache_get_b	259	0	0	0
+1003003000000	cache_get_e	259	0	0	0
+1003003000000	cache_e	259	0	0	0
+1003003000000	async_flat_b	259	0	0	0
+1003004000000	async_flat_e	259	0	0	0
+1003004000000	async_handles_b	259	0	0	0
+1003010000000	async_handles_e	259	0	0	0
+1003010000000	async_wait_b	259	0	0	0
+1003011000000	async_wait_e	300	0	0	0
+1003011000000	async_build_b	300	0	0	0
+1003020000000	rebuild_e	259	0	0	0
+1003021000000	load_view_e	259	0	0	0
+1003540000000	draw_b	259	0	0	0
+1003550000000	draw_e	259	0	0	0
+1003550000000	draw_r1	259	0	30	0
+1003550000000	draw_r2	259	0	0	0
+1003550000000	draw_r3	259	0	3	8192
+1003800000000	async_build_e	300	0	0	0
+1003800000000	async_hop_b	300	0	0	0
+1003810000000	async_hop_e	259	0	0	0
+1003810000000	async_apply_b	259	0	0	0
+1003860000000	async_apply_e	259	0	0	0
+1003860000000	dur_walk_b	259	0	0	0
+1003890000000	dur_walk_e	259	50000	0	0
+1003900000000	groups_complete	259	2	0	0
+1003940000000	draw_b	259	0	0	0
+1003950000000	draw_e	259	0	0	0
+1003950000000	draw_r1	259	0	30	6000
+1003950000000	draw_r2	259	0	0	50000
+1003950000000	draw_r3	259	2	3	8192
+1004190000000	draw_b	259	0	0	0
+1004200000000	draw_e	259	0	0	0
+1004200000000	draw_r1	259	0	30	6000
+1004200000000	draw_r2	259	0	0	50000
+1004200000000	draw_r3	259	0	3	8192

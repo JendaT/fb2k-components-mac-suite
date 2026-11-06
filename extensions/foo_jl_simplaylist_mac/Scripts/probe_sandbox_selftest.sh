@@ -181,6 +181,9 @@ write_fake_tree() {
     mkdir -p "$DAILY/library-v2.0/AAAA" "$DAILY/playlists-v2.0/backup_x" "$DAILY/waveform_cache" \
         "$DAILY/user-components" "$DAILY/.jl-install" "$FAKE_HOME/Projects" "$OUTSIDE"
     make_db "$DAILY/config.sqlite"
+    /usr/bin/sqlite3 "$DAILY/config.sqlite" "CREATE TABLE configInts(name TEXT PRIMARY KEY, value INTEGER);
+        INSERT INTO configInts VALUES('core.activePlaylistIndex', 0);
+        CREATE TABLE configStrings(name TEXT PRIMARY KEY, value TEXT);" > /dev/null
     make_db "$DAILY/metadb.sqlite"
     make_db "$DAILY/radio.sqlite"
     make_db "$DAILY/library-v2.0/AAAA/content.sqlite"
@@ -227,6 +230,60 @@ EOF
     plutil -insert "NSSplitView Subview Frames split-a" -json '["0.000000, 0.000000, 10.000000, 20.000000, NO, NO"]' "$FAKE/prefs.plist"
     plutil -insert "lastOpenPage" -string "page" "$FAKE/prefs.plist"
 
+    # What the fake app does with a plan of timing or fixture trials: writes what the probe
+    # would, and for fixtures, the files the host would.
+    cat > "$FAKE/fake_trials.py" <<'EOF'
+import json, os, sqlite3, sys
+
+plan_path, events_path, mode, home = sys.argv[1:5]
+with open(plan_path) as f:
+    plan = json.load(f)
+lists = os.path.join(home, "Library/foobar2000-v2/playlists-v2.0")
+lines = ["# spl_probe\t1", "# main_thread\t1", "t_ns\tevent\tthread\ta\tb\tc", "1000\tproc_start\t1\t0\t0\t0"]
+now = 2000000
+
+def ev(name, a=0, b=0, c=0):
+    global now
+    now += 1000000
+    lines.append("%d\t%s\t1\t%d\t%d\t%d" % (now, name, a, b, c))
+
+for index, trial in enumerate(plan["trials"]):
+    kind = trial["kind"]
+    if kind == "fixtures":
+        for number, fixture in enumerate(trial["fixtures"]):
+            guid = "AAAAAAAA-0000-0000-0000-%012d" % number
+            with open(os.path.join(lists, "index.txt"), "ab") as f:
+                f.write(("%s:%s\r\n" % (guid, fixture["name"])).encode())
+            with open(os.path.join(lists, "playlist-%s.fplite" % guid), "w") as f:
+                f.write("fplite")
+            db = sqlite3.connect(os.path.join(lists, "playlist-%s-props.sqlite" % guid))
+            db.execute("CREATE TABLE t(a)")
+            db.commit()
+            db.close()
+            lines.append("# fixture\t1\tlabel=%s status=created items=%d" % (fixture["label"], fixture["items"]))
+        lines.append("# trial_end\t1\tindex=%d status=ok" % index)
+        continue
+    seed = trial.get("anchor_seed", -1)
+    now += 1000000
+    lines.append("# trial_begin\t%d\tindex=%d kind=%s label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
+                 % (now, index, kind, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
+    ev("load_view_b" if kind == "cold" else "switch_req")
+    ev("rebuild_b")
+    ev("cache_e", 0)
+    ev("groups_complete", 1)
+    ev("draw_b")
+    ev("draw_e")
+    ev("draw_r1", 0, 30, 10)
+    ev("draw_r2", seed, 0, 100)
+    ev("draw_r3", 0, 3, 8192)
+    now += 1000000
+    lines.append("# trial_end\t%d\tindex=%d status=settled elapsed_ms=1 draws=1 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=%d anchor_ok=%d anchor_index=%d anchor_offset=0.00"
+                 % (now, index, 0 if mode == "wrong_active" else 1, 0 if mode == "wrong_anchor" else 1, seed))
+lines.append("# plan_done\t%d\ttrials=%d then=quit" % (now, len(plan["trials"])))
+with open(events_path, "w") as f:
+    f.write("\n".join(lines) + "\n")
+EOF
+
     # The fake app. What it does is set by app_mode.
     mkdir -p "$APP_DIR/Contents/MacOS"
     cat > "$APP_DIR/Contents/MacOS/foobar2000" <<'EOF'
@@ -239,7 +296,15 @@ case "$mode" in
     hang) exec sleep 300 ;;
     refuse) echo "reason outside" > "$out/refused.txt"; exec sleep 300 ;;
     crash) printf '# spl_probe\t1\n' > "$events"; exit 1 ;;
+    crash_once) rm -f "$SPL_FAKE/app_mode"; printf '# spl_probe\t1\n' > "$events"; exit 1 ;;
+    leak) plutil -insert spl_leak -string x "$SPL_FAKE/prefs.plist" ;;
+    touch_daily) touch "$SPL_FAKE/home/Library/foobar2000-v2/version.txt" ;;
 esac
+if grep -Eq '"kind": "(cold|switch|fixtures)"' "$SPL_PROBE_PLAN"; then
+    python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
+    sleep 0.2
+    exit 0
+fi
 touch "$HOME/Library/foobar2000-v2/new-file"
 {
     printf '# spl_probe\t1\n'
@@ -341,7 +406,9 @@ echo "$$" > "$FAKE/daily_pid"
 section "static: the script has one way to delete, copy, query and kill"
 BODY="$(grep -v '^[[:space:]]*#' "$DRIVER")"
 same "one rm -rf" "$(grep -c 'rm -rf' <<< "$BODY")" "1"
-same "one sqlite3 call" "$(grep -c '"\$SQLITE" -readonly' <<< "$BODY")" "1"
+same "one sqlite3 read" "$(grep -c '"\$SQLITE" -readonly' <<< "$BODY")" "1"
+same "one sqlite3 write" "$(grep -c '"\$SQLITE" "\$1"' <<< "$BODY")" "1"
+same "no other sqlite3 call" "$(grep -c '"\$SQLITE"' <<< "$BODY")" "2"
 same "one cp" "$(grep -cE '(^[[:space:]]*|[;&|][[:space:]]*)cp ' <<< "$BODY")" "1"
 same "no app-wide kill" "$(grep -cE 'killall|pkill|osascript' <<< "$BODY")" "0"
 same "kill only through KILL_BIN" "$(grep -cE '(^[[:space:]]*|[;&|][[:space:]]*)kill [^-]' <<< "$BODY")" "0"
@@ -825,6 +892,374 @@ PID="$(cat "$ROOT/out/l13/launch.pid")"
 exists "the fake app got the plan" "$ROOT/out/l13/events-$PID.tsv"
 same "--direct gave it the run copy as HOME" "$(sed -n 's/^# smoke.*home=//p' "$ROOT/out/l13/events-$PID.tsv")" "$ROOT/run"
 expect "wait" 0 -- wait l13 --timeout 30
+clear_flags
+
+section "prepare-run"
+RUN_DB="$ROOT/run/Library/foobar2000-v2/config.sqlite"
+config_int() { /usr/bin/sqlite3 -readonly "$RUN_DB" "SELECT value FROM configInts WHERE name='core.activePlaylistIndex';"; }
+config_string() { /usr/bin/sqlite3 -readonly "$RUN_DB" "SELECT value FROM configStrings WHERE name='foo_simplaylist_mac.scroll_anchor.$1';"; }
+
+expect "reset" 0 -- reset
+expect "sets the active playlist and anchors" 0 -- prepare-run --active 5 --anchor probe_10k 8000 0.0 --anchor probe_50k 40000 1.5
+same "active" "$(config_int)" "5"
+same "anchor" "$(config_string probe_10k)" '{"index":8000,"offset":0.0}'
+same "another anchor" "$(config_string probe_50k)" '{"index":40000,"offset":1.5}'
+expect "replaces an anchor and removes one" 0 -- prepare-run --anchor probe_10k 2249 0.0 --no-anchor probe_50k
+same "replaced, not doubled" "$(/usr/bin/sqlite3 -readonly "$RUN_DB" "SELECT count(*) FROM configStrings WHERE name LIKE '%probe_10k';")" "1"
+same "replaced" "$(config_string probe_10k)" '{"index":2249,"offset":0.0}'
+same "removed" "$(config_string probe_50k)" ""
+same "the active playlist stays" "$(config_int)" "5"
+absent "no journal left" "$RUN_DB-journal"
+
+BEFORE="$(shasum "$RUN_DB")"
+expect "nothing to do" 1 -- prepare-run
+expect "an unknown option" 1 -- prepare-run --nope
+expect "an index that isn't a count" 1 -- prepare-run --active "1; DROP TABLE configInts"
+expect "a key that isn't a key" 1 -- prepare-run --anchor "a'b" 1 0.0
+expect "a key with a path" 1 -- prepare-run --no-anchor "../x"
+expect "an offset that isn't one" 1 -- prepare-run --anchor probe_10k 1 "0.0,1"
+expect "an incomplete anchor" 1 -- prepare-run --anchor probe_10k 1
+: > "$ROOT/run/Library/foobar2000-v2/running"
+echo "$$" > "$FAKE/run_holder"
+expect "the run copy in use" 1 -- prepare-run --active 1
+output_has "held" "holds the run copy's lock"
+clear_flags
+same "the refused edits changed nothing" "$(shasum "$RUN_DB")" "$BEFORE"
+
+/usr/bin/sqlite3 "$RUN_DB" "DELETE FROM configInts;"
+expect "a host table without the key the design names" 2 -- prepare-run --active 1
+output_has "no row" "core.activePlaylistIndex reads"
+/usr/bin/sqlite3 "$RUN_DB" "DROP TABLE configStrings;"
+expect "without the table the design names" 2 -- prepare-run --no-anchor probe_10k
+output_has "no table" "the edit"
+
+reset_outside
+expect "refuses a run copy outside the root" 1 "SPL_PROBE_TEST_RUN=$OUTSIDE/canary" -- prepare-run --active 1
+output_has "outside" "outside"
+canary_check "prepare-run"
+
+section "launch --plan-file"
+expect "reset" 0 -- reset
+prepare p1
+cat > "$FAKE/plan-input.json" <<'EOF'
+{"sandbox": "/somewhere/else", "out": "/elsewhere", "row": "10k-deep", "trials": [{"kind": "smoke"}]}
+EOF
+expect "takes the plan" 0 -- launch p1 --plan-file "$FAKE/plan-input.json"
+expect "wait" 0 -- wait p1 --timeout 30
+same "the sandbox is the run copy, whatever the file says" \
+    "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["sandbox"])' "$ROOT/out/p1/plan.json")" "$ROOT/run"
+same "the out folder too" \
+    "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["out"])' "$ROOT/out/p1/plan.json")" "$ROOT/out/p1"
+same "it keeps the rest" \
+    "$(python3 -I -c 'import json, sys; plan = json.load(open(sys.argv[1])); print(plan["row"], plan["then"])' "$ROOT/out/p1/plan.json")" "10k-deep quit"
+expect "prefs-diff" 0 -- prefs-diff p1
+
+prepare p2
+expect "not with --trials" 1 -- launch p2 --trials smoke --plan-file "$FAKE/plan-input.json"
+printf 'not json' > "$FAKE/bad.json"
+expect "bad JSON" 1 -- launch p2 --plan-file "$FAKE/bad.json"
+output_has "bad JSON" "can't read the plan file"
+printf '{"trials": []}' > "$FAKE/empty.json"
+expect "no trials" 1 -- launch p2 --plan-file "$FAKE/empty.json"
+output_has "no trials" "no trials"
+printf '{"trials": [{"label": "x"}]}' > "$FAKE/nokind.json"
+expect "a trial without a kind" 1 -- launch p2 --plan-file "$FAKE/nokind.json"
+expect "a missing file" 1 -- launch p2 --plan-file "$FAKE/nowhere.json"
+absent "a refused plan starts nothing" "$ROOT/out/p2/launch.pid"
+
+section "promote-fixtures"
+BASE_LISTS="$ROOT/base/Library/foobar2000-v2/playlists-v2.0"
+RUN_LISTS="$ROOT/run/Library/foobar2000-v2/playlists-v2.0"
+# As the host writes it: a byte order mark, CRLF, and a GUID and a name per line.
+GUID_LINES="$(printf '%s\r\n' \
+    "11111111-0000-0000-0000-000000000001:one" "11111111-0000-0000-0000-000000000002:two" \
+    "11111111-0000-0000-0000-000000000003:three" "11111111-0000-0000-0000-000000000004:four" \
+    "11111111-0000-0000-0000-000000000005:five" "11111111-0000-0000-0000-000000000006:six")"
+printf '\xef\xbb\xbf%s\r\n' "$GUID_LINES" > "$BASE_LISTS/index.txt"
+FIX_A="AAAAAAAA-0000-0000-0000-000000000000"
+FIX_B="AAAAAAAA-0000-0000-0000-000000000001"
+add_fixture_files() {
+    echo fplite > "$RUN_LISTS/playlist-$FIX_A.fplite"
+    echo fplite > "$RUN_LISTS/playlist-$FIX_B.fplite"
+    make_db "$RUN_LISTS/playlist-$FIX_A-props.sqlite"
+}
+BEFORE="$(shasum "$BASE_LISTS/index.txt")"
+
+expect "reset" 0 -- reset
+add_fixture_files
+expect "no fixtures in the run copy" 1 -- promote-fixtures
+output_has "none" "0 of the 2 fixtures"
+printf '%s:probe 10k\r\n' "$FIX_A" >> "$RUN_LISTS/index.txt"
+expect "one fixture of two" 1 -- promote-fixtures
+output_has "one" "1 of the 2 fixtures"
+printf '%s:probe 50k\r\n%s:personal\r\n' "$FIX_B" "$FIX_A" >> "$RUN_LISTS/index.txt"
+expect "another new playlist" 1 -- promote-fixtures
+output_has "another" "not just the fixtures"
+if grep -q personal <<< "$OUTPUT"; then bad "the refusal printed a playlist's name"; else ok; fi
+
+expect "reset" 0 -- reset
+add_fixture_files
+sed -i '' '1d' "$RUN_LISTS/index.txt"
+printf '%s:probe 10k\r\n%s:probe 50k\r\n' "$FIX_A" "$FIX_B" >> "$RUN_LISTS/index.txt"
+expect "base's playlists changed" 1 -- promote-fixtures
+output_has "changed" "aren't base's"
+same "the refusals left base's index alone" "$(shasum "$BASE_LISTS/index.txt")" "$BEFORE"
+absent "and its playlists" "$BASE_LISTS/playlist-$FIX_A.fplite"
+
+expect "reset" 0 -- reset
+add_fixture_files
+printf '%s:probe 10k\r\n%s:probe 50k\r\n' "$FIX_A" "$FIX_B" >> "$RUN_LISTS/index.txt"
+: > "$ROOT/run/Library/foobar2000-v2/running"
+echo "$$" > "$FAKE/run_holder"
+expect "the run copy in use" 1 -- promote-fixtures
+clear_flags
+reset_outside
+expect "refuses a base outside the root" 1 "SPL_PROBE_TEST_BASE=$OUTSIDE/canary" -- promote-fixtures
+canary_check "promote-fixtures"
+expect "moves them" 0 -- promote-fixtures
+same "base's index is the run copy's" "$(shasum < "$BASE_LISTS/index.txt")" "$(shasum < "$RUN_LISTS/index.txt")"
+exists "the first playlist" "$BASE_LISTS/playlist-$FIX_A.fplite"
+exists "the second playlist" "$BASE_LISTS/playlist-$FIX_B.fplite"
+exists "the props" "$BASE_LISTS/playlist-$FIX_A-props.sqlite"
+absent "no left-over index" "$BASE_LISTS/index.txt.new"
+expect "not twice" 1 -- promote-fixtures
+output_has "twice" "already has the fixtures"
+expect "status says so" 0 -- status
+output_has "status" "fixtures in base: yes"
+expect "a new run copy has them" 0 -- reset
+exists "in the run copy" "$RUN_LISTS/playlist-$FIX_B.fplite"
+
+section "measure_open_path.sh: refusals and the dry run"
+MEASURE="$(dirname "$DRIVER")/measure_open_path.sh"
+MEASURE_BODY="$(grep -v '^[[:space:]]*#' "$MEASURE")"
+same "it deletes nothing itself" "$(grep -cE 'rm -|mv |killall|pkill|osascript|xcodebuild' <<< "$MEASURE_BODY")" "0"
+same "it has no SQL of its own" "$(grep -c 'sqlite3' <<< "$MEASURE_BODY")" "0"
+same "it starts nothing itself" "$(grep -cE '(^|[^-])open -|Contents/MacOS' <<< "$MEASURE_BODY")" "0"
+
+# Runs the measure driver. Like drive.
+measure() {
+    local -a assignments=()
+    while [ "$1" != "--" ]; do
+        assignments+=("$1")
+        shift
+    done
+    shift
+    OUTPUT="$(env HOME="$FAKE_HOME" PATH="$STUBS:$REAL_PATH" SPL_PROBE_SELF_TEST=1 SPL_PROBE_STUBS="$STUBS" \
+        SPL_FAKE="$FAKE" SPL_PROBE_TEST_APP="$APP_DIR" SPL_PROBE_TEST_COMPONENT="$COMPONENT" \
+        ${assignments[@]+"${assignments[@]}"} "$MEASURE" "$@" 2>&1)"
+    STATUS=$?
+}
+
+expect_measure() {
+    local label="$1" want="$2"
+    shift 2
+    measure "$@"
+    if [ "$STATUS" = "$want" ]; then
+        ok
+    else
+        bad "$label: exit $STATUS, wanted $want"
+        printf '%s\n' "$OUTPUT" | sed 's/^/    /'
+    fi
+}
+
+launch_folders() { find "$ROOT/out" -maxdepth 1 -type d -name "$1.*" | wc -l | tr -d ' '; }
+resets_in() { grep -c '^run copy: ' "$ROOT/out/$1.log"; }
+
+expect_measure "--help" 0 -- --help
+output_has "--help" "Usage:"
+expect_measure "no matrix" 1 -- --label x
+expect_measure "no such matrix" 1 -- --matrix huge --label x
+expect_measure "no label" 1 -- --matrix full
+expect_measure "a label that won't do" 1 -- --matrix full --label "a/b"
+expect_measure "a label with a dot" 1 -- --matrix full --label "a.b"
+expect_measure "an unknown option" 1 -- --matrix full --label x --nope
+expect_measure "a row the matrix hasn't got" 1 -- --matrix hit --label x --rows 10k-none
+expect_measure "--fixtures takes no label" 1 -- --fixtures --label x
+
+expect_measure "no local.conf" 1 -- --matrix full --label x
+output_has "the keys" "guid_p1 is not set"
+GOOD_CONF="$(printf '%s\n' guid_p1=11111111-0000-0000-0000-000000000001 guid_p2=11111111-0000-0000-0000-000000000002 \
+    guid_p3=11111111-0000-0000-0000-000000000003 guid_p4=11111111-0000-0000-0000-000000000004 \
+    guid_fill=11111111-0000-0000-0000-000000000005 guid_cached=11111111-0000-0000-0000-000000000006)"
+printf '%s\nguid_p1=not-a-guid\n' "$(sed 1d <<< "$GOOD_CONF")" > "$ROOT/local.conf"
+expect_measure "a key that isn't a GUID" 1 -- --matrix full --label x
+output_has "not a GUID" "guid_p1 isn't a GUID"
+printf '%s\nguid_p1=22222222-0000-0000-0000-000000000001\n' "$(sed 1d <<< "$GOOD_CONF")" > "$ROOT/local.conf"
+expect_measure "a GUID base hasn't got" 1 -- --matrix full --label x
+output_has "not in base" "isn't in base's index.txt"
+printf '%s\nmusic_mount=%s\n' "$GOOD_CONF" "$FAKE/no-such-mount" > "$ROOT/local.conf"
+expect_measure "the music mount missing" 1 -- --matrix full --label x
+output_has "no mount" "isn't there"
+printf '%s\nmusic_mount=%s\n' "$GOOD_CONF" "$FAKE" > "$ROOT/local.conf"
+
+FOLDERS_BEFORE="$(find "$ROOT/out" -maxdepth 1 | wc -l | tr -d ' ')"
+rm -f "$FAKE/open.log"
+expect_measure "a dry run" 0 -- --matrix full --label dry --dry-run
+output_has "launch count" "54 launches to run, of 54"
+output_has "the plan" "cold 10k deep cold, switch 50k deep first, switch 10k deep revisit, switch 50k deep revisit, switch 10k deep revisit"
+output_has "the seed" "prepare-run --active 7 --anchor probe_10k 8000 0.0 --anchor probe_50k 40000 0.0"
+output_has "the seed for none" "--no-anchor probe_10k --no-anchor probe_50k"
+output_has "a control" "prepare-run --active 3"
+output_has "D24" "prefs-diff dry.10k-none.r1.os.a1 --restore"
+same "reset per sample" "$(grep -c 'probe_sandbox.sh reset' <<< "$OUTPUT")" "27"
+same "54 launches" "$(grep -c 'probe_sandbox.sh launch ' <<< "$OUTPUT")" "54"
+absent "a dry run opens nothing" "$FAKE/open.log"
+same "a dry run writes nothing" "$(find "$ROOT/out" -maxdepth 1 | wc -l | tr -d ' ')" "$FOLDERS_BEFORE"
+expect_measure "hit, dry" 0 -- --matrix hit --label dry --dry-run
+output_has "hit count" "10 launches to run, of 10, one of them the first visiting launch"
+same "hit: one reset" "$(grep -c 'probe_sandbox.sh reset' <<< "$OUTPUT")" "1"
+expect_measure "hit, reusing, dry" 0 -- --matrix hit --label dry --reuse-run --dry-run
+output_has "reuse count" "9 launches to run, of 9"
+same "reuse: no reset" "$(grep -c 'probe_sandbox.sh reset' <<< "$OUTPUT")" "0"
+expect_measure "reduced, dry" 0 -- --matrix reduced --label dry --dry-run
+output_has "reduced count" "13 launches to run, of 13, one of them the first visiting launch"
+expect_measure "full, reusing, dry" 0 -- --matrix full --label dry --reuse-run --dry-run
+output_has "full reuse count" "27 launches to run, of 27"
+expect_measure "fixtures already there" 0 -- --fixtures --dry-run
+output_has "fixtures there" "already has the fixtures"
+
+section "measure_open_path.sh: fixtures"
+printf '\xef\xbb\xbf%s\r\n' "$GUID_LINES" > "$BASE_LISTS/index.txt"
+rm -f "$BASE_LISTS"/playlist-AAAAAAAA-*
+expect_measure "needs fixtures first" 1 -- --matrix full --label x
+output_has "fixtures first" "run: measure_open_path.sh --fixtures"
+expect_measure "--fixtures" 0 -- --fixtures
+output_has "done" "Fixtures are in base."
+exists "promoted" "$BASE_LISTS/playlist-$FIX_B.fplite"
+exists "its folder" "$ROOT/out/fixtures.a1/measure.done"
+same "the sources go with their index" \
+    "$(python3 -I -c 'import json, sys; plan = json.load(open(sys.argv[1])); print([s["index"] for s in plan["trials"][0]["fixtures"][1]["sources"]])' "$ROOT/out/fixtures.a1/plan.json")" \
+    "[0, 1, 2, 3, 4]"
+same "the 10k fixture's sources" \
+    "$(python3 -I -c 'import json, sys; fixture = json.load(open(sys.argv[1]))["trials"][0]["fixtures"][0]; print(fixture["items"], [s["guid"][-1] for s in fixture["sources"]])' "$ROOT/out/fixtures.a1/plan.json")" \
+    "10000 ['2', '4']"
+expect_measure "--fixtures again" 0 -- --fixtures
+output_has "again" "already has the fixtures"
+same "no second launch" "$(launch_folders fixtures)" "1"
+
+section "measure_open_path.sh: a full row"
+expect_measure "one row of the full matrix" 0 -- --matrix full --label t1 --rows 10k-deep
+same "six launches" "$(launch_folders t1)" "6"
+for rep in 1 2 3; do
+    exists "os r$rep" "$ROOT/out/t1.10k-deep.r$rep.os.a1/measure.done"
+    exists "app r$rep" "$ROOT/out/t1.10k-deep.r$rep.app.a1/measure.done"
+done
+same "one fresh copy per sample" "$(resets_in t1)" "3"
+output_has "a progress line" "[6/6] t1.10k-deep.r3.app.a1: ok"
+output_has "the report" "t1.report.md"
+exists "the report" "$ROOT/out/t1.report.md"
+if grep -q "$FAKE" "$ROOT/out/t1.report.md"; then bad "a path in the report"; else ok; fi
+same "the report's samples" "$(grep -m1 '^| Samples' "$ROOT/out/t1.report.md")" "| Samples | 3 | 3 | - | 6 |"
+same "OS-cold: the cold trial alone" \
+    "$(python3 -I -c 'import json, sys; print(len(json.load(open(sys.argv[1]))["trials"]))' "$ROOT/out/t1.10k-deep.r1.os.a1/plan.json")" "1"
+same "app-cold: and the switches" \
+    "$(python3 -I -c 'import json, sys; print([t["visit"] for t in json.load(open(sys.argv[1]))["trials"]])' "$ROOT/out/t1.10k-deep.r1.app.a1/plan.json")" \
+    "['cold', 'first', 'revisit', 'revisit', 'revisit']"
+same "the seed the probe checks" \
+    "$(python3 -I -c 'import json, sys; print([t.get("anchor_seed") for t in json.load(open(sys.argv[1]))["trials"]])' "$ROOT/out/t1.10k-deep.r1.app.a1/plan.json")" \
+    "[8000, 40000, None, None, None]"
+same "the active playlist in the run copy" "$(config_int)" "6"
+same "the anchors in the run copy" "$(config_string probe_50k)" '{"index":40000,"offset":0.0}'
+same "the run copy's owner" "$(cat "$ROOT/run/.measure_owner")" "t1.10k-deep.r3"
+exists "the mount stat" "$ROOT/out/t1.10k-deep.r3.app.a1/measure.done"
+if grep -Eq '^stat_ms=[0-9.]+$' "$ROOT/out/t1.10k-deep.r3.app.a1/measure.done"; then ok; else bad "no stat latency in measure.done"; fi
+if grep -Eq '^loadavg_before=[0-9.]+ [0-9.]+ [0-9.]+$' "$ROOT/out/t1.10k-deep.r3.app.a1/measure.done"; then ok; else bad "no load in measure.done"; fi
+
+section "measure_open_path.sh: resuming"
+expect_measure "a rerun with nothing missing" 0 -- --matrix full --label t1 --rows 10k-deep
+output_has "nothing" "Nothing to run."
+same "no new launches" "$(launch_folders t1)" "6"
+same "no reset" "$(resets_in t1)" "3"
+
+rm "$ROOT/out/t1.10k-deep.r3.app.a1/measure.done"
+expect_measure "only the app-cold launch is missing, on the sample's copy" 0 -- --matrix full --label t1 --rows 10k-deep
+output_has "one to run" "1 launches to run, of 6"
+exists "a new attempt" "$ROOT/out/t1.10k-deep.r3.app.a2/measure.done"
+same "no reset for it" "$(resets_in t1)" "3"
+same "one launch" "$(launch_folders t1)" "7"
+
+rm "$ROOT/out/t1.10k-deep.r1.app.a1/measure.done"
+expect_measure "the app-cold launch is missing, and the copy has gone on" 0 -- --matrix full --label t1 --rows 10k-deep
+output_has "two to run" "2 launches to run, of 6"
+exists "a new OS-cold attempt" "$ROOT/out/t1.10k-deep.r1.os.a2/measure.done"
+exists "a new app-cold attempt" "$ROOT/out/t1.10k-deep.r1.app.a2/measure.done"
+same "a reset for it" "$(resets_in t1)" "4"
+same "the latest attempts count" "$(grep -m1 '^Matrix' "$ROOT/out/t1.report.md")" "Matrix: full. Launches used: 6. Attempts left out: 3."
+
+section "measure_open_path.sh: hit, and reusing the run copy"
+expect_measure "hit, one row" 0 -- --matrix hit --label t2 --rows cached-saved
+exists "the first visiting launch" "$ROOT/out/t2.prime.a1/measure.done"
+same "four launches" "$(launch_folders t2)" "4"
+same "one reset" "$(resets_in t2)" "1"
+same "no OS-cold launch" "$(find "$ROOT/out" -maxdepth 1 -name 't2.*.os.*' | wc -l | tr -d ' ')" "0"
+same "the label says hit" \
+    "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][0]["expect"])' "$ROOT/out/t2.cached-saved.r1.app.a1/plan.json")" "hit"
+same "visits the target and comes back to it" \
+    "$(python3 -I -c 'import json, sys; print([t["label"] for t in json.load(open(sys.argv[1]))["trials"]])' "$ROOT/out/t2.prime.a1/plan.json")" \
+    "['cached', '10k', 'cached']"
+if grep -q 'FLAG' "$ROOT/out/t2.report.md"; then ok; else bad "a miss against a hit label wasn't flagged"; fi
+if grep -q 'prime' "$ROOT/out/t2.report.md"; then bad "the first visiting launch is in the report"; else ok; fi
+rm "$ROOT/out/t2.cached-saved.r2.app.a1/measure.done"
+expect_measure "a sample missing: the primed copy is still there" 0 -- --matrix hit --label t2 --rows cached-saved
+same "no second first visit" "$(resets_in t2)" "1"
+same "one launch more" "$(launch_folders t2)" "5"
+
+expect_measure "--reuse-run" 0 -- --matrix hit --label t3 --rows cached-saved --reuse-run
+same "three launches" "$(launch_folders t3)" "3"
+same "no reset" "$(grep -c '^run copy: ' "$ROOT/out/t3.log")" "0"
+same "no first visit" "$(find "$ROOT/out" -maxdepth 1 -name 't3.prime*' | wc -l | tr -d ' ')" "0"
+same "the plan says so" \
+    "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["reuse_run"])' "$ROOT/out/t3.cached-saved.r1.app.a1/plan.json")" "True"
+/bin/rm -rf "$ROOT/run"
+expect_measure "--reuse-run with no run copy" 1 -- --matrix hit --label t4 --rows cached-saved --reuse-run
+output_has "no copy" "with no run copy"
+
+section "measure_open_path.sh: stops and retries"
+echo leak > "$FAKE/app_mode"
+expect_measure "exit 3 from prefs-diff stops at once" 3 -- --matrix full --label t5 --rows p4-saved
+output_has "stop" "said to stop launches"
+same "one launch, no retry" "$(launch_folders t5)" "1"
+absent "it isn't done" "$ROOT/out/t5.p4-saved.r1.os.a1/measure.done"
+plutil -remove spl_leak "$FAKE/prefs.plist"
+clear_flags
+
+cp -p "$DAILY/version.txt" "$FAKE/version.saved"
+echo touch_daily > "$FAKE/app_mode"
+expect_measure "exit 3 from manifest-diff stops at once" 3 -- --matrix full --label t6 --rows p4-saved
+same "one launch, no retry" "$(launch_folders t6)" "1"
+touch -r "$FAKE/version.saved" "$DAILY/version.txt"
+clear_flags
+
+echo crash > "$FAKE/app_mode"
+expect_measure "a crash twice is a failed test" 2 -- --matrix full --label t7 --rows p4-saved
+output_has "the rule" "failed twice"
+same "two attempts" "$(launch_folders t7)" "2"
+same "each on a fresh copy" "$(resets_in t7)" "2"
+clear_flags
+
+echo crash_once > "$FAKE/app_mode"
+expect_measure "a crash once gets a retry" 0 -- --matrix full --label t8 --rows p4-saved
+exists "the second attempt counts" "$ROOT/out/t8.p4-saved.r1.os.a2/measure.done"
+absent "the first doesn't" "$ROOT/out/t8.p4-saved.r1.os.a1/measure.done"
+clear_flags
+
+echo wrong_active > "$FAKE/app_mode"
+expect_measure "the host ignoring the edit stops, no retry" 2 -- --matrix full --label t9 --rows p4-saved
+output_has "active" "another playlist than the config edit said"
+same "one launch" "$(launch_folders t9)" "1"
+clear_flags
+
+echo wrong_anchor > "$FAKE/app_mode"
+expect_measure "the anchor not arriving stops, no retry" 2 -- --matrix full --label t10 --rows p4-saved
+output_has "anchor" "didn't get the seeded anchor"
+same "one launch" "$(launch_folders t10)" "1"
+clear_flags
+
+rm -f "$FAKE/daily_pid"
+expect_measure "no daily instance is a refusal" 1 -- --matrix full --label t11 --rows p4-saved
+same "one try" "$(resets_in t11)" "1"
+expect_measure "unless allowed" 0 -- --matrix full --label t12 --rows p4-saved --no-daily-ok
+echo "$$" > "$FAKE/daily_pid"
 clear_flags
 
 section "status"

@@ -4,11 +4,10 @@ Timers for the playlist open path: cold start, switch-in, group detection, paint
 album art. Compiled out of normal builds. Used to measure, in a throwaway copy of a
 foobar2000 profile. Not for a daily profile.
 
-Status: the sandbox driver and the smoke and probes trials are built, and the driver's guards
-pass its self-test against a fake tree. Whether a second process really runs in the sandbox
-is untested until the smoke test below has run. The prefs overlay has passed a standalone check
-on a dummy domain, and is untested in the host. Fixtures, timing trials, the report and the
-screenshots come in later steps.
+Status: the sandbox, the smoke and probes trials and the prefs overlay have run in the host. The
+timing and fixtures trials, `measure_open_path.sh` and the two config edits it rests on are built
+and pass against a fake tree and synthetic TSVs, and are untested in the host. See "Timing" for
+what the first launches will show. The screenshots come in a later step.
 
 ## Build
 
@@ -72,7 +71,7 @@ out/<name>/  One launch's plan file, events, manifests, prefs exports and lsof l
 local.conf   Untracked key=value lines, for what doesn't belong in a public script.
 ```
 
-`local.conf` keys so far: `music_mount=<path>`. A launch logs whether that path is there.
+`local.conf` keys are under "Timing". A launch logs whether `music_mount` is there.
 
 Excluded from `base`: plorg, tidal, scrobble, cloud_streamer, biography, bpm, shell. A
 component on neither of the script's two lists isn't cloned either, and the script says so.
@@ -159,6 +158,10 @@ domain during a run.
 - Prefs diff: the guard over the overlay above. A frame key is logged, and with `--restore` put
   back only if its value is what the probe logged for the sandbox's window. Any other changed
   key is a stop, and a stop writes nothing.
+- `prepare-run` writes only to the run copy's `config.sqlite`, with no process holding the copy,
+  in one transaction, and reads it back. Keys and numbers are checked before they reach the SQL.
+- `promote-fixtures` is the only thing that changes `base` after it's made. It refuses unless the
+  run copy's `index.txt` is exactly base's lines, in order, plus the two fixtures.
 
 Exit codes: 0 ok; 1 refused, nothing done; 2 the test failed; 3 stop launches.
 
@@ -222,6 +225,183 @@ It creates one playlist in the run copy, and writes to no media file.
 The `on_init` order is in every events file: `comp_loaded`, `init_stage`, `on_init`,
 `instantiate`, `load_view_b`.
 
+## Timing
+
+`Scripts/measure_open_path.sh` runs the matrix through `probe_sandbox.sh`, and
+`Scripts/probe_report.py` writes the table. Nothing else should run on the machine meanwhile: no
+agent, no build. Another session's build during a run means a rerun.
+
+### local.conf
+
+Everything personal the driver needs, in `~/Projects/Foobar2000-probe/local.conf`, one `key=value`
+per line. Nothing but the GUID of a playlist: names stay out of the plans and the reports.
+
+| Key | What |
+|---|---|
+| `music_mount` | The path of the mounted music volume. Set and missing is a refusal: the art rows would mean nothing |
+| `guid_p1` | The largest playlist: 22,781 tracks when the design was written. First source of `probe 50k` |
+| `guid_p2` | 9,699 tracks. First source of `probe 10k`, second of `probe 50k`, and a control row |
+| `guid_p3` | 8,732 tracks. Third source of `probe 50k` |
+| `guid_p4` | 8,557 tracks. Second source of `probe 10k`, fourth of `probe 50k`, and a control row |
+| `guid_fill` | Any playlist of a few hundred tracks or more, fifth source of `probe 50k`: its first tracks fill up to the size |
+| `guid_cached` | The largest playlist with a group cache, 1,968 tracks. The control row that hits |
+
+The GUIDs are in the frozen clone's `index.txt`, one `<GUID>:<name>` per line, with CRLF and a byte
+order mark. To see them with sizes, in a terminal and nowhere that gets committed:
+
+```bash
+cd ~/Projects/Foobar2000-probe/base/Library/foobar2000-v2/playlists-v2.0
+tr -d '\r' < index.txt | sed $'1s/^\xef\xbb\xbf//' | while IFS=: read -r guid name; do
+    printf '%10s  %s  %s\n' "$(stat -f %z "playlist-$guid.fplite")" "$guid" "$name"
+done | sort -rn
+```
+
+A run checks every key before the first launch, including that base has that GUID, and refuses
+otherwise. `--dry-run` says what's missing and goes on.
+
+### Running it
+
+From the component directory, with the probe build up to date (`./Scripts/build_probe.sh`):
+
+```bash
+M=./Scripts/measure_open_path.sh
+$M --matrix full --label baseline --dry-run       # what it would do; starts nothing
+$M --fixtures                                     # once
+$M --matrix full --label baseline --rows 10k-deep # worth doing first: six launches
+$M --matrix full --label baseline                 # finishes what's missing
+```
+
+It prints the launch count and an estimate first, then one line per launch. A rerun with the same
+label finishes what's missing, so stopping it costs at most the sample it was on. `--no-daily-ok`
+is for a run with no daily instance open.
+
+It exits 3 at once on exit 3 from anything it calls: a prefs key other than a frame, a daily file
+changing, or a containment hit. That is the orchestrator's stop rule, with no retry. A crash or a
+hang gets one retry on a fresh copy, then it exits 2. It also exits 2, without a retry, if a trial
+reports the wrong playlist active or the seeded anchor not arriving, or if a trial can't run,
+because a retry would show the same.
+
+### Fixtures
+
+`--fixtures` is one launch on a fresh run copy. The `fixtures` trial creates the two playlists with
+the host's API, reading the sources and writing to no media file, and the process quits, which
+saves them. `promote-fixtures` then clones their files and `index.txt` into `base`. Base stays
+frozen after that. `base --replace` loses them, and `--fixtures` makes them again.
+
+| Fixture | Sources, in order | Items |
+|---|---|---|
+| `probe 10k` | `p2`, then `p4` up to the size | 10,000 |
+| `probe 50k` | `p1`, `p2`, `p3`, `p4`, then `fill` up to the size | 50,000 |
+
+Their counts are in `# fixture` lines. A source that's missing, or too few tracks, fails the
+launch, and nothing reaches `base`.
+
+### The matrix
+
+| Matrix | Rows | Samples | Launches per sample | Launches | Estimate | For |
+|---|---|---|---|---|---|---|
+| `full` | `10k` and `50k` at `none`, `mid`, `deep`; `p4`, `p2`, `cached` at `saved` | 27 | 2 | 54 | 18 to 35 min | Baseline, phase 3 exit |
+| `hit` | `10k-deep`, `50k-deep`, `cached-saved` | 9 | 1 | 10 | 5 to 10 min | S13 |
+| `reduced` | `10k-deep`, `50k-deep`, `50k-none`, `cached-saved` | 12 | 1 | 13 | 6 to 12 min | Phases 4 and 5 |
+
+The estimates assume 15 s for a launch with one trial and 30 s for one with five. A smoke launch and
+its checks took about 10 s, with 2.5 s to `loadView`. The rest is a guess at trials that haven't run:
+art over the network and 50k detection decide it.
+
+Positions: `none` has no saved anchor, so the async path. `mid` is 2,249, a sync prefix. `deep` is
+8,000 or 40,000, past the 5,000 cap. `saved` is whatever the real playlist has in `base`. The driver
+seeds both fixtures before each launch, with the process down, along with which playlist opens.
+
+**`full`, D28:** one fresh run copy per sample, and two launches on it. The OS-cold launch is the
+cold trial alone. The app-cold launch has the same cold trial, with a warm OS cache and, for a
+fixture row, a first visit of the other fixture and three revisits. A boot-cold start isn't
+reproducible without `purge` and sudo, and a fresh clone is the nearest there is.
+
+**`hit` and `reduced`:** one fresh run copy, a first launch that visits every target and switches
+away so each is saved, then one launch per sample on that copy. In `hit`, every row is labelled
+`hit`. From S13 on those rows should hit. Before S13, the report flags the fixtures, which is right.
+
+**`--reuse-run`:** no reset and no first launch, one launch per sample, app-cold rows only. It uses
+whatever is in the run copy, and refuses if there's none. It serves the hit rows when the run copy
+is already primed, the cold rows from A9 on, because a fresh copy would pay the migrations in the
+first launch, and S18's miss row: remove the run copy's `simplaylist_layout/`, then relaunch with it.
+
+**`--rows`:** only these rows of the matrix. The control build of `fca88b0` plus the probe commits:
+in its temporary worktree, `./Scripts/build_probe.sh`, then
+`./Scripts/measure_open_path.sh --matrix full --label control --rows 10k-deep`. `reset` takes the
+build next to the script it runs, and `base` and `local.conf` are shared.
+
+Folders: `out/<label>.<row>.r<n>.<phase>.a<attempt>/`, with a first launch as `out/<label>.prime.a<n>/`,
+and `out/<label>.log` for what `probe_sandbox.sh` said. A launch counts once it has its `measure.done`,
+written after its prefs and manifest checks.
+
+### Trials
+
+**`cold`** must be first in a plan. It is passive: its window starts with the process. The flush,
+the notes and the anchor reading all wait until it has settled, so nothing on the startup path
+touches a file.
+
+**`switch`** resolves its playlist, flushes, marks `switch_req`, calls `set_active_playlist`, marks
+`switch_ret` and waits. It is by `name` for the probe's own, by `guid` with `index` as a fallback for
+a real one. A target already active is skipped, because nothing would ever settle.
+
+**Settled** (`isSettled` in `OpenPathProbeCore.h`, with table tests, D21): a rebuild has begun since
+the trial started, the latest rebuild has signalled `groups_complete`, no art load is pending, the
+panel has drawn since that rebuild, and it has stayed undrawn for 300 ms. Then a flush, `# trial_end`
+and 500 ms before the next. 60 s without settling ends the trial as `timeout`, flagged in the report.
+A timeout never counts as settled.
+
+What the probe costs in a trial: a wakeup every 100 ms from 300 ms on, which reads a few counters and
+does no file work. So an open under 300 ms has no wakeup from the probe in it. Two compares per `mark`.
+
+### Report
+
+`./Scripts/probe_report.py <out folder> --label <label>` writes `<out folder>/<label>.report.md`. The
+driver runs it at the end, and it can be rerun on any label. Labels and counts only, never a playlist
+name, a GUID or a path.
+
+One table per target and anchor, with columns cold OS, cold app, first visit and revisit, cells
+`median / min` in ms. Cold counts from `load_view_b` (D10), with rows from `proc_start` beside them.
+Switch counts from `switch_req`.
+
+| Row | Definition |
+|---|---|
+| First paint | End of the first draw after this trial's first `rebuild_b`, with the window visible |
+| Positioned paint | The first one at the anchor, within 1 px. With no anchor, the first paint |
+| Grouped paint | The first positioned one with groups and `top_idx < detected_upto`. Target under 100 ms |
+| Visible art | The first grouped one, or later, that covers the visible rect with no placeholder. Target under 300 ms |
+| Full detection | `groups_complete` |
+| Anchor shift | How far the top row moved after the positioned paint, in rows and in px at the same row |
+| Unaccounted | First paint, minus the main thread's measured spans before it, nesting counted once. Holds the host, other panels and queue hops. Measured from `load_view_b` when cold |
+| Handle copy | `sync_handles`, `async_handles`, `val_handles`, `dur_handles` |
+| Cache read | The `cache` span, split below it. A span that returned early ends at `cache_e` |
+| Sync detection, prefix | `sync_build` |
+| Durations | `dur_walk` |
+| Cache | Hit and miss counts against the row's label, with `FLAG` on any mismatch |
+| Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered` or a second rebuild in the window |
+
+Every trial counts in the medians, whatever its flags say. The Flags section lists each one by row,
+sample and trial, so a person can throw a number out or rerun it. `Tests/probe_report_check.py` runs
+the script on `Tests/probe_report_fixtures/`, as part of `run_tests.sh`. To change what the report
+says: change the script and the checks, look at the difference, then copy the new output over
+`expected-report.md`.
+
+### What the first launches will show
+
+Untested in the host, each with what happens if it's wrong:
+
+- The `core.activePlaylistIndex` edit reaching the host: `active_ok=0` stops the run. The design's
+  fallback, a launch that switches and quits before the measured one, isn't built, because it would
+  warm the OS cache and take OS-cold rows with it.
+- The `configStrings` anchors: `anchor_ok=0` stops the run. A different table shape fails at
+  `prepare-run`, before the launch.
+- The GUIDs in `index.txt` being what `find_playlist_by_guid` takes: `resolved_by=` in the logs says
+  which way each resolved, and `index` is the fallback.
+- A host-written `index.txt` holding exactly the old lines plus the fixtures: `promote-fixtures`
+  refuses otherwise.
+- Settling at all with this art path: a 60 s `timeout` on every trial would mean something other than
+  art pending keeps drawing or keeps the signal open.
+
 ## Plan file
 
 ```json
@@ -229,15 +409,25 @@ The `on_init` order is in every events file: `comp_loaded`, `init_stage`, `on_in
   "trials": [{"kind": "smoke"}], "then": "quit" }
 ```
 
-`launch` writes it. Output goes next to it. Trials run in order on the main queue, after
-`on_init`, and `then: quit` ends the process cleanly with `[NSApp terminate:nil]` after the
-last one. Kinds so far:
+`launch` writes it, from `--trials` or from `--plan-file`, setting `sandbox` and `out` itself. Output
+goes next to it. Trials run in order on the main queue, after `on_init`, and `then: quit` ends the
+process cleanly with `[NSApp terminate:nil]` after the last one. Kinds:
 
 - `smoke`: waits for the panel's first `drawRect:`, and after 30 s without one calls
   `orderFrontRegardless`, then waits 15 s more. Then it records the profile path,
   `NSHomeDirectory`, the playlist count, whether it's playing, whether `drawRect:` fired,
   `occlusionState` and whether there's a modal window.
 - `probes`: the table above.
+- `cold`, `switch`, `fixtures`: under "Timing". `measure_open_path.sh` writes these. A timing trial:
+
+  ```json
+  {"kind": "switch", "label": "50k", "anchor": "deep", "visit": "first", "expect": "miss",
+   "name": "probe 50k", "anchor_seed": 40000}
+  ```
+
+  `label`, `anchor`, `visit` and `expect` are copied to the events file for the report. `anchor_seed`,
+  if there, is what the panel should find, `-1` for none. The driver adds `matrix`, `row`, `rep` and
+  `phase` to the plan for the report.
 
 An unknown kind logs `# trial_error` and is skipped. Whatever the trials, the playback guard
 stops playback at arming if it's playing, and stops any later start, and logs each.
@@ -258,8 +448,18 @@ mean. `#` lines in the stream, written at once and with `t_ns` as their second f
 noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 (`key=value`), `# probe`, `# guard`, `# occlusion`, `# window` and `# split` (autosave name
 and what this process's window and split views hold, which `prefs-diff` compares with),
-`# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_error`, and `# trial` and
-`# dropped`, which have no `t_ns`.
+`# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
+`# trial_skipped`, `# fixture`, `# trial_error`, and `# trial` and `# dropped`, which have no
+`t_ns`. A timed trial's begin line:
+
+```
+# trial_begin  <t_ns>  index= kind= label= anchor= visit= expect= target= items= resolved_by=  loadavg=<1> <5> <15>
+# trial_end    <t_ns>  index= status=settled|timeout elapsed_ms= draws= rebuilds= completions= art_pending= ordered_front= active_ok= anchor_ok= anchor_index= anchor_offset=
+```
+
+`anchor_index` is what the panel would open at, read before a switch and after a cold trial settles:
+`-1` none, `-2` not known. A cold trial's begin line is only written once it has settled, with the
+time the plan started.
 
 Prefs overlay lines, with key names only because values can be personal:
 
@@ -276,9 +476,10 @@ selector couldn't be swizzled or the argument domain didn't read back; the launc
 `prefs-diff` decides. Diverted writes reach the file with the flushes, and writes from before the
 interlock wait for the first flush. The total comes at exit, so a killed process doesn't write it.
 
-Events reach the file on a 1 s main-queue timer and at `on_quit`. The ring holds 65,536
-entries; if a flush falls that far behind, the oldest go and `# dropped` says how many.
-`mark_ns` is the measured cost of one mark, timed off main at startup.
+Events reach the file between trials and at `on_quit`, on the main queue, never during a trial, so
+a process that's killed loses what its current trial marked. The ring holds 65,536 entries; if a
+flush falls that far behind, the oldest go and `# dropped` says how many. `mark_ns` is the measured
+cost of one mark, timed off main at startup, about 340 ms before `loadView` in the smoke launches.
 
 ## Adding or moving a timer
 

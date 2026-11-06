@@ -1,0 +1,64 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# prefs_diverted	1	set	SENTINEL key name
+# state	1	playlists=41	is_playing=0
+# trial_begin	1001500000000	index=0 kind=cold label=10k anchor=mid visit=cold expect=miss target=39 items=10000 resolved_by=name	loadavg=2.50 1.00 1.00
+# trial_end	1003000000000	index=0 status=settled elapsed_ms=1000 draws=4 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=2249 anchor_offset=0.00
+# trial_begin	1003500000000	index=1 kind=switch label=50k anchor=mid visit=first expect=miss target=39 items=50000 resolved_by=name	loadavg=2.50 1.00 1.00
+# trial_end	1063600000000	index=1 status=timeout elapsed_ms=1000 draws=4 rebuilds=1 completions=1 art_pending=1 ordered_front=1 active_ok=1 anchor_ok=1 anchor_index=2249 anchor_offset=0.00
+# dropped	5
+t_ns	event	thread	a	b	c
+1000000000000	proc_start	259	0	0	0
+1000100000000	comp_loaded	259	0	0	0
+1001000000000	on_init	259	0	0	0
+1001200000000	mark_ns	259	2100	1000000	0
+1001500000000	instantiate	259	0	0	0
+1002000000000	load_view_b	259	0	0	0
+1002001000000	rebuild_b	259	0	0	0
+1002001000000	anchor_load_b	259	0	0	0
+1002002000000	anchor_load_e	259	0	0	0
+1002002000000	cache_b	259	0	0	0
+1002002000000	cache_get_b	259	0	0	0
+1002002500000	cache_get_e	259	0	0	0
+1002003000000	cache_e	259	0	0	0
+1002003000000	sync_b	259	0	0	0
+1002003000000	sync_handles_b	259	0	0	0
+1002005000000	sync_handles_e	259	0	0	0
+1002005000000	sync_build_b	259	0	0	0
+1002055000000	sync_build_e	259	0	0	0
+1002055000000	apply_b	259	0	0	0
+1002065000000	apply_e	259	400	0	0
+1002066000000	dur_walk_b	259	0	0	0
+1002076000000	dur_walk_e	259	10000	0	0
+1002077000000	sync_e	259	5000	400	10000
+1002077000000	cont_wait_b	259	0	0	0
+1002078000000	cont_wait_e	300	0	0	0
+1002078000000	cont_build_b	300	0	0	0
+1002080000000	rebuild_e	259	0	0	0
+1002081000000	load_view_e	259	0	0	0
+1002100000000	draw_b	259	0	0	0
+1002110000000	draw_e	259	0	0	0
+1002110000000	draw_r1	259	0	30	200
+1002110000000	draw_r2	259	2249	0	2449
+1002110000000	draw_r3	259	0	3	8192
+1002200000000	h_metadb	259	12	0	0
+1002201000000	rebuild_b	259	0	0	0
+1002300000000	rebuild_e	259	0	0	0
+1002378000000	cont_build_e	300	0	0	0
+1002378000000	cont_hop_b	300	0	0	0
+1002388000000	cont_hop_e	259	0	0	0
+1002388000000	cont_merge_b	259	0	0	0
+1002428000000	cont_merge_e	259	0	0	0
+1002438000000	groups_complete	259	1	0	0
+1002438000000	groups_complete	259	1	0	0
+1002500000000	draw_b	259	0	0	0
+1002510000000	draw_e	259	0	0	0
+1002510000000	draw_r1	259	0	30	1000
+1002510000000	draw_r2	259	2249	0	10000
+1002510000000	draw_r3	259	0	3	8192
+1003501000000	switch_req	259	0	0	0
+1003521000000	switch_ret	259	0	0	0
+1003527000000	rebuild_b	259	0	0	0

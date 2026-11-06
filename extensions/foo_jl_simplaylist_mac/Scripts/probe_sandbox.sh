@@ -11,12 +11,20 @@
 #                           plus the prefs. Refuses if one exists; it stays until reviewed.
 #   base [--replace]        The frozen clone every run starts from.
 #   reset                   A fresh run copy of base, with the probe build in it.
+#   prepare-run [--active <index>] [--anchor <key> <index> <offset>] [--no-anchor <key>]
+#                           Edit the run copy's config.sqlite, with its process down: which
+#                           playlist opens, and the saved scroll position under a playlist's
+#                           sanitized name. Options can repeat.
+#   promote-fixtures        Move the fixture playlists from the run copy into base, once. Base
+#                           stays frozen after that, and every run copy has them.
 #   manifest-before <name>  Stat the daily files that must not change during a launch.
 #   prefs-before <name>     Export the prefs domain the two instances share.
-#   launch <name> [--trials smoke,probes] [--direct] [--no-daily-ok]
-#                           Start the second process. --direct execs the binary instead of
-#                           using open. --no-daily-ok allows a launch with no daily
-#                           instance running, for after the smoke test has passed.
+#   launch <name> [--trials smoke,probes | --plan-file <file>] [--direct] [--no-daily-ok]
+#                           Start the second process. --plan-file takes the plan from a JSON
+#                           object with a "trials" array; this script sets where it runs.
+#                           --direct execs the binary instead of using open. --no-daily-ok
+#                           allows a launch with no daily instance running, for after the
+#                           smoke test has passed.
 #   wait <name> [--timeout seconds]
 #                           Poll lsof at 1 Hz until the process ends. Kills it, by checked
 #                           pid, on a timeout or a containment hit.
@@ -63,6 +71,8 @@ readonly DEFAULT_WAIT_SECONDS=300
 readonly ALLOWED_COMPONENTS=" foo_jl_album_art foo_jl_effects_dsp foo_jl_playback_controls foo_jl_queue_manager foo_jl_spectrum foo_jl_vectorscope foo_jl_wave_seekbar foo_input_gme foo_openmpt54 "
 readonly EXCLUDED_COMPONENTS=" foo_jl_plorg foo_jl_tidal foo_jl_scrobble foo_jl_cloud_streamer foo_jl_biography foo_jl_bpm foo_jl_shell "
 readonly EXCLUDED_PANELS="foo_plorg|artist_biography|lastfm_scrobbler|cloud_browser|tidal-browser"
+# The playlists the probe owns. Created by the fixtures trial; see promote-fixtures.
+readonly FIXTURE_NAMES="probe 10k:probe 50k"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT_PATH="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
@@ -218,6 +228,13 @@ assert_no_absolute_links() {
 sql_ro() {
     assert_under_root "$1"
     SQL_RESULT="$("$SQLITE" -readonly "$1" "$2" 2>&1)"
+}
+
+# Writes go through this, and only to the run copy.
+sql_run() {
+    assert_under_root "$1"
+    case "$1" in "$RUN"/*) ;; *) die "a write outside the run copy: '$1'" ;; esac
+    SQL_RESULT="$("$SQLITE" "$1" "$2" 2>&1)"
 }
 
 # --- Capture: recovery and base ---
@@ -441,6 +458,158 @@ cmd_reset() {
     clone "$COMPONENT" "$target/foo_jl_simplaylist.component" || die "cp -c failed: $COMPONENT"
     xattr -cr "$target" || die "can't clear the attributes of $target"
     say "run copy: $RUN"
+}
+
+# Key names and numbers only reach the SQL after a check of their shape.
+assert_playlist_key() {
+    case "$1" in
+        ""|*[!A-Za-z0-9_-]*) die "a playlist key is letters, digits, '_' and '-': '$1'" ;;
+    esac
+}
+
+assert_count() {
+    case "$1" in
+        ""|*[!0-9]*) die "not a count: '$1'" ;;
+    esac
+}
+
+assert_offset() {
+    case "$1" in
+        ""|.|*[!0-9.]*|*.*.*) die "not an offset: '$1'" ;;
+    esac
+}
+
+# With the process down. Whole or not at all, read back after. A failure means what the design
+# took for the host's tables isn't so, and no launch should follow it.
+cmd_prepare_run() {
+    local db="$RUN/$PROFILE_REL/config.sqlite" sql="" active="" count=0 key index offset
+    local -a checks=()
+    assert_under_root "$RUN"
+    assert_under_root "$db"
+    [ -f "$db" ] || die "no run copy; run: reset"
+    assert_run_not_held
+    [ ! -e "$db-journal" ] || die "a journal beside the run copy's config.sqlite"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --active)
+                [ $# -ge 2 ] || die "--active needs an index"
+                assert_count "$2"
+                active="$2"
+                sql="$sql UPDATE configInts SET value=$2 WHERE name='core.activePlaylistIndex';"
+                shift
+                ;;
+            --anchor)
+                [ $# -ge 4 ] || die "--anchor needs a key, an index and an offset"
+                key="$2"; index="$3"; offset="$4"
+                assert_playlist_key "$key"
+                assert_count "$index"
+                assert_offset "$offset"
+                key="foo_simplaylist_mac.scroll_anchor.$key"
+                sql="$sql DELETE FROM configStrings WHERE name='$key';"
+                sql="$sql INSERT INTO configStrings(name, value) VALUES('$key', '{\"index\":$index,\"offset\":$offset}');"
+                checks+=("$key={\"index\":$index,\"offset\":$offset}")
+                shift 3
+                ;;
+            --no-anchor)
+                [ $# -ge 2 ] || die "--no-anchor needs a key"
+                assert_playlist_key "$2"
+                key="foo_simplaylist_mac.scroll_anchor.$2"
+                sql="$sql DELETE FROM configStrings WHERE name='$key';"
+                checks+=("$key=")
+                shift
+                ;;
+            *) die "unknown option: $1" ;;
+        esac
+        count=$((count + 1))
+        shift
+    done
+    [ "$count" -gt 0 ] || die "nothing to do"
+
+    sql_run "$db" "BEGIN; $sql COMMIT;" || fail_exit "the edit failed: $SQL_RESULT"
+    [ -z "$SQL_RESULT" ] || fail_exit "the edit said: $SQL_RESULT"
+    if [ -n "$active" ]; then
+        sql_ro "$db" "SELECT value FROM configInts WHERE name='core.activePlaylistIndex';"
+        [ "$SQL_RESULT" = "$active" ] || fail_exit "core.activePlaylistIndex reads '$SQL_RESULT' after setting $active"
+    fi
+    for key in ${checks[@]+"${checks[@]}"}; do
+        sql_ro "$db" "SELECT value FROM configStrings WHERE name='${key%%=*}';"
+        [ "$SQL_RESULT" = "${key#*=}" ] || fail_exit "${key%%=*} reads something else after the edit"
+    done
+    say "run copy prepared: $count edits"
+}
+
+# Fixture lines of the run copy's index.txt, one "<guid>" per line, if it is base's index plus
+# the fixtures and nothing else. Prints no other playlist's name.
+fixture_guids() {
+    python3 -I - "$1" "$2" "$FIXTURE_NAMES" <<'PY'
+import re, sys
+
+def lines(path):
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        return [line for line in f.read().splitlines() if line]
+
+base, run, names = lines(sys.argv[1]), lines(sys.argv[2]), sys.argv[3].split(":")
+if run[:len(base)] != base:
+    sys.exit("the run copy's playlists aren't base's, in base's order")
+added = run[len(base):]
+wanted = {}
+for line in added:
+    match = re.fullmatch(r"([0-9A-Fa-f-]{36}):(.*)", line)
+    if not match or match.group(2) not in names or match.group(2) in wanted:
+        sys.exit("the run copy has %d new playlists, and not just the fixtures" % len(added))
+    wanted[match.group(2)] = match.group(1)
+if set(wanted) != set(names):
+    sys.exit("the run copy has %d of the %d fixtures" % (len(wanted), len(names)))
+print("\n".join(wanted[name] for name in names))
+PY
+}
+
+cmd_promote_fixtures() {
+    local run_lists="$RUN/$PROFILE_REL/playlists-v2.0" base_lists="$BASE/$PROFILE_REL/playlists-v2.0"
+    local guids guid name file
+    assert_under_root "$RUN"
+    assert_under_root "$BASE"
+    assert_under_root "$base_lists/index.txt.new"
+    [ -f "$run_lists/index.txt" ] || die "no run copy; run: reset"
+    [ -f "$base_lists/index.txt" ] || die "no base; run: base"
+    assert_run_not_held
+    if base_has_fixtures; then die "base already has the fixtures"; fi
+    guids="$(fixture_guids "$base_lists/index.txt" "$run_lists/index.txt" 2>&1)" || die "not promoted: $guids"
+
+    for guid in $guids; do
+        [ -f "$run_lists/playlist-$guid.fplite" ] || die "the run copy has no playlist file for $guid"
+        [ ! -e "$run_lists/playlist-$guid-props.sqlite-journal" ] || die "a journal beside $guid's props"
+    done
+    for guid in $guids; do
+        for name in "playlist-$guid.fplite" "playlist-$guid-props.sqlite"; do
+            file="$base_lists/$name"
+            assert_under_root "$file"
+            [ -e "$run_lists/$name" ] || continue
+            [ ! -e "$file" ] || safe_rm_rf "$file"  # base's index doesn't name it, so it's left from a failed try
+            clone "$run_lists/$name" "$file" || die "cp -c failed: $name"
+            case "$name" in
+                *.sqlite)
+                    sql_ro "$file" "PRAGMA quick_check;"
+                    [ "$SQL_RESULT" = "ok" ] || fail_exit "quick_check failed on the fixture's props: $SQL_RESULT"
+                    ;;
+            esac
+        done
+    done
+    [ ! -e "$base_lists/index.txt.new" ] || safe_rm_rf "$base_lists/index.txt.new"
+    clone "$run_lists/index.txt" "$base_lists/index.txt.new" || die "cp -c failed: index.txt"
+    mv "$base_lists/index.txt.new" "$base_lists/index.txt" || die "can't replace base's index.txt"
+    say "fixtures in base: $(printf '%s\n' "$guids" | grep -c .)"
+}
+
+base_has_fixtures() {
+    local name index="$BASE/$PROFILE_REL/playlists-v2.0/index.txt" names="$FIXTURE_NAMES"
+    [ -f "$index" ] || return 1
+    while [ -n "$names" ]; do
+        name="${names%%:*}"
+        grep -Eq ":$name"$'\r?$' "$index" || return 1
+        case "$names" in *:*) names="${names#*:}" ;; *) names="" ;; esac
+    done
+    return 0
 }
 
 # --- Per launch: manifest and prefs ---
@@ -720,6 +889,34 @@ write_plan() {
         "$RUN" "$OUT" "$json" > "$OUT/plan.json"
 }
 
+# The plan from a file, with where it runs set here, so a plan can't aim outside the sandbox.
+write_plan_from_file() {
+    python3 -I - "$1" "$RUN" "$OUT" "$OUT/plan.json" <<'PY'
+import json, sys
+
+path, run, out, target = sys.argv[1:5]
+try:
+    with open(path, encoding="utf-8") as f:
+        plan = json.load(f)
+except (OSError, ValueError) as error:
+    sys.exit("can't read the plan file: %s" % error)
+if not isinstance(plan, dict):
+    sys.exit("the plan isn't an object")
+trials = plan.get("trials")
+if not isinstance(trials, list) or not trials:
+    sys.exit("the plan has no trials")
+if not all(isinstance(t, dict) and isinstance(t.get("kind"), str) for t in trials):
+    sys.exit("a trial without a kind")
+plan["sandbox"] = run
+plan["out"] = out
+plan.setdefault("launch", 1)
+plan.setdefault("then", "quit")
+with open(target, "w", encoding="utf-8") as f:
+    json.dump(plan, f, indent=1)
+    f.write("\n")
+PY
+}
+
 mount_state() {
     local mount_path=""
     [ -f "$LOCAL_CONF" ] && mount_path="$(sed -n 's/^music_mount=//p' "$LOCAL_CONF" | head -1)"
@@ -735,10 +932,11 @@ mount_state() {
 cmd_launch() {
     set_out "${1:-}"
     shift
-    local trials="smoke" direct=0 daily_ok=0 daily_pid before
+    local trials="smoke" plan_file="" trials_given=0 direct=0 daily_ok=0 daily_pid before message
     while [ $# -gt 0 ]; do
         case "$1" in
-            --trials) [ $# -ge 2 ] || die "--trials needs a value"; trials="$2"; shift ;;
+            --trials) [ $# -ge 2 ] || die "--trials needs a value"; trials="$2"; trials_given=1; shift ;;
+            --plan-file) [ $# -ge 2 ] || die "--plan-file needs a value"; plan_file="$2"; shift ;;
             --direct) direct=1 ;;
             --no-daily-ok) daily_ok=1 ;;
             *) die "unknown option: $1" ;;
@@ -748,6 +946,7 @@ cmd_launch() {
 
     assert_under_root "$RUN"
     assert_not_launched
+    [ -z "$plan_file" ] || [ "$trials_given" = 0 ] || die "--trials or --plan-file, not both"
     [ -d "$RUN/$PROFILE_REL/user-components/foo_jl_simplaylist/foo_jl_simplaylist.component" ] || die "no run copy with the probe build; run: reset"
     assert_run_not_held
     [ -f "$RECOVERY/defaults.plist" ] || die "run first: recovery"
@@ -766,7 +965,12 @@ cmd_launch() {
         die "no running daily instance holds $DAILY/running. Wait for one, or see the sandbox fallback."
     fi
 
-    write_plan "$trials"
+    if [ -n "$plan_file" ]; then
+        message="$(write_plan_from_file "$plan_file" 2>&1)" || die "$message"
+        trials="from a plan file"
+    else
+        write_plan "$trials"
+    fi
     {
         say "started $(date '+%Y-%m-%d %H:%M:%S')"
         say "free_gib $(($(free_kb) / 1024 / 1024))"
@@ -1053,6 +1257,7 @@ cmd_status() {
     for name in recovery base run; do
         say "$name: $([ -d "$ROOT/$name" ] && say exists || say missing)"
     done
+    say "fixtures in base: $(base_has_fixtures && say yes || say no)"
     say "free space: $(($(free_kb) / 1024 / 1024)) GiB, floor $MIN_FREE_GIB"
     say "daily lock holder: $(daily_lock_holder)"
     say "$APP_PROCESS pids: $(pgrep -x "$APP_PROCESS" | tr '\n' ' ')"
@@ -1089,6 +1294,8 @@ main() {
         recovery) cmd_recovery "$@" ;;
         base) cmd_base "$@" ;;
         reset) cmd_reset "$@" ;;
+        prepare-run) cmd_prepare_run "$@" ;;
+        promote-fixtures) cmd_promote_fixtures "$@" ;;
         manifest-before) cmd_manifest_before "$@" ;;
         manifest-diff) cmd_manifest_diff "$@" ;;
         prefs-before) cmd_prefs_before "$@" ;;

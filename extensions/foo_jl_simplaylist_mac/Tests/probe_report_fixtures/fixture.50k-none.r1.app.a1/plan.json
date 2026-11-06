@@ -1,0 +1,9 @@
+{
+ "row": "50k-none",
+ "rep": 1,
+ "phase": "app",
+ "trials": [],
+ "matrix": "full",
+ "sandbox": "/Users/SENTINEL/Projects/Foobar2000-probe/run",
+ "out": "/Users/SENTINEL/Projects/Foobar2000-probe/out/fixture.50k-none.r1.app.a1"
+}

@@ -1,0 +1,694 @@
+#!/bin/bash
+#
+# measure_open_path.sh - Run the open-path timing matrix against the sandbox, through
+# probe_sandbox.sh, and write the table with probe_report.py.
+#
+# Usage:
+#   ./Scripts/measure_open_path.sh --fixtures [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --matrix full|hit|reduced --label <name>
+#       [--reuse-run] [--rows <row,row>] [--dry-run] [--no-daily-ok]
+#
+#   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
+#                  before any matrix. Needs no label.
+#   --matrix       Which rows. See docs/OPEN_PATH_PROBE.md for what each one is for.
+#                    full     10k and 50k at none, mid and deep, and three real playlists at
+#                             their saved positions. Each sample is two launches on one fresh
+#                             run copy: OS-cold, then app-cold (D28).
+#                    hit      10k and 50k at deep, and the cached playlist. One launch per sample
+#                             on one run copy, after a launch that visits them all, so they can
+#                             hit. The label says hit, so a miss is flagged.
+#                    reduced  The same way, with 50k at none as well.
+#   --label        Names this run: its folders are out/<label>.<row>.r<n>.<phase>.a<attempt>/,
+#                  its report out/<label>.report.md. Rerun with the same label to finish what's
+#                  missing. Letters, digits, '_' and '-'.
+#   --reuse-run    Use the run copy as it is: no reset and no first visiting launch, one launch
+#                  per sample, app-cold rows only. Refuses if there's no run copy.
+#   --rows         Only these rows of the matrix. For a control build, or to rerun an outlier
+#                  under a new label.
+#   --dry-run      Print every command it would run, and start nothing. Writes nothing.
+#   --no-daily-ok  Passed to launch: no daily instance needs to be running.
+#
+# Rows: 10k-none 10k-mid 10k-deep 50k-none 50k-mid 50k-deep p4-saved p2-saved cached-saved.
+#
+# Before each launch it writes the anchors and the active playlist with the process down, and
+# after each it checks prefs and the daily files. It stops at once on exit 3 from anything it
+# calls, and exits 1 on a refusal. A crash or hang gets one retry, then exits 2 (the two-attempt
+# rule). A launch counts once its checks have passed, and only then gets its measure.done.
+#
+# Exit codes: 0 ok; 1 refused; 2 the test failed; 3 stop launches.
+#
+# Personal mapping comes from <probe root>/local.conf. See docs/OPEN_PATH_PROBE.md for the keys.
+# Reports hold labels and counts only.
+
+set -u
+set -o pipefail
+export LC_ALL=C
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+
+readonly EXIT_REFUSED=1
+readonly EXIT_FAILED=2
+readonly EXIT_STOP=3
+
+readonly REPS=3
+readonly MAX_ATTEMPTS=2
+# Five trials at their 60 s timeouts, startup and quit.
+readonly WAIT_SECONDS=420
+readonly ANCHOR_MID=2249
+readonly ANCHOR_DEEP_10K=8000
+readonly ANCHOR_DEEP_50K=40000
+readonly FIXTURE_10K_ITEMS=10000
+readonly FIXTURE_50K_ITEMS=50000
+# Estimates, from the two smoke launches and the design's numbers. See the docs.
+readonly EST_COLD_ONLY_SECONDS=15
+readonly EST_FIVE_TRIALS_SECONDS=30
+
+readonly PROFILE_REL="Library/foobar2000-v2"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SANDBOX="$SCRIPT_DIR/probe_sandbox.sh"
+REPORT="$SCRIPT_DIR/probe_report.py"
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'REFUSED: %s\n' "$*" >&2; exit "$EXIT_REFUSED"; }
+fail_exit() { printf 'FAILED: %s\n' "$*" >&2; exit "$EXIT_FAILED"; }
+
+[ -n "${HOME:-}" ] || die "HOME is not set"
+ROOT="$HOME/Projects/Foobar2000-probe"
+RUN="$ROOT/run"
+OUTS="$ROOT/out"
+LOCAL_CONF="$ROOT/local.conf"
+BASE_INDEX="$ROOT/base/$PROFILE_REL/playlists-v2.0/index.txt"
+case "$RUN" in "$HOME/Projects/Foobar2000-probe/"*) ;; *) die "the run copy isn't under the probe root: $RUN" ;; esac
+
+MATRIX=""
+LABEL=""
+REUSE=0
+ROWS_FILTER=""
+DRY_RUN=0
+FIXTURES=0
+DAILY_OK=()
+LOG=/dev/null
+LAUNCH_NUMBER=0
+LAUNCHES_LEFT=0
+SEED=()
+TRIALS_JSON=""
+TRIALS_TEXT=""
+
+usage() {
+    sed -n '3,/^# Reports hold/p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//'
+    exit "${1:-0}"
+}
+
+# ------------------------------------------------------------------- the personal mapping
+
+conf_value() {
+    [ -f "$LOCAL_CONF" ] || return 0
+    sed -n "s/^$1=//p" "$LOCAL_CONF" | head -1
+}
+
+# The 0-based position of a line of index.txt, by its GUID at the start, or empty.
+guid_index() {
+    [ -f "$BASE_INDEX" ] && [ -n "$1" ] || return 0
+    grep -n -F "$1:" "$BASE_INDEX" | head -1 | awk -F: '{ print $1 - 1 }'
+}
+
+# The same by its name at the end, for the playlists the probe owns.
+name_index() {
+    [ -f "$BASE_INDEX" ] || return 0
+    awk -v want=":$1" '{ sub(/\r$/, ""); if (substr($0, length($0) - length(want) + 1) == want) { print NR - 1; exit } }' "$BASE_INDEX"
+}
+
+base_has_fixtures() {
+    [ -n "$(name_index "probe 10k")" ] && [ -n "$(name_index "probe 50k")" ]
+}
+
+target_guid() {
+    case "$1" in
+        p4) conf_value guid_p4 ;;
+        p2) conf_value guid_p2 ;;
+        cached) conf_value guid_cached ;;
+    esac
+}
+
+target_index() {
+    case "$1" in
+        10k) name_index "probe 10k" ;;
+        50k) name_index "probe 50k" ;;
+        *) guid_index "$(target_guid "$1")" ;;
+    esac
+}
+
+# What a plan says to find a playlist by. Nothing but a GUID and a count for a real one.
+source_fields() {
+    printf '"guid": "%s", "index": %s' "$1" "$(guid_index "$1" | grep . || echo -1)"
+}
+
+target_fields() {
+    case "$1" in
+        10k) printf '"name": "probe 10k"' ;;
+        50k) printf '"name": "probe 50k"' ;;
+        *) source_fields "$(target_guid "$1")" ;;
+    esac
+}
+
+# Refuses, or in a dry run only says so, unless all of it is there.
+preflight() {
+    local key value problems=0
+    for key in guid_p1 guid_p2 guid_p3 guid_p4 guid_fill guid_cached; do
+        value="$(conf_value "$key")"
+        if [ -z "$value" ]; then
+            say "local.conf: $key is not set"
+            problems=1
+        elif ! grep -Eq '^[0-9A-Fa-f-]{36}$' <<< "$value"; then
+            say "local.conf: $key isn't a GUID"
+            problems=1
+        elif [ -z "$(guid_index "$value")" ]; then
+            say "local.conf: $key isn't in base's index.txt"
+            problems=1
+        fi
+    done
+    value="$(conf_value music_mount)"
+    if [ -n "$value" ] && [ ! -d "$value" ]; then
+        say "the music mount in local.conf isn't there, so the art rows would mean nothing"
+        problems=1
+    fi
+    if [ "$FIXTURES" = 0 ] && ! base_has_fixtures; then
+        say "base has no fixtures; run: measure_open_path.sh --fixtures"
+        problems=1
+    fi
+    if [ "$REUSE" = 1 ] && [ ! -d "$RUN/$PROFILE_REL" ]; then
+        say "--reuse-run with no run copy"
+        problems=1
+    fi
+    [ "$problems" = 0 ] && return 0
+    if [ "$DRY_RUN" = 1 ]; then
+        say "A real run would refuse for the reasons above. Going on with blanks."
+        return 0
+    fi
+    die "see the lines above; docs/OPEN_PATH_PROBE.md has the local.conf keys"
+}
+
+# --------------------------------------------------------------------------- the matrix
+
+matrix_rows() {
+    case "$1" in
+        full) say "10k-none 10k-mid 10k-deep 50k-none 50k-mid 50k-deep p4-saved p2-saved cached-saved" ;;
+        hit) say "10k-deep 50k-deep cached-saved" ;;
+        reduced) say "10k-deep 50k-deep 50k-none cached-saved" ;;
+    esac
+}
+
+selected_rows() {
+    local row
+    if [ -z "$ROWS_FILTER" ]; then
+        matrix_rows "$MATRIX"
+        return
+    fi
+    for row in $(tr ',' ' ' <<< "$ROWS_FILTER"); do
+        say "$row"
+    done
+}
+
+check_rows() {
+    local row all
+    all=" $(matrix_rows "$MATRIX") "
+    for row in $(selected_rows); do
+        case "$all" in
+            *" $row "*) ;;
+            *) die "no row '$row' in the $MATRIX matrix" ;;
+        esac
+    done
+}
+
+# Two launches per sample only with a fresh copy per sample. Everywhere else the run copy is
+# already warm, so there is no OS-cold launch to have.
+phases() {
+    if [ "$MATRIX" = full ] && [ "$REUSE" = 0 ]; then
+        say "os app"
+    else
+        say "app"
+    fi
+}
+
+uses_prime() {
+    [ "$MATRIX" != full ] && [ "$REUSE" = 0 ]
+}
+
+# The cache outcome a row should show (D21): the report flags any other. Today's rule: only the
+# cached playlist hits, because the fixtures and the other two are over the 500-group cap. A
+# hit-matrix row should hit, whatever this build does. S13's tooling update changes this.
+expected_cache() {
+    if [ "$MATRIX" = hit ]; then
+        say hit
+        return
+    fi
+    case "$1" in
+        cached) say hit ;;
+        *) say miss ;;
+    esac
+}
+
+# Blank for a position this script doesn't set.
+seed_index() {
+    case "$2" in
+        none) say -1 ;;
+        mid) say "$ANCHOR_MID" ;;
+        deep)
+            case "$1" in
+                10k) say "$ANCHOR_DEEP_10K" ;;
+                50k) say "$ANCHOR_DEEP_50K" ;;
+            esac
+            ;;
+    esac
+}
+
+add_trial() {
+    local kind="$1" target="$2" anchor="$3" visit="$4" seed="${5:-}" fields
+    fields="$(target_fields "$target")"
+    TRIALS_JSON="$TRIALS_JSON${TRIALS_JSON:+, }{\"kind\": \"$kind\", \"label\": \"$target\", \"anchor\": \"$anchor\", \"visit\": \"$visit\", \"expect\": \"$(expected_cache "$target")\", $fields${seed:+, \"anchor_seed\": $seed}}"
+    TRIALS_TEXT="$TRIALS_TEXT${TRIALS_TEXT:+, }$kind $target $anchor $visit"
+}
+
+# A cold sample of the row's target. On an app-cold launch of a fixture row: a first visit of
+# the other fixture and three revisits as well, because the OS-cold launch stays clean.
+build_row_trials() {
+    local row="$1" phase="$2" target="${1%-*}" anchor="${1##*-}" other=""
+    TRIALS_JSON=""
+    TRIALS_TEXT=""
+    add_trial cold "$target" "$anchor" cold "$(seed_index "$target" "$anchor")"
+    [ "$phase" = app ] || return 0
+    case "$target" in
+        10k) other=50k ;;
+        50k) other=10k ;;
+        *) return 0 ;;
+    esac
+    add_trial switch "$other" "$anchor" first "$(seed_index "$other" "$anchor")"
+    add_trial switch "$target" "$anchor" revisit
+    add_trial switch "$other" "$anchor" revisit
+    add_trial switch "$target" "$anchor" revisit
+}
+
+# Visits every target of the selected rows and switches away again, so each one has been saved
+# before the samples. One already active is skipped, which is why the first comes round again.
+build_prime_trials() {
+    local row target first="" away seen=" "
+    TRIALS_JSON=""
+    TRIALS_TEXT=""
+    for row in $(selected_rows); do
+        target="${row%-*}"
+        case "$seen" in *" $target "*) continue ;; esac
+        seen="$seen$target "
+        [ -n "$first" ] || first="$target"
+        add_trial switch "$target" prime prime
+    done
+    case "$first" in 10k) away=50k ;; *) away=10k ;; esac
+    add_trial switch "$away" prime prime
+    add_trial switch "$first" prime prime
+}
+
+build_fixture_trials() {
+    local p1 p2 p3 p4 fill
+    p1="$(source_fields "$(conf_value guid_p1)")"
+    p2="$(source_fields "$(conf_value guid_p2)")"
+    p3="$(source_fields "$(conf_value guid_p3)")"
+    p4="$(source_fields "$(conf_value guid_p4)")"
+    fill="$(source_fields "$(conf_value guid_fill)")"
+    TRIALS_JSON="{\"kind\": \"fixtures\", \"fixtures\": [
+  {\"label\": \"10k\", \"name\": \"probe 10k\", \"items\": $FIXTURE_10K_ITEMS, \"sources\": [{$p2}, {$p4}]},
+  {\"label\": \"50k\", \"name\": \"probe 50k\", \"items\": $FIXTURE_50K_ITEMS, \"sources\": [{$p1}, {$p2}, {$p3}, {$p4}, {$fill}]}]}"
+    TRIALS_TEXT="fixtures 10k 50k"
+}
+
+# Sets SEED: what prepare-run gets for a row.
+build_seed() {
+    local target="${1%-*}" anchor="${1##*-}" index
+    index="$(target_index "$target")"
+    SEED=(--active "${index:-0}")
+    case "$anchor" in
+        none) SEED+=(--no-anchor probe_10k --no-anchor probe_50k) ;;
+        mid|deep)
+            SEED+=(--anchor probe_10k "$(seed_index 10k "$anchor")" 0.0)
+            SEED+=(--anchor probe_50k "$(seed_index 50k "$anchor")" 0.0)
+            ;;
+    esac
+}
+
+# -------------------------------------------------------------------------- one launch
+
+# Exit 3 from probe_sandbox.sh ends everything, here, whatever the caller wanted to do next.
+sandbox() {
+    if [ "$DRY_RUN" = 1 ]; then
+        printf '    probe_sandbox.sh %s\n' "$*"
+        return 0
+    fi
+    "$SANDBOX" "$@" >> "$LOG" 2>&1
+    local status=$?
+    if [ "$status" = "$EXIT_STOP" ]; then
+        say "STOP: probe_sandbox.sh $1 said to stop launches. No retry. See $LOG"
+        tail -20 "$LOG"
+        exit "$EXIT_STOP"
+    fi
+    if [ "$status" != 0 ]; then
+        printf 'probe_sandbox.sh %s exited %s:\n' "$1" "$status" >&2
+        tail -5 "$LOG" >&2
+    fi
+    return "$status"
+}
+
+launch_done() {
+    local dir
+    for dir in "$OUTS/$1".a*/; do
+        [ -f "${dir}measure.done" ] && return 0
+    done
+    return 1
+}
+
+# A new attempt's name: a launch's folder is never used twice.
+next_name() {
+    local attempt=1
+    while [ -e "$OUTS/$1.a$attempt" ]; do
+        attempt=$((attempt + 1))
+    done
+    printf '%s.a%s' "$1" "$attempt"
+}
+
+load_now() {
+    sysctl -n vm.loadavg | tr -d '{}' | awk '{ print $1, $2, $3 }'
+}
+
+# How long a stat of the mount takes right now, for the art rows (risks to the numbers).
+stat_latency_ms() {
+    local mount_path
+    mount_path="$(conf_value music_mount)"
+    if [ -z "$mount_path" ]; then
+        say none
+    elif [ ! -d "$mount_path" ]; then
+        say absent
+    else
+        python3 -I -c 'import os, sys, time
+start = time.perf_counter()
+os.stat(sys.argv[1])
+print("%.2f" % ((time.perf_counter() - start) * 1000))' "$mount_path"
+    fi
+}
+
+# Stops here for what a retry wouldn't change: the host not doing what the plan rests on.
+check_trials() {
+    local name="$1" events pid
+    pid="$(cat "$OUTS/$name/launch.pid")"
+    events="$OUTS/$name/events-$pid.tsv"
+    if grep -q '^# trial_error' "$events"; then
+        grep '^# trial_error' "$events"
+        fail_exit "a trial couldn't run: $name. Check local.conf and the plan."
+    fi
+    if grep -q 'active_ok=0' "$events"; then
+        fail_exit "the host opened another playlist than the config edit said: $name. See \"Cold start\" in the design for the fallback, a launch that switches and quits first."
+    fi
+    if grep -q 'anchor_ok=0' "$events"; then
+        fail_exit "the panel didn't get the seeded anchor: $name. The configStrings edit isn't doing what the design assumed."
+    fi
+}
+
+# run_launch <name prefix> <row or "-"> <rep or 0> <phase>, with TRIALS_JSON and TRIALS_TEXT set.
+run_launch() {
+    local prefix="$1" row="$2" rep="$3" phase="$4" name started load stat_ms status=0 check prefs manifest elapsed
+    name="$(next_name "$prefix")"
+    LAUNCH_NUMBER=$((LAUNCH_NUMBER + 1))
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  [$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: $TRIALS_TEXT"
+    fi
+
+    started="$(date +%s)"
+    load="$(load_now)"
+    stat_ms="$(stat_latency_ms)"
+    sandbox manifest-before "$name" || return $?
+    sandbox prefs-before "$name" || return $?
+    if [ "$DRY_RUN" = 0 ]; then
+        printf '{"matrix": "%s", "label": "%s", "row": "%s", "rep": %s, "phase": "%s", "reuse_run": %s, "launch": %s,\n "trials": [%s],\n "then": "quit"}\n' \
+            "${MATRIX:-fixtures}" "${LABEL:-fixtures}" "$row" "$rep" "$phase" \
+            "$([ "$REUSE" = 1 ] && say true || say false)" "$LAUNCH_NUMBER" "$TRIALS_JSON" \
+            > "$OUTS/$name/plan-input.json" || fail_exit "can't write the plan: $name"
+    fi
+    if sandbox launch "$name" --plan-file "$OUTS/$name/plan-input.json" ${DAILY_OK[@]+"${DAILY_OK[@]}"}; then
+        sandbox wait "$name" --timeout "$WAIT_SECONDS" || status=$?
+    else
+        status=$?
+    fi
+    # Whatever happened to the launch. A restore applies only to what D24 allows.
+    sandbox prefs-diff "$name" --restore
+    check=$?
+    [ "$status" != 0 ] || status="$check"
+    sandbox manifest-diff "$name"
+    check=$?
+    [ "$status" != 0 ] || status="$check"
+
+    if [ "$DRY_RUN" = 1 ]; then
+        return 0
+    fi
+    elapsed=$(($(date +%s) - started))
+    if [ "$status" != 0 ]; then
+        say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: FAILED with exit $status, after $elapsed s. See $LOG"
+        return "$status"
+    fi
+    check_trials "$name"
+    prefs="$(cat "$OUTS/$name/prefs-diff.status")"
+    manifest="$(cat "$OUTS/$name/manifest-diff.status")"
+    {
+        say "elapsed_s=$elapsed"
+        say "loadavg_before=$load"
+        say "stat_ms=$stat_ms"
+        say "prefs=$prefs"
+        say "manifest=$manifest"
+    } > "$OUTS/$name/measure.done" || fail_exit "can't write measure.done: $name"
+    say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: ok, $elapsed s, load $load, mount stat $stat_ms ms, prefs $prefs, manifest $manifest"
+}
+
+run_owner() {
+    cat "$RUN/.measure_owner" 2>/dev/null
+}
+
+# Who a run copy is for, so a rerun can tell it may carry on with it. In the run copy itself, so
+# that any reset takes it away.
+set_run_owner() {
+    [ "$DRY_RUN" = 1 ] && return 0
+    say "$1" > "$RUN/.measure_owner" || fail_exit "can't write in the run copy"
+}
+
+run_row_launch() {
+    local row="$1" rep="$2" phase="$3"
+    build_row_trials "$row" "$phase"
+    build_seed "$row"
+    sandbox prepare-run "${SEED[@]}" || return $?
+    run_launch "$LABEL.$row.r$rep.$phase" "$row" "$rep" "$phase"
+}
+
+# ----------------------------------------------------------------------------- a sample
+
+# OS-cold, then app-cold, on one run copy. If only the app-cold one is missing and the copy is
+# still this sample's, it carries on there.
+run_pair() {
+    local row="$1" rep="$2" tag="$LABEL.$1.r$2"
+    if launch_done "$tag.os" && launch_done "$tag.app"; then
+        return 0
+    fi
+    if ! launch_done "$tag.os" || [ "$(run_owner)" != "$tag" ]; then
+        sandbox reset || return $?
+        run_row_launch "$row" "$rep" os || return $?
+        set_run_owner "$tag"
+    fi
+    run_row_launch "$row" "$rep" app
+}
+
+run_single() {
+    local row="$1" rep="$2"
+    launch_done "$LABEL.$row.r$rep.app" && return 0
+    run_row_launch "$row" "$rep" app
+}
+
+run_prime() {
+    [ "$(run_owner)" != "$LABEL.prime" ] || return 0
+    sandbox reset || return $?
+    build_prime_trials
+    run_launch "$LABEL.prime" prime 0 prime || return $?
+    set_run_owner "$LABEL.prime"
+}
+
+# The two-attempt rule. A refusal isn't a failed test, and doesn't get a second go.
+with_retry() {
+    local tries=0 status
+    while :; do
+        "$@"
+        status=$?
+        [ "$status" != 0 ] || return 0
+        [ "$status" = "$EXIT_FAILED" ] || exit "$status"
+        tries=$((tries + 1))
+        if [ "$tries" -ge "$MAX_ATTEMPTS" ]; then
+            fail_exit "failed twice: $*. A crash or hang counts under the two-attempt rule. See $LOG"
+        fi
+        say "Retrying once."
+    done
+}
+
+# Launches to go for the sample, by what run_pair would do.
+pair_launches_left() {
+    local tag="$LABEL.$1.r$2"
+    if launch_done "$tag.os" && launch_done "$tag.app"; then
+        say 0
+    elif launch_done "$tag.os" && [ "$(run_owner)" = "$tag" ]; then
+        say 1
+    else
+        say 2
+    fi
+}
+
+# Sets LAUNCHES_LEFT, and prints what's ahead.
+print_estimate() {
+    local row rep total=0 left=0 seconds=0 prime=0 target
+    local count_phases
+    count_phases="$(phases | wc -w | tr -d ' ')"
+    for row in $(selected_rows); do
+        target="${row%-*}"
+        rep=1
+        while [ "$rep" -le "$REPS" ]; do
+            total=$((total + count_phases))
+            if [ "$count_phases" = 2 ]; then
+                local n
+                n="$(pair_launches_left "$row" "$rep")"
+                left=$((left + n))
+                case "$target" in
+                    10k|50k)
+                        [ "$n" = 0 ] || seconds=$((seconds + EST_FIVE_TRIALS_SECONDS))
+                        [ "$n" != 2 ] || seconds=$((seconds + EST_COLD_ONLY_SECONDS))
+                        ;;
+                    *) seconds=$((seconds + n * EST_COLD_ONLY_SECONDS)) ;;
+                esac
+            elif ! launch_done "$LABEL.$row.r$rep.app"; then
+                left=$((left + 1))
+                case "$target" in
+                    10k|50k) seconds=$((seconds + EST_FIVE_TRIALS_SECONDS)) ;;
+                    *) seconds=$((seconds + EST_COLD_ONLY_SECONDS)) ;;
+                esac
+            fi
+            rep=$((rep + 1))
+        done
+    done
+    if uses_prime; then
+        total=$((total + 1))
+        if [ "$left" -gt 0 ] && [ "$(run_owner)" != "$LABEL.prime" ]; then
+            prime=1
+            left=$((left + 1))
+            seconds=$((seconds + EST_FIVE_TRIALS_SECONDS))
+        fi
+    fi
+    LAUNCHES_LEFT="$left"
+    say "Matrix $MATRIX, label $LABEL: $left launches to run, of $total$([ "$prime" = 1 ] && say ", one of them the first visiting launch")."
+    say "Estimate: about $(((seconds + 59) / 60)) min, at about $EST_COLD_ONLY_SECONDS s for a launch with one trial and $EST_FIVE_TRIALS_SECONDS s for one with five. Not measured yet: art over the network and 50k detection decide it."
+    say "Load now: $(load_now). Another build during a run means a rerun."
+}
+
+run_matrix() {
+    local row rep
+    check_rows
+    preflight
+    print_estimate
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    [ "$LAUNCHES_LEFT" -gt 0 ] || say "Nothing to run."
+
+    if [ "$LAUNCHES_LEFT" -gt 0 ] && uses_prime; then
+        with_retry run_prime
+    fi
+    for row in $(selected_rows); do
+        rep=1
+        while [ "$rep" -le "$REPS" ]; do
+            if [ "$(phases)" = "os app" ]; then
+                with_retry run_pair "$row" "$rep"
+            else
+                with_retry run_single "$row" "$rep"
+            fi
+            rep=$((rep + 1))
+        done
+    done
+
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py $OUTS --label $LABEL"
+        return 0
+    fi
+    "$REPORT" "$OUTS" --label "$LABEL" || fail_exit "the report failed. The launches are saved; rerun: $REPORT $OUTS --label $LABEL"
+    say "Report: $OUTS/$LABEL.report.md"
+}
+
+# ----------------------------------------------------------------------------- fixtures
+
+fixtures_attempt() {
+    local name events created
+    sandbox reset || return $?
+    build_fixture_trials
+    name="$(next_name fixtures)"
+    run_launch fixtures - 0 fixtures || return $?
+    if [ "$DRY_RUN" = 0 ]; then
+        events="$OUTS/$name/events-$(cat "$OUTS/$name/launch.pid").tsv"
+        created="$(grep -c '^# fixture.*status=created' "$events")"
+        if [ "$created" != 2 ]; then
+            grep '^# fixture' "$events"
+            fail_exit "$created of 2 fixtures were created. See the lines above: a short or missing source needs local.conf looked at."
+        fi
+    fi
+    sandbox promote-fixtures
+}
+
+run_fixtures() {
+    preflight
+    if base_has_fixtures; then
+        say "base already has the fixtures."
+        return 0
+    fi
+    LAUNCHES_LEFT=1
+    say "One launch, on a fresh run copy. Estimate: under a minute."
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/fixtures.log"
+    fi
+    with_retry fixtures_attempt
+    if [ "$DRY_RUN" = 0 ]; then
+        say "Fixtures are in base."
+    fi
+}
+
+# --------------------------------------------------------------------------------- main
+
+main() {
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --fixtures) FIXTURES=1 ;;
+            --matrix) [ $# -ge 2 ] || die "--matrix needs a value"; MATRIX="$2"; shift ;;
+            --label) [ $# -ge 2 ] || die "--label needs a value"; LABEL="$2"; shift ;;
+            --rows) [ $# -ge 2 ] || die "--rows needs a value"; ROWS_FILTER="$2"; shift ;;
+            --reuse-run) REUSE=1 ;;
+            --dry-run) DRY_RUN=1 ;;
+            --no-daily-ok) DAILY_OK=(--no-daily-ok) ;;
+            --help|-h|help) usage 0 ;;
+            *) die "unknown option: $1" ;;
+        esac
+        shift
+    done
+
+    if [ "$FIXTURES" = 1 ]; then
+        [ -z "$MATRIX$LABEL$ROWS_FILTER" ] && [ "$REUSE" = 0 ] || die "--fixtures takes no matrix, label, rows or --reuse-run"
+        run_fixtures
+        return
+    fi
+    case "$MATRIX" in
+        full|hit|reduced) ;;
+        "") die "--matrix is required: full, hit or reduced" ;;
+        *) die "no matrix '$MATRIX': full, hit or reduced" ;;
+    esac
+    case "$LABEL" in
+        ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+    esac
+    run_matrix
+}
+
+main "$@"
