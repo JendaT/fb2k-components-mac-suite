@@ -926,6 +926,42 @@ void restoreStep(const ProbesState &state, const char *label, bool undo) {
          manager->playlist_get_item_count(state.playlist), redoAvailable(state.playlist));
 }
 
+// M8: the title walk Cmd+F does in SimPlaylistView's performKeyEquivalent:, up to the
+// point of running anything. Every match, because the walk takes the first enabled one, so
+// a stale state can make it skip to another item. All as-is states are read before any
+// update changes them. The context is logged because menu validation follows the
+// responder chain, and a sandbox launched in the background has no key window. The key
+// equivalent is logged because if the walk finds nothing it returns NO, and AppKit goes on
+// to the menu bar, which validates for itself and takes the item if Cmd+F is its key.
+void searchMenuWalkStep() {
+    NSMutableArray<NSMenuItem *> *matches = [NSMutableArray array];
+    NSMutableArray<NSNumber *> *enabledAsIs = [NSMutableArray array];
+    for (NSMenuItem *topItem in NSApp.mainMenu.itemArray) {
+        NSMenu *submenu = topItem.submenu;
+        if (!submenu) continue;
+        for (NSMenuItem *item in submenu.itemArray) {
+            if ([item.title localizedCaseInsensitiveContainsString:@"search"] && item.action) {
+                [matches addObject:item];
+                [enabledAsIs addObject:@(item.isEnabled)];
+            }
+        }
+    }
+    NSResponder *responder = NSApp.keyWindow.firstResponder;
+    note("probe", "m8 walk matches=%lu app_active=%d key_window=%d first_responder=%s",
+         (unsigned long)matches.count, NSApp.isActive ? 1 : 0, NSApp.keyWindow ? 1 : 0,
+         responder ? NSStringFromClass([responder class]).UTF8String : "none");
+    for (NSUInteger i = 0; i < matches.count; i++) {
+        NSMenuItem *item = matches[i];
+        [item.menu update];
+        note("probe", "m8 walk index=%lu menu=%s title=%s action=%s target=%s key=%s mods=%lu autoenables=%d enabled=%d enabled_after_update=%d",
+             (unsigned long)i, item.menu.title.UTF8String, item.title.UTF8String,
+             NSStringFromSelector(item.action).UTF8String,
+             item.target ? NSStringFromClass([item.target class]).UTF8String : "nil",
+             item.keyEquivalent.UTF8String, (unsigned long)item.keyEquivalentModifierMask,
+             item.menu.autoenablesItems ? 1 : 0, enabledAsIs[i].boolValue ? 1 : 0, item.isEnabled ? 1 : 0);
+    }
+}
+
 // M8: is the search command there, is it enabled, and does running it open a window.
 // run_main doesn't check the disabled state, so the flag is read separately.
 void searchCommandStep(ProbesState &state) {
@@ -1041,6 +1077,10 @@ void runProbesTrial(dispatch_block_t next) {
         note("probe", "l13 step=switch_back");
         playlist_manager::get()->set_active_playlist(state->previousActive);
     });
+
+    // Before the command below, so these states are the ones the host left, and whether or
+    // not the trial had a playlist to work on.
+    steps->push_back([] { searchMenuWalkStep(); });
 
     // Last, because a search window that doesn't return would end the trial here.
     steps->push_back([state] { searchCommandStep(*state); });

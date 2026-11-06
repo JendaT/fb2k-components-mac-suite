@@ -217,6 +217,7 @@ It creates one playlist in the run copy, and writes to no media file.
 | `m4 step=... event=...` | The event order of a clear-then-add, of the undo and redo after it, and of the undo after a plain remove |
 | `redo_before`, `redo_after`, `after_backup redo`, `after_clear redo` on the `m4` lines | Does redo availability tell undo and redo from a replacement? On `event=removing` and `event=added` they are the values the Finder-open detector gets. `clear_add_on_redo` and `plain_clear_add_on_redo` show whether a backup or a clear resets redo |
 | `m8 resolved shown disabled ran windows_opened` | Does `main_playlist_search` resolve, is it enabled, and does running it open a window? |
+| `m8 walk` | What the Cmd+F title walk finds, without running it: each item, `enabled` as it stands and `enabled_after_update` after `[menu update]`. The walk takes the first `enabled` one; with none it returns NO, and the menu bar takes Cmd+F if `key` and `mods` say the item has it. `app_active` and `key_window` say whether the states can stand for a real Cmd+F: menu validation follows the responder chain, and a background launch has no key window |
 
 The `on_init` order is in every events file: `comp_loaded`, `init_stage`, `on_init`,
 `instantiate`, `load_view_b`.
