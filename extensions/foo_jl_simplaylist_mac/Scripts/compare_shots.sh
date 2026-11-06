@@ -9,6 +9,8 @@
 #   <ref>, <new>   Folders as capture_refshots.sh leaves them: <name>.png, <name>.art.tsv, manifest.tsv.
 #   <diffdir>      Gets summary.tsv, and <name>.diff.png for each shot that differs.
 #   --masked       Art rects don't count (D7). The two sets' rects have to match, or the layout moved.
+#                  Their no_image, art and loading counts have to match too, or it's a retry: a cover
+#                  that's gone leaves its rect, and what's drawn instead is inside it.
 #   --subset       <new> holds only some of the shots, as under bisect: the rest aren't missing. One
 #                  its manifest names is part of it, image or not.
 #   --tolerance    Passed to PixelDiff, 0 by default.
@@ -19,11 +21,12 @@
 #   differs   A pixel differs, and the capture has nothing to say against it.
 #   retry     Not a result (D20): a pixel differs and a shot's no_image count differs between the
 #             sets, or either was perturbed; or its status isn't ok in either set, with or without
-#             an image. Capture again.
+#             an image; or, under --masked, no pixel differs but its art counts do, or a cover larger
+#             than its art_bucket stands in. Capture again.
 #   skipped   Listed in <ref>/unstable.txt, because it failed the stability gate.
 #   missing   In <ref>, not in <new>.
 #   extra     In <new>, not in <ref>.
-#   error     PixelDiff couldn't compare them.
+#   error     PixelDiff couldn't compare them, or --masked has no rects or counts to go by.
 #
 # Exit codes: 0 all same; 1 at least one differs; 2 an error, a shot missing or extra, or nothing to
 # compare; 4 no difference to report, but at least one retry. A higher-ranked one wins, in the order
@@ -100,6 +103,35 @@ capture_says_retry() {
     return 0
 }
 
+# The first count --masked goes by that either set doesn't have for this shot.
+missing_art_count() {
+    local ref="$1" new="$2" name="$3" column
+    for column in no_image art loading; do
+        if [ -z "$(manifest_field "$ref" "$name" "$column")" ] || [ -z "$(manifest_field "$new" "$name" "$column")" ]; then
+            printf '%s\n' "$column"
+            return 0
+        fi
+    done
+}
+
+# What says art was lost when its pixels don't count. Prints a line for each thing, or nothing.
+# art_px above art_bucket is another size standing in, as a load is at most its bucket on either side.
+# Below it says nothing: a small source stays small, and art_px is only the shot's largest. A reference
+# from before S26 has neither column, so this goes by the new set alone.
+masked_art_notes() {
+    local ref="$1" new="$2" name="$3" column ref_count new_count bucket pixels
+    for column in no_image art loading; do
+        ref_count="$(manifest_field "$ref" "$name" "$column")"
+        new_count="$(manifest_field "$new" "$name" "$column")"
+        [ "$ref_count" = "$new_count" ] || printf '    %s: %s in the reference, %s in the new shot\n' "$column" "$ref_count" "$new_count"
+    done
+    bucket="$(manifest_field "$new" "$name" art_bucket)"
+    pixels="$(manifest_field "$new" "$name" art_px)"
+    if [ -n "$bucket" ] && [ -n "$pixels" ] && [ "$pixels" -gt "$bucket" ]; then
+        printf '    art_px %s is above art_bucket %s: another size stands in\n' "$pixels" "$bucket"
+    fi
+}
+
 compare_sets() {
     local ref="" new="" diffdir="" masked=0 subset=0 tolerance=0
     while [ $# -gt 0 ]; do
@@ -127,7 +159,7 @@ compare_sets() {
     [ -e "$ref/STABLE" ] || [ ! -f "$ref/manifest.tsv" ] || printf 'NOTE: %s has no STABLE marker: it hasn'"'"'t passed the stability gate.\n' "$ref"
 
     local summary="$diffdir/summary.tsv" name verdict line status status_ref status_new
-    local same=0 differs=0 retry=0 skipped=0 missing=0 extra=0 errors=0 mask_args
+    local same=0 differs=0 retry=0 skipped=0 missing=0 extra=0 errors=0 mask_args no_count notes
     printf 'name\tverdict\tdiff_px\ttotal_px\tpct\tbbox\tmax_delta\n' > "$summary"
 
     # <verdict> <name> [<the rest of PixelDiff's line>]
@@ -185,16 +217,30 @@ compare_sets() {
                 differs=$((differs + 1))
                 continue
             fi
+            no_count="$(missing_art_count "$ref" "$new" "$name")"
+            if [ -n "$no_count" ]; then
+                report error "$name"
+                printf '    --masked with no %s count\n' "$no_count"
+                errors=$((errors + 1))
+                continue
+            fi
             mask_args=(--mask "$new/$name.art.tsv")
         fi
 
         line="$("$PIXEL_DIFF" "$ref/$name.png" "$new/$name.png" --name "$name" --tolerance "$tolerance" \
             --diff "$diffdir/$name.diff.png" ${mask_args[@]+"${mask_args[@]}"} 2>&1)"
         status=$?
+        notes=""
         case "$status" in
             0)
-                verdict=same
-                same=$((same + 1))
+                [ "$masked" = 0 ] || notes="$(masked_art_notes "$ref" "$new" "$name")"
+                if [ -n "$notes" ]; then
+                    verdict=retry
+                    retry=$((retry + 1))
+                else
+                    verdict=same
+                    same=$((same + 1))
+                fi
                 ;;
             1)
                 if capture_says_retry "$ref" "$new" "$name"; then
@@ -213,6 +259,7 @@ compare_sets() {
                 ;;
         esac
         report "$verdict" "$name" "${line#*	}"
+        [ -z "$notes" ] || printf '%s\n' "$notes"
     done < <(all_shot_names "$ref" "$new")
 
     printf 'COMPARE: same %d, differs %d, retry %d, skipped %d, missing %d, extra %d, errors %d. Table: %s\n' \
@@ -305,6 +352,27 @@ fresh_sets() {
     make_png "$folder/new/a.png" 6 4 10,20,30,255
     make_png "$folder/new/b.png" 6 4 200,100,50,255
     touch "$folder/ref/STABLE"
+}
+
+# fresh_sets, with a.png's pixel (2,1) in an art rect in both sets, and b with no art.
+masked_sets() {
+    fresh_sets "$1"
+    printf '2\t1\t1\t1\n' > "$1/ref/a.art.tsv"; printf '2\t1\t1\t1\n' > "$1/new/a.art.tsv"
+    printf '# none\n' > "$1/ref/b.art.tsv"; printf '# none\n' > "$1/new/b.art.tsv"
+}
+
+# <folder> <a's no_image> <a's loading> <a's art> [<a's art_bucket> <a's art_px>], and b with no art.
+# With no last two the manifest has no such columns, as in a set from before S26.
+add_art_counts() {
+    if [ $# -gt 4 ]; then
+        printf 'name\tstatus\tno_image\tloading\tart\tart_bucket\tart_px\n' > "$1/manifest.tsv"
+        printf 'a\tok\t%s\t%s\t%s\t%s\t%s\n' "$2" "$3" "$4" "$5" "$6" >> "$1/manifest.tsv"
+        printf 'b\tok\t0\t0\t0\t%s\t0\n' "$5" >> "$1/manifest.tsv"
+    else
+        printf 'name\tstatus\tno_image\tloading\tart\n' > "$1/manifest.tsv"
+        printf 'a\tok\t%s\t%s\t%s\n' "$2" "$3" "$4" >> "$1/manifest.tsv"
+        printf 'b\tok\t0\t0\t0\n' >> "$1/manifest.tsv"
+    fi
 }
 
 self_test() {
@@ -424,15 +492,73 @@ self_test() {
     expect_exit "a shot the stability gate threw out is skipped" 0 "$DIR/ref" "$DIR/new" "$DIR/diff"
     test_true "says skipped" output_contains "skipped 1"
 
-    next; fresh_sets "$DIR"; make_png "$DIR/new/a.png" 6 4 10,20,30,255 2,1,99,20,30,255
-    printf '2\t1\t1\t1\n' > "$DIR/ref/a.art.tsv"; printf '2\t1\t1\t1\n' > "$DIR/new/a.art.tsv"
-    printf '# none\n' > "$DIR/ref/b.art.tsv"; printf '# none\n' > "$DIR/new/b.art.tsv"
+    next; masked_sets "$DIR"; make_png "$DIR/new/a.png" 6 4 10,20,30,255 2,1,99,20,30,255
+    add_art_counts "$DIR/ref" 0 0 1; add_art_counts "$DIR/new" 0 0 1
     expect_exit "masked: the pixel is art" 0 "$DIR/ref" "$DIR/new" "$DIR/diff" --masked
+    test_true "says same" output_contains "COMPARE: same 2, differs 0, retry 0"
     expect_exit "not masked: it counts" 1 "$DIR/ref" "$DIR/new" "$DIR/diff2"
+
+    next; masked_sets "$DIR"; make_png "$DIR/new/a.png" 6 4 10,20,30,255 3,1,99,20,30,255
+    add_art_counts "$DIR/ref" 0 0 1; add_art_counts "$DIR/new" 0 0 1
+    expect_exit "masked: a pixel outside the art still counts" 1 "$DIR/ref" "$DIR/new" "$DIR/diff" --masked
+
+    # What the rect hides: the cover is gone, its placeholder is in its rect, and the rects match.
+    next; masked_sets "$DIR"; make_png "$DIR/new/a.png" 6 4 10,20,30,255 2,1,99,20,30,255
+    add_art_counts "$DIR/ref" 0 0 1; add_art_counts "$DIR/new" 1 0 0
+    expect_exit "masked: a cover gone from the new set is a retry" 4 "$DIR/ref" "$DIR/new" "$DIR/diff" --masked
+    test_true "says retry" output_contains "COMPARE: same 1, differs 0, retry 1"
+    test_true "in the table" grep -q "^a	retry	" "$DIR/diff/summary.tsv"
+    test_true "says no_image" output_contains "no_image: 0 in the reference, 1 in the new shot"
+    test_true "says art" output_contains "art: 1 in the reference, 0 in the new shot"
+
+    next; masked_sets "$DIR"
+    add_art_counts "$DIR/ref" 1 0 0; add_art_counts "$DIR/new" 0 0 1
+    expect_exit "masked: a cover that's new in the new set is a retry too" 4 "$DIR/ref" "$DIR/new" "$DIR/diff" --masked
+
+    next; masked_sets "$DIR"
+    add_art_counts "$DIR/ref" 0 0 2; add_art_counts "$DIR/new" 0 0 1
+    expect_exit "masked: art alone differs" 4 "$DIR/ref" "$DIR/new" "$DIR/diff" --masked
+
+    next; masked_sets "$DIR"
+    add_art_counts "$DIR/ref" 0 0 1; add_art_counts "$DIR/new" 0 1 1
+    expect_exit "masked: loading alone differs" 4 "$DIR/ref" "$DIR/new" "$DIR/diff" --masked
+
+    next; masked_sets "$DIR"
+    add_art_counts "$DIR/ref" 1 0 0; add_art_counts "$DIR/new" 1 0 0
+    expect_exit "masked: the same album with no art in both is the same" 0 "$DIR/ref" "$DIR/new" "$DIR/diff" --masked
+
+    next; fresh_sets "$DIR"
+    add_art_counts "$DIR/ref" 0 0 1; add_art_counts "$DIR/new" 1 0 0
+    expect_exit "not masked: the same pixels are the same, whatever the counts" 0 "$DIR/ref" "$DIR/new" "$DIR/diff"
+
+    next; masked_sets "$DIR"
+    expect_exit "masked with no manifests is an error" 2 "$DIR/ref" "$DIR/new" "$DIR/diff" --masked
+    test_true "says which" output_contains "--masked with no no_image count"
+
+    next; masked_sets "$DIR"
+    add_manifest_line "$DIR/ref" a ok 0 0; add_manifest_line "$DIR/ref" b ok 0 0
+    add_art_counts "$DIR/new" 0 0 1
+    expect_exit "masked with a count a set doesn't have is an error" 2 "$DIR/ref" "$DIR/new" "$DIR/diff" --masked
+    test_true "says which" output_contains "--masked with no art count"
+
+    # A reference from before S26 has no art_bucket or art_px, so this goes by the new set alone.
+    next; masked_sets "$DIR"
+    add_art_counts "$DIR/ref" 0 0 1; add_art_counts "$DIR/new" 0 0 1 128 256
+    expect_exit "masked: a larger cover standing in is a retry" 4 "$DIR/ref" "$DIR/new" "$DIR/diff" --masked
+    test_true "says so" output_contains "art_px 256 is above art_bucket 128"
+
+    next; masked_sets "$DIR"
+    add_art_counts "$DIR/ref" 0 0 1; add_art_counts "$DIR/new" 0 0 1 128 128
+    expect_exit "masked: a cover at its bucket is the same" 0 "$DIR/ref" "$DIR/new" "$DIR/diff" --masked
+
+    next; masked_sets "$DIR"
+    add_art_counts "$DIR/ref" 0 0 1; add_art_counts "$DIR/new" 0 0 1 128 96
+    expect_exit "masked: a small source below its bucket is the same, by number" 0 "$DIR/ref" "$DIR/new" "$DIR/diff" --masked
 
     next; fresh_sets "$DIR"
     printf '2\t1\t1\t1\n' > "$DIR/ref/a.art.tsv"; printf '3\t1\t1\t1\n' > "$DIR/new/a.art.tsv"
     printf '# none\n' > "$DIR/ref/b.art.tsv"; printf '# none\n' > "$DIR/new/b.art.tsv"
+    add_art_counts "$DIR/ref" 0 0 1; add_art_counts "$DIR/new" 0 0 1
     expect_exit "masked: art that moved differs, however alike the pixels" 1 "$DIR/ref" "$DIR/new" "$DIR/diff" --masked
     test_true "says so" output_contains "the art rects moved"
 

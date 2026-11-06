@@ -681,6 +681,15 @@ the shot. A new shot whose status isn't `ok` is a retry whatever its pixels. A s
 `no_image` in both isn't: that is an album with no art, and any other difference in it is real. A lost
 mount is refused before the launch, and stops the capture storing anything after it.
 
+**What `--masked` can't see in the pixels.** A cover that's gone keeps its rect, and what's drawn instead is
+inside it, so no pixel that counts changes. So with no pixel differing, a shot whose `no_image`, `art` or
+`loading` differs between the sets is a retry, with the counts printed under it. So is one in the new set
+with `art_px` above `art_bucket`: a load is at most its bucket, so that's a larger size standing in for one
+that didn't come. A loss that repeats stays a retry, and never reads as `same`, so the same shot retrying
+twice is a bug to find rather than a capture to repeat. A set with no manifest, or without one of the three
+counts, is an error. A wrong cover, and a smaller size standing in, still show only to the look by eye:
+`art_px` is the shot's largest, and a small source stays small.
+
 The same goes for a reference shot's status: a shot from a set captured without `--stability` may be
 `art_timeout` or `blank`, and what differs from it proves nothing. A failed capture can leave a manifest
 line and no image, so under `--subset` only a shot with neither counts as not asked for. A comparison
