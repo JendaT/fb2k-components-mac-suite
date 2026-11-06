@@ -167,7 +167,7 @@ preflight() {
         if [ -z "$value" ]; then
             say "local.conf: $key is not set"
             problems=1
-        elif ! grep -Eq '^[0-9A-Fa-f-]{36}$' <<< "$value"; then
+        elif ! grep -Eq '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$' <<< "$value"; then
             say "local.conf: $key isn't a GUID"
             problems=1
         elif [ -z "$(guid_index "$value")" ]; then

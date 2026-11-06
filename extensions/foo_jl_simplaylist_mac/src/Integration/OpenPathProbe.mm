@@ -1193,6 +1193,9 @@ size_t resolvePlaylist(NSDictionary *fields, std::string *resolvedBy) {
     *resolvedBy = "none";
     NSString *guid = stringField(fields, @"guid");
     if (guid.length > 0) {
+        // GUID_from_text doesn't throw on bad text: it gives the null GUID, which finds nothing, and
+        // then the index below would answer for a playlist nobody could name.
+        if (!isGuidText(guid.UTF8String ?: "")) return SIZE_MAX;
         playlist_manager_v5::ptr manager5;
         size_t found = SIZE_MAX;
         if (playlist_manager_v5::tryGet(manager5)) {
@@ -1346,22 +1349,29 @@ void endTimedTrial(std::shared_ptr<TimedTrial> trial, const char *status, dispat
 }
 
 void waitUntilSettled(std::shared_ptr<TimedTrial> trial, dispatch_block_t next) {
-    const uint64_t now = nowNs();
-    const TrialProgress progress = progressOf(*trial, now);
-    if (trial->cold ? isColdSettled(progress) : isSettled(progress)) {
-        endTimedTrial(trial, "settled", next);
-        return;
+    // An SDK exception ends the trial, not the host: this runs under libdispatch, which isn't
+    // exception-transparent.
+    try {
+        const uint64_t now = nowNs();
+        const TrialProgress progress = progressOf(*trial, now);
+        if (trial->cold ? isColdSettled(progress) : isSettled(progress)) {
+            endTimedTrial(trial, "settled", next);
+            return;
+        }
+        if (now - trial->startNs >= kTrialTimeoutNs) {
+            endTimedTrial(trial, "timeout", next);
+            return;
+        }
+        // Behind other windows the panel has still drawn, in every launch so far. If it ever
+        // doesn't, this is what the first-draw wait does too, and trial_end says it happened.
+        if (progress.draws == 0 && now - trial->startNs >= kFirstDrawWaitNs && !g_orderedFront) orderFrontFallback();
+        afterMs(kSettledPollMs, ^{
+            waitUntilSettled(trial, next);
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)trial->index, e.what());
+        next();
     }
-    if (now - trial->startNs >= kTrialTimeoutNs) {
-        endTimedTrial(trial, "timeout", next);
-        return;
-    }
-    // Behind other windows the panel has still drawn, in every launch so far. If it ever
-    // doesn't, this is what the first-draw wait does too, and trial_end says it happened.
-    if (progress.draws == 0 && now - trial->startNs >= kFirstDrawWaitNs && !g_orderedFront) orderFrontFallback();
-    afterMs(kSettledPollMs, ^{
-        waitUntilSettled(trial, next);
-    });
 }
 
 // The panel loading is the trial: nothing here touches it, and its counts start at zero, from
@@ -1387,43 +1397,49 @@ void runColdTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
 // main-queue hop later.
 void runSwitchTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     waitForFirstDraw(^{
-        auto trial = std::make_shared<TimedTrial>();
-        trial->index = index;
-        trial->spec = spec;
-        trial->target = resolvePlaylist(spec, &trial->resolvedBy);
-        if (trial->target == SIZE_MAX) {
-            note("trial_error", "index=%lu reason=playlist_not_found label=%s", (unsigned long)index,
-                 tokenField(spec, @"label").c_str());
-            next();
-            return;
-        }
-        auto manager = playlist_manager::get();
-        if (trial->target == manager->get_active_playlist()) {
-            // Nothing would happen, and nothing would ever settle. A plan may do this on
-            // purpose, so it isn't an error.
-            note("trial_skipped", "index=%lu reason=already_active label=%s", (unsigned long)index,
-                 tokenField(spec, @"label").c_str());
-            next();
-            return;
-        }
-        readSavedAnchor(trial->target, &trial->anchorIndex, &trial->anchorOffset);
+        // As in waitUntilSettled: libdispatch isn't exception-transparent.
+        try {
+            auto trial = std::make_shared<TimedTrial>();
+            trial->index = index;
+            trial->spec = spec;
+            trial->target = resolvePlaylist(spec, &trial->resolvedBy);
+            if (trial->target == SIZE_MAX) {
+                note("trial_error", "index=%lu reason=playlist_not_found label=%s", (unsigned long)index,
+                     tokenField(spec, @"label").c_str());
+                next();
+                return;
+            }
+            auto manager = playlist_manager::get();
+            if (trial->target == manager->get_active_playlist()) {
+                // Nothing would happen, and nothing would ever settle. A plan may do this on
+                // purpose, so it isn't an error.
+                note("trial_skipped", "index=%lu reason=already_active label=%s", (unsigned long)index,
+                     tokenField(spec, @"label").c_str());
+                next();
+                return;
+            }
+            readSavedAnchor(trial->target, &trial->anchorIndex, &trial->anchorOffset);
 
-        double load[3] = {};
-        getloadavg(load, 3);
-        flush(nullptr);
-        trial->startNs = nowNs();
-        writeTrialBegin(*trial, trial->startNs, load);
+            double load[3] = {};
+            getloadavg(load, 3);
+            flush(nullptr);
+            trial->startNs = nowNs();
+            writeTrialBegin(*trial, trial->startNs, load);
 
-        trial->rebuildsAtStart = g_rebuildsBegun.load(std::memory_order_relaxed);
-        trial->completionsAtStart = g_completions.load(std::memory_order_relaxed);
-        trial->drawsAtStart = g_drawCount;
-        trial->startNs = nowNs();
-        SPL_MARK(switch_req);
-        manager->set_active_playlist(trial->target);
-        SPL_MARK(switch_ret);
-        afterMs(kFirstSettledPollMs, ^{
-            waitUntilSettled(trial, next);
-        });
+            trial->rebuildsAtStart = g_rebuildsBegun.load(std::memory_order_relaxed);
+            trial->completionsAtStart = g_completions.load(std::memory_order_relaxed);
+            trial->drawsAtStart = g_drawCount;
+            trial->startNs = nowNs();
+            SPL_MARK(switch_req);
+            manager->set_active_playlist(trial->target);
+            SPL_MARK(switch_ret);
+            afterMs(kFirstSettledPollMs, ^{
+                waitUntilSettled(trial, next);
+            });
+        } catch (const std::exception &e) {
+            note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+            next();
+        }
     });
 }
 
@@ -2385,6 +2401,12 @@ void flush(const char *trialHeader) {
     });
     if (g_ring->dropped() != droppedBefore) {
         fprintf(g_events, "# dropped\t%llu\n", g_ring->dropped() - droppedBefore);
+    }
+    // Once: it's about the whole launch, and it's what says an entry may be torn. # dropped can stay silent.
+    static bool wrapNoted = false;
+    if (!wrapNoted && g_ring->wrapped()) {
+        wrapNoted = true;
+        fprintf(g_events, "# ring_wrapped\t%llu\n", kRingEntries);
     }
     if (trialHeader || written > 0) fflush(g_events);
     drainDivertedWrites(g_events);

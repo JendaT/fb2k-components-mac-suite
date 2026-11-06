@@ -329,6 +329,7 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 ## Flags
 
 - 10k-mid r1 app: 5 events dropped
+- 10k-mid r1 app: the event ring wrapped, so an entry may be torn
 - 10k-mid r1 app: prefs frames
 - 10k-mid r1 app, trial 0 (cold 10k): perturbed: h_metadb 1, rebuilds 2
 - 10k-mid r1 app, trial 1 (switch 50k): timeout

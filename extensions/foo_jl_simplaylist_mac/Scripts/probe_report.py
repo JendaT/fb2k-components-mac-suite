@@ -149,6 +149,7 @@ class Launch:
         self.main_thread = None
         self.trials = []
         self.dropped = 0
+        self.ring_wrapped = False
         self.guard_stops = 0
         self.errors = []
         self.mark_ns = None
@@ -215,6 +216,8 @@ def read_events(launch):
                     launch.main_thread = to_int(parts[1])
                 elif tag == "dropped" and len(parts) > 1:
                     launch.dropped += to_int(parts[1], 0)
+                elif tag == "ring_wrapped":
+                    launch.ring_wrapped = True
                 elif tag == "guard":
                     launch.guard_stops += 1
                 elif tag == "trial_begin" and len(parts) > 2:
@@ -750,6 +753,8 @@ def build_report(label, launches, left_out):
             flags.append("%s: %s" % (where, error))
         if launch.dropped:
             flags.append("%s: %d events dropped" % (where, launch.dropped))
+        if launch.ring_wrapped:
+            flags.append("%s: the event ring wrapped, so an entry may be torn" % where)
         if launch.guard_stops:
             flags.append("%s: the playback guard stopped playback %d times" % (where, launch.guard_stops))
         panels = sum(1 for e in launch.events if e.name == "instantiate")

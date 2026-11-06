@@ -126,6 +126,8 @@ timed_out = trial("fixture.10k-mid.r1.app.a1", 1)
 check("timed out", timed_out.flags[:2], ["timeout", "the window was ordered front"])
 check("no paint is flagged too", "no visible paint" in timed_out.flags, True)
 check("dropped events are counted", by_name["fixture.10k-mid.r1.app.a1"].dropped, 5)
+check("a ring that wrapped is noted", by_name["fixture.10k-mid.r1.app.a1"].ring_wrapped, True)
+check("and one that didn't isn't", by_name["fixture.cached-saved.r1.app.a1"].ring_wrapped, False)
 
 # The host's switch away, 430 ms after loadView, after a grouped paint at 410. Then, all of which
 # must not count: the target's merge and groups_complete, the panel's rebuild on the host's

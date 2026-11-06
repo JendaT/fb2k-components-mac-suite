@@ -16,6 +16,7 @@
 using spl_probe::ConfigOverlay;
 using spl_probe::interlockRefusal;
 using spl_probe::isColdSettled;
+using spl_probe::isGuidText;
 using spl_probe::isSettled;
 using spl_probe::isShotArtSettled;
 using spl_probe::isShotLayoutSettled;
@@ -177,6 +178,36 @@ void testRingOverrun() {
     CHECK_EQ(ring.drain([&](const Record &r) { last = r.a; }), 1, "next write handed out");
     CHECK_EQ(last, 99, "next write's value");
     CHECK_EQ(ring.dropped(), 13, "no new drops");
+}
+
+// A reader that keeps up sees no drop however far the writers go, so a slot written twice needs a
+// flag of its own: dropped() says nothing about it.
+void testRingWrapped() {
+    g_context = "ring: wrapped";
+    Ring ring;
+    ring.allocate(8);
+    CHECK(!ring.wrapped(), "an empty ring");
+    for (int i = 0; i < 8; i++) ring.write(0, 0, 0, i, 0, 0);
+    CHECK(!ring.wrapped(), "every slot written once");
+    CHECK_EQ(ring.drain([](const Record &) {}), 8, "all handed out");
+    ring.write(0, 0, 0, 8, 0, 0);
+    CHECK(ring.wrapped(), "the first slot written twice");
+    CHECK_EQ(ring.drain([](const Record &) {}), 1, "still handed out");
+    CHECK_EQ(ring.dropped(), 0, "with no drop to show for it");
+    CHECK(ring.wrapped(), "and it stays wrapped");
+}
+
+void testGuidText() {
+    g_context = "guid text";
+    CHECK(isGuidText("6B29FC40-CA47-1067-B31D-00DD010662DA"), "upper case");
+    CHECK(isGuidText("6b29fc40-ca47-1067-b31d-00dd010662da"), "lower case");
+    CHECK(!isGuidText(""), "empty");
+    CHECK(!isGuidText("not-a-guid"), "short");
+    CHECK(!isGuidText("------------------------------------"), "36 dashes, which the old check took");
+    CHECK(!isGuidText("6B29FC40CA471067B31D00DD010662DA----"), "dashes in the wrong places");
+    CHECK(!isGuidText("6B29FC40-CA47-1067-B31D-00DD010662DG"), "not hex");
+    CHECK(!isGuidText("{6B29FC40-CA47-1067-B31D-00DD010662D}"), "braces");
+    CHECK(!isGuidText("6B29FC40-CA47-1067-B31D-00DD010662DA "), "a space after");
 }
 
 // Writers on several threads while a reader drains. No entry may be torn, and
@@ -429,7 +460,9 @@ int main() {
     testPaths();
     testRingInOrder();
     testRingOverrun();
+    testRingWrapped();
     testRingConcurrent();
+    testGuidText();
     testSettled();
     testColdSettled();
     testShotLayoutSettled();

@@ -21,7 +21,8 @@
 namespace spl_probe {
 
 // One event. seq is written last: it holds the ring index + 1 once the rest of
-// the entry is complete, so a flush never reads a half-written entry.
+// the entry is complete, so until a slot is reused a flush never reads a
+// half-written entry. See Ring for after that.
 struct Entry {
     uint64_t t;
     std::atomic<uint32_t> seq;
@@ -48,6 +49,13 @@ struct Record {
 // memory is touched in allocate(), so write() doesn't take a page fault either.
 // A writer never waits for the reader: past the capacity it overwrites the oldest
 // entries, and drain() counts them in dropped().
+//
+// Reusing a slot isn't synchronized. A writer there leaves the old seq in place until
+// it's done, so a reader can accept an entry half overwritten, and a stalled writer can
+// overlap the next one in its slot, sometimes with nothing dropped. All of that takes a
+// slot written twice, so until wrapped() no entry can be torn, and after it the flush
+// says so and the report flags the launch. The largest launch on record wrote under
+// 3,000 lines into 65,536 slots, so write() keeps the cost it has.
 class Ring {
 public:
     Ring() = default;
@@ -114,6 +122,9 @@ public:
 
     uint64_t dropped() const { return m_dropped; }
 
+    // Whether any slot has been written twice.
+    bool wrapped() const { return m_head.load(std::memory_order_acquire) > m_capacity; }
+
 private:
     Entry *m_entries = nullptr;
     uint64_t m_capacity = 0;
@@ -122,6 +133,20 @@ private:
     uint64_t m_read = 0;
     uint64_t m_dropped = 0;
 };
+
+// A GUID as the host's index.txt and the driver's plans write it: 8-4-4-4-12 hex digits.
+inline bool isGuidText(const std::string &text) {
+    if (text.size() != 36) return false;
+    for (size_t i = 0; i < text.size(); i++) {
+        const char c = text[i];
+        if (i == 8 || i == 13 || i == 18 || i == 23) {
+            if (c != '-') return false;
+        } else if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) {
+            return false;
+        }
+    }
+    return true;
+}
 
 inline bool pathIsUnder(const std::string &path, const std::string &root) {
     if (path.empty() || root.empty()) return false;

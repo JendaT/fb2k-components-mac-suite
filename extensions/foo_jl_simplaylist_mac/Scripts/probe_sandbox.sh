@@ -217,13 +217,65 @@ clone() {
     cp -cRp "$src" "$dst" || return 1
 }
 
+# Says which link leads out of a tree, or nothing. Each is followed a path part at a time, as the
+# kernel does, and every step has to stay inside: a chain can leave through "<link>/..", which looks
+# harmless until the link is followed, and a dangling link is written through like any other, so
+# realpath alone won't do. A loop leads nowhere, so it's left alone.
+first_link_out() {
+    python3 -I - "$1" <<'PY'
+import os, sys
+
+tree = os.path.realpath(sys.argv[1])
+
+def inside(path):
+    return path == tree or path.startswith(tree + os.sep)
+
+def leads_out(link):
+    here = os.path.realpath(os.path.dirname(link))
+    pending = [os.path.basename(link)]
+    hops = 0
+    while pending:
+        part = pending.pop(0)
+        if part in ("", "."):
+            continue
+        if part == "..":
+            here = os.path.dirname(here)
+        else:
+            step = os.path.join(here, part)
+            if os.path.islink(step):
+                hops += 1
+                if hops > 64:
+                    return False
+                target = os.readlink(step)
+                if target.startswith("/"):
+                    return True
+                pending = target.split("/") + pending
+                continue
+            here = step
+        if not inside(here):
+            return True
+    return False
+
+for folder, folders, files in os.walk(tree):
+    for name in folders + files:
+        link = os.path.join(folder, name)
+        if not os.path.islink(link):
+            continue
+        target = os.readlink(link)
+        if target.startswith("/"):
+            print("an absolute symlink in the copy: %s -> %s" % (link, target))
+            sys.exit(0)
+        if leads_out(link):
+            print("a symlink out of the copy: %s -> %s" % (link, target))
+            sys.exit(0)
+PY
+}
+
 # A link out of a copy would let the second process write through it.
-assert_no_absolute_links() {
-    local link target
-    while IFS= read -r -d '' link; do
-        target="$(readlink "$link")"
-        case "$target" in /*) die "an absolute symlink in the copy: $link -> $target" ;; esac
-    done < <(find "$1" -type l -print0)
+assert_no_links_out() {
+    local found
+    found="$(first_link_out "$1")" || die "can't check the symlinks in the copy: $1"
+    [ -z "$found" ] || die "$found"
 }
 
 # Sets SQL_RESULT. Read-only, and only on copies under the root.
@@ -359,7 +411,7 @@ capture_attempt() {
     copied="$(capture_stats "$kind" "$dest")" || { say "capture: can't stat the copy"; return 1; }
     if [ "$before" != "$copied" ]; then say "capture: the copy doesn't match the daily files"; return 1; fi
 
-    assert_no_absolute_links "$dest"
+    assert_no_links_out "$dest"
     check_databases "$dest"
 }
 
@@ -573,7 +625,7 @@ if run[:len(base)] != base:
 added = run[len(base):]
 wanted = {}
 for line in added:
-    match = re.fullmatch(r"([0-9A-Fa-f-]{36}):(.*)", line)
+    match = re.fullmatch(r"([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}):(.*)", line)
     if not match or match.group(2) not in names or match.group(2) in wanted:
         sys.exit("the run copy has %d new playlists, and not just the fixtures" % len(added))
     wanted[match.group(2)] = match.group(1)

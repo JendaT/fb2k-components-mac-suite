@@ -10,6 +10,7 @@
 # trial_begin	1003500000000	index=1 kind=switch label=50k anchor=mid visit=first expect=miss target=39 items=50000 resolved_by=name	loadavg=2.50 1.00 1.00
 # trial_end	1063600000000	index=1 kind=switch status=timeout elapsed_ms=1000 draws=4 rebuilds=1 completions=1 art_pending=1 ordered_front=1 active_ok=1 anchor_ok=1 anchor_index=2249 anchor_offset=0.00
 # dropped	5
+# ring_wrapped	65536
 t_ns	event	thread	a	b	c
 1000000000000	proc_start	259	0	0	0
 1000100000000	comp_loaded	259	0	0	0

@@ -584,6 +584,11 @@ the shot. A new shot whose status isn't `ok` is a retry whatever its pixels. A s
 `no_image` in both isn't: that is an album with no art, and any other difference in it is real. A lost
 mount is refused before the launch, and stops the capture storing anything after it.
 
+The same goes for a reference shot's status: a shot from a set captured without `--stability` may be
+`art_timeout` or `blank`, and what differs from it proves nothing. A failed capture can leave a manifest
+line and no image, so under `--subset` only a shot with neither counts as not asked for. A comparison
+that finds nothing to compare is an error, or bisect would read a broken commit as a good one.
+
 ### What's in a set
 
 ```
@@ -671,7 +676,8 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# shots`, `# shot`,
-`# shot_error`, and `# trial` and `# dropped`, which have no `t_ns`. A timed trial's begin line:
+`# shot_error`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+begin line:
 
 ```
 # trial_begin  <t_ns>  index= kind= label= anchor= visit= expect= target= items= resolved_by=  loadavg=<1> <5> <15>
@@ -712,7 +718,10 @@ interlock wait for the first flush. The total comes at exit, so a killed process
 
 Events reach the file between trials and at `on_quit`, on the main queue, never during a trial, so
 a process that's killed loses what its current trial marked. The ring holds 65,536 entries; if a
-flush falls that far behind, the oldest go and `# dropped` says how many. `mark_ns` is the measured
+flush falls that far behind, the oldest go and `# dropped` says how many. Reusing a slot isn't
+synchronized with a flush reading it or another writer in it, so past 65,536 entries an entry can be
+torn, even with nothing dropped: `# ring_wrapped` says the launch got that far, and the report flags it.
+The largest launch on record wrote under 3,000 lines. `mark_ns` is the measured
 cost of one mark, timed off main at startup, about 340 ms before `loadView` in the smoke launches.
 
 ## Adding or moving a timer

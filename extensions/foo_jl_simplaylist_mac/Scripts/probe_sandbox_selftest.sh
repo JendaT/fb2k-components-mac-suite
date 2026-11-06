@@ -676,6 +676,37 @@ output_has "symlink" "absolute symlink"
 rm -f "$DAILY/playlists-v2.0/absolute-link"
 /bin/rm -rf "$ROOT/base.tmp"
 
+# From the copy's library-v2.0/AAAA, "../.." is the top of the copy, so "../../.." is out of it.
+ln -s ../../../outside "$DAILY/library-v2.0/AAAA/relative-link"
+expect "a relative symlink out of the copy is refused, though it dangles" 1 -- base
+output_has "relative symlink" "a symlink out of the copy"
+absent "relative symlink: no base" "$ROOT/base"
+rm -f "$DAILY/library-v2.0/AAAA/relative-link"
+/bin/rm -rf "$ROOT/base.tmp"
+
+ln -s ../../../Library/foobar2000-v2/config.sqlite "$DAILY/playlists-v2.0/relative-link"
+expect "one that leads back to the daily profile is refused" 1 -- base
+output_has "back to daily" "a symlink out of the copy"
+rm -f "$DAILY/playlists-v2.0/relative-link"
+/bin/rm -rf "$ROOT/base.tmp"
+
+# Each of these two alone stays inside. Only followed one after the other do they get out.
+ln -s ../.. "$DAILY/library-v2.0/AAAA/up-to-the-copy"
+ln -s up-to-the-copy/../outside "$DAILY/library-v2.0/AAAA/through-a-link"
+expect "a chain out of the copy is refused" 1 -- base
+output_has "a chain" "through-a-link"
+rm -f "$DAILY/library-v2.0/AAAA/through-a-link"
+/bin/rm -rf "$ROOT/base.tmp"
+
+ln -s content.sqlite "$DAILY/library-v2.0/AAAA/beside"
+ln -s nowhere "$DAILY/library-v2.0/AAAA/dangling-inside"
+ln -s loop-b "$DAILY/library-v2.0/AAAA/loop-a"
+ln -s loop-a "$DAILY/library-v2.0/AAAA/loop-b"
+expect "links that stay inside the copy are fine" 0 -- base
+rm -f "$DAILY/library-v2.0/AAAA/up-to-the-copy" "$DAILY/library-v2.0/AAAA/beside" \
+    "$DAILY/library-v2.0/AAAA/dangling-inside" "$DAILY/library-v2.0/AAAA/loop-a" "$DAILY/library-v2.0/AAAA/loop-b"
+/bin/rm -rf "$ROOT/base"
+
 expect "base again, for what follows" 0 -- base
 FINGERPRINT="$(daily_fingerprint)"
 
@@ -1160,6 +1191,9 @@ GOOD_CONF="$(printf '%s\n' guid_p1=11111111-0000-0000-0000-000000000001 guid_p2=
 printf '%s\nguid_p1=not-a-guid\n' "$(sed 1d <<< "$GOOD_CONF")" > "$ROOT/local.conf"
 expect_measure "a key that isn't a GUID" 1 -- --matrix full --label x
 output_has "not a GUID" "guid_p1 isn't a GUID"
+printf '%s\nguid_p1=------------------------------------\n' "$(sed 1d <<< "$GOOD_CONF")" > "$ROOT/local.conf"
+expect_measure "nor is the right length in dashes" 1 -- --matrix full --label x
+output_has "dashes" "guid_p1 isn't a GUID"
 printf '%s\nguid_p1=22222222-0000-0000-0000-000000000001\n' "$(sed 1d <<< "$GOOD_CONF")" > "$ROOT/local.conf"
 expect_measure "a GUID base hasn't got" 1 -- --matrix full --label x
 output_has "not in base" "isn't in base's index.txt"
@@ -1456,6 +1490,9 @@ output_has "the keys" "guid_cached is not set"
 printf '%s\nguid_cached=not-a-guid\n' "$(grep -v '^guid_cached=' <<< "$SAVED_CONF")" > "$ROOT/local.conf"
 expect_capture "a key that isn't a GUID" 1 -- --label x
 output_has "not a GUID" "guid_cached isn't a GUID"
+printf '%s\nguid_cached=------------------------------------\n' "$(grep -v '^guid_cached=' <<< "$SAVED_CONF")" > "$ROOT/local.conf"
+expect_capture "nor is the right length in dashes" 1 -- --label x
+output_has "dashes" "guid_cached isn't a GUID"
 printf '%s\nguid_subgroups=22222222-0000-0000-0000-000000000001\n' "$SAVED_CONF" > "$ROOT/local.conf"
 expect_capture "a subgroups key base hasn't got" 1 -- --label x
 output_has "not in base" "guid_subgroups isn't in base's index.txt"

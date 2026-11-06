@@ -9,7 +9,8 @@
 #   <ref>, <new>   Folders as capture_refshots.sh leaves them: <name>.png, <name>.art.tsv, manifest.tsv.
 #   <diffdir>      Gets summary.tsv, and <name>.diff.png for each shot that differs.
 #   --masked       Art rects don't count (D7). The two sets' rects have to match, or the layout moved.
-#   --subset       <new> holds only some of the shots, as under bisect: the rest aren't missing.
+#   --subset       <new> holds only some of the shots, as under bisect: the rest aren't missing. One
+#                  its manifest names is part of it, image or not.
 #   --tolerance    Passed to PixelDiff, 0 by default.
 #   --self-test    PixelDiff's own test, then this script's on generated images. Starts no foobar2000.
 #
@@ -17,14 +18,16 @@
 #   same      No pixel differs.
 #   differs   A pixel differs, and the capture has nothing to say against it.
 #   retry     Not a result (D20): a pixel differs and a shot's no_image count differs between the
-#             sets, or either was perturbed; or the new shot's status isn't ok. Capture again.
+#             sets, or either was perturbed; or its status isn't ok in either set, with or without
+#             an image. Capture again.
 #   skipped   Listed in <ref>/unstable.txt, because it failed the stability gate.
 #   missing   In <ref>, not in <new>.
 #   extra     In <new>, not in <ref>.
 #   error     PixelDiff couldn't compare them.
 #
-# Exit codes: 0 all same; 1 at least one differs; 2 an error, or a shot missing or extra; 4 no
-# difference to report, but at least one retry. A higher-ranked one wins, in the order 2, 1, 4.
+# Exit codes: 0 all same; 1 at least one differs; 2 an error, a shot missing or extra, or nothing to
+# compare; 4 no difference to report, but at least one retry. A higher-ranked one wins, in the order
+# 2, 1, 4.
 #
 # Reads and writes only the folders it is given, and build/tools for PixelDiff.
 
@@ -69,6 +72,21 @@ shot_names() {
     find "$1" -maxdepth 1 -type f -name '*.png' | sed -e 's|.*/||' -e 's|\.png$||' | sort
 }
 
+# Every shot either set has an image of or a manifest line for: a failed capture may leave only the line.
+all_shot_names() {
+    local folder
+    {
+        for folder in "$1" "$2"; do
+            shot_names "$folder"
+            [ ! -f "$folder/manifest.tsv" ] || awk -F'\t' 'NR > 1 { print $1 }' "$folder/manifest.tsv"
+        done
+    } | sort -u
+}
+
+status_not_ok() {
+    [ -n "$1" ] && [ "$1" != ok ]
+}
+
 # Whatever pixels differ, the capture may say this one proves nothing: art that didn't arrive in one
 # set of the two, or a metadb or playlist event in the shot.
 capture_says_retry() {
@@ -108,7 +126,7 @@ compare_sets() {
 
     [ -e "$ref/STABLE" ] || [ ! -f "$ref/manifest.tsv" ] || printf 'NOTE: %s has no STABLE marker: it hasn'"'"'t passed the stability gate.\n' "$ref"
 
-    local summary="$diffdir/summary.tsv" name verdict line status status_new
+    local summary="$diffdir/summary.tsv" name verdict line status status_ref status_new
     local same=0 differs=0 retry=0 skipped=0 missing=0 extra=0 errors=0 mask_args
     printf 'name\tverdict\tdiff_px\ttotal_px\tpct\tbbox\tmax_delta\n' > "$summary"
 
@@ -121,22 +139,35 @@ compare_sets() {
     printf 'verdict\tname\tdiff_px\ttotal_px\tpct\tbbox\tmax_delta\n'
     while IFS= read -r name; do
         [ -n "$name" ] || continue
-        if [ ! -f "$new/$name.png" ]; then
-            if [ "$subset" = 1 ]; then continue; fi
-            report missing "$name"
-            missing=$((missing + 1))
-            continue
-        fi
+        status_ref="$(manifest_field "$ref" "$name" status)"
+        status_new="$(manifest_field "$new" "$name" status)"
+        # Not asked for. A shot the new manifest names was, whatever became of its image.
+        if [ "$subset" = 1 ] && [ ! -f "$new/$name.png" ] && [ -z "$status_new" ]; then continue; fi
         if [ -f "$ref/unstable.txt" ] && grep -Fxq -- "$name" "$ref/unstable.txt"; then
             report skipped "$name"
             skipped=$((skipped + 1))
             continue
         fi
-        status_new="$(manifest_field "$new" "$name" status)"
-        if [ -n "$status_new" ] && [ "$status_new" != ok ]; then
+        if status_not_ok "$status_new"; then
             report retry "$name"
             printf '    status of the new shot: %s\n' "$status_new"
             retry=$((retry + 1))
+            continue
+        fi
+        if status_not_ok "$status_ref"; then
+            report retry "$name"
+            printf '    status of the reference shot: %s\n' "$status_ref"
+            retry=$((retry + 1))
+            continue
+        fi
+        if [ ! -f "$new/$name.png" ]; then
+            report missing "$name"
+            missing=$((missing + 1))
+            continue
+        fi
+        if [ ! -f "$ref/$name.png" ]; then
+            report extra "$name"
+            extra=$((extra + 1))
             continue
         fi
 
@@ -182,17 +213,15 @@ compare_sets() {
                 ;;
         esac
         report "$verdict" "$name" "${line#*	}"
-    done < <(shot_names "$ref")
-
-    while IFS= read -r name; do
-        [ -n "$name" ] || continue
-        [ ! -f "$ref/$name.png" ] || continue
-        report extra "$name"
-        extra=$((extra + 1))
-    done < <(shot_names "$new")
+    done < <(all_shot_names "$ref" "$new")
 
     printf 'COMPARE: same %d, differs %d, retry %d, skipped %d, missing %d, extra %d, errors %d. Table: %s\n' \
         "$same" "$differs" "$retry" "$skipped" "$missing" "$extra" "$errors" "$summary"
+    # Nothing compared can't read as a match: bisect would take a broken commit for a good one.
+    if [ $((same + differs + retry + missing + extra + errors)) = 0 ]; then
+        printf 'compare_shots: nothing to compare\n' >&2
+        return "$EXIT_ERROR"
+    fi
     [ $((missing + extra + errors)) = 0 ] || return "$EXIT_ERROR"
     [ "$differs" = 0 ] || return "$EXIT_DIFFERS"
     [ "$retry" = 0 ] || return "$EXIT_RETRY"
@@ -334,6 +363,54 @@ self_test() {
     add_manifest_line "$DIR/ref" a ok 0 0; add_manifest_line "$DIR/ref" b ok 0 0
     add_manifest_line "$DIR/new" a blank 0 0; add_manifest_line "$DIR/new" b ok 0 0
     expect_exit "a shot the capture didn't trust: retry, whatever its pixels" 4 "$DIR/ref" "$DIR/new" "$DIR/diff"
+
+    next; fresh_sets "$DIR"; make_png "$DIR/new/a.png" 6 4 1,1,1,255
+    add_manifest_line "$DIR/ref" a art_timeout 0 0; add_manifest_line "$DIR/ref" b ok 0 0
+    add_manifest_line "$DIR/new" a ok 0 0; add_manifest_line "$DIR/new" b ok 0 0
+    expect_exit "an untrusted reference with different pixels: retry, not a diff" 4 "$DIR/ref" "$DIR/new" "$DIR/diff"
+    test_true "says whose status" output_contains "status of the reference shot: art_timeout"
+    test_true "no diff image" test ! -e "$DIR/diff/a.diff.png"
+
+    next; fresh_sets "$DIR"
+    add_manifest_line "$DIR/ref" a blank 0 0; add_manifest_line "$DIR/ref" b ok 0 0
+    add_manifest_line "$DIR/new" a ok 0 0; add_manifest_line "$DIR/new" b ok 0 0
+    expect_exit "an untrusted reference with the same pixels: retry, not a match" 4 "$DIR/ref" "$DIR/new" "$DIR/diff"
+
+    next; fresh_sets "$DIR"; /bin/rm "$DIR/ref/a.png"
+    add_manifest_line "$DIR/ref" a layout_timeout 0 0; add_manifest_line "$DIR/ref" b ok 0 0
+    add_manifest_line "$DIR/new" a ok 0 0; add_manifest_line "$DIR/new" b ok 0 0
+    expect_exit "a reference capture that failed with no image: retry, not extra" 4 "$DIR/ref" "$DIR/new" "$DIR/diff"
+    test_true "says retry" output_contains "extra 0"
+
+    next; fresh_sets "$DIR"; /bin/rm "$DIR/new/a.png"
+    add_manifest_line "$DIR/ref" a ok 0 0; add_manifest_line "$DIR/ref" b ok 0 0
+    add_manifest_line "$DIR/new" a no_saved_anchor 0 0; add_manifest_line "$DIR/new" b ok 0 0
+    expect_exit "a subset's failed capture with no image: retry, not skipped" 4 "$DIR/ref" "$DIR/new" "$DIR/diff" --subset
+    test_true "says why" output_contains "status of the new shot: no_saved_anchor"
+    expect_exit "and the same in a full run" 4 "$DIR/ref" "$DIR/new" "$DIR/diff2"
+
+    next; fresh_sets "$DIR"; /bin/rm "$DIR/new/a.png"
+    add_manifest_line "$DIR/new" a ok 0 0; add_manifest_line "$DIR/new" b ok 0 0
+    expect_exit "a subset's ok shot whose image is gone: missing" 2 "$DIR/ref" "$DIR/new" "$DIR/diff" --subset
+    test_true "says missing" output_contains "missing 1"
+
+    next; fresh_sets "$DIR"; /bin/rm "$DIR/new/a.png"
+    add_manifest_line "$DIR/new" b ok 0 0
+    expect_exit "a shot a subset didn't ask for: no line, no image, no verdict" 0 "$DIR/ref" "$DIR/new" "$DIR/diff" --subset
+    test_true "says same" output_contains "COMPARE: same 1, differs 0, retry 0"
+
+    next; fresh_sets "$DIR"; /bin/rm "$DIR/ref/a.png" "$DIR/new/a.png"
+    add_manifest_line "$DIR/ref" a layout_timeout 0 0; add_manifest_line "$DIR/ref" b ok 0 0
+    add_manifest_line "$DIR/new" a layout_timeout 0 0; add_manifest_line "$DIR/new" b ok 0 0
+    expect_exit "failed in both, with no image in either: retry" 4 "$DIR/ref" "$DIR/new" "$DIR/diff" --subset
+
+    next; fresh_sets "$DIR"; /bin/rm "$DIR/new/a.png"; printf 'a\n' > "$DIR/ref/unstable.txt"
+    add_manifest_line "$DIR/new" a layout_timeout 0 0; add_manifest_line "$DIR/new" b ok 0 0
+    expect_exit "a failed capture of a shot the gate threw out is skipped" 0 "$DIR/ref" "$DIR/new" "$DIR/diff" --subset
+
+    next; fresh_sets "$DIR"; /bin/rm "$DIR/new/a.png" "$DIR/new/b.png"
+    expect_exit "a subset with nothing to compare is an error" 2 "$DIR/ref" "$DIR/new" "$DIR/diff" --subset
+    test_true "says so" output_contains "nothing to compare"
 
     next; fresh_sets "$DIR"; make_png "$DIR/new/a.png" 6 4 1,1,1,255; make_png "$DIR/new/b.png" 6 4 1,1,1,255
     add_manifest_line "$DIR/ref" a ok 0 0; add_manifest_line "$DIR/ref" b ok 0 0
