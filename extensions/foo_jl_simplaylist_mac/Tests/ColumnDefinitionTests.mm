@@ -65,6 +65,10 @@ static NSArray<ColumnDefinition *> *move(NSArray<ColumnDefinition *> *layout, Co
     return [ColumnDefinition columns:layout movingColumn:moved before:before];
 }
 
+static BOOL canToggle(ColumnDefinition *item, NSArray<ColumnDefinition *> *columns, NSArray<ColumnDefinition *> *items) {
+    return [ColumnDefinition canToggleChooserItem:item inColumns:columns allItems:items];
+}
+
 static NSUInteger chooser(ColumnDefinition *item, NSArray<ColumnDefinition *> *columns, NSArray<ColumnDefinition *> *items) {
     return [ColumnDefinition indexOfColumnForChooserItem:item inColumns:columns allItems:items];
 }
@@ -475,6 +479,35 @@ int main(void) {
         CHECK_EQ(chooser(builtinDate, @[], items), NSNotFound, "nothing shown");
     }
 
+    {
+        g_context = "chooser-last-shown-column";
+        ColumnDefinition *title = withId(@"builtin.title", col(@"Title", @"%title%", 100));
+        ColumnDefinition *artist = withId(@"builtin.artist", col(@"Artist", @"%artist%", 100));
+        NSArray<ColumnDefinition *> *items = @[title, artist];
+        ColumnDefinition *away = withId(@"sdk.AAAA", col(@"Away", @"%away%", 100));
+        away.hidden = YES;
+        ColumnDefinition *noId = col(@"Title", @"%title%", 100);
+        struct Row {
+            const char *what;
+            ColumnDefinition *item;
+            NSArray<ColumnDefinition *> *columns;
+            BOOL can;
+        };
+        const Row rows[] = {
+            {"the only one shown", title, @[title], NO},
+            {"the only one shown, by name", title, @[noId], NO},
+            {"the only one shown, with one away", title, @[away, title], NO},
+            {"another to add", artist, @[title], YES},
+            {"one of two", title, @[title, artist], YES},
+            {"the other of two", artist, @[title, artist], YES},
+            {"nothing shown: only adds", title, @[], YES},
+            {"nothing shown but one away: only adds", title, @[away], YES},
+        };
+        for (const Row &row : rows) {
+            g_context = std::string("chooser-last-shown-column: ") + row.what;
+            CHECK_EQ(canToggle(row.item, row.columns, items), row.can, "can toggle");
+        }
+    }
     {
         g_context = "chooser-hidden";
         ColumnDefinition *gone = withId(@"sdk.AAAA", col(@"Rating", @"%rating%", 60));

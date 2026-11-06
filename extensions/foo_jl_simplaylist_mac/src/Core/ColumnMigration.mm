@@ -525,7 +525,7 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
                                      sdk:sdk
                                   custom:catalogueToResolveAgainst(catalogue, visible.parsed)];
     }
-    if (resolution.columns.count == 0) {
+    if ([ColumnDefinition shownColumns:resolution.columns].count == 0) {
         return [[ColumnLayoutLoad alloc] initWithColumns:defaults
                                             needsPersist:NO
                                             visibleState:visibleState
@@ -539,6 +539,8 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
 
 + (ColumnMigrationOutcome)saveLayout:(NSArray<ColumnDefinition *> *)columns
                               withIO:(const ColumnMigrationIO &)io {
+    if ([ColumnDefinition shownColumns:columns].count == 0) return ColumnMigrationStoppedWouldEmpty;
+
     NSString *json = [ColumnDefinition columnsToJSON:columns];
     // The store takes an empty value as a delete, and a failed serialisation isn't one.
     if (json.length == 0) return ColumnMigrationStoppedVisibleWrite;

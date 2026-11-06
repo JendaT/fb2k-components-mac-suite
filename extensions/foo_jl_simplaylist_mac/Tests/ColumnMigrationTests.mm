@@ -1351,6 +1351,45 @@ int main(void) {
         CHECK(load.persistable, "persistable");
     }
     {
+        g_context = "load-nothing-left-to-show";
+        // Every column there is, is hidden. A panel with nothing in it isn't what the table says.
+        NSArray<ColumnDefinition *> *provider = @[withId(@"sdk.AAAA", entry(@"Rating", @"%rating%"))];
+        struct Row {
+            const char *what;
+            std::string catalogue;
+            NSArray<ColumnDefinition *> *stored;
+        };
+        const Row rows[] = {
+            {"its provider's away", "", @[withId(@"sdk.AAAA", entry(@"Rating", @"%rating%", 77))]},
+            {"nothing claims it", "", @[entry(@"Ghost", @"%ghost%", 60)]},
+            {"one deleted, one away", "{\"columns\":[]}",
+             @[withId(@"custom.a", entry(@"Mine", @"%mine%")), withId(@"sdk.AAAA", entry(@"Rating", @"%rating%", 77))]},
+        };
+        for (const Row &row : rows) {
+            g_context = std::string("load-nothing-left-to-show: ") + row.what;
+            FakeStore store;
+            if (!row.catalogue.empty()) store.values[Cat] = row.catalogue;
+            store.values[Vis] = toJSON(row.stored);
+            const std::string before = store.values[Vis];
+
+            ColumnLayoutLoad *load = store.load();
+            checkArray(idsOf(load.columns), idsOf(defaultLayout()), "the defaults");
+            CHECK(!load.needsPersist, "no repair to save");
+            CHECK(load.persistable, "a user's edit can still be saved");
+            CHECK(store.writes.empty(), "writes nothing");
+            CHECK(store.values[Vis] == before, "what's stored stays");
+        }
+
+        // So what's away is still there when it's back, as long as nobody has saved over it.
+        FakeStore store;
+        store.values[Vis] = toJSON(@[withId(@"sdk.AAAA", entry(@"Rating", @"%rating%", 77))]);
+        store.load(@[]);
+        ColumnLayoutLoad *back = store.load(provider);
+        checkArray(idsOf(back.columns), @[@"sdk.AAAA"], "the provider's back");
+        CHECK(!back.columns[0].hidden, "shown");
+        CHECK_FLOAT_EQ(back.columns[0].width, 77, "at its width");
+    }
+    {
         g_context = "load-provider-gone-and-back";
         NSArray<ColumnDefinition *> *provider = @[withId(@"sdk.AAAA", entry(@"Rating", @"%rating%"))];
         FakeStore store;
@@ -1603,6 +1642,42 @@ int main(void) {
             CHECK(store.writes == slots({Vis}), "corrupt isn't what the backup is for");
             CHECK(store.values[VisAside] == blob, "the old one's still there");
             checkArray(idsOf(store.load().columns), idsOf(defaultLayout()), "and the new one reads");
+        }
+    }
+    {
+        g_context = "save-layout-with-nothing-shown";
+        // An empty list reads back as nothing stored and only hidden columns as a blank panel,
+        // so neither is written, and neither is the backup that would come with it.
+        auto away = [](NSString *identifier) {
+            ColumnDefinition *column = withId(identifier, entry(@"Away", @"%away%", 77));
+            column.hidden = YES;
+            return column;
+        };
+        ColumnDefinition *shown = withId(@"builtin.title", entry(@"Title", @"%title%", 222));
+        struct Row {
+            const char *what;
+            NSArray<ColumnDefinition *> *columns;
+            ColumnMigrationOutcome outcome;
+        };
+        const Row rows[] = {
+            {"empty", @[], ColumnMigrationStoppedWouldEmpty},
+            {"one hidden", @[away(@"sdk.AAAA")], ColumnMigrationStoppedWouldEmpty},
+            {"only hidden", @[away(@"sdk.AAAA"), away(@"sdk.BBBB")], ColumnMigrationStoppedWouldEmpty},
+            {"one shown", @[shown], ColumnMigrationSaved},
+            {"one shown, one hidden", @[away(@"sdk.AAAA"), shown], ColumnMigrationSaved},
+        };
+        for (const Row &row : rows) {
+            g_context = std::string("save-layout-with-nothing-shown: ") + row.what;
+            FakeStore store;
+            store.values[Vis] = toJSON(@[entry(@"Title", @"%title%", 200)]);
+            const std::string before = store.values[Vis];
+            CHECK_EQ(store.saveLayout(row.columns), row.outcome, "outcome");
+            if (row.outcome == ColumnMigrationSaved) {
+                CHECK(store.values[Vis] == toJSON(row.columns), "written");
+            } else {
+                CHECK(store.writes.empty(), "writes nothing");
+                CHECK(store.values[Vis] == before, "the layout stays");
+            }
         }
     }
     {

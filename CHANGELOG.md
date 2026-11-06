@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Custom column named "Track no"**: Survives a restart instead of being dropped on load.
 - **Custom columns**: Visible columns follow rename, pattern and alignment edits at once and after a restart; two columns with the same name toggle separately in the column menu.
 - **Stored columns**: A column from a disabled component returns at its old position and width; a corrupt column list is copied aside (`columns.corrupt`, `custom_columns.corrupt`) before anything replaces it, and a failed read can't overwrite the saved layout or the custom column list, or swap a panel's columns for the defaults.
+- **Column menu**: The last column a panel shows can't be removed: its item is disabled, so the panel can't go blank.
 - **Group detection**: Stops when a panel closes or the app quits instead of running on in the background.
 - **Replaced tracks**: The list refreshes when a playlist item is replaced in place.
 - **Layout settings**: Album Art Size previews live during a drag; it, Display Size, Header Style, spacing and Hide subgroups if only one in album apply without detecting groups again, and a settings change no longer undoes a group column resize in progress.

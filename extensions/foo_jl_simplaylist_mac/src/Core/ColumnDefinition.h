@@ -106,6 +106,12 @@ extern NSString *const ColumnIdPrefixLegacy;
                                 inColumns:(NSArray<ColumnDefinition *> *)columns
                                  allItems:(NSArray<ColumnDefinition *> *)items;
 
+// Whether the menu may toggle that item: anything but taking off the last column a panel
+// shows. A layout with nothing shown can't be saved (+[ColumnMigration saveLayout:withIO:]).
++ (BOOL)canToggleChooserItem:(ColumnDefinition *)item
+                   inColumns:(NSArray<ColumnDefinition *> *)columns
+                    allItems:(NSArray<ColumnDefinition *> *)items;
+
 // Strip the legacy "$if(%isplaying%,>,)" pattern from Playing columns, now that
 // SimPlaylistView draws the indicator natively. Returns nil when no column
 // needed migrating.

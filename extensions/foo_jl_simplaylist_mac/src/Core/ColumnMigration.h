@@ -68,7 +68,8 @@ typedef NS_ENUM(NSInteger, ColumnMigrationOutcome) {
     ColumnMigrationStoppedBackupWrite,
     ColumnMigrationStoppedVisibleWrite,
     // Every stored column has gone, and an empty layout isn't written: 1.6.x and the
-    // loader both take one for nothing stored, and use the defaults.
+    // loader both take one for nothing stored, and use the defaults. +saveLayout: says the
+    // same of one with only hidden columns, which the loader treats the same way.
     ColumnMigrationStoppedWouldEmpty,
     // A malformed document stays where it is until it's safely elsewhere.
     ColumnMigrationStoppedCopyAside
@@ -181,16 +182,19 @@ struct ColumnMigrationIO {
 //   All of it malformed                defaults     persistable if the copy is confirmed
 //   Unreadable                         defaults     not persistable
 //
-// "Defaults" also covers a layout whose every column has gone. Only the .corrupt copies are
-// written here, of the layout and of the catalogue. A repair is the caller's to save, and
-// replacesLiveLayout says what a reload does with the answer.
+// "Defaults" also covers a layout whose every column has gone or is hidden. What's stored
+// stays until a save replaces it, so one whose provider is away is back with the provider,
+// if no edit has come first. Only the .corrupt copies are written here, of the layout and of
+// the catalogue. A repair is the caller's to save, and replacesLiveLayout says what a reload
+// does with the answer.
 + (ColumnLayoutLoad *)loadLayoutWithIO:(const ColumnMigrationIO &)io
                               builtins:(NSArray<ColumnDefinition *> *)builtins
                                    sdk:(nullable NSArray<ColumnDefinition *> *)sdk
                               defaults:(NSArray<ColumnDefinition *> *)defaults;
 
 // The stored layout's one writer, for repairs and a user's edits alike. Whoever holds a load
-// that says not persistable doesn't call this.
+// that says not persistable doesn't call this. A layout with no shown column is refused: the
+// column menu won't take off the last one, and this is for anything else that tries.
 //
 // The migration's order holds here too. If it stopped, this is the first write of ids into an
 // old document, so that document goes to the backup first, and the write stops if it can't.

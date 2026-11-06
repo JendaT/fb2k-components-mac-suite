@@ -361,6 +361,8 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
 
 - (void)headerBar:(SimPlaylistHeaderBar *)bar showColumnMenuForColumn:(NSInteger)columnIndex atScreenPoint:(NSPoint)screenPoint {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Columns"];
+    // Otherwise the menu enables every item that has a target and an action, whatever it's told.
+    menu.autoenablesItems = NO;
 
     // Get available column templates (basic columns)
     NSArray<ColumnDefinition *> *templates = [ColumnDefinition availableColumnTemplates];
@@ -394,6 +396,7 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
         item.tag = tag;
         const NSUInteger shownIndex = [ColumnDefinition indexOfColumnForChooserItem:col inColumns:self->_columns allItems:allColumns];
         item.state = shownIndex != NSNotFound ? NSControlStateValueOn : NSControlStateValueOff;
+        item.enabled = [ColumnDefinition canToggleChooserItem:col inColumns:self->_columns allItems:allColumns];
         [menu addItem:item];
     };
 
@@ -442,6 +445,8 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     if (templateIndex < 0 || templateIndex >= (NSInteger)templates.count) return;
 
     ColumnDefinition *colTemplate = templates[templateIndex];
+    // The panel's columns can have changed since the menu opened.
+    if (![ColumnDefinition canToggleChooserItem:colTemplate inColumns:_columns allItems:templates]) return;
 
     const NSUInteger shownIndex = [ColumnDefinition indexOfColumnForChooserItem:colTemplate
                                                                       inColumns:_columns

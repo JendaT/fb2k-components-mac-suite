@@ -182,6 +182,13 @@ static BOOL hasOwnId(ColumnDefinition *col) {
     return NSNotFound;
 }
 
++ (BOOL)canToggleChooserItem:(ColumnDefinition *)item
+                   inColumns:(NSArray<ColumnDefinition *> *)columns
+                    allItems:(NSArray<ColumnDefinition *> *)items {
+    if ([self indexOfColumnForChooserItem:item inColumns:columns allItems:items] == NSNotFound) return YES;
+    return [self shownColumns:columns].count > 1;
+}
+
 + (nullable NSArray<ColumnDefinition *> *)columnsByMigratingLegacyPlayingPattern:
     (NSArray<ColumnDefinition *> *)columns {
     static NSString *const kLegacyPlayingPattern = @"$if(%isplaying%,>,)";
