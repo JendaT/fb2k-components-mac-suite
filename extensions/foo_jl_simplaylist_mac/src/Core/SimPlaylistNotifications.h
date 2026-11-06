@@ -32,7 +32,8 @@
 //                       is in SimPlaylistArtChangedKey, at some size. A panel showing
 //                       that track's cover at any size redraws.
 //                       With no path, every panel redraws and asks for art again:
-//                       what's known about missing art has been forgotten.
+//                       what's known about missing art has been forgotten, or a
+//                       track's art has gone out of date.
 //
 
 #import <Foundation/Foundation.h>

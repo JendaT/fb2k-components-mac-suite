@@ -11,8 +11,8 @@ How a cover gets from the track to the screen. Code: `Core/AlbumArtCache.mm`, `C
    which on a scroll is only the newly exposed strip.
 2. **The panel makes a plan** when that changes: the playlist, the layout generation (every
    `-reloadData`), the decode size, the two ranges, or the cache's generation (a mount or a clear). Otherwise
-   it returns at once, and that's what most draws cost. The plan leaves out what's in memory or known to have
-   none.
+   it returns at once, and that's what most draws cost. The plan leaves out what's in memory and up to date,
+   and what's known to have none.
 3. **The queue merges the panels' plans.** The art cache is one per process, so each panel has its own
    lists. Everything in view starts before anything that's only near the view, and each panel's keys start
    in its own order, panels taking turns. Up to 4 run.
@@ -66,6 +66,49 @@ short side up. These images aren't for anything that keeps a cover's shape.
   plan for a while.
 - **Closing a panel removes its keys**, and a load another panel wants keeps running.
 - **Only main touches the queue, the budget, the image store and the negatives.** There's no lock.
+
+## When a track changes
+
+`on_changed_sorted` reports a tag edit, and also the host reading a track for the first time, which can't
+be told apart from it. `+tracksDidChange:` takes it from there, a hop later on main.
+
+- **What counts.** `fromhook` false: with it true the file is as it was, and only what a title formats to has
+  changed. At most 2,000 tracks: a longer change is skipped, and what's in memory stays until it's evicted or
+  the next launch.
+- **Which tracks count.** Those the cache holds an image for at any size, knows something about missing art
+  for, or has a load out for. For the rest it's only the lookup: 2,000 tracks take about 1 ms. Only a group's
+  first track is ever asked about, so editing another track in the album changes nothing here.
+- **What's held stays on screen.** `ArtBudget` marks it out of date. A draw still shows it, as a stand-in for
+  its own new image, and finds its key neither up to date nor wanted, which makes a new plan as for an evicted
+  image. A plan asks for a key out of date as for one that isn't held. So only what's in view goes back to the
+  host at once, what's near the view goes with the next plan, and a track nobody's showing costs nothing until
+  it's shown. No panel, no load.
+- **What the new answer does to it.** An image replaces it. An error or a volume that's away leaves it up, and
+  it's asked about again after the retry wait. An abort leaves it up and out of date. A not-found also leaves it
+  up, for the session: a wrong "no art" costing a good cover is the risk that matters, and answers with no image
+  that take under 2 ms aren't explained yet. So a cover taken out of the tags stays until the next launch, and
+  the store's two-launch rule takes over from there.
+- **A load out at the change doesn't land.** `RunningLoad.trackChanged` is its token. It gets its abort, keeps
+  its slot until it's back, and comes back as an aborted load does, whatever it read, and whoever still wants
+  the key gets a new load. A load whose hop reached main before the change's landed first, and went out of date
+  with everything else held.
+- **What's known about missing art goes**, so a cover that an edit embedded shows. A generation isn't moved,
+  so what panels know about other tracks stands, and loads for them record their answers.
+- **What a first read costs here.** A shown cover goes back to the host once, whether its art changed or not.
+  The same bytes make the same pixels, so nothing shows.
+- **What this can't see.** A change with no event: a sidecar replaced in Finder, say. A new launch gets that.
+
+### Where the store comes in
+
+The local art store's design has this on its lane, for keys in `_checked`, with a recheck that compares a hash.
+None of that exists yet, so this is the same rule on main and in memory, with two places for the store to take
+over:
+
+- `+tracksDidChange:` already gives the list a hop of its own. That hop becomes the post to the lane, with the
+  list in a `GateHeld`, and the walk becomes "for each key in `_checked`, queue a recheck".
+- `-artIsOutOfDateForPath:tickets:` is what a recheck calls when the hash differs: every size held goes out of
+  date, and what's out loads again, from the row just written. On the same hash nothing is called, and that's
+  what saves a first read its network load. A not-found goes by the decision table.
 
 ## Quit
 

@@ -117,6 +117,70 @@ int main() {
     }
 
     {
+        // The track changed, so an embedded cover may have come with it.
+        g_context = "forgetting one track";
+        ArtNegatives negatives;
+        CHECK(!negatives.forget(kKey), "nothing known says so");
+
+        negatives.record(kKey, ArtAnswer::NotFound, true, kNow);
+        negatives.record(kFileKey, ArtAnswer::NotFound, true, kNow);
+        CHECK(negatives.forget(kKey), "a confirmed one was known");
+        CHECK(!negatives.hasNoImage(kKey, kNow), "and gone");
+        CHECK(negatives.hasNoImage(kFileKey, kNow), "the other stays");
+        CHECK(!negatives.forget(kKey), "and it's only known once");
+
+        negatives.record(kKey, ArtAnswer::Failed, true, kNow);
+        CHECK(negatives.forget(kKey), "one waiting for a retry was known");
+        CHECK(!negatives.hasNoImage(kKey, kNow), "and doesn't wait any more");
+
+        negatives.record(kKey, ArtAnswer::NotFound, false, kNow);
+        CHECK(negatives.forget(kKey), "a not-found with the track away waits as well");
+        CHECK(!negatives.hasNoImage(kKey, kNow), "and goes the same way");
+        CHECK_EQ(negatives.clear(), 1, "only the other is left");
+
+        negatives.record(kKey, ArtAnswer::NotFound, true, kNow);
+        negatives.forget(kKey);
+        negatives.record(kKey, ArtAnswer::NotFound, true, kNow);
+        CHECK(negatives.hasNoImage(kKey, kNow), "it can be confirmed again");
+    }
+
+    {
+        g_context = "forgetting keeps the bound and the order";
+        ArtNegatives negatives(10);
+        for (int i = 0; i < 10; i++) {
+            negatives.record(std::to_string(i), ArtAnswer::NotFound, true, kNow);
+        }
+        CHECK(negatives.forget("0"), "the oldest");
+        negatives.record("10", ArtAnswer::NotFound, true, kNow);
+        CHECK(negatives.hasNoImage("1", kNow), "there was room, so nothing else goes");
+        CHECK_EQ(negatives.clear(), 10, "at the bound");
+
+        for (int i = 0; i < 10; i++) {
+            negatives.record(std::to_string(i), ArtAnswer::NotFound, true, kNow);
+        }
+        negatives.forget("1");
+        negatives.record("1", ArtAnswer::NotFound, true, kNow);  // Back as the newest
+        negatives.record("10", ArtAnswer::NotFound, true, kNow);
+        CHECK(!negatives.hasNoImage("0", kNow), "the oldest goes");
+        CHECK(negatives.hasNoImage("1", kNow), "and it counts from when it came back");
+        CHECK(negatives.hasNoImage("2", kNow), "and only a tenth");
+
+        // Over and over on one track, as tag edits may be. Nothing's left behind to fill the bound.
+        ArtNegatives churn(3);
+        churn.record("a", ArtAnswer::NotFound, true, kNow);
+        churn.record("b", ArtAnswer::NotFound, true, kNow);
+        for (int i = 0; i < 1000; i++) {
+            churn.record("c", ArtAnswer::NotFound, true, kNow);
+            churn.forget("c");
+        }
+        churn.record("c", ArtAnswer::NotFound, true, kNow);
+        CHECK(churn.hasNoImage("a", kNow), "nothing went for the churn");
+        churn.record("d", ArtAnswer::NotFound, true, kNow);
+        CHECK(!churn.hasNoImage("a", kNow), "and the oldest is still the first to go");
+        CHECK(churn.hasNoImage("b", kNow), "with the next behind it");
+    }
+
+    {
         g_context = "the confirmed set is bounded, oldest first";
         ArtNegatives negatives(10);
         for (int i = 0; i < 10; i++) {

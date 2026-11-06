@@ -10,6 +10,7 @@
 #include "../src/Core/ArtBudget.h"
 
 #include <random>
+#include <set>
 
 using simplaylist::art::ArtBudget;
 
@@ -37,11 +38,24 @@ public:
             for (const auto &entry : m_entries) total += entry.second;
             if (m_entries.empty() || (m_entries.size() < m_maxCount && total + bytes <= m_maxBytes)) break;
             evicted.push_back(m_entries.front().first);
+            m_outOfDate.erase(m_entries.front().first);
             m_entries.erase(m_entries.begin());
         }
         m_entries.emplace_back(key, bytes);
         return true;
     }
+
+    bool markOutOfDate(const std::string &key) {
+        for (const auto &entry : m_entries) {
+            if (entry.first == key) {
+                m_outOfDate.insert(key);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool isOutOfDate(const std::string &key) const { return m_outOfDate.count(key) > 0; }
 
     void touch(const std::string &key) {
         for (size_t i = 0; i < m_entries.size(); i++) {
@@ -55,6 +69,7 @@ public:
     }
 
     void remove(const std::string &key) {
+        m_outOfDate.erase(key);
         for (size_t i = 0; i < m_entries.size(); i++) {
             if (m_entries[i].first == key) {
                 m_entries.erase(m_entries.begin() + (long)i);
@@ -74,6 +89,7 @@ private:
     size_t m_maxCount;
     size_t m_maxBytes;
     std::vector<std::pair<std::string, size_t>> m_entries;
+    std::set<std::string> m_outOfDate;
 };
 
 }  // namespace
@@ -151,6 +167,44 @@ int main() {
         CHECK(admit(budget, "a", 10).empty(), "and it starts over");
     }
     {
+        g_context = "out of date";
+        ArtBudget budget(3, 100);
+        CHECK(!budget.markOutOfDate("not held"), "a stranger has nothing to go out of date");
+        CHECK(!budget.isOutOfDate("not held"), "and isn't");
+        (void)admit(budget, "a", 10);
+        (void)admit(budget, "b", 10);
+        CHECK(!budget.isOutOfDate("a"), "up to date on arrival");
+        CHECK(budget.markOutOfDate("a"), "held, so marked");
+        CHECK(budget.isOutOfDate("a"), "marked");
+        CHECK(!budget.isOutOfDate("b"), "and only that one");
+        CHECK(budget.count() == 2 && budget.bytes() == 20, "still held, at its size");
+
+        budget.touch("a");
+        CHECK(budget.isOutOfDate("a"), "drawing it changes nothing");
+        CHECK(budget.markOutOfDate("a"), "and a second change is no harm");
+        CHECK(budget.isOutOfDate("a"), "still marked");
+        CHECK(admit(budget, "a", 200, false).empty(), "an image refused");
+        CHECK(budget.isOutOfDate("a"), "leaves the old one out of date");
+        CHECK(budget.bytes() == 20, "and held");
+        CHECK(admit(budget, "a", 15).empty(), "a new image");
+        CHECK(!budget.isOutOfDate("a"), "ends it");
+        CHECK(budget.bytes() == 25, "at the new size");
+
+        budget.markOutOfDate("a");
+        budget.remove("a");
+        CHECK(!budget.isOutOfDate("a"), "removing it ends it");
+        (void)admit(budget, "a", 10);
+        CHECK(!budget.isOutOfDate("a"), "and it doesn't come back with the key");
+
+        budget.markOutOfDate("b");
+        (void)admit(budget, "c", 10);
+        CHECK((admit(budget, "d", 10) == Names{"b"}), "out of date goes in its turn, not sooner or later");
+        CHECK(!budget.isOutOfDate("b"), "and with it the mark");
+        budget.markOutOfDate("c");
+        budget.clear();
+        CHECK(!budget.isOutOfDate("c"), "a clear ends it");
+    }
+    {
         g_context = "no room at all";
         ArtBudget noCount(0, 100);
         CHECK(admit(noCount, "a", 1, false).empty(), "a count of zero refuses");
@@ -176,7 +230,7 @@ int main() {
                 ArtBudget budget(shape.count, shape.bytes);
                 Oracle oracle(shape.count, shape.bytes);
                 std::uniform_int_distribution<int> keyOf(0, 60);
-                std::uniform_int_distribution<int> what(0, 9);
+                std::uniform_int_distribution<int> what(0, 10);
                 std::uniform_int_distribution<size_t> sizeOf(0, shape.bytes / 3);
                 for (int step = 0; step < 2000; step++) {
                     const std::string key = "k" + std::to_string(keyOf(random));
@@ -191,9 +245,16 @@ int main() {
                     } else if (action < 9) {
                         budget.touch(key);
                         oracle.touch(key);
-                    } else {
+                    } else if (action < 10) {
                         budget.remove(key);
                         oracle.remove(key);
+                    } else {
+                        CHECK(budget.markOutOfDate(key) == oracle.markOutOfDate(key), "marks the same");
+                    }
+                    CHECK(budget.isOutOfDate(key) == oracle.isOutOfDate(key), "the same mark");
+                    for (int other = 0; step % 20 == 0 && other <= 60; other++) {
+                        const std::string name = "k" + std::to_string(other);
+                        CHECK(budget.isOutOfDate(name) == oracle.isOutOfDate(name), "the same are out of date");
                     }
                     CHECK(budget.count() == oracle.count(), "holds the same number");
                     CHECK(budget.bytes() == oracle.bytes(), "holds the same bytes");

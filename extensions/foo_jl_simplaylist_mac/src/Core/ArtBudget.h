@@ -6,6 +6,8 @@
 //  eviction, least recently used first. A hit counts as a use, so what's on screen is the last to
 //  go. It holds names and sizes: the images are the caller's, and it removes the ones it's told to.
 //
+//  An entry can be out of date: still held and still drawn, while a new load replaces it.
+//
 //  Eviction happens only in admit, never behind a caller's back.
 //
 //  No locking: the caller has one thread. No I/O and no SDK.
@@ -69,6 +71,20 @@ public:
         m_entries.erase(found);
     }
 
+    // What's held stays, in the same place in the order, until admit replaces it or it goes. False
+    // if it isn't held.
+    bool markOutOfDate(const std::string &key) {
+        const auto found = m_entries.find(key);
+        if (found == m_entries.end()) return false;
+        found->second->outOfDate = true;
+        return true;
+    }
+
+    bool isOutOfDate(const std::string &key) const {
+        const auto found = m_entries.find(key);
+        return found != m_entries.end() && found->second->outOfDate;
+    }
+
     void clear() {
         m_order.clear();
         m_entries.clear();
@@ -82,6 +98,7 @@ private:
     struct Entry {
         std::string key;
         size_t bytes;
+        bool outOfDate = false;
     };
 
     size_t m_maxCount;

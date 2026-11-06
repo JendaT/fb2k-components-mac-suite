@@ -12,6 +12,9 @@
 //  A key is a cover at a size, from ArtBucket.h's artBucketKey, and a load decodes to that size. What's
 //  known about missing art goes by the path: a track with no art has none at any size.
 //
+//  A track that changes puts its art out of date: it's still drawn, and it's asked for again until a new
+//  answer replaces it. See "When a track changes" in docs/ART_LOADING.md.
+//
 //  Threading contract: everything here is for the main thread. Only the load itself runs on the internal
 //  queue.
 //
@@ -42,12 +45,18 @@ NS_ASSUME_NONNULL_BEGIN
 // shares, are what's waited for.
 + (void)stopLoadsForHostShutdown;
 
+// From on_changed_sorted, when a file changed: a tag edit, or the host reading a track for the first
+// time. What's held for these tracks is out of date, what's known about their missing art is forgotten,
+// and a load out for them won't land. A change of over 2,000 tracks does none of that: what's in memory
+// stays until it's evicted or the next launch. The work is a hop later, on main.
++ (void)tracksDidChange:(metadb_handle_list_cref)tracks;
+
 // A number for a panel to ask under. It keeps its place among the panels from its first ask.
 - (uint64_t)newPanel;
 
-// Replaces what this panel wants, each list in the order it wants them. Nothing that's in memory or
-// known to have no image belongs here. A running load that no panel wants now is aborted, and what
-// there's room for starts on the workers at once.
+// Replaces what this panel wants, each list in the order it wants them. Nothing that's in memory and
+// up to date, or known to have no image, belongs here. A running load that no panel wants now is
+// aborted, and what there's room for starts on the workers at once.
 - (void)setWantedVisible:(std::vector<ArtWant>)visible
                 overscan:(std::vector<ArtWant>)overscan
                 forPanel:(uint64_t)panel;
@@ -61,6 +70,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 // The cover at exactly this size, or nil. Counts as a use, for which to evict first.
 - (nullable NSImage *)cachedImageForKey:(const std::string &)key;
+
+// Whether what's held at this key is from before its track changed. It's still what to draw until the
+// new one lands, but it needs a load like a key that isn't held.
+- (BOOL)isKeyOutOfDate:(const std::string &)key;
 
 // The cover at another size, for a panel to scale until its own comes, or nil. Counts as a use.
 - (nullable NSImage *)standInImageForPath:(const std::string &)path bucket:(int)bucket;

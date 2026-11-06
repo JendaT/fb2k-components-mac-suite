@@ -31,7 +31,9 @@
 //   art_done           a load answered for a key in view. a = 1 with an image
 //   art_done_over      a load answered for a key that isn't. a = 1 with an image
 //   art_abort          no panel wants a key that's loading, and its abort is going out
-//   art_aborted        a load came back with no answer because of that
+//   art_aborted        a load came back with no answer because of that, or because its track changed
+//   art_stale          tracks changed that the art cache held or knew something about. a = tracks in
+//                      the change, b = of those, c = aborts going out to loads that now won't land
 //   flick_b, flick_e   a flick trial's scrolling. flick_b: a = steps, b = ms per step, c = points per step
 //   mark_ns            a = cost of one mark in 1/100 ns, b = calls timed
 //   draw_r1            a = first row, b = last row (of the dirty rect), c = groups
@@ -45,7 +47,7 @@
     X(groups_complete) X(settings_applied) X(mark_ns)                              \
     X(draw_r1) X(draw_r2) X(draw_r3)                                               \
     X(art_req) X(art_req_over) X(art_op) X(art_done) X(art_done_over)              \
-    X(art_abort) X(art_aborted) X(art_redraw) X(flick_b) X(flick_e)
+    X(art_abort) X(art_aborted) X(art_stale) X(art_redraw) X(flick_b) X(flick_e)
 
 // Spans: <name>_b and <name>_e. A span whose code returns early has no _e. Logged
 // integers go on the _e:

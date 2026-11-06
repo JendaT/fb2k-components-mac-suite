@@ -221,7 +221,10 @@ static simplaylist_playlist_callback* g_playlist_callback = nullptr;
 // registers in its constructor and unregisters in the destructor.
 class simplaylist_metadb_callback : public metadb_io_callback_dynamic_impl_base {
 public:
-    void on_changed_sorted(metadb_handle_list_cref items, bool /*fromhook*/) override {
+    void on_changed_sorted(metadb_handle_list_cref items, bool fromhook) override {
+        // With fromhook the file is as it was, and only what a title formats to has changed. First, as
+        // what's in memory outlives every panel.
+        if (!fromhook) [AlbumArtCache tracksDidChange:items];
         if (!hasControllers()) return;  // skip the list copy when no panel exists
         auto copy = std::make_shared<metadb_handle_list>(items);
         SimPlaylistCallbackManager::instance().onMetadbChanged(copy);

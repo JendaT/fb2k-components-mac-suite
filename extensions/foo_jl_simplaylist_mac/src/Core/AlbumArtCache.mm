@@ -24,6 +24,10 @@ using ArtQueue = simplaylist::art::ArtRequestQueue<metadb_handle_ptr>;
 // How many covers load at once.
 constexpr NSInteger kMaxRunningLoads = 4;
 
+// The longest change walked, on main, at about 1 ms for this many. Over this it's a retag of a library
+// or a rescan, and what's in memory can wait for the next launch.
+constexpr t_size kMaxChangedTracksWalked = 2000;
+
 // What a load holds for its length, in its place in the shutdown gate: the track, and an abort of its
 // own. That goes out when no panel wants the art any more, and at quit. The worker's block owns this,
 // so a worker stuck in a host call still has the abort it's reading.
@@ -40,6 +44,9 @@ using ArtTicket = simplaylist::GateHeld<ArtLoad>;
 struct RunningLoad {
     uint64_t id;
     std::weak_ptr<ArtTicket> ticket;
+    // Its track changed after it started, so what it read can't land. It comes back as an aborted load
+    // does, and whoever still wants the key gets a new one.
+    bool trackChanged = false;
 };
 
 // abort() runs the on_abort notifications of whoever registered, synchronously and under the object's
@@ -216,6 +223,18 @@ static AlbumArtCache *g_sharedCache = nil;
     cache->_queue.clear();
 }
 
++ (void)tracksDidChange:(metadb_handle_list_cref)tracks {
+    // Nil if nothing has asked for art, and then nothing's held.
+    AlbumArtCache *cache = g_sharedCache;
+    if (!cache || tracks.get_count() == 0 || tracks.get_count() > kMaxChangedTracksWalked) return;
+    auto changed = std::make_shared<metadb_handle_list>(tracks);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        // A hop queued before on_quit runs after it, and nothing is announced then.
+        if (simplaylist::hostIsShuttingDown()) return;
+        [cache artIsOutOfDateForTracks:*changed];
+    });
+}
+
 + (void)removePanel:(uint64_t)panel {
     if (!NSThread.isMainThread) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -284,6 +303,11 @@ static AlbumArtCache *g_sharedCache = nil;
     return found->second;
 }
 
+- (BOOL)isKeyOutOfDate:(const std::string &)key {
+    dispatch_assert_queue(dispatch_get_main_queue());
+    return _budget.isOutOfDate(key);
+}
+
 - (nullable NSImage *)standInImageForPath:(const std::string &)path bucket:(int)bucket {
     for (const int other : simplaylist::art::artStandInBuckets(bucket)) {
         NSImage *image = [self cachedImageForKey:simplaylist::art::artBucketKey(path, other)];
@@ -345,6 +369,40 @@ static AlbumArtCache *g_sharedCache = nil;
         if (!next) return;
         [self startLoad:*next];
     }
+}
+
+// Nothing asks for a load here. Each panel's next draw finds a key out of date and not wanted, and makes
+// a plan, as for an image that has been evicted: so only what's in view goes back to the host, and nothing
+// at all with no panel to show it. Keys only near the view wait for the next plan.
+- (void)artIsOutOfDateForTracks:(const metadb_handle_list &)tracks {
+    std::vector<std::shared_ptr<ArtTicket>> tickets;
+    int32_t known = 0;
+    for (t_size i = 0; i < tracks.get_count(); i++) {
+        const char *path = tracks[i]->get_path();
+        if (path && [self artIsOutOfDateForPath:path tickets:tickets]) known++;
+    }
+    if (known == 0) return;
+    SPL_MARK(art_stale, (int32_t)tracks.get_count(), known, (int32_t)tickets.size());
+    sendAborts(std::move(tickets));
+    [self postArtChangedForPath:nil];
+}
+
+// One track's art, at every size, from whatever made it out of date. True if there was anything to go out
+// of date. What's held stays on screen until a new image lands.
+- (BOOL)artIsOutOfDateForPath:(const std::string &)path
+                      tickets:(std::vector<std::shared_ptr<ArtTicket>> &)tickets {
+    bool known = _negatives.forget(path);
+    for (const int bucket : simplaylist::art::kArtBuckets) {
+        const std::string key = simplaylist::art::artBucketKey(path, bucket);
+        if (_budget.markOutOfDate(key)) known = true;
+        const auto load = _loads.find(key);
+        if (load == _loads.end()) continue;
+        known = true;
+        load->second.trackChanged = true;
+        // An abort so its slot frees sooner. One whose block has ended has its hop on the way.
+        if (std::shared_ptr<ArtTicket> ticket = load->second.ticket.lock()) tickets.push_back(std::move(ticket));
+    }
+    return known;
 }
 
 - (void)postArtChangedForPath:(nullable NSString *)path {
@@ -456,7 +514,8 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 }
 
 // Back on main. A rejected image (too large for the byte budget) must be remembered like a missing
-// one, or every redraw re-decodes it.
+// one, or every redraw re-decodes it. An image replaces one that's out of date. Any other answer leaves
+// it up, a not-found too: see "When a track changes" in docs/ART_LOADING.md.
 - (void)loadOfKey:(const std::string &)key
                id:(uint64_t)loadId
      cameBackWith:(nullable NSImage *)image
@@ -466,6 +525,10 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     const auto load = _loads.find(key);
     // Started before a clear, and nobody's waiting for it.
     if (load == _loads.end() || load->second.id != loadId) return;
+    if (load->second.trackChanged) {
+        image = nil;
+        answer = ArtAnswer::Aborted;
+    }
     _loads.erase(load);
 
     const bool aborted = answer == ArtAnswer::Aborted;

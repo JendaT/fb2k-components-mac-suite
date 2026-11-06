@@ -12,10 +12,10 @@
 #pragma once
 
 #include <cstddef>
-#include <deque>
+#include <iterator>
+#include <list>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace simplaylist::art {
 
@@ -68,6 +68,17 @@ public:
         return retry != m_retryAfter.end() && now < retry->second;
     }
 
+    // This track has changed, so nothing known about it holds and the next draw asks again. True if
+    // anything was known.
+    bool forget(const std::string &key) {
+        const bool waiting = m_retryAfter.erase(key) > 0;
+        const auto confirmed = m_confirmed.find(key);
+        if (confirmed == m_confirmed.end()) return waiting;
+        m_confirmedOrder.erase(confirmed->second);
+        m_confirmed.erase(confirmed);
+        return true;
+    }
+
     // Everything goes, whatever volume its key is on. A mount can't be tied to the keys it concerns:
     // a mac-volume:// UUID matches nothing macOS reports. Returns how many keys were held.
     size_t clear() {
@@ -89,8 +100,8 @@ private:
                 m_confirmedOrder.pop_front();
             }
         }
-        m_confirmed.insert(key);
         m_confirmedOrder.push_back(key);
+        m_confirmed[key] = std::prev(m_confirmedOrder.end());
     }
 
     // record has already taken this key out.
@@ -111,8 +122,8 @@ private:
     }
 
     size_t m_maxKeys;
-    std::unordered_set<std::string> m_confirmed;
-    std::deque<std::string> m_confirmedOrder;  // Insertion order, oldest first
+    std::list<std::string> m_confirmedOrder;  // Insertion order, oldest first
+    std::unordered_map<std::string, std::list<std::string>::iterator> m_confirmed;
     std::unordered_map<std::string, double> m_retryAfter;
 };
 

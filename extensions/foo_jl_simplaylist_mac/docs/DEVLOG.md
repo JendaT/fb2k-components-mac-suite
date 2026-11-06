@@ -637,6 +637,17 @@ Not run in the app yet, so none of this has a number. `docs/ART_LOADING.md` has 
 - **The RAM budget stays at 256 MB.** The store design halves it because a refill would cost about 2 ms from local disk. Without the store a refill is a network load.
 
 
+## 2026-11-06: What a changed track does to its art
+
+Not run in the app yet. `docs/ART_LOADING.md`, "When a track changes", has the rules.
+
+- **`fromhook` is from the SDK's comment:** true when the file hasn't changed and a display field provider asked for a retitle. So it's skipped here. Plain first reads come with it false, and can't be told from an edit.
+- **The walk is on main and costs about 1 ms at the 2,000 cap.** 0.5 ms with nothing known and 1.2 ms with all of them held at one size, in a scratch `-O2` build of `AlbumArtCache.mm` over a fake host, with paths of about 130 bytes.
+- **A trial with a change in it is already flagged.** The panel's `h_metadb` marks it perturbed, as it did. A reload's marks are the usual ones, a load that didn't land is an `art_aborted` with no `art_abort`, and `art_stale` says it happened. Settled waits for a key in view that's loading again, as for any other.
+- **An image out of date isn't a placeholder,** so `loading` and Visible art don't count it as missing. A perturbed trial is the only place that can matter.
+- **The store design's step can't be built on this commit:** it needs the lane, `_checked`, the header and the recheck queue, which S28 adds. So S28's rule runs here on main and in memory, and `docs/ART_LOADING.md` names the two places where S28 takes over. Until then a first read of a shown cover is one network load for nothing.
+
+
 ## 2026-11-06: Covers decoded to the size they're drawn at
 
 Not run in the app yet. The numbers are arithmetic and scratch runs on made-up covers. `docs/ART_LOADING.md`, "Sizes", has the rules.

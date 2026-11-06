@@ -2122,7 +2122,8 @@ static BOOL isRemotePath(const char *path) {
 // as a retry that's due or an image that's been evicted, or a track swapped under the same number. It
 // gets a new plan after this draw, with nothing for that to draw, so this can't loop.
 //
-// The cover at another size stands in for one at the right size, so a change of size doesn't blink.
+// The cover at another size stands in for one at the right size, so a change of size doesn't blink. One
+// from before its track changed stands in for its own new image in the same way.
 - (NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtPlaylistIndex:(NSInteger)playlistIndex {
     if (playlistIndex < 0) return nil;
     t_size activePlaylist;
@@ -2147,12 +2148,12 @@ static BOOL isRemotePath(const char *path) {
     const int bucket = view.artBucket;
     const std::string cacheKey = simplaylist::art::artBucketKey(path, bucket);
     NSImage *cached = [cache cachedImageForKey:cacheKey];
-    if (cached) {
+    if (cached && ![cache isKeyOutOfDate:cacheKey]) {
         return cached;
     }
 
     const std::string trackPath(path);
-    NSImage *standIn = [cache standInImageForPath:trackPath bucket:bucket];
+    NSImage *standIn = cached ?: [cache standInImageForPath:trackPath bucket:bucket];
 
     // Check if already known to have no image
     if ([cache hasNoImageForPath:trackPath]) {
@@ -2213,7 +2214,8 @@ static BOOL isRemotePath(const char *path) {
         if (inView) [visiblePaths addObject:announced];
         const std::string trackPath(path);
         std::string key = simplaylist::art::artBucketKey(trackPath, bucket);
-        if ([cache cachedImageForKey:key] || [cache hasNoImageForPath:trackPath]) return;
+        const bool held = [cache cachedImageForKey:key] && ![cache isKeyOutOfDate:key];
+        if (held || [cache hasNoImageForPath:trackPath]) return;
         list.push_back(ArtWant{std::move(key), handle});
     };
 
