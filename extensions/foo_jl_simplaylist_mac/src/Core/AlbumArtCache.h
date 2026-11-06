@@ -115,6 +115,9 @@ NS_ASSUME_NONNULL_BEGIN
 // Loads and reads out, overscan's and those nobody wants any more included, but no rechecks. A plan's
 // end waits for this.
 - (NSUInteger)probeLoadsOutCount;
+// A plan's end, with those back: no recheck queues from here on, what's queued is cancelled, and the one
+// running gets its abort. Returns how many are out, and a plan's end asks again until that's 0.
+- (NSUInteger)probeStopRechecks;
 // Plan-file art_fault, from before anything asks for art. See docs/OPEN_PATH_PROBE.md.
 + (void)probeSetArtFault:(NSDictionary *)fault;
 @end

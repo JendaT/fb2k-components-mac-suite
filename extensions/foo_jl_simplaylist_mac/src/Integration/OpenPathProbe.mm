@@ -84,6 +84,9 @@ constexpr uint64_t kTrialTimeoutNs = 60 * NSEC_PER_SEC;
 constexpr int64_t kFirstSettledPollMs = 300;
 constexpr int64_t kSettledPollMs = 100;
 constexpr int64_t kBetweenTrialsMs = 500;
+// The longest host call measured over SMB is 1.7 s, so a recheck that has had its abort and isn't back after
+// this is held in a kernel wait, and it could be any length of time.
+constexpr uint64_t kRecheckWaitNs = 3 * NSEC_PER_SEC;
 
 // Set in the constructor, before armed, and never freed: other threads may still
 // mark while static destructors run at exit.
@@ -2224,7 +2227,7 @@ void endPlan() {
 
 // Settled only covers keys in view, so overscan can be out when the last trial ends, and a worker
 // still in the host when quit gets to exit() is the crash at quit (D49). Nothing is measured from
-// here on, so a launch that waited for art waits for the rest and quits with none out.
+// here on, so a launch that waited for art waits for the rest, then for its rechecks.
 void waitForLoadsBack(uint64_t startNs, dispatch_block_t next) {
     const uint64_t waitedNs = nowNs() - startNs;
     const NSUInteger loadsOut = [[AlbumArtCache sharedCache] probeLoadsOutCount];
@@ -2239,12 +2242,31 @@ void waitForLoadsBack(uint64_t startNs, dispatch_block_t next) {
     });
 }
 
+// A launch on a primed store has rechecks queued, so a settled panel usually has one in the host, which is
+// the same crash. Quit would cancel what's queued and abort what's running in a moment anyway, so this does
+// that, and it costs no recheck that would have run. What it adds is waiting for the running one.
+void waitForRechecksBack(uint64_t startNs, dispatch_block_t next) {
+    const uint64_t waitedNs = nowNs() - startNs;
+    const NSUInteger out = [[AlbumArtCache sharedCache] probeStopRechecks];
+    if (out == 0 || waitedNs >= kRecheckWaitNs) {
+        note("recheck_wait", "status=%s out=%lu waited_ms=%llu", out == 0 ? "back" : "timeout", (unsigned long)out,
+             waitedNs / NSEC_PER_MSEC);
+        next();
+        return;
+    }
+    afterMs(kSettledPollMs, ^{
+        waitForRechecksBack(startNs, next);
+    });
+}
+
 void finishPlan() {
     id last = g_trials.lastObject;
     NSString *kind = [last isKindOfClass:[NSDictionary class]] ? stringField(last, @"kind") : nil;
     if ([g_then isEqualToString:@"quit"] && kind && planEndWaitsForLoads(kind.UTF8String)) {
         waitForLoadsBack(nowNs(), ^{
-            endPlan();
+            waitForRechecksBack(nowNs(), ^{
+                endPlan();
+            });
         });
         return;
     }

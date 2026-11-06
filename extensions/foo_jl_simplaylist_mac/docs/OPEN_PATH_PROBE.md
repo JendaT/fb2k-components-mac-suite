@@ -365,7 +365,8 @@ $M --matrix hit --label art-empty --reuse-run --no-art-store
 - **`--art-fault`** is a plan-file `art_fault`, for the samples and not a first visiting launch. A comma list:
   `delay_ms=<n>` waits at the start of each fetch, polling the abort and the flag. `answer=io` fails the fetch
   and `answer=noart` has it find no art, and a not-found then checks the track as usual. `answer=hang` waits for
-  the shutdown flag, then ignores it for 1 s, as a kernel wait would. `recheck=false` queues no rechecks.
+  the shutdown flag, then ignores it for 1 s, as a kernel wait would, so with rechecks on each such launch takes the
+  3 s at the plan's end and the report flags it. `recheck=false` queues no rechecks.
   This proves our code doesn't wait on the fetch. It doesn't prove a real slow SMB.
 - **The report.** `Art store, in view` tallies each key in view by what the lane found (`art_store`), against
   the trial's `expect_art`, with `FLAG` on a miss under `hit` or a hit under `miss`, and on any corrupt file.
@@ -790,11 +791,13 @@ goes next to it. Trials run in order on the main queue, after `on_init`, and `th
 process cleanly with `[NSApp terminate:nil]` after the last one.
 
 If that last one is `cold`, `switch`, `flick` or `shots`, the plan first waits for every art load out
-to come back, overscan's too, and not rechecks (`planEndWaitsForLoads`, with a table test), as settled
-only waits for keys in view. `# loads_wait` says how long, and after 60 s it quits anyway and the
-report flags it. A worker in the host at `exit()` is the crash at quit (D49), and only `smoke-check`
-reads crash reports, so a label or shot launch that crashed there would go unreported. The other kinds
-quit with whatever is running, as a smoke launch is what found that crash.
+to come back, overscan's too (`planEndWaitsForLoads`, with a table test), as settled only waits for keys
+in view. `# loads_wait` says how long, and after 60 s it quits anyway and the report flags it. Then it
+stops the rechecks: none queues from there, what's queued is cancelled and the running one gets its abort,
+as they all would at quit a moment later, and it waits for that one. `# recheck_wait` says how long, and
+after 3 s it quits anyway and the report flags it. A worker in the host at `exit()` is the crash at quit
+(D49), and only `smoke-check` reads crash reports, so a label or shot launch that crashed there would go
+unreported. The other kinds quit with whatever is running, as a smoke launch is what found that crash.
 
 Kinds:
 
@@ -837,7 +840,7 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 (`key=value`), `# probe`, `# guard`, `# occlusion`, `# window` and `# split` (autosave name
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
-`# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# art_fault`, `# shots`, `# shot`,
+`# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# shots`, `# shot`,
 `# shot_error`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 

@@ -256,6 +256,9 @@ def read_events(launch):
                 elif tag == "loads_wait" and len(parts) > 2:
                     if key_values(parts[2]).get("status") == "timeout":
                         launch.errors.append("art loads were still out 60 s after the plan's end, so it quit with them running")
+                elif tag == "recheck_wait" and len(parts) > 2:
+                    if key_values(parts[2]).get("status") == "timeout":
+                        launch.errors.append("a recheck was still out 3 s after its abort at the plan's end, so it quit with one in the host")
                 continue
             if len(parts) < 6:
                 continue

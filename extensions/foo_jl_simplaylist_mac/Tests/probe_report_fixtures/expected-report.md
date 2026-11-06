@@ -332,6 +332,7 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 ## Flags
 
 - 10k-mid r1 app: art loads were still out 60 s after the plan's end, so it quit with them running
+- 10k-mid r1 app: a recheck was still out 3 s after its abort at the plan's end, so it quit with one in the host
 - 10k-mid r1 app: 5 events dropped
 - 10k-mid r1 app: the event ring wrapped, so an entry may be torn
 - 10k-mid r1 app: prefs frames

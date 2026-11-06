@@ -115,8 +115,11 @@ what it doesn't gets asked. What's held stays, and a change of tags still reache
 never changes a row. Unseen covers wait 60 s between tries while they're drawn.
 
 **Quit.** Queued loads and rechecks are cancelled, and the running ones get their aborts. Lane blocks return at once on the flag, giving up
-their tickets. There's no flush: a cut-off write leaves a temp file, which the sweep removes. A worker stuck in the kernel is the same risk as
-before, with 5 threads where there were 4.
+their tickets. There's no flush: a cut-off write leaves a temp file, which the sweep removes. A worker stuck in the kernel past the 300 ms wait is the same
+risk as before, with 5 threads where there were 4, and it's a wider one: a settled panel used to have no worker out, and now has one in the host
+for as long as rechecks are queued, about 18 s after unchecked covers come into view. How often a quit in that window outlasts the wait, or
+crashes, isn't measured. A label or shot launch stops its rechecks at the plan's end (`docs/OPEN_PATH_PROBE.md`). A smoke launch doesn't, so one
+after `reset --keep-art-store` is how to look for this crash, as `smoke-check` reads crash reports.
 
 ## What it doesn't do
 

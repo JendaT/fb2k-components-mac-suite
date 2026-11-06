@@ -119,6 +119,8 @@ struct ArtFault {
     bool recheck = true;
 };
 ArtFault g_artFault;
+// A plan's end: see probeStopRechecks.
+std::atomic<bool> g_probeRechecksStopped{false};
 
 // Not a host call and it cuts nothing off: the abort and the flag are polled, as a host call polls them.
 void artFaultWait(abort_callback &abort) {
@@ -843,7 +845,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
                      generation:(uint64_t)generation
                           limit:(int)limit {
 #if SIMPLAYLIST_PROBE
-    if (!g_artFault.recheck) return YES;
+    if (!g_artFault.recheck || g_probeRechecksStopped.load(std::memory_order_relaxed)) return YES;
 #endif
     if (_rechecksQueued.load(std::memory_order_relaxed) >= limit) return NO;
     auto place = std::make_shared<RecheckPlace>(_rechecksQueued);
@@ -1053,6 +1055,24 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 
 - (NSUInteger)probeLoadsOutCount {
     return _queue.startedCount() + _readsOut;
+}
+
+- (NSUInteger)probeStopRechecks {
+    dispatch_assert_queue(dispatch_get_main_queue());
+    g_probeRechecksStopped.store(true, std::memory_order_relaxed);
+    @autoreleasepool {
+        [_recheckQueue cancelAllOperations];
+        _recheckQueue.suspended = NO;
+    }
+    // One goes out for each recheck, and a recheck that was only just starting gets its own on the next call.
+    std::vector<std::shared_ptr<ArtTicket>> running;
+    {
+        std::lock_guard<std::mutex> lock(_recheckMutex);
+        if (std::shared_ptr<ArtTicket> ticket = _recheckRunning.lock()) running.push_back(std::move(ticket));
+        _recheckRunning.reset();
+    }
+    sendAborts(std::move(running));
+    return (NSUInteger)_rechecksQueued.load(std::memory_order_relaxed);
 }
 
 + (void)probeSetArtFault:(NSDictionary *)fault {
