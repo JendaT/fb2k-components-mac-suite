@@ -24,8 +24,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)handleItemsAdded:(NSInteger)base count:(NSInteger)count;
 - (void)handleItemsRemoved:(NSInteger)newCount;
 - (void)handleItemsReordered;
-// A playlist was created, removed or the tab order rearranged, so every raw
-// playlist index this controller caches may now point at a different playlist.
+// A playlist was created, removed or the tab order rearranged. Numbers have moved, and the active
+// playlist may be another one by now.
 - (void)handlePlaylistSetChanged;
 - (void)handleSelectionChanged;
 - (void)handleFocusChanged:(NSInteger)from to:(NSInteger)to;

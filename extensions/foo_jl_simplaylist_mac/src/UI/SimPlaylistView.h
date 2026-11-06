@@ -57,7 +57,8 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 @property (nonatomic, strong) NSMutableIndexSet *selectedIndices;
 @property (nonatomic, assign) NSInteger focusIndex;
 @property (nonatomic, assign) NSInteger playingIndex;  // -1 if not playing
-@property (nonatomic, assign) NSInteger sourcePlaylistIndex;  // For drag validation
+@property (nonatomic, assign) NSInteger sourcePlaylistIndex;  // For the drag payload. Changes when tabs move
+@property (nonatomic, copy, nullable) NSString *sourcePlaylistRef;  // GUID text. Changes only on a switch
 @property (nonatomic, readonly) BOOL isDragging;  // True during active drag operation
 
 // Appearance settings

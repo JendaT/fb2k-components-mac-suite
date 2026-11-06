@@ -51,6 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Queue column**: Switching playlists no longer shows the previous playlist's queue positions on the new one.
 - **Header scrolled sideways**: Column headers stay labelled and clickable up to the panel's edge, the group column's divider and handle move with the content, and the resize cursor shows only on dividers.
 - **Settings changes**: The first visible track stays in place when Display Size, Header Style, spacing or Album Art Size change, instead of the list moving to whatever now sits at the old pixel offset.
+- **Removing or creating a playlist**: The list opens the newly active playlist at its own position instead of keeping the old one's, and the old position and groups can't be saved under another playlist.
+- **Moving tabs**: Rearranging tabs no longer forgets where other playlists were, or drops a Focus Playing Now on its way or the start of a shift-click selection.
+- **Drops while tabs change**: Imported files land in the playlist they were dropped on even if tabs move meanwhile; if it's removed before the import ends, nothing is added and the console says so.
 
 ### [1.6.2] - 2026-11-05
 

@@ -9,6 +9,7 @@
 #import "../Core/ImportSorter.h"
 #import "../Core/TitleFormatHelper.h"
 #include "SDKGuard.h"
+#include "SdkPlaylistHost.h"
 
 #include <cstdlib>
 #include <string>
@@ -20,19 +21,24 @@
 
 class SimPlaylistImportNotify : public process_locations_notify {
 public:
-    t_size m_playlistIndex;
+    simplaylist::PlaylistRef m_playlist;
     t_size m_insertAt;
     bool m_keepOrder;  // the source chose the order; do not re-sort
     pfc::string_list_impl m_paths;  // Keeps paths alive during async operation
 
-    SimPlaylistImportNotify(t_size playlistIndex, t_size insertAt, bool keepOrder = false)
-        : m_playlistIndex(playlistIndex), m_insertAt(insertAt), m_keepOrder(keepOrder) {}
+    SimPlaylistImportNotify(const simplaylist::PlaylistRef &playlist, t_size insertAt, bool keepOrder = false)
+        : m_playlist(playlist), m_insertAt(insertAt), m_keepOrder(keepOrder) {}
 
     void on_completion(metadb_handle_list_cref items) override {
         simplaylist::runGuarded("Import completion", ^{
             if (items.get_count() > 0) {
                 auto pm = playlist_manager::get();
-                if (m_playlistIndex < pm->get_playlist_count()) {
+                // Looked up now: tabs can move or close while an import runs.
+                const t_size playlist = simplaylist::SdkPlaylistHost().indexOf(m_playlist);
+                if (playlist == SIZE_MAX) {
+                    FB2K_console_formatter() << "[SimPlaylist] The playlist being imported into was removed; "
+                                             << items.get_count() << " tracks not added";
+                } else {
                     metadb_handle_list itemsCopy(items);
                     t_size count = itemsCopy.get_count();
                     metadb_handle_list sortedItems;
@@ -72,13 +78,13 @@ public:
                         }
                     }
 
-                    pm->playlist_undo_backup(m_playlistIndex);
+                    pm->playlist_undo_backup(playlist);
                     // Clear existing selection before inserting new items
-                    pm->playlist_set_selection(m_playlistIndex, pfc::bit_array_true(), pfc::bit_array_false());
+                    pm->playlist_set_selection(playlist, pfc::bit_array_true(), pfc::bit_array_false());
                     // Insert and select only the new items
-                    pm->playlist_insert_items(m_playlistIndex, m_insertAt, sortedItems, pfc::bit_array_val(true));
+                    pm->playlist_insert_items(playlist, m_insertAt, sortedItems, pfc::bit_array_val(true));
                     // Set focus to first inserted item
-                    pm->playlist_set_focus_item(m_playlistIndex, m_insertAt);
+                    pm->playlist_set_focus_item(playlist, m_insertAt);
                 }
             }
         });
@@ -107,11 +113,9 @@ public:
 
 namespace simplaylist {
 
-void importURLsAsync(t_size playlistIndex, t_size insertAt, NSArray<NSURL*>* urls, bool keepOrder) {
+void importURLsAsync(const PlaylistRef &playlist, t_size insertAt, NSArray<NSURL*>* urls, bool keepOrder) {
     if (urls.count == 0) return;
-
-    auto pm = playlist_manager::get();
-    if (playlistIndex >= pm->get_playlist_count()) return;
+    if (!SdkPlaylistHost().exists(playlist)) return;
 
     // Sort URLs by filename (last path component) for proper track ordering
     // Files are typically named with track numbers (e.g., "01 - Song.mp3")
@@ -119,7 +123,7 @@ void importURLsAsync(t_size playlistIndex, t_size insertAt, NSArray<NSURL*>* url
         return [a.lastPathComponent localizedStandardCompare:b.lastPathComponent];
     }];
 
-    auto notify = fb2k::service_new<SimPlaylistImportNotify>(playlistIndex, insertAt, keepOrder);
+    auto notify = fb2k::service_new<SimPlaylistImportNotify>(playlist, insertAt, keepOrder);
 
     for (NSURL* url in sortedURLs) {
         // Scheme-less absolute path: a file, and absoluteString would stay percent-encoded.
@@ -145,18 +149,16 @@ void importURLsAsync(t_size playlistIndex, t_size insertAt, NSArray<NSURL*>* url
     notify->startImport();
 }
 
-void importFb2kPathsAsync(t_size playlistIndex, t_size insertAt, NSArray<NSString*>* fb2kPaths) {
+void importFb2kPathsAsync(const PlaylistRef &playlist, t_size insertAt, NSArray<NSString*>* fb2kPaths) {
     if (fb2kPaths.count == 0) return;
-
-    auto pm = playlist_manager::get();
-    if (playlistIndex >= pm->get_playlist_count()) return;
+    if (!SdkPlaylistHost().exists(playlist)) return;
 
     // Sort paths by filename for proper track ordering
     NSArray<NSString*>* sortedPaths = [fb2kPaths sortedArrayUsingComparator:^NSComparisonResult(NSString* a, NSString* b) {
         return [a.lastPathComponent localizedStandardCompare:b.lastPathComponent];
     }];
 
-    auto notify = fb2k::service_new<SimPlaylistImportNotify>(playlistIndex, insertAt);
+    auto notify = fb2k::service_new<SimPlaylistImportNotify>(playlist, insertAt);
 
     for (NSString* path in sortedPaths) {
         if (path && path.length > 0) {

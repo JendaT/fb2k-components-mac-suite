@@ -8,7 +8,7 @@
 //
 //  A skeleton so far. It decides and keeps state, and whoever holds it does the work: S18 moves
 //  the open path in here and S22 the commit. Until then only the tables hold one
-//  (Tests/PlaylistViewportSessionTests.mm).
+//  (Tests/PlaylistViewportSessionTests.mm), and the controller shares classifyOpen.
 //
 //  No SDK here. Main thread only.
 //

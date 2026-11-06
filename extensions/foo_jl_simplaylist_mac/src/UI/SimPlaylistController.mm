@@ -22,18 +22,23 @@
 #import "../Core/GroupLayout.h"
 #import "../Core/DecorationStore.h"
 #include "../Core/OpenPathTimers.h"
+#include "../Core/PlaylistRef.h"
+#include "../Core/PlaylistViewportSession.h"
 #include "../Core/ShutdownGate.h"
 #include "../Core/SimPlaylistSettings.h"
 #import "../Integration/DecorationCoordinator.h"
 #import "../Integration/PlaylistCallbacks.h"
 #import "../Integration/PlaylistImport.h"
 #include "../Integration/SDKGuard.h"
+#include "../Integration/SdkPlaylistHost.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
 #import "../../../../shared/UIStyles.h"
 
 #include <atomic>
 #include <numeric>
+#include <optional>
 #include <set>
+#include <unordered_map>
 #include <unordered_set>
 #include <tuple>
 #include <vector>
@@ -63,15 +68,13 @@ static __weak SimPlaylistController *g_lastFocusPusher = nil;
 // What a drag from a SimPlaylist view picked up, captured at drag start: at the
 // drop there is nothing else to verify against, since the archived paths aren't
 // 1:1 with the indices and carry no subsong. handles[k] was at indices[k]
-// (ascending) in the playlist sourceGuid names. The GUID stays guid_null on a
-// host without playlist_manager_v5 (since 2.0), which then only ever copies.
-// Opaque to the view, which keeps it for the length of the drag and never
-// archives it.
+// (ascending) in the playlist source names. Opaque to the view, which keeps it
+// for the length of the drag and never archives it.
 @interface SimPlaylistDragSnapshot : NSObject {
 @public
     metadb_handle_list handles;
     std::vector<size_t> indices;
-    GUID sourceGuid;
+    std::optional<simplaylist::PlaylistRef> source;
 }
 @end
 
@@ -121,33 +124,40 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // cache saves read this. The view holds what the settings make of it, which can't stand
     // in for it. Written only by -applyRawLayout:; never null.
     simplaylist::GroupLayoutPtr _rawLayout;
+    // Stateless, and how every number below is looked up.
+    simplaylist::SdkPlaylistHost _host;
+    // The playlist on screen, by identity. Its number can come to mean another playlist, so that
+    // is looked up where it's used: -currentPlaylistIndex.
+    std::optional<simplaylist::PlaylistRef> _currentRef;
+    // Per-playlist scroll anchors: @{kAnchorIndexKey: first visible track's playlist index,
+    // kAnchorOffsetKey: pixel delta between the viewport top and that row's top (negative when a
+    // header/padding block is scrolled above it)}. Pixel-exact so switching away and back lands on
+    // the identical position.
+    std::unordered_map<simplaylist::PlaylistRef, NSDictionary *, simplaylist::PlaylistRefHash> _scrollAnchors;
+    // The playlist with a scroll restore pending.
+    std::optional<simplaylist::PlaylistRef> _scrollRestoreRef;
+    // "Focus playing now" across a playlist switch: center _pendingCenterIndex once this playlist
+    // has rebuilt (consumed by performScrollRestore).
+    std::optional<simplaylist::PlaylistRef> _pendingCenterRef;
 }
 @property (nonatomic, strong) SimPlaylistView *playlistView;
 @property (nonatomic, strong) SimPlaylistHeaderBar *headerBar;
 @property (nonatomic, strong) NSScrollView *scrollView;
-@property (nonatomic, assign) NSInteger currentPlaylistIndex;
 @property (nonatomic, assign) BOOL artRedrawScheduled;  // Album-art redraw batching flag (50 ms window)
-// Per-playlist scroll anchors: playlist index -> @{kAnchorIndexKey: first visible
-// track's playlist index, kAnchorOffsetKey: pixel delta between the viewport top and
-// that row's top (negative when a header/padding block is scrolled above it)}.
-// Pixel-exact so switching away and back lands on the identical position.
-@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSDictionary *> *scrollAnchorIndices;
-@property (nonatomic, assign) NSInteger scrollRestorePlaylistIndex;  // Playlist index for pending scroll restore (-1 = none)
 @property (nonatomic, assign) BOOL currentPlaylistInitialized;  // True after groups fully loaded (gates group-cache persistence)
 // True once the viewport reflects the user's position for the current playlist
 // (after restore ran, or when there was nothing to restore). Gates anchor
 // saving so a pre-restore viewport never overwrites a good anchor.
 @property (nonatomic, assign) BOOL scrollPositionEstablished;
-// "Focus playing now" across a playlist switch: center this track once the
-// target playlist has rebuilt (consumed by performScrollRestore).
-@property (nonatomic, assign) NSInteger pendingCenterIndex;
-@property (nonatomic, assign) NSInteger pendingCenterPlaylist;
+@property (nonatomic, assign) NSInteger pendingCenterIndex;  // see _pendingCenterRef
 
 - (void)recomputeGroupDurations;
 - (void)recomputeGroupDurationsWithHandles:(const metadb_handle_list &)handles;
 - (void)applyRawLayout:(const simplaylist::GroupLayout &)layout;
 - (void)pushDisplayLayout;
 - (void)refreshSelectionTracking;
+- (NSInteger)currentPlaylistIndex;
+- (NSDictionary *)savedAnchorForRef:(const simplaylist::PlaylistRef &)ref;
 @end
 
 @implementation SimPlaylistController
@@ -159,13 +169,9 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     if (self) {
         _columnsController = [[SimPlaylistColumnsController alloc] initWithHost:self];
         _contextMenu = [[SimPlaylistContextMenu alloc] initWithHost:self];
-        _currentPlaylistIndex = -1;
-        _scrollAnchorIndices = [NSMutableDictionary dictionary];
-        _scrollRestorePlaylistIndex = -1;
         _currentPlaylistInitialized = NO;
         _scrollPositionEstablished = NO;
         _pendingCenterIndex = -1;
-        _pendingCenterPlaylist = -1;
         _groupDetectionGeneration = std::make_shared<std::atomic<NSInteger>>(0);
         _rawLayout = std::make_shared<const simplaylist::GroupLayout>();
     }
@@ -408,10 +414,10 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 // The groups themselves change, so this is the one settings path with detection in it.
 - (void)redetectKeepingAnchor:(NSDictionary *)anchor {
     // Store scroll anchor for current playlist so it gets restored after rebuild
-    const NSInteger anchoredPlaylist = _currentPlaylistIndex;
-    if (anchor && anchoredPlaylist >= 0) {
-        _scrollAnchorIndices[@(anchoredPlaylist)] = anchor;
-        _scrollRestorePlaylistIndex = anchoredPlaylist;
+    const std::optional<simplaylist::PlaylistRef> anchoredRef = _currentRef;
+    if (anchor && anchoredRef) {
+        _scrollAnchors[*anchoredRef] = anchor;
+        _scrollRestoreRef = anchoredRef;
     }
 
     // It would capture its own anchor from the moved viewport, over this one.
@@ -420,8 +426,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // Detection's sync path has restored it. The cache-hit and ungrouped paths leave
     // a same-playlist refresh's viewport where it is, at a pixel offset that now shows
     // other tracks. If the rebuild switched playlists, it has scheduled its own restore.
-    if (anchor && anchoredPlaylist >= 0 && _currentPlaylistIndex == anchoredPlaylist &&
-        _scrollRestorePlaylistIndex == anchoredPlaylist) {
+    if (anchor && anchoredRef && _currentRef == anchoredRef && _scrollRestoreRef == anchoredRef) {
         [self performScrollRestore];
     }
 }
@@ -444,6 +449,20 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     [_decorationCoordinator shutdown];
 }
 
+#pragma mark - Playlist Identity
+
+// The number the host has for the playlist on screen right now. -1 if there's none or it's gone.
+- (NSInteger)currentPlaylistIndex {
+    if (!_currentRef) return -1;
+    const t_size index = _host.indexOf(*_currentRef);
+    return index == SIZE_MAX ? -1 : (NSInteger)index;
+}
+
+- (NSDictionary *)savedAnchorForRef:(const simplaylist::PlaylistRef &)ref {
+    const auto saved = _scrollAnchors.find(ref);
+    return saved == _scrollAnchors.end() ? nil : saved->second;
+}
+
 #pragma mark - Playlist Data Loading (SPARSE MODEL)
 
 - (void)recomputeGroupDurations {
@@ -451,7 +470,8 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
         _playlistView.groupDurations = nil;
         return;
     }
-    if (_currentPlaylistIndex < 0) {
+    const NSInteger current = [self currentPlaylistIndex];
+    if (current < 0) {
         _playlistView.groupDurations = nil;
         return;
     }
@@ -463,7 +483,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     auto pm = playlist_manager::get();
     metadb_handle_list handles;
     SPL_BEGIN(dur_handles);
-    pm->playlist_get_all_items((t_size)_currentPlaylistIndex, handles);
+    pm->playlist_get_all_items((t_size)current, handles);
     SPL_END(dur_handles, (int32_t)handles.get_count());
     [self recomputeGroupDurationsWithHandles:handles];
 }
@@ -476,7 +496,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
         _playlistView.groupDurations = nil;
         return;
     }
-    if (_currentPlaylistIndex < 0) {
+    if (!_currentRef) {
         _playlistView.groupDurations = nil;
         return;
     }
@@ -517,11 +537,17 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     SPL_SCOPE(rebuild);
     auto pm = playlist_manager::get();
     t_size activePlaylist = pm->get_active_playlist();
+    const std::optional<simplaylist::PlaylistRef> activeRef = _host.refAt(activePlaylist);
 
-    // Detect if we're switching to a different playlist (vs. refreshing the same one)
-    BOOL isFirstLoad = (_currentPlaylistIndex < 0);
-    BOOL isSwitchingPlaylist = (activePlaylist != SIZE_MAX &&
-                                 (isFirstLoad || (NSInteger)activePlaylist != _currentPlaylistIndex));
+    // Detect if we're switching to a different playlist (vs. refreshing the same one). Numbers
+    // can't tell: a removal can give the next playlist the same one.
+    const BOOL currentExists = [self currentPlaylistIndex] >= 0;
+    const simplaylist::OpenTransition transition =
+        simplaylist::classifyOpen(_currentRef, activeRef, currentExists, _playlistView.isDragging);
+    const BOOL isSwitchingPlaylist = transition.switching;
+
+    // Gone for good: a restored or duplicated playlist gets a new GUID.
+    if (_currentRef && !currentExists) _scrollAnchors.erase(*_currentRef);
 
     // Save scroll anchor for BOTH playlist switches AND same-playlist refreshes
     // This prevents visual jumping when items are added/removed.
@@ -538,8 +564,10 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // jumped the view back to it (the playlist over 500 groups has no group
     // cache, so every drop took that path). The viewport at the drop is
     // exactly the position to keep.
-    const BOOL dragSwitch = isSwitchingPlaylist && _playlistView.isDragging;
-    if (!isFirstLoad && !dragSwitch) {
+    //
+    // Skip it too when the playlist on screen has been removed. Its viewport is
+    // nobody's position now.
+    if (transition.keepOutgoing) {
         SPL_BEGIN(out_save);
         // Only save when the viewport reflects the user's position (a restore
         // has run, or there was nothing to restore) - never overwrite a good
@@ -547,13 +575,13 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
         if (_scrollPositionEstablished && captureAnchor) {
             NSDictionary *anchor = [self captureScrollAnchor];
             if (anchor) {
-                _scrollAnchorIndices[@(_currentPlaylistIndex)] = anchor;
+                _scrollAnchors[*_currentRef] = anchor;
             }
         }
         // Persist group cache for the outgoing playlist (async) - gated
         // internally on complete group data, independent of the anchor gate.
-        if (isSwitchingPlaylist && _currentPlaylistIndex >= 0) {
-            [self saveGroupCacheForPlaylist:(t_size)_currentPlaylistIndex synchronous:NO];
+        if (isSwitchingPlaylist) {
+            [self saveGroupCacheForRef:*_currentRef synchronous:NO];
         }
         SPL_END(out_save, (int32_t)_playlistView.groupStarts.count);
     }
@@ -567,10 +595,10 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
         // waits out a first-visit detection can be pending for seconds. Left set,
         // the next playlist's completion would schedule a restore aimed at the old
         // playlist, which does nothing, and its position would never be established.
-        _scrollRestorePlaylistIndex = -1;
-        if (_pendingCenterPlaylist != (NSInteger)activePlaylist) {
+        _scrollRestoreRef.reset();
+        if (_pendingCenterRef != activeRef) {
             _pendingCenterIndex = -1;
-            _pendingCenterPlaylist = -1;
+            _pendingCenterRef.reset();
         }
     }
     _currentPlaylistInitialized = NO;
@@ -584,37 +612,37 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // Clear cached data on any playlist change (incremental invalidation is
     // tracked in BACKLOG.md)
     [_playlistView clearFormattedValuesCache];
-    // Queue positions are per playlist. Not only when switching: the set-changed
-    // handler can move _currentPlaylistIndex first, so a switch needn't look like one
-    // here.
+    // Queue positions go by track number, so any rebuild can move them, not only a switch.
     [_columnsController invalidateQueueMap];
 
     // Decoration index bindings are keyed by playlist position and are stale
     // after any rebuild.
     [_decorationCoordinator noteIndexMappingChanged];
 
-    if (activePlaylist == SIZE_MAX) {
+    if (!activeRef) {
         [self applyRawLayout:simplaylist::flatLayout(0)];
-        _currentPlaylistIndex = -1;
+        _currentRef.reset();
         _playlistView.sourcePlaylistIndex = -1;  // For drag validation
+        _playlistView.sourcePlaylistRef = nil;
         SPL_DETECTED_UPTO(0);
         SPL_MARK(groups_complete, spl_probe::complete_empty);
         return;
     }
 
-    _currentPlaylistIndex = activePlaylist;
+    _currentRef = activeRef;
     _playlistView.sourcePlaylistIndex = activePlaylist;  // For drag validation
+    _playlistView.sourcePlaylistRef = @(activeRef->toString().c_str());
     t_size itemCount = pm->playlist_get_item_count(activePlaylist);
 
     // Cold start / first visit this session: seed the anchor from its own
     // persisted entry (independent of the group cache, so it exists for
     // ungrouped and over-limit playlists too). In-memory always wins.
-    if (!_scrollAnchorIndices[@(activePlaylist)]) {
+    if (![self savedAnchorForRef:*activeRef]) {
         SPL_BEGIN(anchor_load);
         NSDictionary *persistedAnchor = [self loadPersistedScrollAnchorForPlaylist:activePlaylist];
         SPL_END(anchor_load);
         if (persistedAnchor) {
-            _scrollAnchorIndices[@(activePlaylist)] = persistedAnchor;
+            _scrollAnchors[*activeRef] = persistedAnchor;
         }
     }
 
@@ -629,8 +657,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     BOOL useGrouping = !_settings.headerPattern.empty();
 
     // Read before detection: the sync path's inline restore consumes it.
-    BOOL wantsPendingCenter = (_pendingCenterIndex >= 0 &&
-                               _pendingCenterPlaylist == (NSInteger)activePlaylist);
+    BOOL wantsPendingCenter = (_pendingCenterIndex >= 0 && _pendingCenterRef == activeRef);
 
     if (useGrouping) {
         // Try loading cached group data first for instant rendering
@@ -643,15 +670,15 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
             _currentPlaylistInitialized = YES;
             [self recomputeGroupDurations];
             // Validate in background (won't clear current display)
-            _scrollRestorePlaylistIndex = activePlaylist;
+            _scrollRestoreRef = activeRef;
             [self detectGroupsForPlaylistBackground:activePlaylist itemCount:itemCount];
         } else {
             // Cache miss - fall back to existing detection paths
-            BOOL hasSavedPosition = (_scrollAnchorIndices[@(activePlaylist)] != nil);
+            BOOL hasSavedPosition = ([self savedAnchorForRef:*activeRef] != nil);
 
             if (hasSavedPosition) {
                 // SYNCHRONOUS: Detect groups immediately for instant scroll restore
-                _scrollRestorePlaylistIndex = activePlaylist;
+                _scrollRestoreRef = activeRef;
                 [self detectGroupsForPlaylistSync:activePlaylist itemCount:itemCount];
             } else {
                 // ASYNC: First visit or no saved position - async is fine
@@ -693,11 +720,11 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // placeholder frame, so that second run stays.
     BOOL centeredInline = wantsPendingCenter && _pendingCenterIndex < 0;
     if (isSwitchingPlaylist && !centeredInline) {
-        if (useGrouping && (_scrollAnchorIndices[@(activePlaylist)] != nil || wantsPendingCenter)) {
-            // Sync or cache-hit path set _scrollRestorePlaylistIndex above;
+        if (useGrouping && ([self savedAnchorForRef:*activeRef] != nil || wantsPendingCenter)) {
+            // Sync or cache-hit path set _scrollRestoreRef above;
             // ensure it is set for the pending-center and async cases too.
-            _scrollRestorePlaylistIndex = activePlaylist;
-            if (!_currentPlaylistInitialized && _scrollAnchorIndices[@(activePlaylist)] == nil) {
+            _scrollRestoreRef = activeRef;
+            if (!_currentPlaylistInitialized && [self savedAnchorForRef:*activeRef] == nil) {
                 // Progressive path: only flat rows exist so far. Center on them
                 // now and leave the pending center and the restore marker set, so
                 // the completion centers again on the grouped layout.
@@ -706,13 +733,13 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
                 [self scheduleDeferredScrollRestore];
             }
         } else if (!useGrouping) {
-            _scrollRestorePlaylistIndex = activePlaylist;
+            _scrollRestoreRef = activeRef;
             [self scheduleDeferredScrollRestore];
         } else if (_currentPlaylistInitialized) {
             // Grouped, data already complete (cache hit), but no saved anchor:
             // nothing to restore - run the restore path anyway so the focus
             // fallback applies and the position is marked established.
-            _scrollRestorePlaylistIndex = activePlaylist;
+            _scrollRestoreRef = activeRef;
             [self scheduleDeferredScrollRestore];
         }
         // Async detection path with no anchor: position is marked established
@@ -724,7 +751,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 - (void)scheduleDeferredScrollRestore {
     // Use weak self to avoid retain cycles and crashes if controller is deallocated
     __weak SimPlaylistController *weakSelf = self;
-    NSInteger targetPlaylist = _scrollRestorePlaylistIndex;
+    const std::optional<simplaylist::PlaylistRef> target = _scrollRestoreRef;
 
     // Defer to next run loop iteration to let layout settle
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -732,8 +759,8 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
         if (!strongSelf) return;
 
         // Only restore if we're still on the same playlist and still need to restore
-        if (strongSelf.scrollRestorePlaylistIndex != targetPlaylist) return;
-        if (strongSelf.currentPlaylistIndex != targetPlaylist) return;
+        if (strongSelf->_scrollRestoreRef != target) return;
+        if (strongSelf->_currentRef != target) return;
 
         SPL_BEGIN(restore_deferred);
         [strongSelf performScrollRestore];
@@ -742,21 +769,21 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 }
 
 - (void)performScrollRestore {
-    if (_scrollRestorePlaylistIndex < 0) return;
-    if (!_playlistView || !_scrollView || !_scrollAnchorIndices) {
-        _scrollRestorePlaylistIndex = -1;
+    if (!_scrollRestoreRef) return;
+    if (!_playlistView || !_scrollView) {
+        _scrollRestoreRef.reset();
         return;
     }
 
     // "Focus playing now" navigation takes priority over anchor restore.
     if (_pendingCenterIndex >= 0) {
         NSInteger centerIndex = _pendingCenterIndex;
-        BOOL forThisPlaylist = (_pendingCenterPlaylist == _currentPlaylistIndex);
+        BOOL forThisPlaylist = (_pendingCenterRef == _currentRef);
         _pendingCenterIndex = -1;
-        _pendingCenterPlaylist = -1;
+        _pendingCenterRef.reset();
         if (forThisPlaylist) {
             [self scrollPlaylistIndexToCenter:centerIndex];
-            _scrollRestorePlaylistIndex = -1;
+            _scrollRestoreRef.reset();
             _scrollPositionEstablished = YES;
             return;
         }
@@ -764,7 +791,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
         // fall through to the normal anchor restore.
     }
 
-    NSDictionary *anchor = _scrollAnchorIndices[@(_scrollRestorePlaylistIndex)];
+    NSDictionary *anchor = [self savedAnchorForRef:*_scrollRestoreRef];
     if (anchor) {
         NSInteger playlistIndex = [anchor[kAnchorIndexKey] integerValue];
         CGFloat offset = [anchor[kAnchorOffsetKey] doubleValue];
@@ -781,7 +808,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 
     // Clear the restore marker; the viewport now reflects the user's position,
     // so it is safe to start saving anchors from it.
-    _scrollRestorePlaylistIndex = -1;
+    _scrollRestoreRef.reset();
     _scrollPositionEstablished = YES;
 }
 
@@ -869,8 +896,10 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 // FAST PARTIAL GROUP DETECTION: Only detect groups up to scroll anchor for instant restore
 - (void)detectGroupsForPlaylistSync:(t_size)playlist itemCount:(t_size)itemCount {
     SPL_BEGIN(sync);
+    // Where its completion saves: by then this number may name another playlist.
+    const simplaylist::PlaylistRef playlistRef = *_currentRef;
     // Get the anchor position we need to scroll to
-    NSDictionary *anchor = _scrollAnchorIndices[@(playlist)];
+    NSDictionary *anchor = [self savedAnchorForRef:playlistRef];
     NSInteger anchorIndex = anchor ? [anchor[kAnchorIndexKey] integerValue] : 0;
 
     // Only detect groups up to anchor + buffer (for visible area)
@@ -1067,7 +1096,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 
                 // Persist group cache after full detection
                 SPL_BEGIN(cont_save);
-                [strongSelf saveGroupCacheForPlaylist:playlist synchronous:NO];
+                [strongSelf saveGroupCacheForRef:playlistRef synchronous:NO];
                 SPL_END(cont_save);
 
                 SPL_BEGIN(cont_dur);
@@ -1084,7 +1113,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
         // Durations were already recomputed above from the same group arrays.
         _currentPlaylistInitialized = YES;
         // Persist group cache
-        [self saveGroupCacheForPlaylist:playlist synchronous:NO];
+        [self saveGroupCacheForRef:playlistRef synchronous:NO];
         SPL_MARK(groups_complete, spl_probe::complete_sync_full);
     }
     SPL_END(sync, (int32_t)detectUpTo, (int32_t)_playlistView.groupStarts.count, (int32_t)itemCount);
@@ -1092,6 +1121,9 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 
 // PROGRESSIVE GROUP DETECTION: Shows UI immediately, detects groups without freezing
 - (void)detectGroupsForPlaylist:(t_size)playlist itemCount:(t_size)itemCount {
+    // Where its completion saves: by then this number may name another playlist.
+    const simplaylist::PlaylistRef playlistRef = *_currentRef;
+
     // Increment generation to cancel any in-progress detection
     auto generationCounter = _groupDetectionGeneration;
     NSInteger currentGeneration = ++(*generationCounter);
@@ -1193,7 +1225,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
             // below. Not at the very top either: the flat anchor there is track 0,
             // and re-anchoring on it would push the first group header off screen.
             NSDictionary *applyAnchor = nil;
-            if (strongSelf->_scrollRestorePlaylistIndex < 0 &&
+            if (!strongSelf->_scrollRestoreRef &&
                 NSMinY(strongSelf->_scrollView.contentView.bounds) > 0) {
                 applyAnchor = [strongSelf captureScrollAnchor];
             }
@@ -1211,10 +1243,10 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
             strongSelf->_currentPlaylistInitialized = YES;
 
             // Persist group cache after full detection
-            [strongSelf saveGroupCacheForPlaylist:playlist synchronous:NO];
+            [strongSelf saveGroupCacheForRef:playlistRef synchronous:NO];
 
             // Schedule scroll restore after frame size change settles
-            if (strongSelf->_scrollRestorePlaylistIndex >= 0) {
+            if (strongSelf->_scrollRestoreRef) {
                 [strongSelf scheduleDeferredScrollRestore];
             } else {
                 // First visit, nothing to restore: the viewport (top, or
@@ -1300,10 +1332,11 @@ static std::string scrollAnchorKeyForName(const char *playlistName) {
     return @{kAnchorIndexKey: index, kAnchorOffsetKey: offset};
 }
 
-- (void)saveGroupCacheForPlaylist:(t_size)playlist synchronous:(BOOL)synchronous {
-    // Get playlist name
+- (void)saveGroupCacheForRef:(const simplaylist::PlaylistRef &)ref synchronous:(BOOL)synchronous {
+    // Get playlist name. A playlist that's gone has none, and nothing to save.
+    const t_size playlist = _host.indexOf(ref);
+    if (playlist == SIZE_MAX) return;
     auto pm = playlist_manager::get();
-    if (playlist >= pm->get_playlist_count()) return;
     pfc::string8 nameStr;
     pm->playlist_get_name(playlist, nameStr);
     NSString *cacheKeyNS = [NSString stringWithUTF8String:
@@ -1315,11 +1348,11 @@ static std::string scrollAnchorKeyForName(const char *playlistName) {
     // stored anchor - the stored one dates from the last switch-away and would
     // silently drop any scrolling done since (the "gap after restart" bug).
     NSDictionary *anchor = nil;
-    if (playlist == (t_size)_currentPlaylistIndex && _scrollPositionEstablished) {
+    if (_currentRef == ref && _scrollPositionEstablished) {
         anchor = [self captureScrollAnchor];
     }
     if (!anchor) {
-        anchor = _scrollAnchorIndices[@(playlist)];
+        anchor = [self savedAnchorForRef:ref];
     }
     if (anchor) {
         [self persistScrollAnchor:anchor forPlaylistName:nameStr.c_str()];
@@ -1405,8 +1438,8 @@ static std::string scrollAnchorKeyForName(const char *playlistName) {
 }
 
 - (void)saveGroupCacheForCurrentPlaylist {
-    if (_currentPlaylistIndex < 0) return;
-    [self saveGroupCacheForPlaylist:(t_size)_currentPlaylistIndex synchronous:YES];
+    if (!_currentRef) return;
+    [self saveGroupCacheForRef:*_currentRef synchronous:YES];
 }
 
 // Validation for persisted cache arrays: a corrupted/hand-edited config entry
@@ -1516,9 +1549,9 @@ static BOOL validCachedStringArray(NSArray *arr) {
     // Seed the scroll anchor from the persisted cache ONLY when this session
     // has none yet (cold start). The in-memory anchor is always fresher than
     // the persisted one - the cache write is async and can lose an A-B-A race.
-    if (!_scrollAnchorIndices[@(playlist)] && scrollAnchor && [scrollAnchor integerValue] >= 0) {
-        _scrollAnchorIndices[@(playlist)] = @{kAnchorIndexKey: scrollAnchor,
-                                              kAnchorOffsetKey: scrollOffset ?: @0};
+    if (![self savedAnchorForRef:*_currentRef] && scrollAnchor && [scrollAnchor integerValue] >= 0) {
+        _scrollAnchors[*_currentRef] = @{kAnchorIndexKey: scrollAnchor,
+                                         kAnchorOffsetKey: scrollOffset ?: @0};
     }
 
     return YES;
@@ -1527,6 +1560,9 @@ static BOOL validCachedStringArray(NSArray *arr) {
 // Background re-detection that validates cached groups without clearing the current display.
 // If results differ from what's currently shown, applies the new data + reloads.
 - (void)detectGroupsForPlaylistBackground:(t_size)playlist itemCount:(t_size)itemCount {
+    // Where its completion saves: by then this number may name another playlist.
+    const simplaylist::PlaylistRef playlistRef = *_currentRef;
+
     auto generationCounter = _groupDetectionGeneration;
     NSInteger currentGeneration = ++(*generationCounter);
 
@@ -1632,7 +1668,7 @@ static BOOL validCachedStringArray(NSArray *arr) {
                 // Persist the corrected layout. When nothing changed the stored
                 // cache already matches what was just verified, so re-serializing
                 // and rewriting it is pure work.
-                [strongSelf saveGroupCacheForPlaylist:playlist synchronous:NO];
+                [strongSelf saveGroupCacheForRef:playlistRef synchronous:NO];
             }
             SPL_MARK(groups_complete, spl_probe::complete_validate);
         });
@@ -1668,7 +1704,8 @@ static BOOL validCachedStringArray(NSArray *arr) {
 
     _playlistView.playingIndex = -1;
     if (pm->get_playing_item_location(&playingPlaylist, &playingItem)) {
-        if (playingPlaylist == (t_size)_currentPlaylistIndex) {
+        const NSInteger current = [self currentPlaylistIndex];
+        if (current >= 0 && playingPlaylist == (t_size)current) {
             // In both flat and sparse group mode, we can use playlist index directly
             // The view will handle the row mapping
             _playlistView.playingIndex = (NSInteger)playingItem;
@@ -1680,71 +1717,41 @@ static BOOL validCachedStringArray(NSArray *arr) {
 
 - (void)handlePlaylistSwitched {
     SPL_MARK(h_switch);
+    [self openActivePlaylistIfDifferent];
+}
+
+// A playlist was created, removed, or the tab order was rearranged. Runs on the main queue after
+// the SDK has finished mutating, so the active playlist is authoritative here.
+//
+// Usually the playlist on screen is still active and only its number moved, which changes nothing
+// held by ref. Its position stays, and so does a restore or a center on its way. But creating and
+// activating, or removing the active playlist, makes another one active, and this event comes
+// before the switch: by now both have happened. Both events land in the method below, so whichever
+// comes first opens the playlist and the other finds nothing to do.
+- (void)handlePlaylistSetChanged {
+    if (_currentRef) _playlistView.sourcePlaylistIndex = [self currentPlaylistIndex];  // drag validation
+    [self openActivePlaylistIfDifferent];
+}
+
+- (void)openActivePlaylistIfDifferent {
+    if (_host.activePlaylist() == _currentRef) return;
     // A pushed index means nothing in another playlist.
     g_lastPushedFocus = simplaylist::kNoPushedFocus;
     [self rebuildFromPlaylist];
     [self refreshSelectionTracking];
 }
 
-// A playlist was created, removed, or the tab order was rearranged.
-//
-// Every raw t_size index this controller holds may now refer to a different
-// playlist: creating one above the current playlist shifts it up, removing one
-// shifts it down, and a reorder can move it anywhere. Until this handler
-// existed none of those three events was observed at all, so the indices simply
-// went stale and the next save wrote the current view's group boundaries and
-// scroll anchor under whichever playlist had inherited the old index.
-//
-// Runs on the main queue after the SDK has finished mutating, so
-// get_active_playlist() is authoritative here.
-- (void)handlePlaylistSetChanged {
-    auto pm = playlist_manager::get();
-    t_size active = pm->get_active_playlist();
-
-    // The viewport still shows the current playlist's rows whatever happened to
-    // the indices, so capture its position before discarding the old keys.
-    NSDictionary *liveAnchor = nil;
-    if (_currentPlaylistIndex >= 0 && _scrollPositionEstablished && !_playlistView.isDragging) {
-        liveAnchor = [self captureScrollAnchor];
-    }
-
-    // Everything below is keyed by an index that may no longer mean what it
-    // did. Dropping the lot is safe: anchors for other playlists are persisted
-    // separately under sanitised playlist *names*, and are re-seeded from there
-    // on the next switch-in. Keeping them would restore one playlist's scroll
-    // position onto another.
-    [_scrollAnchorIndices removeAllObjects];
-    _scrollRestorePlaylistIndex = -1;
-    _pendingCenterPlaylist = -1;
-    _pendingCenterIndex = -1;
-
-    if (active == SIZE_MAX) {
-        _currentPlaylistIndex = -1;
-        _playlistView.sourcePlaylistIndex = -1;
-        return;
-    }
-
-    _currentPlaylistIndex = (NSInteger)active;
-    _playlistView.sourcePlaylistIndex = active;  // drag validation
-    if (liveAnchor) {
-        _scrollAnchorIndices[@(_currentPlaylistIndex)] = liveAnchor;
-    }
-}
-
 // Resolve the playlist a user action should act on.
 //
-// _currentPlaylistIndex is a cached raw index, refreshed on playlist switch and
-// by -handlePlaylistSetChanged above. A user action arrives from AppKit rather
-// than the SDK, so it can still land in the window between the playlist set
-// changing and this controller being told. Every mutating delegate resolves
-// through here and does nothing when the cache and the live active playlist
-// disagree: the rows on screen belong to the old playlist, so applying the
-// action to whichever playlist inherited the index would mutate the wrong
-// tracks. A rebuild is already on its way in that case.
+// A user action arrives from AppKit rather than the SDK, so it can land in the window between the
+// active playlist changing and this controller being told. Every mutating delegate resolves
+// through here and does nothing when the playlist on screen isn't the active one: its rows aren't
+// that playlist's, so applying the action would mutate the wrong tracks. A rebuild is already on
+// its way in that case.
 - (BOOL)resolveActivePlaylist:(t_size *)outPlaylist {
-    if (_currentPlaylistIndex < 0) return NO;
+    if (!_currentRef) return NO;
     t_size active = playlist_manager::get()->get_active_playlist();
-    if (active == SIZE_MAX || (NSInteger)active != _currentPlaylistIndex) return NO;
+    if (_host.refAt(active) != _currentRef) return NO;
     if (outPlaylist) *outPlaylist = active;
     return YES;
 }
@@ -1857,11 +1864,13 @@ static BOOL validCachedStringArray(NSArray *arr) {
     // Refresh when foobar2000 reads/updates tags for any track in the current
     // playlist (e.g., on first playback of an unanalyzed file). Filter to only
     // changes that affect our current playlist to avoid unnecessary rebuilds.
-    if (_currentPlaylistIndex < 0 || !changed || changed->get_count() == 0) return;
+    if (!changed || changed->get_count() == 0) return;
+    const NSInteger current = [self currentPlaylistIndex];
+    if (current < 0) return;
 
     auto pm = playlist_manager::get();
     metadb_handle_list playlistHandles;
-    pm->playlist_get_all_items((t_size)_currentPlaylistIndex, playlistHandles);
+    pm->playlist_get_all_items((t_size)current, playlistHandles);
     if (playlistHandles.get_count() == 0) return;
 
     // Use a hash set of the changed handles for O(1) lookup
@@ -1909,16 +1918,18 @@ static BOOL validCachedStringArray(NSArray *arr) {
 
     t_size itemCount = pm->playlist_get_item_count(activePlaylist);
     if (itemCount == 0) return;
+    const simplaylist::PlaylistRef selectedIn = *_currentRef;
 
     // Deferred one runloop turn (SDK calls must be on the main thread)
     __weak SimPlaylistController *weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
         // Re-validate after the hop: a switch or an add/remove in between means
-        // the captured indices no longer name the same tracks.
+        // the captured indices no longer name the same tracks. A tab moving doesn't
+        // change that, so the playlist's number is looked up again.
         SimPlaylistController *strongSelf = weakSelf;
         t_size stillActive;
         if (!strongSelf || ![strongSelf resolveActivePlaylist:&stillActive] ||
-            stillActive != activePlaylist || pm->playlist_get_item_count(activePlaylist) != itemCount) {
+            strongSelf->_currentRef != selectedIn || pm->playlist_get_item_count(stillActive) != itemCount) {
             return;
         }
 
@@ -1937,13 +1948,13 @@ static BOOL validCachedStringArray(NSArray *arr) {
         // Cmd+click sets focus only after notifying.
         NSInteger focus = strongSelf.playlistView.focusIndex;
         if (focus >= 0 && (t_size)focus < itemCount &&
-            pm->playlist_get_focus_item(activePlaylist) != (t_size)focus) {
+            pm->playlist_get_focus_item(stillActive) != (t_size)focus) {
             g_lastPushedFocus = focus;
             g_lastFocusPusher = strongSelf;
-            pm->playlist_set_focus_item(activePlaylist, (t_size)focus);
+            pm->playlist_set_focus_item(stillActive, (t_size)focus);
         }
 
-        pm->playlist_set_selection(activePlaylist, bit_array_true(), newState);
+        pm->playlist_set_selection(stillActive, bit_array_true(), newState);
     });
 }
 
@@ -2159,11 +2170,13 @@ static BOOL validCachedStringArray(NSArray *arr) {
 }
 
 - (void)contextMenuCenterPlaylistIndex:(NSInteger)index inPlaylist:(t_size)playlist {
-    if ((NSInteger)playlist != _currentPlaylistIndex) {
+    const std::optional<simplaylist::PlaylistRef> target = _host.refAt(playlist);
+    if (!target) return;
+    if (target != _currentRef) {
         // Center once the target playlist has rebuilt - consumed by
         // performScrollRestore with priority over the saved anchor.
         _pendingCenterIndex = index;
-        _pendingCenterPlaylist = (NSInteger)playlist;
+        _pendingCenterRef = target;
         playlist_manager::get()->set_active_playlist(playlist);
     } else {
         [self scrollPlaylistIndexToCenter:index];
@@ -2182,7 +2195,7 @@ static BOOL validCachedStringArray(NSArray *arr) {
 }
 
 - (NSInteger)columnsControllerCurrentPlaylist:(SimPlaylistColumnsController *)controller {
-    return _currentPlaylistIndex;
+    return [self currentPlaylistIndex];
 }
 
 #pragma mark - Album Art
@@ -2320,8 +2333,10 @@ static BOOL isRemotePath(const char *path) {
 }
 
 - (void)playlistView:(SimPlaylistView *)view prepareDecorationsForRowRange:(NSRange)rowRange {
-    if (!_decorationCoordinator || _currentPlaylistIndex < 0) return;
+    if (!_decorationCoordinator) return;
     if (NSEqualRanges(rowRange, _decorPreparedRange)) return;  // Steady state: no scroll
+    const NSInteger current = [self currentPlaylistIndex];
+    if (current < 0) return;
 
     NSArray<NSNumber *> *groupStarts = view.groupStarts;
     NSArray<NSString *> *groupHeaders = view.groupHeaders;
@@ -2345,7 +2360,7 @@ static BOOL isRemotePath(const char *path) {
                 [_decorationCoordinator prepareGroup:groupIndex
                                               header:header
                                           indexRange:NSMakeRange(start, end - start)
-                                          inPlaylist:(t_size)_currentPlaylistIndex];
+                                          inPlaylist:(t_size)current];
             }
         } else {
             NSInteger playlistIndex = [view playlistIndexForRow:row];
@@ -2358,7 +2373,7 @@ static BOOL isRemotePath(const char *path) {
     _decorPreparedRange = rowRange;
     if (trackIndices.count > 0) {
         [_decorationCoordinator prepareTrackIndices:trackIndices
-                                         inPlaylist:(t_size)_currentPlaylistIndex];
+                                         inPlaylist:(t_size)current];
     }
 }
 
@@ -2367,10 +2382,7 @@ static BOOL isRemotePath(const char *path) {
 // The playlist a drag's tracks came from, by identity: by the drop its raw index
 // may name another playlist. SIZE_MAX if it is gone.
 static t_size resolveDragSource(SimPlaylistDragSnapshot *snapshot) {
-    playlist_manager_v5::ptr pm5;
-    if (!playlist_manager_v5::tryGet(pm5)) return SIZE_MAX;
-    size_t index = pm5->find_playlist_by_guid(snapshot->sourceGuid);
-    return index < pm5->get_playlist_count() ? index : SIZE_MAX;
+    return snapshot->source ? simplaylist::SdkPlaylistHost().indexOf(*snapshot->source) : SIZE_MAX;
 }
 
 // True if the playlist holds handles[k] at positions[k], for every k.
@@ -2524,10 +2536,7 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
 
 - (void)importDroppedURLs:(NSArray<NSURL *> *)urls fromView:(SimPlaylistView *)view
                     atRow:(NSInteger)row keepOrder:(BOOL)keepOrder {
-    if (_currentPlaylistIndex < 0) return;
     if (urls.count == 0) return;
-    // Previously unguarded: a -1 _currentPlaylistIndex cast straight to t_size
-    // became SIZE_MAX and was handed to the SDK as a playlist number.
     t_size activePlaylist;
     if (![self resolveActivePlaylist:&activePlaylist]) return;
 
@@ -2546,7 +2555,7 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
     t_size insertAt = (dropIdx >= 0) ? (t_size)dropIdx : SIZE_MAX;  // SIZE_MAX: append at end
 
     // Use async import to avoid crash from synchronous process_location
-    simplaylist::importURLsAsync(activePlaylist, insertAt, urls, keepOrder);
+    simplaylist::importURLsAsync(*_currentRef, insertAt, urls, keepOrder);
 }
 
 - (void)playlistView:(SimPlaylistView *)view didReceiveDroppedLocations:(NSArray<NSString *> *)paths subsongs:(NSArray<NSNumber *> *)subsongs atRow:(NSInteger)row {
@@ -2620,10 +2629,7 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
         t_size itemCount = pm->playlist_get_item_count(playlist);
 
         SimPlaylistDragSnapshot *captured = [[SimPlaylistDragSnapshot alloc] init];
-        playlist_manager_v5::ptr pm5;
-        if (playlist_manager_v5::tryGet(pm5)) {
-            captured->sourceGuid = pm5->playlist_get_guid(playlist);
-        }
+        captured->source = _currentRef;
         captured->handles.prealloc(indices.count);
         captured->indices.reserve(indices.count);
         for (NSUInteger idx = indices.firstIndex; idx != NSNotFound; idx = [indices indexGreaterThanIndex:idx]) {
@@ -2641,9 +2647,7 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
 // A payload with no snapshot. Copy only: its indices name another process's
 // playlists, and paths can't say which of a file's subsongs was dragged.
 - (void)playlistView:(SimPlaylistView *)view didReceiveDroppedPaths:(NSArray<NSString *> *)paths atRow:(NSInteger)row {
-    if (_currentPlaylistIndex < 0) return;
     if (paths.count == 0) return;
-    // Previously unguarded, same SIZE_MAX hazard as the URL drop above.
     t_size destPlaylist;
     if (![self resolveActivePlaylist:&destPlaylist]) return;
 
@@ -2663,7 +2667,7 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
     t_size insertAt = (dropIdx >= 0) ? (t_size)dropIdx : SIZE_MAX;  // SIZE_MAX: append at end
 
     // Insert into destination playlist using foobar2000 native paths
-    simplaylist::importFb2kPathsAsync(destPlaylist, insertAt, paths);
+    simplaylist::importFb2kPathsAsync(*_currentRef, insertAt, paths);
 }
 
 @end
@@ -2680,7 +2684,8 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
 }
 
 - (BOOL)probeSavedAnchorForPlaylist:(NSUInteger)playlist index:(NSInteger *)outIndex offset:(double *)outOffset {
-    NSDictionary *anchor = _scrollAnchorIndices[@(playlist)];
+    const std::optional<simplaylist::PlaylistRef> ref = _host.refAt(playlist);
+    NSDictionary *anchor = ref ? [self savedAnchorForRef:*ref] : nil;
     if (!anchor) anchor = [self loadPersistedScrollAnchorForPlaylist:playlist];
     if (!anchor) return NO;
     *outIndex = [anchor[kAnchorIndexKey] integerValue];

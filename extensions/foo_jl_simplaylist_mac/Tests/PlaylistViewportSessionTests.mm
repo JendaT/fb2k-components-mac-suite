@@ -10,8 +10,8 @@
 //  session. Rig does the work and the session decides, so these tables test the decisions, and
 //  Rig's paths are today's: no position, flat rows and then the groups; a saved position, a sync
 //  prefix and then the rest. Two things in Rig are the M2 intent rather than what the controller
-//  does at this commit, and each is said where it happens: the prefix reaches the intent's target,
-//  and a first visit always has an intent.
+//  does yet, and each is said where it happens: the prefix reaches the intent's target (S18), and a
+//  first visit always has an intent (D9, S18).
 //
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
@@ -386,8 +386,8 @@ void tableB() {
 
     g_context = "b: first visit, nothing aimed at it";
     {
-        // Against the controller at this commit, which leaves the viewport at the outgoing
-        // playlist's pixel offset: a first-visit miss schedules no restore (D9, S18).
+        // Against the controller until S18, which leaves the viewport at the outgoing playlist's
+        // pixel offset: a first-visit miss schedules no restore (D9).
         Rig r;
         const PlaylistRef a = r.add("A");
         const PlaylistRef b = r.add("B");
@@ -663,7 +663,7 @@ void tableF() {
         CHECK_EQ(r.probe.anchorsApplied + r.probe.centersApplied, 0, "nothing moved the viewport");
         CHECK_TOP(r, 1503, 7, "position unchanged");
 
-        // The controller wiped its anchors here, on the grounds that numbers had gone stale.
+        // Before S9 the controller wiped its anchors here, because numbers had gone stale.
         CHECK_ANCHOR(r.session.anchorFor(b), 1200, 3, "B's position is still held");
         CHECK_EQ(r.store.loads, loadsBefore, "and needed no read");
     }
@@ -847,9 +847,9 @@ void tableJ() {
 
     g_context = "j: empty on opening, filled while on screen, ungrouped";
     {
-        // Against the controller at this commit: its early return for an empty list leaves the
-        // position unestablished, and only a detection completion or a switch sets it, so an
-        // ungrouped playlist filled while open never saves its position.
+        // Against the controller until S22: its early return for an empty list leaves the position
+        // unestablished, and only a detection completion or a restore sets it, so an ungrouped
+        // playlist filled while open saves no position when it's left.
         Rig r;
         const PlaylistRef a = r.add("A");
         const PlaylistRef e = r.add("E", 0);
@@ -925,7 +925,7 @@ void tableJ() {
 
     g_context = "j: ungrouped, first visit, no focus";
     {
-        // Against the controller at this commit, which stays at the outgoing playlist's offset.
+        // Against the controller until S18, which stays at the outgoing playlist's offset.
         Rig r;
         const PlaylistRef a = r.add("A");
         const PlaylistRef u = r.add("U");

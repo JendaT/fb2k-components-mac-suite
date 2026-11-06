@@ -604,18 +604,11 @@ static simplaylist_finder_open_policy* g_finder_open_policy = nullptr;
 
 // Watches the *set* of playlists rather than their contents.
 //
-// Almost every piece of per-playlist state the controller keeps —
-// _currentPlaylistIndex, the _scrollAnchorIndices dictionary, the pending
-// centre target — is keyed by a raw t_size playlist index, and those indices
-// shift whenever a playlist is created above the current one, removed, or the
-// tab order is rearranged. Nothing observed any of those three events, so the
-// indices simply went stale: saveGroupCacheForPlaylist: resolved the wrong
-// name and wrote the current view's group boundaries and scroll anchor under
-// *another playlist's* config key, and the mutating delegates operated on
-// whichever playlist had inherited the old index.
+// The controller holds its playlist by ref, so numbers shifting costs it nothing. What it needs
+// from these is the case where another playlist has become active: creating and activating, or
+// removing the active one, fires one of these before the switch.
 //
-// on_playlist_created fires for creation, on_playlists_removed for deletion
-// (after the fact, which is what makes surviving indices meaningful) and
+// on_playlist_created fires for creation, on_playlists_removed for deletion (after the fact) and
 // on_playlists_reorder for drag-reordered tabs.
 class simplaylist_playlist_set_callback : public playlist_callback_impl_base {
 public:

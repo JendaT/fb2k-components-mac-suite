@@ -1360,15 +1360,16 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     [self setNeedsDisplay:YES];
 }
 
-// sourcePlaylistIndex changes exactly when the panel switches playlists. The
-// shift-selection anchor belongs to the playlist it was set in: carried across
-// a switch it makes the next shift-click extend from an index in the previous
+// sourcePlaylistRef changes exactly when the panel switches playlists, which its number
+// doesn't: a tab moving changes that with no switch, and removing the active playlist can
+// switch with no change. The shift-selection anchor belongs to the playlist it was set in:
+// carried across a switch it makes the next shift-click extend from an index in the previous
 // playlist (and a following Delete remove that whole range).
-- (void)setSourcePlaylistIndex:(NSInteger)index {
-    if (_sourcePlaylistIndex != index) {
+- (void)setSourcePlaylistRef:(NSString *)ref {
+    if (_sourcePlaylistRef != ref && ![_sourcePlaylistRef isEqualToString:ref]) {
         _selection.anchorIndex = -1;
     }
-    _sourcePlaylistIndex = index;
+    _sourcePlaylistRef = [ref copy];
 }
 
 // selectedIndices: the getter is synthesized and returns the ivar, which
@@ -1509,6 +1510,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     // This is the archived payload that Playlist Organizer and Queue Manager read.
     NSMutableDictionary *dragData = [NSMutableDictionary dictionary];
     dragData[@"sourcePlaylist"] = @(_sourcePlaylistIndex);
+    // The same playlist by identity, for a reader that holds it past the next tab change.
+    if (_sourcePlaylistRef) dragData[@"sourceRef"] = _sourcePlaylistRef;
 
     NSMutableArray<NSNumber *> *rowNumbers = [NSMutableArray array];
     [_selectedIndices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
@@ -1978,10 +1981,11 @@ static BOOL isSupportedURLString(NSString *str) {
 // where: a crafted pasteboard can still deliver an NSArray root, NSString
 // indices or NSNumber paths, and typed sends on them would throw an uncaught
 // unrecognized-selector exception. Accept only the exact shape
-// {sourcePlaylist: NSNumber >= 0, indices: [NSNumber >= 0], paths: [NSString]}.
+// {sourcePlaylist: NSNumber >= 0, sourceRef: NSString, indices: [NSNumber >= 0],
+// paths: [NSString]}, sourceRef and paths being optional.
 // Array sizes are capped to bound the drop handler's work on a hostile payload.
-// The drop handler uses only the paths: without a snapshot, sourcePlaylist and
-// indices name another process's playlists, not ours.
+// The drop handler uses only the paths: without a snapshot, sourcePlaylist,
+// sourceRef and indices name another process's playlists, not ours.
 static NSDictionary *validatedDragData(id unarchived) {
     static const NSUInteger kMaxDragEntries = 1000000;
     if (![unarchived isKindOfClass:[NSDictionary class]]) return nil;
@@ -1991,6 +1995,8 @@ static NSDictionary *validatedDragData(id unarchived) {
     id paths = dict[@"paths"];
     if (sourcePlaylist && (![sourcePlaylist isKindOfClass:[NSNumber class]] ||
                            [sourcePlaylist integerValue] < 0)) return nil;
+    id sourceRef = dict[@"sourceRef"];
+    if (sourceRef && ![sourceRef isKindOfClass:[NSString class]]) return nil;
     if (indices) {
         if (!sourcePlaylist) return nil;  // indices are meaningless without a source
         if (![indices isKindOfClass:[NSArray class]]) return nil;
