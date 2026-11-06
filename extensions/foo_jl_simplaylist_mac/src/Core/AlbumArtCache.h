@@ -79,6 +79,8 @@ NS_ASSUME_NONNULL_BEGIN
 @interface AlbumArtCache (OpenPathProbe)
 // Keys in view of any panel with no answer yet, queued or running. Overscan isn't waited for.
 - (NSUInteger)probePendingLoadCount;
+// Loads out, overscan's and those aborted and not back yet included. A plan's end waits for this.
+- (NSUInteger)probeLoadsOutCount;
 @end
 #endif
 

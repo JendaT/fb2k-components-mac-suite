@@ -9,6 +9,7 @@
 # trial_end	1003000000000	index=0 kind=cold status=settled elapsed_ms=1000 draws=4 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=2249 anchor_offset=0.00 first_rebuild_ok=1 first_rebuild_on=39 switch_first=0 host_switched=0 host_switch_ms=none
 # trial_begin	1003500000000	index=1 kind=switch label=50k anchor=mid visit=first expect=miss target=39 items=50000 resolved_by=name	loadavg=2.50 1.00 1.00
 # trial_end	1063600000000	index=1 kind=switch status=timeout elapsed_ms=1000 draws=4 rebuilds=1 completions=1 art_pending=1 ordered_front=1 active_ok=1 anchor_ok=1 anchor_index=2249 anchor_offset=0.00
+# loads_wait	1123600000000	status=timeout out=2 waited_ms=60000
 # dropped	5
 # ring_wrapped	65536
 t_ns	event	thread	a	b	c

@@ -212,6 +212,14 @@ inline bool isFlickSettled(uint64_t artPending, uint64_t sinceLastDrawNs) {
     return artPending == 0 && sinceLastDrawNs >= kSettledQuietNs;
 }
 
+// Whether a plan ending on this kind of trial waits for every art load to come back before it quits.
+// These kinds wait for art, but only for keys in view, so overscan can still be out when they end.
+// The others have never waited for art, and that stays: a smoke launch quitting with loads running is
+// how the crash at quit was found, and smoke-check is the only thing that reads crash reports.
+inline bool planEndWaitsForLoads(const std::string &lastTrialKind) {
+    return lastTrialKind == "cold" || lastTrialKind == "switch" || lastTrialKind == "flick" || lastTrialKind == "shots";
+}
+
 // A cold trial can end two ways. The host's own switch away is the explicit signal for one: what
 // the first rebuild had left to do never reaches the panel, so detection and art aren't waited
 // for. It takes a draw as well, which the next one gives if the switch came before any: the probe

@@ -1135,10 +1135,10 @@ void runProbesTrial(dispatch_block_t next) {
 // --- Timing trials: "cold" and "switch". ---
 //
 // A trial waits until it has settled (OpenPathProbeCore.h): a rebuild has begun, the latest
-// one has signalled groups_complete, no art load is pending, the panel has drawn since that
-// rebuild, and it has stayed undrawn for kSettledQuietNs. The poll below is all the probe does
-// on the main queue meanwhile, and it does no file work. 60 s without settling ends the trial
-// as "timeout", and the report says so.
+// one has signalled groups_complete, no key in view is waiting for art, the panel has drawn
+// since that rebuild, and it has stayed undrawn for kSettledQuietNs. The poll below is all the
+// probe does on the main queue meanwhile, and it does no file work. 60 s without settling ends
+// the trial as "timeout", and the report says so.
 //
 // A cold trial also settles when the host switches away by itself (isColdSettled, D46). It then
 // says so at trial_end, with when, and the report uses nothing from after that. What the switch
@@ -1269,8 +1269,8 @@ TrialProgress progressOf(const TimedTrial &trial, uint64_t now) {
 }
 
 // After the host's switch: its playlist's rebuild, detection and art are running, and the target's
-// art may be. Outside any trial's window, so the next trial doesn't run on top of them, and so a
-// launch quits from the state it always has.
+// art may be. Outside any trial's window, so the next trial doesn't run on top of them. Overscan can
+// still be running after this, as after any trial. finishPlan is what waits for it before a quit.
 void waitForPanelQuiet(uint64_t startNs, dispatch_block_t next) {
     const uint64_t now = nowNs();
     const TrialProgress progress = progressOf(TimedTrial(), now);
@@ -2207,7 +2207,7 @@ void runShotsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) 
 
 // --- The plan file's trials, one at a time, on the main queue. ---
 
-void finishPlan() {
+void endPlan() {
     recordWindows();
     note("plan_done", "trials=%lu then=%s", (unsigned long)g_trials.count, g_then ? g_then.UTF8String : "none");
     flush(nullptr);
@@ -2216,6 +2216,35 @@ void finishPlan() {
     dispatch_async(dispatch_get_main_queue(), ^{
         [NSApp terminate:nil];
     });
+}
+
+// Settled only covers keys in view, so overscan can be out when the last trial ends, and a worker
+// still in the host when quit gets to exit() is the crash at quit (D49). Nothing is measured from
+// here on, so a launch that waited for art waits for the rest and quits with none out.
+void waitForLoadsBack(uint64_t startNs, dispatch_block_t next) {
+    const uint64_t waitedNs = nowNs() - startNs;
+    const NSUInteger loadsOut = [[AlbumArtCache sharedCache] probeLoadsOutCount];
+    if (loadsOut == 0 || waitedNs >= kTrialTimeoutNs) {
+        note("loads_wait", "status=%s out=%lu waited_ms=%llu", loadsOut == 0 ? "back" : "timeout", (unsigned long)loadsOut,
+             waitedNs / NSEC_PER_MSEC);
+        next();
+        return;
+    }
+    afterMs(kSettledPollMs, ^{
+        waitForLoadsBack(startNs, next);
+    });
+}
+
+void finishPlan() {
+    id last = g_trials.lastObject;
+    NSString *kind = [last isKindOfClass:[NSDictionary class]] ? stringField(last, @"kind") : nil;
+    if ([g_then isEqualToString:@"quit"] && kind && planEndWaitsForLoads(kind.UTF8String)) {
+        waitForLoadsBack(nowNs(), ^{
+            endPlan();
+        });
+        return;
+    }
+    endPlan();
 }
 
 void runNextTrial() {

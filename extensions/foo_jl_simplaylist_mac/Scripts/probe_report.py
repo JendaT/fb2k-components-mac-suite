@@ -245,6 +245,9 @@ def read_events(launch):
                         launch.errors.append("trial error: " + key_values(parts[2]).get("reason", "unknown"))
                 elif tag == "quiet_timeout":
                     launch.errors.append("the panel didn't go quiet after the host's switch")
+                elif tag == "loads_wait" and len(parts) > 2:
+                    if key_values(parts[2]).get("status") == "timeout":
+                        launch.errors.append("art loads were still out 60 s after the plan's end, so it quit with them running")
                 continue
             if len(parts) < 6:
                 continue

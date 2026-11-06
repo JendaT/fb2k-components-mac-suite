@@ -671,5 +671,9 @@ static NSSize LargestPixelSize(NSImage *image) {
     return _queue.pendingVisible();
 }
 
+- (NSUInteger)probeLoadsOutCount {
+    return _queue.startedCount();
+}
+
 @end
 #endif  // SIMPLAYLIST_PROBE

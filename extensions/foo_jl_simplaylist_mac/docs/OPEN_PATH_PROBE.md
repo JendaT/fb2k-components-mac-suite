@@ -468,8 +468,8 @@ How to read a cold row:
 - **A launch where the host's switch came before `loadView`** never makes it into a row.
 
 After the switch, the host's playlist rebuilds and loads its art. That finishes between the trials
-(`# quiet_timeout` if it takes 60 s), so a first visit doesn't run on top of it and a launch quits
-from a quiet state. So the first visit after a cold trial comes from the host's playlist, and its
+(`# quiet_timeout` if it takes 60 s), overscan aside, so a first visit doesn't run on top of it. So
+the first visit after a cold trial comes from the host's playlist, and its
 outgoing save is that playlist's, not a fixture's.
 
 ### Report
@@ -726,7 +726,16 @@ unstable.txt      Failed it: the shots comparisons skip.
 
 `launch` writes it, from `--trials` or from `--plan-file`, setting `sandbox` and `out` itself. Output
 goes next to it. Trials run in order on the main queue, after `on_init`, and `then: quit` ends the
-process cleanly with `[NSApp terminate:nil]` after the last one. Kinds:
+process cleanly with `[NSApp terminate:nil]` after the last one.
+
+If that last one is `cold`, `switch`, `flick` or `shots`, the plan first waits for every art load out
+to come back, overscan's and aborted ones too (`planEndWaitsForLoads`, with a table test), as settled
+only waits for keys in view. `# loads_wait` says how long, and after 60 s it quits anyway and the
+report flags it. A worker in the host at `exit()` is the crash at quit (D49), and only `smoke-check`
+reads crash reports, so a label or shot launch that crashed there would go unreported. The other kinds
+quit with whatever is running, as a smoke launch is what found that crash.
+
+Kinds:
 
 - `smoke`: waits for the panel's first `drawRect:`, and after 30 s without one calls
   `orderFrontRegardless`, then waits 15 s more. Then it records the profile path,
@@ -767,7 +776,7 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 (`key=value`), `# probe`, `# guard`, `# occlusion`, `# window` and `# split` (autosave name
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
-`# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# shots`, `# shot`,
+`# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# shots`, `# shot`,
 `# shot_error`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 

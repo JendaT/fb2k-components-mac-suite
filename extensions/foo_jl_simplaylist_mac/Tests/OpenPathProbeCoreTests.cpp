@@ -24,6 +24,7 @@ using spl_probe::isShotLayoutSettled;
 using spl_probe::kSettledQuietNs;
 using spl_probe::nativeProfilePath;
 using spl_probe::pathIsUnder;
+using spl_probe::planEndWaitsForLoads;
 using spl_probe::PixelRect;
 using spl_probe::Record;
 using spl_probe::Ring;
@@ -307,6 +308,17 @@ void testSettled() {
     CHECK(!isFlickSettled(0, spl_probe::kSettledQuietNs - 1), "a flick: drew too recently");
 }
 
+// A launch that waited for art quits with no load out. One that didn't quits as it always has, which
+// is the only exposure to a crash at quit that anything checks.
+void testPlanEndWaitsForLoads() {
+    for (const char *kind : {"cold", "switch", "flick", "shots"}) {
+        CHECK(planEndWaitsForLoads(kind), kind);
+    }
+    for (const char *kind : {"smoke", "probes", "fixtures", "", "unknown"}) {
+        CHECK(!planEndWaitsForLoads(kind), kind);
+    }
+}
+
 // The host's switch ends a cold trial, whatever detection and art are doing. Without it, a cold
 // trial waits for everything a switch-in waits for.
 void testColdSettled() {
@@ -488,6 +500,7 @@ int main() {
     testRingConcurrent();
     testGuidText();
     testSettled();
+    testPlanEndWaitsForLoads();
     testColdSettled();
     testShotLayoutSettled();
     testShotArtSettled();

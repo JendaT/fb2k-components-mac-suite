@@ -66,8 +66,8 @@ readonly MAX_ATTEMPTS=2
 # and hitting it costs a rerun with the same label.
 readonly MAX_HOST_FIRST=12
 # Six trials at their 60 s timeouts, one of them only with --flick, the same again after a cold
-# trial the host switched away from, startup and quit.
-readonly WAIT_SECONDS=480
+# trial the host switched away from, the same again for art loads at the plan's end, startup and quit.
+readonly WAIT_SECONDS=540
 readonly ANCHOR_MID=2249
 readonly ANCHOR_DEEP_10K=8000
 readonly ANCHOR_DEEP_50K=40000

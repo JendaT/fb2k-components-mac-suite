@@ -257,6 +257,24 @@ int main() {
     }
 
     {
+        g_context = "what a plan's end waits for";
+        Queue queue;
+        (void)queue.setWanted(kA, wants({"v1"}), wants({"o1", "o2", "o3", "o4", "o5"}));
+        (void)drain(queue, 4);
+        queue.finished("v1", true);
+        CHECK_EQ(queue.pendingVisible(), 0, "settled by now");
+        CHECK(drain(queue, 1) == Names{"o4"}, "and overscan takes the slot");
+        CHECK_EQ(queue.startedCount(), 4, "all four are overscan's");
+        CHECK_EQ(queue.setWanted(kA, {}, {}).size(), 4, "the panel closes, and all four get their aborts");
+        CHECK_EQ(queue.startedCount(), 4, "none is back, so none of the slots is free");
+        CHECK(!queue.popNext(), "and the key that hadn't started is gone");
+        for (const char *key : {"o1", "o2", "o3"}) queue.finished(key, false);
+        CHECK_EQ(queue.startedCount(), 1, "one still out");
+        queue.finished("o4", false);
+        CHECK_EQ(queue.startedCount(), 0, "none out");
+    }
+
+    {
         g_context = "isWanted is per panel";
         Queue queue;
         (void)queue.setWanted(kA, wants({"a1"}), wants({"ao"}));
