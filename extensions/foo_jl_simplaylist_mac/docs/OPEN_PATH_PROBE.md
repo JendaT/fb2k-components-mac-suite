@@ -492,7 +492,7 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Last art answer | The trial's last `art_done`, image or not, for a key in view. It takes no draw of its own, so it means the same with and without a volume cut. After a not-found it comes after one more host call, asking whether the track exists. `(2 of 3)` here is how many samples asked for art |
 | Art requests, Art through the manager | `art_req` and `art_mgr`: loads started for keys in view |
 | Overscan art requests, Overscan art through the manager | `art_req_over` and `art_mgr_over`: loads started for keys within a screen of the view, on their own lines because a trial doesn't wait for them. Only where there were any |
-| Art loads aborted | `art_abort`: no panel wanted a key that was loading. Only where there were any |
+| Art loads aborted | `art_abort`: no panel wanted a key that was loading. Only where there were any. On a switch row these are mostly loads still out at the switch, which keep their slots until they're back, so that row's art may have waited for them. The wait itself has no number |
 | Full detection | `groups_complete` |
 | Anchor shift | How far the top row moved after the positioned paint, in rows and in px at the same row |
 | Unaccounted | First paint, minus the main thread's measured spans before it, nesting counted once. Holds the host, other panels and queue hops. Measured from `load_view_b` when cold. It ends at the first paint, so a host's switch after that isn't in it, and with no paint before the switch there is no number |

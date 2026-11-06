@@ -53,6 +53,11 @@ on_quit's wait covers it.
   fast flick over a slow mount can delay what's in view. The flick trial shows how much.
 - **Overscan is real network reads**: up to two more screens of covers, last in line. Nothing here keeps
   them away from playback on a slow route, and that hasn't been checked.
+- **Overscan can delay the next view.** Once what's in view has started it can hold all four slots, and
+  none frees until its load is back, abort or not. Switching or scrolling while it runs makes the new
+  view's keys beyond the free slots wait, each for up to the rest of a host call. No slot is kept back for
+  keys in view, and that choice is still open. In a probe run this lands in the next trial's art rows:
+  `docs/DEVLOG.md`, 2026-11-06.
 
 ## When estimated groups arrive
 
