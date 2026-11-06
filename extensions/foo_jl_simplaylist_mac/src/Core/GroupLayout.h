@@ -18,7 +18,8 @@
 
 namespace simplaylist {
 
-// What decides the groups. Workers take it by value.
+// What decides the groups. No worker takes it yet: they copy the patterns one by one, and S14
+// to S16 hand it to them by value.
 struct GroupSpec {
     std::string headerPattern;
     std::string subgroupPattern;
