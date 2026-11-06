@@ -40,6 +40,17 @@ inline std::string g_context;
         }                                                                        \
     } while (0)
 
+// For a suite's own check helper: counts one failure and prints it the way the
+// CHECK macros do, at the call site the helper was given. Wrap the helper in a
+// variadic macro that appends __FILE__, __LINE__, as checkArray does below.
+#define FAIL_AT(file, line, ...)                                                  \
+    do {                                                                          \
+        g_failures++;                                                            \
+        printf("FAIL %s:%d [%s] ", file, line, g_context.c_str());               \
+        printf(__VA_ARGS__);                                                     \
+        printf("\n");                                                            \
+    } while (0)
+
 #define CHECK_FLOAT_EQ(actual, expected, what)                                    \
     do {                                                                          \
         g_checks++;                                                              \

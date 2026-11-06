@@ -36,7 +36,11 @@ Apply this pattern when adding logic to any component.
 - Each test file is a standalone binary: custom `CHECK`/`CHECK_EQ` macros,
   `int main()`, exit code = failure count clamped to 1. No XCTest.
 - `Scripts/run_tests.sh` compiles each with bare `clang++` (plus
-  `-framework Foundation` for `.mm`) and runs them — ~1s total.
+  `-framework Foundation` for `.mm`) and runs them. In SimPlaylist that takes
+  about 10 s, runs every suite whatever the others do, prints `PASS <suite>` or
+  `FAIL <suite>`, and matches the product's language mode and deployment target.
+  A test file there can declare `// TEST_DEPS:`, `// TEST_CFLAGS:` and
+  `// TEST_FRAMEWORKS:` lines.
 - `Scripts/build.sh` runs `run_tests.sh` first and aborts the build on
   failure. Tests are a gate, not a suggestion.
 - Prefer oracle/equivalence tests for extracted code: golden vectors
@@ -47,7 +51,7 @@ Apply this pattern when adding logic to any component.
 
 | Component | Pure modules | Tests |
 |-----------|--------------|-------|
-| SimPlaylist | PlaylistLayoutModel, PlaylistSelectionModel, ReorderPlanner, SubgroupDetector, GroupBuilder | ~108k checks |
+| SimPlaylist | PlaylistLayoutModel, PlaylistSelectionModel, ReorderPlanner, SubgroupDetector, GroupBuilder | 16 of 23 Core modules compiled by a test, 94% of their lines (`run_tests.sh --coverage`) |
 | Scrobbler | PlaybackTracker, ScrobbleRules, LastFmRequestBuilder, LastFmResponseParser, ScrobblePolicy, ScrobbleQueueModel, RateLimiter, StreakValidity, StreakWalker, WidgetLayoutMath | ~430 checks |
 | Queue Manager | QueueReorderPlanner, QueueFormatting, QueuePersistence, StopAfterQueuePolicy, QueueDropParser (Foundation-only) | ~3.4k checks |
 | Biography | LastFmParsing, ArtistNameMatcher, GalleryImageParsing, GalleryFetchState (thread-safe accumulator with once-guard), GalleryCacheKeys, MusicBrainzParsing, WikipediaParsing, clock-injectable RateLimiter | see Tests/ |

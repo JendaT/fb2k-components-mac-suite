@@ -182,10 +182,8 @@ static void verifyFixture(const Fixture &f, const char *name) {
             NSString *want = [NSString stringWithFormat:@"SG%ld", (long)row.subgroupIndex];
             g_checks++;
             if (![hdr isEqualToString:want]) {
-                g_failures++;
-                printf("FAIL [%s] subgroupHeaderForRow(%ld): got %s, expected %s\n",
-                       g_context.c_str(), (long)r,
-                       hdr.UTF8String ?: "nil", want.UTF8String);
+                FAIL_AT(__FILE__, __LINE__, "subgroupHeaderForRow(%ld): got %s, expected %s",
+                        (long)r, hdr.UTF8String ?: "nil", want.UTF8String);
             }
         }
 
@@ -203,9 +201,7 @@ static void verifyFixture(const Fixture &f, const char *name) {
         NSInteger r = [m rowForPlaylistIndex:p];
         g_checks++;
         if (r < 0 || r >= refCount) {
-            g_failures++;
-            printf("FAIL [%s] rowForPlaylistIndex(%ld) out of range: %ld\n",
-                   g_context.c_str(), (long)p, (long)r);
+            FAIL_AT(__FILE__, __LINE__, "rowForPlaylistIndex(%ld) out of range: %ld", (long)p, (long)r);
         } else {
             CHECK_EQ([m playlistIndexForRow:r], p, "roundtrip p->r->p");
         }

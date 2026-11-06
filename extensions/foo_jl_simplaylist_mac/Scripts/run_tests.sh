@@ -3,15 +3,25 @@
 # run_tests.sh - Compile and run unit tests for pure-logic Core models.
 #
 # The models under test are Foundation-only (no foobar2000 SDK), so they
-# compile standalone with clang in ~1s — no Xcode target or SDK needed.
-# Invoked as a gating phase by build.sh; exits non-zero on any failure.
+# compile standalone with clang, with no Xcode target or SDK needed. Every
+# binary is recompiled on every run, about 10 s in all: header dependencies
+# aren't tracked, so skipping an "up to date" binary could pass on stale code.
+#
+# Invoked as a gating phase by build.sh. Every suite runs whatever the others
+# do. Each gets a PASS <suite> or FAIL <suite> line, a suite that doesn't compile
+# counts as failed, and the script exits non-zero at the end if any failed.
 #
 # Tests are auto-discovered: every Tests/*Tests.mm and Tests/*Tests.cpp
 # becomes one binary. For FooTests.*, src/Core/Foo.mm or src/Core/Foo.cpp is
 # linked automatically when it exists (header-only modules need nothing).
-# Extra sources are declared in the test file itself with a comment line:
-#   // TEST_DEPS: src/Core/PlaylistLayoutModel.mm
+# A test file declares anything else with comment lines:
+#   // TEST_DEPS: src/Core/PlaylistLayoutModel.mm    extra sources, project-relative
+#   // TEST_CFLAGS: -DSOME_DEFINE                    extra flags, for all the test's sources
+#   // TEST_FRAMEWORKS: AppKit                       extra frameworks
+# Values are whitespace-split, so they can't contain spaces.
 # .mm tests compile as Objective-C++ with Foundation; .cpp tests as plain C++.
+# Both match the product's language mode and deployment target
+# (generate_xcode_project.rb).
 #
 # Tests run under ASan+UBSan (tests only — never the component build).
 # UBSan findings abort (-fno-sanitize-recover) so they gate like any failure.
@@ -21,7 +31,9 @@
 #
 # Usage: run_tests.sh [--coverage]
 #   --coverage  Recompile with llvm source coverage instead of sanitizers and
-#               print a per-Core-file line coverage report after the run.
+#               print a per-Core-file line coverage report after the run, then
+#               every src/Core file no suite compiled, at 0%, and the totals in
+#               modules and lines.
 
 set -euo pipefail
 
@@ -54,13 +66,28 @@ else
     OPT_FLAG=-O1
 fi
 
+# The values of a test file's "// <name>: <value> [<value>...]" lines.
+directive_values() {
+    grep -h "^// $1:" "$2" | sed "s|^// $1:||" || true
+}
+
 BINARIES=()
+FAILED=()
+SUITE_COUNT=0
+CORE_DEPS_FILE="$TEST_BUILD_DIR/core-deps.txt"
+: > "$CORE_DEPS_FILE"
+
+fail_suite() {
+    echo "FAIL $1"
+    FAILED+=("$1")
+}
 
 for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp; do
     [ -e "$test_file" ] || continue
     base="$(basename "$test_file")"
     name="${base%.*}"          # FooTests
     module="${base%Tests.*}"   # Foo
+    SUITE_COUNT=$((SUITE_COUNT + 1))
 
     sources=("$test_file")
 
@@ -75,58 +102,93 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp;
         [ -f "$candidate" ] && sources+=("$candidate")
     done
 
-    # Per-test extra deps: "// TEST_DEPS: <path> [<path>...]" (project-relative).
-    # Paths are whitespace-split, so they must not contain spaces. Globbing is
-    # disabled for the split so a literal * in a path cannot expand to the
-    # working directory's contents.
-    deps="$(grep -h '^// TEST_DEPS:' "$test_file" | sed 's|^// TEST_DEPS:||' || true)"
+    if [[ "$test_file" == *.mm ]]; then
+        compile_flags=(-x objective-c++ -fobjc-arc)
+        link_flags=(-framework Foundation)
+    else
+        compile_flags=()
+        link_flags=()
+    fi
+    compile_flags+=(-std=gnu++20 -mmacosx-version-min=12.0 "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}")
+
+    # Globbing is disabled for the splits so a literal * in a value cannot expand
+    # to the working directory's contents.
+    missing_dep=""
     set -f
-    for dep in $deps; do
+    for dep in $(directive_values TEST_DEPS "$test_file"); do
         if [ ! -f "$PROJECT_DIR/$dep" ]; then
-            set +f
-            echo "ERROR: $base declares missing TEST_DEPS file: $dep" >&2
-            exit 1
+            missing_dep="$dep"
+            break
         fi
         sources+=("$PROJECT_DIR/$dep")
     done
+    for flag in $(directive_values TEST_CFLAGS "$test_file"); do
+        compile_flags+=("$flag")
+    done
+    for framework in $(directive_values TEST_FRAMEWORKS "$test_file"); do
+        link_flags+=(-framework "$framework")
+    done
     set +f
 
-    out="$TEST_BUILD_DIR/$name"
-    echo "==> Compiling unit tests ($module)..."
-    if [[ "$test_file" == *.mm ]]; then
-        clang++ -x objective-c++ -std=c++17 -fobjc-arc "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
-            "${sources[@]}" \
-            -framework Foundation \
-            -o "$out"
-    else
-        clang++ -std=c++17 "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
-            "${sources[@]}" \
-            -o "$out"
+    if [ -n "$missing_dep" ]; then
+        echo "ERROR: $base declares missing TEST_DEPS file: $missing_dep" >&2
+        fail_suite "$name"
+        continue
     fi
-    BINARIES+=("$out")
+
+    if [ "$COVERAGE" = "1" ]; then
+        # For the report: a file with no code can't show up in llvm-cov, compiled or not.
+        for source in "${sources[@]}"; do
+            clang++ "${compile_flags[@]}" -MM "$source" >> "$CORE_DEPS_FILE" 2>/dev/null || true
+        done
+    fi
+
+    out="$TEST_BUILD_DIR/$name"
+    rm -f "$out.profraw"
+    echo "==> Compiling unit tests ($module)..."
+    # link_flags is empty for most .cpp tests; expanding an empty array trips
+    # set -u on bash 3.2 (macOS), hence the +-form.
+    if clang++ "${compile_flags[@]}" "${sources[@]}" ${link_flags[@]+"${link_flags[@]}"} -o "$out"; then
+        BINARIES+=("$out")
+    else
+        fail_suite "$name"
+    fi
 done
 
-if [ "${#BINARIES[@]}" -eq 0 ]; then
+if [ "$SUITE_COUNT" -eq 0 ]; then
     echo "ERROR: no tests discovered in $PROJECT_DIR/Tests" >&2
     exit 1
 fi
 
 echo "==> Running unit tests..."
-for bin in "${BINARIES[@]}"; do
-    if [ "$COVERAGE" = "1" ]; then
-        LLVM_PROFILE_FILE="$bin.profraw" "$bin"
-    else
-        "$bin"
-    fi
-done
+if [ "${#BINARIES[@]}" -gt 0 ]; then
+    for bin in "${BINARIES[@]}"; do
+        # Only a coverage build reads the variable.
+        if LLVM_PROFILE_FILE="$bin.profraw" "$bin"; then
+            echo "PASS $(basename "$bin")"
+        else
+            fail_suite "$(basename "$bin")"
+        fi
+    done
+fi
 
 echo "==> Checking the probe report against its fixtures..."
-python3 -I -B "$PROJECT_DIR/Tests/probe_report_check.py"
+SUITE_COUNT=$((SUITE_COUNT + 1))
+if python3 -I -B "$PROJECT_DIR/Tests/probe_report_check.py"; then
+    echo "PASS probe_report_check"
+else
+    fail_suite probe_report_check
+fi
 
-if [ "$COVERAGE" = "1" ]; then
+if [ "$COVERAGE" = "1" ] && [ "${#BINARIES[@]}" -gt 0 ]; then
     echo "==> Coverage report (src/Core)..."
     profdata="$TEST_BUILD_DIR/tests.profdata"
-    xcrun llvm-profdata merge -sparse "${BINARIES[@]/%/.profraw}" -o "$profdata"
+    # A binary that crashed may have written no profile.
+    profiles=()
+    for bin in "${BINARIES[@]}"; do
+        [ -f "$bin.profraw" ] && profiles+=("$bin.profraw")
+    done
+    xcrun llvm-profdata merge -sparse "${profiles[@]}" -o "$profdata"
     # First binary positional, the rest as -object; trailing source paths
     # restrict the report to the Core modules. The count guard is for bash 3.2
     # (macOS): "${BINARIES[@]:1}" on a single-element array trips set -u there.
@@ -138,4 +200,65 @@ if [ "$COVERAGE" = "1" ]; then
     fi
     xcrun llvm-cov report "${object_args[@]}" -instr-profile="$profdata" \
         "$PROJECT_DIR"/src/Core/*.h "$PROJECT_DIR"/src/Core/*.mm "$PROJECT_DIR"/src/Core/*.cpp
+
+    # The table above leaves out what no binary compiled, and a check count says
+    # little (most checks come from one randomized suite). Report modules and lines.
+    export_file="$TEST_BUILD_DIR/coverage-summary.json"
+    xcrun llvm-cov export -summary-only "${object_args[@]}" -instr-profile="$profdata" \
+        "$PROJECT_DIR"/src/Core/*.h "$PROJECT_DIR"/src/Core/*.mm "$PROJECT_DIR"/src/Core/*.cpp \
+        > "$export_file"
+    python3 -I -B - "$PROJECT_DIR/src/Core" "$CORE_DEPS_FILE" "$export_file" <<'PY'
+import json
+import os
+import sys
+
+core_dir = os.path.realpath(sys.argv[1])
+with open(sys.argv[2]) as deps:
+    tokens = deps.read().replace('\\\n', ' ').split()
+compiled = {os.path.basename(p) for p in map(os.path.realpath, tokens)
+            if os.path.dirname(p) == core_dir}
+
+with open(sys.argv[3]) as export:
+    summaries = json.load(export)['data'][0]['files']
+line_counts = {os.path.basename(f['filename']): f['summary']['lines'] for f in summaries}
+
+files = sorted(f for f in os.listdir(core_dir) if f.endswith(('.h', '.mm', '.cpp')))
+modules = {}
+for name in files:
+    modules.setdefault(os.path.splitext(name)[0], []).append(name)
+
+def module_compiled(names):
+    # The implementation decides: including only the header tests nothing of it.
+    impl = [n for n in names if not n.endswith('.h')]
+    return any(n in compiled for n in (impl or names))
+
+print('==> src/Core files no test compiled, at 0%:')
+uncompiled_lines = 0
+uncompiled_files = 0
+for name in files:
+    if name in compiled:
+        continue
+    with open(os.path.join(core_dir, name), errors='replace') as source:
+        lines = sum(1 for _ in source)
+    uncompiled_lines += lines
+    uncompiled_files += 1
+    print(f'    0%  {name} ({lines} source lines)')
+
+covered = sum(c['covered'] for c in line_counts.values())
+count = sum(c['count'] for c in line_counts.values())
+tested = sum(1 for names in modules.values() if module_compiled(names))
+percent = 100.0 * covered / count if count else 0.0
+print(f'==> Modules: {tested} of {len(modules)} compiled by a test.')
+print(f'==> Lines: {covered} of {count} executable lines covered in compiled files ({percent:.1f}%); '
+      f'{uncompiled_lines} source lines in {uncompiled_files} files compiled by none.')
+PY
 fi
+
+if [ "${#FAILED[@]}" -gt 0 ]; then
+    echo "==> ${#FAILED[@]} of $SUITE_COUNT suites FAILED:"
+    for suite in "${FAILED[@]}"; do
+        echo "    $suite"
+    done
+    exit 1
+fi
+echo "==> All $SUITE_COUNT suites passed"

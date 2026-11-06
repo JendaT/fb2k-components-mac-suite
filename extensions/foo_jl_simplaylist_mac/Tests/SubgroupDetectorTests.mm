@@ -13,17 +13,18 @@
 #include <string>
 
 // Assert the emitted (index, header) pairs so far.
-static void checkEmitted(NSArray<NSNumber *> *starts, NSArray<NSString *> *headers,
-                         NSArray<NSNumber *> *wantStarts, NSArray<NSString *> *wantHeaders,
-                         const char *what) {
+static void checkEmittedImpl(NSArray<NSNumber *> *starts, NSArray<NSString *> *headers,
+                             NSArray<NSNumber *> *wantStarts, NSArray<NSString *> *wantHeaders,
+                             const char *what, const char *file, int line) {
     g_checks++;
     if (![starts isEqualToArray:wantStarts] || ![headers isEqualToArray:wantHeaders]) {
-        g_failures++;
-        printf("FAIL [%s] %s: got %s/%s, expected %s/%s\n", g_context.c_str(), what,
-               starts.description.UTF8String, headers.description.UTF8String,
-               wantStarts.description.UTF8String, wantHeaders.description.UTF8String);
+        FAIL_AT(file, line, "%s: got %s/%s, expected %s/%s", what,
+                starts.description.UTF8String, headers.description.UTF8String,
+                wantStarts.description.UTF8String, wantHeaders.description.UTF8String);
     }
 }
+// Variadic: array literals as arguments contain bare commas.
+#define checkEmitted(...) checkEmittedImpl(__VA_ARGS__, __FILE__, __LINE__)
 
 int main(void) {
     @autoreleasepool {

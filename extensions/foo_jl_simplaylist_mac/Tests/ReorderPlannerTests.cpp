@@ -53,16 +53,15 @@ static std::string describe(const std::vector<size_t> &v) {
     return s + "]";
 }
 
-static void checkCase(size_t itemCount, const std::vector<size_t> &sources,
-                      size_t dest, const char *name) {
+static void checkCaseImpl(size_t itemCount, const std::vector<size_t> &sources,
+                          size_t dest, const char *name, const char *file, int line) {
     g_checks++;
     std::vector<size_t> got = simplaylist::planReorder(itemCount, sources, dest);
     std::vector<size_t> want = simulateMove(itemCount, sources, dest);
     if (got != want) {
-        g_failures++;
-        printf("FAIL [%s] N=%zu sources=%s dest=%zu:\n  got  %s\n  want %s\n",
-               name, itemCount, describe(sources).c_str(), dest,
-               describe(got).c_str(), describe(want).c_str());
+        FAIL_AT(file, line, "%s: N=%zu sources=%s dest=%zu:\n  got  %s\n  want %s",
+                name, itemCount, describe(sources).c_str(), dest,
+                describe(got).c_str(), describe(want).c_str());
         return;
     }
     // Sanity: result is a permutation of 0..N-1
@@ -71,31 +70,32 @@ static void checkCase(size_t itemCount, const std::vector<size_t> &sources,
     std::sort(sorted.begin(), sorted.end());
     for (size_t i = 0; i < sorted.size(); i++) {
         if (sorted[i] != i) {
-            g_failures++;
-            printf("FAIL [%s] result is not a permutation: %s\n", name, describe(got).c_str());
+            FAIL_AT(file, line, "%s: result is not a permutation: %s", name, describe(got).c_str());
             return;
         }
     }
 }
+// Variadic: brace-initialised lists as arguments contain bare commas.
+#define checkCase(...) checkCaseImpl(__VA_ARGS__, __FILE__, __LINE__)
 
 // Direct unit check on adjustedReorderDestination with a hand-computed
 // expectation (not derived from the implementation).
-static void checkAdjustedDest(const std::vector<size_t> &sources, size_t dest,
-                              size_t want, const char *name) {
+static void checkAdjustedDestImpl(const std::vector<size_t> &sources, size_t dest,
+                                  size_t want, const char *name, const char *file, int line) {
     g_checks++;
     size_t got = simplaylist::adjustedReorderDestination(sources, dest);
     if (got != want) {
-        g_failures++;
-        printf("FAIL [%s] adjustedReorderDestination(%s, %zu): got %zu want %zu\n",
-               name, describe(sources).c_str(), dest, got, want);
+        FAIL_AT(file, line, "%s: adjustedReorderDestination(%s, %zu): got %zu want %zu",
+                name, describe(sources).c_str(), dest, got, want);
     }
 }
+#define checkAdjustedDest(...) checkAdjustedDestImpl(__VA_ARGS__, __FILE__, __LINE__)
 
 // Hostile/degenerate input: planReorder must sanitize (dedupe, drop
 // out-of-range) and produce the same plan as the clean equivalent, never
 // running past the end of the order array.
-static void checkHostileCase(size_t itemCount, const std::vector<size_t> &rawSources,
-                             size_t dest, const char *name) {
+static void checkHostileCaseImpl(size_t itemCount, const std::vector<size_t> &rawSources,
+                                 size_t dest, const char *name, const char *file, int line) {
     std::set<size_t> sanitized;
     for (size_t s : rawSources) {
         if (s < itemCount) sanitized.insert(s);
@@ -105,12 +105,12 @@ static void checkHostileCase(size_t itemCount, const std::vector<size_t> &rawSou
     std::vector<size_t> got = simplaylist::planReorder(itemCount, rawSources, dest);
     std::vector<size_t> want = simulateMove(itemCount, clean, dest);
     if (got != want) {
-        g_failures++;
-        printf("FAIL [%s] N=%zu raw=%s dest=%zu:\n  got  %s\n  want %s\n",
-               name, itemCount, describe(rawSources).c_str(), dest,
-               describe(got).c_str(), describe(want).c_str());
+        FAIL_AT(file, line, "%s: N=%zu raw=%s dest=%zu:\n  got  %s\n  want %s",
+                name, itemCount, describe(rawSources).c_str(), dest,
+                describe(got).c_str(), describe(want).c_str());
     }
 }
+#define checkHostileCase(...) checkHostileCaseImpl(__VA_ARGS__, __FILE__, __LINE__)
 
 // Deterministic PRNG so failures are reproducible.
 static uint64_t g_rng = 0xC0FFEE;
@@ -136,13 +136,13 @@ static std::vector<size_t> simulateReverse(size_t itemCount, std::vector<size_t>
     return list;
 }
 
-static void checkReverse(size_t n, const std::vector<size_t> &positions, const char *what) {
+static void checkReverseImpl(size_t n, const std::vector<size_t> &positions, const char *what,
+                             const char *file, int line) {
     std::vector<size_t> got = simplaylist::planReverse(n, positions);
     std::vector<size_t> want = simulateReverse(n, positions);
     g_checks++;
     if (got != want) {
-        g_failures++;
-        printf("FAIL [reverse] %s (n=%zu, %zu positions)\n", what, n, positions.size());
+        FAIL_AT(file, line, "%s (n=%zu, %zu positions)", what, n, positions.size());
     }
     // Always a valid permutation of 0..n-1, whatever the input.
     std::vector<size_t> sorted = got;
@@ -151,6 +151,7 @@ static void checkReverse(size_t n, const std::vector<size_t> &positions, const c
     for (size_t i = 0; perm && i < n; i++) perm = (sorted[i] == i);
     CHECK(perm, "reverse yields a permutation");
 }
+#define checkReverse(...) checkReverseImpl(__VA_ARGS__, __FILE__, __LINE__)
 
 // --- allStillInPlace, and the drop logic it guards ---
 //

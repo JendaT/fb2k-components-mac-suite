@@ -43,16 +43,17 @@ static std::string describe(const std::vector<int> &v) {
     return s + "]";
 }
 
-static void checkOrder(const std::vector<ImportSortKey> &keys,
-                       const std::vector<int> &want, const char *what) {
+static void checkOrderImpl(const std::vector<ImportSortKey> &keys,
+                           const std::vector<int> &want, const char *what,
+                           const char *file, int line) {
     g_checks++;
     std::vector<int> got = orderedTracks(keys);
     if (got != want) {
-        g_failures++;
-        printf("FAIL %s: got %s, expected %s\n", what, describe(got).c_str(),
-               describe(want).c_str());
+        FAIL_AT(file, line, "%s: got %s, expected %s", what, describe(got).c_str(),
+                describe(want).c_str());
     }
 }
+#define checkOrder(...) checkOrderImpl(__VA_ARGS__, __FILE__, __LINE__)
 
 int main() {
     // A normal album keeps working: one album artist, ordered by track.

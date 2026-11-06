@@ -21,16 +21,17 @@
 #include <vector>
 
 // Selection must equal exactly this set of playlist indices.
-static void checkSelection(PlaylistSelectionModel *sel, NSIndexSet *expected, const char *what) {
+static void checkSelectionImpl(PlaylistSelectionModel *sel, NSIndexSet *expected, const char *what,
+                               const char *file, int line) {
     g_checks++;
     if (![sel.selectedIndices isEqualToIndexSet:expected]) {
-        g_failures++;
-        printf("FAIL [%s] %s: selection mismatch (got %s, expected %s)\n",
-               g_context.c_str(), what,
-               sel.selectedIndices.description.UTF8String,
-               expected.description.UTF8String);
+        FAIL_AT(file, line, "%s: selection mismatch (got %s, expected %s)", what,
+                sel.selectedIndices.description.UTF8String,
+                expected.description.UTF8String);
     }
 }
+// Variadic: array and set literals as arguments contain bare commas.
+#define checkSelection(...) checkSelectionImpl(__VA_ARGS__, __FILE__, __LINE__)
 
 static NSIndexSet *rangeSet(NSInteger start, NSInteger end) {  // inclusive
     return [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(start, end - start + 1)];
@@ -168,11 +169,7 @@ int main(void) {
         [sel selectPlaylistIndex:1 extendFromAnchor:NO];
         [sel deselectAll];
         [sel selectAll];
-        g_checks++;
-        if (set != sel.selectedIndices) {
-            g_failures++;
-            printf("FAIL [set-identity] selectedIndices instance was replaced\n");
-        }
+        CHECK(set == sel.selectedIndices, "selectedIndices instance was replaced");
     }
 
     // --- Group clicks (G1 = tracks 4..9) ---
