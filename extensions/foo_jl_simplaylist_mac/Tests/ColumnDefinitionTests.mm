@@ -71,34 +71,51 @@ int main(void) {
         CHECK([c.name isEqualToString:@""], "name defaults to empty");
         CHECK([c.pattern isEqualToString:@""], "pattern defaults to empty");
         CHECK_FLOAT_EQ(c.width, 100, "width default");
-        CHECK_FLOAT_EQ(c.minWidth, 30, "minWidth default");
         CHECK_EQ(c.alignment, ColumnAlignmentLeft, "alignment default");
         CHECK(!c.autoResize, "autoResize default off");
-        CHECK(!c.clickable, "clickable default off");
+        CHECK(c.identifier == nil, "no id by default");
+        CHECK_EQ(c.kind, ColumnKindTitleFormat, "title format by default");
+        CHECK(!c.hidden, "shown by default");
     }
 
     {
         g_context = "model-copy";
         ColumnDefinition *c = col(@"Title", @"%title%", 250);
         c.autoResize = YES;
-        c.clickable = YES;
-        c.minWidth = 44;
         c.alignment = ColumnAlignmentRight;
+        c.identifier = @"custom.a";
+        c.hidden = YES;
 
         ColumnDefinition *copy = [c copy];
         CHECK(copy != c, "copy is a distinct object");
         CHECK([copy.name isEqualToString:@"Title"], "copy carries name");
         CHECK([copy.pattern isEqualToString:@"%title%"], "copy carries pattern");
         CHECK_FLOAT_EQ(copy.width, 250, "copy carries width");
-        CHECK_FLOAT_EQ(copy.minWidth, 44, "copy carries minWidth");
         CHECK_EQ(copy.alignment, ColumnAlignmentRight, "copy carries alignment");
         CHECK(copy.autoResize, "copy carries autoResize");
-        CHECK(copy.clickable, "copy carries clickable");
+        CHECK([copy.identifier isEqualToString:@"custom.a"], "copy carries id");
+        CHECK(copy.hidden, "copy carries hidden");
 
         // Mutating the copy must not reach back into the original — the rename
         // transform relies on this to avoid editing a layout a panel is using.
         copy.name = @"Other";
         CHECK([c.name isEqualToString:@"Title"], "original unaffected by copy mutation");
+    }
+
+    {
+        g_context = "kind";
+        // Derived from the pattern alone, so a custom column using the sentinel keeps
+        // working, and read per cell per frame, so it's no string compare.
+        ColumnDefinition *c = col(@"Mine", @"__queue_position__", 40);
+        CHECK_EQ(c.kind, ColumnKindQueuePosition, "the sentinel");
+        CHECK_EQ(((ColumnDefinition *)[c copy]).kind, ColumnKindQueuePosition, "a copy keeps it");
+        c.pattern = @"%title%";
+        CHECK_EQ(c.kind, ColumnKindTitleFormat, "follows the pattern");
+        c.pattern = @"__queue_position__";
+        CHECK_EQ(c.kind, ColumnKindQueuePosition, "both ways");
+        c.pattern = nilString();
+        CHECK_EQ(c.kind, ColumnKindTitleFormat, "nil pattern");
+        CHECK_EQ(col(@"Queue #", @"__queue_position__ ", 40).kind, ColumnKindTitleFormat, "the exact string only");
     }
 
     {
@@ -165,14 +182,64 @@ int main(void) {
         NSString *json = @"{\"columns\":[{"
                           "\"name\":\"C\",\"pattern\":\"%p%\","
                           "\"width\":\"wide\",\"alignment\":7,"
-                          "\"auto_resize\":\"yes\",\"clickable\":[]"
+                          "\"auto_resize\":\"yes\""
                           "}]}";
         NSArray<ColumnDefinition *> *cols = [ColumnDefinition columnsFromJSON:json];
         CHECK_EQ(cols.count, 1, "entry survives bad optional fields");
         CHECK_FLOAT_EQ(cols[0].width, 100, "non-number width -> default");
         CHECK_EQ(cols[0].alignment, ColumnAlignmentLeft, "non-string alignment -> left");
         CHECK(!cols[0].autoResize, "non-number auto_resize -> NO");
-        CHECK(!cols[0].clickable, "non-number clickable -> NO");
+    }
+
+    {
+        g_context = "parse-status";
+        // Corrupt is not empty: the difference decides whether anything may be written.
+        struct Case {
+            NSString *json;
+            NSInteger count;  // -1: nil
+            NSUInteger skipped;
+            const char *what;
+        };
+        const Case cases[] = {
+            {nilString(), -1, 0, "nil"},
+            {@"", -1, 0, "empty string"},
+            {@"not json at all", -1, 0, "non-JSON"},
+            {@"{", -1, 0, "truncated"},
+            {@"[1,2,3]", -1, 0, "top-level array"},
+            {@"\"a string\"", -1, 0, "top-level string"},
+            {@"{}", -1, 0, "no columns key"},
+            {@"{\"columns\":\"nope\"}", -1, 0, "columns not an array"},
+            {@"{\"columns\":{}}", -1, 0, "columns is a dict"},
+            {@"{\"columns\":[]}", 0, 0, "a real empty list"},
+            {@"{\"columns\":[1,\"two\",{\"name\":\"NoPattern\"}]}", -1, 3, "nothing usable"},
+            {@"{\"columns\":[{\"name\":\"A\",\"pattern\":\"%a%\"}]}", 1, 0, "one good entry"},
+            {@"{\"columns\":[{\"name\":\"A\",\"pattern\":\"%a%\"},7,{\"name\":3,\"pattern\":\"\"}]}", 1, 2, "good and bad"},
+        };
+        for (const Case &c : cases) {
+            NSUInteger skipped = 99;
+            NSArray<ColumnDefinition *> *parsed = [ColumnDefinition parseColumnsJSON:c.json skippedEntries:&skipped];
+            CHECK_EQ(parsed ? (NSInteger)parsed.count : -1, c.count, c.what);
+            CHECK_EQ(skipped, c.skipped, c.what);
+            NSArray<ColumnDefinition *> *plain = [ColumnDefinition parseColumnsJSON:c.json];
+            CHECK_EQ(plain ? (NSInteger)plain.count : -1, c.count, c.what);
+            // The wrapper turns every failure into the empty list it always returned.
+            CHECK_EQ([ColumnDefinition columnsFromJSON:c.json].count, parsed.count, c.what);
+        }
+    }
+
+    {
+        g_context = "parse-ids";
+        NSString *json = @"{\"columns\":["
+                          "{\"id\":\"builtin.title\",\"name\":\"A\",\"pattern\":\"\"},"
+                          "{\"id\":7,\"name\":\"B\",\"pattern\":\"\"},"
+                          "{\"id\":\"\",\"name\":\"C\",\"pattern\":\"\"},"
+                          "{\"id\":null,\"name\":\"D\",\"pattern\":\"\"},"
+                          "{\"name\":\"E\",\"pattern\":\"\"}"
+                          "]}";
+        NSArray<ColumnDefinition *> *cols = [ColumnDefinition columnsFromJSON:json];
+        CHECK_EQ(cols.count, 5, "an id can't cost an entry");
+        CHECK([cols[0].identifier isEqualToString:@"builtin.title"], "read");
+        for (NSUInteger i = 1; i < 5; i++) CHECK(cols[i].identifier == nil, "wrong type, empty, null or none: no id");
     }
 
     {
@@ -231,7 +298,7 @@ int main(void) {
         b.alignment = ColumnAlignmentRight;
         ColumnDefinition *c = col(@"Rating", @"%rating%", 70);
         c.alignment = ColumnAlignmentCenter;
-        c.clickable = YES;
+        c.identifier = @"sdk.AAAA";
 
         NSArray<ColumnDefinition *> *out = roundTrip(@[a, b, c]);
         CHECK_EQ(out.count, 3, "all columns survive the round trip");
@@ -241,8 +308,24 @@ int main(void) {
         CHECK(out[0].autoResize, "autoResize preserved");
         CHECK_EQ(out[1].alignment, ColumnAlignmentRight, "right alignment preserved");
         CHECK_EQ(out[2].alignment, ColumnAlignmentCenter, "center alignment preserved");
-        CHECK(out[2].clickable, "clickable preserved");
-        CHECK(!out[1].clickable, "clickable stays off when not set");
+        CHECK([out[2].identifier isEqualToString:@"sdk.AAAA"], "id preserved");
+        CHECK(out[0].identifier == nil, "no id stays no id");
+    }
+
+    {
+        g_context = "toJSON-fields";
+        // One more field per entry, and nothing else: what 1.6.x reads stays.
+        ColumnDefinition *c = col(@"Mine", @"%mine%", 80);
+        c.identifier = @"custom.a";
+        c.hidden = YES;
+        NSData *data = [[ColumnDefinition columnsToJSON:@[c, col(@"Other", @"%o%", 90)]] dataUsingEncoding:NSUTF8StringEncoding];
+        NSDictionary *root = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        NSSet *first = [NSSet setWithArray:[root[@"columns"][0] allKeys]];
+        CHECK([first isEqualToSet:([NSSet setWithArray:@[@"id", @"name", @"pattern", @"width", @"alignment"]])],
+              "id added; hidden and kind are runtime only");
+        NSSet *second = [NSSet setWithArray:[root[@"columns"][1] allKeys]];
+        CHECK([second isEqualToSet:([NSSet setWithArray:@[@"name", @"pattern", @"width", @"alignment"]])],
+              "no id: no key");
     }
 
     {
@@ -562,6 +645,41 @@ int main(void) {
         for (ColumnDefinition *t in templates) {
             CHECK(t.name.length > 0, "template has a name");
             CHECK(t.width > 0, "template has a positive width");
+        }
+
+        // These ids are in people's config from the first launch on. A failure here
+        // means a change that breaks them: add a new key, don't edit one.
+        NSDictionary<NSString *, NSString *> *ids = @{
+            @"#": @"builtin.tracknumber",
+            @"Item index": @"builtin.list_index",
+            @"Artist": @"builtin.artist",
+            @"Album": @"builtin.album",
+            @"Artist/album": @"builtin.artist_album",
+            @"Title": @"builtin.title",
+            @"Title / track artist": @"builtin.title_track_artist",
+            @"Date": @"builtin.date",
+            @"Duration": @"builtin.duration",
+            @"Codec": @"builtin.codec",
+            @"Bitrate": @"builtin.bitrate",
+            @"Sample Rate": @"builtin.samplerate",
+            @"BPM": @"builtin.bpm",
+            @"Key": @"builtin.key",
+            @"Queue #": @"builtin.queue_position",
+            @"Playing": @"builtin.playing",
+            @"File name": @"builtin.filename",
+            @"File extension": @"builtin.filename_ext",
+            @"File path": @"builtin.path",
+            @"File size": @"builtin.filesize",
+        };
+        CHECK_EQ(ids.count, templates.count, "every template is pinned");
+        for (ColumnDefinition *t in templates) {
+            CHECK([t.identifier isEqualToString:ids[t.name]], t.name.UTF8String);
+        }
+        CHECK_EQ([NSSet setWithArray:ids.allValues].count, ids.count, "ids are unique");
+
+        for (ColumnDefinition *t in templates) {
+            CHECK_EQ(t.kind, [t.name isEqualToString:@"Queue #"] ? ColumnKindQueuePosition : ColumnKindTitleFormat,
+                     t.name.UTF8String);
         }
 
         // Templates must round-trip: they are what a freshly added column

@@ -1135,7 +1135,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
         // Queue column with accent style: use system accent color for non-empty values
         BOOL isQueueAccent = (_queueDisplayStyle == 1 &&
-                              [col.pattern isEqualToString:@"__queue_position__"] &&
+                              col.kind == ColumnKindQueuePosition &&
                               value.length > 0);
         NSColor *cellColor = isQueueAccent ? [NSColor controlAccentColor] : textColor;
 

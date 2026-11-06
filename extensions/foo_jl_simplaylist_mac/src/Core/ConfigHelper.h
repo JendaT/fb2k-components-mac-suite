@@ -7,6 +7,7 @@
 
 #pragma once
 #include "../fb2k_sdk.h"
+#include "ConfigRead.h"
 #include <exception>
 #include <string>
 
@@ -41,6 +42,9 @@ static const char* const kGroupPresets = "group_presets";
 // Column configuration keys
 static const char* const kColumns = "columns";
 static const char* const kCustomColumns = "custom_columns";  // User-defined column templates
+// kColumns as it was before stable ids, written once and never read by the code. The way
+// back if a migration goes wrong in a way it can't see (ColumnMigration.h).
+static const char* const kColumnsPreIds = "columns.pre_ids";
 
 // Appearance keys
 static const char* const kSubgroupHeight = "subgroup_height";
@@ -244,6 +248,57 @@ inline void setConfigString(const char* key, const char* value) {
     }
 }
 
+// What getConfigString can't say: whether the key is really empty, or the store failed to
+// answer. Fills out on Value only. As there, a stored empty string is Missing.
+inline ConfigRead readConfigString(const char* key, std::string& out) {
+    out.clear();
+#if SIMPLAYLIST_PROBE
+    if (spl_probe::configOverlayReadString(key, &out)) {
+        return out.empty() ? ConfigRead::Missing : ConfigRead::Value;
+    }
+#endif
+    try {
+        auto store = fb2k::configStore::get();
+        if (!store.is_valid()) return ConfigRead::Unreadable;
+
+        // Pass nullptr as default to detect if key exists
+        fb2k::stringRef result = store->getConfigString(getFullKey(key).c_str(), nullptr);
+        if (!result.is_valid() || result.get_ptr() == nullptr) return ConfigRead::Missing;
+
+        const char* cstr = result->c_str();
+        if (cstr == nullptr || cstr[0] == '\0') return ConfigRead::Missing;
+        out = cstr;
+        return ConfigRead::Value;
+    } catch (const std::exception& e) {
+        FB2K_console_formatter() << "[SimPlaylist] Config read error for key: " << key << ": " << e.what();
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Config read error for key: " << key;
+    }
+    out.clear();
+    return ConfigRead::Unreadable;
+}
+
+// setConfigString, saying whether the store took it. True means the store's cache did: read
+// it back, and even then a later flush can still fail unseen (SDK/configStore.h). Refuses
+// an empty value, since storing one is the delete idiom.
+inline bool setConfigStringChecked(const char* key, const char* value) {
+    if (value == nullptr || value[0] == '\0') return false;
+#if SIMPLAYLIST_PROBE
+    if (spl_probe::configOverlayWriteString(key, value)) return true;
+#endif
+    try {
+        auto store = fb2k::configStore::get();
+        if (!store.is_valid()) return false;
+        store->setConfigString(getFullKey(key).c_str(), value);
+        return true;
+    } catch (const std::exception& e) {
+        FB2K_console_formatter() << "[SimPlaylist] Config write error for key: " << key << ": " << e.what();
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Config write error for key: " << key;
+    }
+    return false;
+}
+
 // Default group presets JSON
 inline const char* getDefaultGroupPresetsJSON() {
     return R"JSON({
@@ -293,19 +348,12 @@ inline const char* getDefaultGroupPresetsJSON() {
 inline const char* getDefaultColumnsJSON() {
     return R"JSON({
   "columns": [
-    {"name": "Playing", "pattern": "", "width": 24, "alignment": "center"},
-    {"name": "#", "pattern": "%tracknumber%", "width": 32, "alignment": "right"},
-    {"name": "Title", "pattern": "%title%", "width": 250, "alignment": "left", "auto_resize": true},
-    {"name": "Artist", "pattern": "%artist%", "width": 150, "alignment": "left", "auto_resize": true},
-    {"name": "Duration", "pattern": "%length%", "width": 50, "alignment": "right"}
+    {"id": "builtin.playing", "name": "Playing", "pattern": "", "width": 24, "alignment": "center"},
+    {"id": "builtin.tracknumber", "name": "#", "pattern": "%tracknumber%", "width": 32, "alignment": "right"},
+    {"id": "builtin.title", "name": "Title", "pattern": "%title%", "width": 250, "alignment": "left", "auto_resize": true},
+    {"id": "builtin.artist", "name": "Artist", "pattern": "%artist%", "width": 150, "alignment": "left", "auto_resize": true},
+    {"id": "builtin.duration", "name": "Duration", "pattern": "%length%", "width": 50, "alignment": "right"}
   ]
-})JSON";
-}
-
-// Default custom columns JSON (empty array)
-inline const char* getDefaultCustomColumnsJSON() {
-    return R"JSON({
-  "columns": []
 })JSON";
 }
 

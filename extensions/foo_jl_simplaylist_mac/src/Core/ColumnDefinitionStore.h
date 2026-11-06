@@ -12,12 +12,19 @@
 //  The separation has to be at file scope — see the note in GroupPresetStore.h
 //  for why a link-time stub or a fake SDK header on -I cannot substitute.
 //
-//  Two config keys are involved and they are not the same thing:
+//  Three config keys are involved and they are not the same thing:
 //    kCustomColumns — the user's *catalogue* of custom column definitions.
 //    kColumns       — the *visible layout*: which columns a panel shows, in
 //                     what order, at what width.
+//    kColumnsPreIds — the layout as it was before it got ids. Written once.
 //  A name appearing in the layout but in no catalogue (and matching no built-in
 //  template or SDK provider) is an orphan, and the loader below drops it.
+//
+//  The first read of any of this in a launch also moves what's stored to stable ids
+//  (ColumnMigration.h), before anything can act on the answer. So that happens before a
+//  panel reads its columns, with every provider loaded (docs/DEVLOG.md, startup order).
+//  It runs once per launch: if it stops it says why in the console, changes nothing further,
+//  and the next launch carries on.
 //
 
 #pragma once
@@ -59,8 +66,17 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSArray<ColumnDefinition *> *)columnsFromSDKProvidersComplete:(nullable BOOL *)outComplete;
 + (NSArray<ColumnDefinition *> *)columnsFromSDKProviders;
 
-// User-defined custom columns (the catalogue, stored under kCustomColumns).
+// User-defined custom columns (the catalogue, stored under kCustomColumns), as far as
+// they can be read, for showing them. Empty on a failed read: nothing that writes or
+// removes something may decide on this.
 + (NSArray<ColumnDefinition *> *)customColumns;
+
+// The same for a decision. Nil if the catalogue can't be relied on: unreadable, malformed,
+// or with an entry the parser had to skip. @[] means it really is empty.
++ (nullable NSArray<ColumnDefinition *> *)trustedCustomColumns;
+
+// Refuses to write over a catalogue +trustedCustomColumns says nil to, which the caller
+// has never seen all of.
 + (void)saveCustomColumns:(NSArray<ColumnDefinition *> *)columns;
 + (void)addCustomColumn:(ColumnDefinition *)column;
 + (void)removeCustomColumnAtIndex:(NSUInteger)index;
@@ -69,9 +85,9 @@ NS_ASSUME_NONNULL_BEGIN
 // or custom definition. Gathers the known-name set from config and the SDK,
 // then defers to +[ColumnDefinition columns:filteredToKnownNames:].
 //
-// Returns the input unchanged when the SDK provider enumeration is incomplete:
-// filtering against a partial known-name set would classify live columns as
-// orphans, and an orphan is deleted for good.
+// Returns the input unchanged when the SDK provider enumeration is incomplete or the
+// catalogue can't be relied on: filtering against a partial known-name set would
+// classify live columns as orphans, and an orphan is deleted for good.
 + (NSArray<ColumnDefinition *> *)removeOrphanedColumns:(NSArray<ColumnDefinition *> *)columns;
 
 // Update the visible layout when a custom column is renamed in the catalogue,

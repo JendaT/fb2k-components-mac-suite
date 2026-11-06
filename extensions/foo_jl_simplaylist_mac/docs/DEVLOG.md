@@ -436,3 +436,40 @@ Decoration's hops to main check the flag, as the art hop does, and `prepareTrack
   the host that way. Its copies of a handle are safe only because the leaked reference stays.
 
 Not run in the host. The tests cover the gate and `GateHeld`, not the places that use them.
+
+## 2026-11-06: Stable column ids
+
+The stored format gets one more field per entry, `id`, and nothing else changes:
+`name` and `pattern` stay, so 1.6.x reads it the same. Array order is still the order,
+and `hidden` and `kind` are worked out at load. `clickable` and `minWidth` are gone from
+the model; nothing read them, in 1.6.2 either.
+
+Ids: `builtin.<key>` from an explicit key per template, `sdk.<GUID>` from
+`playlistColumnProvider::columnID`, `custom.<uuid>` stored in the catalogue, and
+`legacy.<name>` for an entry nothing else claims. The table is in `src/Core/ColumnMigration.h`.
+
+The migration runs on the Store's first read in a launch, which the startup order above
+puts before any panel reads columns.
+
+- **Reads first.** Catalogue, layout and backup are all read before any write. Anything
+  unreadable, malformed, or with an entry the parser would have to skip, or an incomplete
+  provider enumeration, stops it with nothing written.
+- **Writes in order:** catalogue, then `columns.pre_ids` (the old layout, byte for byte,
+  once only), then the layout. Each is read back before the next starts. A failure stops
+  there, the rest of the launch goes on with what's stored, and the next launch carries on.
+- **Limit:** a read-back confirms the store's delay-write cache (`SDK/configStore.h`), so a
+  later flush failure stays unseen. `columns.pre_ids` is the way back from that.
+- **Never a guess:** a failed read isn't an empty catalogue, and a catalogue with an entry
+  lacking an id can't be linked to, so resolving against either never persists. An empty
+  layout is never written, because 1.6.x and the loader both take one for nothing stored.
+
+Rollback was checked by building the real `ColumnDefinition.mm` from 1.6.2 (fca88b0)
+against a migrated copy of a real layout: it reads the same 11 columns with the same
+fields as before. A frozen copy of that parser and writer is in
+`Tests/ColumnMigrationTests.mm`. Not run in the host: the check by launching 1.6.2 on a
+migrated run copy comes after the loader moves to ids.
+
+A 1.6.x save drops the ids from what it writes. The next launch here gives them back: the
+same ones for built-ins, and for custom columns if either document still holds them. When
+1.6.x has rewritten both, a custom column gets a new id, and nothing else stored refers to
+the old one.

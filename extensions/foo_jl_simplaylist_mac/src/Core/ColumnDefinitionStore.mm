@@ -4,6 +4,7 @@
 //
 
 #import "ColumnDefinitionStore.h"
+#import "ColumnMigration.h"
 #import "ConfigHelper.h"
 #import "../fb2k_sdk.h"
 #include "../Integration/SDKGuard.h"
@@ -27,6 +28,67 @@ static void persistColumnsJSON(const char *key, NSString *json, const char *what
     simplaylist_config::setConfigString(key, json.UTF8String);
 }
 
+static const char *keyForMigrationSlot(ColumnMigrationSlot slot) {
+    switch (slot) {
+        case ColumnMigrationSlotCatalogue: return simplaylist_config::kCustomColumns;
+        case ColumnMigrationSlotBackup: return simplaylist_config::kColumnsPreIds;
+        case ColumnMigrationSlotVisible: return simplaylist_config::kColumns;
+    }
+}
+
+// Once per launch, before the first read of a column document acts on what it finds.
+// However it ends, the rest of the launch goes on with whatever is stored then.
+static void ensureColumnIdsMigrated() {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        simplaylist::runGuarded("Column id migration", ^{
+            ColumnMigrationIO io;
+            io.read = [](ColumnMigrationSlot slot, std::string &out) {
+                return simplaylist_config::readConfigString(keyForMigrationSlot(slot), out);
+            };
+            io.write = [](ColumnMigrationSlot slot, const std::string &value) {
+                return simplaylist_config::setConfigStringChecked(keyForMigrationSlot(slot), value.c_str());
+            };
+            io.newUUID = [] { return [NSUUID UUID].UUIDString; };
+
+            BOOL sdkComplete = YES;
+            NSArray<ColumnDefinition *> *sdk = [ColumnDefinition columnsFromSDKProvidersComplete:&sdkComplete];
+            const ColumnMigrationOutcome outcome =
+                [ColumnMigration runWithIO:io
+                                  builtins:[ColumnDefinition availableColumnTemplates]
+                                       sdk:(sdkComplete ? sdk : nil)];
+            if (outcome != ColumnMigrationNothingToDo) {
+                FB2K_console_formatter() << "[SimPlaylist] Column ids: " << [ColumnMigration describeOutcome:outcome];
+            }
+        });
+    });
+}
+
+// The catalogue as far as it can be read. *outTrusted says whether that's all of it.
+static NSArray<ColumnDefinition *> *readCatalogue(BOOL *outTrusted) {
+    std::string json;
+    switch (simplaylist_config::readConfigString(simplaylist_config::kCustomColumns, json)) {
+        case simplaylist_config::ConfigRead::Missing:
+            *outTrusted = YES;
+            return @[];
+        case simplaylist_config::ConfigRead::Unreadable:
+            *outTrusted = NO;
+            return @[];
+        case simplaylist_config::ConfigRead::Value:
+            break;
+    }
+    NSUInteger skipped = 0;
+    NSArray<ColumnDefinition *> *parsed =
+        [ColumnDefinition parseColumnsJSON:[NSString stringWithUTF8String:json.c_str()] skippedEntries:&skipped];
+    *outTrusted = (parsed != nil && skipped == 0);
+    return parsed ?: @[];
+}
+
+static ColumnDefinition *withIdentifier(NSString *identifier, ColumnDefinition *column) {
+    column.identifier = identifier;
+    return column;
+}
+
 @implementation ColumnDefinition (Store)
 
 #pragma mark - Visible layout
@@ -40,6 +102,8 @@ static void persistColumnsJSON(const char *key, NSString *json, const char *what
 
 + (NSArray<ColumnDefinition *> *)loadVisibleColumnsNeedingPersist:(nullable BOOL *)outNeedsPersist {
     if (outNeedsPersist) *outNeedsPersist = NO;
+
+    ensureColumnIdsMigrated();
 
     // First try to load from saved config
     std::string savedJSON = simplaylist_config::getConfigString(
@@ -95,32 +159,37 @@ static void persistColumnsJSON(const char *key, NSString *json, const char *what
 
     // Final fallback to hardcoded defaults
     return @[
-        [ColumnDefinition columnWithName:@"Playing"
-                                 pattern:@""
-                                   width:24
-                               alignment:ColumnAlignmentCenter],
+        withIdentifier(@"builtin.playing",
+                       [ColumnDefinition columnWithName:@"Playing"
+                                                pattern:@""
+                                                  width:24
+                                              alignment:ColumnAlignmentCenter]),
 
-        [ColumnDefinition columnWithName:@"#"
-                                 pattern:@"%tracknumber%"
-                                   width:32
-                               alignment:ColumnAlignmentRight],
+        withIdentifier(@"builtin.tracknumber",
+                       [ColumnDefinition columnWithName:@"#"
+                                                pattern:@"%tracknumber%"
+                                                  width:32
+                                              alignment:ColumnAlignmentRight]),
 
-        [ColumnDefinition columnWithName:@"Title"
-                                 pattern:@"%title%"
-                                   width:250
-                               alignment:ColumnAlignmentLeft
-                              autoResize:YES],
+        withIdentifier(@"builtin.title",
+                       [ColumnDefinition columnWithName:@"Title"
+                                                pattern:@"%title%"
+                                                  width:250
+                                              alignment:ColumnAlignmentLeft
+                                             autoResize:YES]),
 
-        [ColumnDefinition columnWithName:@"Artist"
-                                 pattern:@"%artist%"
-                                   width:150
-                               alignment:ColumnAlignmentLeft
-                              autoResize:YES],
+        withIdentifier(@"builtin.artist",
+                       [ColumnDefinition columnWithName:@"Artist"
+                                                pattern:@"%artist%"
+                                                  width:150
+                                              alignment:ColumnAlignmentLeft
+                                             autoResize:YES]),
 
-        [ColumnDefinition columnWithName:@"Duration"
-                                 pattern:@"%length%"
-                                   width:50
-                               alignment:ColumnAlignmentRight]
+        withIdentifier(@"builtin.duration",
+                       [ColumnDefinition columnWithName:@"Duration"
+                                                pattern:@"%length%"
+                                                  width:50
+                                              alignment:ColumnAlignmentRight])
     ];
 }
 
@@ -170,6 +239,12 @@ static void persistColumnsJSON(const char *key, NSString *json, const char *what
                                                                   pattern:pattern
                                                                     width:100
                                                                 alignment:alignment];
+                // A provider may answer with a null GUID, which would name every such
+                // column the same. It stays id-less, and goes by name.
+                const GUID columnID = provider->columnID(i);
+                if (columnID != pfc::guid_null) {
+                    col.identifier = [ColumnIdPrefixSDK stringByAppendingString:@(pfc::print_guid(columnID).c_str())];
+                }
                 [columns addObject:col];
             }
         }
@@ -182,20 +257,23 @@ static void persistColumnsJSON(const char *key, NSString *json, const char *what
 #pragma mark - Custom Columns
 
 + (NSArray<ColumnDefinition *> *)customColumns {
-    std::string jsonStr = simplaylist_config::getConfigString(
-        simplaylist_config::kCustomColumns,
-        simplaylist_config::getDefaultCustomColumnsJSON()
-    );
+    ensureColumnIdsMigrated();
+    BOOL trusted = NO;
+    return readCatalogue(&trusted);
+}
 
-    if (jsonStr.empty()) {
-        return @[];
-    }
-
-    NSString *json = [NSString stringWithUTF8String:jsonStr.c_str()];
-    return [self columnsFromJSON:json];
++ (nullable NSArray<ColumnDefinition *> *)trustedCustomColumns {
+    ensureColumnIdsMigrated();
+    BOOL trusted = NO;
+    NSArray<ColumnDefinition *> *catalogue = readCatalogue(&trusted);
+    return trusted ? catalogue : nil;
 }
 
 + (void)saveCustomColumns:(NSArray<ColumnDefinition *> *)columns {
+    if (![self trustedCustomColumns]) {
+        FB2K_console_formatter() << "[SimPlaylist] Not saving custom columns: the stored catalogue can't be read in full";
+        return;
+    }
     persistColumnsJSON(simplaylist_config::kCustomColumns,
                        [self columnsToJSON:columns],
                        "custom columns");
@@ -219,7 +297,8 @@ static void persistColumnsJSON(const char *key, NSString *json, const char *what
 // built-in template or SDK column stays as it is in the layout: the name alone
 // can't say which of the two it was added from. Empty when the SDK enumeration
 // is incomplete, because a provider's column past the throw would look custom,
-// and the resolved pattern would be saved over it.
+// and the resolved pattern would be saved over it. Empty too when the catalogue
+// can't be relied on.
 + (NSArray<ColumnDefinition *> *)catalogueNotNamedLikeBuiltIns {
     BOOL sdkComplete = YES;
     NSArray<ColumnDefinition *> *sdkColumns = [self columnsFromSDKProvidersComplete:&sdkComplete];
@@ -234,7 +313,7 @@ static void persistColumnsJSON(const char *key, NSString *json, const char *what
     }
 
     NSMutableArray<ColumnDefinition *> *catalogue = [NSMutableArray array];
-    for (ColumnDefinition *col in [self customColumns]) {
+    for (ColumnDefinition *col in [self trustedCustomColumns]) {
         if (![builtInNames containsObject:col.name]) {
             [catalogue addObject:col];
         }
@@ -259,6 +338,14 @@ static void persistColumnsJSON(const char *key, NSString *json, const char *what
         return columns;
     }
 
+    // Likewise: a failed read isn't an empty catalogue, and it would look like one here.
+    NSArray<ColumnDefinition *> *catalogue = [self trustedCustomColumns];
+    if (!catalogue) {
+        FB2K_console_formatter()
+            << "[SimPlaylist] Skipping orphaned-column cleanup: the custom column catalogue can't be read in full";
+        return columns;
+    }
+
     NSMutableSet<NSString *> *knownNames = [NSMutableSet set];
     for (ColumnDefinition *col in [self availableColumnTemplates]) {
         [knownNames addObject:col.name];
@@ -266,7 +353,7 @@ static void persistColumnsJSON(const char *key, NSString *json, const char *what
     for (ColumnDefinition *col in sdkColumns) {
         [knownNames addObject:col.name];
     }
-    for (ColumnDefinition *col in [self customColumns]) {
+    for (ColumnDefinition *col in catalogue) {
         [knownNames addObject:col.name];
     }
 
@@ -274,6 +361,8 @@ static void persistColumnsJSON(const char *key, NSString *json, const char *what
 }
 
 + (void)syncCustomColumnRenameFrom:(NSString *)oldName to:(NSString *)newName {
+    ensureColumnIdsMigrated();
+
     // Load current visible columns
     std::string savedJSON = simplaylist_config::getConfigString(
         simplaylist_config::kColumns, "");

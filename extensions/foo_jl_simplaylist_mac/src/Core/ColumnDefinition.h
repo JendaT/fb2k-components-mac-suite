@@ -17,7 +17,26 @@ typedef NS_ENUM(NSInteger, ColumnAlignment) {
     ColumnAlignmentRight
 };
 
+typedef NS_ENUM(NSInteger, ColumnKind) {
+    ColumnKindTitleFormat,
+    ColumnKindQueuePosition
+};
+
+// What a column's id starts with, and so what it is:
+//   builtin.<key>   a template below, by its explicit key
+//   sdk.<GUID>      a provider's column, by playlistColumnProvider::columnID
+//   custom.<uuid>   a catalogue entry, whose id is stored in the catalogue
+//   legacy.<name>   a stored entry nothing else claims
+// Ids are permanent user data: never reuse or change one.
+extern NSString *const ColumnIdPrefixBuiltin;
+extern NSString *const ColumnIdPrefixSDK;
+extern NSString *const ColumnIdPrefixCustom;
+extern NSString *const ColumnIdPrefixLegacy;
+
 @interface ColumnDefinition : NSObject <NSCopying>
+
+// Stable id, stored as "id". Nil until something gives it one. See ColumnMigration.h.
+@property (nonatomic, copy, nullable) NSString *identifier;
 
 // Column name (displayed in header)
 @property (nonatomic, copy) NSString *name;
@@ -25,11 +44,13 @@ typedef NS_ENUM(NSInteger, ColumnAlignment) {
 // Title formatting pattern
 @property (nonatomic, copy) NSString *pattern;
 
+// What the cells show, worked out from the pattern alone: a custom column using the
+// queue position sentinel works like the built-in one. Set with the pattern, so reading
+// it per cell per frame costs no string compare.
+@property (nonatomic, readonly) ColumnKind kind;
+
 // Current width in points
 @property (nonatomic, assign) CGFloat width;
-
-// Minimum width
-@property (nonatomic, assign) CGFloat minWidth;
 
 // Text alignment
 @property (nonatomic, assign) ColumnAlignment alignment;
@@ -37,8 +58,9 @@ typedef NS_ENUM(NSInteger, ColumnAlignment) {
 // Whether this column should expand to fill available space
 @property (nonatomic, assign) BOOL autoResize;
 
-// Whether clicking this column performs an action (e.g., rating)
-@property (nonatomic, assign) BOOL clickable;
+// Kept in the layout but not shown, for one whose provider isn't there now. Worked out
+// at load and never stored.
+@property (nonatomic, assign) BOOL hidden;
 
 // Factory methods
 + (instancetype)columnWithName:(NSString *)name
@@ -102,8 +124,16 @@ typedef NS_ENUM(NSInteger, ColumnAlignment) {
 
 #pragma mark - JSON codec
 
-// Parse columns from JSON string. Returns an empty array for anything
-// unparseable; individual entries with wrong types are skipped.
+// Parse columns from JSON string. Nil on corrupt or unusable input, including a document
+// with entries and none of them usable. @[] for a real empty list. Individual entries
+// with wrong types are skipped, and *outSkipped says how many: rewriting the document
+// from the result loses them.
++ (nullable NSArray<ColumnDefinition *> *)parseColumnsJSON:(nullable NSString *)jsonString
+                                            skippedEntries:(nullable NSUInteger *)outSkipped;
++ (nullable NSArray<ColumnDefinition *> *)parseColumnsJSON:(nullable NSString *)jsonString;
+
+// The same with every failure as an empty array, for a caller that has a fallback and
+// writes nothing as a result. Anything else needs to tell corrupt from empty.
 + (NSArray<ColumnDefinition *> *)columnsFromJSON:(NSString *)jsonString;
 
 // Serialize columns to JSON string, or nil on failure.

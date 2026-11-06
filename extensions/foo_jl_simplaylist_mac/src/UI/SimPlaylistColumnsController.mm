@@ -188,14 +188,12 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     return map;
 }
 
-static NSString *const kQueuePositionSentinel = @"__queue_position__";
-
 - (void)recompileColumnScripts {
     _compiledColumnScripts.clear();
     _compiledColumnScripts.reserve(_columns.count);
     _hasQueueColumn = NO;
     for (ColumnDefinition *col in _columns) {
-        if ([col.pattern isEqualToString:kQueuePositionSentinel]) {
+        if (col.kind == ColumnKindQueuePosition) {
             _hasQueueColumn = YES;
             // Push a dummy script — queue values are resolved via SDK, not title format
             _compiledColumnScripts.push_back(nullptr);
