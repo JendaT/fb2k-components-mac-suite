@@ -218,3 +218,51 @@ see drawSparseModelInRect / drawSparseRow guards).
 Unit tests: all suites pass incl. new DecorationStoreTests (29 checks).
 Release build: BUILD SUCCEEDED; dummy provider symbols absent from the
 release binary (nm check), present in debug.
+
+## 2026-11-06: Host behaviour from the sandbox probes
+
+From one sandbox launch on foobar2000 2.26 preview, with the smoke and probes
+trials (docs/OPEN_PATH_PROBE.md). No playback. The edits were to one playlist
+the trial created. `# probe` lines are written at once and ring events later, so
+order an events file by its timestamps, not by line.
+
+### Startup order (D19)
+
+`comp_loaded`, `init_stage` 10, 20, 30, `on_init`, `init_stage` 40, `instantiate`,
+`load_view`. So `on_init` falls between stages 30 and 40, and the panel is
+created only after all of them.
+
+### Ensure-visible (L13)
+
+- The host fires it at startup: one event on the active playlist, about 100 ms
+  after `load_view` ended.
+- It doesn't fire on a playlist switch, either way. A direct
+  `playlist_ensure_visible` did fire it, so the watcher was working.
+- Per track isn't covered, because the sandbox allows no playback.
+
+Subscribing would move the viewport away from the restored anchor, so per D23
+it stays unsubscribed, and the dead override and its handlers are deleted.
+
+### Undo looks like a replacement (M4)
+
+- Every `playlist_undo_restore` fires `on_items_removing` with new count 0,
+  `on_items_removed`, then `on_items_added` at base 0, whatever the undone edit
+  was. Undoing a plain remove of two items out of five fires
+  `removing old=3 new=0`, `removed`, `added base=0 count=5`.
+- That is the clear-then-add a Finder open produces. With Finder-open mode 1 or 2
+  on, Cmd+Z ran the override, which unwinds another undo step and appends or sends
+  tracks. This predates M4. Default mode 0 isn't affected.
+- Redo wasn't run in this launch, and is assumed to look the same.
+
+The detector now also rejects when redo is available before the clear or after
+the add: an undo should leave it available after, and a redo should have it
+available before. Untested in the host. The next probes launch logs those values
+at the points the detector reads them, and whether a backup or a clear resets
+redo. If neither does, an open after any undo is rejected as well.
+
+### Search command (M8)
+
+`standard_commands::main_playlist_search` resolves but is reported disabled, and
+running it returned true and opened no window. So Cmd+F stays on the title walk,
+and the GUID isn't added. The app was in the background in this launch
+(`app_active=0`), which may affect the disabled flag.
