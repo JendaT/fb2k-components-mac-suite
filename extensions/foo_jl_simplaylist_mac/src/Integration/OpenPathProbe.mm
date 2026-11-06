@@ -16,6 +16,11 @@
 //  good, and no file but refused.txt is ever written. The order of on_init and the
 //  init stages is unknown, so each of them runs the interlock if it hasn't run yet.
 //
+//  Once the interlock has passed, the playback guard stops any playback start, and the
+//  plan file's trials run on the main queue, one at a time. Nothing here writes to a
+//  media file: the only edits are to one playlist the probes trial creates in the
+//  sandbox's own profile.
+//
 
 #if SIMPLAYLIST_PROBE
 
@@ -26,10 +31,16 @@
 #import "../Core/AlbumArtCache.h"
 #include "../Core/OpenPathProbeCore.h"
 
+#include <SDK/menu_helpers.h>
+
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include <limits.h>
 #include <pthread.h>
@@ -49,6 +60,11 @@ using namespace spl_probe;
 
 constexpr uint64_t kRingEntries = 65536;
 constexpr int kSelfTimingCalls = 1000000;
+constexpr uint64_t kFirstDrawWaitNs = 30 * NSEC_PER_SEC;
+constexpr uint64_t kFallbackDrawWaitNs = 15 * NSEC_PER_SEC;
+constexpr int64_t kPollMs = 250;
+constexpr int64_t kProbeStepHopMs = 500;
+constexpr size_t kProbeItems = 5;
 
 // Set in the constructor, before armed, and never freed: other threads may still
 // mark while static destructors run at exit.
@@ -63,6 +79,18 @@ dispatch_source_t g_flushTimer = nil;
 // Main thread only.
 int32_t g_detectedUpTo = 0;
 int32_t g_placeholders = 0;
+std::string g_profilePath;  // what the interlock checked
+std::string g_homePath;
+uint64_t g_drawCount = 0;
+unsigned g_guardStops = 0;
+bool g_orderedFront = false;
+NSArray *g_trials = nil;
+NSString *g_then = nil;
+NSUInteger g_nextTrial = 0;
+uint64_t g_planStartNs = 0;
+id g_activity = nil;  // kept for the life of the process, against App Nap
+size_t g_watchedPlaylist = SIZE_MAX;
+unsigned g_ensureVisibleCount = 0;
 
 const char *const kEventNames[] = {
 #define SPL_PROBE_POINT_NAME(name) #name,
@@ -128,14 +156,18 @@ std::string dailyProfilePath() {
     return home + "/Library/foobar2000-v2";
 }
 
+// The plan file's top-level object, or nil.
+NSDictionary *readPlan(const char *planPath) {
+    NSData *data = [NSData dataWithContentsOfFile:@(planPath)];
+    if (!data) return nil;
+    id plan = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    return [plan isKindOfClass:[NSDictionary class]] ? plan : nil;
+}
+
 // The plan's "sandbox" field, resolved. The only field the interlock needs. Empty if
 // the plan can't be read or doesn't have it.
 std::string sandboxFromPlan(const char *planPath) {
-    NSData *data = [NSData dataWithContentsOfFile:@(planPath)];
-    if (!data) return "";
-    id plan = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-    if (![plan isKindOfClass:[NSDictionary class]]) return "";
-    id sandbox = ((NSDictionary *)plan)[@"sandbox"];
+    id sandbox = readPlan(planPath)[@"sandbox"];
     if (![sandbox isKindOfClass:[NSString class]]) return "";
     return canonicalPath(((NSString *)sandbox).fileSystemRepresentation);
 }
@@ -210,6 +242,8 @@ void runInterlock() {
             getpid(), g_planPath, sandbox.c_str(), profile.c_str(), home.c_str(), kRingEntries);
     fprintf(g_events, "t_ns\tevent\tthread\ta\tb\tc\n");
     fflush(g_events);
+    g_profilePath = profile;
+    g_homePath = home;
     writePidFile(outDir);
     g_interlockPassed.store(true, std::memory_order_release);
     FB2K_console_formatter() << "[SimPlaylist probe] Armed, events: " << eventsPath.c_str();
@@ -254,6 +288,431 @@ void startFlushTimer() {
     dispatch_resume(g_flushTimer);
 }
 
+// One "# <tag>\t<t_ns>\t<text>" line, written at once. Main queue, and only once the
+// interlock has passed.
+__attribute__((format(printf, 2, 3))) void note(const char *tag, const char *format, ...) {
+    dispatch_assert_queue(dispatch_get_main_queue());
+    if (!g_interlockPassed.load(std::memory_order_acquire)) return;
+    fprintf(g_events, "# %s\t%llu\t", tag, nowNs());
+    va_list args;
+    va_start(args, format);
+    vfprintf(g_events, format, args);
+    va_end(args);
+    fputc('\n', g_events);
+    fflush(g_events);
+}
+
+void afterMs(int64_t ms, dispatch_block_t block) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ms * (int64_t)NSEC_PER_MSEC), dispatch_get_main_queue(), block);
+}
+
+// --- Playback guard: the sandbox stays silent, whatever starts playback. ---
+
+void stopIfPlayingAtArm() {
+    try {
+        auto control = playback_control::get();
+        if (!control->is_playing()) return;
+        control->stop();
+        g_guardStops++;
+        note("guard", "stop why=arm");
+    } catch (const std::exception &e) {
+        note("guard", "arm_check_failed error=%s", e.what());
+    }
+}
+
+class probe_playback_guard : public play_callback_static {
+public:
+    unsigned get_flags() override { return flag_on_playback_starting | flag_on_playback_new_track; }
+
+    void on_playback_starting(play_control::t_track_command, bool) override { stopStart("starting"); }
+    void on_playback_new_track(metadb_handle_ptr) override { stopStart("new_track"); }
+
+    void on_playback_stop(play_control::t_stop_reason) override {}
+    void on_playback_seek(double) override {}
+    void on_playback_pause(bool) override {}
+    void on_playback_edited(metadb_handle_ptr) override {}
+    void on_playback_dynamic_info(const file_info &) override {}
+    void on_playback_dynamic_info_track(const file_info &) override {}
+    void on_playback_time(double) override {}
+    void on_volume_change(float) override {}
+
+private:
+    static void stopStart(const char *why) {
+        ensureInterlock();
+        if (!g_interlockPassed.load(std::memory_order_acquire)) return;
+        g_guardStops++;
+        note("guard", "stop why=%s", why);
+        // One hop later: this runs inside the host's playback notification.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            try {
+                playback_control::get()->stop();
+            } catch (const std::exception &e) {
+                note("guard", "stop_failed error=%s", e.what());
+            }
+        });
+    }
+};
+FB2K_SERVICE_FACTORY(probe_playback_guard);
+
+// --- Waiting for the panel, with the occlusion fallback. ---
+
+// The windows that could hold the panel.
+NSArray<NSWindow *> *hostWindows() {
+    NSMutableArray<NSWindow *> *windows = [NSMutableArray array];
+    for (NSWindow *window in NSApp.windows) {
+        if (window.canBecomeMainWindow) [windows addObject:window];
+    }
+    return windows;
+}
+
+// Launched with -g, behind other windows, the panel may never get a drawRect:. Brings
+// the windows in front without activating the app, and logs the state they were in.
+void orderFrontFallback() {
+    g_orderedFront = true;
+    NSArray<NSWindow *> *windows = hostWindows();
+    note("occlusion", "fallback windows=%lu", (unsigned long)windows.count);
+    for (NSWindow *window in windows) {
+        note("occlusion", "before state=%lu visible=%d", (unsigned long)window.occlusionState, window.isVisible ? 1 : 0);
+        [window orderFrontRegardless];
+    }
+}
+
+// Calls done once the panel has drawn, or the fallback has had its time. A clock from
+// the start of the plan, because the host may still be starting.
+void waitForFirstDraw(dispatch_block_t done) {
+    if (g_drawCount > 0) {
+        done();
+        return;
+    }
+    const uint64_t elapsed = nowNs() - g_planStartNs;
+    if (elapsed >= kFirstDrawWaitNs + kFallbackDrawWaitNs) {
+        done();
+        return;
+    }
+    if (elapsed >= kFirstDrawWaitNs && !g_orderedFront) orderFrontFallback();
+    afterMs(kPollMs, ^{
+        waitForFirstDraw(done);
+    });
+}
+
+// --- The state later steps need to tell the two instances' prefs apart (D24). ---
+
+void recordSplitViews(NSView *view) {
+    if ([view isKindOfClass:[NSSplitView class]]) {
+        NSSplitView *split = (NSSplitView *)view;
+        if (split.autosaveName.length > 0) {
+            std::string frames;
+            for (NSView *subview in split.subviews) {
+                const NSRect f = subview.frame;
+                char frame[128];
+                snprintf(frame, sizeof(frame), "%f, %f, %f, %f;", f.origin.x, f.origin.y, f.size.width, f.size.height);
+                frames += frame;
+            }
+            note("split", "%s\t%s", split.autosaveName.UTF8String, frames.c_str());
+        }
+    }
+    for (NSView *subview in view.subviews) recordSplitViews(subview);
+}
+
+void recordWindows() {
+    for (NSWindow *window in NSApp.windows) {
+        if (window.frameAutosaveName.length > 0) {
+            note("window", "%s\t%s", window.frameAutosaveName.UTF8String, window.stringWithSavedFrame.UTF8String);
+        }
+        if (window.contentView) recordSplitViews(window.contentView);
+    }
+}
+
+// --- Trial kind "smoke": what the smoke test reads. ---
+
+void runSmokeTrial(dispatch_block_t next) {
+    waitForFirstDraw(^{
+        writeStateIfChanged();
+        int playlists = -1;
+        int playing = -1;
+        try {
+            playlists = (int)playlist_manager::get()->get_playlist_count();
+            playing = playback_control::get()->is_playing() ? 1 : 0;
+        } catch (const std::exception &e) {
+            note("smoke", "read_error=%s", e.what());
+        }
+        NSWindow *window = hostWindows().firstObject;
+        note("smoke", "profile=%s", g_profilePath.c_str());
+        note("smoke", "home=%s", g_homePath.c_str());
+        note("smoke", "playlists=%d", playlists);
+        note("smoke", "is_playing=%d", playing);
+        note("smoke", "guard_stops=%u", g_guardStops);
+        note("smoke", "draw_fired=%d", g_drawCount > 0 ? 1 : 0);
+        note("smoke", "draw_count=%llu", g_drawCount);
+        note("smoke", "ordered_front=%d", g_orderedFront ? 1 : 0);
+        note("smoke", "occlusion_state=%lu", (unsigned long)window.occlusionState);
+        note("smoke", "window_visible=%d", window.isVisible ? 1 : 0);
+        note("smoke", "modal=%d", NSApp.modalWindow != nil ? 1 : 0);
+        note("smoke", "app_active=%d", NSApp.isActive ? 1 : 0);
+        recordWindows();
+        next();
+    });
+}
+
+// --- Trial kind "probes": phase 1 step 2b, on a playlist only this sandbox has. ---
+
+// Logs what the host does to the watched playlist, in order (M4), and every
+// ensure-visible on any playlist (L13). Created at on_init, so a startup
+// ensure-visible after that point is seen.
+class probe_playlist_watch : public playlist_callback_impl_base {
+public:
+    probe_playlist_watch()
+        : playlist_callback_impl_base(flag_on_items_added | flag_on_items_reordered | flag_on_items_removing |
+                                      flag_on_items_removed | flag_on_items_modified | flag_on_items_replaced |
+                                      flag_on_item_ensure_visible) {}
+
+    void on_items_added(t_size playlist, t_size start, metadb_handle_list_cref data, const bit_array &) override {
+        if (playlist == g_watchedPlaylist) note("probe", "m4 event=added base=%zu count=%zu", start, data.get_count());
+    }
+    void on_items_removing(t_size playlist, const bit_array &, t_size oldCount, t_size newCount) override {
+        if (playlist == g_watchedPlaylist) note("probe", "m4 event=removing old=%zu new=%zu", oldCount, newCount);
+    }
+    void on_items_removed(t_size playlist, const bit_array &, t_size oldCount, t_size newCount) override {
+        if (playlist == g_watchedPlaylist) note("probe", "m4 event=removed old=%zu new=%zu", oldCount, newCount);
+    }
+    void on_items_reordered(t_size playlist, const t_size *, t_size count) override {
+        if (playlist == g_watchedPlaylist) note("probe", "m4 event=reordered count=%zu", count);
+    }
+    void on_items_modified(t_size playlist, const bit_array &) override {
+        if (playlist == g_watchedPlaylist) note("probe", "m4 event=modified");
+    }
+    void on_items_replaced(t_size playlist, const bit_array &, const pfc::list_base_const_t<t_on_items_replaced_entry> &data) override {
+        if (playlist == g_watchedPlaylist) note("probe", "m4 event=replaced count=%zu", data.get_count());
+    }
+    void on_item_ensure_visible(t_size playlist, t_size item) override {
+        g_ensureVisibleCount++;
+        note("probe", "l13 event=ensure_visible playlist=%zu item=%zu active=%d", playlist, item,
+             playlist == playlist_manager::get()->get_active_playlist() ? 1 : 0);
+    }
+};
+probe_playlist_watch *g_playlistWatch = nullptr;
+
+struct ProbesState {
+    size_t playlist = SIZE_MAX;
+    size_t previousActive = SIZE_MAX;
+    metadb_handle_list items;
+    NSSet *visibleWindows = nil;
+};
+
+NSSet *visibleWindowSet() {
+    NSMutableSet *windows = [NSMutableSet set];
+    for (NSWindow *window in NSApp.windows) {
+        if (window.isVisible) [windows addObject:window];
+    }
+    return windows;
+}
+
+using ProbeSteps = std::vector<std::function<void()>>;
+
+// One step per main-queue hop, so anything the host defers lands between two steps.
+void runSteps(std::shared_ptr<ProbeSteps> steps, size_t index, dispatch_block_t done) {
+    if (index >= steps->size()) {
+        done();
+        return;
+    }
+    try {
+        (*steps)[index]();
+    } catch (const std::exception &e) {
+        note("probe", "step=%zu error=%s", index, e.what());
+    }
+    afterMs(kProbeStepHopMs, ^{
+        runSteps(steps, index + 1, done);
+    });
+}
+
+// The first few items of the first playlist with at least two, which is only read.
+void collectProbeItems(metadb_handle_list &out) {
+    auto manager = playlist_manager::get();
+    const size_t count = manager->get_playlist_count();
+    for (size_t i = 0; i < count && out.get_count() == 0; i++) {
+        const size_t items = manager->playlist_get_item_count(i);
+        if (items < 2) continue;
+        for (size_t item = 0; item < items && item < kProbeItems; item++) {
+            out.add_item(manager->playlist_get_item_handle(i, item));
+        }
+    }
+}
+
+void undoRestoreStep(const ProbesState &state, const char *label) {
+    auto manager = playlist_manager::get();
+    note("probe", "m4 step=%s begin", label);
+    const bool restored = manager->playlist_undo_restore(state.playlist);
+    note("probe", "m4 step=%s end returned=%d count=%zu", label, restored ? 1 : 0,
+         manager->playlist_get_item_count(state.playlist));
+}
+
+// M8: is the search command there, is it enabled, and does running it open a window.
+// run_main doesn't check the disabled state, so the flag is read separately.
+void searchCommandStep(ProbesState &state) {
+    mainmenu_commands::ptr command;
+    t_uint32 index = 0;
+    const bool resolved = menu_item_resolver::g_resolve_main_command(
+        standard_commands::guid_main_playlist_search, command, index);
+    bool shown = false;
+    t_uint32 flags = 0;
+    if (resolved) {
+        pfc::string8 text;
+        shown = command->get_display(index, text, flags);
+    }
+    note("probe", "m8 resolved=%d shown=%d disabled=%d", resolved ? 1 : 0, shown ? 1 : 0,
+         (flags & mainmenu_commands::flag_disabled) ? 1 : 0);
+    state.visibleWindows = visibleWindowSet();
+    if (resolved) note("probe", "m8 ran=%d", standard_commands::main_playlist_search() ? 1 : 0);
+}
+
+void closeNewWindowsStep(const ProbesState &state) {
+    recordWindows();  // a window that opened may have written its frame to the shared prefs
+    int opened = 0;
+    for (NSWindow *window in visibleWindowSet()) {
+        if ([state.visibleWindows containsObject:window]) continue;
+        opened++;
+        note("probe", "m8 new_window class=%s", NSStringFromClass([window class]).UTF8String);
+        [window close];
+    }
+    note("probe", "m8 windows_opened=%d", opened);
+}
+
+void runProbesTrial(dispatch_block_t next) {
+    auto state = std::make_shared<ProbesState>();
+    auto steps = std::make_shared<ProbeSteps>();
+
+    // L13: what fired on its own between on_init and now.
+    steps->push_back([] { note("probe", "l13 startup_count=%u", g_ensureVisibleCount); });
+
+    steps->push_back([state] {
+        collectProbeItems(state->items);
+        if (state->items.get_count() < 2) {
+            note("probe", "skipped reason=no_items");
+            return;
+        }
+        auto manager = playlist_manager::get();
+        // Never made active until the L13 switch below, so the Finder policy doesn't react.
+        state->playlist = manager->create_playlist("spl probe", pfc_infinite, pfc_infinite);
+        g_watchedPlaylist = state->playlist;
+        note("probe", "m4 step=create playlist=%zu items=%zu", state->playlist, state->items.get_count());
+        manager->playlist_add_items(state->playlist, state->items, pfc::bit_array_false());
+    });
+
+    // M4: the shape a Finder open has, clear then add at 0, then the undo that puts the
+    // list back.
+    steps->push_back([state] {
+        if (state->playlist == SIZE_MAX) return;
+        auto manager = playlist_manager::get();
+        note("probe", "m4 step=clear_add begin");
+        manager->playlist_undo_backup(state->playlist);
+        manager->playlist_clear(state->playlist);
+        manager->playlist_add_items(state->playlist, state->items, pfc::bit_array_false());
+        note("probe", "m4 step=clear_add end");
+    });
+    steps->push_back([state] {
+        if (state->playlist != SIZE_MAX) undoRestoreStep(*state, "undo_after_clear_add");
+    });
+
+    // M4 and D42: an undo of a plain edit, which the detector must not take for a Finder
+    // open.
+    steps->push_back([state] {
+        if (state->playlist == SIZE_MAX) return;
+        auto manager = playlist_manager::get();
+        note("probe", "m4 step=remove_two begin");
+        manager->playlist_undo_backup(state->playlist);
+        manager->playlist_remove_items(state->playlist, pfc::bit_array_range(0, 2));
+        note("probe", "m4 step=remove_two end");
+    });
+    steps->push_back([state] {
+        if (state->playlist != SIZE_MAX) undoRestoreStep(*state, "undo_after_remove_two");
+    });
+
+    // L13: the control, so a count of 0 above means something, then a switch.
+    steps->push_back([state] {
+        if (state->playlist == SIZE_MAX) return;
+        note("probe", "l13 step=control_ensure_visible");
+        playlist_manager::get()->playlist_ensure_visible(state->playlist, 0);
+    });
+    steps->push_back([state] {
+        if (state->playlist == SIZE_MAX) return;
+        auto manager = playlist_manager::get();
+        state->previousActive = manager->get_active_playlist();
+        note("probe", "l13 step=switch_to_probe");
+        manager->set_active_playlist(state->playlist);
+    });
+    steps->push_back([state] {
+        if (state->playlist == SIZE_MAX) return;
+        note("probe", "l13 step=switch_back");
+        playlist_manager::get()->set_active_playlist(state->previousActive);
+    });
+
+    // Last, because a search window that doesn't return would end the trial here.
+    steps->push_back([state] { searchCommandStep(*state); });
+    steps->push_back([state] {
+        closeNewWindowsStep(*state);
+        note("probe", "l13 total_count=%u", g_ensureVisibleCount);
+        g_watchedPlaylist = SIZE_MAX;
+    });
+
+    waitForFirstDraw(^{
+        runSteps(steps, 0, next);
+    });
+}
+
+// --- The plan file's trials, one at a time, on the main queue. ---
+
+void finishPlan() {
+    recordWindows();
+    note("plan_done", "trials=%lu then=%s", (unsigned long)g_trials.count, g_then ? g_then.UTF8String : "none");
+    flush(nullptr);
+    if (![g_then isEqualToString:@"quit"]) return;
+    // A clean main-queue turn: this may be running under a trial's callback.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSApp terminate:nil];
+    });
+}
+
+void runNextTrial() {
+    if (g_nextTrial >= g_trials.count) {
+        finishPlan();
+        return;
+    }
+    const NSUInteger index = g_nextTrial++;
+    id trial = g_trials[index];
+    id kind = [trial isKindOfClass:[NSDictionary class]] ? ((NSDictionary *)trial)[@"kind"] : nil;
+    NSString *name = [kind isKindOfClass:[NSString class]] ? kind : @"";
+    flush([NSString stringWithFormat:@"index=%lu kind=%@", (unsigned long)index, name].UTF8String);
+
+    dispatch_block_t next = ^{
+        dispatch_async(dispatch_get_main_queue(), ^{
+            runNextTrial();
+        });
+    };
+    if ([name isEqualToString:@"smoke"]) {
+        runSmokeTrial(next);
+    } else if ([name isEqualToString:@"probes"]) {
+        runProbesTrial(next);
+    } else {
+        note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
+        next();
+    }
+}
+
+void startPlan() {
+    NSDictionary *plan = readPlan(g_planPath);
+    id trials = plan[@"trials"];
+    id then = plan[@"then"];
+    g_trials = [trials isKindOfClass:[NSArray class]] ? trials : @[];
+    g_then = [then isKindOfClass:[NSString class]] ? then : nil;
+    g_planStartNs = nowNs();
+    g_activity = [NSProcessInfo.processInfo
+        beginActivityWithOptions:NSActivityUserInitiated | NSActivityLatencyCritical
+                          reason:@"open-path probe"];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        runNextTrial();
+    });
+}
+
 class probe_init_stage : public init_stage_callback {
 public:
     void on_init_stage(t_uint32 stage) override {
@@ -269,8 +728,11 @@ public:
         ensureInterlock();
         if (!g_interlockPassed.load(std::memory_order_acquire)) return;
         fprintf(g_events, "# main_thread\t%u\n", currentThreadId());
+        stopIfPlayingAtArm();
         writeStateIfChanged();
         startFlushTimer();
+        g_playlistWatch = new probe_playlist_watch();
+        startPlan();
     }
 
     void on_quit() override {
@@ -279,6 +741,9 @@ public:
             dispatch_source_cancel(g_flushTimer);
             g_flushTimer = nil;
         }
+        delete g_playlistWatch;
+        g_playlistWatch = nullptr;
+        recordWindows();
         flush("quit");
     }
 };
@@ -317,6 +782,7 @@ void noteArt(NSImage *image) {
 }
 
 void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
+    g_drawCount++;
     NSInteger firstRow = 0;
     NSInteger lastRow = 0;
     [view probeRowsInRect:dirtyRect first:&firstRow last:&lastRow];
