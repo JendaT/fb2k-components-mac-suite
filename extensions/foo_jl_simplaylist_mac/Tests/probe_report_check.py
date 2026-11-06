@@ -221,6 +221,24 @@ check_true("first paint is n/a", "| First paint | n/a | n/a | - | - |" in off_ta
 check_true("no note where nobody switched", "n/a in a cold column" not in section("10k, anchor deep"))
 check_true("no row for it with no cold samples", "Host switched away" not in section("50k, anchor deep"))
 
+# A volume cut goes by what each launch's run copy had.
+cut_text, cut_count = report.make_report(FIXTURES, "cut")
+check("the launches of a cut label", cut_count, 2)
+cut_lines = cut_text.split("\n")
+check("a cut label says so in the title", cut_lines[0], "# Open-path timings: cut, volume cut")
+check_true("and what it means", any(l.startswith("Volume cut: the run copy had no volume bookmarks in 2 of 2 launches")
+                                    for l in cut_lines))
+check_true("with what art cost", "Art through the manager in those launches: 6.0 ms over 6 requests, 1.00 ms each." in cut_text)
+check_true("a cut label alone isn't mixed", "mixes" not in cut_text)
+mixed_text, mixed_count = report.make_report(FIXTURES, "mixed")
+check("the launches of a mixed label", mixed_count, 2)
+check("a mixed label's title doesn't say cut", mixed_text.split("\n")[0], "# Open-path timings: mixed")
+check_true("it counts the cut ones", "in 1 of 2 launches" in mixed_text)
+check_true("and flags the mix", "- this label mixes 1 launches with the volume cut and 1 without" in mixed_text)
+check_true("a normal label doesn't mention it", "olume cut" not in text)
+for marker in ("SENTINEL", "AAAAAAAA-0000", "/Users/", "playlist-", "probe 10k"):
+    check_true("the cut report doesn't hold '%s'" % marker, marker not in cut_text)
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

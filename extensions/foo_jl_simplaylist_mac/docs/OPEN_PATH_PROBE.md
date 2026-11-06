@@ -168,6 +168,8 @@ domain during a run.
   key is a stop, and a stop writes nothing.
 - `prepare-run` writes only to the run copy's `config.sqlite`, with no process holding the copy,
   in one transaction, and reads it back. Keys and numbers are checked before they reach the SQL.
+  `--no-volume-bookmarks` takes the host's volume rows out of the run copy only, and exits 2 if
+  base has none, because a cut would then change nothing ("Volume cut").
 - `promote-fixtures` is the only thing that changes `base` after it's made. It refuses unless the
   run copy's `index.txt` is exactly base's lines, in order, plus the two fixtures.
 
@@ -246,7 +248,7 @@ per line. Nothing but the GUID of a playlist: names stay out of the plans and th
 
 | Key | What |
 |---|---|
-| `music_mount` | The path of the mounted music volume. Set and missing is a refusal: the art rows would mean nothing |
+| `music_mount` | The path of the mounted music volume. Set and missing is a refusal: the art rows would mean nothing. `--no-volume` needs it, to see if the cut held |
 | `guid_p1` | The largest playlist: 22,781 tracks when the design was written. First source of `probe 50k` |
 | `guid_p2` | 9,699 tracks. First source of `probe 10k`, second of `probe 50k`, and a control row |
 | `guid_p3` | 8,732 tracks. Third source of `probe 50k` |
@@ -288,9 +290,53 @@ It exits 3 at once on exit 3 from anything it calls: a prefs key other than a fr
 changing, or a containment hit. That is the orchestrator's stop rule, with no retry. A crash or a
 hang gets one retry on a fresh copy, then it exits 2. It also exits 2, without a retry, if a cold
 trial's first rebuild was on another playlist with no switch from the host before it, if a switch
-trial ends on another playlist, if the seeded anchor doesn't arrive, if a trial can't run, or if the
-probe build is older than the script, because a retry would show the same. A launch the host's
-switch got ahead of is run again instead: see "Cold rows".
+trial ends on another playlist, if the seeded anchor doesn't arrive, if a trial can't run, if a
+launch with no volume bookmarks had a file open on the mount, or if the probe build is older than the
+script, because a retry would show the same. A launch the host's switch got ahead of is run again
+instead: see "Cold rows".
+
+### Volume cut
+
+`--no-volume` takes the music volume out of reach of the second process, and of nothing else: the
+mount and the daily instance carry on as they are. Against a normal label on the same commit, the
+difference is the remote share.
+
+```bash
+M=./Scripts/measure_open_path.sh
+R=10k-deep,50k-deep,p4-saved,cached-saved
+$M --matrix full --label net --rows $R
+$M --matrix full --label net-cut --no-volume --rows $R
+```
+
+Before every launch of the label, the first visiting one too, `prepare-run` takes the run copy's
+`mac.volume.<GUID>.bookmark` rows out of `configBlobs`. `launch` logs how many the copy had, and
+`measure.done` keeps that as `volume_bookmarks=`. The report goes by that and not by the flag, so a
+`--reuse-run` on a cut copy counts as cut, whatever it asked for. A fresh `reset` brings the rows back.
+
+Every row up to Visible art compares straight. Visible art in a cut label is the cost of finding no
+art, with nothing read or decoded, so the difference in that row holds the decode as well as the
+network.
+
+Why this is enough, and why the `.originalPath` rows stay: "How a mac-volume path reaches the disk"
+in `DEVLOG.md`. That is from reading the host, not from a run, so two things check it at run time. A
+launch with no bookmarks that had a file open on the mount exits 2: the poll is 1 Hz and saw the
+mount in 9 of 106 normal launches, so a hit shows the cut failed and no hit shows nothing. And the
+report prints the art manager's time per request for the cut launches, where a cover over the network
+takes over 100 ms.
+
+The host isn't sandboxed, so a `file:///Volumes/...` path would still open. Base's playlists have
+none, and its library root is local. A `base --replace` could bring some.
+
+A modal alert isn't expected, from the same reading, and only a smoke launch reports one. Run it first
+on a cut copy; a modal in a timing launch would show as a hang, which ends at the wall-clock timeout:
+
+```bash
+P=./Scripts/probe_sandbox.sh
+$P reset && $P prepare-run --no-volume-bookmarks
+$P manifest-before cut-smoke && $P prefs-before cut-smoke
+$P launch cut-smoke --trials smoke && $P wait cut-smoke
+$P prefs-diff cut-smoke --restore; $P manifest-diff cut-smoke; $P smoke-check cut-smoke
+```
 
 ### Fixtures
 
@@ -452,6 +498,10 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Durations | `dur_walk` |
 | Cache | Hit and miss counts against the row's label, with `FLAG` on any mismatch. The label `any` is for what can go either way, and is never flagged |
 | Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered`, `orphan_sweep` or a second rebuild in the window, which for a cold trial ends at the host's switch |
+
+A label whose launches all had no volume bookmarks says `, volume cut` in its title. Any cut launch
+adds a line saying how many and what that means, and one with the art manager's time per request. A
+label that mixes the two is flagged, since its medians mean nothing.
 
 Every trial counts in the medians, whatever its flags say, except a cold one whose first rebuild was
 on another playlist, which says nothing about its target. The Flags section lists each one by row,

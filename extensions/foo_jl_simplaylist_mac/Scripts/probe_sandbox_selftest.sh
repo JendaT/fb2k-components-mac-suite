@@ -122,6 +122,7 @@ case "$mode" in
     daily) emit r REG "$daily/config.sqlite" ;;
     media) emit w REG "/Volumes/music/album/track.flac" ;;
     library) emit w REG "$SPL_FAKE/home/Library/Caches/something" ;;
+    mount_read) emit r REG "$SPL_FAKE/mount/album/track.flac" ;;
 esac
 exit 0
 EOF
@@ -183,7 +184,12 @@ write_fake_tree() {
     make_db "$DAILY/config.sqlite"
     /usr/bin/sqlite3 "$DAILY/config.sqlite" "CREATE TABLE configInts(name TEXT PRIMARY KEY, value INTEGER);
         INSERT INTO configInts VALUES('core.activePlaylistIndex', 0);
-        CREATE TABLE configStrings(name TEXT PRIMARY KEY, value TEXT);" > /dev/null
+        CREATE TABLE configStrings(name TEXT PRIMARY KEY, value TEXT);
+        INSERT INTO configStrings VALUES('mac.volume.BBBBBBBB-0000-0000-0000-000000000001.originalPath', '/Volumes/music');
+        CREATE TABLE configBlobs(name TEXT PRIMARY KEY, value BLOB);
+        INSERT INTO configBlobs VALUES('mac.volume.BBBBBBBB-0000-0000-0000-000000000001.bookmark', x'626f6f6b');
+        INSERT INTO configBlobs VALUES('mac.volume.BBBBBBBB-0000-0000-0000-000000000002.bookmark', x'626f6f6b');
+        INSERT INTO configBlobs VALUES('cfg_var.CCCCCCCC-0000-0000-0000-000000000001', x'00');" > /dev/null
     make_db "$DAILY/metadb.sqlite"
     make_db "$DAILY/radio.sqlite"
     make_db "$DAILY/library-v2.0/AAAA/content.sqlite"
@@ -1030,6 +1036,28 @@ same "the new row still there" "$(config_string "g.$GUID_10K")" '{"index":2249,"
 same "the active playlist stays" "$(config_int)" "5"
 absent "no journal left" "$RUN_DB-journal"
 
+BASE_DB="$ROOT/base/Library/foobar2000-v2/config.sqlite"
+BASE_SUM="$(shasum "$BASE_DB")"
+config_count() { /usr/bin/sqlite3 -readonly "$RUN_DB" "SELECT count(*) FROM $1 WHERE name LIKE '$2';"; }
+same "a run copy starts with the host's rows" "$(config_count configBlobs 'mac.volume.%.bookmark')" "2"
+expect "the volume bookmarks come out" 0 -- prepare-run --no-volume-bookmarks
+output_has "how many" "volume bookmarks taken out: 2"
+same "none left" "$(config_count configBlobs 'mac.volume.%.bookmark')" "0"
+same "other blobs stay" "$(config_count configBlobs 'cfg_var.%')" "1"
+same "the original paths stay" "$(config_count configStrings 'mac.volume.%.originalPath')" "1"
+same "the active playlist stays through it" "$(config_int)" "5"
+expect "again, for the next launch on a copy" 0 -- prepare-run --no-volume-bookmarks
+output_has "none this time" "volume bookmarks taken out: 0"
+expect "as part of a seed" 0 -- prepare-run --active 3 --anchor "$GUID_10K" 1 0.0 --no-volume-bookmarks
+same "the seed took" "$(config_int)" "3"
+same "base keeps its rows" "$(shasum "$BASE_DB")" "$BASE_SUM"
+cp -p "$BASE_DB" "$FAKE/base-config.saved"
+/usr/bin/sqlite3 "$BASE_DB" "DELETE FROM configBlobs WHERE name LIKE 'mac.volume.%';"
+expect "base with no rows: a cut would change nothing" 2 -- prepare-run --no-volume-bookmarks
+output_has "says so" "base has no volume bookmark rows"
+/bin/cp -p "$FAKE/base-config.saved" "$BASE_DB"
+expect "the run copy, for what follows" 0 -- prepare-run --active 5 --anchor "$GUID_10K" 2249 0.0
+
 BEFORE="$(shasum "$RUN_DB")"
 expect "nothing to do" 1 -- prepare-run
 expect "an unknown option" 1 -- prepare-run --nope
@@ -1045,6 +1073,7 @@ expect "an incomplete anchor" 1 -- prepare-run --anchor "$GUID_10K" 1
 echo "$$" > "$FAKE/run_holder"
 expect "the run copy in use" 1 -- prepare-run --active 1
 output_has "held" "holds the run copy's lock"
+expect "the run copy in use, for a cut" 1 -- prepare-run --no-volume-bookmarks
 clear_flags
 same "the refused edits changed nothing" "$(shasum "$RUN_DB")" "$BEFORE"
 
@@ -1054,10 +1083,14 @@ output_has "no row" "core.activePlaylistIndex reads"
 /usr/bin/sqlite3 "$RUN_DB" "DROP TABLE configStrings;"
 expect "without the table the design names" 2 -- prepare-run --no-anchor "$GUID_10K"
 output_has "no table" "the edit"
+/usr/bin/sqlite3 "$RUN_DB" "DROP TABLE configBlobs;"
+expect "without the blob table" 2 -- prepare-run --no-volume-bookmarks
+output_has "no blob table" "the edit failed"
 
 reset_outside
 expect "refuses a run copy outside the root" 1 "SPL_PROBE_TEST_RUN=$OUTSIDE/canary" -- prepare-run --active 1
 output_has "outside" "outside"
+expect "refuses a cut of a run copy outside the root" 1 "SPL_PROBE_TEST_RUN=$OUTSIDE/canary" -- prepare-run --no-volume-bookmarks
 canary_check "prepare-run"
 
 section "launch --plan-file"
@@ -1338,6 +1371,68 @@ same "the plan says so" \
 /bin/rm -rf "$ROOT/run"
 expect_measure "--reuse-run with no run copy" 1 -- --matrix hit --label t4 --rows cached-saved --reuse-run
 output_has "no copy" "with no run copy"
+
+section "measure_open_path.sh: the volume cut"
+bookmarks_of() { sed -n 's/^volume_bookmarks=//p' "$ROOT/out/$1/measure.done"; }
+mkdir -p "$FAKE/mount"
+printf '%s\nmusic_mount=%s\n' "$GOOD_CONF" "$FAKE/mount" > "$ROOT/local.conf"
+
+expect_measure "--fixtures doesn't take it" 1 -- --fixtures --no-volume
+output_has "says so" "--fixtures takes no"
+expect_measure "a dry run" 0 -- --matrix full --label dry --rows p4-saved --no-volume --dry-run
+output_has "says what it does" "Volume cut:"
+same "on every prepare-run" "$(grep -c 'probe_sandbox.sh prepare-run .*--no-volume-bookmarks' <<< "$OUTPUT")" "6"
+same "and there are only those" "$(grep -c 'probe_sandbox.sh prepare-run' <<< "$OUTPUT")" "6"
+expect_measure "a dry run with a first visiting launch" 0 -- --matrix hit --label dry --rows cached-saved --no-volume --dry-run
+same "that launch too" "$(grep -c 'probe_sandbox.sh prepare-run .*--no-volume-bookmarks' <<< "$OUTPUT")" "4"
+expect_measure "a dry run without it" 0 -- --matrix hit --label dry --rows cached-saved --dry-run
+same "none of it" "$(grep -c 'no-volume' <<< "$OUTPUT")" "0"
+printf '%s\n' "$GOOD_CONF" > "$ROOT/local.conf"
+expect_measure "nothing to check the cut by" 1 -- --matrix hit --label c0 --rows cached-saved --no-volume
+output_has "says so" "--no-volume with no music_mount"
+printf '%s\nmusic_mount=%s\n' "$GOOD_CONF" "$FAKE/mount" > "$ROOT/local.conf"
+
+BASE_SUM="$(shasum "$BASE_DB")"
+expect_measure "a full row" 0 -- --matrix full --label c1 --rows p4-saved --no-volume
+same "six launches" "$(launch_folders c1)" "6"
+same "OS-cold is cut" "$(bookmarks_of c1.p4-saved.r1.os.a1)" "0"
+same "app-cold is cut" "$(bookmarks_of c1.p4-saved.r3.app.a1)" "0"
+output_has "the progress line says so" "c1.p4-saved.r1.os.a1: ok"
+output_has "the progress line says so" ", volume cut"
+same "the report's title" "$(head -1 "$ROOT/out/c1.report.md")" "# Open-path timings: c1, volume cut"
+if grep -q '^Volume cut: the run copy had no volume bookmarks in 6 of 6 launches' "$ROOT/out/c1.report.md"; then ok; else bad "no volume cut line in the report"; fi
+if grep -q 'mixes' "$ROOT/out/c1.report.md"; then bad "a whole cut label flagged as mixed"; else ok; fi
+same "the run copy has none" "$(config_count configBlobs 'mac.volume.%.bookmark')" "0"
+same "base keeps its rows" "$(shasum "$BASE_DB")" "$BASE_SUM"
+same "base still has them" "$(/usr/bin/sqlite3 -readonly "$BASE_DB" "SELECT count(*) FROM configBlobs WHERE name LIKE 'mac.volume.%.bookmark';")" "2"
+
+expect_measure "a first visiting launch" 0 -- --matrix hit --label c2 --rows cached-saved --no-volume
+same "it's cut too" "$(bookmarks_of c2.prime.a1)" "0"
+same "and the samples" "$(bookmarks_of c2.cached-saved.r3.app.a1)" "0"
+
+expect_measure "--reuse-run on a cut copy, without asking" 0 -- --matrix hit --label c3 --rows cached-saved --reuse-run
+same "the state of the copy is what counts" "$(bookmarks_of c3.cached-saved.r1.app.a1)" "0"
+same "and the report says so" "$(head -1 "$ROOT/out/c3.report.md")" "# Open-path timings: c3, volume cut"
+
+expect_measure "a normal label after a cut one" 0 -- --matrix hit --label c4 --rows cached-saved
+same "a fresh copy has its rows" "$(bookmarks_of c4.prime.a1)" "2"
+same "and keeps them" "$(bookmarks_of c4.cached-saved.r3.app.a1)" "2"
+same "the report's title" "$(head -1 "$ROOT/out/c4.report.md")" "# Open-path timings: c4"
+if grep -q 'Volume cut' "$ROOT/out/c4.report.md"; then bad "a normal label says volume cut"; else ok; fi
+
+rm "$ROOT/out/c4.cached-saved.r3.app.a1/measure.done"
+expect_measure "the flag on a rerun of a normal label" 0 -- --matrix hit --label c4 --rows cached-saved --no-volume
+if grep -q 'this label mixes 1 launches with the volume cut and 2 without' "$ROOT/out/c4.report.md"; then ok; else bad "a mixed label isn't flagged"; fi
+
+echo mount_read > "$FAKE/lsof_mode"
+expect_measure "a file open on the mount with no bookmarks" 2 -- --matrix full --label c5 --rows p4-saved --no-volume
+output_has "says so" "the cut didn't hold"
+same "one launch, no retry" "$(launch_folders c5)" "1"
+absent "it isn't done" "$ROOT/out/c5.p4-saved.r1.os.a1/measure.done"
+expect_measure "which is nothing special on a normal label" 0 -- --matrix hit --label c6 --rows cached-saved
+same "it counted" "$(bookmarks_of c6.cached-saved.r1.app.a1)" "2"
+clear_flags
+printf '%s\nmusic_mount=%s\n' "$GOOD_CONF" "$FAKE" > "$ROOT/local.conf"
 
 section "measure_open_path.sh: stops and retries"
 echo leak > "$FAKE/app_mode"

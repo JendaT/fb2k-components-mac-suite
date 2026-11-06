@@ -698,8 +698,28 @@ def heading(target, anchor, trials):
     return "".join(parts)
 
 
+def volume_cut_lines(launches):
+    """What the report says about launches whose run copy had no volume bookmarks."""
+    cut = [l for l in launches if l.done.get("volume_bookmarks") == "0"]
+    if not cut:
+        return []
+    lines = ["Volume cut: the run copy had no volume bookmarks in %d of %d launches, so the second process "
+             "couldn't reach the music volume. Set against a normal label on the same commit, the difference is "
+             "the remote share. Visible art here is the cost of finding no art, with nothing read or decoded, so "
+             "in that row the difference holds the decode as well." % (len(cut), len(launches))]
+    trials = [t for l in cut for t in l.trials if column_of(l, t)]
+    requests = sum(t.metrics.get("art_requests", 0) for t in trials)
+    spent = sum(t.metrics.get("art_manager", 0) for t in trials)
+    if requests:
+        lines.append("Art through the manager in those launches: %.1f ms over %d requests, %.2f ms each. A cover "
+                     "that takes the network costs far more: if this doesn't look like failing at once, the cut "
+                     "didn't hold." % (spent, requests, spent / requests))
+    return lines
+
+
 def build_report(label, launches, left_out):
-    lines = ["# Open-path timings: %s" % label, ""]
+    all_cut = launches and all(l.done.get("volume_bookmarks") == "0" for l in launches)
+    lines = ["# Open-path timings: %s%s" % (label, ", volume cut" if all_cut else ""), ""]
     matrices = sorted({str(l.plan.get("matrix")) for l in launches if l.plan.get("matrix")})
     reuse = any(l.plan.get("reuse_run") for l in launches)
     lines.append("Matrix: %s%s. Launches used: %d. Attempts left out: %d." %
@@ -716,6 +736,7 @@ def build_report(label, launches, left_out):
     absent = sum(1 for l in launches if l.done.get("stat_ms") == "absent")
     if absent:
         lines.append("The music mount was absent before %d launches: their art rows mean nothing." % absent)
+    lines.extend(volume_cut_lines(launches))
     occluded = [t.metrics["occluded"] for l in launches for t in l.trials if "occluded" in t.metrics]
     if occluded:
         lines.append("First paint with the window occluded: %d of %d trials." % (sum(occluded), len(occluded)))
@@ -748,6 +769,10 @@ def build_report(label, launches, left_out):
             lines.append("")
 
     flags = []
+    cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
+    if 0 < cut_count < len(launches):
+        flags.append("this label mixes %d launches with the volume cut and %d without, so its medians mean nothing"
+                     % (cut_count, len(launches) - cut_count))
     for launch in launches:
         where = launch.describe()
         for error in launch.errors:

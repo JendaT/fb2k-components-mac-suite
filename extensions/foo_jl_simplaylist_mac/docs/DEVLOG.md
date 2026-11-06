@@ -578,3 +578,35 @@ nothing. The `orphan_sweep` probe mark has the counts, and marks a trial perturb
 **Presets:** a root `schema` integer, fields this build doesn't know kept through a save at every
 level, and a document that can't be read in full copied to `group_presets.corrupt` first. 1.6.x reads
 by key, so it ignores the new field, and drops it at its next save.
+
+## 2026-11-06: How a mac-volume path reaches the disk
+
+Read from the arm64 slice of foobar2000 2.26 (build 66), with `otool` and the host's strings, for the
+volume cut. None of it observed in a run yet. The host's own build, so it can change with an update.
+
+- **One way to the disk.** A `mac-volume://<GUID>/...` path goes through `resolveVolumeID`, which reads
+  only `configBlobs` `mac.volume.<GUID>.bookmark`. `filesystem_mac` reaches it through a virtual slot
+  of `filesystem_redirect`, a host-internal interface that isn't in the SDK.
+- **No row:** it throws `exception_io_denied` at once. No wait, no retry, no UI, and nothing is kept,
+  so every access checks the row again.
+- **With a row:** a worker runs `URLByResolvingBookmarkData:` with option 0x100
+  (`NSURLBookmarkResolutionWithoutUI`), so no dialog, but it can mount. Up to 3 tries, then
+  `exception_io_denied`. A stale bookmark is rewritten to the config.
+- **Waiting on it:** the caller waits up to 10 s, or 1 s on the main thread, then gets
+  `exception_io_timeout`. A filesystem call on the main thread can block that long, on any such path.
+- **Kept for:** a good resolve 300 s, a failed one 30 s. Past that the next access resolves again, so a
+  long session pays for a resolve every 5 minutes at most.
+- **`mac.volume.<GUID>.originalPath` is text.** It serves `get_display_path`, `relative_path_create`
+  and `relative_path_parse`, `getStatsOpportunist` (constants on `file://`, no disk access) and the
+  "Open containing folder" command. With no row those throw `exception_io_denied`, and so does
+  `is_remote`, which the SDK builds on `getStatsOpportunist`. So the volume cut leaves these rows.
+- **`getNativePath`** goes through the resolver and catches, so with no bookmark it returns null.
+- **The GUID is the host's own:** made when a `/Volumes/<name>` path is first canonicalized, which also
+  writes both rows. A `file:///Volumes/...` path does that under a new GUID, and doesn't bring an old
+  one back.
+- **Modal alerts:** by the strings around them, `runModal` has 3 call sites: the keyboard shortcuts
+  page, UI init failure and the debug toggle. `alertWithError:` has 6, none near the resolver. The
+  host's popup message uses a sheet, which wouldn't stop a plan. The probe's plan doesn't play, and
+  its guard stops any playback start.
+- **The app isn't sandboxed:** no `app-sandbox` entitlement, so the bookmark isn't what grants access.
+  A POSIX path on the mount opens without it.

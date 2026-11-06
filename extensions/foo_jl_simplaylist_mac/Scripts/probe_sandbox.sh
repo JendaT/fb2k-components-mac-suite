@@ -15,11 +15,14 @@
 #                           takes an archived build from components/ under the probe root.
 #   prepare-run [--active <index>] [--anchor <guid> <index> <offset>] [--no-anchor <guid>]
 #               [--v1-anchor <key> <index> <offset>] [--no-v1-anchor <key>]
+#               [--no-volume-bookmarks]
 #                           Edit the run copy's config.sqlite, with its process down: which
 #                           playlist opens, and the saved scroll position by playlist GUID. The
 #                           v1 options do the row 1.6.x has under a sanitized name, which a run
 #                           copy that hasn't migrated yet copies to the GUID key if none is
-#                           there. Options can repeat.
+#                           there. --no-volume-bookmarks takes out the rows the host reaches a
+#                           mac-volume:// path through, so this process can't reach the music
+#                           volume ("Volume cut" in docs/OPEN_PATH_PROBE.md). Options can repeat.
 #   promote-fixtures        Move the fixture playlists from the run copy into base, once. Base
 #                           stays frozen after that, and every run copy has them.
 #   manifest-before <name>  Stat the daily files that must not change during a launch.
@@ -78,6 +81,9 @@ readonly EXCLUDED_COMPONENTS=" foo_jl_plorg foo_jl_tidal foo_jl_scrobble foo_jl_
 readonly EXCLUDED_PANELS="foo_plorg|artist_biography|lastfm_scrobbler|cloud_browser|tidal-browser"
 # The playlists the probe owns. Created by the fixtures trial; see promote-fixtures.
 readonly FIXTURE_NAMES="probe 10k:probe 50k"
+# The rows the host resolves a mac-volume:// path through, one per volume. Its .originalPath rows
+# stay: they only ever give display text ("Volume cut" in docs/OPEN_PATH_PROBE.md).
+readonly VOLUME_BOOKMARKS="name LIKE 'mac.volume.%.bookmark'"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT_PATH="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
@@ -563,10 +569,20 @@ assert_offset() {
     esac
 }
 
+# Sets BOOKMARK_COUNT: how many volume bookmark rows a config.sqlite under the root has, or
+# "unknown" if it can't say, which a run copy without the table would be.
+count_volume_bookmarks() {
+    sql_ro "$1" "SELECT count(*) FROM configBlobs WHERE $VOLUME_BOOKMARKS;"
+    case "$SQL_RESULT" in
+        ""|*[!0-9]*) BOOKMARK_COUNT="unknown" ;;
+        *) BOOKMARK_COUNT="$SQL_RESULT" ;;
+    esac
+}
+
 # With the process down. Whole or not at all, read back after. A failure means what the design
 # took for the host's tables isn't so, and no launch should follow it.
 cmd_prepare_run() {
-    local db="$RUN/$PROFILE_REL/config.sqlite" sql="" active="" count=0 key index offset
+    local db="$RUN/$PROFILE_REL/config.sqlite" sql="" active="" count=0 key index offset cut=0 taken=0
     local -a checks=()
     assert_under_root "$RUN"
     assert_under_root "$db"
@@ -612,12 +628,27 @@ cmd_prepare_run() {
                 checks+=("$key=")
                 shift
                 ;;
+            --no-volume-bookmarks)
+                cut=1
+                sql="$sql DELETE FROM configBlobs WHERE $VOLUME_BOOKMARKS;"
+                ;;
             *) die "unknown option: $1" ;;
         esac
         count=$((count + 1))
         shift
     done
     [ "$count" -gt 0 ] || die "nothing to do"
+
+    if [ "$cut" = 1 ]; then
+        # A second launch on a copy has none left, so it's base that says there was something to
+        # take out. With none there, a cut would measure a normal run under a cut label.
+        count_volume_bookmarks "$BASE/$PROFILE_REL/config.sqlite"
+        case "$BOOKMARK_COUNT" in
+            0|unknown) fail_exit "base has no volume bookmark rows to take out ($BOOKMARK_COUNT), so a cut would change nothing" ;;
+        esac
+        count_volume_bookmarks "$db"
+        taken="$BOOKMARK_COUNT"
+    fi
 
     sql_run "$db" "BEGIN; $sql COMMIT;" || fail_exit "the edit failed: $SQL_RESULT"
     [ -z "$SQL_RESULT" ] || fail_exit "the edit said: $SQL_RESULT"
@@ -629,6 +660,11 @@ cmd_prepare_run() {
         sql_ro "$db" "SELECT value FROM configStrings WHERE name='${key%%=*}';"
         [ "$SQL_RESULT" = "${key#*=}" ] || fail_exit "${key%%=*} reads something else after the edit"
     done
+    if [ "$cut" = 1 ]; then
+        count_volume_bookmarks "$db"
+        [ "$BOOKMARK_COUNT" = 0 ] || fail_exit "$BOOKMARK_COUNT volume bookmark rows after taking them out"
+        say "volume bookmarks taken out: $taken"
+    fi
     say "run copy prepared: $count edits"
 }
 
@@ -1047,6 +1083,7 @@ cmd_launch() {
     [ -f "$OUT/defaults-before.plist" ] || die "run first: prefs-before ${OUT##*/}"
     [ -f "$OUT/manifest-before.txt" ] || die "run first: manifest-before ${OUT##*/}"
     assert_free_floor
+    count_volume_bookmarks "$RUN/$PROFILE_REL/config.sqlite"
 
     # With no daily lock, a HOME that didn't reach the process would open the daily profile.
     daily_pid="$(daily_lock_holder)"
@@ -1069,6 +1106,7 @@ cmd_launch() {
         say "started $(date '+%Y-%m-%d %H:%M:%S')"
         say "free_gib $(($(free_kb) / 1024 / 1024))"
         say "music_mount $(mount_state)"
+        say "volume_bookmarks $BOOKMARK_COUNT"
         say "daily_pid $daily_pid"
         say "trials $trials"
     } > "$OUT/launch.log"

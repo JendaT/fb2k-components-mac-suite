@@ -6,7 +6,7 @@
 # Usage:
 #   ./Scripts/measure_open_path.sh --fixtures [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --matrix full|hit|reduced --label <name>
-#       [--reuse-run] [--rows <row,row>] [--dry-run] [--no-daily-ok]
+#       [--reuse-run] [--rows <row,row>] [--no-volume] [--dry-run] [--no-daily-ok]
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
@@ -25,6 +25,10 @@
 #                  per sample, app-cold rows only. Refuses if there's no run copy.
 #   --rows         Only these rows of the matrix. For a control build, or to rerun an outlier
 #                  under a new label.
+#   --no-volume    The second process can't reach the music volume: its run copy loses the host's
+#                  bookmark rows before every launch. Against a normal label on the same commit, the
+#                  difference is the remote share. Give it its own label. The real mount and the
+#                  daily profile stay as they are. See "Volume cut" in docs/OPEN_PATH_PROBE.md.
 #   --dry-run      Print every command it would run, and start nothing. Writes nothing.
 #   --no-daily-ok  Passed to launch: no daily instance needs to be running.
 #
@@ -94,6 +98,7 @@ REUSE=0
 ROWS_FILTER=""
 DRY_RUN=0
 FIXTURES=0
+NO_VOLUME=0
 DAILY_OK=()
 LOG=/dev/null
 LAUNCH_NUMBER=0
@@ -184,6 +189,10 @@ preflight() {
     value="$(conf_value music_mount)"
     if [ -n "$value" ] && [ ! -d "$value" ]; then
         say "the music mount in local.conf isn't there, so the art rows would mean nothing"
+        problems=1
+    fi
+    if [ -z "$value" ] && [ "$NO_VOLUME" = 1 ]; then
+        say "--no-volume with no music_mount in local.conf: nothing could show the cut failed"
         problems=1
     fi
     if [ "$FIXTURES" = 0 ] && ! base_has_fixtures; then
@@ -355,6 +364,7 @@ build_seed() {
             SEED+=(--anchor "$guid_50k" "$(seed_index 50k "$anchor")" 0.0)
             ;;
     esac
+    [ "$NO_VOLUME" = 0 ] || SEED+=(--no-volume-bookmarks)
 }
 
 # -------------------------------------------------------------------------- one launch
@@ -447,9 +457,31 @@ check_trials() {
     fi
 }
 
+# What the run copy really had at launch, not what was asked for: a --reuse-run can carry a cut on
+# into a label that didn't ask for one, and the report goes by this.
+launch_bookmarks() {
+    sed -n 's/^volume_bookmarks //p' "$OUTS/$1/launch.log"
+}
+
+# A launch with no bookmarks that still had a file open on the mount means the cut didn't hold. The
+# poll runs at 1 Hz and saw the mount in 9 of 106 normal launches, so a hit proves that and no hit
+# proves nothing: the report's art line is the other half.
+check_volume_cut() {
+    local name="$1" bookmarks mount_path hits
+    bookmarks="$(launch_bookmarks "$name")"
+    if [ "$NO_VOLUME" = 1 ] && [ "$bookmarks" != 0 ]; then
+        fail_exit "--no-volume, but the run copy had '$bookmarks' volume bookmarks at launch: $name"
+    fi
+    [ "$bookmarks" = 0 ] || return 0
+    mount_path="$(conf_value music_mount)"
+    [ -n "$mount_path" ] || return 0
+    hits="$(awk -F'\t' -v mount="${mount_path%/}/" 'index($4, mount) == 1 { n++ } END { print n + 0 }' "$OUTS/$name/lsof-poll.tsv" 2>/dev/null)"
+    [ "${hits:-0}" = 0 ] || fail_exit "the second process had $hits files open on the music mount with no volume bookmarks, so the cut didn't hold: $name. See lsof-poll.tsv there."
+}
+
 # run_launch <name prefix> <row or "-"> <rep or 0> <phase>, with TRIALS_JSON and TRIALS_TEXT set.
 run_launch() {
-    local prefix="$1" row="$2" rep="$3" phase="$4" name started load stat_ms status=0 check prefs manifest elapsed
+    local prefix="$1" row="$2" rep="$3" phase="$4" name started load stat_ms status=0 check prefs manifest elapsed bookmarks
     name="$(next_name "$prefix")"
     LAUNCH_NUMBER=$((LAUNCH_NUMBER + 1))
     if [ "$DRY_RUN" = 1 ]; then
@@ -489,6 +521,8 @@ run_launch() {
         return "$status"
     fi
     check_trials "$name" || return $?
+    check_volume_cut "$name"
+    bookmarks="$(launch_bookmarks "$name")"
     prefs="$(cat "$OUTS/$name/prefs-diff.status")"
     manifest="$(cat "$OUTS/$name/manifest-diff.status")"
     {
@@ -497,8 +531,9 @@ run_launch() {
         say "stat_ms=$stat_ms"
         say "prefs=$prefs"
         say "manifest=$manifest"
+        say "volume_bookmarks=$bookmarks"
     } > "$OUTS/$name/measure.done" || fail_exit "can't write measure.done: $name"
-    say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: ok, $elapsed s, load $load, mount stat $stat_ms ms, prefs $prefs, manifest $manifest"
+    say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: ok, $elapsed s, load $load, mount stat $stat_ms ms, prefs $prefs, manifest $manifest$([ "$bookmarks" = 0 ] && say ", volume cut")"
 }
 
 run_owner() {
@@ -546,6 +581,10 @@ run_single() {
 run_prime() {
     [ "$(run_owner)" != "$LABEL.prime" ] || return 0
     sandbox reset || return $?
+    # Every launch of a cut label is cut, so nothing in this copy ever came over the network.
+    if [ "$NO_VOLUME" = 1 ]; then
+        sandbox prepare-run --no-volume-bookmarks || return $?
+    fi
     build_prime_trials
     run_launch "$LABEL.prime" prime 0 prime || return $?
     set_run_owner "$LABEL.prime"
@@ -630,6 +669,9 @@ print_estimate() {
     say "Matrix $MATRIX, label $LABEL: $left launches to run, of $total$([ "$prime" = 1 ] && say ", one of them the first visiting launch")."
     say "Estimate: about $(((seconds + 59) / 60)) min, at about $EST_COLD_ONLY_SECONDS s for a launch with one trial and $EST_FIVE_TRIALS_SECONDS s for one with five. Not measured yet: art over the network and 50k detection decide it."
     say "Load now: $(load_now). Another build during a run means a rerun."
+    if [ "$NO_VOLUME" = 1 ]; then
+        say "Volume cut: the second process can't reach the music volume, so its art rows are the cost of finding no art."
+    fi
 }
 
 run_matrix() {
@@ -713,6 +755,7 @@ main() {
             --label) [ $# -ge 2 ] || die "--label needs a value"; LABEL="$2"; shift ;;
             --rows) [ $# -ge 2 ] || die "--rows needs a value"; ROWS_FILTER="$2"; shift ;;
             --reuse-run) REUSE=1 ;;
+            --no-volume) NO_VOLUME=1 ;;
             --dry-run) DRY_RUN=1 ;;
             --no-daily-ok) DAILY_OK=(--no-daily-ok) ;;
             --help|-h|help) usage 0 ;;
@@ -722,7 +765,8 @@ main() {
     done
 
     if [ "$FIXTURES" = 1 ]; then
-        [ -z "$MATRIX$LABEL$ROWS_FILTER" ] && [ "$REUSE" = 0 ] || die "--fixtures takes no matrix, label, rows or --reuse-run"
+        [ -z "$MATRIX$LABEL$ROWS_FILTER" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] ||
+            die "--fixtures takes no matrix, label, rows, --reuse-run or --no-volume"
         run_fixtures
         return
     fi
