@@ -1,0 +1,50 @@
+//
+//  SimPlaylistSettingsLoader.mm
+//  foo_simplaylist_mac
+//
+
+#import "SimPlaylistSettingsLoader.h"
+#import "../Core/ConfigHelper.h"
+#import "../Core/GroupPreset.h"
+#import "../Core/GroupPresetStore.h"
+#import "../../../../shared/UIStyles.h"
+
+namespace simplaylist {
+
+SimPlaylistSettings loadSettings() {
+    using namespace simplaylist_config;
+    SimPlaylistSettings s;
+
+    // The list and the index go through the Store, and the index is clamped here rather
+    // than trusted: an out-of-range value would otherwise mean no preset and no grouping.
+    NSArray<GroupPreset *> *presets = [GroupPreset defaultPresets];
+    NSInteger index = [GroupPreset defaultActivePresetIndex];
+    if (index < 0 || index >= (NSInteger)presets.count) index = 0;
+    GroupPreset *active = index < (NSInteger)presets.count ? presets[index] : nil;
+    s.headerPattern = active.headerPattern.UTF8String ?: "";
+    s.subgroupPattern = active.subgroupPattern.UTF8String ?: "";
+    s.showFirstSubgroup = getConfigBool(kShowFirstSubgroupHeader, kDefaultShowFirstSubgroupHeader);
+
+    s.displaySize = getConfigInt(kDisplaySize, kDefaultDisplaySize);
+    s.groupHeaderSpacing = getConfigInt(kGroupHeaderSpacing, kDefaultGroupHeaderSpacing);
+    s.headerStyle = getConfigInt(kHeaderDisplayStyle, kDefaultHeaderDisplayStyle);
+    s.rowHeight = fb2k_ui::rowHeight(static_cast<fb2k_ui::SizeVariant>(s.displaySize));
+    s.headerHeight = groupHeaderHeight(s.rowHeight, s.headerStyle, s.groupHeaderSpacing);
+    s.albumArtSize = getConfigInt(kAlbumArtSize, kDefaultAlbumArtSize);
+    s.inlineSpacingRows = getConfigInt(kInlineAlbumSpacing, kDefaultInlineAlbumSpacing);
+    s.hideSingleSubgroup = getConfigBool(kHideSingleSubgroup, kDefaultHideSingleSubgroup);
+
+    s.groupColumnWidth = getConfigInt(kGroupColumnWidth, kDefaultGroupColumnWidth);
+    s.queueStyle = getConfigInt(kQueueDisplayStyle, kDefaultQueueDisplayStyle);
+    s.headerBarSize = getConfigInt(kColumnHeaderSize, kDefaultColumnHeaderSize);
+    s.accentMode = getConfigInt(kHeaderAccentColor, kDefaultHeaderAccentColor);
+    s.nowPlayingShading = getConfigBool(kNowPlayingShading, kDefaultNowPlayingShading);
+    s.dimParentheses = getConfigBool(kDimParentheses, kDefaultDimParentheses);
+    s.showGroupDuration = getConfigBool(kShowGroupDuration, kDefaultShowGroupDuration);
+    s.glass = getConfigBool(kGlassBackground, kDefaultGlassBackground);
+    s.debugRendering = getConfigBool(kDebugRendering, kDefaultDebugRendering);
+    s.dragToFinderMove = getConfigBool(kDragToFinderMove, kDefaultDragToFinderMove);
+    return s;
+}
+
+}  // namespace simplaylist
