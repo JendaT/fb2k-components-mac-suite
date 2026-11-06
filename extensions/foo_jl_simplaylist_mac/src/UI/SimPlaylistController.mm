@@ -2287,14 +2287,6 @@ static BOOL validCachedStringArray(NSArray *arr) {
     [_playlistView setNeedsDisplay:YES];
 }
 
-- (void)handleEnsureVisible:(NSInteger)playlistIndex {
-    if (playlistIndex < 0) return;
-    NSInteger row = [_playlistView rowForPlaylistIndex:playlistIndex];
-    if (row >= 0) {
-        [_playlistView scrollRowToVisible:row];
-    }
-}
-
 - (void)handleItemsModified {
     SPL_MARK(h_modified);
     // Metadata changed - rebuild groups since discovery can change grouping

@@ -122,13 +122,6 @@ void SimPlaylistCallbackManager::onItemsModified() {
     });
 }
 
-void SimPlaylistCallbackManager::onEnsureVisible(t_size idx) {
-    NSInteger i = idx;
-    dispatchToControllers(^(SimPlaylistController *c) {
-        [c handleEnsureVisible:i];
-    });
-}
-
 void SimPlaylistCallbackManager::onPlaybackNewTrack(metadb_handle_ptr track) {
     dispatchToControllers(^(SimPlaylistController *c) {
         [c handlePlaybackNewTrack:track];
