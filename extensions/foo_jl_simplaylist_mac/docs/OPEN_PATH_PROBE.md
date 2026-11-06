@@ -6,7 +6,8 @@ foobar2000 profile. Not for a daily profile.
 
 Status: the sandbox driver and the smoke and probes trials are built, and the driver's guards
 pass its self-test against a fake tree. Whether a second process really runs in the sandbox
-is untested until the smoke test below has run. Fixtures, timing trials, the report and the
+is untested until the smoke test below has run. The prefs overlay has passed a standalone check
+on a dummy domain, and is untested in the host. Fixtures, timing trials, the report and the
 screenshots come in later steps.
 
 ## Build
@@ -76,6 +77,66 @@ local.conf   Untracked key=value lines, for what doesn't belong in a public scri
 Excluded from `base`: plorg, tidal, scrobble, cloud_streamer, biography, bpm, shell. A
 component on neither of the script's two lists isn't cloned either, and the script says so.
 
+### Prefs overlay
+
+Why it exists: the second process shares the `com.foobar2000.mac` defaults domain with the daily
+instance. `HOME` and `CFFIXED_USER_HOME` don't redirect `NSUserDefaults`.
+`__CFPREFERENCES_AVOID_DAEMON=1` still reads the real domain and doesn't isolate writes. An app
+copy with its own bundle id is ruled out (D25: its TCC prompt would wait on a person). The first
+smoke launch wrote splitter frames, a table's columns and tabs keys into the shared domain.
+
+What it does: in the probe build, armed only, the constructor swizzles `NSUserDefaults` so writes
+to this app's domain go to the argument domain instead. It is volatile, never reaches cfprefsd,
+and reads consult it first, including `CFPreferencesCopyAppValue`. It stays on for the life of the
+process, also after an interlock refusal, so a refused process doesn't write either.
+
+| Selector | With this app's domain | Other suites |
+|---|---|---|
+| `setObject:forKey:`, `setValue:forKey:`, `setInteger:`, `setLong:`, `setFloat:`, `setDouble:`, `setBool:`, `setURL:forKey:` | Overlay | Original |
+| `setObject:forKey:inDomain:`, `removeObjectForKey:inDomain:` | Overlay, by the domain argument | Original |
+| `removeObjectForKey:`, a nil value in a setter | See removals | Original |
+| `setPersistentDomain:forName:`, `removePersistentDomainForName:` | Dropped and logged, not visible to reads | Original |
+| `objectForKey:`, `boolForKey:`, `integerForKey:`, `dictionaryRepresentation` | Answer absent for a removed key | Original |
+
+Funnels on Darwin 27, traced by message send: every setter above reaches `setObject:forKey:`, and
+`removeObjectForKey:` is `setObject:nil`. The other typed getters and `valueForKey:` reach
+`objectForKey:`; `boolForKey:`, `integerForKey:` and `dictionaryRepresentation` reach nothing else.
+Each replacement is final for this domain and never calls its original, so a write is applied and
+counted once however the setters funnel. `setURL:` stores what the real one stores, an abbreviated
+path or an archive, compared in the standalone check.
+
+Removals: the argument domain can only add values, so it can't hide a persistent one. A key with a
+value below it, in `NSGlobalDomain` or the registered defaults, gets that value in the overlay,
+which is what a real removal would uncover. A key with nothing below it is marked, and the four
+read selectors above answer absent for it. Setting it again clears the mark.
+
+Also handled: a non-plist value raises the same exception as the real setter; a nil key does
+nothing, as it does there; values are deep-copied. KVO and `NSUserDefaultsDidChangeNotification`
+still fire. Which instance writes where comes from the private `_identifier`: the standard instance
+and a plain `init` carry the current-application constant. `initWithSuiteName:` refuses this app's
+own id, returning nil. If `_identifier` is missing, every instance counts as this app's.
+`synchronize` isn't touched: with nothing pending it has nothing to write.
+
+Known limits:
+
+- `CFPreferencesSetAppValue` gets past it. The host and every component the sandbox clones don't
+  import it, by `nm -u`, but AppKit can't be checked that way.
+- A write before the component loads isn't covered.
+- `CFPreferencesCopyAppValue` and `objectForKey:inDomain:` still see the disk value of a removed
+  key, and `persistentDomainForName:` for this domain answers what's on disk.
+- Suite instances see the overlay too, as they would a command-line argument: the domain is
+  process-wide.
+- `registerDefaults:` after a removal doesn't uncover the new default.
+- Cost, measured on a dummy domain: 2 to 3 ms to install, in a process that hadn't touched defaults
+  before, after `comp_loaded`; about 25 us a diverted write, against about 100 us for a real one;
+  tens of ns on a read. The cost per write grows with the overlay's size, to about 500 us at 1,200
+  keys. Sandbox timings don't include the real write.
+
+`prefs-diff` remains the guard, and clean is now the expected result. To read it, compare with the
+`# prefs_diverted` lines. A key that changed with the sandbox's value, or changed with no such line,
+got past the overlay, unless the daily instance wrote it. The daily instance can always change the
+domain during a run.
+
 ### Rules the script enforces
 
 - Every destructive or SQL path has to be under the probe root, plain, with no symlink on
@@ -95,9 +156,9 @@ component on neither of the script's two lists isn't cloned either, and the scri
 - A process is only ever killed by pid, after `lsof` confirms that it holds the run copy's
   lock and that it isn't the pid holding the daily lock. If that can't be confirmed, it is
   left alone and reported.
-- Prefs diff: the two instances share a prefs domain. A frame key is logged, and with
-  `--restore` put back only if its value is what the probe logged for the sandbox's window.
-  Any other changed key is a stop, and a stop writes nothing.
+- Prefs diff: the guard over the overlay above. A frame key is logged, and with `--restore` put
+  back only if its value is what the probe logged for the sandbox's window. Any other changed
+  key is a stop, and a stop writes nothing.
 
 Exit codes: 0 ok; 1 refused, nothing done; 2 the test failed; 3 stop launches.
 
@@ -125,9 +186,10 @@ $S smoke-check smoke-1
 ```
 
 `smoke-check` prints one PASS, FAIL, STOP or INFO line per check, and ends with `SMOKE:
-PASSED`, `FAILED` or `STOP`. Removing panels changes the host's layout hashes, so the first
-launch can add `foo_ui_std-tabs-*` and splitter keys to the shared prefs. Added frame keys
-are logged. An added tabs key is a stop unless `prefs-diff` is given `--allow-added-tabs`.
+PASSED`, `FAILED` or `STOP`. Removing panels changes the host's layout hashes, so a launch writes
+`foo_ui_std-tabs-*` and splitter keys. Those should now appear as `# prefs_diverted` lines and
+not in `prefs-diff`, which should say `clean`. `--allow-added-tabs` stays for a run where they get
+past the overlay: without it an added tabs key is a stop. It shouldn't be needed.
 
 Whether a TCC prompt or an alert from another process appeared isn't something the script can
 see directly. It saves what `tccd` logged, and the plan finishing on its own is further
@@ -194,7 +256,23 @@ mean. `#` lines in the stream, written at once and with `t_ns` as their second f
 noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 (`key=value`), `# probe`, `# guard`, `# occlusion`, `# window` and `# split` (autosave name
 and what this process's window and split views hold, which `prefs-diff` compares with),
-`# plan_done`, `# trial_error`, and `# trial` and `# dropped`, which have no `t_ns`.
+`# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_error`, and `# trial` and
+`# dropped`, which have no `t_ns`.
+
+Prefs overlay lines, with key names only because values can be personal:
+
+```
+# prefs_overlay   <t_ns>  installed domain=<id> selectors=17/17 read_back=ok instance_names=ok
+# prefs_overlay   <t_ns>  failed domain=<id> selectors=16/17 read_back=ok instance_names=ok
+# prefs_overlay   <t_ns>  not_swizzled selector=<selector>
+# prefs_diverted  <t_ns>  set|remove|dropped  <key, or the selector for a dropped write>
+# prefs_overlay   <t_ns>  total diverted=<n> marked_removed=<n>
+```
+
+The first lines come as the events file opens, with the time of installing. `failed` means a
+selector couldn't be swizzled or the argument domain didn't read back; the launch goes on and
+`prefs-diff` decides. Diverted writes reach the file with the flushes, and writes from before the
+interlock wait for the first flush. The total comes at exit, so a killed process doesn't write it.
 
 Events reach the file on a 1 s main-queue timer and at `on_quit`. The ring holds 65,536
 entries; if a flush falls that far behind, the oldest go and `# dropped` says how many.

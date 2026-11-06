@@ -21,6 +21,9 @@
 //  media file: the only edits are to one playlist the probes trial creates in the
 //  sandbox's own profile.
 //
+//  Armed, the constructor also keeps this process's defaults writes in memory, because
+//  the sandbox shares its prefs domain with the daily instance. See "Prefs overlay" below.
+//
 
 #if SIMPLAYLIST_PROBE
 
@@ -43,6 +46,8 @@
 #include <vector>
 
 #include <limits.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
 #include <pthread.h>
 #include <pwd.h>
 #include <sys/sysctl.h>
@@ -192,6 +197,358 @@ void writePidFile(const std::string &outDir) {
     fclose(file);
 }
 
+// --- Prefs overlay: what this process writes to its own defaults stays in memory. ---
+//
+// The second process shares the com.foobar2000.mac domain with the daily instance. HOME and
+// CFFIXED_USER_HOME don't redirect it, and an app copy with its own bundle id would bring a
+// TCC prompt (D25). So from the constructor on, before any panel exists, every NSUserDefaults
+// write to this app's domain goes to the argument domain instead. That domain is volatile,
+// never reaches cfprefsd, and reads consult it first, so the process still sees its own
+// writes. It stays on for the life of the process, also after an interlock refusal.
+//
+// Each replacement is final for this app's domain: it never calls its original, so a write
+// is applied and counted once, however the setters funnel into each other on this OS. For
+// any other suite it calls the original and changes nothing.
+//
+// A direct CFPreferencesSetAppValue gets past all of this. prefs-diff is what catches that.
+
+struct DivertedWrite {
+    uint64_t t;
+    const char *op;
+    std::string key;
+};
+
+// Set up in the constructor, before any replacement is in place. The two vectors are never
+// freed: a write can still come while static destructors run at exit.
+NSString *g_overlayDomain = nil;
+SEL g_instanceNameSelector = nullptr;  // null: no way to tell instances apart
+id g_overlayWriteGate = nil;  // one copy-update-set at a time. @synchronized, so recursive:
+                              // setVolatileDomain: can run observers, and they may write.
+id g_overlayStateGate = nil;  // only around the containers below, and nothing inside calls
+                              // out, so a read never waits on CFPreferences.
+NSMutableSet<NSString *> *g_removedKeys = nil;
+std::vector<DivertedWrite> *g_divertedLog = nullptr;  // not in the events file yet
+std::vector<std::string> *g_overlayStatus = nullptr;
+uint64_t g_overlayInstalledAt = 0;
+std::atomic<size_t> g_removedCount{0};
+std::atomic<uint64_t> g_divertedTotal{0};
+
+IMP g_setObject, g_setValue, g_setInteger, g_setLong, g_setFloat, g_setDouble, g_setBool, g_setURL,
+    g_removeObject, g_setObjectInDomain, g_removeObjectInDomain, g_setPersistentDomain,
+    g_removePersistentDomain, g_objectForKey, g_boolForKey, g_integerForKey,
+    g_dictionaryRepresentation;
+
+template <typename Result = void, typename... Args>
+Result callOriginal(IMP original, id self, SEL cmd, Args... args) {
+    return reinterpret_cast<Result (*)(id, SEL, Args...)>(original)(self, cmd, args...);
+}
+
+bool isThisAppsDomain(CFStringRef name) {
+    if (!name) return false;
+    if (name == kCFPreferencesCurrentApplication) return true;
+    return g_overlayDomain && CFEqual(name, (__bridge CFStringRef)g_overlayDomain);
+}
+
+// The standard instance and a plain init carry the current-application constant, a suite
+// instance its suite's name. initWithSuiteName: refuses this app's own id, but the name is
+// compared anyway. A name that can't be read counts as this app's: diverting another suite's
+// write costs the sandbox nothing, and missing one of this domain's reaches the daily prefs.
+bool writesToOwnDomain(NSUserDefaults *defaults) {
+    if (!g_instanceNameSelector) return true;
+    const CFStringRef name = reinterpret_cast<CFStringRef (*)(id, SEL)>(objc_msgSend)(defaults, g_instanceNameSelector);
+    return !name || isThisAppsDomain(name);
+}
+
+void recordDiverted(const char *op, NSString *key) {
+    g_divertedTotal.fetch_add(1, std::memory_order_relaxed);
+    if (!armed.load(std::memory_order_relaxed)) return;  // refused: nothing would ever drain it
+    std::string name = key.UTF8String ?: "";
+    for (char &c : name) {
+        if (c == '\t' || c == '\n' || c == '\r') c = ' ';
+    }
+    const uint64_t t = nowNs();
+    @synchronized (g_overlayStateGate) {
+        g_divertedLog->push_back({t, op, std::move(name)});
+    }
+}
+
+void setMarkedRemoved(NSString *key, bool removed) {
+    @synchronized (g_overlayStateGate) {
+        if (removed) {
+            [g_removedKeys addObject:key];
+        } else {
+            [g_removedKeys removeObject:key];
+        }
+        g_removedCount.store(g_removedKeys.count, std::memory_order_relaxed);
+    }
+}
+
+// A nil value takes the key out. The caller holds g_overlayWriteGate.
+void setInArgumentDomain(NSUserDefaults *defaults, NSString *key, id value) {
+    NSMutableDictionary *arguments = [[defaults volatileDomainForName:NSArgumentDomain] mutableCopy]
+                                         ?: [NSMutableDictionary dictionary];
+    arguments[key] = value;
+    [defaults setVolatileDomain:arguments forName:NSArgumentDomain];
+}
+
+// The argument domain can only add values, so it can't hide a persistent one. A key with a
+// value below it in the search list, in NSGlobalDomain or the registered defaults, gets that
+// value, which is what a real removal would uncover. A key with nothing below it is marked,
+// and the read replacements answer absent for it. The will/did pair is for a key only the
+// disk holds: nothing changes in CFPreferences' view then, so KVO wouldn't fire by itself.
+void divertRemove(NSString *key) {
+    if (![key isKindOfClass:NSString.class]) return;  // the real one ignores a nil key too
+    key = [key copy];
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    @synchronized (g_overlayWriteGate) {
+        id below = [defaults persistentDomainForName:NSGlobalDomain][key]
+                       ?: [defaults volatileDomainForName:NSRegistrationDomain][key];
+        [defaults willChangeValueForKey:key];
+        setMarkedRemoved(key, below == nil);
+        setInArgumentDomain(defaults, key, below);
+        [defaults didChangeValueForKey:key];
+    }
+    recordDiverted("remove", key);
+}
+
+void divertSet(NSString *key, id value) {
+    if (!value) {
+        divertRemove(key);  // the real setter treats nil the same way
+        return;
+    }
+    if (![key isKindOfClass:NSString.class]) return;
+    // The same refusal as the real setter, so the host's code sees no difference.
+    if (![NSPropertyListSerialization propertyList:value isValidForFormat:NSPropertyListBinaryFormat_v1_0]) {
+        [NSException raise:NSInvalidArgumentException
+                    format:@"Attempt to insert non-property list object %@ for key %@", value, key];
+    }
+    // A copy, so a container the caller changes later doesn't change what reads return.
+    id frozen = CFBridgingRelease(CFPropertyListCreateDeepCopy(kCFAllocatorDefault, (__bridge CFPropertyListRef)value,
+                                                               kCFPropertyListImmutable));
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    @synchronized (g_overlayWriteGate) {
+        setMarkedRemoved(key, false);
+        setInArgumentDomain(defaults, key, frozen);
+        // setVolatileDomain: leaves KVO for the next read. The real setter notifies at once.
+        (void)[defaults objectForKey:key];
+    }
+    recordDiverted("set", key);
+}
+
+bool isMarkedRemoved(NSUserDefaults *defaults, NSString *key) {
+    if (g_removedCount.load(std::memory_order_relaxed) == 0 || !key) return false;
+    if (!writesToOwnDomain(defaults)) return false;
+    @synchronized (g_overlayStateGate) {
+        return [g_removedKeys containsObject:key];
+    }
+}
+
+id boxed(NSInteger value) { return @(value); }
+id boxed(float value) { return @(value); }
+id boxed(double value) { return @(value); }
+id boxed(BOOL value) { return @(value); }
+
+// What setURL:forKey: stores: the path for a file URL, abbreviated, else an archive.
+id storedFormOfURL(NSURL *url) {
+    NSURL *absolute = url.absoluteURL;
+    if (absolute.isFileURL) return absolute.path.stringByAbbreviatingWithTildeInPath;
+    return [NSKeyedArchiver archivedDataWithRootObject:absolute requiringSecureCoding:NO error:nil];
+}
+
+void splSetObject(NSUserDefaults *self, SEL cmd, id value, NSString *key) {
+    if (writesToOwnDomain(self)) divertSet(key, value);
+    else callOriginal(g_setObject, self, cmd, value, key);
+}
+
+void splSetValue(NSUserDefaults *self, SEL cmd, id value, NSString *key) {
+    if (writesToOwnDomain(self)) divertSet(key, value);
+    else callOriginal(g_setValue, self, cmd, value, key);
+}
+
+template <IMP *Original, typename T>
+void splSetScalar(NSUserDefaults *self, SEL cmd, T value, NSString *key) {
+    if (writesToOwnDomain(self)) divertSet(key, boxed(value));
+    else callOriginal(*Original, self, cmd, value, key);
+}
+
+void splSetURL(NSUserDefaults *self, SEL cmd, NSURL *url, NSString *key) {
+    if (writesToOwnDomain(self)) divertSet(key, url ? storedFormOfURL(url) : nil);
+    else callOriginal(g_setURL, self, cmd, url, key);
+}
+
+void splRemoveObject(NSUserDefaults *self, SEL cmd, NSString *key) {
+    if (writesToOwnDomain(self)) divertRemove(key);
+    else callOriginal(g_removeObject, self, cmd, key);
+}
+
+void splSetObjectInDomain(NSUserDefaults *self, SEL cmd, id value, NSString *key, NSString *domain) {
+    if (isThisAppsDomain((__bridge CFStringRef)domain)) divertSet(key, value);
+    else callOriginal(g_setObjectInDomain, self, cmd, value, key, domain);
+}
+
+void splRemoveObjectInDomain(NSUserDefaults *self, SEL cmd, NSString *key, NSString *domain) {
+    if (isThisAppsDomain((__bridge CFStringRef)domain)) divertRemove(key);
+    else callOriginal(g_removeObjectInDomain, self, cmd, key, domain);
+}
+
+// A whole-domain write to this app's domain is dropped and logged, and reads don't see it.
+// Neither the host nor a component the sandbox clones calls these, so what they would mean
+// over earlier diverted writes isn't modelled.
+void splSetPersistentDomain(NSUserDefaults *self, SEL cmd, NSDictionary *domain, NSString *name) {
+    if (isThisAppsDomain((__bridge CFStringRef)name)) recordDiverted("dropped", NSStringFromSelector(cmd));
+    else callOriginal(g_setPersistentDomain, self, cmd, domain, name);
+}
+
+void splRemovePersistentDomain(NSUserDefaults *self, SEL cmd, NSString *name) {
+    if (isThisAppsDomain((__bridge CFStringRef)name)) recordDiverted("dropped", NSStringFromSelector(cmd));
+    else callOriginal(g_removePersistentDomain, self, cmd, name);
+}
+
+// Reads only matter for a removed key. These four are the ones to cover: the other typed
+// getters and valueForKey: go through objectForKey: by message send, and boolForKey:,
+// integerForKey: and dictionaryRepresentation don't. persistentDomainForName: is left alone,
+// and keeps answering what's on disk.
+id splObjectForKey(NSUserDefaults *self, SEL cmd, NSString *key) {
+    if (isMarkedRemoved(self, key)) return nil;
+    return callOriginal<id>(g_objectForKey, self, cmd, key);
+}
+
+BOOL splBoolForKey(NSUserDefaults *self, SEL cmd, NSString *key) {
+    if (isMarkedRemoved(self, key)) return NO;
+    return callOriginal<BOOL>(g_boolForKey, self, cmd, key);
+}
+
+NSInteger splIntegerForKey(NSUserDefaults *self, SEL cmd, NSString *key) {
+    if (isMarkedRemoved(self, key)) return 0;
+    return callOriginal<NSInteger>(g_integerForKey, self, cmd, key);
+}
+
+NSDictionary *splDictionaryRepresentation(NSUserDefaults *self, SEL cmd) {
+    NSDictionary *all = callOriginal<id>(g_dictionaryRepresentation, self, cmd);
+    if (g_removedCount.load(std::memory_order_relaxed) == 0 || !writesToOwnDomain(self)) return all;
+    NSMutableDictionary *visible = [all mutableCopy];
+    @synchronized (g_overlayStateGate) {
+        [visible removeObjectsForKeys:g_removedKeys.allObjects];
+    }
+    return visible;
+}
+
+// Whether the argument domain really is read first here, on a key no one else uses.
+bool overlayReadsBack() {
+    @try {
+        NSString *key = @"spl_probe_overlay_check";
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        @synchronized (g_overlayWriteGate) {  // the replacements are live by now
+            setInArgumentDomain(defaults, key, @YES);
+            const bool seen = [[defaults objectForKey:key] isEqual:@YES];
+            setInArgumentDomain(defaults, key, nil);
+            return seen && [defaults objectForKey:key] == nil;
+        }
+    } @catch (NSException *) {
+        return false;
+    }
+}
+
+// Only a method NSUserDefaults has itself: replacing an inherited one would change NSObject.
+Method ownMethod(Class cls, SEL selector) {
+    unsigned count = 0;
+    Method *methods = class_copyMethodList(cls, &count);
+    Method found = nullptr;
+    for (unsigned i = 0; i < count && !found; i++) {
+        if (method_getName(methods[i]) == selector) found = methods[i];
+    }
+    free(methods);
+    return found;
+}
+
+void installPrefsOverlay() {
+    @autoreleasepool {
+        g_overlayInstalledAt = nowNs();
+        g_overlayDomain = NSBundle.mainBundle.bundleIdentifier;
+        g_overlayWriteGate = [NSObject new];
+        g_overlayStateGate = [NSObject new];
+        g_removedKeys = [NSMutableSet set];
+        g_divertedLog = new std::vector<DivertedWrite>();
+        g_overlayStatus = new std::vector<std::string>();
+
+        const SEL nameSelector = sel_registerName("_identifier");
+        if ([NSUserDefaults instancesRespondToSelector:nameSelector]) g_instanceNameSelector = nameSelector;
+
+        const struct {
+            const char *name;
+            IMP replacement;
+            IMP *original;
+        } swizzles[] = {
+            {"setObject:forKey:", (IMP)splSetObject, &g_setObject},
+            {"setValue:forKey:", (IMP)splSetValue, &g_setValue},
+            {"setInteger:forKey:", (IMP)splSetScalar<&g_setInteger, NSInteger>, &g_setInteger},
+            {"setLong:forKey:", (IMP)splSetScalar<&g_setLong, NSInteger>, &g_setLong},
+            {"setFloat:forKey:", (IMP)splSetScalar<&g_setFloat, float>, &g_setFloat},
+            {"setDouble:forKey:", (IMP)splSetScalar<&g_setDouble, double>, &g_setDouble},
+            {"setBool:forKey:", (IMP)splSetScalar<&g_setBool, BOOL>, &g_setBool},
+            {"setURL:forKey:", (IMP)splSetURL, &g_setURL},
+            {"removeObjectForKey:", (IMP)splRemoveObject, &g_removeObject},
+            {"setObject:forKey:inDomain:", (IMP)splSetObjectInDomain, &g_setObjectInDomain},
+            {"removeObjectForKey:inDomain:", (IMP)splRemoveObjectInDomain, &g_removeObjectInDomain},
+            {"setPersistentDomain:forName:", (IMP)splSetPersistentDomain, &g_setPersistentDomain},
+            {"removePersistentDomainForName:", (IMP)splRemovePersistentDomain, &g_removePersistentDomain},
+            {"objectForKey:", (IMP)splObjectForKey, &g_objectForKey},
+            {"boolForKey:", (IMP)splBoolForKey, &g_boolForKey},
+            {"integerForKey:", (IMP)splIntegerForKey, &g_integerForKey},
+            {"dictionaryRepresentation", (IMP)splDictionaryRepresentation, &g_dictionaryRepresentation},
+        };
+        const Class cls = [NSUserDefaults class];
+        int replaced = 0;
+        for (const auto &swizzle : swizzles) {
+            const Method method = ownMethod(cls, sel_registerName(swizzle.name));
+            if (!method) {
+                g_overlayStatus->push_back(std::string("not_swizzled selector=") + swizzle.name);
+                continue;
+            }
+            *swizzle.original = method_getImplementation(method);
+            method_setImplementation(method, swizzle.replacement);
+            replaced++;
+        }
+
+        const int total = (int)(sizeof(swizzles) / sizeof(swizzles[0]));
+        const bool readsBack = overlayReadsBack();
+        std::string status = replaced == total && readsBack ? "installed" : "failed";
+        status += std::string(" domain=") + (g_overlayDomain.UTF8String ?: "unknown");
+        status += " selectors=" + std::to_string(replaced) + "/" + std::to_string(total);
+        status += std::string(" read_back=") + (readsBack ? "ok" : "failed");
+        status += std::string(" instance_names=") + (g_instanceNameSelector ? "ok" : "unavailable");
+        g_overlayStatus->insert(g_overlayStatus->begin(), status);
+    }
+}
+
+// What the installer found. Once, as the events file opens.
+void writeOverlayStatus(FILE *file) {
+    for (const std::string &line : *g_overlayStatus) {
+        fprintf(file, "# prefs_overlay\t%llu\t%s\n", g_overlayInstalledAt, line.c_str());
+    }
+}
+
+// Key names only: values can be personal.
+void drainDivertedWrites(FILE *file) {
+    std::vector<DivertedWrite> pending;
+    @synchronized (g_overlayStateGate) {
+        pending.swap(*g_divertedLog);
+    }
+    if (pending.empty()) return;
+    for (const DivertedWrite &write : pending) {
+        fprintf(file, "# prefs_diverted\t%llu\t%s\t%s\n", write.t, write.op, write.key.c_str());
+    }
+    fflush(file);
+}
+
+void writeOverlayTotal(FILE *file) {
+    fprintf(file, "# prefs_overlay\t%llu\ttotal diverted=%llu marked_removed=%zu\n", nowNs(),
+            g_divertedTotal.load(std::memory_order_relaxed), g_removedCount.load(std::memory_order_relaxed));
+    fflush(file);
+}
+
+// --- The interlock. ---
+
 // Times marks into a ring of its own, so the real one keeps the startup events. Off
 // main, so a cold start doesn't wait for it. The QoS keeps it on the core class main
 // runs on.
@@ -241,6 +598,7 @@ void runInterlock() {
     fprintf(g_events, "# spl_probe\t1\n# pid\t%d\n# plan\t%s\n# sandbox\t%s\n# profile\t%s\n# home\t%s\n# ring_entries\t%llu\n",
             getpid(), g_planPath, sandbox.c_str(), profile.c_str(), home.c_str(), kRingEntries);
     fprintf(g_events, "t_ns\tevent\tthread\ta\tb\tc\n");
+    writeOverlayStatus(g_events);
     fflush(g_events);
     g_profilePath = profile;
     g_homePath = home;
@@ -566,7 +924,7 @@ void searchCommandStep(ProbesState &state) {
 }
 
 void closeNewWindowsStep(const ProbesState &state) {
-    recordWindows();  // a window that opened may have written its frame to the shared prefs
+    recordWindows();  // a window that opened may have saved a frame; prefs-diff compares with this
     int opened = 0;
     for (NSWindow *window in visibleWindowSet()) {
         if ([state.visibleWindows containsObject:window]) continue;
@@ -749,6 +1107,14 @@ public:
 };
 FB2K_SERVICE_FACTORY(probe_initquit);
 
+// The host can still save a window or a split view after on_quit, and those writes are
+// diverted too. exit closes the events file only after this has run.
+void writeOverlayAtExit() {
+    if (!g_interlockPassed.load(std::memory_order_acquire)) return;
+    drainDivertedWrites(g_events);
+    writeOverlayTotal(g_events);
+}
+
 // dlopen time: no SDK call works yet, and this touches nothing outside this process.
 __attribute__((constructor)) void armFromEnvironment() {
     const char *plan = getenv("SPL_PROBE_PLAN");
@@ -763,6 +1129,10 @@ __attribute__((constructor)) void armFromEnvironment() {
         g_ring->write(proc_start, startedAt, currentThreadId(), 0, 0, 0);
     }
     mark(comp_loaded);
+
+    // After the mark, so comp_loaded doesn't include this.
+    installPrefsOverlay();
+    atexit(writeOverlayAtExit);
 }
 
 }  // namespace
@@ -825,6 +1195,7 @@ void flush(const char *trialHeader) {
         fprintf(g_events, "# dropped\t%llu\n", g_ring->dropped() - droppedBefore);
     }
     if (trialHeader || written > 0) fflush(g_events);
+    drainDivertedWrites(g_events);
 }
 
 }  // namespace spl_probe
