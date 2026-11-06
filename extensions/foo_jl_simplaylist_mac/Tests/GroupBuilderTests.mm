@@ -64,6 +64,23 @@ int main(void) {
         CHECK(cur == "C", "currentHeader carries the last group");
     }
 
+    // --- No art keys: nothing else changes, and the callback isn't needed ---
+    {
+        g_context = "no art keys";
+        FakeTracks t;
+        t.headers = {"A", "A", "B", "B", "B", "C"};
+        simplaylist::GroupBuildCallbacks cb = t.callbacks();
+        cb.artKey = nullptr;
+        BuildResult r;
+        std::string cur;
+        SubgroupDetector det(true);
+        bool ok = simplaylist::buildGroups(0, t.headers.size(), false, true, cur, det, cb, r.groupStarts,
+                                           r.groupHeaders, nil, r.subgroupStarts, r.subgroupHeaders);
+        CHECK(ok, "not cancelled");
+        checkArray(r.groupStarts, @[@0, @2, @5], "the same starts");
+        checkArray(r.groupHeaders, @[@"A", @"B", @"C"], "the same headers");
+    }
+
     // --- forceFirstNewGroup: empty headers still form one group from scratch ---
     {
         g_context = "force-first";

@@ -144,13 +144,11 @@ GroupLayout scanRange(const FakeTracks &tracks, size_t begin, size_t end, bool f
     GroupBuildCallbacks cb;
     cb.formatHeader = [&](size_t i) { return tracks[i].header.c_str(); };
     cb.formatSubgroup = [&](size_t i) { return tracks[i].subgroup.c_str(); };
-    cb.artKey = [&](size_t) { return ""; };
     NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
     NSMutableArray<NSString *> *headers = [NSMutableArray array];
-    NSMutableArray<NSString *> *artKeys = [NSMutableArray array];
     NSMutableArray<NSNumber *> *subStarts = [NSMutableArray array];
     NSMutableArray<NSString *> *subHeaders = [NSMutableArray array];
-    buildGroups(begin, end, true, first, scan.currentHeader, scan.detector, cb, starts, headers, artKeys,
+    buildGroups(begin, end, true, first, scan.currentHeader, scan.detector, cb, starts, headers, nil,
                 subStarts, subHeaders);
     GroupLayout layout;
     layout.itemCount = tracks.size();
@@ -486,6 +484,48 @@ int main() {
             CHECK_EQ(merged.detectedEnd, 10, "whole list detected");
             checkArray(merged.groupStarts, full.groupStarts, "group starts");
             checkArray(merged.subgroupStarts, full.subgroupStarts, "subgroup starts");
+        }
+
+        g_context = "makeGroupLayout";
+        {
+            NSMutableArray<NSNumber *> *starts = [@[@0, @4] mutableCopy];
+            NSMutableArray<NSString *> *headers = [@[@"A", @"B"] mutableCopy];
+            const GroupLayout layout = makeGroupLayout(9, 6, starts, headers, nil, nil);
+            CHECK_EQ(layout.itemCount, 9, "item count");
+            CHECK_EQ(layout.detectedEnd, 6, "detected end");
+            CHECK(layout.subgroupStarts != nil && layout.subgroupStarts.count == 0, "nil subgroup starts come out empty");
+            CHECK(layout.subgroupHeaders != nil && layout.subgroupHeaders.count == 0, "nil subgroup headers come out empty");
+            [starts addObject:@6];
+            [headers addObject:@"C"];
+            CHECK_EQ(layout.groupStarts.count, 2, "starts don't follow the array they came from");
+            CHECK_EQ(layout.groupHeaders.count, 2, "headers don't follow the array they came from");
+        }
+
+        g_context = "flatLayout";
+        {
+            const GroupLayout flat = flatLayout(7);
+            CHECK_EQ(flat.itemCount, 7, "item count");
+            DisplayPolicy p;
+            p.hideSingleSubgroup = true;
+            p.albumArtSize = 80;
+            p.rowHeight = 22;
+            const DisplayLayout display = deriveDisplayLayout(flat, p);
+            CHECK_EQ(display.itemCount, 7, "the view gets the item count");
+            CHECK_EQ(display.groupStarts.count, 0, "no groups");
+            CHECK_EQ(display.groupPaddingRows.count, 0, "no padding");
+            PlaylistLayoutModel *model = [[PlaylistLayoutModel alloc] init];
+            model.itemCount = (NSInteger)display.itemCount;
+            model.rowHeight = 22;
+            model.headerHeight = 22;
+            model.groupStarts = display.groupStarts;
+            model.groupPaddingRows = display.groupPaddingRows;
+            model.subgroupStarts = display.subgroupStarts;
+            model.subgroupHeaders = display.subgroupHeaders;
+            model.subgroupCountPerGroup = display.subgroupCountPerGroup;
+            [model rebuildPaddingCache];
+            [model rebuildSubgroupRowCache];
+            CHECK_EQ([model rowCount], 7, "every row a track");
+            CHECK_EQ([model playlistIndexForRow:3], 3, "row 3 is track 3");
         }
     }
     TEST_MAIN_END();

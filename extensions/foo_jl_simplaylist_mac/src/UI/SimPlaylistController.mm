@@ -17,9 +17,9 @@
 #import "../Core/ReorderPlanner.h"
 #include "../Core/DragSourceCheck.h"
 #include "../Core/FocusEcho.h"
-#include "../Core/GroupPadding.h"
 #import "../Core/SubgroupDetector.h"
 #import "../Core/GroupBuilder.h"
+#import "../Core/GroupLayout.h"
 #import "../Core/DecorationStore.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/ShutdownGate.h"
@@ -117,12 +117,10 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // another's in-flight detection. Heap-allocated so background blocks can
     // observe it by value without keeping the controller alive.
     std::shared_ptr<std::atomic<NSInteger>> _groupDetectionGeneration;
-    // The subgroup arrays as detection produced them. The view holds the
-    // hideSingle-filtered projection, which can't be merged, compared or cached
-    // as if it were detection output. Written with the view's arrays in
-    // applyGroupData and clearGroupData; never nil.
-    NSArray<NSNumber *> *_rawSubgroupStarts;
-    NSArray<NSString *> *_rawSubgroupHeaders;
+    // The groups as detection produced them: the model of record. Merges, comparisons and
+    // cache saves read this. The view holds what the settings make of it, which can't stand
+    // in for it. Written only by -applyRawLayout:; never null.
+    simplaylist::GroupLayoutPtr _rawLayout;
 }
 @property (nonatomic, strong) SimPlaylistView *playlistView;
 @property (nonatomic, strong) SimPlaylistHeaderBar *headerBar;
@@ -147,7 +145,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 
 - (void)recomputeGroupDurations;
 - (void)recomputeGroupDurationsWithHandles:(const metadb_handle_list &)handles;
-- (void)clearGroupData;
+- (void)applyRawLayout:(const simplaylist::GroupLayout &)layout;
 - (void)refreshSelectionTracking;
 @end
 
@@ -168,8 +166,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
         _pendingCenterIndex = -1;
         _pendingCenterPlaylist = -1;
         _groupDetectionGeneration = std::make_shared<std::atomic<NSInteger>>(0);
-        _rawSubgroupStarts = @[];
-        _rawSubgroupHeaders = @[];
+        _rawLayout = std::make_shared<const simplaylist::GroupLayout>();
     }
     return self;
 }
@@ -423,84 +420,6 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 
 #pragma mark - Playlist Data Loading (SPARSE MODEL)
 
-// Helper to compute subgroup count per group (for O(1) lookup in totalRowsInGroup)
-- (void)updateSubgroupCountPerGroup {
-    NSArray<NSNumber *> *groupStarts = _playlistView.groupStarts;
-    NSArray<NSNumber *> *subgroupStarts = _playlistView.subgroupStarts;
-
-    // Accumulate in a plain vector; box to NSNumber once at the end
-    std::vector<NSInteger> rawCounts(groupStarts.count, 0);
-
-    // For each subgroup, find which group it belongs to and increment that group's count
-    NSUInteger groupIndex = 0;
-    for (NSNumber *subgroupStart in subgroupStarts) {
-        NSInteger sgIndex = [subgroupStart integerValue];
-        // Find the group this subgroup belongs to
-        while (groupIndex + 1 < groupStarts.count &&
-               [groupStarts[groupIndex + 1] integerValue] <= sgIndex) {
-            groupIndex++;
-        }
-        if (groupIndex < rawCounts.size()) {
-            rawCounts[groupIndex]++;
-        }
-    }
-
-    NSMutableArray<NSNumber *> *counts = [NSMutableArray arrayWithCapacity:rawCounts.size()];
-    for (NSInteger c : rawCounts) {
-        [counts addObject:@(c)];
-    }
-    _playlistView.subgroupCountPerGroup = counts;
-}
-
-// Filter out subgroups in groups that only have one subgroup (when hideSingleSubgroup is enabled)
-- (void)filterSingleSubgroupsIfNeeded {
-    if (!_settings.hideSingleSubgroup) return;
-
-    NSArray<NSNumber *> *groupStarts = _playlistView.groupStarts;
-    NSArray<NSNumber *> *subgroupStarts = _playlistView.subgroupStarts;
-    NSArray<NSString *> *subgroupHeaders = _playlistView.subgroupHeaders;
-    NSArray<NSNumber *> *subgroupCountPerGroup = _playlistView.subgroupCountPerGroup;
-
-    if (subgroupStarts.count == 0 || groupStarts.count == 0) return;
-
-    // starts and headers are 1:1. If a caller ever desyncs them, filtering would
-    // drop the pairs unevenly and leave subgroup rows with no header text (blank
-    // rows that still occupy space) - leave the arrays untouched instead.
-    if (subgroupHeaders.count != subgroupStarts.count) return;
-
-    // Build filtered arrays - keep only subgroups in groups with count > 1
-    NSMutableArray<NSNumber *> *filteredStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *filteredHeaders = [NSMutableArray array];
-
-    NSUInteger groupIndex = 0;
-    for (NSUInteger i = 0; i < subgroupStarts.count; i++) {
-        NSInteger sgIndex = [subgroupStarts[i] integerValue];
-
-        // Find which group this subgroup belongs to
-        while (groupIndex + 1 < groupStarts.count &&
-               [groupStarts[groupIndex + 1] integerValue] <= sgIndex) {
-            groupIndex++;
-        }
-
-        // Keep subgroup only if its group has more than one subgroup
-        if (groupIndex < subgroupCountPerGroup.count) {
-            NSInteger count = [subgroupCountPerGroup[groupIndex] integerValue];
-            if (count > 1) {
-                [filteredStarts addObject:subgroupStarts[i]];
-                [filteredHeaders addObject:subgroupHeaders[i]];
-            }
-        }
-    }
-
-    // Only update if we filtered something out
-    if (filteredStarts.count != subgroupStarts.count) {
-        _playlistView.subgroupStarts = filteredStarts;
-        _playlistView.subgroupHeaders = filteredHeaders;
-        // Recalculate counts with filtered data
-        [self updateSubgroupCountPerGroup];
-    }
-}
-
 - (void)recomputeGroupDurations {
     if (!_playlistView.showGroupDuration) {
         _playlistView.groupDurations = nil;
@@ -652,11 +571,9 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     }
 
     if (activePlaylist == SIZE_MAX) {
-        _playlistView.itemCount = 0;
-        [self clearGroupData];
+        [self applyRawLayout:simplaylist::flatLayout(0)];
         _currentPlaylistIndex = -1;
         _playlistView.sourcePlaylistIndex = -1;  // For drag validation
-        [_playlistView reloadData];
         SPL_DETECTED_UPTO(0);
         SPL_MARK(groups_complete, spl_probe::complete_empty);
         return;
@@ -679,9 +596,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     }
 
     if (itemCount == 0) {
-        _playlistView.itemCount = 0;
-        [self clearGroupData];
-        [_playlistView reloadData];
+        [self applyRawLayout:simplaylist::flatLayout(0)];
         SPL_DETECTED_UPTO(0);
         SPL_MARK(groups_complete, spl_probe::complete_empty);
         return;
@@ -721,18 +636,11 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
             }
         }
     } else {
-        // No grouping - just set item count
-        _playlistView.itemCount = itemCount;
-        [self clearGroupData];
+        // No grouping - just the item count
+        [self applyRawLayout:simplaylist::flatLayout(itemCount)];
         SPL_DETECTED_UPTO(itemCount);
         SPL_MARK(groups_complete, spl_probe::complete_ungrouped);
     }
-
-    // Set frame size
-    SPL_BEGIN(frame);
-    CGFloat totalHeight = [_playlistView totalContentHeightCached];
-    [_playlistView setFrameSize:NSMakeSize(_playlistView.frame.size.width, totalHeight)];
-    SPL_END(frame);
 
     // Sync selection
     SPL_BEGIN(sel_sync);
@@ -917,81 +825,13 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     [_scrollView reflectScrolledClipView:clipView];
 }
 
-// Drops the view back to an ungrouped flat list. The derived caches are rebuilt
-// from the now-empty arrays rather than hand-cleared, which is what the rebuild
-// methods do for empty input anyway. Callers own itemCount.
-- (void)clearGroupData {
-    _playlistView.groupStarts = @[];
-    _playlistView.groupHeaders = @[];
-    _playlistView.groupArtKeys = @[];
-    _playlistView.groupPaddingRows = @[];
-    _rawSubgroupStarts = @[];
-    _rawSubgroupHeaders = @[];
-    _playlistView.subgroupStarts = _rawSubgroupStarts;
-    _playlistView.subgroupHeaders = _rawSubgroupHeaders;
-    _playlistView.subgroupCountPerGroup = @[];
-    [_playlistView rebuildPaddingCache];
-    [_playlistView rebuildSubgroupRowCache];
-}
-
-// Single entry point for handing a complete set of group arrays to the view.
-// The order here is load-bearing and was previously duplicated at five call
-// sites: subgroup counts must exist before the padding math reads them, the
-// padding cache must exist before the subgroup row cache, and the frame height
-// depends on both.
-//
-// lastGroupEnd is the end index of the final group — the sync path passes its
-// partial detection limit, every other path passes the playlist item count.
-// updateFrameSize is NO for the cache-apply path, whose caller sizes the view
-// itself once the rest of the restore completes.
-- (void)applyGroupData:(NSArray<NSNumber *> *)groupStarts
-               headers:(NSArray<NSString *> *)groupHeaders
-               artKeys:(NSArray<NSString *> *)groupArtKeys
-        subgroupStarts:(NSArray<NSNumber *> *)subgroupStarts
-       subgroupHeaders:(NSArray<NSString *> *)subgroupHeaders
-          lastGroupEnd:(NSInteger)lastGroupEnd
-       updateFrameSize:(BOOL)updateFrameSize {
+// The one way the groups change. What detection found becomes the model of record, and the
+// view takes what the settings make of it, once. The frame is right when this returns.
+- (void)applyRawLayout:(const simplaylist::GroupLayout &)layout {
     SPL_BEGIN(apply);
-    _playlistView.groupStarts = groupStarts;
-    _playlistView.groupHeaders = groupHeaders;
-    _playlistView.groupArtKeys = groupArtKeys;
-    _rawSubgroupStarts = [subgroupStarts copy] ?: @[];
-    _rawSubgroupHeaders = [subgroupHeaders copy] ?: @[];
-    _playlistView.subgroupStarts = _rawSubgroupStarts;
-    _playlistView.subgroupHeaders = _rawSubgroupHeaders;
-    SPL_BEGIN(apply_filter);
-    [self updateSubgroupCountPerGroup];
-    [self filterSingleSubgroupsIfNeeded];
-    SPL_END(apply_filter);
-
-    SPL_BEGIN(apply_pad);
-    CGFloat rowHeight = _playlistView.rowHeight;
-    CGFloat albumArtSize = _playlistView.albumArtSize;
-    NSInteger headerStyle = _playlistView.headerDisplayStyle;
-    NSInteger inlineSpacing = _playlistView.inlineAlbumSpacing;
-
-    NSMutableArray<NSNumber *> *paddingRows = [NSMutableArray arrayWithCapacity:groupStarts.count];
-    for (NSUInteger g = 0; g < groupStarts.count; g++) {
-        NSInteger groupStart = [groupStarts[g] integerValue];
-        NSInteger groupEnd = (g + 1 < groupStarts.count) ? [groupStarts[g + 1] integerValue] : lastGroupEnd;
-        NSInteger trackCount = groupEnd - groupStart;
-        NSInteger subgroupsInGroup = (g < _playlistView.subgroupCountPerGroup.count)
-            ? [_playlistView.subgroupCountPerGroup[g] integerValue] : 0;
-        [paddingRows addObject:@(simplaylist::paddingRowsForGroup(trackCount, subgroupsInGroup, albumArtSize,
-                                                                  rowHeight, headerStyle, inlineSpacing))];
-    }
-    _playlistView.groupPaddingRows = paddingRows;
-    SPL_END(apply_pad);
-    SPL_BEGIN(apply_cache);
-    [_playlistView rebuildPaddingCache];
-    [_playlistView rebuildSubgroupRowCache];
-    SPL_END(apply_cache);
-
-    if (updateFrameSize) {
-        CGFloat newHeight = [_playlistView totalContentHeightCached];
-        [_playlistView setFrameSize:NSMakeSize(_playlistView.frame.size.width, newHeight)];
-    }
-    SPL_END(apply, (int32_t)groupStarts.count);
+    _rawLayout = std::make_shared<const simplaylist::GroupLayout>(layout);
+    [_playlistView applyDisplayLayout:simplaylist::deriveDisplayLayout(*_rawLayout, simplaylist::displayPolicy(_settings))];
+    SPL_END(apply, (int32_t)_rawLayout->groupStarts.count);
 }
 
 // FAST PARTIAL GROUP DETECTION: Only detect groups up to scroll anchor for instant restore
@@ -1042,7 +882,6 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // Build group data synchronously - only up to detectUpTo
     NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
     NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
-    NSMutableArray<NSString *> *groupArtKeys = [NSMutableArray array];
 
     // Build subgroup data
     NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
@@ -1066,13 +905,12 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
             return formattedSubgroup.c_str();
         };
     }
-    buildCb.artKey = [&](size_t i) { return handles[i]->get_path(); };
 
     SPL_BEGIN(sync_build);
     simplaylist::buildGroups(0, MIN((size_t)detectUpTo, (size_t)handles.get_count()),
                              hasSubgroups, /* forceFirstNewGroup */ true,
                              currentHeader, subgroupDetector, buildCb,
-                             groupStarts, groupHeaders, groupArtKeys,
+                             groupStarts, groupHeaders, nil,
                              subgroupStarts, subgroupHeaders);
     SPL_END(sync_build);
 
@@ -1080,14 +918,8 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // ends at detectUpTo, not itemCount: the rest is still undetected.
     // Frame size gets updated again when full detection completes.
     SPL_BEGIN(sync_apply);
-    _playlistView.itemCount = itemCount;
-    [self applyGroupData:groupStarts
-                 headers:groupHeaders
-                 artKeys:groupArtKeys
-          subgroupStarts:subgroupStarts
-         subgroupHeaders:subgroupHeaders
-            lastGroupEnd:(NSInteger)detectUpTo
-         updateFrameSize:YES];
+    [self applyRawLayout:simplaylist::makeGroupLayout(itemCount, detectUpTo, groupStarts, groupHeaders,
+                                                      subgroupStarts, subgroupHeaders)];
     SPL_END(sync_apply);
     SPL_DETECTED_UPTO(detectUpTo);
 
@@ -1123,7 +955,6 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
             // Continue from where we left off
             NSMutableArray<NSNumber *> *moreGroupStarts = [NSMutableArray array];
             NSMutableArray<NSString *> *moreGroupHeaders = [NSMutableArray array];
-            NSMutableArray<NSString *> *moreGroupArtKeys = [NSMutableArray array];
             NSMutableArray<NSNumber *> *moreSubgroupStarts = [NSMutableArray array];
             NSMutableArray<NSString *> *moreSubgroupHeaders = [NSMutableArray array];
 
@@ -1156,20 +987,23 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
                     return bgFormattedSubgroup.c_str();
                 };
             }
-            buildCb.artKey = [&](size_t i) { return (*handlesPtr)[i]->get_path(); };
             buildCb.isCancelled = [&]() { return detectionIsStale(generationCounter, currentGeneration); };
 
             SPL_BEGIN(cont_build);
             if (!simplaylist::buildGroups(detectUpTo, handlesPtr->get_count(),
                                           hasSubgroups, /* forceFirstNewGroup */ false,
                                           bgCurrentHeader, bgSubgroupDetector, buildCb,
-                                          moreGroupStarts, moreGroupHeaders, moreGroupArtKeys,
+                                          moreGroupStarts, moreGroupHeaders, nil,
                                           moreSubgroupStarts, moreSubgroupHeaders)) {
                 return;
             }
             SPL_END(cont_build);
 
             if (*generationCounter != currentGeneration) return;
+
+            const simplaylist::GroupLayout rest =
+                simplaylist::makeGroupLayout(itemCount, itemCount, moreGroupStarts, moreGroupHeaders,
+                                             moreSubgroupStarts, moreSubgroupHeaders);
 
             // Merge results on main thread
             SPL_BEGIN(cont_hop);
@@ -1183,31 +1017,8 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
                 // Save scroll anchor BEFORE merging groups (new groups shift items)
                 NSDictionary *mergeAnchor = [strongSelf captureScrollAnchor];
 
-                // Merge with existing groups
-                NSMutableArray *allStarts = [strongSelf.playlistView.groupStarts mutableCopy];
-                NSMutableArray *allHeaders = [strongSelf.playlistView.groupHeaders mutableCopy];
-                NSMutableArray *allArtKeys = [strongSelf.playlistView.groupArtKeys mutableCopy];
-
-                [allStarts addObjectsFromArray:moreGroupStarts];
-                [allHeaders addObjectsFromArray:moreGroupHeaders];
-                [allArtKeys addObjectsFromArray:moreGroupArtKeys];
-
-                // Merge subgroups. Raw on both sides: the view's arrays had the
-                // prefix filtered, so a group straddling the seam would lose the
-                // headers it had before the seam, and then the rest on refiltering.
-                NSMutableArray *allSubgroupStarts = [strongSelf->_rawSubgroupStarts mutableCopy];
-                NSMutableArray *allSubgroupHeaders = [strongSelf->_rawSubgroupHeaders mutableCopy];
-                [allSubgroupStarts addObjectsFromArray:moreSubgroupStarts];
-                [allSubgroupHeaders addObjectsFromArray:moreSubgroupHeaders];
-
                 // Whole list is detected now, so the last group ends at itemCount.
-                [strongSelf applyGroupData:allStarts
-                                   headers:allHeaders
-                                   artKeys:allArtKeys
-                            subgroupStarts:allSubgroupStarts
-                           subgroupHeaders:allSubgroupHeaders
-                              lastGroupEnd:(NSInteger)itemCount
-                           updateFrameSize:YES];
+                [strongSelf applyRawLayout:simplaylist::continueLayout(*strongSelf->_rawLayout, rest)];
                 SPL_END(cont_merge);
                 SPL_DETECTED_UPTO(itemCount);
 
@@ -1255,14 +1066,8 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 
     // IMMEDIATE: Set item count and show flat list right away
     SPL_BEGIN(async_flat);
-    _playlistView.itemCount = itemCount;
-    [self clearGroupData];
+    [self applyRawLayout:simplaylist::flatLayout(itemCount)];
     SPL_DETECTED_UPTO(0);
-
-    // Set frame size and display immediately
-    CGFloat totalHeight = [_playlistView totalContentHeightCached];
-    [_playlistView setFrameSize:NSMakeSize(_playlistView.frame.size.width, totalHeight)];
-    [_playlistView setNeedsDisplay:YES];
     SPL_END(async_flat);
 
     // Get all handles NOW (on main thread, this is fast as it's just pointer copies)
@@ -1299,7 +1104,6 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
         // Build group data
         NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
         NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
-        NSMutableArray<NSString *> *groupArtKeys = [NSMutableArray array];
 
         // Build subgroup data
         NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
@@ -1324,20 +1128,23 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
                 return formattedSubgroup.c_str();
             };
         }
-        buildCb.artKey = [&](size_t i) { return (*handlesPtr)[i]->get_path(); };
         buildCb.isCancelled = [&]() { return detectionIsStale(generationCounter, currentGeneration); };
 
         SPL_BEGIN(async_build);
         if (!simplaylist::buildGroups(0, handlesPtr->get_count(),
                                       hasSubgroups, /* forceFirstNewGroup */ true,
                                       currentHeader, subgroupDetector, buildCb,
-                                      groupStarts, groupHeaders, groupArtKeys,
+                                      groupStarts, groupHeaders, nil,
                                       subgroupStarts, subgroupHeaders)) {
             return;
         }
         SPL_END(async_build);
 
         if (*generationCounter != currentGeneration) return;
+
+        // The captured itemCount is the count these groups were detected against.
+        const simplaylist::GroupLayout detected =
+            simplaylist::makeGroupLayout(itemCount, itemCount, groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
 
         // Update UI on main thread
         SPL_BEGIN(async_hop);
@@ -1359,15 +1166,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
                 applyAnchor = [strongSelf captureScrollAnchor];
             }
 
-            // The captured itemCount is the count these groups were detected
-            // against; reading it back off the view could pick up a newer one.
-            [strongSelf applyGroupData:groupStarts
-                               headers:groupHeaders
-                               artKeys:groupArtKeys
-                        subgroupStarts:subgroupStarts
-                       subgroupHeaders:subgroupHeaders
-                          lastGroupEnd:(NSInteger)itemCount
-                       updateFrameSize:YES];
+            [strongSelf applyRawLayout:detected];
 
             if (applyAnchor) {
                 [strongSelf scrollToPlaylistIndex:[applyAnchor[kAnchorIndexKey] integerValue]
@@ -1495,9 +1294,10 @@ static std::string scrollAnchorKeyForName(const char *playlistName) {
     }
 
     if (!_currentPlaylistInitialized) return;
-    if (_playlistView.groupStarts.count == 0) return;
+    const simplaylist::GroupLayoutPtr raw = _rawLayout;
+    if (raw->groupStarts.count == 0) return;
 
-    if (_playlistView.groupStarts.count > kMaxCacheableGroups) {
+    if (raw->groupStarts.count > kMaxCacheableGroups) {
         // Not cacheable - and any EXISTING entry for this playlist is
         // unrefreshable (this guard blocks every re-save), so a stale entry
         // would be applied on every switch-in forever: the restore then runs
@@ -1507,12 +1307,12 @@ static std::string scrollAnchorKeyForName(const char *playlistName) {
         return;
     }
 
-    // Capture snapshot on main thread
-    NSArray<NSNumber *> *groupStarts = [_playlistView.groupStarts copy];
-    NSArray<NSString *> *groupHeaders = [_playlistView.groupHeaders copy];
-    NSArray<NSNumber *> *subgroupStarts = _rawSubgroupStarts;
-    NSArray<NSString *> *subgroupHeaders = _rawSubgroupHeaders;
-    NSInteger itemCount = _playlistView.itemCount;
+    // Immutable, so the snapshot is these references
+    NSArray<NSNumber *> *groupStarts = raw->groupStarts;
+    NSArray<NSString *> *groupHeaders = raw->groupHeaders;
+    NSArray<NSNumber *> *subgroupStarts = raw->subgroupStarts;
+    NSArray<NSString *> *subgroupHeaders = raw->subgroupHeaders;
+    NSInteger itemCount = (NSInteger)raw->itemCount;
 
     // Legacy cache fields, kept for older builds reading this entry. The
     // authoritative anchor is the separate scroll_anchor.<name> entry above.
@@ -1533,9 +1333,6 @@ static std::string scrollAnchorKeyForName(const char *playlistName) {
             cache[@"scrollOffset"] = @(scrollOffset);
             cache[@"groupStarts"] = groupStarts;
             cache[@"groupHeaders"] = groupHeaders;
-            // groupArtKeys intentionally omitted — they contain full file paths
-            // which can be megabytes for large playlists. The view only checks
-            // groupArtKeys.count; actual art paths come from track handles.
             cache[@"groupCount"] = @(groupStarts.count);
             cache[@"subgroupStarts"] = subgroupStarts;
             cache[@"subgroupHeaders"] = subgroupHeaders;
@@ -1672,25 +1469,11 @@ static BOOL validCachedStringArray(NSArray *arr) {
     SPL_END(cache_valid);
 
     SPL_BEGIN(cache_apply);
-    // Generate placeholder art keys — the view only checks count, not values.
-    // Actual art paths are resolved from track handles by the delegate.
-    NSMutableArray<NSString *> *groupArtKeys = [NSMutableArray arrayWithCapacity:groupStarts.count];
-    for (NSUInteger i = 0; i < groupStarts.count; i++) {
-        [groupArtKeys addObject:@""];
-    }
-
     // Apply cached data to view. Padding is recomputed from current display
     // settings rather than restored — it depends on runtime layout, not the
-    // cache. Frame sizing is left to the caller, which sizes the view once the
-    // rest of the restore completes.
-    _playlistView.itemCount = itemCount;
-    [self applyGroupData:groupStarts
-                 headers:groupHeaders
-                 artKeys:groupArtKeys
-          subgroupStarts:subgroupStarts
-         subgroupHeaders:subgroupHeaders
-            lastGroupEnd:(NSInteger)itemCount
-         updateFrameSize:NO];
+    // cache.
+    [self applyRawLayout:simplaylist::makeGroupLayout(itemCount, itemCount, groupStarts, groupHeaders,
+                                                      subgroupStarts, subgroupHeaders)];
     SPL_END(cache_apply);
     SPL_DETECTED_UPTO(itemCount);
 
@@ -1741,7 +1524,6 @@ static BOOL validCachedStringArray(NSArray *arr) {
         // Detect groups
         NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
         NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
-        NSMutableArray<NSString *> *groupArtKeys = [NSMutableArray array];
         NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
         NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
 
@@ -1762,20 +1544,21 @@ static BOOL validCachedStringArray(NSArray *arr) {
                 return formattedSubgroup.c_str();
             };
         }
-        buildCb.artKey = [&](size_t i) { return (*handlesPtr)[i]->get_path(); };
         buildCb.isCancelled = [&]() { return detectionIsStale(generationCounter, currentGeneration); };
 
         SPL_BEGIN(val_build);
         if (!simplaylist::buildGroups(0, handlesPtr->get_count(),
                                       hasSubgroups, /* forceFirstNewGroup */ true,
                                       currentHeader, subgroupDetector, buildCb,
-                                      groupStarts, groupHeaders, groupArtKeys,
+                                      groupStarts, groupHeaders, nil,
                                       subgroupStarts, subgroupHeaders)) {
             return;
         }
         SPL_END(val_build);
 
         if (*generationCounter != currentGeneration) return;
+        const simplaylist::GroupLayout detected =
+            simplaylist::makeGroupLayout(itemCount, itemCount, groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
         SPL_END(val_bg);
 
         // Compare with current cached data on main thread
@@ -1785,23 +1568,11 @@ static BOOL validCachedStringArray(NSArray *arr) {
             if (!strongSelf) return;
             if (*generationCounter != currentGeneration) return;
 
-            // Check if groups changed. groupArtKeys are deliberately EXCLUDED:
-            // after a cache load the view holds placeholder art keys (paths are
-            // not persisted), so comparing them against freshly detected paths
-            // would flag "changed" on every cache hit and force a pointless
-            // reapply - which used to shift the viewport (no re-anchor) and
-            // corrupt the saved scroll anchor on the way out.
-            BOOL groupsChanged = ![groupStarts isEqualToArray:strongSelf.playlistView.groupStarts] ||
-                                 ![groupHeaders isEqualToArray:strongSelf.playlistView.groupHeaders];
-            // Raw against raw: with hideSingle on, the view's filtered arrays differ
-            // from detection output on any playlist with a single-subgroup group,
-            // which forced a reapply and a cache rewrite on every switch-in. An
-            // entry written filtered by an older build mismatches once and is
-            // rewritten raw below.
-            BOOL subgroupsChanged = ![subgroupStarts isEqualToArray:strongSelf->_rawSubgroupStarts] ||
-                                    ![subgroupHeaders isEqualToArray:strongSelf->_rawSubgroupHeaders];
-
-            BOOL dataChanged = (groupsChanged || subgroupsChanged);
+            // Raw against raw. The view's arrays are filtered under hideSingle, so comparing
+            // those forced a reapply and a cache rewrite on every switch-in, on any playlist
+            // with a single-subgroup group. An entry written filtered by an older build
+            // mismatches once and is rewritten raw below.
+            BOOL dataChanged = !simplaylist::equalRaw(*strongSelf->_rawLayout, detected);
             SPL_END(val_main, dataChanged ? 1 : 0);
             strongSelf->_currentPlaylistInitialized = YES;
 
@@ -1811,13 +1582,7 @@ static BOOL validCachedStringArray(NSArray *arr) {
                 // it can be re-established pixel-exactly in the new one.
                 NSDictionary *applyAnchor = [strongSelf captureScrollAnchor];
 
-                [strongSelf applyGroupData:groupStarts
-                                   headers:groupHeaders
-                                   artKeys:groupArtKeys
-                            subgroupStarts:subgroupStarts
-                           subgroupHeaders:subgroupHeaders
-                              lastGroupEnd:(NSInteger)itemCount
-                           updateFrameSize:YES];
+                [strongSelf applyRawLayout:detected];
 
                 // Re-establish the viewport position in the corrected layout
                 if (applyAnchor) {

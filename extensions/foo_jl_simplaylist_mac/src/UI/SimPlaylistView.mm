@@ -11,6 +11,7 @@
 #include "../Core/DragPayload.h"
 #include "../Core/GroupPadding.h"
 #import "../Core/SimPlaylistNotifications.h"
+#import "../Core/GroupLayout.h"
 #import "../Core/PlaylistLayoutModel.h"
 #import "../Core/PlaylistSelectionModel.h"
 #import "../Core/DecorationStore.h"
@@ -188,10 +189,8 @@ static NSString *formatGroupDuration(double seconds) {
 
     // SPARSE GROUP MODEL - lives on _layout (its init sets the empty defaults);
     // the view's geometry properties are pure forwarders to it. Only the
-    // display-data arrays below stay as view ivars (the model has no use for
-    // them).
+    // header text below stays as a view ivar (the model has no use for it).
     _groupHeaders = @[];
-    _groupArtKeys = @[];
     _formattedValuesCache = [[NSCache alloc] init];
     _formattedValuesCache.countLimit = 1000;  // Cache ~1000 visible row values, auto-evicts oldest
 
@@ -253,39 +252,21 @@ static NSString *formatGroupDuration(double seconds) {
 #pragma mark - Geometry properties (pure forwarders to the layout model)
 
 // The sparse-group geometry and row metrics have exactly one owner: the
-// PlaylistLayoutModel. Both accessors of each property are implemented, so no
+// PlaylistLayoutModel. Each read-only property's getter is implemented, so no
 // ivar is synthesized — there is no second copy to fall out of sync, and any
 // leftover direct ivar reference fails to compile.
 
 - (NSInteger)itemCount { return _layout.itemCount; }
-- (void)setItemCount:(NSInteger)itemCount { _layout.itemCount = itemCount; }
 
 - (NSArray<NSNumber *> *)groupStarts { return _layout.groupStarts; }
-- (void)setGroupStarts:(NSArray<NSNumber *> *)groupStarts { _layout.groupStarts = groupStarts; }
 
 - (NSArray<NSNumber *> *)groupPaddingRows { return _layout.groupPaddingRows; }
-- (void)setGroupPaddingRows:(NSArray<NSNumber *> *)groupPaddingRows { _layout.groupPaddingRows = groupPaddingRows; }
-
-- (NSInteger)totalPaddingRowsCached { return _layout.totalPaddingRowsCached; }
-- (void)setTotalPaddingRowsCached:(NSInteger)totalPaddingRowsCached { _layout.totalPaddingRowsCached = totalPaddingRowsCached; }
-
-- (NSArray<NSNumber *> *)cumulativePaddingCache { return _layout.cumulativePaddingCache; }
-- (void)setCumulativePaddingCache:(NSArray<NSNumber *> *)cumulativePaddingCache { _layout.cumulativePaddingCache = cumulativePaddingCache; }
 
 - (NSArray<NSNumber *> *)subgroupStarts { return _layout.subgroupStarts; }
-- (void)setSubgroupStarts:(NSArray<NSNumber *> *)subgroupStarts { _layout.subgroupStarts = subgroupStarts; }
 
 - (NSArray<NSString *> *)subgroupHeaders { return _layout.subgroupHeaders; }
-- (void)setSubgroupHeaders:(NSArray<NSString *> *)subgroupHeaders { _layout.subgroupHeaders = subgroupHeaders; }
 
 - (NSArray<NSNumber *> *)subgroupCountPerGroup { return _layout.subgroupCountPerGroup; }
-- (void)setSubgroupCountPerGroup:(NSArray<NSNumber *> *)subgroupCountPerGroup { _layout.subgroupCountPerGroup = subgroupCountPerGroup; }
-
-- (NSIndexSet *)subgroupRowSet { return _layout.subgroupRowSet; }
-- (void)setSubgroupRowSet:(NSIndexSet *)subgroupRowSet { _layout.subgroupRowSet = subgroupRowSet; }
-
-- (NSDictionary<NSNumber *, NSNumber *> *)subgroupRowToIndex { return _layout.subgroupRowToIndex; }
-- (void)setSubgroupRowToIndex:(NSDictionary<NSNumber *, NSNumber *> *)subgroupRowToIndex { _layout.subgroupRowToIndex = subgroupRowToIndex; }
 
 - (CGFloat)rowHeight { return _layout.rowHeight; }
 
@@ -401,6 +382,28 @@ static NSString *formatGroupDuration(double seconds) {
     [self setNeedsDisplay:YES];
 }
 
+// The order is load-bearing. The padding cache has to exist before the subgroup row cache,
+// and the frame height depends on both. Setting everything first means no reader sees half a
+// layout, and the frame changes once rather than clamping the scroll offset on the way.
+- (void)applyDisplayLayout:(const simplaylist::DisplayLayout &)layout {
+    _layout.itemCount = (NSInteger)layout.itemCount;
+    _layout.groupStarts = layout.groupStarts;
+    _groupHeaders = layout.groupHeaders;
+    _layout.groupPaddingRows = layout.groupPaddingRows;
+    _layout.subgroupStarts = layout.subgroupStarts;
+    _layout.subgroupHeaders = layout.subgroupHeaders;
+    _layout.subgroupCountPerGroup = layout.subgroupCountPerGroup;
+
+    SPL_BEGIN(apply_cache);
+    [_layout rebuildPaddingCache];
+    [_layout rebuildSubgroupRowCache];
+    SPL_END(apply_cache);
+
+    SPL_BEGIN(frame);
+    [self reloadData];
+    SPL_END(frame);
+}
+
 #pragma mark - Layout Calculations
 
 // Returns total row count: itemCount + groupCount + subgroupCount (each group/subgroup adds 1 header row)
@@ -448,16 +451,6 @@ static NSString *formatGroupDuration(double seconds) {
 // Clear formatted values cache (call when playlist changes)
 - (void)clearFormattedValuesCache {
     [_formattedValuesCache removeAllObjects];
-}
-
-// Cache rebuilds happen on the model (the single owner of the geometry).
-// rebuildSubgroupRowCache MUST run after rebuildPaddingCache.
-- (void)rebuildSubgroupRowCache {
-    [_layout rebuildSubgroupRowCache];
-}
-
-- (void)rebuildPaddingCache {
-    [_layout rebuildPaddingCache];
 }
 
 - (NSRange)playlistIndexRangeForGroup:(NSInteger)groupIndex {
@@ -1219,7 +1212,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
         // Get album art from cache or delegate
         NSImage *albumArt = nil;
-        if (g < (NSInteger)_groupArtKeys.count && _delegate && _delegateHasAlbumArt) {
+        if (_delegate && _delegateHasAlbumArt) {
             albumArt = [_delegate playlistView:self albumArtForGroupAtPlaylistIndex:groupStart];
         }
         SPL_NOTE_ART(albumArt);

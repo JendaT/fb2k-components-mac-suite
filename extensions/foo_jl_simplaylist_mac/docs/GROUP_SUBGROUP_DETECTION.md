@@ -11,7 +11,6 @@ SimPlaylist can display playlist items grouped by album (or other metadata), wit
 ### Group Data (SimPlaylistView properties)
 - `groupStarts: NSArray<NSNumber*>` - Playlist indices where each group starts
 - `groupHeaders: NSArray<NSString*>` - Header text for each group (e.g., album name)
-- `groupArtKeys: NSArray<NSString*>` - File paths for album art lookup
 - `groupPaddingRows: NSArray<NSNumber*>` - Padding rows per group for album art
 
 ### Subgroup Data (SimPlaylistView properties)

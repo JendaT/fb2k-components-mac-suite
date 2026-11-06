@@ -6,6 +6,7 @@
 #import "GroupLayout.h"
 
 #include "GroupPadding.h"
+#include "OpenPathTimers.h"
 
 #include <vector>
 
@@ -40,7 +41,27 @@ std::vector<NSInteger> subgroupCounts(const std::vector<NSInteger> &groupStarts,
 
 }  // namespace
 
+GroupLayout makeGroupLayout(size_t itemCount, size_t detectedEnd, NSArray<NSNumber *> *groupStarts,
+                            NSArray<NSString *> *groupHeaders, NSArray<NSNumber *> *subgroupStarts,
+                            NSArray<NSString *> *subgroupHeaders) {
+    GroupLayout layout;
+    layout.itemCount = itemCount;
+    layout.detectedEnd = detectedEnd;
+    layout.groupStarts = [groupStarts copy];
+    layout.groupHeaders = [groupHeaders copy];
+    layout.subgroupStarts = [subgroupStarts copy] ?: @[];
+    layout.subgroupHeaders = [subgroupHeaders copy] ?: @[];
+    return layout;
+}
+
+GroupLayout flatLayout(size_t itemCount) {
+    GroupLayout layout;
+    layout.itemCount = itemCount;
+    return layout;
+}
+
 DisplayLayout deriveDisplayLayout(const GroupLayout &raw, const DisplayPolicy &policy) {
+    SPL_BEGIN(apply_filter);
     DisplayLayout display;
     display.itemCount = raw.itemCount;
     display.groupStarts = raw.groupStarts;
@@ -73,6 +94,9 @@ DisplayLayout deriveDisplayLayout(const GroupLayout &raw, const DisplayPolicy &p
         }
     }
 
+    SPL_END(apply_filter);
+
+    SPL_BEGIN(apply_pad);
     std::vector<NSInteger> padding(groupStarts.size());
     for (size_t g = 0; g < groupStarts.size(); g++) {
         const NSInteger end = (g + 1 < groupStarts.size()) ? groupStarts[g + 1] : (NSInteger)raw.detectedEnd;
@@ -81,6 +105,7 @@ DisplayLayout deriveDisplayLayout(const GroupLayout &raw, const DisplayPolicy &p
     }
     display.groupPaddingRows = boxed(padding);
     display.subgroupCountPerGroup = boxed(counts);
+    SPL_END(apply_pad);
     return display;
 }
 

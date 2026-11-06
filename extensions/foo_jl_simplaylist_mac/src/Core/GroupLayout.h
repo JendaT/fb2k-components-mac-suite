@@ -52,6 +52,15 @@ struct GroupLayout {
 };
 using GroupLayoutPtr = std::shared_ptr<const GroupLayout>;
 
+// What detection's arrays make. It keeps immutable copies, and nil subgroup arrays, as an old
+// cache entry can have, come out empty.
+GroupLayout makeGroupLayout(size_t itemCount, size_t detectedEnd, NSArray<NSNumber *> *groupStarts,
+                            NSArray<NSString *> *groupHeaders, NSArray<NSNumber *> *subgroupStarts,
+                            NSArray<NSString *> *subgroupHeaders);
+
+// No groups: every row is a track. For a list with no grouping, and until detection has run.
+GroupLayout flatLayout(size_t itemCount);
+
 // What the view takes. Arrays the policy doesn't shape are the raw layout's own objects.
 struct DisplayLayout {
     size_t itemCount = 0;

@@ -16,7 +16,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class GroupDecoration;
 @protocol SimPlaylistViewDelegate;
 
-namespace simplaylist { struct SimPlaylistSettings; }
+namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 
 // Pasteboard type for internal drag & drop
 extern NSPasteboardType const SimPlaylistPasteboardType;
@@ -29,22 +29,19 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // Column definitions
 @property (nonatomic, strong) NSArray<ColumnDefinition *> *columns;
 
-// SPARSE GROUP MODEL - O(G) storage for G groups instead of O(N) for N tracks
-@property (nonatomic, assign) NSInteger itemCount;  // Total playlist items
-@property (nonatomic, copy) NSArray<NSNumber *> *groupStarts;  // Playlist indices where groups start
-@property (nonatomic, copy) NSArray<NSString *> *groupHeaders;  // Header text per group
-@property (nonatomic, copy) NSArray<NSString *> *groupArtKeys;  // Album art cache key per group
+// SPARSE GROUP MODEL - O(G) storage for G groups instead of O(N) for N tracks. What the view
+// shows, not what detection found: the controller holds that. These change only through
+// -applyDisplayLayout:.
+@property (nonatomic, readonly) NSInteger itemCount;  // Total playlist items
+@property (nonatomic, readonly) NSArray<NSNumber *> *groupStarts;  // Playlist indices where groups start
+@property (nonatomic, readonly) NSArray<NSString *> *groupHeaders;  // Header text per group
 @property (nonatomic, copy, nullable) NSArray<NSNumber *> *groupDurations;  // Total seconds per group, or nil if disabled
-@property (nonatomic, copy) NSArray<NSNumber *> *groupPaddingRows;  // Extra padding rows per group for min height
-@property (nonatomic, assign) NSInteger totalPaddingRowsCached;  // Pre-computed sum of all padding rows
-@property (nonatomic, copy) NSArray<NSNumber *> *cumulativePaddingCache;  // Pre-computed cumulative padding before each group
+@property (nonatomic, readonly) NSArray<NSNumber *> *groupPaddingRows;  // Extra padding rows per group for min height
 
 // SUBGROUPS - playlist indices where subgroups start, header text per subgroup
-@property (nonatomic, copy) NSArray<NSNumber *> *subgroupStarts;  // Playlist indices where subgroups start
-@property (nonatomic, copy) NSArray<NSString *> *subgroupHeaders;  // Header text per subgroup
-@property (nonatomic, copy) NSArray<NSNumber *> *subgroupCountPerGroup;  // Pre-computed subgroup count per group
-@property (nonatomic, copy) NSIndexSet *subgroupRowSet;  // Pre-computed subgroup row numbers for O(1) lookup and O(log n) range counting
-@property (nonatomic, copy) NSDictionary<NSNumber *, NSNumber *> *subgroupRowToIndex;  // Map row -> subgroup index
+@property (nonatomic, readonly) NSArray<NSNumber *> *subgroupStarts;  // Playlist indices where subgroups start
+@property (nonatomic, readonly) NSArray<NSString *> *subgroupHeaders;  // Header text per subgroup
+@property (nonatomic, readonly) NSArray<NSNumber *> *subgroupCountPerGroup;  // Pre-computed subgroup count per group
 
 // Formatted column values cache (lazily populated during draw, auto-evicts under memory pressure)
 @property (nonatomic, strong) NSCache<NSNumber *, NSArray<NSString *> *> *formattedValuesCache;
@@ -83,6 +80,10 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // Reload data and redraw
 - (void)reloadData;
 
+// Everything about the rows at once, then the caches over them, then the frame, once. The
+// frame is right when this returns, so a scroll can follow at once.
+- (void)applyDisplayLayout:(const simplaylist::DisplayLayout &)layout;
+
 // Selection management
 - (void)selectRowAtIndex:(NSInteger)index;
 - (void)selectRowAtIndex:(NSInteger)index extendSelection:(BOOL)extend;
@@ -111,8 +112,6 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 
 // Clear cached data (call when playlist changes)
 - (void)clearFormattedValuesCache;
-- (void)rebuildSubgroupRowCache;  // Call after subgroups or layout changes
-- (void)rebuildPaddingCache;  // Call after groupPaddingRows changes
 
 // Update playing state
 - (void)setPlayingIndex:(NSInteger)index;
@@ -120,9 +119,6 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // Takes everything it holds from the snapshot, then sizes itself once. Not the group
 // column width, which has its own writer (above).
 - (void)applySettings:(const simplaylist::SimPlaylistSettings &)settings;
-
-// Total content height (for frame sizing)
-- (CGFloat)totalContentHeightCached;
 
 @end
 

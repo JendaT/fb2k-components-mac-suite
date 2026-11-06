@@ -532,7 +532,7 @@ def analyse_trial(launch, trial, window_events):
     put("apply_filter", span_ms(from_rebuild, "apply_filter"))
     put("apply_pad", span_ms(from_rebuild, "apply_pad"))
     put("apply_cache", span_ms(from_rebuild, "apply_cache"))
-    put("rebuild_rest", span_ms(from_rebuild, "frame", "sel_sync", "playing", "reload"))
+    put("rebuild_rest", span_ms(from_rebuild, "sel_sync", "playing", "reload"))
     if trial.host_cut:
         return  # all of the first rebuild is in; what follows is cut off wherever the switch fell
     put("restore_deferred", span_ms(from_rebuild, "restore_deferred"))
