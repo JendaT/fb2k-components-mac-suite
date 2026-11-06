@@ -1,0 +1,195 @@
+//
+//  ArtImageTests.mm
+//  foo_simplaylist_mac
+//
+//  A cover's pixels through the store's formats: that a hit shows what a miss shows, and that going
+//  through JPEG doesn't shift the colours.
+//
+// TEST_FRAMEWORKS: AppKit
+
+#import <Cocoa/Cocoa.h>
+#import "../src/Core/ArtImage.h"
+#import "TestHarness.h"
+
+#include <cstdlib>
+
+using namespace simplaylist::art;
+
+namespace {
+
+NSBitmapImageRep *bitmapOf(NSImage *image) {
+    for (NSImageRep *rep in image.representations) {
+        if ([rep isKindOfClass:[NSBitmapImageRep class]]) return (NSBitmapImageRep *)rep;
+    }
+    return nil;
+}
+
+// A soft picture with no alpha, as a scan is, as a file's bytes.
+NSData *opaqueFile(int width, int height, NSBitmapImageFileType type = NSBitmapImageFileTypeJPEG) {
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:width pixelsHigh:height
+                                                                 bitsPerSample:8 samplesPerPixel:3 hasAlpha:NO isPlanar:NO
+                                                                colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            unsigned char *p = rep.bitmapData + y * rep.bytesPerRow + x * 3;
+            p[0] = (unsigned char)(x * 255 / width);
+            p[1] = (unsigned char)(y * 255 / height);
+            p[2] = (unsigned char)(128 + 100 * sin(x * 0.02) * cos(y * 0.02));
+        }
+    }
+    return [rep representationUsingType:type properties:@{NSImageCompressionFactor: @0.95}];
+}
+
+// The same, with a corner see-through.
+NSData *alphaFile(int width, int height) {
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:width pixelsHigh:height
+                                                                 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+                                                                colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            unsigned char *p = rep.bitmapData + y * rep.bytesPerRow + x * 4;
+            const bool clear = x < width / 4 && y < height / 4;
+            p[0] = clear ? 0 : 200;
+            p[1] = clear ? 0 : 100;
+            p[2] = clear ? 0 : 50;
+            p[3] = clear ? 0 : 255;
+        }
+    }
+    return [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+}
+
+bool samePixels(NSImage *a, NSImage *b) {
+    NSBitmapImageRep *left = bitmapOf(a);
+    NSBitmapImageRep *right = bitmapOf(b);
+    if (!left || !right || left.pixelsWide != right.pixelsWide || left.pixelsHigh != right.pixelsHigh) return false;
+    for (NSInteger y = 0; y < left.pixelsHigh; y++) {
+        if (memcmp(left.bitmapData + y * left.bytesPerRow, right.bitmapData + y * right.bytesPerRow, (size_t)left.pixelsWide * 4) != 0) return false;
+    }
+    return true;
+}
+
+NSSize pixels(NSImage *image) {
+    NSBitmapImageRep *rep = bitmapOf(image);
+    return rep ? NSMakeSize(rep.pixelsWide, rep.pixelsHigh) : NSZeroSize;
+}
+
+void testSizes() {
+    g_context = "sizes";
+    NSImage *wide = artFromBytes(opaqueFile(1500, 750));
+    CHECK(NSEqualSizes(pixels(artForStore(wide)), NSMakeSize(512, 256)), "the store's copy keeps its shape");
+    CHECK(NSEqualSizes(pixels(artResize(wide, 128)), NSMakeSize(128, 128)), "a panel's is capped per side");
+
+    NSImage *small = artFromBytes(opaqueFile(300, 100));
+    CHECK(NSEqualSizes(pixels(artForStore(small)), NSMakeSize(300, 100)), "nothing is blown up for the store");
+    CHECK(NSEqualSizes(pixels(artResize(small, 128)), NSMakeSize(128, 100)), "a short side stays short");
+
+    NSImage *square = artFromBytes(opaqueFile(2000, 2000));
+    CHECK(NSEqualSizes(pixels(artForStore(square)), NSMakeSize(512, 512)), "a square one fills the store's size");
+    NSImage *thin = artFromBytes(opaqueFile(4000, 2));
+    CHECK(NSEqualSizes(pixels(artForStore(thin)), NSMakeSize(512, 1)), "a side never goes to nothing");
+
+    // A panel's image from the store's copy, as a hit and a miss both make it.
+    NSImage *stored = artForStore(wide);
+    ArtKind kind = ArtKind::NoArt;
+    NSData *encoded = artEncode(stored, &kind);
+    CHECK(NSEqualSizes(pixels(artDecode(encoded, 128)), NSMakeSize(128, 128)), "stored in shape, decoded per side");
+    CHECK(NSEqualSizes(pixels(artDecode(encoded, 512)), NSMakeSize(512, 256)), "at the store's size, what it has");
+}
+
+void testFormats() {
+    g_context = "formats";
+    ArtKind kind = ArtKind::NoArt;
+    NSData *encoded = artEncode(artForStore(artFromBytes(opaqueFile(1000, 1000))), &kind);
+    CHECK(encoded.length > 0, "an opaque cover encodes");
+    CHECK(kind == ArtKind::Jpeg, "as JPEG");
+    const unsigned char *bytes = (const unsigned char *)encoded.bytes;
+    CHECK(encoded.length > 3 && bytes[0] == 0xFF && bytes[1] == 0xD8, "the bytes say so");
+
+    encoded = artEncode(artForStore(artFromBytes(opaqueFile(600, 600, NSBitmapImageFileTypePNG))), &kind);
+    CHECK(kind == ArtKind::Jpeg, "an opaque PNG source is opaque all the same");
+
+    encoded = artEncode(artForStore(artFromBytes(alphaFile(1000, 1000))), &kind);
+    CHECK(encoded.length > 0, "a cover with alpha encodes");
+    CHECK(kind == ArtKind::Png, "as PNG");
+    bytes = (const unsigned char *)encoded.bytes;
+    CHECK(encoded.length > 3 && bytes[0] == 0x89 && bytes[1] == 'P', "the bytes say so");
+
+    NSBitmapImageRep *decoded = bitmapOf(artDecode(encoded, 512));
+    CHECK(decoded != nil, "it decodes");
+    if (decoded) {
+        CHECK_EQ(decoded.bitmapData[3], 0, "and the see-through corner still is");
+        CHECK_EQ(decoded.bitmapData[(size_t)(decoded.pixelsHigh - 1) * decoded.bytesPerRow + (size_t)(decoded.pixelsWide - 1) * 4 + 3], 255, "and the far one isn't");
+    }
+}
+
+void testHitEqualsMiss() {
+    g_context = "a hit shows what a miss shows";
+    ArtKind kind = ArtKind::NoArt;
+    NSData *encoded = artEncode(artForStore(artFromBytes(opaqueFile(1400, 1400))), &kind);
+    for (const CGFloat size : {64.0, 128.0, 256.0, 512.0}) {
+        CHECK(samePixels(artDecode(encoded, size), artDecode(encoded, size)), "the same bytes make the same pixels");
+    }
+    NSData *second = artEncode(artForStore(artFromBytes(opaqueFile(1400, 1400))), &kind);
+    CHECK([encoded isEqualToData:second], "and the same source makes the same bytes");
+}
+
+void testColourBias() {
+    g_context = "JPEG doesn't shift the colours";
+    NSImage *source = artFromBytes(opaqueFile(1400, 1400));
+    NSImage *before = artResize(source, 256);
+    ArtKind kind = ArtKind::NoArt;
+    NSImage *after = artDecode(artEncode(artForStore(source), &kind), 256);
+    NSBitmapImageRep *left = bitmapOf(before);
+    NSBitmapImageRep *right = bitmapOf(after);
+    CHECK(left && right && left.pixelsWide == right.pixelsWide && left.pixelsHigh == right.pixelsHigh, "the same size");
+    if (!left || !right) return;
+    double sum[3] = {0, 0, 0};
+    long worst = 0;
+    const long count = left.pixelsWide * left.pixelsHigh;
+    for (NSInteger y = 0; y < left.pixelsHigh; y++) {
+        const unsigned char *a = left.bitmapData + y * left.bytesPerRow;
+        const unsigned char *b = right.bitmapData + y * right.bytesPerRow;
+        for (NSInteger x = 0; x < left.pixelsWide; x++) {
+            for (int c = 0; c < 3; c++) {
+                const int difference = (int)b[x * 4 + c] - (int)a[x * 4 + c];
+                sum[c] += difference;
+                worst = MAX(worst, labs((long)difference));
+            }
+        }
+    }
+    for (int c = 0; c < 3; c++) {
+        CHECK(fabs(sum[c] / count) <= 1.0, "bias at most 1 level");
+    }
+    CHECK(worst <= 12, "and nothing far off on a soft picture");
+}
+
+void testGarbage() {
+    g_context = "what can't be rendered";
+    const char garbage[] = "this is not an image file at all";
+    NSData *bytes = [NSData dataWithBytes:garbage length:sizeof(garbage)];
+    CHECK(artFromBytes(bytes) == nil, "garbage gives nil");
+    CHECK(artDecode(bytes, 128) == nil, "at any size");
+    CHECK(artFromBytes(nil) == nil, "nothing gives nil");
+    CHECK(artFromBytes([NSData data]) == nil, "empty gives nil");
+    CHECK(artDecode(nil, 128) == nil, "and decodes to nil");
+    ArtKind kind = ArtKind::Jpeg;
+    CHECK(artEncode([[NSImage alloc] init], &kind) == nil, "an image with no bitmap doesn't encode");
+    CHECK(artResize([[NSImage alloc] init], 128) == nil, "or resize");
+    CHECK(artForStore([[NSImage alloc] init]) == nil, "for the store either");
+
+    NSData *real = opaqueFile(64, 64);
+    CHECK(artDecode([real subdataWithRange:NSMakeRange(0, 40)], 128) == nil, "a file cut off in its headers gives nil");
+}
+
+}  // namespace
+
+int main() {
+    @autoreleasepool {
+        testSizes();
+        testFormats();
+        testHitEqualsMiss();
+        testColourBias();
+        testGarbage();
+    }
+    TEST_MAIN_END();
+}

@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#import "ArtImage.h"
 #include "ArtBudget.h"
 #include "ArtNegatives.h"
 #include "ArtPathPolicy.h"
@@ -481,7 +482,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
             const ArtFetch fetch = fetchArtFromHost(handleCopy, load.abort);
             answer = fetch.answer;
             if (fetch.bytes) {
-                image = [self renderArtData:fetch.bytes maxSize:maxSize];
+                image = simplaylist::art::artDecode(fetch.bytes, maxSize);
                 // An image nothing can decode is the same as none.
                 if (!image) answer = ArtAnswer::NotFound;
             }
@@ -602,7 +603,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
             NSData *bytes = [NSData dataWithContentsOfFile:coverPath];
             // A file that can't be read or rendered: keep trying the remaining
             // candidate names rather than giving up on the directory because of it.
-            image = bytes ? [self renderArtData:bytes maxSize:maxSize] : nil;
+            image = simplaylist::art::artDecode(bytes, maxSize);
             if (image) break;
         }
     } @catch (NSException *exception) {
@@ -611,98 +612,6 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         }
     }
     return image;
-}
-
-// The bytes of an image file, decoded and at most maxSize pixels, or nil if they can't be rendered.
-- (nullable NSImage *)renderArtData:(NSData *)bytes maxSize:(CGFloat)maxSize {
-    @try {
-        NSImage *source = [[NSImage alloc] initWithData:bytes];
-        return source ? [self resizeImage:source toMaxSize:maxSize] : nil;
-    } @catch (NSException *exception) {
-        if (!simplaylist::hostIsShuttingDown()) {
-            FB2K_console_formatter() << "[SimPlaylist] Album art decode error: " << (exception.reason.UTF8String ?: "unknown");
-        }
-        return nil;
-    }
-}
-
-// Pixel dimensions of the largest representation, or NSZeroSize if none of the
-// representations report usable pixel counts.
-//
-// NSImage.size is in *points*: it is the pixel count divided by the DPI recorded
-// in the file's metadata. A cover with huge pixel dimensions and an absurd DPI
-// therefore reports a sub-pixel size, which used to produce a zero-size resize
-// target and send the full-resolution image onward — precisely the case the
-// byte budget exists to prevent. Pixels are the quantity that determines both
-// the decode cost and the resident bytes, so scale against them.
-static NSSize LargestPixelSize(NSImage *image) {
-    NSSize best = NSZeroSize;
-    for (NSImageRep *rep in image.representations) {
-        if (rep.pixelsWide <= 0 || rep.pixelsHigh <= 0) continue;  // vector rep
-        if ((CGFloat)rep.pixelsWide * rep.pixelsHigh > best.width * best.height) {
-            best = NSMakeSize(rep.pixelsWide, rep.pixelsHigh);
-        }
-    }
-    return best;
-}
-
-// Returns nil when the image cannot be rendered. Every failure path here fails
-// *closed*: returning the source image instead would hand back a
-// full-resolution decode that the caller believes is capped at maxSize, which
-// defeats the cache's byte budget. The callers already treat nil as "no art".
-- (nullable NSImage *)resizeImage:(NSImage *)sourceImage toMaxSize:(CGFloat)maxSize {
-    NSSize originalSize = LargestPixelSize(sourceImage);
-    if (originalSize.width <= 0 || originalSize.height <= 0) {
-        // No bitmap representation reported pixel dimensions. Fall back to the
-        // point size so genuine vector art (rare for cover art) still renders.
-        originalSize = sourceImage.size;
-    }
-    if (originalSize.width <= 0 || originalSize.height <= 0) {
-        return nil;  // Degenerate metadata — nothing sane to render
-    }
-    // Always render into a fresh bitmap rep, even when no downscale is needed,
-    // so the JPEG/PNG decode cost is paid here on the load queue instead of on
-    // the main thread at first draw.
-    //
-    // Each side is capped on its own, so a cover that isn't square comes out stretched to the
-    // square every draw stretches it to anyway. Kept in shape, a 2:1 cover at 128 px would be 128 x
-    // 64, and the draw would blow its short side up. Nothing else reads these images.
-    NSSize newSize = NSMakeSize(MAX(1.0, round(MIN(originalSize.width, maxSize))),
-                                MAX(1.0, round(MIN(originalSize.height, maxSize))));
-
-    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc]
-        initWithBitmapDataPlanes:NULL
-                      pixelsWide:(NSInteger)newSize.width
-                      pixelsHigh:(NSInteger)newSize.height
-                   bitsPerSample:8
-                 samplesPerPixel:4
-                        hasAlpha:YES
-                        isPlanar:NO
-                  colorSpaceName:NSCalibratedRGBColorSpace
-                     bytesPerRow:0
-                    bitsPerPixel:0];
-    // Allocation can fail on hostile/huge decoded images; passing nil onward
-    // would raise on a background queue thread.
-    if (!rep) return nil;
-    rep.size = newSize;
-
-    [NSGraphicsContext saveGraphicsState];
-    NSGraphicsContext *ctx = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
-    if (!ctx) {
-        [NSGraphicsContext restoreGraphicsState];
-        return nil;
-    }
-    [NSGraphicsContext setCurrentContext:ctx];
-    ctx.imageInterpolation = NSImageInterpolationHigh;
-    [sourceImage drawInRect:NSMakeRect(0, 0, newSize.width, newSize.height)
-                   fromRect:NSZeroRect
-                  operation:NSCompositingOperationSourceOver
-                   fraction:1.0];
-    [NSGraphicsContext restoreGraphicsState];
-
-    NSImage *resizedImage = [[NSImage alloc] initWithSize:newSize];
-    [resizedImage addRepresentation:rep];
-    return resizedImage;
 }
 
 // Called on the main thread by NSWorkspace when a volume finishes mounting.
