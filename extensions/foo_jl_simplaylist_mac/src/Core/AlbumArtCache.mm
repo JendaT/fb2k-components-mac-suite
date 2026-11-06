@@ -4,14 +4,62 @@
 //
 
 #import "AlbumArtCache.h"
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include "ArtBudget.h"
 #include "ArtNegatives.h"
 #include "ArtPathPolicy.h"
 #include "OpenPathTimers.h"
 #include "ShutdownGate.h"
+#import "SimPlaylistNotifications.h"
 
 using simplaylist::art::ArtAnswer;
+using simplaylist::art::ArtTier;
 
 namespace {
+
+using ArtQueue = simplaylist::art::ArtRequestQueue<metadb_handle_ptr>;
+
+// How many covers load at once.
+constexpr NSInteger kMaxRunningLoads = 4;
+
+// What a load holds for its length, in its place in the shutdown gate: the track, and an abort of its
+// own. That goes out when no panel wants the art any more, and at quit. The worker's block owns this,
+// so a worker stuck in a host call still has the abort it's reading.
+struct ArtLoad {
+    metadb_handle_ptr handle;
+    abort_callback_impl abort;
+
+    explicit ArtLoad(const metadb_handle_ptr &track) : handle(track) {}
+};
+using ArtTicket = simplaylist::GateHeld<ArtLoad>;
+
+// A load that's out, as main knows it. Weak: only the block owns the ticket, and a hop back to main
+// never holds one.
+struct RunningLoad {
+    uint64_t id;
+    std::weak_ptr<ArtTicket> ticket;
+};
+
+// abort() runs the on_abort notifications of whoever registered, synchronously and under the object's
+// mutex, and who that is can't be read from here. On main, one that blocked would hold the panel up,
+// and at quit hang it ahead of the timed wait. Off main, the wait bounds it and covers it, through the
+// places this block owns. on_quit needs nothing from the call before the wait starts: its saves and
+// callback removals don't use art, and a load that comes back early is exactly what the wait is there
+// to see.
+void sendAborts(std::vector<std::shared_ptr<ArtTicket>> tickets) {
+    if (tickets.empty()) return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        for (const std::shared_ptr<ArtTicket> &ticket : tickets) {
+            // A libdispatch block is not exception-transparent.
+            try {
+                ticket->value().abort.abort();
+            } catch (...) {
+            }
+        }
+    });
+}
 
 // For the manager calls, whose catches already take the same way out as an abort.
 inline void throwIfHostShuttingDown() {
@@ -34,7 +82,7 @@ inline double artClockNow() {
 }
 
 // Keys come from stringWithUTF8String:, so they always have a UTF-8 form.
-inline std::string artNegativeKey(NSString *key) {
+inline std::string artKey(NSString *key) {
     const char *utf8 = key.UTF8String;
     return utf8 ? utf8 : "";
 }
@@ -56,6 +104,7 @@ ArtFetch fetchArtFromHost(const metadb_handle_ptr &handle, abort_callback &abort
         if (!rawPath) return artFetchAnswer(ArtAnswer::Failed);
         try {
             throwIfHostShuttingDown();
+            abort.check();
             auto mgr = album_art_manager_v2::get();
             metadb_handle_list handleList;
             handleList.add_item(handle);
@@ -125,33 +174,25 @@ bool trackIsReachable(const metadb_handle_ptr &handle, abort_callback &abort) {
 }  // namespace
 
 @interface AlbumArtCache ()
-// Strong image storage — no surprise evictions unlike NSCache
-@property (nonatomic, strong) NSMutableDictionary<NSString *, NSImage *> *imageStore;
-@property (nonatomic, strong) NSMutableArray<NSString *> *imageKeyOrder;  // Insertion order, oldest first (FIFO eviction; hits do not refresh recency)
-@property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *imageBytes;  // Per-key decoded size, for the byte budget
-@property (nonatomic, assign) NSUInteger imageStoreBytes;  // Running sum of imageBytes
-
 @property (nonatomic, strong) NSOperationQueue *loadQueue;
-@property (nonatomic, strong) NSMutableSet<NSString *> *pendingLoads;
-@property (nonatomic, strong) NSMutableDictionary<NSString *, NSMutableArray *> *pendingCompletions;
-@property (nonatomic, strong) NSLock *pendingLock;
-
-// Passed to the album art manager and aborted at shutdown, so a load held up on a
-// network mount comes back early. Never deleted: a worker that outlasts on_quit's
-// wait can still be inside a host call that reads it.
-@property (nonatomic, assign) abort_callback_impl *artAbort;
 @end
 
 @implementation AlbumArtCache {
-    // The abort's place in the shutdown gate. Taken with the cache, as the gate has
-    // closed by the time the abort is sent, and given up once the abort has returned.
-    std::shared_ptr<simplaylist::ShutdownGate::Entry> _abortPlace;
+    // Strong, and by the budget: no surprise evictions, unlike NSCache, which could blank art that's
+    // on screen. The two always hold the same keys.
+    std::unordered_map<std::string, NSImage *> _imageStore;
+    simplaylist::art::ArtBudget _budget;
 
-    // Both under pendingLock. Tracks with no image to draw, and those waiting to try again. The
-    // generation moves on when they're cleared: a load begun before that knows what it knows from
-    // before the mount, so it doesn't get to put its key straight back.
+    ArtQueue _queue;
+    std::unordered_map<std::string, RunningLoad> _loads;
+    uint64_t _nextLoadId;
+    uint64_t _nextPanel;
+
+    // Tracks with no image to draw, and those waiting to try again. The generation moves on when
+    // they're cleared: a load begun before that knows what it knows from before the mount, so it
+    // doesn't get to put its key straight back.
     simplaylist::art::ArtNegatives _negatives;
-    uint64_t _negativesGeneration;
+    uint64_t _generation;
 }
 
 static NSImage *_placeholderImage = nil;
@@ -170,7 +211,6 @@ static AlbumArtCache *g_sharedCache = nil;
     AlbumArtCache *cache = g_sharedCache;
     if (!cache) return;
 
-    [cache->_pendingLock lock];
     // cancelAllOperations autoreleases its list of the operations, and that keeps
     // their blocks, and so their tickets, alive. on_quit's wait runs in this thread's
     // pool, so without this one it would run out every time a load was queued.
@@ -178,48 +218,29 @@ static AlbumArtCache *g_sharedCache = nil;
     @autoreleasepool {
         [cache->_loadQueue cancelAllOperations];
     }
-    [cache->_pendingLoads removeAllObjects];
-    [cache->_pendingCompletions removeAllObjects];
-    [cache->_pendingLock unlock];
+    sendAborts([cache takeRunningTickets]);
+    cache->_queue.clear();
+}
 
-    // abort() runs the on_abort notifications of whoever registered, synchronously and
-    // under the object's mutex, and who that is can't be read from here. On main, one
-    // that blocked would hang quit ahead of the timed wait. Off main, the wait bounds it
-    // and covers it, through the place this block owns. on_quit needs nothing from the
-    // call before the wait starts: its saves and callback removals don't use art, and
-    // a load that comes back early is exactly what the wait is there to see.
-    abort_callback_impl *artAbort = cache->_artAbort;
-    auto place = std::move(cache->_abortPlace);
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        (void)place;
-        // A libdispatch block is not exception-transparent.
-        try {
-            artAbort->abort();
-        } catch (...) {
-        }
-    });
++ (void)removePanel:(uint64_t)panel {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self removePanel:panel];
+        });
+        return;
+    }
+    AlbumArtCache *cache = g_sharedCache;
+    if (!cache || simplaylist::hostIsShuttingDown()) return;
+    [cache abortLoadsOfKeys:cache->_queue.removePanel(panel)];
+    [cache pumpLoads];
 }
 
 - (instancetype)init {
     self = [super init];
     if (self) {
-        _imageStore = [NSMutableDictionary dictionary];
-        _imageKeyOrder = [NSMutableArray array];
-        _imageBytes = [NSMutableDictionary dictionary];
-        _imageStoreBytes = 0;
-        _maxImageCount = 1000;
-        _maxImageBytes = 256 * 1024 * 1024;
-
         _loadQueue = [[NSOperationQueue alloc] init];
-        _loadQueue.maxConcurrentOperationCount = 4;
+        _loadQueue.maxConcurrentOperationCount = kMaxRunningLoads;
         _loadQueue.qualityOfService = NSQualityOfServiceUserInitiated;
-
-        _pendingLoads = [NSMutableSet set];
-        _pendingCompletions = [NSMutableDictionary dictionary];
-        _pendingLock = [[NSLock alloc] init];
-
-        _artAbort = new abort_callback_impl();
-        _abortPlace = std::make_shared<simplaylist::ShutdownGate::Entry>(simplaylist::hostShutdownGate());
 
         // When a volume mounts, forget what's known about missing art, so that cover
         // art that was missed because the drive wasn't ready (e.g. at startup) is
@@ -263,23 +284,72 @@ static AlbumArtCache *g_sharedCache = nil;
     // dispatch_assert_queue, not NSAssert: assertions are compiled out in
     // Release, and the image store has no lock behind the convention.
     dispatch_assert_queue(dispatch_get_main_queue());
-    return _imageStore[key];
-}
-
-- (BOOL)isLoadingKey:(NSString *)key {
-    [_pendingLock lock];
-    BOOL loading = [_pendingLoads containsObject:key];
-    [_pendingLock unlock];
-    return loading;
+    const std::string name = artKey(key);
+    const auto found = _imageStore.find(name);
+    if (found == _imageStore.end()) return nil;
+    _budget.touch(name);
+    return found->second;
 }
 
 - (BOOL)hasNoImageForKey:(NSString *)key {
-    const std::string negativeKey = artNegativeKey(key);
-    const double now = artClockNow();
-    [_pendingLock lock];
-    BOOL noImage = _negatives.hasNoImage(negativeKey, now);
-    [_pendingLock unlock];
-    return noImage;
+    dispatch_assert_queue(dispatch_get_main_queue());
+    return _negatives.hasNoImage(artKey(key), artClockNow());
+}
+
+- (uint64_t)newPanel {
+    dispatch_assert_queue(dispatch_get_main_queue());
+    return ++_nextPanel;
+}
+
+- (BOOL)isKey:(NSString *)key wantedByPanel:(uint64_t)panel {
+    dispatch_assert_queue(dispatch_get_main_queue());
+    return _queue.isWanted(panel, artKey(key));
+}
+
+- (void)setWantedVisible:(std::vector<ArtWant>)visible
+                overscan:(std::vector<ArtWant>)overscan
+                forPanel:(uint64_t)panel {
+    dispatch_assert_queue(dispatch_get_main_queue());
+    if (simplaylist::hostIsShuttingDown()) return;
+    [self abortLoadsOfKeys:_queue.setWanted(panel, std::move(visible), std::move(overscan))];
+    [self pumpLoads];
+}
+
+// Their loads have left every panel's lists. A load in a queue slot that hasn't run yet sees the
+// abort when it does. One that has answered by now has no ticket left to lock.
+- (void)abortLoadsOfKeys:(const std::vector<std::string> &)keys {
+    std::vector<std::shared_ptr<ArtTicket>> tickets;
+    for (const std::string &key : keys) {
+        SPL_MARK(art_abort);
+        const auto load = _loads.find(key);
+        if (load == _loads.end()) continue;
+        if (std::shared_ptr<ArtTicket> ticket = load->second.ticket.lock()) tickets.push_back(std::move(ticket));
+    }
+    sendAborts(std::move(tickets));
+}
+
+// Main forgets the loads that are out, and hands over what it takes to abort them.
+- (std::vector<std::shared_ptr<ArtTicket>>)takeRunningTickets {
+    std::vector<std::shared_ptr<ArtTicket>> tickets;
+    for (const auto &load : _loads) {
+        if (std::shared_ptr<ArtTicket> ticket = load.second.ticket.lock()) tickets.push_back(std::move(ticket));
+    }
+    _loads.clear();
+    return tickets;
+}
+
+- (void)pumpLoads {
+    while (_queue.startedCount() < (size_t)kMaxRunningLoads) {
+        const std::optional<ArtQueue::Start> next = _queue.popNext();
+        if (!next) return;
+        [self startLoad:*next];
+    }
+}
+
+- (void)postArtChangedForKey:(nullable NSString *)key {
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistArtChangedNotification
+                                                        object:nil
+                                                      userInfo:key ? @{SimPlaylistArtChangedKey: key} : nil];
 }
 
 // Decoded footprint of an image: 4 bytes per pixel at its largest
@@ -300,120 +370,30 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     return widest * tallest * 4;
 }
 
-// Insert image into store with FIFO eviction, bounded by BOTH maxImageCount and
-// maxImageBytes. Eviction happens only here, on insert — never behind a
-// caller's back, which is why this is a plain dictionary and not an NSCache
-// (a surprise eviction would blank art that is currently on screen).
-// Must be called on main thread (imageStore/imageKeyOrder are main-thread-only).
 // Returns NO when the image was rejected: the caller must then record the key as having
 // none, or the next draw pass finds it neither cached nor known-bad and decodes it again.
-- (BOOL)storeImage:(NSImage *)image forKey:(NSString *)key {
-    dispatch_assert_queue(dispatch_get_main_queue());
-    if (_imageStore[key]) {
-        // Already stored — a re-store counts as a fresh insertion, so move the
-        // key to the end of the eviction order (plain cache hits do not).
-        [_imageKeyOrder removeObject:key];
-        [_imageKeyOrder addObject:key];
-        return YES;
-    }
-
-    NSUInteger bytes = EstimatedImageBytes(image);
-
-    // One image big enough to need a quarter of the budget would evict most of
-    // the cache to make room for itself. Unreachable while loads are downscaled
-    // to 512 px (~1 MB); this keeps that an assumption, not a load-bearing one.
-    if (bytes > _maxImageBytes / 4) return NO;
-
-    // Work out how many of the oldest entries have to go for both budgets to
-    // fit, then remove them in one pass so the order array is compacted once.
-    NSUInteger evictCount = 0;
-    NSUInteger reclaimed = 0;
-    if (_imageKeyOrder.count >= _maxImageCount) {
-        evictCount = MAX((NSUInteger)1, _maxImageCount / 10);
-        evictCount = MIN(evictCount, _imageKeyOrder.count);
-        for (NSUInteger i = 0; i < evictCount; i++) {
-            reclaimed += [_imageBytes[_imageKeyOrder[i]] unsignedIntegerValue];
-        }
-    }
-    while (evictCount < _imageKeyOrder.count &&
-           (_imageStoreBytes - reclaimed) + bytes > _maxImageBytes) {
-        reclaimed += [_imageBytes[_imageKeyOrder[evictCount]] unsignedIntegerValue];
-        evictCount++;
-    }
-
-    if (evictCount > 0) {
-        for (NSUInteger i = 0; i < evictCount; i++) {
-            NSString *evictKey = _imageKeyOrder[i];
-            [_imageStore removeObjectForKey:evictKey];
-            [_imageBytes removeObjectForKey:evictKey];
-        }
-        [_imageKeyOrder removeObjectsInRange:NSMakeRange(0, evictCount)];
-        _imageStoreBytes -= reclaimed;
-    }
-
+- (BOOL)storeImage:(NSImage *)image forKey:(const std::string &)key {
+    std::vector<std::string> evicted;
+    if (!_budget.admit(key, EstimatedImageBytes(image), evicted)) return NO;
+    for (const std::string &gone : evicted) _imageStore.erase(gone);
     _imageStore[key] = image;
-    _imageBytes[key] = @(bytes);
-    [_imageKeyOrder addObject:key];
-    _imageStoreBytes += bytes;
     return YES;
 }
 
-- (void)loadImageForKey:(NSString *)key
-                 handle:(metadb_handle_ptr)handle
-             completion:(void (^)(NSImage * _Nullable image))completion {
-    dispatch_assert_queue(dispatch_get_main_queue());
-
-    if (simplaylist::hostIsShuttingDown()) return;
-
-    // Check image store first (strong references — no surprise eviction)
-    NSImage *cached = _imageStore[key];
-    if (cached) {
-        if (completion) {
-            completion(cached);
-        }
-        return;
+- (void)startLoad:(const ArtQueue::Start &)start {
+    const bool overscan = start.tier == ArtTier::Overscan;
+    if (overscan) {
+        SPL_MARK(art_req_over);
+    } else {
+        SPL_MARK(art_req);
     }
+    const uint64_t loadId = ++_nextLoadId;
+    const uint64_t generation = _generation;
+    const std::string key = start.key;
 
-    // Check if we already know there's no image for this key, or are waiting to try again
-    const std::string negativeKey = artNegativeKey(key);
-    const double now = artClockNow();
-    [_pendingLock lock];
-    if (_negatives.hasNoImage(negativeKey, now)) {
-        [_pendingLock unlock];
-        if (completion) {
-            completion(nil);
-        }
-        return;
-    }
-
-    // Check if already loading
-    if ([_pendingLoads containsObject:key]) {
-        // Add completion to pending list
-        if (completion) {
-            NSMutableArray *completions = _pendingCompletions[key];
-            if (!completions) {
-                completions = [NSMutableArray array];
-                _pendingCompletions[key] = completions;
-            }
-            [completions addObject:[completion copy]];
-        }
-        [_pendingLock unlock];
-        return;
-    }
-
-    // Mark as loading
-    SPL_MARK(art_req);
-    [_pendingLoads addObject:key];
-    if (completion) {
-        _pendingCompletions[key] = [NSMutableArray arrayWithObject:[completion copy]];
-    }
-    const uint64_t generation = _negativesGeneration;
-
-    [_pendingLock unlock];
-
-    // Holds the handle for the block, and the load's place in the shutdown gate
-    auto ticket = std::make_shared<simplaylist::GateHeld<metadb_handle_ptr>>(simplaylist::hostShutdownGate(), handle);
-    NSString *keyCopy = [key copy];
+    // Holds the track and the abort for the block, and the load's place in the shutdown gate
+    auto ticket = std::make_shared<ArtTicket>(simplaylist::hostShutdownGate(), start.payload);
+    _loads[key] = RunningLoad{loadId, ticket};
 
     // Add to load queue - process entirely on background thread
     // addOperationWithBlock: autoreleases the operation on this thread, which keeps
@@ -424,73 +404,96 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         @autoreleasepool {
         SPL_MARK(art_op);
         if (simplaylist::hostIsShuttingDown()) return;
-        const metadb_handle_ptr &handleCopy = ticket->value();
-        abort_callback &artAbort = *self->_artAbort;
+        ArtLoad &load = ticket->value();
+        const metadb_handle_ptr &handleCopy = load.handle;
 
         // First try: look for cover image files in the same directory (fast, no SDK needed)
-        NSImage *image = [self imageFromCoverFileBesideTrack:handleCopy];
+        NSImage *image = [self imageFromCoverFileBesideTrack:handleCopy abort:load.abort];
         ArtAnswer answer = ArtAnswer::Image;
 
         // Second try: album_art_manager_v2
         if (!image) {
-            SPL_BEGIN(art_mgr);
-            const ArtFetch fetch = fetchArtFromHost(handleCopy, artAbort);
+            if (overscan) {
+                SPL_BEGIN(art_mgr_over);
+            } else {
+                SPL_BEGIN(art_mgr);
+            }
+            const ArtFetch fetch = fetchArtFromHost(handleCopy, load.abort);
             answer = fetch.answer;
             if (fetch.bytes) {
                 image = [self renderArtData:fetch.bytes];
                 // An image nothing can decode is the same as none.
                 if (!image) answer = ArtAnswer::NotFound;
             }
-            SPL_END(art_mgr, image ? 1 : 0);
+            if (overscan) {
+                SPL_END(art_mgr_over, image ? 1 : 0);
+            } else {
+                SPL_END(art_mgr, image ? 1 : 0);
+            }
         }
 
         if (simplaylist::hostIsShuttingDown()) return;
 
-        const bool reachable = answer != ArtAnswer::NotFound || trackIsReachable(handleCopy, artAbort);
+        const bool reachable = answer != ArtAnswer::NotFound || trackIsReachable(handleCopy, load.abort);
+        // Last, as the check of the track can be what the abort cuts short.
+        answer = simplaylist::art::answerGivenAbort(answer, load.abort.is_aborting());
 
         if (simplaylist::hostIsShuttingDown()) return;
 
-        // Update cache and call completions on main thread
-        __weak typeof(self) weakSelf = self;
+        const ArtAnswer finalAnswer = answer;
+        // No ticket in this: see ShutdownGate.h.
         dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) return;
-            // A hop queued before on_quit runs after it. The panels are on their
-            // way out, and no completion goes to them.
+            // A hop queued before on_quit runs after it. The panels are on their way out, and nothing
+            // is announced to them.
             if (simplaylist::hostIsShuttingDown()) return;
-
-            SPL_MARK(art_done, image ? 1 : 0);
-            const double doneAt = artClockNow();
-            [strongSelf->_pendingLock lock];
-            [strongSelf->_pendingLoads removeObject:keyCopy];
-            NSArray *completions = [strongSelf->_pendingCompletions[keyCopy] copy];
-            [strongSelf->_pendingCompletions removeObjectForKey:keyCopy];
-
-            BOOL stored = image && [strongSelf storeImage:image forKey:keyCopy];
-            if (generation == strongSelf->_negativesGeneration) {
-                // A rejected image (too large for the byte budget) must be remembered
-                // like a missing one, or every redraw re-decodes it.
-                const bool rejected = image && !stored;
-                strongSelf->_negatives.record(artNegativeKey(keyCopy), rejected ? ArtAnswer::NotFound : answer,
-                                              rejected || reachable, doneAt);
-            }
-            [strongSelf->_pendingLock unlock];
-
-            for (void (^block)(NSImage *) in completions) {
-                block(image);
-            }
+            [self loadOfKey:key id:loadId cameBackWith:image answer:finalAnswer reachable:reachable generation:generation];
         });
         } // @autoreleasepool
     }];
     } // @autoreleasepool
 }
 
+// Back on main. A rejected image (too large for the byte budget) must be remembered like a missing
+// one, or every redraw re-decodes it.
+- (void)loadOfKey:(const std::string &)key
+               id:(uint64_t)loadId
+     cameBackWith:(nullable NSImage *)image
+           answer:(ArtAnswer)answer
+        reachable:(bool)reachable
+       generation:(uint64_t)generation {
+    const auto load = _loads.find(key);
+    // Started before a clear, and nobody's waiting for it.
+    if (load == _loads.end() || load->second.id != loadId) return;
+    _loads.erase(load);
+
+    const bool aborted = answer == ArtAnswer::Aborted;
+    if (aborted) {
+        SPL_MARK(art_aborted);
+    } else if (_queue.isWantedVisible(key)) {
+        SPL_MARK(art_done, image ? 1 : 0);
+    } else {
+        SPL_MARK(art_done_over, image ? 1 : 0);
+    }
+
+    const double doneAt = artClockNow();
+    const BOOL stored = image && [self storeImage:image forKey:key];
+    if (generation == _generation) {
+        const bool rejected = image && !stored;
+        _negatives.record(key, rejected ? ArtAnswer::NotFound : answer, rejected || reachable, doneAt);
+    }
+
+    // An aborted load's key stays with whoever wants it again by now, and it starts over.
+    _queue.finished(key, !aborted);
+    [self pumpLoads];
+    if (!aborted) [self postArtChangedForKey:[NSString stringWithUTF8String:key.c_str()]];
+}
+
 // The first cover file beside the track that renders, or nil. Only for paths macOS can open itself:
 // a mac-volume:// path has no POSIX form here.
-- (nullable NSImage *)imageFromCoverFileBesideTrack:(const metadb_handle_ptr &)handle {
+- (nullable NSImage *)imageFromCoverFileBesideTrack:(const metadb_handle_ptr &)handle abort:(abort_callback &)abort {
     NSImage *image = nil;
     @try {
-        if (!handle.is_valid()) return nil;
+        if (!handle.is_valid() || abort.is_aborting()) return nil;
         const char *path = handle->get_path();
         if (!path) return nil;
 
@@ -516,7 +519,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         for (const std::string &candidate : simplaylist::art::candidateNames(albumStr.get_ptr(), artistStr.get_ptr())) {
             // Not a host call, but each check can be slow on a
             // network mount, and on_quit is waiting for this.
-            if (simplaylist::hostIsShuttingDown()) break;
+            if (simplaylist::hostIsShuttingDown() || abort.is_aborting()) break;
             // nil on invalid UTF-8 in a tag
             NSString *name = [NSString stringWithUTF8String:candidate.c_str()];
             if (!name) continue;
@@ -633,34 +636,30 @@ static NSSize LargestPixelSize(NSImage *image) {
 // concerns: foobar2000's mac-volume:// UUIDs match nothing macOS reports (see
 // docs/VOLUME_UUID_ISSUE.md). Only what's drawn gets asked again.
 - (void)volumeDidMount:(NSNotification *)notification {
-    [_pendingLock lock];
     const size_t cleared = _negatives.clear();
-    _negativesGeneration++;
-    [_pendingLock unlock];
+    _generation++;
 
     if (cleared > 0) {
         FB2K_console_formatter() << "[SimPlaylist] A volume mounted: cleared " << (int)cleared
             << " missing art key(s); cover art will be retried.";
     }
+    [self postArtChangedForKey:nil];
 }
 
 - (void)clearCache {
     dispatch_assert_queue(dispatch_get_main_queue());
-    [_imageStore removeAllObjects];
-    [_imageKeyOrder removeAllObjects];
-    [_imageBytes removeAllObjects];
-    _imageStoreBytes = 0;
+    _imageStore.clear();
+    _budget.clear();
 
-    [_pendingLock lock];
     // As in stopLoadsForHostShutdown: the list this autoreleases holds the tickets.
     @autoreleasepool {
         [_loadQueue cancelAllOperations];
     }
-    [_pendingLoads removeAllObjects];
-    [_pendingCompletions removeAllObjects];
+    sendAborts([self takeRunningTickets]);
+    _queue.clear();
     _negatives.clear();
-    _negativesGeneration++;
-    [_pendingLock unlock];
+    _generation++;
+    [self postArtChangedForKey:nil];
 }
 
 @end
@@ -669,10 +668,7 @@ static NSSize LargestPixelSize(NSImage *image) {
 @implementation AlbumArtCache (OpenPathProbe)
 
 - (NSUInteger)probePendingLoadCount {
-    [self.pendingLock lock];
-    const NSUInteger count = self.pendingLoads.count;
-    [self.pendingLock unlock];
-    return count;
+    return _queue.pendingVisible();
 }
 
 @end

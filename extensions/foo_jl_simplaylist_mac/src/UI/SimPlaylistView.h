@@ -116,6 +116,10 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // Clear cached data (call when playlist changes)
 - (void)clearFormattedValuesCache;
 
+// Says which groups' art it needs now rather than at the next draw, for when what's in view has
+// changed. Does nothing until it's in a window.
+- (void)prepareArt;
+
 // Update playing state
 - (void)setPlayingIndex:(NSInteger)index;
 
@@ -144,8 +148,16 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // Called when user presses Q to queue selected tracks
 - (void)playlistView:(SimPlaylistView *)view didRequestQueueTracks:(NSIndexSet *)playlistIndices;
 
-// Called to request album art for a group (returns cached image or nil, triggers async load)
+// Album art for a group, from memory: the image, the placeholder while it's coming, or nil if there's none.
 - (nullable NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtPlaylistIndex:(NSInteger)playlistIndex;
+
+// Which groups' art this view needs. Called in every draw before any art is looked up, so the same
+// numbers come round often. groups is what's in view plus a screen each way, visibleGroups the part in
+// view, both empty if it draws no art. layoutGeneration moves on with every reload of the layout.
+- (void)playlistView:(SimPlaylistView *)view
+    prepareArtForGroupRange:(NSRange)groups
+          visibleGroupRange:(NSRange)visibleGroups
+           layoutGeneration:(uint64_t)layoutGeneration;
 
 // Called when group column width changes (Ctrl+scroll resize)
 - (void)playlistView:(SimPlaylistView *)view didChangeGroupColumnWidth:(CGFloat)newWidth;

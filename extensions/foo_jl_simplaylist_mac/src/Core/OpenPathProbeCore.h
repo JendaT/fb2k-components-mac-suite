@@ -189,7 +189,7 @@ struct TrialProgress {
     uint64_t rebuilds = 0;         // rebuilds begun
     uint64_t completions = 0;      // groups_complete signals
     bool detectionOpen = false;    // the latest rebuild hasn't signalled completion yet
-    uint64_t artPending = 0;       // art loads not delivered yet, whoever asked
+    uint64_t artPending = 0;       // keys in view with no answer yet, whoever asked
     uint64_t draws = 0;            // draws of the panel since the latest rebuild began
     uint64_t sinceLastDrawNs = 0;
     // A cold trial's own.
@@ -198,12 +198,18 @@ struct TrialProgress {
     uint64_t totalDraws = 0;            // draws of the panel since the process started
 };
 
-// How long the panel has to stay undrawn. Longer than the art cache's 50 ms redraw batch.
+// How long the panel has to stay undrawn. Longer than the panel's 16 ms art redraw batch.
 constexpr uint64_t kSettledQuietNs = 300000000ULL;
 
 inline bool isSettled(const TrialProgress &p) {
     return p.rebuilds > 0 && p.completions > 0 && !p.detectionOpen && p.artPending == 0 && p.draws > 0 &&
            p.sinceLastDrawNs >= kSettledQuietNs;
+}
+
+// A flick trial has no rebuild or completion to wait for: it has scrolled, so it's over when what's in
+// view now has its answers and the panel has drawn them. Overscan isn't waited for.
+inline bool isFlickSettled(uint64_t artPending, uint64_t sinceLastDrawNs) {
+    return artPending == 0 && sinceLastDrawNs >= kSettledQuietNs;
 }
 
 // A cold trial can end two ways. The host's own switch away is the explicit signal for one: what
@@ -244,7 +250,7 @@ inline bool isShotLayoutSettled(const ShotLayoutProgress &p) {
 struct ShotArtProgress {
     uint64_t renders = 0;   // renders since the layout settled
     uint64_t loading = 0;   // in the latest render, groups waiting for art
-    uint64_t pending = 0;   // art loads not delivered yet
+    uint64_t pending = 0;   // keys in view with no answer yet
 };
 
 inline bool isShotArtSettled(const ShotArtProgress &p) {

@@ -17,6 +17,7 @@ using spl_probe::ConfigOverlay;
 using spl_probe::interlockRefusal;
 using spl_probe::isColdSettled;
 using spl_probe::isGuidText;
+using spl_probe::isFlickSettled;
 using spl_probe::isSettled;
 using spl_probe::isShotArtSettled;
 using spl_probe::isShotLayoutSettled;
@@ -300,6 +301,10 @@ void testSettled() {
     TrialProgress waiting;
     waiting.sinceLastDrawNs = 3600ULL * 1000000000ULL;
     CHECK(!isSettled(waiting), "an hour of nothing is not settled");
+
+    CHECK(isFlickSettled(0, spl_probe::kSettledQuietNs), "a flick: all answered and drawn");
+    CHECK(!isFlickSettled(1, spl_probe::kSettledQuietNs * 100), "a flick: a key in view has no answer");
+    CHECK(!isFlickSettled(0, spl_probe::kSettledQuietNs - 1), "a flick: drew too recently");
 }
 
 // The host's switch ends a cold trial, whatever detection and art are doing. Without it, a cold

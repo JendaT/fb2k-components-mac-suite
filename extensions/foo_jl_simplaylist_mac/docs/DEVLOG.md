@@ -622,3 +622,14 @@ From the SDK's source. The host's own behaviour on a lost volume isn't observed 
 - **`file://` paths aren't percent-encoded.** `extract_native_path` only takes the scheme off. So a literal `%` is the normal case, and `stringByRemovingPercentEncoding` returned nil for most of them, which skipped the cover files. `normalizePath` decodes only a path that reads as encoded in full. A directory named with what looks like a valid escape, such as `a%20b`, still decodes to a path that isn't there, as before, and its art comes through the manager.
 - **The mount clears everything.** A mount can't be tied to keys: see `docs/VOLUME_UUID_ISSUE.md`. A load running across the mount records nothing, so it can't put its key back. Both tables are in `ArtPathPolicy.h` and `ArtNegatives.h`, the only parts of this path a test can link.
 - **What retry costs.** A file that's gone for good, as with a dead `file://` entry, now gets asked about every 60 s while it's drawn, where it used to be remembered for the session. Nothing asks by timer: only a draw does.
+
+
+## 2026-11-06: Art loads by what's in view, per panel
+
+Not run in the app yet, so none of this has a number. `docs/ART_LOADING.md` has the rules.
+
+- **Rows that change meaning at this commit.** `art_req`, `art_mgr` and `art_done` now count only loads for keys in view, and overscan has its own marks. A cold hit's first draw used to ask for the top of the list as well (D62), and those rows counted that, so they can come out lower against earlier labels with no art having got faster.
+- **Visible art gets a number where the last load finds nothing.** An answer of any kind asks for a redraw now, so a trial whose last cover is "none" has its full draw with no placeholders. The 8 of 18 trials with no `art_complete` were this.
+- **Settled no longer waits for overscan**, so a trial can end with overscan loads running. They land in the next trial's window under their own marks, and the next trial's plan aborts what it doesn't want. On a volume cut the report still gives Visible art no number: there's no art to time.
+- **The abort is per load**, as the plan says, against the local art store design, which would let started loads finish because a finished load has lasting value there. With no store yet, a load that's scrolled past is only worth what memory keeps of it.
+- **The RAM budget stays at 256 MB.** The store design halves it because a refill would cost about 2 ms from local disk. Without the store a refill is a network load.

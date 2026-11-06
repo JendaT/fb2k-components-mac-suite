@@ -1372,6 +1372,24 @@ same "the plan says so" \
 expect_measure "--reuse-run with no run copy" 1 -- --matrix hit --label t4 --rows cached-saved --reuse-run
 output_has "no copy" "with no run copy"
 
+section "measure_open_path.sh: the flick"
+expect_measure "--fixtures doesn't take it" 1 -- --fixtures --flick
+output_has "says so" "--fixtures takes no"
+expect_measure "a fixture row" 0 -- --matrix hit --label f1 --rows 10k-deep --flick
+same "it follows the last revisit, on the target, at its anchor" \
+    "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"][-1]; print(t["kind"], t["label"], t["anchor"], t["expect"])' "$ROOT/out/f1.10k-deep.r1.app.a1/plan.json")" \
+    "flick 10k deep any"
+expect_measure "a real playlist's row" 0 -- --matrix hit --label f2 --rows cached-saved --flick
+same "has none: it has no other fixture to come back from" \
+    "$(python3 -I -c 'import json, sys; print([t["kind"] for t in json.load(open(sys.argv[1]))["trials"]])' "$ROOT/out/f2.cached-saved.r1.app.a1/plan.json")" \
+    "['cold']"
+same "the first visiting launch has none" \
+    "$(python3 -I -c 'import json, sys; print(sum(t["kind"] == "flick" for t in json.load(open(sys.argv[1]))["trials"]))' "$ROOT/out/f1.prime.a1/plan.json")" "0"
+if grep -q '^## Flick' "$ROOT/out/f1.report.md"; then ok; else bad "no flick table in the report"; fi
+same "and three samples in it" "$(grep -m1 '^| 10k | ' "$ROOT/out/f1.report.md" | cut -d'|' -f3 | tr -d ' ')" "3"
+same "it isn't one of the timing columns" "$(grep -m1 '^| Samples' "$ROOT/out/f1.report.md")" "| Samples | - | 3 | - | 6 |"
+/bin/rm -rf "$ROOT/run"
+
 section "measure_open_path.sh: the volume cut"
 bookmarks_of() { sed -n 's/^volume_bookmarks=//p' "$ROOT/out/$1/measure.done"; }
 mkdir -p "$FAKE/mount"

@@ -1444,6 +1444,92 @@ void runSwitchTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
     });
 }
 
+// --- Trial kind "flick": art while the list is moving. ---
+//
+// The active playlist scrolls by a fixed step at a fixed rate, as a held key or a flick of the wheel
+// does, with no rebuild. The trial window runs from before the first step until what's in view at the
+// end has its answers and has been drawn. The report reads the rest from the events.
+
+constexpr NSInteger kFlickSteps = 40;
+constexpr NSInteger kFlickStepMs = 16;
+constexpr NSInteger kFlickStepPoints = 400;
+
+void endFlick(std::shared_ptr<TimedTrial> trial, const char *status, dispatch_block_t next) {
+    const uint64_t endNs = nowNs();
+    const bool activeOk = trial->target == playlist_manager::get()->get_active_playlist();
+    flush(nullptr);
+    noteAt("trial_end", endNs, "index=%lu kind=flick status=%s elapsed_ms=%llu draws=%llu art_pending=%lu active_ok=%d",
+           (unsigned long)trial->index, status, (endNs - trial->startNs) / NSEC_PER_MSEC, g_drawCount - trial->drawsAtStart,
+           (unsigned long)[[AlbumArtCache sharedCache] probePendingLoadCount], activeOk ? 1 : 0);
+    afterMs(kBetweenTrialsMs, next);
+}
+
+void waitForFlickToSettle(std::shared_ptr<TimedTrial> trial, dispatch_block_t next) {
+    // As in waitUntilSettled: libdispatch isn't exception-transparent.
+    try {
+        const uint64_t now = nowNs();
+        if (isFlickSettled([[AlbumArtCache sharedCache] probePendingLoadCount], now - g_lastDrawNs)) {
+            endFlick(trial, "settled", next);
+        } else if (now - trial->startNs >= kTrialTimeoutNs) {
+            endFlick(trial, "timeout", next);
+        } else {
+            afterMs(kSettledPollMs, ^{
+                waitForFlickToSettle(trial, next);
+            });
+        }
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)trial->index, e.what());
+        next();
+    }
+}
+
+void flickStep(std::shared_ptr<TimedTrial> trial, NSInteger stepsLeft, NSInteger stepMs, NSInteger points, dispatch_block_t next) {
+    SimPlaylistController *controller = g_controller;
+    if (stepsLeft == 0 || !controller) {
+        SPL_MARK(flick_e);
+        waitForFlickToSettle(trial, next);
+        return;
+    }
+    [controller probeScrollBy:(double)points];
+    afterMs(stepMs, ^{
+        flickStep(trial, stepsLeft - 1, stepMs, points, next);
+    });
+}
+
+void runFlickTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        try {
+            auto trial = std::make_shared<TimedTrial>();
+            trial->index = index;
+            trial->spec = spec;
+            trial->target = playlist_manager::get()->get_active_playlist();
+            if (!g_controller || trial->target == SIZE_MAX) {
+                note("trial_error", "index=%lu reason=nothing_to_scroll", (unsigned long)index);
+                next();
+                return;
+            }
+            NSInteger steps = kFlickSteps;
+            NSInteger stepMs = kFlickStepMs;
+            NSInteger points = kFlickStepPoints;
+            integerField(spec, @"steps", &steps);
+            integerField(spec, @"step_ms", &stepMs);
+            integerField(spec, @"step_points", &points);
+
+            double load[3] = {};
+            getloadavg(load, 3);
+            flush(nullptr);
+            trial->startNs = nowNs();
+            writeTrialBegin(*trial, trial->startNs, load);
+            trial->drawsAtStart = g_drawCount;
+            SPL_MARK(flick_b, (int32_t)steps, (int32_t)stepMs, (int32_t)points);
+            flickStep(trial, steps, stepMs, points, next);
+        } catch (const std::exception &e) {
+            note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+            next();
+        }
+    });
+}
+
 // --- Trial kind "fixtures": the large grouped playlists, in this sandbox only. ---
 //
 // Each fixture is a new playlist holding the sources' tracks, in order, cut at its size. The
@@ -2158,6 +2244,8 @@ void runNextTrial() {
         runProbesTrial(next);
     } else if ([name isEqualToString:@"switch"]) {
         runSwitchTrial(index, trial, next);
+    } else if ([name isEqualToString:@"flick"]) {
+        runFlickTrial(index, trial, next);
     } else if ([name isEqualToString:@"fixtures"]) {
         runFixturesTrial(index, trial, next);
     } else if ([name isEqualToString:@"shots"]) {

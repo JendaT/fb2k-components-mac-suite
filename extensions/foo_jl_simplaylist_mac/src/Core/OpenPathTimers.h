@@ -26,7 +26,13 @@
 //   h_metadb           a = changed item count
 //   settings_applied   a = the SettingsClass bits that differed, 0 if none did
 //   groups_complete    a = CompletionPath
-//   art_done           a = 1 with an image
+//   art_req            a load started for a key in view
+//   art_req_over       a load started for a key only near the view
+//   art_done           a load answered for a key in view. a = 1 with an image
+//   art_done_over      a load answered for a key that isn't. a = 1 with an image
+//   art_abort          no panel wants a key that's loading, and its abort is going out
+//   art_aborted        a load came back with no answer because of that
+//   flick_b, flick_e   a flick trial's scrolling. flick_b: a = steps, b = ms per step, c = points per step
 //   mark_ns            a = cost of one mark in 1/100 ns, b = calls timed
 //   draw_r1            a = first row, b = last row (of the dirty rect), c = groups
 //   draw_r2            a = top index, b = top offset in 1/100 px, c = detected up to
@@ -38,7 +44,8 @@
     X(h_metadb) X(h_modified) X(h_added) X(h_removed) X(h_reordered)               \
     X(groups_complete) X(settings_applied) X(mark_ns)                              \
     X(draw_r1) X(draw_r2) X(draw_r3)                                               \
-    X(art_req) X(art_op) X(art_done) X(art_redraw)
+    X(art_req) X(art_req_over) X(art_op) X(art_done) X(art_done_over)              \
+    X(art_abort) X(art_aborted) X(art_redraw) X(flick_b) X(flick_e)
 
 // Spans: <name>_b and <name>_e. A span whose code returns early has no _e. Logged
 // integers go on the _e:
@@ -49,7 +56,9 @@
 //   sync               a = detectUpTo, b = group count, c = itemCount
 //   dur_handles        a = handle count
 //   dur_walk           a = handle count
-//   art_mgr            a = 1 with an image
+//   art_plan           a = visible keys asked for, b = overscan keys asked for
+//   art_mgr            a = 1 with an image. A load started for a key in view
+//   art_mgr_over       a = 1 with an image. A load started for a key only near the view
 #define SPL_PROBE_SPANS(X)                                                         \
     X(load_view)                                                                   \
     X(rebuild) X(out_save) X(anchor_load)                                          \
@@ -64,8 +73,8 @@
     X(async_hop) X(async_apply) X(async_dur) X(async_reload)                       \
     X(apply) X(apply_filter) X(apply_pad) X(apply_cache)                           \
     X(dur_handles) X(dur_walk) X(restore_deferred)                                 \
-    X(draw) X(draw_art)                                                            \
-    X(art_mgr)
+    X(draw) X(draw_art) X(art_plan)                                                \
+    X(art_mgr) X(art_mgr_over)
 
 namespace spl_probe {
 

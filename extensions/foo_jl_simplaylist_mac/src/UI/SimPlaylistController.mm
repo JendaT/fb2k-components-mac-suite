@@ -82,6 +82,19 @@ static __weak SimPlaylistController *g_lastFocusPusher = nil;
 @implementation SimPlaylistDragSnapshot
 @end
 
+// What a panel's plan for its art was worked out from.
+struct ArtPlanInputs {
+    std::optional<simplaylist::PlaylistRef> playlist;
+    uint64_t layoutGeneration;
+    uint64_t cacheGeneration;
+    NSUInteger groupsFirst;
+    NSUInteger groupsLength;
+    NSUInteger visibleFirst;
+    NSUInteger visibleLength;
+
+    bool operator==(const ArtPlanInputs &) const = default;
+};
+
 // The track list a detection worker reads, held with the worker's place in the shutdown
 // gate. Make it when the worker is queued, and let the worker's block own it. No hop to
 // main may capture the list, or the wait would be waiting for itself.
@@ -169,11 +182,19 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
     // "Focus playing now" across a playlist switch: center _pendingCenterIndex once this playlist
     // has rebuilt (consumed by performScrollRestore).
     std::optional<simplaylist::PlaylistRef> _pendingCenterRef;
+
+    // What this panel has told the art cache it wants, and what that was worked out from. 0 until it
+    // first asks. See docs/ART_LOADING.md.
+    uint64_t _artPanel;
+    std::optional<ArtPlanInputs> _artPlan;
+    NSSet<NSString *> *_artVisibleKeys;  // In view at that plan, whether they needed a load or not
+    BOOL _artPlanStale;   // A draw found a key neither held nor wanted, so a new plan is on its way
+    BOOL _artPanelClosed;
 }
 @property (nonatomic, strong) SimPlaylistView *playlistView;
 @property (nonatomic, strong) SimPlaylistHeaderBar *headerBar;
 @property (nonatomic, strong) NSScrollView *scrollView;
-@property (nonatomic, assign) BOOL artRedrawScheduled;  // Album-art redraw batching flag (50 ms window)
+@property (nonatomic, assign) BOOL artRedrawScheduled;  // Album-art redraw batching flag (16 ms window)
 @property (nonatomic, assign) BOOL currentPlaylistInitialized;  // True once the groups for the whole list are up
 // True once the viewport reflects the user's position for the current playlist
 // (after restore ran, or when there was nothing to restore). Gates anchor
@@ -293,6 +314,10 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(handleSettingsChanged:)
                                                  name:SimPlaylistRedrawNeededNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(artDidChange:)
+                                                 name:SimPlaylistArtChangedNotification
                                                object:nil];
 
     // Row decorator providers (intake doc 04 Part A): enumerate once at panel
@@ -472,6 +497,7 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
 
 - (void)dealloc {
     [self cancelGroupDetection];
+    [self closeArtPanel];
     // Remove notification observers
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     // Unregister from callbacks
@@ -648,6 +674,8 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
             _pendingCenterIndex = -1;
             _pendingCenterRef.reset();
         }
+        // The outgoing playlist's art is no use now, and a restore can hold off the next plan.
+        [self withdrawArtPlan];
     }
     _currentPlaylistInitialized = NO;
 
@@ -823,6 +851,13 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
     });
 }
 
+// The view now shows what art should be asked for, and no draw has asked while the position wasn't
+// final. A draw can't be counted on to ask soon enough, or at all if nothing moved.
+- (void)scrollRestoreDidEnd {
+    [_playlistView prepareArt];
+    [_playlistView setNeedsDisplay:YES];
+}
+
 - (void)performScrollRestore {
     if (!_scrollRestoreRef) return;
     if (!_playlistView || !_scrollView) {
@@ -840,6 +875,7 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
             [self scrollPlaylistIndexToCenter:centerIndex];
             _scrollRestoreRef.reset();
             _scrollPositionEstablished = YES;
+            [self scrollRestoreDidEnd];
             return;
         }
         // Stale pending center (user switched elsewhere first): discard and
@@ -865,6 +901,7 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
     // so it is safe to start saving anchors from it.
     _scrollRestoreRef.reset();
     _scrollPositionEstablished = YES;
+    [self scrollRestoreDidEnd];
 }
 
 // Capture the current viewport position as a pixel-exact anchor: the first
@@ -2068,7 +2105,7 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
 
 #pragma mark - Album Art
 
-// Check if path is a remote URL that could block
+// No art is asked for on these: each group in view would go out to a server or spin up a disc.
 static BOOL isRemotePath(const char *path) {
     if (!path) return NO;
     return (strncmp(path, "http://", 7) == 0 ||
@@ -2079,6 +2116,10 @@ static BOOL isRemotePath(const char *path) {
             strncmp(path, "rtsp://", 7) == 0);
 }
 
+// Memory only, on the draw path. What needs loading was asked for in -prepareArtForGroupRange:, which
+// comes first in the same draw. A key that isn't wanted here anyway is one that has lapsed since, such
+// as a retry that's due or an image that's been evicted, or a track swapped under the same number. It
+// gets a new plan after this draw, with nothing for that to draw, so this can't loop.
 - (NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtPlaylistIndex:(NSInteger)playlistIndex {
     if (playlistIndex < 0) return nil;
     t_size activePlaylist;
@@ -2093,7 +2134,6 @@ static BOOL isRemotePath(const char *path) {
 
     const char *path = handle->get_path();
 
-    // Skip album art loading for remote files - they block the main thread
     if (isRemotePath(path)) {
         return nil;  // Just show placeholder for remote files
     }
@@ -2112,31 +2152,102 @@ static BOOL isRemotePath(const char *path) {
         return nil;  // No album art for this track
     }
 
-    // Start async load if not already loading
-    if (![cache isLoadingKey:cacheKey]) {
-        __weak SimPlaylistController *weakSelf = self;
-        [cache loadImageForKey:cacheKey handle:handle completion:^(NSImage *image) {
-            // Only trigger redraw if we actually got an image
-            if (image) {
-                // Coalesce redraws with small delay to batch multiple image loads
+    if (!_artPlanStale && !_artPanelClosed && !simplaylist::hostIsShuttingDown() &&
+        ![cache isKey:cacheKey wantedByPanel:_artPanel]) {
+        _artPlanStale = YES;
+        // A restore pending asks when it ends.
+        if (!_scrollRestoreRef) {
+            __weak SimPlaylistController *weakSelf = self;
+            dispatch_async(dispatch_get_main_queue(), ^{
                 SimPlaylistController *strongSelf = weakSelf;
-                if (strongSelf && !strongSelf.artRedrawScheduled) {
-                    strongSelf.artRedrawScheduled = YES;
-                    // Use performSelector with delay to batch multiple completions
-                    [NSObject cancelPreviousPerformRequestsWithTarget:strongSelf
-                                                             selector:@selector(performDelayedRedraw)
-                                                               object:nil];
-                    [strongSelf performSelector:@selector(performDelayedRedraw)
-                                     withObject:nil
-                                     afterDelay:0.05];  // 50ms batch window
-                }
-            }
-        }];
+                [strongSelf.playlistView prepareArt];
+            });
+        }
     }
 
     // Always return placeholder while loading to prevent blink
     // (previously returned nil for first-time loads, causing flash when image appeared)
     return [AlbumArtCache placeholderImage];
+}
+
+// A plan holds until one of these changes. Most draws change none, so it's what most of them cost.
+- (void)playlistView:(SimPlaylistView *)view
+    prepareArtForGroupRange:(NSRange)groups
+          visibleGroupRange:(NSRange)visibleGroups
+           layoutGeneration:(uint64_t)layoutGeneration {
+    // Until a restore has run, this is the wrong place in the list, and its art isn't what's wanted.
+    if (_scrollRestoreRef || _artPanelClosed || simplaylist::hostIsShuttingDown()) return;
+
+    AlbumArtCache *cache = [AlbumArtCache sharedCache];
+    const ArtPlanInputs inputs{_currentRef, layoutGeneration, cache.generation,
+                               groups.location, groups.length, visibleGroups.location, visibleGroups.length};
+    if (!_artPlanStale && _artPlan == inputs) return;
+
+    // Nothing to work from until the rebuild that's on its way.
+    t_size activePlaylist = 0;
+    if (groups.length > 0 && ![self resolveActivePlaylist:&activePlaylist]) return;
+
+    SPL_BEGIN(art_plan);
+    auto pm = playlist_manager::get();
+    NSArray<NSNumber *> *starts = _playlistView.groupStarts;
+    std::vector<ArtWant> visible;
+    std::vector<ArtWant> overscan;
+    NSMutableSet<NSString *> *visibleKeys = [NSMutableSet setWithCapacity:visibleGroups.length];
+
+    const auto ask = [&](NSUInteger group, std::vector<ArtWant> &list, bool inView) {
+        if (group >= starts.count) return;
+        metadb_handle_ptr handle;
+        if (!pm->playlist_get_item_handle(handle, activePlaylist, (t_size)starts[group].integerValue)) return;
+        const char *path = handle->get_path();
+        if (isRemotePath(path)) return;
+        NSString *key = [NSString stringWithUTF8String:path];
+        if (!key) return;
+        if (inView) [visibleKeys addObject:key];
+        if ([cache cachedImageForKey:key] || [cache hasNoImageForKey:key]) return;
+        list.push_back(ArtWant{key.UTF8String, handle});
+    };
+
+    for (NSUInteger g = visibleGroups.location; g < NSMaxRange(visibleGroups); g++) ask(g, visible, true);
+    // Below first, as that's the way a list is read. Then above, nearest first.
+    for (NSUInteger g = NSMaxRange(visibleGroups); g < NSMaxRange(groups); g++) ask(g, overscan, false);
+    for (NSUInteger g = visibleGroups.location; g > groups.location; g--) ask(g - 1, overscan, false);
+
+    [[maybe_unused]] const int32_t visibleCount = (int32_t)visible.size();
+    [[maybe_unused]] const int32_t overscanCount = (int32_t)overscan.size();
+    if (_artPanel == 0) _artPanel = [cache newPanel];
+    [cache setWantedVisible:std::move(visible) overscan:std::move(overscan) forPanel:_artPanel];
+    _artPlan = inputs;
+    _artVisibleKeys = visibleKeys;
+    _artPlanStale = NO;
+    SPL_END(art_plan, visibleCount, overscanCount);
+}
+
+// Asks for nothing until the next plan. Whatever was loading for this panel alone is aborted.
+- (void)withdrawArtPlan {
+    _artPlan.reset();
+    _artVisibleKeys = nil;
+    _artPlanStale = NO;
+    if (_artPanel != 0) [[AlbumArtCache sharedCache] setWantedVisible:std::vector<ArtWant>() overscan:std::vector<ArtWant>() forPanel:_artPanel];
+}
+
+- (void)closeArtPanel {
+    _artPanelClosed = YES;
+    if (_artPanel != 0) [AlbumArtCache removePanel:_artPanel];
+    _artPanel = 0;
+}
+
+// A key this panel isn't showing changes nothing here. With no key, there's a new plan to work out,
+// which takes a draw.
+- (void)artDidChange:(NSNotification *)notification {
+    NSString *key = notification.userInfo[SimPlaylistArtChangedKey];
+    if (key && ![_artVisibleKeys containsObject:key]) return;
+    if (_artRedrawScheduled) return;
+    _artRedrawScheduled = YES;
+    // Batches what lands together. In common modes, so covers appear while the scroll knob is held.
+    [self performSelector:@selector(performDelayedRedraw)
+               withObject:nil
+               afterDelay:0.016
+                  inModes:@[NSRunLoopCommonModes]];
 }
 
 - (void)performDelayedRedraw {
@@ -2566,7 +2677,13 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
     [center removeObserver:self name:SimPlaylistSettingsChangedNotification object:nil];
     [center removeObserver:self name:SimPlaylistRedrawNeededNotification object:nil];
+    [center removeObserver:self name:SimPlaylistArtChangedNotification object:nil];
+    [self closeArtPanel];
     [_columnsController probeDetachFromHost];
+}
+
+- (void)probeScrollBy:(double)points {
+    [self scrollViewportToY:_scrollView.contentView.bounds.origin.y + points];
 }
 
 - (void)probeRemoveScrollers {

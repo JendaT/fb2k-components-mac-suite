@@ -71,6 +71,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)probeRemoveScrollers;
 - (void)probeScrollToPlaylistIndex:(NSInteger)index offset:(double)offset;
 - (void)probeScrollToTop;
+// The scroll position moves by this much, clamped to the list, as a scroll would.
+- (void)probeScrollBy:(double)points;
 @end
 #endif
 

@@ -6,7 +6,7 @@
 # Usage:
 #   ./Scripts/measure_open_path.sh --fixtures [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --matrix full|hit|reduced --label <name>
-#       [--reuse-run] [--rows <row,row>] [--no-volume] [--dry-run] [--no-daily-ok]
+#       [--reuse-run] [--rows <row,row>] [--no-volume] [--flick] [--dry-run] [--no-daily-ok]
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
@@ -29,6 +29,9 @@
 #                  bookmark rows before every launch. Against a normal label on the same commit, the
 #                  difference is the remote share. Give it its own label. The real mount and the
 #                  daily profile stay as they are. See "Volume cut" in docs/OPEN_PATH_PROBE.md.
+#   --flick        On an app-cold launch of a fixture row, a flick trial follows the last revisit: the
+#                  list scrolls by steps from where it is, and the report says what art did. See
+#                  "Flick" in docs/OPEN_PATH_PROBE.md.
 #   --dry-run      Print every command it would run, and start nothing. Writes nothing.
 #   --no-daily-ok  Passed to launch: no daily instance needs to be running.
 #
@@ -62,9 +65,9 @@ readonly MAX_ATTEMPTS=2
 # 2 seeded launches so far. At that rate a sample of two launches reaching this limit is unlikely,
 # and hitting it costs a rerun with the same label.
 readonly MAX_HOST_FIRST=12
-# Five trials at their 60 s timeouts, the same again after a cold trial the host switched away
-# from, startup and quit.
-readonly WAIT_SECONDS=420
+# Six trials at their 60 s timeouts, one of them only with --flick, the same again after a cold
+# trial the host switched away from, startup and quit.
+readonly WAIT_SECONDS=480
 readonly ANCHOR_MID=2249
 readonly ANCHOR_DEEP_10K=8000
 readonly ANCHOR_DEEP_50K=40000
@@ -99,6 +102,7 @@ ROWS_FILTER=""
 DRY_RUN=0
 FIXTURES=0
 NO_VOLUME=0
+FLICK=0
 DAILY_OK=()
 LOG=/dev/null
 LAUNCH_NUMBER=0
@@ -316,6 +320,8 @@ build_row_trials() {
     add_trial switch "$target" "$anchor" revisit "$(expected_cache back "$phase")"
     add_trial switch "$other" "$anchor" revisit "$(expected_cache revisit "$phase")"
     add_trial switch "$target" "$anchor" revisit "$(expected_cache revisit "$phase")"
+    # On the target, which the last switch just opened, and starting from its anchor.
+    [ "$FLICK" = 0 ] || add_trial flick "$target" "$anchor" flick any
 }
 
 # Visits every target of the selected rows and switches away again, so each one has been saved
@@ -756,6 +762,7 @@ main() {
             --rows) [ $# -ge 2 ] || die "--rows needs a value"; ROWS_FILTER="$2"; shift ;;
             --reuse-run) REUSE=1 ;;
             --no-volume) NO_VOLUME=1 ;;
+            --flick) FLICK=1 ;;
             --dry-run) DRY_RUN=1 ;;
             --no-daily-ok) DAILY_OK=(--no-daily-ok) ;;
             --help|-h|help) usage 0 ;;
@@ -765,8 +772,8 @@ main() {
     done
 
     if [ "$FIXTURES" = 1 ]; then
-        [ -z "$MATRIX$LABEL$ROWS_FILTER" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] ||
-            die "--fixtures takes no matrix, label, rows, --reuse-run or --no-volume"
+        [ -z "$MATRIX$LABEL$ROWS_FILTER" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$FLICK" = 0 ] ||
+            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume or --flick"
         run_fixtures
         return
     fi

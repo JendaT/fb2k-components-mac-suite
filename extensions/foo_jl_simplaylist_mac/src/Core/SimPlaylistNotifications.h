@@ -2,7 +2,7 @@
 //  SimPlaylistNotifications.h
 //  foo_simplaylist_mac
 //
-//  The component's three internal NSNotification names, in one place.
+//  The component's four internal NSNotification names, in one place.
 //
 //  These were previously raw string literals at ~21 sites, with a single
 //  constant declared in a *view* header that almost none of the posters used.
@@ -28,6 +28,10 @@
 //                       scripts. A panel's columns controller posts with
 //                       object:self after a user's edit and ignores its own posts.
 //                       A repair write doesn't post, or two panels could ping-pong.
+//    ArtChanged       — a load has an answer, image or not, for the key in
+//                       SimPlaylistArtChangedKey. A panel showing that key redraws.
+//                       With no key, every panel redraws and asks for art again:
+//                       what's known about missing art has been forgotten.
 //
 
 #import <Foundation/Foundation.h>
@@ -37,5 +41,7 @@ NS_ASSUME_NONNULL_BEGIN
 extern NSString *const SimPlaylistSettingsChangedNotification;
 extern NSString *const SimPlaylistRedrawNeededNotification;
 extern NSString *const SimPlaylistColumnsChangedNotification;
+extern NSString *const SimPlaylistArtChangedNotification;
+extern NSString *const SimPlaylistArtChangedKey;
 
 NS_ASSUME_NONNULL_END

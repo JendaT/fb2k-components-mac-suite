@@ -97,6 +97,26 @@ int main() {
     }
 
     {
+        g_context = "an abort isn't no image";
+        const ArtAnswer kAllAnswers[] = {ArtAnswer::Image, ArtAnswer::NotFound, ArtAnswer::Failed, ArtAnswer::Aborted};
+        for (const ArtAnswer answer : kAllAnswers) {
+            CHECK(answerGivenAbort(answer, false) == answer, "with no abort, the answer stands");
+        }
+        CHECK(answerGivenAbort(ArtAnswer::Image, true) == ArtAnswer::Image, "an image that beat its abort stays");
+        CHECK(answerGivenAbort(ArtAnswer::NotFound, true) == ArtAnswer::Aborted, "a not-found says nothing then");
+        CHECK(answerGivenAbort(ArtAnswer::Failed, true) == ArtAnswer::Aborted, "nor does an exception");
+        CHECK(answerGivenAbort(ArtAnswer::Aborted, true) == ArtAnswer::Aborted, "an abort is an abort");
+
+        // Cut short during the check that the track is there, the not-found looks like a volume away.
+        for (const ArtAnswer answer : {ArtAnswer::NotFound, ArtAnswer::Failed}) {
+            ArtNegatives negatives;
+            negatives.record(kKey, answerGivenAbort(answer, true), false, kNow);
+            CHECK(!negatives.hasNoImage(kKey, kNow), "nothing blocks the next load");
+            CHECK_EQ(negatives.clear(), 0, "and nothing is held");
+        }
+    }
+
+    {
         g_context = "the confirmed set is bounded, oldest first";
         ArtNegatives negatives(10);
         for (int i = 0; i < 10; i++) {

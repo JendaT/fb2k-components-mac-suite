@@ -314,10 +314,10 @@ Before every launch of the label, the first visiting one too, `prepare-run` take
 `--reuse-run` on a cut copy counts as cut, whatever it asked for. A fresh `reset` brings the rows back.
 
 Every row before Visible art compares straight. Visible art has no number in a cut label: every load
-comes back with no image, the panel redraws only for an image, and a draw that followed anyway would
-time that draw and not the art. Last art answer compares instead, and its difference holds the decode
-as well as the network, and for a cover the host says doesn't exist, the check that the track does. A
-normal label's Visible art comes on top of its answer, by the redraw and its draw.
+comes back with no image, so the redraw that asks for has no art to show. Last art answer compares
+instead, and its difference holds the decode as well as the network, and for a cover the host says
+doesn't exist, the check that the track does. A normal label's Visible art comes on top of its answer,
+by the redraw and its draw.
 
 Why this is enough, and why the `.originalPath` rows stay: "How a mac-volume path reaches the disk"
 in `DEVLOG.md`. That is from reading the host, not from a run, so two things check it at run time. A
@@ -417,15 +417,15 @@ first rebuild and at a `cb_switch`.
 a real one. A target already active is skipped, because nothing would ever settle.
 
 **Settled** (`isSettled` in `OpenPathProbeCore.h`, with table tests, D21): a rebuild has begun since
-the trial started, the latest rebuild has signalled `groups_complete`, no art load is pending, the
-panel has drawn since that rebuild, and it has stayed undrawn for 300 ms. Then a flush, `# trial_end`
+the trial started, the latest rebuild has signalled `groups_complete`, no key in view is waiting for
+art, the panel has drawn since that rebuild, and it has stayed undrawn for 300 ms. Then a flush, `# trial_end`
 and 500 ms before the next. 60 s without settling ends the trial as `timeout`, flagged in the report.
 A timeout never counts as settled.
 
 **Cold settled** (`isColdSettled`, with table tests): the first rebuild has finished, the panel has
 drawn, and either the host has switched away or the whole of "settled" above holds. The switch is the
-explicit signal for one way out, `groups_complete` plus no art pending and 300 ms of quiet for the
-other, so time alone still settles nothing. The quiet stays because a fast row has its completion
+explicit signal for one way out, `groups_complete` plus no art pending in view and 300 ms of quiet for
+the other, so time alone still settles nothing. The quiet stays because a fast row has its completion
 signal before the host has got round to switching, and it would end up saying the host didn't.
 
 What the probe costs in a trial: a wakeup every 100 ms from 300 ms on, which reads a few counters and
@@ -489,7 +489,10 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Positioned paint | The first one at the anchor, within 1 px. With no anchor, the first paint |
 | Grouped paint | The first positioned one with groups and `top_idx < detected_upto`. Target under 100 ms |
 | Visible art | The first grouped one, or later, that covers the visible rect with no placeholder. Target under 300 ms. No number in a volume cut label ("Volume cut") |
-| Last art answer | The trial's last `art_done`, image or not. It needs no redraw, so it means the same with and without a volume cut. After a not-found it comes after one more host call, asking whether the track exists. `(2 of 3)` here is how many samples asked for art |
+| Last art answer | The trial's last `art_done`, image or not, for a key in view. It takes no draw of its own, so it means the same with and without a volume cut. After a not-found it comes after one more host call, asking whether the track exists. `(2 of 3)` here is how many samples asked for art |
+| Art requests, Art through the manager | `art_req` and `art_mgr`: loads started for keys in view |
+| Overscan art requests, Overscan art through the manager | `art_req_over` and `art_mgr_over`: loads started for keys within a screen of the view, on their own lines because a trial doesn't wait for them. Only where there were any |
+| Art loads aborted | `art_abort`: no panel wanted a key that was loading. Only where there were any |
 | Full detection | `groups_complete` |
 | Anchor shift | How far the top row moved after the positioned paint, in rows and in px at the same row |
 | Unaccounted | First paint, minus the main thread's measured spans before it, nesting counted once. Holds the host, other panels and queue hops. Measured from `load_view_b` when cold. It ends at the first paint, so a host's switch after that isn't in it, and with no paint before the switch there is no number |
@@ -533,6 +536,29 @@ Written before the first launches. The baseline has run since: the anchors, the 
   refuses otherwise.
 - Settling at all with this art path: a 60 s `timeout` on every trial would mean something other than
   art pending keeps drawing or keeps the signal open.
+
+## Flick
+
+Whether art keeps up with a moving list: `--flick` adds a trial to the app-cold launches of the fixture
+rows, after the last revisit, so it starts on the target at its anchor.
+
+```json
+{"kind": "flick", "label": "10k", "anchor": "deep", "visit": "flick", "expect": "any",
+ "steps": 40, "step_ms": 16, "step_points": 400}
+```
+
+The last three are optional, and those are their defaults: 40 steps of 400 pt, one per 16 ms. It scrolls
+through `-probeScrollBy:`, with no rebuild, between `flick_b` and `flick_e`. Settled (`isFlickSettled`,
+with table tests) is when no key in view is waiting for art and the panel has stayed undrawn for 300 ms,
+with the same 60 s timeout. It stays out of the timing tables, as it isn't one of their columns. The
+report's `## Flick` table has, per target, how long the scrolling took, the time from the last step to
+the first full draw with no placeholders, the longest draw, and how many loads started in view and for
+overscan and how many were aborted.
+
+A load that has reached the kernel doesn't come back on an abort, and it holds one of the four slots
+until it does. That cost shows up here as a longer wait after the last step. Scrolling through
+`-probeScrollBy:` isn't the same as a trackpad: no momentum, and it doesn't hold the run loop in
+event tracking mode. Art landing while the knob is held needs a hand check.
 
 ## Reference shots
 
@@ -609,8 +635,8 @@ Each shot says its whole state, so any subset can run alone. Each step waits for
 2. **Position and state:** scroll, then set the selection, playing row or queue entry, then a hop for
    the host's callbacks.
 3. **Art** (`isShotArtSettled`, with table tests): only a render asks for art, so it renders, waits
-   while a load is pending, and renders again, until no group in a render is still on the placeholder
-   with nothing pending.
+   while a key in view is waiting, and renders again, until no group in a render is still on the
+   placeholder with nothing pending. Overscan isn't waited for: it draws nothing in the shot.
 4. **Two renders**, 500 ms apart. They must match byte for byte, or the status is `unstable`.
 
 Then the undo, and the `# shot` line. 60 s without settling is `layout_timeout` or `art_timeout`: a
@@ -708,6 +734,7 @@ process cleanly with `[NSApp terminate:nil]` after the last one. Kinds:
   `occlusionState` and whether there's a modal window.
 - `probes`: the table above.
 - `shots`: under "Reference shots". `capture_refshots.sh` writes it.
+- `flick`: under "Flick". `measure_open_path.sh --flick` writes it.
 - `cold`, `switch`, `fixtures`: under "Timing". `measure_open_path.sh` writes these. A timing trial:
 
   ```json
@@ -747,6 +774,7 @@ begin line:
 ```
 # trial_begin  <t_ns>  index= kind= label= anchor= visit= expect= target= items= resolved_by=  loadavg=<1> <5> <15>
 # trial_end    <t_ns>  index= kind= status=settled|timeout elapsed_ms= draws= rebuilds= completions= art_pending= ordered_front= active_ok= anchor_ok= anchor_index= anchor_offset=
+# trial_end    <t_ns>  index= kind=flick status=settled|timeout elapsed_ms= draws= art_pending= active_ok=
 ```
 
 `anchor_index` is what the panel would open at, read before a switch and after a cold trial settles,

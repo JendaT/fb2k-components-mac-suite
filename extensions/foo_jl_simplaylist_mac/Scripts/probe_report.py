@@ -50,7 +50,7 @@ ENDS_AT_CACHE_E = ("cache_get", "cache_parse", "cache_valid", "cache_apply")
 
 # Runs on several threads at once, so a begin pairs with an end on its own thread. Every other
 # span runs one at a time, and may end on another thread than it began on.
-PER_THREAD_SPANS = ("art_mgr",)
+PER_THREAD_SPANS = ("art_mgr", "art_mgr_over")
 
 ANCHOR_TOLERANCE_PX = 1.0
 
@@ -106,6 +106,7 @@ TIME_ROWS = (
     ("Merge on main", "merge"),
     ("After the merge", "after_merge"),
     ("Art through the manager, summed", "art_manager"),
+    ("Overscan art through the manager, summed", "art_manager_over"),
 )
 
 COUNT_ROWS = (
@@ -113,6 +114,12 @@ COUNT_ROWS = (
     ("Anchor shift, rows", "anchor_shift_rows"),
     ("Anchor shift, px", "anchor_shift_px"),
     ("Art requests", "art_requests"),
+)
+
+# Counts that say nothing where they're zero, so a label from before overscan keeps its table.
+COUNT_ROWS_IF_ANY = (
+    ("Overscan art requests", "art_requests_over"),
+    ("Art loads aborted", "art_aborts"),
 )
 
 
@@ -474,8 +481,8 @@ def analyse_trial(launch, trial, window_events):
                            default=0.0)
             metrics["anchor_shift_rows"] = shift_rows
             metrics["anchor_shift_px"] = shift_px
-    # With the volume cut every load comes back empty and an empty load asks for no redraw, so a draw
-    # with no placeholders is whatever happened to draw next, if anything did. art_answered compares.
+    # With the volume cut every load comes back empty, so a draw with no placeholders says the answers
+    # are in, and has no art to show. art_answered compares.
     volume_cut = launch.done.get("volume_bookmarks") == "0"
     if grouped is not None and not trial.host_cut and not volume_cut:
         later = [r for r in visible if r["t"] >= grouped["t"]]
@@ -547,17 +554,50 @@ def analyse_trial(launch, trial, window_events):
     put("after_merge", span_ms(from_rebuild, "cont_anchor", "cont_save", "cont_dur", "cont_reload",
                                "async_dur", "async_reload"))
     put("art_manager", span_ms(from_rebuild, "art_mgr"))
+    put("art_manager_over", span_ms(from_rebuild, "art_mgr_over"))
     metrics["art_requests"] = sum(1 for e in events if e.name == "art_req")
+    metrics["art_requests_over"] = sum(1 for e in events if e.name == "art_req_over")
+    metrics["art_aborts"] = sum(1 for e in events if e.name == "art_abort")
     answers = [e.t for e in from_rebuild if e.name == "art_done"]
     if answers:
         metrics["art_answered"] = since_origin(max(answers))
+
+
+def analyse_flick(launch, trial, events):
+    """What art did while the list moved. Times from the last step, counts over the whole trial."""
+    metrics = trial.metrics
+    status = trial.end_fields.get("status")
+    if status is None:
+        trial.flags.append("unfinished")
+    elif status != "settled":
+        trial.flags.append(status)
+    if trial.end_fields.get("active_ok") == "0":
+        trial.flags.append("another playlist was active")
+    begin = next((e for e in events if e.name == "flick_b"), None)
+    end = next((e for e in events if e.name == "flick_e"), None)
+    if begin is None or end is None:
+        trial.flags.append("no flick_b or flick_e")
+        return
+    metrics["flick_ms"] = (end.t - begin.t) / 1e6
+    records = draw_records(events, launch.main_thread)
+    if records:
+        metrics["flick_draw_longest"] = max(r["t"] - r["begin"] for r in records) / 1e6
+    art = first_where([r for r in records if r["t"] >= end.t],
+                      lambda r: r["flags"] & DRAW_FULL_VISIBLE and r["placeholders"] == 0)
+    if art is None:
+        trial.flags.append("never a full draw with all art")
+    else:
+        metrics["flick_art"] = (art["t"] - end.t) / 1e6
+    metrics["art_requests"] = sum(1 for e in events if e.name == "art_req")
+    metrics["art_requests_over"] = sum(1 for e in events if e.name == "art_req_over")
+    metrics["art_aborts"] = sum(1 for e in events if e.name == "art_abort")
 
 
 def analyse_launch(launch):
     trials = launch.trials
     for position, trial in enumerate(trials):
         kind = trial.fields.get("kind")
-        if kind not in ("cold", "switch"):
+        if kind not in ("cold", "switch", "flick"):
             continue
         if kind == "cold":
             low = 0
@@ -568,7 +608,11 @@ def analyse_launch(launch):
         else:
             later = [t.begin_t for t in trials[position + 1:] if t.begin_t is not None]
             high = later[0] if later else float("inf")
-        analyse_trial(launch, trial, [e for e in launch.events if low <= e.t <= high])
+        window = [e for e in launch.events if low <= e.t <= high]
+        if kind == "flick":
+            analyse_flick(launch, trial, window)
+        else:
+            analyse_trial(launch, trial, window)
 
 
 def column_of(launch, trial):
@@ -664,6 +708,9 @@ def table_rows(cells):
     add("Completion", by_column(completion_cell))
     for title, metric in COUNT_ROWS:
         add(title, by_column(lambda trials: fmt_count(metric_values(trials, metric))))
+    for title, metric in COUNT_ROWS_IF_ANY:
+        if any(t.metrics.get(metric) for trials in cells.values() for t in trials):
+            add(title, by_column(lambda trials: fmt_count(metric_values(trials, metric))))
     for title, metric in TIME_ROWS:
         rendered = by_column(lambda trials: time_cell(trials, metric))
         if any(cell != "-" for cell in rendered):
@@ -714,7 +761,7 @@ def volume_cut_lines(launches):
         return []
     lines = ["Volume cut: the run copy had no volume bookmarks in %d of %d launches, so the second process "
              "couldn't reach the music volume. Set against a normal label on the same commit, the difference is "
-             "the remote share. Every load here comes back with no image, and that asks for no redraw, so Visible "
+             "the remote share. Every load here comes back with no image, so a draw has no art to show, and Visible "
              "art has no number. Last art answer is what compares, and its difference holds the decode and the "
              "not-found's check of the track as well."
              % (len(cut), len(launches))]
@@ -725,6 +772,31 @@ def volume_cut_lines(launches):
         lines.append("Art through the manager in those launches: %.1f ms over %d requests, %.2f ms each. A cover "
                      "that takes the network costs far more: if this doesn't look like failing at once, the cut "
                      "didn't hold." % (spent, requests, spent / requests))
+    return lines
+
+
+def flick_lines(launches):
+    """The flick trials' table, one row per target, or nothing if there were none."""
+    targets = defaultdict(list)
+    for launch in launches:
+        for trial in launch.trials:
+            if trial.fields.get("kind") == "flick":
+                targets[trial.fields.get("label", "-")].append(trial)
+    if not targets:
+        return []
+    columns = (("Scrolling", "flick_ms", fmt_ms), ("Last step to all art", "flick_art", fmt_ms),
+               ("Longest draw", "flick_draw_longest", fmt_ms), ("Requests in view", "art_requests", fmt_count),
+               ("Overscan", "art_requests_over", fmt_count), ("Aborted", "art_aborts", fmt_count))
+    lines = ["## Flick", "",
+             "The list scrolls by steps with no rebuild. Times in ms, median / min. Counts are medians, over "
+             "the whole trial.", "",
+             "| Target | Samples | " + " | ".join(c[0] for c in columns) + " |",
+             "|---|---|" + "---|" * len(columns)]
+    for target in sorted(targets, key=lambda name: order_key(name, TARGET_ORDER)):
+        trials = targets[target]
+        cells = [render([t.metrics[metric] for t in trials if metric in t.metrics]) for _, metric, render in columns]
+        lines.append("| %s | %d | %s |" % (target, len(trials), " | ".join(cells)))
+    lines.append("")
     return lines
 
 
@@ -779,6 +851,8 @@ def build_report(label, launches, left_out):
             lines.append(note)
             lines.append("")
 
+    lines.extend(flick_lines(launches))
+
     flags = []
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
@@ -800,7 +874,7 @@ def build_report(label, launches, left_out):
         if launch.done.get("prefs") not in (None, "clean"):
             flags.append("%s: prefs %s" % (where, launch.done.get("prefs")))
         for trial in launch.trials:
-            if column_of(launch, trial) is None:
+            if column_of(launch, trial) is None and trial.fields.get("kind") != "flick":
                 continue
             for flag in trial.flags:
                 flags.append("%s, trial %d (%s %s): %s" % (where, trial.index, trial.fields.get("kind", "-"),

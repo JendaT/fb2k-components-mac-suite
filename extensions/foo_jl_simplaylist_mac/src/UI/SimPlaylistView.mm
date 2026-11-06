@@ -149,6 +149,8 @@ static NSString *formatGroupDuration(double seconds) {
 // Both are queried per row / per group on every frame.
 @property (nonatomic, assign) BOOL delegateHasColumnValues;
 @property (nonatomic, assign) BOOL delegateHasAlbumArt;
+@property (nonatomic, assign) BOOL delegateHasPrepareArt;
+@property (nonatomic, assign) uint64_t layoutGeneration;  // Moves on with every -reloadData
 @end
 
 @implementation SimPlaylistView
@@ -245,6 +247,8 @@ static NSString *formatGroupDuration(double seconds) {
         [delegate respondsToSelector:@selector(playlistView:columnValuesForPlaylistIndex:)];
     _delegateHasAlbumArt =
         [delegate respondsToSelector:@selector(playlistView:albumArtForGroupAtPlaylistIndex:)];
+    _delegateHasPrepareArt =
+        [delegate respondsToSelector:@selector(playlistView:prepareArtForGroupRange:visibleGroupRange:layoutGeneration:)];
 }
 
 #pragma mark - Geometry properties (pure forwarders to the layout model)
@@ -374,6 +378,7 @@ static NSString *formatGroupDuration(double seconds) {
 }
 
 - (void)reloadData {
+    _layoutGeneration++;
     [self sizeFrameToContent];
     // Force full visible rect redraw on next drawRect: to prevent stale
     // copy-on-scroll pixels when group data has changed
@@ -537,6 +542,9 @@ static NSString *formatGroupDuration(double seconds) {
         [fb2k_ui::backgroundColor() setFill];
         NSRectFill(dirtyRect);
     }
+
+    // Before any art is looked up, and for an empty list too, which needs no art any more.
+    [self prepareArtForDraw];
 
     NSInteger totalRows = [self rowCount];
     if (totalRows == 0) {
@@ -1164,6 +1172,41 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
             NSRectFill(NSIntersectionRect(groupColRect, dirtyRect));
         }
     }
+}
+
+// The groups from one height to another. Out of the rows on either side means up to that end.
+- (NSRange)groupRangeFromY:(CGFloat)top toY:(CGFloat)bottom {
+    const NSInteger lastRowOfAll = [self rowCount] - 1;
+    NSInteger firstRow = [self rowAtPoint:NSMakePoint(0, top)];
+    NSInteger lastRow = [self rowAtPoint:NSMakePoint(0, bottom)];
+    if (firstRow < 0) firstRow = top <= 0 ? 0 : lastRowOfAll;
+    if (lastRow < 0) lastRow = lastRowOfAll;
+    const NSInteger firstGroup = [self groupIndexForRow:firstRow];
+    const NSInteger lastGroup = [self groupIndexForRow:lastRow];
+    if (firstGroup < 0 || lastGroup < firstGroup) return NSMakeRange(0, 0);
+    return NSMakeRange((NSUInteger)firstGroup, (NSUInteger)(lastGroup - firstGroup + 1));
+}
+
+// The visible rect and not the dirty rect, which on a scroll is only the newly exposed strip.
+- (void)prepareArtForDraw {
+    if (!_delegateHasPrepareArt) return;
+    NSRange groups = NSMakeRange(0, 0);
+    NSRange visibleGroups = NSMakeRange(0, 0);
+    if (_groupColumnWidth > 0 && _layout.groupStarts.count > 0 && [self rowCount] > 0) {
+        const NSRect visible = [self visibleRect];
+        if (NSIsEmptyRect(visible)) return;
+        const CGFloat screen = visible.size.height;
+        visibleGroups = [self groupRangeFromY:NSMinY(visible) toY:NSMaxY(visible)];
+        groups = [self groupRangeFromY:NSMinY(visible) - screen toY:NSMaxY(visible) + screen];
+    }
+    [_delegate playlistView:self
+        prepareArtForGroupRange:groups
+              visibleGroupRange:visibleGroups
+               layoutGeneration:_layoutGeneration];
+}
+
+- (void)prepareArt {
+    if (self.window) [self prepareArtForDraw];
 }
 
 // Draw album art for visible groups (called AFTER drawing row content)

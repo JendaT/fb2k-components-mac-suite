@@ -231,16 +231,17 @@ check_true("and what it means", any(l.startswith("Volume cut: the run copy had n
 check_true("with what art cost", "Art through the manager in those launches: 6.0 ms over 6 requests, 1.00 ms each." in cut_text)
 check_true("a cut label alone isn't mixed", "mixes" not in cut_text)
 
-# Art in a cut label: every load comes back empty, and an empty load asks for no redraw.
+# Art in a cut label: every load comes back empty. The redraw that asks for shows no art, so the draw
+# says nothing, with it or without.
 cut_launches = {launch.phase: launch for launch in report.load_launches(FIXTURES, "cut")[0]}
 for launch in cut_launches.values():
     report.analyse_launch(launch)
 no_draw_after = cut_launches["app"].trials[0]
 other_draw_after = cut_launches["os"].trials[0]
-check("the panel's path ends on a draw with placeholders",
+check("a trial may end before the redraw",
       report.draw_records(cut_launches["app"].events, cut_launches["app"].main_thread)[-1]["placeholders"], 3)
 check_true("no visible art with no draw after the empty loads", "art_complete" not in no_draw_after.metrics)
-check_true("none from a draw that came for another reason", "art_complete" not in other_draw_after.metrics)
+check_true("none from the draw after them", "art_complete" not in other_draw_after.metrics)
 check_true("nor from p_starttime", "art_complete_launch" not in other_draw_after.metrics)
 check("the last answer needs no draw", no_draw_after.metrics["art_answered"], 9505.5)
 check("and a later draw doesn't move it", other_draw_after.metrics["art_answered"], 9505.5)
@@ -248,6 +249,7 @@ check("no art flag for what a cut always does", no_draw_after.flags, [])
 check_true("no Visible art row", "| Visible art" not in cut_text)
 check_true("a Last art answer row", "| Last art answer | 9505.5 / 9505.5 | 9505.5 / 9505.5 | - | - |" in cut_text)
 check_true("the report says which one compares", "Visible art has no number. Last art answer is what compares" in cut_text)
+check_true("and no longer says an empty load asks for no redraw", "no redraw" not in cut_text)
 check_true("and doesn't call it the cost of finding no art", "finding no art" not in cut_text)
 answered, unasked = report.Trial(0), report.Trial(1)
 answered.metrics["art_answered"] = 400.0
@@ -279,6 +281,64 @@ check_true("the rule goes launch by launch", "art_complete" not in mixed_launche
 check_true("a normal label doesn't mention it", "olume cut" not in text)
 for marker in ("SENTINEL", "AAAAAAAA-0000", "/Users/", "playlist-", "probe 10k"):
     check_true("the cut report doesn't hold '%s'" % marker, marker not in cut_text)
+
+# A flick trial and overscan. Made here, as no fixture launch has them and the golden report shouldn't.
+def flick_launch(events, end_fields):
+    launch = report.Launch("flick.10k-deep.r1.app.a1", "10k-deep", 1, "app", 1, FIXTURES)
+    launch.main_thread = 259
+    launch.events = [report.Event(*e) for e in events]
+    trial = report.Trial(5)
+    trial.fields = {"kind": "flick", "label": "10k", "anchor": "deep"}
+    trial.begin_t, trial.end_t = 0, 90000000000
+    trial.end_fields = end_fields
+    launch.trials = [trial]
+    report.analyse_launch(launch)
+    return launch, trial
+
+def draw_at(t, placeholders, flags=3):
+    return [(t - 1000000, "draw_b", 259, 0, 0, 0), (t, "draw_e", 259, 0, 0, 0), (t, "draw_r1", 259, 0, 30, 100),
+            (t, "draw_r2", 259, 10, 0, 100), (t, "draw_r3", 259, placeholders, flags, 8192)]
+
+flick_events = [(1000000000, "flick_b", 259, 40, 16, 400)]
+flick_events += draw_at(1100000000, 5)
+flick_events += [(1200000000, "art_req", 259, 0, 0, 0), (1200000001, "art_req_over", 259, 0, 0, 0),
+                 (1300000000, "art_abort", 259, 0, 0, 0), (1700000000, "flick_e", 259, 0, 0, 0)]
+flick_events += draw_at(1800000000, 2)
+flick_events += draw_at(1900000000, 0, flags=2)  # not the whole view, so it doesn't count
+flick_events += draw_at(2000000000, 0)
+_, flick_trial = flick_launch(flick_events, {"status": "settled", "active_ok": "1"})
+check("the flick's length", flick_trial.metrics["flick_ms"], 700.0)
+check("art from the last step, a full draw with none left", flick_trial.metrics["flick_art"], 300.0)
+check("requests in view", flick_trial.metrics["art_requests"], 1)
+check("overscan apart", flick_trial.metrics["art_requests_over"], 1)
+check("aborts", flick_trial.metrics["art_aborts"], 1)
+check("the longest draw", flick_trial.metrics["flick_draw_longest"], 1.0)
+check("no flags", flick_trial.flags, [])
+
+flick_launch_row, _ = flick_launch(flick_events, {"status": "settled", "active_ok": "1"})
+flick_table = report.flick_lines([flick_launch_row])
+check("the flick table's heading", flick_table[0], "## Flick")
+check_true("its row", "| 10k | 1 | 700.0 / 700.0 | 300.0 / 300.0 | 1.0 / 1.0 | 1 | 1 | 1 |" in flick_table)
+check("no flick trials, no table", report.flick_lines([]), [])
+_, flick_never = flick_launch(flick_events[:6] + [(1700000000, "flick_e", 259, 0, 0, 0)], {"status": "timeout", "active_ok": "0"})
+check_true("a flick that timed out says so", "timeout" in flick_never.flags)
+check_true("and on another playlist", "another playlist was active" in flick_never.flags)
+check_true("and with no art", "never a full draw with all art" in flick_never.flags)
+_, flick_broken = flick_launch(flick_events[:6], {})
+check_true("one that didn't finish", "unfinished" in flick_broken.flags)
+check_true("with no end mark", "no flick_b or flick_e" in flick_broken.flags)
+
+overscan = report.Trial(0)
+overscan.metrics.update({"art_requests": 2, "art_requests_over": 4, "art_aborts": 1, "art_manager_over": 30.0})
+overscan_rows = report.table_rows({"first visit": [overscan]})
+check_true("an overscan count where there is one", "| Overscan art requests | - | - | 4 | - |" in overscan_rows)
+check_true("aborts likewise", "| Art loads aborted | - | - | 1 | - |" in overscan_rows)
+check_true("overscan's time apart", "| Overscan art through the manager, summed | - | - | 30.0 / 30.0 | - |" in overscan_rows)
+check_true("none where there's none, so an old label keeps its table",
+           not any("verscan" in l or "aborted" in l for l in report.table_rows({"first visit": [report.Trial(1)]})))
+racing = [report.Event(0, "art_mgr_over_b", 7, 0, 0, 0), report.Event(1000000, "art_mgr_over_b", 8, 0, 0, 0),
+          report.Event(5000000, "art_mgr_over_e", 7, 1, 0, 0), report.Event(9000000, "art_mgr_over_e", 8, 1, 0, 0)]
+check("overscan loads overlap too, each on its own thread", report.span_ms(racing, "art_mgr_over"), 13.0)
 
 # The command line.
 with tempfile.TemporaryDirectory() as folder:

@@ -26,6 +26,13 @@ enum class ArtAnswer {
     Aborted,   // The call was cut short
 };
 
+// What a load's answer is once its abort has gone out: nobody can say what the rest of an aborted
+// call would have found, and it may have ended in any exception, so only an image counts. An abort
+// isn't "no image".
+inline ArtAnswer answerGivenAbort(ArtAnswer answer, bool aborting) {
+    return aborting && answer != ArtAnswer::Image ? ArtAnswer::Aborted : answer;
+}
+
 class ArtNegatives {
 public:
     static constexpr double kRetrySeconds = 60;
