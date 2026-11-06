@@ -84,10 +84,13 @@ be told apart from it. `+tracksDidChange:` takes it from there, a hop later on m
   host at once, what's near the view goes with the next plan, and a track nobody's showing costs nothing until
   it's shown. No panel, no load.
 - **What the new answer does to it.** An image replaces it. An error or a volume that's away leaves it up, and
-  it's asked about again after the retry wait. An abort leaves it up and out of date. A not-found also leaves it
-  up, for the session: a wrong "no art" costing a good cover is the risk that matters, and answers with no image
-  that take under 2 ms aren't explained yet. So a cover taken out of the tags stays until the next launch, and
-  the store's two-launch rule takes over from there.
+  it's asked about again after the retry wait. An abort leaves it up and out of date. A believed not-found leaves
+  it up too, and ends the reload with nothing recorded against the track: a wrong "no art" costing a good cover is
+  the risk that matters, and answers with no image that take under 2 ms aren't explained yet. A negative goes by
+  the path, so it would outlast this image: once that's evicted the track would stay blank, and no other size
+  would load. A key that isn't held asks as usual, and its not-found counts as on a first load. So a cover taken
+  out of the tags stays until it's evicted or the next launch, and the store's two-launch rule takes over from
+  there.
 - **A load out at the change doesn't land.** `RunningLoad.trackChanged` is its token. It gets its abort, keeps
   its slot until it's back, and comes back as an aborted load does, whatever it read, and whoever still wants
   the key gets a new load. A load whose hop reached main before the change's landed first, and went out of date

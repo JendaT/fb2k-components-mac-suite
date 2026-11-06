@@ -545,7 +545,13 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     const std::string path(simplaylist::art::artKeyPath(key));
     if (generation == _generation) {
         const bool rejected = image && !stored;
-        _negatives.record(path, rejected ? ArtAnswer::NotFound : answer, rejected || reachable, doneAt);
+        // A believed not-found for an image held out of date ends the reload, and that's all. A negative
+        // goes by the path and would outlast this image: once it's evicted nothing would ask again, and
+        // no other size would load.
+        const bool reloadOver = answer == ArtAnswer::NotFound && reachable && _budget.clearOutOfDate(key);
+        if (!reloadOver) {
+            _negatives.record(path, rejected ? ArtAnswer::NotFound : answer, rejected || reachable, doneAt);
+        }
     }
 
     // An aborted load's key stays with whoever wants it again by now, and it starts over.

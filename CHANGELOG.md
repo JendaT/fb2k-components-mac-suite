@@ -60,7 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Album art on a volume that isn't ready**: A cover that fails to load tries again after a minute, and any volume mounting retries every missing cover, instead of staying blank until a restart; a folder with a literal `%` in its name finds its cover file. Not yet checked with a real volume loss.
 - **Album art loading**: Covers in view load first, ones scrolled past stop loading, the next screen loads ahead, and covers appear while the scroll knob is held and in every panel showing them.
 - **Album art memory**: Covers are held at the size they're drawn instead of always 512 px, about 16x less at the default size; a change of Album Art Size or of display scale reloads them, with the old size on screen until then.
-- **Album art after a tag edit**: A cover changed by editing tags updates in the session, with the old one on screen until the new one lands, and a track with no art asks again; a cover taken out of the tags stays until the next launch. Not yet checked in the app.
+- **Album art after a tag edit**: A cover changed by editing tags updates in the session, with the old one on screen until the new one lands, and a track with no art asks again; a cover taken out of the tags stays until it's dropped from memory or the next launch. Not yet checked in the app.
 
 ### [1.6.2] - 2026-11-05
 
