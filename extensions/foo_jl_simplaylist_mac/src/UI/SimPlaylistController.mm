@@ -19,7 +19,6 @@
 #import "../Core/ReorderPlanner.h"
 #include "../Core/DragSourceCheck.h"
 #include "../Core/FocusEcho.h"
-#import "../Core/ImportSorter.h"
 #include "../Core/GroupPadding.h"
 #import "../Core/SubgroupDetector.h"
 #import "../Core/GroupBuilder.h"
@@ -28,6 +27,7 @@
 #include "../Core/ShutdownGate.h"
 #import "../Integration/DecorationCoordinator.h"
 #import "../Integration/PlaylistCallbacks.h"
+#import "../Integration/PlaylistImport.h"
 #include "../Integration/SDKGuard.h"
 #import "../../../../shared/UIStyles.h"
 
@@ -60,163 +60,6 @@ static NSString * const kAnchorOffsetKey = @"offset";
 // allocated at the same address. Main thread only.
 static NSInteger g_lastPushedFocus = simplaylist::kNoPushedFocus;
 static __weak SimPlaylistController *g_lastFocusPusher = nil;
-
-// =============================================================================
-// ASYNC FILE IMPORT (copied from Plorg's working implementation)
-// =============================================================================
-
-class SimPlaylistImportNotify : public process_locations_notify {
-public:
-    t_size m_playlistIndex;
-    t_size m_insertAt;
-    bool m_keepOrder;  // the source chose the order; do not re-sort
-    pfc::string_list_impl m_paths;  // Keeps paths alive during async operation
-
-    SimPlaylistImportNotify(t_size playlistIndex, t_size insertAt, bool keepOrder = false)
-        : m_playlistIndex(playlistIndex), m_insertAt(insertAt), m_keepOrder(keepOrder) {}
-
-    void on_completion(metadb_handle_list_cref items) override {
-        simplaylist::runGuarded("Import completion", ^{
-            if (items.get_count() > 0) {
-                auto pm = playlist_manager::get();
-                if (m_playlistIndex < pm->get_playlist_count()) {
-                    metadb_handle_list itemsCopy(items);
-                    t_size count = itemsCopy.get_count();
-                    metadb_handle_list sortedItems;
-                    if (m_keepOrder) {
-                        sortedItems = itemsCopy;
-                    } else {
-                        // Ordering lives in the pure simplaylist::planImportOrder so the
-                        // compilation rule (see ImportSorter.h) is unit-tested; here we
-                        // only format the titleformat fields it needs.
-                        auto albumArtistScript = simplaylist::TitleFormatHelper::compileWithCache("%album artist%");
-                        auto albumScript       = simplaylist::TitleFormatHelper::compileWithCache("%album%");
-                        auto discNumScript     = simplaylist::TitleFormatHelper::compileWithCache("%discnumber%");
-                        auto trackNumScript    = simplaylist::TitleFormatHelper::compileWithCache("%tracknumber%");
-                        auto pathScript        = simplaylist::TitleFormatHelper::compileWithCache("%path_sort%");
-
-                        std::vector<simplaylist::ImportSortKey> keys;
-                        keys.reserve(count);
-                        for (t_size i = 0; i < count; i++) {
-                            auto h = itemsCopy.get_item(i);
-                            simplaylist::ImportSortKey k;
-                            k.albumArtist = simplaylist::TitleFormatHelper::format(h, albumArtistScript);
-                            k.album       = simplaylist::TitleFormatHelper::format(h, albumScript);
-                            k.path        = simplaylist::TitleFormatHelper::format(h, pathScript);
-                            std::string discStr  = simplaylist::TitleFormatHelper::format(h, discNumScript);
-                            std::string trackStr = simplaylist::TitleFormatHelper::format(h, trackNumScript);
-                            // atoi yields 0 for the "?" titleformat emits when a field is absent
-                            k.disc  = discStr.empty()  ? 0 : std::atoi(discStr.c_str());
-                            k.track = trackStr.empty() ? 0 : std::atoi(trackStr.c_str());
-                            keys.push_back(std::move(k));
-                        }
-
-                        std::vector<size_t> order = simplaylist::planImportOrder(keys);
-
-                        sortedItems.prealloc(count);
-                        for (t_size i : order) {
-                            sortedItems.add_item(itemsCopy.get_item(i));
-                        }
-                    }
-
-                    pm->playlist_undo_backup(m_playlistIndex);
-                    // Clear existing selection before inserting new items
-                    pm->playlist_set_selection(m_playlistIndex, pfc::bit_array_true(), pfc::bit_array_false());
-                    // Insert and select only the new items
-                    pm->playlist_insert_items(m_playlistIndex, m_insertAt, sortedItems, pfc::bit_array_val(true));
-                    // Set focus to first inserted item
-                    pm->playlist_set_focus_item(m_playlistIndex, m_insertAt);
-                }
-            }
-        });
-    }
-
-    void on_aborted() override {}
-
-    void startImport() {
-        if (m_paths.get_count() == 0) return;
-
-        pfc::list_t<const char*> pathPtrs;
-        for (t_size i = 0; i < m_paths.get_count(); i++) {
-            pathPtrs.add_item(m_paths[i]);
-        }
-
-        playlist_incoming_item_filter_v2::get()->process_locations_async(
-            pathPtrs,
-            playlist_incoming_item_filter_v2::op_flag_no_filter |
-            playlist_incoming_item_filter_v2::op_flag_delay_ui |
-            playlist_incoming_item_filter_v2::op_flag_background,
-            nullptr, nullptr, nullptr,
-            this
-        );
-    }
-};
-
-// keepOrder: the URLs arrive in an order the source chose (a TIDAL browser
-// drag: albums in list order, a playlist in playlist order) and are inserted
-// as given instead of sorted.
-static void importFilesToPlaylistAsync(t_size playlistIndex, t_size insertAt, NSArray<NSURL*>* urls,
-                                       bool keepOrder = false) {
-    if (urls.count == 0) return;
-
-    auto pm = playlist_manager::get();
-    if (playlistIndex >= pm->get_playlist_count()) return;
-
-    // Sort URLs by filename (last path component) for proper track ordering
-    // Files are typically named with track numbers (e.g., "01 - Song.mp3")
-    NSArray<NSURL*>* sortedURLs = keepOrder ? urls : [urls sortedArrayUsingComparator:^NSComparisonResult(NSURL* a, NSURL* b) {
-        return [a.lastPathComponent localizedStandardCompare:b.lastPathComponent];
-    }];
-
-    auto notify = fb2k::service_new<SimPlaylistImportNotify>(playlistIndex, insertAt, keepOrder);
-
-    for (NSURL* url in sortedURLs) {
-        // Scheme-less absolute path: a file, and absoluteString would stay percent-encoded.
-        BOOL schemelessPath = (url.scheme.length == 0 && [url.path hasPrefix:@"/"]);
-        if (url.isFileURL || schemelessPath) {
-            // File URL - use path
-            NSString* path = url.path;
-            if (path && path.length > 0) {
-                notify->m_paths.add_item([path UTF8String]);
-            }
-        } else {
-            // Web URL (e.g., soundcloud://, mixcloud://) - use full URL string
-            NSString* urlString = url.absoluteString;
-            if (urlString && urlString.length > 0) {
-                // Log scheme only — full URLs may carry signed query parameters
-                FB2K_console_formatter() << "[SimPlaylist] importing web URL, scheme: "
-                                         << (url.scheme.UTF8String ?: "unknown");
-                notify->m_paths.add_item([urlString UTF8String]);
-            }
-        }
-    }
-
-    notify->startImport();
-}
-
-// Import files using foobar2000 native paths (supports file://, mac-volume://, etc.)
-static void importFb2kPathsToPlaylistAsync(t_size playlistIndex, t_size insertAt, NSArray<NSString*>* fb2kPaths) {
-    if (fb2kPaths.count == 0) return;
-
-    auto pm = playlist_manager::get();
-    if (playlistIndex >= pm->get_playlist_count()) return;
-
-    // Sort paths by filename for proper track ordering
-    NSArray<NSString*>* sortedPaths = [fb2kPaths sortedArrayUsingComparator:^NSComparisonResult(NSString* a, NSString* b) {
-        return [a.lastPathComponent localizedStandardCompare:b.lastPathComponent];
-    }];
-
-    auto notify = fb2k::service_new<SimPlaylistImportNotify>(playlistIndex, insertAt);
-
-    for (NSString* path in sortedPaths) {
-        if (path && path.length > 0) {
-            // Pass foobar2000 native paths directly (file://, mac-volume://, etc.)
-            notify->m_paths.add_item([path UTF8String]);
-        }
-    }
-
-    notify->startImport();
-}
 
 // What a drag from a SimPlaylist view picked up, captured at drag start: at the
 // drop there is nothing else to verify against, since the archived paths aren't
@@ -3867,7 +3710,7 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
     t_size insertAt = (dropIdx >= 0) ? (t_size)dropIdx : SIZE_MAX;  // SIZE_MAX: append at end
 
     // Use async import to avoid crash from synchronous process_location
-    importFilesToPlaylistAsync(activePlaylist, insertAt, urls, keepOrder);
+    simplaylist::importURLsAsync(activePlaylist, insertAt, urls, keepOrder);
 }
 
 - (void)playlistView:(SimPlaylistView *)view didReceiveDroppedLocations:(NSArray<NSString *> *)paths subsongs:(NSArray<NSNumber *> *)subsongs atRow:(NSInteger)row {
@@ -3984,7 +3827,7 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
     t_size insertAt = (dropIdx >= 0) ? (t_size)dropIdx : SIZE_MAX;  // SIZE_MAX: append at end
 
     // Insert into destination playlist using foobar2000 native paths
-    importFb2kPathsToPlaylistAsync(destPlaylist, insertAt, paths);
+    simplaylist::importFb2kPathsAsync(destPlaylist, insertAt, paths);
 }
 
 @end
