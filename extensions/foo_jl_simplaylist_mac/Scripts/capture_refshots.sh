@@ -4,7 +4,7 @@
 # probe_sandbox.sh, and keep them under <probe root>/refshots/<label>/, outside the repo.
 #
 # Usage:
-#   ./Scripts/capture_refshots.sh --label <name> [--stability] [--component <commit>]
+#   ./Scripts/capture_refshots.sh --label <name> [--stability] [--prime] [--component <commit>]
 #       [--only <shot,shot>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/capture_refshots.sh bisect --ref <label> --good <commit> --bad <commit>
 #       [--only <shot,shot>] [--dry-run] [--no-daily-ok]
@@ -14,6 +14,10 @@
 #   --stability    The stability gate: capture twice, as <label> and <label>.check, and compare. It
 #                  writes <label>/STABLE if every shot matches, otherwise <label>/unstable.txt, which
 #                  compare_shots.sh then skips (D22).
+#   --prime        Then a second pass on the same run copy, with no reset, as <label>.primed. Every
+#                  capture is store-empty, as a reset takes the art store away. This one shows covers
+#                  from the store, and is compared with the first, tolerance 0 and nothing masked: a
+#                  hit has to show what a miss shows.
 #   --component    A build archived by build_probe.sh --archive, instead of the one in build/probe.
 #   --only         Just these shots. Each shot says its whole state, so any subset runs alone.
 #   --dry-run      Print the shots and the commands. Starts nothing, writes nothing.
@@ -67,6 +71,8 @@ BASE_INDEX="$ROOT/base/$PROFILE_REL/playlists-v2.0/index.txt"
 
 LABEL=""
 STABILITY=0
+PRIME=0
+NO_RESET=0
 COMPONENT_COMMIT=""
 ONLY=""
 DRY_RUN=0
@@ -327,7 +333,9 @@ capture_attempt() {
         commit="$COMPONENT_COMMIT"
     fi
 
-    sandbox reset ${reset_args[@]+"${reset_args[@]}"} || return $?
+    if [ "$NO_RESET" = 0 ]; then
+        sandbox reset ${reset_args[@]+"${reset_args[@]}"} || return $?
+    fi
     sandbox manifest-before "$name" || return $?
     sandbox prefs-before "$name" || return $?
     if [ "$DRY_RUN" = 1 ]; then
@@ -443,6 +451,27 @@ unstable_names() {
     } | sort -u
 }
 
+# The same shots from the store the passes before filled. A hit has to show what a miss shows.
+run_primed_pass() {
+    local primed="$LABEL.primed" status
+    [ "$PRIME" = 1 ] || return 0
+    say "The primed pass: the same run copy, covers from the art store."
+    NO_RESET=1
+    capture_set "$primed"
+    NO_RESET=0
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  compare_shots.sh $SETS/$LABEL $SETS/$primed $SETS/$primed/diff"
+        return 0
+    fi
+    "$COMPARE" "$SETS/$LABEL" "$SETS/$primed" "$SETS/$primed/diff"
+    status=$?
+    case "$status" in
+        0) say "PRIMED: PASSED. A cover from the store draws what a fetched one does." ;;
+        4) say "PRIMED: NO RESULT. Art or the library moved between the two. Capture again under a new label."; exit "$EXIT_RETRY" ;;
+        *) fail_exit "PRIMED: the two passes differ, exit $status. See $SETS/$primed/diff/summary.tsv." ;;
+    esac
+}
+
 run_capture() {
     local status check unstable
     check_label "$LABEL"
@@ -453,6 +482,7 @@ run_capture() {
     capture_set "$LABEL"
     if [ "$STABILITY" = 0 ]; then
         [ "$DRY_RUN" = 1 ] || [ "$BAD_SHOTS" = 0 ] || fail_exit "$BAD_SHOTS shots aren't ok; the set is kept at $SETS/$LABEL. See its manifest.tsv."
+        run_primed_pass
         return 0
     fi
 
@@ -460,6 +490,7 @@ run_capture() {
     capture_set "$LABEL.check"
     if [ "$DRY_RUN" = 1 ]; then
         say "  compare_shots.sh $SETS/$LABEL $SETS/$LABEL.check $SETS/$LABEL.check/diff"
+        run_primed_pass
         return 0
     fi
     check="$SETS/$LABEL.check"
@@ -483,6 +514,7 @@ run_capture() {
     esac
     date '+%Y-%m-%d %H:%M:%S' > "$SETS/$LABEL/STABLE"
     say "STABILITY: PASSED. $SETS/$LABEL is a reference."
+    run_primed_pass
 }
 
 # ------------------------------------------------------------------------------------ bisect
@@ -581,6 +613,7 @@ main() {
         case "$1" in
             --label) [ $# -ge 2 ] || die "--label needs a value"; LABEL="$2"; shift ;;
             --stability) STABILITY=1 ;;
+            --prime) PRIME=1 ;;
             --component) [ $# -ge 2 ] || die "--component needs a commit"; COMPONENT_COMMIT="$2"; shift ;;
             --only) [ $# -ge 2 ] || die "--only needs a value"; ONLY="$2"; shift ;;
             --dry-run) DRY_RUN=1 ;;

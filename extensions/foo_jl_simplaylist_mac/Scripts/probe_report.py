@@ -54,6 +54,12 @@ PER_THREAD_SPANS = ("art_mgr", "art_mgr_over")
 
 ANCHOR_TOLERANCE_PX = 1.0
 
+# What art_store_e's a says, for a key in view when its b is 0.
+STORE_MISS, STORE_IMAGE, STORE_NO_ART, STORE_CORRUPT = 0, 1, 2, 3
+STORE_NAMES = ((STORE_IMAGE, "image"), (STORE_NO_ART, "no art"), (STORE_MISS, "miss"), (STORE_CORRUPT, "corrupt"))
+# What art_recheck_e's and art_mgr_e's a say.
+ANSWER_NOT_FOUND, ANSWER_IMAGE, ANSWER_FAILED, ANSWER_ABORTED = 0, 1, 2, 3
+
 # What a cold trial would have, but for the host's switch or a first rebuild elsewhere: n/a.
 CUT_OFF_METRICS = ("first_paint", "positioned_paint", "grouped_paint", "art_complete", "art_answered",
                    "detection_complete", "first_paint_launch", "grouped_paint_launch", "art_complete_launch",
@@ -107,6 +113,7 @@ TIME_ROWS = (
     ("After the merge", "after_merge"),
     ("Art through the manager, summed", "art_manager"),
     ("Overscan art through the manager, summed", "art_manager_over"),
+    ("Art store, read and decode, summed", "art_store"),
 )
 
 COUNT_ROWS = (
@@ -142,6 +149,7 @@ class Trial:
         self.flags = []
         self.perturbed = False
         self.cache = None
+        self.store = Counter()  # art_store outcomes for keys in view
         self.completion = None
         self.host_cut = False    # a cold trial that ends at the host's switch away
         self.off_target = False  # a cold trial whose first rebuild was on another playlist
@@ -485,9 +493,10 @@ def analyse_trial(launch, trial, window_events):
             metrics["anchor_shift_rows"] = shift_rows
             metrics["anchor_shift_px"] = shift_px
     # With the volume cut every load comes back empty, so a draw with no placeholders says the answers
-    # are in, and has no art to show. art_answered compares.
+    # are in, and has no art to show. art_answered compares. Art from the store is art, cut or not.
     volume_cut = launch.done.get("volume_bookmarks") == "0"
-    if grouped is not None and not trial.host_cut and not volume_cut:
+    store_art = any(e.name == "art_store_e" and e.a == STORE_IMAGE for e in events)
+    if grouped is not None and not trial.host_cut and (not volume_cut or store_art):
         later = [r for r in visible if r["t"] >= grouped["t"]]
         art = first_where(later, lambda r: r["flags"] & DRAW_FULL_VISIBLE and r["placeholders"] == 0)
         if art is None:
@@ -547,6 +556,17 @@ def analyse_trial(launch, trial, window_events):
     put("apply_pad", span_ms(from_rebuild, "apply_pad"))
     put("apply_cache", span_ms(from_rebuild, "apply_cache"))
     put("rebuild_rest", span_ms(from_rebuild, "sel_sync", "playing", "reload"))
+    trial.store = Counter(e.a for e in from_rebuild if e.name == "art_store_e" and e.b == 0)
+    put("art_store", span_ms(from_rebuild, "art_store"))
+    expected_art = fields.get("expect_art")
+    misses = trial.store[STORE_MISS]
+    hits = trial.store[STORE_IMAGE] + trial.store[STORE_NO_ART]
+    if expected_art == "hit" and misses:
+        trial.flags.append("art store: %d misses in view, label hit" % misses)
+    if expected_art == "miss" and hits:
+        trial.flags.append("art store: %d hits in view, label miss" % hits)
+    if trial.store[STORE_CORRUPT]:
+        trial.flags.append("art store: %d corrupt files in view" % trial.store[STORE_CORRUPT])
     if trial.host_cut:
         return  # all of the first rebuild is in; what follows is cut off wherever the switch fell
     put("restore_deferred", span_ms(from_rebuild, "restore_deferred"))
@@ -693,6 +713,17 @@ def table_rows(cells):
                        for t in trials)
         return "%s (label %s)%s" % (tally, "/".join(labels), " FLAG" if mismatch else "")
 
+    def store_cell(trials):
+        total = Counter()
+        for t in trials:
+            total.update(t.store)
+        if not total:
+            return "-"
+        tally = ", ".join("%s %d" % (name, total[code]) for code, name in STORE_NAMES if total[code])
+        labels = sorted({t.fields.get("expect_art", "-") for t in trials})
+        mismatch = any(flag.startswith("art store:") for t in trials for flag in t.flags)
+        return "%s (label %s)%s" % (tally, "/".join(labels), " FLAG" if mismatch else "")
+
     def of_total(test):
         def render(trials):
             return "%d of %d" % (sum(1 for t in trials if test(t)), len(trials)) if trials else "-"
@@ -708,6 +739,8 @@ def table_rows(cells):
         add("Host switched away", by_column(cold_only(lambda t: t.host_cut)))
         add("First rebuild elsewhere", by_column(cold_only(lambda t: t.off_target)))
     add("Cache", by_column(cache_cell))
+    if any(t.store for trials in cells.values() for t in trials):
+        add("Art store, in view", by_column(store_cell))
     add("Completion", by_column(completion_cell))
     for title, metric in COUNT_ROWS:
         add(title, by_column(lambda trials: fmt_count(metric_values(trials, metric))))
@@ -764,9 +797,10 @@ def volume_cut_lines(launches):
         return []
     lines = ["Volume cut: the run copy had no volume bookmarks in %d of %d launches, so the second process "
              "couldn't reach the music volume. Set against a normal label on the same commit, the difference is "
-             "the remote share. Every load here comes back with no image, so a draw has no art to show, and Visible "
-             "art has no number. Last art answer is what compares, and its difference holds the decode and the "
-             "not-found's check of the track as well."
+             "the remote share. Every load here comes back with no image, so with no cover from the art store a "
+             "draw has no art to show, and Visible art has no number. Last art answer is what compares, and its "
+             "difference holds the decode and the not-found's check of the track as well. A trial with covers "
+             "from the art store has its Visible art as usual, which is what a cut on a primed copy is for."
              % (len(cut), len(launches))]
     trials = [t for l in cut for t in l.trials if column_of(l, t)]
     requests = sum(t.metrics.get("art_requests", 0) for t in trials)
@@ -776,6 +810,24 @@ def volume_cut_lines(launches):
                      "that takes the network costs far more: if this doesn't look like failing at once, the cut "
                      "didn't hold." % (spent, requests, spent / requests))
     return lines
+
+
+def recheck_lines(launches):
+    """What the background rechecks found, over every launch of the label."""
+    events = [e for l in launches for e in l.events]
+    rechecks = [e for e in events if e.name == "art_recheck_e"]
+    if not rechecks:
+        return []
+    same = sum(1 for e in rechecks if e.a == ANSWER_IMAGE and e.b == 1)
+    other = sum(1 for e in rechecks if e.a == ANSWER_IMAGE and e.b != 1)
+    spent = sum(span_ms(l.events, "art_recheck") or 0 for l in launches)
+    return ["Rechecks in these launches: %d, %.1f ms each. An image with the bytes stored %d, with other bytes %d, "
+            "not found %d, failed %d, aborted %d. Other bytes on a library nobody touched mean the host's bytes "
+            "aren't stable, and every recheck then rewrites its cover."
+            % (len(rechecks), spent / len(rechecks), same, other,
+               sum(1 for e in rechecks if e.a == ANSWER_NOT_FOUND),
+               sum(1 for e in rechecks if e.a == ANSWER_FAILED),
+               sum(1 for e in rechecks if e.a == ANSWER_ABORTED))]
 
 
 def flick_lines(launches):
@@ -823,6 +875,7 @@ def build_report(label, launches, left_out):
     if absent:
         lines.append("The music mount was absent before %d launches: their art rows mean nothing." % absent)
     lines.extend(volume_cut_lines(launches))
+    lines.extend(recheck_lines(launches))
     occluded = [t.metrics["occluded"] for l in launches for t in l.trials if "occluded" in t.metrics]
     if occluded:
         lines.append("First paint with the window occluded: %d of %d trials." % (sum(occluded), len(occluded)))

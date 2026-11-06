@@ -26,6 +26,17 @@ enum class ArtAnswer {
     Aborted,   // The call was cut short
 };
 
+// What the probe logs for an answer. 1 and 0 are what an art_mgr's a has always meant: an image, or none.
+inline int artAnswerCode(ArtAnswer answer) {
+    switch (answer) {
+        case ArtAnswer::Image: return 1;
+        case ArtAnswer::NotFound: return 0;
+        case ArtAnswer::Failed: return 2;
+        case ArtAnswer::Aborted: return 3;
+    }
+    return 2;
+}
+
 // What a load's answer is once its abort has gone out: nobody can say what the rest of an aborted
 // call would have found, and it may have ended in any exception, so only an image counts. An abort
 // isn't "no image".

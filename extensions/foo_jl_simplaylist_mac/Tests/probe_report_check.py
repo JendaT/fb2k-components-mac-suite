@@ -282,6 +282,32 @@ check("a normal launch keeps its visible art", mixed_launches["os"].trials[0].me
 check("and has the last answer too, before the redraw", mixed_launches["os"].trials[0].metrics["art_answered"], 9505.5)
 check_true("the rule goes launch by launch", "art_complete" not in mixed_launches["app"].trials[0].metrics)
 check_true("a normal label doesn't mention it", "olume cut" not in text)
+
+# The art store: what each key in view came to, against the label.
+store_text, store_count = report.make_report(FIXTURES, "store")
+check("the launches of a store label", store_count, 1)
+check_true("what came from where, with overscan left out",
+           "| Art store, in view | - | image 2, no art 1, miss 1, corrupt 1 (label hit) FLAG | - | - |" in store_text)
+check_true("flags a miss in view against a hit label", "art store: 1 misses in view, label hit" in store_text)
+check_true("and a corrupt file, whatever the label", "art store: 1 corrupt files in view" in store_text)
+check_true("the time on the lane", "| Art store, read and decode, summed | - | 9.0 / 9.0 | - | - |" in store_text)
+check_true("what rechecks found",
+           "Rechecks in these launches: 5, 14.0 ms each. An image with the bytes stored 1, with other bytes 1, "
+           "not found 1, failed 1, aborted 1." in store_text)
+check_true("a store label isn't a cut", "olume cut" not in store_text)
+check_true("no fetch, so no art through the manager", "| Art through the manager" not in store_text)
+
+cut_store_text, _ = report.make_report(FIXTURES, "storecut")
+check_true("a cut label with art from the store says so", ", volume cut" in cut_store_text.split("\n")[0])
+check_true("and has its Visible art", "| Visible art (target under 300) | - | 9509.0 / 9509.0 | - | - |" in cut_store_text)
+check_true("with nothing to flag", "art store:" not in cut_store_text)
+check_true("no rechecks, no line", "Rechecks" not in cut_store_text)
+check_true("and the report says why", "A trial with covers from the art store has its Visible art as usual" in cut_store_text)
+
+empty_store_text, _ = report.make_report(FIXTURES, "storeempty")
+check_true("a hit against a miss label flags", "art store: 1 hits in view, label miss" in empty_store_text)
+check_true("as the cell does", "image 1, miss 1 (label miss) FLAG" in empty_store_text)
+check_true("a label from before the store has no such row", "Art store" not in text)
 for marker in ("SENTINEL", "AAAAAAAA-0000", "/Users/", "playlist-", "probe 10k"):
     check_true("the cut report doesn't hold '%s'" % marker, marker not in cut_text)
 

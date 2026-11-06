@@ -200,6 +200,10 @@ write_fake_tree() {
     echo fplite > "$DAILY/playlists-v2.0/backup_x/old.fplite"
     echo folders > "$DAILY/library-v2.0/folders"
     echo cache > "$DAILY/waveform_cache/big.bin"
+    mkdir -p "$DAILY/simplaylist_layout/art" "$DAILY/simplaylist_layout/art.trash.1.2"
+    echo layout > "$DAILY/simplaylist_layout/AAAAAAAA-0000-0000-0000-000000000001.json"
+    echo cover > "$DAILY/simplaylist_layout/art/0123456789abcdef0123456789abcdef.art"
+    echo cover > "$DAILY/simplaylist_layout/art.trash.1.2/0123456789abcdef0123456789abcdef.art"
     echo version > "$DAILY/version.txt"
     echo large > "$DAILY/LargeFieldsConfig-v2.txt"
     echo yaml > "$DAILY/foo_plorg.yaml"
@@ -585,6 +589,10 @@ exists "recovery has the backups" "$ROOT/recovery/foobar2000-v2/playlists-v2.0/b
 exists "recovery has dot folders" "$ROOT/recovery/foobar2000-v2/.jl-install/x"
 exists "recovery has the prefs" "$ROOT/recovery/defaults.plist"
 absent "recovery skips the waveform cache" "$ROOT/recovery/foobar2000-v2/waveform_cache"
+exists "recovery has the layouts" "$ROOT/recovery/foobar2000-v2/simplaylist_layout/AAAAAAAA-0000-0000-0000-000000000001.json"
+absent "recovery skips the art store" "$ROOT/recovery/foobar2000-v2/simplaylist_layout/art"
+absent "and what a clear left" "$ROOT/recovery/foobar2000-v2/simplaylist_layout/art.trash.1.2"
+exists "and the daily one still has it" "$DAILY/simplaylist_layout/art/0123456789abcdef0123456789abcdef.art"
 absent "no tmp left" "$ROOT/recovery.tmp"
 same "the root is private" "$(stat -f %Lp "$ROOT")" "700"
 same "recovery doesn't change the daily files" "$(daily_fingerprint)" "$FINGERPRINT"
@@ -1046,6 +1054,17 @@ same "none left" "$(config_count configBlobs 'mac.volume.%.bookmark')" "0"
 same "other blobs stay" "$(config_count configBlobs 'cfg_var.%')" "1"
 same "the original paths stay" "$(config_count configStrings 'mac.volume.%.originalPath')" "1"
 same "the active playlist stays through it" "$(config_int)" "5"
+RUN_LAYOUT="$ROOT/run/Library/foobar2000-v2/simplaylist_layout"
+mkdir -p "$RUN_LAYOUT/art"
+echo cover > "$RUN_LAYOUT/art/a.art"
+echo layout > "$RUN_LAYOUT/a.json"
+expect "the art store comes out" 0 -- prepare-run --no-art-store
+absent "gone" "$RUN_LAYOUT/art"
+exists "and the layouts stay" "$RUN_LAYOUT/a.json"
+expect "with none there" 0 -- prepare-run --no-art-store
+expect "as part of a seed" 0 -- prepare-run --active 3 --no-art-store
+same "the seed took" "$(config_int)" "3"
+expect "the active playlist again" 0 -- prepare-run --active 5
 expect "again, for the next launch on a copy" 0 -- prepare-run --no-volume-bookmarks
 output_has "none this time" "volume bookmarks taken out: 0"
 expect "as part of a seed" 0 -- prepare-run --active 3 --anchor "$GUID_10K" 1 0.0 --no-volume-bookmarks
@@ -1270,7 +1289,16 @@ expect_measure "hit, reusing, dry" 0 -- --matrix hit --label dry --reuse-run --d
 output_has "reuse count" "9 launches to run, of 9"
 same "reuse: no reset" "$(grep -c 'probe_sandbox.sh reset' <<< "$OUTPUT")" "0"
 expect_measure "reduced, dry" 0 -- --matrix reduced --label dry --dry-run
-output_has "reduced count" "13 launches to run, of 13, one of them the first visiting launch"
+output_has "reduced count" "14 launches to run, of 14, 2 of them first visiting launches"
+output_has "one per fixture anchor" "dry.prime.none.a1"
+output_has "the first at its anchor" "prepare-run --active 7 --anchor $GUID_10K 8000 0.0 --anchor $GUID_50K 40000 0.0"
+expect_measure "a store-empty row, dry" 0 -- --matrix hit --label dry --no-art-store --dry-run
+same "on every sample" "$(grep -c 'probe_sandbox.sh prepare-run .*--no-art-store' <<< "$OUTPUT")" "9"
+expect_measure "a bad fault" 1 -- --matrix hit --label dry --art-fault answer=maybe --dry-run
+output_has "says which" "answer is io, noart or hang"
+expect_measure "a bad delay" 1 -- --matrix hit --label dry --art-fault delay_ms=soon --dry-run
+expect_measure "a key that isn't one" 1 -- --matrix hit --label dry --art-fault speed=5 --dry-run
+expect_measure "recheck only goes off" 1 -- --matrix hit --label dry --art-fault recheck=true --dry-run
 expect_measure "full, reusing, dry" 0 -- --matrix full --label dry --reuse-run --dry-run
 output_has "full reuse count" "27 launches to run, of 27"
 expect_measure "fixtures already there" 0 -- --fixtures --dry-run
@@ -1352,6 +1380,10 @@ same "one reset" "$(resets_in t2)" "1"
 same "no OS-cold launch" "$(find "$ROOT/out" -maxdepth 1 -name 't2.*.os.*' | wc -l | tr -d ' ')" "0"
 same "the label says hit" \
     "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][0]["expect"])' "$ROOT/out/t2.cached-saved.r1.app.a1/plan.json")" "hit"
+same "for the art store too" \
+    "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][0]["expect_art"])' "$ROOT/out/t2.cached-saved.r1.app.a1/plan.json")" "hit"
+same "the first visit expects nothing of it" \
+    "$(python3 -I -c 'import json, sys; print({t["expect_art"] for t in json.load(open(sys.argv[1]))["trials"]})' "$ROOT/out/t2.prime.a1/plan.json")" "{'any'}"
 same "visits the target and comes back to it" \
     "$(python3 -I -c 'import json, sys; print([t["label"] for t in json.load(open(sys.argv[1]))["trials"]])' "$ROOT/out/t2.prime.a1/plan.json")" \
     "['cached', '10k', 'cached']"
@@ -1368,6 +1400,20 @@ same "no reset" "$(grep -c '^run copy: ' "$ROOT/out/t3.log")" "0"
 same "no first visit" "$(find "$ROOT/out" -maxdepth 1 -name 't3.prime*' | wc -l | tr -d ' ')" "0"
 same "the plan says so" \
     "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["reuse_run"])' "$ROOT/out/t3.cached-saved.r1.app.a1/plan.json")" "True"
+same "a copy primed before should hit" \
+    "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][0]["expect_art"])' "$ROOT/out/t3.cached-saved.r1.app.a1/plan.json")" "hit"
+expect_measure "a fault" 0 -- --matrix hit --label t3f --rows cached-saved --reuse-run --art-fault delay_ms=5000,answer=hang,recheck=false
+same "goes in the plan" \
+    "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["art_fault"])' "$ROOT/out/t3f.cached-saved.r1.app.a1/plan.json")" \
+    "{'delay_ms': 5000, 'answer': 'hang', 'recheck': False}"
+expect_measure "the store-empty rows" 0 -- --matrix hit --label t3e --rows cached-saved --reuse-run --no-art-store
+same "say miss" \
+    "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][0]["expect_art"])' "$ROOT/out/t3e.cached-saved.r1.app.a1/plan.json")" "miss"
+expect_measure "a first visit with a fault" 0 -- --matrix hit --label t3p --rows cached-saved --art-fault answer=noart
+same "has none" \
+    "$(python3 -I -c 'import json, sys; print("art_fault" in json.load(open(sys.argv[1])))' "$ROOT/out/t3p.prime.a1/plan.json")" "False"
+same "and the samples do" \
+    "$(python3 -I -c 'import json, sys; print("art_fault" in json.load(open(sys.argv[1])))' "$ROOT/out/t3p.cached-saved.r1.app.a1/plan.json")" "True"
 /bin/rm -rf "$ROOT/run"
 expect_measure "--reuse-run with no run copy" 1 -- --matrix hit --label t4 --rows cached-saved --reuse-run
 output_has "no copy" "with no run copy"
@@ -1666,6 +1712,21 @@ output_has "its label" "subgroups-subgroup-hidesingleoff"
 expect_capture "its shot" 0 -- --label s3 --only subgroups-subgroup-hidesingleoff
 same "it goes to that playlist" "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][0]["shots"][0]["guid"][-1])' "$ROOT/out/shots.s3.a1/plan.json")" "2"
 printf '%s\nmusic_mount=%s\n' "$(grep -v '^music_mount=' <<< "$SAVED_CONF")" "$FAKE/mount" > "$ROOT/local.conf"
+
+section "capture_refshots.sh: the primed pass"
+expect_capture "a dry run" 0 -- --label dry --prime --dry-run
+same "two launches" "$(grep -c 'probe_sandbox.sh launch ' <<< "$OUTPUT")" "2"
+same "one reset" "$(grep -c 'probe_sandbox.sh reset' <<< "$OUTPUT")" "1"
+output_has "the comparison" "dry.primed/diff"
+expect_capture "the two passes" 0 -- --label pr1 --prime --only "$ONE_SHOT"
+output_has "they match" "PRIMED: PASSED"
+exists "the first" "$SETS_DIR/pr1/manifest.tsv"
+exists "the second" "$SETS_DIR/pr1.primed/manifest.tsv"
+same "one reset" "$(grep -c '^run copy: ' "$ROOT/out/shots.pr1.log")" "1"
+expect_capture "with the gate" 0 -- --label pr2 --stability --prime --only "$ONE_SHOT"
+exists "the gate's set" "$SETS_DIR/pr2/STABLE"
+exists "and the primed one" "$SETS_DIR/pr2.primed/manifest.tsv"
+same "two resets, none for it" "$(grep -c '^run copy: ' "$ROOT/out/shots.pr2.log")" "2"
 
 section "capture_refshots.sh: what can go wrong"
 printf '%s blank\n' "$ONE_SHOT" > "$FAKE/shots_status"

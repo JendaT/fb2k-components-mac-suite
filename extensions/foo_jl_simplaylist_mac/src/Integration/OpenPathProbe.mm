@@ -1241,10 +1241,11 @@ void writeTrialBegin(const TimedTrial &trial, uint64_t t, const double load[3]) 
     auto manager = playlist_manager::get();
     const long items = trial.target == SIZE_MAX ? -1 : (long)manager->playlist_get_item_count(trial.target);
     noteAt("trial_begin", t,
-           "index=%lu kind=%s label=%s anchor=%s visit=%s expect=%s target=%ld items=%ld resolved_by=%s\tloadavg=%.2f %.2f %.2f",
+           "index=%lu kind=%s label=%s anchor=%s visit=%s expect=%s expect_art=%s target=%ld items=%ld resolved_by=%s\tloadavg=%.2f %.2f %.2f",
            (unsigned long)trial.index, tokenField(trial.spec, @"kind").c_str(),
            tokenField(trial.spec, @"label").c_str(), tokenField(trial.spec, @"anchor").c_str(),
            tokenField(trial.spec, @"visit").c_str(), tokenField(trial.spec, @"expect").c_str(),
+           tokenField(trial.spec, @"expect_art").c_str(),
            trial.target == SIZE_MAX ? -1L : (long)trial.target, items, trial.resolvedBy.c_str(), load[0], load[1],
            load[2]);
 }
@@ -2296,6 +2297,12 @@ void startPlan() {
     g_then = [then isKindOfClass:[NSString class]] ? then : nil;
     g_planStartNs = nowNs();
     getloadavg(g_loadAtPlanStart, 3);
+    // Before anything has asked for art. A class of its own, as the panel may not exist yet.
+    id artFault = plan[@"art_fault"];
+    if ([artFault isKindOfClass:[NSDictionary class]]) {
+        [AlbumArtCache probeSetArtFault:artFault];
+        note("art_fault", "%s", [[artFault description] stringByReplacingOccurrencesOfString:@"\n" withString:@" "].UTF8String ?: "");
+    }
     // Here, not when the trial starts: that is a main-queue hop away, and the host's switch can
     // get in first.
     id firstTrial = g_trials.firstObject;

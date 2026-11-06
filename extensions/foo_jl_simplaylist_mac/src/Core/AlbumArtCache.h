@@ -102,6 +102,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSUInteger)probePendingLoadCount;
 // Loads out, overscan's and those aborted and not back yet included. A plan's end waits for this.
 - (NSUInteger)probeLoadsOutCount;
+// Plan-file art_fault, from before anything asks for art. See docs/OPEN_PATH_PROBE.md.
++ (void)probeSetArtFault:(NSDictionary *)fault;
 @end
 #endif
 

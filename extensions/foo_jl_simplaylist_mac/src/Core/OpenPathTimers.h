@@ -59,8 +59,13 @@
 //   dur_handles        a = handle count
 //   dur_walk           a = handle count
 //   art_plan           a = visible keys asked for, b = overscan keys asked for
-//   art_mgr            a = 1 with an image. A load started for a key in view
-//   art_mgr_over       a = 1 with an image. A load started for a key only near the view
+//   art_mgr            a = what the host answered:
+//                      1 image, 0 not found, 2 failed, 3 aborted. A load started for a key in view
+//   art_mgr_over       a = the same. A load started for a key only near the view
+//   art_store          the lane's read and decode of a key. a = 0 miss, 1 image, 2 no art, 3 corrupt.
+//                      b = 1 for a key only near the view
+//   art_recheck        a stored cover asked about again, in the background. a = the answer code,
+//                      b = 1 if its bytes are the ones stored. Not in art_mgr, and nothing waits for it
 #define SPL_PROBE_SPANS(X)                                                         \
     X(load_view)                                                                   \
     X(rebuild) X(out_save) X(anchor_load)                                          \
@@ -76,7 +81,7 @@
     X(apply) X(apply_filter) X(apply_pad) X(apply_cache)                           \
     X(dur_handles) X(dur_walk) X(restore_deferred)                                 \
     X(draw) X(draw_art) X(art_plan)                                                \
-    X(art_mgr) X(art_mgr_over)
+    X(art_mgr) X(art_mgr_over) X(art_store) X(art_recheck)
 
 namespace spl_probe {
 

@@ -313,9 +313,9 @@ Before every launch of the label, the first visiting one too, `prepare-run` take
 `measure.done` keeps that as `volume_bookmarks=`. The report goes by that and not by the flag, so a
 `--reuse-run` on a cut copy counts as cut, whatever it asked for. A fresh `reset` brings the rows back.
 
-Every row before Visible art compares straight. Visible art has no number in a cut label: every load
-comes back with no image, so the redraw that asks for has no art to show. Last art answer compares
-instead, and its difference holds the decode as well as the network, and for a cover the host says
+Every row before Visible art compares straight. A trial with no cover from the art store has no Visible
+art number in a cut label: every load comes back with no image, so the redraw that asks for has no art to
+show. Last art answer compares instead, and its difference holds the decode as well as the network, and for a cover the host says
 doesn't exist, the check that the track does. A normal label's Visible art comes on top of its answer,
 by the redraw and its draw.
 
@@ -340,6 +340,38 @@ $P launch cut-smoke --trials smoke && $P wait cut-smoke
 $P prefs-diff cut-smoke --restore; $P manifest-diff cut-smoke; $P smoke-check cut-smoke
 ```
 
+### Art store
+
+`docs/ART_STORE.md` has the store. A fresh run copy has none, as `reset` starts from base, which leaves
+`simplaylist_layout/` out.
+
+```bash
+M=./Scripts/measure_open_path.sh
+$M --matrix hit --label art                          # visits each row at its anchor, then hits
+$M --matrix hit --label art-slow --reuse-run --art-fault delay_ms=5000
+$M --matrix hit --label art-cut --reuse-run --no-volume
+$M --matrix hit --label art-empty --reuse-run --no-art-store
+```
+
+- **A first visiting launch primes it,** at each fixture anchor among its rows, one launch per anchor, and
+  a plan waits for its loads at the end, so overscan is in too. A visit saves the covers of where it opens,
+  so `deep` rows would otherwise miss under a hit label. `--matrix hit` and `reduced` then expect keys in
+  view to hit, with `--reuse-run` too, since that's a copy someone primed.
+- **`--no-volume --reuse-run` on a primed copy is the volume-away row.** The volume goes before the samples,
+  and hits don't need it. A cut first visiting launch stores nothing, so `--no-volume` without `--reuse-run`
+  says `any`.
+- **`--no-art-store` is the store-empty row:** `prepare-run` removes the copy's `simplaylist_layout/art` before
+  every sample, so layouts still hit and art doesn't. Keys in view are expected to miss.
+- **`--art-fault`** is a plan-file `art_fault`, for the samples and not a first visiting launch. A comma list:
+  `delay_ms=<n>` waits at the start of each fetch, polling the abort and the flag. `answer=io` fails the fetch
+  and `answer=noart` has it find no art, and a not-found then checks the track as usual. `answer=hang` waits for
+  the shutdown flag, then ignores it for 1 s, as a kernel wait would. `recheck=false` queues no rechecks.
+  This proves our code doesn't wait on the fetch. It doesn't prove a real slow SMB.
+- **The report.** `Art store, in view` tallies each key in view by what the lane found (`art_store`), against
+  the trial's `expect_art`, with `FLAG` on a miss under `hit` or a hit under `miss`, and on any corrupt file.
+  `Rechecks` is one line over the label's launches: rechecks that found other bytes on a library nobody touched
+  mean the host's bytes aren't stable.
+
 ### Fixtures
 
 `--fixtures` is one launch on a fresh run copy. The `fixtures` trial creates the two playlists with
@@ -361,7 +393,7 @@ launch, and nothing reaches `base`.
 |---|---|---|---|---|---|---|
 | `full` | `10k` and `50k` at `none`, `mid`, `deep`; `p4`, `p2`, `cached` at `saved` | 27 | 2 | 54 | 18 to 35 min | Baseline, phase 3 exit |
 | `hit` | `10k-deep`, `50k-deep`, `cached-saved` | 9 | 1 | 10 | 5 to 10 min | S13 |
-| `reduced` | `10k-deep`, `50k-deep`, `50k-none`, `cached-saved` | 12 | 1 | 13 | 6 to 12 min | Phases 4 and 5 |
+| `reduced` | `10k-deep`, `50k-deep`, `50k-none`, `cached-saved` | 12 | 1 | 14 | 6 to 12 min | Phases 4 and 5 |
 
 The estimates assume 15 s for a launch with one trial and 30 s for one with five. A smoke launch and
 its checks took about 10 s, with 2.5 s to `loadView`. The rest is a guess at trials that haven't run:
@@ -396,13 +428,15 @@ whatever is in the run copy, and refuses if there's none. It serves the hit rows
 is already primed, the cold rows from A9 on, because a fresh copy would pay the migrations in the
 first launch, and S18's miss row: remove the run copy's `simplaylist_layout/`, then relaunch with it.
 
+**`--no-art-store`, `--art-fault`:** under "Art store".
+
 **`--rows`:** only these rows of the matrix. The control build of `fca88b0` plus the probe commits:
 in its temporary worktree, `./Scripts/build_probe.sh`, then
 `./Scripts/measure_open_path.sh --matrix full --label control --rows 10k-deep`. `reset` takes the
 build next to the script it runs, and `base` and `local.conf` are shared.
 
 Folders: `out/<label>.<row>.r<n>.<phase>.a<attempt>/`, with a first launch as `out/<label>.prime.a<n>/`,
-and `out/<label>.log` for what `probe_sandbox.sh` said. A launch counts once it has its `measure.done`,
+another for a second fixture anchor as `out/<label>.prime.<anchor>.a<n>/`, and `out/<label>.log` for what `probe_sandbox.sh` said. A launch counts once it has its `measure.done`,
 written after its prefs and manifest checks.
 
 ### Trials
@@ -488,7 +522,7 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | First paint | End of the first draw after this trial's first `rebuild_b`, with the window visible |
 | Positioned paint | The first one at the anchor, within 1 px. With no anchor, the first paint |
 | Grouped paint | The first positioned one with groups and `top_idx < detected_upto`. Target under 100 ms |
-| Visible art | The first grouped one, or later, that covers the visible rect with no placeholder. Target under 300 ms. No number in a volume cut label ("Volume cut") |
+| Visible art | The first grouped one, or later, that covers the visible rect with no placeholder. Target under 300 ms. No number in a volume cut label, unless covers came from the art store ("Volume cut") |
 | Last art answer | The trial's last `art_done`, image or not, for a key in view. It takes no draw of its own, so it means the same with and without a volume cut. After a not-found it comes after one more host call, asking whether the track exists. `(2 of 3)` here is how many samples asked for art |
 | Art requests, Art through the manager | `art_req` and `art_mgr`: loads started for keys in view |
 | Overscan art requests, Overscan art through the manager | `art_req_over` and `art_mgr_over`: loads started for keys within a screen of the view, on their own lines because a trial doesn't wait for them. Only where there were any |
@@ -503,6 +537,8 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Sync detection, prefix | `sync_build` |
 | Durations | `dur_walk` |
 | Cache | Hit and miss counts against the row's label, with `FLAG` on any mismatch. The label `any` is for what can go either way, and is never flagged |
+| Art store, in view | What the lane found for each key in view, against `expect_art` ("Art store"). Only where there were any |
+| Art store, read and decode, summed | `art_store`, the same reads with overscan's |
 | Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered`, `orphan_sweep` or a second rebuild in the window, which for a cold trial ends at the host's switch |
 
 A label whose launches all had no volume bookmarks says `, volume cut` in its title. Any cut launch
@@ -581,6 +617,7 @@ R=~/Projects/Foobar2000-probe/refshots
 $C --list                                     # the shots
 $C --label baseline --dry-run                 # what it would do; starts nothing
 $C --label baseline --stability               # the gate: two launches, compared
+$C --label tip-abc1234 --prime                # and a pass with covers from the art store: 2 launches
 
 # On a batch's tip:
 $C --label tip-abc1234
@@ -592,6 +629,10 @@ $C bisect --ref baseline --good <last commit that matched> --bad <tip> --only <s
 
 Agents don't launch anything. They run `./Scripts/build_probe.sh --archive` after each commit that
 could change what's drawn, and `./Scripts/compare_shots.sh --self-test` if they touch the tooling.
+
+A capture starts from a reset, so its covers are all fetched and the store is empty. `--prime` adds a pass
+on the same run copy with no reset, as `<label>.primed`, so covers come from the store, and compares the
+two with tolerance 0 and no mask: a hit has to show what a miss shows. It exits 2 if they differ.
 
 The stability gate has to pass first: two captures of one build, every shot the same. It writes
 `STABLE` into the set, or `unstable.txt`, which comparisons then skip (D22). Bisect only reaches
@@ -736,8 +777,11 @@ unstable.txt      Failed it: the shots comparisons skip.
 
 ```json
 { "sandbox": "<probe root>/run", "out": "<probe root>/out/<name>", "launch": 1,
+  "art_fault": {"delay_ms": 5000, "answer": "hang", "recheck": false},
   "trials": [{"kind": "smoke"}], "then": "quit" }
 ```
+
+`art_fault` is optional, and under "Art store". The probe logs it as `# art_fault`.
 
 `launch` writes it, from `--trials` or from `--plan-file`, setting `sandbox` and `out` itself. Output
 goes next to it. Trials run in order on the main queue, after `on_init`, and `then: quit` ends the
@@ -766,7 +810,7 @@ Kinds:
    "name": "probe 50k", "anchor_seed": 40000}
   ```
 
-  `label`, `anchor`, `visit` and `expect` are copied to the events file for the report. `anchor_seed`,
+  `label`, `anchor`, `visit`, `expect` and `expect_art` are copied to the events file for the report. `anchor_seed`,
   if there, is what the panel should find, `-1` for none. The driver adds `matrix`, `row`, `rep` and
   `phase` to the plan for the report.
 
@@ -791,12 +835,12 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 (`key=value`), `# probe`, `# guard`, `# occlusion`, `# window` and `# split` (autosave name
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
-`# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# shots`, `# shot`,
+`# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# art_fault`, `# shots`, `# shot`,
 `# shot_error`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
-# trial_begin  <t_ns>  index= kind= label= anchor= visit= expect= target= items= resolved_by=  loadavg=<1> <5> <15>
+# trial_begin  <t_ns>  index= kind= label= anchor= visit= expect= expect_art= target= items= resolved_by=  loadavg=<1> <5> <15>
 # trial_end    <t_ns>  index= kind= status=settled|timeout elapsed_ms= draws= rebuilds= completions= art_pending= ordered_front= active_ok= anchor_ok= anchor_index= anchor_offset=
 # trial_end    <t_ns>  index= kind=flick status=settled|timeout elapsed_ms= draws= art_pending= active_ok=
 ```

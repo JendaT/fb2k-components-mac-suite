@@ -80,6 +80,39 @@ struct ArtFetch {
     NSData *bytes;
 };
 
+#if SIMPLAYLIST_PROBE
+// A plan's art_fault: what a slow or absent volume would do to a fetch, at the start of every fetch.
+struct ArtFault {
+    enum Answer { Real, Io, NoArt, Hang };
+    int64_t delayMs = 0;
+    Answer answer = Real;
+    bool recheck = true;
+};
+ArtFault g_artFault;
+
+// Not a host call and it cuts nothing off: the abort and the flag are polled, as a host call polls them.
+void artFaultWait(abort_callback &abort) {
+    const uint64_t until = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + (uint64_t)g_artFault.delayMs * NSEC_PER_MSEC;
+    while (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) < until) {
+        if (simplaylist::hostIsShuttingDown() || abort.is_aborting()) return;
+        usleep(2000);
+    }
+}
+
+// As a kernel wait does: nothing ends it, and the flag gets it only a second later.
+void artFaultHang() {
+    while (!simplaylist::hostIsShuttingDown()) usleep(2000);
+    usleep(1000 * 1000);
+}
+
+// What a fault says the fetch answers, or Real for it to go on and ask. Failed covers an I/O error.
+ArtFault::Answer artFaultBeforeFetch(abort_callback &abort) {
+    artFaultWait(abort);
+    if (g_artFault.answer == ArtFault::Hang) artFaultHang();
+    return g_artFault.answer;
+}
+#endif  // SIMPLAYLIST_PROBE
+
 ArtFetch artFetchAnswer(ArtAnswer answer) {
     return ArtFetch{answer, nil};
 }
@@ -468,12 +501,21 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         ArtLoad &load = ticket->value();
         const metadb_handle_ptr &handleCopy = load.handle;
 
-        // First try: look for cover image files in the same directory (fast, no SDK needed)
-        NSImage *image = [self imageFromCoverFileBesideTrack:handleCopy abort:load.abort maxSize:maxSize];
+        NSImage *image = nil;
         ArtAnswer answer = ArtAnswer::Image;
+        bool faulted = false;
+#if SIMPLAYLIST_PROBE
+        const ArtFault::Answer fault = artFaultBeforeFetch(load.abort);
+        if (fault == ArtFault::Io) answer = ArtAnswer::Failed;
+        if (fault == ArtFault::NoArt) answer = ArtAnswer::NotFound;
+        faulted = fault == ArtFault::Io || fault == ArtFault::NoArt;
+#endif
+
+        // First try: look for cover image files in the same directory (fast, no SDK needed)
+        if (!faulted) image = [self imageFromCoverFileBesideTrack:handleCopy abort:load.abort maxSize:maxSize];
 
         // Second try: album_art_manager_v2
-        if (!image) {
+        if (!image && !faulted) {
             if (overscan) {
                 SPL_BEGIN(art_mgr_over);
             } else {
@@ -487,9 +529,9 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
                 if (!image) answer = ArtAnswer::NotFound;
             }
             if (overscan) {
-                SPL_END(art_mgr_over, image ? 1 : 0);
+                SPL_END(art_mgr_over, simplaylist::art::artAnswerCode(answer));
             } else {
-                SPL_END(art_mgr, image ? 1 : 0);
+                SPL_END(art_mgr, simplaylist::art::artAnswerCode(answer));
             }
         }
 
@@ -658,6 +700,21 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 
 - (NSUInteger)probeLoadsOutCount {
     return _queue.startedCount();
+}
+
++ (void)probeSetArtFault:(NSDictionary *)fault {
+    ArtFault parsed;
+    id delay = fault[@"delay_ms"];
+    if ([delay isKindOfClass:[NSNumber class]]) parsed.delayMs = [(NSNumber *)delay longLongValue];
+    id answer = fault[@"answer"];
+    if ([answer isKindOfClass:[NSString class]]) {
+        if ([answer isEqualToString:@"io"]) parsed.answer = ArtFault::Io;
+        if ([answer isEqualToString:@"noart"]) parsed.answer = ArtFault::NoArt;
+        if ([answer isEqualToString:@"hang"]) parsed.answer = ArtFault::Hang;
+    }
+    id recheck = fault[@"recheck"];
+    if ([recheck isKindOfClass:[NSNumber class]]) parsed.recheck = [(NSNumber *)recheck boolValue];
+    g_artFault = parsed;
 }
 
 @end

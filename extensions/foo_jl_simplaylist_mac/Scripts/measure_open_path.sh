@@ -6,7 +6,8 @@
 # Usage:
 #   ./Scripts/measure_open_path.sh --fixtures [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --matrix full|hit|reduced --label <name>
-#       [--reuse-run] [--rows <row,row>] [--no-volume] [--flick] [--dry-run] [--no-daily-ok]
+#       [--reuse-run] [--rows <row,row>] [--no-volume] [--no-art-store] [--art-fault <fault>] [--flick]
+#       [--dry-run] [--no-daily-ok]
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
@@ -29,6 +30,11 @@
 #                  bookmark rows before every launch. Against a normal label on the same commit, the
 #                  difference is the remote share. Give it its own label. The real mount and the
 #                  daily profile stay as they are. See "Volume cut" in docs/OPEN_PATH_PROBE.md.
+#   --no-art-store The run copy loses simplaylist_layout/art before every sample, so the rows are the
+#                  store-empty ones, with layouts still hitting. Give it its own label.
+#   --art-fault    What a fetch does in the samples, not in a first visiting launch. A comma list of
+#                  delay_ms=<n>, answer=io|noart|hang and recheck=false. See "Art store" in
+#                  docs/OPEN_PATH_PROBE.md.
 #   --flick        On an app-cold launch of a fixture row, a flick trial follows the last revisit: the
 #                  list scrolls by steps from where it is, and the report says what art did. See
 #                  "Flick" in docs/OPEN_PATH_PROBE.md.
@@ -102,6 +108,10 @@ ROWS_FILTER=""
 DRY_RUN=0
 FIXTURES=0
 NO_VOLUME=0
+NO_ART_STORE=0
+ART_FAULT=""
+ART_FAULT_JSON=""
+ART_EXPECT=any
 FLICK=0
 DAILY_OK=()
 LOG=/dev/null
@@ -281,6 +291,21 @@ expected_cache() {
     fi
 }
 
+# What the art store should do for a trial: the report flags any other, and "any" is neither. A first
+# visiting launch saves what it shows, at the anchor its row has, so after one a key in view hits. So
+# it does on a copy someone primed before, unless it was primed with the volume cut.
+expected_art() {
+    if [ "$MATRIX" = full ]; then
+        say any
+    elif [ "$NO_ART_STORE" = 1 ]; then
+        say miss
+    elif [ "$NO_VOLUME" = 1 ] && [ "$REUSE" = 0 ]; then
+        say any
+    else
+        say hit
+    fi
+}
+
 # Blank for a position this script doesn't set.
 seed_index() {
     case "$2" in
@@ -298,7 +323,7 @@ seed_index() {
 add_trial() {
     local kind="$1" target="$2" anchor="$3" visit="$4" expect="$5" seed="${6:-}" fields
     fields="$(target_fields "$target")"
-    TRIALS_JSON="$TRIALS_JSON${TRIALS_JSON:+, }{\"kind\": \"$kind\", \"label\": \"$target\", \"anchor\": \"$anchor\", \"visit\": \"$visit\", \"expect\": \"$expect\", $fields${seed:+, \"anchor_seed\": $seed}}"
+    TRIALS_JSON="$TRIALS_JSON${TRIALS_JSON:+, }{\"kind\": \"$kind\", \"label\": \"$target\", \"anchor\": \"$anchor\", \"visit\": \"$visit\", \"expect\": \"$expect\", \"expect_art\": \"$ART_EXPECT\", $fields${seed:+, \"anchor_seed\": $seed}}"
     TRIALS_TEXT="$TRIALS_TEXT${TRIALS_TEXT:+, }$kind $target $anchor $visit"
 }
 
@@ -324,22 +349,52 @@ build_row_trials() {
     [ "$FLICK" = 0 ] || add_trial flick "$target" "$anchor" flick any
 }
 
-# Visits every target of the selected rows and switches away again, so each one has been saved
-# before the samples. One already active is skipped, which is why the first comes round again.
+# Visits the targets given and switches away again, so each one has been saved before the samples. One
+# already active is skipped, which is why the first comes round again.
 build_prime_trials() {
-    local row target first="" away seen=" "
+    local target first="" away
     TRIALS_JSON=""
     TRIALS_TEXT=""
-    for row in $(selected_rows); do
-        target="${row%-*}"
-        case "$seen" in *" $target "*) continue ;; esac
-        seen="$seen$target "
+    ART_EXPECT=any
+    for target in "$@"; do
         [ -n "$first" ] || first="$target"
         add_trial switch "$target" prime prime any
     done
     case "$first" in 10k) away=50k ;; *) away=10k ;; esac
     add_trial switch "$away" prime prime any
     add_trial switch "$first" prime prime any
+    ART_EXPECT="$(expected_art)"
+}
+
+# Each fixture anchor among the selected rows, once. A visit saves the art of where it opens, so a row's
+# keys only hit from a visit at its own anchor, and 50k-none and 50k-deep can't share one launch. Rows on
+# a real playlist open where its saved position is, so they go along with the first.
+prime_anchors() {
+    local row target anchor seen=" "
+    for row in $(selected_rows); do
+        target="${row%-*}"
+        anchor="${row##*-}"
+        case "$target" in 10k|50k) ;; *) continue ;; esac
+        case "$seen" in *" $anchor "*) continue ;; esac
+        seen="$seen$anchor "
+        say "$anchor"
+    done
+}
+
+# The targets a first visit at this anchor has to see: a fixture row's at that anchor, and with first
+# set, every other row's as well.
+prime_targets() {
+    local anchor="$1" first="$2" row target seen=" "
+    for row in $(selected_rows); do
+        target="${row%-*}"
+        case "$target" in
+            10k|50k) [ "${row##*-}" = "$anchor" ] || continue ;;
+            *) [ "$first" = 1 ] || continue ;;
+        esac
+        case "$seen" in *" $target "*) continue ;; esac
+        seen="$seen$target "
+        say "$target"
+    done
 }
 
 build_fixture_trials() {
@@ -353,6 +408,34 @@ build_fixture_trials() {
   {\"label\": \"10k\", \"name\": \"probe 10k\", \"items\": $FIXTURE_10K_ITEMS, \"sources\": [{$p2}, {$p4}]},
   {\"label\": \"50k\", \"name\": \"probe 50k\", \"items\": $FIXTURE_50K_ITEMS, \"sources\": [{$p1}, {$p2}, {$p3}, {$p4}, {$fill}]}]}"
     TRIALS_TEXT="fixtures 10k 50k"
+}
+
+# Sets ART_FAULT_JSON from a comma list of what a fetch does, and refuses what isn't one.
+parse_art_fault() {
+    local item key value json=""
+    local -a items
+    [ -n "$ART_FAULT" ] || return 0
+    IFS=',' read -r -a items <<< "$ART_FAULT"
+    for item in "${items[@]}"; do
+        key="${item%%=*}"
+        value="${item#*=}"
+        case "$key" in
+            delay_ms)
+                case "$value" in ""|*[!0-9]*) die "--art-fault: delay_ms is a whole number of ms: '$value'" ;; esac
+                json="$json${json:+, }\"delay_ms\": $value"
+                ;;
+            answer)
+                case "$value" in io|noart|hang) ;; *) die "--art-fault: answer is io, noart or hang: '$value'" ;; esac
+                json="$json${json:+, }\"answer\": \"$value\""
+                ;;
+            recheck)
+                [ "$value" = false ] || die "--art-fault: recheck can only be false: '$value'"
+                json="$json${json:+, }\"recheck\": false"
+                ;;
+            *) die "--art-fault: delay_ms, answer or recheck, not '$key'" ;;
+        esac
+    done
+    ART_FAULT_JSON="{$json}"
 }
 
 # Sets SEED: what prepare-run gets for a row.
@@ -371,6 +454,17 @@ build_seed() {
             ;;
     esac
     [ "$NO_VOLUME" = 0 ] || SEED+=(--no-volume-bookmarks)
+}
+
+# What a row's own seed says, but for a first visiting launch, which keeps the art store.
+build_prime_seed() {
+    local anchor="$1" target="$2"
+    SEED=()
+    if [ -n "$anchor" ]; then
+        build_seed "$target-$anchor"
+    elif [ "$NO_VOLUME" = 1 ]; then
+        SEED=(--no-volume-bookmarks)
+    fi
 }
 
 # -------------------------------------------------------------------------- one launch
@@ -500,9 +594,11 @@ run_launch() {
     sandbox manifest-before "$name" || return $?
     sandbox prefs-before "$name" || return $?
     if [ "$DRY_RUN" = 0 ]; then
-        printf '{"matrix": "%s", "label": "%s", "row": "%s", "rep": %s, "phase": "%s", "reuse_run": %s, "launch": %s,\n "trials": [%s],\n "then": "quit"}\n' \
+        printf '{"matrix": "%s", "label": "%s", "row": "%s", "rep": %s, "phase": "%s", "reuse_run": %s, "launch": %s,%s\n "trials": [%s],\n "then": "quit"}\n' \
             "${MATRIX:-fixtures}" "${LABEL:-fixtures}" "$row" "$rep" "$phase" \
-            "$([ "$REUSE" = 1 ] && say true || say false)" "$LAUNCH_NUMBER" "$TRIALS_JSON" \
+            "$([ "$REUSE" = 1 ] && say true || say false)" "$LAUNCH_NUMBER" \
+            "$([ "$row" = prime ] || [ -z "$ART_FAULT_JSON" ] || printf '\n "art_fault": %s,' "$ART_FAULT_JSON")" \
+            "$TRIALS_JSON" \
             > "$OUTS/$name/plan-input.json" || fail_exit "can't write the plan: $name"
     fi
     if sandbox launch "$name" --plan-file "$OUTS/$name/plan-input.json" ${DAILY_OK[@]+"${DAILY_OK[@]}"}; then
@@ -557,6 +653,7 @@ run_row_launch() {
     local row="$1" rep="$2" phase="$3"
     build_row_trials "$row" "$phase"
     build_seed "$row"
+    [ "$NO_ART_STORE" = 0 ] || SEED+=(--no-art-store)
     sandbox prepare-run "${SEED[@]}" || return $?
     run_launch "$LABEL.$row.r$rep.$phase" "$row" "$rep" "$phase"
 }
@@ -585,14 +682,28 @@ run_single() {
 }
 
 run_prime() {
+    local anchor anchors first=1 name target
+    local -a targets
     [ "$(run_owner)" != "$LABEL.prime" ] || return 0
     sandbox reset || return $?
-    # Every launch of a cut label is cut, so nothing in this copy ever came over the network.
-    if [ "$NO_VOLUME" = 1 ]; then
-        sandbox prepare-run --no-volume-bookmarks || return $?
-    fi
-    build_prime_trials
-    run_launch "$LABEL.prime" prime 0 prime || return $?
+    anchors="$(prime_anchors)"
+    # One launch per fixture anchor, or one with none if there are only real playlists.
+    for anchor in ${anchors:-""}; do
+        targets=()
+        while IFS= read -r target; do
+            [ -z "$target" ] || targets+=("$target")
+        done < <(prime_targets "$anchor" "$first")
+        name="$LABEL.prime"
+        [ "$first" = 1 ] || name="$LABEL.prime.$anchor"
+        # Every launch of a cut label is cut, so nothing in this copy ever came over the network.
+        build_prime_seed "$anchor" "${targets[0]}"
+        if [ "${#SEED[@]}" -gt 0 ]; then
+            sandbox prepare-run "${SEED[@]}" || return $?
+        fi
+        build_prime_trials "${targets[@]}"
+        run_launch "$name" prime 0 prime || return $?
+        first=0
+    done
     set_run_owner "$LABEL.prime"
 }
 
@@ -664,15 +775,21 @@ print_estimate() {
         done
     done
     if uses_prime; then
-        total=$((total + 1))
+        local prime_launches
+        prime_launches="$(prime_anchors | wc -l | tr -d ' ')"
+        [ "$prime_launches" -gt 0 ] || prime_launches=1
+        total=$((total + prime_launches))
         if [ "$left" -gt 0 ] && [ "$(run_owner)" != "$LABEL.prime" ]; then
-            prime=1
-            left=$((left + 1))
-            seconds=$((seconds + EST_FIVE_TRIALS_SECONDS))
+            prime="$prime_launches"
+            left=$((left + prime_launches))
+            seconds=$((seconds + prime_launches * EST_FIVE_TRIALS_SECONDS))
         fi
     fi
     LAUNCHES_LEFT="$left"
-    say "Matrix $MATRIX, label $LABEL: $left launches to run, of $total$([ "$prime" = 1 ] && say ", one of them the first visiting launch")."
+    local prime_text=""
+    [ "$prime" != 1 ] || prime_text=", one of them the first visiting launch"
+    [ "$prime" -le 1 ] || prime_text=", $prime of them first visiting launches"
+    say "Matrix $MATRIX, label $LABEL: $left launches to run, of $total$prime_text."
     say "Estimate: about $(((seconds + 59) / 60)) min, at about $EST_COLD_ONLY_SECONDS s for a launch with one trial and $EST_FIVE_TRIALS_SECONDS s for one with five. Not measured yet: art over the network and 50k detection decide it."
     say "Load now: $(load_now). Another build during a run means a rerun."
     if [ "$NO_VOLUME" = 1 ]; then
@@ -762,6 +879,8 @@ main() {
             --rows) [ $# -ge 2 ] || die "--rows needs a value"; ROWS_FILTER="$2"; shift ;;
             --reuse-run) REUSE=1 ;;
             --no-volume) NO_VOLUME=1 ;;
+            --no-art-store) NO_ART_STORE=1 ;;
+            --art-fault) [ $# -ge 2 ] || die "--art-fault needs a value"; ART_FAULT="$2"; shift ;;
             --flick) FLICK=1 ;;
             --dry-run) DRY_RUN=1 ;;
             --no-daily-ok) DAILY_OK=(--no-daily-ok) ;;
@@ -772,8 +891,8 @@ main() {
     done
 
     if [ "$FIXTURES" = 1 ]; then
-        [ -z "$MATRIX$LABEL$ROWS_FILTER" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$FLICK" = 0 ] ||
-            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume or --flick"
+        [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] ||
+            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault or --flick"
         run_fixtures
         return
     fi
@@ -785,6 +904,8 @@ main() {
     case "$LABEL" in
         ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
     esac
+    parse_art_fault
+    ART_EXPECT="$(expected_art)"
     run_matrix
 }
 
