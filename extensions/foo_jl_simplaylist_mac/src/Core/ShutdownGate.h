@@ -11,6 +11,9 @@
 //
 //  An entry the gate refused still needs its holder to stop: test it.
 //
+//  A worker whose block owns host objects holds its place through a GateHeld, so
+//  they go before the place does.
+//
 //  Free of the foobar2000 SDK, so it can be tested standalone.
 //
 
@@ -21,6 +24,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <mutex>
+#include <utility>
 
 namespace simplaylist {
 
@@ -59,8 +63,15 @@ public:
     size_t waitForDrain(std::chrono::milliseconds timeout) {
         std::unique_lock<std::mutex> lock(m_mutex);
         m_drained.wait_for(lock, timeout, [this] { return m_holders == 0; });
+        if (m_holders > 0 && m_closed.load(std::memory_order_relaxed)) {
+            m_timedOut.store(true, std::memory_order_release);
+        }
         return m_holders;
     }
+
+    // Whether a wait on the closed gate gave up with holders left. From then on the
+    // host may be inside exit().
+    bool hasTimedOut() const { return m_timedOut.load(std::memory_order_acquire); }
 
 private:
     // In one critical section with the count, so a worker either is counted before
@@ -83,6 +94,42 @@ private:
     std::condition_variable m_drained;
     size_t m_holders = 0;
     std::atomic<bool> m_closed{false};
+    std::atomic<bool> m_timedOut{false};
+};
+
+// A value owned along with a place in the gate. Make it when the worker's block is
+// queued and let the block own it, so the wait covers the block until it's gone,
+// whether it ran or was dropped unstarted. A place on the worker's stack would be
+// given up before the block's captures are released, and there would be none at all
+// for a block still queued. No hop to main may capture one, or the wait would be
+// waiting for main.
+template <typename T>
+class GateHeld {
+public:
+    template <typename... Args>
+    explicit GateHeld(ShutdownGate &gate, Args &&...args)
+        : m_gate(gate), m_entry(gate), m_value(new T(std::forward<Args>(args)...)) {}
+
+    // Releasing the value is a run of host calls, so it comes before the place is given
+    // up. Unless the wait has given up already: the host may then be inside exit(), with
+    // its static destructors running, and a release there is the crash this gate exists
+    // to prevent. So the value is leaked on purpose. The process is on its way out, and
+    // the last reference staying held also makes the stack's copies safe to drop. A
+    // release that began just before the wait gave up can't be recalled.
+    ~GateHeld() {
+        if (!m_gate.hasTimedOut()) delete m_value;
+    }
+
+    GateHeld(const GateHeld &) = delete;
+    GateHeld &operator=(const GateHeld &) = delete;
+
+    explicit operator bool() const { return bool(m_entry); }
+    T &value() { return *m_value; }
+
+private:
+    ShutdownGate &m_gate;
+    ShutdownGate::Entry m_entry;
+    T *m_value;
 };
 
 // The process's gate. Never destroyed: exit() runs this image's static destructors

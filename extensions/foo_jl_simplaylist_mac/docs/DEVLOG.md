@@ -382,9 +382,13 @@ Seen once in about 70 sandbox launches. Not a proof either way: see the numbers 
 `Core/ShutdownGate.h`: a process-wide gate. `on_quit` closes it first, stops the art queue,
 saves, then waits up to 300 ms for every holder to leave. Holders:
 
-- Art loads: a ticket owned by the operation's block, taken when queued.
-- Detection workers: the same, through the track list their block owns.
-- Async cache saves and decoration batches: an entry on the stack for the block's run.
+- Art loads, detection workers and decoration batches: a `GateHeld`, which owns the place and
+  the block's host objects, made when the block is queued and owned by the block.
+- Async cache saves: an entry on the stack for the block's run. They capture no host objects.
+- The art abort: see below.
+
+Decoration's hops to main check the flag, as the art hop does, and `prepareTrackIndices:` and
+`prepareGroup:` refuse after shutdown, so a draw during teardown can't queue another batch.
 
 ### Things that don't look like they matter, and do
 
@@ -399,7 +403,18 @@ saves, then waits up to 300 ms for every holder to leave. Holders:
   object as the handles, ordered so the handles go first. A place on the worker's stack would
   be given up before those releases.
 - **`abort_callback_impl::abort()` runs its `on_abort` notifications** synchronously on the
-  caller, under the object's mutex. For us that's main, in `on_quit`, outside the timed wait.
-  Who registers there is the host's business and can't be read from here.
+  caller, under the object's mutex. Who registers there is the host's business and can't be read
+  from here, so it runs off main: on main, one that blocked would hang quit ahead of the wait. Its
+  place in the gate is taken when the cache is made, since the gate has closed by the time it's
+  sent, and goes once it has returned. So the wait bounds it and covers it. Nothing in `on_quit`
+  needs it to have returned first. The cost: a notification that outlasts the wait now runs on
+  during `exit`, where before it would have hung quit.
 - **Static destructors run in this image too.** The gate and the abort object are leaked on
   purpose, since a worker that outlasted the wait may still touch them during `exit`.
+- **Past the timeout, a holder leaks.** The wait giving up means the host may be in `exit`, so
+  `GateHeld` gives up its place without releasing what it owns: a handle released there is this
+  crash again. A release that began just before the timeout can't be recalled. What's on a surviving
+  worker's stack still unwinds: the art manager's objects and a compiled title format script reach
+  the host that way. Its copies of a handle are safe only because the leaked reference stays.
+
+Not run in the host. The tests cover the gate and `GateHeld`, not the places that use them.

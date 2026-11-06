@@ -22,8 +22,9 @@ NS_ASSUME_NONNULL_BEGIN
 + (instancetype)sharedCache;
 
 // For on_quit, on the main thread, after the shutdown gate has closed: cancels
-// queued loads, aborts the host calls of those running, and drops every pending
-// completion. It doesn't wait. The load's ticket in the gate is what's waited for.
+// queued loads, drops every pending completion, and sends the abort for the host
+// calls of those running, off main. It doesn't wait. The places in the gate of the
+// loads and of the abort itself are what's waited for.
 + (void)stopLoadsForHostShutdown;
 
 // Load album art asynchronously

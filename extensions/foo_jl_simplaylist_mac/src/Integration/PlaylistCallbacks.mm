@@ -714,7 +714,8 @@ void SimPlaylistCallbackManager::shutdownCallbacks() {
 
     // Last. No worker waits for main: their hops are all dispatch_async, and a hop
     // holds no place in the gate. If a host call does wait for main inside, this
-    // costs the timeout and no more.
+    // costs the timeout and no more. A worker still in after that leaks what its
+    // GateHeld holds instead of releasing it into exit().
     const size_t stillRunning = gate.waitForDrain(kWorkerDrainTimeout);
     if (stillRunning > 0) {
         FB2K_console_formatter() << "[SimPlaylist] " << (unsigned)stillRunning

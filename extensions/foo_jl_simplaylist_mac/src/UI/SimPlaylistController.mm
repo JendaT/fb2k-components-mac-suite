@@ -243,24 +243,12 @@ struct ReloadOperation {
     bool completed;
 };
 
-// The track list a detection worker reads, with the worker's place in the shutdown
-// gate. Taken when the worker is queued, and held by the worker's block, so on_quit's
-// wait lasts until the block is gone. Members go in reverse order: releasing a large
-// list is a run of host calls, and it comes before the place is given up. No hop to
+// The track list a detection worker reads, held with the worker's place in the shutdown
+// gate. Make it when the worker is queued, and let the worker's block own it. No hop to
 // main may capture the list, or the wait would be waiting for itself.
-namespace {
-struct DetectionTrackList {
-    simplaylist::ShutdownGate::Entry entry;
-    metadb_handle_list handles;
-
-    explicit DetectionTrackList(metadb_handle_list &&tracks)
-        : entry(simplaylist::hostShutdownGate()), handles(std::move(tracks)) {}
-};
-}  // namespace
-
 static std::shared_ptr<metadb_handle_list> makeDetectionTrackList(metadb_handle_list &&tracks) {
-    auto list = std::make_shared<DetectionTrackList>(std::move(tracks));
-    return std::shared_ptr<metadb_handle_list>(list, &list->handles);
+    auto list = std::make_shared<simplaylist::GateHeld<metadb_handle_list>>(simplaylist::hostShutdownGate(), std::move(tracks));
+    return std::shared_ptr<metadb_handle_list>(list, &list->value());
 }
 
 // Whether a detection worker should stop: the panel has moved on, or the host is going down.

@@ -47,6 +47,7 @@ public:
         DecorationCoordinator *coordinator = owner;
         if (!coordinator) return;
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (simplaylist::hostIsShuttingDown()) return;
             [coordinator providerInvalidatedHandles:copied];
         });
     }
@@ -69,6 +70,17 @@ bool apiDecorationIsEmpty(const jl_row_decoration &d) {
     return d.bg_tint == 0 && d.icon == jl_icon_none && !d.strikethrough &&
            d.tooltip.is_empty();
 }
+
+// What a batch's block has from the host, and it goes with the batch's place in the
+// shutdown gate. The hops to main capture none of it.
+struct DecorationCaptures {
+    std::vector<jl_row_decorator_provider::ptr> providers;
+    metadb_handle_list handles;
+
+    DecorationCaptures(const std::vector<jl_row_decorator_provider::ptr> &batchProviders,
+                       metadb_handle_list &&batchHandles)
+        : providers(batchProviders), handles(std::move(batchHandles)) {}
+};
 
 }  // namespace
 
@@ -147,6 +159,8 @@ bool apiDecorationIsEmpty(const jl_row_decoration &d) {
 #pragma mark - Prepare (visible range + overscan)
 
 - (void)prepareTrackIndices:(NSIndexSet *)indices inPlaylist:(t_size)playlist {
+    // A draw during teardown doesn't get to call the playlist manager or queue a batch.
+    if (simplaylist::hostIsShuttingDown()) return;
     if (_providers.empty() || indices.count == 0) return;
 
     // Safety valve before growing the cache further
@@ -189,17 +203,18 @@ bool apiDecorationIsEmpty(const jl_row_decoration &d) {
 
     if (batchKeys.empty()) return;
 
-    auto providers = _providers;
+    auto captures = std::make_shared<simplaylist::GateHeld<DecorationCaptures>>(
+        simplaylist::hostShutdownGate(), _providers, std::move(batch));
     std::vector<uintptr_t> keys = std::move(batchKeys);
-    metadb_handle_list items = std::move(batch);
     const uint64_t generation = _generation;
     __weak DecorationCoordinator *weakSelf = self;
 
     dispatch_async(_queryQueue, ^{
-        // Batches still queued at quit stop here, and on_quit's wait covers the one running.
-        simplaylist::ShutdownGate::Entry gateEntry(simplaylist::hostShutdownGate());
-        if (!gateEntry) return;
+        // Batches still queued at quit stop here, and on_quit's wait covers all of them.
+        if (simplaylist::hostIsShuttingDown()) return;
 
+        auto &providers = captures->value().providers;
+        auto &items = captures->value().handles;
         const t_size count = items.get_count();
         NSMutableArray<RowDecoration *> *resolved = [NSMutableArray arrayWithCapacity:count];
         std::vector<bool> taken(count, false);
@@ -238,6 +253,8 @@ bool apiDecorationIsEmpty(const jl_row_decoration &d) {
         }
 
         dispatch_async(dispatch_get_main_queue(), ^{
+            // A hop queued before on_quit runs after it. The panels are on their way out.
+            if (simplaylist::hostIsShuttingDown()) return;
             DecorationCoordinator *strongSelf = weakSelf;
             if (!strongSelf) return;
             if (strongSelf->_generation != generation) {
@@ -262,6 +279,7 @@ bool apiDecorationIsEmpty(const jl_row_decoration &d) {
               header:(NSString *)header
           indexRange:(NSRange)indexRange
           inPlaylist:(t_size)playlist {
+    if (simplaylist::hostIsShuttingDown()) return;
     if (_providers.empty()) return;
     if ([_store isGroupResolved:groupIndex] || _inflightGroups.count(groupIndex)) return;
 
@@ -281,15 +299,17 @@ bool apiDecorationIsEmpty(const jl_row_decoration &d) {
 
     _inflightGroups.insert(groupIndex);
 
-    auto providers = _providers;
+    auto captures = std::make_shared<simplaylist::GateHeld<DecorationCaptures>>(
+        simplaylist::hostShutdownGate(), _providers, std::move(members));
     pfc::string8 headerText([header UTF8String] ?: "");
     const uint64_t generation = _generation;
     __weak DecorationCoordinator *weakSelf = self;
 
     dispatch_async(_queryQueue, ^{
-        simplaylist::ShutdownGate::Entry gateEntry(simplaylist::hostShutdownGate());
-        if (!gateEntry) return;
+        if (simplaylist::hostIsShuttingDown()) return;
 
+        auto &providers = captures->value().providers;
+        auto &members = captures->value().handles;
         jl_group_key key;
         key.header_text = headerText;
         key.first_member = members[0];
@@ -321,6 +341,7 @@ bool apiDecorationIsEmpty(const jl_row_decoration &d) {
         }
 
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (simplaylist::hostIsShuttingDown()) return;
             DecorationCoordinator *strongSelf = weakSelf;
             if (!strongSelf) return;
             strongSelf->_inflightGroups.erase(groupIndex);

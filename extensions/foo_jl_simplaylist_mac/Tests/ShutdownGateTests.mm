@@ -105,9 +105,23 @@ void testWaitIsBounded() {
     const long long took = elapsedMs(start);
     CHECK(took >= 29, "waited for the timeout");
     CHECK(took < kLongWait.count(), "came back");
+    CHECK(gate.hasTimedOut(), "the gate knows the wait gave up");
     // A worker that outlasts the wait still leaves later.
     stuck.reset();
     CHECK_EQ(gate.waitForDrain(milliseconds(0)), 0, "late leave counted");
+}
+
+void testTimeoutNeedsAClosedGate() {
+    g_context = "timeout needs a closed gate";
+    ShutdownGate gate;
+    {
+        Entry held(gate);
+        CHECK_EQ(gate.waitForDrain(milliseconds(0)), 1, "a holder is left");
+        CHECK(!gate.hasTimedOut(), "looking at an open gate isn't giving up on it");
+    }
+    gate.beginShutdown();
+    CHECK_EQ(gate.waitForDrain(kLongWait), 0, "drained");
+    CHECK(!gate.hasTimedOut(), "nobody was left");
 }
 
 // The property on_quit relies on: when the wait returns 0, no worker is inside and
@@ -157,6 +171,126 @@ struct QueueState {
     std::atomic<int> started{0};
     std::atomic<bool> unstick{false};
 };
+
+// Counts its release, and with a gate says how many holders it had then. Only on an open
+// gate: a wait on a closed one with a holder left is a timeout.
+struct GateProbe {
+    ShutdownGate *openGate;
+    std::atomic<int> *released;
+    std::atomic<long> *countAtRelease;
+    GateProbe(ShutdownGate *g, std::atomic<int> *r, std::atomic<long> *c) : openGate(g), released(r), countAtRelease(c) {}
+    ~GateProbe() {
+        if (openGate) countAtRelease->store((long)openGate->waitForDrain(milliseconds(0)));
+        released->fetch_add(1);
+    }
+};
+
+void testHeldValueGoesBeforeThePlace() {
+    g_context = "held value goes before the place";
+    ShutdownGate gate;
+    std::atomic<int> released{0};
+    std::atomic<long> countAtRelease{-1};
+    {
+        simplaylist::GateHeld<GateProbe> held(gate, &gate, &released, &countAtRelease);
+        CHECK(bool(held), "place granted");
+        CHECK_EQ(gate.waitForDrain(milliseconds(0)), 1, "counted while held");
+    }
+    CHECK_EQ(released.load(), 1, "released");
+    CHECK_EQ(countAtRelease.load(), 1, "still counted during the release");
+    CHECK_EQ(gate.waitForDrain(milliseconds(0)), 0, "place given up after");
+}
+
+void testHeldValueReleasedBeforeTheWaitGivesUp() {
+    g_context = "held value before the wait gives up";
+    ShutdownGate gate;
+    std::atomic<int> released{0};
+    auto held = std::make_unique<simplaylist::GateHeld<GateProbe>>(gate, nullptr, &released, nullptr);
+    gate.beginShutdown();
+    held.reset();
+    CHECK_EQ(released.load(), 1, "released as usual");
+    CHECK_EQ(gate.waitForDrain(milliseconds(0)), 0, "drained");
+    CHECK(!gate.hasTimedOut(), "no timeout");
+}
+
+// A worker that outlasts the wait may be finishing during exit(), so it mustn't release
+// into the host. Its place still goes, or a later wait would count it for ever.
+void testHeldValueLeakedAfterTheWaitGivesUp() {
+    g_context = "held value after the wait gives up";
+    ShutdownGate gate;
+    std::atomic<int> released{0};
+    auto held = std::make_unique<simplaylist::GateHeld<GateProbe>>(gate, nullptr, &released, nullptr);
+    gate.beginShutdown();
+    CHECK_EQ(gate.waitForDrain(milliseconds(5)), 1, "the wait gives up");
+    CHECK(gate.hasTimedOut(), "and says so");
+    held.reset();
+    CHECK_EQ(released.load(), 0, "not released");
+    CHECK_EQ(gate.waitForDrain(milliseconds(0)), 0, "the place is given up anyway");
+}
+
+void testHeldValueRefused() {
+    g_context = "held value refused";
+    ShutdownGate gate;
+    gate.beginShutdown();
+    std::atomic<int> released{0};
+    {
+        simplaylist::GateHeld<GateProbe> held(gate, nullptr, &released, nullptr);
+        CHECK(!held, "refused");
+        CHECK_EQ(gate.waitForDrain(milliseconds(0)), 0, "not counted");
+    }
+    CHECK_EQ(released.load(), 1, "the value still goes");
+    CHECK_EQ(gate.waitForDrain(milliseconds(0)), 0, "with no place to give up");
+}
+
+// Decoration batches on their serial queue, each holding its place from when it's queued:
+// those still queued at the close count too, and stop at the flag without a call.
+void testQueuedBlocksHoldTheirPlace() {
+    g_context = "queued blocks hold their place";
+    const int kQueued = 50;
+    QueueState stateStorage;
+    QueueState *state = &stateStorage;
+    dispatch_queue_t queue = dispatch_queue_create("shutdown-gate-tests", DISPATCH_QUEUE_SERIAL);
+    for (int i = 0; i < kQueued; i++) {
+        auto captures = std::make_shared<simplaylist::GateHeld<GateProbe>>(state->gate, nullptr, &state->released, nullptr);
+        dispatch_async(queue, ^{
+            (void)captures;
+            while (!state->unstick.load()) std::this_thread::yield();
+            if (state->gate.isShuttingDown()) return;
+            state->started.fetch_add(1);
+        });
+    }
+    CHECK_EQ(state->gate.waitForDrain(milliseconds(0)), kQueued, "every queued block is counted");
+    state->gate.beginShutdown();
+    state->unstick.store(true);
+    CHECK_EQ(state->gate.waitForDrain(kLongWait), 0, "drained");
+    CHECK_EQ(state->released.load(), kQueued, "every block gave up its captures before the wait ended");
+    CHECK(!state->gate.hasTimedOut(), "no timeout");
+    CHECK_EQ(state->started.load(), 0, "none went on past the flag");
+}
+
+// The art abort: a place from before the close, in a block queued off main, whose call can
+// block. Main's wait comes back on time, and the place lasts until the call has returned.
+void testPlaceFromBeforeTheCloseCoversABlockedTask() {
+    g_context = "place from before the close";
+    QueueState stateStorage;
+    QueueState *state = &stateStorage;
+    {
+        auto place = std::make_shared<Entry>(state->gate);
+        state->gate.beginShutdown();
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            (void)place;
+            state->started.fetch_add(1);
+            while (!state->unstick.load()) std::this_thread::yield();
+        });
+    }
+
+    const auto start = Clock::now();
+    CHECK_EQ(state->gate.waitForDrain(milliseconds(30)), 1, "the blocked call is reported");
+    CHECK(elapsedMs(start) < kLongWait.count(), "came back");
+
+    state->unstick.store(true);
+    CHECK_EQ(state->gate.waitForDrain(kLongWait), 0, "drained once it returned");
+    CHECK_EQ(state->started.load(), 1, "it ran");
+}
 
 // As AlbumArtCache does at quit: the operations running stop on the flag, those
 // still queued are cancelled, and every block's capture goes.
@@ -252,7 +386,14 @@ int main() {
     testHolderFromBeforeShutdownStaysCounted();
     testWaitWakesOnLastLeave();
     testWaitIsBounded();
+    testTimeoutNeedsAClosedGate();
     testNoWorkerInsideAfterDrain();
+    testHeldValueGoesBeforeThePlace();
+    testHeldValueReleasedBeforeTheWaitGivesUp();
+    testHeldValueLeakedAfterTheWaitGivesUp();
+    testHeldValueRefused();
+    testQueuedBlocksHoldTheirPlace();
+    testPlaceFromBeforeTheCloseCoversABlockedTask();
     testOperationQueueDrains();
     testStuckOperationDoesNotHoldTheWait();
     TEST_MAIN_END();

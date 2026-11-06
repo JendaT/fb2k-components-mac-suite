@@ -12,18 +12,6 @@ static const NSUInteger kMaxNoImageKeySetSize = 50000;
 
 namespace {
 
-// One art load's place in the shutdown gate, taken when the load is queued. The
-// operation's block owns it, so on_quit's wait covers the load until the block is
-// gone, whether it ran or was cancelled unstarted. Members go in reverse order: the
-// handle's release is a host call, and it comes before the place is given up.
-struct ArtLoadTicket {
-    simplaylist::ShutdownGate::Entry entry;
-    metadb_handle_ptr handle;
-
-    explicit ArtLoadTicket(const metadb_handle_ptr &track)
-        : entry(simplaylist::hostShutdownGate()), handle(track) {}
-};
-
 // For the manager calls, whose catches already take the same way out as an abort.
 inline void throwIfHostShuttingDown() {
     if (simplaylist::hostIsShuttingDown()) throw foobar2000_io::exception_aborted();
@@ -52,7 +40,11 @@ inline void throwIfHostShuttingDown() {
 @property (nonatomic, assign) abort_callback_impl *artAbort;
 @end
 
-@implementation AlbumArtCache
+@implementation AlbumArtCache {
+    // The abort's place in the shutdown gate. Taken with the cache, as the gate has
+    // closed by the time the abort is sent, and given up once the abort has returned.
+    std::shared_ptr<simplaylist::ShutdownGate::Entry> _abortPlace;
+}
 
 static NSImage *_placeholderImage = nil;
 static AlbumArtCache *g_sharedCache = nil;
@@ -82,7 +74,22 @@ static AlbumArtCache *g_sharedCache = nil;
     [cache->_pendingCompletions removeAllObjects];
     [cache->_pendingLock unlock];
 
-    cache->_artAbort->abort();
+    // abort() runs the on_abort notifications of whoever registered, synchronously and
+    // under the object's mutex, and who that is can't be read from here. On main, one
+    // that blocked would hang quit ahead of the timed wait. Off main, the wait bounds it
+    // and covers it, through the place this block owns. on_quit needs nothing from the
+    // call before the wait starts: its saves and callback removals don't use art, and
+    // a load that comes back early is exactly what the wait is there to see.
+    abort_callback_impl *artAbort = cache->_artAbort;
+    auto place = std::move(cache->_abortPlace);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        (void)place;
+        // A libdispatch block is not exception-transparent.
+        try {
+            artAbort->abort();
+        } catch (...) {
+        }
+    });
 }
 
 - (instancetype)init {
@@ -107,6 +114,7 @@ static AlbumArtCache *g_sharedCache = nil;
         _pendingLock = [[NSLock alloc] init];
 
         _artAbort = new abort_callback_impl();
+        _abortPlace = std::make_shared<simplaylist::ShutdownGate::Entry>(simplaylist::hostShutdownGate());
 
         // When a volume mounts, purge any noImageKeys that live under it so that
         // cover art that was missed because the drive wasn't ready (e.g. at startup)
@@ -294,7 +302,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     [_pendingLock unlock];
 
     // Holds the handle for the block, and the load's place in the shutdown gate
-    auto ticket = std::make_shared<ArtLoadTicket>(handle);
+    auto ticket = std::make_shared<simplaylist::GateHeld<metadb_handle_ptr>>(simplaylist::hostShutdownGate(), handle);
     NSString *keyCopy = [key copy];
 
     // Add to load queue - process entirely on background thread
@@ -306,7 +314,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         @autoreleasepool {
         SPL_MARK(art_op);
         if (simplaylist::hostIsShuttingDown()) return;
-        const metadb_handle_ptr &handleCopy = ticket->handle;
+        const metadb_handle_ptr &handleCopy = ticket->value();
         abort_callback &artAbort = *self->_artAbort;
         NSImage *image = nil;
 
