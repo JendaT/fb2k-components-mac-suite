@@ -57,7 +57,7 @@ typedef NS_ENUM(NSInteger, ColumnDocumentState) {
 typedef NS_ENUM(NSInteger, ColumnMigrationOutcome) {
     ColumnMigrationNothingToDo,
     ColumnMigrationMigrated,
-    // +saveLayout: and +saveCatalogue: only.
+    // +saveLayout: and +saveCatalogueEdit: only.
     ColumnMigrationSaved,
     // Stopped before any write.
     ColumnMigrationStoppedUnreadable,
@@ -95,6 +95,18 @@ struct ColumnMigrationIO {
 // For the console.
 @property (nonatomic, readonly) ColumnDocumentState visibleState;
 @property (nonatomic, readonly) ColumnDocumentState catalogueState;
+@end
+
+// What an editor of the catalogue holds from its load through its saves.
+@interface ColumnCatalogueEdit : NSObject
+// What to show and change. A save puts the ids it gave into these, so a later edit of an
+// entry is an edit of the same column.
+@property (nonatomic, readonly) NSMutableArray<ColumnDefinition *> *columns;
+// NO if a read failed on the way here. The data may be fine and just not answering, so this
+// list may lack entries, and saving it would delete them for good. Only a new load, one whose
+// reads work, can be saved. A malformed document is another thing: what can be read of it is
+// all there is, it's copied aside first, and a save may replace it.
+@property (nonatomic, readonly) BOOL saveable;
 @end
 
 @interface ColumnMigration : NSObject
@@ -185,14 +197,26 @@ struct ColumnMigrationIO {
 // Whole, it's as stored. Otherwise it's what can be read of it, plus any custom column the
 // layout holds that isn't among that. The first save makes the catalogue whole again, and a
 // custom id it lacks then reads as a deleted column, so what's on screen goes in with it.
-+ (NSArray<ColumnDefinition *> *)catalogueForEditingWithIO:(const ColumnMigrationIO &)io;
+//
+// An entry with no id takes the id the layout holds for its name here rather than at the
+// save, because a rename may come first, and then nothing would link the two. None is made
+// up here: this is also the column menu's list, and that one isn't saved.
+//
+//   Catalogue                   Layout       Saveable
+//   Whole, an id on every entry not read     yes
+//   Anything else readable      read         yes
+//   Anything else readable      unreadable   no: its custom columns belong in the list
+//   Unreadable                  either       no
++ (ColumnCatalogueEdit *)catalogueForEditingWithIO:(const ColumnMigrationIO &)io;
 
-// The catalogue's one writer, given the whole list. Refuses if it can't be read. A malformed
-// one is copied aside first, and refused if that fails. An entry with no id gets one, from
-// the layout if it holds one for that name. *outPrior says what was replaced, or wasn't.
-+ (ColumnMigrationOutcome)saveCatalogue:(NSArray<ColumnDefinition *> *)columns
-                                 withIO:(const ColumnMigrationIO &)io
-                             priorState:(nullable ColumnDocumentState *)outPrior;
+// The catalogue's one writer. An edit that isn't saveable is refused with no read and no
+// write, whatever the store says by now. Otherwise it's refused if the catalogue can't be read
+// now. A malformed one is copied aside first, and refused if that fails. An entry with no id
+// gets one, from the layout if it holds one for that name, and only a confirmed save puts it
+// in the edit. *outPrior says what was replaced, or wasn't.
++ (ColumnMigrationOutcome)saveCatalogueEdit:(ColumnCatalogueEdit *)edit
+                                     withIO:(const ColumnMigrationIO &)io
+                                 priorState:(nullable ColumnDocumentState *)outPrior;
 
 + (const char *)describeOutcome:(ColumnMigrationOutcome)outcome;
 

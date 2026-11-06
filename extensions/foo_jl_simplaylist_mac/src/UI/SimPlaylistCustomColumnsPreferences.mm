@@ -10,6 +10,7 @@
 #import "../Core/SimPlaylistNotifications.h"
 #import "../Core/ColumnDefinition.h"
 #import "../Core/ColumnDefinitionStore.h"
+#import "../Core/ColumnMigration.h"
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
 
@@ -22,6 +23,9 @@
 
 @interface SimPlaylistCustomColumnsController ()
 @property (nonatomic, strong) NSTableView *tableView;
+// What was loaded and what its saves may do. columns is its list, so an id a save gives is
+// on the entry the next edit changes.
+@property (nonatomic, strong) ColumnCatalogueEdit *edit;
 @property (nonatomic, strong) NSMutableArray<ColumnDefinition *> *columns;
 @property (nonatomic, strong) NSSegmentedControl *addRemoveControl;
 @end
@@ -114,19 +118,22 @@
 }
 
 - (void)loadColumns {
-    _columns = [[ColumnDefinition customColumns] mutableCopy];
-    if (!_columns) {
-        _columns = [NSMutableArray array];
-    }
+    _edit = [ColumnDefinition customColumnEdit];
+    _columns = _edit.columns;
     [_tableView reloadData];
     [self updateButtonStates];
 }
 
 - (void)saveColumns {
-    [ColumnDefinition saveCustomColumns:_columns];
-
-    // Post notification so SimPlaylist can update
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistColumnsChangedNotification object:nil];
+    if ([ColumnDefinition saveCustomColumnEdit:_edit]) {
+        // Post notification so SimPlaylist can update
+        [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistColumnsChangedNotification object:nil];
+    } else if (!_edit.saveable) {
+        // This list was put together without all of what's stored, so it can't replace it, and
+        // the edit on it goes. Reads that work now bring the whole list back to edit.
+        FB2K_console_formatter() << "[SimPlaylist] Custom column edit dropped: the list couldn't be read when it was opened";
+        [self loadColumns];
+    }
 }
 
 - (void)updateButtonStates {

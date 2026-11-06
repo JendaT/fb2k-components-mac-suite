@@ -30,6 +30,10 @@ using simplaylist_config::ConfigRead;
                  catalogueState:(ColumnDocumentState)catalogueState;
 @end
 
+@interface ColumnCatalogueEdit ()
+- (instancetype)initWithColumns:(NSArray<ColumnDefinition *> *)columns saveable:(BOOL)saveable;
+@end
+
 namespace {
 
 bool isCustomId(NSString *identifier) {
@@ -249,7 +253,8 @@ private:
 };
 
 // A catalogue with an id on every entry, or nil if it has them already. See the header on
-// why an id-less entry looks in the layout first.
+// why an id-less entry looks in the layout first. With no newUUID, an entry the layout has
+// nothing for stays as it is.
 NSArray<ColumnDefinition *> *_Nullable catalogueWithIds(NSArray<ColumnDefinition *> *catalogue,
                                                         NSArray<ColumnDefinition *> *_Nullable visible,
                                                         const std::function<NSString *()> &newUUID) {
@@ -296,7 +301,7 @@ NSArray<ColumnDefinition *> *_Nullable catalogueWithIds(NSArray<ColumnDefinition
                 [lost filterUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(ColumnDefinition *c, NSDictionary *) {
                     return ![c.identifier isEqualToString:match.identifier];
                 }]];
-            } else {
+            } else if (newUUID) {
                 entry.identifier = [ColumnIdPrefixCustom stringByAppendingString:newUUID()];
             }
         }
@@ -401,6 +406,17 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
         _persistable = mayReplace(visibleState);
         _visibleState = visibleState;
         _catalogueState = catalogueState;
+    }
+    return self;
+}
+@end
+
+@implementation ColumnCatalogueEdit
+- (instancetype)initWithColumns:(NSArray<ColumnDefinition *> *)columns saveable:(BOOL)saveable {
+    self = [super init];
+    if (self) {
+        _columns = [columns mutableCopy];
+        _saveable = saveable;
     }
     return self;
 }
@@ -542,31 +558,45 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
     return confirmedWrite(io, ColumnMigrationSlotVisible, json) ? ColumnMigrationSaved : ColumnMigrationStoppedVisibleWrite;
 }
 
-+ (NSArray<ColumnDefinition *> *)catalogueForEditingWithIO:(const ColumnMigrationIO &)io {
++ (ColumnCatalogueEdit *)catalogueForEditingWithIO:(const ColumnMigrationIO &)io {
     const StoredDocument stored = readDocument(io, ColumnMigrationSlotCatalogue);
-    if (stored.whole) return stored.parsed;
-
-    NSMutableArray<ColumnDefinition *> *result = [(stored.parsed ?: @[]) mutableCopy];
-    for (ColumnDefinition *column in readDocument(io, ColumnMigrationSlotVisible).parsed) {
-        if (!isCustomId(column.identifier)) continue;
-
-        bool listed = false;
-        for (ColumnDefinition *entry in result) {
-            // An entry with no id takes the layout's when it's saved: see catalogueWithIds.
-            if ([entry.identifier isEqualToString:column.identifier] ||
-                (!isCustomId(entry.identifier) && [entry.name isEqualToString:column.name])) {
-                listed = true;
-                break;
-            }
-        }
-        if (!listed) [result addObject:[column copy]];
+    if (stored.whole && catalogueHasIds(stored.parsed)) {
+        return [[ColumnCatalogueEdit alloc] initWithColumns:stored.parsed saveable:YES];
     }
-    return result;
+
+    const StoredDocument visible = readDocument(io, ColumnMigrationSlotVisible);
+    NSMutableArray<ColumnDefinition *> *result = [(stored.parsed ?: @[]) mutableCopy];
+    if (!stored.whole) {
+        for (ColumnDefinition *column in visible.parsed) {
+            if (!isCustomId(column.identifier)) continue;
+
+            bool listed = false;
+            for (ColumnDefinition *entry in result) {
+                // An entry with no id takes the layout's: see catalogueWithIds.
+                if ([entry.identifier isEqualToString:column.identifier] ||
+                    (!isCustomId(entry.identifier) && [entry.name isEqualToString:column.name])) {
+                    listed = true;
+                    break;
+                }
+            }
+            if (!listed) [result addObject:[column copy]];
+        }
+    }
+
+    NSArray<ColumnDefinition *> *withIds = catalogueWithIds(result, visible.parsed, nullptr);
+    return [[ColumnCatalogueEdit alloc]
+        initWithColumns:withIds ?: result
+               saveable:(stored.read != ConfigRead::Unreadable && visible.read != ConfigRead::Unreadable)];
 }
 
-+ (ColumnMigrationOutcome)saveCatalogue:(NSArray<ColumnDefinition *> *)columns
-                                 withIO:(const ColumnMigrationIO &)io
-                             priorState:(nullable ColumnDocumentState *)outPrior {
++ (ColumnMigrationOutcome)saveCatalogueEdit:(ColumnCatalogueEdit *)edit
+                                     withIO:(const ColumnMigrationIO &)io
+                                 priorState:(nullable ColumnDocumentState *)outPrior {
+    if (!edit.saveable) {
+        if (outPrior) *outPrior = ColumnDocumentUnreadable;
+        return ColumnMigrationStoppedUnreadable;
+    }
+
     const StoredDocument stored = readDocument(io, ColumnMigrationSlotCatalogue);
     const ColumnDocumentState state = settleDocument(io, stored, ColumnMigrationSlotCatalogueCorrupt);
     if (outPrior) *outPrior = state;
@@ -575,10 +605,15 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
     }
 
     NSArray<ColumnDefinition *> *visible = readDocument(io, ColumnMigrationSlotVisible).parsed;
-    NSArray<ColumnDefinition *> *withIds = catalogueWithIds(columns, visible, io.newUUID) ?: columns;
-    return confirmedWrite(io, ColumnMigrationSlotCatalogue, [ColumnDefinition columnsToJSON:withIds])
-        ? ColumnMigrationSaved
-        : ColumnMigrationStoppedCatalogueWrite;
+    NSArray<ColumnDefinition *> *withIds = catalogueWithIds(edit.columns, visible, io.newUUID) ?: edit.columns;
+    if (!confirmedWrite(io, ColumnMigrationSlotCatalogue, [ColumnDefinition columnsToJSON:withIds])) {
+        return ColumnMigrationStoppedCatalogueWrite;
+    }
+    // Same entries in the same order, and these are what the next edit changes.
+    for (NSUInteger i = 0; i < withIds.count; i++) {
+        edit.columns[i].identifier = withIds[i].identifier;
+    }
+    return ColumnMigrationSaved;
 }
 
 + (const char *)describeOutcome:(ColumnMigrationOutcome)outcome {

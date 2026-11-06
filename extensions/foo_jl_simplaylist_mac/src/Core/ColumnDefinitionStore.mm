@@ -209,20 +209,26 @@ static NSArray<ColumnDefinition *> *defaultVisibleColumns() {
 
 #pragma mark - Custom Columns
 
-+ (NSArray<ColumnDefinition *> *)customColumns {
++ (ColumnCatalogueEdit *)customColumnEdit {
     ensureColumnIdsMigrated();
     return [ColumnMigration catalogueForEditingWithIO:columnStoreIO()];
 }
 
-+ (void)saveCustomColumns:(NSArray<ColumnDefinition *> *)columns {
++ (NSArray<ColumnDefinition *> *)customColumns {
+    return [self customColumnEdit].columns;
+}
+
++ (BOOL)saveCustomColumnEdit:(ColumnCatalogueEdit *)edit {
     ensureColumnIdsMigrated();
 
     ColumnDocumentState prior = ColumnDocumentWhole;
-    const ColumnMigrationOutcome outcome = [ColumnMigration saveCatalogue:columns withIO:columnStoreIO() priorState:&prior];
+    const ColumnMigrationOutcome outcome = [ColumnMigration saveCatalogueEdit:edit withIO:columnStoreIO() priorState:&prior];
     logDocumentState(prior, "custom column list", simplaylist_config::kCustomColumnsCorrupt);
     if (outcome != ColumnMigrationSaved) {
         FB2K_console_formatter() << "[SimPlaylist] Custom columns not saved: " << [ColumnMigration describeOutcome:outcome];
+        return NO;
     }
+    return YES;
 }
 
 @end

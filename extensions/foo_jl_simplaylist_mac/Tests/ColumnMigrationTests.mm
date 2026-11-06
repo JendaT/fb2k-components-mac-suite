@@ -359,14 +359,25 @@ struct FakeStore {
         return [ColumnMigration saveLayout:columns withIO:io()];
     }
 
-    ColumnMigrationOutcome saveCatalogue(NSArray<ColumnDefinition *> *columns, ColumnDocumentState *prior = nullptr) {
+    ColumnCatalogueEdit *editing() {
         writes.clear();
-        return [ColumnMigration saveCatalogue:columns withIO:io() priorState:prior];
+        return [ColumnMigration catalogueForEditingWithIO:io()];
     }
 
     NSArray<ColumnDefinition *> *forEditing() {
+        return editing().columns;
+    }
+
+    ColumnMigrationOutcome saveEdit(ColumnCatalogueEdit *edit, ColumnDocumentState *prior = nullptr) {
         writes.clear();
-        return [ColumnMigration catalogueForEditingWithIO:io()];
+        return [ColumnMigration saveCatalogueEdit:edit withIO:io() priorState:prior];
+    }
+
+    // An editor that loads, ends up with this list and saves, with nothing in between.
+    ColumnMigrationOutcome saveCatalogue(NSArray<ColumnDefinition *> *columns, ColumnDocumentState *prior = nullptr) {
+        ColumnCatalogueEdit *edit = editing();
+        [edit.columns setArray:columns];
+        return saveEdit(edit, prior);
     }
 
     void fix() {
@@ -1732,6 +1743,230 @@ int main(void) {
         store.unreadable.insert(Vis);
         checkArray(idsOf(store.forEditing()), @[], "nothing can be read");
         CHECK(store.writes.empty(), "a getter doesn't write");
+    }
+
+    // ------------------------------------------- an editor's load, edits and saves
+    {
+        g_context = "edit-rename-after-a-save-keeps-the-id";
+        // The skipped entry stops the migration, so the editor loads an entry with no id.
+        FakeStore store;
+        store.values[Cat] = "{\"columns\":[{\"name\":\"Mine\",\"pattern\":\"%mine%\"},{\"name\":3}]}";
+        store.values[Vis] = toJSON(@[entry(@"Title", @"%title%"), entry(@"Mine", @"%mine%", 180)]);
+        CHECK_EQ(store.launch(), ColumnMigrationStoppedMalformed, "the migration stops");
+
+        ColumnCatalogueEdit *edit = store.editing();
+        checkArray(idsOf(edit.columns), @[@"(none)"], "no id yet");
+        CHECK_EQ(store.saveEdit(edit), ColumnMigrationSaved, "first save");
+        NSString *assigned = fromJSON(store.values[Cat])[0].identifier;
+        checkArray(idsOf(edit.columns), @[assigned], "the editor has the id that was stored");
+
+        // The panels hear of it, and repair the layout to that id.
+        ColumnLayoutLoad *load = store.load();
+        checkArray(idsOf(load.columns), (@[@"builtin.title", assigned]), "linked");
+        CHECK_EQ(store.saveLayout(load.columns), ColumnMigrationSaved, "repaired");
+
+        edit.columns[0].name = @"Renamed";
+        CHECK_EQ(store.saveEdit(edit), ColumnMigrationSaved, "the rename");
+        checkArray(idsOf(fromJSON(store.values[Cat])), @[assigned], "the same id");
+        CHECK_EQ(store.generated, 1, "no second id");
+
+        ColumnLayoutLoad *after = store.load();
+        checkArray(idsOf(after.columns), (@[@"builtin.title", assigned]), "the column is still there");
+        CHECK([after.columns.lastObject.name isEqualToString:@"Renamed"], "renamed");
+        CHECK_FLOAT_EQ(after.columns.lastObject.width, 180, "at its width");
+    }
+    {
+        g_context = "edit-rename-before-the-first-save";
+        // A 1.6.x edit dropped the catalogue's id, and the layout still holds it. With the name
+        // changed before any save, the name can't link them at the save.
+        FakeStore store;
+        store.values[Cat] = "{\"columns\":[{\"name\":\"Mine\",\"pattern\":\"%mine%\"},{\"name\":3}]}";
+        store.values[Vis] = toJSON(@[withId(@"custom.a", entry(@"Mine", @"%mine%", 180))]);
+
+        ColumnCatalogueEdit *edit = store.editing();
+        checkArray(idsOf(edit.columns), @[@"custom.a"], "it has the layout's id from the load");
+        CHECK(store.writes.empty(), "a load doesn't write");
+        CHECK_EQ(store.generated, 0, "and makes nothing up");
+
+        edit.columns[0].name = @"Renamed";
+        CHECK_EQ(store.saveEdit(edit), ColumnMigrationSaved, "saved");
+        checkArray(idsOf(fromJSON(store.values[Cat])), @[@"custom.a"], "the layout's id");
+        CHECK_EQ(store.generated, 0, "no new one");
+
+        ColumnLayoutLoad *load = store.load();
+        checkArray(idsOf(load.columns), @[@"custom.a"], "the column is still there");
+        CHECK([load.columns.lastObject.name isEqualToString:@"Renamed"], "renamed");
+        CHECK_FLOAT_EQ(load.columns.lastObject.width, 180, "at its width");
+    }
+    {
+        g_context = "edit-whole-catalogue-with-no-ids";
+        // Whole, but the migration stopped on the layout's account. The same applies.
+        FakeStore store;
+        store.values[Cat] = toJSON(@[entry(@"Mine", @"%mine%"), entry(@"Other", @"%other%")]);
+        store.values[Vis] = toJSON(@[withId(@"custom.a", entry(@"Mine", @"%mine%", 180))]);
+        ColumnCatalogueEdit *edit = store.editing();
+        checkArray(idsOf(edit.columns), (@[@"custom.a", @"(none)"]), "the layout's, and none made up for the other");
+        CHECK_EQ(store.generated, 0, "nothing made up");
+        CHECK_EQ(store.saveEdit(edit), ColumnMigrationSaved, "saved");
+        checkArray(idsOf(edit.columns), (@[@"custom.a", @"custom.uuid-1"]), "the other gets its id at the save");
+        checkArray(idsOf(fromJSON(store.values[Cat])), idsOf(edit.columns), "the same as stored");
+    }
+    {
+        g_context = "edit-refused-save-hands-back-nothing";
+        FakeStore store;
+        store.values[Cat] = toJSON(@[entry(@"Mine", @"%mine%")]);
+        ColumnCatalogueEdit *edit = store.editing();
+        std::vector<std::function<void(FakeStore &)>> failures = {
+            [](FakeStore &s) { s.refused.insert(Cat); },
+            [](FakeStore &s) { s.dropped.insert(Cat); },
+            [](FakeStore &s) { s.garbled.insert(Cat); },
+        };
+        for (const auto &failure : failures) {
+            failure(store);
+            CHECK_EQ(store.saveEdit(edit), ColumnMigrationStoppedCatalogueWrite, "stopped");
+            checkArray(idsOf(edit.columns), @[@"(none)"], "an id that wasn't stored isn't handed back");
+            store.fix();
+            store.values[Cat] = toJSON(@[entry(@"Mine", @"%mine%")]);
+        }
+        CHECK_EQ(store.saveEdit(edit), ColumnMigrationSaved, "saved");
+        checkArray(idsOf(edit.columns), idsOf(fromJSON(store.values[Cat])), "the one that was");
+    }
+    {
+        g_context = "edit-what-a-load-may-save";
+        const std::string withIds = toJSON(@[withId(@"custom.a", entry(@"Mine", @"%mine%"))]);
+        const std::string noIds = toJSON(@[entry(@"Mine", @"%mine%")]);
+        const std::string layout = toJSON(@[withId(@"custom.a", entry(@"Mine", @"%mine%"))]);
+        const char *const missing = nullptr;
+        struct Row {
+            const char *what;
+            const char *catalogue;
+            bool catalogueFails;
+            const char *visible;
+            bool visibleFails;
+            bool saveable;
+        };
+        const Row rows[] = {
+            {"whole", withIds.c_str(), false, layout.c_str(), false, true},
+            {"whole, layout unreadable: it isn't needed", withIds.c_str(), false, layout.c_str(), true, true},
+            {"whole with no ids", noIds.c_str(), false, layout.c_str(), false, true},
+            {"whole with no ids, layout unreadable", noIds.c_str(), false, layout.c_str(), true, false},
+            {"empty list", "{\"columns\":[]}", false, layout.c_str(), true, true},
+            {"missing", missing, false, layout.c_str(), false, true},
+            {"missing, no layout", missing, false, missing, false, true},
+            {"missing, layout unreadable", missing, false, layout.c_str(), true, false},
+            {"malformed: copied aside, then saved", "not json at all", false, layout.c_str(), false, true},
+            {"malformed, layout malformed too", "not json at all", false, "not json at all", false, true},
+            {"malformed, layout unreadable", "not json at all", false, layout.c_str(), true, false},
+            {"part of a document", kPartDocument, false, layout.c_str(), false, true},
+            {"part of a document, layout unreadable", kPartDocument, false, layout.c_str(), true, false},
+            {"unreadable", withIds.c_str(), true, layout.c_str(), false, false},
+            {"unreadable, no layout", withIds.c_str(), true, missing, false, false},
+            {"unreadable, layout unreadable", withIds.c_str(), true, layout.c_str(), true, false},
+        };
+        for (const Row &row : rows) {
+            g_context = std::string("edit-what-a-load-may-save: ") + row.what;
+            FakeStore store;
+            if (row.catalogue) store.values[Cat] = row.catalogue;
+            if (row.visible) store.values[Vis] = row.visible;
+            if (row.catalogueFails) store.unreadable.insert(Cat);
+            if (row.visibleFails) store.unreadable.insert(Vis);
+            const auto before = store.values;
+
+            ColumnCatalogueEdit *edit = store.editing();
+            CHECK_EQ(edit.saveable, row.saveable, "saveable");
+            CHECK(store.writes.empty(), "a load doesn't write");
+
+            // By the save the store answers again, and the catalogue reads as whole or missing.
+            store.fix();
+            ColumnDocumentState prior = ColumnDocumentMissing;
+            const ColumnMigrationOutcome outcome = store.saveEdit(edit, &prior);
+            if (row.saveable) {
+                CHECK_EQ(outcome, ColumnMigrationSaved, "saved");
+            } else {
+                CHECK_EQ(outcome, ColumnMigrationStoppedUnreadable, "refused");
+                CHECK_EQ(prior, ColumnDocumentUnreadable, "says why");
+                CHECK(store.writes.empty(), "writes nothing");
+                CHECK(store.values == before, "and everything stays");
+            }
+        }
+    }
+    {
+        g_context = "edit-unreadable-load-then-the-store-recovers";
+        // The trap: the read at the save works, and the list from the layout is taken for
+        // the whole catalogue. Other was never on screen, and would be gone for good.
+        FakeStore store;
+        store.values[Cat] = toJSON(@[withId(@"custom.a", entry(@"Mine", @"%mine%")),
+                                     withId(@"custom.b", entry(@"Other", @"%other%"))]);
+        store.values[Vis] = toJSON(@[withId(@"custom.a", entry(@"Mine", @"%mine%"))]);
+        const std::string catalogue = store.values[Cat];
+        store.unreadable.insert(Cat);
+
+        ColumnCatalogueEdit *edit = store.editing();
+        CHECK(!edit.saveable, "not saveable");
+        checkArray(idsOf(edit.columns), @[@"custom.a"], "what the layout has");
+
+        store.fix();
+        [edit.columns addObject:withId(@"custom.new", entry(@"New Column", @"%field%"))];
+        CHECK_EQ(store.saveEdit(edit), ColumnMigrationStoppedUnreadable, "refused though the read works now");
+        CHECK(store.writes.empty(), "writes nothing");
+        CHECK(store.values[Cat] == catalogue, "the catalogue stays, byte for byte");
+        CHECK_EQ(store.saveEdit(edit), ColumnMigrationStoppedUnreadable, "and again: only a new load ends it");
+
+        ColumnCatalogueEdit *next = store.editing();
+        CHECK(next.saveable, "a load whose reads work");
+        checkArray(idsOf(next.columns), (@[@"custom.a", @"custom.b"]), "has all of it");
+        [next.columns addObject:withId(@"custom.new", entry(@"New Column", @"%field%"))];
+        CHECK_EQ(store.saveEdit(next), ColumnMigrationSaved, "and can be saved");
+        checkArray(idsOf(fromJSON(store.values[Cat])), (@[@"custom.a", @"custom.b", @"custom.new"]), "nothing lost");
+        CHECK(!store.values.count(CatAside), "nothing was malformed: no copy");
+    }
+    {
+        g_context = "edit-still-unreadable-on-the-next-load";
+        FakeStore store;
+        store.values[Cat] = toJSON(@[withId(@"custom.a", entry(@"Mine", @"%mine%"))]);
+        store.unreadable.insert(Cat);
+        CHECK(!store.editing().saveable, "first load");
+        CHECK(!store.editing().saveable, "and the next, while it lasts");
+    }
+    {
+        g_context = "edit-good-load-then-unreadable-at-the-save";
+        // This list came from a good read. It's only held up, not lost.
+        FakeStore store;
+        store.values[Cat] = toJSON(@[withId(@"custom.a", entry(@"Mine", @"%mine%"))]);
+        const std::string catalogue = store.values[Cat];
+        ColumnCatalogueEdit *edit = store.editing();
+        CHECK(edit.saveable, "saveable");
+        [edit.columns addObject:withId(@"custom.new", entry(@"New Column", @"%field%"))];
+
+        store.unreadable.insert(Cat);
+        ColumnDocumentState prior = ColumnDocumentMissing;
+        CHECK_EQ(store.saveEdit(edit, &prior), ColumnMigrationStoppedUnreadable, "refused for now");
+        CHECK_EQ(prior, ColumnDocumentUnreadable, "says why");
+        CHECK(store.writes.empty(), "writes nothing");
+        CHECK(store.values[Cat] == catalogue, "the catalogue stays");
+
+        store.fix();
+        CHECK_EQ(store.saveEdit(edit), ColumnMigrationSaved, "the next save does it");
+        checkArray(idsOf(fromJSON(store.values[Cat])), (@[@"custom.a", @"custom.new"]), "with the edit");
+    }
+    {
+        g_context = "edit-malformed-load-then-unreadable-at-the-save";
+        // A10's rule stands: malformed is copied aside and may be replaced, once it can be read.
+        FakeStore store;
+        store.values[Cat] = "not json at all";
+        store.values[Vis] = toJSON(@[withId(@"custom.a", entry(@"Mine", @"%mine%", 180))]);
+        ColumnCatalogueEdit *edit = store.editing();
+        CHECK(edit.saveable, "saveable");
+        checkArray(idsOf(edit.columns), @[@"custom.a"], "what the layout has");
+
+        store.unreadable.insert(Cat);
+        CHECK_EQ(store.saveEdit(edit), ColumnMigrationStoppedUnreadable, "not while it can't be read");
+        CHECK(!store.values.count(CatAside), "no copy of what wasn't read");
+
+        store.fix();
+        CHECK_EQ(store.saveEdit(edit), ColumnMigrationSaved, "then it's saved");
+        CHECK(store.writes == slots({CatAside, Cat}), "the copy first");
+        CHECK(store.values[CatAside] == "not json at all", "byte for byte");
     }
 
     // ---------------------------------------------------- rollback to 1.6.x

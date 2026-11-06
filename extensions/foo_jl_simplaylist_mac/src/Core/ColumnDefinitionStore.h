@@ -36,6 +36,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class ColumnCatalogueEdit;
 @class ColumnLayoutLoad;
 
 @interface ColumnDefinition (Store)
@@ -59,14 +60,17 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSArray<ColumnDefinition *> *)columnsFromSDKProvidersComplete:(nullable BOOL *)outComplete;
 + (NSArray<ColumnDefinition *> *)columnsFromSDKProviders;
 
-// User-defined custom columns (the catalogue, stored under kCustomColumns), to show and
-// edit: see +[ColumnMigration catalogueForEditingWithIO:]. Empty if there are none, or none
-// can be read.
+// User-defined custom columns (the catalogue, stored under kCustomColumns), for an editor:
+// see +[ColumnMigration catalogueForEditingWithIO:]. Empty if there are none, or none can be
+// read, and then it can't be saved either.
++ (ColumnCatalogueEdit *)customColumnEdit;
+
+// The same list, to show and not to save.
 + (NSArray<ColumnDefinition *> *)customColumns;
 
-// The catalogue's one writer, given the whole list. Refuses to write over one that can't be
-// read. A malformed one is copied aside first. Says in the console if it didn't save.
-+ (void)saveCustomColumns:(NSArray<ColumnDefinition *> *)columns;
+// The catalogue's one writer: see +[ColumnMigration saveCatalogueEdit:withIO:priorState:]. YES
+// if it's saved, and the edit then has any ids that were given. Says in the console if not.
++ (BOOL)saveCustomColumnEdit:(ColumnCatalogueEdit *)edit;
 
 @end
 
