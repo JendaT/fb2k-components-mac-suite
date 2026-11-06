@@ -1818,7 +1818,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
             NSMenu *submenu = topItem.submenu;
             if (!submenu) continue;
             for (NSMenuItem *item in submenu.itemArray) {
-                if ([item.title localizedCaseInsensitiveContainsString:@"search"] && item.action && item.isEnabled) {
+                if ([item.title localizedCaseInsensitiveContainsString:@"search"] && item.action) {
                     [NSApp sendAction:item.action to:item.target from:item];
                     return YES;
                 }
