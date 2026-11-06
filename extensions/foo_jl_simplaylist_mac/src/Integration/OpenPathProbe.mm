@@ -1534,6 +1534,10 @@ void runFixturesTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t nex
 // Settings go through the config overlay (ConfigHelper.h), which stays on until the process ends,
 // so no write of the shot panel's reaches config.sqlite either. A timeout never settles a shot: it
 // says so in its status, and the capture script refuses to trust it.
+//
+// A block holds a reference variable as an address: it copies nothing and keeps nothing alive. So a
+// function that makes a block takes run and shot by value. Elsewhere a reference only has to last
+// the call.
 
 constexpr CGFloat kShotWidthPt = 1280;
 constexpr CGFloat kShotHeightPt = 800;
@@ -1599,8 +1603,8 @@ using ShotPtr = std::shared_ptr<Shot>;
 
 void runNextShot(const ShotsRunPtr &run);
 void shotStepSettings(const ShotsRunPtr &run, const ShotPtr &shot);
-void shotStepPosition(const ShotsRunPtr &run, const ShotPtr &shot);
-void shotWaitForArt(const ShotsRunPtr &run, const ShotPtr &shot);
+void shotStepPosition(ShotsRunPtr run, ShotPtr shot);
+void shotWaitForArt(ShotsRunPtr run, ShotPtr shot);
 
 NSBitmapImageRep *renderShotPanel(const ShotsRunPtr &run) {
     g_shotDraw = ShotDrawNote();
@@ -1664,7 +1668,7 @@ bool writeShotFiles(const ShotsRunPtr &run, const ShotPtr &shot, NSBitmapImageRe
 // Ends a shot. status is "ok" or says what went wrong; a shot whose files were written says so
 // separately, by written=. Undoes what the shot set, then a hop so its callbacks land before the
 // next shot.
-void finishShot(const ShotsRunPtr &run, const ShotPtr &shot, const char *status, bool written = false) {
+void finishShot(ShotsRunPtr run, ShotPtr shot, const char *status, bool written = false) {
     if (shot->finished) return;
     shot->finished = true;
     if (strcmp(status, "ok") != 0) run->failed++;
@@ -1749,7 +1753,7 @@ void waitForShotLayout(LayoutMark mark, std::function<void(bool)> done) {
     });
 }
 
-void shotFinalRenders(const ShotsRunPtr &run, const ShotPtr &shot, const char *statusSoFar) {
+void shotFinalRenders(ShotsRunPtr run, ShotPtr shot, const char *statusSoFar) {
     shot->firstRender = renderShotPanel(run);
     const std::string status = statusSoFar;
     afterMs(kShotSecondRenderMs, ^{
@@ -1774,7 +1778,7 @@ void shotFinalRenders(const ShotsRunPtr &run, const ShotPtr &shot, const char *s
     });
 }
 
-void shotWaitForArt(const ShotsRunPtr &run, const ShotPtr &shot) {
+void shotWaitForArt(ShotsRunPtr run, ShotPtr shot) {
     AlbumArtCache *cache = [AlbumArtCache sharedCache];
     // A render with a load pending would only show the placeholder again.
     if ([cache probePendingLoadCount] == 0) {
@@ -1850,7 +1854,7 @@ bool applyShotState(const ShotsRunPtr &run, const ShotPtr &shot) {
     return true;
 }
 
-void shotStepPosition(const ShotsRunPtr &run, const ShotPtr &shot) {
+void shotStepPosition(ShotsRunPtr run, ShotPtr shot) {
     SimPlaylistController *controller = run->controller;
     NSString *position = stringField(shot->spec, @"position");
     if ([position isEqualToString:@"top"]) {
