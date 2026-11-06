@@ -295,6 +295,10 @@ def run_shots(index, trial):
         second_time = os.path.exists(marker)
         open(marker, "w").close()
     shots = trial["shots"]
+    # As covers do: what a capture leaves in the run copy for a primed pass.
+    art = os.path.join(home, "Library/foobar2000-v2/simplaylist_layout/art")
+    os.makedirs(art, exist_ok=True)
+    open(os.path.join(art, "0123456789abcdef0123456789abcdef.art"), "w").close()
     if mode == "shots_short":
         shots = shots[:-1]
     for number, shot in enumerate(shots):
@@ -750,6 +754,20 @@ exists "held run copy is still there" "$R/stale"
 clear_flags
 expect "reset replaces the run copy" 0 -- reset
 absent "the old run copy has gone" "$R/stale"
+expect "keeping an art store there isn't" 1 -- reset --keep-art-store
+output_has "no store" "has no art store"
+exists "and it leaves the run copy" "$R/config.sqlite"
+mkdir -p "$R/simplaylist_layout/art"
+echo cover > "$R/simplaylist_layout/art/a.art"
+echo layout > "$R/simplaylist_layout/a.json"
+touch "$R/stale"
+expect "keeping the art store" 0 -- reset --keep-art-store
+exists "the store's there" "$R/simplaylist_layout/art/a.art"
+absent "and only the store" "$R/simplaylist_layout/a.json"
+absent "the rest has gone" "$R/stale"
+absent "nothing left aside" "$ROOT/art-store.keep"
+expect "and a plain one takes it away" 0 -- reset
+absent "the store" "$R/simplaylist_layout"
 
 section "manifest"
 expect "manifest-diff needs a before" 1 -- manifest-diff m1
@@ -1716,17 +1734,18 @@ printf '%s\nmusic_mount=%s\n' "$(grep -v '^music_mount=' <<< "$SAVED_CONF")" "$F
 section "capture_refshots.sh: the primed pass"
 expect_capture "a dry run" 0 -- --label dry --prime --dry-run
 same "two launches" "$(grep -c 'probe_sandbox.sh launch ' <<< "$OUTPUT")" "2"
-same "one reset" "$(grep -c 'probe_sandbox.sh reset' <<< "$OUTPUT")" "1"
+same "two resets" "$(grep -c 'probe_sandbox.sh reset' <<< "$OUTPUT")" "2"
+same "the second keeps the store" "$(grep -c 'probe_sandbox.sh reset .*--keep-art-store' <<< "$OUTPUT")" "1"
 output_has "the comparison" "dry.primed/diff"
 expect_capture "the two passes" 0 -- --label pr1 --prime --only "$ONE_SHOT"
 output_has "they match" "PRIMED: PASSED"
 exists "the first" "$SETS_DIR/pr1/manifest.tsv"
 exists "the second" "$SETS_DIR/pr1.primed/manifest.tsv"
-same "one reset" "$(grep -c '^run copy: ' "$ROOT/out/shots.pr1.log")" "1"
+same "a reset each" "$(grep -c '^run copy: ' "$ROOT/out/shots.pr1.log")" "2"
 expect_capture "with the gate" 0 -- --label pr2 --stability --prime --only "$ONE_SHOT"
 exists "the gate's set" "$SETS_DIR/pr2/STABLE"
 exists "and the primed one" "$SETS_DIR/pr2.primed/manifest.tsv"
-same "two resets, none for it" "$(grep -c '^run copy: ' "$ROOT/out/shots.pr2.log")" "2"
+same "three resets" "$(grep -c '^run copy: ' "$ROOT/out/shots.pr2.log")" "3"
 
 section "capture_refshots.sh: what can go wrong"
 printf '%s blank\n' "$ONE_SHOT" > "$FAKE/shots_status"

@@ -14,10 +14,11 @@
 #   --stability    The stability gate: capture twice, as <label> and <label>.check, and compare. It
 #                  writes <label>/STABLE if every shot matches, otherwise <label>/unstable.txt, which
 #                  compare_shots.sh then skips (D22).
-#   --prime        Then a second pass on the same run copy, with no reset, as <label>.primed. Every
-#                  capture is store-empty, as a reset takes the art store away. This one shows covers
-#                  from the store, and is compared with the first, tolerance 0 and nothing masked: a
-#                  hit has to show what a miss shows.
+#   --prime        Then a second pass as <label>.primed, on a fresh run copy that keeps only the art
+#                  store. Every capture is store-empty, as a reset takes the store away. This one shows
+#                  covers from the store, and is compared with the first, tolerance 0 and nothing masked:
+#                  a hit has to show what a miss shows. Not on the same run copy: the first pass moved its
+#                  saved positions, and the second would open somewhere else.
 #   --component    A build archived by build_probe.sh --archive, instead of the one in build/probe.
 #   --only         Just these shots. Each shot says its whole state, so any subset runs alone.
 #   --dry-run      Print the shots and the commands. Starts nothing, writes nothing.
@@ -72,7 +73,7 @@ BASE_INDEX="$ROOT/base/$PROFILE_REL/playlists-v2.0/index.txt"
 LABEL=""
 STABILITY=0
 PRIME=0
-NO_RESET=0
+KEEP_ART_STORE=0
 COMPONENT_COMMIT=""
 ONLY=""
 DRY_RUN=0
@@ -333,9 +334,8 @@ capture_attempt() {
         commit="$COMPONENT_COMMIT"
     fi
 
-    if [ "$NO_RESET" = 0 ]; then
-        sandbox reset ${reset_args[@]+"${reset_args[@]}"} || return $?
-    fi
+    [ "$KEEP_ART_STORE" = 0 ] || reset_args+=(--keep-art-store)
+    sandbox reset ${reset_args[@]+"${reset_args[@]}"} || return $?
     sandbox manifest-before "$name" || return $?
     sandbox prefs-before "$name" || return $?
     if [ "$DRY_RUN" = 1 ]; then
@@ -455,10 +455,10 @@ unstable_names() {
 run_primed_pass() {
     local primed="$LABEL.primed" status
     [ "$PRIME" = 1 ] || return 0
-    say "The primed pass: the same run copy, covers from the art store."
-    NO_RESET=1
+    say "The primed pass: covers from the art store, and everything else as it was for the first."
+    KEEP_ART_STORE=1
     capture_set "$primed"
-    NO_RESET=0
+    KEEP_ART_STORE=0
     if [ "$DRY_RUN" = 1 ]; then
         say "  compare_shots.sh $SETS/$LABEL $SETS/$primed $SETS/$primed/diff"
         return 0

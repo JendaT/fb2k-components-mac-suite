@@ -10,9 +10,11 @@
 #   recovery                The recovery copy: the whole daily profile but waveform_cache/,
 #                           plus the prefs. Refuses if one exists; it stays until reviewed.
 #   base [--replace]        The frozen clone every run starts from.
-#   reset [--component <path>]
+#   reset [--component <path>] [--keep-art-store]
 #                           A fresh run copy of base, with the probe build in it. --component
 #                           takes an archived build from components/ under the probe root.
+#                           --keep-art-store carries the old copy's simplaylist_layout/art over,
+#                           and nothing else, and refuses if there's none.
 #   prepare-run [--active <index>] [--anchor <guid> <index> <offset>] [--no-anchor <guid>]
 #               [--v1-anchor <key> <index> <offset>] [--no-v1-anchor <key>]
 #               [--no-volume-bookmarks] [--no-art-store]
@@ -511,7 +513,7 @@ assert_run_not_held() {
 }
 
 cmd_reset() {
-    local component="$COMPONENT" binary target
+    local component="$COMPONENT" binary target keep_art=0 art="$RUN/$PROFILE_REL/simplaylist_layout/art" kept="$ROOT/art-store.keep"
     while [ $# -gt 0 ]; do
         case "$1" in
             --component)
@@ -524,6 +526,7 @@ cmd_reset() {
                 assert_under_root "$component"
                 shift
                 ;;
+            --keep-art-store) keep_art=1 ;;
             *) die "unknown option: $1" ;;
         esac
         shift
@@ -537,8 +540,19 @@ cmd_reset() {
     assert_run_not_held
     ensure_root
     assert_free_floor
+    if [ "$keep_art" = 1 ]; then
+        assert_under_root "$art"
+        assert_under_root "$kept"
+        [ -d "$art" ] || die "--keep-art-store, and the run copy has no art store"
+        safe_rm_rf "$kept"
+        mv "$art" "$kept" || die "can't move the art store aside"
+    fi
     safe_rm_rf "$RUN"
     clone "$BASE" "$RUN" || die "cp -c failed: $BASE"
+    if [ "$keep_art" = 1 ]; then
+        mkdir -p "$(dirname "$art")" || die "can't create the run copy's layout folder"
+        mv "$kept" "$art" || die "can't move the art store back"
+    fi
     target="$RUN/$PROFILE_REL/user-components/foo_jl_simplaylist"
     assert_under_root "$target"
     mkdir -p "$target" || die "can't create $target"

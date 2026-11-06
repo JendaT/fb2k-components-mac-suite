@@ -631,8 +631,10 @@ Agents don't launch anything. They run `./Scripts/build_probe.sh --archive` afte
 could change what's drawn, and `./Scripts/compare_shots.sh --self-test` if they touch the tooling.
 
 A capture starts from a reset, so its covers are all fetched and the store is empty. `--prime` adds a pass
-on the same run copy with no reset, as `<label>.primed`, so covers come from the store, and compares the
-two with tolerance 0 and no mask: a hit has to show what a miss shows. It exits 2 if they differ.
+as `<label>.primed`, on a fresh run copy that keeps only the art store (`reset --keep-art-store`), so covers
+come from the store and everything else is as it was for the first pass. A plain second launch on the same copy
+wouldn't compare: a shot's `saved` is what the copy opens with, and the first pass moved that. It compares the
+two with tolerance 0 and no mask, as a hit has to show what a miss shows, and exits 2 if they differ.
 
 The stability gate has to pass first: two captures of one build, every shot the same. It writes
 `STABLE` into the set, or `unstable.txt`, which comparisons then skip (D22). Bisect only reaches
