@@ -1,0 +1,664 @@
+//
+//  GroupCacheStoreTests.mm
+//  foo_simplaylist_mac
+//
+//  The LRU and the files, in a temporary directory, with a real queue. A hook holds the queue
+//  still where a test needs a write to be on its way.
+//
+// TEST_DEPS: src/Core/GroupCacheCodec.mm src/Core/GroupLayout.mm
+
+#import <Foundation/Foundation.h>
+#import "../src/Core/GroupCacheCodec.h"
+#import "../src/Core/GroupCacheStore.h"
+#import "TestHarness.h"
+
+#include <chrono>
+#include <fstream>
+#include <set>
+#include <sstream>
+#include <string>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <unistd.h>
+#include <vector>
+
+using namespace simplaylist;
+
+namespace {
+
+const std::string kSpec = std::string("H\0S\0" "1", 5);
+const std::string kOtherSpec = std::string("X\0S\0" "1", 5);
+
+PlaylistRef refNumbered(int n) {
+    PlaylistRef ref;
+    ref.bytes[0] = (uint8_t)(n + 1);
+    ref.bytes[15] = (uint8_t)(n + 1);
+    return ref;
+}
+
+GroupLayoutPtr layoutOf(size_t itemCount, uint64_t fingerprint = 1, const std::string &spec = kSpec, size_t groupSize = 5) {
+    NSMutableArray *starts = [NSMutableArray array];
+    NSMutableArray *headers = [NSMutableArray array];
+    NSMutableArray *durations = [NSMutableArray array];
+    for (size_t i = 0; i < itemCount; i += groupSize) {
+        [starts addObject:@(i)];
+        [headers addObject:[NSString stringWithFormat:@"Album %zu", i]];
+        [durations addObject:@120.5];
+    }
+    GroupLayout layout = makeGroupLayout(itemCount, itemCount, starts, headers, @[], @[]);
+    layout.groupDurations = durations;
+    layout.specKey = spec;
+    layout.fingerprint = fingerprint;
+    return std::make_shared<const GroupLayout>(std::move(layout));
+}
+
+std::string readText(const std::string &path) {
+    std::ifstream file(path);
+    std::stringstream text;
+    text << file.rdbuf();
+    return text.str();
+}
+
+void writeText(const std::string &path, const std::string &text) {
+    std::ofstream file(path);
+    file << text;
+}
+
+bool fileExists(const std::string &path) {
+    struct stat info;
+    return stat(path.c_str(), &info) == 0;
+}
+
+void setModified(const std::string &path, time_t when) {
+    struct timeval times[2] = {{when, 0}, {when, 0}};
+    utimes(path.c_str(), times);
+}
+
+// A directory of its own per test, gone at the end.
+struct Sandbox {
+    std::string directory;
+    ShutdownGate gate;
+    std::vector<std::string> logged;
+
+    Sandbox() {
+        NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSUUID UUID].UUIDString];
+        directory = std::string(path.UTF8String) + "/simplaylist_layout";
+    }
+    ~Sandbox() {
+        [[NSFileManager defaultManager] removeItemAtPath:@(directory.c_str()).stringByDeletingLastPathComponent error:nil];
+    }
+    std::unique_ptr<GroupCacheStore> store(GroupCacheStore::Limits limits = {}) {
+        return std::make_unique<GroupCacheStore>(directory, limits, gate, [this](const std::string &line) { logged.push_back(line); });
+    }
+    std::string path(const PlaylistRef &ref) const { return directory + "/" + ref.toString() + ".json"; }
+    void makeDirectory() {
+        [[NSFileManager defaultManager] createDirectoryAtPath:@(directory.c_str()) withIntermediateDirectories:YES attributes:nil error:nil];
+    }
+};
+
+struct QueueHold {
+    dispatch_semaphore_t entered = dispatch_semaphore_create(0);
+    dispatch_semaphore_t released = dispatch_semaphore_create(0);
+    std::function<void()> hook() {
+        dispatch_semaphore_t e = entered, r = released;
+        return [e, r] {
+            dispatch_semaphore_signal(e);
+            dispatch_semaphore_wait(r, DISPATCH_TIME_FOREVER);
+        };
+    }
+    void waitUntilEntered() { dispatch_semaphore_wait(entered, DISPATCH_TIME_FOREVER); }
+    void release(int times = 1) {
+        for (int i = 0; i < times; i++) dispatch_semaphore_signal(released);
+    }
+};
+
+}  // namespace
+
+int main() {
+    @autoreleasepool {
+        const PlaylistRef a = refNumbered(1), b = refNumbered(2), c = refNumbered(3);
+
+        {
+            g_context = "a file outlives the store";
+            Sandbox box;
+            {
+                auto store = box.store();
+                CHECK(!store->lookup(a, kSpec, 50, 0).has_value(), "nothing yet");
+                CHECK_EQ(store->counts().fileReads, 0, "no file to read");
+                store->put(a, layoutOf(50), 7);
+                store->waitForQueueForTesting();
+                CHECK(fileExists(box.path(a)), "the first full layout goes to disk at once");
+                CHECK_EQ(store->counts().fileWrites, 1, "one write");
+            }
+            auto store = box.store();
+            const auto hit = store->lookup(a, kSpec, 50, 7);
+            CHECK(hit.has_value(), "a later launch hits");
+            if (hit) {
+                CHECK(equalRaw(*hit->layout, *layoutOf(50)), "the same layout");
+                CHECK(!hit->clean, "a file is never clean, whatever the epoch");
+            }
+            CHECK_EQ(store->counts().fileReads, 1, "read once");
+            CHECK(store->lookup(a, kSpec, 50, 7).has_value(), "and again");
+            CHECK_EQ(store->counts().fileReads, 1, "from memory");
+        }
+
+        {
+            g_context = "what makes a miss";
+            Sandbox box;
+            box.store()->put(a, layoutOf(50), 0);
+            auto store = box.store();
+            CHECK(!store->lookup(a, kOtherSpec, 50, 0).has_value(), "another spec, file");
+            CHECK(!store->lookup(a, kSpec, 51, 0).has_value(), "another count, file");
+            CHECK(store->lookup(a, kSpec, 50, 0).has_value(), "the right ones");
+            CHECK(!store->lookup(a, kOtherSpec, 50, 0).has_value(), "another spec, memory");
+            CHECK(!store->lookup(a, kSpec, 51, 0).has_value(), "another count, memory");
+        }
+
+        {
+            g_context = "bad files";
+            Sandbox box;
+            box.makeDirectory();
+            for (const std::string &text : {std::string(""), std::string("{"), std::string("[]"), std::string("{\"v\":1,\"itemCount\":50}")}) {
+                writeText(box.path(a), text);
+                auto store = box.store();
+                CHECK(!store->lookup(a, kSpec, 50, 0).has_value(), text.c_str());
+            }
+            [[NSFileManager defaultManager] removeItemAtPath:@(box.path(a).c_str()) error:nil];
+            mkdir(box.path(a).c_str(), 0755);
+            auto store = box.store();
+            CHECK(!store->lookup(a, kSpec, 50, 0).has_value(), "a directory where the file goes");
+        }
+
+        {
+            g_context = "the decode cap";
+            Sandbox box;
+            box.store()->put(a, layoutOf(50), 0);
+            const size_t size = readText(box.path(a)).size();
+            GroupCacheStore::Limits limits;
+            limits.syncDecodeCap = size - 1;
+            auto small = box.store(limits);
+            CHECK(!small->lookup(a, kSpec, 50, 0).has_value(), "a file over it is a miss");
+            CHECK_EQ(small->counts().fileReads, 0, "and isn't read");
+            limits.syncDecodeCap = size;
+            auto exact = box.store(limits);
+            CHECK(exact->lookup(a, kSpec, 50, 0).has_value(), "one at it isn't");
+        }
+
+        {
+            g_context = "the file cap";
+            Sandbox box;
+            box.store()->put(a, layoutOf(50), 0);
+            CHECK(fileExists(box.path(a)), "a small one is there");
+
+            GroupCacheStore::Limits limits;
+            limits.fileCap = 100;
+            auto store = box.store(limits);
+            CHECK(!store->lookup(a, kSpec, 50, 0).has_value(), "over the cap, a file isn't read");
+            store->put(a, layoutOf(50, 2), 0);
+            store->waitForQueueForTesting();
+            CHECK(!fileExists(box.path(a)), "too big to write, and the old one can't stay");
+            CHECK_EQ(store->counts().fileWrites, 0, "not written");
+            CHECK(store->lookup(a, kSpec, 50, 0).has_value(), "memory still has it");
+            store->saveIfNeeded(a);
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().filesRemoved, 1, "and it isn't tried again");
+        }
+
+        {
+            g_context = "writes";
+            Sandbox box;
+            auto store = box.store();
+            store->put(a, layoutOf(50), 0);
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().fileWrites, 1, "the first");
+
+            store->put(a, layoutOf(50), 0);
+            store->saveIfNeeded(a);
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().fileWrites, 1, "no change, no write");
+
+            const std::string before = readText(box.path(a));
+            store->put(a, layoutOf(50, 2), 0);
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().fileWrites, 1, "a change waits for a save point");
+            CHECK(readText(box.path(a)) == before, "so the file's as it was");
+
+            store->saveIfNeeded(a);
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().fileWrites, 2, "switch-away writes it");
+            CHECK(readText(box.path(a)) != before, "the new one");
+            store->saveIfNeeded(a);
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().fileWrites, 2, "once");
+
+            store->saveIfNeeded(refNumbered(40));
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().fileWrites, 2, "nothing for a playlist it doesn't hold");
+        }
+
+        {
+            g_context = "from a file, nothing to write";
+            Sandbox box;
+            box.store()->put(a, layoutOf(50), 0);
+            auto store = box.store();
+            const auto hit = store->lookup(a, kSpec, 50, 0);
+            store->put(a, hit->layout, 3);
+            store->saveIfNeeded(a);
+            store->flush(1);
+            CHECK_EQ(store->counts().fileWrites, 0, "validated and the same");
+
+            // A different one has to reach the file, even with one there.
+            store->put(a, layoutOf(50, 9), 3);
+            CHECK_EQ(store->counts().fileWrites, 0, "not at once");
+            store->flush(1);
+            CHECK_EQ(store->counts().fileWrites, 1, "by quit at the latest");
+            auto later = box.store();
+            const auto again = later->lookup(a, kSpec, 50, 0);
+            CHECK(again && again->layout->fingerprint == 9, "the new one's what's there");
+        }
+
+        {
+            g_context = "any of these counts as a change";
+            Sandbox box;
+            auto store = box.store();
+            store->put(a, layoutOf(50), 0);
+            store->waitForQueueForTesting();
+            size_t writes = store->counts().fileWrites;
+
+            store->put(a, layoutOf(50, 2), 0);
+            store->saveIfNeeded(a);
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().fileWrites, ++writes, "the fingerprint");
+
+            store->put(a, layoutOf(50, 2, kOtherSpec), 0);
+            store->saveIfNeeded(a);
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().fileWrites, ++writes, "the spec");
+
+            GroupLayout durations = *layoutOf(50, 2, kOtherSpec);
+            NSMutableArray *others = [durations.groupDurations mutableCopy];
+            others[0] = @999;
+            durations.groupDurations = others;
+            store->put(a, std::make_shared<const GroupLayout>(durations), 0);
+            store->saveIfNeeded(a);
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().fileWrites, ++writes, "a duration");
+
+            store->put(a, layoutOf(55, 2, kOtherSpec), 0);
+            store->saveIfNeeded(a);
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().fileWrites, ++writes, "the groups");
+        }
+
+        {
+            g_context = "only full layouts";
+            Sandbox box;
+            auto store = box.store();
+            store->put(a, nullptr, 0);
+            store->put(a, std::make_shared<const GroupLayout>(flatLayout(50)), 0);
+            GroupLayout prefix = *layoutOf(50);
+            prefix.detectedEnd = 20;
+            store->put(a, std::make_shared<const GroupLayout>(prefix), 0);
+            CHECK_EQ(store->entryCount(), 0, "none of these");
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().fileWrites, 0, "nothing written");
+        }
+
+        {
+            g_context = "clean and dirty";
+            Sandbox box;
+            auto store = box.store();
+            store->put(a, layoutOf(50), 5);
+            CHECK(store->lookup(a, kSpec, 50, 5)->clean, "validated at this epoch");
+            CHECK(!store->lookup(a, kSpec, 50, 6)->clean, "another epoch");
+            store->markDirty(a);
+            CHECK(!store->lookup(a, kSpec, 50, 5)->clean, "marked");
+            store->put(a, layoutOf(50), 5);
+            CHECK(store->lookup(a, kSpec, 50, 5)->clean, "validated again");
+            store->markDirty(refNumbered(40));  // not held: nothing to mark
+        }
+
+        {
+            g_context = "LRU by count";
+            Sandbox box;
+            GroupCacheStore::Limits limits;
+            limits.lruEntries = 2;
+            auto store = box.store(limits);
+            store->put(a, layoutOf(50), 0);
+            store->put(b, layoutOf(60), 0);
+            store->waitForQueueForTesting();
+            CHECK(store->lookup(a, kSpec, 50, 0).has_value(), "A is newest now");
+            store->waitForQueueForTesting();
+            store->put(c, layoutOf(70), 0);
+            CHECK_EQ(store->entryCount(), 2, "two kept");
+            size_t reads = store->counts().fileReads;
+            CHECK(store->lookup(a, kSpec, 50, 0).has_value(), "A stayed");
+            CHECK_EQ(store->counts().fileReads, reads, "from memory");
+            store->waitForQueueForTesting();
+            CHECK(store->lookup(b, kSpec, 60, 0).has_value(), "B went, and comes back from its file");
+            CHECK_EQ(store->counts().fileReads, reads + 1, "read");
+        }
+
+        {
+            g_context = "evicting writes first";
+            Sandbox box;
+            GroupCacheStore::Limits limits;
+            limits.lruEntries = 1;
+            auto store = box.store(limits);
+            store->put(a, layoutOf(50), 0);
+            store->waitForQueueForTesting();
+            store->put(a, layoutOf(50, 2), 0);  // a change, waiting for a save point
+            store->put(b, layoutOf(60), 0);     // pushes A out
+            store->waitForQueueForTesting();
+            store->saveIfNeeded(b);
+            CHECK_EQ(store->entryCount(), 1, "out, once its write was done");
+            auto later = box.store();
+            const auto hit = later->lookup(a, kSpec, 50, 0);
+            CHECK(hit && hit->layout->fingerprint == 2, "nothing lost");
+        }
+
+        {
+            g_context = "LRU by bytes";
+            Sandbox box;
+            GroupCacheStore::Limits limits;
+            limits.lruBytes = 1000;
+            auto store = box.store(limits);
+            store->put(a, layoutOf(1000), 0);
+            CHECK_EQ(store->entryCount(), 1, "the newest stays, over budget or not");
+            store->waitForQueueForTesting();
+            store->put(b, layoutOf(1000), 0);
+            store->waitForQueueForTesting();
+            store->saveIfNeeded(b);
+            CHECK_EQ(store->entryCount(), 1, "the older one goes");
+            const size_t reads = store->counts().fileReads;
+            CHECK(store->lookup(b, kSpec, 1000, 0).has_value(), "the newest stayed");
+            CHECK_EQ(store->counts().fileReads, reads, "from memory");
+        }
+
+        {
+            // A-B-A with the write still on its way must not read the older file.
+            g_context = "no eviction while a write is queued";
+            Sandbox box;
+            GroupCacheStore::Limits limits;
+            limits.lruEntries = 1;
+            auto store = box.store(limits);
+            store->put(a, layoutOf(50), 0);
+            store->waitForQueueForTesting();
+
+            QueueHold hold;
+            store->setBeforeWriteForTesting(hold.hook());
+            store->put(a, layoutOf(50, 2), 0);
+            store->saveIfNeeded(a);
+            hold.waitUntilEntered();
+            store->put(b, layoutOf(60), 0);
+            CHECK_EQ(store->entryCount(), 2, "A waits for its write");
+            const size_t reads = store->counts().fileReads;
+            const auto hit = store->lookup(a, kSpec, 50, 0);
+            CHECK(hit && hit->layout->fingerprint == 2, "the newer layout, not the file");
+            CHECK_EQ(store->counts().fileReads, reads, "no file read");
+            hold.release(4);
+            store->setBeforeWriteForTesting(nullptr);
+            store->waitForQueueForTesting();
+        }
+
+        {
+            g_context = "writes land in order";
+            Sandbox box;
+            auto store = box.store();
+            store->put(a, layoutOf(50, 1), 0);
+            for (uint64_t fp = 2; fp < 30; fp++) {
+                store->put(a, layoutOf(50, fp), 0);
+                store->saveIfNeeded(a);
+            }
+            store->waitForQueueForTesting();
+            auto later = box.store();
+            const auto hit = later->lookup(a, kSpec, 50, 0);
+            CHECK(hit && hit->layout->fingerprint == 29, "the last one");
+        }
+
+        {
+            g_context = "a failed write";
+            Sandbox box;
+            box.store()->put(a, layoutOf(50), 0);
+            const std::string before = readText(box.path(a));
+
+            // The temp file's path is taken, so open fails. The old file stands.
+            mkdir((box.directory + "/" + a.toString() + ".json.tmp").c_str(), 0755);
+            auto store = box.store();
+            store->lookup(a, kSpec, 50, 0);
+            store->put(a, layoutOf(50, 2), 0);
+            store->saveIfNeeded(a);
+            store->waitForQueueForTesting();
+            CHECK(readText(box.path(a)) == before, "the old file, whole");
+            CHECK(box.logged.empty(), "said on main, later");
+            const auto hit = store->lookup(a, kSpec, 50, 0);
+            CHECK(hit && hit->layout->fingerprint == 2, "memory has the new one");
+            CHECK_EQ(box.logged.size(), 1, "logged");
+
+            store->saveIfNeeded(a);
+            store->waitForQueueForTesting();
+            store->lookup(a, kSpec, 50, 0);
+            CHECK_EQ(box.logged.size(), 1, "once");
+        }
+
+        {
+            g_context = "a directory that can't be made";
+            Sandbox box;
+            box.makeDirectory();
+            [[NSFileManager defaultManager] removeItemAtPath:@(box.directory.c_str()) error:nil];
+            writeText(box.directory, "a file where the directory goes");
+            auto store = box.store();
+            store->put(a, layoutOf(50), 0);
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().fileWrites, 0, "nothing written");
+            const auto hit = store->lookup(a, kSpec, 50, 0);
+            CHECK(hit.has_value(), "memory only");
+            CHECK_EQ(box.logged.size(), 1, "logged");
+
+            // Memory has a limit too, and a refused write doesn't get round it.
+            GroupCacheStore::Limits limits;
+            limits.lruEntries = 1;
+            auto small = box.store(limits);
+            small->put(a, layoutOf(50), 0);
+            small->waitForQueueForTesting();
+            small->put(b, layoutOf(60), 0);
+            small->waitForQueueForTesting();
+            small->saveIfNeeded(b);
+            CHECK_EQ(small->entryCount(), 1, "a refused entry can go");
+        }
+
+        {
+            g_context = "the directory appears when needed";
+            Sandbox box;
+            CHECK(!fileExists(box.directory), "not there");
+            auto store = box.store();
+            CHECK(!store->lookup(a, kSpec, 50, 0).has_value(), "a miss doesn't make it");
+            CHECK(!fileExists(box.directory), "still not there");
+            store->put(a, layoutOf(50), 0);
+            store->waitForQueueForTesting();
+            CHECK(fileExists(box.path(a)), "the first write does");
+        }
+
+        {
+            g_context = "sweep: orphans";
+            Sandbox box;
+            box.makeDirectory();
+            auto store = box.store();
+            writeText(box.path(a), "live");
+            writeText(box.path(b), "gone");
+            writeText(box.directory + "/" + c.toString() + ".json.tmp", "a crash's");
+            const std::vector<std::string> notOurs = {"notes.txt", "abc.json", "4FA6.json", a.toString(), a.toString() + ".txt", "x" + a.toString() + ".json"};
+            for (const std::string &name : notOurs) writeText(box.directory + "/" + name, "not ours");
+
+            store->sweep({a, c});
+            store->waitForQueueForTesting();
+            CHECK(fileExists(box.path(a)), "a live playlist's stays");
+            CHECK(!fileExists(box.path(b)), "a gone playlist's goes");
+            CHECK(!fileExists(box.directory + "/" + c.toString() + ".json.tmp"), "a leftover temp file goes");
+            for (const std::string &name : notOurs) CHECK(fileExists(box.directory + "/" + name), name.c_str());
+            CHECK_EQ(store->counts().filesRemoved, 2, "two removed");
+        }
+
+        {
+            g_context = "sweep: the guard";
+            Sandbox box;
+            box.makeDirectory();
+            auto store = box.store();
+            writeText(box.path(a), "x");
+            store->sweep({});
+            store->waitForQueueForTesting();
+            CHECK(fileExists(box.path(a)), "no playlists listed: nothing touched");
+            CHECK_EQ(store->counts().filesRemoved, 0, "none");
+        }
+
+        {
+            g_context = "sweep: no directory";
+            Sandbox box;
+            auto store = box.store();
+            store->sweep({a});
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().filesRemoved, 0, "nothing to do");
+        }
+
+        {
+            g_context = "sweep: the directory cap";
+            Sandbox box;
+            box.makeDirectory();
+            const PlaylistRef d = refNumbered(4), e = refNumbered(5);
+            for (const PlaylistRef &ref : {b, c, d, e}) writeText(box.path(ref), std::string(100, 'x'));
+            setModified(box.path(b), 5000);
+            setModified(box.path(c), 2000);
+            setModified(box.path(d), 4000);
+            setModified(box.path(e), 3000);
+
+            // A's file is the oldest, but A is in memory, and can write it again.
+            GroupCacheStore::Limits limits;
+            const size_t aSize = encodeGroupCache(*layoutOf(50)).length;
+            limits.dirCap = aSize + 200;
+            auto store = box.store(limits);
+            store->put(a, layoutOf(50), 0);
+            store->waitForQueueForTesting();
+            setModified(box.path(a), 1000);
+
+            store->sweep({a, b, c, d, e});
+            store->waitForQueueForTesting();
+            CHECK(fileExists(box.path(a)), "held in memory, so kept, though it's the oldest");
+            CHECK(!fileExists(box.path(c)), "the oldest of the rest goes");
+            CHECK(!fileExists(box.path(e)), "then the next");
+            CHECK(fileExists(box.path(d)), "under the cap now, so this stays");
+            CHECK(fileExists(box.path(b)), "and the newest");
+            CHECK_EQ(store->counts().filesRemoved, 2, "two removed");
+        }
+
+        {
+            g_context = "stale average";
+            Sandbox box;
+            box.store()->put(a, layoutOf(50, 1, kSpec, 5), 0);
+            auto store = box.store();
+            const auto fromFile = store->staleAverageGroupSize(a);
+            CHECK(fromFile.has_value(), "from a file");
+            if (fromFile) CHECK_FLOAT_EQ(*fromFile, 5, "whatever the spec is now");
+            CHECK_EQ(store->entryCount(), 0, "and it isn't taken into memory");
+            CHECK_EQ(store->counts().fileReads, 0, "or counted as an open");
+            CHECK(!store->staleAverageGroupSize(b).has_value(), "nothing cached");
+            store->put(b, layoutOf(60, 1, kOtherSpec, 3), 0);
+            const auto fromMemory = store->staleAverageGroupSize(b);
+            CHECK(fromMemory && *fromMemory == 3, "from memory");
+            store->waitForQueueForTesting();
+        }
+
+        {
+            g_context = "flush";
+            Sandbox box;
+            auto store = box.store();
+            store->put(a, layoutOf(50), 0);
+            store->put(b, layoutOf(60), 0);
+            store->waitForQueueForTesting();
+            const size_t writes = store->counts().fileWrites;
+            store->put(a, layoutOf(50, 2), 0);
+            store->put(b, layoutOf(60, 2), 0);
+            store->flush(5);
+            CHECK_EQ(store->counts().fileWrites, writes + 2, "both unsaved ones written");
+            store->flush(5);
+            CHECK_EQ(store->counts().fileWrites, writes + 2, "nothing left");
+            auto later = box.store();
+            CHECK(later->lookup(a, kSpec, 50, 0)->layout->fingerprint == 2, "A's");
+            CHECK(later->lookup(b, kSpec, 60, 0)->layout->fingerprint == 2, "B's");
+        }
+
+        {
+            g_context = "flush with a stuck queue";
+            Sandbox box;
+            auto store = box.store();
+            store->put(a, layoutOf(50), 0);
+            store->waitForQueueForTesting();
+            const std::string before = readText(box.path(a));
+
+            QueueHold hold;
+            store->setBeforeWriteForTesting(hold.hook());
+            store->put(a, layoutOf(50, 2), 0);
+            store->saveIfNeeded(a);
+            hold.waitUntilEntered();
+            store->put(b, layoutOf(60), 0);  // queued behind it
+
+            const auto started = std::chrono::steady_clock::now();
+            store->flush(0.05);
+            const auto took = std::chrono::steady_clock::now() - started;
+            CHECK(took < std::chrono::seconds(2), "it gives up");
+            CHECK(took >= std::chrono::milliseconds(40), "after the time it was given");
+            CHECK(readText(box.path(a)) == before, "the old file stands");
+            hold.release(4);
+            store->setBeforeWriteForTesting(nullptr);
+            store->waitForQueueForTesting();
+        }
+
+        {
+            g_context = "the gate: a queued write holds a place";
+            Sandbox box;
+            auto store = box.store();
+            QueueHold hold;
+            store->setBeforeWriteForTesting(hold.hook());
+            store->put(a, layoutOf(50), 0);
+            store->put(b, layoutOf(60), 0);  // waits behind A's, unstarted
+            hold.waitUntilEntered();
+
+            box.gate.beginShutdown();
+            CHECK_EQ(box.gate.waitForDrain(std::chrono::milliseconds(10)), 2, "the running one and the queued one");
+            hold.release();
+            hold.waitUntilEntered();
+            CHECK_EQ(box.gate.waitForDrain(std::chrono::milliseconds(10)), 1, "the one still to finish");
+            hold.release();
+            CHECK_EQ(box.gate.waitForDrain(std::chrono::seconds(5)), 0, "none left");
+            store->setBeforeWriteForTesting(nullptr);
+        }
+
+        {
+            g_context = "the gate: closed, nothing is queued, and flush writes it";
+            Sandbox box;
+            auto store = box.store();
+            store->put(a, layoutOf(50), 0);
+            store->waitForQueueForTesting();
+            const size_t writes = store->counts().fileWrites;
+
+            box.gate.beginShutdown();
+            store->put(a, layoutOf(50, 2), 0);
+            store->put(b, layoutOf(60), 0);  // a first write, which would normally go at once
+            store->saveIfNeeded(a);
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().fileWrites, writes, "nothing started after the gate closed");
+            CHECK_EQ(box.gate.waitForDrain(std::chrono::milliseconds(1)), 0, "and nothing holds a place");
+
+            store->flush(5);
+            CHECK_EQ(store->counts().fileWrites, writes + 2, "both on this thread");
+            auto later = box.store();
+            CHECK(later->lookup(a, kSpec, 50, 0)->layout->fingerprint == 2, "A's");
+            CHECK(later->lookup(b, kSpec, 60, 0).has_value(), "B's");
+            CHECK_EQ(box.gate.waitForDrain(std::chrono::milliseconds(1)), 0, "still none");
+
+            store->sweep({a});
+            store->waitForQueueForTesting();
+            CHECK(fileExists(box.path(b)), "a sweep doesn't start either");
+        }
+    }
+    TEST_MAIN_END();
+}
