@@ -543,3 +543,38 @@ goes again, which is safe because it only fills in what's missing.
 **v1 rows stay until 2.0, read once and never written.** So a 1.6.x relaunch finds the positions it
 had at the moment of the update, and whatever it saves there isn't carried back: the schema has moved,
 and the GUID rows win from then on.
+
+## 2026-11-06: Layout cache in files
+
+`group_cache.*` rows gave way to one JSON file per playlist in `<profile>/simplaylist_layout/`
+(speed design 4, D4). The cap of 500 groups is gone, and with it the rows that were 43% of
+`config.sqlite`. Budget: 8 entries or about 64 MB in memory, 32 MB per file (above that, none, and that
+playlist always detects), 8 MB to decode on main (above that the open is a miss, about 95k groups),
+128 MB for the folder, oldest first at the sweep.
+
+**Durations are in the layout, ahead of S16.** The file has always had them, and the baseline says why:
+the walk over `get_length` is 551 of 588 ms on a 50k cold open. A hit that still walked on main would
+gain nothing. So the three detection workers now sum them off main, from the list they detected on, and
+every path but the sync prefix takes them from the layout. A prefix still walks on main until S18.
+They're cut to 0.1 s, not rounded. The header rounds to whole seconds at .5, a multiple of 0.1, so it
+can't show another time from a file than from a walk.
+
+**A same-count refresh keeps what's on screen** and validates off main. No flat rows and no detection
+on main, and a sort or tag edit shows the old groups until validation lands. A count that changed takes
+the old path, sync prefix or async. Both go when S20's incremental refresh lands.
+
+**1.6.x:** `group_cache.*` and `scroll_anchor.<name>` rows stay until 2.0, read by nothing here and
+written by nothing here. A relaunch of 1.6.x finds them as they were at the update, and ignores
+`scroll_anchor.g.*`, `schema` and the folder. A cached entry's preset hash includes hideSingle as it
+always did, so it hits or misses as it did before.
+
+**Orphan sweep:** once a session, 30 s after the first open, on main, with the file deletes off main.
+Only `scroll_anchor.g.*` rows whose suffix parses as a GUID, and only `<GUID>.json` files. It doesn't run
+if the host lists no playlists. `listDomainValues` has no use in the SDK or in any component to learn
+from: the doc comment says it returns full key names, so `listConfigKeys` keeps strings with this
+component's prefix and drops anything else. If that reading is wrong, the sweep lists nothing and deletes
+nothing. The `orphan_sweep` probe mark has the counts, and marks a trial perturbed.
+
+**Presets:** a root `schema` integer, fields this build doesn't know kept through a save at every
+level, and a document that can't be read in full copied to `group_presets.corrupt` first. 1.6.x reads
+by key, so it ignores the new field, and drops it at its next save.

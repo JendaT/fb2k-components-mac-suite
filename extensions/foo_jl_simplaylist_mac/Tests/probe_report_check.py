@@ -55,6 +55,9 @@ check("only finished launches of the label, and the latest attempt of each", sor
     "fixture.p4-saved.r2.os.a1"])
 check("an unfinished attempt and a replaced one are left out", left_out, 2)
 
+# A label of "any" is neither hit nor miss, so nothing to flag.
+check("the any label flags nothing", [f for f in trial("fixture.p4-saved.r2.os.a1", 0).flags if "label" in f], [])
+
 # Sync path, cold: loadView at 2000 ms, proc_start at 0.
 cold = trial("fixture.10k-deep.r1.app.a1", 0)
 check("cold first paint from loadView", cold.metrics["first_paint"], 110.0)
@@ -121,7 +124,7 @@ check("a hop ends on another thread", report.span_ms(crossing, "cont_hop"), 2.0)
 # Perturbed, timed out, ordered front, dropped.
 perturbed = trial("fixture.10k-mid.r1.app.a1", 0)
 check("perturbed", perturbed.perturbed, True)
-check("perturbed says why", perturbed.flags, ["perturbed: h_metadb 1, rebuilds 2"])
+check("perturbed says why", perturbed.flags, ["perturbed: h_metadb 1, orphan_sweep 1, rebuilds 2"])
 timed_out = trial("fixture.10k-mid.r1.app.a1", 1)
 check("timed out", timed_out.flags[:2], ["timeout", "the window was ordered front"])
 check("no paint is flagged too", "no visible paint" in timed_out.flags, True)

@@ -9,6 +9,7 @@
 #import "../UI/SimPlaylistController.h"
 #import "../Core/AlbumArtCache.h"
 #import "../Core/ConfigHelper.h"
+#include "LayoutCache.h"
 #include "../Core/FinderOpenDetector.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/ShutdownGate.h"
@@ -674,17 +675,17 @@ void SimPlaylistCallbackManager::initCallbacks() {
 }
 
 void SimPlaylistCallbackManager::onShutdown() {
-    // Save group cache for all registered controllers before shutdown.
+    // Save each panel's position before shutdown. Layouts follow in flushLayoutCacheForQuit.
     // Must run on main thread (accesses UI state), and we're already on main in on_quit.
     for (SimPlaylistController *c in copyControllers()) {
         // Runs during on_quit; a throw here would abort the host's shutdown and
-        // cost every remaining panel its cache.
+        // cost every remaining panel its position.
         try {
-            // Like the cache: a Ctrl+scroll's width waits 0.3 s for its end, which quitting
+            // Like the position: a Ctrl+scroll's width waits 0.3 s for its end, which quitting
             // would skip. A plain config write, with no post: a post's handlers could start
             // workers, and the gate has closed.
             [c storeColumnGestureForQuit];
-            [c saveGroupCacheForCurrentPlaylist];
+            [c persistPositionForQuit];
         } catch (const std::exception &e) {
             FB2K_console_formatter() << "[SimPlaylist] Save on shutdown failed: " << e.what();
         } catch (...) {
@@ -706,6 +707,9 @@ void SimPlaylistCallbackManager::shutdownCallbacks() {
     gate.beginShutdown();
     [AlbumArtCache stopLoadsForHostShutdown];
     onShutdown();
+    // Writes already queued hold places in the gate, and this waits for them first. It costs
+    // its own timeout, at most, on a disk that has stopped answering.
+    simplaylist::flushLayoutCacheForQuit();
     g_finderOpenPolicyActive = false;
     g_librarySortActive = false;
     g_playingGuardActive = false;

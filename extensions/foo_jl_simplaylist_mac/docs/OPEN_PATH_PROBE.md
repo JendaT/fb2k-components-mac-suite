@@ -252,7 +252,7 @@ per line. Nothing but the GUID of a playlist: names stay out of the plans and th
 | `guid_p3` | 8,732 tracks. Third source of `probe 50k` |
 | `guid_p4` | 8,557 tracks. Second source of `probe 10k`, fourth of `probe 50k`, and a control row |
 | `guid_fill` | Any playlist of a few hundred tracks or more, fifth source of `probe 50k`: its first tracks fill up to the size |
-| `guid_cached` | The largest playlist with a group cache, 1,968 tracks. The control row that hits |
+| `guid_cached` | The largest playlist 1.6.x had a group cache for, 1,968 tracks. A small real playlist, beside the fixtures |
 | `guid_subgroups` | Optional. A playlist with subgroups, for the reference set's one shot that needs them. Without it, `guid_cached` |
 
 The GUIDs are in the frozen clone's `index.txt`, one `<GUID>:<name>` per line, with CRLF and a byte
@@ -330,6 +330,14 @@ a `saved` row gets its position that way.
 cold trial alone. The app-cold launch has the same cold trial, with a warm OS cache and, for a
 fixture row, a first visit of the other fixture and three revisits. A boot-cold start isn't
 reproducible without `purge` and sudo, and a fresh clone is the nearest there is.
+
+**What a row should hit (`expected_cache`):** a layout is saved once a playlist's full detection has
+finished. `hit` and `reduced` start with a launch that visits every target, so everything hits, and a
+miss is flagged. In `full`, nothing has been saved on a fresh copy, so its OS-cold trial and a first
+visit are misses, and a later revisit hits. The app-cold cold trial and the first revisit of the
+target are labelled `any`, because the host's own switch can cut a first detection short (D46). So
+`full` doesn't reliably cover the hit path or the miss path in those two: the first is for `hit`, and
+the second needs the layout folder taken away from a run copy with its process down.
 
 **`hit` and `reduced`:** one fresh run copy, a first launch that visits every target and switches
 away so each is saved, then one launch per sample on that copy. In `hit`, every row is labelled
@@ -439,11 +447,11 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Host switched away, First rebuild elsewhere | Of a column's cold samples, how many of each |
 | Host's switch away | `host_switch_ms`, from `load_view_b` |
 | Handle copy | `sync_handles`, `async_handles`, `val_handles`, `dur_handles` |
-| Cache read | The `cache` span, split below it. A span that returned early ends at `cache_e` |
+| Cache read | The `cache` span: on a hit, the file read and decode, the handle copy, the fingerprint and the apply. Split below it, and a span that returned early ends at `cache_e`. Only on opening a playlist, so a same-playlist refresh has none |
 | Sync detection, prefix | `sync_build` |
 | Durations | `dur_walk` |
-| Cache | Hit and miss counts against the row's label, with `FLAG` on any mismatch |
-| Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered` or a second rebuild in the window, which for a cold trial ends at the host's switch |
+| Cache | Hit and miss counts against the row's label, with `FLAG` on any mismatch. The label `any` is for what can go either way, and is never flagged |
+| Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered`, `orphan_sweep` or a second rebuild in the window, which for a cold trial ends at the host's switch |
 
 Every trial counts in the medians, whatever its flags say, except a cold one whose first rebuild was
 on another playlist, which says nothing about its target. The Flags section lists each one by row,
@@ -561,7 +569,7 @@ There are two overlays, for two stores. The prefs overlay above is for `NSUserDe
 settings are in `fb2k::configStore`, which it doesn't touch, so shots have their own: a `#if
 SIMPLAYLIST_PROBE` hook in each of `ConfigHelper.h`'s four accessors, and `ConfigOverlay` in
 `OpenPathProbeCore.h`, with table tests. While it's on, reads look in memory first and every write stays
-there. That covers the shot panel's own writes too, such as its group cache and anchors, so nothing
+there. That covers the shot panel's own writes too, such as its anchors, so nothing
 reaches `config.sqlite`, not even the run copy's. It stays on until the process ends. Off, which is
 every other trial, a config read pays for one relaxed atomic load and a function call, in a probe build
 only.

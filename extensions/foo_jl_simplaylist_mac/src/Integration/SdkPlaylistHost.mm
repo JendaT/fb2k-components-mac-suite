@@ -29,7 +29,27 @@ private:
     const metadb_handle_list m_handles;
 };
 
+// The same over a list someone else owns, for as long as a call lasts.
+class HandleListView final : public TrackList {
+public:
+    explicit HandleListView(const metadb_handle_list &handles) : m_handles(handles) {}
+
+    size_t count() const override { return m_handles.get_count(); }
+
+    uint64_t locationHash(size_t i) const override {
+        const playable_location &location = m_handles[i]->get_location();
+        return hashTrackLocation(location.get_path(), location.get_subsong());
+    }
+
+private:
+    const metadb_handle_list &m_handles;
+};
+
 }  // namespace
+
+uint64_t fingerprintOfHandles(NSArray<NSNumber *> *groupStarts, size_t itemCount, const metadb_handle_list &handles) {
+    return layoutFingerprint(groupStarts, itemCount, HandleListView(handles));
+}
 
 std::optional<PlaylistRef> SdkPlaylistHost::activePlaylist() {
     return refAt(playlist_manager::get()->get_active_playlist());

@@ -9,9 +9,14 @@
 #pragma once
 
 #include "../fb2k_sdk.h"
+#include "../Core/DetectionCore.h"
 #include "../Core/PlaylistHost.h"
 
 namespace simplaylist {
+
+// layoutFingerprint over handles already in hand, with no copy. Off main too: a track's location
+// is on the handle, so this is no metadb read.
+uint64_t fingerprintOfHandles(NSArray<NSNumber *> *groupStarts, size_t itemCount, const metadb_handle_list &handles);
 
 class SdkPlaylistHost final : public PlaylistHost {
 public:

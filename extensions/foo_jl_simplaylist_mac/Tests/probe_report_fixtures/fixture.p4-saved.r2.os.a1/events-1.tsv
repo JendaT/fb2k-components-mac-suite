@@ -5,7 +5,7 @@
 # main_thread	259
 # prefs_diverted	1	set	SENTINEL key name
 # state	1	playlists=41	is_playing=0
-# trial_begin	1001000000000	index=0 kind=cold label=p4 anchor=saved visit=cold expect=miss target=7 items=8557 resolved_by=name	loadavg=2.50 1.00 1.00
+# trial_begin	1001000000000	index=0 kind=cold label=p4 anchor=saved visit=cold expect=any target=7 items=8557 resolved_by=name	loadavg=2.50 1.00 1.00
 # trial_end	1002440000000	index=0 kind=cold status=settled elapsed_ms=1440 draws=1 rebuilds=3 completions=2 art_pending=0 ordered_front=0 active_ok=0 anchor_ok=1 anchor_index=7000 anchor_offset=0.00 first_rebuild_ok=1 first_rebuild_on=7 switch_first=0 host_switched=1 host_switch_ms=350.000000
 t_ns	event	thread	a	b	c
 1000000000000	proc_start	259	0	0	0

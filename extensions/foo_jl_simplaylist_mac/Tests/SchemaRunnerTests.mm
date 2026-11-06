@@ -288,5 +288,81 @@ int main() {
         checkFinishedThreePlaylists(store);
     }
 
+    // The sweep. Only scroll_anchor.g.<GUID> is ever touched, and only if its playlist is gone.
+    {
+        g_context = "sweep";
+        std::map<std::string, std::string> rows;
+        const std::string goneRow = scrollAnchorKey(ref(kGuidGone));
+        const std::string liveRow = scrollAnchorKey(ref(kGuidA));
+        const std::string emptyRow = scrollAnchorKey(ref(kGuidB));
+        const std::string unreadableRow = scrollAnchorKey(ref(kGuidC));
+        rows[goneRow] = anchorRow(1, 0);
+        rows[liveRow] = anchorRow(2, 0);
+        rows[emptyRow] = "";
+        rows[unreadableRow] = anchorRow(3, 0);
+        // The plan's three shapes of v1 name, none of which may go.
+        rows["scroll_anchor.Rock"] = anchorRow(4, 0);
+        rows[std::string("scroll_anchor.") + kGuidGone] = anchorRow(5, 0);
+        rows[std::string("scroll_anchor.") + kGuidA] = anchorRow(6, 0);
+        // Under the new prefix, but not a GUID: not ours to judge.
+        rows["scroll_anchor.g.not-a-guid"] = anchorRow(7, 0);
+        rows["scroll_anchor.g."] = anchorRow(8, 0);
+        rows["scroll_anchor.g"] = anchorRow(9, 0);
+        rows["group_cache.Rock"] = "{}";
+
+        std::vector<std::string> erased;
+        AnchorSweepIO io;
+        io.listKeys = [&] {
+            std::vector<std::string> keys;
+            for (const auto &row : rows) keys.push_back(row.first);
+            return keys;
+        };
+        io.read = [&](const std::string &key, std::string &out) {
+            out.clear();
+            if (key == unreadableRow) return ConfigRead::Unreadable;
+            const auto row = rows.find(key);
+            if (row == rows.end() || row->second.empty()) return ConfigRead::Missing;
+            out = row->second;
+            return ConfigRead::Value;
+        };
+        io.erase = [&](const std::string &key) {
+            erased.push_back(key);
+            rows.erase(key);
+            return true;
+        };
+
+        const std::vector<PlaylistRef> live = {ref(kGuidA), ref(kGuidB), ref(kGuidC)};
+        const size_t before = rows.size();
+        const AnchorSweepResult result = sweepScrollAnchors(live, io);
+        CHECK(result.ran, "ran");
+        CHECK_EQ(result.listed, before, "saw them all");
+        CHECK_EQ(result.erased, 2, "the gone playlist's, and the empty one");
+        CHECK(rows.count(goneRow) == 0, "gone");
+        CHECK(rows.count(emptyRow) == 0, "a stored empty value goes");
+        CHECK(rows.count(liveRow) == 1, "a live playlist's stays");
+        CHECK(rows.count(unreadableRow) == 1, "a failed read decides nothing");
+        CHECK(rows.count("scroll_anchor.Rock") == 1, "a v1 name");
+        CHECK(rows.count(std::string("scroll_anchor.") + kGuidGone) == 1, "a v1 name shaped like a GUID nobody has");
+        CHECK(rows.count(std::string("scroll_anchor.") + kGuidA) == 1, "a v1 name shaped like a live playlist's GUID");
+        CHECK(rows.count("scroll_anchor.g.not-a-guid") == 1, "not a GUID");
+        CHECK(rows.count("scroll_anchor.g.") == 1, "nothing after the prefix");
+        CHECK(rows.count("scroll_anchor.g") == 1, "a playlist named g");
+        CHECK(rows.count("group_cache.Rock") == 1, "not an anchor at all");
+
+        erased.clear();
+        const size_t remaining = rows.size();
+        const AnchorSweepResult guarded = sweepScrollAnchors({}, io);
+        CHECK(!guarded.ran, "no playlists listed: not run");
+        CHECK_EQ(guarded.listed, 0, "not even listed");
+        CHECK(erased.empty(), "nothing erased");
+        CHECK_EQ(rows.size(), remaining, "nothing gone");
+
+        // A delete that fails isn't counted. It comes round again next session.
+        rows[goneRow] = anchorRow(1, 0);
+        io.erase = [](const std::string &) { return false; };
+        CHECK_EQ(sweepScrollAnchors(live, io).erased, 0, "not counted");
+        CHECK(rows.count(goneRow) == 1, "still there");
+    }
+
     TEST_MAIN_END();
 }

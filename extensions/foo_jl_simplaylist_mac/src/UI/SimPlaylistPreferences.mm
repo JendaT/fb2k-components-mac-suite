@@ -889,11 +889,8 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 // kGroupPresets is the single source of truth for both; there is no separate
 // active-index key (see +[GroupPreset defaultActivePresetIndex]).
 - (void)persistPresetsAndNotify {
-    NSString *json = [GroupPreset presetsToJSON:_presets activeIndex:_currentPresetIndex];
-    // nil on a serialization failure: writing anything here would replace the
-    // user's presets, and an empty string is the config store's delete idiom.
-    if (json) {
-        simplaylist_config::setConfigString(simplaylist_config::kGroupPresets, json.UTF8String);
+    if (![GroupPreset savePresets:_presets activeIndex:_currentPresetIndex]) {
+        FB2K_console_formatter() << "[SimPlaylist] Group presets not saved";
     }
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
                                                         object:nil];

@@ -37,7 +37,7 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 | Anchor read | - | 1.0 / 1.0 | - | - |
 | Handle copy | - | 2.0 / 2.0 | - | - |
 | Cache read | - | 1.0 / 1.0 | - | - |
-| Cache: config read | - | 0.5 / 0.5 | - | - |
+| Cache: file read | - | 0.5 / 0.5 | - | - |
 | Sync detection, prefix | - | 50.0 / 50.0 | - | - |
 | Sync path, whole | - | 74.0 / 74.0 | - | - |
 | Durations | - | 10.0 / 10.0 | - | - |
@@ -81,7 +81,7 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 | Anchor read | 1.0 / 1.0 | 1.0 / 1.0 | - | 1.0 / 1.0 |
 | Handle copy | 2.0 / 2.0 | 2.0 / 2.0 | - | 2.0 / 2.0 |
 | Cache read | 1.0 / 1.0 | 1.0 / 1.0 | - | 1.0 / 1.0 |
-| Cache: config read | 0.5 / 0.5 | 0.5 / 0.5 | - | 0.5 / 0.5 |
+| Cache: file read | 0.5 / 0.5 | 0.5 / 0.5 | - | 0.5 / 0.5 |
 | Sync detection, prefix | 100.0 / 90.0 | 60.0 / 50.0 | - | 60.0 / 50.0 |
 | Sync path, whole | 124.0 / 114.0 | 84.0 / 74.0 | - | 84.0 / 74.0 |
 | Durations | 10.0 / 10.0 | 10.0 / 10.0 | - | 10.0 / 10.0 |
@@ -124,7 +124,7 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 | Anchor read | - | 1.0 / 1.0 | - | - |
 | Handle copy | - | 6.0 / 6.0 | - | - |
 | Cache read | - | 1.0 / 1.0 | - | - |
-| Cache: config read | - | 1.0 / 1.0 | - | - |
+| Cache: file read | - | 1.0 / 1.0 | - | - |
 | Durations | - | 30.0 / 30.0 | - | - |
 | First draw | - | 10.0 / 10.0 | - | - |
 | Background wait | - | 1.0 / 1.0 | - | - |
@@ -165,7 +165,7 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 | Anchor read | 1.0 / 1.0 | - | - | - |
 | Handle copy | 2.0 / 2.0 | - | - | - |
 | Cache read | 1.0 / 1.0 | - | - | - |
-| Cache: config read | 0.5 / 0.5 | - | - | - |
+| Cache: file read | 0.5 / 0.5 | - | - | - |
 | Sync detection, prefix | 200.0 / 200.0 | - | - | - |
 | Sync path, whole | 314.0 / 314.0 | - | - | - |
 | Durations | 100.0 / 100.0 | - | - | - |
@@ -200,7 +200,7 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 | Anchor read | - | - | 1.0 / 1.0 | - |
 | Handle copy | - | - | 2.0 / 2.0 | - |
 | Cache read | - | - | 1.0 / 1.0 | - |
-| Cache: config read | - | - | 0.5 / 0.5 | - |
+| Cache: file read | - | - | 0.5 / 0.5 | - |
 | Sync detection, prefix | - | - | 60.0 / 50.0 | - |
 | Sync path, whole | - | - | 84.0 / 74.0 | - |
 | Durations | - | - | 10.0 / 10.0 | - |
@@ -221,7 +221,7 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 | Samples | 2 | - | - | - |
 | Host switched away | 2 of 2 | - | - | - |
 | First rebuild elsewhere | 0 of 2 | - | - | - |
-| Cache | miss 2 (label miss) | - | - | - |
+| Cache | miss 2 (label any/miss) | - | - | - |
 | Completion | n/a | - | - | - |
 | Groups | - | - | - | - |
 | Anchor shift, rows | - | - | - | - |
@@ -243,7 +243,7 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 | Anchor read | 1.0 / 1.0 | - | - | - |
 | Handle copy | 2.0 / 2.0 | - | - | - |
 | Cache read | 1.0 / 1.0 | - | - | - |
-| Cache: config read | 0.5 / 0.5 | - | - | - |
+| Cache: file read | 0.5 / 0.5 | - | - | - |
 | Sync detection, prefix | 200.0 / 200.0 | - | - | - |
 | Sync path, whole | 314.0 / 314.0 | - | - | - |
 | Durations | 100.0 / 100.0 | - | - | - |
@@ -313,7 +313,7 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 | Anchor read | - | 1.0 / 1.0 | - | - |
 | Handle copy | - | 1.5 / 1.0 | - | - |
 | Cache read | - | 6.0 / 4.0 | - | - |
-| Cache: config read | - | 1.0 / 1.0 | - | - |
+| Cache: file read | - | 1.0 / 1.0 | - | - |
 | Cache: parse | - | 1.0 / 1.0 | - | - |
 | Cache: validate | - | 3.5 / 1.0 | - | - |
 | Cache: apply | - | 1.0 / 1.0 | - | - |
@@ -331,7 +331,7 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 - 10k-mid r1 app: 5 events dropped
 - 10k-mid r1 app: the event ring wrapped, so an entry may be torn
 - 10k-mid r1 app: prefs frames
-- 10k-mid r1 app, trial 0 (cold 10k): perturbed: h_metadb 1, rebuilds 2
+- 10k-mid r1 app, trial 0 (cold 10k): perturbed: h_metadb 1, orphan_sweep 1, rebuilds 2
 - 10k-mid r1 app, trial 1 (switch 50k): timeout
 - 10k-mid r1 app, trial 1 (switch 50k): the window was ordered front
 - 10k-mid r1 app, trial 1 (switch 50k): no visible paint

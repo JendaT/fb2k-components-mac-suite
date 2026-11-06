@@ -22,6 +22,7 @@
 #include "ConfigRead.h"
 #include "PlaylistRef.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -59,5 +60,28 @@ SchemaOutcome runSchemaSteps(const SchemaIO &io);
 
 // For the console.
 const char *describeSchemaOutcome(SchemaOutcome outcome);
+
+// What a deleted playlist leaves behind. The domain to list, and only keys of the form
+// scroll_anchor.g.<GUID> are ever touched: a v1 row is left alone whatever its name looks like, and
+// so is anything else that turns up. A row whose GUID isn't live goes, and so does a stored empty
+// value, which nothing writes and which would otherwise read as no position.
+//
+// A key can't be taken for gone when the host lists no playlists at all: that can mean it hasn't
+// loaded them yet, and it would cost everyone's positions. So nothing runs then.
+constexpr char kScrollAnchorDomain[] = "scroll_anchor.g";
+
+struct AnchorSweepIO {
+    std::function<std::vector<std::string>()> listKeys;
+    std::function<simplaylist_config::ConfigRead(const std::string &key, std::string &out)> read;
+    std::function<bool(const std::string &key)> erase;
+};
+
+struct AnchorSweepResult {
+    bool ran = false;
+    size_t listed = 0;
+    size_t erased = 0;
+};
+
+AnchorSweepResult sweepScrollAnchors(const std::vector<PlaylistRef> &live, const AnchorSweepIO &io);
 
 }  // namespace simplaylist

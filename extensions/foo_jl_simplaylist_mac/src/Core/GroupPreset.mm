@@ -8,6 +8,16 @@
 // link it standalone. Config-backed accessors live in GroupPresetStore.mm.
 #import "GroupPreset.h"
 
+// What this build writes at the root as "schema". 1.6.x wrote none, and ignores the field.
+static const NSInteger kGroupPresetSchema = 1;
+
+// A stored object with the known fields put over it.
+static NSMutableDictionary *mergedOverStored(NSDictionary *stored, NSDictionary *known) {
+    NSMutableDictionary *merged = [stored isKindOfClass:[NSDictionary class]] ? [stored mutableCopy] : [NSMutableDictionary dictionary];
+    [merged addEntriesFromDictionary:known];
+    return merged;
+}
+
 @implementation SubgroupDefinition
 
 + (instancetype)subgroupWithPattern:(NSString *)pattern displayType:(GroupDisplayType)type {
@@ -100,6 +110,7 @@
         if (![name isKindOfClass:[NSString class]]) continue;
 
         GroupPreset *preset = [GroupPreset presetWithName:name];
+        preset.storedFields = presetDict;
 
         // Sorting pattern
         NSString *sortingPattern = presetDict[@"sorting_pattern"];
@@ -137,7 +148,9 @@
                 if ([pattern isKindOfClass:[NSString class]]) {
                     GroupDisplayType type = [display isKindOfClass:[NSString class]]
                         ? [self displayTypeFromString:display] : GroupDisplayTypeText;
-                    [subgroups addObject:[SubgroupDefinition subgroupWithPattern:pattern displayType:type]];
+                    SubgroupDefinition *subgroup = [SubgroupDefinition subgroupWithPattern:pattern displayType:type];
+                    subgroup.storedFields = subDict;
+                    [subgroups addObject:subgroup];
                 }
             }
             preset.subgroups = subgroups;
@@ -150,43 +163,54 @@
 }
 
 + (nullable NSString *)presetsToJSON:(NSArray<GroupPreset *> *)presets activeIndex:(NSInteger)index {
+    return [self presetsToJSON:presets activeIndex:index overJSON:nil];
+}
+
++ (nullable NSString *)presetsToJSON:(NSArray<GroupPreset *> *)presets
+                         activeIndex:(NSInteger)index
+                            overJSON:(nullable NSString *)storedJSON {
     NSMutableArray *presetsArray = [NSMutableArray array];
 
     for (GroupPreset *preset in presets) {
-        NSMutableDictionary *presetDict = [NSMutableDictionary dictionary];
-        // nil field would crash the dictionary assignment
-        presetDict[@"name"] = preset.name ?: @"";
-        presetDict[@"sorting_pattern"] = preset.sortingPattern ?: @"";
-
-        // Header
-        presetDict[@"header"] = @{
-            @"pattern": preset.headerPattern ?: @"",
-            @"display": [self stringFromDisplayType:preset.headerDisplayType]
-        };
-
-        // Group column
-        presetDict[@"group_column"] = @{
-            @"pattern": preset.groupColumnPattern ?: @"",
-            @"display": [self stringFromDisplayType:preset.groupColumnDisplayType]
-        };
-
         // Subgroups
         NSMutableArray *subgroupsArray = [NSMutableArray array];
         for (SubgroupDefinition *sub in preset.subgroups) {
-            [subgroupsArray addObject:@{
+            [subgroupsArray addObject:mergedOverStored(sub.storedFields, @{
                 @"pattern": sub.pattern ?: @"",
                 @"display": [self stringFromDisplayType:sub.displayType]
-            }];
+            })];
         }
-        presetDict[@"subgroups"] = subgroupsArray;
 
-        [presetsArray addObject:presetDict];
+        [presetsArray addObject:mergedOverStored(preset.storedFields, @{
+            // nil field would crash the dictionary literal
+            @"name": preset.name ?: @"",
+            @"sorting_pattern": preset.sortingPattern ?: @"",
+            @"header": mergedOverStored(preset.storedFields[@"header"], @{
+                @"pattern": preset.headerPattern ?: @"",
+                @"display": [self stringFromDisplayType:preset.headerDisplayType]
+            }),
+            @"group_column": mergedOverStored(preset.storedFields[@"group_column"], @{
+                @"pattern": preset.groupColumnPattern ?: @"",
+                @"display": [self stringFromDisplayType:preset.groupColumnDisplayType]
+            }),
+            @"subgroups": subgroupsArray
+        })];
     }
 
-    NSDictionary *json = @{
+    NSDictionary *storedRoot = nil;
+    NSData *storedData = [storedJSON dataUsingEncoding:NSUTF8StringEncoding];
+    if (storedData) {
+        id parsed = [NSJSONSerialization JSONObjectWithData:storedData options:0 error:nil];
+        if ([parsed isKindOfClass:[NSDictionary class]]) storedRoot = parsed;
+    }
+    NSNumber *storedSchema = storedRoot[@"schema"];
+    const NSInteger schema = [storedSchema isKindOfClass:[NSNumber class]] ? MAX(storedSchema.integerValue, kGroupPresetSchema) : kGroupPresetSchema;
+
+    NSDictionary *json = mergedOverStored(storedRoot, @{
+        @"schema": @(schema),
         @"presets": presetsArray,
         @"active_index": @(index)
-    };
+    });
 
     NSError *error = nil;
     NSData *jsonData = [NSJSONSerialization dataWithJSONObject:json
@@ -195,6 +219,19 @@
     if (error || !jsonData) return nil;
 
     return [[NSString alloc] initWithData:jsonData encoding:NSUTF8StringEncoding];
+}
+
++ (BOOL)isWholePresetsJSON:(nullable NSString *)jsonString {
+    NSData *jsonData = [jsonString dataUsingEncoding:NSUTF8StringEncoding];
+    if (!jsonData) return NO;
+    id root = [NSJSONSerialization JSONObjectWithData:jsonData options:0 error:nil];
+    if (![root isKindOfClass:[NSDictionary class]]) return NO;
+    NSArray *presets = ((NSDictionary *)root)[@"presets"];
+    if (![presets isKindOfClass:[NSArray class]] || presets.count == 0) return NO;
+    for (NSDictionary *preset in presets) {
+        if (![preset isKindOfClass:[NSDictionary class]] || ![preset[@"name"] isKindOfClass:[NSString class]]) return NO;
+    }
+    return YES;
 }
 
 + (nullable NSString *)presetsToJSON:(NSArray<GroupPreset *> *)presets {

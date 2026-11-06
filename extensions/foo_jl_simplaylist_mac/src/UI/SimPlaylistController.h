@@ -47,8 +47,8 @@ NS_ASSUME_NONNULL_BEGIN
 // For on_quit: a column gesture that hasn't ended is stored now.
 - (void)storeColumnGestureForQuit;
 
-// Save group cache for current playlist (synchronous, for shutdown)
-- (void)saveGroupCacheForCurrentPlaylist;
+// For on_quit: the current playlist's position is stored now. Layouts are flushed after this.
+- (void)persistPositionForQuit;
 
 // Stop any running group detection (called at shutdown, after the save above)
 - (void)cancelGroupDetection;

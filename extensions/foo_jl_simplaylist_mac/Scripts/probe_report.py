@@ -43,7 +43,7 @@ COMPLETION_PATHS = {
 }
 
 # Anything here in a trial's window marks it perturbed (design, Points).
-PERTURBING = ("h_metadb", "h_modified", "h_added", "h_removed", "h_reordered")
+PERTURBING = ("h_metadb", "h_modified", "h_added", "h_removed", "h_reordered", "orphan_sweep")
 
 # A cache span may return early, and then it ends where cache ends.
 ENDS_AT_CACHE_E = ("cache_get", "cache_parse", "cache_valid", "cache_apply")
@@ -84,7 +84,7 @@ TIME_ROWS = (
     ("Anchor read", "anchor_read"),
     ("Handle copy", "handle_copy"),
     ("Cache read", "cache_read"),
-    ("Cache: config read", "cache_get"),
+    ("Cache: file read", "cache_get"),
     ("Cache: parse", "cache_parse"),
     ("Cache: validate", "cache_valid"),
     ("Cache: apply", "cache_apply"),
@@ -634,7 +634,8 @@ def table_rows(cells):
             return "-"
         tally = fmt_tally([t.cache or "none" for t in trials])
         labels = sorted({t.fields.get("expect", "-") for t in trials})
-        mismatch = any(t.cache and t.cache != t.fields.get("expect") for t in trials)
+        mismatch = any(t.cache and t.fields.get("expect") in ("hit", "miss") and t.cache != t.fields.get("expect")
+                       for t in trials)
         return "%s (label %s)%s" % (tally, "/".join(labels), " FLAG" if mismatch else "")
 
     def of_total(test):

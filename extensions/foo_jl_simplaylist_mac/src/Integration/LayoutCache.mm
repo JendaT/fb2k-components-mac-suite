@@ -1,0 +1,94 @@
+//
+//  LayoutCache.mm
+//  foo_simplaylist_mac
+//
+//  See LayoutCache.h.
+//
+
+#include "LayoutCache.h"
+
+#include "../fb2k_sdk.h"
+#include "../Core/ConfigHelper.h"
+#include "../Core/OpenPathTimers.h"
+#include "../Core/SchemaRunner.h"
+#include "../Core/ShutdownGate.h"
+#include "SDKGuard.h"
+
+#include <vector>
+
+namespace simplaylist {
+
+namespace {
+
+const char kDirectoryName[] = "simplaylist_layout";
+const int64_t kSweepDelaySeconds = 30;
+
+GroupCacheStore *g_store = nullptr;
+
+// The profile path is a file:// URL. Anything else can't be written to, which the store handles
+// by staying in memory, with one line in the console.
+std::string layoutDirectory() {
+    std::string path(core_api::get_profile_path());
+    const std::string scheme = "file://";
+    if (path.compare(0, scheme.size(), scheme) == 0) path.erase(0, scheme.size());
+    return path + "/" + kDirectoryName;
+}
+
+std::vector<PlaylistRef> livePlaylists() {
+    std::vector<PlaylistRef> live;
+    playlist_manager_v5::ptr manager;
+    if (!playlist_manager_v5::tryGet(manager)) return live;
+    const t_size count = manager->get_playlist_count();
+    live.reserve(count);
+    for (t_size i = 0; i < count; i++) live.push_back(PlaylistRef::fromGuid(manager->playlist_get_guid(i)));
+    return live;
+}
+
+void runOrphanSweep() {
+    const std::vector<PlaylistRef> live = livePlaylists();
+
+    AnchorSweepIO io;
+    io.listKeys = [] { return simplaylist_config::listConfigKeys(kScrollAnchorDomain); };
+    io.read = [](const std::string &key, std::string &out) {
+        return simplaylist_config::readConfigString(key.c_str(), out);
+    };
+    io.erase = [](const std::string &key) { return simplaylist_config::deleteConfigString(key.c_str()); };
+    const AnchorSweepResult result = sweepScrollAnchors(live, io);
+    SPL_MARK(orphan_sweep, (int32_t)result.listed, (int32_t)result.erased, result.ran ? 1 : 0);
+    if (result.erased > 0) {
+        FB2K_console_formatter() << "[SimPlaylist] Removed " << (unsigned)result.erased
+                                 << " saved position(s) of playlists that no longer exist";
+    }
+
+    layoutCacheStore().sweep(live);
+}
+
+}  // namespace
+
+GroupCacheStore &layoutCacheStore() {
+    if (!g_store) {
+        g_store = new GroupCacheStore(layoutDirectory(), GroupCacheStore::Limits{}, hostShutdownGate(),
+                                      [](const std::string &line) {
+                                          FB2K_console_formatter() << "[SimPlaylist] " << line.c_str();
+                                      });
+    }
+    return *g_store;
+}
+
+void flushLayoutCacheForQuit() {
+    if (g_store) g_store->flush(0.3);
+}
+
+void scheduleOrphanSweep() {
+    static bool scheduled = false;
+    if (scheduled) return;
+    scheduled = true;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kSweepDelaySeconds * (int64_t)NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (hostIsShuttingDown()) return;
+        runGuarded("Orphan sweep", ^{
+            runOrphanSweep();
+        });
+    });
+}
+
+}  // namespace simplaylist

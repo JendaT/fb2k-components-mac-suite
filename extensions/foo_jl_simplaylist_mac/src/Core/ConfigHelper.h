@@ -9,9 +9,10 @@
 #include "../fb2k_sdk.h"
 #include "ConfigDefaults.h"
 #include "ConfigRead.h"
-#include "ScrollAnchorCodec.h"
+#include <cstring>
 #include <exception>
 #include <string>
+#include <vector>
 
 #if SIMPLAYLIST_PROBE
 // The reference shots' config overlay, compiled out of normal builds. While it's on,
@@ -40,6 +41,9 @@ static const char* const kPrefix = "foo_simplaylist_mac.";
 // nothing visible. The key is retired — stale values may still sit in existing
 // config stores, where they are simply ignored.
 static const char* const kGroupPresets = "group_presets";
+// A kGroupPresets that couldn't be decoded in full, copied here before anything replaces it, and
+// never read by the code except to see if the copy is already there.
+static const char* const kGroupPresetsCorrupt = "group_presets.corrupt";
 
 // Column configuration keys
 static const char* const kColumns = "columns";
@@ -173,8 +177,7 @@ inline void setConfigBool(const char* key, bool value) {
 }
 
 // NOTE: A stored empty string is indistinguishable from a missing key — both
-// return defaultValue. Callers rely on this: writing "" is the deliberate
-// idiom for deleting a persisted entry (e.g. per-playlist group caches).
+// return defaultValue. To take a row away, use deleteConfigString.
 inline std::string getConfigString(const char* key, const char* defaultValue) {
 #if SIMPLAYLIST_PROBE
     std::string overlaid;
@@ -276,6 +279,51 @@ inline bool setConfigStringChecked(const char* key, const char* value) {
     return false;
 }
 
+// Takes the row away, rather than writing the empty string that used to stand in for that.
+inline bool deleteConfigString(const char* key) {
+#if SIMPLAYLIST_PROBE
+    if (spl_probe::configOverlayWriteString(key, "")) return true;
+#endif
+    try {
+        auto store = fb2k::configStore::get();
+        if (!store.is_valid()) return false;
+        store->deleteConfigString(getFullKey(key).c_str());
+        return true;
+    } catch (const std::exception& e) {
+        FB2K_console_formatter() << "[SimPlaylist] Config delete error for key: " << key << ": " << e.what();
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Config delete error for key: " << key;
+    }
+    return false;
+}
+
+// The keys under a domain, without kPrefix, as the accessors above take them. Empty if the store
+// can't answer. The SDK says the list holds the full names, and anything else is left out.
+inline std::vector<std::string> listConfigKeys(const char* domain) {
+    std::vector<std::string> keys;
+    try {
+        auto store = fb2k::configStore::get();
+        if (!store.is_valid()) return keys;
+        fb2k::arrayRef listed = store->listDomainValues(getFullKey(domain).c_str(), true);
+        if (!listed.is_valid()) return keys;
+        const size_t prefixLength = std::strlen(kPrefix);
+        for (size_t i = 0; i < listed->count(); i++) {
+            fb2k::stringRef name;
+            if (!(name &= listed->itemAt(i))) continue;
+            const char* text = name->c_str();
+            if (text == nullptr || std::strncmp(text, kPrefix, prefixLength) != 0) continue;
+            keys.emplace_back(text + prefixLength);
+        }
+    } catch (const std::exception& e) {
+        FB2K_console_formatter() << "[SimPlaylist] Config list error for domain: " << domain << ": " << e.what();
+        keys.clear();
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Config list error for domain: " << domain;
+        keys.clear();
+    }
+    return keys;
+}
+
 // Default group presets JSON
 inline const char* getDefaultGroupPresetsJSON() {
     return R"JSON({
@@ -332,12 +380,6 @@ inline const char* getDefaultColumnsJSON() {
     {"id": "builtin.duration", "name": "Duration", "pattern": "%length%", "width": 50, "alignment": "right"}
   ]
 })JSON";
-}
-
-// Build a config key for storing group cache for a playlist.
-// Returns "group_cache.<sanitized_name>"
-inline std::string groupCacheKey(const char* playlistName) {
-    return std::string("group_cache.") + simplaylist::v1PlaylistKeyPart(playlistName);
 }
 
 } // namespace simplaylist_config

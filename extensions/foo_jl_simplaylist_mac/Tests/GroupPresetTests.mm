@@ -302,6 +302,104 @@ int main(void) {
         CHECK([out[0].headerPattern isEqualToString:@""], "nil header becomes empty");
     }
 
+    // ---------------------------------------------------------------- schema and later fields
+    {
+        g_context = "schema";
+        NSString *json = [GroupPreset presetsToJSON:@[[GroupPreset presetWithName:@"A"]] activeIndex:0];
+        NSDictionary *root = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+        CHECK_EQ([root[@"schema"] integerValue], 1, "written");
+        CHECK_EQ([GroupPreset presetsFromJSON:json].count, 1, "and read past");
+        CHECK_EQ([GroupPreset activeIndexFromJSON:json], 0, "the index too");
+    }
+
+    {
+        g_context = "1.6.x's document";
+        NSString *old = @"{\"presets\":[{\"name\":\"Album\",\"sorting_pattern\":\"%path_sort%\","
+                        @"\"header\":{\"pattern\":\"[%album%]\",\"display\":\"text\"},"
+                        @"\"group_column\":{\"pattern\":\"[%album%]\",\"display\":\"front\"},"
+                        @"\"subgroups\":[{\"pattern\":\"[Disc %discnumber%]\",\"display\":\"text\"}]}],\"active_index\":0}";
+        CHECK([GroupPreset isWholePresetsJSON:old], "whole");
+        NSArray<GroupPreset *> *presets = [GroupPreset presetsFromJSON:old];
+        NSString *resaved = [GroupPreset presetsToJSON:presets activeIndex:0 overJSON:old];
+        NSDictionary *root = [NSJSONSerialization JSONObjectWithData:[resaved dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+        NSDictionary *oldRoot = [NSJSONSerialization JSONObjectWithData:[old dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+        CHECK([root[@"presets"] isEqual:oldRoot[@"presets"]], "the same presets, field for field");
+        CHECK_EQ([root[@"schema"] integerValue], 1, "the schema is what's new");
+        CHECK_EQ(root.count, 3, "and nothing else");
+    }
+
+    {
+        g_context = "fields from later survive a save";
+        NSString *later = @"{\"schema\":5,\"later_root\":{\"x\":1},\"active_index\":1,\"presets\":["
+                          @"{\"name\":\"A\",\"later_preset\":true,\"sorting_pattern\":\"s\","
+                          @"\"header\":{\"pattern\":\"h\",\"display\":\"text\",\"later_header\":7},"
+                          @"\"group_column\":{\"pattern\":\"g\",\"display\":\"back\",\"later_column\":8},"
+                          @"\"subgroups\":[{\"pattern\":\"p\",\"display\":\"text\",\"later_subgroup\":9}]},"
+                          @"{\"name\":\"B\"}]}";
+        NSArray<GroupPreset *> *presets = [GroupPreset presetsFromJSON:later];
+        presets[0].headerPattern = @"edited";
+        presets[0].subgroups[0].pattern = @"edited too";
+        NSString *saved = [GroupPreset presetsToJSON:presets activeIndex:0 overJSON:later];
+        NSDictionary *root = [NSJSONSerialization JSONObjectWithData:[saved dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+
+        CHECK_EQ([root[@"schema"] integerValue], 5, "a higher schema stays");
+        CHECK([root[@"later_root"] isEqual:@{@"x": @1}], "at the root");
+        CHECK_EQ([root[@"active_index"] integerValue], 0, "a known field takes the new value");
+        NSDictionary *first = root[@"presets"][0];
+        CHECK([first[@"later_preset"] isEqual:@YES], "on a preset");
+        CHECK([first[@"header"][@"later_header"] isEqual:@7], "in its header");
+        CHECK([first[@"header"][@"pattern"] isEqualToString:@"edited"], "beside the edit");
+        CHECK([first[@"group_column"][@"later_column"] isEqual:@8], "in its group column");
+        CHECK([first[@"subgroups"][0][@"later_subgroup"] isEqual:@9], "on a subgroup");
+        CHECK([first[@"subgroups"][0][@"pattern"] isEqualToString:@"edited too"], "beside the edit");
+        CHECK_EQ([root[@"presets"] count], 2, "both presets");
+
+        // And again, from what that wrote.
+        NSString *twice = [GroupPreset presetsToJSON:[GroupPreset presetsFromJSON:saved] activeIndex:0 overJSON:saved];
+        NSDictionary *secondRoot = [NSJSONSerialization JSONObjectWithData:[twice dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+        CHECK([secondRoot isEqual:root], "stable");
+
+        // A preset removed is gone, later fields and all, and a new one has none.
+        GroupPreset *fresh = [GroupPreset presetWithName:@"New"];
+        NSString *replaced = [GroupPreset presetsToJSON:@[fresh] activeIndex:0 overJSON:later];
+        NSDictionary *replacedRoot = [NSJSONSerialization JSONObjectWithData:[replaced dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+        CHECK_EQ([replacedRoot[@"presets"] count], 1, "one");
+        CHECK(replacedRoot[@"presets"][0][@"later_preset"] == nil, "nothing carried over");
+        CHECK([replacedRoot[@"later_root"] isEqual:@{@"x": @1}], "the root's stays");
+    }
+
+    {
+        g_context = "what's stored isn't an object";
+        for (NSString *stored : @[@"[]", @"{", @"3", @""]) {
+            NSString *json = [GroupPreset presetsToJSON:@[[GroupPreset presetWithName:@"A"]] activeIndex:0 overJSON:stored];
+            CHECK_EQ([GroupPreset presetsFromJSON:json].count, 1, stored.UTF8String);
+        }
+        NSString *json = [GroupPreset presetsToJSON:@[[GroupPreset presetWithName:@"A"]] activeIndex:0 overJSON:@"{\"schema\":\"x\",\"header\":3}"];
+        NSDictionary *root = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+        CHECK_EQ([root[@"schema"] integerValue], 1, "a schema that isn't a number");
+    }
+
+    {
+        g_context = "a stored nested field of the wrong type";
+        NSString *bad = @"{\"presets\":[{\"name\":\"A\",\"header\":3,\"group_column\":\"x\"}]}";
+        NSArray<GroupPreset *> *presets = [GroupPreset presetsFromJSON:bad];
+        NSString *json = [GroupPreset presetsToJSON:presets activeIndex:0 overJSON:bad];
+        CHECK(json != nil, "writes");
+        NSDictionary *root = [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+        CHECK([root[@"presets"][0][@"header"] isKindOfClass:[NSDictionary class]], "replaced by what it should be");
+    }
+
+    {
+        g_context = "whole or not";
+        CHECK([GroupPreset isWholePresetsJSON:[GroupPreset presetsToJSON:@[[GroupPreset presetWithName:@"A"]]]], "what we write");
+        for (NSString *bad : @[@"", @"{", @"[]", @"3", @"{}", @"{\"presets\":3}", @"{\"presets\":[]}",
+                               @"{\"presets\":[3]}", @"{\"presets\":[{}]}", @"{\"presets\":[{\"name\":3}]}",
+                               @"{\"presets\":[{\"name\":\"A\"},3]}"]) {
+            CHECK(![GroupPreset isWholePresetsJSON:bad], bad.UTF8String);
+        }
+        CHECK(![GroupPreset isWholePresetsJSON:nilString()], "nil");
+    }
+
     }
     TEST_MAIN_END();
 }

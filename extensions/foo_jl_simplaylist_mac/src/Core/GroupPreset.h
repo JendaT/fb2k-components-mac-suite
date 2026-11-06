@@ -25,6 +25,8 @@ typedef NS_ENUM(NSInteger, GroupDisplayType) {
 
 @property (nonatomic, copy) NSString *pattern;
 @property (nonatomic, assign) GroupDisplayType displayType;
+// What the stored entry had, so fields this build doesn't know survive a save.
+@property (nonatomic, copy, nullable) NSDictionary *storedFields;
 
 + (instancetype)subgroupWithPattern:(NSString *)pattern displayType:(GroupDisplayType)type;
 
@@ -47,6 +49,9 @@ typedef NS_ENUM(NSInteger, GroupDisplayType) {
 // Subgroups (e.g., disc separators)
 @property (nonatomic, strong) NSArray<SubgroupDefinition *> *subgroups;
 
+// What the stored entry had, so fields this build doesn't know survive a save.
+@property (nonatomic, copy, nullable) NSDictionary *storedFields;
+
 // Factory methods
 + (instancetype)presetWithName:(NSString *)name;
 
@@ -54,6 +59,16 @@ typedef NS_ENUM(NSInteger, GroupDisplayType) {
 + (NSArray<GroupPreset *> *)presetsFromJSON:(NSString *)jsonString;
 + (nullable NSString *)presetsToJSON:(NSArray<GroupPreset *> *)presets activeIndex:(NSInteger)index;
 + (nullable NSString *)presetsToJSON:(NSArray<GroupPreset *> *)presets;  // Uses index 0
+
+// The same, over what's stored: the root's fields this build doesn't know stay, and so does a
+// schema number higher than its own. A document that isn't an object has nothing to keep.
++ (nullable NSString *)presetsToJSON:(NSArray<GroupPreset *> *)presets
+                         activeIndex:(NSInteger)index
+                            overJSON:(nullable NSString *)storedJSON;
+
+// Whether every preset in it can be read, so re-encoding it would lose nothing. Not so for
+// malformed JSON, or for an entry +presetsFromJSON: would skip.
++ (BOOL)isWholePresetsJSON:(nullable NSString *)jsonString;
 
 // Get subgroup pattern (first subgroup or empty)
 - (NSString *)subgroupPattern;

@@ -9,6 +9,8 @@
 
 #include "ScrollAnchorCodec.h"
 
+#include <unordered_set>
+
 namespace simplaylist {
 
 namespace {
@@ -60,6 +62,27 @@ SchemaOutcome runSchemaSteps(const SchemaIO &io) {
 
     if (!io.writeSchema(kCurrentSchema) || io.readSchema() != kCurrentSchema) return SchemaOutcome::StoppedWrite;
     return SchemaOutcome::Migrated;
+}
+
+AnchorSweepResult sweepScrollAnchors(const std::vector<PlaylistRef> &live, const AnchorSweepIO &io) {
+    AnchorSweepResult result;
+    if (live.empty()) return result;
+    result.ran = true;
+
+    const std::unordered_set<PlaylistRef, PlaylistRefHash> liveSet(live.begin(), live.end());
+    const std::vector<std::string> keys = io.listKeys();
+    result.listed = keys.size();
+    for (const std::string &key : keys) {
+        const std::optional<PlaylistRef> ref = refOfScrollAnchorKey(key);
+        if (!ref) continue;
+        bool gone = liveSet.count(*ref) == 0;
+        if (!gone) {
+            std::string value;
+            gone = io.read(key, value) == ConfigRead::Missing;
+        }
+        if (gone && io.erase(key)) result.erased++;
+    }
+    return result;
 }
 
 const char *describeSchemaOutcome(SchemaOutcome outcome) {

@@ -15,8 +15,8 @@
 #                             their saved positions. Each sample is two launches on one fresh
 #                             run copy: OS-cold, then app-cold (D28).
 #                    hit      10k and 50k at deep, and the cached playlist. One launch per sample
-#                             on one run copy, after a launch that visits them all, so they can
-#                             hit. The label says hit, so a miss is flagged.
+#                             on one run copy, after a launch that visits them all, which saves
+#                             their layouts. The label says hit, so a miss is flagged.
 #                    reduced  The same way, with 50k at none as well.
 #   --label        Names this run: its folders are out/<label>.<row>.r<n>.<phase>.a<attempt>/,
 #                  its report out/<label>.report.md. Rerun with the same label to finish what's
@@ -248,18 +248,24 @@ uses_prime() {
     [ "$MATRIX" != full ] && [ "$REUSE" = 0 ]
 }
 
-# The cache outcome a row should show (D21): the report flags any other. Today's rule: only the
-# cached playlist hits, because the fixtures and the other two are over the 500-group cap. A
-# hit-matrix row should hit, whatever this build does. S13's tooling update changes this.
+# The cache outcome a trial should show (D21): the report flags any other, and "any" is neither.
+# A layout is saved once a playlist's full detection has finished, and from then on it hits. So
+# with a first visiting launch everything hits. On a fresh copy nothing has been saved yet, and
+# after that it depends: the host's own switch can cut a first detection short (D46), in the
+# OS-cold launch or on the row's target in the app-cold one.
 expected_cache() {
-    if [ "$MATRIX" = hit ]; then
+    local trial="$1" phase="$2"
+    if [ "$MATRIX" != full ]; then
         say hit
-        return
+    elif [ "$REUSE" = 1 ]; then
+        say any
+    else
+        case "$trial/$phase" in
+            cold/os|first/*) say miss ;;
+            revisit/*) say hit ;;
+            *) say any ;;
+        esac
     fi
-    case "$1" in
-        cached) say hit ;;
-        *) say miss ;;
-    esac
 }
 
 # Blank for a position this script doesn't set.
@@ -277,9 +283,9 @@ seed_index() {
 }
 
 add_trial() {
-    local kind="$1" target="$2" anchor="$3" visit="$4" seed="${5:-}" fields
+    local kind="$1" target="$2" anchor="$3" visit="$4" expect="$5" seed="${6:-}" fields
     fields="$(target_fields "$target")"
-    TRIALS_JSON="$TRIALS_JSON${TRIALS_JSON:+, }{\"kind\": \"$kind\", \"label\": \"$target\", \"anchor\": \"$anchor\", \"visit\": \"$visit\", \"expect\": \"$(expected_cache "$target")\", $fields${seed:+, \"anchor_seed\": $seed}}"
+    TRIALS_JSON="$TRIALS_JSON${TRIALS_JSON:+, }{\"kind\": \"$kind\", \"label\": \"$target\", \"anchor\": \"$anchor\", \"visit\": \"$visit\", \"expect\": \"$expect\", $fields${seed:+, \"anchor_seed\": $seed}}"
     TRIALS_TEXT="$TRIALS_TEXT${TRIALS_TEXT:+, }$kind $target $anchor $visit"
 }
 
@@ -289,17 +295,18 @@ build_row_trials() {
     local row="$1" phase="$2" target="${1%-*}" anchor="${1##*-}" other=""
     TRIALS_JSON=""
     TRIALS_TEXT=""
-    add_trial cold "$target" "$anchor" cold "$(seed_index "$target" "$anchor")"
+    add_trial cold "$target" "$anchor" cold "$(expected_cache cold "$phase")" "$(seed_index "$target" "$anchor")"
     [ "$phase" = app ] || return 0
     case "$target" in
         10k) other=50k ;;
         50k) other=10k ;;
         *) return 0 ;;
     esac
-    add_trial switch "$other" "$anchor" first "$(seed_index "$other" "$anchor")"
-    add_trial switch "$target" "$anchor" revisit
-    add_trial switch "$other" "$anchor" revisit
-    add_trial switch "$target" "$anchor" revisit
+    add_trial switch "$other" "$anchor" first "$(expected_cache first "$phase")" "$(seed_index "$other" "$anchor")"
+    # The first time back on the target, its cold trial may not have got to the end.
+    add_trial switch "$target" "$anchor" revisit "$(expected_cache back "$phase")"
+    add_trial switch "$other" "$anchor" revisit "$(expected_cache revisit "$phase")"
+    add_trial switch "$target" "$anchor" revisit "$(expected_cache revisit "$phase")"
 }
 
 # Visits every target of the selected rows and switches away again, so each one has been saved
@@ -313,11 +320,11 @@ build_prime_trials() {
         case "$seen" in *" $target "*) continue ;; esac
         seen="$seen$target "
         [ -n "$first" ] || first="$target"
-        add_trial switch "$target" prime prime
+        add_trial switch "$target" prime prime any
     done
     case "$first" in 10k) away=50k ;; *) away=10k ;; esac
-    add_trial switch "$away" prime prime
-    add_trial switch "$first" prime prime
+    add_trial switch "$away" prime prime any
+    add_trial switch "$first" prime prime any
 }
 
 build_fixture_trials() {

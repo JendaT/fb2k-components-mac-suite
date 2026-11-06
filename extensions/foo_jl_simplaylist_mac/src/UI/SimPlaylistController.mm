@@ -27,6 +27,7 @@
 #include "../Core/ShutdownGate.h"
 #include "../Core/SimPlaylistSettings.h"
 #include "../Integration/ConfigAnchorStore.h"
+#include "../Integration/LayoutCache.h"
 #import "../Integration/DecorationCoordinator.h"
 #import "../Integration/PlaylistCallbacks.h"
 #import "../Integration/PlaylistImport.h"
@@ -94,6 +95,33 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     return *counter != generation || simplaylist::hostIsShuttingDown();
 }
 
+// What a full layout needs besides its groups before it can be cached: the durations, the
+// fingerprint and the spec. On the worker, from the very list it was detected on. False if the
+// panel moved on meanwhile.
+static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::string &specKey,
+                                   const metadb_handle_list &handles,
+                                   const std::shared_ptr<std::atomic<NSInteger>> &counter, NSInteger generation) {
+    NSArray<NSNumber *> *starts = layout.groupStarts;
+    const t_size itemCount = handles.get_count();
+    NSMutableArray<NSNumber *> *durations = [NSMutableArray arrayWithCapacity:starts.count];
+    for (NSUInteger g = 0; g < starts.count; g++) {
+        if (detectionIsStale(counter, generation)) return false;
+        const t_size start = (t_size)starts[g].integerValue;
+        t_size end = (g + 1 < starts.count) ? (t_size)starts[g + 1].integerValue : itemCount;
+        if (end > itemCount) end = itemCount;
+        double total = 0;
+        for (t_size i = start; i < end; i++) {
+            const double length = handles[i]->get_length();
+            if (length > 0) total += length;
+        }
+        [durations addObject:@(simplaylist::keptGroupDuration(total))];
+    }
+    layout.groupDurations = [durations copy];
+    layout.specKey = specKey;
+    layout.fingerprint = simplaylist::fingerprintOfHandles(starts, layout.itemCount, handles);
+    return true;
+}
+
 @interface SimPlaylistController () <SimPlaylistViewDelegate, SimPlaylistContextMenuHost, SimPlaylistColumnsHost> {
     // Held for the panel's lifetime: menu items target it, and execute_by_id needs its
     // stored manager after the menu has closed.
@@ -146,7 +174,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 @property (nonatomic, strong) SimPlaylistHeaderBar *headerBar;
 @property (nonatomic, strong) NSScrollView *scrollView;
 @property (nonatomic, assign) BOOL artRedrawScheduled;  // Album-art redraw batching flag (50 ms window)
-@property (nonatomic, assign) BOOL currentPlaylistInitialized;  // True after groups fully loaded (gates group-cache persistence)
+@property (nonatomic, assign) BOOL currentPlaylistInitialized;  // True once the groups for the whole list are up
 // True once the viewport reflects the user's position for the current playlist
 // (after restore ran, or when there was nothing to restore). Gates anchor
 // saving so a pre-restore viewport never overwrites a good anchor.
@@ -155,6 +183,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 
 - (void)recomputeGroupDurations;
 - (void)recomputeGroupDurationsWithHandles:(const metadb_handle_list &)handles;
+- (void)pushGroupDurations;
 - (void)applyRawLayout:(const simplaylist::GroupLayout &)layout;
 - (void)pushDisplayLayout;
 - (void)refreshSelectionTracking;
@@ -403,9 +432,9 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     _headerBar.glassBackground = _settings.glass;
     fb2k_ui::configureScrollViewForGlass(_scrollView, _settings.glass);
 
-    // A walk over every track, so only when it's the setting that changed.
+    // It can mean a walk over every track, so only when it's the setting that changed.
     if (previous.showGroupDuration != _settings.showGroupDuration) {
-        [self recomputeGroupDurations];
+        [self pushGroupDurations];
     }
 
     // The queue style is in the strings. The view has already asked for its redraw.
@@ -425,9 +454,9 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // It would capture its own anchor from the moved viewport, over this one.
     [self rebuildFromPlaylistCapturingAnchor:(anchor == nil)];
 
-    // Detection's sync path has restored it. The cache-hit and ungrouped paths leave
-    // a same-playlist refresh's viewport where it is, at a pixel offset that now shows
-    // other tracks. If the rebuild switched playlists, it has scheduled its own restore.
+    // Detection's sync path has restored it. The ungrouped path leaves a same-playlist
+    // refresh's viewport where it is, at a pixel offset that now shows other tracks. If the
+    // rebuild switched playlists, it has scheduled its own restore.
     if (anchor && anchoredRef && _currentRef == anchoredRef && _scrollRestoreRef == anchoredRef) {
         [self performScrollRestore];
     }
@@ -490,6 +519,20 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     [self recomputeGroupDurationsWithHandles:handles];
 }
 
+// What the headers show, from the layout when it's full. A sync prefix has no durations yet, nor
+// does anything that hasn't reached a worker, so those walk.
+- (void)pushGroupDurations {
+    if (!_playlistView.showGroupDuration) {
+        _playlistView.groupDurations = nil;
+        return;
+    }
+    if (_rawLayout->groupStarts.count > 0 && _rawLayout->groupDurations.count == _rawLayout->groupStarts.count) {
+        _playlistView.groupDurations = _rawLayout->groupDurations;
+        return;
+    }
+    [self recomputeGroupDurations];
+}
+
 // Overload for callers that already hold the playlist's handle list: the fetch
 // above copies the whole list (one refcount per item) on the main thread, and
 // the sync detection path had just fetched the identical list.
@@ -538,6 +581,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 - (void)rebuildFromPlaylistCapturingAnchor:(BOOL)captureAnchor {
     // Before anything reads a position: D19.
     simplaylist::ensureSchemaCurrent();
+    simplaylist::scheduleOrphanSweep();
     SPL_SCOPE(rebuild);
     auto pm = playlist_manager::get();
     t_size activePlaylist = pm->get_active_playlist();
@@ -565,9 +609,8 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // reorder callbacks are already queued on the main queue. Skipping the
     // capture there left the anchor from the last rebuild BEFORE the user
     // scrolled away, and the synchronous detection path's inline restore then
-    // jumped the view back to it (the playlist over 500 groups has no group
-    // cache, so every drop took that path). The viewport at the drop is
-    // exactly the position to keep.
+    // jumped the view back to it. The viewport at the drop is exactly the
+    // position to keep.
     //
     // Skip it too when the playlist on screen has been removed. Its viewport is
     // nobody's position now.
@@ -582,10 +625,11 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
                 _scrollAnchors[*_currentRef] = anchor;
             }
         }
-        // Persist group cache for the outgoing playlist (async) - gated
-        // internally on complete group data, independent of the anchor gate.
+        // The outgoing position and layout, independently of the anchor gate above. The layout
+        // goes off main, if it has changed since its last save.
         if (isSwitchingPlaylist) {
-            [self saveGroupCacheForRef:*_currentRef synchronous:NO];
+            [self persistPositionForRef:*_currentRef];
+            simplaylist::layoutCacheStore().saveIfNeeded(*_currentRef);
         }
         SPL_END(out_save, (int32_t)_playlistView.groupStarts.count);
     }
@@ -639,8 +683,8 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     t_size itemCount = pm->playlist_get_item_count(activePlaylist);
 
     // Cold start / first visit this session: seed the anchor from its own
-    // persisted entry (independent of the group cache, so it exists for
-    // ungrouped and over-limit playlists too). In-memory always wins.
+    // persisted entry (independent of the layout cache, so it exists for
+    // ungrouped playlists too). In-memory always wins.
     if (![self savedAnchorForRef:*activeRef]) {
         SPL_BEGIN(anchor_load);
         NSDictionary *persistedAnchor = [self loadPersistedScrollAnchorForRef:*activeRef];
@@ -664,18 +708,25 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     BOOL wantsPendingCenter = (_pendingCenterIndex >= 0 && _pendingCenterRef == activeRef);
 
     if (useGrouping) {
-        // Try loading cached group data first for instant rendering
-        SPL_BEGIN(cache);
-        BOOL cacheHit = [self loadGroupCacheForPlaylist:activePlaylist itemCount:itemCount];
-        SPL_END(cache, cacheHit ? 1 : 0);
+        // The cache is for opening a playlist, cold start included. A refresh of the one on screen
+        // never goes near it: what's on screen is at least as new as the file, and sorts, reorders
+        // and tag edits keep the item count, so an entry would pass its checks and put the
+        // pre-change layout back.
+        BOOL cacheHit = NO;
+        if (isSwitchingPlaylist) {
+            SPL_BEGIN(cache);
+            cacheHit = [self openCachedLayoutForRef:*activeRef playlist:activePlaylist itemCount:itemCount];
+            SPL_END(cache, cacheHit ? 1 : 0);
+        }
 
         if (cacheHit) {
-            // Cache loaded valid data - view is immediately usable
+            // The view is usable now, and validation is on its way.
+        } else if (!isSwitchingPlaylist && [self showsFullLayoutForItemCount:itemCount]) {
+            // Same list length, same spec, with the whole list's groups up. They stay until
+            // validation says otherwise, so no flat rows and nothing detected on main. A same-count
+            // edit shows the old groups until then, and S20's incremental refresh fixes that.
             _currentPlaylistInitialized = YES;
-            [self recomputeGroupDurations];
-            // Validate in background (won't clear current display)
-            _scrollRestoreRef = activeRef;
-            [self detectGroupsForPlaylistBackground:activePlaylist itemCount:itemCount];
+            [self validateLayoutForPlaylist:activePlaylist itemCount:itemCount];
         } else {
             // Cache miss - fall back to existing detection paths
             BOOL hasSavedPosition = ([self savedAnchorForRef:*activeRef] != nil);
@@ -930,6 +981,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     const std::string headerPattern = _settings.headerPattern;
     const std::string subgroupPattern = _settings.subgroupPattern;
     const bool showFirstSubgroup = _settings.showFirstSubgroup;
+    const std::string specKey = simplaylist::groupSpec(_settings).key();
 
     // Compile header pattern
     SPL_BEGIN(sync_compile);
@@ -983,8 +1035,10 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // ends at detectUpTo, not itemCount: the rest is still undetected.
     // Frame size gets updated again when full detection completes.
     SPL_BEGIN(sync_apply);
-    [self applyRawLayout:simplaylist::makeGroupLayout(itemCount, detectUpTo, groupStarts, groupHeaders,
-                                                      subgroupStarts, subgroupHeaders)];
+    simplaylist::GroupLayout prefixLayout = simplaylist::makeGroupLayout(itemCount, detectUpTo, groupStarts, groupHeaders,
+                                                                         subgroupStarts, subgroupHeaders);
+    prefixLayout.specKey = specKey;
+    [self applyRawLayout:prefixLayout];
     SPL_END(sync_apply);
     SPL_DETECTED_UPTO(detectUpTo);
 
@@ -1010,6 +1064,8 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
         // array holds @"" for such a header, so it can't seed the continuation either.
         std::string seamHeader(currentHeader);
         std::string lastSubgroup(subgroupDetector.getCurrentSubgroup());
+        // Immutable, and what's on screen until this run's merge: the generation keeps it so.
+        const simplaylist::GroupLayoutPtr prefix = _rawLayout;
 
         __weak typeof(self) weakSelf = self;
         SPL_BEGIN(cont_wait);
@@ -1062,13 +1118,15 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
                                           moreSubgroupStarts, moreSubgroupHeaders)) {
                 return;
             }
+
+            // Whole list is detected now, so the last group ends at itemCount.
+            simplaylist::GroupLayout full = simplaylist::continueLayout(
+                *prefix, simplaylist::makeGroupLayout(itemCount, itemCount, moreGroupStarts, moreGroupHeaders,
+                                                      moreSubgroupStarts, moreSubgroupHeaders));
+            if (!completeLayoutForCache(full, specKey, *handlesPtr, generationCounter, currentGeneration)) return;
             SPL_END(cont_build);
 
             if (*generationCounter != currentGeneration) return;
-
-            const simplaylist::GroupLayout rest =
-                simplaylist::makeGroupLayout(itemCount, itemCount, moreGroupStarts, moreGroupHeaders,
-                                             moreSubgroupStarts, moreSubgroupHeaders);
 
             // Merge results on main thread
             SPL_BEGIN(cont_hop);
@@ -1082,8 +1140,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
                 // Save scroll anchor BEFORE merging groups (new groups shift items)
                 NSDictionary *mergeAnchor = [strongSelf captureScrollAnchor];
 
-                // Whole list is detected now, so the last group ends at itemCount.
-                [strongSelf applyRawLayout:simplaylist::continueLayout(*strongSelf->_rawLayout, rest)];
+                [strongSelf applyRawLayout:full];
                 SPL_END(cont_merge);
                 SPL_DETECTED_UPTO(itemCount);
 
@@ -1098,13 +1155,12 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
                 // NOW it's safe to save scroll positions - full data available
                 strongSelf->_currentPlaylistInitialized = YES;
 
-                // Persist group cache after full detection
                 SPL_BEGIN(cont_save);
-                [strongSelf saveGroupCacheForRef:playlistRef synchronous:NO];
+                [strongSelf storeFullLayoutForRef:playlistRef];
                 SPL_END(cont_save);
 
                 SPL_BEGIN(cont_dur);
-                [strongSelf recomputeGroupDurations];
+                [strongSelf pushGroupDurations];
                 SPL_END(cont_dur);
                 SPL_BEGIN(cont_reload);
                 [strongSelf.playlistView reloadData];
@@ -1113,12 +1169,10 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
             });
         });
     } else {
-        // No background detection needed - full data already available.
-        // Durations were already recomputed above from the same group arrays.
+        // Every group is up, and the headers have their durations from the walk above. What's left
+        // for the cache is what comes off main, and validation does that on its way.
         _currentPlaylistInitialized = YES;
-        // Persist group cache
-        [self saveGroupCacheForRef:playlistRef synchronous:NO];
-        SPL_MARK(groups_complete, spl_probe::complete_sync_full);
+        [self validateLayoutForPlaylist:playlist itemCount:itemCount handles:std::move(handles) finishingSync:YES];
     }
     SPL_END(sync, (int32_t)detectUpTo, (int32_t)_playlistView.groupStarts.count, (int32_t)itemCount);
 }
@@ -1150,6 +1204,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     const std::string headerPattern = _settings.headerPattern;
     const std::string subgroupPattern = _settings.subgroupPattern;
     const bool showFirstSubgroup = _settings.showFirstSubgroup;
+    const std::string specKey = simplaylist::groupSpec(_settings).key();
 
     // PROGRESSIVE: Detect groups in background without blocking UI
     __weak typeof(self) weakSelf = self;
@@ -1206,13 +1261,14 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
                                       subgroupStarts, subgroupHeaders)) {
             return;
         }
+
+        // The captured itemCount is the count these groups were detected against.
+        simplaylist::GroupLayout detected =
+            simplaylist::makeGroupLayout(itemCount, itemCount, groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
+        if (!completeLayoutForCache(detected, specKey, *handlesPtr, generationCounter, currentGeneration)) return;
         SPL_END(async_build);
 
         if (*generationCounter != currentGeneration) return;
-
-        // The captured itemCount is the count these groups were detected against.
-        const simplaylist::GroupLayout detected =
-            simplaylist::makeGroupLayout(itemCount, itemCount, groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
 
         // Update UI on main thread
         SPL_BEGIN(async_hop);
@@ -1246,8 +1302,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
             // Full detection complete - safe to save scroll positions now
             strongSelf->_currentPlaylistInitialized = YES;
 
-            // Persist group cache after full detection
-            [strongSelf saveGroupCacheForRef:playlistRef synchronous:NO];
+            [strongSelf storeFullLayoutForRef:playlistRef];
 
             // Schedule scroll restore after frame size change settles
             if (strongSelf->_scrollRestoreRef) {
@@ -1260,7 +1315,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
             }
 
             SPL_BEGIN(async_dur);
-            [strongSelf recomputeGroupDurations];
+            [strongSelf pushGroupDurations];
             SPL_END(async_dur);
             SPL_BEGIN(async_reload);
             [strongSelf.playlistView reloadData];
@@ -1271,40 +1326,12 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 }
 
 // =============================================================================
-// GROUP CACHE PERSISTENCE
+// LAYOUT CACHE AND SAVED POSITIONS
 // =============================================================================
 
-// Build the preset hash string for cache validation:
-// "headerPattern|subgroupPattern|showFirstSubgroup|hideSingleSubgroup"
-//
-// The two flags belong in the key because the persisted subgroupStarts /
-// subgroupHeaders arrays are a function of them, not just of the patterns:
-// SubgroupDetector is constructed with showFirstSubgroup, and hideSingleSubgroup
-// suppresses emission for groups with one subgroup. Toggling either used to
-// leave both the hash and the item count unchanged, so the stale cache was
-// accepted and a layout built under the old flag was displayed until background
-// validation re-applied — the exact path whose comments describe historic
-// scroll-anchor corruption. Extending the string invalidates every existing
-// cache entry once, which is the intended effect.
-//
-// New entries hold raw subgroup arrays, which hideSingleSubgroup no longer
-// shapes. The flag stays in the key because older entries hold filtered arrays,
-// and accepting one of those with the flag off would show too few headers.
-static NSString *presetHashForSettings(const simplaylist::SimPlaylistSettings &settings) {
-    return [NSString stringWithFormat:@"%@|%@|%d|%d",
-            @(settings.headerPattern.c_str()), @(settings.subgroupPattern.c_str()),
-            settings.showFirstSubgroup ? 1 : 0, settings.hideSingleSubgroup ? 1 : 0];
-}
-
-// Maximum group count for caching. configStore is designed for small config
-// values, not megabytes of serialized data. Large playlists fall back to
-// background detection which is fast enough.
-static const NSUInteger kMaxCacheableGroups = 500;
-
-// Scroll anchors persist SEPARATELY from the group cache (tiny per-playlist
+// Scroll anchors persist SEPARATELY from the layout cache (tiny per-playlist
 // entries) so positions survive restarts for every playlist - including
-// ungrouped ones and those over kMaxCacheableGroups, whose group cache is
-// never written (and any stale entry is actively deleted).
+// ungrouped ones - and survive a deleted or invalid layout file.
 - (void)persistScrollAnchor:(NSDictionary *)anchor forRef:(const simplaylist::PlaylistRef &)ref {
     _anchorStore.save(ref, simplaylist::ScrollAnchor{(size_t)[anchor[kAnchorIndexKey] integerValue],
                                                      [anchor[kAnchorOffsetKey] doubleValue]});
@@ -1316,21 +1343,11 @@ static const NSUInteger kMaxCacheableGroups = 500;
     return @{kAnchorIndexKey: @((NSInteger)stored->index), kAnchorOffsetKey: @(stored->offset)};
 }
 
-- (void)saveGroupCacheForRef:(const simplaylist::PlaylistRef &)ref synchronous:(BOOL)synchronous {
-    // Get playlist name. A playlist that's gone has none, and nothing to save.
-    const t_size playlist = _host.indexOf(ref);
-    if (playlist == SIZE_MAX) return;
-    auto pm = playlist_manager::get();
-    pfc::string8 nameStr;
-    pm->playlist_get_name(playlist, nameStr);
-    NSString *cacheKeyNS = [NSString stringWithUTF8String:
-        simplaylist_config::groupCacheKey(nameStr.c_str()).c_str()];
-
-    // Persist the scroll anchor FIRST, independent of group-cache eligibility,
-    // so positions survive restarts for ungrouped and over-limit playlists too.
-    // For the playlist currently on screen the LIVE viewport wins over the
-    // stored anchor - the stored one dates from the last switch-away and would
-    // silently drop any scrolling done since (the "gap after restart" bug).
+// For the playlist currently on screen the LIVE viewport wins over the stored anchor - the stored
+// one dates from the last switch-away and would silently drop any scrolling done since (the "gap
+// after restart" bug). A playlist that's gone has nothing to save.
+- (void)persistPositionForRef:(const simplaylist::PlaylistRef &)ref {
+    if (!_host.exists(ref)) return;
     NSDictionary *anchor = nil;
     if (_currentRef == ref && _scrollPositionEstablished) {
         anchor = [self captureScrollAnchor];
@@ -1341,226 +1358,83 @@ static const NSUInteger kMaxCacheableGroups = 500;
     if (anchor) {
         [self persistScrollAnchor:anchor forRef:ref];
     }
+}
 
-    if (!_currentPlaylistInitialized) return;
-    const simplaylist::GroupLayoutPtr raw = _rawLayout;
-    if (raw->groupStarts.count == 0) return;
-
-    if (raw->groupStarts.count > kMaxCacheableGroups) {
-        // Not cacheable - and any EXISTING entry for this playlist is
-        // unrefreshable (this guard blocks every re-save), so a stale entry
-        // would be applied on every switch-in forever: the restore then runs
-        // against the wrong layout and the background validation used to
-        // corrupt the scroll anchor. Actively remove it.
-        simplaylist_config::setConfigString([cacheKeyNS UTF8String], "");
-        return;
-    }
-
-    // Immutable, so the snapshot is these references
-    NSArray<NSNumber *> *groupStarts = raw->groupStarts;
-    NSArray<NSString *> *groupHeaders = raw->groupHeaders;
-    NSArray<NSNumber *> *subgroupStarts = raw->subgroupStarts;
-    NSArray<NSString *> *subgroupHeaders = raw->subgroupHeaders;
-    NSInteger itemCount = (NSInteger)raw->itemCount;
-
-    // Legacy cache fields, kept for older builds reading this entry. The
-    // authoritative anchor is the separate scroll_anchor.g.<GUID> entry above.
-    NSInteger scrollAnchor = anchor ? [anchor[kAnchorIndexKey] integerValue] : -1;
-    double scrollOffset = anchor ? [anchor[kAnchorOffsetKey] doubleValue] : 0;
-
-    // Get current preset hash
-    NSString *presetHash = presetHashForSettings(_settings);
-
-    // Serialize and write
-    auto doSave = ^{
-        @autoreleasepool {
-            NSMutableDictionary *cache = [NSMutableDictionary dictionary];
-            cache[@"v"] = @(1);
-            cache[@"itemCount"] = @(itemCount);
-            cache[@"presetHash"] = presetHash;
-            cache[@"scrollAnchor"] = @(scrollAnchor);
-            cache[@"scrollOffset"] = @(scrollOffset);
-            cache[@"groupStarts"] = groupStarts;
-            cache[@"groupHeaders"] = groupHeaders;
-            cache[@"groupCount"] = @(groupStarts.count);
-            cache[@"subgroupStarts"] = subgroupStarts;
-            cache[@"subgroupHeaders"] = subgroupHeaders;
-
-            NSError *error = nil;
-            NSData *jsonData = [NSJSONSerialization dataWithJSONObject:cache options:0 error:&error];
-            if (!jsonData) return;
-
-            NSString *jsonString = [[NSString alloc] initWithData:jsonData encoding:NSUTF8StringEncoding];
-            if (!jsonString) return;
-
-            simplaylist_config::setConfigString([cacheKeyNS UTF8String], [jsonString UTF8String]);
-        }
-    };
-
-    if (synchronous) {
-        doSave();
-    } else {
-        // Serial queue so rapid saves persist in submission order; the
-        // concurrent global queue could write an older cache last.
-        static dispatch_queue_t sSaveQueue;
-        static dispatch_once_t sOnce;
-        dispatch_once(&sOnce, ^{
-            sSaveQueue = dispatch_queue_create("simplaylist.groupcache.save",
-                dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
-        });
-        dispatch_async(sSaveQueue, ^{
-            // One still queued at quit is dropped. on_quit's synchronous save has
-            // covered each panel's current playlist, and the rest is only a cache.
-            simplaylist::ShutdownGate::Entry entry(simplaylist::hostShutdownGate());
-            if (entry) doSave();
-        });
-    }
+// Detection has finished, and the groups for the whole list are the model of record.
+- (void)storeFullLayoutForRef:(const simplaylist::PlaylistRef &)ref {
+    if (_host.exists(ref)) simplaylist::layoutCacheStore().put(ref, _rawLayout, simplaylist::kNoMetadbEpoch);
+    [self persistPositionForRef:ref];
 }
 
 - (void)storeColumnGestureForQuit {
     [_columnsController storeGroupColumnGestureForQuit];
 }
 
-- (void)saveGroupCacheForCurrentPlaylist {
-    if (!_currentRef) return;
-    [self saveGroupCacheForRef:*_currentRef synchronous:YES];
+- (void)persistPositionForQuit {
+    if (_currentRef) [self persistPositionForRef:*_currentRef];
 }
 
-// Validation for persisted cache arrays: a corrupted/hand-edited config entry
-// must fail the load (falling back to fresh detection), not crash on playlist
-// switch-in — that would be a crash loop at every startup.
-static BOOL validCachedIndexArray(NSArray *arr, t_size itemCount) {
-    NSInteger prev = -1;
-    for (id v in arr) {
-        if (![v isKindOfClass:[NSNumber class]]) return NO;
-        NSInteger x = [v integerValue];
-        if (x < 0 || x >= (NSInteger)itemCount || x <= prev) return NO;
-        prev = x;
-    }
-    return YES;
+// A refresh can keep what's on screen only if it's what detection would be checking.
+- (BOOL)showsFullLayoutForItemCount:(t_size)itemCount {
+    return _rawLayout->isFull() && _rawLayout->itemCount == itemCount &&
+           _rawLayout->specKey == simplaylist::groupSpec(_settings).key();
 }
 
-static BOOL validCachedStringArray(NSArray *arr) {
-    for (id v in arr) {
-        if (![v isKindOfClass:[NSString class]]) return NO;
-    }
-    return YES;
-}
+// A hit: the file or the LRU has this spec and item count, and the tracks at its group starts are
+// where they were. It's up with its durations at once, with no detection on main, and validation
+// goes on off main for what the fingerprint can't see.
+- (BOOL)openCachedLayoutForRef:(const simplaylist::PlaylistRef &)ref playlist:(t_size)playlist itemCount:(t_size)itemCount {
+    const std::optional<simplaylist::GroupCacheStore::Hit> hit = simplaylist::layoutCacheStore().lookup(
+        ref, simplaylist::groupSpec(_settings).key(), itemCount, simplaylist::kNoMetadbEpoch);
+    if (!hit) return NO;
 
-- (BOOL)loadGroupCacheForPlaylist:(t_size)playlist itemCount:(t_size)itemCount {
-    // Get playlist name and load cache JSON
-    auto pm = playlist_manager::get();
-    if (playlist >= pm->get_playlist_count()) return NO;
-    pfc::string8 nameStr;
-    pm->playlist_get_name(playlist, nameStr);
-    std::string cacheKey = simplaylist_config::groupCacheKey(nameStr.c_str());
-
-    SPL_BEGIN(cache_get);
-    std::string jsonStr = simplaylist_config::getConfigString(cacheKey.c_str(), "");
-    SPL_END(cache_get, (int32_t)jsonStr.size());
-    if (jsonStr.empty()) return NO;
-
-    // Parse JSON
-    SPL_BEGIN(cache_parse);
-    NSData *jsonData = [[NSString stringWithUTF8String:jsonStr.c_str()] dataUsingEncoding:NSUTF8StringEncoding];
-    if (!jsonData) return NO;
-
-    // A top-level JSON array parses fine and is NOT a dictionary; subscripting
-    // it below would raise. A config entry corrupted to "[]" must fail the load,
-    // not crash on every playlist switch-in.
-    NSError *error = nil;
-    id root = [NSJSONSerialization JSONObjectWithData:jsonData options:0 error:&error];
-    if (error || ![root isKindOfClass:[NSDictionary class]]) return NO;
-    NSDictionary *cache = root;
-    SPL_END(cache_parse);
+    metadb_handle_list handles;
+    SPL_BEGIN(val_handles);
+    playlist_manager::get()->playlist_get_all_items(playlist, handles);
+    SPL_END(val_handles);
 
     SPL_BEGIN(cache_valid);
-    // Validate schema version. JSON can put an array/dictionary/null in any of
-    // these three fields; NSArray does not respond to integerValue and neither
-    // NSNumber nor NSArray responds to isEqualToString:, so an unguarded read
-    // is an unrecognised selector on every playlist switch-in.
-    NSNumber *version = cache[@"v"];
-    if (![version isKindOfClass:[NSNumber class]] || [version integerValue] != 1) return NO;
-
-    // Validate item count
-    NSNumber *cachedItemCount = cache[@"itemCount"];
-    if (![cachedItemCount isKindOfClass:[NSNumber class]] ||
-        [cachedItemCount integerValue] != (NSInteger)itemCount) return NO;
-
-    // Validate preset hash
-    NSString *cachedPresetHash = cache[@"presetHash"];
-    NSString *currentPresetHash = presetHashForSettings(_settings);
-    if (![cachedPresetHash isKindOfClass:[NSString class]] ||
-        ![cachedPresetHash isEqualToString:currentPresetHash]) return NO;
-
-    // Extract arrays
-    NSArray *groupStarts = cache[@"groupStarts"];
-    NSArray *groupHeaders = cache[@"groupHeaders"];
-    NSArray *subgroupStarts = cache[@"subgroupStarts"];
-    NSArray *subgroupHeaders = cache[@"subgroupHeaders"];
-    NSNumber *scrollAnchor = cache[@"scrollAnchor"];
-    NSNumber *scrollOffset = cache[@"scrollOffset"];  // may be nil in older caches
-
-    if (![groupStarts isKindOfClass:[NSArray class]] ||
-        ![groupHeaders isKindOfClass:[NSArray class]]) return NO;
-    if (groupStarts.count != groupHeaders.count) return NO;
-    if (groupStarts.count == 0) return NO;
-    if (subgroupStarts && ![subgroupStarts isKindOfClass:[NSArray class]]) return NO;
-    if (subgroupHeaders && ![subgroupHeaders isKindOfClass:[NSArray class]]) return NO;
-    if (subgroupStarts.count != subgroupHeaders.count) return NO;
-    if (!validCachedIndexArray(groupStarts, itemCount) ||
-        !validCachedStringArray(groupHeaders)) return NO;
-    // PlaylistLayoutModel requires the first group to start at 0 (see the
-    // preconditions in PlaylistLayoutModel.h): a cache claiming otherwise makes
-    // playlistIndexForRow: return wrong negative indices for the leading tracks.
-    if ([groupStarts.firstObject integerValue] != 0) return NO;
-    if (subgroupStarts &&
-        (!validCachedIndexArray(subgroupStarts, itemCount) ||
-         !validCachedStringArray(subgroupHeaders))) return NO;
-    if (scrollAnchor && ![scrollAnchor isKindOfClass:[NSNumber class]]) scrollAnchor = nil;
-    if (scrollOffset && ![scrollOffset isKindOfClass:[NSNumber class]]) scrollOffset = nil;
+    const uint64_t fingerprint = simplaylist::fingerprintOfHandles(hit->layout->groupStarts, itemCount, handles);
     SPL_END(cache_valid);
+    if (fingerprint != hit->layout->fingerprint) return NO;
 
     SPL_BEGIN(cache_apply);
-    // Apply cached data to view. Padding is recomputed from current display
-    // settings rather than restored — it depends on runtime layout, not the
-    // cache.
-    [self applyRawLayout:simplaylist::makeGroupLayout(itemCount, itemCount, groupStarts, groupHeaders,
-                                                      subgroupStarts, subgroupHeaders)];
+    [self applyRawLayout:*hit->layout];
     SPL_END(cache_apply);
     SPL_DETECTED_UPTO(itemCount);
 
-    // Seed the scroll anchor from the persisted cache ONLY when this session
-    // has none yet (cold start). The in-memory anchor is always fresher than
-    // the persisted one - the cache write is async and can lose an A-B-A race.
-    if (![self savedAnchorForRef:*_currentRef] && scrollAnchor && [scrollAnchor integerValue] >= 0) {
-        _scrollAnchors[*_currentRef] = @{kAnchorIndexKey: scrollAnchor,
-                                         kAnchorOffsetKey: scrollOffset ?: @0};
-    }
-
+    _currentPlaylistInitialized = YES;
+    [self pushGroupDurations];
+    _scrollRestoreRef = ref;
+    [self validateLayoutForPlaylist:playlist itemCount:itemCount handles:std::move(handles) finishingSync:NO];
     return YES;
 }
 
-// Background re-detection that validates cached groups without clearing the current display.
-// If results differ from what's currently shown, applies the new data + reloads.
-- (void)detectGroupsForPlaylistBackground:(t_size)playlist itemCount:(t_size)itemCount {
+- (void)validateLayoutForPlaylist:(t_size)playlist itemCount:(t_size)itemCount {
+    metadb_handle_list handles;
+    SPL_BEGIN(val_handles);
+    playlist_manager::get()->playlist_get_all_items(playlist, handles);
+    SPL_END(val_handles);
+    [self validateLayoutForPlaylist:playlist itemCount:itemCount handles:std::move(handles) finishingSync:NO];
+}
+
+// Detects the whole list off main and compares it with what's up, which stays up meanwhile.
+// finishingSync: the sync path had already covered the whole list, and this is its completion.
+- (void)validateLayoutForPlaylist:(t_size)playlist
+                        itemCount:(t_size)itemCount
+                          handles:(metadb_handle_list &&)handles
+                    finishingSync:(BOOL)finishingSync {
     // Where its completion saves: by then this number may name another playlist.
     const simplaylist::PlaylistRef playlistRef = *_currentRef;
 
     auto generationCounter = _groupDetectionGeneration;
     NSInteger currentGeneration = ++(*generationCounter);
 
-    // Get all handles on main thread
-    auto pm = playlist_manager::get();
-    metadb_handle_list handles;
-    SPL_BEGIN(val_handles);
-    pm->playlist_get_all_items(playlist, handles);
-    SPL_END(val_handles);
-
     auto handlesPtr = makeDetectionTrackList(std::move(handles));
     const std::string headerPattern = _settings.headerPattern;
     const std::string subgroupPattern = _settings.subgroupPattern;
     const bool showFirstSubgroup = _settings.showFirstSubgroup;
+    const std::string specKey = simplaylist::groupSpec(_settings).key();
 
     __weak typeof(self) weakSelf = self;
     SPL_BEGIN(val_bg);
@@ -1610,14 +1484,16 @@ static BOOL validCachedStringArray(NSArray *arr) {
                                       subgroupStarts, subgroupHeaders)) {
             return;
         }
+
+        simplaylist::GroupLayout detected =
+            simplaylist::makeGroupLayout(itemCount, itemCount, groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
+        if (!completeLayoutForCache(detected, specKey, *handlesPtr, generationCounter, currentGeneration)) return;
         SPL_END(val_build);
 
         if (*generationCounter != currentGeneration) return;
-        const simplaylist::GroupLayout detected =
-            simplaylist::makeGroupLayout(itemCount, itemCount, groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
         SPL_END(val_bg);
 
-        // Compare with current cached data on main thread
+        // Compare with what's up, on main thread
         SPL_BEGIN(val_main);
         simplaylist::dispatchAsyncGuarded(dispatch_get_main_queue(), "Group validation apply", ^{
             __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -1626,14 +1502,18 @@ static BOOL validCachedStringArray(NSArray *arr) {
 
             // Raw against raw. The view's arrays are filtered under hideSingle, so comparing
             // those forced a reapply and a cache rewrite on every switch-in, on any playlist
-            // with a single-subgroup group. An entry written filtered by an older build
-            // mismatches once and is rewritten raw below.
-            BOOL dataChanged = !simplaylist::equalRaw(*strongSelf->_rawLayout, detected);
-            SPL_END(val_main, dataChanged ? 1 : 0);
+            // with a single-subgroup group.
+            const simplaylist::GroupLayout &shown = *strongSelf->_rawLayout;
+            const BOOL groupsChanged = !simplaylist::equalRaw(shown, detected);
+            // Nothing to move on screen: a length that changed under a header, or a list that
+            // reads the same but no longer has the tracks the fingerprint sampled.
+            const BOOL detailsChanged = shown.fingerprint != detected.fingerprint ||
+                                        ![shown.groupDurations isEqualToArray:detected.groupDurations];
+            SPL_END(val_main, groupsChanged ? 1 : 0);
             strongSelf->_currentPlaylistInitialized = YES;
 
-            if (dataChanged) {
-                // Data changed (e.g. stale cache entry was applied on switch-in).
+            if (groupsChanged) {
+                // Data changed (e.g. a tag edit the fingerprint can't see).
                 // Capture the viewport position against the OLD layout first so
                 // it can be re-established pixel-exactly in the new one.
                 NSDictionary *applyAnchor = [strongSelf captureScrollAnchor];
@@ -1646,15 +1526,19 @@ static BOOL validCachedStringArray(NSArray *arr) {
                                           pixelOffset:[applyAnchor[kAnchorOffsetKey] doubleValue]];
                 }
 
-                [strongSelf recomputeGroupDurations];
+                [strongSelf pushGroupDurations];
                 [strongSelf.playlistView reloadData];
-
-                // Persist the corrected layout. When nothing changed the stored
-                // cache already matches what was just verified, so re-serializing
-                // and rewriting it is pure work.
-                [strongSelf saveGroupCacheForRef:playlistRef synchronous:NO];
+            } else if (detailsChanged) {
+                strongSelf->_rawLayout = std::make_shared<const simplaylist::GroupLayout>(detected);
+                [strongSelf pushGroupDurations];
+                [strongSelf.playlistView setNeedsDisplay:YES];
             }
-            SPL_MARK(groups_complete, spl_probe::complete_validate);
+
+            // When nothing changed the store already holds what was just verified.
+            if (groupsChanged || detailsChanged) {
+                [strongSelf storeFullLayoutForRef:playlistRef];
+            }
+            SPL_MARK(groups_complete, finishingSync ? spl_probe::complete_sync_full : spl_probe::complete_validate);
         });
     });
 }
