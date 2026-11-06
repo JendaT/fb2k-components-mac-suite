@@ -17,6 +17,7 @@
 #import "../src/Core/PlaylistLayoutModel.h"
 #import "TestHarness.h"
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -273,8 +274,61 @@ struct GoldenRow {
 
 }  // namespace
 
+// What the header shows for a total: SimPlaylistView's formatGroupDuration, as whole seconds.
+static int shownSeconds(double seconds) {
+    return (int)(seconds + 0.5);
+}
+
 int main() {
     @autoreleasepool {
+        {
+            g_context = "keptGroupDuration";
+            CHECK_FLOAT_EQ(keptGroupDuration(2412.39), 2412.3, "cut, not rounded");
+            CHECK_FLOAT_EQ(keptGroupDuration(2412.3), 2412.3, "a tenth stays");
+            CHECK_FLOAT_EQ(keptGroupDuration(0), 0, "nothing stays nothing, so no time shows");
+            CHECK_FLOAT_EQ(keptGroupDuration(-3), 0, "nor from a bad length");
+            CHECK_FLOAT_EQ(keptGroupDuration(0.04), 0.1, "something stays something, so a time still shows");
+            CHECK_FLOAT_EQ(keptGroupDuration(NAN), 0, "not a number");
+            CHECK_FLOAT_EQ(keptGroupDuration(INFINITY), 0, "not finite");
+
+            // Around every half second, where the header's rounding turns over.
+            for (int whole = 0; whole < 5000; whole++) {
+                for (double delta : {-0.2, -0.1, -0.05, -0.001, 0.0, 0.001, 0.05, 0.1, 0.2}) {
+                    const double total = whole + 0.5 + delta;
+                    if (total <= 0) continue;
+                    CHECK_EQ(shownSeconds(keptGroupDuration(total)), shownSeconds(total), "the same time in the header");
+                }
+            }
+            uint64_t seed = 12345;
+            for (int i = 0; i < 20000; i++) {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                const double total = (double)(seed % 100000000) / 7919.0;
+                CHECK_EQ(shownSeconds(keptGroupDuration(total)), shownSeconds(total), "the same time in the header");
+            }
+        }
+
+        {
+            g_context = "isFull";
+            GroupLayout layout = makeGroupLayout(10, 10, @[@0], @[@"a"], @[], @[]);
+            CHECK(layout.isFull(), "the whole list");
+            layout.detectedEnd = 5;
+            CHECK(!layout.isFull(), "a prefix");
+            CHECK(!flatLayout(10).isFull(), "no groups");
+            CHECK(!flatLayout(0).isFull(), "nothing");
+        }
+
+        {
+            g_context = "equalRaw is about the groups";
+            GroupLayout a = makeGroupLayout(10, 10, @[@0], @[@"a"], @[], @[]);
+            GroupLayout b = a;
+            b.groupDurations = @[@12];
+            b.fingerprint = 5;
+            b.specKey = "x";
+            CHECK(equalRaw(a, b), "durations and the fingerprint don't move a row");
+        }
+
         const FakeTracks golden = goldenTracks();
 
         // Worked by hand from SubgroupDetector's rules and paddingRowsForGroup at art 64,

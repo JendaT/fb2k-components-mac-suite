@@ -13,6 +13,7 @@
 #import <Foundation/Foundation.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -26,6 +27,12 @@ struct GroupSpec {
     bool showFirstSubgroup = true;
 
     bool grouped() const { return !headerPattern.empty(); }
+
+    // What a cached layout was detected under, literally, so there are no collisions and a file
+    // can be read by eye. Patterns can't hold a NUL, so this can't be two specs at once. Nothing
+    // of the display policy is in it: padding and hideSingle come from the raw layout, so
+    // changing those never invalidates a cache.
+    std::string key() const;
 };
 
 // What decides the rows, given the groups. Row height and art size matter because padding
@@ -50,8 +57,22 @@ struct GroupLayout {
     NSArray<NSString *> *groupHeaders = @[];
     NSArray<NSNumber *> *subgroupStarts = @[];
     NSArray<NSString *> *subgroupHeaders = @[];
+
+    // What a layout carries once it can be cached. Empty and unset until then, as on a sync
+    // prefix. Durations are in keptGroupDuration's form, one per group.
+    NSArray<NSNumber *> *groupDurations = @[];
+    std::string specKey;     // GroupSpec::key
+    uint64_t fingerprint = 0;  // DetectionCore.h
+
+    // Detection covered the whole list and found groups.
+    bool isFull() const { return itemCount > 0 && detectedEnd == itemCount && groupStarts.count > 0; }
 };
 using GroupLayoutPtr = std::shared_ptr<const GroupLayout>;
+
+// A group's total length as it's kept, cut to 0.1 s. Cut, not rounded: the header rounds to whole
+// seconds at .5, a multiple of 0.1, so this can't move the time it shows. Anything above 0 stays
+// above 0, since the header shows no time for 0.
+double keptGroupDuration(double totalSeconds);
 
 // What detection's arrays make. It keeps immutable copies, and nil subgroup arrays, as an old
 // cache entry can have, come out empty.
@@ -79,6 +100,8 @@ DisplayLayout deriveDisplayLayout(const GroupLayout &raw, const DisplayPolicy &p
 // straddling the seam keeps its subgroups whatever hideSingle says.
 GroupLayout continueLayout(const GroupLayout &prefix, const GroupLayout &rest);
 
+// The groups themselves, which is what the view has to change for. Not the durations or the
+// fingerprint.
 bool equalRaw(const GroupLayout &a, const GroupLayout &b);
 
 }  // namespace simplaylist

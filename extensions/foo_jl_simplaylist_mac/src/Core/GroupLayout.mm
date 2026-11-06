@@ -8,9 +8,25 @@
 #include "GroupPadding.h"
 #include "OpenPathTimers.h"
 
+#include <cmath>
 #include <vector>
 
 namespace simplaylist {
+
+std::string GroupSpec::key() const {
+    std::string key = headerPattern;
+    key += '\0';
+    key += subgroupPattern;
+    key += '\0';
+    key += showFirstSubgroup ? '1' : '0';
+    return key;
+}
+
+double keptGroupDuration(double totalSeconds) {
+    if (!(totalSeconds > 0) || !std::isfinite(totalSeconds)) return 0;
+    const double tenths = std::floor(totalSeconds * 10) / 10;
+    return tenths > 0 ? tenths : 0.1;
+}
 
 namespace {
 
