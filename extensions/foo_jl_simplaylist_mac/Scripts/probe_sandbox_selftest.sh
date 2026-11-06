@@ -302,7 +302,7 @@ def run_shots(index, trial):
             no_image[name] = "1"
         with open(os.path.join(folder, name + ".art.tsv"), "w") as f:
             f.write("# x\ty\tw\th\n0\t0\t1\t1\n")
-        lines.append("# shot\t1\tname=%s status=%s written=1 no_image=%s loading=0 art=1 art_rects=1 top_index=0 top_offset=0.00 groups=1 subgroups=0 selected=0 playing=-1 queue=0 perturbed=0 pending=0 elapsed_ms=1"
+        lines.append("# shot\t1\tname=%s status=%s written=1 no_image=%s loading=0 art=1 art_rects=1 art_bucket=128 art_px=128 top_index=0 top_offset=0.00 groups=1 subgroups=0 selected=0 playing=-1 queue=0 perturbed=0 pending=0 elapsed_ms=1"
                      % (name, statuses.get(name, "ok"), no_image.get(name, "0")))
     lines.append("# trial_end\t1\tindex=%d kind=shots status=ok shots=%d written=%d failed=0" % (index, len(shots), len(shots)))
 

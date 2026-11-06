@@ -7,7 +7,10 @@
 //  Panels say what they want: what's in view and what's near it, with -setWantedVisible:overscan:forPanel:.
 //  A draw only looks up. Workers load what's wanted, in view first, and a load nobody wants any more is
 //  aborted. When an answer comes, SimPlaylistArtChangedNotification says so, and each panel showing that
-//  key redraws. See docs/ART_LOADING.md.
+//  cover redraws. See docs/ART_LOADING.md.
+//
+//  A key is a cover at a size, from ArtBucket.h's artBucketKey, and a load decodes to that size. What's
+//  known about missing art goes by the path: a track with no art has none at any size.
 //
 //  Threading contract: everything here is for the main thread. Only the load itself runs on the internal
 //  queue.
@@ -18,8 +21,10 @@
 
 #import <Cocoa/Cocoa.h>
 #include <cstdint>
+#include <string>
 #include <vector>
 #import "../fb2k_sdk.h"
+#include "ArtBucket.h"
 #include "ArtRequestQueue.h"
 
 // A panel's wish: a key and the track to load it for.
@@ -52,14 +57,17 @@ NS_ASSUME_NONNULL_BEGIN
 + (void)removePanel:(uint64_t)panel;
 
 // Whether it's on this panel's lists: waiting for its load, or in one.
-- (BOOL)isKey:(NSString *)key wantedByPanel:(uint64_t)panel;
+- (BOOL)isKey:(const std::string &)key wantedByPanel:(uint64_t)panel;
 
-// Get cached image (returns nil if not cached). Counts as a use, for which to evict first.
-- (nullable NSImage *)cachedImageForKey:(NSString *)key;
+// The cover at exactly this size, or nil. Counts as a use, for which to evict first.
+- (nullable NSImage *)cachedImageForKey:(const std::string &)key;
 
-// Check if there's no image to draw for this key: a load found none and the track was
+// The cover at another size, for a panel to scale until its own comes, or nil. Counts as a use.
+- (nullable NSImage *)standInImageForPath:(const std::string &)path bucket:(int)bucket;
+
+// Check if there's no image to draw for this track: a load found none and the track was
 // there, or the load said nothing either way and the next try isn't due yet.
-- (BOOL)hasNoImageForKey:(NSString *)key;
+- (BOOL)hasNoImageForPath:(const std::string &)path;
 
 // Moves on when what's known about missing art is forgotten or the cache is cleared. What a panel
 // worked out from before that needs working out again.

@@ -81,12 +81,6 @@ inline double artClockNow() {
     return [NSProcessInfo processInfo].systemUptime;
 }
 
-// Keys come from stringWithUTF8String:, so they always have a UTF-8 form.
-inline std::string artKey(NSString *key) {
-    const char *utf8 = key.UTF8String;
-    return utf8 ? utf8 : "";
-}
-
 // album_art_manager_v2, which handles all fb2k path schemes natively, including mac-volume://UUID
 // for external volumes, and searches both embedded art and companion files (cover.jpg etc.).
 //
@@ -280,20 +274,27 @@ static AlbumArtCache *g_sharedCache = nil;
     return _placeholderImage;
 }
 
-- (nullable NSImage *)cachedImageForKey:(NSString *)key {
+- (nullable NSImage *)cachedImageForKey:(const std::string &)key {
     // dispatch_assert_queue, not NSAssert: assertions are compiled out in
     // Release, and the image store has no lock behind the convention.
     dispatch_assert_queue(dispatch_get_main_queue());
-    const std::string name = artKey(key);
-    const auto found = _imageStore.find(name);
+    const auto found = _imageStore.find(key);
     if (found == _imageStore.end()) return nil;
-    _budget.touch(name);
+    _budget.touch(key);
     return found->second;
 }
 
-- (BOOL)hasNoImageForKey:(NSString *)key {
+- (nullable NSImage *)standInImageForPath:(const std::string &)path bucket:(int)bucket {
+    for (const int other : simplaylist::art::artStandInBuckets(bucket)) {
+        NSImage *image = [self cachedImageForKey:simplaylist::art::artBucketKey(path, other)];
+        if (image) return image;
+    }
+    return nil;
+}
+
+- (BOOL)hasNoImageForPath:(const std::string &)path {
     dispatch_assert_queue(dispatch_get_main_queue());
-    return _negatives.hasNoImage(artKey(key), artClockNow());
+    return _negatives.hasNoImage(path, artClockNow());
 }
 
 - (uint64_t)newPanel {
@@ -301,9 +302,9 @@ static AlbumArtCache *g_sharedCache = nil;
     return ++_nextPanel;
 }
 
-- (BOOL)isKey:(NSString *)key wantedByPanel:(uint64_t)panel {
+- (BOOL)isKey:(const std::string &)key wantedByPanel:(uint64_t)panel {
     dispatch_assert_queue(dispatch_get_main_queue());
-    return _queue.isWanted(panel, artKey(key));
+    return _queue.isWanted(panel, key);
 }
 
 - (void)setWantedVisible:(std::vector<ArtWant>)visible
@@ -346,15 +347,15 @@ static AlbumArtCache *g_sharedCache = nil;
     }
 }
 
-- (void)postArtChangedForKey:(nullable NSString *)key {
+- (void)postArtChangedForPath:(nullable NSString *)path {
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistArtChangedNotification
                                                         object:nil
-                                                      userInfo:key ? @{SimPlaylistArtChangedKey: key} : nil];
+                                                      userInfo:path ? @{SimPlaylistArtChangedKey: path} : nil];
 }
 
 // Decoded footprint of an image: 4 bytes per pixel at its largest
-// representation. Art is downscaled to 512 px on load, so this is ~1 MB at
-// worst — but the count cap alone would still allow ~1 GB resident.
+// representation. Art is downscaled to its bucket on load, so this is 64 KB at
+// the default size and about 4 MB at the largest.
 static NSUInteger EstimatedImageBytes(NSImage *image) {
     NSUInteger widest = 0;
     NSUInteger tallest = 0;
@@ -370,7 +371,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     return widest * tallest * 4;
 }
 
-// Returns NO when the image was rejected: the caller must then record the key as having
+// Returns NO when the image was rejected: the caller must then record the track as having
 // none, or the next draw pass finds it neither cached nor known-bad and decodes it again.
 - (BOOL)storeImage:(NSImage *)image forKey:(const std::string &)key {
     std::vector<std::string> evicted;
@@ -390,6 +391,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     const uint64_t loadId = ++_nextLoadId;
     const uint64_t generation = _generation;
     const std::string key = start.key;
+    const CGFloat maxSize = simplaylist::art::artKeyBucket(key);
 
     // Holds the track and the abort for the block, and the load's place in the shutdown gate
     auto ticket = std::make_shared<ArtTicket>(simplaylist::hostShutdownGate(), start.payload);
@@ -408,7 +410,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         const metadb_handle_ptr &handleCopy = load.handle;
 
         // First try: look for cover image files in the same directory (fast, no SDK needed)
-        NSImage *image = [self imageFromCoverFileBesideTrack:handleCopy abort:load.abort];
+        NSImage *image = [self imageFromCoverFileBesideTrack:handleCopy abort:load.abort maxSize:maxSize];
         ArtAnswer answer = ArtAnswer::Image;
 
         // Second try: album_art_manager_v2
@@ -421,7 +423,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
             const ArtFetch fetch = fetchArtFromHost(handleCopy, load.abort);
             answer = fetch.answer;
             if (fetch.bytes) {
-                image = [self renderArtData:fetch.bytes];
+                image = [self renderArtData:fetch.bytes maxSize:maxSize];
                 // An image nothing can decode is the same as none.
                 if (!image) answer = ArtAnswer::NotFound;
             }
@@ -477,20 +479,23 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 
     const double doneAt = artClockNow();
     const BOOL stored = image && [self storeImage:image forKey:key];
+    const std::string path(simplaylist::art::artKeyPath(key));
     if (generation == _generation) {
         const bool rejected = image && !stored;
-        _negatives.record(key, rejected ? ArtAnswer::NotFound : answer, rejected || reachable, doneAt);
+        _negatives.record(path, rejected ? ArtAnswer::NotFound : answer, rejected || reachable, doneAt);
     }
 
     // An aborted load's key stays with whoever wants it again by now, and it starts over.
     _queue.finished(key, !aborted);
     [self pumpLoads];
-    if (!aborted) [self postArtChangedForKey:[NSString stringWithUTF8String:key.c_str()]];
+    if (!aborted) [self postArtChangedForPath:[NSString stringWithUTF8String:path.c_str()]];
 }
 
 // The first cover file beside the track that renders, or nil. Only for paths macOS can open itself:
 // a mac-volume:// path has no POSIX form here.
-- (nullable NSImage *)imageFromCoverFileBesideTrack:(const metadb_handle_ptr &)handle abort:(abort_callback &)abort {
+- (nullable NSImage *)imageFromCoverFileBesideTrack:(const metadb_handle_ptr &)handle
+                                              abort:(abort_callback &)abort
+                                            maxSize:(CGFloat)maxSize {
     NSImage *image = nil;
     @try {
         if (!handle.is_valid() || abort.is_aborting()) return nil;
@@ -528,7 +533,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
             NSData *bytes = [NSData dataWithContentsOfFile:coverPath];
             // A file that can't be read or rendered: keep trying the remaining
             // candidate names rather than giving up on the directory because of it.
-            image = bytes ? [self renderArtData:bytes] : nil;
+            image = bytes ? [self renderArtData:bytes maxSize:maxSize] : nil;
             if (image) break;
         }
     } @catch (NSException *exception) {
@@ -539,11 +544,11 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     return image;
 }
 
-// The bytes of an image file, decoded and at most 512 px, or nil if they can't be rendered.
-- (nullable NSImage *)renderArtData:(NSData *)bytes {
+// The bytes of an image file, decoded and at most maxSize pixels, or nil if they can't be rendered.
+- (nullable NSImage *)renderArtData:(NSData *)bytes maxSize:(CGFloat)maxSize {
     @try {
         NSImage *source = [[NSImage alloc] initWithData:bytes];
-        return source ? [self resizeImage:source toMaxSize:512] : nil;
+        return source ? [self resizeImage:source toMaxSize:maxSize] : nil;
     } @catch (NSException *exception) {
         if (!simplaylist::hostIsShuttingDown()) {
             FB2K_console_formatter() << "[SimPlaylist] Album art decode error: " << (exception.reason.UTF8String ?: "unknown");
@@ -589,10 +594,12 @@ static NSSize LargestPixelSize(NSImage *image) {
     // Always render into a fresh bitmap rep, even when no downscale is needed,
     // so the JPEG/PNG decode cost is paid here on the load queue instead of on
     // the main thread at first draw.
-    CGFloat scale = MIN(1.0, MIN(maxSize / originalSize.width, maxSize / originalSize.height));
-
-    NSSize newSize = NSMakeSize(MAX(1.0, round(originalSize.width * scale)),
-                                MAX(1.0, round(originalSize.height * scale)));
+    //
+    // Each side is capped on its own, so a cover that isn't square comes out stretched to the
+    // square every draw stretches it to anyway. Kept in shape, a 2:1 cover at 128 px would be 128 x
+    // 64, and the draw would blow its short side up. Nothing else reads these images.
+    NSSize newSize = NSMakeSize(MAX(1.0, round(MIN(originalSize.width, maxSize))),
+                                MAX(1.0, round(MIN(originalSize.height, maxSize))));
 
     NSBitmapImageRep *rep = [[NSBitmapImageRep alloc]
         initWithBitmapDataPlanes:NULL
@@ -643,7 +650,7 @@ static NSSize LargestPixelSize(NSImage *image) {
         FB2K_console_formatter() << "[SimPlaylist] A volume mounted: cleared " << (int)cleared
             << " missing art key(s); cover art will be retried.";
     }
-    [self postArtChangedForKey:nil];
+    [self postArtChangedForPath:nil];
 }
 
 - (void)clearCache {
@@ -659,7 +666,7 @@ static NSSize LargestPixelSize(NSImage *image) {
     _queue.clear();
     _negatives.clear();
     _generation++;
-    [self postArtChangedForKey:nil];
+    [self postArtChangedForPath:nil];
 }
 
 @end

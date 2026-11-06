@@ -28,9 +28,10 @@
 //                       scripts. A panel's columns controller posts with
 //                       object:self after a user's edit and ignores its own posts.
 //                       A repair write doesn't post, or two panels could ping-pong.
-//    ArtChanged       — a load has an answer, image or not, for the key in
-//                       SimPlaylistArtChangedKey. A panel showing that key redraws.
-//                       With no key, every panel redraws and asks for art again:
+//    ArtChanged       — a load has an answer, image or not, for the track whose path
+//                       is in SimPlaylistArtChangedKey, at some size. A panel showing
+//                       that track's cover at any size redraws.
+//                       With no path, every panel redraws and asks for art again:
 //                       what's known about missing art has been forgotten.
 //
 

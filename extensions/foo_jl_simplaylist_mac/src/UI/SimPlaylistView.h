@@ -50,6 +50,9 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 @property (nonatomic, readonly) CGFloat rowHeight;
 @property (nonatomic, readonly) CGFloat headerHeight;
 @property (nonatomic, readonly) CGFloat albumArtSize;  // Preferred album art size (actual may be smaller)
+// What this panel's covers are decoded to, in pixels: the bucket for the size it draws them at, at its
+// window's backing scale. See Core/ArtBucket.h.
+@property (nonatomic, readonly) int artBucket;
 // SimPlaylistColumnsController is the one writer: it keeps the header bar and the fit in step.
 @property (nonatomic, assign) CGFloat groupColumnWidth;
 
@@ -222,6 +225,9 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // Playback is never allowed in the sandbox, so a shot of the playing row sets this. Any
 // rebuild takes it back.
 - (void)probeSetPlayingIndex:(NSInteger)index;
+// The shots render at 2x whatever the display, so the art has to be decoded for that and not for the
+// window's scale. 0 is the window's.
+- (void)probeSetArtScale:(CGFloat)scale;
 @end
 #endif
 

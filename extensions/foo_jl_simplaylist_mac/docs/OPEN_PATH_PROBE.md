@@ -623,7 +623,10 @@ are its own, and the art cache holds only its art. They stay on screen as they w
 
 The shot panel is a real `SimPlaylistController` in a borderless window at 1280 x 800 pt, never ordered
 in and never first responder, so no focus ring, with its scrollers off, because their style is a system
-preference and an overlay scroller's fade would be in the shot. It renders at 2x whatever the display.
+preference and an overlay scroller's fade would be in the shot. It renders at 2x whatever the display, and
+its covers are decoded for 2x as well (`-probeSetArtScale:`), or the art would depend on the display too. The
+manifest's `art_bucket` is the size it asked for and `art_px` the largest side of any cover it drew, which
+can't be above `art_bucket`, and is below it only if every cover's source is.
 
 Each shot says its whole state, so any subset can run alone. Each step waits for the one before:
 
@@ -636,7 +639,8 @@ Each shot says its whole state, so any subset can run alone. Each step waits for
    the host's callbacks.
 3. **Art** (`isShotArtSettled`, with table tests): only a render asks for art, so it renders, waits
    while a key in view is waiting, and renders again, until no group in a render is still on the
-   placeholder with nothing pending. Overscan isn't waited for: it draws nothing in the shot.
+   placeholder with nothing pending. Overscan isn't waited for: it draws nothing in the shot. A panel whose
+   plan is stale counts as pending: it may be showing a cover at another size, which isn't a placeholder.
 4. **Two renders**, 500 ms apart. They must match byte for byte, or the status is `unstable`.
 
 Then the undo, and the `# shot` line. 60 s without settling is `layout_timeout` or `art_timeout`: a
@@ -662,7 +666,9 @@ Settings come from the plan: numbers go in as ints and strings as strings, under
 
 `Tests/PixelDiff.mm`, CoreGraphics and ImageIO only, built by `compare_shots.sh` into `build/tools`.
 Both images are drawn into an sRGB RGBA8 premultiplied bitmap, so the file's colour space and alpha
-encoding don't count. `--mask <file>` leaves out rects, for D7's sized art decode.
+encoding don't count. `--mask <file>` leaves out rects, for D7's sized art decode. That's the one commit
+whose art pixels change on purpose: S26's comparison is masked, against the set before it, then its art gets
+a look by eye and a new set is captured from it for what follows.
 
 `compare_shots.sh <ref> <new> <diffdir>` goes by name, and writes `summary.tsv` and a `.diff.png` per
 difference: differing pixels solid red, the rest of the reference at 25% opacity. Its header has the
@@ -799,7 +805,7 @@ A shot's line, and a `shots` trial's end. `no_image` counts groups whose art loa
 counts metadb and playlist-edit handlers that ran during the shot:
 
 ```
-# shot       <t_ns>  name= status=ok|unstable|blank|layout_timeout|art_timeout|write_failed|no_playlist|no_saved_anchor|no_subgroup|bad_position|bad_select|bad_playing|bad_queue|bad_name|error written= no_image= loading= art= art_rects= top_index= top_offset= groups= subgroups= selected= playing= queue= perturbed= pending= elapsed_ms=
+# shot       <t_ns>  name= status=ok|unstable|blank|layout_timeout|art_timeout|write_failed|no_playlist|no_saved_anchor|no_subgroup|bad_position|bad_select|bad_playing|bad_queue|bad_name|error written= no_image= loading= art= art_rects= art_bucket= art_px= top_index= top_offset= groups= subgroups= selected= playing= queue= perturbed= pending= elapsed_ms=
 # trial_end  <t_ns>  index= kind=shots status=ok|failed shots= written= failed=
 ```
 

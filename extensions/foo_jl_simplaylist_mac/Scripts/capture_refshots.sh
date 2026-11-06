@@ -272,7 +272,7 @@ write_manifest() {
 import glob, json, os, sys
 
 out, folder = sys.argv[1:3]
-COLUMNS = ["name", "status", "written", "no_image", "loading", "art", "art_rects", "top_index", "top_offset",
+COLUMNS = ["name", "status", "written", "no_image", "loading", "art", "art_rects", "art_bucket", "art_px", "top_index", "top_offset",
            "groups", "subgroups", "selected", "playing", "queue", "perturbed", "pending", "elapsed_ms"]
 with open(os.path.join(out, "plan.json"), encoding="utf-8") as f:
     planned = [shot["name"] for shot in json.load(f)["trials"][0]["shots"]]

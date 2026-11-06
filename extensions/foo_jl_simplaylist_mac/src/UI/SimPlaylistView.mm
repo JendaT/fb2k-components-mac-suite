@@ -7,6 +7,7 @@
 
 #import "SimPlaylistView.h"
 #import "../Core/AlbumArtCache.h"
+#include "../Core/ArtBucket.h"
 #import "../Core/ColumnDefinition.h"
 #include "../Core/DragPayload.h"
 #include "../Core/GroupPadding.h"
@@ -25,6 +26,9 @@
 
 #include <unistd.h>
 #include <vector>
+
+// A cover is never drawn smaller than this, in points, however short its group.
+static const CGFloat kMinArtSize = 32;
 
 NSPasteboardType const SimPlaylistPasteboardType = @"com.foobar2000.simplaylist.rows";
 NSPasteboardType const TidalBrowserPasteboardType = @"com.foobar2000.tidal.browser.rows";
@@ -151,6 +155,9 @@ static NSString *formatGroupDuration(double seconds) {
 @property (nonatomic, assign) BOOL delegateHasAlbumArt;
 @property (nonatomic, assign) BOOL delegateHasPrepareArt;
 @property (nonatomic, assign) uint64_t layoutGeneration;  // Moves on with every -reloadData
+#if SIMPLAYLIST_PROBE
+@property (nonatomic, assign) CGFloat probeArtScale;  // 0: the window's
+#endif
 @end
 
 @implementation SimPlaylistView
@@ -1209,6 +1216,28 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     if (self.window) [self prepareArtForDraw];
 }
 
+// What a cover is drawn at unless its group is too short for that.
+- (CGFloat)configuredArtSize {
+    // Style 2 sizes the art to whole rows (GroupPadding.h), so it ends the
+    // same distance above the next album whatever the configured size.
+    return _layout.headerDisplayStyle == 2 ? simplaylist::inlineArtSize(_albumArtSize, _layout.rowHeight)
+                                           : _albumArtSize;
+}
+
+- (int)artBucket {
+    CGFloat scale = self.window.backingScaleFactor;
+#if SIMPLAYLIST_PROBE
+    if (self.probeArtScale > 0) scale = self.probeArtScale;
+#endif
+    return simplaylist::art::decodeBucket(MAX([self configuredArtSize], kMinArtSize), scale);
+}
+
+// On another display a cover may want another size. The next draw asks for it, before it looks any up.
+- (void)viewDidChangeBackingProperties {
+    [super viewDidChangeBackingProperties];
+    [self setNeedsDisplay:YES];
+}
+
 // Draw album art for visible groups (called AFTER drawing row content)
 - (void)drawAlbumArtInRect:(NSRect)dirtyRect firstRow:(NSInteger)firstRow lastRow:(NSInteger)lastRow {
     if (_layout.groupStarts.count == 0) return;
@@ -1232,19 +1261,16 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         // Style 3: No header row, album art at group top
         CGFloat headerOffset = (_layout.headerDisplayStyle == 0 || _layout.headerDisplayStyle == 1) ? _layout.headerHeight : 0;
 
-        // Style 2 sizes the art to whole rows (GroupPadding.h), so it ends the
-        // same distance above the next album whatever the configured size.
         const BOOL inlineStyle = (_layout.headerDisplayStyle == 2);
         CGFloat inset = inlineStyle ? simplaylist::kInlineArtInset : padding;
-        CGFloat configuredSize = inlineStyle ? simplaylist::inlineArtSize(_albumArtSize, _layout.rowHeight)
-                                             : _albumArtSize;
+        CGFloat configuredSize = [self configuredArtSize];
 
         // Calculate available height for album art (below header if present, minus padding)
         CGFloat availableHeight = groupHeight - headerOffset - inset * 2;
 
         // Use configured size, bounded only by available height
         CGFloat artSize = MIN(configuredSize, availableHeight);
-        artSize = MAX(artSize, 32);  // Minimum 32px
+        artSize = MAX(artSize, kMinArtSize);
 
         // Album art position - below header row if present, otherwise at group top
         CGFloat artY = groupTop + headerOffset + inset;
@@ -2284,6 +2310,10 @@ static NSDictionary *validatedDragData(id unarchived) {
 
 - (void)probeSetPlayingIndex:(NSInteger)index {
     self.playingIndex = index;
+}
+
+- (void)probeSetArtScale:(CGFloat)scale {
+    self.probeArtScale = scale;
 }
 
 @end

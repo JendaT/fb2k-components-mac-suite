@@ -24,8 +24,9 @@ namespace simplaylist::art {
 
 class ArtBudget {
 public:
-    static constexpr size_t kDefaultCount = 1000;
-    // The count alone would allow about 1 GB of 512 px covers.
+    // About what the bytes hold at the default 128 px, 64 KB each. The bytes bind above that size and
+    // this below it.
+    static constexpr size_t kDefaultCount = 4096;
     static constexpr size_t kDefaultBytes = size_t(256) * 1024 * 1024;
 
     explicit ArtBudget(size_t maxCount = kDefaultCount, size_t maxBytes = kDefaultBytes)

@@ -1658,6 +1658,7 @@ struct ShotDrawNote {
     unsigned noImage = 0;
     unsigned loading = 0;
     unsigned art = 0;
+    long artPixels = 0;  // The widest or tallest cover drawn, which says what it was decoded to
     std::vector<PixelRect> rects;
 };
 ShotDrawNote g_shotDraw;
@@ -1787,9 +1788,9 @@ void finishShot(ShotsRunPtr run, ShotPtr shot, const char *status, bool written 
     const NSInteger playing = [view probePlayingIndex];
     const size_t queue = manager->queue_get_count();
     note("shot",
-         "name=%s status=%s written=%d no_image=%u loading=%u art=%u art_rects=%zu top_index=%ld top_offset=%.2f groups=%ld subgroups=%ld selected=%lu playing=%ld queue=%zu perturbed=%u pending=%lu elapsed_ms=%llu",
+         "name=%s status=%s written=%d no_image=%u loading=%u art=%u art_rects=%zu art_bucket=%d art_px=%ld top_index=%ld top_offset=%.2f groups=%ld subgroups=%ld selected=%lu playing=%ld queue=%zu perturbed=%u pending=%lu elapsed_ms=%llu",
          shot->name.c_str(), status, written ? 1 : 0, g_shotDraw.noImage, g_shotDraw.loading, g_shotDraw.art,
-         g_shotDraw.rects.size(), (long)shot->topIndex, shot->topOffset, (long)groups, (long)subgroups, selected,
+         g_shotDraw.rects.size(), view.artBucket, g_shotDraw.artPixels, (long)shot->topIndex, shot->topOffset, (long)groups, (long)subgroups, selected,
          (long)playing, queue, g_perturbations - shot->perturbationsAtStart,
          (unsigned long)[[AlbumArtCache sharedCache] probePendingLoadCount],
          (nowNs() - shot->startNs) / NSEC_PER_MSEC);
@@ -1893,8 +1894,9 @@ void shotWaitForArt(ShotsRunPtr run, ShotPtr shot) {
         renderShotPanel(run);
         shot->art.renders++;
         shot->art.loading = g_shotDraw.loading;
-        // After the render, which is what asks for art.
-        shot->art.pending = [cache probePendingLoadCount];
+        // After the render, which is what asks for art. A stale plan is a key owed a load, and it may
+        // be drawing the cover at another size until then, which isn't a placeholder.
+        shot->art.pending = [cache probePendingLoadCount] + ([run->controller probeArtPlanStale] ? 1 : 0);
         if (isShotArtSettled(shot->art)) {
             shotFinalRenders(run, shot, "ok");
             return;
@@ -2131,6 +2133,7 @@ void createShotPanel(const ShotsRunPtr &run) {
     run->window.contentView = root;
     [run->window layoutIfNeeded];
     g_shotView = run->controller.playlistView;
+    [g_shotView probeSetArtScale:kShotScale];
 }
 
 void startShots(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
@@ -2451,6 +2454,9 @@ void noteArtRect(SimPlaylistView *view, NSRect rect, NSImage *image) {
         g_shotDraw.loading++;
     } else {
         g_shotDraw.art++;
+        for (NSImageRep *rep in image.representations) {
+            g_shotDraw.artPixels = std::max({g_shotDraw.artPixels, (long)rep.pixelsWide, (long)rep.pixelsHigh});
+        }
     }
     const NSRect clipped = NSIntersectionRect(rect, view.visibleRect);
     if (NSIsEmptyRect(clipped)) return;
