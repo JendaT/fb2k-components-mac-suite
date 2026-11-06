@@ -10,8 +10,6 @@
 #import "SimPlaylistHeaderBar.h"
 #import "SimPlaylistColumnsController.h"
 #import "SimPlaylistContextMenu.h"
-#import "../Core/GroupPreset.h"
-#import "../Core/GroupPresetStore.h"
 #import "../Core/TitleFormatHelper.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/SimPlaylistNotifications.h"
@@ -25,10 +23,12 @@
 #import "../Core/DecorationStore.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/ShutdownGate.h"
+#include "../Core/SimPlaylistSettings.h"
 #import "../Integration/DecorationCoordinator.h"
 #import "../Integration/PlaylistCallbacks.h"
 #import "../Integration/PlaylistImport.h"
 #include "../Integration/SDKGuard.h"
+#include "../Integration/SimPlaylistSettingsLoader.h"
 #import "../../../../shared/UIStyles.h"
 
 #include <atomic>
@@ -97,6 +97,9 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     SimPlaylistContextMenu *_contextMenu;
     // The column list, the header bar's delegate, and row formatting.
     SimPlaylistColumnsController *_columnsController;
+    // The settings as last loaded, in -loadView and the two settings handlers. Detection
+    // workers get what they need from it by value, so none of them reads config.
+    simplaylist::SimPlaylistSettings _settings;
     // Blur layer behind the header and scroll view while glass mode is on.
     // A subview of the controller's permanent root view — see
     // -updateGlassEffectView: for why the root is never replaced.
@@ -124,8 +127,6 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 @property (nonatomic, strong) SimPlaylistView *playlistView;
 @property (nonatomic, strong) SimPlaylistHeaderBar *headerBar;
 @property (nonatomic, strong) NSScrollView *scrollView;
-@property (nonatomic, strong) NSArray<GroupPreset *> *groupPresets;
-@property (nonatomic, assign) NSInteger activePresetIndex;
 @property (nonatomic, assign) NSInteger currentPlaylistIndex;
 @property (nonatomic, assign) BOOL artRedrawScheduled;  // Album-art redraw batching flag (50 ms window)
 // Per-playlist scroll anchors: playlist index -> @{kAnchorIndexKey: first visible
@@ -158,7 +159,6 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _columnsController = [[SimPlaylistColumnsController alloc] initWithHost:self];
-        [self reloadPresetsFromConfig];
         _contextMenu = [[SimPlaylistContextMenu alloc] initWithHost:self];
         _currentPlaylistIndex = -1;
         _scrollAnchorIndices = [NSMutableDictionary dictionary];
@@ -176,18 +176,10 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 
 - (void)loadView {
     SPL_BEGIN(load_view);
-    // Load style settings from config
-    BOOL glassBackground = simplaylist_config::getConfigBool(
-        simplaylist_config::kGlassBackground,
-        simplaylist_config::kDefaultGlassBackground);
-    fb2k_ui::SizeVariant headerSize = static_cast<fb2k_ui::SizeVariant>(
-        simplaylist_config::getConfigInt(
-            simplaylist_config::kColumnHeaderSize,
-            simplaylist_config::kDefaultColumnHeaderSize));
-    fb2k_ui::AccentMode accentMode = static_cast<fb2k_ui::AccentMode>(
-        simplaylist_config::getConfigInt(
-            simplaylist_config::kHeaderAccentColor,
-            simplaylist_config::kDefaultHeaderAccentColor));
+    _settings = simplaylist::loadSettings();
+    const BOOL glassBackground = _settings.glass;
+    fb2k_ui::SizeVariant headerSize = static_cast<fb2k_ui::SizeVariant>(_settings.headerBarSize);
+    fb2k_ui::AccentMode accentMode = static_cast<fb2k_ui::AccentMode>(_settings.accentMode);
 
     // The root view is created once and kept for the controller's lifetime;
     // glass mode is a blur layer added beneath the content, not a different
@@ -220,17 +212,15 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // Create playlist view
     _playlistView = [[SimPlaylistView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
     _playlistView.delegate = self;
-    [_columnsController attachHeaderBar:_headerBar view:_playlistView scrollView:_scrollView];
-    _playlistView.albumArtSize = simplaylist_config::getConfigInt(
-        simplaylist_config::kAlbumArtSize,
-        simplaylist_config::kDefaultAlbumArtSize);
-    _playlistView.glassBackground = glassBackground;
+    [_columnsController attachHeaderBar:_headerBar
+                                   view:_playlistView
+                             scrollView:_scrollView
+                       groupColumnWidth:_settings.groupColumnWidth];
     _playlistView.wantsLayer = YES;  // Layer backing for smooth drawing
-    // Row height, subgroup height, header style and spacing come from config
-    // here, the same as after a settings change. Until this call existed they
-    // only did the latter: commonInit hard-codes the 22 pt default row height,
-    // so Compact and Large users got 22 pt rows after every launch.
-    [_playlistView reloadSettings];
+    // Row height, header style and spacing come from the settings here, the same
+    // as after a settings change. commonInit has only plain defaults, so without
+    // this Compact and Large users would get 22 pt rows after every launch.
+    [_playlistView applySettings:_settings];
 
     // Configure scroll view and set document view
     _scrollView.documentView = _playlistView;
@@ -258,7 +248,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     _scrollView.contentView.postsFrameChangedNotifications = YES;
 
     // Observe settings changes from preferences. The controller is the sole
-    // observer for the whole panel: it drives [_playlistView reloadSettings]
+    // observer for the whole panel: it drives [_playlistView applySettings:]
     // explicitly rather than letting the view register alongside it and relying
     // on notification delivery order (see the note in SimPlaylistView.mm).
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -345,81 +335,68 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 
 - (void)handleSettingsChanged:(NSNotification *)notification {
     simplaylist::runGuarded("Settings change", ^{
-        // First, so the rest of this method sees current geometry. rowHeight and
-        // headerDisplayStyle live on the view and feed the group padding computed
-        // below; reading them before the view has re-read config yields padding for
-        // the OLD Display Size / Header Style, which is what made those two
-        // preferences depend on notification delivery order.
-        [_playlistView reloadSettings];
-
-        // Save current scroll position before rebuilding
+        // Before anything changes. Row heights and padding are about to move under the
+        // viewport, and its pixel offset read through new geometry names the wrong track.
         NSDictionary *savedAnchor = [self captureScrollAnchor];
 
-        // Reload group presets from config
-        [self reloadPresetsFromConfig];
+        _settings = simplaylist::loadSettings();
 
-        // Reload header size and accent mode from config
-        fb2k_ui::SizeVariant headerSize = static_cast<fb2k_ui::SizeVariant>(
-            simplaylist_config::getConfigInt(
-                simplaylist_config::kColumnHeaderSize,
-                simplaylist_config::kDefaultColumnHeaderSize));
-        fb2k_ui::AccentMode accentMode = static_cast<fb2k_ui::AccentMode>(
-            simplaylist_config::getConfigInt(
-                simplaylist_config::kHeaderAccentColor,
-                simplaylist_config::kDefaultHeaderAccentColor));
-        CGFloat headerHeight = fb2k_ui::headerHeight(headerSize);
+        // Before the rebuild, which computes group padding from the rowHeight and
+        // headerDisplayStyle the view holds. Reading them before the view had taken
+        // the new values yielded padding for the OLD Display Size / Header Style, which
+        // is what made those two preferences depend on notification delivery order.
+        [_playlistView applySettings:_settings];
 
         // Update header bar properties and frames
+        fb2k_ui::SizeVariant headerSize = static_cast<fb2k_ui::SizeVariant>(_settings.headerBarSize);
+        CGFloat headerHeight = fb2k_ui::headerHeight(headerSize);
         _headerBar.headerSize = headerSize;
-        _headerBar.accentMode = accentMode;
+        _headerBar.accentMode = static_cast<fb2k_ui::AccentMode>(_settings.accentMode);
         CGFloat containerHeight = self.view.bounds.size.height;
         _headerBar.frame = NSMakeRect(0, containerHeight - headerHeight, self.view.bounds.size.width, headerHeight);
         _scrollView.frame = NSMakeRect(0, 0, self.view.bounds.size.width, containerHeight - headerHeight);
 
         // Handle glass background toggle without requiring restart
-        BOOL glassBackground = simplaylist_config::getConfigBool(
-            simplaylist_config::kGlassBackground,
-            simplaylist_config::kDefaultGlassBackground);
-        [self updateGlassEffectView:glassBackground];
-        _headerBar.glassBackground = glassBackground;
-        _playlistView.glassBackground = glassBackground;
-        fb2k_ui::configureScrollViewForGlass(_scrollView, glassBackground);
+        [self updateGlassEffectView:_settings.glass];
+        _headerBar.glassBackground = _settings.glass;
+        fb2k_ui::configureScrollViewForGlass(_scrollView, _settings.glass);
 
-        // Reload group column width
-        [_columnsController reloadGroupColumnWidth];
-
-        // Reload album art size
-        CGFloat newArtSize = simplaylist_config::getConfigInt(
-            simplaylist_config::kAlbumArtSize,
-            simplaylist_config::kDefaultAlbumArtSize);
-        _playlistView.albumArtSize = newArtSize;
+        [_columnsController applyGroupColumnWidth:_settings.groupColumnWidth];
 
         // Store scroll anchor for current playlist so it gets restored after rebuild
-        if (savedAnchor && _currentPlaylistIndex >= 0) {
-            _scrollAnchorIndices[@(_currentPlaylistIndex)] = savedAnchor;
-            _scrollRestorePlaylistIndex = _currentPlaylistIndex;
+        const NSInteger anchoredPlaylist = _currentPlaylistIndex;
+        if (savedAnchor && anchoredPlaylist >= 0) {
+            _scrollAnchorIndices[@(anchoredPlaylist)] = savedAnchor;
+            _scrollRestorePlaylistIndex = anchoredPlaylist;
         }
 
-        // Rebuild with new settings (recalculates group padding based on new album art size)
-        [self rebuildFromPlaylist];
+        // Rebuild with new settings (recalculates group padding based on new album art
+        // size). It would capture its own anchor from the moved viewport, over this one.
+        [self rebuildFromPlaylistCapturingAnchor:(savedAnchor == nil)];
+
+        // Detection's sync path has restored it. The cache-hit and ungrouped paths leave
+        // a same-playlist refresh's viewport where it is, at a pixel offset that now shows
+        // other tracks. If the rebuild switched playlists, it has scheduled its own restore.
+        if (savedAnchor && anchoredPlaylist >= 0 && _currentPlaylistIndex == anchoredPlaylist &&
+            _scrollRestorePlaylistIndex == anchoredPlaylist) {
+            [self performScrollRestore];
+        }
         [_headerBar setNeedsDisplay:YES];
     });
 }
 
 - (void)handleRedrawNeeded:(NSNotification *)notification {
     simplaylist::runGuarded("Redraw notification", ^{
-        // Keep the view's own config-derived state current first, for the same
-        // reason as in -handleSettingsChanged:.
-        [_playlistView reloadSettings];
-        // reloadSettings re-reads the group column width, which preferences may have
-        // changed; the header has to stay lined up with the rows.
-        [_columnsController reloadGroupColumnWidth];
+        _settings = simplaylist::loadSettings();
+
+        // Keep the view's settings current first, for the same reason as in
+        // -handleSettingsChanged:.
+        [_playlistView applySettings:_settings];
+        // Preferences may have changed it; the header has to stay lined up with the rows.
+        [_columnsController applyGroupColumnWidth:_settings.groupColumnWidth];
 
         // Lightweight redraw for settings that don't affect grouping (e.g., dim parentheses, now playing shading)
-        // Re-read group duration setting in case it just toggled, then refresh the durations array.
-        _playlistView.showGroupDuration = simplaylist_config::getConfigBool(
-            simplaylist_config::kShowGroupDuration,
-            simplaylist_config::kDefaultShowGroupDuration);
+        // The group duration setting may have just toggled, so refresh the durations array.
         [self recomputeGroupDurations];
         [_playlistView clearFormattedValuesCache];
         [_playlistView setNeedsDisplay:YES];
@@ -477,11 +454,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 
 // Filter out subgroups in groups that only have one subgroup (when hideSingleSubgroup is enabled)
 - (void)filterSingleSubgroupsIfNeeded {
-    bool hideSingleSubgroup = simplaylist_config::getConfigBool(
-        simplaylist_config::kHideSingleSubgroup,
-        simplaylist_config::kDefaultHideSingleSubgroup);
-
-    if (!hideSingleSubgroup) return;
+    if (!_settings.hideSingleSubgroup) return;
 
     NSArray<NSNumber *> *groupStarts = _playlistView.groupStarts;
     NSArray<NSNumber *> *subgroupStarts = _playlistView.subgroupStarts;
@@ -590,6 +563,12 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 }
 
 - (void)rebuildFromPlaylist {
+    [self rebuildFromPlaylistCapturingAnchor:YES];
+}
+
+// captureAnchor NO keeps the anchor already stored for the current playlist: the caller
+// took it before the viewport stopped reflecting the user's position.
+- (void)rebuildFromPlaylistCapturingAnchor:(BOOL)captureAnchor {
     SPL_SCOPE(rebuild);
     auto pm = playlist_manager::get();
     t_size activePlaylist = pm->get_active_playlist();
@@ -620,7 +599,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
         // Only save when the viewport reflects the user's position (a restore
         // has run, or there was nothing to restore) - never overwrite a good
         // anchor with a pre-restore viewport.
-        if (_scrollPositionEstablished) {
+        if (_scrollPositionEstablished && captureAnchor) {
             NSDictionary *anchor = [self captureScrollAnchor];
             if (anchor) {
                 _scrollAnchorIndices[@(_currentPlaylistIndex)] = anchor;
@@ -709,12 +688,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     }
 
     // Check if grouping is enabled
-    GroupPreset *activePreset = nil;
-    if (_activePresetIndex >= 0 && _activePresetIndex < (NSInteger)_groupPresets.count) {
-        activePreset = _groupPresets[_activePresetIndex];
-    }
-
-    BOOL useGrouping = (activePreset && activePreset.headerPattern.length > 0);
+    BOOL useGrouping = !_settings.headerPattern.empty();
 
     // Read before detection: the sync path's inline restore consumes it.
     BOOL wantsPendingCenter = (_pendingCenterIndex >= 0 &&
@@ -723,7 +697,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     if (useGrouping) {
         // Try loading cached group data first for instant rendering
         SPL_BEGIN(cache);
-        BOOL cacheHit = [self loadGroupCacheForPlaylist:activePlaylist itemCount:itemCount preset:activePreset];
+        BOOL cacheHit = [self loadGroupCacheForPlaylist:activePlaylist itemCount:itemCount];
         SPL_END(cache, cacheHit ? 1 : 0);
 
         if (cacheHit) {
@@ -732,7 +706,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
             [self recomputeGroupDurations];
             // Validate in background (won't clear current display)
             _scrollRestorePlaylistIndex = activePlaylist;
-            [self detectGroupsForPlaylistBackground:activePlaylist itemCount:itemCount preset:activePreset];
+            [self detectGroupsForPlaylistBackground:activePlaylist itemCount:itemCount];
         } else {
             // Cache miss - fall back to existing detection paths
             BOOL hasSavedPosition = (_scrollAnchorIndices[@(activePlaylist)] != nil);
@@ -740,10 +714,10 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
             if (hasSavedPosition) {
                 // SYNCHRONOUS: Detect groups immediately for instant scroll restore
                 _scrollRestorePlaylistIndex = activePlaylist;
-                [self detectGroupsForPlaylistSync:activePlaylist itemCount:itemCount preset:activePreset];
+                [self detectGroupsForPlaylistSync:activePlaylist itemCount:itemCount];
             } else {
                 // ASYNC: First visit or no saved position - async is fine
-                [self detectGroupsForPlaylist:activePlaylist itemCount:itemCount preset:activePreset];
+                [self detectGroupsForPlaylist:activePlaylist itemCount:itemCount];
             }
         }
     } else {
@@ -1021,7 +995,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 }
 
 // FAST PARTIAL GROUP DETECTION: Only detect groups up to scroll anchor for instant restore
-- (void)detectGroupsForPlaylistSync:(t_size)playlist itemCount:(t_size)itemCount preset:(GroupPreset *)preset {
+- (void)detectGroupsForPlaylistSync:(t_size)playlist itemCount:(t_size)itemCount {
     SPL_BEGIN(sync);
     // Get the anchor position we need to scroll to
     NSDictionary *anchor = _scrollAnchorIndices[@(playlist)];
@@ -1047,17 +1021,21 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     pm->playlist_get_all_items(playlist, handles);
     SPL_END(sync_handles);
 
+    // By value: the continuation below takes these with it.
+    const std::string headerPattern = _settings.headerPattern;
+    const std::string subgroupPattern = _settings.subgroupPattern;
+    const bool showFirstSubgroup = _settings.showFirstSubgroup;
+
     // Compile header pattern
     SPL_BEGIN(sync_compile);
     titleformat_object::ptr headerScript =
-        simplaylist::TitleFormatHelper::compileWithFallback([preset.headerPattern UTF8String], nullptr);
+        simplaylist::TitleFormatHelper::compileWithFallback(headerPattern.c_str(), nullptr);
 
     // Compile subgroup pattern (if any)
-    NSString *subgroupPattern = [preset subgroupPattern];
     titleformat_object::ptr subgroupScript;
-    BOOL hasSubgroups = (subgroupPattern && subgroupPattern.length > 0);
+    BOOL hasSubgroups = !subgroupPattern.empty();
     if (hasSubgroups) {
-        subgroupScript = simplaylist::TitleFormatHelper::compileWithFallback([subgroupPattern UTF8String], nullptr);
+        subgroupScript = simplaylist::TitleFormatHelper::compileWithFallback(subgroupPattern.c_str(), nullptr);
     }
     SPL_END(sync_compile);
 
@@ -1069,11 +1047,6 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // Build subgroup data
     NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
     NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
-
-    // Check if we should show the first subgroup header for each group
-    bool showFirstSubgroup = simplaylist_config::getConfigBool(
-        simplaylist_config::kShowFirstSubgroupHeader,
-        simplaylist_config::kDefaultShowFirstSubgroupHeader);
 
     // Use shared SubgroupDetector to ensure consistent logic across all code paths
     SubgroupDetector subgroupDetector(showFirstSubgroup, g_subgroupDebugEnabled);
@@ -1133,7 +1106,6 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // Continue detecting remaining groups in background
     if (detectUpTo < itemCount) {
         auto handlesPtr = makeDetectionTrackList(std::move(handles));
-        NSString *headerPattern = preset.headerPattern;
         // IMPORTANT: Use the actual subgroup state from detector, not subgroupHeaders.lastObject
         // because if showFirstSubgroup=OFF, the first subgroup wasn't added to the list.
         // Both kept as std::string: the NSString round-trip yielded nil for invalid
@@ -1160,20 +1132,15 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
             pfc::string8 bgFormattedSubgroup;
 
             titleformat_object::ptr bgHeaderScript =
-                simplaylist::TitleFormatHelper::compileWithFallback([headerPattern UTF8String], nullptr);
+                simplaylist::TitleFormatHelper::compileWithFallback(headerPattern.c_str(), nullptr);
 
             titleformat_object::ptr bgSubgroupScript;
             if (hasSubgroups) {
-                bgSubgroupScript = simplaylist::TitleFormatHelper::compileWithFallback([subgroupPattern UTF8String], nullptr);
+                bgSubgroupScript = simplaylist::TitleFormatHelper::compileWithFallback(subgroupPattern.c_str(), nullptr);
             }
 
-            // Read showFirstSubgroup setting for consistent behavior with initial detection
-            bool bgShowFirstSubgroup = simplaylist_config::getConfigBool(
-                simplaylist_config::kShowFirstSubgroupHeader,
-                simplaylist_config::kDefaultShowFirstSubgroupHeader);
-
             // Use shared SubgroupDetector - initialized from sync portion's final state
-            SubgroupDetector bgSubgroupDetector(bgShowFirstSubgroup, g_subgroupDebugEnabled);
+            SubgroupDetector bgSubgroupDetector(showFirstSubgroup, g_subgroupDebugEnabled);
             bgSubgroupDetector.initFromState(lastSubgroup.c_str());
 
             // Continuation: no forced first group (the seam is only a group
@@ -1281,7 +1248,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 }
 
 // PROGRESSIVE GROUP DETECTION: Shows UI immediately, detects groups without freezing
-- (void)detectGroupsForPlaylist:(t_size)playlist itemCount:(t_size)itemCount preset:(GroupPreset *)preset {
+- (void)detectGroupsForPlaylist:(t_size)playlist itemCount:(t_size)itemCount {
     // Increment generation to cancel any in-progress detection
     auto generationCounter = _groupDetectionGeneration;
     NSInteger currentGeneration = ++(*generationCounter);
@@ -1307,8 +1274,9 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 
     // Copy handles to a shared_ptr for thread safety
     auto handlesPtr = makeDetectionTrackList(std::move(handles));
-    NSString *headerPattern = preset.headerPattern;
-    NSString *subgroupPattern = [preset subgroupPattern];  // Get first subgroup pattern
+    const std::string headerPattern = _settings.headerPattern;
+    const std::string subgroupPattern = _settings.subgroupPattern;
+    const bool showFirstSubgroup = _settings.showFirstSubgroup;
 
     // PROGRESSIVE: Detect groups in background without blocking UI
     __weak typeof(self) weakSelf = self;
@@ -1319,13 +1287,13 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 
         // Compile header pattern
         titleformat_object::ptr headerScript =
-            simplaylist::TitleFormatHelper::compileWithFallback([headerPattern UTF8String], nullptr);
+            simplaylist::TitleFormatHelper::compileWithFallback(headerPattern.c_str(), nullptr);
 
         // Compile subgroup pattern (if any)
         titleformat_object::ptr subgroupScript;
-        BOOL hasSubgroups = (subgroupPattern && subgroupPattern.length > 0);
+        BOOL hasSubgroups = !subgroupPattern.empty();
         if (hasSubgroups) {
-            subgroupScript = simplaylist::TitleFormatHelper::compileWithFallback([subgroupPattern UTF8String], nullptr);
+            subgroupScript = simplaylist::TitleFormatHelper::compileWithFallback(subgroupPattern.c_str(), nullptr);
         }
 
         // Build group data
@@ -1336,11 +1304,6 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
         // Build subgroup data
         NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
         NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
-
-        // Check if we should show the first subgroup header for each group
-        bool showFirstSubgroup = simplaylist_config::getConfigBool(
-            simplaylist_config::kShowFirstSubgroupHeader,
-            simplaylist_config::kDefaultShowFirstSubgroupHeader);
 
         // Use shared SubgroupDetector to ensure consistent logic across all code paths
         SubgroupDetector subgroupDetector(showFirstSubgroup, g_subgroupDebugEnabled);
@@ -1460,16 +1423,10 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 // New entries hold raw subgroup arrays, which hideSingleSubgroup no longer
 // shapes. The flag stays in the key because older entries hold filtered arrays,
 // and accepting one of those with the flag off would show too few headers.
-static NSString *presetHashForPreset(GroupPreset *preset) {
-    NSString *sub = [preset subgroupPattern] ?: @"";
-    bool showFirst = simplaylist_config::getConfigBool(
-        simplaylist_config::kShowFirstSubgroupHeader,
-        simplaylist_config::kDefaultShowFirstSubgroupHeader);
-    bool hideSingle = simplaylist_config::getConfigBool(
-        simplaylist_config::kHideSingleSubgroup,
-        simplaylist_config::kDefaultHideSingleSubgroup);
+static NSString *presetHashForSettings(const simplaylist::SimPlaylistSettings &settings) {
     return [NSString stringWithFormat:@"%@|%@|%d|%d",
-            preset.headerPattern, sub, showFirst ? 1 : 0, hideSingle ? 1 : 0];
+            @(settings.headerPattern.c_str()), @(settings.subgroupPattern.c_str()),
+            settings.showFirstSubgroup ? 1 : 0, settings.hideSingleSubgroup ? 1 : 0];
 }
 
 // Maximum group count for caching. configStore is designed for small config
@@ -1563,11 +1520,7 @@ static std::string scrollAnchorKeyForName(const char *playlistName) {
     double scrollOffset = anchor ? [anchor[kAnchorOffsetKey] doubleValue] : 0;
 
     // Get current preset hash
-    GroupPreset *activePreset = nil;
-    if (_activePresetIndex >= 0 && _activePresetIndex < (NSInteger)_groupPresets.count) {
-        activePreset = _groupPresets[_activePresetIndex];
-    }
-    NSString *presetHash = activePreset ? presetHashForPreset(activePreset) : @"";
+    NSString *presetHash = presetHashForSettings(_settings);
 
     // Serialize and write
     auto doSave = ^{
@@ -1644,7 +1597,7 @@ static BOOL validCachedStringArray(NSArray *arr) {
     return YES;
 }
 
-- (BOOL)loadGroupCacheForPlaylist:(t_size)playlist itemCount:(t_size)itemCount preset:(GroupPreset *)preset {
+- (BOOL)loadGroupCacheForPlaylist:(t_size)playlist itemCount:(t_size)itemCount {
     // Get playlist name and load cache JSON
     auto pm = playlist_manager::get();
     if (playlist >= pm->get_playlist_count()) return NO;
@@ -1686,7 +1639,7 @@ static BOOL validCachedStringArray(NSArray *arr) {
 
     // Validate preset hash
     NSString *cachedPresetHash = cache[@"presetHash"];
-    NSString *currentPresetHash = presetHashForPreset(preset);
+    NSString *currentPresetHash = presetHashForSettings(_settings);
     if (![cachedPresetHash isKindOfClass:[NSString class]] ||
         ![cachedPresetHash isEqualToString:currentPresetHash]) return NO;
 
@@ -1754,7 +1707,7 @@ static BOOL validCachedStringArray(NSArray *arr) {
 
 // Background re-detection that validates cached groups without clearing the current display.
 // If results differ from what's currently shown, applies the new data + reloads.
-- (void)detectGroupsForPlaylistBackground:(t_size)playlist itemCount:(t_size)itemCount preset:(GroupPreset *)preset {
+- (void)detectGroupsForPlaylistBackground:(t_size)playlist itemCount:(t_size)itemCount {
     auto generationCounter = _groupDetectionGeneration;
     NSInteger currentGeneration = ++(*generationCounter);
 
@@ -1766,8 +1719,9 @@ static BOOL validCachedStringArray(NSArray *arr) {
     SPL_END(val_handles);
 
     auto handlesPtr = makeDetectionTrackList(std::move(handles));
-    NSString *headerPattern = preset.headerPattern;
-    NSString *subgroupPattern = [preset subgroupPattern];
+    const std::string headerPattern = _settings.headerPattern;
+    const std::string subgroupPattern = _settings.subgroupPattern;
+    const bool showFirstSubgroup = _settings.showFirstSubgroup;
 
     __weak typeof(self) weakSelf = self;
     SPL_BEGIN(val_bg);
@@ -1776,13 +1730,12 @@ static BOOL validCachedStringArray(NSArray *arr) {
 
         // Compile patterns
         titleformat_object::ptr headerScript =
-            simplaylist::TitleFormatHelper::compileWithFallback([headerPattern UTF8String], nullptr);
+            simplaylist::TitleFormatHelper::compileWithFallback(headerPattern.c_str(), nullptr);
 
         titleformat_object::ptr subgroupScript;
-        BOOL hasSubgroups = (subgroupPattern && subgroupPattern.length > 0);
+        BOOL hasSubgroups = !subgroupPattern.empty();
         if (hasSubgroups) {
-            subgroupScript = simplaylist::TitleFormatHelper::compileWithFallback(
-                [subgroupPattern UTF8String], nullptr);
+            subgroupScript = simplaylist::TitleFormatHelper::compileWithFallback(subgroupPattern.c_str(), nullptr);
         }
 
         // Detect groups
@@ -1792,9 +1745,6 @@ static BOOL validCachedStringArray(NSArray *arr) {
         NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
         NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
 
-        bool showFirstSubgroup = simplaylist_config::getConfigBool(
-            simplaylist_config::kShowFirstSubgroupHeader,
-            simplaylist_config::kDefaultShowFirstSubgroupHeader);
         SubgroupDetector subgroupDetector(showFirstSubgroup, g_subgroupDebugEnabled);
 
         std::string currentHeader;
@@ -2609,24 +2559,6 @@ static BOOL isRemotePath(const char *path) {
         [_decorationCoordinator prepareTrackIndices:trackIndices
                                          inPlaylist:(t_size)_currentPlaylistIndex];
     }
-}
-
-// Load the preset list and the active index from config.
-//
-// The single path for both, used at init and on every settings change. init
-// used to assign _activePresetIndex = 0 (unchanged since the initial commit)
-// and only the settings handler read the saved index, so after every restart
-// panels grouped by preset 0 while Preferences showed the user's real choice —
-// until the first unrelated settings change happened to fix it. The handler
-// also re-parsed the JSON with its own fallback policy (empty list, grouping
-// silently off) where the Store falls back to the built-in presets. Both now
-// go through the Store, and the index is clamped here rather than trusted: an
-// out-of-range value would otherwise yield a nil preset and no grouping.
-- (void)reloadPresetsFromConfig {
-    _groupPresets = [GroupPreset defaultPresets];
-    NSInteger index = [GroupPreset defaultActivePresetIndex];
-    if (index < 0 || index >= (NSInteger)_groupPresets.count) index = 0;
-    _activePresetIndex = index;
 }
 
 #pragma mark - Drag & Drop

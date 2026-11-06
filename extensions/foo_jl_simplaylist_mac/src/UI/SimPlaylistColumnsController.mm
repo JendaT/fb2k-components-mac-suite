@@ -14,6 +14,7 @@
 #import "../Core/SimPlaylistNotifications.h"
 #import "../Core/TitleFormatHelper.h"
 #include "../Integration/SDKGuard.h"
+#include "../Integration/SimPlaylistSettingsLoader.h"
 
 #include <string>
 #include <vector>
@@ -57,7 +58,10 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     return self;
 }
 
-- (void)attachHeaderBar:(SimPlaylistHeaderBar *)bar view:(SimPlaylistView *)view scrollView:(NSScrollView *)scrollView {
+- (void)attachHeaderBar:(SimPlaylistHeaderBar *)bar
+                   view:(SimPlaylistView *)view
+             scrollView:(NSScrollView *)scrollView
+       groupColumnWidth:(CGFloat)groupColumnWidth {
     _headerBar = bar;
     _playlistView = view;
     _scrollView = scrollView;
@@ -65,9 +69,6 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     bar.columns = _columns;
     view.columns = _columns;
     // First values: the panel fits its columns at the end of -loadView.
-    const CGFloat groupColumnWidth = simplaylist_config::getConfigInt(
-        simplaylist_config::kGroupColumnWidth,
-        simplaylist_config::kDefaultGroupColumnWidth);
     bar.groupColumnWidth = groupColumnWidth;
     view.groupColumnWidth = groupColumnWidth;
 
@@ -96,7 +97,7 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     simplaylist::runGuarded("Column change", ^{
         if (notification.object == self) return;
 
-        [self reloadGroupColumnWidth];
+        [self applyGroupColumnWidth:simplaylist::loadGroupColumnWidth()];
         [self reloadColumnsFromConfig];
     });
 }
@@ -261,10 +262,8 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
 
 #pragma mark - Group column
 
-// The one writer of the width on this panel's view and header. The view and the bar
-// may each have taken the new value already, so it's only unchanged if both agree.
 - (void)applyGroupColumnWidth:(CGFloat)width {
-    if (width == _playlistView.groupColumnWidth && width == _headerBar.groupColumnWidth) return;
+    if (width == _playlistView.groupColumnWidth) return;
 
     _playlistView.groupColumnWidth = width;
     _headerBar.groupColumnWidth = width;
@@ -272,12 +271,6 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     // Unconditional: the document's width has to follow even with no stretch column.
     [_playlistView reloadData];
     [_headerBar setNeedsDisplay:YES];
-}
-
-- (void)reloadGroupColumnWidth {
-    [self applyGroupColumnWidth:simplaylist_config::getConfigInt(
-        simplaylist_config::kGroupColumnWidth,
-        simplaylist_config::kDefaultGroupColumnWidth)];
 }
 
 // Once per gesture: both the save and what the other panels do with the post are too

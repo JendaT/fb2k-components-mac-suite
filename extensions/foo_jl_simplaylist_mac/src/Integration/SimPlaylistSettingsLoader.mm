@@ -11,6 +11,11 @@
 
 namespace simplaylist {
 
+double loadGroupColumnWidth() {
+    return simplaylist_config::getConfigInt(simplaylist_config::kGroupColumnWidth,
+                                            simplaylist_config::kDefaultGroupColumnWidth);
+}
+
 SimPlaylistSettings loadSettings() {
     using namespace simplaylist_config;
     SimPlaylistSettings s;
@@ -34,7 +39,7 @@ SimPlaylistSettings loadSettings() {
     s.inlineSpacingRows = getConfigInt(kInlineAlbumSpacing, kDefaultInlineAlbumSpacing);
     s.hideSingleSubgroup = getConfigBool(kHideSingleSubgroup, kDefaultHideSingleSubgroup);
 
-    s.groupColumnWidth = getConfigInt(kGroupColumnWidth, kDefaultGroupColumnWidth);
+    s.groupColumnWidth = loadGroupColumnWidth();
     s.queueStyle = getConfigInt(kQueueDisplayStyle, kDefaultQueueDisplayStyle);
     s.headerBarSize = getConfigInt(kColumnHeaderSize, kDefaultColumnHeaderSize);
     s.accentMode = getConfigInt(kHeaderAccentColor, kDefaultHeaderAccentColor);

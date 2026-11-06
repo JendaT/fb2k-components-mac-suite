@@ -14,7 +14,6 @@ namespace simplaylist_config {
 
 // Default values - row heights sized for 13pt font
 static const int64_t kDefaultRowHeight = 22;
-static const int64_t kDefaultSubgroupHeight = 24;
 static const int64_t kDefaultGroupColumnWidth = 80;  // Album art column width
 static const int64_t kDefaultAlbumArtSize = 64;      // Album art size in pixels
 static const bool kDefaultNowPlayingShading = true;

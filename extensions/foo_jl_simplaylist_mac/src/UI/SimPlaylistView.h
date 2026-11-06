@@ -16,6 +16,8 @@ NS_ASSUME_NONNULL_BEGIN
 @class GroupDecoration;
 @protocol SimPlaylistViewDelegate;
 
+namespace simplaylist { struct SimPlaylistSettings; }
+
 // Pasteboard type for internal drag & drop
 extern NSPasteboardType const SimPlaylistPasteboardType;
 
@@ -47,12 +49,12 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // Formatted column values cache (lazily populated during draw, auto-evicts under memory pressure)
 @property (nonatomic, strong) NSCache<NSNumber *, NSArray<NSString *> *> *formattedValuesCache;
 
-// Layout metrics
-@property (nonatomic, assign) CGFloat rowHeight;
-@property (nonatomic, assign) CGFloat headerHeight;
-@property (nonatomic, assign) CGFloat subgroupHeight;
+// Layout metrics. These and the appearance settings below change only through -applySettings:.
+@property (nonatomic, readonly) CGFloat rowHeight;
+@property (nonatomic, readonly) CGFloat headerHeight;
+@property (nonatomic, readonly) CGFloat albumArtSize;  // Preferred album art size (actual may be smaller)
+// SimPlaylistColumnsController is the one writer: it keeps the header bar and the fit in step.
 @property (nonatomic, assign) CGFloat groupColumnWidth;
-@property (nonatomic, assign) CGFloat albumArtSize;  // Preferred album art size (actual may be smaller)
 
 // State
 @property (nonatomic, strong) NSMutableIndexSet *selectedIndices;
@@ -62,15 +64,14 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 @property (nonatomic, readonly) BOOL isDragging;  // True during active drag operation
 
 // Appearance settings
-@property (nonatomic, assign) BOOL showNowPlayingShading;  // Yellow background for playing row
-@property (nonatomic, assign) NSInteger headerDisplayStyle;  // 0 = above tracks, 1 = album art aligned, 2 = inline, 3 = under album art
-@property (nonatomic, assign) BOOL dimParentheses;  // Dim text inside () and []
-@property (nonatomic, assign) BOOL showGroupDuration;  // Show total duration in group headers
-@property (nonatomic, assign) NSInteger queueDisplayStyle;  // 0 = brackets [1], 1 = accent color
-@property (nonatomic, assign) NSInteger displaySize;  // 0 = compact, 1 = normal, 2 = large
-@property (nonatomic, assign) BOOL glassBackground;  // Transparent mode for glass effect
-@property (nonatomic, assign) NSInteger groupHeaderSpacing;  // 0 = compact, 1 = normal, 2 = larger
-@property (nonatomic, assign) NSInteger inlineAlbumSpacing;  // Inline style: empty rows between albums (0-2)
+@property (nonatomic, readonly) BOOL showNowPlayingShading;  // Yellow background for playing row
+@property (nonatomic, readonly) NSInteger headerDisplayStyle;  // 0 = above tracks, 1 = album art aligned, 2 = inline, 3 = under album art
+@property (nonatomic, readonly) BOOL dimParentheses;  // Dim text inside () and []
+@property (nonatomic, readonly) BOOL showGroupDuration;  // Show total duration in group headers
+@property (nonatomic, readonly) NSInteger queueDisplayStyle;  // 0 = brackets [1], 1 = accent color
+@property (nonatomic, readonly) NSInteger displaySize;  // 0 = compact, 1 = normal, 2 = large
+@property (nonatomic, readonly) BOOL glassBackground;  // Transparent mode for glass effect
+@property (nonatomic, readonly) NSInteger inlineAlbumSpacing;  // Inline style: empty rows between albums (0-2)
 
 // Row decorator providers (intake doc 04 Part A). Set once by the controller
 // at panel init. When NO (zero providers registered — the common case) the
@@ -116,8 +117,9 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // Update playing state
 - (void)setPlayingIndex:(NSInteger)index;
 
-// Settings reload
-- (void)reloadSettings;
+// Takes everything it holds from the snapshot, then sizes itself once. Not the group
+// column width, which has its own writer (above).
+- (void)applySettings:(const simplaylist::SimPlaylistSettings &)settings;
 
 // Total content height (for frame sizing)
 - (CGFloat)totalContentHeightCached;

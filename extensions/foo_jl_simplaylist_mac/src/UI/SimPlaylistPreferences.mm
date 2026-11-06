@@ -1131,6 +1131,10 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 - (void)dragToFinderMoveChanged:(id)sender {
     bool enabled = (_dragToFinderMoveCheckbox.state == NSControlStateValueOn);
     simplaylist_config::setConfigBool(simplaylist_config::kDragToFinderMove, enabled);
+
+    // The view holds it from the last settings it took, so it has to hear of this.
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistRedrawNeededNotification
+                                                        object:nil];
 }
 
 - (void)preserveQueueChanged:(id)sender {

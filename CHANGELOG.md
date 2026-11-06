@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quit**: Album art, group detection and row decoration work now stop at quit, with a wait of up to 300 ms, instead of calling into foobar2000 while it shuts down, which could crash it.
 - **Queue column**: Switching playlists no longer shows the previous playlist's queue positions on the new one.
 - **Header scrolled sideways**: Column headers stay labelled and clickable up to the panel's edge, the group column's divider and handle move with the content, and the resize cursor shows only on dividers.
+- **Settings changes**: The first visible track stays in place when Display Size, Header Style, spacing or Album Art Size change, instead of the list moving to whatever now sits at the old pixel offset.
 
 ### [1.6.2] - 2026-11-05
 

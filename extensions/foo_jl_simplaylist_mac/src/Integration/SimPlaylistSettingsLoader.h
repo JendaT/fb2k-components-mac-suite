@@ -13,4 +13,7 @@ namespace simplaylist {
 
 SimPlaylistSettings loadSettings();
 
+// That one field, for what a panel hears of it on the columns channel.
+double loadGroupColumnWidth();
+
 }  // namespace simplaylist

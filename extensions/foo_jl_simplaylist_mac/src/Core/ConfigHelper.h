@@ -52,7 +52,6 @@ static const char* const kColumnsCorrupt = "columns.corrupt";
 static const char* const kCustomColumnsCorrupt = "custom_columns.corrupt";
 
 // Appearance keys
-static const char* const kSubgroupHeight = "subgroup_height";
 static const char* const kGroupColumnWidth = "group_column_width";
 static const char* const kAlbumArtSize = "album_art_size";
 

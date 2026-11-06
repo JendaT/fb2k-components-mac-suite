@@ -8,7 +8,6 @@
 #import "SimPlaylistView.h"
 #import "../Core/AlbumArtCache.h"
 #import "../Core/ColumnDefinition.h"
-#import "../Core/ConfigHelper.h"
 #include "../Core/DragPayload.h"
 #include "../Core/GroupPadding.h"
 #import "../Core/SimPlaylistNotifications.h"
@@ -16,6 +15,7 @@
 #import "../Core/PlaylistSelectionModel.h"
 #import "../Core/DecorationStore.h"
 #include "../Core/OpenPathTimers.h"
+#include "../Core/SimPlaylistSettings.h"
 #include "../Integration/SDKGuard.h"
 #if SIMPLAYLIST_PROBE
 #import "../Integration/OpenPathProbe.h"
@@ -134,6 +134,7 @@ static NSString *formatGroupDuration(double seconds) {
 @property (nonatomic, assign) NSInteger pendingClickRow;  // Row to select on mouseUp if no drag (for multi-select drag)
 @property (nonatomic, assign) BOOL needsFullRedraw;  // Force full visible rect redraw after group data changes
 @property (nonatomic, assign) BOOL debugRendering;   // Show diagnostic text on rendering anomalies
+@property (nonatomic, assign) BOOL dragToFinderMove;  // A drag to Finder moves files by default, instead of copying
 @property (nonatomic, strong) NSDictionary *currentDragData;  // Internal drag data, passed via draggingSource
 @property (nonatomic, strong) id currentDragSnapshot;  // Delegate's capture at drag start, read via draggingSource. Never archived.
 // Pure geometry/index model — owns the row-mapping arithmetic. The view mirrors
@@ -194,37 +195,10 @@ static NSString *formatGroupDuration(double seconds) {
     _formattedValuesCache = [[NSCache alloc] init];
     _formattedValuesCache.countLimit = 1000;  // Cache ~1000 visible row values, auto-evicts oldest
 
-    // Default metrics (row/header metrics live on the layout model)
-    _layout.rowHeight = simplaylist_config::kDefaultRowHeight;
-    _subgroupHeight = simplaylist_config::kDefaultSubgroupHeight;
-    _groupColumnWidth = simplaylist_config::kDefaultGroupColumnWidth;
-    _albumArtSize = simplaylist_config::kDefaultAlbumArtSize;
-    _showNowPlayingShading = simplaylist_config::getConfigBool(
-        simplaylist_config::kNowPlayingShading,
-        simplaylist_config::kDefaultNowPlayingShading);
-    _layout.headerDisplayStyle = simplaylist_config::getConfigInt(
-        simplaylist_config::kHeaderDisplayStyle,
-        simplaylist_config::kDefaultHeaderDisplayStyle);
-    _dimParentheses = simplaylist_config::getConfigBool(
-        simplaylist_config::kDimParentheses,
-        simplaylist_config::kDefaultDimParentheses);
-    _showGroupDuration = simplaylist_config::getConfigBool(
-        simplaylist_config::kShowGroupDuration,
-        simplaylist_config::kDefaultShowGroupDuration);
-    _queueDisplayStyle = simplaylist_config::getConfigInt(
-        simplaylist_config::kQueueDisplayStyle,
-        simplaylist_config::kDefaultQueueDisplayStyle);
-    _displaySize = simplaylist_config::getConfigInt(
-        simplaylist_config::kDisplaySize,
-        simplaylist_config::kDefaultDisplaySize);
-    _groupHeaderSpacing = simplaylist_config::getConfigInt(
-        simplaylist_config::kGroupHeaderSpacing,
-        simplaylist_config::kDefaultGroupHeaderSpacing);
-    _inlineAlbumSpacing = simplaylist_config::getConfigInt(
-        simplaylist_config::kInlineAlbumSpacing,
-        simplaylist_config::kDefaultInlineAlbumSpacing);
-
-    [self updateHeaderHeightForSpacing];
+    // Plain defaults: the controller applies the real settings before the view is shown.
+    const simplaylist::SimPlaylistSettings defaults;
+    [self takeSettings:defaults];
+    _groupColumnWidth = defaults.groupColumnWidth;
 
     // PERFORMANCE: Enable layer-backed async drawing
     self.wantsLayer = YES;
@@ -259,10 +233,10 @@ static NSString *formatGroupDuration(double seconds) {
     // Size and Header Style preferences that exist to change geometry.
     //
     // The controller owns this view and is its only constructor, so it now
-    // calls -reloadSettings explicitly at the top of both handlers. The
-    // ordering is a program statement rather than a delivery-order accident,
-    // and -reloadSettings (which ends in -reloadData) runs once per change
-    // instead of twice.
+    // calls -applySettings: explicitly in both handlers. The ordering is a
+    // program statement rather than a delivery-order accident, and
+    // -applySettings: (which ends in -reloadData) runs once per change instead
+    // of twice.
 }
 
 // The draw path queries two optional delegate methods per row / per group, so
@@ -314,56 +288,38 @@ static NSString *formatGroupDuration(double seconds) {
 - (void)setSubgroupRowToIndex:(NSDictionary<NSNumber *, NSNumber *> *)subgroupRowToIndex { _layout.subgroupRowToIndex = subgroupRowToIndex; }
 
 - (CGFloat)rowHeight { return _layout.rowHeight; }
-- (void)setRowHeight:(CGFloat)rowHeight { _layout.rowHeight = rowHeight; }
 
 - (CGFloat)headerHeight { return _layout.headerHeight; }
-- (void)setHeaderHeight:(CGFloat)headerHeight { _layout.headerHeight = headerHeight; }
 
 - (NSInteger)headerDisplayStyle { return _layout.headerDisplayStyle; }
-- (void)setHeaderDisplayStyle:(NSInteger)headerDisplayStyle { _layout.headerDisplayStyle = headerDisplayStyle; }
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
-- (void)reloadSettings {
-    using namespace simplaylist_config;
-    _displaySize = getConfigInt(kDisplaySize, kDefaultDisplaySize);
+// No sizing here: -applySettings: does that, once, when everything is in.
+- (void)takeSettings:(const simplaylist::SimPlaylistSettings &)settings {
+    // Row metrics live on the layout model
+    _layout.rowHeight = settings.rowHeight;
+    _layout.headerHeight = settings.headerHeight;
+    _layout.headerDisplayStyle = settings.headerStyle;
+    _albumArtSize = settings.albumArtSize;
+    _inlineAlbumSpacing = settings.inlineSpacingRows;
+    _displaySize = settings.displaySize;
+    _queueDisplayStyle = settings.queueStyle;
+    _showNowPlayingShading = settings.nowPlayingShading;
+    _dimParentheses = settings.dimParentheses;
+    _showGroupDuration = settings.showGroupDuration;
+    _glassBackground = settings.glass;
+    _debugRendering = settings.debugRendering;
+    _dragToFinderMove = settings.dragToFinderMove;
+}
 
-    // Row height from shared UIStyles (metrics live on the layout model)
-    fb2k_ui::SizeVariant size = static_cast<fb2k_ui::SizeVariant>(_displaySize);
-    _layout.rowHeight = fb2k_ui::rowHeight(size);
-
-    _subgroupHeight = getConfigInt(kSubgroupHeight, kDefaultSubgroupHeight);
-    _groupColumnWidth = getConfigInt(kGroupColumnWidth, kDefaultGroupColumnWidth);
-    _showNowPlayingShading = getConfigBool(kNowPlayingShading, kDefaultNowPlayingShading);
-    _layout.headerDisplayStyle = getConfigInt(kHeaderDisplayStyle, kDefaultHeaderDisplayStyle);
-    _dimParentheses = getConfigBool(kDimParentheses, kDefaultDimParentheses);
-    _showGroupDuration = getConfigBool(kShowGroupDuration, kDefaultShowGroupDuration);
-    _queueDisplayStyle = getConfigInt(kQueueDisplayStyle, kDefaultQueueDisplayStyle);
-    _groupHeaderSpacing = getConfigInt(kGroupHeaderSpacing, kDefaultGroupHeaderSpacing);
-    _inlineAlbumSpacing = getConfigInt(kInlineAlbumSpacing, kDefaultInlineAlbumSpacing);
-    _debugRendering = getConfigBool(kDebugRendering, kDefaultDebugRendering);
-
-    [self updateHeaderHeightForSpacing];
+- (void)applySettings:(const simplaylist::SimPlaylistSettings &)settings {
+    [self takeSettings:settings];
 
     // Update frame size to reflect new row heights (header height affects total content height)
     [self reloadData];
-}
-
-// Header height based on spacing setting: Compact (0) = row height, Normal (1) = +6, Larger (2) = +12.
-// The Inline header is a plain row: its title sits right above the tracks, and
-// the space between albums comes from Album Spacing instead (GroupPadding.h).
-- (void)updateHeaderHeightForSpacing {
-    if (_layout.headerDisplayStyle == 2) {
-        _layout.headerHeight = _layout.rowHeight;
-        return;
-    }
-    switch (_groupHeaderSpacing) {
-        case 0:  _layout.headerHeight = _layout.rowHeight; break;      // Compact - same as track rows
-        case 2:  _layout.headerHeight = _layout.rowHeight + 12; break; // Larger - generous padding
-        default: _layout.headerHeight = _layout.rowHeight + 6; break;  // Normal - some extra padding
-    }
 }
 
 #pragma mark - View Configuration
@@ -1748,9 +1704,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         newWidth = MAX(kGroupColumnMinWidth, MIN(kGroupColumnMaxWidth, newWidth));
 
         if (newWidth != _groupColumnWidth) {
-            _groupColumnWidth = newWidth;
-
-            // Notify delegate
+            // Only asks: the width comes back through the columns controller, with the
+            // header bar's and the fit.
             if ([_delegate respondsToSelector:@selector(playlistView:didChangeGroupColumnWidth:)]) {
                 [_delegate playlistView:self didChangeGroupColumnWidth:newWidth];
             }
@@ -1923,12 +1878,9 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         // Support both move and copy - destination decides based on modifier keys
         return NSDragOperationMove | NSDragOperationCopy;
     }
-    bool moveByDefault = simplaylist_config::getConfigBool(
-        simplaylist_config::kDragToFinderMove,
-        simplaylist_config::kDefaultDragToFinderMove);
     // Move|Copy only - NSDragOperationEvery would also permit Delete/Link on
     // the user's actual music files at arbitrary destinations
-    return moveByDefault ? (NSDragOperationMove | NSDragOperationCopy) : NSDragOperationCopy;
+    return _dragToFinderMove ? (NSDragOperationMove | NSDragOperationCopy) : NSDragOperationCopy;
 }
 
 - (void)draggingSession:(NSDraggingSession *)session
