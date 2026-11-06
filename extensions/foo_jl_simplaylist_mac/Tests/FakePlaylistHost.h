@@ -394,6 +394,12 @@ public:
 
     void scrollTo(double y) { m_y = std::max(0.0, std::min(y, maxY())); }
 
+    // The panel getting its real frame, which keeps the viewport's top unless the end is now in view.
+    void resizeViewport(double height) {
+        m_viewportHeight = height;
+        scrollTo(m_y);
+    }
+
     double y() const { return m_y; }
     size_t itemCount() const { return (size_t)m_model.itemCount; }
     size_t groupCount() const { return m_model.groupStarts.count; }

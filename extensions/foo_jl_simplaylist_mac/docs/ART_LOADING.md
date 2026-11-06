@@ -73,7 +73,10 @@ that small and is drawn up.
 
 - **Nothing is planned until a scroll restore has run**, as the view isn't where it will be and that art
   isn't what's wanted. So every way out of `-performScrollRestore` asks for a plan and a redraw. A new
-  place that clears `_scrollRestoreRef` has to as well.
+  place that clears `_scrollRestoreRef` has to as well. A path that has its layout restores inline, so on
+  a switch the plan is made before the first draw, at the right rows. The second run that follows, for
+  cold start's placeholder frame, sets the marker again, so a draw in between asks for nothing new. In
+  `loadView` there's no window yet, so a cold start's plan comes from that second run.
 - **A draw can find a key that's neither held nor wanted**: a retry that's now due, an evicted image, a
   track swapped under the same number. That marks the plan stale and hops to make a new one. The hop
   doesn't draw, so it can't loop. It's also how the "try again after 60 s, on the next draw" rule of

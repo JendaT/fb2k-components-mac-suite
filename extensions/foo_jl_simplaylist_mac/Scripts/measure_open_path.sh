@@ -352,12 +352,15 @@ build_row_trials() {
 # Visits the targets given and switches away again, so each one has been saved before the samples. One
 # already active is skipped, which is why the first comes round again.
 build_prime_trials() {
-    local target first="" away
+    local target first="$1" away
     TRIALS_JSON=""
     TRIALS_TEXT=""
     ART_EXPECT=any
+    # The host's own switch and the focus change it brings land on what's on screen by then (D46). A
+    # switch straight away has the target there, the focus takes it off its anchor, and that's what it
+    # saves, so its covers at the anchor never get visited.
+    add_trial quiet "$first" prime prime any
     for target in "$@"; do
-        [ -n "$first" ] || first="$target"
         add_trial switch "$target" prime prime any
     done
     case "$first" in 10k) away=50k ;; *) away=10k ;; esac

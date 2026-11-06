@@ -98,6 +98,7 @@ TIME_ROWS = (
     ("Sync detection, prefix", "sync_build"),
     ("Sync path, whole", "sync_whole"),
     ("Sync: restore", "sync_restore"),
+    ("Restore before the first draw", "open_restore"),
     ("Durations", "durations"),
     ("Group apply", "apply"),
     ("Apply: filter", "apply_filter"),
@@ -148,6 +149,7 @@ class Trial:
         self.metrics = {}
         self.flags = []
         self.perturbed = False
+        self.first_at_anchor = None  # None where there's no anchor to be at, or no paint
         self.cache = None
         self.store = Counter()  # art_store outcomes for keys in view
         self.completion = None
@@ -484,6 +486,8 @@ def analyse_trial(launch, trial, window_events):
             positioned = first  # nothing to reach
         else:
             trial.flags.append("anchor not known")
+    if first is not None and anchor_index >= 0:
+        trial.first_at_anchor = positioned is first
     if positioned is not None:
         after = [r for r in visible if r["t"] >= positioned["t"]]
         grouped = first_where(after, lambda r: r["groups"] > 0 and 0 <= r["top"] < r["detected_upto"])
@@ -553,6 +557,7 @@ def analyse_trial(launch, trial, window_events):
     put("sync_build", span_ms(from_rebuild, "sync_build"))
     put("sync_whole", span_ms(from_rebuild, "sync"))
     put("sync_restore", span_ms(from_rebuild, "sync_restore"))
+    put("open_restore", span_ms(from_rebuild, "open_restore"))
     put("durations", span_ms(from_rebuild, "dur_walk"))
     put("apply", span_ms(from_rebuild, "apply"))
     put("apply_filter", span_ms(from_rebuild, "apply_filter"))
@@ -732,6 +737,12 @@ def table_rows(cells):
             return "%d of %d" % (sum(1 for t in trials if test(t)), len(trials)) if trials else "-"
         return render
 
+    def first_at_anchor_cell(trials):
+        known = [t.first_at_anchor for t in trials if t.first_at_anchor is not None]
+        if not known:
+            return "-"
+        return "%d of %d%s" % (sum(known), len(known), "" if all(known) else " FLAG")
+
     lines = ["| Row | " + " | ".join(COLUMNS) + " |", "|---|" + "---|" * len(COLUMNS)]
 
     def add(title, values):
@@ -745,6 +756,8 @@ def table_rows(cells):
     if any(t.store for trials in cells.values() for t in trials):
         add("Art store, in view", by_column(store_cell))
     add("Completion", by_column(completion_cell))
+    if any(t.first_at_anchor is not None for trials in cells.values() for t in trials):
+        add("First paint at the anchor", by_column(first_at_anchor_cell))
     for title, metric in COUNT_ROWS:
         add(title, by_column(lambda trials: fmt_count(metric_values(trials, metric))))
     for title, metric in COUNT_ROWS_IF_ANY:

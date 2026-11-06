@@ -316,6 +316,8 @@ def run_shots(index, trial):
 
 for index, trial in enumerate(plan["trials"]):
     kind = trial["kind"]
+    if kind == "quiet":
+        continue
     if kind == "shots":
         if mode == "shots_old":
             lines.append("# trial_error\t1\tindex=%d unknown_kind=shots" % index)
@@ -1402,9 +1404,9 @@ same "for the art store too" \
     "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][0]["expect_art"])' "$ROOT/out/t2.cached-saved.r1.app.a1/plan.json")" "hit"
 same "the first visit expects nothing of it" \
     "$(python3 -I -c 'import json, sys; print({t["expect_art"] for t in json.load(open(sys.argv[1]))["trials"]})' "$ROOT/out/t2.prime.a1/plan.json")" "{'any'}"
-same "visits the target and comes back to it" \
-    "$(python3 -I -c 'import json, sys; print([t["label"] for t in json.load(open(sys.argv[1]))["trials"]])' "$ROOT/out/t2.prime.a1/plan.json")" \
-    "['cached', '10k', 'cached']"
+same "waits out the host's switch, visits the target and comes back to it" \
+    "$(python3 -I -c 'import json, sys; print([(t["kind"], t["label"]) for t in json.load(open(sys.argv[1]))["trials"]])' "$ROOT/out/t2.prime.a1/plan.json")" \
+    "[('quiet', 'cached'), ('switch', 'cached'), ('switch', '10k'), ('switch', 'cached')]"
 if grep -q 'FLAG' "$ROOT/out/t2.report.md"; then ok; else bad "a miss against a hit label wasn't flagged"; fi
 if grep -q 'prime' "$ROOT/out/t2.report.md"; then bad "the first visiting launch is in the report"; else ok; fi
 rm "$ROOT/out/t2.cached-saved.r2.app.a1/measure.done"

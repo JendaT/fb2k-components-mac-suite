@@ -356,7 +356,9 @@ $M --matrix hit --label art-empty --reuse-run --no-art-store
 - **A first visiting launch primes it,** at each fixture anchor among its rows, one launch per anchor, and
   a plan waits for its loads at the end, so overscan is in too. A visit saves the covers of where it opens,
   so `deep` rows would otherwise miss under a hit label. `--matrix hit` and `reduced` then expect keys in
-  view to hit, with `--reuse-run` too, since that's a copy someone primed.
+  view to hit, with `--reuse-run` too, since that's a copy someone primed. Its first trial is `quiet`, which
+  waits out the host's switch ("Cold rows"): without it the first target took the focus change, lost its
+  anchor, and its covers at the anchor were never visited.
 - **`--no-volume --reuse-run` on a primed copy is the volume-away row.** The volume goes before the samples,
   and hits don't need it. A cut first visiting launch stores nothing, so `--no-volume` without `--reuse-run`
   says `any`.
@@ -494,8 +496,9 @@ folder, with no `measure.done`, and shows under "Attempts left out".
 How to read a cold row:
 
 - **Measured, up to the switch:** handle copy, cache read, sync detection, durations, the rest of the
-  first rebuild, first paint, positioned paint, and grouped paint if one came before the switch. Deep
-  anchors usually won't have one: the prefix doesn't reach them.
+  first rebuild, first paint, positioned paint, and grouped paint if one came before the switch. A miss
+  at a deep anchor usually won't have one, as the prefix doesn't reach it. A hit has its groups and its
+  position before the first draw, so it has all three.
 - **Not measured:** full detection and visible art. They show `n/a`, even if a sample's completion
   beat the switch, as samples that happened to would give a number biased low. They come from a first
   visit of that fixture and anchor, which isn't the cold start `V2_PLAN.md` §3.1 also sets targets for.
@@ -506,6 +509,11 @@ After the switch, the host's playlist rebuilds and loads its art. That finishes 
 (`# quiet_timeout` if it takes 60 s), overscan aside, so a first visit doesn't run on top of it. So
 the first visit after a cold trial comes from the host's playlist, and its
 outgoing save is that playlist's, not a fixture's.
+
+The switch brings an add to the end of that playlist (`h_added`, one track per launch of a run copy) and,
+going by where the view lands, a focus change to the new last track (`h_focus`, marked from AF2 on). Both
+hop to main with no word of which playlist they were about, so they act on whatever's on screen by then.
+A cold trial waits them out. A plan with a switch first has `quiet` before it, for the same reason.
 
 ### Report
 
@@ -522,6 +530,7 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 |---|---|
 | First paint | End of the first draw after this trial's first `rebuild_b`, with the window visible |
 | Positioned paint | The first one at the anchor, within 1 px. With no anchor, the first paint |
+| First paint at the anchor | Of a cell's samples with an anchor and a paint, how many had the two as the same draw, with `FLAG` on any that didn't. A median can hide one. Only where there's an anchor: a first visit with none is S18's |
 | Grouped paint | The first positioned one with groups and `top_idx < detected_upto`. Target under 100 ms |
 | Visible art | The first grouped one, or later, that covers the visible rect with no placeholder. Target under 300 ms. No number in a volume cut label, unless covers came from the art store ("Volume cut") |
 | Last art answer | The trial's last `art_done`, image or not, for a key in view. It takes no draw of its own, so it means the same with and without a volume cut. After a not-found it comes after one more host call, asking whether the track exists. `(2 of 3)` here is how many samples asked for art |
@@ -536,6 +545,7 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Handle copy | `sync_handles`, `async_handles`, `val_handles`, `dur_handles` |
 | Cache read | The `cache` span: on a hit, the file read and decode, the handle copy, the fingerprint and the apply. Split below it, and a span that returned early ends at `cache_e`. Only on opening a playlist, so a same-playlist refresh has none |
 | Sync detection, prefix | `sync_build` |
+| Restore before the first draw | `open_restore`: a hit or an ungrouped list going to its anchor or center inline, or a center once the groups are in. The sync path's is `sync_restore`. On a switch it holds the art plan too |
 | Durations | `dur_walk` |
 | Cache | Hit and miss counts against the row's label, with `FLAG` on any mismatch. The label `any` is for what can go either way, and is never flagged |
 | Art store, in view | What the lane found for each key in view, against `expect_art` ("Art store"). Only where there were any |
@@ -810,6 +820,7 @@ Kinds:
 - `probes`: the table above.
 - `shots`: under "Reference shots". `capture_refshots.sh` writes it.
 - `flick`: under "Flick". `measure_open_path.sh --flick` writes it.
+- `quiet`: waits for the first draw and then for the panel to have settled, with no trial lines of its own. `measure_open_path.sh` puts it first in a first visiting launch.
 - `cold`, `switch`, `fixtures`: under "Timing". `measure_open_path.sh` writes these. A timing trial:
 
   ```json

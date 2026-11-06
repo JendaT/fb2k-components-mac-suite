@@ -752,6 +752,7 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
 
         if (cacheHit) {
             // The view is usable now, and validation is on its way.
+            [self restoreBeforeFirstDrawForRef:*activeRef];
         } else if (!isSwitchingPlaylist && [self showsFullLayoutForItemCount:itemCount]) {
             // Same list length, same spec, with the whole list's groups up. They stay until
             // validation says otherwise, so no flat rows and nothing detected on main. A same-count
@@ -776,6 +777,7 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
         [self applyRawLayout:simplaylist::flatLayout(itemCount)];
         SPL_DETECTED_UPTO(itemCount);
         SPL_MARK(groups_complete, spl_probe::complete_ungrouped);
+        if (isSwitchingPlaylist) [self restoreBeforeFirstDrawForRef:*activeRef];
     }
 
     // Sync selection
@@ -799,16 +801,17 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
 
     // Scroll restoration
     //
-    // If the sync path's inline restore centered the pending track, a deferred
-    // restore would find no pending center left and scroll to the saved anchor,
-    // undoing a cross-playlist Focus Playing Now. Only a pending center skips the
-    // deferred restore: on cold start the inline one ran in loadView against the
-    // placeholder frame, so that second run stays.
+    // If an inline restore centered the pending track, a deferred restore would
+    // find no pending center left and scroll to the saved anchor, undoing a
+    // cross-playlist Focus Playing Now. Only a pending center skips the deferred
+    // restore: on cold start the inline one ran in loadView against the placeholder
+    // frame, so that second run stays. A draw before it is at the right rows already
+    // and asks for no art, which the second run does.
     BOOL centeredInline = wantsPendingCenter && _pendingCenterIndex < 0;
     if (isSwitchingPlaylist && !centeredInline) {
         if (useGrouping && ([self savedAnchorForRef:*activeRef] != nil || wantsPendingCenter)) {
-            // Sync or cache-hit path set _scrollRestoreRef above;
-            // ensure it is set for the pending-center and async cases too.
+            // The inline restore above has spent _scrollRestoreRef, and the
+            // async case hasn't had one: set it for the run below in both.
             _scrollRestoreRef = activeRef;
             if (!_currentPlaylistInitialized && [self savedAnchorForRef:*activeRef] == nil) {
                 // Progressive path: only flat rows exist so far. Center on them
@@ -859,6 +862,18 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
 - (void)scrollRestoreDidEnd {
     [_playlistView prepareArt];
     [_playlistView setNeedsDisplay:YES];
+}
+
+// The layout is up, so an anchor or a center says where the list lands, and no draw has to see it
+// anywhere else first. With neither, the focus is what's left, and that stays with the deferred run: the
+// view doesn't have this playlist's focus yet, and where a first visit lands is S18's.
+- (void)restoreBeforeFirstDrawForRef:(const simplaylist::PlaylistRef &)ref {
+    const BOOL centers = _pendingCenterIndex >= 0 && _pendingCenterRef == ref;
+    if (!centers && ![self savedAnchorForRef:ref]) return;
+    _scrollRestoreRef = ref;
+    SPL_BEGIN(open_restore);
+    [self performScrollRestore];
+    SPL_END(open_restore);
 }
 
 - (void)performScrollRestore {
@@ -1344,10 +1359,8 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
 
             [strongSelf storeFullLayoutForRef:playlistRef];
 
-            // Schedule scroll restore after frame size change settles
-            if (strongSelf->_scrollRestoreRef) {
-                [strongSelf scheduleDeferredScrollRestore];
-            } else {
+            const BOOL restoreWaits = strongSelf->_scrollRestoreRef.has_value();
+            if (!restoreWaits) {
                 // First visit, nothing to restore: the viewport (top, or
                 // wherever the user scrolled during detection) IS the
                 // position - start saving anchors from it.
@@ -1360,6 +1373,14 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
             SPL_BEGIN(async_reload);
             [strongSelf.playlistView reloadData];
             SPL_END(async_reload);
+
+            // The groups have moved every row under the viewport, and the frame is right. No draw
+            // gets to see them at the old pixel offset.
+            if (restoreWaits) {
+                SPL_BEGIN(open_restore);
+                [strongSelf performScrollRestore];
+                SPL_END(open_restore);
+            }
             SPL_MARK(groups_complete, spl_probe::complete_async);
         });
     });
@@ -1695,6 +1716,7 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
 }
 
 - (void)handleFocusChanged:(NSInteger)fromPlaylistIndex to:(NSInteger)toPlaylistIndex {
+    SPL_MARK(h_focus, (int32_t)toPlaylistIndex);
     // A panel's focus push echoes back here, in every panel. The panel that pushed
     // ignores it: the echo is late, so under key repeat the view is already ahead
     // of it, and it must not scroll, since a group click focuses the group's first

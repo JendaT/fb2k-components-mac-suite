@@ -1448,6 +1448,18 @@ void runSwitchTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
     });
 }
 
+// --- Trial kind "quiet": nothing but a wait for the panel to have settled. ---
+//
+// For a plan with a switch first. The host's own switch comes about 20 ms after the first draw, and
+// the add and the focus change it brings with it reach whatever's on screen by the time they hop to
+// main (D46). If that's a playlist the trial has just switched back to, the focus scrolls it off its
+// anchor, and that's the position it saves.
+void runQuietTrial(dispatch_block_t next) {
+    waitForFirstDraw(^{
+        waitForPanelQuiet(nowNs(), next);
+    });
+}
+
 // --- Trial kind "flick": art while the list is moving. ---
 //
 // The active playlist scrolls by a fixed step at a fixed rate, as a held key or a flick of the wheel
@@ -2299,6 +2311,8 @@ void runNextTrial() {
         runSmokeTrial(next);
     } else if ([name isEqualToString:@"probes"]) {
         runProbesTrial(next);
+    } else if ([name isEqualToString:@"quiet"]) {
+        runQuietTrial(next);
     } else if ([name isEqualToString:@"switch"]) {
         runSwitchTrial(index, trial, next);
     } else if ([name isEqualToString:@"flick"]) {

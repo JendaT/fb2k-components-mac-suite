@@ -114,6 +114,12 @@ check("cache_valid with no end ends at cache_e", report.span_ms(events, "cache_v
 check("and shows in the split", miss.metrics["cache_valid"], 6.0)
 check("a hit's split", (hit.metrics["cache_get"], hit.metrics["cache_parse"], hit.metrics["cache_valid"],
                         hit.metrics["cache_apply"]), (1.0, 1.0, 1.0, 1.0))
+check("the restore before its first draw", hit.metrics["open_restore"], 1.0)
+
+# Whether the first paint is the positioned one, trial by trial, as a median can hide one that isn't.
+check("a first paint at the anchor", hit.first_at_anchor, True)
+check("one at the wrong rows", cold.first_at_anchor, False)
+check("no anchor, nothing to be at", flat.first_at_anchor, None)
 check("a span with no end and no cache_e is left out", report.spans_of([report.Event(1, "sync_b", 1, 0, 0, 0)], "sync"), [])
 overlapping = [report.Event(0, "art_mgr_b", 7, 0, 0, 0), report.Event(1000000, "art_mgr_b", 8, 0, 0, 0),
                report.Event(5000000, "art_mgr_e", 7, 1, 0, 0), report.Event(9000000, "art_mgr_e", 8, 1, 0, 0)]
@@ -128,6 +134,7 @@ check("perturbed says why", perturbed.flags, ["perturbed: h_metadb 1, orphan_swe
 timed_out = trial("fixture.10k-mid.r1.app.a1", 1)
 check("timed out", timed_out.flags[:2], ["timeout", "the window was ordered front"])
 check("no paint is flagged too", "no visible paint" in timed_out.flags, True)
+check("and has nothing to say about the anchor", timed_out.first_at_anchor, None)
 check("dropped events are counted", by_name["fixture.10k-mid.r1.app.a1"].dropped, 5)
 check("a ring that wrapped is noted", by_name["fixture.10k-mid.r1.app.a1"].ring_wrapped, True)
 check("art loads out at the plan's end after 60 s are an error, and so is a recheck after 3 s", by_name["fixture.10k-mid.r1.app.a1"].errors,
@@ -201,6 +208,8 @@ for marker in ("SENTINEL", "AAAAAAAA-0000", "/Users/", "playlist-", "probe 10k")
 # Medians and mins in the table.
 check_true("median / min of two samples", "| First paint | 160.0 / 150.0 | 120.0 / 110.0 | - | 250.0 / 240.0 |" in text)
 check_true("a mismatch shows in the table", "hit 1, miss 1 (label hit) FLAG" in text)
+check_true("a first paint off the anchor flags its cell",
+           "| First paint at the anchor | 0 of 2 FLAG | 0 of 2 FLAG | - | 2 of 2 |" in text)
 
 # Cold rows and the host's switch, in the table.
 def section(title):
@@ -224,6 +233,7 @@ check_true("it says the first rebuild was elsewhere", "| First rebuild elsewhere
 check_true("first paint is n/a", "| First paint | n/a | n/a | - | - |" in off_target)
 check_true("no note where nobody switched", "n/a in a cold column" not in section("10k, anchor deep"))
 check_true("no row for it with no cold samples", "Host switched away" not in section("50k, anchor deep"))
+check_true("no first-paint row where no sample had an anchor", "First paint at the anchor" not in section("50k, anchor none"))
 
 # A volume cut goes by what each launch's run copy had.
 cut_text, cut_count = report.make_report(FIXTURES, "cut")

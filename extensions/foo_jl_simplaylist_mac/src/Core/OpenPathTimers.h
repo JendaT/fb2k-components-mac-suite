@@ -24,6 +24,7 @@
 //   schema_run         a = SchemaOutcome
 //   orphan_sweep       a = anchor rows listed, b = erased, c = 1 if it ran. Marks a trial perturbed
 //   h_metadb           a = changed item count
+//   h_focus            a = the index a focus change on the active playlist went to, -1 for none
 //   settings_applied   a = the SettingsClass bits that differed, 0 if none did
 //   groups_complete    a = CompletionPath
 //   art_req            a load started for a key in view
@@ -41,7 +42,7 @@
     X(proc_start) X(comp_loaded) X(init_stage) X(on_init) X(instantiate)           \
     X(schema_run) X(orphan_sweep)                                                  \
     X(switch_req) X(switch_ret) X(cb_switch) X(h_switch)                           \
-    X(h_metadb) X(h_modified) X(h_added) X(h_removed) X(h_reordered)               \
+    X(h_metadb) X(h_modified) X(h_added) X(h_removed) X(h_reordered) X(h_focus)    \
     X(groups_complete) X(settings_applied) X(mark_ns)                              \
     X(draw_r1) X(draw_r2) X(draw_r3)                                               \
     X(art_req) X(art_req_over) X(art_op) X(art_done) X(art_done_over)              \
@@ -78,7 +79,7 @@
     X(async_flat) X(async_handles) X(async_wait) X(async_build)                    \
     X(async_hop) X(async_apply) X(async_dur) X(async_reload)                       \
     X(apply) X(apply_filter) X(apply_pad) X(apply_cache)                           \
-    X(dur_handles) X(dur_walk) X(restore_deferred)                                 \
+    X(dur_handles) X(dur_walk) X(restore_deferred) X(open_restore)                 \
     X(draw) X(draw_art) X(art_plan)                                                \
     X(art_mgr) X(art_mgr_over) X(art_store) X(art_recheck) X(art_sweep)
 

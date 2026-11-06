@@ -18,6 +18,7 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 | First rebuild elsewhere | - | 0 of 1 | - | - |
 | Cache | - | miss 1 (label miss) | - | - |
 | Completion | - | sync merge 1 | - | - |
+| First paint at the anchor | - | 1 of 1 | - | - |
 | Groups | - | 1000 | - | - |
 | Anchor shift, rows | - | 0 | - | - |
 | Anchor shift, px | - | 0 | - | - |
@@ -60,6 +61,7 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 | First rebuild elsewhere | 0 of 2 | 0 of 2 | - | - |
 | Cache | miss 2 (label miss) | miss 2 (label miss) | - | miss 2 (label miss) |
 | Completion | sync merge 2 | sync merge 2 | - | sync merge 2 |
+| First paint at the anchor | 0 of 2 FLAG | 0 of 2 FLAG | - | 2 of 2 |
 | Groups | 1000 | 1000 | - | 1000 |
 | Anchor shift, rows | 0 | 0 | - | 0 |
 | Anchor shift, px | 0 | 0 | - | 0 |
@@ -144,6 +146,7 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 | First rebuild elsewhere | 0 of 1 | - | - | - |
 | Cache | miss 1 (label miss) | - | none 1 (label miss) | - |
 | Completion | n/a | - | - | - |
+| First paint at the anchor | 1 of 1 | - | - | - |
 | Groups | - | - | - | - |
 | Anchor shift, rows | - | - | - | - |
 | Anchor shift, px | - | - | - | - |
@@ -185,6 +188,7 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 | Samples | - | - | 2 | - |
 | Cache | - | - | miss 2 (label miss) | - |
 | Completion | - | - | sync merge 2 | - |
+| First paint at the anchor | - | - | 2 of 2 | - |
 | Groups | - | - | 1000 | - |
 | Anchor shift, rows | - | - | 0 | - |
 | Anchor shift, px | - | - | 0 | - |
@@ -224,6 +228,7 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 | First rebuild elsewhere | 0 of 2 | - | - | - |
 | Cache | miss 2 (label any/miss) | - | - | - |
 | Completion | n/a | - | - | - |
+| First paint at the anchor | 1 of 1 | - | - | - |
 | Groups | - | - | - | - |
 | Anchor shift, rows | - | - | - | - |
 | Anchor shift, px | - | - | - | - |
@@ -297,6 +302,7 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 | First rebuild elsewhere | - | 0 of 2 | - | - |
 | Cache | - | hit 1, miss 1 (label hit) FLAG | - | - |
 | Completion | - | sync full 1, validate 1 | - | - |
+| First paint at the anchor | - | 2 of 2 | - | - |
 | Groups | - | 233 | - | - |
 | Anchor shift, rows | - | 0 | - | - |
 | Anchor shift, px | - | 0 | - | - |
@@ -322,6 +328,7 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 | Cache: apply | - | 1.0 / 1.0 | - | - |
 | Sync detection, prefix | - | 50.0 / 50.0 | - | - |
 | Sync path, whole | - | 53.0 / 53.0 | - | - |
+| Restore before the first draw | - | 1.0 / 1.0 | - | - |
 | First draw | - | 10.0 / 10.0 | - | - |
 | Background detection | - | 100.0 / 100.0 | - | - |
 | Hop back to main | - | 4.0 / 4.0 | - | - |

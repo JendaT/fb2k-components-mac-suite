@@ -4,14 +4,16 @@
 //
 //  The M2 sequence tables: lists of host operations, and where the viewport ends, what got
 //  persisted and how often things ran. Each table is a block below, and its rows are in the
-//  file's order. Speed design 8 names them a to x; a to j are here so far.
+//  file's order. Speed design 8 names them a to x; a to k and v's first load are here so far.
 //
 //  Rig stands in for the controller until S18 and S22 move the open path and the commit into the
 //  session. Rig does the work and the session decides, so these tables test the decisions, and
-//  Rig's paths are today's: no position, flat rows and then the groups; a saved position, a sync
-//  prefix and then the rest. Two things in Rig are the M2 intent rather than what the controller
-//  does yet, and each is said where it happens: the prefix reaches the intent's target (S18), and a
-//  first visit always has an intent (D9, S18).
+//  Rig's paths are today's: a layout the cache has, up at once with validation behind it; no
+//  position, flat rows and then the groups; a saved position, a sync prefix and then the rest. An
+//  open is one call here, so what it leaves on screen is what the first draw after it shows. Two
+//  things in Rig are the M2 intent rather than what the controller does yet, and each is said where
+//  it happens: the prefix reaches the intent's target (S18), and a first visit always has an intent
+//  (D9, S18).
 //
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
@@ -100,6 +102,7 @@ public:
     int opens = 0;
     int applied = 0;  // detection results that got on screen
     int dropped = 0;  // and those that didn't
+    std::unordered_map<PlaylistRef, GroupLayout, PlaylistRefHash> layouts;  // what the layout cache holds
 
     Rig() {
         detector.spec.headerPattern = "%album%";
@@ -144,6 +147,14 @@ public:
         settle();
     }
 
+    // As if a full detection had finished in an earlier session.
+    void cacheLayout(const PlaylistRef &ref) {
+        const auto tracks = host.fakeSnapshot(ref);
+        const int headerCalls = detector.headerCalls;
+        layouts[ref] = detector.detect(*tracks, tracks->count());
+        detector.headerCalls = headerCalls;
+    }
+
     void resetCounts() {
         probe.anchorsApplied = 0;
         probe.centersApplied = 0;
@@ -177,6 +188,14 @@ private:
         }
 
         const auto tracks = host.fakeSnapshot(*plan.incoming);
+        // -openCachedLayoutForRef:, and the restore after it. Only on opening a playlist: a refresh of
+        // the one on screen never goes near the cache.
+        const auto cached = layouts.find(*plan.incoming);
+        if (plan.transition.switching && cached != layouts.end() && cached->second.itemCount == count) {
+            commit(cached->second);
+            detector.start(session.beginDetection(), tracks);
+            return;
+        }
         if (const auto saved = session.anchorFor(*plan.incoming)) {
             // The sync prefix. The controller's reaches the saved anchor plus a buffer, whatever
             // the target is, so a Focus Playing Now past it drifts at the merge. The M2 intent is
@@ -941,6 +960,188 @@ void tableJ() {
     }
 }
 
+void tableK() {
+    g_context = "k: a hit on the first open of a session";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+
+        r.host.activate(a);
+        r.pump();
+        CHECK(r.session.established(), "a layout that's up is real geometry, so the intent is spent");
+        CHECK_TOP(r, 1503, 7, "the first draw is at the anchor, not at the top");
+        CHECK_EQ(r.probe.anchorsApplied, 1, "applied once");
+        CHECK_EQ(r.probe.groupCount(), kTracks / kGroupSize, "with all the groups");
+        CHECK_EQ(r.detector.headerCalls, 0, "and no detection on main");
+        CHECK_EQ(r.detector.pendingJobs(), 1, "validation is on its way");
+
+        r.detector.completeAll();
+        CHECK_EQ(r.applied, 1, "it came back");
+        CHECK_TOP(r, 1503, 7, "and nothing moved");
+        CHECK_ANCHOR(landedFor(r, a), 1503, 7, "what's stored is what's on screen");
+    }
+
+    g_context = "k: a hit on a switch, first visit this session";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.store.landed[b] = {300, 5};
+        r.cacheLayout(b);
+        r.openSettled(a);
+        r.probe.userScrollToTrack(1503, 7);
+        r.resetCounts();
+
+        r.host.activate(b);
+        r.pump();
+        CHECK(isCurrent(r, b), "B is on screen");
+        CHECK(r.session.established(), "and has landed");
+        CHECK_TOP(r, 300, 5, "the first draw is at B's anchor, not at A's pixel offset");
+        CHECK_EQ(r.probe.anchorsApplied, 1, "applied once");
+        CHECK_ANCHOR(r.session.anchorFor(a), 1503, 7, "A's viewport went to A");
+        CHECK_ANCHOR(landedFor(r, a), 1503, 7, "and is stored for A");
+
+        r.detector.completeAll();
+        CHECK_TOP(r, 300, 5, "held through validation");
+    }
+
+    g_context = "k: a hit on a revisit";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.openSettled(a);
+        r.probe.userScrollToTrack(1503, 7);
+        r.openSettled(b);
+        r.probe.userScrollToTrack(300, 5);
+        r.cacheLayout(a);
+        r.cacheLayout(b);
+        r.resetCounts();
+
+        r.host.activate(a);
+        r.pump();
+        CHECK_TOP(r, 1503, 7, "back where A was left, at once");
+        r.detector.completeAll();
+        r.host.activate(b);
+        r.pump();
+        CHECK_TOP(r, 300, 5, "and back where B was");
+    }
+
+    g_context = "k: Focus Playing Now into a hit";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.store.landed[b] = {500, 0};
+        r.cacheLayout(b);
+        r.openSettled(a);
+        r.resetCounts();
+
+        r.session.requestCenter(b, 900);
+        r.host.activate(b);
+        r.pump();
+        CHECK(r.session.established(), "the center is spent on the first apply");
+        CHECK_EQ(r.probe.centersApplied, 1, "centered");
+        CHECK_EQ(r.probe.anchorsApplied, 0, "the saved anchor wasn't applied");
+        CHECK_CENTERED(r, 900, "on the target, at once");
+
+        r.detector.completeAll();
+        CHECK_EQ(r.probe.centersApplied, 1, "not centered again");
+        CHECK_CENTERED(r, 900, "no later jump, no drift");
+    }
+
+    g_context = "k: a hit with no anchor";
+    {
+        // Against the controller until S18: it leaves this to the deferred run, so its first draw is
+        // still at the outgoing pixel offset, though it asks for no art there (D9).
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.host.setFocus(b, 900);
+        r.cacheLayout(b);
+        r.openSettled(a);
+        r.probe.userScrollToTrack(1503, 7);
+
+        r.host.activate(b);
+        r.pump();
+        CHECK_CENTERED(r, 900, "the focused track");
+    }
+
+    g_context = "k: a layout that isn't for this list";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.store.landed[b] = {300, 5};
+        r.cacheLayout(b);
+        r.host.insertTracks(b, kTracks, fakeAlbumTracks(5, kGroupSize, "new"));
+        r.openSettled(a);
+        r.resetCounts();
+
+        r.host.activate(b);
+        r.pump();
+        CHECK(r.probe.groupCount() < kTracks / kGroupSize, "the sync prefix, not the file");
+        CHECK_TOP(r, 300, 5, "at the anchor all the same");
+    }
+
+    g_context = "k: a refresh keeps away from the cache";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+        r.host.activate(a);
+        r.settle();
+        const int before = r.applied;
+
+        r.host.moveTracks(a, 0, 5, 50);
+        r.pump();
+        CHECK_EQ(r.detector.pendingJobs(), 1, "it detects again");
+        r.detector.completeAll();
+        CHECK_EQ(r.applied, before + 1, "and that's what's on screen");
+        CHECK_TOP(r, 1503, 7, "with the viewport held");
+    }
+}
+
+void tableV() {
+    g_context = "v: a hit before the panel has its real frame";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+        r.probe.resizeViewport(kViewport / 3);
+
+        r.host.activate(a);
+        r.pump();
+        CHECK(r.session.established(), "the intent is spent on the placeholder");
+        CHECK_TOP(r, 1503, 7, "at the anchor");
+
+        r.probe.resizeViewport(kViewport);
+        CHECK_TOP(r, 1503, 7, "and the real frame keeps it there");
+    }
+
+    g_context = "v: an anchor the real frame can't reach";
+    {
+        const auto openAtTheEnd = [](Rig &r, double firstHeight) {
+            const PlaylistRef a = r.add("A");
+            r.store.landed[a] = {kTracks - 1, 0};
+            r.cacheLayout(a);
+            r.probe.resizeViewport(firstHeight);
+            r.host.activate(a);
+            r.pump();
+            r.probe.resizeViewport(kViewport);
+        };
+        Rig placeholder;
+        Rig real;
+        openAtTheEnd(placeholder, kViewport / 3);
+        openAtTheEnd(real, kViewport);
+        CHECK_FLOAT_EQ(placeholder.probe.y(), real.probe.y(), "stops at the end, where the restore would have");
+    }
+}
+
 // --- The session's rules, one at a time ---
 
 void testClassifyOpen() {
@@ -1194,6 +1395,8 @@ int main(void) {
         tableH();
         tableI();
         tableJ();
+        tableK();
+        tableV();
         testClassifyOpen();
         testIntentPrecedence();
         testIntentLifetime();
