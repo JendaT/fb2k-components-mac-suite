@@ -230,12 +230,13 @@ EOF
     plutil -insert "NSSplitView Subview Frames split-a" -json '["0.000000, 0.000000, 10.000000, 20.000000, NO, NO"]' "$FAKE/prefs.plist"
     plutil -insert "lastOpenPage" -string "page" "$FAKE/prefs.plist"
 
-    # What the fake app does with a plan of timing or fixture trials: writes what the probe
-    # would, and for fixtures, the files the host would.
+    # What the fake app does with a plan of timing, fixture or shots trials: writes what the
+    # probe would, and for fixtures, the files the host would.
     cat > "$FAKE/fake_trials.py" <<'EOF'
-import json, os, sqlite3, sys
+import json, os, sqlite3, struct, sys, zlib
 
 plan_path, events_path, mode, home = sys.argv[1:5]
+fake = os.environ["SPL_FAKE"]
 with open(plan_path) as f:
     plan = json.load(f)
 lists = os.path.join(home, "Library/foobar2000-v2/playlists-v2.0")
@@ -247,8 +248,66 @@ def ev(name, a=0, b=0, c=0):
     now += 1000000
     lines.append("%d\t%s\t1\t%d\t%d\t%d" % (now, name, a, b, c))
 
+def write_png(path, red):
+    width, height = 4, 3
+    raw = (b"\0" + bytes((red, 20, 30, 255)) * width) * height
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n")
+        f.write(chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)))
+        f.write(chunk(b"IDAT", zlib.compress(raw)))
+        f.write(chunk(b"IEND", b""))
+
+def flags(name):
+    """A flag file's "<shot> <value>" lines."""
+    path = os.path.join(fake, name)
+    if not os.path.exists(path):
+        return {}
+    with open(path) as f:
+        return dict(line.split() for line in f if line.strip())
+
+def run_shots(index, trial):
+    folder = os.path.join(os.path.dirname(plan_path), "shots")
+    os.makedirs(folder)
+    binary = os.path.join(home, "Library/foobar2000-v2/user-components/foo_jl_simplaylist/foo_jl_simplaylist.component/Contents/MacOS/foo_jl_simplaylist")
+    with open(binary) as f:
+        variant = ([line.split("=")[1].strip() for line in f if line.startswith("variant=")] or ["0"])[0]
+    statuses = flags("shots_status")
+    no_image = flags("shots_no_image")
+    if variant == "2":
+        no_image.update(flags("shots_no_image_variant2"))
+    second_time = False
+    if mode in ("second_differs", "second_no_image"):
+        marker = os.path.join(fake, "second_seen")
+        second_time = os.path.exists(marker)
+        open(marker, "w").close()
+    shots = trial["shots"]
+    if mode == "shots_short":
+        shots = shots[:-1]
+    for number, shot in enumerate(shots):
+        name = shot["name"]
+        # The first shot is the one that differs, so the others show it's only that.
+        red = 10 + int(variant) * 20 + (100 if second_time and number == 0 else 0)
+        write_png(os.path.join(folder, name + ".png"), red)
+        if second_time and number == 0 and mode == "second_no_image":
+            no_image[name] = "1"
+        with open(os.path.join(folder, name + ".art.tsv"), "w") as f:
+            f.write("# x\ty\tw\th\n0\t0\t1\t1\n")
+        lines.append("# shot\t1\tname=%s status=%s written=1 no_image=%s loading=0 art=1 art_rects=1 top_index=0 top_offset=0.00 groups=1 subgroups=0 selected=0 playing=-1 queue=0 perturbed=0 pending=0 elapsed_ms=1"
+                     % (name, statuses.get(name, "ok"), no_image.get(name, "0")))
+    lines.append("# trial_end\t1\tindex=%d kind=shots status=ok shots=%d written=%d failed=0" % (index, len(shots), len(shots)))
+
 for index, trial in enumerate(plan["trials"]):
     kind = trial["kind"]
+    if kind == "shots":
+        if mode == "shots_old":
+            lines.append("# trial_error\t1\tindex=%d unknown_kind=shots" % index)
+        else:
+            run_shots(index, trial)
+        continue
     if kind == "fixtures":
         for number, fixture in enumerate(trial["fixtures"]):
             guid = "AAAAAAAA-0000-0000-0000-%012d" % number
@@ -315,7 +374,8 @@ case "$mode" in
     leak) plutil -insert spl_leak -string x "$SPL_FAKE/prefs.plist" ;;
     touch_daily) touch "$SPL_FAKE/home/Library/foobar2000-v2/version.txt" ;;
 esac
-if grep -Eq '"kind": "(cold|switch|fixtures)"' "$SPL_PROBE_PLAN"; then
+[ "$mode" != lose_mount ] || /bin/rmdir "$SPL_FAKE/mount"
+if grep -Eq '"kind": "(cold|switch|fixtures|shots)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     sleep 0.2
     exit 0
@@ -401,7 +461,8 @@ reset_outside() {
 
 clear_flags() {
     rm -f "$FAKE/cp_mode" "$FAKE/df_kb" "$FAKE/stat_other_volume" "$FAKE/lsof_mode" "$FAKE/app_mode" \
-        "$FAKE/kill.log" "$FAKE/run_holder" "$FAKE/app_playlists" "$FAKE/app_draw"
+        "$FAKE/kill.log" "$FAKE/run_holder" "$FAKE/app_playlists" "$FAKE/app_draw" \
+        "$FAKE/shots_status" "$FAKE/shots_no_image" "$FAKE/shots_no_image_variant2" "$FAKE/second_seen"
 }
 
 kill_fakes() {
@@ -1307,6 +1368,290 @@ same "one try" "$(resets_in t11)" "1"
 expect_measure "unless allowed" 0 -- --matrix full --label t12 --rows p4-saved --no-daily-ok
 echo "$$" > "$FAKE/daily_pid"
 clear_flags
+
+section "reset --component"
+mkdir -p "$ROOT/components" "$FAKE/elsewhere.component/Contents/MacOS"
+echo "SPL_PROBE_PLAN" > "$FAKE/elsewhere.component/Contents/MacOS/foo_jl_simplaylist"
+expect "an archived build from outside components/: refused" 1 -- reset --component "$FAKE/elsewhere.component"
+output_has "outside" "an archived build is a .component in"
+expect "not a .component: refused" 1 -- reset --component "$ROOT/components/x"
+expect "with .. in it: refused" 1 -- reset --component "$ROOT/components/../base.component"
+expect "no value: refused" 1 -- reset --component
+expect "an unknown option: refused" 1 -- reset --nope
+expect "not there: refused" 1 -- reset --component "$ROOT/components/none.component"
+output_has "not there" "no probe build at"
+mkdir -p "$ROOT/components/plain.component/Contents/MacOS"
+echo normal > "$ROOT/components/plain.component/Contents/MacOS/foo_jl_simplaylist"
+expect "not a probe build: refused" 1 -- reset --component "$ROOT/components/plain.component"
+output_has "not a probe build" "not a probe build"
+mkdir -p "$ROOT/components/probe.component/Contents/MacOS"
+printf 'SPL_PROBE_PLAN\nvariant=7\n' > "$ROOT/components/probe.component/Contents/MacOS/foo_jl_simplaylist"
+expect "an archived build" 0 -- reset --component "$ROOT/components/probe.component"
+same "it is the one in the run copy" \
+    "$(tail -1 "$ROOT/run/Library/foobar2000-v2/user-components/foo_jl_simplaylist/foo_jl_simplaylist.component/Contents/MacOS/foo_jl_simplaylist")" "variant=7"
+expect "without it, the default again" 0 -- reset
+same "the default build" \
+    "$(cat "$ROOT/run/Library/foobar2000-v2/user-components/foo_jl_simplaylist/foo_jl_simplaylist.component/Contents/MacOS/foo_jl_simplaylist")" "SPL_PROBE_PLAN"
+
+section "compare_shots.sh"
+COMPARE_SCRIPT="$(dirname "$DRIVER")/compare_shots.sh"
+OUTPUT="$("$COMPARE_SCRIPT" --self-test "$FAKE" 2>&1)"
+STATUS=$?
+if [ "$STATUS" = 0 ]; then ok; else bad "compare_shots.sh --self-test: exit $STATUS"; printf '%s\n' "$OUTPUT" | sed 's/^/    /'; fi
+
+section "capture_refshots.sh: refusals and the dry run"
+CAPTURE="$(dirname "$DRIVER")/capture_refshots.sh"
+CAPTURE_BODY="$(grep -v '^[[:space:]]*#' "$CAPTURE")"
+same "it deletes nothing itself" "$(grep -cE 'rm -|killall|pkill|osascript|xcodebuild' <<< "$CAPTURE_BODY")" "0"
+same "it has no SQL of its own" "$(grep -c 'sqlite3' <<< "$CAPTURE_BODY")" "0"
+same "it starts nothing itself" "$(grep -cE '(^|[^-])open -|Contents/MacOS/foobar' <<< "$CAPTURE_BODY")" "0"
+
+capture() {
+    local -a assignments=()
+    while [ "$1" != "--" ]; do
+        assignments+=("$1")
+        shift
+    done
+    shift
+    OUTPUT="$(env HOME="$FAKE_HOME" PATH="$STUBS:$REAL_PATH" SPL_PROBE_SELF_TEST=1 SPL_PROBE_STUBS="$STUBS" \
+        SPL_FAKE="$FAKE" SPL_PROBE_TEST_APP="$APP_DIR" SPL_PROBE_TEST_COMPONENT="$COMPONENT" \
+        ${assignments[@]+"${assignments[@]}"} "$CAPTURE" "$@" 2>&1)"
+    STATUS=$?
+}
+
+expect_capture() {
+    local label="$1" want="$2"
+    shift 2
+    capture "$@"
+    if [ "$STATUS" = "$want" ]; then
+        ok
+    else
+        bad "$label: exit $STATUS, wanted $want"
+        printf '%s\n' "$OUTPUT" | sed 's/^/    /'
+    fi
+}
+
+shot_launches() { find "$ROOT/out" -maxdepth 1 -type d -name "shots.$1.*" | wc -l | tr -d ' '; }
+SETS_DIR="$ROOT/refshots"
+ONE_SHOT=cached-top-style0
+
+expect_capture "--help" 0 -- --help
+output_has "--help" "Usage:"
+expect_capture "--list" 0 -- --list
+same "29 shots" "$(grep -c . <<< "$OUTPUT")" "29"
+output_has "D26's in it" "cached-saved-queue"
+same "no duplicate name" "$(sort -u <<< "$OUTPUT" | grep -c .)" "29"
+expect_capture "no arguments" 1 --
+expect_capture "no label" 1 -- --only "$ONE_SHOT"
+expect_capture "a label that won't do" 1 -- --label "a/b"
+expect_capture "a label with a dot" 1 -- --label "a.b"
+expect_capture "an unknown option" 1 -- --label x --nope
+expect_capture "a shot there isn't" 1 -- --label x --only nope
+output_has "the shot" "no such shot: nope"
+
+SAVED_CONF="$(cat "$ROOT/local.conf")"
+: > "$ROOT/local.conf"
+expect_capture "no local.conf" 1 -- --label x
+output_has "the keys" "guid_cached is not set"
+printf '%s\nguid_cached=not-a-guid\n' "$(grep -v '^guid_cached=' <<< "$SAVED_CONF")" > "$ROOT/local.conf"
+expect_capture "a key that isn't a GUID" 1 -- --label x
+output_has "not a GUID" "guid_cached isn't a GUID"
+printf '%s\nguid_subgroups=22222222-0000-0000-0000-000000000001\n' "$SAVED_CONF" > "$ROOT/local.conf"
+expect_capture "a subgroups key base hasn't got" 1 -- --label x
+output_has "not in base" "guid_subgroups isn't in base's index.txt"
+printf '%s\nmusic_mount=%s\n' "$(grep -v '^music_mount=' <<< "$SAVED_CONF")" "$FAKE/no-such-mount" > "$ROOT/local.conf"
+expect_capture "the music mount missing" 1 -- --label x
+output_has "no mount" "isn't there"
+mkdir -p "$FAKE/mount"
+printf '%s\nmusic_mount=%s\n' "$(grep -v '^music_mount=' <<< "$SAVED_CONF")" "$FAKE/mount" > "$ROOT/local.conf"
+absent "a refusal stores nothing" "$SETS_DIR/x"
+
+rm -f "$FAKE/open.log"
+FOLDERS_BEFORE="$(find "$ROOT/out" -maxdepth 1 | wc -l | tr -d ' ')"
+expect_capture "a dry run" 0 -- --label dry --dry-run
+output_has "the count" "29 shots, one launch"
+output_has "the reset" "probe_sandbox.sh reset"
+output_has "the check after" "prefs-diff shots.dry.a1 --restore"
+absent "a dry run opens nothing" "$FAKE/open.log"
+same "a dry run writes nothing" "$(find "$ROOT/out" -maxdepth 1 | wc -l | tr -d ' ')" "$FOLDERS_BEFORE"
+absent "and no set" "$SETS_DIR/dry"
+expect_capture "the gate, dry" 0 -- --label dry --stability --dry-run
+same "two launches" "$(grep -c 'probe_sandbox.sh launch ' <<< "$OUTPUT")" "2"
+
+section "capture_refshots.sh: a set"
+expect_capture "a capture" 0 -- --label s1
+same "29 PNGs" "$(find "$SETS_DIR/s1" -name '*.png' | wc -l | tr -d ' ')" "29"
+same "29 rect files" "$(find "$SETS_DIR/s1" -name '*.art.tsv' | wc -l | tr -d ' ')" "29"
+same "a line per shot" "$(($(wc -l < "$SETS_DIR/s1/manifest.tsv") - 1))" "29"
+exists "where it came from" "$SETS_DIR/s1/provenance.txt"
+same "the plan's own path" "$(python3 -I -c 'import json, sys; plan = json.load(open(sys.argv[1])); print(plan["sandbox"] == sys.argv[2], plan["trials"][0]["kind"], plan["trials"][0]["base_settings"]["glass_background"])' "$ROOT/out/shots.s1.a1/plan.json" "$ROOT/run")" "True shots 0"
+same "by GUID, with the index as a fallback" "$(python3 -I -c 'import json, sys; shot = json.load(open(sys.argv[1]))["trials"][0]["shots"][0]; print(shot["name"], shot["guid"][-1], shot["index"] >= 0)' "$ROOT/out/shots.s1.a1/plan.json")" "cached-top-ungrouped 6 True"
+same "the shots have moved out of the run's folder" "$(find "$ROOT/out/shots.s1.a1" -name '*.png' | wc -l | tr -d ' ')" "0"
+expect_capture "a set isn't overwritten" 1 -- --label s1
+output_has "overwritten" "sets aren't overwritten"
+same "no second launch" "$(shot_launches s1)" "1"
+
+expect_capture "--only" 0 -- --label s2 --only "$ONE_SHOT,cached-saved-queue"
+same "two shots" "$(find "$SETS_DIR/s2" -name '*.png' | wc -l | tr -d ' ')" "2"
+
+printf '%s\nguid_subgroups=11111111-0000-0000-0000-000000000002\n' "$(cat "$ROOT/local.conf")" > "$ROOT/local.conf.new"
+mv "$ROOT/local.conf.new" "$ROOT/local.conf"
+expect_capture "--list with a subgroups playlist of its own" 0 -- --list
+output_has "its label" "subgroups-subgroup-hidesingleoff"
+expect_capture "its shot" 0 -- --label s3 --only subgroups-subgroup-hidesingleoff
+same "it goes to that playlist" "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][0]["shots"][0]["guid"][-1])' "$ROOT/out/shots.s3.a1/plan.json")" "2"
+printf '%s\nmusic_mount=%s\n' "$(grep -v '^music_mount=' <<< "$SAVED_CONF")" "$FAKE/mount" > "$ROOT/local.conf"
+
+section "capture_refshots.sh: what can go wrong"
+printf '%s blank\n' "$ONE_SHOT" > "$FAKE/shots_status"
+expect_capture "a shot that isn't ok" 2 -- --label s4 --only "$ONE_SHOT"
+output_has "says which" "$ONE_SHOT: blank"
+exists "the set is kept to look at" "$SETS_DIR/s4/$ONE_SHOT.png"
+clear_flags
+
+echo crash > "$FAKE/app_mode"
+expect_capture "a crash twice is a failed test" 2 -- --label s5 --only "$ONE_SHOT"
+output_has "the rule" "failed twice"
+same "two attempts" "$(shot_launches s5)" "2"
+absent "nothing stored" "$SETS_DIR/s5"
+clear_flags
+
+echo crash_once > "$FAKE/app_mode"
+expect_capture "a crash once gets a retry" 0 -- --label s6 --only "$ONE_SHOT"
+same "two attempts" "$(shot_launches s6)" "2"
+exists "the second counts" "$SETS_DIR/s6/$ONE_SHOT.png"
+clear_flags
+
+echo leak > "$FAKE/app_mode"
+expect_capture "exit 3 stops at once" 3 -- --label s7 --only "$ONE_SHOT"
+output_has "stop" "said to stop launches"
+same "one launch, no retry" "$(shot_launches s7)" "1"
+absent "nothing stored" "$SETS_DIR/s7"
+plutil -remove spl_leak "$FAKE/prefs.plist"
+clear_flags
+
+echo shots_old > "$FAKE/app_mode"
+expect_capture "a probe build older than the script" 2 -- --label s8 --only "$ONE_SHOT"
+output_has "says so" "older than this script"
+same "no retry" "$(shot_launches s8)" "1"
+clear_flags
+
+echo shots_short > "$FAKE/app_mode"
+expect_capture "fewer shots than planned" 2 -- --label s9 --only "$ONE_SHOT"
+output_has "says so" "aren't what the plan asked for"
+absent "nothing stored" "$SETS_DIR/s9"
+clear_flags
+
+echo lose_mount > "$FAKE/app_mode"
+expect_capture "the mount going during the capture" 2 -- --label s10 --only "$ONE_SHOT"
+output_has "says so" "the music mount went"
+absent "nothing stored" "$SETS_DIR/s10"
+mkdir -p "$FAKE/mount"
+clear_flags
+
+rm -f "$FAKE/daily_pid"
+expect_capture "no daily instance is a refusal" 1 -- --label s11 --only "$ONE_SHOT"
+expect_capture "unless allowed" 0 -- --label s12 --only "$ONE_SHOT" --no-daily-ok
+echo "$$" > "$FAKE/daily_pid"
+clear_flags
+
+section "capture_refshots.sh: the stability gate"
+expect_capture "two captures alike" 0 -- --label g1 --stability --only "$ONE_SHOT,cached-saved-queue"
+output_has "says so" "STABILITY: PASSED"
+exists "marked" "$SETS_DIR/g1/STABLE"
+absent "nothing unstable" "$SETS_DIR/g1/unstable.txt"
+exists "the second capture" "$SETS_DIR/g1.check/$ONE_SHOT.png"
+
+echo second_differs > "$FAKE/app_mode"
+expect_capture "a shot that differs between them" 2 -- --label g2 --stability --only "$ONE_SHOT,cached-saved-queue"
+output_has "says so" "STABILITY: FAILED"
+absent "not marked" "$SETS_DIR/g2/STABLE"
+same "it names the shot" "$(cat "$SETS_DIR/g2/unstable.txt")" "$ONE_SHOT"
+clear_flags
+rm -f "$FAKE/second_seen"
+expect_capture "for comparing with it" 0 -- --label g2new --only "$ONE_SHOT,cached-saved-queue"
+OUTPUT="$("$COMPARE_SCRIPT" "$SETS_DIR/g2" "$SETS_DIR/g2new" "$FAKE/g2diff" 2>&1)"
+same "comparisons skip that shot" "$?" "0"
+output_has "says so" "skipped 1"
+
+printf 'cached-saved-queue unstable\n' > "$FAKE/shots_status"
+expect_capture "a shot marked unstable by the probe" 2 -- --label g3 --stability --only "$ONE_SHOT,cached-saved-queue"
+same "it is listed" "$(cat "$SETS_DIR/g3/unstable.txt")" "cached-saved-queue"
+clear_flags
+
+printf '%s 3\n' "$ONE_SHOT" > "$FAKE/shots_no_image"
+expect_capture "the same no_image twice isn't instability" 0 -- --label g4 --stability --only "$ONE_SHOT"
+output_has "says so" "no_image: 3 groups across 1 shots"
+clear_flags
+
+echo second_no_image > "$FAKE/app_mode"
+expect_capture "art gone from one of the two: no result, not a failure" 4 -- --label g5 --stability --only "$ONE_SHOT,cached-saved-queue"
+output_has "says so" "STABILITY: NO RESULT"
+absent "not marked" "$SETS_DIR/g5/STABLE"
+absent "and no shot is blamed" "$SETS_DIR/g5/unstable.txt"
+clear_flags
+
+section "capture_refshots.sh: --component and bisect"
+expect_capture "no such commit" 1 -- --label b0 --component nope --only "$ONE_SHOT"
+output_has "no such commit" "no such commit: nope"
+REPO_DIR="$(dirname "$DRIVER")"
+HEAD_COMMIT="$(git -C "$REPO_DIR" rev-parse HEAD)"
+expect_capture "a commit with no archive" 1 -- --label b0 --component "$HEAD_COMMIT" --only "$ONE_SHOT"
+output_has "no archive" "no archived build of"
+
+COMMITS=()
+while IFS= read -r commit; do COMMITS+=("$commit"); done < <(git -C "$REPO_DIR" rev-list --reverse --first-parent --max-count=4 HEAD)
+GOOD_COMMIT="$(git -C "$REPO_DIR" rev-parse "${COMMITS[0]}^")"
+archive_as() {
+    mkdir -p "$ROOT/components/$1.component/Contents/MacOS"
+    printf 'SPL_PROBE_PLAN\nvariant=%s\n' "$2" > "$ROOT/components/$1.component/Contents/MacOS/foo_jl_simplaylist"
+}
+archive_as "${COMMITS[0]}" 0
+archive_as "${COMMITS[1]}" 0
+archive_as "${COMMITS[2]}" 1
+archive_as "${COMMITS[3]}" 1
+
+expect_capture "the reference" 0 -- --label bref --only "$ONE_SHOT"
+expect_capture "--component takes the archived build" 0 -- --label b1 --component "${COMMITS[2]}" --only "$ONE_SHOT"
+output_has "it shows" "1 shots in"
+same "its commit is noted" "$(sed -n 's/^commit //p' "$SETS_DIR/b1/provenance.txt")" "${COMMITS[2]}"
+OUTPUT="$("$COMPARE_SCRIPT" "$SETS_DIR/bref" "$SETS_DIR/b1" "$FAKE/b1diff" 2>&1)"
+same "and it does differ" "$?" "1"
+
+expect_capture "bisect needs its arguments" 1 -- bisect --ref bref
+expect_capture "bisect: no such set" 1 -- bisect --ref nope --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT"
+expect_capture "bisect: backwards" 1 -- bisect --ref bref --good "$HEAD_COMMIT" --bad "$GOOD_COMMIT" --only "$ONE_SHOT"
+output_has "backwards" "isn't an ancestor"
+BEFORE_BISECT="$(find "$ROOT/out" -maxdepth 1 -type d -name 'shots.bisect-*' | wc -l | tr -d ' ')"
+expect_capture "bisect: a dry run" 0 -- bisect --ref bref --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT" --dry-run
+output_has "the count" "4 commits, 4 archived"
+same "a dry run launches nothing" "$(find "$ROOT/out" -maxdepth 1 -type d -name 'shots.bisect-*' | wc -l | tr -d ' ')" "$BEFORE_BISECT"
+expect_capture "bisect finds the commit" 0 -- bisect --ref bref --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT"
+output_has "the commit" "first archived commit that differs: ${COMMITS[2]}"
+output_has "the one before" "last one that matches:              ${COMMITS[1]}"
+output_has "nothing in between" "not archived, so either may hold it: 0"
+same "two captures" "$(find "$ROOT/out" -maxdepth 1 -type d -name 'shots.bisect-*' | wc -l | tr -d ' ')" "2"
+expect_capture "again: the sets are reused" 0 -- bisect --ref bref --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT"
+output_has "reused" "already captured"
+same "no new captures" "$(find "$ROOT/out" -maxdepth 1 -type d -name 'shots.bisect-*' | wc -l | tr -d ' ')" "2"
+
+/bin/rm -rf "$ROOT/components/${COMMITS[1]}.component"
+/bin/rm -rf "$SETS_DIR"/bisect-*
+expect_capture "a commit with no archive is passed over" 0 -- bisect --ref bref --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT"
+output_has "the count" "4 commits, 3 archived"
+output_has "the commit" "first archived commit that differs: ${COMMITS[2]}"
+output_has "the gap" "not archived, so either may hold it: 1"
+
+archive_as "${COMMITS[1]}" 2
+/bin/rm -rf "$SETS_DIR"/bisect-*
+printf '%s 1\n' "$ONE_SHOT" > "$FAKE/shots_no_image_variant2"
+expect_capture "no result twice for a commit is a failure" 2 -- bisect --ref bref --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT"
+output_has "says so" "twice no result"
+clear_flags
+
+/bin/rm -rf "$ROOT/components/${COMMITS[3]}.component"
+expect_capture "--bad with no archive" 1 -- bisect --ref bref --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT"
+output_has "says so" "--bad has no archived build"
 
 section "status"
 expect "status" 0 -- status

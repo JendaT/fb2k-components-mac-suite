@@ -198,6 +198,15 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // The rows a draw of this rect covers, derived as -drawSparseModelInRect: does.
 - (void)probeRowsInRect:(NSRect)rect first:(NSInteger *)outFirst last:(NSInteger *)outLast;
 - (NSInteger)probeGroupCount;
+// For the reference shots.
+- (NSInteger)probeSubgroupCount;
+// The playlist index of the first subgroup, -1 if there is none.
+- (NSInteger)probeFirstSubgroupPlaylistIndex;
+- (NSUInteger)probeSelectedCount;
+- (NSInteger)probePlayingIndex;
+// Playback is never allowed in the sandbox, so a shot of the playing row sets this. Any
+// rebuild takes it back.
+- (void)probeSetPlayingIndex:(NSInteger)index;
 @end
 #endif
 

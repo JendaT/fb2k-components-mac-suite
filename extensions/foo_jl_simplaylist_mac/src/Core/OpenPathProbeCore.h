@@ -3,14 +3,19 @@
 //  foo_simplaylist_mac
 //
 //  The SDK-free parts of the open-path probe, split out so unit tests can run
-//  them: the event ring, the interlock's decision and the settled test. Only
-//  Integration/OpenPathProbe.mm includes this, and only in a probe build.
+//  them: the event ring, the interlock's decision, the settled tests, the reference
+//  shots' config overlay and art rects. Only Integration/OpenPathProbe.mm includes
+//  this, and only in a probe build.
 //
 
 #pragma once
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
+#include <map>
+#include <mutex>
 #include <string>
 
 namespace spl_probe {
@@ -187,5 +192,119 @@ inline bool isColdSettled(const TrialProgress &p) {
     if (p.hostSwitched) return p.totalDraws > 0;
     return isSettled(p);
 }
+
+// --- The reference shots (docs/OPEN_PATH_PROBE.md, "Reference shots"). ---
+
+// What a step of a shot waits for after it has changed the playlist or the settings. Counts are
+// since that change, and the panel's real ones are detached by then, so all of these are the shot
+// panel's. Nothing draws by itself in a window that's never shown, so unlike isSettled this has no
+// draw in it: art comes after, because only a render asks for art.
+struct ShotLayoutProgress {
+    uint64_t rebuilds = 0;       // rebuilds begun
+    uint64_t completions = 0;    // groups_complete signals
+    bool detectionOpen = false;  // the latest rebuild hasn't signalled completion yet
+};
+
+inline bool isShotLayoutSettled(const ShotLayoutProgress &p) {
+    return p.rebuilds > 0 && p.completions > 0 && !p.detectionOpen;
+}
+
+// Whether a shot's art is in, read after a render. A group with art still loading draws the
+// placeholder and counts as loading. One whose load has ended with no image counts as neither:
+// that is an answer, and the shot's no_image says how many, for a capture or a comparison to judge.
+struct ShotArtProgress {
+    uint64_t renders = 0;   // renders since the layout settled
+    uint64_t loading = 0;   // in the latest render, groups waiting for art
+    uint64_t pending = 0;   // art loads not delivered yet
+};
+
+inline bool isShotArtSettled(const ShotArtProgress &p) {
+    return p.renders > 0 && p.loading == 0 && p.pending == 0;
+}
+
+// An art rect in a shot's pixels, for PixelDiff's --mask: origin at the top left, grown to whole
+// pixels so that an edge's antialiasing stays inside, and cut to the image. The input is in points,
+// in a root view of height rootHeight with its origin at the bottom left. Empty if nothing is left.
+struct PixelRect {
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+};
+
+inline PixelRect shotPixelRect(double x, double y, double w, double h, double rootHeight, double scale,
+                               int imageWidth, int imageHeight) {
+    PixelRect out;
+    if (!(w > 0) || !(h > 0) || !(scale > 0)) return out;
+    const double top = (rootHeight - (y + h)) * scale;
+    const int left = std::max(0, (int)std::floor(x * scale));
+    const int upper = std::max(0, (int)std::floor(top));
+    const int right = std::min(imageWidth, (int)std::ceil((x + w) * scale));
+    const int lower = std::min(imageHeight, (int)std::ceil(top + h * scale));
+    if (right <= left || lower <= upper) return out;
+    out.x = left;
+    out.y = upper;
+    out.w = right - left;
+    out.h = lower - upper;
+    return out;
+}
+
+// The shots' settings, and every config write while they run, held in memory. While it's on, reads
+// look here first and writes stop here, so nothing reaches config.sqlite and a key can be taken back
+// out. Any thread: detection and its saves don't all run on main.
+//
+// An empty string is a value here, because writing one is how the component deletes a key: a read
+// that finds it has to answer "no value", not what's below it in the real store.
+class ConfigOverlay {
+public:
+    void setOn(bool on) { m_on.store(on, std::memory_order_relaxed); }
+    bool isOn() const { return m_on.load(std::memory_order_relaxed); }
+
+    bool readInt(const std::string &key, int64_t *out) const {
+        if (!isOn()) return false;
+        std::lock_guard<std::mutex> lock(m_mutex);
+        const auto found = m_ints.find(key);
+        if (found == m_ints.end()) return false;
+        *out = found->second;
+        return true;
+    }
+
+    bool readString(const std::string &key, std::string *out) const {
+        if (!isOn()) return false;
+        std::lock_guard<std::mutex> lock(m_mutex);
+        const auto found = m_strings.find(key);
+        if (found == m_strings.end()) return false;
+        *out = found->second;
+        return true;
+    }
+
+    // These two return false when it's off, and the write goes on to the real store.
+    bool writeInt(const std::string &key, int64_t value) {
+        if (!isOn()) return false;
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_ints[key] = value;
+        return true;
+    }
+
+    bool writeString(const std::string &key, const std::string &value) {
+        if (!isOn()) return false;
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_strings[key] = value;
+        return true;
+    }
+
+    // Reads of this key go back to the real store.
+    void remove(const std::string &key) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_ints.erase(key);
+        m_strings.erase(key);
+    }
+
+private:
+    std::atomic<bool> m_on{false};
+    mutable std::mutex m_mutex;
+    std::map<std::string, int64_t> m_ints;
+    std::map<std::string, std::string> m_strings;
+};
 
 }  // namespace spl_probe

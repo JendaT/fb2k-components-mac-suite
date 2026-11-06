@@ -125,6 +125,8 @@ struct Scope {
 // Need Integration/OpenPathProbe.h at the call site.
 #define SPL_ON_DRAW(view, rect)    do { if (SPL_PROBE_ARMED()) spl_probe::onDraw((view), (rect)); } while (0)
 #define SPL_NOTE_ART(image)        do { if (SPL_PROBE_ARMED()) spl_probe::noteArt((image)); } while (0)
+#define SPL_NOTE_ART_RECT(view, rect, image) \
+    do { if (SPL_PROBE_ARMED()) spl_probe::noteArtRect((view), (rect), (image)); } while (0)
 
 #else  // !SIMPLAYLIST_PROBE
 
@@ -135,5 +137,6 @@ struct Scope {
 #define SPL_DETECTED_UPTO(n)       ((void)0)
 #define SPL_ON_DRAW(view, rect)    ((void)0)
 #define SPL_NOTE_ART(image)        ((void)0)
+#define SPL_NOTE_ART_RECT(view, rect, image) ((void)0)
 
 #endif  // SIMPLAYLIST_PROBE

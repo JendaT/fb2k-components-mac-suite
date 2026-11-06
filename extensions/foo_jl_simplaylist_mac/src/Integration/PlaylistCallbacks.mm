@@ -156,6 +156,12 @@ void SimPlaylistCallbackManager_unregisterController(SimPlaylistController* cont
     SimPlaylistCallbackManager::instance().unregisterController(controller);
 }
 
+#if SIMPLAYLIST_PROBE
+NSArray<SimPlaylistController *> *SimPlaylistCallbackManager_probeControllers() {
+    return copyControllers();
+}
+#endif
+
 // Playlist callback implementation - created at runtime, not static init
 class simplaylist_playlist_callback : public playlist_callback_single_impl_base {
 public:

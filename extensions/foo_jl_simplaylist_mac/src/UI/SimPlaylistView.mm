@@ -1281,6 +1281,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
             albumArt = [_delegate playlistView:self albumArtForGroupAtPlaylistIndex:groupStart];
         }
         SPL_NOTE_ART(albumArt);
+        SPL_NOTE_ART_RECT(self, artRect, albumArt);
 
         if (albumArt) {
             [albumArt drawInRect:artRect
@@ -2342,6 +2343,26 @@ static NSDictionary *validatedDragData(id unarchived) {
 
 - (NSInteger)probeGroupCount {
     return (NSInteger)self.groupStarts.count;
+}
+
+- (NSInteger)probeSubgroupCount {
+    return (NSInteger)self.subgroupStarts.count;
+}
+
+- (NSInteger)probeFirstSubgroupPlaylistIndex {
+    return self.subgroupStarts.count > 0 ? self.subgroupStarts.firstObject.integerValue : -1;
+}
+
+- (NSUInteger)probeSelectedCount {
+    return self.selectedIndices.count;
+}
+
+- (NSInteger)probePlayingIndex {
+    return self.playingIndex;
+}
+
+- (void)probeSetPlayingIndex:(NSInteger)index {
+    self.playingIndex = index;
 }
 
 @end

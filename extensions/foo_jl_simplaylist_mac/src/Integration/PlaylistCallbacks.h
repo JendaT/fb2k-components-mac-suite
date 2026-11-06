@@ -60,3 +60,8 @@ private:
 // Convenience functions
 void SimPlaylistCallbackManager_registerController(SimPlaylistController* controller);
 void SimPlaylistCallbackManager_unregisterController(SimPlaylistController* controller);
+
+#if SIMPLAYLIST_PROBE
+// The panels that exist now, for Integration/OpenPathProbe.mm. Compiled out of normal builds.
+NSArray<SimPlaylistController *> *SimPlaylistCallbackManager_probeControllers();
+#endif

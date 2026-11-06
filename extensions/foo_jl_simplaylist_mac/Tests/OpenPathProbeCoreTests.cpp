@@ -2,8 +2,8 @@
 //  OpenPathProbeCoreTests.cpp
 //  foo_simplaylist_mac
 //
-//  Unit tests for the open-path probe's ring, interlock decision and settled test. Pure C++,
-//  compiled standalone; run by Scripts/build.sh.
+//  Unit tests for the open-path probe's ring, interlock decision, settled tests, and the reference
+//  shots' config overlay and art rects. Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
 #include "../src/Core/OpenPathProbeCore.h"
@@ -13,14 +13,21 @@
 #include <thread>
 #include <vector>
 
+using spl_probe::ConfigOverlay;
 using spl_probe::interlockRefusal;
 using spl_probe::isColdSettled;
 using spl_probe::isSettled;
+using spl_probe::isShotArtSettled;
+using spl_probe::isShotLayoutSettled;
 using spl_probe::kSettledQuietNs;
 using spl_probe::nativeProfilePath;
 using spl_probe::pathIsUnder;
+using spl_probe::PixelRect;
 using spl_probe::Record;
 using spl_probe::Ring;
+using spl_probe::ShotArtProgress;
+using spl_probe::ShotLayoutProgress;
+using spl_probe::shotPixelRect;
 using spl_probe::TrialProgress;
 
 namespace {
@@ -311,6 +318,111 @@ void testColdSettled() {
     CHECK(!isColdSettled(waiting), "an hour of nothing is not settled");
 }
 
+void testShotLayoutSettled() {
+    g_context = "shot layout";
+    ShotLayoutProgress p;
+    p.rebuilds = 1;
+    p.completions = 1;
+    CHECK(isShotLayoutSettled(p), "a rebuild and its completion");
+
+    ShotLayoutProgress none;
+    CHECK(!isShotLayoutSettled(none), "nothing has happened yet: a switch's rebuild is a hop later");
+
+    ShotLayoutProgress noRebuild = p;
+    noRebuild.rebuilds = 0;
+    CHECK(!isShotLayoutSettled(noRebuild), "a completion alone, left from before");
+
+    ShotLayoutProgress open = p;
+    open.rebuilds = 2;
+    open.detectionOpen = true;
+    CHECK(!isShotLayoutSettled(open), "a second rebuild, not complete");
+
+    ShotLayoutProgress noCompletion = p;
+    noCompletion.completions = 0;
+    CHECK(!isShotLayoutSettled(noCompletion), "no completion yet, even with the flag down");
+}
+
+void testShotArtSettled() {
+    g_context = "shot art";
+    ShotArtProgress p;
+    p.renders = 1;
+    CHECK(isShotArtSettled(p), "rendered, nothing loading and nothing pending");
+
+    ShotArtProgress unrendered;
+    CHECK(!isShotArtSettled(unrendered), "only a render asks for art, so no render says nothing");
+
+    ShotArtProgress loading = p;
+    loading.loading = 2;
+    CHECK(!isShotArtSettled(loading), "groups drew the placeholder for art on the way");
+
+    ShotArtProgress pending = p;
+    pending.pending = 1;
+    CHECK(!isShotArtSettled(pending), "a load is out, whoever asked");
+}
+
+struct RectRow {
+    double x, y, w, h;
+    int ex, ey, ew, eh;
+    const char *what;
+};
+
+// Root view 800 pt high at 2x, image 2560 x 1600: a rect's y is from the bottom in, from the top out.
+const RectRow kRectRows[] = {
+    {10, 700, 64, 64, 20, 72, 128, 128, "whole points"},
+    {10.25, 700, 64, 64, 20, 72, 129, 128, "a fraction grows outward on the left and right"},
+    {10, 700.25, 64, 64, 20, 71, 128, 129, "and on the top and bottom"},
+    {0, 0, 1280, 800, 0, 0, 2560, 1600, "the whole image"},
+    {1270, 0, 64, 64, 2540, 1472, 20, 128, "cut at the right"},
+    {-10, 0, 64, 64, 0, 1472, 108, 128, "cut at the left"},
+    {0, 780, 64, 64, 0, 0, 128, 40, "cut at the top"},
+    {0, -10, 64, 64, 0, 1492, 128, 108, "cut at the bottom"},
+    {1300, 0, 64, 64, 0, 0, 0, 0, "wholly outside"},
+    {10, 10, 0, 64, 0, 0, 0, 0, "no width"},
+    {10, 10, 64, 0, 0, 0, 0, 0, "no height"},
+};
+
+void testShotPixelRect() {
+    g_context = "shot rect";
+    for (const RectRow &row : kRectRows) {
+        const PixelRect rect = shotPixelRect(row.x, row.y, row.w, row.h, 800, 2, 2560, 1600);
+        CHECK(rect.x == row.ex && rect.y == row.ey && rect.w == row.ew && rect.h == row.eh, row.what);
+    }
+}
+
+void testConfigOverlay() {
+    g_context = "config overlay";
+    ConfigOverlay overlay;
+    int64_t number = 7;
+    std::string text = "before";
+
+    CHECK(!overlay.isOn(), "off to begin with");
+    CHECK(!overlay.writeInt("a", 1), "off: the write goes on to the real store");
+    CHECK(!overlay.writeString("b", "x"), "off: and so does a string");
+    CHECK(!overlay.readInt("a", &number) && number == 7, "off: nothing to read, output untouched");
+    CHECK(!overlay.readString("b", &text) && text == "before", "off: and for a string");
+
+    overlay.setOn(true);
+    CHECK(!overlay.readInt("a", &number) && number == 7, "a write while off wasn't kept");
+    CHECK(overlay.writeInt("a", 3), "on: it stops here");
+    CHECK(overlay.readInt("a", &number) && number == 3, "reads back");
+    CHECK(overlay.writeInt("a", 4) && overlay.readInt("a", &number) && number == 4, "a second write replaces it");
+    CHECK(overlay.writeString("b", "x") && overlay.readString("b", &text) && text == "x", "a string too");
+    CHECK(!overlay.readInt("b", &number), "ints and strings are separate, as in the store");
+    CHECK(!overlay.readString("a", &text), "both ways");
+
+    CHECK(overlay.writeString("c", "") && overlay.readString("c", &text) && text.empty(),
+          "an empty string is a value, or the delete idiom would uncover the store's");
+
+    overlay.remove("a");
+    overlay.remove("b");
+    CHECK(!overlay.readInt("a", &number), "removed: reads go back to the real store");
+    CHECK(!overlay.readString("b", &text), "and for a string");
+    overlay.remove("never set");
+
+    overlay.setOn(false);
+    CHECK(!overlay.readString("c", &text), "off again: nothing answers");
+}
+
 }  // namespace
 
 int main() {
@@ -320,5 +432,9 @@ int main() {
     testRingConcurrent();
     testSettled();
     testColdSettled();
+    testShotLayoutSettled();
+    testShotArtSettled();
+    testShotPixelRect();
+    testConfigOverlay();
     TEST_MAIN_END();
 }

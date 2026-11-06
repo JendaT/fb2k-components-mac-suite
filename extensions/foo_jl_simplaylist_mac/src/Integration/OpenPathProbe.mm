@@ -18,8 +18,8 @@
 //
 //  Once the interlock has passed, the playback guard stops any playback start, and the
 //  plan file's trials run on the main queue, one at a time. Nothing here writes to a
-//  media file: the only edits are to playlists the probes and fixtures trials create in
-//  the sandbox's own profile.
+//  media file. The only edits are in the sandbox's own profile: to playlists the probes
+//  and fixtures trials create, and a shot's selection and queue entry, which it undoes.
 //
 //  A timing trial does no file work between its start and its settling: events stay in
 //  the ring, and flush and every note come between trials. See "Timing trials" below.
@@ -35,6 +35,9 @@
 #import "../UI/SimPlaylistController.h"
 #import "../UI/SimPlaylistView.h"
 #import "../Core/AlbumArtCache.h"
+#import "../Core/SimPlaylistNotifications.h"
+#import "PlaylistCallbacks.h"
+#include "../Core/ConfigHelper.h"
 #include "../Core/OpenPathProbeCore.h"
 
 #include <SDK/menu_helpers.h>
@@ -1506,6 +1509,590 @@ void runFixturesTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t nex
     });
 }
 
+// --- Trial kind "shots": the reference set, drawn offscreen. ---
+//
+// One shot panel, a real SimPlaylistController in a private window that is never shown, at a fixed
+// size and rendered at 2x with cacheDisplayInRect:, whatever the display. See
+// docs/OPEN_PATH_PROBE.md, "Reference shots".
+//
+// Each shot says what it wants, in full: a playlist, settings, an appearance, a position, and
+// perhaps a selection, a playing row or a queue entry. So any subset of a set can run alone. Its
+// steps, each only once the one before has settled:
+//   1. Switch to the playlist, if it isn't active. Wait for the layout.
+//   2. Apply settings and appearance, if they differ from the last shot's. Wait for the layout.
+//   3. Scroll to the position, and set the selection, playing row or queue entry.
+//   4. Render until the art is in: a render asks for art, and a render with no group still loading
+//      and no load pending says it has arrived (isShotArtSettled).
+//   5. Render, and again 500 ms later. They must match byte for byte, or the shot is "unstable".
+//      Write the second one, with its art rects.
+//   6. Undo the selection, playing row and queue entry, and log the "# shot" line.
+//
+// The real panels are detached first (probeDetachFromHost), so the shot panel is the only one that
+// rebuilds: the settled tests read process-wide counts, the real panels would pay for every step,
+// and their art would share the shot panel's cache. They stay on screen as they were.
+//
+// Settings go through the config overlay (ConfigHelper.h), which stays on until the process ends,
+// so no write of the shot panel's reaches config.sqlite either. A timeout never settles a shot: it
+// says so in its status, and the capture script refuses to trust it.
+
+constexpr CGFloat kShotWidthPt = 1280;
+constexpr CGFloat kShotHeightPt = 800;
+constexpr NSInteger kShotScale = 2;
+constexpr int64_t kShotSecondRenderMs = 500;
+constexpr int64_t kShotPollMs = 100;
+constexpr int64_t kShotHopMs = 50;
+// Shows the subgroup row with the group's header above it.
+constexpr double kShotSubgroupLeadPt = 120;
+
+// What the latest render of the shot panel drew in the art column. Main thread.
+struct ShotDrawNote {
+    unsigned noImage = 0;
+    unsigned loading = 0;
+    unsigned art = 0;
+    std::vector<PixelRect> rects;
+};
+ShotDrawNote g_shotDraw;
+__unsafe_unretained SimPlaylistView *g_shotView = nil;  // cleared before the panel goes
+unsigned g_perturbations = 0;                           // metadb and playlist-edit handlers run
+
+// Never freed: a background save can still write while static destructors run at exit.
+ConfigOverlay &configOverlay() {
+    static ConfigOverlay *overlay = new ConfigOverlay();
+    return *overlay;
+}
+
+struct ShotsRun {
+    NSUInteger trialIndex = 0;
+    NSArray<NSDictionary *> *shots = nil;
+    NSUInteger nextShot = 0;
+    NSString *directory = nil;
+    NSWindow *window = nil;
+    SimPlaylistController *controller = nil;
+    NSDictionary *baseSettings = nil;
+    NSDictionary *settings = nil;  // what's in the overlay now
+    NSString *appearance = nil;
+    NSMutableDictionary<NSNumber *, NSArray<NSNumber *> *> *savedAnchors = nil;  // playlist -> index, offset
+    dispatch_block_t done = nil;
+    unsigned written = 0;
+    unsigned failed = 0;
+};
+using ShotsRunPtr = std::shared_ptr<ShotsRun>;
+
+struct Shot {
+    NSDictionary *spec = nil;
+    std::string name;
+    size_t playlist = SIZE_MAX;
+    uint64_t startNs = 0;
+    bool finished = false;
+    NSInteger topIndex = -1;
+    double topOffset = 0;
+    unsigned perturbationsAtStart = 0;
+    ShotArtProgress art;
+    uint64_t artStartNs = 0;
+    NSBitmapImageRep *firstRender = nil;
+    std::shared_ptr<pfc::bit_array_bittable> savedSelection;
+    bool playingSet = false;
+    bool queued = false;
+    size_t queueIndex = 0;
+};
+using ShotPtr = std::shared_ptr<Shot>;
+
+void runNextShot(const ShotsRunPtr &run);
+void shotStepSettings(const ShotsRunPtr &run, const ShotPtr &shot);
+void shotStepPosition(const ShotsRunPtr &run, const ShotPtr &shot);
+void shotWaitForArt(const ShotsRunPtr &run, const ShotPtr &shot);
+
+NSBitmapImageRep *renderShotPanel(const ShotsRunPtr &run) {
+    g_shotDraw = ShotDrawNote();
+    NSView *root = run->controller.view;
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+                                                                    pixelsWide:(NSInteger)kShotWidthPt * kShotScale
+                                                                    pixelsHigh:(NSInteger)kShotHeightPt * kShotScale
+                                                                 bitsPerSample:8
+                                                               samplesPerPixel:4
+                                                                      hasAlpha:YES
+                                                                      isPlanar:NO
+                                                                colorSpaceName:NSCalibratedRGBColorSpace
+                                                                   bytesPerRow:0
+                                                                  bitsPerPixel:32];
+    // Forces 2x whatever the display. Cleared, because what the panel leaves undrawn, as under the
+    // glass shot, would otherwise be whatever the allocation held.
+    rep.size = NSMakeSize(kShotWidthPt, kShotHeightPt);
+    memset(rep.bitmapData, 0, (size_t)rep.bytesPerRow * (size_t)rep.pixelsHigh);
+    [run->window layoutIfNeeded];
+    [root.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        [root cacheDisplayInRect:root.bounds toBitmapImageRep:rep];
+    }];
+    return rep;
+}
+
+bool rendersMatch(NSBitmapImageRep *a, NSBitmapImageRep *b) {
+    if (a.bytesPerRow != b.bytesPerRow || a.pixelsHigh != b.pixelsHigh) return false;
+    return memcmp(a.bitmapData, b.bitmapData, (size_t)a.bytesPerRow * (size_t)a.pixelsHigh) == 0;
+}
+
+// One colour from corner to corner means the hierarchy didn't render offscreen (D22).
+bool renderIsBlank(NSBitmapImageRep *rep) {
+    const size_t rowBytes = (size_t)rep.bytesPerRow;
+    const size_t width = (size_t)rep.pixelsWide;
+    const unsigned char *data = rep.bitmapData;
+    for (size_t y = 0; y < (size_t)rep.pixelsHigh; y++) {
+        const unsigned char *row = data + y * rowBytes;
+        for (size_t x = 0; x < width; x++) {
+            if (memcmp(row + x * 4, data, 4) != 0) return false;
+        }
+    }
+    return true;
+}
+
+// The PNG and its art rects. Only the out folder: the driver moves them once its checks have passed.
+bool writeShotFiles(const ShotsRunPtr &run, const ShotPtr &shot, NSBitmapImageRep *rep) {
+    NSString *name = @(shot->name.c_str());
+    NSString *png = [run->directory stringByAppendingPathComponent:[name stringByAppendingPathExtension:@"png"]];
+    NSData *data = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    if (!data || ![data writeToFile:png atomically:YES]) return false;
+    NSString *rects = [run->directory stringByAppendingPathComponent:[name stringByAppendingString:@".art.tsv"]];
+    FILE *file = fopen(rects.fileSystemRepresentation, "w");
+    if (!file) return false;
+    fprintf(file, "# x\ty\tw\th: art rects in image pixels, origin at the top left\n");
+    for (const PixelRect &rect : g_shotDraw.rects) {
+        fprintf(file, "%d\t%d\t%d\t%d\n", rect.x, rect.y, rect.w, rect.h);
+    }
+    return fclose(file) == 0;
+}
+
+// Ends a shot. status is "ok" or says what went wrong; a shot whose files were written says so
+// separately, by written=. Undoes what the shot set, then a hop so its callbacks land before the
+// next shot.
+void finishShot(const ShotsRunPtr &run, const ShotPtr &shot, const char *status, bool written = false) {
+    if (shot->finished) return;
+    shot->finished = true;
+    if (strcmp(status, "ok") != 0) run->failed++;
+    if (written) run->written++;
+
+    SimPlaylistView *view = run->controller.playlistView;
+    auto manager = playlist_manager::get();
+    const NSInteger groups = [view probeGroupCount];
+    const NSInteger subgroups = [view probeSubgroupCount];
+    const unsigned long selected = (unsigned long)[view probeSelectedCount];
+    const NSInteger playing = [view probePlayingIndex];
+    const size_t queue = manager->queue_get_count();
+    note("shot",
+         "name=%s status=%s written=%d no_image=%u loading=%u art=%u art_rects=%zu top_index=%ld top_offset=%.2f groups=%ld subgroups=%ld selected=%lu playing=%ld queue=%zu perturbed=%u pending=%lu elapsed_ms=%llu",
+         shot->name.c_str(), status, written ? 1 : 0, g_shotDraw.noImage, g_shotDraw.loading, g_shotDraw.art,
+         g_shotDraw.rects.size(), (long)shot->topIndex, shot->topOffset, (long)groups, (long)subgroups, selected,
+         (long)playing, queue, g_perturbations - shot->perturbationsAtStart,
+         (unsigned long)[[AlbumArtCache sharedCache] probePendingLoadCount],
+         (nowNs() - shot->startNs) / NSEC_PER_MSEC);
+
+    try {
+        if (shot->savedSelection) {
+            manager->playlist_set_selection(shot->playlist, pfc::bit_array_true(), *shot->savedSelection);
+        }
+        if (shot->playingSet) [view probeSetPlayingIndex:-1];
+        if (shot->queued) manager->queue_remove_mask(pfc::bit_array_one(shot->queueIndex));
+    } catch (const std::exception &e) {
+        note("shot_error", "name=%s undo_error=%s", shot->name.c_str(), e.what());
+    }
+    flush(nullptr);
+    afterMs(kShotHopMs, ^{
+        runNextShot(run);
+    });
+}
+
+// A step's own turn on the main queue. An SDK exception ends the shot, not the host: this runs under
+// libdispatch, which isn't exception-transparent.
+void shotStep(const ShotsRunPtr &run, const ShotPtr &shot, const std::function<void()> &step) {
+    if (shot->finished) return;
+    try {
+        step();
+    } catch (const std::exception &e) {
+        note("shot_error", "name=%s error=%s", shot->name.c_str(), e.what());
+        finishShot(run, shot, "error");
+    }
+}
+
+struct LayoutMark {
+    uint64_t rebuilds = 0;
+    uint64_t completions = 0;
+    uint64_t startNs = 0;
+};
+
+LayoutMark markLayoutStart() {
+    LayoutMark mark;
+    mark.rebuilds = g_rebuildsBegun.load(std::memory_order_relaxed);
+    mark.completions = g_completions.load(std::memory_order_relaxed);
+    mark.startNs = nowNs();
+    return mark;
+}
+
+// Calls done(true) once what began at the mark has settled, or done(false) after the trial timeout.
+// A hop after it settles: a deferred scroll restore was queued before the completion signal, and it
+// has to run before a shot scrolls for itself.
+void waitForShotLayout(LayoutMark mark, std::function<void(bool)> done) {
+    ShotLayoutProgress progress;
+    progress.rebuilds = g_rebuildsBegun.load(std::memory_order_relaxed) - mark.rebuilds;
+    progress.completions = g_completions.load(std::memory_order_relaxed) - mark.completions;
+    progress.detectionOpen = g_detectionOpen.load(std::memory_order_relaxed);
+    if (isShotLayoutSettled(progress)) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            done(true);
+        });
+        return;
+    }
+    if (nowNs() - mark.startNs >= kTrialTimeoutNs) {
+        done(false);
+        return;
+    }
+    afterMs(kShotPollMs, ^{
+        waitForShotLayout(mark, done);
+    });
+}
+
+void shotFinalRenders(const ShotsRunPtr &run, const ShotPtr &shot, const char *statusSoFar) {
+    shot->firstRender = renderShotPanel(run);
+    const std::string status = statusSoFar;
+    afterMs(kShotSecondRenderMs, ^{
+        shotStep(run, shot, [&] {
+            NSBitmapImageRep *second = renderShotPanel(run);
+            const bool stable = rendersMatch(shot->firstRender, second);
+            const bool blank = renderIsBlank(second);
+            shot->firstRender = nil;
+            const bool written = writeShotFiles(run, shot, second);
+            const char *finalStatus = status.c_str();
+            if (!written) {
+                finalStatus = "write_failed";
+            } else if (status == "ok") {
+                if (blank) {
+                    finalStatus = "blank";
+                } else if (!stable) {
+                    finalStatus = "unstable";
+                }
+            }
+            finishShot(run, shot, finalStatus, written);
+        });
+    });
+}
+
+void shotWaitForArt(const ShotsRunPtr &run, const ShotPtr &shot) {
+    AlbumArtCache *cache = [AlbumArtCache sharedCache];
+    // A render with a load pending would only show the placeholder again.
+    if ([cache probePendingLoadCount] == 0) {
+        renderShotPanel(run);
+        shot->art.renders++;
+        shot->art.loading = g_shotDraw.loading;
+        // After the render, which is what asks for art.
+        shot->art.pending = [cache probePendingLoadCount];
+        if (isShotArtSettled(shot->art)) {
+            shotFinalRenders(run, shot, "ok");
+            return;
+        }
+    }
+    if (nowNs() - shot->artStartNs >= kTrialTimeoutNs) {
+        shotFinalRenders(run, shot, "art_timeout");
+        return;
+    }
+    afterMs(kShotPollMs, ^{
+        shotStep(run, shot, [&] { shotWaitForArt(run, shot); });
+    });
+}
+
+// The first track in view, by the position the panel reports, plus a plan's offset. So a shot's
+// state lands in the rows it shows, whatever the position is.
+size_t shotItem(const Shot &shot, NSDictionary *fields, size_t items, bool *ok) {
+    NSInteger offset = 0;
+    *ok = [fields isKindOfClass:[NSDictionary class]] && integerField(fields, @"offset", &offset) && shot.topIndex >= 0 &&
+          offset >= 0 && (size_t)(shot.topIndex + offset) < items;
+    return *ok ? (size_t)(shot.topIndex + offset) : 0;
+}
+
+// False if the shot has ended.
+bool applyShotState(const ShotsRunPtr &run, const ShotPtr &shot) {
+    auto manager = playlist_manager::get();
+    const size_t items = manager->playlist_get_item_count(shot->playlist);
+    bool ok = true;
+
+    id select = shot->spec[@"select"];
+    if (select) {
+        const size_t first = shotItem(*shot, select, items, &ok);
+        NSInteger count = 0;
+        if (!ok || !integerField(select, @"count", &count) || count <= 0 || first + (size_t)count > items) {
+            finishShot(run, shot, "bad_select");
+            return false;
+        }
+        shot->savedSelection = std::make_shared<pfc::bit_array_bittable>(items);
+        manager->playlist_get_selection_mask(shot->playlist, *shot->savedSelection);
+        manager->playlist_set_selection(shot->playlist, pfc::bit_array_true(), pfc::bit_array_range(first, (size_t)count));
+    }
+
+    id playing = shot->spec[@"playing"];
+    if (playing) {
+        const size_t item = shotItem(*shot, playing, items, &ok);
+        if (!ok) {
+            finishShot(run, shot, "bad_playing");
+            return false;
+        }
+        shot->playingSet = true;
+        [run->controller.playlistView probeSetPlayingIndex:(NSInteger)item];
+    }
+
+    id queue = shot->spec[@"queue"];
+    if (queue) {
+        const size_t item = shotItem(*shot, queue, items, &ok);
+        if (!ok) {
+            finishShot(run, shot, "bad_queue");
+            return false;
+        }
+        shot->queueIndex = manager->queue_get_count();
+        manager->queue_add_item_playlist(shot->playlist, item);
+        shot->queued = true;
+    }
+    return true;
+}
+
+void shotStepPosition(const ShotsRunPtr &run, const ShotPtr &shot) {
+    SimPlaylistController *controller = run->controller;
+    NSString *position = stringField(shot->spec, @"position");
+    if ([position isEqualToString:@"top"]) {
+        [controller probeScrollToTop];
+    } else if ([position isEqualToString:@"saved"]) {
+        NSArray<NSNumber *> *anchor = run->savedAnchors[@(shot->playlist)];
+        if (!anchor) {
+            finishShot(run, shot, "no_saved_anchor");
+            return;
+        }
+        [controller probeScrollToPlaylistIndex:anchor[0].integerValue offset:anchor[1].doubleValue];
+    } else if ([position isEqualToString:@"subgroup"]) {
+        const NSInteger first = [controller.playlistView probeFirstSubgroupPlaylistIndex];
+        if (first < 0) {
+            finishShot(run, shot, "no_subgroup");
+            return;
+        }
+        [controller probeScrollToPlaylistIndex:first offset:-kShotSubgroupLeadPt];
+    } else {
+        finishShot(run, shot, "bad_position");
+        return;
+    }
+    [controller probeAnchorIndex:&shot->topIndex offset:&shot->topOffset];
+
+    if (!applyShotState(run, shot)) return;
+
+    // The host's selection and queue callbacks fan out a main-queue hop later.
+    shot->artStartNs = nowNs();
+    afterMs(kShotHopMs, ^{
+        shotStep(run, shot, [&] { shotWaitForArt(run, shot); });
+    });
+}
+
+NSAppearance *shotAppearance(NSString *name) {
+    return [NSAppearance appearanceNamed:[name isEqualToString:@"aqua"] ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];
+}
+
+// Numbers are ints and strings are strings in the store, so here too. A key it doesn't know how to
+// hold is logged: the shot would show the wrong thing otherwise.
+void writeShotSettings(NSDictionary *from, NSDictionary *to) {
+    for (NSString *key in from) {
+        if (!to[key]) configOverlay().remove(key.UTF8String);
+    }
+    for (NSString *key in to) {
+        id value = to[key];
+        if ([value isKindOfClass:[NSNumber class]]) {
+            configOverlay().writeInt(key.UTF8String, [(NSNumber *)value longLongValue]);
+        } else if ([value isKindOfClass:[NSString class]]) {
+            configOverlay().writeString(key.UTF8String, [(NSString *)value UTF8String]);
+        } else {
+            note("shot_error", "bad_setting key=%s", key.UTF8String);
+        }
+    }
+}
+
+void shotStepSettings(const ShotsRunPtr &run, const ShotPtr &shot) {
+    NSMutableDictionary *wanted = [run->baseSettings mutableCopy];
+    id own = shot->spec[@"settings"];
+    if ([own isKindOfClass:[NSDictionary class]]) [wanted addEntriesFromDictionary:own];
+    NSString *appearance = stringField(shot->spec, @"appearance") ?: @"dark";
+
+    if ([wanted isEqualToDictionary:run->settings] && [appearance isEqualToString:run->appearance]) {
+        shotStepPosition(run, shot);
+        return;
+    }
+    id oldColumns = run->settings[@"columns"];
+    id newColumns = wanted[@"columns"];
+    const bool columnsChanged = (oldColumns || newColumns) && ![oldColumns isEqual:newColumns];
+    writeShotSettings(run->settings, wanted);
+    run->settings = wanted;
+    run->appearance = appearance;
+    run->window.appearance = shotAppearance(appearance);
+
+    const LayoutMark mark = markLayoutStart();
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    if (columnsChanged) [center postNotificationName:SimPlaylistColumnsChangedNotification object:nil];
+    [center postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+    waitForShotLayout(mark, [run, shot](bool settled) {
+        shotStep(run, shot, [&] {
+            if (settled) {
+                shotStepPosition(run, shot);
+            } else {
+                finishShot(run, shot, "layout_timeout");
+            }
+        });
+    });
+}
+
+void shotStepPlaylist(const ShotsRunPtr &run, const ShotPtr &shot) {
+    std::string resolvedBy;
+    shot->playlist = resolvePlaylist(shot->spec, &resolvedBy);
+    if (shot->playlist == SIZE_MAX) {
+        finishShot(run, shot, "no_playlist");
+        return;
+    }
+    if (shot->playlist == playlist_manager::get()->get_active_playlist()) {
+        shotStepSettings(run, shot);
+        return;
+    }
+    const LayoutMark mark = markLayoutStart();
+    playlist_manager::get()->set_active_playlist(shot->playlist);
+    waitForShotLayout(mark, [run, shot](bool settled) {
+        shotStep(run, shot, [&] {
+            if (settled) {
+                shotStepSettings(run, shot);
+            } else {
+                finishShot(run, shot, "layout_timeout");
+            }
+        });
+    });
+}
+
+void finishShots(const ShotsRunPtr &run, const char *status) {
+    note("trial_end", "index=%lu kind=shots status=%s shots=%lu written=%u failed=%u", (unsigned long)run->trialIndex,
+         status, (unsigned long)run->shots.count, run->written, run->failed);
+    flush(nullptr);
+    g_shotView = nil;
+    run->controller = nil;
+    [run->window close];
+    run->window = nil;
+    run->done();
+}
+
+void runNextShot(const ShotsRunPtr &run) {
+    if (run->nextShot >= run->shots.count) {
+        finishShots(run, run->failed == 0 ? "ok" : "failed");
+        return;
+    }
+    auto shot = std::make_shared<Shot>();
+    shot->spec = run->shots[run->nextShot++];
+    shot->name = tokenField(shot->spec, @"name");
+    shot->startNs = nowNs();
+    g_shotDraw = ShotDrawNote();  // so a shot that ends before it renders doesn't report the last one's
+    shot->perturbationsAtStart = g_perturbations;
+    if (shot->name == "-") {
+        finishShot(run, shot, "bad_name");
+        return;
+    }
+    shotStep(run, shot, [&] { shotStepPlaylist(run, shot); });
+}
+
+// Before anything has switched or saved, so these are what the run copy opened with.
+void readShotAnchors(const ShotsRunPtr &run) {
+    run->savedAnchors = [NSMutableDictionary dictionary];
+    for (NSDictionary *spec in run->shots) {
+        std::string resolvedBy;
+        const size_t playlist = resolvePlaylist(spec, &resolvedBy);
+        if (playlist == SIZE_MAX || run->savedAnchors[@(playlist)]) continue;
+        NSInteger index = -1;
+        double offset = 0;
+        if ([run->controller probeSavedAnchorForPlaylist:playlist index:&index offset:&offset]) {
+            run->savedAnchors[@(playlist)] = @[ @(index), @(offset) ];
+        }
+    }
+}
+
+void createShotPanel(const ShotsRunPtr &run) {
+    run->window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, kShotWidthPt, kShotHeightPt)
+                                              styleMask:NSWindowStyleMaskBorderless
+                                                backing:NSBackingStoreBuffered
+                                                  defer:NO];
+    run->window.releasedWhenClosed = NO;
+    run->window.appearance = shotAppearance(run->appearance);
+    NSView *root = run->controller.view;  // loadView, and its first rebuild
+    [run->controller probeRemoveScrollers];
+    run->window.contentView = root;
+    [run->window layoutIfNeeded];
+    g_shotView = run->controller.playlistView;
+}
+
+void startShots(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<ShotsRun>();
+    run->trialIndex = index;
+    run->done = next;
+    NSMutableArray<NSDictionary *> *shots = [NSMutableArray array];
+    id listed = spec[@"shots"];
+    if ([listed isKindOfClass:[NSArray class]]) {
+        for (id shot in (NSArray *)listed) {
+            if ([shot isKindOfClass:[NSDictionary class]]) [shots addObject:shot];
+        }
+    }
+    run->shots = shots;
+    if (shots.count == 0) {
+        note("trial_error", "index=%lu reason=no_shots", (unsigned long)index);
+        next();
+        return;
+    }
+    run->directory = [@(directoryOf(g_planPath).c_str()) stringByAppendingPathComponent:@"shots"];
+    if (![NSFileManager.defaultManager createDirectoryAtPath:run->directory
+                                 withIntermediateDirectories:YES
+                                                  attributes:nil
+                                                       error:nil]) {
+        note("trial_error", "index=%lu reason=no_shots_folder", (unsigned long)index);
+        next();
+        return;
+    }
+
+    NSArray<SimPlaylistController *> *realPanels = SimPlaylistCallbackManager_probeControllers();
+    for (SimPlaylistController *panel in realPanels) [panel probeDetachFromHost];
+    note("shots", "detached_panels=%lu", (unsigned long)realPanels.count);
+
+    id base = spec[@"base_settings"];
+    run->baseSettings = [base isKindOfClass:[NSDictionary class]] ? base : @{};
+    run->settings = run->baseSettings;
+    run->appearance = @"dark";
+    configOverlay().setOn(true);
+    writeShotSettings(@{}, run->settings);
+
+    const LayoutMark mark = markLayoutStart();
+    run->controller = [[SimPlaylistController alloc] init];
+    readShotAnchors(run);
+    createShotPanel(run);
+    waitForShotLayout(mark, [run](bool settled) {
+        try {
+            if (settled) {
+                runNextShot(run);
+            } else {
+                note("trial_error", "index=%lu reason=panel_layout_timeout", (unsigned long)run->trialIndex);
+                finishShots(run, "failed");
+            }
+        } catch (const std::exception &e) {
+            note("trial_error", "index=%lu reason=%s", (unsigned long)run->trialIndex, e.what());
+            finishShots(run, "failed");
+        }
+    });
+}
+
+void runShotsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        // Whatever the real panels' first rebuild set off ends first, so detaching doesn't leave it
+        // in the counts.
+        waitForPanelQuiet(nowNs(), ^{
+            try {
+                startShots(index, spec, next);
+            } catch (const std::exception &e) {
+                note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+                next();
+            }
+        });
+    });
+}
+
 // --- The plan file's trials, one at a time, on the main queue. ---
 
 void finishPlan() {
@@ -1547,6 +2134,8 @@ void runNextTrial() {
         runSwitchTrial(index, trial, next);
     } else if ([name isEqualToString:@"fixtures"]) {
         runFixturesTrial(index, trial, next);
+    } else if ([name isEqualToString:@"shots"]) {
+        runShotsTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();
@@ -1688,6 +2277,13 @@ void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
         case cb_switch:
             watchHostSwitch(t);
             break;
+        case h_metadb:
+        case h_modified:
+        case h_added:
+        case h_removed:
+        case h_reordered:
+            g_perturbations++;
+            break;
         default:
             break;
     }
@@ -1699,6 +2295,45 @@ void setDetectedUpTo(int32_t n) {
 
 void noteArt(NSImage *image) {
     if (image && image == [AlbumArtCache placeholderImage]) g_placeholders++;
+}
+
+void noteArtRect(SimPlaylistView *view, NSRect rect, NSImage *image) {
+    if (view != g_shotView) return;
+    if (!image) {
+        g_shotDraw.noImage++;
+    } else if (image == [AlbumArtCache placeholderImage]) {
+        g_shotDraw.loading++;
+    } else {
+        g_shotDraw.art++;
+    }
+    const NSRect clipped = NSIntersectionRect(rect, view.visibleRect);
+    if (NSIsEmptyRect(clipped)) return;
+    // The window's own coordinates, whose origin is at the bottom left and whose content view fills it.
+    const NSRect inWindow = [view convertRect:clipped toView:nil];
+    const PixelRect pixels = shotPixelRect(inWindow.origin.x, inWindow.origin.y, inWindow.size.width, inWindow.size.height,
+                                           kShotHeightPt, kShotScale, (int)kShotWidthPt * kShotScale,
+                                           (int)kShotHeightPt * kShotScale);
+    if (pixels.w > 0) g_shotDraw.rects.push_back(pixels);
+}
+
+bool configOverlayReadInt(const char *key, int64_t *out) {
+    const ConfigOverlay &overlay = configOverlay();
+    return overlay.isOn() && overlay.readInt(key, out);
+}
+
+bool configOverlayReadString(const char *key, std::string *out) {
+    const ConfigOverlay &overlay = configOverlay();
+    return overlay.isOn() && overlay.readString(key, out);
+}
+
+bool configOverlayWriteInt(const char *key, int64_t value) {
+    ConfigOverlay &overlay = configOverlay();
+    return overlay.isOn() && overlay.writeInt(key, value);
+}
+
+bool configOverlayWriteString(const char *key, const char *value) {
+    ConfigOverlay &overlay = configOverlay();
+    return overlay.isOn() && overlay.writeString(key, value ? value : "");
 }
 
 void onDraw(SimPlaylistView *view, NSRect dirtyRect) {

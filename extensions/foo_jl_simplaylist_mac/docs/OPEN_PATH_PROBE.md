@@ -4,21 +4,27 @@ Timers for the playlist open path: cold start, switch-in, group detection, paint
 album art. Compiled out of normal builds. Used to measure, in a throwaway copy of a
 foobar2000 profile. Not for a daily profile.
 
-Status: the sandbox, the smoke and probes trials, the prefs overlay, the fixtures trial and one
-cold launch have run in the host. The matrix hasn't, and the cold rows' handling of the host's
-switch ("Cold rows") passes against a fake tree and synthetic TSVs only. See "Timing" for what the
-first launches will show. The screenshots come in a later step.
+Status: the sandbox, the smoke and probes trials, the prefs overlay, the fixtures trial and the
+timing matrix have run in the host: the baseline is in `docs/DEVLOG.md`. The reference shots haven't.
+They pass against a fake tree and generated images only: see "Reference shots".
 
 ## Build
 
 ```bash
 # From the component directory:
 ./Scripts/build_probe.sh                 # after adding files: --regenerate
+./Scripts/build_probe.sh --archive       # and keep a copy named after the commit
 ```
 
 Output: `build/probe/Release/foo_jl_simplaylist.component`. Release configuration, so
 optimised. `build/Release` is not written, and there is no `--install`. `./Scripts/build.sh
 --clean` deletes all of `build/`, including `build/probe`.
+
+`--archive` also copies it to `~/Projects/Foobar2000-probe/components/<commit>.component`, as a clone
+where it can be, about 5 MB otherwise, for `capture_refshots.sh --component` and `bisect`. It refuses
+if `src/`, `Resources/`, `shared/` or the project's build settings differ from the commit, because
+the copy has to be what its name says. An agent may run it: it starts nothing. A commit already
+archived is left as it is.
 
 ## Three layers of off
 
@@ -68,6 +74,8 @@ recovery/    A clone of the whole daily profile but waveform_cache/, plus the pr
 base/        The frozen clone every run starts from: no excluded components or their panels.
 run/         A fresh copy-on-write copy of base per launch, with the probe build in it.
 out/<name>/  One launch's plan file, events, manifests, prefs exports and lsof logs.
+refshots/    Sets of reference shots, one folder per label. See "Reference shots".
+components/  Probe builds kept by build_probe.sh --archive, one per commit.
 local.conf   Untracked key=value lines, for what doesn't belong in a public script.
 ```
 
@@ -245,6 +253,7 @@ per line. Nothing but the GUID of a playlist: names stay out of the plans and th
 | `guid_p4` | 8,557 tracks. Second source of `probe 10k`, fourth of `probe 50k`, and a control row |
 | `guid_fill` | Any playlist of a few hundred tracks or more, fifth source of `probe 50k`: its first tracks fill up to the size |
 | `guid_cached` | The largest playlist with a group cache, 1,968 tracks. The control row that hits |
+| `guid_subgroups` | Optional. A playlist with subgroups, for the reference set's one shot that needs them. Without it, `guid_cached` |
 
 The GUIDs are in the frozen clone's `index.txt`, one `<GUID>:<name>` per line, with CRLF and a byte
 order mark. To see them with sizes, in a terminal and nowhere that gets committed:
@@ -440,9 +449,11 @@ the script on `Tests/probe_report_fixtures/`, as part of `run_tests.sh`. To chan
 says: change the script and the checks, look at the difference, then copy the new output over
 `expected-report.md`.
 
-### What the first launches will show
+### What the first launches were to show
 
-Untested in the host, each with what happens if it's wrong:
+Written before the first launches. The baseline has run since: the anchors, the GUIDs and
+`promote-fixtures` held, every trial settled, and the host's switch got ahead of the panel in 12 of
+67 launches, which were rerun. Each with what happens if it's wrong on another setup:
 
 - The `core.activePlaylistIndex` edit reaching the host when the host's switch doesn't get ahead of
   it: `first_rebuild_ok=0` with no switch before it stops the run. The design's fallback, a launch
@@ -458,6 +469,157 @@ Untested in the host, each with what happens if it's wrong:
   refuses otherwise.
 - Settling at all with this art path: a 60 s `timeout` on every trial would mean something other than
   art pending keeps drawing or keeps the signal open.
+
+## Reference shots
+
+Whether classic is unchanged, for the code the benchmark's checksum doesn't cover: `V2_PLAN.md` §4.1.
+A set of PNGs of the panel, taken offscreen in one sandbox launch, and compared pixel by pixel with an
+earlier set.
+
+**Not yet run in the host.** The probe's part compiles, and the scripts pass against a fake tree and
+generated images (`--self-test`). The first capture is what shows whether `cacheDisplayInRect:` draws
+this layer-backed hierarchy in a window that's never shown. A shot of one colour says it didn't: its
+status is `blank`, and D22's fallback is `screencapture -l`.
+
+### Running it
+
+From the component directory, with the probe build up to date and nothing else building:
+
+```bash
+C=./Scripts/capture_refshots.sh
+R=~/Projects/Foobar2000-probe/refshots
+$C --list                                     # the shots
+$C --label baseline --dry-run                 # what it would do; starts nothing
+$C --label baseline --stability               # the gate: two launches, compared
+
+# On a batch's tip:
+$C --label tip-abc1234
+./Scripts/compare_shots.sh $R/baseline $R/tip-abc1234 $R/tip-abc1234/diff
+
+# On a difference, to find the commit (D20). --only keeps it to the shots that differ:
+$C bisect --ref baseline --good <last commit that matched> --bad <tip> --only <shot,shot>
+```
+
+Agents don't launch anything. They run `./Scripts/build_probe.sh --archive` after each commit that
+could change what's drawn, and `./Scripts/compare_shots.sh --self-test` if they touch the tooling.
+
+The stability gate has to pass first: two captures of one build, every shot the same. It writes
+`STABLE` into the set, or `unstable.txt`, which comparisons then skip (D22). Bisect only reaches
+archived commits, so it names the first archived commit that differs and how many unarchived ones lie
+before it. It assumes a difference stays once it has come. A set is never overwritten.
+
+### The set
+
+29 shots, named `<playlist>-<position>-<variant>`. `cached` and `p4` are `guid_cached` and `guid_p4`:
+a playlist on the cache-hit path and one on the large path. `saved` is the position the run copy
+opened with, read once, before anything has switched.
+
+| Shots | Count |
+|---|---|
+| `ungrouped` (a preset with an empty header pattern) and `style0` to `style3`, at `top` and `saved`, on both playlists | 20 |
+| `defaults`: art 64, group column 80, style 0, on `p4` at `top` and `saved` | 2 |
+| `aqua-style0`, `aqua-style2`: light appearance, on `cached` at `saved` | 2 |
+| `glass-style2`: on `cached` at `saved` | 1 |
+| `selection`: 5 tracks, through the host. `playing`: a fake playing index, since the guard allows no playback. `queue`: an entry, through the host, with the queue column in the shot's columns. All style 0, on `cached` at `saved` | 3 |
+| `hidesingleoff`: single subgroups shown, at `subgroup`, the first subgroup in the list, on `guid_subgroups` | 1 |
+
+A shell-mode variant comes with F1. `capture_refshots.sh` holds the list.
+
+### What a shot does
+
+`shots` is one trial, after the panel has drawn and gone quiet. The real panels are detached first
+(`-probeDetachFromHost`): the shot panel is then the only one that rebuilds, the settled tests' counts
+are its own, and the art cache holds only its art. They stay on screen as they were.
+
+The shot panel is a real `SimPlaylistController` in a borderless window at 1280 x 800 pt, never ordered
+in and never first responder, so no focus ring, with its scrollers off, because their style is a system
+preference and an overlay scroller's fade would be in the shot. It renders at 2x whatever the display.
+
+Each shot says its whole state, so any subset can run alone. Each step waits for the one before:
+
+1. **Layout** (`isShotLayoutSettled`, with table tests): after a change of playlist or settings, a
+   rebuild has begun, the latest has signalled `groups_complete`, and a main-queue hop has let a
+   deferred restore run. There is no draw in it, because nothing draws by itself in a window that's
+   never shown.
+2. **Position and state:** scroll, then set the selection, playing row or queue entry, then a hop for
+   the host's callbacks.
+3. **Art** (`isShotArtSettled`, with table tests): only a render asks for art, so it renders, waits
+   while a load is pending, and renders again, until no group in a render is still on the placeholder
+   with nothing pending.
+4. **Two renders**, 500 ms apart. They must match byte for byte, or the status is `unstable`.
+
+Then the undo, and the `# shot` line. 60 s without settling is `layout_timeout` or `art_timeout`: a
+timeout never settles a shot, and no capture script trusts one.
+
+### Settings: the config overlay
+
+There are two overlays, for two stores. The prefs overlay above is for `NSUserDefaults`. SimPlaylist's
+settings are in `fb2k::configStore`, which it doesn't touch, so shots have their own: a `#if
+SIMPLAYLIST_PROBE` hook in each of `ConfigHelper.h`'s four accessors, and `ConfigOverlay` in
+`OpenPathProbeCore.h`, with table tests. While it's on, reads look in memory first and every write stays
+there. That covers the shot panel's own writes too, such as its group cache and anchors, so nothing
+reaches `config.sqlite`, not even the run copy's. It stays on until the process ends. Off, which is
+every other trial, a config read pays for one relaxed atomic load and a function call, in a probe build
+only.
+
+Settings come from the plan: numbers go in as ints and strings as strings, under the key without
+`foo_simplaylist_mac.`. Base settings first, `glass_background=0`, otherwise the user's. Then
+`SimPlaylistSettingsChangedNotification`, the path the preferences page takes, with
+`SimPlaylistColumnsChangedNotification` first if `columns` changed.
+
+### Comparing
+
+`Tests/PixelDiff.mm`, CoreGraphics and ImageIO only, built by `compare_shots.sh` into `build/tools`.
+Both images are drawn into an sRGB RGBA8 premultiplied bitmap, so the file's colour space and alpha
+encoding don't count. `--mask <file>` leaves out rects, for D7's sized art decode.
+
+`compare_shots.sh <ref> <new> <diffdir>` goes by name, and writes `summary.tsv` and a `.diff.png` per
+difference: differing pixels solid red, the rest of the reference at 25% opacity. Its header has the
+verdicts and exit codes. `--masked` uses each shot's `<name>.art.tsv`, and art rects that moved count as
+a difference, since the layout moved.
+
+**A retry isn't a diff (D20).** A pixel differs and a shot's `no_image` count differs between the sets:
+the art didn't arrive in one of them. The same for a `perturbed` count, a metadb or playlist event during
+the shot. A new shot whose status isn't `ok` is a retry whatever its pixels. A shot with the same
+`no_image` in both isn't: that is an album with no art, and any other difference in it is real. A lost
+mount is refused before the launch, and stops the capture storing anything after it.
+
+### What's in a set
+
+```
+<name>.png        The shot, 2560 x 1600.
+<name>.art.tsv    Its art rects: x y w h in image pixels, from the top left, grown to whole pixels and
+                  cut to the visible list.
+manifest.tsv      One line per shot, from its "# shot" line.
+provenance.txt    Commit, binary hash, OS version.
+STABLE            Passed the gate, when.
+unstable.txt      Failed it: the shots comparisons skip.
+```
+
+### Limits
+
+- No vibrancy: `NSVisualEffectView` doesn't render offscreen, so the glass shot checks content over a
+  transparent background only.
+- No window-server compositing, so copy-on-scroll stale pixels won't show. An installed, on-screen
+  screenshot stays the rule for UI changes at milestones.
+- An OS or foobar2000 update can change text rendering. Re-baseline by capturing from the pre-change
+  commit with the new OS.
+- The system accent colour is in the `selection` shot and in any tinted header. Changing it between
+  captures is a difference. `-AppleAccentColor` on the launch might pin it, untested (D26).
+- `--only` changes what came before a shot in that launch. Every shot sets its whole state, but
+  anything the app keeps across shots, such as the art cache, can't be ruled out as a cause in bisect.
+- Decorator providers aren't waited for. `base` has none, as the BPM component is excluded. Their
+  results arrive by invalidation, which only the second render would catch.
+
+### Unverified in the host
+
+- `cacheDisplayInRect:` on this hierarchy, as above, and that setting the rep's `size` is what gives
+  a 2x render, which the art rects rely on.
+- Whether a selection, queue or settings callback lands in the one hop allowed for it. If not, the
+  shot is `unstable` rather than wrong, and `# shot`'s `selected=` and `queue=` say what the panel saw.
+- Whether `-probeRemoveScrollers` leaves the columns' widths as a real panel with overlay scrollers
+  has them.
+- The time a set takes.
 
 ## Plan file
 
@@ -475,6 +637,7 @@ process cleanly with `[NSApp terminate:nil]` after the last one. Kinds:
   `NSHomeDirectory`, the playlist count, whether it's playing, whether `drawRect:` fired,
   `occlusionState` and whether there's a modal window.
 - `probes`: the table above.
+- `shots`: under "Reference shots". `capture_refshots.sh` writes it.
 - `cold`, `switch`, `fixtures`: under "Timing". `measure_open_path.sh` writes these. A timing trial:
 
   ```json
@@ -498,6 +661,7 @@ All next to the plan file:
 | `refused.txt` | Why the interlock refused, and the paths it saw |
 | `probe.pid` | This process's pid |
 | `events-<pid>.tsv` | One event per line, under a `#` header of paths and pid |
+| `shots/` | A `shots` trial's PNGs and art rects, until the driver moves them into a set |
 
 Columns: `t_ns` (`CLOCK_UPTIME_RAW`), `event`, `thread` (mach port; `# main_thread` names
 the main one), `a`, `b`, `c`. `OpenPathTimers.h` lists every event and what its integers
@@ -506,8 +670,8 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 (`key=value`), `# probe`, `# guard`, `# occlusion`, `# window` and `# split` (autosave name
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
-`# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, and `# trial` and `# dropped`,
-which have no `t_ns`. A timed trial's begin line:
+`# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# shots`, `# shot`,
+`# shot_error`, and `# trial` and `# dropped`, which have no `t_ns`. A timed trial's begin line:
 
 ```
 # trial_begin  <t_ns>  index= kind= label= anchor= visit= expect= target= items= resolved_by=  loadavg=<1> <5> <15>
@@ -521,6 +685,15 @@ time the plan started. A cold trial's end line goes on with `first_rebuild_ok= f
 switch_first= host_switched= host_switch_ms=`: the first rebuild's playlist index against the target's,
 `-1` if there was none, and the time from `load_view_b` to the `cb_switch` in question, in ms to the
 ns, below zero for `switch_first`, or `none`.
+
+A shot's line, and a `shots` trial's end. `no_image` counts groups whose art load ended with no image,
+`loading` those still on the placeholder, `art` those with art, all in the last render. `perturbed`
+counts metadb and playlist-edit handlers that ran during the shot:
+
+```
+# shot       <t_ns>  name= status=ok|unstable|blank|layout_timeout|art_timeout|write_failed|no_playlist|no_saved_anchor|no_subgroup|bad_position|bad_select|bad_playing|bad_queue|bad_name|error written= no_image= loading= art= art_rects= top_index= top_offset= groups= subgroups= selected= playing= queue= perturbed= pending= elapsed_ms=
+# trial_end  <t_ns>  index= kind=shots status=ok|failed shots= written= failed=
+```
 
 Prefs overlay lines, with key names only because values can be personal:
 

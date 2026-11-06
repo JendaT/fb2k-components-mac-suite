@@ -61,6 +61,13 @@ NS_ASSUME_NONNULL_BEGIN
 // The position this playlist would open at: the one held in memory, else its persisted
 // one. NO when it has neither.
 - (BOOL)probeSavedAnchorForPlaylist:(NSUInteger)playlist index:(NSInteger *)outIndex offset:(double *)outOffset;
+// For the reference shots. The panel stops hearing the host and the settings, for good, so a
+// shot panel next to it is the only one that rebuilds. It stays on screen as it is.
+- (void)probeDetachFromHost;
+// No scrollers: their style is a system preference, and an overlay's fade would be in a shot.
+- (void)probeRemoveScrollers;
+- (void)probeScrollToPlaylistIndex:(NSInteger)index offset:(double)offset;
+- (void)probeScrollToTop;
 @end
 #endif
 

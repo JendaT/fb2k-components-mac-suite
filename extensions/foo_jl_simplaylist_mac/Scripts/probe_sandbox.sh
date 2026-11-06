@@ -10,7 +10,9 @@
 #   recovery                The recovery copy: the whole daily profile but waveform_cache/,
 #                           plus the prefs. Refuses if one exists; it stays until reviewed.
 #   base [--replace]        The frozen clone every run starts from.
-#   reset                   A fresh run copy of base, with the probe build in it.
+#   reset [--component <path>]
+#                           A fresh run copy of base, with the probe build in it. --component
+#                           takes an archived build from components/ under the probe root.
 #   prepare-run [--active <index>] [--anchor <key> <index> <offset>] [--no-anchor <key>]
 #                           Edit the run copy's config.sqlite, with its process down: which
 #                           playlist opens, and the saved scroll position under a playlist's
@@ -441,11 +443,28 @@ assert_run_not_held() {
 }
 
 cmd_reset() {
-    local binary="$COMPONENT/Contents/MacOS/foo_jl_simplaylist" target
+    local component="$COMPONENT" binary target
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --component)
+                [ $# -ge 2 ] || die "--component needs a path"
+                component="$2"
+                case "$component" in
+                    "$ROOT/components/"*.component) ;;
+                    *) die "an archived build is a .component in $ROOT/components: '$component'" ;;
+                esac
+                assert_under_root "$component"
+                shift
+                ;;
+            *) die "unknown option: $1" ;;
+        esac
+        shift
+    done
+    binary="$component/Contents/MacOS/foo_jl_simplaylist"
     assert_under_root "$RUN"
     assert_under_root "$BASE"
     [ -d "$BASE/$PROFILE_REL" ] || die "no base; run: base"
-    [ -f "$binary" ] || die "no probe build at $COMPONENT; run ./Scripts/build_probe.sh"
+    [ -f "$binary" ] || die "no probe build at $component; run ./Scripts/build_probe.sh"
     grep -q SPL_PROBE_PLAN "$binary" || die "not a probe build: $binary"
     assert_run_not_held
     ensure_root
@@ -455,7 +474,7 @@ cmd_reset() {
     target="$RUN/$PROFILE_REL/user-components/foo_jl_simplaylist"
     assert_under_root "$target"
     mkdir -p "$target" || die "can't create $target"
-    clone "$COMPONENT" "$target/foo_jl_simplaylist.component" || die "cp -c failed: $COMPONENT"
+    clone "$component" "$target/foo_jl_simplaylist.component" || die "cp -c failed: $component"
     xattr -cr "$target" || die "can't clear the attributes of $target"
     say "run copy: $RUN"
 }

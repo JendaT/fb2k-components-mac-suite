@@ -3987,5 +3987,26 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
     return YES;
 }
 
+- (void)probeDetachFromHost {
+    SimPlaylistCallbackManager_unregisterController(self);
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    [center removeObserver:self name:SimPlaylistSettingsChangedNotification object:nil];
+    [center removeObserver:self name:SimPlaylistRedrawNeededNotification object:nil];
+    [center removeObserver:self name:SimPlaylistColumnsChangedNotification object:nil];
+}
+
+- (void)probeRemoveScrollers {
+    _scrollView.hasVerticalScroller = NO;
+    _scrollView.hasHorizontalScroller = NO;
+}
+
+- (void)probeScrollToPlaylistIndex:(NSInteger)index offset:(double)offset {
+    [self scrollToPlaylistIndex:index pixelOffset:offset];
+}
+
+- (void)probeScrollToTop {
+    [self scrollViewportToY:0];
+}
+
 @end
 #endif  // SIMPLAYLIST_PROBE

@@ -10,6 +10,19 @@
 #include <exception>
 #include <string>
 
+#if SIMPLAYLIST_PROBE
+// The reference shots' config overlay, compiled out of normal builds. While it's on,
+// reads look in memory first and writes stay there. Each answers false when it has
+// nothing to say, and the real store goes on as usual. Keys are without kPrefix.
+// Integration/OpenPathProbe.mm has these, and docs/OPEN_PATH_PROBE.md says why.
+namespace spl_probe {
+bool configOverlayReadInt(const char* key, int64_t* out);
+bool configOverlayReadString(const char* key, std::string* out);
+bool configOverlayWriteInt(const char* key, int64_t value);
+bool configOverlayWriteString(const char* key, const char* value);
+}  // namespace spl_probe
+#endif
+
 namespace simplaylist_config {
 
 // Config key prefix
@@ -137,6 +150,10 @@ inline std::string getFullKey(const char* key) {
 }
 
 inline int64_t getConfigInt(const char* key, int64_t defaultValue) {
+#if SIMPLAYLIST_PROBE
+    int64_t overlaid;
+    if (spl_probe::configOverlayReadInt(key, &overlaid)) return overlaid;
+#endif
     try {
         auto store = fb2k::configStore::get();
         if (store.is_valid()) {
@@ -151,6 +168,9 @@ inline int64_t getConfigInt(const char* key, int64_t defaultValue) {
 }
 
 inline void setConfigInt(const char* key, int64_t value) {
+#if SIMPLAYLIST_PROBE
+    if (spl_probe::configOverlayWriteInt(key, value)) return;
+#endif
     try {
         auto store = fb2k::configStore::get();
         if (store.is_valid()) {
@@ -175,6 +195,12 @@ inline void setConfigBool(const char* key, bool value) {
 // return defaultValue. Callers rely on this: writing "" is the deliberate
 // idiom for deleting a persisted entry (e.g. per-playlist group caches).
 inline std::string getConfigString(const char* key, const char* defaultValue) {
+#if SIMPLAYLIST_PROBE
+    std::string overlaid;
+    if (spl_probe::configOverlayReadString(key, &overlaid)) {
+        return overlaid.empty() ? (defaultValue ? defaultValue : "") : overlaid;
+    }
+#endif
     try {
         auto store = fb2k::configStore::get();
         if (!store.is_valid()) {
@@ -203,6 +229,9 @@ inline std::string getConfigString(const char* key, const char* defaultValue) {
 }
 
 inline void setConfigString(const char* key, const char* value) {
+#if SIMPLAYLIST_PROBE
+    if (spl_probe::configOverlayWriteString(key, value)) return;
+#endif
     try {
         auto store = fb2k::configStore::get();
         if (store.is_valid()) {
