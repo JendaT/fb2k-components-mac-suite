@@ -31,25 +31,29 @@ public:
     }
 
     // A playlist was emptied. Ignored while suppressed, so the override's own
-    // restore or clear can't start a new detection. Without a note for this
-    // playlist the redo state before is unknown, which counts as available.
+    // restore or clear can't start a new detection. Arms only if an add could still
+    // fire: redo was unavailable before the clear. Without a note for this playlist
+    // that state is unknown, which counts as available.
     void noteCleared(size_t playlist) {
         const bool noted = removingNoted_ && removingPlaylist_ == playlist;
         removingNoted_ = false;
         if (suppressed_) return;
-        armed_ = true;
+        armed_ = noted && !removingRedo_;
         playlist_ = playlist;
-        redoBefore_ = !noted || removingRedo_;
     }
+
+    // Whether an add on this playlist could fire, for the caller to ask before it
+    // reads redo. Most adds have no clear before them.
+    bool isArmedFor(size_t playlist) const { return armed_ && playlist == playlist_; }
 
     // Items were added, with this redo state after the change. True once, for a
     // non-empty add at base 0 on the cleared playlist, with redo unavailable both
     // before and after. Any add on that playlist uses up the clear; an add on
     // another playlist is unrelated and leaves it armed.
     bool noteAdded(size_t playlist, size_t base, size_t count, bool redoAvailable) {
-        if (!armed_ || playlist != playlist_) return false;
+        if (!isArmedFor(playlist)) return false;
         armed_ = false;
-        return !suppressed_ && base == 0 && count > 0 && !redoBefore_ && !redoAvailable;
+        return !suppressed_ && base == 0 && count > 0 && !redoAvailable;
     }
 
     // Forget a clear whose add didn't follow in time.
@@ -61,7 +65,6 @@ private:
     bool armed_ = false;
     bool suppressed_ = false;
     size_t playlist_ = 0;
-    bool redoBefore_ = true;
     bool removingNoted_ = false;
     size_t removingPlaylist_ = 0;
     bool removingRedo_ = true;

@@ -432,16 +432,33 @@ void SimPlaylistCallbackManager::sortLibrarySelection() {
 static simplaylist::FinderOpenDetector g_finderOpenDetector;
 static std::atomic<bool> g_finderOpenPolicyActive{false};
 
-static void applyFinderOpenOverride(const GUID &playlistGuid, t_size addedCount, int64_t behavior, metadb_handle_list_cref handles) {
+static int64_t finderOpenBehavior() {
+    return simplaylist_config::getConfigInt(simplaylist_config::kFinderOpenBehavior,
+                                            simplaylist_config::kDefaultFinderOpenBehavior);
+}
+
+// Whether the playlist holds these tracks and nothing else, in this order.
+static bool playlistHoldsExactly(t_size playlist, metadb_handle_list_cref handles) {
+    metadb_handle_list current;
+    playlist_manager::get()->playlist_get_all_items(playlist, current);
+    const t_size count = current.get_count();
+    if (count != handles.get_count()) return false;
+    for (t_size i = 0; i < count; i++) {
+        if (current[i] != handles[i]) return false;
+    }
+    return true;
+}
+
+static void applyFinderOpenOverride(const GUID &playlistGuid, int64_t behavior, metadb_handle_list_cref handles) {
     auto pm = playlist_manager::get();
     // The event is a hop old and undo history is about to be spent. Go on only if
-    // the replaced playlist is still the active one and holds just what was added.
-    // By GUID, as its index may name another playlist by now. An edit or a second
-    // replacement that leaves the same count still gets through.
+    // the replaced playlist is still the active one and holds just what was added,
+    // or an edit or a second replacement of the same size would be what gets undone.
+    // By GUID, as its index may name another playlist by now.
     playlist_manager_v5::ptr pm5;
     t_size playlist = playlist_manager_v5::tryGet(pm5) ? pm5->find_playlist_by_guid(playlistGuid) : SIZE_MAX;
     if (playlist >= pm->get_playlist_count() || playlist != pm->get_active_playlist() ||
-        pm->playlist_get_item_count(playlist) != addedCount) {
+        !playlistHoldsExactly(playlist, handles)) {
         FB2K_console_formatter() << "[SimPlaylist] Finder-open override: the playlist changed before the override could run, leaving it as-is";
         return;
     }
@@ -521,12 +538,12 @@ static void applyFinderOpenOverride(const GUID &playlistGuid, t_size addedCount,
     }
 }
 
-static void runFinderOpenOverride(const GUID &playlistGuid, t_size addedCount, int64_t behavior, metadb_handle_list_cref handles) {
+static void runFinderOpenOverride(const GUID &playlistGuid, int64_t behavior, metadb_handle_list_cref handles) {
     if (!g_finderOpenPolicyActive) return;  // a block queued just before shutdown
     g_finderOpenDetector.setSuppressed(true);
     // Runs in a main-queue block, which is not exception-transparent.
     try {
-        applyFinderOpenOverride(playlistGuid, addedCount, behavior, handles);
+        applyFinderOpenOverride(playlistGuid, behavior, handles);
     } catch (const std::exception &e) {
         FB2K_console_formatter() << "[SimPlaylist] Finder-open override failed: " << e.what();
     } catch (...) {
@@ -550,7 +567,11 @@ public:
 
     void on_items_removing(t_size p_playlist, const bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {
         if (p_new_count != 0) return;
-        g_finderOpenDetector.noteRemoving(p_playlist, playlist_manager::get()->playlist_is_redo_available(p_playlist));
+        // Before the clear, so there's no armed state to ask yet. Only a clear of the active
+        // playlist with the override on can lead anywhere, and with no note a clear doesn't arm.
+        auto pm = playlist_manager::get();
+        if (p_playlist != pm->get_active_playlist() || finderOpenBehavior() == 0) return;
+        g_finderOpenDetector.noteRemoving(p_playlist, pm->playlist_is_redo_available(p_playlist));
     }
 
     void on_items_removed(t_size p_playlist, const bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {
@@ -564,11 +585,11 @@ public:
     }
 
     void on_items_added(t_size p_playlist, t_size p_start, metadb_handle_list_cref p_data, const bit_array& p_selection) override {
+        // First, as most adds have no clear before them, and in mode 0 none does.
+        if (!g_finderOpenDetector.isArmedFor(p_playlist)) return;
         const bool redoAfter = playlist_manager::get()->playlist_is_redo_available(p_playlist);
         if (!g_finderOpenDetector.noteAdded(p_playlist, p_start, p_data.get_count(), redoAfter)) return;
-        int64_t behavior = simplaylist_config::getConfigInt(
-            simplaylist_config::kFinderOpenBehavior,
-            simplaylist_config::kDefaultFinderOpenBehavior);
+        int64_t behavior = finderOpenBehavior();
         if (behavior == 0) return;
         // Stays guid_null on a host without playlist_manager_v5 (since 2.0), which
         // then resolves to nothing, so the replacement stays as-is.
@@ -577,10 +598,9 @@ public:
         if (playlist_manager_v5::tryGet(pm5)) {
             playlistGuid = pm5->playlist_get_guid(p_playlist);
         }
-        t_size addedCount = p_data.get_count();
         auto handles = std::make_shared<metadb_handle_list>(p_data);
         dispatch_async(dispatch_get_main_queue(), ^{
-            runFinderOpenOverride(playlistGuid, addedCount, behavior, *handles);
+            runFinderOpenOverride(playlistGuid, behavior, *handles);
         });
     }
 };

@@ -221,7 +221,7 @@ release binary (nm check), present in debug.
 
 ## 2026-11-06: Host behaviour from the sandbox probes
 
-From one sandbox launch on foobar2000 2.26 preview, with the smoke and probes
+From two sandbox launches on foobar2000 2.26 preview, with the smoke and probes
 trials (docs/OPEN_PATH_PROBE.md). No playback. The edits were to one playlist
 the trial created. `# probe` lines are written at once and ring events later, so
 order an events file by its timestamps, not by line.
@@ -252,13 +252,31 @@ it stays unsubscribed, and the dead override and its handlers are deleted.
 - That is the clear-then-add a Finder open produces. With Finder-open mode 1 or 2
   on, Cmd+Z ran the override, which unwinds another undo step and appends or sends
   tracks. This predates M4. Default mode 0 isn't affected.
-- Redo wasn't run in this launch, and is assumed to look the same.
+- `playlist_redo_restore` fires the same three events.
 
 The detector now also rejects when redo is available before the clear or after
-the add: an undo should leave it available after, and a redo should have it
-available before. Untested in the host. The next probes launch logs those values
-at the points the detector reads them, and whether a backup or a clear resets
-redo. If neither does, an open after any undo is rejected as well.
+the add. The second launch (`probes-2`) logged redo at the points the detector
+reads it, through direct calls to the playlist manager:
+
+| Sequence | Redo at `removing` | Redo at `added` | Detector |
+|---|---|---|---|
+| Clear, add, with nothing undone | 0 | 0 | fires |
+| Backup, clear, add | 0 | 0 | fires |
+| Undo | 1 | 1 | rejects |
+| Redo, of the last point | 1 | 1 | rejects |
+| Undo of a plain remove | 1 | 1 | rejects |
+| Backup, clear, add, right after an undo | 0 | 0 | fires |
+| Clear, add, right after an undo | 1 | 1 | rejects |
+
+- The host makes the redo point before an undo's events and uses it up after a
+  redo's: redo reads 1 inside both, and 0 once that redo has returned.
+- `playlist_undo_backup` resets redo. A clear and an add don't.
+
+Still untested: a real Finder open, including whether the host calls
+`playlist_undo_backup` first. If it doesn't, an open right after any undo keeps
+the plain replacement, as in the last row. That counts the override's own restore
+in modes 1 and 2, and it's a safe failure: the override doesn't run, and the
+replacement stands.
 
 ### Search command (M8)
 

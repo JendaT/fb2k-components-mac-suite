@@ -196,6 +196,50 @@ int main() {
         CHECK(!add(d, 3, 0, 5), "the earlier clear used up the note");
     }
 
+    // What the policy reads before it pays for a redo read.
+    g_context = "armed for";
+    {
+        FinderOpenDetector d;
+        CHECK(!d.isArmedFor(0), "nothing armed, playlist 0");
+        CHECK(!d.isArmedFor(3), "nothing armed");
+
+        clear(d, 3);
+        CHECK(d.isArmedFor(3), "after a clear with no redo before it");
+        CHECK(!d.isArmedFor(4), "not for another playlist");
+        CHECK(!add(d, 4, 0, 5), "an unrelated add");
+        CHECK(d.isArmedFor(3), "still armed after it");
+        CHECK(add(d, 3, 0, 5), "the add");
+        CHECK(!d.isArmedFor(3), "used up");
+
+        d.noteRemoving(3, true);
+        d.noteCleared(3);
+        CHECK(!d.isArmedFor(3), "redo before the clear: no add could fire");
+
+        d.noteCleared(3);
+        CHECK(!d.isArmedFor(3), "no note: mode 0 never takes one, so its adds pay nothing");
+
+        clear(d, 3);
+        d.disarm();
+        CHECK(!d.isArmedFor(3), "after a disarm");
+
+        d.setSuppressed(true);
+        clear(d, 3);
+        CHECK(!d.isArmedFor(3), "a suppressed clear");
+        d.setSuppressed(false);
+    }
+
+    g_context = "a clear of another playlist replaces an armed one";
+    {
+        FinderOpenDetector d;
+        clear(d, 3);
+        d.noteRemoving(4, true);
+        d.noteCleared(4);
+        CHECK(!d.isArmedFor(3), "the earlier clear is gone");
+        CHECK(!d.isArmedFor(4), "and this one can't fire");
+        CHECK(!add(d, 3, 0, 5), "earlier playlist");
+        CHECK(!add(d, 4, 0, 5), "later playlist");
+    }
+
     g_context = "a note taken while suppressed";
     {
         FinderOpenDetector d;
