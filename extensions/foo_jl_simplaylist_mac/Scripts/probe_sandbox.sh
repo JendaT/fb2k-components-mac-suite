@@ -1,0 +1,1101 @@
+#!/bin/bash
+#
+# probe_sandbox.sh - Run foobar2000 with the open-path probe in a disposable clone of
+# the profile, next to the daily instance, which stays untouched.
+#
+# Usage:
+#   ./Scripts/probe_sandbox.sh <command> [arguments]
+#
+# Commands:
+#   recovery                The recovery copy: the whole daily profile but waveform_cache/,
+#                           plus the prefs. Refuses if one exists; it stays until reviewed.
+#   base [--replace]        The frozen clone every run starts from.
+#   reset                   A fresh run copy of base, with the probe build in it.
+#   manifest-before <name>  Stat the daily files that must not change during a launch.
+#   prefs-before <name>     Export the prefs domain the two instances share.
+#   launch <name> [--trials smoke,probes] [--direct] [--no-daily-ok]
+#                           Start the second process. --direct execs the binary instead of
+#                           using open. --no-daily-ok allows a launch with no daily
+#                           instance running, for after the smoke test has passed.
+#   wait <name> [--timeout seconds]
+#                           Poll lsof at 1 Hz until the process ends. Kills it, by checked
+#                           pid, on a timeout or a containment hit.
+#   prefs-diff <name> [--restore] [--allow-added-tabs]
+#                           Compare the prefs (D24). --restore puts back the frame keys the
+#                           sandbox window produced. --allow-added-tabs treats added
+#                           foo_ui_std-tabs-* keys, which the changed layout creates, like
+#                           added frame keys instead of as a stop.
+#   manifest-diff <name>    Compare the daily files.
+#   smoke-check <name>      The smoke test's verdict, from what the steps above saved.
+#   kill-run <name>         Kill the run's process, only if lsof confirms it holds the
+#                           run copy's lock.
+#   status                  What exists and what's running. Read-only.
+#   --self-test [dir]       Check this script's guards in a fake tree under dir (default: a
+#                           new temporary folder). Touches no real profile or prefs, and
+#                           starts no foobar2000. See probe_sandbox_selftest.sh.
+#
+# <name> names the folder under out/ a launch's files go in. Use a new one per launch.
+#
+# Exit codes: 0 ok; 1 refused, nothing was done; 2 the test failed; 3 stop launches.
+#
+# Everything personal comes from <probe root>/local.conf, never from this file. See
+# docs/OPEN_PATH_PROBE.md.
+
+set -u
+set -o pipefail
+export LC_ALL=C
+# Apple's tools first: GNU cp reads -c as something else, and would really copy.
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+
+readonly EXIT_REFUSED=1
+readonly EXIT_FAILED=2
+readonly EXIT_STOP=3
+
+readonly DOMAIN="com.foobar2000.mac"
+readonly APP_PROCESS="foobar2000"
+readonly PROFILE_REL="Library/foobar2000-v2"
+readonly MIN_FREE_GIB=8
+readonly MAX_CLONE_GROWTH_GIB=1
+readonly DEFAULT_WAIT_SECONDS=300
+
+# Default deny: a component that is on neither list isn't cloned either. The probe build of
+# SimPlaylist comes in at reset.
+readonly ALLOWED_COMPONENTS=" foo_jl_album_art foo_jl_effects_dsp foo_jl_playback_controls foo_jl_queue_manager foo_jl_spectrum foo_jl_vectorscope foo_jl_wave_seekbar foo_input_gme foo_openmpt54 "
+readonly EXCLUDED_COMPONENTS=" foo_jl_plorg foo_jl_tidal foo_jl_scrobble foo_jl_cloud_streamer foo_jl_biography foo_jl_bpm foo_jl_shell "
+readonly EXCLUDED_PANELS="foo_plorg|artist_biography|lastfm_scrobbler|cloud_browser|tidal-browser"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_PATH="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'REFUSED: %s\n' "$*" >&2; exit "$EXIT_REFUSED"; }
+fail_exit() { printf 'FAILED: %s\n' "$*" >&2; exit "$EXIT_FAILED"; }
+
+real_home() {
+    dscl . -read "/Users/$(id -un)" NFSHomeDirectory | sed 's/^NFSHomeDirectory: //'
+}
+
+# --- Where things are ---
+
+[ -n "${HOME:-}" ] || die "HOME is not set"
+case "$HOME" in /*) ;; *) die "HOME is not absolute: $HOME" ;; esac
+
+ROOT="$HOME/Projects/Foobar2000-probe"
+DAILY="$HOME/$PROFILE_REL"
+BASE="$ROOT/base"
+RUN="$ROOT/run"
+RECOVERY="$ROOT/recovery"
+OUTS="$ROOT/out"
+LOCAL_CONF="$ROOT/local.conf"
+APP="/Applications/foobar2000.app"
+COMPONENT="$SCRIPT_DIR/../build/probe/Release/foo_jl_simplaylist.component"
+SQLITE="/usr/bin/sqlite3"
+KILL_BIN="/bin/kill"
+SETTLE_SECONDS=300
+SETTLE_SLEEP=15
+OUT=""
+
+# The self-test's seam, inert otherwise. It moves the targets outside the root to show that
+# the guards refuse them, and only works under a fake HOME with every command that reaches
+# the real world stubbed.
+apply_self_test_seam() {
+    [ "$HOME" != "$(real_home)" ] || die "self-test mode with the real HOME"
+    [ -n "${SPL_PROBE_STUBS:-}" ] || die "self-test mode without stubs"
+    local command
+    for command in defaults open lsof pgrep ps log ioreg kill; do
+        case "$(PATH="$SPL_PROBE_STUBS:$PATH" command -v "$command")" in
+            kill) [ -x "$SPL_PROBE_STUBS/kill" ] || die "self-test mode: kill isn't stubbed" ;;
+            "$SPL_PROBE_STUBS"/*) ;;
+            *) die "self-test mode: $command isn't stubbed" ;;
+        esac
+    done
+    PATH="$SPL_PROBE_STUBS:$PATH"
+    KILL_BIN="$SPL_PROBE_STUBS/kill"
+    RUN="${SPL_PROBE_TEST_RUN:-$RUN}"
+    BASE="${SPL_PROBE_TEST_BASE:-$BASE}"
+    RECOVERY="${SPL_PROBE_TEST_RECOVERY:-$RECOVERY}"
+    OUTS="${SPL_PROBE_TEST_OUTS:-$OUTS}"
+    APP="${SPL_PROBE_TEST_APP:-$APP}"
+    COMPONENT="${SPL_PROBE_TEST_COMPONENT:-$COMPONENT}"
+    SETTLE_SECONDS="${SPL_PROBE_TEST_SETTLE_SECONDS:-$SETTLE_SECONDS}"
+    SETTLE_SLEEP="${SPL_PROBE_TEST_SETTLE_SLEEP:-$SETTLE_SLEEP}"
+}
+
+# --- Guards ---
+
+# Every destructive or SQL path goes through this. No "..", no symlink on the way, and
+# never the root itself.
+assert_under_root() {
+    local path="${1:-}"
+    case "$path" in
+        "$ROOT"/?*) ;;
+        *) die "outside $ROOT: '$path'" ;;
+    esac
+    case "$path" in
+        */../*|*/..|*/./*|*/.|*//*) die "not a plain path: '$path'" ;;
+    esac
+    local walk="$path"
+    while :; do
+        [ ! -L "$walk" ] || die "symlink in the path: '$walk'"
+        [ "$walk" != "$ROOT" ] || break
+        walk="$(dirname "$walk")"
+    done
+}
+
+safe_rm_rf() {
+    assert_under_root "$1"
+    rm -rf -- "$1" || die "can't remove: $1"
+}
+
+ensure_root() {
+    [ ! -L "$ROOT" ] || die "the probe root is a symlink: $ROOT"
+    mkdir -p "$ROOT" || die "can't create $ROOT"
+    chmod 700 "$ROOT" || die "can't chmod $ROOT"
+}
+
+# Sets OUT. A variable, not a command substitution, so that a refusal ends the script.
+set_out() {
+    local name="${1:-}"
+    case "$name" in
+        ""|.*|*[!A-Za-z0-9._-]*) die "a run name is letters, digits, '.', '_' and '-': '$name'" ;;
+    esac
+    OUT="$OUTS/$name"
+    assert_under_root "$OUT"
+    ensure_root
+    mkdir -p "$OUT" || die "can't create $OUT"
+}
+
+free_kb() {
+    df -k "$HOME/Projects" | awk 'NR == 2 { print $4 }'
+}
+
+assert_free_floor() {
+    local kb gib
+    kb="$(free_kb)"
+    case "$kb" in ""|*[!0-9]*) die "can't read the free space" ;; esac
+    gib=$((kb / 1024 / 1024))
+    say "free space: $gib GiB"
+    [ "$gib" -ge "$MIN_FREE_GIB" ] || die "free space is below the floor of $MIN_FREE_GIB GiB"
+}
+
+# man cp: -c falls back to a real copy across filesystems, or on one without clones. So
+# check that a clone is what will happen: same volume, and APFS.
+APFS_CHECKED=""
+assert_cloneable() {
+    local src="$1" parent="$2" device
+    [ "$(stat -f %d "$src")" = "$(stat -f %d "$parent")" ] || die "not on one volume, cp -c would really copy: $src"
+    [ "$APFS_CHECKED" != "$parent" ] || return 0
+    device="$(df -k "$parent" | awk 'NR == 2 { print $1 }')"
+    case "$(mount | grep -F "$device on ")" in
+        *"(apfs"*) ;;
+        *) die "not APFS, cp -c would really copy: $parent" ;;
+    esac
+    APFS_CHECKED="$parent"
+}
+
+# The only copy in this script. Returns 1 if cp fails or a source has gone; there is no
+# fallback.
+clone() {
+    local src="$1" dst="$2" parent
+    assert_under_root "$dst"
+    [ -e "$src" ] || { say "missing: $src"; return 1; }
+    [ ! -e "$dst" ] || die "already exists: $dst"
+    parent="$(dirname "$dst")"
+    assert_cloneable "$src" "$parent"
+    cp -cRp "$src" "$dst" || return 1
+}
+
+# A link out of a copy would let the second process write through it.
+assert_no_absolute_links() {
+    local link target
+    while IFS= read -r -d '' link; do
+        target="$(readlink "$link")"
+        case "$target" in /*) die "an absolute symlink in the copy: $link -> $target" ;; esac
+    done < <(find "$1" -type l -print0)
+}
+
+# Sets SQL_RESULT. Read-only, and only on copies under the root.
+sql_ro() {
+    assert_under_root "$1"
+    SQL_RESULT="$("$SQLITE" -readonly "$1" "$2" 2>&1)"
+}
+
+# --- Capture: recovery and base ---
+
+# What the consistency check stats: every *.sqlite and playlists-v2.0/* of the set, and any
+# journal beside them. NUL-separated.
+capture_files() {
+    local kind="$1" profile="$2"
+    case "$kind" in
+        recovery)
+            find "$profile" -path "$profile/waveform_cache" -prune -o -type f ! -name .DS_Store \
+                \( -name '*.sqlite' -o -name '*-journal' -o -name '*-wal' -o -path "$profile/playlists-v2.0/*" \) -print0
+            ;;
+        base)
+            find "$profile" -maxdepth 1 -type f \( -name config.sqlite -o -name metadb.sqlite \
+                -o -name config.sqlite-journal -o -name config.sqlite-wal \
+                -o -name metadb.sqlite-journal -o -name metadb.sqlite-wal \) -print0 || return 1
+            find "$profile/library-v2.0" "$profile/playlists-v2.0" -path "$profile/playlists-v2.0/backup_*" -prune -o \
+                -type f ! -name .DS_Store \
+                \( -name '*.sqlite' -o -name '*-journal' -o -name '*-wal' -o -path "$profile/playlists-v2.0/*" \) -print0
+            ;;
+    esac
+}
+
+# "<mtime> <size> <path relative to the profile>" per file, sorted.
+capture_stats() {
+    local kind="$1" profile="$2"
+    capture_files "$kind" "$profile" | xargs -0 stat -f '%Fm %z %N' |
+        awk -v prefix="$profile/" '{ i = index($0, prefix); print substr($0, 1, i - 1) substr($0, i + length(prefix)) }' |
+        sort
+}
+
+# A here-string, not a pipe: with pipefail, grep -q ending early fails the pipeline.
+has_journal() {
+    grep -Eq -- '-(journal|wal)$' <<< "$1"
+}
+
+clone_recovery() {
+    local dest="$1" entry
+    while IFS= read -r -d '' entry; do
+        case "$(basename "$entry")" in waveform_cache) continue ;; esac
+        clone "$entry" "$dest/$(basename "$entry")" || return 1
+    done < <(find "$DAILY" -mindepth 1 -maxdepth 1 -print0)
+}
+
+clone_base() {
+    local dest="$1" name entry
+    for name in config.sqlite metadb.sqlite UI-Layout.txt version.txt LargeFieldsConfig-v2.txt library-v2.0; do
+        clone "$DAILY/$name" "$dest/$name" || return 1
+    done
+
+    mkdir -p "$dest/playlists-v2.0" || die "can't create the copy's playlists-v2.0"
+    while IFS= read -r -d '' entry; do
+        name="$(basename "$entry")"
+        case "$name" in backup_*|.DS_Store) continue ;; esac
+        clone "$entry" "$dest/playlists-v2.0/$name" || return 1
+    done < <(find "$DAILY/playlists-v2.0" -mindepth 1 -maxdepth 1 -print0)
+
+    mkdir -p "$dest/user-components" || die "can't create the copy's user-components"
+    while IFS= read -r -d '' entry; do
+        name="$(basename "$entry")"
+        case "$ALLOWED_COMPONENTS" in
+            *" $name "*)
+                clone "$entry" "$dest/user-components/$name" || return 1
+                continue
+                ;;
+        esac
+        case "$EXCLUDED_COMPONENTS" in
+            *" $name "*) say "component excluded: $name" ;;
+            *)
+                [ "$name" = foo_jl_simplaylist ] || [ "$name" = .DS_Store ] ||
+                    say "component on neither list, not cloned: $name"
+                ;;
+        esac
+    done < <(find "$DAILY/user-components" -mindepth 1 -maxdepth 1 -print0)
+}
+
+# quick_check on every copied database, and journal_mode on the two the plan names.
+check_databases() {
+    local profile="$1" db count=0 failed=0 name
+    while IFS= read -r -d '' db; do
+        sql_ro "$db" "PRAGMA quick_check;"
+        count=$((count + 1))
+        if [ "$SQL_RESULT" != "ok" ]; then
+            say "quick_check failed: ${db#"$profile"/}: $SQL_RESULT"
+            failed=1
+        fi
+    done < <(find "$profile" -type f -name '*.sqlite' -print0)
+    for name in config.sqlite metadb.sqlite; do
+        [ -f "$profile/$name" ] || { say "missing from the copy: $name"; failed=1; continue; }
+        sql_ro "$profile/$name" "PRAGMA journal_mode;"
+        if [ "$SQL_RESULT" != "delete" ]; then
+            say "journal_mode of $name isn't delete: $SQL_RESULT"
+            failed=1
+        fi
+    done
+    say "databases checked: $count"
+    [ "$failed" = 0 ]
+}
+
+# One try: stat, clone, stat again, compare, check. A failed try is retried by capture.
+capture_attempt() {
+    local kind="$1" dest="$2" before after copied free_before free_after
+    before="$(capture_stats "$kind" "$DAILY")" || { say "capture: can't stat the daily files"; return 1; }
+    if has_journal "$before"; then say "capture: a journal is beside a database"; return 1; fi
+
+    free_before="$(free_kb)"
+    mkdir -p "$dest" || die "can't create $dest"
+    "clone_$kind" "$dest" || { say "capture: cp -c failed"; return 1; }
+    free_after="$(free_kb)"
+    if [ $((free_before - free_after)) -gt $((MAX_CLONE_GROWTH_GIB * 1024 * 1024)) ]; then
+        safe_rm_rf "$dest"
+        die "free space fell by over $MAX_CLONE_GROWTH_GIB GiB during the clone, so it may not be one"
+    fi
+
+    after="$(capture_stats "$kind" "$DAILY")" || { say "capture: can't stat the daily files"; return 1; }
+    if has_journal "$after"; then say "capture: a journal appeared during the clone"; return 1; fi
+    if [ "$before" != "$after" ]; then say "capture: a daily file changed during the clone"; return 1; fi
+
+    copied="$(capture_stats "$kind" "$dest")" || { say "capture: can't stat the copy"; return 1; }
+    if [ "$before" != "$copied" ]; then say "capture: the copy doesn't match the daily files"; return 1; fi
+
+    assert_no_absolute_links "$dest"
+    check_databases "$dest"
+}
+
+capture() {
+    local kind="$1" dest="$2" deadline attempt=0
+    assert_under_root "$dest"
+    deadline=$(($(date +%s) + SETTLE_SECONDS))
+    while :; do
+        attempt=$((attempt + 1))
+        if capture_attempt "$kind" "$dest"; then
+            say "capture: consistent on attempt $attempt"
+            return 0
+        fi
+        safe_rm_rf "$dest"
+        [ "$(date +%s)" -lt "$deadline" ] || fail_exit "no-go (D22): no consistent capture in $SETTLE_SECONDS s"
+        sleep "$SETTLE_SLEEP"
+    done
+}
+
+remove_excluded_panels() {
+    local layout="$1/UI-Layout.txt" pattern
+    assert_under_root "$layout"
+    assert_under_root "$layout.new"
+    pattern="^[[:space:]]*($EXCLUDED_PANELS)([[:space:]]|\$)"
+    grep -Ev "$pattern" "$layout" > "$layout.new"
+    [ -s "$layout.new" ] || die "the layout came out empty"
+    say "panels removed from the clone's layout: $(grep -Ec "$pattern" "$layout")"
+    mv "$layout.new" "$layout" || die "can't replace the clone's layout"
+}
+
+cmd_recovery() {
+    assert_under_root "$RECOVERY"
+    assert_under_root "$RECOVERY.tmp"
+    [ ! -e "$RECOVERY" ] || die "a recovery copy exists and stays until the user has reviewed: $RECOVERY"
+    [ -d "$DAILY" ] || die "no daily profile: $DAILY"
+    ensure_root
+    safe_rm_rf "$RECOVERY.tmp"
+    say "free space: $(($(free_kb) / 1024 / 1024)) GiB"
+    capture recovery "$RECOVERY.tmp/foobar2000-v2"
+    defaults export "$DOMAIN" "$RECOVERY.tmp/defaults.plist" || die "can't export the prefs"
+    [ -s "$RECOVERY.tmp/defaults.plist" ] || die "the prefs export is empty"
+    mv "$RECOVERY.tmp" "$RECOVERY" || die "can't move the recovery copy in place"
+    say "free space: $(($(free_kb) / 1024 / 1024)) GiB"
+    say "recovery copy: $RECOVERY"
+}
+
+cmd_base() {
+    local replace=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --replace) replace=1 ;;
+            *) die "unknown option: $1" ;;
+        esac
+        shift
+    done
+    assert_under_root "$BASE"
+    assert_under_root "$BASE.tmp"
+    [ "$replace" = 1 ] || [ ! -e "$BASE" ] || die "base exists and stays frozen; --replace to rebuild it: $BASE"
+    [ -d "$DAILY" ] || die "no daily profile: $DAILY"
+    ensure_root
+    safe_rm_rf "$BASE.tmp"
+    say "free space: $(($(free_kb) / 1024 / 1024)) GiB"
+    capture base "$BASE.tmp/$PROFILE_REL"
+    remove_excluded_panels "$BASE.tmp/$PROFILE_REL"
+    safe_rm_rf "$BASE"
+    mv "$BASE.tmp" "$BASE" || die "can't move base in place"
+    say "free space: $(($(free_kb) / 1024 / 1024)) GiB"
+    say "base: $BASE"
+}
+
+# --- Run copy ---
+
+run_lock() { printf '%s\n' "$RUN/$PROFILE_REL/running"; }
+
+assert_run_not_held() {
+    local holders
+    assert_under_root "$RUN"
+    [ -e "$(run_lock)" ] || return 0
+    holders="$(lsof -nP -t "$(run_lock)" 2>/dev/null)"
+    [ -z "$holders" ] || die "pid $holders holds the run copy's lock"
+}
+
+cmd_reset() {
+    local binary="$COMPONENT/Contents/MacOS/foo_jl_simplaylist" target
+    assert_under_root "$RUN"
+    assert_under_root "$BASE"
+    [ -d "$BASE/$PROFILE_REL" ] || die "no base; run: base"
+    [ -f "$binary" ] || die "no probe build at $COMPONENT; run ./Scripts/build_probe.sh"
+    grep -q SPL_PROBE_PLAN "$binary" || die "not a probe build: $binary"
+    assert_run_not_held
+    ensure_root
+    assert_free_floor
+    safe_rm_rf "$RUN"
+    clone "$BASE" "$RUN" || die "cp -c failed: $BASE"
+    target="$RUN/$PROFILE_REL/user-components/foo_jl_simplaylist"
+    assert_under_root "$target"
+    mkdir -p "$target" || die "can't create $target"
+    clone "$COMPONENT" "$target/foo_jl_simplaylist.component" || die "cp -c failed: $COMPONENT"
+    xattr -cr "$target" || die "can't clear the attributes of $target"
+    say "run copy: $RUN"
+}
+
+# --- Per launch: manifest and prefs ---
+
+assert_not_launched() {
+    [ ! -e "$OUT/launch.pid" ] || die "$OUT already has a launch; use a new name"
+}
+
+manifest_snapshot() {
+    local name
+    {
+        find "$DAILY/playlists-v2.0" "$DAILY/user-components" -type f ! -name .DS_Store -print0 || return 1
+        for name in UI-Layout.txt version.txt foo_plorg.yaml; do
+            [ ! -e "$DAILY/$name" ] || printf '%s\0' "$DAILY/$name"
+        done
+    } | xargs -0 stat -f '%Fm %z %N' | sort -k3 > "$1"
+}
+
+cmd_manifest_before() {
+    set_out "${1:-}"
+    assert_not_launched
+    manifest_snapshot "$OUT/manifest-before.txt" || die "can't stat the daily files"
+    [ -s "$OUT/manifest-before.txt" ] || die "the manifest is empty"
+    say "manifest: $(wc -l < "$OUT/manifest-before.txt" | tr -d ' ') files"
+}
+
+user_idle_seconds() {
+    ioreg -c IOHIDSystem -d 4 2>/dev/null | awk -F'= ' '/HIDIdleTime/ { print int($2 / 1000000000); exit }'
+}
+
+# Sets MANIFEST_CHANGED. Saves the diff either way.
+manifest_compare() {
+    [ -f "$OUT/manifest-before.txt" ] || die "no manifest-before in $OUT"
+    manifest_snapshot "$OUT/manifest-after.txt" || die "can't stat the daily files"
+    if diff "$OUT/manifest-before.txt" "$OUT/manifest-after.txt" > "$OUT/manifest-diff.txt"; then
+        MANIFEST_CHANGED=0
+        say "clean" > "$OUT/manifest-diff.status"
+    else
+        MANIFEST_CHANGED=1
+        say "changed" > "$OUT/manifest-diff.status"
+    fi
+}
+
+cmd_manifest_diff() {
+    set_out "${1:-}"
+    manifest_compare
+    if [ "$MANIFEST_CHANGED" = 0 ]; then
+        say "manifest: no change"
+        return 0
+    fi
+    cat "$OUT/manifest-diff.txt"
+    say "STOP or repeat: daily files changed during the launch. The user was idle for $(user_idle_seconds) s."
+    say "Idle daily instance: a stop. Possibly in use: log it and repeat the launch once; a second change is a stop."
+    exit "$EXIT_STOP"
+}
+
+cmd_prefs_before() {
+    set_out "${1:-}"
+    assert_not_launched
+    defaults export "$DOMAIN" "$OUT/defaults-before.plist" || die "can't export the prefs"
+    [ -s "$OUT/defaults-before.plist" ] || die "the prefs export is empty"
+    say "prefs exported"
+}
+
+# D24. Prints key names only: other values can be personal. A frame key is logged, and with
+# --restore put back only if its value is what the sandbox window produced, as the probe
+# logged it. Any other key is a stop, and a stop writes nothing.
+cmd_prefs_diff() {
+    set_out "${1:-}"
+    shift
+    local restore=0 allow_tabs=0 pid
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --restore) restore=1 ;;
+            --allow-added-tabs) allow_tabs=1 ;;
+            *) die "unknown option: $1" ;;
+        esac
+        shift
+    done
+    [ -f "$OUT/defaults-before.plist" ] || die "no prefs-before in $OUT"
+    if [ -f "$OUT/launch.pid" ]; then
+        pid="$(cat "$OUT/launch.pid")"
+        ! pid_alive "$pid" || die "pid $pid is still running; its prefs can still change"
+    fi
+    defaults export "$DOMAIN" "$OUT/defaults-after.plist" || die "can't export the prefs"
+    python3 -I - "$OUT" "$DOMAIN" "$restore" "$allow_tabs" <<'PY'
+import glob, plistlib, subprocess, sys
+
+out, domain, restore, allow_tabs = sys.argv[1], sys.argv[2], sys.argv[3] == "1", sys.argv[4] == "1"
+WINDOW, SPLIT, TABS = "NSWindow Frame ", "NSSplitView Subview Frames ", "foo_ui_std-tabs-"
+
+def load(name):
+    with open(name, "rb") as f:
+        return plistlib.load(f)
+
+before = load(out + "/defaults-before.plist")
+after = load(out + "/defaults-after.plist")
+
+windows, splits = {}, {}
+for path in sorted(glob.glob(out + "/events-*.tsv")):
+    with open(path, errors="replace") as f:
+        for line in f:
+            if not line.startswith(("# window\t", "# split\t")):
+                continue
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) < 4:
+                continue
+            if parts[0] == "# window":
+                windows[parts[2]] = parts[3].strip()
+            else:
+                splits[parts[2]] = [frame for frame in parts[3].split(";") if frame]
+
+def numbers(frame):
+    return [float(x) for x in frame.split(",")[:4]]
+
+def sandbox_produced(key, value):
+    if key.startswith(WINDOW):
+        want = windows.get(key[len(WINDOW):])
+        return want is not None and isinstance(value, str) and value.strip() == want
+    if key.startswith(SPLIT):
+        want = splits.get(key[len(SPLIT):])
+        if want is None or not isinstance(value, list) or len(value) != len(want):
+            return False
+        try:
+            return all(abs(a - b) <= 0.5
+                       for have, frame in zip(value, want)
+                       for a, b in zip(numbers(have), numbers(frame)))
+        except (AttributeError, ValueError):
+            return False
+    return False
+
+added = sorted(set(after) - set(before))
+removed = sorted(set(before) - set(after))
+changed = sorted(k for k in before if k in after and before[k] != after[k])
+
+report, to_restore, stops, frames = [], [], [], 0
+for how, keys in (("added", added), ("changed", changed), ("removed", removed)):
+    for key in keys:
+        if key.startswith((WINDOW, SPLIT)):
+            frames += 1
+            if how != "removed" and sandbox_produced(key, after[key]):
+                report.append("FRAME %s, the sandbox's value: %s" % (how, key))
+                to_restore.append(key)
+            else:
+                report.append("FRAME %s, not the sandbox's value, left alone: %s" % (how, key))
+        elif allow_tabs and how == "added" and key.startswith(TABS):
+            frames += 1
+            report.append("TABS added, allowed by --allow-added-tabs: %s" % key)
+            to_restore.append(key)
+        else:
+            stops.append(key)
+            report.append("STOP %s: %s" % (how, key))
+
+def write_back(key):
+    if key not in before:
+        subprocess.run(["defaults", "delete", domain, key], check=True)
+    elif isinstance(before[key], str):
+        subprocess.run(["defaults", "write", domain, key, "-string", before[key]], check=True)
+    elif isinstance(before[key], list) and all(isinstance(x, str) for x in before[key]):
+        subprocess.run(["defaults", "write", domain, key, "-array"] + before[key], check=True)
+    else:
+        report.append("NOT RESTORED, unexpected type: %s" % key)
+        return False
+    return True
+
+restored = []
+if restore and not stops:
+    for key in to_restore:
+        if write_back(key):
+            restored.append(key)
+    subprocess.run(["defaults", "export", domain, out + "/defaults-restored.plist"], check=True)
+    now = load(out + "/defaults-restored.plist")
+    for key in restored:
+        if now.get(key) != before.get(key):
+            stops.append(key)
+            report.append("STOP the restore didn't take: %s" % key)
+    report.append("restored: %d" % len(restored))
+
+status = "stop" if stops else ("frames" if frames else "clean")
+report.append("prefs: %s (added %d, changed %d, removed %d)" % (status, len(added), len(changed), len(removed)))
+with open(out + "/prefs-diff.txt", "w") as f:
+    f.write("\n".join(report) + "\n")
+with open(out + "/prefs-diff.status", "w") as f:
+    f.write(status + "\n")
+print("\n".join(report))
+sys.exit(3 if stops else 0)
+PY
+    local result=$?
+    case "$result" in
+        0) return 0 ;;
+        3) say "STOP (D24, D25): a prefs key other than a frame changed. Launches stop."; exit "$EXIT_STOP" ;;
+        *) fail_exit "the prefs comparison didn't finish" ;;
+    esac
+}
+
+# --- Launch and wait ---
+
+pid_alive() {
+    [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null
+}
+
+daily_lock_holder() {
+    lsof -nP -t "$DAILY/running" 2>/dev/null | head -1
+}
+
+is_app_process() {
+    case "$(ps -o comm= -p "$1" 2>/dev/null)" in
+        "$APP_PROCESS"|*"/$APP_PROCESS") return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# Saves what this pid has open, new lines only, so the poll log is the union over the run.
+# Returns 1 on a containment hit: anything under the daily profile, or a file written outside
+# the run copy and the out folder, which could be a media file. A write under ~/Library that
+# isn't the daily profile is logged, for smoke-check.
+poll_lsof() {
+    local pid="$1" now snapshot fresh hits
+    now="$(date +%s)"
+    snapshot="$(lsof -nP -p "$pid" -Fftan 2>/dev/null | awk '
+        /^f/ { mode = ""; type = "" }
+        /^a/ { mode = substr($0, 2) }
+        /^t/ { type = substr($0, 2) }
+        /^n/ { print mode "\t" type "\t" substr($0, 2) }')"
+    [ -n "$snapshot" ] || return 0
+    touch "$OUT/lsof-seen.txt"
+    fresh="$(printf '%s\n' "$snapshot" | grep -Fxv -f "$OUT/lsof-seen.txt")"
+    [ -n "$fresh" ] || return 0
+    printf '%s\n' "$fresh" >> "$OUT/lsof-seen.txt"
+    printf '%s\n' "$fresh" | awk -v now="$now" '{ print now "\t" $0 }' >> "$OUT/lsof-poll.tsv"
+    hits="$(printf '%s\n' "$fresh" | awk -F'\t' -v daily="$DAILY" -v run="$RUN/" -v out="$OUT/" -v library="$HOME/Library/" '
+        { path = $3 }
+        path == daily || index(path, daily "/") == 1 { print "daily\t" $0; next }
+        $1 !~ /[wu]/ || $2 != "REG" { next }
+        index(path, run) == 1 || index(path, out) == 1 { next }
+        index(path, library) == 1 { print "library_write\t" $0; next }
+        index(path, "/private/var/folders/") == 1 || index(path, "/private/tmp/") == 1 || index(path, "/dev/") == 1 { next }
+        { print "write\t" $0 }')"
+    [ -n "$hits" ] || return 0
+    printf '%s\n' "$hits" >> "$OUT/lsof-hits.tsv"
+    if grep -Eq '^(daily|write)' <<< "$hits"; then return 1; fi
+    return 0
+}
+
+# Sets NEW_PID: the one process of this name that wasn't there before.
+find_new_pid() {
+    local before="$1" tries=0 now fresh
+    NEW_PID=""
+    while [ "$tries" -lt 60 ]; do
+        now="$(pgrep -x "$APP_PROCESS" | sort)"
+        fresh="$(comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$now") | grep -v '^$')"
+        case "$(printf '%s\n' "$fresh" | grep -c .)" in
+            0) ;;
+            1) NEW_PID="$fresh"; return 0 ;;
+            *) fail_exit "more than one new $APP_PROCESS process: $(printf '%s ' "$fresh")" ;;
+        esac
+        tries=$((tries + 1))
+        sleep 0.25
+    done
+    return 1
+}
+
+write_plan() {
+    local trials="$1" kind json=""
+    local -a kinds
+    [ -n "$trials" ] || die "no trials"
+    IFS=',' read -r -a kinds <<< "$trials"
+    for kind in "${kinds[@]}"; do
+        case "$kind" in ""|*[!a-z0-9_]*) die "bad trial kind: '$kind'" ;; esac
+        json="$json${json:+, }{\"kind\": \"$kind\"}"
+    done
+    printf '{ "sandbox": "%s",\n  "out": "%s",\n  "launch": 1,\n  "trials": [%s],\n  "then": "quit" }\n' \
+        "$RUN" "$OUT" "$json" > "$OUT/plan.json"
+}
+
+mount_state() {
+    local mount_path=""
+    [ -f "$LOCAL_CONF" ] && mount_path="$(sed -n 's/^music_mount=//p' "$LOCAL_CONF" | head -1)"
+    if [ -z "$mount_path" ]; then
+        say "not configured"
+    elif [ -d "$mount_path" ]; then
+        say "present"
+    else
+        say "absent"
+    fi
+}
+
+cmd_launch() {
+    set_out "${1:-}"
+    shift
+    local trials="smoke" direct=0 daily_ok=0 daily_pid before
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --trials) [ $# -ge 2 ] || die "--trials needs a value"; trials="$2"; shift ;;
+            --direct) direct=1 ;;
+            --no-daily-ok) daily_ok=1 ;;
+            *) die "unknown option: $1" ;;
+        esac
+        shift
+    done
+
+    assert_under_root "$RUN"
+    assert_not_launched
+    [ -d "$RUN/$PROFILE_REL/user-components/foo_jl_simplaylist/foo_jl_simplaylist.component" ] || die "no run copy with the probe build; run: reset"
+    assert_run_not_held
+    [ -f "$RECOVERY/defaults.plist" ] || die "run first: recovery"
+    [ -f "$OUT/defaults-before.plist" ] || die "run first: prefs-before ${OUT##*/}"
+    [ -f "$OUT/manifest-before.txt" ] || die "run first: manifest-before ${OUT##*/}"
+    assert_free_floor
+
+    # With no daily lock, a HOME that didn't reach the process would open the daily profile.
+    daily_pid="$(daily_lock_holder)"
+    if [ -n "$daily_pid" ] && is_app_process "$daily_pid"; then
+        say "$daily_pid" > "$OUT/daily.pid"
+    elif [ "$daily_ok" = 1 ]; then
+        say "" > "$OUT/daily.pid"
+        say "no daily instance; allowed by --no-daily-ok"
+    else
+        die "no running daily instance holds $DAILY/running. Wait for one, or see the sandbox fallback."
+    fi
+
+    write_plan "$trials"
+    {
+        say "started $(date '+%Y-%m-%d %H:%M:%S')"
+        say "free_gib $(($(free_kb) / 1024 / 1024))"
+        say "music_mount $(mount_state)"
+        say "daily_pid $daily_pid"
+        say "trials $trials"
+    } > "$OUT/launch.log"
+    touch "$OUT/stamp" || die "can't write in $OUT"
+    say "music mount: $(mount_state)"
+
+    before="$(pgrep -x "$APP_PROCESS" | sort)"
+    if [ "$direct" = 1 ]; then
+        HOME="$RUN" CFFIXED_USER_HOME="$RUN" SPL_PROBE_PLAN="$OUT/plan.json" nohup \
+            "$APP/Contents/MacOS/$APP_PROCESS" -noresume -ApplePersistenceIgnoreState YES \
+            > "$OUT/direct.log" 2>&1 &
+        NEW_PID=$!
+        disown "$NEW_PID" 2>/dev/null
+    else
+        open -n -g -a "$APP" \
+            --env HOME="$RUN" --env CFFIXED_USER_HOME="$RUN" --env SPL_PROBE_PLAN="$OUT/plan.json" \
+            --args -noresume -ApplePersistenceIgnoreState YES || fail_exit "open failed"
+        find_new_pid "$before" || fail_exit "no new $APP_PROCESS process appeared"
+    fi
+    say "$NEW_PID" > "$OUT/launch.pid"
+    say "launched pid $NEW_PID; daily pid ${daily_pid:-none}"
+    say "next, at once: wait ${OUT##*/}"
+    poll_lsof "$NEW_PID" || containment_stop "lsof at launch"
+}
+
+# For a containment stop: kill by checked pid, save the manifest diff and lsof output, don't
+# attempt repair.
+containment_stop() {
+    say "STOP (containment): $1"
+    [ ! -f "$OUT/lsof-hits.tsv" ] || cat "$OUT/lsof-hits.tsv"
+    [ ! -f "$OUT/refused.txt" ] || cat "$OUT/refused.txt"
+    kill_checked || say "NOT KILLED: lsof doesn't confirm this pid holds the run copy's lock. Report it to the user."
+    manifest_compare
+    say "manifest changed: $MANIFEST_CHANGED; saved in $OUT. No repair attempted. Report to the user."
+    exit "$EXIT_STOP"
+}
+
+cmd_wait() {
+    set_out "${1:-}"
+    shift
+    local timeout="$DEFAULT_WAIT_SECONDS" pid deadline
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --timeout) [ $# -ge 2 ] || die "--timeout needs a value"; timeout="$2"; shift ;;
+            *) die "unknown option: $1" ;;
+        esac
+        shift
+    done
+    case "$timeout" in ""|*[!0-9]*) die "bad timeout: $timeout" ;; esac
+    assert_under_root "$RUN"
+    [ -f "$OUT/launch.pid" ] || die "no launch in $OUT"
+    pid="$(cat "$OUT/launch.pid")"
+    deadline=$(($(date +%s) + timeout))
+
+    while pid_alive "$pid"; do
+        poll_lsof "$pid" || containment_stop "lsof shows the second process under the daily profile, or writing outside the sandbox"
+        [ ! -e "$OUT/refused.txt" ] || containment_stop "the probe's interlock refused"
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+            kill_checked || say "NOT KILLED: lsof doesn't confirm this pid holds the run copy's lock."
+            fail_exit "timed out after $timeout s. A hang counts under the two-attempt rule."
+        fi
+        sleep 1
+    done
+
+    [ ! -e "$OUT/refused.txt" ] || containment_stop "the probe's interlock refused"
+    if grep -q '^# plan_done' "$OUT/events-$pid.tsv" 2>/dev/null; then
+        say "pid $pid ended after its plan"
+        return 0
+    fi
+    fail_exit "pid $pid ended before its plan finished. A crash counts under the two-attempt rule."
+}
+
+# Only a pid that holds the run copy's lock, by lsof, and isn't the daily one. Nothing here
+# addresses the app by name.
+confirm_run_pid() {
+    local pid="$1" recorded="" files
+    [ -f "$OUT/daily.pid" ] && recorded="$(cat "$OUT/daily.pid")"
+    [ "$pid" != "$recorded" ] || return 1
+    [ "$pid" != "$(daily_lock_holder)" ] || return 1
+    is_app_process "$pid" || return 1
+    files="$(lsof -nP -p "$pid" -Fn 2>/dev/null)"
+    grep -Fxq "n$(run_lock)" <<< "$files"
+}
+
+# Returns 1 if a live pid of this run couldn't be confirmed, and was left alone.
+kill_checked() {
+    assert_under_root "$RUN"
+    local file pid tries refused=0 seen=""
+    for file in probe.pid launch.pid; do
+        [ -f "$OUT/$file" ] || continue
+        pid="$(cat "$OUT/$file")"
+        case "$pid" in ""|*[!0-9]*) say "bad pid in $file"; continue ;; esac
+        case " $seen " in *" $pid "*) continue ;; esac
+        seen="$seen $pid"
+        if ! pid_alive "$pid"; then
+            say "pid $pid isn't running"
+            continue
+        fi
+        if ! confirm_run_pid "$pid"; then
+            say "refused to kill pid $pid: not confirmed as holding $(run_lock)"
+            refused=1
+            continue
+        fi
+        say "killing pid $pid"
+        "$KILL_BIN" "$pid"
+        tries=0
+        while pid_alive "$pid" && [ "$tries" -lt 40 ]; do
+            sleep 0.25
+            tries=$((tries + 1))
+        done
+        if pid_alive "$pid" && confirm_run_pid "$pid"; then
+            say "pid $pid ignored SIGTERM; SIGKILL"
+            "$KILL_BIN" -KILL "$pid"
+        fi
+    done
+    [ "$refused" = 0 ]
+}
+
+cmd_kill_run() {
+    set_out "${1:-}"
+    kill_checked || exit "$EXIT_FAILED"
+}
+
+# --- Smoke test verdict ---
+
+SMOKE_FAILED=0
+SMOKE_STOP=0
+pass() { say "PASS  $*"; }
+fail() { say "FAIL  $*"; SMOKE_FAILED=1; }
+stop() { say "STOP  $*"; SMOKE_STOP=1; }
+info() { say "INFO  $*"; }
+
+smoke_value() {
+    awk -F'\t' -v key="$1=" '$1 == "# smoke" && index($3, key) == 1 { value = substr($3, length(key) + 1) } END { print value }' "$2"
+}
+
+cmd_smoke_check() {
+    set_out "${1:-}"
+    assert_under_root "$RUN"
+    assert_under_root "$BASE"
+    local run_profile="$RUN/$PROFILE_REL" pid events poll="$OUT/lsof-poll.tsv" name value expected holder recorded
+
+    [ -f "$OUT/launch.pid" ] || die "no launch in $OUT"
+    pid="$(cat "$OUT/launch.pid")"
+    ! pid_alive "$pid" || die "pid $pid is still running; run: wait ${OUT##*/}"
+    events="$OUT/events-$pid.tsv"
+
+    # 1. Open files: the sandbox's, none of the daily profile's.
+    [ -f "$poll" ] || fail "no lsof poll log"
+    for name in running config.sqlite metadb.sqlite; do
+        if [ -f "$poll" ] && awk -F'\t' -v want="$run_profile/$name" '$4 == want { found = 1 } END { exit !found }' "$poll"; then
+            pass "lsof showed the run copy's $name"
+        else
+            fail "lsof never showed the run copy's $name"
+        fi
+    done
+    if [ -f "$OUT/lsof-hits.tsv" ] && grep -Eq '^(daily|write)' "$OUT/lsof-hits.tsv"; then
+        stop "lsof hits under the daily profile or writes outside the sandbox: $OUT/lsof-hits.tsv"
+    else
+        pass "no lsof hit under the daily profile, and no write outside the sandbox"
+    fi
+    if [ -f "$OUT/lsof-hits.tsv" ] && grep -q '^library_write' "$OUT/lsof-hits.tsv"; then
+        info "writes under ~/Library, not the daily profile: $(grep -c '^library_write' "$OUT/lsof-hits.tsv"), in $OUT/lsof-hits.tsv"
+    fi
+
+    # 2. The daily lock.
+    recorded=""
+    [ -f "$OUT/daily.pid" ] && recorded="$(cat "$OUT/daily.pid")"
+    holder="$(daily_lock_holder)"
+    if [ -z "$recorded" ]; then
+        info "no daily instance at launch"
+    elif [ "$holder" = "$recorded" ] && [ "$holder" != "$pid" ]; then
+        pass "the daily lock is still held by pid $holder"
+    else
+        fail "the daily lock was pid $recorded at launch and is '$holder' now"
+    fi
+
+    # 3. What the probe recorded.
+    [ ! -e "$OUT/refused.txt" ] || stop "the interlock refused: $OUT/refused.txt"
+    if [ ! -f "$events" ]; then
+        fail "no probe events: $events"
+    else
+        pass "probe events: $events"
+        value="$(smoke_value profile "$events")"
+        case "$value" in
+            "$run_profile"|"$run_profile"/*) pass "profile path is the clone's" ;;
+            *) fail "profile path: '$value'" ;;
+        esac
+        value="$(smoke_value home "$events")"
+        case "$value" in
+            "$RUN"|"$RUN"/*) pass "NSHomeDirectory is the clone's" ;;
+            *) fail "NSHomeDirectory: '$value'" ;;
+        esac
+        expected="$(grep -c . "$BASE/$PROFILE_REL/playlists-v2.0/index.txt")"
+        value="$(smoke_value playlists "$events")"
+        if [ "$value" = "$expected" ]; then pass "playlist count $value"; else fail "playlist count '$value', expected $expected"; fi
+        value="$(smoke_value is_playing "$events")"
+        if [ "$value" = "0" ]; then pass "not playing"; else fail "is_playing: '$value'"; fi
+        info "playback guard stops: $(smoke_value guard_stops "$events")"
+
+        # 4. drawRect: and occlusion.
+        value="$(smoke_value draw_fired "$events")"
+        if [ "$value" = "1" ]; then pass "drawRect: fired"; else fail "drawRect: didn't fire"; fi
+        value="$(smoke_value occlusion_state "$events")"
+        if [ -n "$value" ]; then
+            info "occlusionState $value, orderFrontRegardless used: $(smoke_value ordered_front "$events")"
+        else
+            fail "occlusionState wasn't logged"
+        fi
+
+        # 6. The part the probe can see of a modal.
+        value="$(smoke_value modal "$events")"
+        if [ "$value" = "0" ]; then pass "no modal window in the process"; else fail "modal: '$value'"; fi
+
+        if grep -q '^# plan_done' "$events"; then pass "the plan finished"; else fail "the plan didn't finish"; fi
+        if grep -q '^# trial'$'\t''quit' "$events"; then pass "on_quit ran"; else fail "on_quit didn't run"; fi
+
+        # D19: the actual order. For docs/DEVLOG.md.
+        info "startup order (event, a):"
+        awk -F'\t' '$2 ~ /^(comp_loaded|init_stage|on_init|instantiate|load_view_b)$/ { print "      " $2, $4 }' "$events"
+    fi
+
+    # 5. Prefs, and the daily files.
+    case "$(cat "$OUT/prefs-diff.status" 2>/dev/null)" in
+        clean) pass "prefs: no change" ;;
+        frames) info "prefs: frame keys only, see $OUT/prefs-diff.txt" ;;
+        stop) stop "prefs: a key other than a frame changed, see $OUT/prefs-diff.txt" ;;
+        *) fail "no prefs result; run: prefs-diff ${OUT##*/}" ;;
+    esac
+    case "$(cat "$OUT/manifest-diff.status" 2>/dev/null)" in
+        clean) pass "manifest: no change" ;;
+        changed) stop "manifest: daily files changed, see $OUT/manifest-diff.txt" ;;
+        *) fail "no manifest result; run: manifest-diff ${OUT##*/}" ;;
+    esac
+
+    # Redirection, positively.
+    find "$RUN" -maxdepth 3 -newer "$OUT/stamp" -iname '*foobar*' > "$OUT/find-run.txt" 2>/dev/null
+    if [ -s "$OUT/find-run.txt" ]; then pass "writes appeared under the run copy"; else fail "nothing new under the run copy"; fi
+    # Not all of ~/Library: walking it reaches folders whose first read can raise a TCC
+    # prompt, like other apps' containers. Only where a process would put its own files, and
+    # no deeper than a folder named after it.
+    {
+        find "$HOME/Library" -maxdepth 1 -newer "$OUT/stamp" -iname '*foobar*'
+        for name in Caches "Saved Application State" HTTPStorages WebKit "Application Support"; do
+            [ ! -d "$HOME/Library/$name" ] || find "$HOME/Library/$name" -maxdepth 1 -newer "$OUT/stamp" -iname '*foobar*'
+        done
+        for name in Preferences Logs; do
+            [ ! -d "$HOME/Library/$name" ] || find "$HOME/Library/$name" -maxdepth 2 -newer "$OUT/stamp" -iname '*foobar*'
+        done
+    } > "$OUT/find-library.txt" 2>/dev/null
+    info "new under ~/Library, by name (the daily instance runs too; prefs are shared by design): $(wc -l < "$OUT/find-library.txt" | tr -d ' ')"
+    sed 's/^/      /' "$OUT/find-library.txt"
+
+    # 6. TCC: what the log says. A prompt would also leave the plan unfinished, unless answered.
+    log show --style compact --start "$(date -r "$(stat -f %m "$OUT/stamp")" '+%Y-%m-%d %H:%M:%S')" \
+        --predicate 'process == "tccd" AND eventMessage CONTAINS[c] "foobar2000"' > "$OUT/tcc-log.txt" 2>/dev/null
+    info "tccd log lines naming foobar2000 since the launch: $(grep -c 'foobar2000' "$OUT/tcc-log.txt"), in $OUT/tcc-log.txt"
+
+    # Crash reports, of this process.
+    while IFS= read -r -d '' name; do
+        if grep -Eq "\"pid\" *: *$pid[^0-9]" "$name"; then fail "crash report of pid $pid: $name"; else info "another crash report since the launch: $name"; fi
+    done < <(find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -newer "$OUT/stamp" -name "$APP_PROCESS*" -print0 2>/dev/null)
+
+    if [ "$SMOKE_STOP" = 1 ]; then
+        say "SMOKE: STOP"
+        exit "$EXIT_STOP"
+    fi
+    if [ "$SMOKE_FAILED" = 1 ]; then
+        say "SMOKE: FAILED"
+        exit "$EXIT_FAILED"
+    fi
+    say "SMOKE: PASSED (no TCC prompt is judged from the log above and the plan having finished)"
+}
+
+# --- Status ---
+
+cmd_status() {
+    local name
+    say "probe root: $([ -d "$ROOT" ] && say exists || say missing)"
+    for name in recovery base run; do
+        say "$name: $([ -d "$ROOT/$name" ] && say exists || say missing)"
+    done
+    say "free space: $(($(free_kb) / 1024 / 1024)) GiB, floor $MIN_FREE_GIB"
+    say "daily lock holder: $(daily_lock_holder)"
+    say "$APP_PROCESS pids: $(pgrep -x "$APP_PROCESS" | tr '\n' ' ')"
+    if [ -e "$(run_lock)" ]; then
+        say "run lock holder: $(lsof -nP -t "$(run_lock)" 2>/dev/null | tr '\n' ' ')"
+    fi
+    say "music mount: $(mount_state)"
+    if [ -d "$OUTS" ]; then
+        say "out folders: $(ls "$OUTS" | tr '\n' ' ')"
+    fi
+}
+
+usage() {
+    sed -n '3,/^# Everything personal/p' "$SCRIPT_PATH" | sed -e '$d' -e 's/^# \{0,1\}//'
+    exit "${1:-0}"
+}
+
+main() {
+    [ $# -ge 1 ] || usage "$EXIT_REFUSED"
+    local command="$1"
+    shift
+    case "$command" in
+        --help|-h|help) usage 0 ;;
+        --self-test) exec "$SCRIPT_DIR/probe_sandbox_selftest.sh" "$SCRIPT_PATH" "$@" ;;
+    esac
+
+    if [ "${SPL_PROBE_SELF_TEST:-0}" = 1 ]; then
+        apply_self_test_seam
+    else
+        [ "$HOME" = "$(real_home)" ] || die "HOME isn't this user's home directory: $HOME"
+    fi
+
+    case "$command" in
+        recovery) cmd_recovery "$@" ;;
+        base) cmd_base "$@" ;;
+        reset) cmd_reset "$@" ;;
+        manifest-before) cmd_manifest_before "$@" ;;
+        manifest-diff) cmd_manifest_diff "$@" ;;
+        prefs-before) cmd_prefs_before "$@" ;;
+        prefs-diff) cmd_prefs_diff "$@" ;;
+        launch) cmd_launch "$@" ;;
+        wait) cmd_wait "$@" ;;
+        smoke-check) cmd_smoke_check "$@" ;;
+        kill-run) cmd_kill_run "$@" ;;
+        status) cmd_status "$@" ;;
+        *) die "unknown command: $command" ;;
+    esac
+}
+
+main "$@"
