@@ -315,8 +315,15 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
 // The store used to persist those repairs itself, from inside a getter, which
 // left kColumns with four writers and no owner. The controller holds the live
 // layout, so the decision to save belongs here.
+//
+// A reload that couldn't read the layout changes nothing here. This panel stays on what it
+// has until the next change is posted, and may save it: a save reads first and stops if the
+// read still fails. If the read works by then, the save can overwrite the edit this panel
+// missed. That's one edit, against its whole layout going to the defaults.
 - (void)reloadColumnsFromConfig {
     ColumnLayoutLoad *load = [ColumnDefinition loadVisibleColumns];
+    if (_layout && !load.replacesLiveLayout) return;
+
     _layoutPersistable = load.persistable;
     [self applyColumns:load.columns reason:"column layout repair" persist:load.needsPersist];
 }

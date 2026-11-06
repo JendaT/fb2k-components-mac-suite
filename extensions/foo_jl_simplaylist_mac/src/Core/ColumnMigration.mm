@@ -404,6 +404,7 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
         _columns = columns;
         _needsPersist = needsPersist;
         _persistable = mayReplace(visibleState);
+        _replacesLiveLayout = (visibleState != ColumnDocumentUnreadable);
         _visibleState = visibleState;
         _catalogueState = catalogueState;
     }

@@ -92,6 +92,10 @@ struct ColumnMigrationIO {
 @property (nonatomic, readonly) BOOL needsPersist;
 // Whether anything may be saved over what's stored. A later load can change the answer.
 @property (nonatomic, readonly) BOOL persistable;
+// For a panel that already has a layout. NO if the layout couldn't be read: that says nothing
+// about what's stored, so the panel keeps what it has, along with whether that may be saved.
+// The defaults here are for a first load, which has nothing else to show.
+@property (nonatomic, readonly) BOOL replacesLiveLayout;
 // For the console.
 @property (nonatomic, readonly) ColumnDocumentState visibleState;
 @property (nonatomic, readonly) ColumnDocumentState catalogueState;
@@ -178,7 +182,8 @@ struct ColumnMigrationIO {
 //   Unreadable                         defaults     not persistable
 //
 // "Defaults" also covers a layout whose every column has gone. Only the .corrupt copies are
-// written here, of the layout and of the catalogue. A repair is the caller's to save.
+// written here, of the layout and of the catalogue. A repair is the caller's to save, and
+// replacesLiveLayout says what a reload does with the answer.
 + (ColumnLayoutLoad *)loadLayoutWithIO:(const ColumnMigrationIO &)io
                               builtins:(NSArray<ColumnDefinition *> *)builtins
                                    sdk:(nullable NSArray<ColumnDefinition *> *)sdk

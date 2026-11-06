@@ -1451,6 +1451,53 @@ int main(void) {
         CHECK(!load.needsPersist, "nothing saved on it");
     }
 
+    {
+        g_context = "reload-what-a-live-layout-takes";
+        const std::string layout = toJSON(@[withId(@"builtin.title", entry(@"Title", @"%title%", 321))]);
+        struct Row {
+            const char *what;
+            const char *visible;
+            bool visibleFails;
+            bool catalogueFails;
+            bool copyFails;
+            bool replaces;
+            bool persistable;
+        };
+        const Row rows[] = {
+            {"whole", layout.c_str(), false, false, false, true, true},
+            {"nothing stored", nullptr, false, false, false, true, true},
+            {"malformed, copied aside", "not json at all", false, false, false, true, true},
+            {"malformed, copy failed", "not json at all", false, false, true, true, false},
+            {"catalogue unreadable: the layout itself was read", layout.c_str(), false, true, false, true, true},
+            {"unreadable", layout.c_str(), true, false, false, false, false},
+        };
+        for (const Row &row : rows) {
+            g_context = std::string("reload-what-a-live-layout-takes: ") + row.what;
+            FakeStore store;
+            if (row.visible) store.values[Vis] = row.visible;
+            if (row.visibleFails) store.unreadable.insert(Vis);
+            if (row.catalogueFails) store.unreadable.insert(Cat);
+            if (row.copyFails) store.refused.insert(VisAside);
+            ColumnLayoutLoad *load = store.load();
+            CHECK_EQ(load.replacesLiveLayout, row.replaces, "replaces");
+            CHECK_EQ(load.persistable, row.persistable, "persistable");
+        }
+    }
+    {
+        g_context = "reload-after-a-failed-read";
+        FakeStore store;
+        store.values[Vis] = toJSON(@[withId(@"builtin.title", entry(@"Title", @"%title%", 321))]);
+        store.unreadable.insert(Vis);
+        ColumnLayoutLoad *failed = store.load();
+        CHECK(!failed.replacesLiveLayout, "a panel with a layout keeps it");
+        checkArray(idsOf(failed.columns), idsOf(defaultLayout()), "the defaults are for one with none");
+
+        store.fix();
+        ColumnLayoutLoad *next = store.load();
+        CHECK(next.replacesLiveLayout, "the next read that works");
+        checkArray(idsOf(next.columns), @[@"builtin.title"], "brings what's stored");
+    }
+
     // ------------------------------------------------------ saving the layout
     {
         g_context = "save-layout";
