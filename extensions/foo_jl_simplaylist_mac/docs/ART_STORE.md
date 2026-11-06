@@ -1,0 +1,142 @@
+# The local art store
+
+Covers on the local disk, so that one seen before reaches the screen with nothing touching the network. Code:
+`Core/ArtStore.{h,mm}`, `Core/ArtImage.{h,mm}`, and the lane in `Core/AlbumArtCache.mm`. `docs/ART_LOADING.md` has the
+way from a draw to the store.
+
+It's the component's second persistent store, after the layout files beside it, and it's a cache: anything wrong with a
+file is a miss, and a miss costs a fetch. 1.6.x ignores it. Nothing else reads it.
+
+## What's where
+
+`<profile>/simplaylist_layout/art/<32 hex>.art`, flat, one file per cover. The name is the first 16 bytes of the SHA-256 of
+the key. The layout sweep leaves the directory alone, as its name isn't a GUID. The directory is excluded from backups each
+time it's made. A temp file is `<hex>.tmp`, and a clear leaves `art.trash.<pid>.<n>` beside it until it's deleted.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | `SPA1` |
+| 4 | 1 | kind: 0 no art, 1 JPEG, 2 PNG |
+| 5 | 1 | flags: bit 0 `noArtSeen`, outside both hashes |
+| 6 | 2 | zero |
+| 8 | 8 | source hash: first 8 bytes of SHA-256 of the host's raw bytes, 0 for no art |
+| 16 | 8 | payload hash: first 8 bytes of SHA-256, which catches a torn file, as there's no fsync |
+| 24 | n | payload, empty for no art |
+
+Anything unsound, a failed decode included, is a miss and the file goes. A format change means a new magic, and old files age out.
+
+**The key** is `artStoreKey(path, subsong)`, of raw bytes with nothing normalized, so NFD names stay as they are:
+
+- `mac-volume://<uuid>/<rest>`: `v:<rest>#<subsong>`, with no UUID, as the host hands out several for one share
+- `file://<rest>`: `f:<rest>#<subsong>`
+- anything else: `o:<path>#<subsong>`
+
+There's no album key and no dedupe. 11,025 keys against 9,935 directories, so about 10% could be saved, against wrong art in
+the 86 directories that hold over 5 first tracks. Two volumes with the same relative path share a cover until a recheck.
+
+**The pixels.** One copy per cover, at most 512 px on its longer side and in its own shape, JPEG at quality 0.9, or PNG if any
+alpha is below 255. A fetch shows the decode of what it encoded, so a hit and a miss draw the same pixels.
+
+## The budget
+
+| Limit | Value |
+|---|---|
+| Cap | min(1 GiB, 10% of free space plus what the store holds), at least 128 MB |
+| Writes | None under 2 GiB free. The first refusal logs one console line, and the panel goes on in memory |
+| Entries | At most 100,000 |
+| Eviction | Oldest mtime first, down to 90% of the cap. A hit touches the mtime at most once a day |
+| When | 30 s after a launch, with the orphan sweep, on the lane. Sizes go by blocks on disk |
+
+The cap isn't checked between sweeps: a session can go over it by what it fetches, until the next launch, and never under the
+2 GiB floor. Estimated for the whole library, unmeasured: 450-700 MB, from about 7,000 covers at 64-96 KB and 17 MB of no-art rows.
+
+**Clearing it:** Album Art Cache in preferences shows the size and has a Clear button. A clear renames the directory first and
+deletes off the lane, polling the quit flag, and a sweep finishes what a quit cuts short. Everything in memory goes too, and what's in
+view comes over the network again. With the volume away those stay on placeholders until it's back, which the tooltip says.
+
+## Threads
+
+| Queue | Width, QoS | Work | Can the volume block it? |
+|---|---|---|---|
+| Main | n/a | Memory lookups, the request queue, delivery, the notification | No |
+| Store lane: serial | 1, user-initiated | Every `ArtStore` call, hit decode, `decideArtAction`, `_checked`, `_seenThisSession` | No. It never calls the host for art |
+| `_loadQueue` | 4, user-initiated | First-sight fetch, encode, decode | Yes |
+| `_recheckQueue` | 1, utility | Recheck | Yes |
+
+Rules for whoever changes this:
+
+- **No hop to main captures a ticket.** A read's ticket is made on main, and the lane's block moves it to a recheck or lets it go.
+- **A block can't capture a C++ reference.** It keeps the reference, and that dangles once the caller's gone. Copy first.
+- **`@autoreleasepool` around every `addOperationWithBlock:` and `cancelAllOperations`.** `Tests/ShutdownGateTests.mm` shows why.
+- **A suspended queue never gets round to a cancelled operation,** so cancelling has to resume it, or its block and its place in the
+  gate stay.
+- **Writes, flags, sweeps and clears hold a `ShutdownGate::Entry`.** A refused entry skips the disk work.
+
+## What happens
+
+**A hit.** Main marks the key and posts to the lane, at most 8 at once. The lane reads and decodes, and hops to main with no ticket,
+and main holds the image and tells the panels. If this session hasn't checked this cover, its ticket moves to a recheck.
+
+**A miss.** The lane adds the cover to `_checked`, and main lets it go to the workers, in view first. A worker fetches, hashes the bytes,
+encodes and decodes, then posts to the lane, which asks `decideArtAction` and writes, then hops to main. A failed write still
+delivers. Going through the lane means a read after it sees the write.
+
+**A recheck.** Once a cover per session, one at a time, with at most 64 queued and suspended while a load runs. It's the same fetch.
+The same bytes end there. With the queue full a cover stays unchecked, for a later read or the next launch. A change of tags in the session
+(`on_changed_sorted`, at most 2,000 tracks) queues one for each cover in `_checked`. A first read reports the same way, and costs that one
+fetch. Rechecks are the only way a store ever notices anything: no stats, as `get_filestats` can't see a sidecar and can be invalid after
+a remount.
+
+**What an answer does**, `decideArtAction`:
+
+| Answer | Stored | Write | Show |
+|---|---|---|---|
+| Image | none | image | Image |
+| Image | image, same hash, flag clear | none | Keep |
+| Image | image, same hash, flag set | clear flag | Keep |
+| Image | image, other hash | image | Image (swap) |
+| Image | no art | image | Image |
+| Not found, reachable | none | no art | Negative |
+| Not found, reachable | no art | none | Keep |
+| Not found, reachable | image, flag clear | set flag | Keep |
+| Not found, reachable | image, flag set this session | none | Keep |
+| Not found, reachable | image, flag set in an earlier launch | no art | Negative |
+| Not found unreachable, or Failed | none | none | RetryLater: 60 s, no timer, the next draw asks |
+| Not found unreachable, or Failed | any stored | none | Keep |
+| Aborted | any | none | Keep |
+
+A false "no art" is the risk that matters, hence the reachability check and the two launches. So a cover taken out of the tags stays until
+the second launch after, and Clear is the way out. A cover replaced shows the old one for seconds at first view, by design.
+
+**A mount** forgets what's known about missing art in memory, and clears `_checked`. The store refills what it knows with no network, and
+what it doesn't gets asked. A fetch from before it, or a clear, delivers and doesn't write.
+
+**The volume gone.** Hits and stored no-art rows are unaffected, whatever UUID the playlist holds. A not-found with the track out of reach
+never changes a row. Unseen covers wait 60 s between tries while they're drawn.
+
+**Quit.** Queued loads and rechecks are cancelled, and the running ones get their aborts. Lane blocks return at once on the flag, giving up
+their tickets. There's no flush: a cut-off write leaves a temp file, which the sweep removes. A worker stuck in the kernel is the same risk as
+before, with 5 threads where there were 4.
+
+## What it doesn't do
+
+- **The first sight of a cover** is what it was. After an install the store is empty, so the first pass through each playlist looks as it
+  did. No idle fill: a full one is an estimated 17-58 min of NAS reads competing with playback. Overscan fills one screen ahead.
+- **A playlist with no layout file** still waits for detection, which is local and takes 1.3-3.2 s at 50k. S16 and S18 are for that, not this.
+- **One placeholder frame** stays on a switch.
+
+## Reusing it
+
+`ArtStore` has no SDK in it, takes its directory as a parameter and holds one size, so Grid (N4) can read it up to 512 px, in the shape the
+source has. Another component would need the fetch and the key code moved to `shared/`.
+
+## Numbers
+
+Measured before this existed, in the sandbox over SMB: a call with an image 245 ms median, 547 ms at p90, up to 1.7 s. Calls with no image cost
+nearly as much, and are 35-39% of first-visit calls. A first visit's art 326 ms at 10k and 532 ms at 50k on a layout hit.
+
+Expected on a store hit, unmeasured: 50-70 ms on a first visit with a layout hit, about 175 ms from `loadView` on a restart. In the scratch
+harness over a fake host, 6 hits at 128 px took about 5 ms with the host at 3 s, under ASan. That's lane time only, with no draw.
+
+The real numbers, and what `g_exists` does on a detached volume, whether the host's bytes are stable across calls, and whether a sidecar's
+replacement shows in-session, come from the sandbox gates, which haven't run on this. `docs/DEVLOG.md` gets them.

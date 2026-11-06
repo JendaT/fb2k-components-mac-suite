@@ -526,7 +526,7 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Last art answer | The trial's last `art_done`, image or not, for a key in view. It takes no draw of its own, so it means the same with and without a volume cut. After a not-found it comes after one more host call, asking whether the track exists. `(2 of 3)` here is how many samples asked for art |
 | Art requests, Art through the manager | `art_req` and `art_mgr`: loads started for keys in view |
 | Overscan art requests, Overscan art through the manager | `art_req_over` and `art_mgr_over`: loads started for keys within a screen of the view, on their own lines because a trial doesn't wait for them. Only where there were any |
-| Art loads aborted | `art_abort`: no panel wanted a key that was loading. Only where there were any. On a switch row these are mostly loads still out at the switch, which keep their slots until they're back, so that row's art may have waited for them. The wait itself has no number |
+| Art loads aborted | `art_abort`, from labels before a started load ran to its end (S28). Only where there were any |
 | Full detection | `groups_complete` |
 | Anchor shift | How far the top row moved after the positioned paint, in rows and in px at the same row |
 | Unaccounted | First paint, minus the main thread's measured spans before it, nesting counted once. Holds the host, other panels and queue hops. Measured from `load_view_b` when cold. It ends at the first paint, so a host's switch after that isn't in it, and with no paint before the switch there is no number |
@@ -589,10 +589,10 @@ with table tests) is when no key in view is waiting for art and the panel has st
 with the same 60 s timeout. It stays out of the timing tables, as it isn't one of their columns. The
 report's `## Flick` table has, per target, how long the scrolling took, the time from the last step to
 the first full draw with no placeholders, the longest draw, and how many loads started in view and for
-overscan and how many were aborted.
+overscan. Aborted is 0 since a started load runs to its end (S28), and has a number only on older labels.
 
-A load that has reached the kernel doesn't come back on an abort, and it holds one of the four slots
-until it does. That cost shows up here as a longer wait after the last step. Scrolling through
+A load that has started holds one of the four slots until it's back. That cost shows up here as a longer
+wait after the last step, for covers the store hasn't got. Scrolling through
 `-probeScrollBy:` isn't the same as a trackpad: no momentum, and it doesn't hold the run loop in
 event tracking mode. Art landing while the knob is held needs a hand check.
 
@@ -790,7 +790,7 @@ goes next to it. Trials run in order on the main queue, after `on_init`, and `th
 process cleanly with `[NSApp terminate:nil]` after the last one.
 
 If that last one is `cold`, `switch`, `flick` or `shots`, the plan first waits for every art load out
-to come back, overscan's and aborted ones too (`planEndWaitsForLoads`, with a table test), as settled
+to come back, overscan's too, and not rechecks (`planEndWaitsForLoads`, with a table test), as settled
 only waits for keys in view. `# loads_wait` says how long, and after 60 s it quits anyway and the
 report flags it. A worker in the host at `exit()` is the crash at quit (D49), and only `smoke-check`
 reads crash reports, so a label or shot launch that crashed there would go unreported. The other kinds

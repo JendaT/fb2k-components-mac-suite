@@ -316,6 +316,10 @@ void testSweepOrder() {
         CHECK(box.store->write(keys[i], imageEntry(payloadOf(64 * 1024))), "written");
         setAge(box.store->pathForTesting(keys[i]), 100 - i);  // keys[0] is the oldest
     }
+    // Older than all of them, and not a thing the store made.
+    const std::string foreign = box.directory + "/notes.txt";
+    writeBytes(foreign, std::vector<uint8_t>(64 * 1024, 1));
+    setAge(foreign, 1000);
     // The oldest but one is used, so it's the newest now, and the oldest goes in its place.
     CHECK(box.store->read(keys[1]).has_value(), "reads");
     const uint64_t before = box.store->bytesOnDisk();
@@ -329,6 +333,7 @@ void testSweepOrder() {
     CHECK(exists(box.store->pathForTesting(keys[1])), "the one that was used stayed");
     CHECK(!exists(box.store->pathForTesting(keys[2])), "the next oldest went");
     CHECK(exists(box.store->pathForTesting(keys[19])), "the newest stayed");
+    CHECK(exists(foreign), "and what isn't an entry is left alone, however old");
 
     box.store->sweep();
     CHECK_EQ(box.store->bytesOnDisk(), after, "under the cap a sweep takes nothing");
