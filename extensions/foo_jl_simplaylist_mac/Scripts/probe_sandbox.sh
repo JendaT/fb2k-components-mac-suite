@@ -531,6 +531,8 @@ import glob, plistlib, subprocess, sys
 
 out, domain, restore, allow_tabs = sys.argv[1], sys.argv[2], sys.argv[3] == "1", sys.argv[4] == "1"
 WINDOW, SPLIT, TABS = "NSWindow Frame ", "NSSplitView Subview Frames ", "foo_ui_std-tabs-"
+# Keys of components the sandbox doesn't load, so a change is the daily instance's own.
+DAILY_ONLY = ("com.foobar2000.tidal.",)
 
 def load(name):
     with open(name, "rb") as f:
@@ -579,7 +581,9 @@ changed = sorted(k for k in before if k in after and before[k] != after[k])
 report, to_restore, stops, frames = [], [], [], 0
 for how, keys in (("added", added), ("changed", changed), ("removed", removed)):
     for key in keys:
-        if key.startswith((WINDOW, SPLIT)):
+        if key.startswith(DAILY_ONLY):
+            report.append("DAILY %s, a component the sandbox doesn't load: %s" % (how, key))
+        elif key.startswith((WINDOW, SPLIT)):
             frames += 1
             if how != "removed" and sandbox_produced(key, after[key]):
                 report.append("FRAME %s, the sandbox's value: %s" % (how, key))
