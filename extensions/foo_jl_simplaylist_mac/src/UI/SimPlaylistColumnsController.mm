@@ -9,6 +9,7 @@
 #import "SimPlaylistView.h"
 #import "../Core/ColumnDefinition.h"
 #import "../Core/ColumnDefinitionStore.h"
+#import "../Core/ColumnMigration.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "../Core/TitleFormatHelper.h"
@@ -31,7 +32,14 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     std::vector<titleformat_object::ptr> _compiledColumnScripts;
     // The clip view width the last fit used.
     CGFloat _fittedClipWidth;
+    // What the last load said: a failed read mustn't let the fallback overwrite the real
+    // layout. The next load that reads it says otherwise.
+    BOOL _layoutPersistable;
 }
+// The stored layout, with any hidden columns in their places. It and columns share their
+// objects, so a width set through one is in the other.
+@property (nonatomic, strong) NSArray<ColumnDefinition *> *layout;
+// What the panel shows, which is what the header's and the view's indices mean.
 @property (nonatomic, strong) NSArray<ColumnDefinition *> *columns;
 @property (nonatomic, strong) NSArray<ColumnDefinition *> *availableColumnTemplates;  // Combined hardcoded + SDK columns
 @property (nonatomic, strong) NSDictionary<NSNumber *, NSNumber *> *queuePositionMap;  // item_index → 1-based queue position
@@ -76,27 +84,14 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
-// The custom-column catalogue changed: a column was added, removed or renamed
-// in the Custom Columns preferences page.
+// The custom-column catalogue changed, in the Custom Columns preferences page, or another
+// panel edited the layout or the group column width. The poster already holds what it just
+// saved. Stored widths were fitted to the panel that saved them, and
+// -applyColumns:reason:persist: fits them to this one.
 //
-// Re-reading the visible layout from config is what makes the change take
-// effect, and it must happen before anything else writes kColumns back. The
-// editor's rename path rewrites kColumns via syncCustomColumnRenameFrom:to:,
-// but live panels went on holding the pre-rename ColumnDefinition objects; the
-// next column resize then persisted that stale array straight over the rename,
-// and on the following launch orphan cleanup found a visible column matching no
-// definition and silently deleted it. Refreshing here breaks that chain at the
-// first link.
-//
-// -reloadColumnsFromConfig is the same path init takes: it reads kColumns,
-// drops columns whose custom definition no longer exists, and applies the
-// Playing migration — so a deleted custom column also disappears from the
-// header here rather than at the next restart.
-//
-// Another panel's column edit arrives here too, so this panel's next write can't
-// put back a layout it never saw, and so does its group column width. The poster
-// already holds what it just saved. Stored widths were fitted to the panel that saved
-// them, and -applyColumns:reason:persist: fits them to this one.
+// Re-reading the layout makes an edit or a deletion take effect at once, and it means this
+// panel's next write can't put back a layout it never saw. Columns link to the catalogue by
+// id, so nothing else has to follow an edit.
 - (void)handleColumnsChanged:(NSNotification *)notification {
     simplaylist::runGuarded("Column change", ^{
         if (notification.object == self) return;
@@ -131,12 +126,9 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
 // The one path for a change to the column set or order, from a user's edit, another
 // panel, the editor or a repair. Widths alone change through -headerBar:didResizeColumn:
 // instead, which runs per mouse move and needs none of this.
-//
-// Every write of the visible column layout goes through the store's single entry
-// point, which refuses to persist a failed serialisation: storing the empty string
-// would delete the layout rather than save it (ConfigHelper.h).
-- (void)applyColumns:(NSArray<ColumnDefinition *> *)columns reason:(const char *)reason persist:(BOOL)persist {
-    _columns = columns;
+- (void)applyColumns:(NSArray<ColumnDefinition *> *)layout reason:(const char *)reason persist:(BOOL)persist {
+    _layout = layout;
+    _columns = [ColumnDefinition shownColumns:layout];
     [self recompileColumnScripts];
 
     _headerBar.columns = _columns;
@@ -149,8 +141,19 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     [_host columnsControllerDidChangeColumns:self];
 
     if (persist) {
-        [ColumnDefinition persistVisibleColumns:_columns reason:reason];
+        [self persistLayoutWithReason:reason];
     }
+}
+
+// Every write of the visible column layout goes through here, then the store's single
+// entry point.
+- (void)persistLayoutWithReason:(const char *)reason {
+    if (!_layoutPersistable) {
+        FB2K_console_formatter() << "[SimPlaylist] Column layout not saved (" << reason
+                                 << "): the stored one couldn't be read or kept, and this is a fallback";
+        return;
+    }
+    [ColumnDefinition persistVisibleColumns:_layout reason:reason];
 }
 
 // After a user's edit, so other panels pick the change up. Repair writes don't post:
@@ -313,21 +316,21 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     [_playlistView reloadData];
 }
 
-// Read the visible layout from config into _columns, applying whatever repairs
-// the store reports and writing them back exactly once.
+// Read the layout from config, applying whatever repairs the store reports and writing
+// them back exactly once.
 //
 // The store used to persist those repairs itself, from inside a getter, which
 // left kColumns with four writers and no owner. The controller holds the live
 // layout, so the decision to save belongs here.
 - (void)reloadColumnsFromConfig {
-    BOOL needsPersist = NO;
-    NSArray<ColumnDefinition *> *columns = [ColumnDefinition loadVisibleColumnsNeedingPersist:&needsPersist];
-    [self applyColumns:columns reason:"column layout repair" persist:needsPersist];
+    ColumnLayoutLoad *load = [ColumnDefinition loadVisibleColumns];
+    _layoutPersistable = load.persistable;
+    [self applyColumns:load.columns reason:"column layout repair" persist:load.needsPersist];
 }
 
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didFinishResizingColumn:(NSInteger)columnIndex {
     // Persist column widths
-    [ColumnDefinition persistVisibleColumns:_columns reason:"panel column layout"];
+    [self persistLayoutWithReason:"panel column layout"];
     [self notifyPanels];
 }
 
@@ -335,20 +338,12 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     if (fromIndex < 0 || fromIndex >= (NSInteger)_columns.count) return;
     if (toIndex < 0 || toIndex > (NSInteger)_columns.count) return;
 
-    // Reorder columns array
-    NSMutableArray *mutableColumns = [_columns mutableCopy];
-    ColumnDefinition *movedCol = mutableColumns[fromIndex];
-    [mutableColumns removeObjectAtIndex:fromIndex];
-
-    NSInteger insertIndex = toIndex;
-    if (toIndex > fromIndex) {
-        insertIndex--;
-    }
-    insertIndex = MAX(0, MIN((NSInteger)mutableColumns.count, insertIndex));
-
-    [mutableColumns insertObject:movedCol atIndex:insertIndex];
-
-    [self applyColumns:[mutableColumns copy] reason:"panel column layout" persist:YES];
+    // The header's indices are into what it shows: the layout may hold hidden columns too.
+    ColumnDefinition *moved = _columns[fromIndex];
+    ColumnDefinition *before = toIndex < (NSInteger)_columns.count ? _columns[toIndex] : nil;
+    [self applyColumns:[ColumnDefinition columns:_layout movingColumn:moved before:before]
+                reason:"panel column layout"
+               persist:YES];
     [self notifyPanels];
 }
 
@@ -376,12 +371,6 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     // Get user-defined custom columns
     NSArray<ColumnDefinition *> *customColumns = [ColumnDefinition customColumns];
 
-    // Build set of currently visible column names
-    NSMutableSet<NSString *> *visibleColumnNames = [NSMutableSet set];
-    for (ColumnDefinition *col in _columns) {
-        [visibleColumnNames addObject:col.name];
-    }
-
     // Combine all columns for lookup by index (templates + sdk + custom)
     NSMutableArray<ColumnDefinition *> *allColumns = [NSMutableArray arrayWithArray:templates];
     [allColumns addObjectsFromArray:sdkColumns];
@@ -403,7 +392,8 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
                                                keyEquivalent:@""];
         item.target = self;
         item.tag = tag;
-        item.state = [visibleColumnNames containsObject:col.name] ? NSControlStateValueOn : NSControlStateValueOff;
+        const NSUInteger shownIndex = [ColumnDefinition indexOfColumnForChooserItem:col inColumns:self->_columns allItems:allColumns];
+        item.state = shownIndex != NSNotFound ? NSControlStateValueOn : NSControlStateValueOff;
         [menu addItem:item];
     };
 
@@ -453,26 +443,18 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
 
     ColumnDefinition *colTemplate = templates[templateIndex];
 
-    // Check if column is currently visible
-    NSInteger existingIndex = -1;
-    for (NSInteger i = 0; i < (NSInteger)_columns.count; i++) {
-        if ([_columns[i].name isEqualToString:colTemplate.name]) {
-            existingIndex = i;
-            break;
-        }
-    }
-
-    NSMutableArray<ColumnDefinition *> *newColumns = [_columns mutableCopy];
-
-    if (existingIndex >= 0) {
-        // Remove the column
-        [newColumns removeObjectAtIndex:existingIndex];
+    const NSUInteger shownIndex = [ColumnDefinition indexOfColumnForChooserItem:colTemplate
+                                                                      inColumns:_columns
+                                                                       allItems:templates];
+    NSMutableArray<ColumnDefinition *> *newLayout = [_layout mutableCopy];
+    if (shownIndex != NSNotFound) {
+        [newLayout removeObjectIdenticalTo:_columns[shownIndex]];
     } else {
         // Add the column (at end)
-        [newColumns addObject:[colTemplate copy]];
+        [newLayout addObject:[colTemplate copy]];
     }
 
-    [self applyColumns:newColumns reason:"panel column layout" persist:YES];
+    [self applyColumns:newLayout reason:"panel column layout" persist:YES];
     [self notifyPanels];
 }
 

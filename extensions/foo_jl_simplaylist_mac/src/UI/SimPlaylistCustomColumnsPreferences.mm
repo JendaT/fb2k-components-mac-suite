@@ -108,9 +108,8 @@
 
 - (void)viewWillAppear {
     [super viewWillAppear];
-    // kCustomColumns can change while this page exists (rename sync, another
-    // panel). Without a reload the next edit writes the stale array back over
-    // the newer state.
+    // kCustomColumns can change while this page exists. Without a reload the next
+    // edit writes the stale array back over the newer state.
     [self loadColumns];
 }
 
@@ -149,6 +148,7 @@
                                                         pattern:@"%field%"
                                                           width:100
                                                       alignment:ColumnAlignmentLeft];
+    newCol.identifier = [ColumnIdPrefixCustom stringByAppendingString:[NSUUID UUID].UUIDString];
     [_columns addObject:newCol];
     [_tableView reloadData];
 
@@ -278,11 +278,8 @@
     NSTableColumn *tableColumn = _tableView.tableColumns[column];
 
     if ([tableColumn.identifier isEqualToString:@"name"]) {
-        NSString *oldName = _columns[row].name;
-        NSString *newName = sender.stringValue;
-        _columns[row].name = newName;
-        // Sync rename to visible columns so they stay linked
-        [ColumnDefinition syncCustomColumnRenameFrom:oldName to:newName];
+        // The layout links to this entry by id, so a rename needs nothing else.
+        _columns[row].name = sender.stringValue;
     } else if ([tableColumn.identifier isEqualToString:@"pattern"]) {
         _columns[row].pattern = sender.stringValue;
     }

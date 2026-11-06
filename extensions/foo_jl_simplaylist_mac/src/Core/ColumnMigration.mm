@@ -23,6 +23,13 @@ using simplaylist_config::ConfigRead;
 }
 @end
 
+@interface ColumnLayoutLoad ()
+- (instancetype)initWithColumns:(NSArray<ColumnDefinition *> *)columns
+                   needsPersist:(BOOL)needsPersist
+                   visibleState:(ColumnDocumentState)visibleState
+                 catalogueState:(ColumnDocumentState)catalogueState;
+@end
+
 namespace {
 
 bool isCustomId(NSString *identifier) {
@@ -298,24 +305,106 @@ NSArray<ColumnDefinition *> *_Nullable catalogueWithIds(NSArray<ColumnDefinition
     return result;
 }
 
-bool confirmedWrite(const ColumnMigrationIO &io, ColumnMigrationSlot slot, NSString *_Nullable json) {
+// The value as it is, which for a malformed document may not even be UTF-8.
+bool confirmedWrite(const ColumnMigrationIO &io, ColumnMigrationSlot slot, const std::string &value) {
     // An empty value is the config store's delete idiom.
-    if (json.length == 0) return false;
-    const std::string value = json.UTF8String;
+    if (value.empty()) return false;
     if (!io.write(slot, value)) return false;
     std::string back;
     return io.read(slot, back) == ConfigRead::Value && back == value;
 }
 
-// nil when rewriting it would lose something: corrupt, or with an entry the parser skipped.
-NSArray<ColumnDefinition *> *_Nullable parseWhole(const std::string &json) {
-    NSUInteger skipped = 0;
-    NSString *string = [NSString stringWithUTF8String:json.c_str()];
-    NSArray<ColumnDefinition *> *parsed = [ColumnDefinition parseColumnsJSON:string skippedEntries:&skipped];
-    return skipped == 0 ? parsed : nil;
+bool confirmedWrite(const ColumnMigrationIO &io, ColumnMigrationSlot slot, NSString *_Nullable json) {
+    return json.length > 0 && confirmedWrite(io, slot, std::string(json.UTF8String));
+}
+
+// A stored document and what can be made of it. Reading one writes nothing.
+struct StoredDocument {
+    ConfigRead read = ConfigRead::Missing;
+    std::string json;
+    // What can be used of it. Nil if there's nothing stored or nothing usable.
+    NSArray<ColumnDefinition *> *_Nullable parsed = nil;
+    // Rewriting it from parsed would lose nothing.
+    bool whole = false;
+};
+
+StoredDocument readDocument(const ColumnMigrationIO &io, ColumnMigrationSlot slot) {
+    StoredDocument document;
+    document.read = io.read(slot, document.json);
+    if (document.read == ConfigRead::Value) {
+        NSUInteger skipped = 0;
+        NSString *string = [NSString stringWithUTF8String:document.json.c_str()];
+        document.parsed = [ColumnDefinition parseColumnsJSON:string skippedEntries:&skipped];
+        document.whole = (document.parsed != nil && skipped == 0);
+    }
+    return document;
+}
+
+// What a document is, once a malformed one is safe in its .corrupt slot. The only write here.
+ColumnDocumentState settleDocument(const ColumnMigrationIO &io, const StoredDocument &document, ColumnMigrationSlot aside) {
+    switch (document.read) {
+        case ConfigRead::Missing: return ColumnDocumentMissing;
+        case ConfigRead::Unreadable: return ColumnDocumentUnreadable;
+        case ConfigRead::Value: break;
+    }
+    if (document.whole) return ColumnDocumentWhole;
+
+    // Every panel and launch comes through here until something replaces it. A newer
+    // malformed document takes the slot: there's been a save since the older one, or nothing
+    // of ours wrote either.
+    std::string held;
+    if (io.read(aside, held) == ConfigRead::Value && held == document.json) return ColumnDocumentCopiedAside;
+    return confirmedWrite(io, aside, document.json) ? ColumnDocumentCopiedAside : ColumnDocumentCopyFailed;
+}
+
+bool mayReplace(ColumnDocumentState state) {
+    return state != ColumnDocumentUnreadable && state != ColumnDocumentCopyFailed;
+}
+
+bool holdsCustomIds(NSArray<ColumnDefinition *> *_Nullable columns) {
+    for (ColumnDefinition *column in columns) {
+        if (isCustomId(column.identifier)) return true;
+    }
+    return false;
+}
+
+bool holdsEntryWithNoId(NSArray<ColumnDefinition *> *columns) {
+    for (ColumnDefinition *column in columns) {
+        if (column.identifier.length == 0) return true;
+    }
+    return false;
+}
+
+// The catalogue to resolve a layout against, nil if "not in it" wouldn't mean anything. An
+// emptied catalogue is stored as an empty list, and ids only come from a stored catalogue. So
+// custom ids with the key gone aren't the user deleting anything.
+NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDocument &catalogue,
+                                                                 NSArray<ColumnDefinition *> *visible) {
+    switch (catalogue.read) {
+        case ConfigRead::Unreadable: return nil;
+        case ConfigRead::Value: return catalogue.whole ? catalogue.parsed : nil;
+        case ConfigRead::Missing: return holdsCustomIds(visible) ? nil : @[];
+    }
 }
 
 }  // namespace
+
+@implementation ColumnLayoutLoad
+- (instancetype)initWithColumns:(NSArray<ColumnDefinition *> *)columns
+                   needsPersist:(BOOL)needsPersist
+                   visibleState:(ColumnDocumentState)visibleState
+                 catalogueState:(ColumnDocumentState)catalogueState {
+    self = [super init];
+    if (self) {
+        _columns = columns;
+        _needsPersist = needsPersist;
+        _persistable = mayReplace(visibleState);
+        _visibleState = visibleState;
+        _catalogueState = catalogueState;
+    }
+    return self;
+}
+@end
 
 @implementation ColumnMigration
 
@@ -351,25 +440,21 @@ NSArray<ColumnDefinition *> *_Nullable parseWhole(const std::string &json) {
     if (!sdk) return ColumnMigrationStoppedSDKIncomplete;
 
     // Every read first: a write only ever follows a full and good picture.
-    std::string catalogueJSON, visibleJSON, backupJSON;
-    const ConfigRead catalogueRead = io.read(ColumnMigrationSlotCatalogue, catalogueJSON);
-    const ConfigRead visibleRead = io.read(ColumnMigrationSlotVisible, visibleJSON);
+    const StoredDocument catalogueDocument = readDocument(io, ColumnMigrationSlotCatalogue);
+    const StoredDocument visibleDocument = readDocument(io, ColumnMigrationSlotVisible);
+    std::string backupJSON;
     const ConfigRead backupRead = io.read(ColumnMigrationSlotBackup, backupJSON);
-    if (catalogueRead == ConfigRead::Unreadable || visibleRead == ConfigRead::Unreadable ||
+    if (catalogueDocument.read == ConfigRead::Unreadable || visibleDocument.read == ConfigRead::Unreadable ||
         backupRead == ConfigRead::Unreadable) {
         return ColumnMigrationStoppedUnreadable;
     }
+    if ((catalogueDocument.read == ConfigRead::Value && !catalogueDocument.whole) ||
+        (visibleDocument.read == ConfigRead::Value && !visibleDocument.whole)) {
+        return ColumnMigrationStoppedMalformed;
+    }
 
-    NSArray<ColumnDefinition *> *catalogue = @[];
-    if (catalogueRead == ConfigRead::Value) {
-        catalogue = parseWhole(catalogueJSON);
-        if (!catalogue) return ColumnMigrationStoppedMalformed;
-    }
-    NSArray<ColumnDefinition *> *visible = nil;
-    if (visibleRead == ConfigRead::Value) {
-        visible = parseWhole(visibleJSON);
-        if (!visible) return ColumnMigrationStoppedMalformed;
-    }
+    NSArray<ColumnDefinition *> *catalogue = catalogueDocument.parsed ?: @[];
+    NSArray<ColumnDefinition *> *visible = visibleDocument.parsed;
 
     BOOL wrote = NO;
     NSArray<ColumnDefinition *> *withIds = catalogueWithIds(catalogue, visible, io.newUUID);
@@ -385,19 +470,11 @@ NSArray<ColumnDefinition *> *_Nullable parseWhole(const std::string &json) {
         return wrote ? ColumnMigrationMigrated : ColumnMigrationNothingToDo;
     }
 
-    // An emptied catalogue is stored as an empty list, and ids only come from a stored
-    // catalogue. So custom ids with the key gone aren't the user deleting anything.
-    BOOL customIdsWithNoCatalogue = NO;
-    if (catalogueRead == ConfigRead::Missing) {
-        for (ColumnDefinition *column in visible) {
-            if (isCustomId(column.identifier)) customIdsWithNoCatalogue = YES;
-        }
-    }
-
+    const bool catalogueKnown = catalogueToResolveAgainst(catalogueDocument, visible) != nil;
     ColumnResolution *resolution = [self resolveStored:visible
                                               builtins:builtins
                                                    sdk:sdk
-                                                custom:customIdsWithNoCatalogue ? nil : catalogue];
+                                                custom:catalogueKnown ? catalogue : nil];
     if (!resolution.needsPersist) {
         return wrote ? ColumnMigrationMigrated : ColumnMigrationNothingToDo;
     }
@@ -406,11 +483,8 @@ NSArray<ColumnDefinition *> *_Nullable parseWhole(const std::string &json) {
     NSString *resolvedJSON = [ColumnDefinition columnsToJSON:resolution.columns];
     if (!resolvedJSON) return ColumnMigrationStoppedVisibleWrite;
 
-    if (backupRead == ConfigRead::Missing) {
-        NSString *old = [NSString stringWithUTF8String:visibleJSON.c_str()];
-        if (!confirmedWrite(io, ColumnMigrationSlotBackup, old)) {
-            return ColumnMigrationStoppedBackupWrite;
-        }
+    if (backupRead == ConfigRead::Missing && !confirmedWrite(io, ColumnMigrationSlotBackup, visibleDocument.json)) {
+        return ColumnMigrationStoppedBackupWrite;
     }
     if (!confirmedWrite(io, ColumnMigrationSlotVisible, resolvedJSON)) {
         return ColumnMigrationStoppedVisibleWrite;
@@ -418,10 +492,100 @@ NSArray<ColumnDefinition *> *_Nullable parseWhole(const std::string &json) {
     return ColumnMigrationMigrated;
 }
 
++ (ColumnLayoutLoad *)loadLayoutWithIO:(const ColumnMigrationIO &)io
+                              builtins:(NSArray<ColumnDefinition *> *)builtins
+                                   sdk:(nullable NSArray<ColumnDefinition *> *)sdk
+                              defaults:(NSArray<ColumnDefinition *> *)defaults {
+    const StoredDocument catalogue = readDocument(io, ColumnMigrationSlotCatalogue);
+    const ColumnDocumentState catalogueState = settleDocument(io, catalogue, ColumnMigrationSlotCatalogueCorrupt);
+    const StoredDocument visible = readDocument(io, ColumnMigrationSlotVisible);
+    const ColumnDocumentState visibleState = settleDocument(io, visible, ColumnMigrationSlotVisibleCorrupt);
+
+    ColumnResolution *resolution = nil;
+    if (visible.parsed.count > 0) {
+        resolution = [self resolveStored:visible.parsed
+                                builtins:builtins
+                                     sdk:sdk
+                                  custom:catalogueToResolveAgainst(catalogue, visible.parsed)];
+    }
+    if (resolution.columns.count == 0) {
+        return [[ColumnLayoutLoad alloc] initWithColumns:defaults
+                                            needsPersist:NO
+                                            visibleState:visibleState
+                                          catalogueState:catalogueState];
+    }
+    return [[ColumnLayoutLoad alloc] initWithColumns:resolution.columns
+                                        needsPersist:(resolution.needsPersist && visibleState == ColumnDocumentWhole)
+                                        visibleState:visibleState
+                                      catalogueState:catalogueState];
+}
+
++ (ColumnMigrationOutcome)saveLayout:(NSArray<ColumnDefinition *> *)columns
+                              withIO:(const ColumnMigrationIO &)io {
+    NSString *json = [ColumnDefinition columnsToJSON:columns];
+    // The store takes an empty value as a delete, and a failed serialisation isn't one.
+    if (json.length == 0) return ColumnMigrationStoppedVisibleWrite;
+
+    std::string backup;
+    const ConfigRead backupRead = io.read(ColumnMigrationSlotBackup, backup);
+    if (backupRead == ConfigRead::Unreadable) return ColumnMigrationStoppedUnreadable;
+
+    const StoredDocument stored = readDocument(io, ColumnMigrationSlotVisible);
+    if (stored.read == ConfigRead::Unreadable) return ColumnMigrationStoppedUnreadable;
+
+    // Only a document that parses is what the backup is for. A malformed one has its own slot,
+    // and the loader's "persistable" says it's in there.
+    if (backupRead == ConfigRead::Missing && stored.whole && holdsEntryWithNoId(stored.parsed) &&
+        !confirmedWrite(io, ColumnMigrationSlotBackup, stored.json)) {
+        return ColumnMigrationStoppedBackupWrite;
+    }
+    return confirmedWrite(io, ColumnMigrationSlotVisible, json) ? ColumnMigrationSaved : ColumnMigrationStoppedVisibleWrite;
+}
+
++ (NSArray<ColumnDefinition *> *)catalogueForEditingWithIO:(const ColumnMigrationIO &)io {
+    const StoredDocument stored = readDocument(io, ColumnMigrationSlotCatalogue);
+    if (stored.whole) return stored.parsed;
+
+    NSMutableArray<ColumnDefinition *> *result = [(stored.parsed ?: @[]) mutableCopy];
+    for (ColumnDefinition *column in readDocument(io, ColumnMigrationSlotVisible).parsed) {
+        if (!isCustomId(column.identifier)) continue;
+
+        bool listed = false;
+        for (ColumnDefinition *entry in result) {
+            // An entry with no id takes the layout's when it's saved: see catalogueWithIds.
+            if ([entry.identifier isEqualToString:column.identifier] ||
+                (!isCustomId(entry.identifier) && [entry.name isEqualToString:column.name])) {
+                listed = true;
+                break;
+            }
+        }
+        if (!listed) [result addObject:[column copy]];
+    }
+    return result;
+}
+
++ (ColumnMigrationOutcome)saveCatalogue:(NSArray<ColumnDefinition *> *)columns
+                                 withIO:(const ColumnMigrationIO &)io
+                             priorState:(nullable ColumnDocumentState *)outPrior {
+    const StoredDocument stored = readDocument(io, ColumnMigrationSlotCatalogue);
+    const ColumnDocumentState state = settleDocument(io, stored, ColumnMigrationSlotCatalogueCorrupt);
+    if (outPrior) *outPrior = state;
+    if (!mayReplace(state)) {
+        return state == ColumnDocumentUnreadable ? ColumnMigrationStoppedUnreadable : ColumnMigrationStoppedCopyAside;
+    }
+
+    NSArray<ColumnDefinition *> *visible = readDocument(io, ColumnMigrationSlotVisible).parsed;
+    NSArray<ColumnDefinition *> *withIds = catalogueWithIds(columns, visible, io.newUUID) ?: columns;
+    return confirmedWrite(io, ColumnMigrationSlotCatalogue, [ColumnDefinition columnsToJSON:withIds])
+        ? ColumnMigrationSaved
+        : ColumnMigrationStoppedCatalogueWrite;
+}
+
 + (const char *)describeOutcome:(ColumnMigrationOutcome)outcome {
     switch (outcome) {
         case ColumnMigrationNothingToDo: return "nothing to do";
         case ColumnMigrationMigrated: return "migrated";
+        case ColumnMigrationSaved: return "saved";
         case ColumnMigrationStoppedUnreadable: return "stopped: a stored document can't be read";
         case ColumnMigrationStoppedMalformed: return "stopped: a stored document is malformed";
         case ColumnMigrationStoppedSDKIncomplete: return "stopped: column provider enumeration was incomplete";
@@ -429,6 +593,7 @@ NSArray<ColumnDefinition *> *_Nullable parseWhole(const std::string &json) {
         case ColumnMigrationStoppedBackupWrite: return "stopped: the layout backup wasn't saved";
         case ColumnMigrationStoppedVisibleWrite: return "stopped: the layout wasn't saved";
         case ColumnMigrationStoppedWouldEmpty: return "stopped: the layout would be empty";
+        case ColumnMigrationStoppedCopyAside: return "stopped: a malformed document couldn't be copied aside";
     }
     return "unknown";
 }

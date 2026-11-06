@@ -55,6 +55,20 @@ static NSArray<NSString *> *namesOf(NSArray<ColumnDefinition *> *columns) {
     return names;
 }
 
+static ColumnDefinition *withId(NSString *identifier, ColumnDefinition *column) {
+    column.identifier = identifier;
+    return column;
+}
+
+static NSArray<ColumnDefinition *> *move(NSArray<ColumnDefinition *> *layout, ColumnDefinition *moved,
+                                         ColumnDefinition *_Nullable before) {
+    return [ColumnDefinition columns:layout movingColumn:moved before:before];
+}
+
+static NSUInteger chooser(ColumnDefinition *item, NSArray<ColumnDefinition *> *columns, NSArray<ColumnDefinition *> *items) {
+    return [ColumnDefinition indexOfColumnForChooserItem:item inColumns:columns allItems:items];
+}
+
 // Round-trip a column array through the codec and hand back what comes out.
 static NSArray<ColumnDefinition *> *roundTrip(NSArray<ColumnDefinition *> *columns) {
     NSString *json = [ColumnDefinition columnsToJSON:columns];
@@ -264,9 +278,8 @@ int main(void) {
     {
         g_context = "fromJSON-keeps-track-no";
         // The decoder also reads the custom-column catalogue, so a user's column
-        // named "Track no" has to survive it. The legacy built-in of that name
-        // (replaced by "#" in v1.1.7) goes through orphan removal instead: no
-        // template carries the name, so only a catalogue entry can keep it.
+        // named "Track no" has to survive it. What happens to the legacy built-in
+        // of that name is ColumnMigrationTests' "track-no".
         NSString *json = @"{\"columns\":["
                           "{\"name\":\"Track no\",\"pattern\":\"%tracknumber%\"},"
                           "{\"name\":\"#\",\"pattern\":\"%tracknumber%\"},"
@@ -275,17 +288,8 @@ int main(void) {
         NSArray<ColumnDefinition *> *decoded = [ColumnDefinition columnsFromJSON:json];
         checkArray(namesOf(decoded), (@[@"Track no", @"#", @"Title"]),
                    "decoder keeps Track no");
-
-        NSArray<NSString *> *templateNames = namesOf([ColumnDefinition availableColumnTemplates]);
-        CHECK(![templateNames containsObject:@"Track no"], "no template named Track no");
-
-        NSMutableSet<NSString *> *known = [NSMutableSet setWithArray:templateNames];
-        checkArray(namesOf([ColumnDefinition columns:decoded filteredToKnownNames:known]),
-                   (@[@"#", @"Title"]), "legacy visible entry dropped by the orphan filter");
-
-        [known addObject:@"Track no"];
-        checkArray(namesOf([ColumnDefinition columns:decoded filteredToKnownNames:known]),
-                   (@[@"Track no", @"#", @"Title"]), "kept when the catalogue defines it");
+        CHECK(![namesOf([ColumnDefinition availableColumnTemplates]) containsObject:@"Track no"],
+              "no template named Track no");
     }
 
     // ----------------------------------------------------------- JSON: write
@@ -373,174 +377,114 @@ int main(void) {
         CHECK([out[0].pattern isEqualToString:@""], "nil pattern becomes empty");
     }
 
-    // ------------------------------------------------------ orphan filtering
+    // ------------------------------------------------------- hidden columns
     {
-        g_context = "filter-known-names";
-        NSArray<ColumnDefinition *> *layout = @[
-            col(@"Title", @"%title%", 250),
-            col(@"MyCustom", @"%custom%", 100),
-            col(@"Deleted", @"%gone%", 100),
-            col(@"Duration", @"%length%", 50),
-        ];
-        NSSet<NSString *> *known = [NSSet setWithArray:@[@"Title", @"Duration", @"MyCustom"]];
-
-        NSArray<ColumnDefinition *> *kept = [ColumnDefinition columns:layout
-                                                filteredToKnownNames:known];
-        checkArray(namesOf(kept), (@[@"Title", @"MyCustom", @"Duration"]),
-                   "unknown name dropped, order preserved");
-        CHECK_EQ(layout.count, 4, "input array not mutated");
-
-        // Identity, not equality: the survivors are the same objects, so a
-        // caller holding one still sees its live width.
-        CHECK(kept[0] == layout[0], "survivors are the same objects");
+        g_context = "shown-columns";
+        ColumnDefinition *a = col(@"A", @"%a%", 10);
+        ColumnDefinition *gone = col(@"Gone", @"%gone%", 20);
+        gone.hidden = YES;
+        ColumnDefinition *b = col(@"B", @"%b%", 30);
+        NSArray<ColumnDefinition *> *shown = [ColumnDefinition shownColumns:@[a, gone, b]];
+        checkArray(namesOf(shown), (@[@"A", @"B"]), "hidden left out, order kept");
+        // A width set through the shown list has to reach what gets saved.
+        CHECK(shown[0] == a && shown[1] == b, "the same objects");
+        checkArray(namesOf([ColumnDefinition shownColumns:@[]]), @[], "empty stays empty");
     }
 
     {
-        g_context = "filter-edges";
-        NSArray<ColumnDefinition *> *layout = @[col(@"A", @"", 10), col(@"B", @"", 10)];
-        checkArray(namesOf([ColumnDefinition columns:layout filteredToKnownNames:[NSSet set]]),
-                   @[], "empty known set drops everything");
-        checkArray(namesOf([ColumnDefinition columns:@[] filteredToKnownNames:[NSSet setWithObject:@"A"]]),
-                   @[], "empty layout stays empty");
+        g_context = "move-without-hidden-is-the-old-reorder";
+        // Every from and to the header can send, against the array arithmetic this replaces.
+        NSArray<ColumnDefinition *> *layout = @[col(@"A", @"", 1), col(@"B", @"", 1), col(@"C", @"", 1), col(@"D", @"", 1)];
+        for (NSInteger from = 0; from < 4; from++) {
+            for (NSInteger to = 0; to <= 4; to++) {
+                NSMutableArray<ColumnDefinition *> *old = [layout mutableCopy];
+                ColumnDefinition *moved = old[from];
+                [old removeObjectAtIndex:from];
+                NSInteger insert = to > from ? to - 1 : to;
+                [old insertObject:moved atIndex:MAX(0, MIN((NSInteger)old.count, insert))];
 
-        // A nil name cannot match anything and must not crash the set lookup.
-        ColumnDefinition *nameless = [[ColumnDefinition alloc] init];
-        nameless.name = nilString();
-        checkArray(namesOf([ColumnDefinition columns:@[nameless]
-                               filteredToKnownNames:[NSSet setWithObject:@"A"]]),
-                   @[], "nil name is never known");
-    }
-
-    // ------------------------------------------- resolving against catalogue
-    {
-        g_context = "resolve-takes-pattern-and-alignment";
-        ColumnDefinition *visible = col(@"MyCustom", @"%old%", 180);
-        visible.autoResize = YES;
-        visible.alignment = ColumnAlignmentLeft;
-        NSArray<ColumnDefinition *> *layout = @[col(@"Title", @"%title%", 250), visible];
-
-        ColumnDefinition *entry = col(@"MyCustom", @"%new%", 100);
-        entry.alignment = ColumnAlignmentRight;
-
-        NSArray<ColumnDefinition *> *resolved = [ColumnDefinition columns:layout
-                                                 resolvedAgainstCatalogue:@[entry]];
-        CHECK(resolved != nil, "changed column returns a result");
-        checkArray(namesOf(resolved), (@[@"Title", @"MyCustom"]), "order preserved");
-        CHECK([resolved[1].pattern isEqualToString:@"%new%"], "pattern taken from the entry");
-        CHECK_EQ(resolved[1].alignment, ColumnAlignmentRight, "alignment taken from the entry");
-        CHECK_FLOAT_EQ(resolved[1].width, 180, "width stays with the layout");
-        CHECK(resolved[1].autoResize, "autoResize stays with the layout");
-
-        // The original may still be the layout a live panel is drawing from.
-        CHECK(resolved[1] != visible, "resolved entry is a copy");
-        CHECK(resolved[0] == layout[0], "untouched entries are shared, not copied");
-        CHECK([visible.pattern isEqualToString:@"%old%"], "input pattern unchanged");
-        CHECK_EQ(visible.alignment, ColumnAlignmentLeft, "input alignment unchanged");
+                ColumnDefinition *before = to < 4 ? layout[to] : nil;
+                checkArray(namesOf(move(layout, layout[from], before)), namesOf(old), "same order");
+            }
+        }
     }
 
     {
-        g_context = "resolve-alignment-only";
-        ColumnDefinition *entry = col(@"MyCustom", @"%same%", 100);
-        entry.alignment = ColumnAlignmentCenter;
-        NSArray<ColumnDefinition *> *resolved =
-            [ColumnDefinition columns:@[col(@"MyCustom", @"%same%", 100)]
-             resolvedAgainstCatalogue:@[entry]];
-        CHECK(resolved != nil, "an alignment difference alone counts as a change");
-        CHECK_EQ(resolved[0].alignment, ColumnAlignmentCenter, "alignment taken");
+        g_context = "move-with-hidden";
+        ColumnDefinition *a = col(@"A", @"", 1);
+        ColumnDefinition *gone = col(@"Gone", @"", 1);
+        gone.hidden = YES;
+        ColumnDefinition *b = col(@"B", @"", 1);
+        ColumnDefinition *c = col(@"C", @"", 1);
+        NSArray<ColumnDefinition *> *layout = @[a, gone, b, c];
+        checkArray(namesOf(move(layout, c, b)), (@[@"A", @"Gone", @"C", @"B"]), "hidden keeps its place");
+        checkArray(namesOf(move(layout, b, a)), (@[@"B", @"A", @"Gone", @"C"]), "the others keep their order");
+        checkArray(namesOf(move(layout, a, nil)), (@[@"Gone", @"B", @"C", @"A"]), "nil is the end");
+        checkArray(namesOf(move(layout, a, a)), (@[@"A", @"Gone", @"B", @"C"]), "before itself changes nothing");
+        checkArray(namesOf(move(layout, col(@"Other", @"", 1), a)), (@[@"A", @"Gone", @"B", @"C"]), "not in the layout: unchanged");
+        checkArray(namesOf(layout), (@[@"A", @"Gone", @"B", @"C"]), "input unchanged");
+        CHECK(move(layout, c, b)[3] == b, "the same objects");
+    }
+
+    // ---------------------------------------------------------- column chooser
+    {
+        g_context = "chooser-two-same-named";
+        // The profile with a custom Date beside the built-in Date. Each has its own item.
+        ColumnDefinition *builtinDate = withId(@"builtin.date", col(@"Date", @"%date%", 60));
+        ColumnDefinition *customDate = withId(@"custom.d", col(@"Date", @"[%date%]", 60));
+        NSArray<ColumnDefinition *> *items = @[builtinDate, customDate];
+
+        NSArray<ColumnDefinition *> *builtinShown = @[withId(@"builtin.title", col(@"Title", @"", 1)), withId(@"builtin.date", col(@"Date", @"%date%", 80))];
+        CHECK_EQ(chooser(builtinDate, builtinShown, items), 1, "the built-in item finds its column");
+        CHECK_EQ(chooser(customDate, builtinShown, items), NSNotFound, "and the custom one doesn't");
+
+        NSArray<ColumnDefinition *> *customShown = @[withId(@"custom.d", col(@"Date", @"[%date%]", 80))];
+        CHECK_EQ(chooser(builtinDate, customShown, items), NSNotFound, "the other way round");
+        CHECK_EQ(chooser(customDate, customShown, items), 0, "the other way round");
+
+        NSArray<ColumnDefinition *> *bothShown = @[withId(@"custom.d", col(@"Date", @"[%date%]", 80)), withId(@"builtin.date", col(@"Date", @"%date%", 80))];
+        CHECK_EQ(chooser(builtinDate, bothShown, items), 1, "both shown: its own");
+        CHECK_EQ(chooser(customDate, bothShown, items), 0, "both shown: its own");
     }
 
     {
-        g_context = "resolve-no-op";
-        NSArray<ColumnDefinition *> *layout = @[col(@"MyCustom", @"%same%", 180)];
-        // nil means "nothing changed", so the caller doesn't rewrite the layout.
-        CHECK([ColumnDefinition columns:layout
-               resolvedAgainstCatalogue:@[col(@"Other", @"%other%", 100)]] == nil,
-              "no name match -> nil");
-        CHECK([ColumnDefinition columns:layout
-               resolvedAgainstCatalogue:@[col(@"MyCustom", @"%same%", 100)]] == nil,
-              "same pattern and alignment -> nil, whatever the entry's width");
-        CHECK([ColumnDefinition columns:layout resolvedAgainstCatalogue:@[]] == nil,
-              "empty catalogue -> nil");
-        CHECK([ColumnDefinition columns:@[] resolvedAgainstCatalogue:@[col(@"A", @"%a%", 1)]] == nil,
-              "empty layout -> nil");
+        g_context = "chooser-no-id-to-go-by";
+        // A legacy column, or one with no id at all, belongs to the first item of its name,
+        // so it can still be taken off from the menu.
+        ColumnDefinition *builtinDate = withId(@"builtin.date", col(@"Date", @"%date%", 60));
+        ColumnDefinition *customDate = withId(@"custom.d", col(@"Date", @"[%date%]", 60));
+        NSArray<ColumnDefinition *> *items = @[builtinDate, customDate];
+        NSArray<ColumnDefinition *> *edited = @[withId(@"legacy.Date", col(@"Date", @"%date% edited", 80))];
+        CHECK_EQ(chooser(builtinDate, edited, items), 0, "the first of the name");
+        CHECK_EQ(chooser(customDate, edited, items), NSNotFound, "not the second");
+
+        // A provider's column with a null GUID has no id either.
+        ColumnDefinition *noGuid = col(@"Rating", @"%rating%", 60);
+        CHECK_EQ(chooser(noGuid, @[withId(@"legacy.Rating", col(@"Rating", @"%rating%", 60))], @[noGuid]), 0, "legacy id");
+        CHECK_EQ(chooser(noGuid, @[col(@"Rating", @"%rating%", 60)], @[noGuid]), 0, "no id");
+        CHECK_EQ(chooser(noGuid, @[withId(@"custom.r", col(@"Rating", @"%rating%", 60))], @[noGuid]), 0, "an item with no id goes by name");
+
+        // Its own column comes first, then the one it can only claim by name.
+        ColumnDefinition *mine = withId(@"custom.a", col(@"Mine", @"%mine%", 60));
+        NSArray<ColumnDefinition *> *both = @[withId(@"legacy.Mine", col(@"Mine", @"%old%", 60)), withId(@"custom.a", col(@"Mine", @"%mine%", 60))];
+        CHECK_EQ(chooser(mine, both, @[mine]), 1, "its own first");
+        CHECK_EQ(chooser(mine, @[both[0]], @[mine]), 0, "then by name");
+
+        CHECK_EQ(chooser(builtinDate, @[withId(@"custom.d", col(@"Date", @"[%date%]", 80))], @[builtinDate]), NSNotFound,
+                 "a column with an id of its own is never claimed by name");
+        CHECK_EQ(chooser(builtinDate, @[], items), NSNotFound, "nothing shown");
     }
 
     {
-        g_context = "resolve-first-match-wins";
-        NSArray<ColumnDefinition *> *resolved =
-            [ColumnDefinition columns:@[col(@"Dup", @"%old%", 100), col(@"Dup", @"%second%", 120)]
-             resolvedAgainstCatalogue:@[col(@"Dup", @"%first%", 100), col(@"Dup", @"%second%", 100)]];
-        CHECK([resolved[0].pattern isEqualToString:@"%first%"], "first catalogue entry wins");
-        CHECK([resolved[1].pattern isEqualToString:@"%first%"], "for every column of that name");
-    }
-
-    {
-        g_context = "resolve-nil-names";
-        // Same hostile input as the filter: no crash, and nil never matches.
-        ColumnDefinition *nameless = [[ColumnDefinition alloc] init];
-        nameless.name = nilString();
-        NSArray<ColumnDefinition *> *catalogue = @[nameless, col(@"A", @"%a%", 1)];
-        CHECK([ColumnDefinition columns:@[nameless] resolvedAgainstCatalogue:catalogue] == nil,
-              "nil names are skipped on both sides");
-    }
-
-    // -------------------------------------------------------------- renaming
-    {
-        g_context = "rename";
-        NSArray<ColumnDefinition *> *layout = @[
-            col(@"Title", @"%title%", 250),
-            col(@"OldName", @"%custom%", 100),
-            col(@"Duration", @"%length%", 50),
-        ];
-
-        NSArray<ColumnDefinition *> *renamed = [ColumnDefinition columns:layout
-                                                            renamedFrom:@"OldName"
-                                                                     to:@"NewName"];
-        CHECK(renamed != nil, "matching rename returns a result");
-        checkArray(namesOf(renamed), (@[@"Title", @"NewName", @"Duration"]),
-                   "renamed in place, order preserved");
-
-        // The original must be untouched: it may still be the layout a live
-        // panel is drawing from.
-        checkArray(namesOf(layout), (@[@"Title", @"OldName", @"Duration"]),
-                   "source array unchanged");
-        CHECK(renamed[1] != layout[1], "renamed entry is a copy");
-        CHECK(renamed[0] == layout[0], "untouched entries are shared, not copied");
-        CHECK_FLOAT_EQ(renamed[1].width, 100, "rename preserves width");
-        CHECK([renamed[1].pattern isEqualToString:@"%custom%"], "rename preserves pattern");
-    }
-
-    {
-        g_context = "rename-no-op";
-        NSArray<ColumnDefinition *> *layout = @[col(@"Title", @"%title%", 250)];
-        // nil means "nothing changed", which is what lets the caller skip the
-        // persist entirely rather than rewriting an identical layout.
-        CHECK([ColumnDefinition columns:layout renamedFrom:@"Absent" to:@"X"] == nil,
-              "no match -> nil");
-        CHECK([ColumnDefinition columns:layout renamedFrom:@"Title" to:@"Title"] == nil,
-              "same name -> nil");
-        CHECK([ColumnDefinition columns:layout renamedFrom:nilString() to:@"X"] == nil,
-              "nil old name -> nil");
-        CHECK([ColumnDefinition columns:layout renamedFrom:@"Title" to:nilString()] == nil,
-              "nil new name -> nil");
-        CHECK([ColumnDefinition columns:@[] renamedFrom:@"A" to:@"B"] == nil,
-              "empty layout -> nil");
-    }
-
-    {
-        g_context = "rename-duplicates";
-        // Two visible columns can carry the same custom name; both must move.
-        NSArray<ColumnDefinition *> *layout = @[
-            col(@"Dup", @"%a%", 10),
-            col(@"Other", @"%b%", 20),
-            col(@"Dup", @"%c%", 30),
-        ];
-        NSArray<ColumnDefinition *> *renamed = [ColumnDefinition columns:layout
-                                                            renamedFrom:@"Dup"
-                                                                     to:@"Fresh"];
-        checkArray(namesOf(renamed), (@[@"Fresh", @"Other", @"Fresh"]), "every match renamed");
-        CHECK_FLOAT_EQ(renamed[0].width, 10, "first keeps its own width");
-        CHECK_FLOAT_EQ(renamed[2].width, 30, "second keeps its own width");
+        g_context = "chooser-hidden";
+        ColumnDefinition *gone = withId(@"sdk.AAAA", col(@"Rating", @"%rating%", 60));
+        gone.hidden = YES;
+        ColumnDefinition *item = withId(@"sdk.AAAA", col(@"Rating", @"%rating%", 100));
+        CHECK_EQ(chooser(item, @[gone], @[item]), NSNotFound, "by id: a hidden column isn't a shown one");
+        ColumnDefinition *ghost = withId(@"legacy.Ghost", col(@"Ghost", @"%ghost%", 60));
+        ghost.hidden = YES;
+        ColumnDefinition *named = col(@"Ghost", @"%ghost%", 100);
+        CHECK_EQ(chooser(named, @[ghost], @[named]), NSNotFound, "by name too");
     }
 
     // --------------------------------------------- Playing-column migration
@@ -591,9 +535,9 @@ int main(void) {
 
     {
         g_context = "migration-is-idempotent";
-        // +defaultColumns runs orphan cleanup and this migration on every
-        // launch, so a second pass over already-repaired output must report
-        // nothing to do — otherwise every launch rewrites the config.
+        // The loader runs this migration on every load, so a second pass over
+        // already-repaired output must report nothing to do. Otherwise every
+        // launch rewrites the config.
         NSArray<ColumnDefinition *> *layout = @[col(@"Playing", @"$if(%isplaying%,>,)", 24)];
         NSArray<ColumnDefinition *> *once =
             [ColumnDefinition columnsByMigratingLegacyPlayingPattern:layout];
@@ -604,22 +548,15 @@ int main(void) {
 
     {
         g_context = "repair-survives-round-trip";
-        // The full +defaultColumns shape: read, filter, migrate, write back,
-        // read again. What comes out must equal what went in after repair.
+        // Migrate, write back, read again. What comes out must equal what went in
+        // after repair.
         NSArray<ColumnDefinition *> *stored = @[
             col(@"Playing", @"$if(%isplaying%,>,)", 24),
             col(@"Title", @"%title%", 250),
-            col(@"Ghost", @"%gone%", 100),
         ];
-        NSSet<NSString *> *known = [NSSet setWithArray:@[@"Playing", @"Title"]];
-
         NSArray<ColumnDefinition *> *repaired =
-            [ColumnDefinition columns:stored filteredToKnownNames:known];
-        NSArray<ColumnDefinition *> *migrated =
-            [ColumnDefinition columnsByMigratingLegacyPlayingPattern:repaired];
-        if (migrated) repaired = migrated;
+            [ColumnDefinition columnsByMigratingLegacyPlayingPattern:stored];
 
-        checkArray(namesOf(repaired), (@[@"Playing", @"Title"]), "orphan gone");
         CHECK([repaired[0].pattern isEqualToString:@""], "migration applied");
 
         NSArray<ColumnDefinition *> *reread = roundTrip(repaired);

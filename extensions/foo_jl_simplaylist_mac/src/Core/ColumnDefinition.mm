@@ -135,65 +135,51 @@ static ColumnDefinition *builtInColumn(NSString *key, NSString *name, NSString *
 
 #pragma mark - Pure transforms
 
-+ (NSArray<ColumnDefinition *> *)columns:(NSArray<ColumnDefinition *> *)columns
-                    filteredToKnownNames:(NSSet<NSString *> *)knownNames {
-    NSMutableArray<ColumnDefinition *> *result = [NSMutableArray arrayWithCapacity:columns.count];
-    for (ColumnDefinition *col in columns) {
-        if (col.name && [knownNames containsObject:col.name]) {
-            [result addObject:col];
-        }
++ (NSArray<ColumnDefinition *> *)shownColumns:(NSArray<ColumnDefinition *> *)layout {
+    NSMutableArray<ColumnDefinition *> *shown = [NSMutableArray arrayWithCapacity:layout.count];
+    for (ColumnDefinition *col in layout) {
+        if (!col.hidden) [shown addObject:col];
     }
+    return shown;
+}
+
++ (NSArray<ColumnDefinition *> *)columns:(NSArray<ColumnDefinition *> *)layout
+                            movingColumn:(ColumnDefinition *)moved
+                                  before:(nullable ColumnDefinition *)before {
+    if (before == moved || [layout indexOfObjectIdenticalTo:moved] == NSNotFound) return layout;
+
+    NSMutableArray<ColumnDefinition *> *result = [layout mutableCopy];
+    [result removeObjectIdenticalTo:moved];
+    const NSUInteger at = before ? [result indexOfObjectIdenticalTo:before] : NSNotFound;
+    [result insertObject:moved atIndex:(at == NSNotFound ? result.count : at)];
     return result;
 }
 
-+ (nullable NSArray<ColumnDefinition *> *)columns:(NSArray<ColumnDefinition *> *)columns
-                                      renamedFrom:(NSString *)oldName
-                                               to:(NSString *)newName {
-    if (!oldName || !newName || [oldName isEqualToString:newName]) return nil;
-
-    BOOL changed = NO;
-    NSMutableArray<ColumnDefinition *> *updated = [NSMutableArray arrayWithCapacity:columns.count];
-    for (ColumnDefinition *col in columns) {
-        if ([col.name isEqualToString:oldName]) {
-            // Copy rather than mutate: the caller's array may be a live layout
-            // still held by a panel, and renaming in place would change what it
-            // is showing without it knowing.
-            ColumnDefinition *renamed = [col copy];
-            renamed.name = newName;
-            [updated addObject:renamed];
-            changed = YES;
-        } else {
-            [updated addObject:col];
-        }
-    }
-    return changed ? updated : nil;
+// An id that says which column this is. legacy.<name> only repeats the name.
+static BOOL hasOwnId(ColumnDefinition *col) {
+    return col.identifier.length > 0 && ![col.identifier hasPrefix:ColumnIdPrefixLegacy];
 }
 
-+ (nullable NSArray<ColumnDefinition *> *)columns:(NSArray<ColumnDefinition *> *)columns
-                         resolvedAgainstCatalogue:(NSArray<ColumnDefinition *> *)catalogue {
-    NSMutableDictionary<NSString *, ColumnDefinition *> *entriesByName =
-        [NSMutableDictionary dictionaryWithCapacity:catalogue.count];
-    for (ColumnDefinition *entry in catalogue) {
-        if (entry.name && !entriesByName[entry.name]) {
-            entriesByName[entry.name] = entry;
++ (NSUInteger)indexOfColumnForChooserItem:(ColumnDefinition *)item
+                                inColumns:(NSArray<ColumnDefinition *> *)columns
+                                 allItems:(NSArray<ColumnDefinition *> *)items {
+    if (hasOwnId(item)) {
+        for (NSUInteger i = 0; i < columns.count; i++) {
+            if (!columns[i].hidden && [columns[i].identifier isEqualToString:item.identifier]) return i;
         }
     }
 
-    BOOL changed = NO;
-    NSMutableArray<ColumnDefinition *> *updated = [NSMutableArray arrayWithCapacity:columns.count];
-    for (ColumnDefinition *col in columns) {
-        ColumnDefinition *entry = col.name ? entriesByName[col.name] : nil;
-        if (entry && (![col.pattern isEqualToString:entry.pattern] || col.alignment != entry.alignment)) {
-            ColumnDefinition *resolved = [col copy];
-            resolved.pattern = entry.pattern;
-            resolved.alignment = entry.alignment;
-            [updated addObject:resolved];
-            changed = YES;
-        } else {
-            [updated addObject:col];
+    for (ColumnDefinition *other in items) {
+        if ([other.name isEqualToString:item.name]) {
+            if (other != item) return NSNotFound;
+            break;
         }
     }
-    return changed ? updated : nil;
+    for (NSUInteger i = 0; i < columns.count; i++) {
+        ColumnDefinition *col = columns[i];
+        if (!col.hidden && (!hasOwnId(col) || !hasOwnId(item)) && [col.name isEqualToString:item.name]) return i;
+    }
+    return NSNotFound;
 }
 
 + (nullable NSArray<ColumnDefinition *> *)columnsByMigratingLegacyPlayingPattern:

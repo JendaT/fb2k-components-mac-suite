@@ -473,3 +473,46 @@ A 1.6.x save drops the ids from what it writes. The next launch here gives them 
 same ones for built-ins, and for custom columns if either document still holds them. When
 1.6.x has rewritten both, a custom column gets a new id, and nothing else stored refers to
 the old one.
+
+## 2026-11-06: Columns resolve by id, and what's done with a bad document
+
+The loader goes through `+resolveStored:` by id, so a column is linked to its catalogue entry
+or provider rather than matched by name. A rename, a pattern edit and an alignment edit are
+catalogue writes and nothing else, and they reach panels on `ColumnsChanged`. Name-based orphan
+removal, the catalogue resolve from phase 0 and the rename sync are gone. So is the rewrite each
+way per launch when two catalogue entries share a name and the second is visible.
+
+A hidden column stays in the stored layout, in its place and at its width. The controller holds
+that layout, and gives the header and the view the shown list, which shares its objects. So
+what they do to a width is what gets saved, and their indices never see a hidden column.
+
+**Load policy** (`+loadLayoutWithIO:`):
+
+| Stored layout | Shown | May be saved over |
+|---|---|---|
+| Nothing, or an empty list | defaults | yes |
+| Whole | resolved | yes |
+| Part malformed | what's left | if `columns.corrupt` is confirmed |
+| All malformed | defaults | if `columns.corrupt` is confirmed |
+| Unreadable | defaults | no, until a later load reads it |
+
+The loader's only writes are the `.corrupt` copies, and only the first time for a given blob.
+Anything else is a save the user caused, or a repair of a whole document. A copy is compared
+as bytes: a malformed document may not be UTF-8.
+
+**A malformed catalogue** used to block both the migration and the editor, a dead end for that
+user. It's now copied to `custom_columns.corrupt` and the editor may save. The migration still
+stops on it until something has. The trap is that first save: it makes the catalogue readable
+again, and a custom id it lacks then reads as a column the user deleted. So the editor and the
+menu list what can be read plus any custom column the layout holds that isn't among it, and those
+stay. The same goes for a catalogue key that's gone while the layout holds custom ids. A
+never-migrated layout has no custom ids to go by: its columns of unknown name go hidden with
+their width and position, and return if an entry of that name is added.
+
+**Layout writes keep the migration's order.** If the migration stopped, the loader's repair or a
+user's drag would be the first write of ids into an old document, with no backup. `+saveLayout:`
+does the backup first in that case, and stops if it can't. So a failed backup write can't be got
+round by the next load.
+
+The rollback check by launching 1.6.2 on a migrated run copy is the orchestrator's, in the
+sandbox. Nothing here has been run in the host yet: the tables are in `Tests/ColumnMigrationTests.mm`.

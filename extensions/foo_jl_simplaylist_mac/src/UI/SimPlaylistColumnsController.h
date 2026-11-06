@@ -36,6 +36,7 @@ NS_ASSUME_NONNULL_BEGIN
 // and starts listening for changes from other panels and the custom-column editor.
 - (void)attachHeaderBar:(SimPlaylistHeaderBar *)bar view:(SimPlaylistView *)view scrollView:(NSScrollView *)scrollView;
 
+// What the panel shows. The stored layout may also hold hidden columns.
 @property (nonatomic, readonly) NSArray<ColumnDefinition *> *columns;
 
 // Fit stretch columns to the panel. Call when the scroll view's frame changes.

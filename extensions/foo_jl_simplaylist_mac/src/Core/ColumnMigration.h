@@ -2,7 +2,8 @@
 //  ColumnMigration.h
 //  foo_simplaylist_mac
 //
-//  Stable ids for columns, and getting them into a stored layout without losing it.
+//  Stable ids for columns, getting them into a stored layout without losing it, and what
+//  may be read and written of stored columns from then on.
 //
 //  This is permanent user data. Two rules run through all of it. An answer that can't be
 //  relied on, such as a failed read, is never taken for an empty one. And nothing is
@@ -28,16 +29,36 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) BOOL needsPersist;
 @end
 
-// The three documents a migration touches. The Store maps them to config keys.
+// The documents all this touches. The Store maps them to config keys.
 typedef NS_ENUM(NSInteger, ColumnMigrationSlot) {
     ColumnMigrationSlotCatalogue,
     ColumnMigrationSlotBackup,
-    ColumnMigrationSlotVisible
+    ColumnMigrationSlotVisible,
+    // Where a malformed document goes before anything may replace it.
+    ColumnMigrationSlotCatalogueCorrupt,
+    ColumnMigrationSlotVisibleCorrupt
+};
+
+// What a stored catalogue or layout turned out to be.
+typedef NS_ENUM(NSInteger, ColumnDocumentState) {
+    ColumnDocumentMissing,
+    ColumnDocumentWhole,
+    // Malformed, or with an entry the parser had to skip, and copied to its .corrupt slot
+    // with the copy confirmed. What can be used is, and the next save may replace it. That
+    // copy is all that's written, and it's only written once.
+    ColumnDocumentCopiedAside,
+    // The same with the copy not confirmed: it's the only one there is, so nothing may
+    // replace it.
+    ColumnDocumentCopyFailed,
+    // The store didn't answer. That says nothing about what's stored, so nothing may replace it.
+    ColumnDocumentUnreadable
 };
 
 typedef NS_ENUM(NSInteger, ColumnMigrationOutcome) {
     ColumnMigrationNothingToDo,
     ColumnMigrationMigrated,
+    // +saveLayout: and +saveCatalogue: only.
+    ColumnMigrationSaved,
     // Stopped before any write.
     ColumnMigrationStoppedUnreadable,
     ColumnMigrationStoppedMalformed,
@@ -48,7 +69,9 @@ typedef NS_ENUM(NSInteger, ColumnMigrationOutcome) {
     ColumnMigrationStoppedVisibleWrite,
     // Every stored column has gone, and an empty layout isn't written: 1.6.x and the
     // loader both take one for nothing stored, and use the defaults.
-    ColumnMigrationStoppedWouldEmpty
+    ColumnMigrationStoppedWouldEmpty,
+    // A malformed document stays where it is until it's safely elsewhere.
+    ColumnMigrationStoppedCopyAside
 };
 
 struct ColumnMigrationIO {
@@ -59,6 +82,20 @@ struct ColumnMigrationIO {
     // A new unique string for a catalogue id.
     std::function<NSString *()> newUUID;
 };
+
+// What a panel gets from the stored layout.
+@interface ColumnLayoutLoad : NSObject
+// The whole layout, hidden columns included. +[ColumnDefinition shownColumns:] for a panel.
+@property (nonatomic, readonly) NSArray<ColumnDefinition *> *columns;
+// A repair worth saving. The owner of the live layout does that. Never set on a document
+// that isn't whole.
+@property (nonatomic, readonly) BOOL needsPersist;
+// Whether anything may be saved over what's stored. A later load can change the answer.
+@property (nonatomic, readonly) BOOL persistable;
+// For the console.
+@property (nonatomic, readonly) ColumnDocumentState visibleState;
+@property (nonatomic, readonly) ColumnDocumentState catalogueState;
+@end
 
 @interface ColumnMigration : NSObject
 
@@ -119,6 +156,43 @@ struct ColumnMigrationIO {
 + (ColumnMigrationOutcome)runWithIO:(const ColumnMigrationIO &)io
                            builtins:(NSArray<ColumnDefinition *> *)builtins
                                 sdk:(nullable NSArray<ColumnDefinition *> *)sdk;
+
+// The stored layout, by id, for a panel. What it finds decides the rest:
+//
+//   Nothing stored, or an empty list   defaults     persistable
+//   Whole                              resolved     persistable
+//   Part of it malformed               what's left  persistable if the copy is confirmed
+//   All of it malformed                defaults     persistable if the copy is confirmed
+//   Unreadable                         defaults     not persistable
+//
+// "Defaults" also covers a layout whose every column has gone. Only the .corrupt copies are
+// written here, of the layout and of the catalogue. A repair is the caller's to save.
++ (ColumnLayoutLoad *)loadLayoutWithIO:(const ColumnMigrationIO &)io
+                              builtins:(NSArray<ColumnDefinition *> *)builtins
+                                   sdk:(nullable NSArray<ColumnDefinition *> *)sdk
+                              defaults:(NSArray<ColumnDefinition *> *)defaults;
+
+// The stored layout's one writer, for repairs and a user's edits alike. Whoever holds a load
+// that says not persistable doesn't call this.
+//
+// The migration's order holds here too. If it stopped, this is the first write of ids into an
+// old document, so that document goes to the backup first, and the write stops if it can't.
++ (ColumnMigrationOutcome)saveLayout:(NSArray<ColumnDefinition *> *)columns
+                              withIO:(const ColumnMigrationIO &)io;
+
+// The catalogue, to show and edit. Writes nothing.
+//
+// Whole, it's as stored. Otherwise it's what can be read of it, plus any custom column the
+// layout holds that isn't among that. The first save makes the catalogue whole again, and a
+// custom id it lacks then reads as a deleted column, so what's on screen goes in with it.
++ (NSArray<ColumnDefinition *> *)catalogueForEditingWithIO:(const ColumnMigrationIO &)io;
+
+// The catalogue's one writer, given the whole list. Refuses if it can't be read. A malformed
+// one is copied aside first, and refused if that fails. An entry with no id gets one, from
+// the layout if it holds one for that name. *outPrior says what was replaced, or wasn't.
++ (ColumnMigrationOutcome)saveCatalogue:(NSArray<ColumnDefinition *> *)columns
+                                 withIO:(const ColumnMigrationIO &)io
+                             priorState:(nullable ColumnDocumentState *)outPrior;
 
 + (const char *)describeOutcome:(ColumnMigrationOutcome)outcome;
 

@@ -83,32 +83,28 @@ extern NSString *const ColumnIdPrefixLegacy;
 + (NSArray<ColumnDefinition *> *)availableColumnTemplates;
 
 // Config-backed and SDK-backed accessors (the layout loader, +customColumns,
-// +columnsFromSDKProviders, +removeOrphanedColumns:, the rename sync and the
-// custom-column mutators) live in ColumnDefinitionStore.h, so this file stays
-// free of the foobar2000 SDK and can be unit-tested standalone.
+// +columnsFromSDKProviders and the catalogue's save) live in ColumnDefinitionStore.h,
+// so this file stays free of the foobar2000 SDK and can be unit-tested standalone.
 
 #pragma mark - Pure transforms
 
-// Keep only the columns whose name appears in knownNames. The Store category
-// assembles that set from the built-in templates, the SDK providers and the
-// user's custom-column catalogue; the filtering itself is here so it can be
-// tested without any of them.
-+ (NSArray<ColumnDefinition *> *)columns:(NSArray<ColumnDefinition *> *)columns
-                    filteredToKnownNames:(NSSet<NSString *> *)knownNames;
+// The columns a panel draws: a stored layout less its hidden ones. The same objects, so
+// a width set through this list is the one that gets saved.
++ (NSArray<ColumnDefinition *> *)shownColumns:(NSArray<ColumnDefinition *> *)layout;
 
-// Rename every column called oldName. Returns nil when nothing matched, so the
-// caller can skip persisting entirely rather than rewriting an identical layout.
-+ (nullable NSArray<ColumnDefinition *> *)columns:(NSArray<ColumnDefinition *> *)columns
-                                      renamedFrom:(NSString *)oldName
-                                               to:(NSString *)newName;
+// Move a column to just before another, nil for the end. Everything else, hidden columns
+// among it, keeps its place. Unchanged if moved isn't in the layout, or before is moved.
++ (NSArray<ColumnDefinition *> *)columns:(NSArray<ColumnDefinition *> *)layout
+                            movingColumn:(ColumnDefinition *)moved
+                                  before:(nullable ColumnDefinition *)before;
 
-// Give every column whose name is in the catalogue that entry's pattern and
-// alignment; width and autoResize stay with the column, since they belong to
-// the layout. The first catalogue entry of a name wins. Changed columns are
-// copies, so the input is not mutated. Returns nil when nothing changed, so the
-// caller can skip persisting.
-+ (nullable NSArray<ColumnDefinition *> *)columns:(NSArray<ColumnDefinition *> *)columns
-                         resolvedAgainstCatalogue:(NSArray<ColumnDefinition *> *)catalogue;
+// Which of the shown columns a column chooser item stands for, NSNotFound if none: one with
+// its id, so two columns of one name are separate. Failing that, a column with no id to go
+// by (legacy.*, or none at all) belongs to the first item of its name, so it can still be
+// taken off from the menu. Hidden columns aren't anything's.
++ (NSUInteger)indexOfColumnForChooserItem:(ColumnDefinition *)item
+                                inColumns:(NSArray<ColumnDefinition *> *)columns
+                                 allItems:(NSArray<ColumnDefinition *> *)items;
 
 // Strip the legacy "$if(%isplaying%,>,)" pattern from Playing columns, now that
 // SimPlaylistView draws the indicator natively. Returns nil when no column
