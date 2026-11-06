@@ -28,6 +28,7 @@
 #include "../Core/ShutdownGate.h"
 #import "../Integration/DecorationCoordinator.h"
 #import "../Integration/PlaylistCallbacks.h"
+#include "../Integration/SDKGuard.h"
 #import "../../../../shared/UIStyles.h"
 
 #include <SDK/menu_helpers.h>
@@ -75,57 +76,59 @@ public:
         : m_playlistIndex(playlistIndex), m_insertAt(insertAt), m_keepOrder(keepOrder) {}
 
     void on_completion(metadb_handle_list_cref items) override {
-        if (items.get_count() > 0) {
-            auto pm = playlist_manager::get();
-            if (m_playlistIndex < pm->get_playlist_count()) {
-                metadb_handle_list itemsCopy(items);
-                t_size count = itemsCopy.get_count();
-                metadb_handle_list sortedItems;
-                if (m_keepOrder) {
-                    sortedItems = itemsCopy;
-                } else {
-                    // Ordering lives in the pure simplaylist::planImportOrder so the
-                    // compilation rule (see ImportSorter.h) is unit-tested; here we
-                    // only format the titleformat fields it needs.
-                    auto albumArtistScript = simplaylist::TitleFormatHelper::compileWithCache("%album artist%");
-                    auto albumScript       = simplaylist::TitleFormatHelper::compileWithCache("%album%");
-                    auto discNumScript     = simplaylist::TitleFormatHelper::compileWithCache("%discnumber%");
-                    auto trackNumScript    = simplaylist::TitleFormatHelper::compileWithCache("%tracknumber%");
-                    auto pathScript        = simplaylist::TitleFormatHelper::compileWithCache("%path_sort%");
+        simplaylist::runGuarded("Import completion", ^{
+            if (items.get_count() > 0) {
+                auto pm = playlist_manager::get();
+                if (m_playlistIndex < pm->get_playlist_count()) {
+                    metadb_handle_list itemsCopy(items);
+                    t_size count = itemsCopy.get_count();
+                    metadb_handle_list sortedItems;
+                    if (m_keepOrder) {
+                        sortedItems = itemsCopy;
+                    } else {
+                        // Ordering lives in the pure simplaylist::planImportOrder so the
+                        // compilation rule (see ImportSorter.h) is unit-tested; here we
+                        // only format the titleformat fields it needs.
+                        auto albumArtistScript = simplaylist::TitleFormatHelper::compileWithCache("%album artist%");
+                        auto albumScript       = simplaylist::TitleFormatHelper::compileWithCache("%album%");
+                        auto discNumScript     = simplaylist::TitleFormatHelper::compileWithCache("%discnumber%");
+                        auto trackNumScript    = simplaylist::TitleFormatHelper::compileWithCache("%tracknumber%");
+                        auto pathScript        = simplaylist::TitleFormatHelper::compileWithCache("%path_sort%");
 
-                    std::vector<simplaylist::ImportSortKey> keys;
-                    keys.reserve(count);
-                    for (t_size i = 0; i < count; i++) {
-                        auto h = itemsCopy.get_item(i);
-                        simplaylist::ImportSortKey k;
-                        k.albumArtist = simplaylist::TitleFormatHelper::format(h, albumArtistScript);
-                        k.album       = simplaylist::TitleFormatHelper::format(h, albumScript);
-                        k.path        = simplaylist::TitleFormatHelper::format(h, pathScript);
-                        std::string discStr  = simplaylist::TitleFormatHelper::format(h, discNumScript);
-                        std::string trackStr = simplaylist::TitleFormatHelper::format(h, trackNumScript);
-                        // atoi yields 0 for the "?" titleformat emits when a field is absent
-                        k.disc  = discStr.empty()  ? 0 : std::atoi(discStr.c_str());
-                        k.track = trackStr.empty() ? 0 : std::atoi(trackStr.c_str());
-                        keys.push_back(std::move(k));
+                        std::vector<simplaylist::ImportSortKey> keys;
+                        keys.reserve(count);
+                        for (t_size i = 0; i < count; i++) {
+                            auto h = itemsCopy.get_item(i);
+                            simplaylist::ImportSortKey k;
+                            k.albumArtist = simplaylist::TitleFormatHelper::format(h, albumArtistScript);
+                            k.album       = simplaylist::TitleFormatHelper::format(h, albumScript);
+                            k.path        = simplaylist::TitleFormatHelper::format(h, pathScript);
+                            std::string discStr  = simplaylist::TitleFormatHelper::format(h, discNumScript);
+                            std::string trackStr = simplaylist::TitleFormatHelper::format(h, trackNumScript);
+                            // atoi yields 0 for the "?" titleformat emits when a field is absent
+                            k.disc  = discStr.empty()  ? 0 : std::atoi(discStr.c_str());
+                            k.track = trackStr.empty() ? 0 : std::atoi(trackStr.c_str());
+                            keys.push_back(std::move(k));
+                        }
+
+                        std::vector<size_t> order = simplaylist::planImportOrder(keys);
+
+                        sortedItems.prealloc(count);
+                        for (t_size i : order) {
+                            sortedItems.add_item(itemsCopy.get_item(i));
+                        }
                     }
 
-                    std::vector<size_t> order = simplaylist::planImportOrder(keys);
-
-                    sortedItems.prealloc(count);
-                    for (t_size i : order) {
-                        sortedItems.add_item(itemsCopy.get_item(i));
-                    }
+                    pm->playlist_undo_backup(m_playlistIndex);
+                    // Clear existing selection before inserting new items
+                    pm->playlist_set_selection(m_playlistIndex, pfc::bit_array_true(), pfc::bit_array_false());
+                    // Insert and select only the new items
+                    pm->playlist_insert_items(m_playlistIndex, m_insertAt, sortedItems, pfc::bit_array_val(true));
+                    // Set focus to first inserted item
+                    pm->playlist_set_focus_item(m_playlistIndex, m_insertAt);
                 }
-
-                pm->playlist_undo_backup(m_playlistIndex);
-                // Clear existing selection before inserting new items
-                pm->playlist_set_selection(m_playlistIndex, pfc::bit_array_true(), pfc::bit_array_false());
-                // Insert and select only the new items
-                pm->playlist_insert_items(m_playlistIndex, m_insertAt, sortedItems, pfc::bit_array_val(true));
-                // Set focus to first inserted item
-                pm->playlist_set_focus_item(m_playlistIndex, m_insertAt);
             }
-        }
+        });
     }
 
     void on_aborted() override {}
@@ -525,68 +528,70 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 }
 
 - (void)handleSettingsChanged:(NSNotification *)notification {
-    // First, so the rest of this method sees current geometry. rowHeight and
-    // headerDisplayStyle live on the view and feed the group padding computed
-    // below; reading them before the view has re-read config yields padding for
-    // the OLD Display Size / Header Style, which is what made those two
-    // preferences depend on notification delivery order.
-    [_playlistView reloadSettings];
+    simplaylist::runGuarded("Settings change", ^{
+        // First, so the rest of this method sees current geometry. rowHeight and
+        // headerDisplayStyle live on the view and feed the group padding computed
+        // below; reading them before the view has re-read config yields padding for
+        // the OLD Display Size / Header Style, which is what made those two
+        // preferences depend on notification delivery order.
+        [_playlistView reloadSettings];
 
-    // Save current scroll position before rebuilding
-    NSDictionary *savedAnchor = [self captureScrollAnchor];
+        // Save current scroll position before rebuilding
+        NSDictionary *savedAnchor = [self captureScrollAnchor];
 
-    // Reload group presets from config
-    [self reloadPresetsFromConfig];
+        // Reload group presets from config
+        [self reloadPresetsFromConfig];
 
-    // Reload header size and accent mode from config
-    fb2k_ui::SizeVariant headerSize = static_cast<fb2k_ui::SizeVariant>(
-        simplaylist_config::getConfigInt(
-            simplaylist_config::kColumnHeaderSize,
-            simplaylist_config::kDefaultColumnHeaderSize));
-    fb2k_ui::AccentMode accentMode = static_cast<fb2k_ui::AccentMode>(
-        simplaylist_config::getConfigInt(
-            simplaylist_config::kHeaderAccentColor,
-            simplaylist_config::kDefaultHeaderAccentColor));
-    CGFloat headerHeight = fb2k_ui::headerHeight(headerSize);
+        // Reload header size and accent mode from config
+        fb2k_ui::SizeVariant headerSize = static_cast<fb2k_ui::SizeVariant>(
+            simplaylist_config::getConfigInt(
+                simplaylist_config::kColumnHeaderSize,
+                simplaylist_config::kDefaultColumnHeaderSize));
+        fb2k_ui::AccentMode accentMode = static_cast<fb2k_ui::AccentMode>(
+            simplaylist_config::getConfigInt(
+                simplaylist_config::kHeaderAccentColor,
+                simplaylist_config::kDefaultHeaderAccentColor));
+        CGFloat headerHeight = fb2k_ui::headerHeight(headerSize);
 
-    // Update header bar properties and frames
-    _headerBar.headerSize = headerSize;
-    _headerBar.accentMode = accentMode;
-    CGFloat containerHeight = self.view.bounds.size.height;
-    _headerBar.frame = NSMakeRect(0, containerHeight - headerHeight, self.view.bounds.size.width, headerHeight);
-    _scrollView.frame = NSMakeRect(0, 0, self.view.bounds.size.width, containerHeight - headerHeight);
+        // Update header bar properties and frames
+        _headerBar.headerSize = headerSize;
+        _headerBar.accentMode = accentMode;
+        CGFloat containerHeight = self.view.bounds.size.height;
+        _headerBar.frame = NSMakeRect(0, containerHeight - headerHeight, self.view.bounds.size.width, headerHeight);
+        _scrollView.frame = NSMakeRect(0, 0, self.view.bounds.size.width, containerHeight - headerHeight);
 
-    // Handle glass background toggle without requiring restart
-    BOOL glassBackground = simplaylist_config::getConfigBool(
-        simplaylist_config::kGlassBackground,
-        simplaylist_config::kDefaultGlassBackground);
-    [self updateGlassEffectView:glassBackground];
-    _headerBar.glassBackground = glassBackground;
-    _playlistView.glassBackground = glassBackground;
-    fb2k_ui::configureScrollViewForGlass(_scrollView, glassBackground);
+        // Handle glass background toggle without requiring restart
+        BOOL glassBackground = simplaylist_config::getConfigBool(
+            simplaylist_config::kGlassBackground,
+            simplaylist_config::kDefaultGlassBackground);
+        [self updateGlassEffectView:glassBackground];
+        _headerBar.glassBackground = glassBackground;
+        _playlistView.glassBackground = glassBackground;
+        fb2k_ui::configureScrollViewForGlass(_scrollView, glassBackground);
 
-    // Reload group column width
-    CGFloat newWidth = simplaylist_config::getConfigInt(
-        simplaylist_config::kGroupColumnWidth,
-        simplaylist_config::kDefaultGroupColumnWidth);
-    _playlistView.groupColumnWidth = newWidth;
-    _headerBar.groupColumnWidth = newWidth;
+        // Reload group column width
+        CGFloat newWidth = simplaylist_config::getConfigInt(
+            simplaylist_config::kGroupColumnWidth,
+            simplaylist_config::kDefaultGroupColumnWidth);
+        _playlistView.groupColumnWidth = newWidth;
+        _headerBar.groupColumnWidth = newWidth;
 
-    // Reload album art size
-    CGFloat newArtSize = simplaylist_config::getConfigInt(
-        simplaylist_config::kAlbumArtSize,
-        simplaylist_config::kDefaultAlbumArtSize);
-    _playlistView.albumArtSize = newArtSize;
+        // Reload album art size
+        CGFloat newArtSize = simplaylist_config::getConfigInt(
+            simplaylist_config::kAlbumArtSize,
+            simplaylist_config::kDefaultAlbumArtSize);
+        _playlistView.albumArtSize = newArtSize;
 
-    // Store scroll anchor for current playlist so it gets restored after rebuild
-    if (savedAnchor && _currentPlaylistIndex >= 0) {
-        _scrollAnchorIndices[@(_currentPlaylistIndex)] = savedAnchor;
-        _scrollRestorePlaylistIndex = _currentPlaylistIndex;
-    }
+        // Store scroll anchor for current playlist so it gets restored after rebuild
+        if (savedAnchor && _currentPlaylistIndex >= 0) {
+            _scrollAnchorIndices[@(_currentPlaylistIndex)] = savedAnchor;
+            _scrollRestorePlaylistIndex = _currentPlaylistIndex;
+        }
 
-    // Rebuild with new settings (recalculates group padding based on new album art size)
-    [self rebuildFromPlaylist];
-    [_headerBar setNeedsDisplay:YES];
+        // Rebuild with new settings (recalculates group padding based on new album art size)
+        [self rebuildFromPlaylist];
+        [_headerBar setNeedsDisplay:YES];
+    });
 }
 
 // The custom-column catalogue changed: a column was added, removed or renamed
@@ -609,37 +614,41 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 // Another panel's column edit arrives here too, so this panel's next write can't
 // put back a layout it never saw. The poster already holds what it just saved.
 - (void)handleColumnsChanged:(NSNotification *)notification {
-    if (notification.object == self) return;
+    simplaylist::runGuarded("Column change", ^{
+        if (notification.object == self) return;
 
-    [self reloadColumnsFromConfig];
+        [self reloadColumnsFromConfig];
 
-    _headerBar.columns = _columns;
-    _playlistView.columns = _columns;
-    [_headerBar setNeedsDisplay:YES];
-    // Cached strings are keyed by column position; the set just changed.
-    [_playlistView clearFormattedValuesCache];
-    [_playlistView setNeedsDisplay:YES];
-    // Stored widths were fitted to the panel that saved them.
-    [self autoResizeColumns];
+        _headerBar.columns = _columns;
+        _playlistView.columns = _columns;
+        [_headerBar setNeedsDisplay:YES];
+        // Cached strings are keyed by column position; the set just changed.
+        [_playlistView clearFormattedValuesCache];
+        [_playlistView setNeedsDisplay:YES];
+        // Stored widths were fitted to the panel that saved them.
+        [self autoResizeColumns];
+    });
 }
 
 - (void)handleRedrawNeeded:(NSNotification *)notification {
-    // Keep the view's own config-derived state current first, for the same
-    // reason as in -handleSettingsChanged:.
-    [_playlistView reloadSettings];
-    // reloadSettings re-reads the group column width, which another panel may
-    // have changed; the header has to stay lined up with the rows.
-    _headerBar.groupColumnWidth = _playlistView.groupColumnWidth;
-    [_headerBar setNeedsDisplay:YES];
+    simplaylist::runGuarded("Redraw notification", ^{
+        // Keep the view's own config-derived state current first, for the same
+        // reason as in -handleSettingsChanged:.
+        [_playlistView reloadSettings];
+        // reloadSettings re-reads the group column width, which another panel may
+        // have changed; the header has to stay lined up with the rows.
+        _headerBar.groupColumnWidth = _playlistView.groupColumnWidth;
+        [_headerBar setNeedsDisplay:YES];
 
-    // Lightweight redraw for settings that don't affect grouping (e.g., dim parentheses, now playing shading)
-    // Re-read group duration setting in case it just toggled, then refresh the durations array.
-    _playlistView.showGroupDuration = simplaylist_config::getConfigBool(
-        simplaylist_config::kShowGroupDuration,
-        simplaylist_config::kDefaultShowGroupDuration);
-    [self recomputeGroupDurations];
-    [_playlistView clearFormattedValuesCache];
-    [_playlistView setNeedsDisplay:YES];
+        // Lightweight redraw for settings that don't affect grouping (e.g., dim parentheses, now playing shading)
+        // Re-read group duration setting in case it just toggled, then refresh the durations array.
+        _playlistView.showGroupDuration = simplaylist_config::getConfigBool(
+            simplaylist_config::kShowGroupDuration,
+            simplaylist_config::kDefaultShowGroupDuration);
+        [self recomputeGroupDurations];
+        [_playlistView clearFormattedValuesCache];
+        [_playlistView setNeedsDisplay:YES];
+    });
 }
 
 - (void)autoResizeColumns {
@@ -1398,7 +1407,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 
         __weak typeof(self) weakSelf = self;
         SPL_BEGIN(cont_wait);
-        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        simplaylist::dispatchAsyncGuarded(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), "Group detection continuation", ^{
             SPL_END(cont_wait);
             if (detectionIsStale(generationCounter, currentGeneration)) return;
 
@@ -1460,7 +1469,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 
             // Merge results on main thread
             SPL_BEGIN(cont_hop);
-            dispatch_async(dispatch_get_main_queue(), ^{
+            simplaylist::dispatchAsyncGuarded(dispatch_get_main_queue(), "Group detection merge", ^{
                 SPL_END(cont_hop);
                 __strong typeof(weakSelf) strongSelf = weakSelf;
                 if (!strongSelf) return;
@@ -1567,7 +1576,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // PROGRESSIVE: Detect groups in background without blocking UI
     __weak typeof(self) weakSelf = self;
     SPL_BEGIN(async_wait);
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+    simplaylist::dispatchAsyncGuarded(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), "Group detection", ^{
         SPL_END(async_wait);
         if (detectionIsStale(generationCounter, currentGeneration)) return;
 
@@ -1632,7 +1641,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 
         // Update UI on main thread
         SPL_BEGIN(async_hop);
-        dispatch_async(dispatch_get_main_queue(), ^{
+        simplaylist::dispatchAsyncGuarded(dispatch_get_main_queue(), "Group detection apply", ^{
             SPL_END(async_hop);
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (!strongSelf) return;
@@ -2025,7 +2034,7 @@ static BOOL validCachedStringArray(NSArray *arr) {
 
     __weak typeof(self) weakSelf = self;
     SPL_BEGIN(val_bg);
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+    simplaylist::dispatchAsyncGuarded(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), "Group validation", ^{
         if (detectionIsStale(generationCounter, currentGeneration)) return;
 
         // Compile patterns
@@ -2084,7 +2093,7 @@ static BOOL validCachedStringArray(NSArray *arr) {
 
         // Compare with current cached data on main thread
         SPL_BEGIN(val_main);
-        dispatch_async(dispatch_get_main_queue(), ^{
+        simplaylist::dispatchAsyncGuarded(dispatch_get_main_queue(), "Group validation apply", ^{
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (!strongSelf) return;
             if (*generationCounter != currentGeneration) return;
@@ -2556,25 +2565,8 @@ static BOOL validCachedStringArray(NSArray *arr) {
     [self showContextMenuForHandles:handles atPoint:point inView:view];
 }
 
-// SDK failures surface as C++ exceptions, which @catch (NSException *) cannot
-// intercept — both handler kinds are needed around every SDK menu call.
-static void runGuardedSDKAction(const char *what, void (NS_NOESCAPE ^block)(void)) {
-    try {
-    @try {
-        block();
-    } @catch (NSException *exception) {
-        FB2K_console_formatter() << "[SimPlaylist] " << what << " failed: "
-                                 << (exception.reason.UTF8String ?: "unknown");
-    }
-    } catch (const std::exception &e) {
-        FB2K_console_formatter() << "[SimPlaylist] " << what << " failed: " << e.what();
-    } catch (...) {
-        FB2K_console_formatter() << "[SimPlaylist] " << what << " failed: unknown exception";
-    }
-}
-
 - (void)showContextMenuForHandles:(metadb_handle_list_cref)handles atPoint:(NSPoint)point inView:(NSView *)view {
-    runGuardedSDKAction("Context menu build", ^{
+    simplaylist::runGuarded("Context menu build", ^{
         // Clear previous managers
         _contextMenuManager.release();
         _contextMenuManagerV1.release();
@@ -2817,7 +2809,7 @@ static const NSInteger kSortSelectionOnlyFlag = 1 << 16;
     t_size playlist;
     if (![self resolveActivePlaylist:&playlist]) return;
 
-    runGuardedSDKAction("Sort playlist", ^{
+    simplaylist::runGuarded("Sort playlist", ^{
         auto pm = playlist_manager::get();
         // Each sort is one undoable step, like the host's own.
         pm->playlist_undo_backup(playlist);
@@ -2872,30 +2864,32 @@ static const NSInteger kSortSelectionOnlyFlag = 1 << 16;
 // Select + focus the currently playing track and scroll it to the vertical
 // center of the view, switching to its playlist first when necessary.
 - (void)focusPlayingNowClicked:(id)sender {
-    auto pm = playlist_manager::get();
-    t_size playingPlaylist = SIZE_MAX, playingItem = SIZE_MAX;
-    if (!pm->get_playing_item_location(&playingPlaylist, &playingItem)) return;
-    if (playingPlaylist == SIZE_MAX || playingItem == SIZE_MAX) return;
+    simplaylist::runGuarded("Focus playing now", ^{
+        auto pm = playlist_manager::get();
+        t_size playingPlaylist = SIZE_MAX, playingItem = SIZE_MAX;
+        if (!pm->get_playing_item_location(&playingPlaylist, &playingItem)) return;
+        if (playingPlaylist == SIZE_MAX || playingItem == SIZE_MAX) return;
 
-    t_size count = pm->playlist_get_item_count(playingPlaylist);
-    if (playingItem >= count) return;
+        t_size count = pm->playlist_get_item_count(playingPlaylist);
+        if (playingItem >= count) return;
 
-    // Focus + select the playing track (valid on non-active playlists too);
-    // the playlist callbacks propagate this into the view.
-    pm->playlist_set_focus_item(playingPlaylist, playingItem);
-    bit_array_bittable selection(count);
-    selection.set(playingItem, true);
-    pm->playlist_set_selection(playingPlaylist, pfc::bit_array_true(), selection);
+        // Focus + select the playing track (valid on non-active playlists too);
+        // the playlist callbacks propagate this into the view.
+        pm->playlist_set_focus_item(playingPlaylist, playingItem);
+        bit_array_bittable selection(count);
+        selection.set(playingItem, true);
+        pm->playlist_set_selection(playingPlaylist, pfc::bit_array_true(), selection);
 
-    if ((NSInteger)playingPlaylist != _currentPlaylistIndex) {
-        // Center once the target playlist has rebuilt - consumed by
-        // performScrollRestore with priority over the saved anchor.
-        _pendingCenterIndex = (NSInteger)playingItem;
-        _pendingCenterPlaylist = (NSInteger)playingPlaylist;
-        pm->set_active_playlist(playingPlaylist);
-    } else {
-        [self scrollPlaylistIndexToCenter:(NSInteger)playingItem];
-    }
+        if ((NSInteger)playingPlaylist != _currentPlaylistIndex) {
+            // Center once the target playlist has rebuilt - consumed by
+            // performScrollRestore with priority over the saved anchor.
+            _pendingCenterIndex = (NSInteger)playingItem;
+            _pendingCenterPlaylist = (NSInteger)playingPlaylist;
+            pm->set_active_playlist(playingPlaylist);
+        } else {
+            [self scrollPlaylistIndexToCenter:(NSInteger)playingItem];
+        }
+    });
 }
 
 - (void)buildNSMenu:(NSMenu *)menu fromMenuItem:(menu_tree_item::ptr)item contextManager:(contextmenu_manager_v2::ptr)cmm {
@@ -2995,7 +2989,7 @@ static const NSInteger kSortSelectionOnlyFlag = 1 << 16;
     // Execute using the stored contextmenu_manager_v2
     // The command ID is stored in the tag
     unsigned commandID = (unsigned)sender.tag;
-    runGuardedSDKAction("Context menu command", ^{
+    simplaylist::runGuarded("Context menu command", ^{
         if (_contextMenuManager.is_valid()) {
             _contextMenuManager->execute_by_id(commandID);
         }
@@ -3005,7 +2999,7 @@ static const NSInteger kSortSelectionOnlyFlag = 1 << 16;
 - (void)contextMenuItemClickedV1:(NSMenuItem *)sender {
     // Execute using the stored contextmenu_manager (v1)
     unsigned commandID = (unsigned)sender.tag;
-    runGuardedSDKAction("Context menu command", ^{
+    simplaylist::runGuarded("Context menu command", ^{
         if (_contextMenuManagerV1.is_valid()) {
             _contextMenuManagerV1->execute_by_id(commandID);
         }
@@ -3309,51 +3303,61 @@ static NSString *const kQueuePositionSentinel = @"__queue_position__";
 }
 
 - (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForPlaylistIndex:(NSInteger)playlistIndex {
-    // Lazy load column values for a track - only called when drawing visible rows
-    auto pm = playlist_manager::get();
-    t_size activePlaylist = pm->get_active_playlist();
-    if (activePlaylist == SIZE_MAX) return nil;
+    // Runs per row in the draw path, so a plain try rather than a block per row. An
+    // NSException lands in catch (...) too. The view caches the empty result, so a
+    // throwing row isn't formatted and thrown again on every frame.
+    try {
+        // Lazy load column values for a track - only called when drawing visible rows
+        auto pm = playlist_manager::get();
+        t_size activePlaylist = pm->get_active_playlist();
+        if (activePlaylist == SIZE_MAX) return nil;
 
-    // Check if playlistIndex is within valid range
-    t_size playlistItemCount = pm->playlist_get_item_count(activePlaylist);
-    if (playlistIndex < 0 || (t_size)playlistIndex >= playlistItemCount) {
-        return nil;
-    }
+        // Check if playlistIndex is within valid range
+        t_size playlistItemCount = pm->playlist_get_item_count(activePlaylist);
+        if (playlistIndex < 0 || (t_size)playlistIndex >= playlistItemCount) {
+            return nil;
+        }
 
-    // Lazily build queue position map if we have a queue column
-    if (_hasQueueColumn && !_queuePositionMap) {
-        _queuePositionMap = [self buildQueuePositionMap];
-    }
+        // Lazily build queue position map if we have a queue column
+        if (_hasQueueColumn && !_queuePositionMap) {
+            _queuePositionMap = [self buildQueuePositionMap];
+        }
 
-    // The view caches this setting (refreshed on settings-changed notification);
-    // avoid a configStore round-trip per formatted row.
-    NSInteger queueStyle = _playlistView.queueDisplayStyle;
+        // The view caches this setting (refreshed on settings-changed notification);
+        // avoid a configStore round-trip per formatted row.
+        NSInteger queueStyle = _playlistView.queueDisplayStyle;
 
-    // Format column values using pre-compiled scripts
-    NSMutableArray<NSString *> *columnValues = [NSMutableArray arrayWithCapacity:_compiledColumnScripts.size()];
-    for (size_t i = 0; i < _compiledColumnScripts.size(); i++) {
-        if (!_compiledColumnScripts[i].is_valid()) {
-            // Queue position sentinel — resolve from queue map
-            NSNumber *queuePos = _queuePositionMap[@(playlistIndex)];
-            if (queuePos) {
-                if (queueStyle == 0) {
-                    [columnValues addObject:[NSString stringWithFormat:@"[%@]", queuePos]];
+        // Format column values using pre-compiled scripts
+        NSMutableArray<NSString *> *columnValues = [NSMutableArray arrayWithCapacity:_compiledColumnScripts.size()];
+        for (size_t i = 0; i < _compiledColumnScripts.size(); i++) {
+            if (!_compiledColumnScripts[i].is_valid()) {
+                // Queue position sentinel — resolve from queue map
+                NSNumber *queuePos = _queuePositionMap[@(playlistIndex)];
+                if (queuePos) {
+                    if (queueStyle == 0) {
+                        [columnValues addObject:[NSString stringWithFormat:@"[%@]", queuePos]];
+                    } else {
+                        [columnValues addObject:[NSString stringWithFormat:@"%@", queuePos]];
+                    }
                 } else {
-                    [columnValues addObject:[NSString stringWithFormat:@"%@", queuePos]];
+                    [columnValues addObject:@""];
                 }
             } else {
-                [columnValues addObject:@""];
+                std::string value = simplaylist::TitleFormatHelper::formatWithPlaylistContext(
+                    activePlaylist, playlistIndex, _compiledColumnScripts[i]);
+                // nil on invalid UTF-8 in tags; addObject:nil would throw on every
+                // redraw of the row — an effective crash loop from one corrupt file
+                [columnValues addObject:([NSString stringWithUTF8String:value.c_str()] ?: @"")];
             }
-        } else {
-            std::string value = simplaylist::TitleFormatHelper::formatWithPlaylistContext(
-                activePlaylist, playlistIndex, _compiledColumnScripts[i]);
-            // nil on invalid UTF-8 in tags; addObject:nil would throw on every
-            // redraw of the row — an effective crash loop from one corrupt file
-            [columnValues addObject:([NSString stringWithUTF8String:value.c_str()] ?: @"")];
         }
-    }
 
-    return columnValues;
+        return columnValues;
+    } catch (const std::exception &e) {
+        FB2K_console_formatter() << "[SimPlaylist] Column formatting failed: " << e.what();
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Column formatting failed: unknown exception";
+    }
+    return @[];
 }
 
 #pragma mark - Row decorations (SimPlaylistViewDelegate)
@@ -3655,14 +3659,12 @@ static const GUID guid_simplaylist_custom_columns =
     { 0x7b8e1c32, 0x4a6d, 0x5e43, { 0x8f, 0x2b, 0x6d, 0x9a, 0x4e, 0x7f, 0x5c, 0x3b } };
 
 - (void)showCustomColumnsPreferences:(id)sender {
-    @try {
+    simplaylist::runGuarded("Opening custom columns preferences", ^{
         auto uiControl = ui_control::get();
         if (uiControl.is_valid()) {
             uiControl->show_preferences(guid_simplaylist_custom_columns);
         }
-    } @catch (...) {
-        FB2K_console_formatter() << "[SimPlaylist] Failed to open custom columns preferences";
-    }
+    });
 }
 
 #pragma mark - Drag & Drop
@@ -3795,7 +3797,7 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
 - (void)playlistView:(SimPlaylistView *)view didReceiveLocalDrag:(id)snapshot atRow:(NSInteger)row operation:(NSDragOperation)operation {
     if (![snapshot isKindOfClass:[SimPlaylistDragSnapshot class]]) return;
     // Removal is the last step, so an exception anywhere leaves the source intact.
-    runGuardedSDKAction("Playlist drop", ^{
+    simplaylist::runGuarded("Playlist drop", ^{
         [self applyLocalDrag:snapshot inView:view atRow:row operation:operation];
     });
 }
@@ -3931,7 +3933,7 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
 
 - (nullable id)playlistView:(SimPlaylistView *)view dragSnapshotForPlaylistIndices:(NSIndexSet *)indices {
     __block SimPlaylistDragSnapshot *snapshot = nil;
-    runGuardedSDKAction("Drag snapshot", ^{
+    simplaylist::runGuarded("Drag snapshot", ^{
         t_size playlist;
         if (![self resolveActivePlaylist:&playlist]) return;
 

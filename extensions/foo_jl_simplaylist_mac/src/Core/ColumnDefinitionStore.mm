@@ -6,6 +6,7 @@
 #import "ColumnDefinitionStore.h"
 #import "ConfigHelper.h"
 #import "../fb2k_sdk.h"
+#include "../Integration/SDKGuard.h"
 #import <foobar2000/SDK/playlistColumnProvider.h>
 
 // Guarded funnel for every persisted column write, for both keys.
@@ -134,17 +135,10 @@ static void persistColumnsJSON(const char *key, NSString *json, const char *what
     // (e.g., playback statistics: Play Count, First/Last Played, Date Added, Rating)
     // Note: foobar's Custom Playlist Columns are stored in binary cfg_var blob - not accessible
 
-    if (outComplete) *outComplete = YES;
-
     NSMutableArray<ColumnDefinition *> *columns = [NSMutableArray array];
     NSMutableSet<NSString *> *seenNames = [NSMutableSet set];
 
-    // The SDK raises C++ exceptions (pfc::exception), which @catch (NSException *)
-    // cannot intercept; the outer C++ handlers mirror runGuardedSDKAction in
-    // SimPlaylistView.mm and ConfigHelper's accessors.
-    try {
-    @try {
-
+    bool complete = simplaylist::runGuarded("Column provider enumeration", ^{
         // Enumerate all playlistColumnProvider services
         for (auto provider : fb2k::playlistColumnProvider::enumerate()) {
             size_t numCols = provider->numColumns();
@@ -179,18 +173,8 @@ static void persistColumnsJSON(const char *key, NSString *json, const char *what
                 [columns addObject:col];
             }
         }
-    } @catch (NSException *exception) {
-        if (outComplete) *outComplete = NO;
-        FB2K_console_formatter() << "[SimPlaylist] Column provider enumeration failed: "
-                                 << (exception.reason.UTF8String ?: "unknown");
-    }
-    } catch (const std::exception &e) {
-        if (outComplete) *outComplete = NO;
-        FB2K_console_formatter() << "[SimPlaylist] Column provider enumeration failed: " << e.what();
-    } catch (...) {
-        if (outComplete) *outComplete = NO;
-        FB2K_console_formatter() << "[SimPlaylist] Column provider enumeration failed: unknown exception";
-    }
+    });
+    if (outComplete) *outComplete = complete;
 
     return columns;
 }

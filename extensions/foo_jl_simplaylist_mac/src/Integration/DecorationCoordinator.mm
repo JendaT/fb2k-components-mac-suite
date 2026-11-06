@@ -14,6 +14,7 @@
 #import "../../../../shared/jl_decorator_api.h"
 
 #include "../Core/ShutdownGate.h"
+#include "SDKGuard.h"
 
 #include <exception>
 #include <unordered_map>
@@ -124,7 +125,9 @@ struct DecorationCaptures {
         coordinator->_invalidateAdapter = std::make_unique<InvalidateAdapter>();
         coordinator->_invalidateAdapter->owner = coordinator;
         for (auto &provider : coordinator->_providers) {
-            provider->register_invalidate_callback(coordinator->_invalidateAdapter.get());
+            simplaylist::runGuarded("Decorator provider register", ^{
+                provider->register_invalidate_callback(coordinator->_invalidateAdapter.get());
+            });
         }
         FB2K_console_formatter() << "[SimPlaylist] " << (unsigned)coordinator->_providers.size()
                                  << " row decorator provider(s) registered";
@@ -135,7 +138,9 @@ struct DecorationCaptures {
 - (void)shutdown {
     if (_invalidateAdapter) {
         for (auto &provider : _providers) {
-            provider->unregister_invalidate_callback(_invalidateAdapter.get());
+            simplaylist::runGuarded("Decorator provider unregister", ^{
+                provider->unregister_invalidate_callback(_invalidateAdapter.get());
+            });
         }
         // Unregistration does not synchronize with in-flight callbacks (see the
         // contract in jl_decorator_api.h): a provider thread may still be inside

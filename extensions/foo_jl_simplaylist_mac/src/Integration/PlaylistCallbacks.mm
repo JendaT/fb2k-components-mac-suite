@@ -12,6 +12,7 @@
 #include "../Core/FinderOpenDetector.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/ShutdownGate.h"
+#include "SDKGuard.h"
 #import <atomic>
 #import <chrono>
 #import <mutex>
@@ -46,17 +47,11 @@ static void dispatchToControllers(void (^perController)(SimPlaylistController *)
         // Queued before on_quit, running after it. A handler could start new workers.
         if (simplaylist::hostIsShuttingDown()) return;
         for (SimPlaylistController *c in copyControllers()) {
-            // The SDK raises C++ exceptions. Escaping this block they would
-            // unwind into libdispatch frames that are not exception-transparent
-            // and terminate the host; one failing panel must not do that, nor
-            // stop the remaining panels from being notified.
-            try {
+            // Per panel: one failing panel must not terminate the host, nor stop
+            // the remaining panels from being notified.
+            simplaylist::runGuarded("Callback handler", ^{
                 perController(c);
-            } catch (const std::exception &e) {
-                FB2K_console_formatter() << "[SimPlaylist] Callback handler failed: " << e.what();
-            } catch (...) {
-                FB2K_console_formatter() << "[SimPlaylist] Callback handler failed";
-            }
+            });
         }
     });
 }

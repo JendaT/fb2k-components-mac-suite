@@ -16,6 +16,7 @@
 #import "../Core/PlaylistSelectionModel.h"
 #import "../Core/DecorationStore.h"
 #include "../Core/OpenPathTimers.h"
+#include "../Integration/SDKGuard.h"
 #if SIMPLAYLIST_PROBE
 #import "../Integration/OpenPathProbe.h"
 #endif
@@ -82,25 +83,6 @@ static NSString *glyphForIconId(uint32_t iconId) {
     };
     if (iconId >= sizeof(glyphs) / sizeof(glyphs[0])) return nil;
     return glyphs[iconId].length > 0 ? glyphs[iconId] : nil;
-}
-
-// SDK failures surface as C++ exceptions, which @catch (NSException *) cannot
-// intercept and which AppKit's frames are not exception-transparent for — an
-// escaping exception terminates the process. Mirrors runGuardedSDKAction in
-// SimPlaylistController.mm; every SDK call made from an event handler needs it.
-static void runGuardedSDKAction(const char *what, void (NS_NOESCAPE ^block)(void)) {
-    try {
-    @try {
-        block();
-    } @catch (NSException *exception) {
-        FB2K_console_formatter() << "[SimPlaylist] " << what << " failed: "
-                                 << (exception.reason.UTF8String ?: "unknown");
-    }
-    } catch (const std::exception &e) {
-        FB2K_console_formatter() << "[SimPlaylist] " << what << " failed: " << e.what();
-    } catch (...) {
-        FB2K_console_formatter() << "[SimPlaylist] " << what << " failed: unknown exception";
-    }
 }
 
 // Format total seconds as M:SS or H:MM:SS for display in group headers
@@ -1613,7 +1595,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     NSMutableArray<NSURL *> *fileURLs = [NSMutableArray array];
     NSArray<NSString *> *dragPaths = dragData[@"paths"];
     if (dragPaths) {
-        runGuardedSDKAction("Drag path resolution", ^{
+        simplaylist::runGuarded("Drag path resolution", ^{
             for (NSString *path in dragPaths) {
                 pfc::string8 nativePath;
                 if (filesystem::g_get_native_path(path.UTF8String, nativePath)) {
@@ -1801,7 +1783,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         if (!cmdShift && !onlyCmd) {
             return [super performKeyEquivalent:event];
         }
-        runGuardedSDKAction("Undo/redo", ^{
+        simplaylist::runGuarded("Undo/redo", ^{
             auto pm = playlist_manager::get();
             if (cmdShift) {
                 pm->activeplaylist_redo_restore();
@@ -1876,7 +1858,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         case ' ':  // Space - toggle play/pause (consistent with foobar2000 convention)
         {
             if (event.isARepeat) break;  // Holding the key must not flip it back and forth
-            runGuardedSDKAction("Play/pause", ^{
+            simplaylist::runGuarded("Play/pause", ^{
                 auto pc = playback_control::get();
                 if (pc->is_playing() || pc->is_paused()) {
                     pc->toggle_pause();
