@@ -10,6 +10,20 @@
 
 #include <vector>
 
+// Test-only count of reads of the precomputed vector below, which the counting
+// arrays in RowMappingBudgetTests can't see. Compiled out of everything else.
+#ifdef SIMPLAYLIST_TEST_PROBES
+NSInteger g_layoutVectorProbes = 0;
+#define LAYOUT_PROBE() (g_layoutVectorProbes++)
+#else
+#define LAYOUT_PROBE() ((void)0)
+#endif
+
+static inline NSInteger readGroupHeaderRow(const std::vector<NSInteger> &rows, NSInteger groupIndex) {
+    LAYOUT_PROBE();
+    return rows[(size_t)groupIndex];
+}
+
 @implementation PlaylistLayoutModel {
     // Header row per group, so -rowForGroupHeader: is O(1) instead of a binary
     // search over subgroupStarts.
@@ -221,7 +235,7 @@
 - (NSInteger)rowForGroupHeader:(NSInteger)groupIndex {
     if (groupIndex < 0 || groupIndex >= (NSInteger)_groupStarts.count) return -1;
     if (!_groupHeaderRowsValid) [self rebuildGroupHeaderRows];
-    return _groupHeaderRows[(size_t)groupIndex];
+    return readGroupHeaderRow(_groupHeaderRows, groupIndex);
 }
 
 - (BOOL)isRowGroupHeader:(NSInteger)row {

@@ -11,16 +11,18 @@
 //  ASan at -O1, where timings are noisy enough that any threshold loose enough
 //  not to flake is also loose enough to miss a regression.
 //
-//  So this measures *array probes* instead. Every NSArray input the model
-//  indexes into is wrapped in a counting subclass, and each query is given a
-//  probe budget on a deliberately large fixture. Because the budgets are
-//  logarithmic and the fixture is not, an O(N) regression overshoots by three
-//  orders of magnitude — far outside anything that could flake.
+//  So this measures *probes* instead. Every NSArray input the model indexes into
+//  is wrapped in a counting subclass, reads of the model's precomputed vector
+//  count through its test-only LAYOUT_PROBE, and each query is given a budget
+//  over both kinds on a deliberately large fixture. Because the budgets are
+//  logarithmic and the fixture is not, an O(N) regression overshoots by orders
+//  of magnitude — far outside anything that could flake.
 //
 //  Compiled standalone (Foundation only); gating phase of Scripts/build.sh.
 //
 
 // TEST_DEPS: src/Core/PlaylistLayoutModel.mm
+// TEST_CFLAGS: -DSIMPLAYLIST_TEST_PROBES
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/PlaylistLayoutModel.h"
@@ -31,6 +33,18 @@
 // ---------------------------------------------------------------------------
 
 static NSInteger g_probes = 0;
+
+// PlaylistLayoutModel.mm, reads of its precomputed group header rows.
+extern NSInteger g_layoutVectorProbes;
+
+static void resetProbes(void) {
+    g_probes = 0;
+    g_layoutVectorProbes = 0;
+}
+
+static NSInteger probesSoFar(void) {
+    return g_probes + g_layoutVectorProbes;
+}
 
 // An immutable NSArray that tallies every indexed read.
 //
@@ -156,9 +170,9 @@ static PlaylistLayoutModel *makeModel(NSInteger headerDisplayStyle) {
 static NSInteger worstProbes(NSInteger samples, void (^block)(NSInteger sample)) {
     NSInteger worst = 0;
     for (NSInteger s = 0; s < samples; s++) {
-        g_probes = 0;
+        resetProbes();
         block(s);
-        if (g_probes > worst) worst = g_probes;
+        if (probesSoFar() > worst) worst = probesSoFar();
     }
     return worst;
 }
@@ -191,15 +205,18 @@ int main(void) {
         CHECK_EQ(m.itemCount, kItems, "item count");
         CHECK(m.subgroupStarts.count > kGroups, "subgroups outnumber groups");
 
-        // Prove the wrapping actually took, or every budget below passes for
-        // the wrong reason. rowForPlaylistIndex: is the probe that has to be
-        // used here: most of the others are now O(1) against a precomputed
-        // vector and legitimately register zero.
-        g_probes = 0;
+        // Prove both counters actually count, or every budget below passes for
+        // the wrong reason. rowForPlaylistIndex: reads only the arrays, and
+        // rowForGroupHeader: only the vector.
+        resetProbes();
         for (NSInteger idx = 0; idx < kItems; idx += 9973) {
             (void)[m rowForPlaylistIndex:idx];
         }
         CHECK(g_probes > 0, "counting arrays survived the model's copy properties");
+        resetProbes();
+        (void)[m rowForGroupHeader:kGroups / 2];
+        CHECK_EQ(g_layoutVectorProbes, 1, "the vector read is counted");
+        CHECK_EQ(g_probes, 0, "the vector read touches no array");
 
         // The mapping must still be correct — a fast wrong answer is no use.
         for (NSInteger idx = 0; idx < kItems; idx += 4999) {
@@ -208,26 +225,30 @@ int main(void) {
         }
     }
 
-    // Budgets sit far above the measured worst case and far below both a linear
+    // Budgets sit above the measured worst case and far below both a linear
     // rewrite and the pre-optimisation cost, so they catch a regression in
     // either direction without flaking.
     //
     // Measured now, against what the same query cost when rowForGroupHeader:
-    // still binary-searched subgroupStarts on every call:
+    // still binary-searched subgroupStarts on every call, counting array reads
+    // and vector reads together:
     //
     //   query                  before   now   budget
-    //   playlistIndexForRow:      290     2       50
+    //   playlistIndexForRow:      290    18       50
     //   rowForPlaylistIndex:       48    48      200
-    //   groupIndexForRow:         270     0       50
-    //   rowForGroupHeader:         18     0        8
-    //   yOffsetForRow:            288     0       50
-    //   rowAtPoint:             10338     0      200
+    //   groupIndexForRow:         270    15       50
+    //   rowForGroupHeader:         18     1        8
+    //   yOffsetForRow:            288    16       50
+    //   rowAtPoint:             10338   576     1000
     //
-    // The zeros are real: those paths now read a precomputed vector and touch
-    // no NSArray at all. rowAtPoint: fell furthest because it nested four
-    // searches — a binary search over rows, each probe calling yOffsetForRow:,
-    // which called groupIndexForRow:, whose every probe called
-    // rowForGroupHeader: and thus a search over subgroupStarts.
+    // groupIndexForRow: is one vector read per step of its search. A linear
+    // rewrite would cost up to 20000 there, and about 40000 per step of
+    // rowAtPoint:, which fell furthest because it nested four searches — a
+    // binary search over rows, each probe calling yOffsetForRow:, which called
+    // groupIndexForRow:, whose every probe called rowForGroupHeader: and thus a
+    // search over subgroupStarts. In style 3 rowAtPoint: measures 0: with no
+    // header rows it is arithmetic only, and its budget still catches a group
+    // search coming back.
     //
     // rowForPlaylistIndex: is unchanged by design: it runs its own search over
     // groupStarts and calls subgroupCountBeforePlaylistIndex: directly, neither
@@ -261,7 +282,7 @@ int main(void) {
                     worstProbes(64, ^(NSInteger s) {
                         CGFloat maxY = [m totalContentHeightCached];
                         (void)[m rowAtPoint:NSMakePoint(0, maxY * s / 63)];
-                    }), 200);
+                    }), 1000);
 
         checkBudget("yOffsetForRow:",
                     worstProbes(64, ^(NSInteger s) {
