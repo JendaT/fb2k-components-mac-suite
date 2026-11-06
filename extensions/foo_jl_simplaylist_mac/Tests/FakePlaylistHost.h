@@ -13,12 +13,21 @@
 //  playlist exists before anything can activate it. Item events fire for the active playlist
 //  only, as playlist_callback_single does.
 //
+//  FakeDetector and FakeProbe stand in for detection and the scroll view. The probe's geometry
+//  is the real PlaylistLayoutModel, and a test that uses them links it and GroupLayout.mm.
+//
 //  No "Tests" suffix in the name, so run_tests.sh doesn't make a binary of it.
 //
 
 #pragma once
 
+#import <Foundation/Foundation.h>
+
+#include "../src/Core/GroupBuilder.h"
+#include "../src/Core/GroupLayout.h"
+#import "../src/Core/PlaylistLayoutModel.h"
 #include "../src/Core/PlaylistHost.h"
+#include "../src/Core/PlaylistViewportSession.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -267,6 +276,149 @@ private:
     std::optional<simplaylist::PlaylistRef> m_active;
     std::vector<FakeEvent> m_events;
     uint64_t m_seed = 0x9E3779B97F4A7C15ULL;
+};
+
+// Runs the real detection loop over a snapshot. Jobs wait until a test completes them, in
+// whatever order it wants, and each answer goes to deliver with the token the job started with.
+class FakeDetector {
+public:
+    using Deliver = std::function<void(uint64_t token, const simplaylist::GroupLayout &layout)>;
+
+    Deliver deliver;
+    simplaylist::GroupSpec spec;
+    int headerCalls = 0;  // what detection cost, on whichever thread it would have run
+
+    size_t start(uint64_t token, std::shared_ptr<const FakeTrackList> tracks) {
+        m_jobs.push_back({token, std::move(tracks)});
+        return m_jobs.size() - 1;
+    }
+    size_t pendingJobs() const { return m_jobs.size(); }
+
+    void complete(size_t i) {
+        const Job job = m_jobs[i];
+        m_jobs.erase(m_jobs.begin() + (std::ptrdiff_t)i);
+        deliver(job.token, detect(*job.tracks, job.tracks->count()));
+    }
+    void completeAll() {
+        while (!m_jobs.empty()) complete(0);
+    }
+
+    // Groups for the first upTo tracks, as today's sync prefix makes them: the rows past it still
+    // belong to the last group.
+    simplaylist::GroupLayout detect(const FakeTrackList &tracks, size_t upTo) {
+        NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
+        NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
+        NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
+        NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
+        const bool hasSubgroups = !spec.subgroupPattern.empty();
+
+        simplaylist::GroupBuildCallbacks callbacks;
+        callbacks.formatHeader = [&](size_t i) {
+            headerCalls++;
+            return tracks.track(i).header.c_str();
+        };
+        callbacks.formatSubgroup = [&](size_t i) { return tracks.track(i).subgroup.c_str(); };
+
+        std::string currentHeader;
+        SubgroupDetector detector(spec.showFirstSubgroup);
+        simplaylist::buildGroups(0, upTo, hasSubgroups, /* forceFirstNewGroup */ true, currentHeader, detector,
+                                 callbacks, groupStarts, groupHeaders, nil, subgroupStarts, subgroupHeaders);
+        return simplaylist::makeGroupLayout(tracks.count(), upTo, groupStarts, groupHeaders, subgroupStarts,
+                                            subgroupHeaders);
+    }
+
+private:
+    struct Job {
+        uint64_t token;
+        std::shared_ptr<const FakeTrackList> tracks;
+    };
+    std::vector<Job> m_jobs;
+};
+
+// The scroll view and the view's geometry: the real model, and a viewport that clamps as a clip
+// view does. capture, apply and center are the bodies of the controller's -captureScrollAnchor,
+// -scrollToPlaylistIndex:pixelOffset: and -scrollPlaylistIndexToCenter:.
+class FakeProbe {
+public:
+    int anchorsApplied = 0;
+    int centersApplied = 0;
+
+    FakeProbe(const simplaylist::DisplayPolicy &policy, double viewportHeight, double headerHeight)
+        : m_policy(policy), m_viewportHeight(viewportHeight), m_model([[PlaylistLayoutModel alloc] init]) {
+        m_model.rowHeight = policy.rowHeight;
+        m_model.headerHeight = headerHeight;
+        m_model.headerDisplayStyle = policy.headerStyle;
+        push(simplaylist::flatLayout(0));
+    }
+
+    // -applyDisplayLayout:. A shorter document pulls the viewport up with it.
+    void push(const simplaylist::GroupLayout &raw) {
+        const simplaylist::DisplayLayout display = simplaylist::deriveDisplayLayout(raw, m_policy);
+        m_model.itemCount = (NSInteger)display.itemCount;
+        m_model.groupStarts = display.groupStarts;
+        m_model.groupPaddingRows = display.groupPaddingRows;
+        m_model.subgroupStarts = display.subgroupStarts;
+        m_model.subgroupHeaders = display.subgroupHeaders;
+        m_model.subgroupCountPerGroup = display.subgroupCountPerGroup;
+        [m_model rebuildPaddingCache];
+        [m_model rebuildSubgroupRowCache];
+        scrollTo(m_y);
+    }
+
+    std::optional<simplaylist::ScrollAnchor> capture() const {
+        if (m_model.itemCount == 0 || m_viewportHeight <= 0) return std::nullopt;
+        NSInteger firstRow = [m_model rowAtPoint:NSMakePoint(0, m_y)];
+        if (firstRow < 0) firstRow = 0;
+        const NSInteger totalRows = [m_model rowCount];
+        for (NSInteger row = firstRow; row < totalRows && row < firstRow + 50; row++) {
+            const NSInteger index = [m_model playlistIndexForRow:row];
+            if (index >= 0) return simplaylist::ScrollAnchor{(size_t)index, m_y - [m_model yOffsetForRow:row]};
+        }
+        return std::nullopt;
+    }
+
+    void apply(const simplaylist::ScrollAnchor &anchor) {
+        anchorsApplied++;
+        moveToAnchor(anchor);
+    }
+
+    void center(size_t index) {
+        centersApplied++;
+        const NSInteger row = [m_model rowForPlaylistIndex:(NSInteger)index];
+        if (row < 0) return;
+        scrollTo([m_model yOffsetForRow:row] + [m_model heightForRow:row] / 2.0 - m_viewportHeight / 2.0);
+    }
+
+    // The user's own scrolling, which counts as nothing the code did.
+    void userScrollToTrack(size_t index, double offset) { moveToAnchor({index, offset}); }
+
+    void scrollTo(double y) { m_y = std::max(0.0, std::min(y, maxY())); }
+
+    double y() const { return m_y; }
+    size_t itemCount() const { return (size_t)m_model.itemCount; }
+    size_t groupCount() const { return m_model.groupStarts.count; }
+    NSInteger rowCount() const { return [m_model rowCount]; }
+    double viewportHeight() const { return m_viewportHeight; }
+    double rowHeight() const { return m_model.rowHeight; }
+    double headerHeight() const { return m_model.headerHeight; }
+
+    // How far below the viewport's top this track's row starts.
+    double screenOffset(size_t index) const {
+        return [m_model yOffsetForRow:[m_model rowForPlaylistIndex:(NSInteger)index]] - m_y;
+    }
+
+private:
+    void moveToAnchor(const simplaylist::ScrollAnchor &anchor) {
+        const NSInteger row = [m_model rowForPlaylistIndex:(NSInteger)anchor.index];
+        if (row < 0) return;
+        scrollTo([m_model yOffsetForRow:row] + anchor.offset);
+    }
+    double maxY() const { return std::max(0.0, (double)[m_model totalContentHeightCached] - m_viewportHeight); }
+
+    simplaylist::DisplayPolicy m_policy;
+    double m_viewportHeight;
+    double m_y = 0;
+    PlaylistLayoutModel *m_model;
 };
 
 // N tracks: file "<prefix><i>", and a new group every groupSize tracks.
