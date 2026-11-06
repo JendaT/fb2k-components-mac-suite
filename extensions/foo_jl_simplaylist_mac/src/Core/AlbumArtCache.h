@@ -15,7 +15,8 @@
 //  artBucketKey. What's known about missing art goes by the cover: a track with no art has none at any size.
 //
 //  A cover whose recheck finds other bytes goes out of date in memory: it's still drawn, and it's asked for
-//  again until the row just written replaces it. See "When a track changes" in docs/ART_LOADING.md.
+//  again until the row just written replaces it, or a fetch does if the disk refused the row. See "When a
+//  track changes" in docs/ART_LOADING.md.
 //
 //  Threading contract: everything here is for the main thread. Only the lane and the workers run off it.
 //

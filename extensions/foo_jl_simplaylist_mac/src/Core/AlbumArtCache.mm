@@ -763,12 +763,12 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
             entry.kind = asked.kind;
             entry.sourceHash = asked.hash;
             entry.payload = asked.payload;
-            _store->write(cover, entry);
+            _store->replace(cover, entry);
             _seenThisSession.erase(cover);
             break;
         }
         case ArtDecision::WriteNoArt:
-            _store->write(cover, ArtEntry{});
+            _store->replace(cover, ArtEntry{});
             _seenThisSession.erase(cover);
             break;
         case ArtDecision::SetSeen:
@@ -888,9 +888,10 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 }
 
 // Back on main, with what's in the file already changed. An image that's gone goes, after a not-found in
-// two launches. Otherwise what's held at every size goes out of date and stays on screen. Each panel's next draw finds its key out of date and not wanted, and makes a plan, as
-// for an image that has been evicted, and the read that follows gets the row just written. So only what's
-// in view is decoded at once, and with no panel nothing is.
+// two launches. Otherwise what's held at every size goes out of date and stays on screen. Each panel's next
+// draw finds its key out of date and not wanted, and makes a plan, as for an image that has been evicted, and
+// the read that follows gets the row just written. A refused write left no row, so that read misses, and the
+// fetch delivers. So only what's in view is decoded at once, and with no panel nothing is.
 - (void)recheckOfCover:(const std::string &)cover decided:(const ArtDecision &)decision generation:(uint64_t)generation {
     if (generation != self.generation) return;
     if (decision.show == ArtDecision::Negative) {

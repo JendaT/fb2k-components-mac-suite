@@ -82,6 +82,11 @@ public:
     // False if it wasn't written: no room, the gate closed, or a disk that refuses.
     bool write(const std::string &key, const ArtEntry &entry);
 
+    // A write for an answer that says what's there is wrong. If it can't be written, what's there goes, so
+    // a read finds nothing and fetches, rather than finding what this was to replace and calling it
+    // up to date. A directory that refuses that too keeps it. With the gate closed, nothing happens.
+    bool replace(const std::string &key, const ArtEntry &entry);
+
     // The one byte, outside both hashes. Does nothing for a file that isn't there.
     void setNoArtSeen(const std::string &key, bool seen);
 

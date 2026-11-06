@@ -420,6 +420,37 @@ void testReadOnlyDirectory() {
     CHECK(!box.store->write(artStoreKey("mac-volume://A/3.flac", 0), imageEntry(payloadOf(64))), "refused again");
     CHECK_EQ(box.lines.size(), 1, "logs once");
     CHECK(box.store->read(first).has_value(), "what's there still reads");
+    CHECK(!box.store->replace(first, imageEntry(payloadOf(32), 9)), "a replacement is refused too");
+    CHECK(box.store->read(first).has_value(), "and can't take the row away, as the delete is refused as well");
+}
+
+// A recheck's other bytes that can't be written: the read that follows has to find nothing, or it brings
+// the old cover back as up to date.
+void testRefusedReplace() {
+    g_context = "a replacement that's refused";
+    Box box;
+    const std::string key = artStoreKey("mac-volume://A/r.flac", 0);
+    const std::string other = artStoreKey("mac-volume://A/s.flac", 0);
+    CHECK(box.store->write(key, imageEntry(payloadOf(64), 1)), "the old row");
+    CHECK(box.store->write(other, imageEntry(payloadOf(64), 2)), "another");
+    CHECK(box.store->replace(key, imageEntry(payloadOf(32), 3)), "with room it's written");
+    CHECK_EQ(box.store->read(key)->sourceHash, 3, "and read");
+
+    ArtStore::Limits limits = openLimits();
+    limits.minFreeBytes = UINT64_MAX;
+    std::vector<std::string> lines;
+    ArtStore full(box.directory, limits, box.gate, [&lines](const std::string &line) { lines.push_back(line); });
+    CHECK(!full.replace(key, imageEntry(payloadOf(32), 4)), "with no room it isn't");
+    CHECK(!full.read(key).has_value(), "and a read finds nothing");
+    CHECK(!exists(box.store->pathForTesting(key)), "no file");
+    CHECK(full.read(other).has_value(), "another row stays");
+    CHECK(!full.replace(key, ArtEntry{}), "the same with nothing there");
+    CHECK_EQ(lines.size(), 1, "one line for all of them");
+
+    CHECK(box.store->write(key, imageEntry(payloadOf(64), 1)), "the row again");
+    box.gate.beginShutdown();
+    CHECK(!full.replace(key, imageEntry(payloadOf(32), 4)), "at quit it isn't written");
+    CHECK(exists(box.store->pathForTesting(key)), "and what's there isn't touched, as nothing was refused");
 }
 
 void testBackupExclusion() {
@@ -560,6 +591,7 @@ int main() {
         testCapFormula();
         testFreeSpaceGuard();
         testReadOnlyDirectory();
+        testRefusedReplace();
         testBackupExclusion();
         testClear();
         testGateClosed();

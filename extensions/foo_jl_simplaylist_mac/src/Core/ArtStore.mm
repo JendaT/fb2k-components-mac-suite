@@ -289,6 +289,14 @@ bool ArtStore::write(const std::string &key, const ArtEntry &entry) {
     return true;
 }
 
+bool ArtStore::replace(const std::string &key, const ArtEntry &entry) {
+    ShutdownGate::Entry place(m_gate);
+    if (!place) return false;
+    if (write(key, entry)) return true;
+    remove(key);
+    return false;
+}
+
 void ArtStore::setNoArtSeen(const std::string &key, bool seen) {
     ShutdownGate::Entry place(m_gate);
     if (!place) return;

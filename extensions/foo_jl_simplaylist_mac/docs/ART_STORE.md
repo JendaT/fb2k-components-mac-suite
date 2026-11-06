@@ -82,7 +82,7 @@ encodes and decodes, then posts to the lane, which asks `decideArtAction` and wr
 delivers. Going through the lane means a read after it sees the write.
 
 **A recheck.** Once a cover per session, one at a time, with at most 64 queued and suspended while a load runs. It's the same fetch.
-The same bytes end there. With the queue full a cover stays unchecked, for a later read or the next launch. A change of tags in the session
+The same bytes end there. Other bytes that the disk refuses take the old row with them, so the read after it misses and the fetch delivers: a changed cover still shows, at one fetch per launch until there's room. A directory that refuses the delete as well keeps the old cover until there's a launch that can write. With the queue full a cover stays unchecked, for a later read or the next launch. A change of tags in the session
 (`on_changed_sorted`, at most 2,000 tracks) queues one for each cover in `_checked`. A first read reports the same way, and costs that one
 fetch. Rechecks are the only way a store ever notices anything: no stats, as `get_filestats` can't see a sidecar and can be invalid after
 a remount.

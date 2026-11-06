@@ -84,7 +84,8 @@ be told apart from it. `+tracksDidChange:` takes it from there, on the lane, wit
   fetch and shows nothing. `art_stale` marks it.
 - **Other bytes.** The lane writes the row. On main, every size held goes out of date in `ArtBudget` and stays on screen, as
   a stand-in for its own new image, and what's known about missing art goes. A draw finds the key neither up to date nor
-  wanted, which makes a new plan as for an evicted image, and the plan's read gets the row just written. So only what's in
+  wanted, which makes a new plan as for an evicted image, and the plan's read gets the row just written, or, with the disk
+  refusing, gets no row, and a load brings the image. So only what's in
   view is decoded at once, what's near it goes with the next plan, and a cover nobody's showing costs nothing. No panel, no
   decode.
 - **No art now, or an error.** `docs/ART_STORE.md` has the table. An image stays until a not-found in another launch. A wrong
