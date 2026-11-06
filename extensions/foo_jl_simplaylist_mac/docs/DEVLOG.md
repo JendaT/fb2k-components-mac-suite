@@ -527,3 +527,19 @@ them on a scroll, which is how the resize cursor came to show where there was no
 The header's group column now scrolls with the content, which draws that column at document x = 0.
 Nothing draws behind it any more, so the clip and the two "behind the strip" hit-test bounds went.
 None of that changes anything at scroll offset 0.
+
+## 2026-11-06: Scroll positions by GUID
+
+New rows are `scroll_anchor.g.<GUID>`, not `scroll_anchor.<GUID>`. The sanitizer keeps letters, digits,
+`_` and `-`, so a playlist named like a GUID has a v1 key that reads as a new one. It never keeps a
+`.`, so no v1 key can land under `.g.`.
+
+`foo_simplaylist_mac.schema` is what the profile has been brought up to (`src/Core/SchemaRunner.h`).
+Step 1 copies a playlist's v1 row to its GUID key if that has no row. It runs before the first open,
+not at `on_init` (D19), and doesn't record anything if the host lists no playlists, so a host still
+loading can't mark it done with nothing moved. A failed read or write stops it and the next launch
+goes again, which is safe because it only fills in what's missing.
+
+**v1 rows stay until 2.0, read once and never written.** So a 1.6.x relaunch finds the positions it
+had at the moment of the update, and whatever it saves there isn't carried back: the schema has moved,
+and the GUID rows win from then on.

@@ -17,6 +17,7 @@
 
 #include "PlaylistHost.h"
 #include "PlaylistRef.h"
+#include "ScrollAnchorCodec.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -24,13 +25,6 @@
 #include <unordered_map>
 
 namespace simplaylist {
-
-// A position in a playlist: a track, and how far the viewport's top is below that track's row.
-// Negative when a header or padding sits above the track, inside the viewport.
-struct ScrollAnchor {
-    size_t index = 0;
-    double offset = 0;
-};
 
 // Where a playlist lands once it opens. Consumed once. "Established" means there is none: the
 // viewport then shows the user's position, and only then may an anchor be taken from it.

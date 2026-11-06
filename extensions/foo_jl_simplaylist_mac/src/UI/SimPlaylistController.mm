@@ -26,6 +26,7 @@
 #include "../Core/PlaylistViewportSession.h"
 #include "../Core/ShutdownGate.h"
 #include "../Core/SimPlaylistSettings.h"
+#include "../Integration/ConfigAnchorStore.h"
 #import "../Integration/DecorationCoordinator.h"
 #import "../Integration/PlaylistCallbacks.h"
 #import "../Integration/PlaylistImport.h"
@@ -51,8 +52,7 @@
 // (see SubgroupDetector.h - a fixed /tmp path would be symlink-attackable).
 static std::atomic<bool> g_subgroupDebugEnabled{false};
 
-// Scroll-anchor dictionary keys. Also the persisted JSON field names of the
-// per-playlist anchors - do not rename.
+// Scroll-anchor dictionary keys.
 static NSString * const kAnchorIndexKey = @"index";
 static NSString * const kAnchorOffsetKey = @"offset";
 
@@ -126,6 +126,8 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     simplaylist::GroupLayoutPtr _rawLayout;
     // Stateless, and how every number below is looked up.
     simplaylist::SdkPlaylistHost _host;
+    // Stateless. Where a position outlasts the session.
+    simplaylist::ConfigAnchorStore _anchorStore;
     // The playlist on screen, by identity. Its number can come to mean another playlist, so that
     // is looked up where it's used: -currentPlaylistIndex.
     std::optional<simplaylist::PlaylistRef> _currentRef;
@@ -534,6 +536,8 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 // captureAnchor NO keeps the anchor already stored for the current playlist: the caller
 // took it before the viewport stopped reflecting the user's position.
 - (void)rebuildFromPlaylistCapturingAnchor:(BOOL)captureAnchor {
+    // Before anything reads a position: D19.
+    simplaylist::ensureSchemaCurrent();
     SPL_SCOPE(rebuild);
     auto pm = playlist_manager::get();
     t_size activePlaylist = pm->get_active_playlist();
@@ -639,7 +643,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // ungrouped and over-limit playlists too). In-memory always wins.
     if (![self savedAnchorForRef:*activeRef]) {
         SPL_BEGIN(anchor_load);
-        NSDictionary *persistedAnchor = [self loadPersistedScrollAnchorForPlaylist:activePlaylist];
+        NSDictionary *persistedAnchor = [self loadPersistedScrollAnchorForRef:*activeRef];
         SPL_END(anchor_load);
         if (persistedAnchor) {
             _scrollAnchors[*activeRef] = persistedAnchor;
@@ -1301,35 +1305,15 @@ static const NSUInteger kMaxCacheableGroups = 500;
 // entries) so positions survive restarts for every playlist - including
 // ungrouped ones and those over kMaxCacheableGroups, whose group cache is
 // never written (and any stale entry is actively deleted).
-static std::string scrollAnchorKeyForName(const char *playlistName) {
-    return std::string("scroll_anchor.") + simplaylist_config::sanitizePlaylistName(playlistName);
+- (void)persistScrollAnchor:(NSDictionary *)anchor forRef:(const simplaylist::PlaylistRef &)ref {
+    _anchorStore.save(ref, simplaylist::ScrollAnchor{(size_t)[anchor[kAnchorIndexKey] integerValue],
+                                                     [anchor[kAnchorOffsetKey] doubleValue]});
 }
 
-- (void)persistScrollAnchor:(NSDictionary *)anchor forPlaylistName:(const char *)playlistName {
-    NSString *json = [NSString stringWithFormat:@"{\"index\":%ld,\"offset\":%.1f}",
-                      (long)[anchor[kAnchorIndexKey] integerValue],
-                      [anchor[kAnchorOffsetKey] doubleValue]];
-    simplaylist_config::setConfigString(scrollAnchorKeyForName(playlistName).c_str(), json.UTF8String);
-}
-
-- (NSDictionary *)loadPersistedScrollAnchorForPlaylist:(t_size)playlist {
-    auto pm = playlist_manager::get();
-    if (playlist >= pm->get_playlist_count()) return nil;
-    pfc::string8 nameStr;
-    pm->playlist_get_name(playlist, nameStr);
-    std::string json = simplaylist_config::getConfigString(
-        scrollAnchorKeyForName(nameStr.c_str()).c_str(), "");
-    if (json.empty()) return nil;
-
-    NSData *data = [[NSString stringWithUTF8String:json.c_str()] dataUsingEncoding:NSUTF8StringEncoding];
-    if (!data) return nil;
-    NSDictionary *parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-    if (![parsed isKindOfClass:[NSDictionary class]]) return nil;
-    NSNumber *index = parsed[kAnchorIndexKey];
-    if (![index isKindOfClass:[NSNumber class]] || [index integerValue] < 0) return nil;
-    NSNumber *offset = parsed[kAnchorOffsetKey];
-    if (![offset isKindOfClass:[NSNumber class]]) offset = @0;
-    return @{kAnchorIndexKey: index, kAnchorOffsetKey: offset};
+- (NSDictionary *)loadPersistedScrollAnchorForRef:(const simplaylist::PlaylistRef &)ref {
+    const std::optional<simplaylist::ScrollAnchor> stored = _anchorStore.load(ref);
+    if (!stored) return nil;
+    return @{kAnchorIndexKey: @((NSInteger)stored->index), kAnchorOffsetKey: @(stored->offset)};
 }
 
 - (void)saveGroupCacheForRef:(const simplaylist::PlaylistRef &)ref synchronous:(BOOL)synchronous {
@@ -1355,7 +1339,7 @@ static std::string scrollAnchorKeyForName(const char *playlistName) {
         anchor = [self savedAnchorForRef:ref];
     }
     if (anchor) {
-        [self persistScrollAnchor:anchor forPlaylistName:nameStr.c_str()];
+        [self persistScrollAnchor:anchor forRef:ref];
     }
 
     if (!_currentPlaylistInitialized) return;
@@ -1380,7 +1364,7 @@ static std::string scrollAnchorKeyForName(const char *playlistName) {
     NSInteger itemCount = (NSInteger)raw->itemCount;
 
     // Legacy cache fields, kept for older builds reading this entry. The
-    // authoritative anchor is the separate scroll_anchor.<name> entry above.
+    // authoritative anchor is the separate scroll_anchor.g.<GUID> entry above.
     NSInteger scrollAnchor = anchor ? [anchor[kAnchorIndexKey] integerValue] : -1;
     double scrollOffset = anchor ? [anchor[kAnchorOffsetKey] doubleValue] : 0;
 
@@ -2686,7 +2670,7 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
 - (BOOL)probeSavedAnchorForPlaylist:(NSUInteger)playlist index:(NSInteger *)outIndex offset:(double *)outOffset {
     const std::optional<simplaylist::PlaylistRef> ref = _host.refAt(playlist);
     NSDictionary *anchor = ref ? [self savedAnchorForRef:*ref] : nil;
-    if (!anchor) anchor = [self loadPersistedScrollAnchorForPlaylist:playlist];
+    if (!anchor && ref) anchor = [self loadPersistedScrollAnchorForRef:*ref];
     if (!anchor) return NO;
     *outIndex = [anchor[kAnchorIndexKey] integerValue];
     *outOffset = [anchor[kAnchorOffsetKey] doubleValue];

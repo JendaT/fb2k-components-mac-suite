@@ -1005,16 +1005,28 @@ section "prepare-run"
 RUN_DB="$ROOT/run/Library/foobar2000-v2/config.sqlite"
 config_int() { /usr/bin/sqlite3 -readonly "$RUN_DB" "SELECT value FROM configInts WHERE name='core.activePlaylistIndex';"; }
 config_string() { /usr/bin/sqlite3 -readonly "$RUN_DB" "SELECT value FROM configStrings WHERE name='foo_simplaylist_mac.scroll_anchor.$1';"; }
+GUID_10K="AAAAAAAA-0000-0000-0000-000000000000"
+GUID_50K="AAAAAAAA-0000-0000-0000-000000000001"
 
 expect "reset" 0 -- reset
-expect "sets the active playlist and anchors" 0 -- prepare-run --active 5 --anchor probe_10k 8000 0.0 --anchor probe_50k 40000 1.5
+expect "sets the active playlist and anchors" 0 -- prepare-run --active 5 --anchor "$GUID_10K" 8000 0.0 --anchor "$GUID_50K" 40000 1.5
 same "active" "$(config_int)" "5"
-same "anchor" "$(config_string probe_10k)" '{"index":8000,"offset":0.0}'
-same "another anchor" "$(config_string probe_50k)" '{"index":40000,"offset":1.5}'
-expect "replaces an anchor and removes one" 0 -- prepare-run --anchor probe_10k 2249 0.0 --no-anchor probe_50k
-same "replaced, not doubled" "$(/usr/bin/sqlite3 -readonly "$RUN_DB" "SELECT count(*) FROM configStrings WHERE name LIKE '%probe_10k';")" "1"
-same "replaced" "$(config_string probe_10k)" '{"index":2249,"offset":0.0}'
-same "removed" "$(config_string probe_50k)" ""
+same "anchor" "$(config_string "g.$GUID_10K")" '{"index":8000,"offset":0.0}'
+same "another anchor" "$(config_string "g.$GUID_50K")" '{"index":40000,"offset":1.5}'
+expect "replaces an anchor and removes one" 0 -- prepare-run --anchor "$GUID_10K" 2249 0.0 --no-anchor "$GUID_50K"
+same "replaced, not doubled" "$(/usr/bin/sqlite3 -readonly "$RUN_DB" "SELECT count(*) FROM configStrings WHERE name LIKE '%$GUID_10K';")" "1"
+same "replaced" "$(config_string "g.$GUID_10K")" '{"index":2249,"offset":0.0}'
+same "removed" "$(config_string "g.$GUID_50K")" ""
+expect "a GUID in lower case makes the panel's key" 0 -- prepare-run --anchor "aaaaaaaa-0000-0000-0000-00000000000a" 1 0.0
+same "upper case" "$(config_string "g.AAAAAAAA-0000-0000-0000-00000000000A")" '{"index":1,"offset":0.0}'
+expect "and comes off the same way" 0 -- prepare-run --no-anchor "aaaaaaaa-0000-0000-0000-00000000000a"
+same "gone" "$(config_string "g.AAAAAAAA-0000-0000-0000-00000000000A")" ""
+expect "a v1 row, under the name" 0 -- prepare-run --v1-anchor probe_10k 7 0.5
+same "v1" "$(config_string probe_10k)" '{"index":7,"offset":0.5}'
+same "the new row stays out of it" "$(config_string "g.$GUID_10K")" '{"index":2249,"offset":0.0}'
+expect "a v1 row off" 0 -- prepare-run --no-v1-anchor probe_10k
+same "v1 gone" "$(config_string probe_10k)" ""
+same "the new row still there" "$(config_string "g.$GUID_10K")" '{"index":2249,"offset":0.0}'
 same "the active playlist stays" "$(config_int)" "5"
 absent "no journal left" "$RUN_DB-journal"
 
@@ -1022,10 +1034,13 @@ BEFORE="$(shasum "$RUN_DB")"
 expect "nothing to do" 1 -- prepare-run
 expect "an unknown option" 1 -- prepare-run --nope
 expect "an index that isn't a count" 1 -- prepare-run --active "1; DROP TABLE configInts"
-expect "a key that isn't a key" 1 -- prepare-run --anchor "a'b" 1 0.0
-expect "a key with a path" 1 -- prepare-run --no-anchor "../x"
-expect "an offset that isn't one" 1 -- prepare-run --anchor probe_10k 1 "0.0,1"
-expect "an incomplete anchor" 1 -- prepare-run --anchor probe_10k 1
+expect "a key that isn't a key" 1 -- prepare-run --v1-anchor "a'b" 1 0.0
+expect "a key with a path" 1 -- prepare-run --no-v1-anchor "../x"
+expect "a name where a GUID goes" 1 -- prepare-run --anchor probe_10k 1 0.0
+expect "a name where a GUID goes, to remove" 1 -- prepare-run --no-anchor probe_10k
+expect "a GUID with SQL in it" 1 -- prepare-run --no-anchor "AAAAAAAA-0000-0000-0000-00000000000'"
+expect "an offset that isn't one" 1 -- prepare-run --anchor "$GUID_10K" 1 "0.0,1"
+expect "an incomplete anchor" 1 -- prepare-run --anchor "$GUID_10K" 1
 : > "$ROOT/run/Library/foobar2000-v2/running"
 echo "$$" > "$FAKE/run_holder"
 expect "the run copy in use" 1 -- prepare-run --active 1
@@ -1037,7 +1052,7 @@ same "the refused edits changed nothing" "$(shasum "$RUN_DB")" "$BEFORE"
 expect "a host table without the key the design names" 2 -- prepare-run --active 1
 output_has "no row" "core.activePlaylistIndex reads"
 /usr/bin/sqlite3 "$RUN_DB" "DROP TABLE configStrings;"
-expect "without the table the design names" 2 -- prepare-run --no-anchor probe_10k
+expect "without the table the design names" 2 -- prepare-run --no-anchor "$GUID_10K"
 output_has "no table" "the edit"
 
 reset_outside
@@ -1207,8 +1222,8 @@ rm -f "$FAKE/open.log"
 expect_measure "a dry run" 0 -- --matrix full --label dry --dry-run
 output_has "launch count" "54 launches to run, of 54"
 output_has "the plan" "cold 10k deep cold, switch 50k deep first, switch 10k deep revisit, switch 50k deep revisit, switch 10k deep revisit"
-output_has "the seed" "prepare-run --active 7 --anchor probe_10k 8000 0.0 --anchor probe_50k 40000 0.0"
-output_has "the seed for none" "--no-anchor probe_10k --no-anchor probe_50k"
+output_has "the seed" "prepare-run --active 7 --anchor $GUID_10K 8000 0.0 --anchor $GUID_50K 40000 0.0"
+output_has "the seed for none" "--no-anchor $GUID_10K --no-anchor $GUID_50K --no-v1-anchor probe_10k --no-v1-anchor probe_50k"
 output_has "a control" "prepare-run --active 3"
 output_has "D24" "prefs-diff dry.10k-none.r1.os.a1 --restore"
 same "reset per sample" "$(grep -c 'probe_sandbox.sh reset' <<< "$OUTPUT")" "27"
@@ -1269,7 +1284,7 @@ same "the seed the probe checks" \
     "$(python3 -I -c 'import json, sys; print([t.get("anchor_seed") for t in json.load(open(sys.argv[1]))["trials"]])' "$ROOT/out/t1.10k-deep.r1.app.a1/plan.json")" \
     "[8000, 40000, None, None, None]"
 same "the active playlist in the run copy" "$(config_int)" "6"
-same "the anchors in the run copy" "$(config_string probe_50k)" '{"index":40000,"offset":0.0}'
+same "the anchors in the run copy" "$(config_string "g.$GUID_50K")" '{"index":40000,"offset":0.0}'
 same "the run copy's owner" "$(cat "$ROOT/run/.measure_owner")" "t1.10k-deep.r3"
 exists "the mount stat" "$ROOT/out/t1.10k-deep.r3.app.a1/measure.done"
 if grep -Eq '^stat_ms=[0-9.]+$' "$ROOT/out/t1.10k-deep.r3.app.a1/measure.done"; then ok; else bad "no stat latency in measure.done"; fi

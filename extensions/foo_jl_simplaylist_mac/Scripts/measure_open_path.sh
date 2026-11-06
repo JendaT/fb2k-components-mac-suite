@@ -126,6 +126,12 @@ name_index() {
     awk -v want=":$1" '{ sub(/\r$/, ""); if (substr($0, length($0) - length(want) + 1) == want) { print NR - 1; exit } }' "$BASE_INDEX"
 }
 
+# The GUID a playlist has in base's index.txt, by its name.
+name_guid() {
+    [ -f "$BASE_INDEX" ] || return 0
+    awk -v want=":$1" '{ sub(/\r$/, ""); sub(/^\357\273\277/, ""); if (substr($0, length($0) - length(want) + 1) == want) { print substr($0, 1, length($0) - length(want)); exit } }' "$BASE_INDEX"
+}
+
 base_has_fixtures() {
     [ -n "$(name_index "probe 10k")" ] && [ -n "$(name_index "probe 50k")" ]
 }
@@ -329,14 +335,17 @@ build_fixture_trials() {
 
 # Sets SEED: what prepare-run gets for a row.
 build_seed() {
-    local target="${1%-*}" anchor="${1##*-}" index
+    local target="${1%-*}" anchor="${1##*-}" index guid_10k guid_50k
     index="$(target_index "$target")"
+    guid_10k="$(name_guid "probe 10k")"
+    guid_50k="$(name_guid "probe 50k")"
     SEED=(--active "${index:-0}")
     case "$anchor" in
-        none) SEED+=(--no-anchor probe_10k --no-anchor probe_50k) ;;
+        # The v1 rows too: a copy that hasn't migrated yet would make a position from them.
+        none) SEED+=(--no-anchor "$guid_10k" --no-anchor "$guid_50k" --no-v1-anchor probe_10k --no-v1-anchor probe_50k) ;;
         mid|deep)
-            SEED+=(--anchor probe_10k "$(seed_index 10k "$anchor")" 0.0)
-            SEED+=(--anchor probe_50k "$(seed_index 50k "$anchor")" 0.0)
+            SEED+=(--anchor "$guid_10k" "$(seed_index 10k "$anchor")" 0.0)
+            SEED+=(--anchor "$guid_50k" "$(seed_index 50k "$anchor")" 0.0)
             ;;
     esac
 }

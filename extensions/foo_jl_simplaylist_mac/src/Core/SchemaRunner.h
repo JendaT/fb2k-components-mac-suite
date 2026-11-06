@@ -1,0 +1,63 @@
+//
+//  SchemaRunner.h
+//  foo_simplaylist_mac
+//
+//  What a profile's stored data has been brought up to, and the steps that bring it up. One
+//  integer in config, foo_simplaylist_mac.schema. Steps run in order, once each, and the number
+//  moves only when all of them are confirmed.
+//
+//  Runs before the first open rather than at on_init (D19): on_init's order isn't something to
+//  rely on, and nothing reads these rows before a panel opens a playlist.
+//
+//  A failed read says nothing about what's stored, so nothing is decided on one. Any stop leaves
+//  the number where it was, and the next launch goes again. That's safe because every step only
+//  fills in what's missing.
+//
+//  Pure: reads, writes and the host's answers come in as parameters, so each failure has a row in
+//  Tests/SchemaRunnerTests.mm.
+//
+
+#pragma once
+
+#include "ConfigRead.h"
+#include "PlaylistRef.h"
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace simplaylist {
+
+// 1: scroll anchors copied from name keys to GUID keys.
+constexpr int64_t kCurrentSchema = 1;
+
+struct LivePlaylist {
+    PlaylistRef ref;
+    std::string name;
+};
+
+struct SchemaIO {
+    std::function<int64_t()> readSchema;
+    std::function<bool(int64_t)> writeSchema;
+    // Value fills out. A store that can't answer says Unreadable, never Missing.
+    std::function<simplaylist_config::ConfigRead(const std::string &key, std::string &out)> read;
+    // False if it knows the write failed. True isn't taken on trust: it's read back.
+    std::function<bool(const std::string &key, const std::string &value)> write;
+    std::function<std::vector<LivePlaylist>()> playlists;
+};
+
+enum class SchemaOutcome {
+    UpToDate,           // Nothing to run.
+    Migrated,           // All steps confirmed, and the number moved.
+    NoPlaylists,        // The host lists none, which may only mean not loaded yet. Nothing recorded.
+    StoppedUnreadable,  // A read failed. What's written so far stays. Next launch goes again.
+    StoppedWrite,       // A write failed or didn't read back. Likewise.
+};
+
+SchemaOutcome runSchemaSteps(const SchemaIO &io);
+
+// For the console.
+const char *describeSchemaOutcome(SchemaOutcome outcome);
+
+}  // namespace simplaylist

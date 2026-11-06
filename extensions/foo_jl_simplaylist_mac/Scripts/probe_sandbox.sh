@@ -13,10 +13,13 @@
 #   reset [--component <path>]
 #                           A fresh run copy of base, with the probe build in it. --component
 #                           takes an archived build from components/ under the probe root.
-#   prepare-run [--active <index>] [--anchor <key> <index> <offset>] [--no-anchor <key>]
+#   prepare-run [--active <index>] [--anchor <guid> <index> <offset>] [--no-anchor <guid>]
+#               [--v1-anchor <key> <index> <offset>] [--no-v1-anchor <key>]
 #                           Edit the run copy's config.sqlite, with its process down: which
-#                           playlist opens, and the saved scroll position under a playlist's
-#                           sanitized name. Options can repeat.
+#                           playlist opens, and the saved scroll position by playlist GUID. The
+#                           v1 options do the row 1.6.x has under a sanitized name, which a run
+#                           copy that hasn't migrated yet copies to the GUID key if none is
+#                           there. Options can repeat.
 #   promote-fixtures        Move the fixture playlists from the run copy into base, once. Base
 #                           stays frozen after that, and every run copy has them.
 #   manifest-before <name>  Stat the daily files that must not change during a launch.
@@ -538,6 +541,16 @@ assert_playlist_key() {
     esac
 }
 
+assert_playlist_guid() {
+    grep -Eq '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$' <<< "$1" ||
+        die "not a playlist GUID: '$1'"
+}
+
+# The form the panel makes its keys in. Only after assert_playlist_guid.
+upper_guid() {
+    printf '%s' "$1" | tr 'a-f' 'A-F'
+}
+
 assert_count() {
     case "$1" in
         ""|*[!0-9]*) die "not a count: '$1'" ;;
@@ -569,22 +582,32 @@ cmd_prepare_run() {
                 sql="$sql UPDATE configInts SET value=$2 WHERE name='core.activePlaylistIndex';"
                 shift
                 ;;
-            --anchor)
-                [ $# -ge 4 ] || die "--anchor needs a key, an index and an offset"
-                key="$2"; index="$3"; offset="$4"
-                assert_playlist_key "$key"
+            --anchor|--v1-anchor)
+                [ $# -ge 4 ] || die "$1 needs a key, an index and an offset"
+                index="$3"; offset="$4"
+                if [ "$1" = --anchor ]; then
+                    assert_playlist_guid "$2"
+                    key="foo_simplaylist_mac.scroll_anchor.g.$(upper_guid "$2")"
+                else
+                    assert_playlist_key "$2"
+                    key="foo_simplaylist_mac.scroll_anchor.$2"
+                fi
                 assert_count "$index"
                 assert_offset "$offset"
-                key="foo_simplaylist_mac.scroll_anchor.$key"
                 sql="$sql DELETE FROM configStrings WHERE name='$key';"
                 sql="$sql INSERT INTO configStrings(name, value) VALUES('$key', '{\"index\":$index,\"offset\":$offset}');"
                 checks+=("$key={\"index\":$index,\"offset\":$offset}")
                 shift 3
                 ;;
-            --no-anchor)
-                [ $# -ge 2 ] || die "--no-anchor needs a key"
-                assert_playlist_key "$2"
-                key="foo_simplaylist_mac.scroll_anchor.$2"
+            --no-anchor|--no-v1-anchor)
+                [ $# -ge 2 ] || die "$1 needs a key"
+                if [ "$1" = --no-anchor ]; then
+                    assert_playlist_guid "$2"
+                    key="foo_simplaylist_mac.scroll_anchor.g.$(upper_guid "$2")"
+                else
+                    assert_playlist_key "$2"
+                    key="foo_simplaylist_mac.scroll_anchor.$2"
+                fi
                 sql="$sql DELETE FROM configStrings WHERE name='$key';"
                 checks+=("$key=")
                 shift

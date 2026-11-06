@@ -21,6 +21,7 @@
 
 // Instants. The name is the event in the TSV. Logged integers (a b c), 0 if unset:
 //   init_stage         a = the stage id from init_stages
+//   schema_run         a = SchemaOutcome
 //   h_metadb           a = changed item count
 //   settings_applied   a = the SettingsClass bits that differed, 0 if none did
 //   groups_complete    a = CompletionPath
@@ -31,6 +32,7 @@
 //   draw_r3            a = placeholders, b = DrawFlags, c = NSWindow occlusionState
 #define SPL_PROBE_POINTS(X)                                                        \
     X(proc_start) X(comp_loaded) X(init_stage) X(on_init) X(instantiate)           \
+    X(schema_run)                                                                  \
     X(switch_req) X(switch_ret) X(cb_switch) X(h_switch)                           \
     X(h_metadb) X(h_modified) X(h_added) X(h_removed) X(h_reordered)               \
     X(groups_complete) X(settings_applied) X(mark_ns)                              \

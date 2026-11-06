@@ -1,0 +1,76 @@
+//
+//  SchemaRunner.mm
+//  foo_simplaylist_mac
+//
+//  See SchemaRunner.h.
+//
+
+#include "SchemaRunner.h"
+
+#include "ScrollAnchorCodec.h"
+
+namespace simplaylist {
+
+namespace {
+
+using simplaylist_config::ConfigRead;
+
+// Step 1. For each live playlist with a usable row under its name and none under its GUID, the
+// one becomes the other. v1 rows are read and never written, so a downgrade finds them as they
+// were. Two names can sanitize alike, and then both playlists inherit one position, clamped when
+// it's used. A row with no live playlist stays, since a name says nothing about what's gone.
+SchemaOutcome copyAnchorsToGuidKeys(const SchemaIO &io, const std::vector<LivePlaylist> &playlists) {
+    for (const LivePlaylist &playlist : playlists) {
+        std::string v1Value;
+        const ConfigRead v1Read = io.read(v1ScrollAnchorKey(playlist.name.c_str()), v1Value);
+        if (v1Read == ConfigRead::Unreadable) return SchemaOutcome::StoppedUnreadable;
+        if (v1Read == ConfigRead::Missing) continue;
+        const std::optional<ScrollAnchor> anchor = decodeScrollAnchor(v1Value);
+        if (!anchor) continue;
+
+        const std::string key = scrollAnchorKey(playlist.ref);
+        std::string existing;
+        const ConfigRead keyRead = io.read(key, existing);
+        if (keyRead == ConfigRead::Unreadable) return SchemaOutcome::StoppedUnreadable;
+        if (keyRead == ConfigRead::Value) continue;
+
+        const std::string value = encodeScrollAnchor(*anchor);
+        if (!io.write(key, value)) return SchemaOutcome::StoppedWrite;
+        std::string readBack;
+        const ConfigRead confirm = io.read(key, readBack);
+        if (confirm == ConfigRead::Unreadable) return SchemaOutcome::StoppedUnreadable;
+        if (confirm != ConfigRead::Value || readBack != value) return SchemaOutcome::StoppedWrite;
+    }
+    return SchemaOutcome::Migrated;
+}
+
+}  // namespace
+
+SchemaOutcome runSchemaSteps(const SchemaIO &io) {
+    const int64_t schema = io.readSchema();
+    if (schema >= kCurrentSchema) return SchemaOutcome::UpToDate;
+
+    const std::vector<LivePlaylist> playlists = io.playlists();
+    if (playlists.empty()) return SchemaOutcome::NoPlaylists;
+
+    if (schema < 1) {
+        const SchemaOutcome outcome = copyAnchorsToGuidKeys(io, playlists);
+        if (outcome != SchemaOutcome::Migrated) return outcome;
+    }
+
+    if (!io.writeSchema(kCurrentSchema) || io.readSchema() != kCurrentSchema) return SchemaOutcome::StoppedWrite;
+    return SchemaOutcome::Migrated;
+}
+
+const char *describeSchemaOutcome(SchemaOutcome outcome) {
+    switch (outcome) {
+        case SchemaOutcome::UpToDate: return "up to date";
+        case SchemaOutcome::Migrated: return "scroll positions moved to playlist ids";
+        case SchemaOutcome::NoPlaylists: return "no playlists yet, not run";
+        case SchemaOutcome::StoppedUnreadable: return "stopped, a read failed; next launch goes again";
+        case SchemaOutcome::StoppedWrite: return "stopped, a write failed; next launch goes again";
+    }
+    return "unknown";
+}
+
+}  // namespace simplaylist

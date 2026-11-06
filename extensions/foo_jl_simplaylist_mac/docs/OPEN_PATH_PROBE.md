@@ -321,7 +321,10 @@ art over the network and 50k detection decide it.
 
 Positions: `none` has no saved anchor, so the async path. `mid` is 2,249, a sync prefix. `deep` is
 8,000 or 40,000, past the 5,000 cap. `saved` is whatever the real playlist has in `base`. The driver
-seeds both fixtures before each launch, with the process down, along with which playlist opens.
+seeds both fixtures before each launch, with the process down, along with which playlist opens. Seeds
+go under `scroll_anchor.g.<GUID>`, the GUIDs from `base`'s `index.txt`. `none` takes the fixtures' v1
+rows off as well, because a run copy's first launch copies a v1 row to a GUID key that has no row, and
+a `saved` row gets its position that way.
 
 **`full`, D28:** one fresh run copy per sample, and two launches on it. The OS-cold launch is the
 cold trial alone. The app-cold launch has the same cold trial, with a warm OS cache and, for a

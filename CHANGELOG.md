@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Removing or creating a playlist**: The list opens the newly active playlist at its own position instead of keeping the old one's, and the old position and groups can't be saved under another playlist.
 - **Moving tabs**: Rearranging tabs no longer forgets where other playlists were, or drops a Focus Playing Now on its way or the start of a shift-click selection.
 - **Drops while tabs change**: Imported files land in the playlist they were dropped on even if tabs move meanwhile; if it's removed before the import ends, nothing is added and the console says so.
+- **Scroll positions**: Each playlist keeps its position by identity instead of by name, so a rename keeps it, a new playlist with an old name no longer inherits one, and two names that differ only in accents no longer share one.
 
 ### [1.6.2] - 2026-11-05
 
