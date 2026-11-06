@@ -1,19 +1,21 @@
 # Open-path timings: fixture
 
-Matrix: full. Launches used: 8. Attempts left out: 2.
+Matrix: full. Launches used: 13. Attempts left out: 2.
 A mark costs 21.0 ns (median).
 Load average before a launch: 2.0 median, 9.0 highest.
 Mount stat before a launch: 3.50 ms median, 3.50 ms highest.
 The music mount was absent before 1 launches: their art rows mean nothing.
-First paint with the window occluded: 12 of 12 trials.
+First paint with the window occluded: 14 of 14 trials.
 
-Times in ms, median / min. Cold columns count from loadView (D10), switch columns from switch_req. Every trial counts, whatever its flags say.
+Times in ms, median / min. Cold columns count from loadView (D10), switch columns from switch_req. Every trial counts, whatever its flags say, but for a cold one whose first rebuild was on another playlist, which counts in no number. A cold trial stops at the host's own switch away, if there is one (D46): nothing after it counts. (2 of 3) beside a number: it comes from only that many of the cell's samples.
 
 ## 10k, anchor mid (10000 tracks, position 2249)
 
 | Row | cold OS | cold app | first visit | revisit |
 |---|---|---|---|---|
 | Samples | - | 1 | - | - |
+| Host switched away | - | 0 of 1 | - | - |
+| First rebuild elsewhere | - | 0 of 1 | - | - |
 | Cache | - | miss 1 (label miss) | - | - |
 | Completion | - | sync merge 1 | - | - |
 | Groups | - | 1000 | - | - |
@@ -54,6 +56,8 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 | Row | cold OS | cold app | first visit | revisit |
 |---|---|---|---|---|
 | Samples | 2 | 2 | - | 2 |
+| Host switched away | 0 of 2 | 0 of 2 | - | - |
+| First rebuild elsewhere | 0 of 2 | 0 of 2 | - | - |
 | Cache | miss 2 (label miss) | miss 2 (label miss) | - | miss 2 (label miss) |
 | Completion | sync merge 2 | sync merge 2 | - | sync merge 2 |
 | Groups | 1000 | 1000 | - | 1000 |
@@ -97,6 +101,8 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 | Row | cold OS | cold app | first visit | revisit |
 |---|---|---|---|---|
 | Samples | - | 1 | - | - |
+| Host switched away | - | 0 of 1 | - | - |
+| First rebuild elsewhere | - | 0 of 1 | - | - |
 | Cache | - | miss 1 (label miss) | - | - |
 | Completion | - | async 1 | - | - |
 | Groups | - | 6000 | - | - |
@@ -133,17 +139,43 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 
 | Row | cold OS | cold app | first visit | revisit |
 |---|---|---|---|---|
-| Samples | - | - | 1 | - |
-| Cache | - | - | none 1 (label miss) | - |
-| Completion | - | - | - | - |
+| Samples | 1 | - | 1 | - |
+| Host switched away | 1 of 1 | - | - | - |
+| First rebuild elsewhere | 0 of 1 | - | - | - |
+| Cache | miss 1 (label miss) | - | none 1 (label miss) | - |
+| Completion | n/a | - | - | - |
 | Groups | - | - | - | - |
 | Anchor shift, rows | - | - | - | - |
 | Anchor shift, px | - | - | - | - |
 | Art requests | - | - | 0 | - |
+| First paint | 410.0 / 410.0 | - | - | - |
+| Positioned paint | 410.0 / 410.0 | - | - | - |
+| Grouped paint (target under 100) | 410.0 / 410.0 | - | - | - |
+| Visible art (target under 300) | n/a | - | - | - |
+| Full detection | n/a | - | - | - |
+| Host's switch away, from loadView | 430.0 / 430.0 | - | - | - |
+| Launch to loadView (p_starttime) | 2000.0 / 2000.0 | - | - | - |
+| First paint from p_starttime | 2410.0 / 2410.0 | - | - | - |
+| Grouped paint from p_starttime | 2410.0 / 2410.0 | - | - | - |
+| Visible art from p_starttime | n/a | - | - | - |
+| Full detection from p_starttime | n/a | - | - | - |
+| Unaccounted before first paint | 79.0 / 79.0 | - | - | - |
 | Host callbacks in the switch | - | - | 20.0 / 20.0 | - |
-| Perturbed | - | - | 0 of 1 | - |
-| Timed out or unfinished | - | - | 1 of 1 | - |
-| Load average, 1 min, highest | - | - | 2.5 | - |
+| Rebuild, whole | 319.0 / 319.0 | - | - | - |
+| Anchor read | 1.0 / 1.0 | - | - | - |
+| Handle copy | 2.0 / 2.0 | - | - | - |
+| Cache read | 1.0 / 1.0 | - | - | - |
+| Cache: config read | 0.5 / 0.5 | - | - | - |
+| Sync detection, prefix | 200.0 / 200.0 | - | - | - |
+| Sync path, whole | 314.0 / 314.0 | - | - | - |
+| Durations | 100.0 / 100.0 | - | - | - |
+| Group apply | 10.0 / 10.0 | - | - | - |
+| First draw | 10.0 / 10.0 | - | - | - |
+| Perturbed | 0 of 1 | - | 0 of 1 | - |
+| Timed out or unfinished | 0 of 1 | - | 1 of 1 | - |
+| Load average, 1 min, highest | 2.5 | - | 2.5 | - |
+
+n/a in a cold column: the host's switch or a first rebuild elsewhere left that sample without it (D46). Full detection and visible art for this target and anchor are in the first visit column.
 
 ## 50k, anchor deep (50000 tracks, position 40000)
 
@@ -182,11 +214,84 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 | Timed out or unfinished | - | - | 0 of 2 | - |
 | Load average, 1 min, highest | - | - | 2.5 | - |
 
+## p4, anchor saved (8557 tracks, position 7000)
+
+| Row | cold OS | cold app | first visit | revisit |
+|---|---|---|---|---|
+| Samples | 2 | - | - | - |
+| Host switched away | 2 of 2 | - | - | - |
+| First rebuild elsewhere | 0 of 2 | - | - | - |
+| Cache | miss 2 (label miss) | - | - | - |
+| Completion | n/a | - | - | - |
+| Groups | - | - | - | - |
+| Anchor shift, rows | - | - | - | - |
+| Anchor shift, px | - | - | - | - |
+| Art requests | - | - | - | - |
+| First paint | 380.0 / 380.0 (1 of 2) | - | - | - |
+| Positioned paint | 380.0 / 380.0 (1 of 2) | - | - | - |
+| Grouped paint (target under 100) | n/a | - | - | - |
+| Visible art (target under 300) | n/a | - | - | - |
+| Full detection | n/a | - | - | - |
+| Host's switch away, from loadView | 375.0 / 350.0 | - | - | - |
+| Launch to loadView (p_starttime) | 2000.0 / 2000.0 | - | - | - |
+| First paint from p_starttime | 2380.0 / 2380.0 (1 of 2) | - | - | - |
+| Grouped paint from p_starttime | n/a | - | - | - |
+| Visible art from p_starttime | n/a | - | - | - |
+| Full detection from p_starttime | n/a | - | - | - |
+| Unaccounted before first paint | 49.0 / 49.0 (1 of 2) | - | - | - |
+| Rebuild, whole | 319.0 / 319.0 | - | - | - |
+| Anchor read | 1.0 / 1.0 | - | - | - |
+| Handle copy | 2.0 / 2.0 | - | - | - |
+| Cache read | 1.0 / 1.0 | - | - | - |
+| Cache: config read | 0.5 / 0.5 | - | - | - |
+| Sync detection, prefix | 200.0 / 200.0 | - | - | - |
+| Sync path, whole | 314.0 / 314.0 | - | - | - |
+| Durations | 100.0 / 100.0 | - | - | - |
+| Group apply | 10.0 / 10.0 | - | - | - |
+| First draw | 10.0 / 10.0 | - | - | - |
+| Perturbed | 0 of 2 | - | - | - |
+| Timed out or unfinished | 0 of 2 | - | - | - |
+| Load average, 1 min, highest | 2.5 | - | - | - |
+
+n/a in a cold column: the host's switch or a first rebuild elsewhere left that sample without it (D46). Full detection and visible art come from a first visit, and this table has no first visit samples, so there is no number for them here.
+
+## p2, anchor saved (9699 tracks)
+
+| Row | cold OS | cold app | first visit | revisit |
+|---|---|---|---|---|
+| Samples | 1 | 1 | - | - |
+| Host switched away | 0 of 1 | 0 of 1 | - | - |
+| First rebuild elsewhere | 1 of 1 | 1 of 1 | - | - |
+| Cache | none 1 (label miss) | none 1 (label miss) | - | - |
+| Completion | n/a | n/a | - | - |
+| Groups | - | - | - | - |
+| Anchor shift, rows | - | - | - | - |
+| Anchor shift, px | - | - | - | - |
+| Art requests | - | - | - | - |
+| First paint | n/a | n/a | - | - |
+| Positioned paint | n/a | n/a | - | - |
+| Grouped paint (target under 100) | n/a | n/a | - | - |
+| Visible art (target under 300) | n/a | n/a | - | - |
+| Full detection | n/a | n/a | - | - |
+| First paint from p_starttime | n/a | n/a | - | - |
+| Grouped paint from p_starttime | n/a | n/a | - | - |
+| Visible art from p_starttime | n/a | n/a | - | - |
+| Full detection from p_starttime | n/a | n/a | - | - |
+| Unaccounted before first paint | n/a | n/a | - | - |
+| Durations | n/a | n/a | - | - |
+| Perturbed | 0 of 1 | 0 of 1 | - | - |
+| Timed out or unfinished | 0 of 1 | 0 of 1 | - | - |
+| Load average, 1 min, highest | 2.5 | 2.5 | - | - |
+
+n/a in a cold column: the host's switch or a first rebuild elsewhere left that sample without it (D46). Full detection and visible art come from a first visit, and this table has no first visit samples, so there is no number for them here.
+
 ## cached, anchor saved (1968 tracks, position 775)
 
 | Row | cold OS | cold app | first visit | revisit |
 |---|---|---|---|---|
 | Samples | - | 2 | - | - |
+| Host switched away | - | 0 of 2 | - | - |
+| First rebuild elsewhere | - | 0 of 2 | - | - |
 | Cache | - | hit 1, miss 1 (label hit) FLAG | - | - |
 | Completion | - | sync full 1, validate 1 | - | - |
 | Groups | - | 233 | - | - |
@@ -230,3 +335,6 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 - 10k-mid r1 app, trial 1 (switch 50k): the window was ordered front
 - 10k-mid r1 app, trial 1 (switch 50k): no visible paint
 - cached-saved r2 app, trial 0 (cold cached): cache miss, label hit
+- p2-saved r1 app, trial 0 (cold p2): the first rebuild wasn't on the target, the host's switch came first
+- p2-saved r1 os, trial 0 (cold p2): the first rebuild wasn't on the target, with no switch from the host before it
+- p4-saved r2 os, trial 0 (cold p4): no paint on the target before the host's switch

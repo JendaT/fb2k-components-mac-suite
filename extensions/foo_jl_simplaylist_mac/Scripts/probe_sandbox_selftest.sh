@@ -276,9 +276,23 @@ for index, trial in enumerate(plan["trials"]):
     ev("draw_r1", 0, 30, 10)
     ev("draw_r2", seed, 0, 100)
     ev("draw_r3", 0, 3, 8192)
+    # A cold trial as the host makes it: the first rebuild on the target, then its own switch away.
+    active_ok = 0 if kind == "cold" or mode == "switch_wrong" else 1
+    cold_fields = ""
+    if kind == "cold":
+        host_first = mode in ("host_first", "host_first_once")
+        off_target = host_first or mode == "wrong_first_rebuild"
+        if not off_target:
+            ev("cb_switch")
+        cold_fields = " first_rebuild_ok=%d first_rebuild_on=1 switch_first=%d host_switched=%d host_switch_ms=%s" % (
+            0 if off_target else 1, 1 if host_first else 0, 0 if off_target else 1,
+            "-1.000000" if host_first else "none" if off_target else "9.000000")
     now += 1000000
-    lines.append("# trial_end\t%d\tindex=%d status=settled elapsed_ms=1 draws=1 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=%d anchor_ok=%d anchor_index=%d anchor_offset=0.00"
-                 % (now, index, 0 if mode == "wrong_active" else 1, 0 if mode == "wrong_anchor" else 1, seed))
+    end_fields = "index=%d kind=%s status=settled" % (index, kind)
+    if mode == "stale_probe":
+        end_fields = "index=%d status=settled" % index
+    lines.append("# trial_end\t%d\t%s elapsed_ms=1 draws=1 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=%d anchor_ok=%d anchor_index=%d anchor_offset=0.00%s"
+                 % (now, end_fields, active_ok, 0 if mode == "wrong_anchor" else 1, seed, cold_fields))
 lines.append("# plan_done\t%d\ttrials=%d then=quit" % (now, len(plan["trials"])))
 with open(events_path, "w") as f:
     f.write("\n".join(lines) + "\n")
@@ -297,6 +311,7 @@ case "$mode" in
     refuse) echo "reason outside" > "$out/refused.txt"; exec sleep 300 ;;
     crash) printf '# spl_probe\t1\n' > "$events"; exit 1 ;;
     crash_once) rm -f "$SPL_FAKE/app_mode"; printf '# spl_probe\t1\n' > "$events"; exit 1 ;;
+    host_first_once) rm -f "$SPL_FAKE/app_mode" ;;
     leak) plutil -insert spl_leak -string x "$SPL_FAKE/prefs.plist" ;;
     touch_daily) touch "$SPL_FAKE/home/Library/foobar2000-v2/version.txt" ;;
 esac
@@ -1243,10 +1258,41 @@ exists "the second attempt counts" "$ROOT/out/t8.p4-saved.r1.os.a2/measure.done"
 absent "the first doesn't" "$ROOT/out/t8.p4-saved.r1.os.a1/measure.done"
 clear_flags
 
-echo wrong_active > "$FAKE/app_mode"
+echo wrong_first_rebuild > "$FAKE/app_mode"
 expect_measure "the host ignoring the edit stops, no retry" 2 -- --matrix full --label t9 --rows p4-saved
 output_has "active" "another playlist than the config edit said"
 same "one launch" "$(launch_folders t9)" "1"
+absent "it isn't done" "$ROOT/out/t9.p4-saved.r1.os.a1/measure.done"
+clear_flags
+
+echo switch_wrong > "$FAKE/app_mode"
+expect_measure "a switch trial ending on another playlist stops, no retry" 2 -- --matrix full --label t13 --rows 10k-deep
+output_has "the switch trial" "a switch trial ended on another playlist"
+exists "the OS-cold launch, with no switch trial, counted" "$ROOT/out/t13.10k-deep.r1.os.a1/measure.done"
+absent "the app-cold one didn't" "$ROOT/out/t13.10k-deep.r1.app.a1/measure.done"
+same "two launches" "$(launch_folders t13)" "2"
+clear_flags
+
+echo stale_probe > "$FAKE/app_mode"
+expect_measure "a probe build older than the script stops" 2 -- --matrix full --label t14 --rows p4-saved
+output_has "stale" "older than this script"
+clear_flags
+
+echo host_first_once > "$FAKE/app_mode"
+expect_measure "the host's switch first: that launch doesn't count, and it runs again" 0 -- --matrix full --label t15 --rows p4-saved
+output_has "says why" "the host's own switch came before the panel's first rebuild"
+absent "the first attempt isn't done" "$ROOT/out/t15.p4-saved.r1.os.a1/measure.done"
+exists "the second is" "$ROOT/out/t15.p4-saved.r1.os.a2/measure.done"
+same "a fresh copy for it" "$(resets_in t15)" "4"
+same "a later rep isn't touched" "$(launch_folders t15)" "7"
+same "the first attempt is left out" "$(grep -m1 '^Matrix' "$ROOT/out/t15.report.md")" "Matrix: full. Launches used: 6. Attempts left out: 1."
+clear_flags
+
+echo host_first > "$FAKE/app_mode"
+expect_measure "the host's switch first, every time: it stops at the limit" 2 -- --matrix full --label t16 --rows p4-saved
+output_has "the limit" "12 times on one sample"
+output_has "what to do" "A rerun with the same label carries on."
+same "twelve launches" "$(launch_folders t16)" "12"
 clear_flags
 
 echo wrong_anchor > "$FAKE/app_mode"

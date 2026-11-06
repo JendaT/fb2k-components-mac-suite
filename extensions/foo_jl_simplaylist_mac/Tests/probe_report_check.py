@@ -49,8 +49,10 @@ def trial(name, index):
 # Which launches count.
 check("only finished launches of the label, and the latest attempt of each", sorted(by_name), [
     "fixture.10k-deep.r1.app.a1", "fixture.10k-deep.r1.os.a1", "fixture.10k-deep.r2.app.a1",
-    "fixture.10k-deep.r2.os.a1", "fixture.10k-mid.r1.app.a1", "fixture.50k-none.r1.app.a2",
-    "fixture.cached-saved.r1.app.a1", "fixture.cached-saved.r2.app.a1"])
+    "fixture.10k-deep.r2.os.a1", "fixture.10k-mid.r1.app.a1", "fixture.50k-mid.r1.os.a1",
+    "fixture.50k-none.r1.app.a2", "fixture.cached-saved.r1.app.a1", "fixture.cached-saved.r2.app.a1",
+    "fixture.p2-saved.r1.app.a1", "fixture.p2-saved.r1.os.a1", "fixture.p4-saved.r1.os.a1",
+    "fixture.p4-saved.r2.os.a1"])
 check("an unfinished attempt and a replaced one are left out", left_out, 2)
 
 # Sync path, cold: loadView at 2000 ms, proc_start at 0.
@@ -125,9 +127,55 @@ check("timed out", timed_out.flags[:2], ["timeout", "the window was ordered fron
 check("no paint is flagged too", "no visible paint" in timed_out.flags, True)
 check("dropped events are counted", by_name["fixture.10k-mid.r1.app.a1"].dropped, 5)
 
+# The host's switch away, 430 ms after loadView, after a grouped paint at 410. Then, all of which
+# must not count: the target's merge and groups_complete, the panel's rebuild on the host's
+# playlist, the host's add, and a full draw with all its art.
+switched = trial("fixture.50k-mid.r1.os.a1", 0)
+check("a host's switch is no flag, and active_ok=0 is normal for it", switched.flags, [])
+check("the host switched", switched.host_cut, True)
+check("when", switched.metrics["host_switch_at"], 430.0)
+check("first paint before it", switched.metrics["first_paint"], 410.0)
+check("grouped paint before it", switched.metrics["grouped_paint"], 410.0)
+check("first paint from p_starttime", switched.metrics["first_paint_launch"], 2410.0)
+check("handle copy: the first rebuild's, not the second's", switched.metrics["handle_copy"], 2.0)
+check("cache read: the first rebuild's", switched.metrics["cache_read"], 1.0)
+check("sync detection: the first rebuild's", switched.metrics["sync_build"], 200.0)
+check("durations: the first rebuild's", switched.metrics["durations"], 100.0)
+check("rebuild: the first one", switched.metrics["rebuild"], 319.0)
+check("unaccounted: loadView's end to the draw, whatever came after", switched.metrics["unaccounted"], 79.0)
+check("the rebuilds and the add after the switch aren't a perturbation", switched.perturbed, False)
+check("cache outcome: the first rebuild's", switched.cache, "miss")
+for metric in ("art_complete", "detection_complete", "art_complete_launch", "detection_complete_launch", "out_save",
+               "groups", "anchor_shift_rows", "anchor_shift_px", "art_requests", "merge", "hop_back", "art_manager"):
+    check_true("no %s from a sample the switch cut off" % metric, metric not in switched.metrics)
+check("no completion from one either, though its signal came", switched.completion, None)
+
+# At a deep anchor: a first paint, but the prefix doesn't cover it before the switch.
+deep_cut = trial("fixture.p4-saved.r1.os.a1", 0)
+check("first paint, deep", deep_cut.metrics["first_paint"], 380.0)
+check("positioned, deep", deep_cut.metrics["positioned_paint"], 380.0)
+check_true("no grouped paint before the switch", "grouped_paint" not in deep_cut.metrics)
+check("which isn't a flag either", deep_cut.flags, [])
+
+# The switch before any paint: the only draw is of the host's playlist.
+unpainted = trial("fixture.p4-saved.r2.os.a1", 0)
+check("no paint on the target is a flag", unpainted.flags, ["no paint on the target before the host's switch"])
+check_true("no first paint", "first_paint" not in unpainted.metrics)
+check_true("no unaccounted without a first paint", "unaccounted" not in unpainted.metrics)
+check("what came before it still counts", unpainted.metrics["sync_build"], 200.0)
+
+# The first rebuild elsewhere: nothing here says anything about the target.
+elsewhere = trial("fixture.p2-saved.r1.os.a1", 0)
+check("the config edit not working", elsewhere.flags, ["the first rebuild wasn't on the target, with no switch from the host before it"])
+check("it counts in no number", elsewhere.metrics, {})
+check("off the target", (elsewhere.off_target, elsewhere.host_cut), (True, False))
+host_first = trial("fixture.p2-saved.r1.app.a1", 0)
+check("the host's switch first", host_first.flags, ["the first rebuild wasn't on the target, the host's switch came first"])
+check("it counts in no number either", host_first.metrics, {})
+
 # The whole report.
 text, count = report.make_report(FIXTURES, "fixture")
-check("launch count", count, 8)
+check("launch count", count, 13)
 with open(os.path.join(FIXTURES, "expected-report.md"), encoding="utf-8") as f:
     expected_text = f.read()
 if text != expected_text:
@@ -144,6 +192,29 @@ for marker in ("SENTINEL", "AAAAAAAA-0000", "/Users/", "playlist-", "probe 10k")
 # Medians and mins in the table.
 check_true("median / min of two samples", "| First paint | 160.0 / 150.0 | 120.0 / 110.0 | - | 250.0 / 240.0 |" in text)
 check_true("a mismatch shows in the table", "hit 1, miss 1 (label hit) FLAG" in text)
+
+# Cold rows and the host's switch, in the table.
+def section(title):
+    start = text.index("## " + title)
+    end = text.find("\n## ", start + 1)
+    return text[start:end]
+
+with_first_visit = section("50k, anchor mid")
+check_true("it says how many switched", "| Host switched away | 1 of 1 | - | - | - |" in with_first_visit)
+check_true("full detection is n/a", "| Full detection | n/a | - | - | - |" in with_first_visit)
+check_true("visible art is n/a", "| Visible art (target under 300) | n/a | - | - | - |" in with_first_visit)
+check_true("grouped paint before the switch is a number", "| Grouped paint (target under 100) | 410.0 / 410.0 | - | - | - |" in with_first_visit)
+check_true("when it switched", "| Host's switch away, from loadView | 430.0 / 430.0 | - | - | - |" in with_first_visit)
+check_true("the note points at the first visit column", "are in the first visit column." in with_first_visit)
+no_first_visit = section("p4, anchor saved")
+check_true("a number from part of a cell says so", "| First paint | 380.0 / 380.0 (1 of 2) | - | - | - |" in no_first_visit)
+check_true("grouped paint is n/a if none came before the switch", "| Grouped paint (target under 100) | n/a | - | - | - |" in no_first_visit)
+check_true("the note says there's no first visit to go to", "this table has no first visit samples" in no_first_visit)
+off_target = section("p2, anchor saved")
+check_true("it says the first rebuild was elsewhere", "| First rebuild elsewhere | 1 of 1 | 1 of 1 | - | - |" in off_target)
+check_true("first paint is n/a", "| First paint | n/a | n/a | - | - |" in off_target)
+check_true("no note where nobody switched", "n/a in a cold column" not in section("10k, anchor deep"))
+check_true("no row for it with no cold samples", "Host switched away" not in section("50k, anchor deep"))
 
 # The command line.
 with tempfile.TemporaryDirectory() as folder:

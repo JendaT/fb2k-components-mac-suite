@@ -4,10 +4,10 @@ Timers for the playlist open path: cold start, switch-in, group detection, paint
 album art. Compiled out of normal builds. Used to measure, in a throwaway copy of a
 foobar2000 profile. Not for a daily profile.
 
-Status: the sandbox, the smoke and probes trials and the prefs overlay have run in the host. The
-timing and fixtures trials, `measure_open_path.sh` and the two config edits it rests on are built
-and pass against a fake tree and synthetic TSVs, and are untested in the host. See "Timing" for
-what the first launches will show. The screenshots come in a later step.
+Status: the sandbox, the smoke and probes trials, the prefs overlay, the fixtures trial and one
+cold launch have run in the host. The matrix hasn't, and the cold rows' handling of the host's
+switch ("Cold rows") passes against a fake tree and synthetic TSVs only. See "Timing" for what the
+first launches will show. The screenshots come in a later step.
 
 ## Build
 
@@ -277,9 +277,11 @@ is for a run with no daily instance open.
 
 It exits 3 at once on exit 3 from anything it calls: a prefs key other than a frame, a daily file
 changing, or a containment hit. That is the orchestrator's stop rule, with no retry. A crash or a
-hang gets one retry on a fresh copy, then it exits 2. It also exits 2, without a retry, if a trial
-reports the wrong playlist active or the seeded anchor not arriving, or if a trial can't run,
-because a retry would show the same.
+hang gets one retry on a fresh copy, then it exits 2. It also exits 2, without a retry, if a cold
+trial's first rebuild was on another playlist with no switch from the host before it, if a switch
+trial ends on another playlist, if the seeded anchor doesn't arrive, if a trial can't run, or if the
+probe build is older than the script, because a retry would show the same. A launch the host's
+switch got ahead of is run again instead: see "Cold rows".
 
 ### Fixtures
 
@@ -339,7 +341,8 @@ written after its prefs and manifest checks.
 
 **`cold`** must be first in a plan. It is passive: its window starts with the process. The flush,
 the notes and the anchor reading all wait until it has settled, so nothing on the startup path
-touches a file.
+touches a file. The only SDK calls it adds to that path are a read of the active playlist at the
+first rebuild and at a `cb_switch`.
 
 **`switch`** resolves its playlist, flushes, marks `switch_req`, calls `set_active_playlist`, marks
 `switch_ret` and waits. It is by `name` for the probe's own, by `guid` with `index` as a fallback for
@@ -351,8 +354,55 @@ panel has drawn since that rebuild, and it has stayed undrawn for 300 ms. Then a
 and 500 ms before the next. 60 s without settling ends the trial as `timeout`, flagged in the report.
 A timeout never counts as settled.
 
+**Cold settled** (`isColdSettled`, with table tests): the first rebuild has finished, the panel has
+drawn, and either the host has switched away or the whole of "settled" above holds. The switch is the
+explicit signal for one way out, `groups_complete` plus no art pending and 300 ms of quiet for the
+other, so time alone still settles nothing. The quiet stays because a fast row has its completion
+signal before the host has got round to switching, and it would end up saying the host didn't.
+
 What the probe costs in a trial: a wakeup every 100 ms from 300 ms on, which reads a few counters and
-does no file work. So an open under 300 ms has no wakeup from the probe in it. Two compares per `mark`.
+does no file work. So an open under 300 ms has no wakeup from the probe in it. A `switch` statement
+per `mark`.
+
+### Cold rows
+
+Why they need their own rules (D46): `core.activePlaylistIndex` decides what is active only until a
+step of the host's own, on the main thread with no component on the stack, switches to the playlist
+it remembers. Where it remembers that isn't known. Reorder `index.txt` and the target follows that
+playlist. In daily use the two agree, so nothing shows.
+
+That step has come at two different points. After the panel's first paint: 19 ms after it, 101 ms
+after `load_view_e`, in the one launch seen. Or about 80 ms before `load_view_b`, so the panel's first
+rebuild is already on the host's playlist. Of the 2 launches seeded with `--active` so far, one went
+each way, so it looks like a race, and how often each way comes up isn't known.
+
+What the end line says, and what happens:
+
+| `first_rebuild_ok` | `switch_first` | `host_switched` | Means | What happens |
+|---|---|---|---|---|
+| 1 | | 1 | The first rebuild was on the target, then the host switched away | Normal. `active_ok=0` is expected. The report stops at the switch |
+| 1 | | 0 | No switch while it was watching, the target's own playlist for instance | Measured whole, as a switch-in is |
+| 0 | 1 | | The host's switch got ahead of the panel | The launch doesn't count and runs again, on a fresh copy for OS-cold and the same one for app-cold. Up to 12 times per sample, then exit 2. Its other trials are skipped |
+| 0 | 0 | | The config edit didn't work | Exit 2, no retry |
+
+Rerunning with the same label carries on after that exit 2. A launch that didn't count keeps its
+folder, with no `measure.done`, and shows under "Attempts left out".
+
+How to read a cold row:
+
+- **Measured, up to the switch:** handle copy, cache read, sync detection, durations, the rest of the
+  first rebuild, first paint, positioned paint, and grouped paint if one came before the switch. Deep
+  anchors usually won't have one: the prefix doesn't reach them.
+- **Not measured:** full detection and visible art. They show `n/a`, even if a sample's completion
+  beat the switch, as samples that happened to would give a number biased low. They come from a first
+  visit of that fixture and anchor, which isn't the cold start `V2_PLAN.md` §3.1 also sets targets for.
+- **`p4`, `p2` and `cached` have no switch trials**, so nothing gives those two numbers for them.
+- **A launch where the host's switch came before `loadView`** never makes it into a row.
+
+After the switch, the host's playlist rebuilds and loads its art. That finishes between the trials
+(`# quiet_timeout` if it takes 60 s), so a first visit doesn't run on top of it and a launch quits
+from a quiet state. So the first visit after a cold trial comes from the host's playlist, and its
+outgoing save is that playlist's, not a fixture's.
 
 ### Report
 
@@ -362,7 +412,8 @@ name, a GUID or a path.
 
 One table per target and anchor, with columns cold OS, cold app, first visit and revisit, cells
 `median / min` in ms. Cold counts from `load_view_b` (D10), with rows from `proc_start` beside them.
-Switch counts from `switch_req`.
+Switch counts from `switch_req`. In a cold column, `n/a` is a number the host's switch left a sample
+without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell's samples it is from.
 
 | Row | Definition |
 |---|---|
@@ -372,15 +423,18 @@ Switch counts from `switch_req`.
 | Visible art | The first grouped one, or later, that covers the visible rect with no placeholder. Target under 300 ms |
 | Full detection | `groups_complete` |
 | Anchor shift | How far the top row moved after the positioned paint, in rows and in px at the same row |
-| Unaccounted | First paint, minus the main thread's measured spans before it, nesting counted once. Holds the host, other panels and queue hops. Measured from `load_view_b` when cold |
+| Unaccounted | First paint, minus the main thread's measured spans before it, nesting counted once. Holds the host, other panels and queue hops. Measured from `load_view_b` when cold. It ends at the first paint, so a host's switch after that isn't in it, and with no paint before the switch there is no number |
+| Host switched away, First rebuild elsewhere | Of a column's cold samples, how many of each |
+| Host's switch away | `host_switch_ms`, from `load_view_b` |
 | Handle copy | `sync_handles`, `async_handles`, `val_handles`, `dur_handles` |
 | Cache read | The `cache` span, split below it. A span that returned early ends at `cache_e` |
 | Sync detection, prefix | `sync_build` |
 | Durations | `dur_walk` |
 | Cache | Hit and miss counts against the row's label, with `FLAG` on any mismatch |
-| Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered` or a second rebuild in the window |
+| Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered` or a second rebuild in the window, which for a cold trial ends at the host's switch |
 
-Every trial counts in the medians, whatever its flags say. The Flags section lists each one by row,
+Every trial counts in the medians, whatever its flags say, except a cold one whose first rebuild was
+on another playlist, which says nothing about its target. The Flags section lists each one by row,
 sample and trial, so a person can throw a number out or rerun it. `Tests/probe_report_check.py` runs
 the script on `Tests/probe_report_fixtures/`, as part of `run_tests.sh`. To change what the report
 says: change the script and the checks, look at the difference, then copy the new output over
@@ -390,9 +444,12 @@ says: change the script and the checks, look at the difference, then copy the ne
 
 Untested in the host, each with what happens if it's wrong:
 
-- The `core.activePlaylistIndex` edit reaching the host: `active_ok=0` stops the run. The design's
-  fallback, a launch that switches and quits before the measured one, isn't built, because it would
-  warm the OS cache and take OS-cold rows with it.
+- The `core.activePlaylistIndex` edit reaching the host when the host's switch doesn't get ahead of
+  it: `first_rebuild_ok=0` with no switch before it stops the run. The design's fallback, a launch
+  that switches and quits before the measured one, isn't built, because it would warm the OS cache
+  and take OS-cold rows with it.
+- How often the host's switch gets ahead of the panel. Each time costs a launch, and an app-cold
+  phase where it always does would stop at the limit on its first sample.
 - The `configStrings` anchors: `anchor_ok=0` stops the run. A different table shape fails at
   `prepare-run`, before the launch.
 - The GUIDs in `index.txt` being what `find_playlist_by_guid` takes: `resolved_by=` in the logs says
@@ -449,17 +506,21 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 (`key=value`), `# probe`, `# guard`, `# occlusion`, `# window` and `# split` (autosave name
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
-`# trial_skipped`, `# fixture`, `# trial_error`, and `# trial` and `# dropped`, which have no
-`t_ns`. A timed trial's begin line:
+`# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, and `# trial` and `# dropped`,
+which have no `t_ns`. A timed trial's begin line:
 
 ```
 # trial_begin  <t_ns>  index= kind= label= anchor= visit= expect= target= items= resolved_by=  loadavg=<1> <5> <15>
-# trial_end    <t_ns>  index= status=settled|timeout elapsed_ms= draws= rebuilds= completions= art_pending= ordered_front= active_ok= anchor_ok= anchor_index= anchor_offset=
+# trial_end    <t_ns>  index= kind= status=settled|timeout elapsed_ms= draws= rebuilds= completions= art_pending= ordered_front= active_ok= anchor_ok= anchor_index= anchor_offset=
 ```
 
-`anchor_index` is what the panel would open at, read before a switch and after a cold trial settles:
-`-1` none, `-2` not known. A cold trial's begin line is only written once it has settled, with the
-time the plan started.
+`anchor_index` is what the panel would open at, read before a switch and after a cold trial settles,
+or as the host switches away, since the panel saves where it is as it leaves: `-1` none, `-2` not
+known. A cold trial's begin line is only written once it has settled, with the
+time the plan started. A cold trial's end line goes on with `first_rebuild_ok= first_rebuild_on=
+switch_first= host_switched= host_switch_ms=`: the first rebuild's playlist index against the target's,
+`-1` if there was none, and the time from `load_view_b` to the `cb_switch` in question, in ms to the
+ns, below zero for `switch_first`, or `none`.
 
 Prefs overlay lines, with key names only because values can be personal:
 

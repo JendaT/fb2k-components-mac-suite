@@ -162,6 +162,10 @@ struct TrialProgress {
     uint64_t artPending = 0;       // art loads not delivered yet, whoever asked
     uint64_t draws = 0;            // draws of the panel since the latest rebuild began
     uint64_t sinceLastDrawNs = 0;
+    // A cold trial's own.
+    bool firstRebuildFinished = false;  // the panel's first rebuild has ended
+    bool hostSwitched = false;          // the host has switched away from what it rebuilt on
+    uint64_t totalDraws = 0;            // draws of the panel since the process started
 };
 
 // How long the panel has to stay undrawn. Longer than the art cache's 50 ms redraw batch.
@@ -170,6 +174,18 @@ constexpr uint64_t kSettledQuietNs = 300000000ULL;
 inline bool isSettled(const TrialProgress &p) {
     return p.rebuilds > 0 && p.completions > 0 && !p.detectionOpen && p.artPending == 0 && p.draws > 0 &&
            p.sinceLastDrawNs >= kSettledQuietNs;
+}
+
+// A cold trial can end two ways. The host's own switch away is the explicit signal for one: what
+// the first rebuild had left to do never reaches the panel, so detection and art aren't waited
+// for. It takes a draw as well, which the next one gives if the switch came before any: the probe
+// only reaches the panel from its first draw. Otherwise the whole of isSettled, not just the
+// completion signal, because a fast row has its signal before the host has got round to switching,
+// and quiet is what lets the switch show up (D46).
+inline bool isColdSettled(const TrialProgress &p) {
+    if (!p.firstRebuildFinished) return false;
+    if (p.hostSwitched) return p.totalDraws > 0;
+    return isSettled(p);
 }
 
 }  // namespace spl_probe

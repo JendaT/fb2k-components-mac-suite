@@ -75,8 +75,9 @@ constexpr int64_t kPollMs = 250;
 constexpr int64_t kProbeStepHopMs = 500;
 constexpr size_t kProbeItems = 5;
 constexpr uint64_t kTrialTimeoutNs = 60 * NSEC_PER_SEC;
-// A trial can't settle sooner than kSettledQuietNs, so nothing polls before that, which keeps
-// a fast open free of wakeups from the probe.
+// Only a cold trial the host has switched away from can settle sooner than kSettledQuietNs, and it
+// measures up to the switch whenever it notices. So nothing polls before that, which keeps a fast
+// open free of wakeups from the probe.
 constexpr int64_t kFirstSettledPollMs = 300;
 constexpr int64_t kSettledPollMs = 100;
 constexpr int64_t kBetweenTrialsMs = 500;
@@ -96,6 +97,18 @@ std::atomic<uint64_t> g_rebuildsBegun{0};
 std::atomic<uint64_t> g_completions{0};
 std::atomic<bool> g_detectionOpen{false};
 std::atomic<uint64_t> g_drawsAtLastRebuild{0};
+
+// A cold trial's watch on the host's own switch (D46), from mark(). Main thread, where the load
+// view, rebuild and cb_switch marks are.
+bool g_watchHostSwitch = false;
+size_t g_firstRebuildPlaylist = SIZE_MAX;
+bool g_firstRebuildFinished = false;
+bool g_switchFirst = false;   // it came before the panel's first rebuild
+bool g_hostSwitched = false;  // it came after, and moved away from what that rebuild was on
+uint64_t g_loadViewNs = 0;
+uint64_t g_hostSwitchNs = 0;
+NSInteger g_anchorAtSwitch = -2;
+double g_anchorOffsetAtSwitch = 0;
 
 // Main thread only.
 int32_t g_detectedUpTo = 0;
@@ -135,8 +148,10 @@ uint64_t nowNs() {
 }
 
 // Out of line, so the self-timing pays what a real mark pays.
-__attribute__((noinline)) void writeNow(Ring &ring, uint16_t ev, int32_t a, int32_t b, int32_t c) {
-    ring.write(ev, nowNs(), currentThreadId(), a, b, c);
+__attribute__((noinline)) uint64_t writeNow(Ring &ring, uint16_t ev, int32_t a, int32_t b, int32_t c) {
+    const uint64_t t = nowNs();
+    ring.write(ev, t, currentThreadId(), a, b, c);
+    return t;
 }
 
 // When this process started, on the clock the events use. 0 if unknown.
@@ -1121,6 +1136,10 @@ void runProbesTrial(dispatch_block_t next) {
 // on the main queue meanwhile, and it does no file work. 60 s without settling ends the trial
 // as "timeout", and the report says so.
 //
+// A cold trial also settles when the host switches away by itself (isColdSettled, D46). It then
+// says so at trial_end, with when, and the report uses nothing from after that. What the switch
+// set off finishes between the trials, so the next one doesn't run on top of it.
+//
 // A trial's lines: "# trial_begin" and "# trial_end". A switch trial's window runs between
 // them. A cold trial's begins with the process: its begin line is only written once it has
 // settled, because nothing on the startup path should wait for a file. A report matches
@@ -1129,6 +1148,7 @@ void runProbesTrial(dispatch_block_t next) {
 struct TimedTrial {
     NSUInteger index = 0;
     NSDictionary *spec = nil;
+    bool cold = false;
     uint64_t startNs = 0;
     uint64_t rebuildsAtStart = 0;
     uint64_t completionsAtStart = 0;
@@ -1194,18 +1214,19 @@ size_t resolvePlaylist(NSDictionary *fields, std::string *resolvedBy) {
     return found;
 }
 
-void readSavedAnchor(TimedTrial &trial) {
-    trial.anchorIndex = -2;
+// -1: no saved position. -2: not known, as the panel hasn't drawn yet.
+void readSavedAnchor(size_t playlist, NSInteger *outIndex, double *outOffset) {
+    *outIndex = -2;
     SimPlaylistController *controller = g_controller;
-    if (!controller || trial.target == SIZE_MAX) return;
+    if (!controller || playlist == SIZE_MAX) return;
     NSInteger index = -1;
     double offset = 0;
-    if ([controller probeSavedAnchorForPlaylist:trial.target index:&index offset:&offset]) {
-        trial.anchorIndex = index;
-        trial.anchorOffset = offset;
+    if ([controller probeSavedAnchorForPlaylist:playlist index:&index offset:&offset]) {
+        *outIndex = index;
+        *outOffset = offset;
     } else {
-        trial.anchorIndex = -1;
-        trial.anchorOffset = 0;
+        *outIndex = -1;
+        *outOffset = 0;
     }
 }
 
@@ -1221,34 +1242,6 @@ void writeTrialBegin(const TimedTrial &trial, uint64_t t, const double load[3]) 
            load[2]);
 }
 
-// Ends a trial: flush, the end line, the pause, the next trial. status is "settled" or "timeout".
-void endTimedTrial(std::shared_ptr<TimedTrial> trial, const char *status, dispatch_block_t next) {
-    const uint64_t endNs = nowNs();
-    const uint64_t rebuilds = g_rebuildsBegun.load(std::memory_order_relaxed) - trial->rebuildsAtStart;
-    const uint64_t completions = g_completions.load(std::memory_order_relaxed) - trial->completionsAtStart;
-    const uint64_t draws = g_drawCount - trial->drawsAtStart;
-    const NSUInteger artPending = [[AlbumArtCache sharedCache] probePendingLoadCount];
-
-    if ([stringField(trial->spec, @"kind") isEqualToString:@"cold"]) {
-        trial->target = resolvePlaylist(trial->spec, &trial->resolvedBy);
-        readSavedAnchor(*trial);
-        writeTrialBegin(*trial, trial->startNs, g_loadAtPlanStart);
-    }
-
-    const bool activeOk = trial->target != SIZE_MAX && trial->target == playlist_manager::get()->get_active_playlist();
-    NSInteger seed = 0;
-    const bool anchorOk = !integerField(trial->spec, @"anchor_seed", &seed) || seed == trial->anchorIndex;
-
-    writeStateIfChanged();
-    flush(nullptr);
-    noteAt("trial_end", endNs,
-           "index=%lu status=%s elapsed_ms=%llu draws=%llu rebuilds=%llu completions=%llu art_pending=%lu ordered_front=%d active_ok=%d anchor_ok=%d anchor_index=%ld anchor_offset=%.2f",
-           (unsigned long)trial->index, status, (endNs - trial->startNs) / NSEC_PER_MSEC, draws, rebuilds, completions,
-           (unsigned long)artPending, g_orderedFront ? 1 : 0, activeOk ? 1 : 0, anchorOk ? 1 : 0,
-           (long)trial->anchorIndex, trial->anchorOffset);
-    afterMs(kBetweenTrialsMs, next);
-}
-
 TrialProgress progressOf(const TimedTrial &trial, uint64_t now) {
     TrialProgress progress;
     progress.rebuilds = g_rebuildsBegun.load(std::memory_order_relaxed) - trial.rebuildsAtStart;
@@ -1262,13 +1255,97 @@ TrialProgress progressOf(const TimedTrial &trial, uint64_t now) {
         progress.sinceLastDrawNs >= kSettledQuietNs) {
         progress.artPending = [[AlbumArtCache sharedCache] probePendingLoadCount];
     }
+    progress.firstRebuildFinished = g_firstRebuildFinished;
+    progress.hostSwitched = g_hostSwitched;
+    progress.totalDraws = g_drawCount;
     return progress;
+}
+
+// After the host's switch: its playlist's rebuild, detection and art are running, and the target's
+// art may be. Outside any trial's window, so the next trial doesn't run on top of them, and so a
+// launch quits from the state it always has.
+void waitForPanelQuiet(uint64_t startNs, dispatch_block_t next) {
+    const uint64_t now = nowNs();
+    const TrialProgress progress = progressOf(TimedTrial(), now);
+    const bool quiet = isSettled(progress);
+    if (quiet || now - startNs >= kTrialTimeoutNs) {
+        if (!quiet) note("quiet_timeout", "waited_ms=%llu", (now - startNs) / NSEC_PER_MSEC);
+        afterMs(kBetweenTrialsMs, next);
+        return;
+    }
+    afterMs(kSettledPollMs, ^{
+        waitForPanelQuiet(startNs, next);
+    });
+}
+
+// What only a cold trial's end line has. switch_first is the host's switch coming before the
+// panel's first rebuild, host_switched its coming after. host_switch_ms is from load_view_b, so
+// below zero for switch_first, and in ns's worth of decimals so a report can find the event.
+std::string coldEndFields(bool firstRebuildOk) {
+    char text[160];
+    char when[32] = "none";
+    if ((g_hostSwitched || g_switchFirst) && g_loadViewNs != 0) {
+        snprintf(when, sizeof(when), "%.6f", (double)((int64_t)g_hostSwitchNs - (int64_t)g_loadViewNs) / 1e6);
+    }
+    snprintf(text, sizeof(text), " first_rebuild_ok=%d first_rebuild_on=%ld switch_first=%d host_switched=%d host_switch_ms=%s",
+             firstRebuildOk ? 1 : 0, g_firstRebuildPlaylist == SIZE_MAX ? -1L : (long)g_firstRebuildPlaylist,
+             g_switchFirst ? 1 : 0, g_hostSwitched ? 1 : 0, when);
+    return text;
+}
+
+// Ends a trial: flush, the end line, the pause, the next trial. status is "settled" or "timeout".
+void endTimedTrial(std::shared_ptr<TimedTrial> trial, const char *status, dispatch_block_t next) {
+    const uint64_t endNs = nowNs();
+    const uint64_t rebuilds = g_rebuildsBegun.load(std::memory_order_relaxed) - trial->rebuildsAtStart;
+    const uint64_t completions = g_completions.load(std::memory_order_relaxed) - trial->completionsAtStart;
+    const uint64_t draws = g_drawCount - trial->drawsAtStart;
+    const NSUInteger artPending = [[AlbumArtCache sharedCache] probePendingLoadCount];
+
+    std::string coldFields;
+    bool firstRebuildOk = false;
+    if (trial->cold) {
+        g_watchHostSwitch = false;
+        trial->target = resolvePlaylist(trial->spec, &trial->resolvedBy);
+        if (g_hostSwitched) {
+            trial->anchorIndex = g_anchorAtSwitch;
+            trial->anchorOffset = g_anchorOffsetAtSwitch;
+        } else {
+            readSavedAnchor(trial->target, &trial->anchorIndex, &trial->anchorOffset);
+        }
+        writeTrialBegin(*trial, trial->startNs, g_loadAtPlanStart);
+        firstRebuildOk = trial->target != SIZE_MAX && trial->target == g_firstRebuildPlaylist;
+        coldFields = coldEndFields(firstRebuildOk);
+    }
+
+    const bool activeOk = trial->target != SIZE_MAX && trial->target == playlist_manager::get()->get_active_playlist();
+    NSInteger seed = 0;
+    // Not known means the host switched before any draw, and the report says that already.
+    const bool anchorUnknownToSwitch = trial->cold && g_hostSwitched && trial->anchorIndex == -2;
+    const bool anchorOk = !integerField(trial->spec, @"anchor_seed", &seed) || seed == trial->anchorIndex ||
+                          anchorUnknownToSwitch;
+
+    writeStateIfChanged();
+    flush(nullptr);
+    noteAt("trial_end", endNs,
+           "index=%lu kind=%s status=%s elapsed_ms=%llu draws=%llu rebuilds=%llu completions=%llu art_pending=%lu ordered_front=%d active_ok=%d anchor_ok=%d anchor_index=%ld anchor_offset=%.2f%s",
+           (unsigned long)trial->index, trial->cold ? "cold" : "switch", status, (endNs - trial->startNs) / NSEC_PER_MSEC,
+           draws, rebuilds, completions, (unsigned long)artPending, g_orderedFront ? 1 : 0, activeOk ? 1 : 0,
+           anchorOk ? 1 : 0, (long)trial->anchorIndex, trial->anchorOffset, coldFields.c_str());
+    if (trial->cold && g_switchFirst && !firstRebuildOk) {
+        // The driver throws this launch away, so its other trials would only cost time.
+        g_nextTrial = g_trials.count;
+    }
+    if (trial->cold && g_hostSwitched) {
+        waitForPanelQuiet(nowNs(), next);
+        return;
+    }
+    afterMs(kBetweenTrialsMs, next);
 }
 
 void waitUntilSettled(std::shared_ptr<TimedTrial> trial, dispatch_block_t next) {
     const uint64_t now = nowNs();
     const TrialProgress progress = progressOf(*trial, now);
-    if (isSettled(progress)) {
+    if (trial->cold ? isColdSettled(progress) : isSettled(progress)) {
         endTimedTrial(trial, "settled", next);
         return;
     }
@@ -1295,6 +1372,7 @@ void runColdTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     auto trial = std::make_shared<TimedTrial>();
     trial->index = index;
     trial->spec = spec;
+    trial->cold = true;
     trial->startNs = g_planStartNs;
     afterMs(kFirstSettledPollMs, ^{
         waitUntilSettled(trial, next);
@@ -1325,7 +1403,7 @@ void runSwitchTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
             next();
             return;
         }
-        readSavedAnchor(*trial);
+        readSavedAnchor(trial->target, &trial->anchorIndex, &trial->anchorOffset);
 
         double load[3] = {};
         getloadavg(load, 3);
@@ -1483,6 +1561,11 @@ void startPlan() {
     g_then = [then isKindOfClass:[NSString class]] ? then : nil;
     g_planStartNs = nowNs();
     getloadavg(g_loadAtPlanStart, 3);
+    // Here, not when the trial starts: that is a main-queue hop away, and the host's switch can
+    // get in first.
+    id firstTrial = g_trials.firstObject;
+    g_watchHostSwitch = [firstTrial isKindOfClass:[NSDictionary class]] &&
+                        [stringField(firstTrial, @"kind") isEqualToString:@"cold"];
     // Its callback writes a line per ensure-visible, so only for the trial that wants them.
     for (id trial in g_trials) {
         if ([trial isKindOfClass:[NSDictionary class]] &&
@@ -1537,6 +1620,28 @@ void writeOverlayAtExit() {
     writeOverlayTotal(g_events);
 }
 
+// What mark() does for a cold trial's watch. Only while the plan's first trial is a cold one still
+// waiting, so a switch-in's callbacks don't pay for it.
+void watchFirstRebuild() {
+    if (!g_watchHostSwitch || g_rebuildsBegun.load(std::memory_order_relaxed) != 0) return;
+    g_firstRebuildPlaylist = playlist_manager::get()->get_active_playlist();
+}
+
+void watchHostSwitch(uint64_t t) {
+    if (!g_watchHostSwitch || g_hostSwitched) return;
+    if (g_rebuildsBegun.load(std::memory_order_relaxed) == 0) {
+        g_switchFirst = true;
+        g_hostSwitchNs = t;
+        return;
+    }
+    if (playlist_manager::get()->get_active_playlist() == g_firstRebuildPlaylist) return;
+    g_hostSwitched = true;
+    g_hostSwitchNs = t;
+    // The last look at what the panel opened with: its callback hops to the main queue, and its
+    // rebuild saves where it is now under this playlist. Then a row seeded with no anchor has one.
+    readSavedAnchor(g_firstRebuildPlaylist, &g_anchorAtSwitch, &g_anchorOffsetAtSwitch);
+}
+
 // dlopen time: no SDK call works yet, and this touches nothing outside this process.
 __attribute__((constructor)) void armFromEnvironment() {
     const char *plan = getenv("SPL_PROBE_PLAN");
@@ -1562,14 +1667,29 @@ __attribute__((constructor)) void armFromEnvironment() {
 namespace spl_probe {
 
 void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
-    writeNow(*g_ring, ev, a, b, c);
-    if (ev == rebuild_b) {
-        g_rebuildsBegun.fetch_add(1, std::memory_order_relaxed);
-        g_detectionOpen.store(true, std::memory_order_relaxed);
-        g_drawsAtLastRebuild.store(g_drawCount, std::memory_order_relaxed);
-    } else if (ev == groups_complete) {
-        g_completions.fetch_add(1, std::memory_order_relaxed);
-        g_detectionOpen.store(false, std::memory_order_relaxed);
+    const uint64_t t = writeNow(*g_ring, ev, a, b, c);
+    switch (ev) {
+        case rebuild_b:
+            watchFirstRebuild();
+            g_rebuildsBegun.fetch_add(1, std::memory_order_relaxed);
+            g_detectionOpen.store(true, std::memory_order_relaxed);
+            g_drawsAtLastRebuild.store(g_drawCount, std::memory_order_relaxed);
+            break;
+        case rebuild_e:
+            g_firstRebuildFinished = true;
+            break;
+        case groups_complete:
+            g_completions.fetch_add(1, std::memory_order_relaxed);
+            g_detectionOpen.store(false, std::memory_order_relaxed);
+            break;
+        case load_view_b:
+            if (g_loadViewNs == 0) g_loadViewNs = t;
+            break;
+        case cb_switch:
+            watchHostSwitch(t);
+            break;
+        default:
+            break;
     }
 }
 

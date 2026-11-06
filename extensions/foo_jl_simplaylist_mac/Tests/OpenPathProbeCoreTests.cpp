@@ -14,6 +14,7 @@
 #include <vector>
 
 using spl_probe::interlockRefusal;
+using spl_probe::isColdSettled;
 using spl_probe::isSettled;
 using spl_probe::kSettledQuietNs;
 using spl_probe::nativeProfilePath;
@@ -263,6 +264,53 @@ void testSettled() {
     CHECK(!isSettled(waiting), "an hour of nothing is not settled");
 }
 
+// The host's switch ends a cold trial, whatever detection and art are doing. Without it, a cold
+// trial waits for everything a switch-in waits for.
+void testColdSettled() {
+    TrialProgress p = settledProgress();
+    p.firstRebuildFinished = true;
+    p.totalDraws = 1;
+    CHECK(isColdSettled(p), "no switch, and everything done");
+
+    TrialProgress detecting = p;
+    detecting.completions = 0;
+    CHECK(!isColdSettled(detecting), "no switch, and no completion signal");
+
+    TrialProgress loading = p;
+    loading.artPending = 1;
+    CHECK(!isColdSettled(loading), "no switch, and art pending: a fast row's signal comes before the switch");
+
+    TrialProgress noisy = p;
+    noisy.sinceLastDrawNs = kSettledQuietNs - 1;
+    CHECK(!isColdSettled(noisy), "no switch, and drew too recently: the switch could still come");
+
+    TrialProgress unfinished = p;
+    unfinished.firstRebuildFinished = false;
+    CHECK(!isColdSettled(unfinished), "the first rebuild hasn't finished");
+
+    TrialProgress switched;
+    switched.firstRebuildFinished = true;
+    switched.hostSwitched = true;
+    switched.totalDraws = 1;
+    switched.rebuilds = 2;
+    switched.detectionOpen = true;
+    switched.artPending = 3;
+    CHECK(isColdSettled(switched), "switched: no wait for detection, art or quiet");
+
+    TrialProgress undrawn = switched;
+    undrawn.totalDraws = 0;
+    CHECK(!isColdSettled(undrawn), "switched before any draw: until the next one");
+
+    TrialProgress early = switched;
+    early.firstRebuildFinished = false;
+    CHECK(!isColdSettled(early), "switched, and the first rebuild hasn't finished");
+
+    TrialProgress waiting;
+    waiting.firstRebuildFinished = true;
+    waiting.sinceLastDrawNs = 3600ULL * 1000000000ULL;
+    CHECK(!isColdSettled(waiting), "an hour of nothing is not settled");
+}
+
 }  // namespace
 
 int main() {
@@ -271,5 +319,6 @@ int main() {
     testRingOverrun();
     testRingConcurrent();
     testSettled();
+    testColdSettled();
     TEST_MAIN_END();
 }

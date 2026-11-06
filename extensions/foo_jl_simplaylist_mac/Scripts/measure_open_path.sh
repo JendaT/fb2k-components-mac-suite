@@ -33,7 +33,8 @@
 # Before each launch it writes the anchors and the active playlist with the process down, and
 # after each it checks prefs and the daily files. It stops at once on exit 3 from anything it
 # calls, and exits 1 on a refusal. A crash or hang gets one retry, then exits 2 (the two-attempt
-# rule). A launch counts once its checks have passed, and only then gets its measure.done.
+# rule). A launch the host's own switch got ahead of doesn't count and runs again, up to a limit
+# per sample (D46). A launch counts once its checks have passed, and only then gets its measure.done.
 #
 # Exit codes: 0 ok; 1 refused; 2 the test failed; 3 stop launches.
 #
@@ -48,10 +49,17 @@ export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 readonly EXIT_REFUSED=1
 readonly EXIT_FAILED=2
 readonly EXIT_STOP=3
+# From check_trials to with_retry. It never leaves this script.
+readonly STATUS_HOST_FIRST=4
 
 readonly REPS=3
 readonly MAX_ATTEMPTS=2
-# Five trials at their 60 s timeouts, startup and quit.
+# Launches a sample may lose to the host's switch. How often that happens isn't known yet: 1 of the
+# 2 seeded launches so far. At that rate a sample of two launches reaching this limit is unlikely,
+# and hitting it costs a rerun with the same label.
+readonly MAX_HOST_FIRST=12
+# Five trials at their 60 s timeouts, the same again after a cold trial the host switched away
+# from, startup and quit.
 readonly WAIT_SECONDS=420
 readonly ANCHOR_MID=2249
 readonly ANCHOR_DEEP_10K=8000
@@ -392,17 +400,31 @@ print("%.2f" % ((time.perf_counter() - start) * 1000))' "$mount_path"
     fi
 }
 
-# Stops here for what a retry wouldn't change: the host not doing what the plan rests on.
+# Stops here for what a retry wouldn't change: the host not doing what the plan rests on. A cold
+# trial's active_ok=0 isn't that, because the host switching away by itself is normal (D46), and
+# nor is its switch getting ahead of the panel, which a rerun may well not repeat.
 check_trials() {
-    local name="$1" events pid
+    local name="$1" events pid timed
     pid="$(cat "$OUTS/$name/launch.pid")"
     events="$OUTS/$name/events-$pid.tsv"
     if grep -q '^# trial_error' "$events"; then
         grep '^# trial_error' "$events"
         fail_exit "a trial couldn't run: $name. Check local.conf and the plan."
     fi
-    if grep -q 'active_ok=0' "$events"; then
-        fail_exit "the host opened another playlist than the config edit said: $name. See \"Cold start\" in the design for the fallback, a launch that switches and quits first."
+    # The end lines of timed trials. A fixtures trial's has none of these fields.
+    timed="$(grep '^# trial_end.* active_ok=' "$events")"
+    if [ -n "$timed" ] && grep -qv ' kind=' <<< "$timed"; then
+        fail_exit "the probe build is older than this script: $name. Run ./Scripts/build_probe.sh."
+    fi
+    if grep -Eq ' kind=cold .* first_rebuild_ok=0' <<< "$timed"; then
+        if grep -Eq ' kind=cold .* switch_first=1' <<< "$timed"; then
+            say "$name: the host's own switch came before the panel's first rebuild, so it opened another playlist. This launch doesn't count."
+            return "$STATUS_HOST_FIRST"
+        fi
+        fail_exit "the panel's first rebuild was on another playlist than the config edit said, with no switch from the host before it: $name. See \"Cold start\" in the design for the fallback, a launch that switches and quits first."
+    fi
+    if grep -Eq ' kind=switch .* active_ok=0' <<< "$timed"; then
+        fail_exit "a switch trial ended on another playlist than it asked for: $name."
     fi
     if grep -q 'anchor_ok=0' "$events"; then
         fail_exit "the panel didn't get the seeded anchor: $name. The configStrings edit isn't doing what the design assumed."
@@ -450,7 +472,7 @@ run_launch() {
         say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: FAILED with exit $status, after $elapsed s. See $LOG"
         return "$status"
     fi
-    check_trials "$name"
+    check_trials "$name" || return $?
     prefs="$(cat "$OUTS/$name/prefs-diff.status")"
     manifest="$(cat "$OUTS/$name/manifest-diff.status")"
     {
@@ -515,11 +537,19 @@ run_prime() {
 
 # The two-attempt rule. A refusal isn't a failed test, and doesn't get a second go.
 with_retry() {
-    local tries=0 status
+    local tries=0 host_first=0 status
     while :; do
         "$@"
         status=$?
         [ "$status" != 0 ] || return 0
+        if [ "$status" = "$STATUS_HOST_FIRST" ]; then
+            host_first=$((host_first + 1))
+            if [ "$host_first" -ge "$MAX_HOST_FIRST" ]; then
+                fail_exit "the host's switch came before the panel's first rebuild $host_first times on one sample: $*. See \"Cold rows\" in docs/OPEN_PATH_PROBE.md. A rerun with the same label carries on."
+            fi
+            LAUNCHES_LEFT=$((LAUNCHES_LEFT + 1))
+            continue
+        fi
         [ "$status" = "$EXIT_FAILED" ] || exit "$status"
         tries=$((tries + 1))
         if [ "$tries" -ge "$MAX_ATTEMPTS" ]; then

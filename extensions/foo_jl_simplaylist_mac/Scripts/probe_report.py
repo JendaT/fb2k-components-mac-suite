@@ -8,7 +8,11 @@ Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measur
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
 anchor. Cold columns count from loadView (D10), with rows from p_starttime beside them; switch
 columns count from switch_req. Every trial counts in its medians, whatever its flags say, and
-the flags are listed so a number can be thrown out by a person.
+the flags are listed so a number can be thrown out by a person. The exception is a cold trial
+whose first rebuild was on another playlist, which says nothing about its target.
+
+A cold trial stops at the host's own switch away (D46): nothing from after it counts, and what
+that leaves it without shows as n/a.
 
 The output holds labels and counts only, never a playlist name, a GUID or a path, so it can be
 pasted into docs/DEVLOG.md. Tests/probe_report_check.py runs it on fixtures. Python 3.9: this is
@@ -50,7 +54,13 @@ PER_THREAD_SPANS = ("art_mgr",)
 
 ANCHOR_TOLERANCE_PX = 1.0
 
+# What a cold trial would have, but for the host's switch or a first rebuild elsewhere: n/a.
+CUT_OFF_METRICS = ("first_paint", "positioned_paint", "grouped_paint", "art_complete", "detection_complete",
+                   "first_paint_launch", "grouped_paint_launch", "art_complete_launch", "detection_complete_launch",
+                   "unaccounted", "durations")
+
 COLUMNS = ("cold OS", "cold app", "first visit", "revisit")
+COLD_COLUMNS = ("cold OS", "cold app")
 TARGET_ORDER = ("10k", "50k", "p4", "p2", "cached")
 ANCHOR_ORDER = ("none", "mid", "deep", "saved")
 
@@ -61,6 +71,7 @@ TIME_ROWS = (
     ("Grouped paint (target under 100)", "grouped_paint"),
     ("Visible art (target under 300)", "art_complete"),
     ("Full detection", "detection_complete"),
+    ("Host's switch away, from loadView", "host_switch_at"),
     ("Launch to loadView (p_starttime)", "launch_to_load_view"),
     ("First paint from p_starttime", "first_paint_launch"),
     ("Grouped paint from p_starttime", "grouped_paint_launch"),
@@ -124,6 +135,8 @@ class Trial:
         self.perturbed = False
         self.cache = None
         self.completion = None
+        self.host_cut = False    # a cold trial that ends at the host's switch away
+        self.off_target = False  # a cold trial whose first rebuild was on another playlist
 
 
 class Launch:
@@ -219,6 +232,8 @@ def read_events(launch):
                 elif tag in ("trial_error", "trial_skipped") and len(parts) > 2:
                     if tag == "trial_error":
                         launch.errors.append("trial error: " + key_values(parts[2]).get("reason", "unknown"))
+                elif tag == "quiet_timeout":
+                    launch.errors.append("the panel didn't go quiet after the host's switch")
                 continue
             if len(parts) < 6:
                 continue
@@ -356,17 +371,28 @@ def analyse_trial(launch, trial, window_events):
     main_thread = launch.main_thread
     events = window_events
 
+    trial.off_target = kind == "cold" and end_fields.get("first_rebuild_ok") == "0"
+    switch_at = to_float(end_fields.get("host_switch_ms"))
+    trial.host_cut = (kind == "cold" and not trial.off_target and end_fields.get("host_switched") == "1"
+                      and switch_at is not None)
+
     status = end_fields.get("status")
     if status is None:
         trial.flags.append("unfinished")
     elif status != "settled":
         trial.flags.append(status)
-    if end_fields.get("active_ok") == "0":
+    if trial.off_target:
+        trial.flags.append("the first rebuild wasn't on the target, %s" %
+                           ("the host's switch came first" if end_fields.get("switch_first") == "1"
+                            else "with no switch from the host before it"))
+    elif end_fields.get("active_ok") == "0" and not trial.host_cut:
         trial.flags.append("another playlist was active")
     if end_fields.get("anchor_ok") == "0":
         trial.flags.append("the seeded anchor wasn't what the panel had")
     if end_fields.get("ordered_front") == "1":
         trial.flags.append("the window was ordered front")
+    if trial.off_target:
+        return
 
     origin_name = "load_view_b" if kind == "cold" else "switch_req"
     origin_event = next((e for e in events if e.name == origin_name), None)
@@ -374,17 +400,25 @@ def analyse_trial(launch, trial, window_events):
         trial.flags.append("no " + origin_name)
         return
     origin = origin_event.t
+    if trial.host_cut:
+        # The switch event is at exactly this time, and it and all after it aren't this row's.
+        cut_t = origin + round(switch_at * 1e6)
+        events = [e for e in events if e.t < cut_t]
+        metrics["host_switch_at"] = switch_at
     rebuild_event = next((e for e in events if e.name == "rebuild_b" and e.t >= origin), None)
     if rebuild_event is None:
         trial.flags.append("no rebuild")
         return
     rebuild_t = rebuild_event.t
 
-    # What this row is about: the first rebuild's cache span and completion.
+    # What this row is about: the first rebuild's cache span and completion. A completion doesn't
+    # count even if it beat the switch: samples that happened to would make a number biased low.
     cache_event = next((e for e in events if e.name == "cache_e" and e.t >= rebuild_t), None)
     if cache_event is not None:
         trial.cache = "hit" if cache_event.a == 1 else "miss"
-    complete_event = next((e for e in events if e.name == "groups_complete" and e.t >= rebuild_t), None)
+    complete_event = None
+    if not trial.host_cut:
+        complete_event = next((e for e in events if e.name == "groups_complete" and e.t >= rebuild_t), None)
     if complete_event is not None:
         trial.completion = COMPLETION_PATHS.get(complete_event.a, "path %d" % complete_event.a)
 
@@ -411,7 +445,7 @@ def analyse_trial(launch, trial, window_events):
 
     first = visible[0] if visible else None
     if first is None:
-        trial.flags.append("no visible paint")
+        trial.flags.append("no paint on the target before the host's switch" if trial.host_cut else "no visible paint")
     positioned = None
     grouped = None
     art = None
@@ -419,7 +453,7 @@ def analyse_trial(launch, trial, window_events):
         if anchor_index >= 0:
             positioned = first_where(visible, lambda r: r["top"] == anchor_index and
                                      abs(r["offset"] - anchor_offset) <= ANCHOR_TOLERANCE_PX)
-            if positioned is None:
+            if positioned is None and not trial.host_cut:
                 trial.flags.append("never at the anchor")
         elif anchor_index == -1:
             positioned = first  # nothing to reach
@@ -428,14 +462,15 @@ def analyse_trial(launch, trial, window_events):
     if positioned is not None:
         after = [r for r in visible if r["t"] >= positioned["t"]]
         grouped = first_where(after, lambda r: r["groups"] > 0 and 0 <= r["top"] < r["detected_upto"])
-        if grouped is None:
+        if grouped is None and not trial.host_cut:
             trial.flags.append("never a grouped paint")
-        shift_rows = max((abs(r["top"] - positioned["top"]) for r in after), default=0)
-        shift_px = max((abs(r["offset"] - positioned["offset"]) for r in after if r["top"] == positioned["top"]),
-                       default=0.0)
-        metrics["anchor_shift_rows"] = shift_rows
-        metrics["anchor_shift_px"] = shift_px
-    if grouped is not None:
+        if not trial.host_cut:  # up to a switch, it hasn't seen the merge a shift would come from
+            shift_rows = max((abs(r["top"] - positioned["top"]) for r in after), default=0)
+            shift_px = max((abs(r["offset"] - positioned["offset"]) for r in after if r["top"] == positioned["top"]),
+                           default=0.0)
+            metrics["anchor_shift_rows"] = shift_rows
+            metrics["anchor_shift_px"] = shift_px
+    if grouped is not None and not trial.host_cut:
         later = [r for r in visible if r["t"] >= grouped["t"]]
         art = first_where(later, lambda r: r["flags"] & DRAW_FULL_VISIBLE and r["placeholders"] == 0)
         if art is None:
@@ -445,8 +480,10 @@ def analyse_trial(launch, trial, window_events):
         metrics["first_paint"] = since_origin(first["t"])
         metrics["first_draw"] = (first["t"] - first["begin"]) / 1e6
         trial.metrics["occluded"] = 0 if first["flags"] & DRAW_NOT_OCCLUDED else 1
+        # Clipped at the first paint, which comes before any cut. So the window never reaches the
+        # host's switch, and a span still open across the cut would count for its part before it.
         window_ms = since_origin(first["t"])
-        covered = main_thread_covered_ms(events, main_thread, origin, first["t"])
+        covered = main_thread_covered_ms(window_events, main_thread, origin, first["t"])
         metrics["unaccounted"] = window_ms - covered
     if positioned is not None:
         metrics["positioned_paint"] = since_origin(positioned["t"])
@@ -456,7 +493,7 @@ def analyse_trial(launch, trial, window_events):
         metrics["art_complete"] = since_origin(art["t"])
     if complete_event is not None:
         metrics["detection_complete"] = since_origin(complete_event.t)
-    if records:
+    if records and not trial.host_cut:
         metrics["groups"] = records[-1]["groups"]
 
     if kind == "cold":
@@ -493,6 +530,8 @@ def analyse_trial(launch, trial, window_events):
     put("apply_pad", span_ms(from_rebuild, "apply_pad"))
     put("apply_cache", span_ms(from_rebuild, "apply_cache"))
     put("rebuild_rest", span_ms(from_rebuild, "frame", "sel_sync", "playing", "reload"))
+    if trial.host_cut:
+        return  # all of the first rebuild is in; what follows is cut off wherever the switch fell
     put("restore_deferred", span_ms(from_rebuild, "restore_deferred"))
     put("background_wait", span_ms(from_rebuild, "cont_wait", "async_wait"))
     put("background_build", span_ms(from_rebuild, "cont_build", "async_build", "val_build"))
@@ -563,6 +602,30 @@ def table_rows(cells):
     def metric_values(trials, metric):
         return [t.metrics[metric] for t in trials if metric in t.metrics]
 
+    def cut_off(trials, metric):
+        return [t for t in trials if (t.host_cut or t.off_target) and metric not in t.metrics]
+
+    def time_cell(trials, metric):
+        values = metric_values(trials, metric)
+        missing = cut_off(trials, metric) if metric in CUT_OFF_METRICS else []
+        if missing and not values:
+            return "n/a"
+        if missing:
+            return "%s (%d of %d)" % (fmt_ms(values), len(values), len(trials))
+        return fmt_ms(values)
+
+    def completion_cell(trials):
+        completions = [t.completion for t in trials if t.completion]
+        if not completions and any(t.host_cut or t.off_target for t in trials):
+            return "n/a"
+        return fmt_tally(completions)
+
+    def cold_only(test):
+        def render(trials):
+            cold = [t for t in trials if t.fields.get("kind") == "cold"]
+            return "%d of %d" % (sum(1 for t in cold if test(t)), len(cold)) if cold else "-"
+        return render
+
     def cache_cell(trials):
         if not trials:
             return "-"
@@ -582,12 +645,15 @@ def table_rows(cells):
         lines.append("| %s | %s |" % (title, " | ".join(values)))
 
     add("Samples", by_column(lambda trials: str(len(trials)) if trials else "-"))
+    if any(t.fields.get("kind") == "cold" for trials in cells.values() for t in trials):
+        add("Host switched away", by_column(cold_only(lambda t: t.host_cut)))
+        add("First rebuild elsewhere", by_column(cold_only(lambda t: t.off_target)))
     add("Cache", by_column(cache_cell))
-    add("Completion", by_column(lambda trials: fmt_tally([t.completion for t in trials if t.completion])))
+    add("Completion", by_column(completion_cell))
     for title, metric in COUNT_ROWS:
         add(title, by_column(lambda trials: fmt_count(metric_values(trials, metric))))
     for title, metric in TIME_ROWS:
-        rendered = by_column(lambda trials: fmt_ms(metric_values(trials, metric)))
+        rendered = by_column(lambda trials: time_cell(trials, metric))
         if any(cell != "-" for cell in rendered):
             add(title, rendered)
     add("Perturbed", by_column(of_total(lambda t: t.perturbed)))
@@ -596,6 +662,18 @@ def table_rows(cells):
         by_column(lambda trials: "%.1f" % max(v for v in (t.loadavg for t in trials) if v is not None)
                   if any(t.loadavg is not None for t in trials) else "-"))
     return lines
+
+
+def cut_note(cells):
+    """The line under a table with a cold sample the host's switch ended, or None."""
+    cold = [t for column in COLD_COLUMNS for t in cells.get(column, [])]
+    if not any(t.host_cut or t.off_target for t in cold):
+        return None
+    note = "n/a in a cold column: the host's switch or a first rebuild elsewhere left that sample without it (D46). "
+    if cells.get("first visit"):
+        return note + "Full detection and visible art for this target and anchor are in the first visit column."
+    return note + ("Full detection and visible art come from a first visit, and this table has no first visit "
+                   "samples, so there is no number for them here.")
 
 
 def heading(target, anchor, trials):
@@ -639,7 +717,10 @@ def build_report(label, launches, left_out):
         lines.append("First paint with the window occluded: %d of %d trials." % (sum(occluded), len(occluded)))
     lines.append("")
     lines.append("Times in ms, median / min. Cold columns count from loadView (D10), switch columns from "
-                 "switch_req. Every trial counts, whatever its flags say.")
+                 "switch_req. Every trial counts, whatever its flags say, but for a cold one whose first rebuild "
+                 "was on another playlist, which counts in no number. A cold trial stops at the host's own switch "
+                 "away, if there is one (D46): nothing after it counts. (2 of 3) beside a number: it comes from "
+                 "only that many of the cell's samples.")
     lines.append("")
 
     groups = defaultdict(lambda: defaultdict(list))
@@ -657,6 +738,10 @@ def build_report(label, launches, left_out):
         lines.append("")
         lines.extend(table_rows(cells))
         lines.append("")
+        note = cut_note(cells)
+        if note:
+            lines.append(note)
+            lines.append("")
 
     flags = []
     for launch in launches:
