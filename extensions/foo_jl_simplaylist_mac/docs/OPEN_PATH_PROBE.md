@@ -313,9 +313,11 @@ Before every launch of the label, the first visiting one too, `prepare-run` take
 `measure.done` keeps that as `volume_bookmarks=`. The report goes by that and not by the flag, so a
 `--reuse-run` on a cut copy counts as cut, whatever it asked for. A fresh `reset` brings the rows back.
 
-Every row up to Visible art compares straight. Visible art in a cut label is the cost of finding no
-art, with nothing read or decoded, so the difference in that row holds the decode as well as the
-network.
+Every row before Visible art compares straight. Visible art has no number in a cut label: every load
+comes back with no image, the panel redraws only for an image, and a draw that followed anyway would
+time that draw and not the art. Last art answer compares instead, and its difference holds the decode
+as well as the network. A normal label's Visible art comes on top of its answer, by the redraw and its
+draw.
 
 Why this is enough, and why the `.originalPath` rows stay: "How a mac-volume path reaches the disk"
 in `DEVLOG.md`. That is from reading the host, not from a run, so two things check it at run time. A
@@ -486,7 +488,8 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | First paint | End of the first draw after this trial's first `rebuild_b`, with the window visible |
 | Positioned paint | The first one at the anchor, within 1 px. With no anchor, the first paint |
 | Grouped paint | The first positioned one with groups and `top_idx < detected_upto`. Target under 100 ms |
-| Visible art | The first grouped one, or later, that covers the visible rect with no placeholder. Target under 300 ms |
+| Visible art | The first grouped one, or later, that covers the visible rect with no placeholder. Target under 300 ms. No number in a volume cut label ("Volume cut") |
+| Last art answer | The trial's last `art_done`, image or not. It needs no redraw, so it means the same with and without a volume cut. `(2 of 3)` here is how many samples asked for art |
 | Full detection | `groups_complete` |
 | Anchor shift | How far the top row moved after the positioned paint, in rows and in px at the same row |
 | Unaccounted | First paint, minus the main thread's measured spans before it, nesting counted once. Holds the host, other panels and queue hops. Measured from `load_view_b` when cold. It ends at the first paint, so a host's switch after that isn't in it, and with no paint before the switch there is no number |

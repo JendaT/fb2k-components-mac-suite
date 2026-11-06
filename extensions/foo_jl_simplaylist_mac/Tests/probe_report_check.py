@@ -230,11 +230,52 @@ check_true("and what it means", any(l.startswith("Volume cut: the run copy had n
                                     for l in cut_lines))
 check_true("with what art cost", "Art through the manager in those launches: 6.0 ms over 6 requests, 1.00 ms each." in cut_text)
 check_true("a cut label alone isn't mixed", "mixes" not in cut_text)
+
+# Art in a cut label: every load comes back empty, and an empty load asks for no redraw.
+cut_launches = {launch.phase: launch for launch in report.load_launches(FIXTURES, "cut")[0]}
+for launch in cut_launches.values():
+    report.analyse_launch(launch)
+no_draw_after = cut_launches["app"].trials[0]
+other_draw_after = cut_launches["os"].trials[0]
+check("the panel's path ends on a draw with placeholders",
+      report.draw_records(cut_launches["app"].events, cut_launches["app"].main_thread)[-1]["placeholders"], 3)
+check_true("no visible art with no draw after the empty loads", "art_complete" not in no_draw_after.metrics)
+check_true("none from a draw that came for another reason", "art_complete" not in other_draw_after.metrics)
+check_true("nor from p_starttime", "art_complete_launch" not in other_draw_after.metrics)
+check("the last answer needs no draw", no_draw_after.metrics["art_answered"], 9505.5)
+check("and a later draw doesn't move it", other_draw_after.metrics["art_answered"], 9505.5)
+check("no art flag for what a cut always does", no_draw_after.flags, [])
+check_true("no Visible art row", "| Visible art" not in cut_text)
+check_true("a Last art answer row", "| Last art answer | 9505.5 / 9505.5 | 9505.5 / 9505.5 | - | - |" in cut_text)
+check_true("the report says which one compares", "Visible art has no number. Last art answer is what compares" in cut_text)
+check_true("and doesn't call it the cost of finding no art", "finding no art" not in cut_text)
+answered, unasked = report.Trial(0), report.Trial(1)
+answered.metrics["art_answered"] = 400.0
+check_true("a sample that asked for no art isn't in the number, and the cell says so",
+           "| Last art answer | - | - | - | 400.0 / 400.0 (1 of 2) |" in report.table_rows({"revisit": [answered, unasked]}))
+check_true("no row with no answers at all",
+           not any(l.startswith("| Last art answer") for l in report.table_rows({"revisit": [unasked]})))
+cold_cut = report.Trial(0)
+cold_cut.fields["kind"] = "cold"
+cold_cut.host_cut = True
+check_true("the note under a cut table doesn't point at visible art",
+           "Full detection and the last art answer for this target and anchor are in the first visit column." in
+           report.cut_note({"cold app": [cold_cut], "first visit": [report.Trial(1)]}, True))
+check_true("with no first visit either",
+           "Full detection and the last art answer come from a first visit" in
+           report.cut_note({"cold app": [cold_cut]}, True))
+
 mixed_text, mixed_count = report.make_report(FIXTURES, "mixed")
 check("the launches of a mixed label", mixed_count, 2)
 check("a mixed label's title doesn't say cut", mixed_text.split("\n")[0], "# Open-path timings: mixed")
 check_true("it counts the cut ones", "in 1 of 2 launches" in mixed_text)
 check_true("and flags the mix", "- this label mixes 1 launches with the volume cut and 1 without" in mixed_text)
+mixed_launches = {launch.phase: launch for launch in report.load_launches(FIXTURES, "mixed")[0]}
+for launch in mixed_launches.values():
+    report.analyse_launch(launch)
+check("a normal launch keeps its visible art", mixed_launches["os"].trials[0].metrics["art_complete"], 9700.0)
+check("and has the last answer too, before the redraw", mixed_launches["os"].trials[0].metrics["art_answered"], 9505.5)
+check_true("the rule goes launch by launch", "art_complete" not in mixed_launches["app"].trials[0].metrics)
 check_true("a normal label doesn't mention it", "olume cut" not in text)
 for marker in ("SENTINEL", "AAAAAAAA-0000", "/Users/", "playlist-", "probe 10k"):
     check_true("the cut report doesn't hold '%s'" % marker, marker not in cut_text)

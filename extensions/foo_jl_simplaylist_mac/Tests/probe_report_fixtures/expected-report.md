@@ -152,6 +152,7 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 | Positioned paint | 410.0 / 410.0 | - | - | - |
 | Grouped paint (target under 100) | 410.0 / 410.0 | - | - | - |
 | Visible art (target under 300) | n/a | - | - | - |
+| Last art answer | n/a | - | - | - |
 | Full detection | n/a | - | - | - |
 | Host's switch away, from loadView | 430.0 / 430.0 | - | - | - |
 | Launch to loadView (p_starttime) | 2000.0 / 2000.0 | - | - | - |
@@ -231,6 +232,7 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 | Positioned paint | 380.0 / 380.0 (1 of 2) | - | - | - |
 | Grouped paint (target under 100) | n/a | - | - | - |
 | Visible art (target under 300) | n/a | - | - | - |
+| Last art answer | n/a | - | - | - |
 | Full detection | n/a | - | - | - |
 | Host's switch away, from loadView | 375.0 / 350.0 | - | - | - |
 | Launch to loadView (p_starttime) | 2000.0 / 2000.0 | - | - | - |
@@ -272,6 +274,7 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 | Positioned paint | n/a | n/a | - | - |
 | Grouped paint (target under 100) | n/a | n/a | - | - |
 | Visible art (target under 300) | n/a | n/a | - | - |
+| Last art answer | n/a | n/a | - | - |
 | Full detection | n/a | n/a | - | - |
 | First paint from p_starttime | n/a | n/a | - | - |
 | Grouped paint from p_starttime | n/a | n/a | - | - |

@@ -6,7 +6,7 @@
 # prefs_diverted	1	set	SENTINEL key name
 # state	1	playlists=41	is_playing=0
 # trial_begin	1001500000000	index=0 kind=cold label=10k anchor=deep visit=cold expect=miss target=39 items=10000 resolved_by=name	loadavg=2.50 1.00 1.00
-# trial_end	1012100000000	index=0 kind=cold status=settled elapsed_ms=1000 draws=4 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=8000 anchor_offset=0.00 first_rebuild_ok=1 first_rebuild_on=39 switch_first=0 host_switched=0 host_switch_ms=none
+# trial_end	1012100000000	index=0 kind=cold status=settled elapsed_ms=1000 draws=3 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=8000 anchor_offset=0.00 first_rebuild_ok=1 first_rebuild_on=39 switch_first=0 host_switched=0 host_switch_ms=none
 t_ns	event	thread	a	b	c
 1000000000000	proc_start	259	0	0	0
 1000100000000	comp_loaded	259	0	0	0
@@ -64,12 +64,10 @@ t_ns	event	thread	a	b	c
 1011493000000	art_req	259	0	0	0
 1011500000000	art_mgr_b	300	0	0	0
 1011501000000	art_mgr_e	300	0	0	0
+1011501500000	art_done	259	0	0	0
 1011502000000	art_mgr_b	300	0	0	0
 1011503000000	art_mgr_e	300	0	0	0
+1011503500000	art_done	259	0	0	0
 1011504000000	art_mgr_b	300	0	0	0
 1011505000000	art_mgr_e	300	0	0	0
-1011690000000	draw_b	259	0	0	0
-1011700000000	draw_e	259	0	0	0
-1011700000000	draw_r1	259	0	30	1000
-1011700000000	draw_r2	259	8000	0	10000
-1011700000000	draw_r3	259	0	3	8192
+1011505500000	art_done	259	0	0	0

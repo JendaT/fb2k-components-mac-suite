@@ -55,9 +55,9 @@ PER_THREAD_SPANS = ("art_mgr",)
 ANCHOR_TOLERANCE_PX = 1.0
 
 # What a cold trial would have, but for the host's switch or a first rebuild elsewhere: n/a.
-CUT_OFF_METRICS = ("first_paint", "positioned_paint", "grouped_paint", "art_complete", "detection_complete",
-                   "first_paint_launch", "grouped_paint_launch", "art_complete_launch", "detection_complete_launch",
-                   "unaccounted", "durations")
+CUT_OFF_METRICS = ("first_paint", "positioned_paint", "grouped_paint", "art_complete", "art_answered",
+                   "detection_complete", "first_paint_launch", "grouped_paint_launch", "art_complete_launch",
+                   "detection_complete_launch", "unaccounted", "durations")
 
 COLUMNS = ("cold OS", "cold app", "first visit", "revisit")
 COLD_COLUMNS = ("cold OS", "cold app")
@@ -70,6 +70,7 @@ TIME_ROWS = (
     ("Positioned paint", "positioned_paint"),
     ("Grouped paint (target under 100)", "grouped_paint"),
     ("Visible art (target under 300)", "art_complete"),
+    ("Last art answer", "art_answered"),
     ("Full detection", "detection_complete"),
     ("Host's switch away, from loadView", "host_switch_at"),
     ("Launch to loadView (p_starttime)", "launch_to_load_view"),
@@ -473,7 +474,10 @@ def analyse_trial(launch, trial, window_events):
                            default=0.0)
             metrics["anchor_shift_rows"] = shift_rows
             metrics["anchor_shift_px"] = shift_px
-    if grouped is not None and not trial.host_cut:
+    # With the volume cut every load comes back empty and an empty load asks for no redraw, so a draw
+    # with no placeholders is whatever happened to draw next, if anything did. art_answered compares.
+    volume_cut = launch.done.get("volume_bookmarks") == "0"
+    if grouped is not None and not trial.host_cut and not volume_cut:
         later = [r for r in visible if r["t"] >= grouped["t"]]
         art = first_where(later, lambda r: r["flags"] & DRAW_FULL_VISIBLE and r["placeholders"] == 0)
         if art is None:
@@ -544,6 +548,9 @@ def analyse_trial(launch, trial, window_events):
                                "async_dur", "async_reload"))
     put("art_manager", span_ms(from_rebuild, "art_mgr"))
     metrics["art_requests"] = sum(1 for e in events if e.name == "art_req")
+    answers = [e.t for e in from_rebuild if e.name == "art_done"]
+    if answers:
+        metrics["art_answered"] = since_origin(max(answers))
 
 
 def analyse_launch(launch):
@@ -613,7 +620,8 @@ def table_rows(cells):
         missing = cut_off(trials, metric) if metric in CUT_OFF_METRICS else []
         if missing and not values:
             return "n/a"
-        if missing:
+        # A trial that asked for no art has no answer, and that's most revisits.
+        if missing or (metric == "art_answered" and values and len(values) < len(trials)):
             return "%s (%d of %d)" % (fmt_ms(values), len(values), len(trials))
         return fmt_ms(values)
 
@@ -668,16 +676,17 @@ def table_rows(cells):
     return lines
 
 
-def cut_note(cells):
+def cut_note(cells, volume_cut=False):
     """The line under a table with a cold sample the host's switch ended, or None."""
     cold = [t for column in COLD_COLUMNS for t in cells.get(column, [])]
     if not any(t.host_cut or t.off_target for t in cold):
         return None
     note = "n/a in a cold column: the host's switch or a first rebuild elsewhere left that sample without it (D46). "
+    art = "the last art answer" if volume_cut else "visible art"
     if cells.get("first visit"):
-        return note + "Full detection and visible art for this target and anchor are in the first visit column."
-    return note + ("Full detection and visible art come from a first visit, and this table has no first visit "
-                   "samples, so there is no number for them here.")
+        return note + "Full detection and %s for this target and anchor are in the first visit column." % art
+    return note + ("Full detection and %s come from a first visit, and this table has no first visit "
+                   "samples, so there is no number for them here." % art)
 
 
 def heading(target, anchor, trials):
@@ -705,8 +714,9 @@ def volume_cut_lines(launches):
         return []
     lines = ["Volume cut: the run copy had no volume bookmarks in %d of %d launches, so the second process "
              "couldn't reach the music volume. Set against a normal label on the same commit, the difference is "
-             "the remote share. Visible art here is the cost of finding no art, with nothing read or decoded, so "
-             "in that row the difference holds the decode as well." % (len(cut), len(launches))]
+             "the remote share. Every load here comes back with no image, and that asks for no redraw, so Visible "
+             "art has no number. Last art answer is what compares, and its difference holds the decode as well."
+             % (len(cut), len(launches))]
     trials = [t for l in cut for t in l.trials if column_of(l, t)]
     requests = sum(t.metrics.get("art_requests", 0) for t in trials)
     spent = sum(t.metrics.get("art_manager", 0) for t in trials)
@@ -763,7 +773,7 @@ def build_report(label, launches, left_out):
         lines.append("")
         lines.extend(table_rows(cells))
         lines.append("")
-        note = cut_note(cells)
+        note = cut_note(cells, all_cut)
         if note:
             lines.append(note)
             lines.append("")

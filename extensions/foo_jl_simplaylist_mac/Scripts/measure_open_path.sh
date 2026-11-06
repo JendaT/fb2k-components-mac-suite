@@ -670,7 +670,7 @@ print_estimate() {
     say "Estimate: about $(((seconds + 59) / 60)) min, at about $EST_COLD_ONLY_SECONDS s for a launch with one trial and $EST_FIVE_TRIALS_SECONDS s for one with five. Not measured yet: art over the network and 50k detection decide it."
     say "Load now: $(load_now). Another build during a run means a rerun."
     if [ "$NO_VOLUME" = 1 ]; then
-        say "Volume cut: the second process can't reach the music volume, so its art rows are the cost of finding no art."
+        say "Volume cut: the second process can't reach the music volume, so Visible art has no number and Last art answer is what compares."
     fi
 }
 
