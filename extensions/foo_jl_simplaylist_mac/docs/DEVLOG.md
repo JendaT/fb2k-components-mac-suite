@@ -266,3 +266,96 @@ redo. If neither does, an open after any undo is rejected as well.
 running it returned true and opened no window. So Cmd+F stays on the title walk,
 and the GUID isn't added. The app was in the background in this launch
 (`app_active=0`), which may affect the disabled flag.
+
+## 2026-11-06: Open-path baseline
+
+The numbers V2_PLAN's speed work starts from, before the load path changes. From the
+timing matrix in docs/OPEN_PATH_PROBE.md: 54 launches of a Release build with the
+probe, on foobar2000 2.26 preview, in a throwaway clone of a real profile, with 3
+samples per row. Median ms.
+
+### How to read it
+
+- **Rows:** `10k` and `50k` are concatenated real playlists (1,011 and 6,877 groups).
+  `none`, `mid` and `deep` are the saved position: none, track 2,249, and track 8,000
+  or 40,000, past the 5,000 limit of the synchronous prefix. `p4` (8,557 tracks, at
+  6,320), `p2` (9,699, at 2,249) and `cached` (1,968, at 775) are real playlists at
+  their saved positions. Only `cached` hits the group cache; every other row misses it,
+  because of the 500-group cap.
+- **Group durations are on** in this profile (`show_group_duration`). A user with them
+  off has no durations column.
+- **Cold (D10, D28):** counted from `loadView`, with launch to `loadView` beside it.
+  Two consecutive launches on one run copy: OS-cold is the first launch on a fresh
+  clone, as near to a boot as testing without `purge` gets; app-cold is a foobar2000
+  restart with a warm OS cache, and is what V2_PLAN §3.1's target is judged on.
+- **First visit** and **revisit** are switch-ins, counted from `switch_req`, both from
+  the app-cold launch. A first visit is the first time this panel sees that playlist in
+  the process. Read the 10k column with care: every track of the 10k fixture is also in
+  the 50k one, so its first visit comes after the 50k cold trial, whose durations walk
+  has touched them all. Its low numbers say that, not that a true first visit is fast.
+  50k's first visit, after a 10k cold trial, is the one to go by.
+- **First paint:** end of the first draw after this rebuild. **Grouped paint:** the
+  first one at the anchor with its row inside the detected range. **Full detection:**
+  `groups_complete`.
+- **Cold rows stop at the host's own switch.** In this setup the host honours the
+  config's active index for the first rebuild, then switches to the playlist it
+  remembers (D46). That can't happen in daily use, where the two agree. So a cold
+  column measures up to that switch: `n/a` means the switch came first, and full
+  detection and visible art come from the first-visit column. If the switch came
+  before `loadView` the launch was thrown away and rerun (12 of 67 attempts), so
+  **rows sample only launches where the switch came after `loadView`** (D47).
+- **Load was about 5** (median 5.2, highest 11.9), because other sessions were
+  building. Take small differences between rows as noise. No trial timed out or was
+  perturbed. A mark costs 10.7 ns.
+
+### First paint and grouped paint
+
+| Row | First paint: OS-cold | app-cold | first visit | revisit | Grouped paint: first visit | revisit | Full detection: first visit | revisit |
+|---|---|---|---|---|---|---|---|---|
+| 10k-none | 76.5 | 77.3 | 24.0 | 15.0 | 1954.6 | 15.5 | 1951.8 | 25.3 |
+| 10k-mid | 2032.1 | 240.6 | 14.9 | 18.5 | 14.9 | 18.5 | 24.0 | 35.9 |
+| 10k-deep | 2247.4 | 269.8 | 16.1 | 18.7 | 26.6 | 33.6 | 22.2 | 28.1 |
+| 50k-none | 77.1 | 78.1 | 8.8 | 14.8 | 3180.5 | 18.7 | 3177.5 | 62.5 |
+| 50k-mid | 3366.5 | 629.2 | 1342.1 | 17.2 | 1342.1 | 17.2 | 1367.5 | 47.3 |
+| 50k-deep | 3309.7 | 676.6 | 1374.7 | 24.2 | 1396.7 | 54.9 | 1394.1 | 51.8 |
+| p4-saved | 190.5 | 134.8 | - | - | - | - | - | - |
+| p2-saved | 2010.2 | 234.1 | - | - | - | - | - | - |
+| cached-saved | 647.2 | 129.1 | - | - | - | - | - | - |
+
+The `none` rows paint flat first: the async path shows ungrouped rows at once and has
+no saved position to find, so 76 ms there isn't the grouped paint the target asks for.
+
+### Where the time goes
+
+| Row | Durations: OS-cold | app-cold | first visit | revisit | Sync prefix: OS-cold | app-cold | Launch to `loadView`: OS-cold | app-cold |
+|---|---|---|---|---|---|---|---|---|
+| 10k-mid | 1475.9 | 124.4 | 1.5 | 2.1 | 481.8 | 40.0 | 1138.5 | 251.5 |
+| 10k-deep | 1040.7 | 79.3 | 1.3 | 1.7 | 1119.2 | 93.4 | 1198.0 | 257.6 |
+| 50k-mid | 3257.9 | 530.9 | 1303.0 | 6.1 | 29.6 | 16.4 | 1194.0 | 275.4 |
+| 50k-deep | 3168.9 | 551.4 | 1305.0 | 7.0 | 60.2 | 34.5 | 1221.8 | 277.0 |
+| p4-saved | 35.8 | 22.7 | - | - | 75.5 | 34.2 | 1173.1 | 256.3 |
+| p2-saved | 1453.3 | 121.5 | - | - | 489.6 | 40.2 | 1217.6 | 243.4 |
+| cached-saved | 573.5 | 51.1 | - | - | hit | hit | 1234.7 | 259.0 |
+
+### What it says
+
+- **`get_length` on main for group durations dominates when durations are on.**
+  `recomputeGroupDurations` walks every handle on the main thread. At 50k-deep that is
+  3,169 of a 3,233 ms rebuild OS-cold, 551 of 588 app-cold, and 1,305 of 1,370 on a
+  first visit. At 10k it is half to three quarters of the rebuild, with the prefix's
+  `format_title` as the rest. So the first thing to fix for large playlists isn't
+  detection, and V2_PLAN's "durations inside detection, off main" (§3.1 item 7) moves up
+  accordingly. With durations off, these rows should lose that time: not measured.
+- **Launch to `loadView` belongs to the host and other components:** 1.1 to 1.2 s OS-cold,
+  about 250 ms app-cold. Nothing in the panel can change it, which is why cold counts
+  from `loadView` (D10). An OS-cold start's wait is that plus the above.
+- **The sync prefix costs what its tracks cost.** Over 5,000 tracks: 1,119 ms OS-cold and
+  93 app-cold at 10k-deep, 60 and 35 at 50k-deep, whose first tracks come from another
+  source playlist. Durations differ the same way: `p4`, at 8,557 tracks, takes 36 ms
+  OS-cold, against 1,453 for `p2`, at 9,699. So the cost isn't uniform per track. Why not
+  is unexplained here; how much of each track's info was already loaded is one guess.
+- **Revisits are already fast:** under 60 ms to grouped paint. The cost is the first
+  contact with a playlist's handles in a process, not the panel's own work on each open.
+
+These are one machine on one day, under load. They are a baseline to compare with, not a
+claim about other setups.
