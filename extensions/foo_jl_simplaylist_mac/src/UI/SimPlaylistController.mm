@@ -660,6 +660,10 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // Clear cached data on any playlist change (incremental invalidation is
     // tracked in BACKLOG.md)
     [_playlistView clearFormattedValuesCache];
+    // Queue positions are per playlist. Not only when switching: the set-changed
+    // handler can move _currentPlaylistIndex first, so a switch needn't look like one
+    // here.
+    [_columnsController invalidateQueueMap];
 
     // Decoration index bindings and group badges are keyed by playlist
     // position/grouping and are stale after any rebuild.
