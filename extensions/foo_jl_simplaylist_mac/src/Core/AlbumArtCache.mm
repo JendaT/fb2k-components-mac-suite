@@ -411,7 +411,7 @@ static AlbumArtCache *g_sharedCache = nil;
     }
     AlbumArtCache *cache = g_sharedCache;
     if (!cache || simplaylist::hostIsShuttingDown()) return;
-    [cache abortLoadsOfKeys:cache->_queue.removePanel(panel)];
+    cache->_queue.removePanel(panel);
     [cache pumpLoads];
 }
 
@@ -515,21 +515,8 @@ static AlbumArtCache *g_sharedCache = nil;
                 forPanel:(uint64_t)panel {
     dispatch_assert_queue(dispatch_get_main_queue());
     if (simplaylist::hostIsShuttingDown()) return;
-    [self abortLoadsOfKeys:_queue.setWanted(panel, std::move(visible), std::move(overscan))];
+    _queue.setWanted(panel, std::move(visible), std::move(overscan));
     [self pumpLoads];
-}
-
-// Their loads have left every panel's lists. A load in a queue slot that hasn't run yet sees the
-// abort when it does. One that has answered by now has no ticket left to lock.
-- (void)abortLoadsOfKeys:(const std::vector<std::string> &)keys {
-    std::vector<std::shared_ptr<ArtTicket>> tickets;
-    for (const std::string &key : keys) {
-        SPL_MARK(art_abort);
-        const auto load = _loads.find(key);
-        if (load == _loads.end()) continue;
-        if (std::shared_ptr<ArtTicket> ticket = load->second.ticket.lock()) tickets.push_back(std::move(ticket));
-    }
-    sendAborts(std::move(tickets));
 }
 
 // Main forgets the loads that are out, and hands over what it takes to abort them.
@@ -740,7 +727,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
                     // A hop queued before on_quit runs after it. The panels are on their way out, and
                     // nothing is announced to them.
                     if (simplaylist::hostIsShuttingDown()) return;
-                    [self loadOfKey:key id:loadId cameBackWith:image answer:answer.answer decision:decision generation:generation];
+                    [self loadOfKey:key id:loadId cameBackWith:image decision:decision generation:generation];
                 });
             }
         });
@@ -801,7 +788,6 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 - (void)loadOfKey:(const std::string &)key
                id:(uint64_t)loadId
      cameBackWith:(nullable NSImage *)image
-           answer:(ArtAnswer)answer
          decision:(const ArtDecision &)decision
        generation:(uint64_t)generation {
     const auto load = _loads.find(key);
@@ -810,10 +796,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     _loads.erase(load);
     _recheckQueue.suspended = !_loads.empty();
 
-    const bool aborted = answer == ArtAnswer::Aborted;
-    if (aborted) {
-        SPL_MARK(art_aborted);
-    } else if (_queue.isWantedVisible(key)) {
+    if (_queue.isWantedVisible(key)) {
         SPL_MARK(art_done, image ? 1 : 0);
     } else {
         SPL_MARK(art_done_over, image ? 1 : 0);
@@ -834,10 +817,9 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         }
     }
 
-    // An aborted load's key stays with whoever wants it again by now, and it starts over.
-    _queue.finished(key, !aborted);
+    _queue.finished(key);
     [self pumpLoads];
-    if (!aborted) [self postArtChangedForCover:&cover];
+    [self postArtChangedForCover:&cover];
 }
 
 #pragma mark - The recheck

@@ -55,14 +55,14 @@ NS_ASSUME_NONNULL_BEGIN
 - (uint64_t)newPanel;
 
 // Replaces what this panel wants, each list in the order it wants them. Nothing that's in memory and
-// up to date, or known to have no image, belongs here. A running load that no panel wants now is
-// aborted, and what's wanted goes to the store's lane at once.
+// up to date, or known to have no image, belongs here. A load that's running and that no panel wants now
+// runs to its end, as what it finds is kept, and what's wanted goes to the store's lane at once.
 - (void)setWantedVisible:(std::vector<ArtWant>)visible
                 overscan:(std::vector<ArtWant>)overscan
                 forPanel:(uint64_t)panel;
 
-// The panel is closing, so its keys go. Other panels' are as they were, and a load one of them still
-// wants keeps running. Any thread: a panel's last release needn't be on main.
+// The panel is closing, so its keys go. Other panels' are as they were. Any thread: a panel's last
+// release needn't be on main.
 + (void)removePanel:(uint64_t)panel;
 
 // Whether it's on this panel's lists: waiting for its load, or in one.
@@ -109,9 +109,10 @@ NS_ASSUME_NONNULL_BEGIN
 // What Integration/OpenPathProbe.mm reads from the cache, and the only way it reads it.
 // Compiled out of normal builds.
 @interface AlbumArtCache (OpenPathProbe)
-// Keys in view of any panel with no answer yet, queued or running. Overscan isn't waited for.
+// Keys in view of any panel with no answer yet, reading, queued or running. Overscan isn't waited for.
 - (NSUInteger)probePendingLoadCount;
-// Loads out, overscan's and those aborted and not back yet included. A plan's end waits for this.
+// Loads and reads out, overscan's and those nobody wants any more included, but no rechecks. A plan's
+// end waits for this.
 - (NSUInteger)probeLoadsOutCount;
 // Plan-file art_fault, from before anything asks for art. See docs/OPEN_PATH_PROBE.md.
 + (void)probeSetArtFault:(NSDictionary *)fault;

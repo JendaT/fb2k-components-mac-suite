@@ -11,11 +11,9 @@
 //  queue position of their own, so a load that's stuck holds no read up: a load can wait for the
 //  network, and a read can't.
 //
-//  A key that hasn't started and that nobody wants any more is just gone. A key that has started and
-//  that nobody wants any more comes back from setWanted or removePanel once, for the caller to abort.
-//  If somebody wants it again before it comes back, the abort can't be recalled: an aborted load
-//  stays in the lists of whoever wants it, and starts again. A key that got a real answer leaves
-//  every list, whatever the answer was.
+//  A key that hasn't started and that nobody wants any more is just gone. One that has started runs to
+//  its end, as what it finds is kept for next time, and an abort can't cut a kernel wait anyway. A key
+//  that got an answer leaves every list, whatever the answer was.
 //
 //  It holds no images, and doesn't know what's in memory: a caller passes only what it wants loaded.
 //  Payload is what a load needs, which it gets back on starting. A want holds its copy until the key
@@ -60,19 +58,19 @@ public:
     };
 
     // Replaces what this panel wants, in the order it wants it. A panel that's new goes after the
-    // others. Returns the started keys that nobody wants now, for the caller to abort.
-    [[nodiscard]] std::vector<std::string> setWanted(PanelId panel, std::vector<Want> visible, std::vector<Want> overscan) {
+    // others.
+    void setWanted(PanelId panel, std::vector<Want> visible, std::vector<Want> overscan) {
         Panel &entry = panelFor(panel);
         entry.visible = std::move(visible);
         entry.overscan = std::move(overscan);
-        return takeUnwantedStarted();
+        forgetUnwantedMisses();
     }
 
-    // A panel is closing. Other panels' keys are as they were, and those they share stay running.
-    [[nodiscard]] std::vector<std::string> removePanel(PanelId panel) {
+    // A panel is closing. Other panels' keys are as they were.
+    void removePanel(PanelId panel) {
         m_panels.erase(std::remove_if(m_panels.begin(), m_panels.end(), [&](const Panel &p) { return p.id == panel; }),
                        m_panels.end());
-        return takeUnwantedStarted();
+        forgetUnwantedMisses();
     }
 
     // The next key to look for in the store, or nothing if all that's wanted has been looked for or
@@ -112,20 +110,15 @@ public:
             const auto read = m_reads.find(key);
             return read != m_reads.end() && read->second == Read::Missed && m_started.count(key) == 0;
         });
-        if (next) m_started[next->key] = false;
+        if (next) m_started.insert(next->key);
         return next;
     }
 
-    // A started load has come back. With no answer, because it was aborted, whoever still wants the
-    // key gets a new load. With one, even "none", nobody's asking any more.
-    void finished(const std::string &key, bool answered) {
+    // A started load has come back with an answer, even "none", so nobody's asking any more.
+    void finished(const std::string &key) {
         m_started.erase(key);
-        if (answered) {
-            m_reads.erase(key);
-            eraseEverywhere(key);
-        } else if (!wantedByAnyone(key)) {
-            m_reads.erase(key);
-        }
+        m_reads.erase(key);
+        eraseEverywhere(key);
     }
 
     // Everything goes, panels included.
@@ -149,11 +142,10 @@ public:
         return false;
     }
 
-    // Loads out, those aborted and not back yet included.
+    // Loads out, those nobody wants any more included.
     size_t startedCount() const { return m_started.size(); }
 
-    // Keys in view with no answer yet, whichever panel's and whether started or not. A load aborted
-    // and not back isn't one, unless somebody wants it again.
+    // Keys in view with no answer yet, whichever panel's and whether started or not.
     size_t pendingVisible() const {
         std::unordered_set<std::string> keys;
         for (const Panel &panel : m_panels) {
@@ -223,8 +215,8 @@ private:
         return false;
     }
 
-    std::vector<std::string> takeUnwantedStarted() {
-        // A read's answer about a key nobody wants would only go stale. One still out comes back.
+    // A read's answer about a key nobody wants would only go stale. One still out comes back.
+    void forgetUnwantedMisses() {
         for (auto read = m_reads.begin(); read != m_reads.end();) {
             if (read->second == Read::Missed && m_started.count(read->first) == 0 && !wantedByAnyone(read->first)) {
                 read = m_reads.erase(read);
@@ -232,17 +224,10 @@ private:
                 ++read;
             }
         }
-        std::vector<std::string> unwanted;
-        for (auto &[key, abortSent] : m_started) {
-            if (abortSent || wantedByAnyone(key)) continue;
-            abortSent = true;
-            unwanted.push_back(key);
-        }
-        return unwanted;
     }
 
     std::vector<Panel> m_panels;  // In the order they first asked
-    std::unordered_map<std::string, bool> m_started;  // True once its abort has gone out
+    std::unordered_set<std::string> m_started;
     std::unordered_map<std::string, Read> m_reads;    // Keys read, or being read, while they're wanted
 };
 

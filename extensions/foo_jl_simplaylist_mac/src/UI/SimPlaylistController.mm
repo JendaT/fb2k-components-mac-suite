@@ -2235,7 +2235,7 @@ static BOOL isRemotePath(const char *path) {
     SPL_END(art_plan, visibleCount, overscanCount);
 }
 
-// Asks for nothing until the next plan. Whatever was loading for this panel alone is aborted.
+// Asks for nothing until the next plan. What hadn't started for this panel is gone, and what has runs on.
 - (void)withdrawArtPlan {
     _artPlan.reset();
     _artVisibleCovers = nil;
