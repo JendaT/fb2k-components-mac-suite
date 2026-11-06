@@ -358,6 +358,9 @@ ArtAsked askHostForArt(const metadb_handle_ptr &handle, abort_callback &abort, s
     ArtStore *_store;
     // On the lane. Covers rechecked this session, or fetched as they weren't in the store.
     std::unordered_set<std::string> _checked;
+    // On the lane. Covers whose noArtSeen was set in this launch: it takes a not-found in another
+    // launch to lose an image.
+    std::unordered_set<std::string> _seenThisSession;
 
     std::atomic<int> _rechecksQueued;
     // The running recheck's ticket, for an abort at quit. One runs at a time.
@@ -620,7 +623,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     bool corrupt = false;
     std::optional<ArtEntry> entry = _store->read(cover, &corrupt);
     NSImage *image = nil;
-    if (entry) {
+    if (entry && entry->kind != ArtKind::NoArt) {
         image = simplaylist::art::artDecode(entry->payload, simplaylist::art::artKeyBucket(key));
         if (!image) {
             // It hashed right and doesn't decode, so what wrote it was wrong. A fetch writes a new one.
@@ -629,7 +632,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
             corrupt = true;
         }
     }
-    SPL_END(art_store, entry ? 1 : (corrupt ? 3 : 0), overscan ? 1 : 0);
+    SPL_END(art_store, image ? 1 : (entry ? 2 : (corrupt ? 3 : 0)), overscan ? 1 : 0);
 
     const bool found = entry.has_value();
     // A copy: a block would capture the reference. No ticket in this: see ShutdownGate.h.
@@ -654,8 +657,8 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     if ([self laneQueueRecheckOfCover:cover ticket:ticket stored:stored generation:generation]) _checked.insert(cover);
 }
 
-// Back on main. Through a stale generation, what it found isn't for keeping: a key still wanted is read
-// again.
+// Back on main. Found with no image is a row that says there's no art. Through a stale generation, what
+// it found isn't for keeping: a key still wanted is read again.
 - (void)readOfKey:(const std::string &)key
      cameBackWith:(nullable NSImage *)image
             found:(bool)found
@@ -668,7 +671,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     }
     _queue.readFinished(key, found);
     const std::string cover(simplaylist::art::artKeyCover(key));
-    if (found && ![self storeImage:image forKey:key]) {
+    if (found && (!image || ![self storeImage:image forKey:key])) {
         _negatives.record(cover, ArtAnswer::NotFound, true, artClockNow());
     }
     [self pumpLoads];
@@ -757,19 +760,38 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         stored.noArtSeen = header->noArtSeen;
         stored.sourceHash = header->sourceHash;
     }
-    ArtDecision decision = simplaylist::art::decideArtAction(asked.answer, asked.reachable, stored, asked.hash, false);
+    ArtDecision decision = simplaylist::art::decideArtAction(asked.answer, asked.reachable, stored, asked.hash,
+                                                             _seenThisSession.count(cover) > 0);
     // A worker that was told its hash was the stored one has no image to write. Whoever changed the file
     // since is as new as this.
     if (decision.write == ArtDecision::WriteImage && !asked.payload) {
         return ArtDecision{ArtDecision::None, ArtDecision::Keep};
     }
     if (generation != self.generation) return decision;
-    if (decision.write == ArtDecision::WriteImage) {
-        ArtEntry entry;
-        entry.kind = asked.kind;
-        entry.sourceHash = asked.hash;
-        entry.payload = asked.payload;
-        _store->write(cover, entry);
+    switch (decision.write) {
+        case ArtDecision::None:
+            break;
+        case ArtDecision::WriteImage: {
+            ArtEntry entry;
+            entry.kind = asked.kind;
+            entry.sourceHash = asked.hash;
+            entry.payload = asked.payload;
+            _store->write(cover, entry);
+            _seenThisSession.erase(cover);
+            break;
+        }
+        case ArtDecision::WriteNoArt:
+            _store->write(cover, ArtEntry{});
+            _seenThisSession.erase(cover);
+            break;
+        case ArtDecision::SetSeen:
+            _store->setNoArtSeen(cover, true);
+            _seenThisSession.insert(cover);
+            break;
+        case ArtDecision::ClearSeen:
+            _store->setNoArtSeen(cover, false);
+            _seenThisSession.erase(cover);
+            break;
     }
     return decision;
 }
@@ -883,8 +905,8 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     });
 }
 
-// Back on main, with what's in the file already changed. What's held at every size goes out of date and
-// stays on screen. Each panel's next draw finds its key out of date and not wanted, and makes a plan, as
+// Back on main, with what's in the file already changed. An image that's gone goes, after a not-found in
+// two launches. Otherwise what's held at every size goes out of date and stays on screen. Each panel's next draw finds its key out of date and not wanted, and makes a plan, as
 // for an image that has been evicted, and the read that follows gets the row just written. So only what's
 // in view is decoded at once, and with no panel nothing is.
 - (void)recheckOfCover:(const std::string &)cover decided:(const ArtDecision &)decision generation:(uint64_t)generation {
