@@ -8,9 +8,11 @@
 
 #import <Foundation/Foundation.h>
 #include "../src/Core/SimPlaylistSettings.h"
+#import "../src/Core/GroupLayout.h"
 #import "TestHarness.h"
 
 #include <functional>
+#include <string>
 #include <vector>
 
 using namespace simplaylist;
@@ -55,6 +57,17 @@ std::vector<FieldRow> fieldRows() {
     };
 }
 
+bool sameSpec(const GroupSpec &a, const GroupSpec &b) {
+    return a.headerPattern == b.headerPattern && a.subgroupPattern == b.subgroupPattern &&
+           a.showFirstSubgroup == b.showFirstSubgroup;
+}
+
+bool samePolicy(const DisplayPolicy &a, const DisplayPolicy &b) {
+    return a.hideSingleSubgroup == b.hideSingleSubgroup && a.albumArtSize == b.albumArtSize &&
+           a.rowHeight == b.rowHeight && a.headerStyle == b.headerStyle &&
+           a.inlineSpacingRows == b.inlineSpacingRows;
+}
+
 }  // namespace
 
 int main() {
@@ -73,6 +86,42 @@ int main() {
             CHECK_EQ(diffSettings(base, changed), row.expected, "flipped alone");
             CHECK_EQ(diffSettings(changed, base), row.expected, "either way round");
         }
+
+        // The classes say what a change costs because of these: a grouping field moves
+        // the spec and nothing else, an appearance field moves neither, and a layout field
+        // moves the policy. headerHeight is the exception: pixels only, no padding rows.
+        for (const FieldRow &row : rows) {
+            g_context = std::string("projection: ") + row.name;
+            SimPlaylistSettings changed = base;
+            row.flip(changed);
+            const bool specMoved = !sameSpec(groupSpec(base), groupSpec(changed));
+            const bool policyMoved = !samePolicy(displayPolicy(base), displayPolicy(changed));
+            CHECK_EQ(specMoved, row.expected == kGrouping, "spec");
+            CHECK_EQ(policyMoved, row.expected == kLayout && std::string(row.name) != "headerHeight", "policy");
+        }
+
+        g_context = "projection values";
+        SimPlaylistSettings projected;
+        projected.headerPattern = "%album%";
+        projected.subgroupPattern = "%discnumber%";
+        projected.showFirstSubgroup = false;
+        projected.hideSingleSubgroup = true;
+        projected.albumArtSize = 154;
+        projected.rowHeight = 26;
+        projected.headerStyle = 2;
+        projected.inlineSpacingRows = 2;
+        const GroupSpec spec = groupSpec(projected);
+        CHECK(spec.headerPattern == "%album%", "header pattern");
+        CHECK(spec.subgroupPattern == "%discnumber%", "subgroup pattern");
+        CHECK(!spec.showFirstSubgroup, "show first");
+        CHECK(spec.grouped(), "a header pattern groups");
+        CHECK(!groupSpec(base).grouped(), "no header pattern doesn't");
+        const DisplayPolicy policy = displayPolicy(projected);
+        CHECK(policy.hideSingleSubgroup, "hide single");
+        CHECK_FLOAT_EQ(policy.albumArtSize, 154, "art size");
+        CHECK_FLOAT_EQ(policy.rowHeight, 26, "row height");
+        CHECK_EQ(policy.headerStyle, 2, "header style");
+        CHECK_EQ(policy.inlineSpacingRows, 2, "inline spacing");
 
         g_context = "several classes";
         SimPlaylistSettings several = base;

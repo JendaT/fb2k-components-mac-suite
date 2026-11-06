@@ -5,7 +5,27 @@
 
 #include "SimPlaylistSettings.h"
 
+#import "GroupLayout.h"
+
 namespace simplaylist {
+
+GroupSpec groupSpec(const SimPlaylistSettings &settings) {
+    GroupSpec spec;
+    spec.headerPattern = settings.headerPattern;
+    spec.subgroupPattern = settings.subgroupPattern;
+    spec.showFirstSubgroup = settings.showFirstSubgroup;
+    return spec;
+}
+
+DisplayPolicy displayPolicy(const SimPlaylistSettings &settings) {
+    DisplayPolicy policy;
+    policy.hideSingleSubgroup = settings.hideSingleSubgroup;
+    policy.albumArtSize = settings.albumArtSize;
+    policy.rowHeight = settings.rowHeight;
+    policy.headerStyle = settings.headerStyle;
+    policy.inlineSpacingRows = settings.inlineSpacingRows;
+    return policy;
+}
 
 unsigned diffSettings(const SimPlaylistSettings &a, const SimPlaylistSettings &b) {
     // Fails on a new field, whose diff line would otherwise be easy to forget: give it a

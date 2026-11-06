@@ -73,4 +73,10 @@ struct SimPlaylistSettings {
 // The classes of the fields that differ, 0 if none does.
 unsigned diffSettings(const SimPlaylistSettings &a, const SimPlaylistSettings &b);
 
+// The parts GroupLayout.h works from. Include that to use these.
+struct GroupSpec;
+struct DisplayPolicy;
+GroupSpec groupSpec(const SimPlaylistSettings &settings);
+DisplayPolicy displayPolicy(const SimPlaylistSettings &settings);
+
 }  // namespace simplaylist
