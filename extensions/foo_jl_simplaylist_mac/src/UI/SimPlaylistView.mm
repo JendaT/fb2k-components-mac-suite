@@ -1820,8 +1820,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
             if (!submenu) continue;
             for (NSMenuItem *item in submenu.itemArray) {
                 if ([item.title localizedCaseInsensitiveContainsString:@"search"] && item.action) {
-                    [NSApp sendAction:item.action to:item.target from:item];
-                    return YES;
+                    // NO if nothing took the action, and then the menu bar gets its turn.
+                    return [NSApp sendAction:item.action to:item.target from:item];
                 }
             }
         }
