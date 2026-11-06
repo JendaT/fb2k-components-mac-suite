@@ -38,7 +38,8 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol SimPlaylistHeaderBarDelegate <NSObject>
 
 @optional
-// Column resize - called during drag
+// Column resize - called during drag. The bar only asks: the delegate writes the
+// width, here and for the group column.
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didResizeColumn:(NSInteger)columnIndex toWidth:(CGFloat)newWidth;
 
 // Column resize finished
@@ -54,8 +55,9 @@ NS_ASSUME_NONNULL_BEGIN
 // Column click (for sorting)
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didClickColumn:(NSInteger)columnIndex;
 
-// Right-click context menu for column configuration
-- (void)headerBar:(SimPlaylistHeaderBar *)bar showColumnMenuAtPoint:(NSPoint)point;
+// Right-click context menu for column configuration: the column under the click, or
+// -1 for none.
+- (void)headerBar:(SimPlaylistHeaderBar *)bar showColumnMenuForColumn:(NSInteger)columnIndex atScreenPoint:(NSPoint)screenPoint;
 
 @end
 

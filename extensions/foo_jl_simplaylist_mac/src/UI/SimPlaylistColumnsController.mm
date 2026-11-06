@@ -17,6 +17,10 @@
 #include <string>
 #include <vector>
 
+// Ctrl+scroll has no end event, and a mouse wheel has no phases: the gesture has ended
+// when the ticks have stopped for this long.
+static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
+
 @interface SimPlaylistColumnsController () {
     __weak id<SimPlaylistColumnsHost> _host;
     // The panel's views. Neither holds this object strongly, so there is no cycle.
@@ -25,6 +29,8 @@
     NSScrollView *_scrollView;
     // Pre-compiled title format scripts for columns (rebuilt when columns change)
     std::vector<titleformat_object::ptr> _compiledColumnScripts;
+    // The clip view width the last fit used.
+    CGFloat _fittedClipWidth;
 }
 @property (nonatomic, strong) NSArray<ColumnDefinition *> *columns;
 @property (nonatomic, strong) NSArray<ColumnDefinition *> *availableColumnTemplates;  // Combined hardcoded + SDK columns
@@ -50,6 +56,12 @@
     bar.delegate = self;
     bar.columns = _columns;
     view.columns = _columns;
+    // First values: the panel fits its columns at the end of -loadView.
+    const CGFloat groupColumnWidth = simplaylist_config::getConfigInt(
+        simplaylist_config::kGroupColumnWidth,
+        simplaylist_config::kDefaultGroupColumnWidth);
+    bar.groupColumnWidth = groupColumnWidth;
+    view.groupColumnWidth = groupColumnWidth;
 
     // Observe custom-column catalogue changes (add / remove / rename). Until
     // this existed the editor posted to nobody, so a new or renamed column was
@@ -82,63 +94,71 @@
 // header here rather than at the next restart.
 //
 // Another panel's column edit arrives here too, so this panel's next write can't
-// put back a layout it never saw. The poster already holds what it just saved.
+// put back a layout it never saw, and so does its group column width. The poster
+// already holds what it just saved. Stored widths were fitted to the panel that saved
+// them, and -applyColumns:reason:persist: fits them to this one.
 - (void)handleColumnsChanged:(NSNotification *)notification {
     simplaylist::runGuarded("Column change", ^{
         if (notification.object == self) return;
 
+        [self reloadGroupColumnWidth];
         [self reloadColumnsFromConfig];
-
-        _headerBar.columns = _columns;
-        _playlistView.columns = _columns;
-        [_headerBar setNeedsDisplay:YES];
-        // Cached strings are keyed by column position; the set just changed.
-        [_host columnsControllerDidChangeColumns:self];
-        // Stored widths were fitted to the panel that saved them.
-        [self refit];
     });
 }
 
+// The clip view rather than the scroll view, which also holds a legacy scroller, and
+// less the gutter too: columns start after both the group column and the gutter.
+- (BOOL)fitColumns {
+    if (!_scrollView) return NO;
+    _fittedClipWidth = _scrollView.contentView.bounds.size.width;
+    CGFloat available = _fittedClipWidth - _playlistView.groupColumnWidth - _playlistView.decorationGutterWidth;
+    return [ColumnDefinition fitStretchColumns:_columns toWidth:available];
+}
+
 - (void)refit {
-    CGFloat availableWidth = _scrollView.bounds.size.width - _playlistView.groupColumnWidth;
-
-    // Calculate fixed width (non-auto-resize columns)
-    CGFloat fixedWidth = 0;
-    NSMutableArray<ColumnDefinition *> *autoResizeCols = [NSMutableArray array];
-
-    for (ColumnDefinition *col in _columns) {
-        if (col.autoResize) {
-            [autoResizeCols addObject:col];
-        } else {
-            fixedWidth += col.width;
-        }
-    }
-
-    if (autoResizeCols.count == 0) return;
-
-    // Distribute remaining space proportionally to preserve user-adjusted column ratios
-    CGFloat remainingWidth = availableWidth - fixedWidth;
-    if (remainingWidth <= 0) return;
-
-    CGFloat totalAutoWidth = 0;
-    for (ColumnDefinition *col in autoResizeCols) {
-        totalAutoWidth += col.width;
-    }
-
-    BOOL changed = NO;
-    for (ColumnDefinition *col in autoResizeCols) {
-        CGFloat proportion = (totalAutoWidth > 0) ? col.width / totalAutoWidth : 1.0 / (CGFloat)autoResizeCols.count;
-        CGFloat newWidth = remainingWidth * proportion;
-        if (fabs(col.width - newWidth) > 1.0) {
-            col.width = newWidth;
-            changed = YES;
-        }
-    }
-
-    if (changed) {
+    if ([self fitColumns]) {
         [_playlistView reloadData];
         [_headerBar setNeedsDisplay:YES];
     }
+}
+
+- (void)refitIfClipWidthChanged {
+    if (_scrollView.contentView.bounds.size.width != _fittedClipWidth) {
+        [self refit];
+    }
+}
+
+// The one path for a change to the column set or order, from a user's edit, another
+// panel, the editor or a repair. Widths alone change through -headerBar:didResizeColumn:
+// instead, which runs per mouse move and needs none of this.
+//
+// Every write of the visible column layout goes through the store's single entry
+// point, which refuses to persist a failed serialisation: storing the empty string
+// would delete the layout rather than save it (ConfigHelper.h).
+- (void)applyColumns:(NSArray<ColumnDefinition *> *)columns reason:(const char *)reason persist:(BOOL)persist {
+    _columns = columns;
+    [self recompileColumnScripts];
+
+    _headerBar.columns = _columns;
+    _playlistView.columns = _columns;
+    [self fitColumns];
+    // Unconditional: the document's width has to follow even with no stretch column.
+    [_playlistView reloadData];
+    [_headerBar setNeedsDisplay:YES];
+    // Cached strings are keyed by column position; the set just changed.
+    [_host columnsControllerDidChangeColumns:self];
+
+    if (persist) {
+        [ColumnDefinition persistVisibleColumns:_columns reason:reason];
+    }
+}
+
+// After a user's edit, so other panels pick the change up. Repair writes don't post:
+// they run inside -handleColumnsChanged:, and posting there would make two panels
+// ping-pong whenever a write is refused.
+- (void)notifyPanels {
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistColumnsChangedNotification
+                                                        object:self];
 }
 
 #pragma mark - Row values
@@ -240,13 +260,45 @@ static NSString *const kQueuePositionSentinel = @"__queue_position__";
 
 #pragma mark - Group column
 
-- (void)viewDidChangeGroupColumnWidth:(CGFloat)newWidth {
-    // Persist the new width to config
-    simplaylist_config::setConfigInt(simplaylist_config::kGroupColumnWidth, (int64_t)newWidth);
+// The one writer of the width on this panel's view and header. The view and the bar
+// may each have taken the new value already, so it's only unchanged if both agree.
+- (void)applyGroupColumnWidth:(CGFloat)width {
+    if (width == _playlistView.groupColumnWidth && width == _headerBar.groupColumnWidth) return;
 
-    // Update header bar
-    _headerBar.groupColumnWidth = newWidth;
+    _playlistView.groupColumnWidth = width;
+    _headerBar.groupColumnWidth = width;
+    [self fitColumns];
+    // Unconditional: the document's width has to follow even with no stretch column.
+    [_playlistView reloadData];
     [_headerBar setNeedsDisplay:YES];
+}
+
+- (void)reloadGroupColumnWidth {
+    [self applyGroupColumnWidth:simplaylist_config::getConfigInt(
+        simplaylist_config::kGroupColumnWidth,
+        simplaylist_config::kDefaultGroupColumnWidth)];
+}
+
+// Once per gesture: both the save and what the other panels do with the post are too
+// much per mouse move or scroll tick.
+- (void)finishGroupColumnGesture {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self
+                                             selector:@selector(finishGroupColumnGesture)
+                                               object:nil];
+    simplaylist_config::setConfigInt(simplaylist_config::kGroupColumnWidth,
+                                     (int64_t)_playlistView.groupColumnWidth);
+    [self notifyPanels];
+}
+
+- (void)viewDidChangeGroupColumnWidth:(CGFloat)newWidth {
+    [self applyGroupColumnWidth:newWidth];
+
+    [NSObject cancelPreviousPerformRequestsWithTarget:self
+                                             selector:@selector(finishGroupColumnGesture)
+                                               object:nil];
+    [self performSelector:@selector(finishGroupColumnGesture)
+               withObject:nil
+               afterDelay:kGroupColumnScrollEndDelay];
 }
 
 #pragma mark - SimPlaylistHeaderBarDelegate
@@ -263,25 +315,6 @@ static NSString *const kQueuePositionSentinel = @"__queue_position__";
     [_playlistView reloadData];
 }
 
-// Single writer for the persisted column layout. An empty serialization must
-// never reach setConfigString: writing "" is the DELETE idiom (ConfigHelper.h),
-// so a failed serialize would wipe the user's columns back to the defaults.
-// Every write of the visible column layout goes through the store's single
-// entry point, which refuses to persist a failed serialisation — storing the
-// empty string would delete the layout rather than save it.
-- (void)persistColumns {
-    [ColumnDefinition persistVisibleColumns:_columns reason:"panel column layout"];
-}
-
-// For a user's column edit, so other panels pick the layout up. Repair writes use
-// -persistColumns alone: they run inside -handleColumnsChanged:, and posting there
-// would make two panels ping-pong whenever a write is refused.
-- (void)persistColumnsAndNotifyPanels {
-    [self persistColumns];
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistColumnsChangedNotification
-                                                        object:self];
-}
-
 // Read the visible layout from config into _columns, applying whatever repairs
 // the store reports and writing them back exactly once.
 //
@@ -290,16 +323,14 @@ static NSString *const kQueuePositionSentinel = @"__queue_position__";
 // layout, so the decision to save belongs here.
 - (void)reloadColumnsFromConfig {
     BOOL needsPersist = NO;
-    _columns = [ColumnDefinition loadVisibleColumnsNeedingPersist:&needsPersist];
-    [self recompileColumnScripts];
-    if (needsPersist) {
-        [self persistColumns];
-    }
+    NSArray<ColumnDefinition *> *columns = [ColumnDefinition loadVisibleColumnsNeedingPersist:&needsPersist];
+    [self applyColumns:columns reason:"column layout repair" persist:needsPersist];
 }
 
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didFinishResizingColumn:(NSInteger)columnIndex {
     // Persist column widths
-    [self persistColumnsAndNotifyPanels];
+    [ColumnDefinition persistVisibleColumns:_columns reason:"panel column layout"];
+    [self notifyPanels];
 }
 
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didReorderColumnFrom:(NSInteger)fromIndex to:(NSInteger)toIndex {
@@ -318,17 +349,9 @@ static NSString *const kQueuePositionSentinel = @"__queue_position__";
     insertIndex = MAX(0, MIN((NSInteger)mutableColumns.count, insertIndex));
 
     [mutableColumns insertObject:movedCol atIndex:insertIndex];
-    _columns = [mutableColumns copy];
-    [self recompileColumnScripts];
 
-    // Update both views
-    _headerBar.columns = _columns;
-    _playlistView.columns = _columns;
-    [_headerBar setNeedsDisplay:YES];
-    [_host columnsControllerDidChangeColumns:self];  // Values are in old column order
-
-    // Persist column order
-    [self persistColumnsAndNotifyPanels];
+    [self applyColumns:[mutableColumns copy] reason:"panel column layout" persist:YES];
+    [self notifyPanels];
 }
 
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didClickColumn:(NSInteger)columnIndex {
@@ -336,16 +359,14 @@ static NSString *const kQueuePositionSentinel = @"__queue_position__";
 }
 
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didResizeGroupColumnToWidth:(CGFloat)newWidth {
-    _playlistView.groupColumnWidth = newWidth;
-    [_playlistView setNeedsDisplay:YES];
+    [self applyGroupColumnWidth:newWidth];
 }
 
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didFinishResizingGroupColumn:(CGFloat)finalWidth {
-    // Persist the width
-    simplaylist_config::setConfigInt(simplaylist_config::kGroupColumnWidth, (int64_t)finalWidth);
+    [self finishGroupColumnGesture];
 }
 
-- (void)headerBar:(SimPlaylistHeaderBar *)bar showColumnMenuAtPoint:(NSPoint)screenPoint {
+- (void)headerBar:(SimPlaylistHeaderBar *)bar showColumnMenuForColumn:(NSInteger)columnIndex atScreenPoint:(NSPoint)screenPoint {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Columns"];
 
     // Get available column templates (basic columns)
@@ -424,7 +445,7 @@ static NSString *const kQueuePositionSentinel = @"__queue_position__";
 
 - (void)columnMenuItemClicked:(NSMenuItem *)sender {
     // Tags were assigned against the combined templates + SDK + custom array
-    // built in showColumnMenuAtPoint:; any other array indexes a different
+    // built in showColumnMenuForColumn:; any other array indexes a different
     // column, so there is no usable fallback.
     NSArray<ColumnDefinition *> *templates = _availableColumnTemplates;
     if (!templates) return;
@@ -453,17 +474,8 @@ static NSString *const kQueuePositionSentinel = @"__queue_position__";
         [newColumns addObject:[colTemplate copy]];
     }
 
-    _columns = newColumns;
-    [self recompileColumnScripts];
-
-    // Update UI
-    _headerBar.columns = _columns;
-    _playlistView.columns = _columns;
-    [_headerBar setNeedsDisplay:YES];
-    [_host columnsControllerDidChangeColumns:self];
-
-    // Save to config
-    [self persistColumnsAndNotifyPanels];
+    [self applyColumns:newColumns reason:"panel column layout" persist:YES];
+    [self notifyPanels];
 }
 
 // GUID for custom columns preferences page

@@ -341,8 +341,6 @@ static const NSInteger kGroupColumn = -2;
         CGFloat delta = location.x - _resizeStartX;
         CGFloat newWidth = MAX(40, MIN(300, _resizeStartWidth + delta));  // Clamp 40-300
 
-        _groupColumnWidth = newWidth;
-
         if ([_delegate respondsToSelector:@selector(headerBar:didResizeGroupColumnToWidth:)]) {
             [_delegate headerBar:self didResizeGroupColumnToWidth:newWidth];
         }
@@ -361,9 +359,6 @@ static const NSInteger kGroupColumn = -2;
         // Resizing regular column
         CGFloat delta = location.x - _resizeStartX;
         CGFloat newWidth = MAX(40, _resizeStartWidth + delta);  // Min width 40
-
-        ColumnDefinition *col = _columns[_resizingColumn];
-        col.width = newWidth;
 
         if ([_delegate respondsToSelector:@selector(headerBar:didResizeColumn:toWidth:)]) {
             [_delegate headerBar:self didResizeColumn:_resizingColumn toWidth:newWidth];
@@ -448,9 +443,10 @@ static const NSInteger kGroupColumn = -2;
 - (void)rightMouseDown:(NSEvent *)event {
     NSPoint windowPoint = event.locationInWindow;
     NSPoint screenPoint = [[self window] convertPointToScreen:windowPoint];
+    NSPoint location = [self convertPoint:windowPoint fromView:nil];
 
-    if ([_delegate respondsToSelector:@selector(headerBar:showColumnMenuAtPoint:)]) {
-        [_delegate headerBar:self showColumnMenuAtPoint:screenPoint];
+    if ([_delegate respondsToSelector:@selector(headerBar:showColumnMenuForColumn:atScreenPoint:)]) {
+        [_delegate headerBar:self showColumnMenuForColumn:[self columnAtX:location.x] atScreenPoint:screenPoint];
     }
 }
 

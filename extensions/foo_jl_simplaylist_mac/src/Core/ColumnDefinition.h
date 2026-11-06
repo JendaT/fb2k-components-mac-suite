@@ -95,6 +95,11 @@ typedef NS_ENUM(NSInteger, ColumnAlignment) {
 + (nullable NSArray<ColumnDefinition *> *)columnsByMigratingLegacyPlayingPattern:
     (NSArray<ColumnDefinition *> *)columns;
 
+// Give the stretch (autoResize) columns the room the others leave in `available`,
+// keeping their proportions. Mutates their widths; YES if any changed by more than
+// 1 pt. With no stretch column or no room left it changes nothing.
++ (BOOL)fitStretchColumns:(NSArray<ColumnDefinition *> *)columns toWidth:(CGFloat)available;
+
 #pragma mark - JSON codec
 
 // Parse columns from JSON string. Returns an empty array for anything

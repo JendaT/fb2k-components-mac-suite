@@ -203,9 +203,6 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     // Create header bar at TOP (in non-flipped view, y increases upward)
     _headerBar = [[SimPlaylistHeaderBar alloc] initWithFrame:NSMakeRect(0, containerHeight - headerHeight, 400, headerHeight)];
     _headerBar.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
-    _headerBar.groupColumnWidth = simplaylist_config::getConfigInt(
-        simplaylist_config::kGroupColumnWidth,
-        simplaylist_config::kDefaultGroupColumnWidth);
     _headerBar.headerSize = headerSize;
     _headerBar.accentMode = accentMode;
     _headerBar.glassBackground = glassBackground;
@@ -224,9 +221,6 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
     _playlistView = [[SimPlaylistView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
     _playlistView.delegate = self;
     [_columnsController attachHeaderBar:_headerBar view:_playlistView scrollView:_scrollView];
-    _playlistView.groupColumnWidth = simplaylist_config::getConfigInt(
-        simplaylist_config::kGroupColumnWidth,
-        simplaylist_config::kDefaultGroupColumnWidth);
     _playlistView.albumArtSize = simplaylist_config::getConfigInt(
         simplaylist_config::kAlbumArtSize,
         simplaylist_config::kDefaultAlbumArtSize);
@@ -257,6 +251,11 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
                                                  name:NSViewFrameDidChangeNotification
                                                object:_scrollView];
     _scrollView.postsFrameChangedNotifications = YES;
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(clipViewFrameDidChange:)
+                                                 name:NSViewFrameDidChangeNotification
+                                               object:_scrollView.contentView];
+    _scrollView.contentView.postsFrameChangedNotifications = YES;
 
     // Observe settings changes from preferences. The controller is the sole
     // observer for the whole panel: it drives [_playlistView reloadSettings]
@@ -314,6 +313,10 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
 
 - (void)scrollViewFrameDidChange:(NSNotification *)notification {
     [_columnsController refit];
+}
+
+- (void)clipViewFrameDidChange:(NSNotification *)notification {
+    [_columnsController refitIfClipWidthChanged];
 }
 
 // Add or remove the blur layer behind the header and scroll view.
@@ -383,11 +386,7 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
         fb2k_ui::configureScrollViewForGlass(_scrollView, glassBackground);
 
         // Reload group column width
-        CGFloat newWidth = simplaylist_config::getConfigInt(
-            simplaylist_config::kGroupColumnWidth,
-            simplaylist_config::kDefaultGroupColumnWidth);
-        _playlistView.groupColumnWidth = newWidth;
-        _headerBar.groupColumnWidth = newWidth;
+        [_columnsController reloadGroupColumnWidth];
 
         // Reload album art size
         CGFloat newArtSize = simplaylist_config::getConfigInt(
@@ -412,10 +411,9 @@ static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>
         // Keep the view's own config-derived state current first, for the same
         // reason as in -handleSettingsChanged:.
         [_playlistView reloadSettings];
-        // reloadSettings re-reads the group column width, which another panel may
-        // have changed; the header has to stay lined up with the rows.
-        _headerBar.groupColumnWidth = _playlistView.groupColumnWidth;
-        [_headerBar setNeedsDisplay:YES];
+        // reloadSettings re-reads the group column width, which preferences may have
+        // changed; the header has to stay lined up with the rows.
+        [_columnsController reloadGroupColumnWidth];
 
         // Lightweight redraw for settings that don't affect grouping (e.g., dim parentheses, now playing shading)
         // Re-read group duration setting in case it just toggled, then refresh the durations array.

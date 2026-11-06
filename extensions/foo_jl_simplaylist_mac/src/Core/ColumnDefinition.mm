@@ -259,6 +259,42 @@
     return migrated ? updated : nil;
 }
 
++ (BOOL)fitStretchColumns:(NSArray<ColumnDefinition *> *)columns toWidth:(CGFloat)available {
+    // Calculate fixed width (non-auto-resize columns)
+    CGFloat fixedWidth = 0;
+    NSMutableArray<ColumnDefinition *> *autoResizeCols = [NSMutableArray array];
+
+    for (ColumnDefinition *col in columns) {
+        if (col.autoResize) {
+            [autoResizeCols addObject:col];
+        } else {
+            fixedWidth += col.width;
+        }
+    }
+
+    if (autoResizeCols.count == 0) return NO;
+
+    // Distribute remaining space proportionally to preserve user-adjusted column ratios
+    CGFloat remainingWidth = available - fixedWidth;
+    if (remainingWidth <= 0) return NO;
+
+    CGFloat totalAutoWidth = 0;
+    for (ColumnDefinition *col in autoResizeCols) {
+        totalAutoWidth += col.width;
+    }
+
+    BOOL changed = NO;
+    for (ColumnDefinition *col in autoResizeCols) {
+        CGFloat proportion = (totalAutoWidth > 0) ? col.width / totalAutoWidth : 1.0 / (CGFloat)autoResizeCols.count;
+        CGFloat newWidth = remainingWidth * proportion;
+        if (fabs(col.width - newWidth) > 1.0) {
+            col.width = newWidth;
+            changed = YES;
+        }
+    }
+    return changed;
+}
+
 #pragma mark - JSON codec
 
 + (NSArray<ColumnDefinition *> *)columnsFromJSON:(NSString *)jsonString {

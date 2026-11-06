@@ -32,14 +32,20 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithHost:(id<SimPlaylistColumnsHost>)host NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 
-// Becomes the bar's delegate, gives both the column list, and starts listening for
-// column changes from other panels and the custom-column editor.
+// Becomes the bar's delegate, gives both the column list and the group column width,
+// and starts listening for changes from other panels and the custom-column editor.
 - (void)attachHeaderBar:(SimPlaylistHeaderBar *)bar view:(SimPlaylistView *)view scrollView:(NSScrollView *)scrollView;
 
 @property (nonatomic, readonly) NSArray<ColumnDefinition *> *columns;
 
 // Fit stretch columns to the panel. Call when the scroll view's frame changes.
 - (void)refit;
+
+// The same, only if the clip view's width has changed since the last fit. Call when
+// the clip view's frame changes: a legacy scroller appearing or going changes the room
+// the columns have with no change to the scroll view's frame, and a height change
+// alone, such as a horizontal scroller during a column drag, is no reason to refit.
+- (void)refitIfClipWidthChanged;
 
 // One row's column values, nil if the index is out of range. May throw from the SDK:
 // the caller guards.
@@ -50,6 +56,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 // The view changed the group column width itself (Ctrl+scroll).
 - (void)viewDidChangeGroupColumnWidth:(CGFloat)newWidth;
+
+// Take the group column width from config, for when something else may have changed it.
+- (void)reloadGroupColumnWidth;
 
 @end
 

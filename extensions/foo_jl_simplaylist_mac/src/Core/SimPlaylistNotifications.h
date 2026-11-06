@@ -23,9 +23,11 @@
 //                       Observers re-read config and redraw. Cheap.
 //    ColumnsChanged   — the custom-column catalogue changed (added, removed,
 //                       renamed), or a panel changed the visible layout (resized,
-//                       reordered, added, removed). Observers re-read the column
-//                       list and recompile their title-format scripts. A panel
-//                       posts with object:self and ignores its own posts.
+//                       reordered, added, removed) or the group column width.
+//                       Observers re-read both and recompile their title-format
+//                       scripts. A panel's columns controller posts with
+//                       object:self after a user's edit and ignores its own posts.
+//                       A repair write doesn't post, or two panels could ping-pong.
 //
 
 #import <Foundation/Foundation.h>

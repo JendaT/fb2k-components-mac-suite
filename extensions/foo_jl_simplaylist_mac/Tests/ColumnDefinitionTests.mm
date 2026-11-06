@@ -36,6 +36,19 @@ static ColumnDefinition *col(NSString *name, NSString *pattern, CGFloat width) {
                                   alignment:ColumnAlignmentLeft];
 }
 
+static ColumnDefinition *stretch(CGFloat width) {
+    return [ColumnDefinition columnWithName:@"Stretch"
+                                    pattern:@"%title%"
+                                      width:width
+                                  alignment:ColumnAlignmentLeft
+                                 autoResize:YES];
+}
+
+// A function call, so CHECK's macro arguments survive the commas in an array literal.
+static BOOL fit(NSArray<ColumnDefinition *> *columns, CGFloat available) {
+    return [ColumnDefinition fitStretchColumns:columns toWidth:available];
+}
+
 static NSArray<NSString *> *namesOf(NSArray<ColumnDefinition *> *columns) {
     NSMutableArray<NSString *> *names = [NSMutableArray array];
     for (ColumnDefinition *c in columns) [names addObject:c.name];
@@ -555,6 +568,75 @@ int main(void) {
         // persists as.
         NSArray<ColumnDefinition *> *out = roundTrip(templates);
         checkArray(namesOf(out), namesOf(templates), "templates survive the codec");
+    }
+
+    // ---------------------------------------------------- fitting stretch columns
+    {
+        g_context = "fit-empty";
+        CHECK(!fit(@[], 500), "no columns: nothing to do");
+    }
+    {
+        g_context = "fit-no-stretch-column";
+        ColumnDefinition *fixed = col(@"Fixed", @"%title%", 100);
+        CHECK(!fit(@[fixed], 500), "reports no change");
+        CHECK_FLOAT_EQ(fixed.width, 100, "fixed width kept");
+    }
+    {
+        g_context = "fit-no-room";
+        ColumnDefinition *fixed = col(@"Fixed", @"%title%", 300);
+        ColumnDefinition *s = stretch(50);
+        CHECK(!fit(@[fixed, s], 300), "fixed columns fill it exactly");
+        CHECK_FLOAT_EQ(s.width, 50, "stretch width kept when exactly full");
+        CHECK(!fit(@[fixed, s], 200), "fixed columns overflow it");
+        CHECK_FLOAT_EQ(s.width, 50, "stretch width kept when overflowing");
+        CHECK_FLOAT_EQ(fixed.width, 300, "fixed width kept");
+    }
+    {
+        g_context = "fit-one-stretch";
+        ColumnDefinition *fixed = col(@"Fixed", @"%title%", 100);
+        ColumnDefinition *s = stretch(50);
+        CHECK(fit(@[fixed, s], 400), "reports the change");
+        CHECK_FLOAT_EQ(s.width, 300, "takes all the remaining room");
+        CHECK_FLOAT_EQ(fixed.width, 100, "fixed width kept");
+    }
+    {
+        g_context = "fit-shrinks";
+        ColumnDefinition *s = stretch(800);
+        CHECK(fit(@[s], 400), "reports the change");
+        CHECK_FLOAT_EQ(s.width, 400, "shrinks to the room there is");
+    }
+    {
+        g_context = "fit-proportional";
+        ColumnDefinition *a = stretch(100);
+        ColumnDefinition *b = stretch(300);
+        CHECK(fit(@[a, b], 800), "reports the change");
+        CHECK_FLOAT_EQ(a.width, 200, "first keeps its share");
+        CHECK_FLOAT_EQ(b.width, 600, "second keeps its share");
+        CHECK(!fit(@[a, b], 800), "fitting again changes nothing");
+    }
+    {
+        g_context = "fit-one-point-guard";
+        ColumnDefinition *s = stretch(500);
+        CHECK(!fit(@[s], 500.5), "under 1 pt is ignored");
+        CHECK(!fit(@[s], 501), "exactly 1 pt is ignored");
+        CHECK_FLOAT_EQ(s.width, 500, "width kept");
+        CHECK(fit(@[s], 501.5), "over 1 pt applies");
+        CHECK_FLOAT_EQ(s.width, 501.5, "width follows");
+
+        // The guard is per column: the small column stays and the large one moves.
+        ColumnDefinition *small = stretch(100);
+        ColumnDefinition *large = stretch(1000);
+        CHECK(fit(@[small, large], 1102), "one column moved");
+        CHECK_FLOAT_EQ(small.width, 100, "small column under the guard");
+        CHECK_FLOAT_EQ(large.width, 1102.0 * 1000.0 / 1100.0, "large column over the guard");
+    }
+    {
+        g_context = "fit-zero-total-width";
+        ColumnDefinition *a = stretch(0);
+        ColumnDefinition *b = stretch(0);
+        CHECK(fit(@[a, b], 300), "reports the change");
+        CHECK_FLOAT_EQ(a.width, 150, "shared equally");
+        CHECK_FLOAT_EQ(b.width, 150, "shared equally");
     }
 
     }
