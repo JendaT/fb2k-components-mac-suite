@@ -68,7 +68,7 @@ short side up. These images aren't for anything that keeps a cover's shape. The 
   next plan for a while.
 - **Closing a panel removes its keys.** What's running runs on.
 - **Only main touches the queue, the budget, the image store and the negatives.** There's no lock. Only the lane touches
-  the store, `_checked` and `_seenThisSession`.
+  the store, `_checked`, `_coversRead` and `_seenThisSession`.
 
 ## When a track changes
 
@@ -77,11 +77,13 @@ be told apart from it. `+tracksDidChange:` takes it from there, on the lane, wit
 
 - **What counts.** `fromhook` false: with it true the file is as it was, and only what a title formats to has
   changed. At most 2,000 tracks: a longer change is skipped, and the next launch's recheck catches it.
-- **Which tracks count.** Those whose cover is in `_checked`, read or fetched this session. One that isn't will be
-  rechecked at its first read anyway. Only a group's first track is ever asked about, so editing another track in the
-  album changes nothing here.
+- **Which tracks count.** Those whose cover is in `_coversRead`, as every cover read or fetched this session is. A cover held
+  in memory isn't read again, so `_checked` can't say: a mount empties it, and a read with the queue full never gets in it.
+  One not read yet will be rechecked at its first read anyway. Only a group's first track is ever asked about, so editing
+  another track in the album changes nothing here.
 - **What happens.** A recheck: the host is asked in the background, and the same bytes end there, so a first read costs one
-  fetch and shows nothing. `art_stale` marks it.
+  fetch and shows nothing. `art_stale` marks it. A change has 64 places behind the 64 a read can fill, so a backlog doesn't
+  cost it its turn. Past those, it waits for the next launch, as a longer change does.
 - **Other bytes.** The lane writes the row. On main, every size held goes out of date in `ArtBudget` and stays on screen, as
   a stand-in for its own new image, and what's known about missing art goes. A draw finds the key neither up to date nor
   wanted, which makes a new plan as for an evicted image, and the plan's read gets the row just written, or, with the disk

@@ -46,6 +46,10 @@ constexpr size_t kMaxLaneReads = 8;
 // How many rechecks wait at once, the running one included: at the median host call, about 18 s of work.
 constexpr int kMaxRechecksQueued = 64;
 
+// A change of tags can go past that by as many again. It's what someone just did, and what's held in memory
+// isn't read again, so with no room it would wait for the next launch, however short the backlog.
+constexpr int kMaxRechecksQueuedForAChange = 2 * kMaxRechecksQueued;
+
 // The longest change looked at. Over this it's a retag of a library or a rescan, and what's in the store
 // waits for the next launch's recheck.
 constexpr t_size kMaxChangedTracksWalked = 2000;
@@ -358,6 +362,10 @@ ArtAsked askHostForArt(const metadb_handle_ptr &handle, abort_callback &abort, s
     ArtStore *_store;
     // On the lane. Covers rechecked this session, or fetched as they weren't in the store.
     std::unordered_set<std::string> _checked;
+    // On the lane. Every cover read this session, checked or not, whatever has happened since: a mount
+    // empties _checked, a read with the queue full never gets in it, and a cover that's held isn't read
+    // again to get there. So this, and not that, is what a change of tags goes by.
+    std::unordered_set<std::string> _coversRead;
     // On the lane. Covers whose noArtSeen was set in this launch: it takes a not-found in another
     // launch to lose an image.
     std::unordered_set<std::string> _seenThisSession;
@@ -605,6 +613,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
          generation:(uint64_t)generation
              ticket:(const std::shared_ptr<ArtTicket> &)ticket {
     const std::string cover(simplaylist::art::artKeyCover(key));
+    _coversRead.insert(cover);
 
     SPL_BEGIN(art_store);
     bool corrupt = false;
@@ -641,7 +650,9 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     stored.noArtSeen = entry->noArtSeen;
     stored.sourceHash = entry->sourceHash;
     // With the queue full it's left unchecked, for a later read or the next launch.
-    if ([self laneQueueRecheckOfCover:cover ticket:ticket stored:stored generation:generation]) _checked.insert(cover);
+    if ([self laneQueueRecheckOfCover:cover ticket:ticket stored:stored generation:generation limit:kMaxRechecksQueued]) {
+        _checked.insert(cover);
+    }
 }
 
 // Back on main. Found with no image is a row that says there's no art. Through a stale generation, what
@@ -824,16 +835,17 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 
 #pragma mark - The recheck
 
-// On the lane. False with the queue full. Stored is what the worker compares with, and the lane asks the
+// On the lane. False with this many queued. Stored is what the worker compares with, and the lane asks the
 // file again for what it decides.
 - (BOOL)laneQueueRecheckOfCover:(const std::string &)cover
                          ticket:(const std::shared_ptr<ArtTicket> &)ticket
                          stored:(const ArtStored &)stored
-                     generation:(uint64_t)generation {
+                     generation:(uint64_t)generation
+                          limit:(int)limit {
 #if SIMPLAYLIST_PROBE
     if (!g_artFault.recheck) return YES;
 #endif
-    if (_rechecksQueued.load(std::memory_order_relaxed) >= kMaxRechecksQueued) return NO;
+    if (_rechecksQueued.load(std::memory_order_relaxed) >= limit) return NO;
     auto place = std::make_shared<RecheckPlace>(_rechecksQueued);
     std::shared_ptr<ArtTicket> owned = ticket;
     const std::string coverCopy = cover;
@@ -910,9 +922,10 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     [self postArtChangedForCover:&cover];
 }
 
-// On the lane. A cover read or fetched this session gets asked about again, and one that isn't will be at
-// its first read, so this is only for what's been seen. The same bytes change nothing, which is what most
-// of these are: the host reports a track's first read just like an edit.
+// On the lane. A cover read this session gets asked about again, and one that isn't will be at its first
+// read, so this is only for what's been seen. The same bytes change nothing, which is what most of these
+// are: the host reports a track's first read just like an edit. What doesn't fit waits for the next launch,
+// as a longer change does.
 - (void)laneTracksDidChange:(const metadb_handle_list &)tracks {
     int32_t known = 0;
     int32_t queued = 0;
@@ -921,7 +934,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         const char *path = track->get_path();
         if (!path) continue;
         const std::string cover = simplaylist::art::artStoreKey(path, track->get_subsong_index());
-        if (_checked.count(cover) == 0) continue;
+        if (_coversRead.count(cover) == 0) continue;
         known++;
         auto ticket = std::make_shared<ArtTicket>(simplaylist::hostShutdownGate(), track);
         if (!*ticket) return;
@@ -932,7 +945,8 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
             stored.noArtSeen = header->noArtSeen;
             stored.sourceHash = header->sourceHash;
         }
-        if ([self laneQueueRecheckOfCover:cover ticket:ticket stored:stored generation:self.generation]) {
+        if ([self laneQueueRecheckOfCover:cover ticket:ticket stored:stored generation:self.generation limit:kMaxRechecksQueuedForAChange]) {
+            _checked.insert(cover);
             queued++;
         } else {
             _checked.erase(cover);
@@ -997,6 +1011,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         @autoreleasepool {
             if (simplaylist::hostIsShuttingDown()) return;
             self->_checked.clear();
+            self->_coversRead.clear();
             self->_seenThisSession.clear();
             self->_store->clear();
             if (completion) dispatch_async(dispatch_get_main_queue(), completion);
