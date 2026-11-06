@@ -18,8 +18,11 @@
 //
 //  Once the interlock has passed, the playback guard stops any playback start, and the
 //  plan file's trials run on the main queue, one at a time. Nothing here writes to a
-//  media file: the only edits are to one playlist the probes trial creates in the
-//  sandbox's own profile.
+//  media file: the only edits are to playlists the probes and fixtures trials create in
+//  the sandbox's own profile.
+//
+//  A timing trial does no file work between its start and its settling: events stay in
+//  the ring, and flush and every note come between trials. See "Timing trials" below.
 //
 //  Armed, the constructor also keeps this process's defaults writes in memory, because
 //  the sandbox shares its prefs domain with the daily instance. See "Prefs overlay" below.
@@ -36,6 +39,7 @@
 
 #include <SDK/menu_helpers.h>
 
+#include <cctype>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -70,6 +74,12 @@ constexpr uint64_t kFallbackDrawWaitNs = 15 * NSEC_PER_SEC;
 constexpr int64_t kPollMs = 250;
 constexpr int64_t kProbeStepHopMs = 500;
 constexpr size_t kProbeItems = 5;
+constexpr uint64_t kTrialTimeoutNs = 60 * NSEC_PER_SEC;
+// A trial can't settle sooner than kSettledQuietNs, so nothing polls before that, which keeps
+// a fast open free of wakeups from the probe.
+constexpr int64_t kFirstSettledPollMs = 300;
+constexpr int64_t kSettledPollMs = 100;
+constexpr int64_t kBetweenTrialsMs = 500;
 
 // Set in the constructor, before armed, and never freed: other threads may still
 // mark while static destructors run at exit.
@@ -79,7 +89,13 @@ const char *g_planPath = nullptr;
 std::once_flag g_interlockOnce;
 std::atomic<bool> g_interlockPassed{false};
 FILE *g_events = nullptr;  // main queue, once the interlock has passed
-dispatch_source_t g_flushTimer = nil;
+
+// What "settled" reads, from mark(). Written on the main thread, where the rebuild and the
+// completion marks are.
+std::atomic<uint64_t> g_rebuildsBegun{0};
+std::atomic<uint64_t> g_completions{0};
+std::atomic<bool> g_detectionOpen{false};
+std::atomic<uint64_t> g_drawsAtLastRebuild{0};
 
 // Main thread only.
 int32_t g_detectedUpTo = 0;
@@ -87,6 +103,9 @@ int32_t g_placeholders = 0;
 std::string g_profilePath;  // what the interlock checked
 std::string g_homePath;
 uint64_t g_drawCount = 0;
+uint64_t g_lastDrawNs = 0;
+__weak SimPlaylistController *g_controller = nil;  // the panel, from its first draw
+double g_loadAtPlanStart[3] = {};
 unsigned g_guardStops = 0;
 bool g_orderedFront = false;
 NSArray *g_trials = nil;
@@ -633,31 +652,30 @@ void writeStateIfChanged() {
     fflush(g_events);
 }
 
-// Until the driver flushes between trials, this is what gets events out of a process
-// that is killed rather than quit.
-void startFlushTimer() {
-    g_flushTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
-    dispatch_source_set_timer(g_flushTimer, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC),
-                              NSEC_PER_SEC, NSEC_PER_SEC / 4);
-    dispatch_source_set_event_handler(g_flushTimer, ^{
-        writeStateIfChanged();
-        flush(nullptr);
-    });
-    dispatch_resume(g_flushTimer);
+void writeNote(const char *tag, uint64_t t, const char *format, va_list args) {
+    dispatch_assert_queue(dispatch_get_main_queue());
+    if (!g_interlockPassed.load(std::memory_order_acquire)) return;
+    fprintf(g_events, "# %s\t%llu\t", tag, t);
+    vfprintf(g_events, format, args);
+    fputc('\n', g_events);
+    fflush(g_events);
 }
 
 // One "# <tag>\t<t_ns>\t<text>" line, written at once. Main queue, and only once the
 // interlock has passed.
 __attribute__((format(printf, 2, 3))) void note(const char *tag, const char *format, ...) {
-    dispatch_assert_queue(dispatch_get_main_queue());
-    if (!g_interlockPassed.load(std::memory_order_acquire)) return;
-    fprintf(g_events, "# %s\t%llu\t", tag, nowNs());
     va_list args;
     va_start(args, format);
-    vfprintf(g_events, format, args);
+    writeNote(tag, nowNs(), format, args);
     va_end(args);
-    fputc('\n', g_events);
-    fflush(g_events);
+}
+
+// The same with a time taken earlier, for a line that can't be written when it happens.
+__attribute__((format(printf, 3, 4))) void noteAt(const char *tag, uint64_t t, const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    writeNote(tag, t, format, args);
+    va_end(args);
 }
 
 void afterMs(int64_t ms, dispatch_block_t block) {
@@ -1095,6 +1113,321 @@ void runProbesTrial(dispatch_block_t next) {
     });
 }
 
+// --- Timing trials: "cold" and "switch". ---
+//
+// A trial waits until it has settled (OpenPathProbeCore.h): a rebuild has begun, the latest
+// one has signalled groups_complete, no art load is pending, the panel has drawn since that
+// rebuild, and it has stayed undrawn for kSettledQuietNs. The poll below is all the probe does
+// on the main queue meanwhile, and it does no file work. 60 s without settling ends the trial
+// as "timeout", and the report says so.
+//
+// A trial's lines: "# trial_begin" and "# trial_end". A switch trial's window runs between
+// them. A cold trial's begins with the process: its begin line is only written once it has
+// settled, because nothing on the startup path should wait for a file. A report matches
+// events to trials by t_ns, not by where they are in the file.
+
+struct TimedTrial {
+    NSUInteger index = 0;
+    NSDictionary *spec = nil;
+    uint64_t startNs = 0;
+    uint64_t rebuildsAtStart = 0;
+    uint64_t completionsAtStart = 0;
+    uint64_t drawsAtStart = 0;
+    size_t target = SIZE_MAX;
+    NSInteger anchorIndex = -2;  // -1: no saved position. -2: not known.
+    double anchorOffset = 0;
+    std::string resolvedBy = "none";
+};
+
+NSString *stringField(NSDictionary *fields, NSString *key) {
+    id value = fields[key];
+    return [value isKindOfClass:[NSString class]] ? value : nil;
+}
+
+bool integerField(NSDictionary *fields, NSString *key, NSInteger *out) {
+    id value = fields[key];
+    if (![value isKindOfClass:[NSNumber class]]) return false;
+    *out = [(NSNumber *)value integerValue];
+    return true;
+}
+
+// A plan field as it goes in a "key=value" line. Plans hold labels, not names, and this keeps
+// a bad one from breaking the line.
+std::string tokenField(NSDictionary *fields, NSString *key) {
+    NSString *value = stringField(fields, key);
+    if (value.length == 0) return "-";
+    std::string token = value.UTF8String ?: "-";
+    for (char &c : token) {
+        if (!isalnum((unsigned char)c) && c != '-' && c != '_' && c != '.') c = '_';
+    }
+    return token;
+}
+
+// By "guid", or by "name" for a playlist the probe owns. "index" is the driver's reading of
+// index.txt, the fallback if the host doesn't resolve the GUID text it wrote there.
+size_t resolvePlaylist(NSDictionary *fields, std::string *resolvedBy) {
+    auto manager = playlist_manager::get();
+    *resolvedBy = "none";
+    NSString *guid = stringField(fields, @"guid");
+    if (guid.length > 0) {
+        playlist_manager_v5::ptr manager5;
+        size_t found = SIZE_MAX;
+        if (playlist_manager_v5::tryGet(manager5)) {
+            found = manager5->find_playlist_by_guid(pfc::GUID_from_text(guid.UTF8String));
+        }
+        if (found != SIZE_MAX) {
+            *resolvedBy = "guid";
+            return found;
+        }
+        NSInteger index = -1;
+        if (integerField(fields, @"index", &index) && index >= 0 &&
+            (size_t)index < manager->get_playlist_count()) {
+            *resolvedBy = "index";
+            return (size_t)index;
+        }
+        return SIZE_MAX;
+    }
+    NSString *name = stringField(fields, @"name");
+    if (name.length == 0) return SIZE_MAX;
+    const size_t found = manager->find_playlist(name.UTF8String);
+    if (found != SIZE_MAX) *resolvedBy = "name";
+    return found;
+}
+
+void readSavedAnchor(TimedTrial &trial) {
+    trial.anchorIndex = -2;
+    SimPlaylistController *controller = g_controller;
+    if (!controller || trial.target == SIZE_MAX) return;
+    NSInteger index = -1;
+    double offset = 0;
+    if ([controller probeSavedAnchorForPlaylist:trial.target index:&index offset:&offset]) {
+        trial.anchorIndex = index;
+        trial.anchorOffset = offset;
+    } else {
+        trial.anchorIndex = -1;
+        trial.anchorOffset = 0;
+    }
+}
+
+void writeTrialBegin(const TimedTrial &trial, uint64_t t, const double load[3]) {
+    auto manager = playlist_manager::get();
+    const long items = trial.target == SIZE_MAX ? -1 : (long)manager->playlist_get_item_count(trial.target);
+    noteAt("trial_begin", t,
+           "index=%lu kind=%s label=%s anchor=%s visit=%s expect=%s target=%ld items=%ld resolved_by=%s\tloadavg=%.2f %.2f %.2f",
+           (unsigned long)trial.index, tokenField(trial.spec, @"kind").c_str(),
+           tokenField(trial.spec, @"label").c_str(), tokenField(trial.spec, @"anchor").c_str(),
+           tokenField(trial.spec, @"visit").c_str(), tokenField(trial.spec, @"expect").c_str(),
+           trial.target == SIZE_MAX ? -1L : (long)trial.target, items, trial.resolvedBy.c_str(), load[0], load[1],
+           load[2]);
+}
+
+// Ends a trial: flush, the end line, the pause, the next trial. status is "settled" or "timeout".
+void endTimedTrial(std::shared_ptr<TimedTrial> trial, const char *status, dispatch_block_t next) {
+    const uint64_t endNs = nowNs();
+    const uint64_t rebuilds = g_rebuildsBegun.load(std::memory_order_relaxed) - trial->rebuildsAtStart;
+    const uint64_t completions = g_completions.load(std::memory_order_relaxed) - trial->completionsAtStart;
+    const uint64_t draws = g_drawCount - trial->drawsAtStart;
+    const NSUInteger artPending = [[AlbumArtCache sharedCache] probePendingLoadCount];
+
+    if ([stringField(trial->spec, @"kind") isEqualToString:@"cold"]) {
+        trial->target = resolvePlaylist(trial->spec, &trial->resolvedBy);
+        readSavedAnchor(*trial);
+        writeTrialBegin(*trial, trial->startNs, g_loadAtPlanStart);
+    }
+
+    const bool activeOk = trial->target != SIZE_MAX && trial->target == playlist_manager::get()->get_active_playlist();
+    NSInteger seed = 0;
+    const bool anchorOk = !integerField(trial->spec, @"anchor_seed", &seed) || seed == trial->anchorIndex;
+
+    writeStateIfChanged();
+    flush(nullptr);
+    noteAt("trial_end", endNs,
+           "index=%lu status=%s elapsed_ms=%llu draws=%llu rebuilds=%llu completions=%llu art_pending=%lu ordered_front=%d active_ok=%d anchor_ok=%d anchor_index=%ld anchor_offset=%.2f",
+           (unsigned long)trial->index, status, (endNs - trial->startNs) / NSEC_PER_MSEC, draws, rebuilds, completions,
+           (unsigned long)artPending, g_orderedFront ? 1 : 0, activeOk ? 1 : 0, anchorOk ? 1 : 0,
+           (long)trial->anchorIndex, trial->anchorOffset);
+    afterMs(kBetweenTrialsMs, next);
+}
+
+TrialProgress progressOf(const TimedTrial &trial, uint64_t now) {
+    TrialProgress progress;
+    progress.rebuilds = g_rebuildsBegun.load(std::memory_order_relaxed) - trial.rebuildsAtStart;
+    progress.completions = g_completions.load(std::memory_order_relaxed) - trial.completionsAtStart;
+    progress.detectionOpen = g_detectionOpen.load(std::memory_order_relaxed);
+    // Only a draw after the latest rebuild can show what it did.
+    if (progress.rebuilds > 0) progress.draws = g_drawCount - g_drawsAtLastRebuild.load(std::memory_order_relaxed);
+    progress.sinceLastDrawNs = progress.draws > 0 ? now - g_lastDrawNs : 0;
+    // Last, and only when it can decide: it takes the cache's lock.
+    if (progress.rebuilds > 0 && progress.completions > 0 && !progress.detectionOpen && progress.draws > 0 &&
+        progress.sinceLastDrawNs >= kSettledQuietNs) {
+        progress.artPending = [[AlbumArtCache sharedCache] probePendingLoadCount];
+    }
+    return progress;
+}
+
+void waitUntilSettled(std::shared_ptr<TimedTrial> trial, dispatch_block_t next) {
+    const uint64_t now = nowNs();
+    const TrialProgress progress = progressOf(*trial, now);
+    if (isSettled(progress)) {
+        endTimedTrial(trial, "settled", next);
+        return;
+    }
+    if (now - trial->startNs >= kTrialTimeoutNs) {
+        endTimedTrial(trial, "timeout", next);
+        return;
+    }
+    // Behind other windows the panel has still drawn, in every launch so far. If it ever
+    // doesn't, this is what the first-draw wait does too, and trial_end says it happened.
+    if (progress.draws == 0 && now - trial->startNs >= kFirstDrawWaitNs && !g_orderedFront) orderFrontFallback();
+    afterMs(kSettledPollMs, ^{
+        waitUntilSettled(trial, next);
+    });
+}
+
+// The panel loading is the trial: nothing here touches it, and its counts start at zero, from
+// the process's start. Only as the first trial.
+void runColdTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    if (index != 0) {
+        note("trial_error", "index=%lu reason=cold_not_first", (unsigned long)index);
+        next();
+        return;
+    }
+    auto trial = std::make_shared<TimedTrial>();
+    trial->index = index;
+    trial->spec = spec;
+    trial->startNs = g_planStartNs;
+    afterMs(kFirstSettledPollMs, ^{
+        waitUntilSettled(trial, next);
+    });
+}
+
+// One switch-in. Everything up to switch_req is between trials. switch_req to switch_ret holds
+// all synchronous callbacks, the host's and other panels'. The panel's rebuild comes a
+// main-queue hop later.
+void runSwitchTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        auto trial = std::make_shared<TimedTrial>();
+        trial->index = index;
+        trial->spec = spec;
+        trial->target = resolvePlaylist(spec, &trial->resolvedBy);
+        if (trial->target == SIZE_MAX) {
+            note("trial_error", "index=%lu reason=playlist_not_found label=%s", (unsigned long)index,
+                 tokenField(spec, @"label").c_str());
+            next();
+            return;
+        }
+        auto manager = playlist_manager::get();
+        if (trial->target == manager->get_active_playlist()) {
+            // Nothing would happen, and nothing would ever settle. A plan may do this on
+            // purpose, so it isn't an error.
+            note("trial_skipped", "index=%lu reason=already_active label=%s", (unsigned long)index,
+                 tokenField(spec, @"label").c_str());
+            next();
+            return;
+        }
+        readSavedAnchor(*trial);
+
+        double load[3] = {};
+        getloadavg(load, 3);
+        flush(nullptr);
+        trial->startNs = nowNs();
+        writeTrialBegin(*trial, trial->startNs, load);
+
+        trial->rebuildsAtStart = g_rebuildsBegun.load(std::memory_order_relaxed);
+        trial->completionsAtStart = g_completions.load(std::memory_order_relaxed);
+        trial->drawsAtStart = g_drawCount;
+        trial->startNs = nowNs();
+        SPL_MARK(switch_req);
+        manager->set_active_playlist(trial->target);
+        SPL_MARK(switch_ret);
+        afterMs(kFirstSettledPollMs, ^{
+            waitUntilSettled(trial, next);
+        });
+    });
+}
+
+// --- Trial kind "fixtures": the large grouped playlists, in this sandbox only. ---
+//
+// Each fixture is a new playlist holding the sources' tracks, in order, cut at its size. The
+// sources are only read, and the fixture is never made active here. Nothing is removed, and
+// the run copy goes with the rest: Scripts/measure_open_path.sh --fixtures moves the fixtures
+// into base with probe_sandbox.sh promote-fixtures.
+
+// True if the fixture is there at the size asked for.
+bool createFixture(NSDictionary *fixture) {
+    auto manager = playlist_manager::get();
+    const std::string label = tokenField(fixture, @"label");
+    NSString *name = stringField(fixture, @"name");
+    NSInteger size = 0;
+    id sources = fixture[@"sources"];
+    if (name.length == 0 || !integerField(fixture, @"items", &size) || size <= 0 ||
+        ![sources isKindOfClass:[NSArray class]]) {
+        note("fixture", "label=%s status=bad_spec", label.c_str());
+        return false;
+    }
+    const size_t existing = manager->find_playlist(name.UTF8String);
+    if (existing != SIZE_MAX) {
+        const size_t items = manager->playlist_get_item_count(existing);
+        note("fixture", "label=%s status=exists items=%zu", label.c_str(), items);
+        return items == (size_t)size;
+    }
+
+    metadb_handle_list content;
+    NSUInteger used = 0;
+    for (id source in (NSArray *)sources) {
+        if (content.get_count() >= (size_t)size) break;
+        if (![source isKindOfClass:[NSDictionary class]]) {
+            note("fixture", "label=%s status=bad_spec", label.c_str());
+            return false;
+        }
+        std::string resolvedBy;
+        const size_t playlist = resolvePlaylist(source, &resolvedBy);
+        if (playlist == SIZE_MAX) {
+            note("fixture", "label=%s status=source_missing source=%lu", label.c_str(), (unsigned long)used);
+            return false;
+        }
+        metadb_handle_list items;
+        manager->playlist_get_all_items(playlist, items);
+        const size_t wanted = (size_t)size - content.get_count();
+        const size_t taken = MIN(wanted, items.get_count());
+        for (size_t i = 0; i < taken; i++) content.add_item(items[i]);
+        note("fixture", "label=%s source=%lu resolved_by=%s items=%zu taken=%zu", label.c_str(), (unsigned long)used,
+             resolvedBy.c_str(), items.get_count(), taken);
+        used++;
+    }
+    if (content.get_count() != (size_t)size) {
+        note("fixture", "label=%s status=short items=%zu wanted=%ld", label.c_str(), content.get_count(), (long)size);
+        return false;
+    }
+    const size_t created = manager->create_playlist(name.UTF8String, pfc_infinite, pfc_infinite);
+    manager->playlist_add_items(created, content, pfc::bit_array_false());
+    note("fixture", "label=%s status=created items=%zu sources=%lu playlist=%zu", label.c_str(),
+         manager->playlist_get_item_count(created), (unsigned long)used, created);
+    return true;
+}
+
+void runFixturesTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        bool ok = true;
+        id fixtures = spec[@"fixtures"];
+        try {
+            if (![fixtures isKindOfClass:[NSArray class]] || ((NSArray *)fixtures).count == 0) {
+                note("fixture", "status=bad_spec");
+                ok = false;
+            } else {
+                for (id fixture in (NSArray *)fixtures) {
+                    if (![fixture isKindOfClass:[NSDictionary class]] || !createFixture(fixture)) ok = false;
+                }
+            }
+        } catch (const std::exception &e) {
+            note("fixture", "status=error error=%s", e.what());
+            ok = false;
+        }
+        note("trial_end", "index=%lu status=%s", (unsigned long)index, ok ? "ok" : "error");
+        next();
+    });
+}
+
 // --- The plan file's trials, one at a time, on the main queue. ---
 
 void finishPlan() {
@@ -1117,17 +1450,25 @@ void runNextTrial() {
     id trial = g_trials[index];
     id kind = [trial isKindOfClass:[NSDictionary class]] ? ((NSDictionary *)trial)[@"kind"] : nil;
     NSString *name = [kind isKindOfClass:[NSString class]] ? kind : @"";
-    flush([NSString stringWithFormat:@"index=%lu kind=%@", (unsigned long)index, name].UTF8String);
 
     dispatch_block_t next = ^{
         dispatch_async(dispatch_get_main_queue(), ^{
             runNextTrial();
         });
     };
+    if ([name isEqualToString:@"cold"]) {
+        runColdTrial(index, trial, next);  // no flush: this is the startup path it times
+        return;
+    }
+    flush([NSString stringWithFormat:@"index=%lu kind=%@", (unsigned long)index, name].UTF8String);
     if ([name isEqualToString:@"smoke"]) {
         runSmokeTrial(next);
     } else if ([name isEqualToString:@"probes"]) {
         runProbesTrial(next);
+    } else if ([name isEqualToString:@"switch"]) {
+        runSwitchTrial(index, trial, next);
+    } else if ([name isEqualToString:@"fixtures"]) {
+        runFixturesTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();
@@ -1141,6 +1482,15 @@ void startPlan() {
     g_trials = [trials isKindOfClass:[NSArray class]] ? trials : @[];
     g_then = [then isKindOfClass:[NSString class]] ? then : nil;
     g_planStartNs = nowNs();
+    getloadavg(g_loadAtPlanStart, 3);
+    // Its callback writes a line per ensure-visible, so only for the trial that wants them.
+    for (id trial in g_trials) {
+        if ([trial isKindOfClass:[NSDictionary class]] &&
+            [stringField(trial, @"kind") isEqualToString:@"probes"]) {
+            g_playlistWatch = new probe_playlist_watch();
+            break;
+        }
+    }
     g_activity = [NSProcessInfo.processInfo
         beginActivityWithOptions:NSActivityUserInitiated | NSActivityLatencyCritical
                           reason:@"open-path probe"];
@@ -1166,17 +1516,11 @@ public:
         fprintf(g_events, "# main_thread\t%u\n", currentThreadId());
         stopIfPlayingAtArm();
         writeStateIfChanged();
-        startFlushTimer();
-        g_playlistWatch = new probe_playlist_watch();
         startPlan();
     }
 
     void on_quit() override {
         if (!g_interlockPassed.load(std::memory_order_acquire)) return;
-        if (g_flushTimer) {
-            dispatch_source_cancel(g_flushTimer);
-            g_flushTimer = nil;
-        }
         delete g_playlistWatch;
         g_playlistWatch = nullptr;
         recordWindows();
@@ -1219,6 +1563,14 @@ namespace spl_probe {
 
 void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
     writeNow(*g_ring, ev, a, b, c);
+    if (ev == rebuild_b) {
+        g_rebuildsBegun.fetch_add(1, std::memory_order_relaxed);
+        g_detectionOpen.store(true, std::memory_order_relaxed);
+        g_drawsAtLastRebuild.store(g_drawCount, std::memory_order_relaxed);
+    } else if (ev == groups_complete) {
+        g_completions.fetch_add(1, std::memory_order_relaxed);
+        g_detectionOpen.store(false, std::memory_order_relaxed);
+    }
 }
 
 void setDetectedUpTo(int32_t n) {
@@ -1231,6 +1583,7 @@ void noteArt(NSImage *image) {
 
 void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
     g_drawCount++;
+    g_lastDrawNs = nowNs();
     NSInteger firstRow = 0;
     NSInteger lastRow = 0;
     [view probeRowsInRect:dirtyRect first:&firstRow last:&lastRow];
@@ -1240,7 +1593,9 @@ void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
     double topOffset = 0;
     id delegate = view.delegate;
     if ([delegate isKindOfClass:[SimPlaylistController class]]) {
-        [(SimPlaylistController *)delegate probeAnchorIndex:&topIndex offset:&topOffset];
+        SimPlaylistController *controller = delegate;
+        if (!g_controller) g_controller = controller;
+        [controller probeAnchorIndex:&topIndex offset:&topOffset];
     }
 
     NSWindow *window = view.window;

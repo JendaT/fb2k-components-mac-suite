@@ -626,3 +626,16 @@ static NSSize LargestPixelSize(NSImage *image) {
 }
 
 @end
+
+#if SIMPLAYLIST_PROBE
+@implementation AlbumArtCache (OpenPathProbe)
+
+- (NSUInteger)probePendingLoadCount {
+    [self.pendingLock lock];
+    const NSUInteger count = self.pendingLoads.count;
+    [self.pendingLock unlock];
+    return count;
+}
+
+@end
+#endif  // SIMPLAYLIST_PROBE

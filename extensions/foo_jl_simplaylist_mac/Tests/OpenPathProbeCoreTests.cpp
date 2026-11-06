@@ -2,7 +2,7 @@
 //  OpenPathProbeCoreTests.cpp
 //  foo_simplaylist_mac
 //
-//  Unit tests for the open-path probe's ring and interlock decision. Pure C++,
+//  Unit tests for the open-path probe's ring, interlock decision and settled test. Pure C++,
 //  compiled standalone; run by Scripts/build.sh.
 //
 
@@ -14,10 +14,13 @@
 #include <vector>
 
 using spl_probe::interlockRefusal;
+using spl_probe::isSettled;
+using spl_probe::kSettledQuietNs;
 using spl_probe::nativeProfilePath;
 using spl_probe::pathIsUnder;
 using spl_probe::Record;
 using spl_probe::Ring;
+using spl_probe::TrialProgress;
 
 namespace {
 
@@ -218,6 +221,48 @@ void testRingConcurrent() {
     CHECK_EQ(ring.dropped(), 0, "nothing dropped under capacity");
 }
 
+TrialProgress settledProgress() {
+    TrialProgress p;
+    p.rebuilds = 1;
+    p.completions = 1;
+    p.draws = 1;
+    p.sinceLastDrawNs = kSettledQuietNs;
+    return p;
+}
+
+// Each condition alone holds a trial back, and time alone never settles one.
+void testSettled() {
+    CHECK(isSettled(settledProgress()), "everything done, quiet for long enough");
+
+    TrialProgress p = settledProgress();
+    p.rebuilds = 0;
+    CHECK(!isSettled(p), "no rebuild since the trial began: the switch hasn't reached the panel");
+
+    p = settledProgress();
+    p.completions = 0;
+    CHECK(!isSettled(p), "no completion signal");
+
+    p = settledProgress();
+    p.detectionOpen = true;
+    CHECK(!isSettled(p), "a later rebuild hasn't signalled yet, whatever an earlier one did");
+
+    p = settledProgress();
+    p.artPending = 1;
+    CHECK(!isSettled(p), "art still loading");
+
+    p = settledProgress();
+    p.draws = 0;
+    CHECK(!isSettled(p), "never drawn");
+
+    p = settledProgress();
+    p.sinceLastDrawNs = kSettledQuietNs - 1;
+    CHECK(!isSettled(p), "drew too recently");
+
+    TrialProgress waiting;
+    waiting.sinceLastDrawNs = 3600ULL * 1000000000ULL;
+    CHECK(!isSettled(waiting), "an hour of nothing is not settled");
+}
+
 }  // namespace
 
 int main() {
@@ -225,5 +270,6 @@ int main() {
     testRingInOrder();
     testRingOverrun();
     testRingConcurrent();
+    testSettled();
     TEST_MAIN_END();
 }

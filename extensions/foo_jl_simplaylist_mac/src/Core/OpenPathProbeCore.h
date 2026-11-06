@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  The SDK-free parts of the open-path probe, split out so unit tests can run
-//  them: the event ring and the interlock's decision. Only
+//  them: the event ring, the interlock's decision and the settled test. Only
 //  Integration/OpenPathProbe.mm includes this, and only in a probe build.
 //
 
@@ -151,6 +151,25 @@ inline const char *interlockRefusal(const std::string &sandbox, const std::strin
     if (!pathIsUnder(profile, sandbox)) return "the profile path is outside the sandbox";
     if (!pathIsUnder(home, sandbox)) return "the home directory is outside the sandbox";
     return nullptr;
+}
+
+// What a timing trial waits for, read from the state the probe keeps (D21). Counts are since
+// the trial began. A timeout never settles a trial: it ends it, marked timed out.
+struct TrialProgress {
+    uint64_t rebuilds = 0;         // rebuilds begun
+    uint64_t completions = 0;      // groups_complete signals
+    bool detectionOpen = false;    // the latest rebuild hasn't signalled completion yet
+    uint64_t artPending = 0;       // art loads not delivered yet, whoever asked
+    uint64_t draws = 0;            // draws of the panel since the latest rebuild began
+    uint64_t sinceLastDrawNs = 0;
+};
+
+// How long the panel has to stay undrawn. Longer than the art cache's 50 ms redraw batch.
+constexpr uint64_t kSettledQuietNs = 300000000ULL;
+
+inline bool isSettled(const TrialProgress &p) {
+    return p.rebuilds > 0 && p.completions > 0 && !p.detectionOpen && p.artPending == 0 && p.draws > 0 &&
+           p.sinceLastDrawNs >= kSettledQuietNs;
 }
 
 }  // namespace spl_probe

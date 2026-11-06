@@ -58,6 +58,9 @@ NS_ASSUME_NONNULL_BEGIN
 @interface SimPlaylistController (OpenPathProbe)
 // The viewport's position, from -captureScrollAnchor. NO when there is none.
 - (BOOL)probeAnchorIndex:(NSInteger *)outIndex offset:(double *)outOffset;
+// The position this playlist would open at: the one held in memory, else its persisted
+// one. NO when it has neither.
+- (BOOL)probeSavedAnchorForPlaylist:(NSUInteger)playlist index:(NSInteger *)outIndex offset:(double *)outOffset;
 @end
 #endif
 

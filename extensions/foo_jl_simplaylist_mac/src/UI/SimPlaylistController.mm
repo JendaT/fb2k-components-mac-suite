@@ -3978,5 +3978,14 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
     return YES;
 }
 
+- (BOOL)probeSavedAnchorForPlaylist:(NSUInteger)playlist index:(NSInteger *)outIndex offset:(double *)outOffset {
+    NSDictionary *anchor = _scrollAnchorIndices[@(playlist)];
+    if (!anchor) anchor = [self loadPersistedScrollAnchorForPlaylist:playlist];
+    if (!anchor) return NO;
+    *outIndex = [anchor[kAnchorIndexKey] integerValue];
+    *outOffset = [anchor[kAnchorOffsetKey] doubleValue];
+    return YES;
+}
+
 @end
 #endif  // SIMPLAYLIST_PROBE

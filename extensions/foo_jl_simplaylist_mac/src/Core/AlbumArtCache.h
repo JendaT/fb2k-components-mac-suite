@@ -51,4 +51,13 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+#if SIMPLAYLIST_PROBE
+// What Integration/OpenPathProbe.mm reads from the cache, and the only way it reads it.
+// Compiled out of normal builds.
+@interface AlbumArtCache (OpenPathProbe)
+// Art loads started and not delivered yet, whichever panel asked.
+- (NSUInteger)probePendingLoadCount;
+@end
+#endif
+
 NS_ASSUME_NONNULL_END
