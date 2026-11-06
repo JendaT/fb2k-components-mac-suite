@@ -353,7 +353,7 @@ static NSString *formatGroupDuration(double seconds) {
 
 #pragma mark - Data Management
 
-- (void)reloadData {
+- (void)sizeFrameToContent {
     // Update frame size to match content for proper scrolling
     NSSize contentSize = [self calculatedContentSize];
 
@@ -371,6 +371,10 @@ static NSString *formatGroupDuration(double seconds) {
         [self setFrameSize:contentSize];
         [self invalidateIntrinsicContentSize];
     }
+}
+
+- (void)reloadData {
+    [self sizeFrameToContent];
     // Force full visible rect redraw on next drawRect: to prevent stale
     // copy-on-scroll pixels when group data has changed
     _needsFullRedraw = YES;

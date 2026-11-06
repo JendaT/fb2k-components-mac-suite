@@ -79,6 +79,8 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 
 // Reload data and redraw
 - (void)reloadData;
+// The frame part of that alone, with no redraw. Costs a width sum and a compare.
+- (void)sizeFrameToContent;
 
 // Everything about the rows at once, then the caches over them, then the frame, once. The
 // frame is right when this returns, so a scroll can follow at once.

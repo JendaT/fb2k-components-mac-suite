@@ -14,7 +14,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Layout settings**: Album Art Size previews live during a drag; it, Display Size, Header Style, spacing and Hide subgroups if only one in album apply without detecting groups again, and a settings change no longer undoes a group column resize in progress.
 - **Multiple panels**: Column edits and group column width changes, by header drag or Ctrl+scroll, reach the other panels when the gesture ends, instead of being overwritten by their next save; header and rows move together.
 - **Column fit**: Adding, removing or reordering a column and changing the group column width fit stretch columns at once instead of at the next panel resize.
-- **Horizontal scrollbar**: Stretch columns leave room for a decorator gutter and a visible scroller, so neither leaves a permanent horizontal scrollbar.
+- **Horizontal scrollbar**: Stretch columns leave room for a decorator gutter and a visible scroller, and follow small panel resizes, so none of these leaves a permanent horizontal scrollbar.
 - **Mouse and keys**: Ctrl+click opens the context menu on tracks and the column menu on the header; forward delete and keypad Enter work; holding Return, Space or Q fires once.
 - **List shortcuts**: Cmd+Z, Cmd+Shift+Z and Cmd+F act on the list only while it has focus, so undo in another panel's text field no longer changes the playlist.
 - **Focused track**: Clicks and arrow keys in the list now set foobar2000's focused track, so the focus ring no longer jumps back on a tag update and Enter plays the track you clicked.

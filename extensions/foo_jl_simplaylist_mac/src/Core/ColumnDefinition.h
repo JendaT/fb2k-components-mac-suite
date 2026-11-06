@@ -120,9 +120,16 @@ extern NSString *const ColumnIdPrefixLegacy;
     (NSArray<ColumnDefinition *> *)columns;
 
 // Give the stretch (autoResize) columns the room the others leave in `available`,
-// keeping their proportions. Mutates their widths; YES if any changed by more than
-// 1 pt. With no stretch column or no room left it changes nothing.
-+ (BOOL)fitStretchColumns:(NSArray<ColumnDefinition *> *)columns toWidth:(CGFloat)available;
+// keeping their proportions. The widths are always written: a move left out for being small
+// leaves the columns wider than the panel. With no stretch column or no room left it changes
+// nothing.
+//
+// The 1 pt threshold is only for the redraw. *undrawn is how far the widths have moved in all
+// since the last redraw, kept by the caller, because a slow drag moves them a little per call
+// and what's on screen mustn't drift. YES, and it starts over, once that's more than 1 pt.
++ (BOOL)fitStretchColumns:(NSArray<ColumnDefinition *> *)columns
+                  toWidth:(CGFloat)available
+                  undrawn:(CGFloat *)undrawn;
 
 #pragma mark - JSON codec
 

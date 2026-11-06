@@ -33,6 +33,8 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     std::vector<titleformat_object::ptr> _compiledColumnScripts;
     // The clip view width the last fit used.
     CGFloat _fittedClipWidth;
+    // How far fits have moved the columns since the last one worth a redraw.
+    CGFloat _undrawnFit;
     // What the last load said: a failed read mustn't let the fallback overwrite the real
     // layout. The next load that reads it says otherwise.
     BOOL _layoutPersistable;
@@ -111,13 +113,17 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     if (!_scrollView) return NO;
     _fittedClipWidth = _scrollView.contentView.bounds.size.width;
     CGFloat available = _fittedClipWidth - _playlistView.groupColumnWidth - _playlistView.decorationGutterWidth;
-    return [ColumnDefinition fitStretchColumns:_columns toWidth:available];
+    return [ColumnDefinition fitStretchColumns:_columns toWidth:available undrawn:&_undrawnFit];
 }
 
 - (void)refit {
     if ([self fitColumns]) {
         [_playlistView reloadData];
         [_headerBar setNeedsDisplay:YES];
+    } else {
+        // No redraw due, but the document follows: left wider than a narrower clip view, it
+        // gets a horizontal scrollbar with that little to scroll.
+        [_playlistView sizeFrameToContent];
     }
 }
 

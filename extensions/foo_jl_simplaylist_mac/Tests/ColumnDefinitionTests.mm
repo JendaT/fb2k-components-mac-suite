@@ -46,7 +46,12 @@ static ColumnDefinition *stretch(CGFloat width) {
 
 // A function call, so CHECK's macro arguments survive the commas in an array literal.
 static BOOL fit(NSArray<ColumnDefinition *> *columns, CGFloat available) {
-    return [ColumnDefinition fitStretchColumns:columns toWidth:available];
+    CGFloat undrawn = 0;
+    return [ColumnDefinition fitStretchColumns:columns toWidth:available undrawn:&undrawn];
+}
+
+static BOOL fitAddingUp(NSArray<ColumnDefinition *> *columns, CGFloat available, CGFloat *undrawn) {
+    return [ColumnDefinition fitStretchColumns:columns toWidth:available undrawn:undrawn];
 }
 
 static NSArray<NSString *> *namesOf(NSArray<ColumnDefinition *> *columns) {
@@ -673,7 +678,9 @@ int main(void) {
         g_context = "fit-no-room";
         ColumnDefinition *fixed = col(@"Fixed", @"%title%", 300);
         ColumnDefinition *s = stretch(50);
-        CHECK(!fit(@[fixed, s], 300), "fixed columns fill it exactly");
+        CGFloat undrawn = 0.75;
+        CHECK(!fitAddingUp(@[fixed, s], 300, &undrawn), "fixed columns fill it exactly");
+        CHECK_FLOAT_EQ(undrawn, 0.75, "what's not drawn yet isn't touched");
         CHECK_FLOAT_EQ(s.width, 50, "stretch width kept when exactly full");
         CHECK(!fit(@[fixed, s], 200), "fixed columns overflow it");
         CHECK_FLOAT_EQ(s.width, 50, "stretch width kept when overflowing");
@@ -703,20 +710,63 @@ int main(void) {
         CHECK(!fit(@[a, b], 800), "fitting again changes nothing");
     }
     {
-        g_context = "fit-one-point-guard";
-        ColumnDefinition *s = stretch(500);
-        CHECK(!fit(@[s], 500.5), "under 1 pt is ignored");
-        CHECK(!fit(@[s], 501), "exactly 1 pt is ignored");
-        CHECK_FLOAT_EQ(s.width, 500, "width kept");
-        CHECK(fit(@[s], 501.5), "over 1 pt applies");
-        CHECK_FLOAT_EQ(s.width, 501.5, "width follows");
+        g_context = "fit-panel-narrows-2-pt";
+        // Each column moves by exactly 1 pt. They must still end up inside the panel, or the
+        // document stays 2 pt wider than the clip view, and that's a scrollbar with 2 pt of travel.
+        ColumnDefinition *a = stretch(100);
+        ColumnDefinition *b = stretch(100);
+        CHECK(fit(@[a, b], 198), "2 pt in all is worth a redraw");
+        CHECK_FLOAT_EQ(a.width, 99, "first");
+        CHECK_FLOAT_EQ(b.width, 99, "second");
+        CHECK_FLOAT_EQ(a.width + b.width, 198, "and they fill the room exactly");
+    }
+    {
+        g_context = "fit-widths-always-written";
+        // Rows: start width, room, whether it's worth a redraw on its own.
+        struct Row {
+            CGFloat from;
+            CGFloat to;
+            bool redraw;
+        };
+        const Row rows[] = {
+            {500, 500, false},   {500, 500.5, false}, {500, 499.5, false}, {500, 501, false},
+            {500, 499, false},   {500, 501.5, true},  {500, 498.5, true},
+        };
+        for (const Row &row : rows) {
+            ColumnDefinition *s = stretch(row.from);
+            CHECK_EQ(fit(@[s], row.to), row.redraw, "the threshold is the redraw's alone");
+            CHECK_FLOAT_EQ(s.width, row.to, "the width follows whatever it says");
+        }
 
-        // The guard is per column: the small column stays and the large one moves.
+        // Many small columns, each far under 1 pt: all follow, and the room is filled.
+        NSMutableArray<ColumnDefinition *> *many = [NSMutableArray array];
+        for (int i = 0; i < 100; i++) [many addObject:stretch(10)];
+        CHECK(fit(many, 995), "5 pt in all");
+        CGFloat total = 0;
+        for (ColumnDefinition *c in many) total += c.width;
+        CHECK_FLOAT_EQ(total, 995, "the room is filled");
+
+        // Proportions hold however small the move: the small column follows the large one.
         ColumnDefinition *small = stretch(100);
         ColumnDefinition *large = stretch(1000);
-        CHECK(fit(@[small, large], 1102), "one column moved");
-        CHECK_FLOAT_EQ(small.width, 100, "small column under the guard");
-        CHECK_FLOAT_EQ(large.width, 1102.0 * 1000.0 / 1100.0, "large column over the guard");
+        CHECK(fit(@[small, large], 1102), "2 pt in all");
+        CHECK_FLOAT_EQ(small.width, 1102.0 * 100.0 / 1100.0, "small column");
+        CHECK_FLOAT_EQ(large.width, 1102.0 * 1000.0 / 1100.0, "large column");
+    }
+    {
+        g_context = "fit-small-moves-add-up";
+        // A slow drag moves a little per call. None of them alone is worth a redraw, and what's
+        // on screen mustn't drift for that.
+        ColumnDefinition *a = stretch(500);
+        ColumnDefinition *b = stretch(500);
+        CGFloat undrawn = 0;
+        CHECK(!fitAddingUp(@[a, b], 999.5, &undrawn), "0.5 pt");
+        CHECK(!fitAddingUp(@[a, b], 999, &undrawn), "1 pt in all");
+        CHECK(fitAddingUp(@[a, b], 998.5, &undrawn), "1.5 pt in all");
+        CHECK_FLOAT_EQ(undrawn, 0, "counted from the redraw on");
+        CHECK(!fitAddingUp(@[a, b], 998.5, &undrawn), "and no move is none");
+        CHECK_FLOAT_EQ(a.width, 499.25, "first");
+        CHECK_FLOAT_EQ(b.width, 499.25, "second");
     }
     {
         g_context = "fit-zero-total-width";

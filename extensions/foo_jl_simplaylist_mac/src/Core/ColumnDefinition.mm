@@ -209,7 +209,9 @@ static BOOL hasOwnId(ColumnDefinition *col) {
     return migrated ? updated : nil;
 }
 
-+ (BOOL)fitStretchColumns:(NSArray<ColumnDefinition *> *)columns toWidth:(CGFloat)available {
++ (BOOL)fitStretchColumns:(NSArray<ColumnDefinition *> *)columns
+                  toWidth:(CGFloat)available
+                  undrawn:(CGFloat *)undrawn {
     // Calculate fixed width (non-auto-resize columns)
     CGFloat fixedWidth = 0;
     NSMutableArray<ColumnDefinition *> *autoResizeCols = [NSMutableArray array];
@@ -233,16 +235,16 @@ static BOOL hasOwnId(ColumnDefinition *col) {
         totalAutoWidth += col.width;
     }
 
-    BOOL changed = NO;
     for (ColumnDefinition *col in autoResizeCols) {
         CGFloat proportion = (totalAutoWidth > 0) ? col.width / totalAutoWidth : 1.0 / (CGFloat)autoResizeCols.count;
         CGFloat newWidth = remainingWidth * proportion;
-        if (fabs(col.width - newWidth) > 1.0) {
-            col.width = newWidth;
-            changed = YES;
-        }
+        *undrawn += fabs(col.width - newWidth);
+        col.width = newWidth;
     }
-    return changed;
+
+    if (*undrawn <= 1.0) return NO;
+    *undrawn = 0;
+    return YES;
 }
 
 #pragma mark - JSON codec
