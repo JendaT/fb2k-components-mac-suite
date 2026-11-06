@@ -85,15 +85,6 @@ public:
         return found != m_entries.end() && found->second->outOfDate;
     }
 
-    // No new image is coming, so what's held counts as up to date, in the same place in the order. False
-    // if it wasn't out of date.
-    bool clearOutOfDate(const std::string &key) {
-        const auto found = m_entries.find(key);
-        if (found == m_entries.end() || !found->second->outOfDate) return false;
-        found->second->outOfDate = false;
-        return true;
-    }
-
     void clear() {
         m_order.clear();
         m_entries.clear();

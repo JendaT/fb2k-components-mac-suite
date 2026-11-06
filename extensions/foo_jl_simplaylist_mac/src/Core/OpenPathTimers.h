@@ -32,8 +32,8 @@
 //   art_done_over      a load answered for a key that isn't. a = 1 with an image
 //   art_abort          no panel wants a key that's loading, and its abort is going out
 //   art_aborted        a load came back with no answer because of that, or because its track changed
-//   art_stale          tracks changed that the art cache held or knew something about. a = tracks in
-//                      the change, b = of those, c = aborts going out to loads that now won't land
+//   art_stale          tracks changed that the art cache has seen this session. a = tracks in the
+//                      change, b = of those, c = rechecks queued for them
 //   flick_b, flick_e   a flick trial's scrolling. flick_b: a = steps, b = ms per step, c = points per step
 //   mark_ns            a = cost of one mark in 1/100 ns, b = calls timed
 //   draw_r1            a = first row, b = last row (of the dirty rect), c = groups

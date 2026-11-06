@@ -28,12 +28,13 @@
 //                       scripts. A panel's columns controller posts with
 //                       object:self after a user's edit and ignores its own posts.
 //                       A repair write doesn't post, or two panels could ping-pong.
-//    ArtChanged       — a load has an answer, image or not, for the track whose path
-//                       is in SimPlaylistArtChangedKey, at some size. A panel showing
-//                       that track's cover at any size redraws.
-//                       With no path, every panel redraws and asks for art again:
-//                       what's known about missing art has been forgotten, or a
-//                       track's art has gone out of date.
+//    ArtChanged       — an answer came, image or not, for the cover in
+//                       SimPlaylistArtChangedKey (ArtStore.h's artStoreKey), at some
+//                       size, from the store or from a fetch. A panel showing that
+//                       cover at any size redraws.
+//                       With no cover, every panel redraws and asks for art again:
+//                       what's known about missing art has been forgotten, or the
+//                       cache has been cleared.
 //
 
 #import <Foundation/Foundation.h>

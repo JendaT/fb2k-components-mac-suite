@@ -2,12 +2,14 @@
 //  LayoutCache.h
 //  foo_simplaylist_mac
 //
-//  The process's layout cache: Core/GroupCacheStore.h on <profile>/simplaylist_layout/, and the
-//  once-a-session sweep of what deleted playlists left behind.
+//  The process's layout cache: Core/GroupCacheStore.h on <profile>/simplaylist_layout/, the
+//  once-a-session sweep of what deleted playlists left behind, and the art store beside it, on
+//  <profile>/simplaylist_layout/art/.
 //
 
 #pragma once
 
+#include "../Core/ArtStore.h"
 #include "../Core/GroupCacheStore.h"
 
 namespace simplaylist {
@@ -18,6 +20,10 @@ constexpr uint64_t kNoMetadbEpoch = 0;
 // Main thread. Made at first use and never destroyed: a write can outlast on_quit's wait, and
 // exit() runs this image's static destructors too.
 GroupCacheStore &layoutCacheStore();
+
+// Main thread, once, from the art cache, whose lane makes every call on it. Never destroyed, for the
+// same reason.
+art::ArtStore &artStore();
 
 // For on_quit, after the gate has closed and the panels have saved. Does nothing if no panel ever
 // used the store.

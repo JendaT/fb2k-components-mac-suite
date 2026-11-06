@@ -3,7 +3,8 @@
 //  foo_simplaylist_mac
 //
 //  Who loads next when two panels share one cache: disjoint visible ranges, scrolling one panel,
-//  closing one with the other's loads pending, and what an abort leaves behind.
+//  closing one with the other's loads pending, and what an abort leaves behind. And the store first:
+//  a key is looked for there, and only loads if it isn't there, and a load that's stuck holds no read up.
 //
 
 #include "TestHarness.h"
@@ -15,16 +16,25 @@ using namespace simplaylist::art;
 
 namespace {
 
-using Queue = ArtRequestQueue<int>;
+using Plain = ArtRequestQueue<int>;
 using Names = std::vector<std::string>;
+
+// For the rows about loads: whatever hasn't been looked for in the store has been, and wasn't there.
+class Queue : public Plain {
+public:
+    std::optional<Start> popNext() {
+        while (const auto read = popNextRead()) readFinished(read->key, false);
+        return Plain::popNext();
+    }
+};
 
 const Queue::PanelId kA = 1;
 const Queue::PanelId kB = 2;
 
 // The payload is its key's number, or 0, so a test can see it came with the key.
-std::vector<Queue::Want> wants(const Names &keys) {
-    std::vector<Queue::Want> list;
-    for (const std::string &key : keys) list.push_back(Queue::Want{key, atoi(key.c_str() + 1)});
+std::vector<Plain::Want> wants(const Names &keys) {
+    std::vector<Plain::Want> list;
+    for (const std::string &key : keys) list.push_back(Plain::Want{key, atoi(key.c_str() + 1)});
     return list;
 }
 
@@ -46,6 +56,143 @@ Names sorted(Names names) {
 }  // namespace
 
 int main() {
+    {
+        g_context = "the store first";
+        Plain queue;
+        (void)queue.setWanted(kA, wants({"v1", "v2"}), wants({"o1"}));
+        CHECK(!queue.popNext(), "nothing loads before the store has been asked");
+        const auto first = queue.popNextRead();
+        CHECK(first && first->key == "v1" && first->tier == ArtTier::Visible && first->payload == 1, "in view first");
+        CHECK(!queue.popNext(), "still nothing while it's being read");
+        CHECK_EQ(queue.pendingVisible(), 2, "a read isn't an answer");
+        CHECK(queue.isWanted(kA, "v1"), "and it stays wanted, so a draw doesn't ask for a new plan");
+
+        const auto second = queue.popNextRead();
+        CHECK(second && second->key == "v2", "the next read needn't wait for it");
+        const auto third = queue.popNextRead();
+        CHECK(third && third->key == "o1" && third->tier == ArtTier::Overscan, "overscan last");
+        CHECK(!queue.popNextRead(), "nothing is read twice");
+
+        queue.readFinished("v1", true);
+        CHECK(!queue.isWanted(kA, "v1"), "found: nobody's asking");
+        CHECK_EQ(queue.pendingVisible(), 1, "and it's answered");
+        CHECK(!queue.popNext(), "and it won't load");
+
+        queue.readFinished("v2", false);
+        CHECK(queue.isWanted(kA, "v2"), "not found: still wanted");
+        CHECK_EQ(queue.pendingVisible(), 1, "with no answer yet");
+        const auto load = queue.popNext();
+        CHECK(load && load->key == "v2" && load->tier == ArtTier::Visible, "so it loads");
+        CHECK(!queue.popNextRead(), "and isn't read again");
+        queue.finished("v2", true);
+        CHECK_EQ(queue.pendingVisible(), 0, "answered");
+
+        queue.readFinished("o1", false);
+        const auto overscan = queue.popNext();
+        CHECK(overscan && overscan->key == "o1" && overscan->tier == ArtTier::Overscan, "overscan loads too");
+        queue.finished("o1", true);
+        CHECK(!queue.popNextRead() && !queue.popNext(), "nothing's left");
+    }
+
+    {
+        g_context = "a stuck load holds no read up";
+        Plain queue;
+        (void)queue.setWanted(kA, wants({"s1", "s2", "s3", "s4", "s5", "s6"}), {});
+        for (const std::string &key : Names{"s1", "s2", "s3", "s4"}) {
+            CHECK(queue.popNextRead().has_value(), "read");
+            queue.readFinished(key, false);
+            CHECK(queue.popNext().has_value(), "and loading, and stuck");
+        }
+        CHECK_EQ(queue.startedCount(), 4, "all four slots");
+        // The list moves on, with those four still out.
+        (void)queue.setWanted(kA, wants({"h1", "h2"}), {});
+        const auto read = queue.popNextRead();
+        CHECK(read && read->key == "h1", "the new view is read at once");
+        queue.readFinished("h1", true);
+        const auto next = queue.popNextRead();
+        CHECK(next && next->key == "h2", "and all of it");
+        queue.readFinished("h2", true);
+        CHECK_EQ(queue.pendingVisible(), 0, "and it's answered with no slot free");
+        CHECK_EQ(queue.startedCount(), 4, "and the four still out");
+    }
+
+    {
+        g_context = "reads and a list that moves";
+        Plain queue;
+        (void)queue.setWanted(kA, wants({"m1", "m2"}), {});
+        CHECK(queue.popNextRead().has_value(), "m1 out");
+        CHECK(queue.popNextRead().has_value(), "m2 out");
+        queue.readFinished("m2", false);
+
+        // Nobody wants either now. m1's read is still out.
+        (void)queue.setWanted(kA, wants({"m3"}), {});
+        CHECK(queue.popNextRead().has_value(), "m3 out");
+        queue.readFinished("m1", false);
+        CHECK(!queue.popNext(), "a miss nobody wants doesn't load");
+
+        // Wanted again: what was found about them isn't kept, and costs one more read.
+        (void)queue.setWanted(kA, wants({"m1", "m2"}), {});
+        const auto again = queue.popNextRead();
+        CHECK(again && again->key == "m1", "read again");
+        const auto againToo = queue.popNextRead();
+        CHECK(againToo && againToo->key == "m2", "both");
+
+        // A read still out when a key comes back isn't doubled.
+        (void)queue.setWanted(kA, {}, {});
+        (void)queue.setWanted(kA, wants({"m1"}), {});
+        CHECK(!queue.popNextRead(), "m1 is still out");
+        queue.readFinished("m1", true);
+        CHECK(!queue.isWanted(kA, "m1"), "and its answer counts");
+
+        queue.readFinished("never-read", false);
+        queue.readFinished("never-read", true);
+        CHECK(!queue.popNext(), "a read nobody knows of does nothing");
+    }
+
+    {
+        g_context = "a read dropped";
+        Plain queue;
+        (void)queue.setWanted(kA, wants({"d1"}), {});
+        CHECK(queue.popNextRead().has_value(), "out");
+        queue.readDropped("d1");
+        const auto again = queue.popNextRead();
+        CHECK(again && again->key == "d1", "wanted, so it's read again");
+        queue.clear();
+        queue.readFinished("d1", false);
+        CHECK(!queue.popNext(), "from before a clear, it does nothing");
+        CHECK(!queue.popNextRead(), "and nothing's wanted");
+    }
+
+    {
+        g_context = "a load and a read of one key";
+        Plain queue;
+        (void)queue.setWanted(kA, wants({"k1"}), {});
+        CHECK(queue.popNextRead().has_value(), "read");
+        queue.readFinished("k1", false);
+        CHECK(queue.popNext().has_value(), "loading");
+        // It leaves the list and comes back while its load is out.
+        CHECK_EQ(queue.setWanted(kA, {}, {}).size(), 1, "one to abort");
+        (void)queue.setWanted(kA, wants({"k1"}), {});
+        CHECK(!queue.popNextRead(), "no read while a load's out");
+        CHECK(!queue.popNext(), "and no second load");
+        // Aborted, so it starts over, with no second read.
+        queue.finished("k1", false);
+        CHECK(!queue.popNextRead(), "the store has already said");
+        CHECK(queue.popNext().has_value(), "so it loads again");
+        queue.finished("k1", true);
+        CHECK(!queue.isWanted(kA, "k1"), "answered");
+
+        // Aborted with nobody wanting it: nothing's kept.
+        (void)queue.setWanted(kA, wants({"k2"}), {});
+        CHECK(queue.popNextRead().has_value(), "read");
+        queue.readFinished("k2", false);
+        CHECK(queue.popNext().has_value(), "loading");
+        CHECK_EQ(queue.setWanted(kA, {}, {}).size(), 1, "one to abort");
+        queue.finished("k2", false);
+        (void)queue.setWanted(kA, wants({"k2"}), {});
+        CHECK(queue.popNextRead().has_value(), "wanted again, it's read again");
+    }
+
     {
         g_context = "one panel";
         Queue queue;

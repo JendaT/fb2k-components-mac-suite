@@ -57,8 +57,6 @@ public:
 
     bool isOutOfDate(const std::string &key) const { return m_outOfDate.count(key) > 0; }
 
-    bool clearOutOfDate(const std::string &key) { return m_outOfDate.erase(key) > 0; }
-
     void touch(const std::string &key) {
         for (size_t i = 0; i < m_entries.size(); i++) {
             if (m_entries[i].first == key) {
@@ -207,25 +205,6 @@ int main() {
         CHECK(!budget.isOutOfDate("c"), "a clear ends it");
     }
     {
-        g_context = "out of date, and no new image coming";
-        ArtBudget budget(3, 100);
-        CHECK(!budget.clearOutOfDate("not held"), "a stranger has nothing to end");
-        (void)admit(budget, "a", 10);
-        (void)admit(budget, "b", 10);
-        CHECK(!budget.clearOutOfDate("a"), "up to date has nothing to end");
-        budget.markOutOfDate("a");
-        budget.markOutOfDate("b");
-        CHECK(budget.clearOutOfDate("a"), "out of date, so ended");
-        CHECK(!budget.isOutOfDate("a"), "and it isn't any more");
-        CHECK(budget.isOutOfDate("b"), "and only that one");
-        CHECK(!budget.clearOutOfDate("a"), "a second time there's nothing to end");
-        CHECK(budget.count() == 2 && budget.bytes() == 20, "still held, at its size");
-        (void)admit(budget, "c", 10);
-        CHECK((admit(budget, "d", 10) == Names{"a"}), "and in the same place in the order");
-        CHECK(!budget.clearOutOfDate("a"), "once it's gone there's nothing to end");
-        CHECK(budget.markOutOfDate("b"), "a later change can mark it again");
-    }
-    {
         g_context = "no room at all";
         ArtBudget noCount(0, 100);
         CHECK(admit(noCount, "a", 1, false).empty(), "a count of zero refuses");
@@ -269,10 +248,8 @@ int main() {
                     } else if (action < 10) {
                         budget.remove(key);
                         oracle.remove(key);
-                    } else if (action < 11) {
-                        CHECK(budget.markOutOfDate(key) == oracle.markOutOfDate(key), "marks the same");
                     } else {
-                        CHECK(budget.clearOutOfDate(key) == oracle.clearOutOfDate(key), "ends the same");
+                        CHECK(budget.markOutOfDate(key) == oracle.markOutOfDate(key), "marks the same");
                     }
                     CHECK(budget.isOutOfDate(key) == oracle.isOutOfDate(key), "the same mark");
                     for (int other = 0; step % 20 == 0 && other <= 60; other++) {

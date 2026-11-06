@@ -378,6 +378,42 @@ void testStuckOperationDoesNotHoldTheWait() {
     }
 }
 
+// AlbumArtCache's recheck queue is suspended while a load runs. A suspended queue doesn't get round to a
+// cancelled operation, so its block stays, and its place with it, until the queue is let go. So a cancel
+// on that queue has to resume it too.
+void testSuspendedQueueNeedsResuming() {
+    g_context = "suspended queue";
+    const int kQueued = 20;
+    QueueState stateStorage;
+    QueueState *state = &stateStorage;
+
+    @autoreleasepool {
+        NSOperationQueue *queue = [[NSOperationQueue alloc] init];
+        queue.maxConcurrentOperationCount = 1;
+        queue.suspended = YES;
+        for (int i = 0; i < kQueued; i++) {
+            auto ticket = std::make_shared<Ticket>(state->gate, &state->released);
+            @autoreleasepool {
+                [queue addOperationWithBlock:^{
+                    (void)ticket;
+                    state->started.fetch_add(1);
+                }];
+            }
+        }
+        state->gate.beginShutdown();
+        @autoreleasepool {
+            [queue cancelAllOperations];
+        }
+        CHECK_EQ(state->gate.waitForDrain(milliseconds(50)), kQueued, "cancelled, and still holding their places");
+        @autoreleasepool {
+            queue.suspended = NO;
+        }
+        CHECK_EQ(state->gate.waitForDrain(kLongWait), 0, "drained once it's resumed");
+        CHECK_EQ(state->started.load(), 0, "and none of them ran");
+        CHECK_EQ(state->released.load(), kQueued, "every block gave up its capture");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -396,5 +432,6 @@ int main() {
     testPlaceFromBeforeTheCloseCoversABlockedTask();
     testOperationQueueDrains();
     testStuckOperationDoesNotHoldTheWait();
+    testSuspendedQueueNeedsResuming();
     TEST_MAIN_END();
 }

@@ -14,6 +14,7 @@
 #import "../Core/ConfigHelper.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "../Core/AlbumArtCache.h"
+#include "../Core/ArtStore.h"
 #import "../Core/ReorderPlanner.h"
 #include "../Core/DragSourceCheck.h"
 #include "../Core/FocusEcho.h"
@@ -188,7 +189,7 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
     // first asks. See docs/ART_LOADING.md.
     uint64_t _artPanel;
     std::optional<ArtPlanInputs> _artPlan;
-    NSSet<NSString *> *_artVisiblePaths;  // In view at that plan, whether they needed a load or not
+    NSSet<NSString *> *_artVisibleCovers;  // In view at that plan, whether they needed a load or not
     BOOL _artPlanStale;   // A draw found a key neither held nor wanted, so a new plan is on its way
     BOOL _artPanelClosed;
 }
@@ -2146,17 +2147,17 @@ static BOOL isRemotePath(const char *path) {
     if (![NSString stringWithUTF8String:path]) return nil;
     AlbumArtCache *cache = [AlbumArtCache sharedCache];
     const int bucket = view.artBucket;
-    const std::string cacheKey = simplaylist::art::artBucketKey(path, bucket);
+    const std::string cover = simplaylist::art::artStoreKey(path, handle->get_subsong_index());
+    const std::string cacheKey = simplaylist::art::artBucketKey(cover, bucket);
     NSImage *cached = [cache cachedImageForKey:cacheKey];
     if (cached && ![cache isKeyOutOfDate:cacheKey]) {
         return cached;
     }
 
-    const std::string trackPath(path);
-    NSImage *standIn = cached ?: [cache standInImageForPath:trackPath bucket:bucket];
+    NSImage *standIn = cached ?: [cache standInImageForCover:cover bucket:bucket];
 
     // Check if already known to have no image
-    if ([cache hasNoImageForPath:trackPath]) {
+    if ([cache hasNoImageForCover:cover]) {
         return standIn;  // No album art for this track, or none to be had right now
     }
 
@@ -2201,7 +2202,7 @@ static BOOL isRemotePath(const char *path) {
     NSArray<NSNumber *> *starts = _playlistView.groupStarts;
     std::vector<ArtWant> visible;
     std::vector<ArtWant> overscan;
-    NSMutableSet<NSString *> *visiblePaths = [NSMutableSet setWithCapacity:visibleGroups.length];
+    NSMutableSet<NSString *> *visibleCovers = [NSMutableSet setWithCapacity:visibleGroups.length];
 
     const auto ask = [&](NSUInteger group, std::vector<ArtWant> &list, bool inView) {
         if (group >= starts.count) return;
@@ -2209,13 +2210,13 @@ static BOOL isRemotePath(const char *path) {
         if (!pm->playlist_get_item_handle(handle, activePlaylist, (t_size)starts[group].integerValue)) return;
         const char *path = handle->get_path();
         if (isRemotePath(path)) return;
-        NSString *announced = [NSString stringWithUTF8String:path];
+        const std::string cover = simplaylist::art::artStoreKey(path, handle->get_subsong_index());
+        NSString *announced = [NSString stringWithUTF8String:cover.c_str()];
         if (!announced) return;
-        if (inView) [visiblePaths addObject:announced];
-        const std::string trackPath(path);
-        std::string key = simplaylist::art::artBucketKey(trackPath, bucket);
+        if (inView) [visibleCovers addObject:announced];
+        std::string key = simplaylist::art::artBucketKey(cover, bucket);
         const bool held = [cache cachedImageForKey:key] && ![cache isKeyOutOfDate:key];
-        if (held || [cache hasNoImageForPath:trackPath]) return;
+        if (held || [cache hasNoImageForCover:cover]) return;
         list.push_back(ArtWant{std::move(key), handle});
     };
 
@@ -2229,7 +2230,7 @@ static BOOL isRemotePath(const char *path) {
     if (_artPanel == 0) _artPanel = [cache newPanel];
     [cache setWantedVisible:std::move(visible) overscan:std::move(overscan) forPanel:_artPanel];
     _artPlan = inputs;
-    _artVisiblePaths = visiblePaths;
+    _artVisibleCovers = visibleCovers;
     _artPlanStale = NO;
     SPL_END(art_plan, visibleCount, overscanCount);
 }
@@ -2237,7 +2238,7 @@ static BOOL isRemotePath(const char *path) {
 // Asks for nothing until the next plan. Whatever was loading for this panel alone is aborted.
 - (void)withdrawArtPlan {
     _artPlan.reset();
-    _artVisiblePaths = nil;
+    _artVisibleCovers = nil;
     _artPlanStale = NO;
     if (_artPanel != 0) [[AlbumArtCache sharedCache] setWantedVisible:std::vector<ArtWant>() overscan:std::vector<ArtWant>() forPanel:_artPanel];
 }
@@ -2251,8 +2252,8 @@ static BOOL isRemotePath(const char *path) {
 // A cover this panel isn't showing changes nothing here, while one it's showing may stand in for
 // another size. With no path, there's a new plan to work out, which takes a draw.
 - (void)artDidChange:(NSNotification *)notification {
-    NSString *path = notification.userInfo[SimPlaylistArtChangedKey];
-    if (path && ![_artVisiblePaths containsObject:path]) return;
+    NSString *cover = notification.userInfo[SimPlaylistArtChangedKey];
+    if (cover && ![_artVisibleCovers containsObject:cover]) return;
     if (_artRedrawScheduled) return;
     _artRedrawScheduled = YES;
     // Batches what lands together. In common modes, so covers appear while the scroll knob is held.

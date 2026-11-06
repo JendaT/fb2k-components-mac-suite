@@ -2,9 +2,10 @@
 //  ArtBucket.h
 //  foo_simplaylist_mac
 //
-//  What size a cover is decoded to, and the key it's held under at that size. A panel draws its covers
-//  at one size, so pixels beyond that are memory nobody sees. Sizes come in a few buckets, so art
-//  that grows by a point doesn't load everything again.
+//  What size a cover is decoded to in memory, and the key it's held under at that size. A panel draws its
+//  covers at one size, so pixels beyond that are memory nobody sees. Sizes come in a few buckets, so art
+//  that grows by a point doesn't decode everything again. The largest is what the local store holds of a
+//  cover, as nothing has more pixels than that to give.
 //
 //  No I/O and no SDK.
 //
@@ -20,7 +21,7 @@
 namespace simplaylist::art {
 
 // In pixels, smallest first.
-inline constexpr std::array<int, 9> kArtBuckets = {64, 96, 128, 192, 256, 384, 512, 768, 1024};
+inline constexpr std::array<int, 7> kArtBuckets = {64, 96, 128, 192, 256, 384, 512};
 
 // The smallest bucket that fills this many points at this backing scale, or the largest if none
 // does. A view with no window has a scale of 0, which counts as 1.
@@ -32,17 +33,17 @@ inline int decodeBucket(double points, double scale) {
     return kArtBuckets.back();
 }
 
-// A cover at a size: the track's path, a #, and the bucket. What's known about missing art goes by
-// the path alone, as a track with no art has none at any size.
-inline std::string artBucketKey(std::string_view path, int bucket) {
-    std::string key(path);
+// A cover at a size: which cover (artStoreKey in ArtStore.h), a #, and the bucket. What's known about
+// missing art goes by the cover alone, as a track with no art has none at any size.
+inline std::string artBucketKey(std::string_view cover, int bucket) {
+    std::string key(cover);
     key.push_back('#');
     key.append(std::to_string(bucket));
     return key;
 }
 
-// A path can hold a # of its own, so a key is read from its last one.
-inline std::string_view artKeyPath(std::string_view key) {
+// A cover can hold a # of its own, so a key is read from its last one.
+inline std::string_view artKeyCover(std::string_view key) {
     const size_t mark = key.rfind('#');
     return mark == std::string_view::npos ? key : key.substr(0, mark);
 }

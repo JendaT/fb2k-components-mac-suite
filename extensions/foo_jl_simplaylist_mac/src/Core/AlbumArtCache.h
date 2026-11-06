@@ -2,21 +2,22 @@
 //  AlbumArtCache.h
 //  foo_simplaylist_mac
 //
-//  Album art, loaded off main and held in memory for the whole process.
+//  Album art, from a local store where it can be, and held in memory for the whole process.
 //
 //  Panels say what they want: what's in view and what's near it, with -setWantedVisible:overscan:forPanel:.
-//  A draw only looks up. Workers load what's wanted, in view first, and a load nobody wants any more is
-//  aborted. When an answer comes, SimPlaylistArtChangedNotification says so, and each panel showing that
-//  cover redraws. See docs/ART_LOADING.md.
+//  A draw only looks up. A serial lane reads wanted keys from the store, and nothing on the way to the screen
+//  touches the network then. Only what the store hasn't got goes to the workers, in view first, and what they
+//  fetch goes into the store. A cover read from the store is fetched once a session too, in the background, in
+//  case it's changed. When an answer comes, SimPlaylistArtChangedNotification says so, and each panel showing
+//  that cover redraws. See docs/ART_LOADING.md and docs/ART_STORE.md.
 //
-//  A key is a cover at a size, from ArtBucket.h's artBucketKey, and a load decodes to that size. What's
-//  known about missing art goes by the path: a track with no art has none at any size.
+//  A cover is what ArtStore.h's artStoreKey makes of a track. A key is a cover at a size, from ArtBucket.h's
+//  artBucketKey. What's known about missing art goes by the cover: a track with no art has none at any size.
 //
-//  A track that changes puts its art out of date: it's still drawn, and it's asked for again until a new
-//  answer replaces it. See "When a track changes" in docs/ART_LOADING.md.
+//  A cover whose recheck finds other bytes goes out of date in memory: it's still drawn, and it's asked for
+//  again until the row just written replaces it. See "When a track changes" in docs/ART_LOADING.md.
 //
-//  Threading contract: everything here is for the main thread. Only the load itself runs on the internal
-//  queue.
+//  Threading contract: everything here is for the main thread. Only the lane and the workers run off it.
 //
 //  Shutdown: once it has begun, nothing starts and nothing is announced. See ShutdownGate.h and
 //  stopLoadsForHostShutdown.
@@ -40,15 +41,14 @@ NS_ASSUME_NONNULL_BEGIN
 + (instancetype)sharedCache;
 
 // For on_quit, on the main thread, after the shutdown gate has closed: cancels queued
-// loads, forgets what's wanted, and sends the abort for the host calls of those running,
-// off main. It doesn't wait. The places in the gate of the loads, which the abort's block
-// shares, are what's waited for.
+// loads and rechecks, forgets what's wanted, and sends the abort for the host calls of those
+// running, off main. It doesn't wait. The places in the gate of the loads, which the abort's
+// block shares, are what's waited for, and a lane block gives up its own at once on the flag.
 + (void)stopLoadsForHostShutdown;
 
 // From on_changed_sorted, when a file changed: a tag edit, or the host reading a track for the first
-// time. What's held for these tracks is out of date, what's known about their missing art is forgotten,
-// and a load out for them won't land. A change of over 2,000 tracks does none of that: what's in memory
-// stays until it's evicted or the next launch. The work is a hop later, on main.
+// time. A cover seen this session gets asked about again in the background, and the same bytes change
+// nothing. A change of over 2,000 tracks is left to the next launch's recheck. The work is on the lane.
 + (void)tracksDidChange:(metadb_handle_list_cref)tracks;
 
 // A number for a panel to ask under. It keeps its place among the panels from its first ask.
@@ -56,7 +56,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Replaces what this panel wants, each list in the order it wants them. Nothing that's in memory and
 // up to date, or known to have no image, belongs here. A running load that no panel wants now is
-// aborted, and what there's room for starts on the workers at once.
+// aborted, and what's wanted goes to the store's lane at once.
 - (void)setWantedVisible:(std::vector<ArtWant>)visible
                 overscan:(std::vector<ArtWant>)overscan
                 forPanel:(uint64_t)panel;
@@ -71,22 +71,22 @@ NS_ASSUME_NONNULL_BEGIN
 // The cover at exactly this size, or nil. Counts as a use, for which to evict first.
 - (nullable NSImage *)cachedImageForKey:(const std::string &)key;
 
-// Whether what's held at this key is from before its track changed. It's still what to draw until the
-// new one lands, but it needs a load like a key that isn't held.
+// Whether what's held at this key is from before a recheck found other bytes. It's still what to draw
+// until the new one lands, but it needs asking for like a key that isn't held.
 - (BOOL)isKeyOutOfDate:(const std::string &)key;
 
 // The cover at another size, for a panel to scale until its own comes, or nil. Counts as a use.
-- (nullable NSImage *)standInImageForPath:(const std::string &)path bucket:(int)bucket;
+- (nullable NSImage *)standInImageForCover:(const std::string &)cover bucket:(int)bucket;
 
-// Check if there's no image to draw for this track: a load found none and the track was
+// Check if there's no image to draw for this cover: a load found none and the track was
 // there, or the load said nothing either way and the next try isn't due yet.
-- (BOOL)hasNoImageForPath:(const std::string &)path;
+- (BOOL)hasNoImageForCover:(const std::string &)cover;
 
 // Moves on when what's known about missing art is forgotten or the cache is cleared. What a panel
 // worked out from before that needs working out again.
 @property (nonatomic, readonly) uint64_t generation;
 
-// Clear all cached images
+// Clear all images in memory, and everything that's on its way.
 - (void)clearCache;
 
 // Get placeholder image for missing art

@@ -21,9 +21,11 @@ namespace simplaylist {
 namespace {
 
 const char kDirectoryName[] = "simplaylist_layout";
+const char kArtDirectoryName[] = "art";
 const int64_t kSweepDelaySeconds = 30;
 
 GroupCacheStore *g_store = nullptr;
+art::ArtStore *g_artStore = nullptr;
 
 // The profile path is a file:// URL. Anything else can't be written to, which the store handles
 // by staying in memory, with one line in the console.
@@ -73,6 +75,16 @@ GroupCacheStore &layoutCacheStore() {
                                       });
     }
     return *g_store;
+}
+
+art::ArtStore &artStore() {
+    if (!g_artStore) {
+        g_artStore = new art::ArtStore(layoutDirectory() + "/" + kArtDirectoryName, art::ArtStore::Limits{}, hostShutdownGate(),
+                                       [](const std::string &line) {
+                                           FB2K_console_formatter() << "[SimPlaylist] " << line.c_str();
+                                       });
+    }
+    return *g_artStore;
 }
 
 void flushLayoutCacheForQuit() {
