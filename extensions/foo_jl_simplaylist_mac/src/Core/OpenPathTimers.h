@@ -31,6 +31,8 @@
 //   art_req_over       a load started for a key only near the view
 //   art_done           a load answered for a key in view. a = 1 with an image
 //   art_done_over      a load answered for a key that isn't. a = 1 with an image
+//   art_redraw         the panel's 16 ms batch of answers fired. a = 1 if that asked for a draw, 0 with no
+//                      art column in view
 //   art_stale          tracks changed that the art cache has seen this session. a = tracks in the
 //                      change, b = of those, c = rechecks queued for them
 //   flick_b, flick_e   a flick trial's scrolling. flick_b: a = steps, b = ms per step, c = points per step
@@ -38,13 +40,15 @@
 //   draw_r1            a = first row, b = last row (of the dirty rect), c = groups
 //   draw_r2            a = top index, b = top offset in 1/100 px, c = detected up to
 //   draw_r3            a = placeholders, b = DrawFlags, c = NSWindow occlusionState
+//   draw_r4            what's on screen after this draw, whatever earlier draws gave it (ArtRectShown):
+//                      a = art rects in view, b = of those, all of it shows an answer, c = of those, a cover
 #define SPL_PROBE_POINTS(X)                                                        \
     X(proc_start) X(comp_loaded) X(init_stage) X(on_init) X(instantiate)           \
     X(schema_run) X(orphan_sweep)                                                  \
     X(switch_req) X(switch_ret) X(cb_switch) X(h_switch)                           \
     X(h_metadb) X(h_modified) X(h_added) X(h_removed) X(h_reordered) X(h_focus)    \
     X(groups_complete) X(settings_applied) X(mark_ns)                              \
-    X(draw_r1) X(draw_r2) X(draw_r3)                                               \
+    X(draw_r1) X(draw_r2) X(draw_r3) X(draw_r4)                                    \
     X(art_req) X(art_req_over) X(art_op) X(art_done) X(art_done_over)              \
     X(art_stale) X(art_redraw) X(flick_b) X(flick_e)
 
@@ -145,8 +149,8 @@ struct Scope {
 // Need Integration/OpenPathProbe.h at the call site.
 #define SPL_ON_DRAW(view, rect)    do { if (SPL_PROBE_ARMED()) spl_probe::onDraw((view), (rect)); } while (0)
 #define SPL_NOTE_ART(image)        do { if (SPL_PROBE_ARMED()) spl_probe::noteArt((image)); } while (0)
-#define SPL_NOTE_ART_RECT(view, rect, image) \
-    do { if (SPL_PROBE_ARMED()) spl_probe::noteArtRect((view), (rect), (image)); } while (0)
+#define SPL_NOTE_ART_RECT(view, group, rect, image) \
+    do { if (SPL_PROBE_ARMED()) spl_probe::noteArtRect((view), (group), (rect), (image)); } while (0)
 
 #else  // !SIMPLAYLIST_PROBE
 
@@ -157,6 +161,6 @@ struct Scope {
 #define SPL_DETECTED_UPTO(n)       ((void)0)
 #define SPL_ON_DRAW(view, rect)    ((void)0)
 #define SPL_NOTE_ART(image)        ((void)0)
-#define SPL_NOTE_ART_RECT(view, rect, image) ((void)0)
+#define SPL_NOTE_ART_RECT(view, group, rect, image) ((void)0)
 
 #endif  // SIMPLAYLIST_PROBE

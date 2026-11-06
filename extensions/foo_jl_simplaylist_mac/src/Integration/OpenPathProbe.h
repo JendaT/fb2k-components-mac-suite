@@ -21,15 +21,15 @@
 
 namespace spl_probe {
 
-// Writes the draw record (draw_r1, draw_r2, draw_r3). Main thread, after draw_e.
+// Writes the draw record (draw_r1, draw_r2, draw_r3, draw_r4). Main thread, after draw_e, inside drawRect:.
 void onDraw(SimPlaylistView *view, NSRect dirtyRect);
 
 // Counts one group's art result, for the next draw record. Main thread.
 void noteArt(NSImage *image);
 
-// One group's art in a draw, for the reference shots: where it went and what it was.
-// Does nothing unless view is the shot panel's. Main thread.
-void noteArtRect(SimPlaylistView *view, NSRect rect, NSImage *image);
+// One group's art in a draw: where it went and what it was, for the draw record and the reference shots.
+// Main thread.
+void noteArtRect(SimPlaylistView *view, NSInteger group, NSRect rect, NSImage *image);
 
 // Appends what the ring holds to the events file. Main queue. trialHeader, if not
 // null, is written first, with the load average beside it.

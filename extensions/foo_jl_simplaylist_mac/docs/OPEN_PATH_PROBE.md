@@ -313,11 +313,18 @@ Before every launch of the label, the first visiting one too, `prepare-run` take
 `measure.done` keeps that as `volume_bookmarks=`. The report goes by that and not by the flag, so a
 `--reuse-run` on a cut copy counts as cut, whatever it asked for. A fresh `reset` brings the rows back.
 
-Every row before Visible art compares straight. A trial with no cover from the art store has no Visible
-art number in a cut label: every load comes back with no image, so the redraw that asks for has no art to
-show. Last art answer compares instead, and its difference holds the decode as well as the network, and for a cover the host says
-doesn't exist, the check that the track does. A normal label's Visible art comes on top of its answer,
-by the redraw and its draw.
+Every row before Visible art compares straight. A trial that draws no cover in view, from the art store or
+from memory, has no Visible art number in a cut label: every load comes back with no image, so the redraw
+that asks for has no art to show. Last art answer compares instead, and its difference holds the decode as well as the network, and for a cover the host says
+doesn't exist, the check that the track does.
+
+A normal label's Visible art usually comes after its last answer, by the redraw and its draw: about 26 ms
+in the 12 of t1-normal's 24 trials with a Visible art that have an answer too. It needn't. Last art answer is
+fetches only, as a store hit marks no `art_done`, so a trial off the store or memory hasn't one at all. It's
+any key wanted in view when its answer came, which can be a group with rows in view and its art rect out of
+it, or one showing an older image meanwhile, and Visible art waits for neither. On labels from before S25 it
+also holds loads from a first draw at the wrong rows, whatever came of them: three of s13-hit's revisits have
+Visible art at 24-28 ms and a last answer at 179-1,163 ms.
 
 Why this is enough, and why the `.originalPath` rows stay: "How a mac-volume path reaches the disk"
 in `DEVLOG.md`. That is from reading the host, not from a run, so two things check it at run time. A
@@ -455,7 +462,9 @@ a real one. A target already active is skipped, because nothing would ever settl
 
 **Settled** (`isSettled` in `OpenPathProbeCore.h`, with table tests, D21): a rebuild has begun since
 the trial started, the latest rebuild has signalled `groups_complete`, no key in view is waiting for
-art, the panel has drawn since that rebuild, and it has stayed undrawn for 300 ms. Then a flush, `# trial_end`
+art, no answer is waiting for its draw (the 16 ms batch, then `art_redraw` until the next draw), the
+panel has drawn since that rebuild, and it has stayed undrawn for 300 ms. The quiet alone doesn't cover the
+last answer, which can come long after the last draw. Then a flush, `# trial_end`
 and 500 ms before the next. 60 s without settling ends the trial as `timeout`, flagged in the report.
 A timeout never counts as settled.
 
@@ -532,8 +541,8 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Positioned paint | The first one at the anchor, within 1 px. With no anchor, the first paint |
 | First paint at the anchor | Of a cell's samples with an anchor and a paint, how many had the two as the same draw, with `FLAG` on any that didn't. A median can hide one. Only where there's an anchor: a first visit with none is S18's |
 | Grouped paint | The first positioned one with groups and `top_idx < detected_upto`. Target under 100 ms |
-| Visible art | The first grouped one, or later, that covers the visible rect with no placeholder. Target under 300 ms. No number in a volume cut label, unless covers came from the art store ("Volume cut") |
-| Last art answer | The trial's last `art_done`, image or not, for a key in view. It takes no draw of its own, so it means the same with and without a volume cut. After a not-found it comes after one more host call, asking whether the track exists. `(2 of 3)` here is how many samples asked for art |
+| Visible art | The first grouped one, or later, after which every art rect in view shows its answer, whatever put it there: memory, the store or a fetch, one draw or several (`draw_r4`). An answer is a cover or word that there's none, and not the placeholder for a key still on its way. Target under 300 ms. In a volume cut label it also takes a cover in view, or there's no number ("Volume cut"). A label with no `draw_r4` goes by a draw of the whole view with no placeholder, and a cut one by a read from the store for a key in view. The draw can be the first after `# trial_end`, as a label from before settled waited for the redraw can end between an answer and its draw |
+| Last art answer | The trial's last `art_done`, image or not, for a key wanted in view when it came, so fetches and not store hits. It takes no draw of its own, so it means the same with and without a volume cut. After a not-found it comes after one more host call, asking whether the track exists. `(2 of 3)` here is how many samples asked for art. Against Visible art: "Volume cut" |
 | Art requests, Art through the manager | `art_req` and `art_mgr`: loads started for keys in view |
 | Overscan art requests, Overscan art through the manager | `art_req_over` and `art_mgr_over`: loads started for keys within a screen of the view, on their own lines because a trial doesn't wait for them. Only where there were any |
 | Art loads aborted | `art_abort`, from labels before a started load ran to its end (S28). Only where there were any |
@@ -551,6 +560,13 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Art store, in view | What the lane found for each key in view, against `expect_art` ("Art store"). Only where there were any |
 | Art store, read and decode, summed | `art_store`, the same reads with overscan's |
 | Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered`, `orphan_sweep` or a second rebuild in the window, which for a cold trial ends at the host's switch |
+
+What's on screen (`draw_r4`, with `ArtRectShown`'s table tests) is worked out in the probe, draw by draw, as no single draw need
+show it: a cover's arrival redraws only the art column, and a scroll only the strip it brings in. For each group a draw looks up, it
+goes by the rects `-getRectsBeingDrawn:` says it painted. The placeholder takes that part of the art rect away, and an answer adds it,
+if it goes all the way across what's in view of the rect. Then it counts the art rects in view, those with all of that showing an
+answer, and those with a cover. A group with rows in view and its art rect out of it doesn't count, though its lookup is still in
+`draw_r3`'s placeholders. A reload of the layout starts over.
 
 A label whose launches all had no volume bookmarks says `, volume cut` in its title. Any cut launch
 adds a line saying how many and what that means, and one with the art manager's time per request. A
@@ -596,11 +612,18 @@ rows, after the last revisit, so it starts on the target at its anchor.
 
 The last three are optional, and those are their defaults: 40 steps of 400 pt, one per 16 ms. It scrolls
 through `-probeScrollBy:`, with no rebuild, between `flick_b` and `flick_e`. Settled (`isFlickSettled`,
-with table tests) is when no key in view is waiting for art and the panel has stayed undrawn for 300 ms,
-with the same 60 s timeout. It stays out of the timing tables, as it isn't one of their columns. The
+with table tests) is when no key in view is waiting for art or for the draw of its answer and the panel has stayed
+undrawn for 300 ms, with the same 60 s timeout. It stays out of the timing tables, as it isn't one of their columns. The
 report's `## Flick` table has, per target, how long the scrolling took, the time from the last step to
-the first full draw with no placeholders, the longest draw, and how many loads started in view and for
+all art on screen, by Visible art's rule, the longest draw, and how many loads started in view and for
 overscan. Aborted is 0 since a started load runs to its end (S28), and has a number only on older labels.
+
+A scroll draws only the strip it brings in, so no draw need cover the view, and the last step's draw comes
+before `flick_e`. So 0.0 in Last step to all art is a final screen already done by then, as when it's all in
+memory. A label with no `draw_r4` can't say that from its draws. There it's 0.0, or its last clean strip, when the trial settled with
+no key waiting, no `art_done` came after the last step and no strip after it had a placeholder: a
+placeholder on the final screen in such a build means a key in view, and its answer an `art_done` and a full
+draw, and neither came.
 
 A load that has started holds one of the four slots until it's back. That cost shows up here as a longer
 wait after the last step, for covers the store hasn't got. Scrolling through

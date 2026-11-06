@@ -303,9 +303,83 @@ void testSettled() {
     waiting.sinceLastDrawNs = 3600ULL * 1000000000ULL;
     CHECK(!isSettled(waiting), "an hour of nothing is not settled");
 
-    CHECK(isFlickSettled(0, spl_probe::kSettledQuietNs), "a flick: all answered and drawn");
-    CHECK(!isFlickSettled(1, spl_probe::kSettledQuietNs * 100), "a flick: a key in view has no answer");
-    CHECK(!isFlickSettled(0, spl_probe::kSettledQuietNs - 1), "a flick: drew too recently");
+    // The last answer of a trial comes long after its last draw, so the quiet is already over.
+    p = settledProgress();
+    p.artRedrawPending = true;
+    p.sinceLastDrawNs = kSettledQuietNs * 100;
+    CHECK(!isSettled(p), "the last answer is in, and the redraw it asked for hasn't drawn yet");
+
+    CHECK(isFlickSettled(0, false, spl_probe::kSettledQuietNs), "a flick: all answered and drawn");
+    CHECK(!isFlickSettled(1, false, spl_probe::kSettledQuietNs * 100), "a flick: a key in view has no answer");
+    CHECK(!isFlickSettled(0, true, spl_probe::kSettledQuietNs * 100), "a flick: an answer not drawn yet");
+    CHECK(!isFlickSettled(0, false, spl_probe::kSettledQuietNs - 1), "a flick: drew too recently");
+}
+
+// What a cover's rect shows, from draws that each paint part of the view.
+void testArtRectShown() {
+    using spl_probe::ArtRectShown;
+    using spl_probe::artRectAnswered;
+    using spl_probe::artRectIsShown;
+    using spl_probe::artRectLoading;
+
+    ArtRectShown shown;
+    CHECK(!artRectIsShown(shown, 100, 228), "never drawn");
+
+    artRectAnswered(shown, 100, 228, true);
+    CHECK(artRectIsShown(shown, 100, 228), "a draw of the column, the whole rect");
+    CHECK(shown.image, "with a cover");
+
+    artRectLoading(shown, 100, 228);
+    CHECK(!artRectIsShown(shown, 100, 228), "the placeholder over all of it takes it back");
+
+    // A scroll brings a rect in by strips.
+    shown = ArtRectShown{};
+    artRectAnswered(shown, 180, 228, true);
+    CHECK(!artRectIsShown(shown, 100, 228), "the first strip of it");
+    CHECK(artRectIsShown(shown, 180, 228), "which is all that's in view so far");
+    artRectAnswered(shown, 140, 180, true);
+    artRectAnswered(shown, 100, 140, true);
+    CHECK(artRectIsShown(shown, 100, 228), "strips add up");
+
+    shown = ArtRectShown{};
+    artRectAnswered(shown, 100, 228, false);
+    CHECK(artRectIsShown(shown, 100, 228), "word that there's no art is an answer");
+    CHECK(!shown.image, "and no cover");
+    artRectAnswered(shown, 100, 228, true);
+    CHECK(shown.image, "the latest answer counts");
+
+    // The placeholder over part of it.
+    shown = ArtRectShown{};
+    artRectAnswered(shown, 100, 228, true);
+    artRectLoading(shown, 100, 140);
+    CHECK(artRectIsShown(shown, 140, 228) && !artRectIsShown(shown, 100, 228), "from the top");
+    shown = ArtRectShown{};
+    artRectAnswered(shown, 100, 228, true);
+    artRectLoading(shown, 180, 228);
+    CHECK(artRectIsShown(shown, 100, 180) && !artRectIsShown(shown, 100, 228), "from the bottom");
+    shown = ArtRectShown{};
+    artRectAnswered(shown, 100, 228, true);
+    artRectLoading(shown, 120, 140);
+    CHECK(artRectIsShown(shown, 140, 228) && !artRectIsShown(shown, 100, 228), "across the middle, the longer side stays");
+    artRectLoading(shown, 0, 50);
+    CHECK(artRectIsShown(shown, 140, 228), "and clear of it, nothing");
+
+    // Parts that don't meet: only the latest is known to be whole.
+    shown = ArtRectShown{};
+    artRectAnswered(shown, 100, 120, true);
+    artRectAnswered(shown, 200, 228, true);
+    CHECK(artRectIsShown(shown, 200, 228) && !artRectIsShown(shown, 100, 228), "a gap starts again");
+
+    // A rect goes on whole device pixels in the window, so a scroll can move its edges by up to a point.
+    shown = ArtRectShown{};
+    artRectAnswered(shown, 100.5, 228.5, true);
+    CHECK(artRectIsShown(shown, 100, 228), "less than a point off is the same rect");
+    CHECK(!artRectIsShown(shown, 98, 228), "more isn't");
+
+    ArtRectShown untouched;
+    artRectAnswered(untouched, 228, 228, true);
+    artRectLoading(untouched, 100, 100);
+    CHECK(!artRectIsShown(untouched, 228, 228), "an empty part draws nothing");
 }
 
 // A launch that waited for art quits with no load out. One that didn't quits as it always has, which
@@ -500,6 +574,7 @@ int main() {
     testRingConcurrent();
     testGuidText();
     testSettled();
+    testArtRectShown();
     testPlanEndWaitsForLoads();
     testColdSettled();
     testShotLayoutSettled();

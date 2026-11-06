@@ -41,6 +41,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Album art from a local store**: Covers seen before are kept in `simplaylist_layout/art`, up to 1 GiB or a tenth of the free disk, whichever is less, and none is written under 2 GiB free, and reach the screen with nothing touching the network, so a slow or absent music volume doesn't hold them up; each is checked once a session in the background and swapped if it changed, even with the disk too full to keep the new one. A track confirmed to have no art is remembered too, as long as it could be reached. A cover's first sight still takes the network. Preferences shows the size, with a Clear button. Not yet checked in the app.
 - **Album art sharpness**: Covers decode to the exact pixels they're drawn at, so each is resampled once instead of twice, at any Album Art Size.
 - **Opening a playlist**: A list with a saved layout, and an ungrouped one, draw their first frame at the saved position, instead of at the top of the list or at the old playlist's offset for a frame.
+- **Album art arriving**: A cover that lands redraws only the art column instead of the whole panel.
 
 ## [1.6.2] - 2026-11-05
 

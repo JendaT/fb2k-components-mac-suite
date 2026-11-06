@@ -1,0 +1,49 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# trial_begin	1010000000000	index=0 kind=switch label=10k anchor=deep visit=first expect=hit expect_art=- target=39 items=10000 resolved_by=name	loadavg=2.50 1.00 1.00
+# trial_end	1010400000000	index=0 kind=switch status=settled elapsed_ms=400 draws=2 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=8000 anchor_offset=0.00
+# trial_begin	1020000000000	index=1 kind=switch label=10k anchor=deep visit=revisit expect=hit expect_art=- target=39 items=10000 resolved_by=name	loadavg=2.50 1.00 1.00
+# trial_end	1020400000000	index=1 kind=switch status=settled elapsed_ms=400 draws=1 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=8000 anchor_offset=0.00
+t_ns	event	thread	a	b	c
+1010000000000	switch_req	259	0	0	0
+1010001000000	switch_ret	259	0	0	0
+1010002000000	rebuild_b	259	0	0	0
+1010003000000	cache_b	259	0	0	0
+1010004000000	cache_e	259	1	0	0
+1010005000000	groups_complete	259	3	0	0
+1010006000000	rebuild_e	259	0	0	0
+1010009000000	draw_b	259	0	0	0
+1010010000000	draw_e	259	0	0	0
+1010010000000	draw_r1	259	8000	8030	100
+1010010000000	draw_r2	259	8000	0	10000
+1010010000000	draw_r3	259	2	3	8192
+1010010000000	draw_r4	259	3	1	0
+1010011000000	art_store_b	400	0	0	0
+1010012000000	art_store_e	400	1	1	0
+1010012000000	art_store_b	400	0	0	0
+1010013000000	art_store_e	400	2	0	0
+1010013000000	art_store_b	400	0	0	0
+1010014000000	art_store_e	400	2	0	0
+1010030000000	art_redraw	259	0	0	0
+1010039000000	draw_b	259	0	0	0
+1010040000000	draw_e	259	0	0	0
+1010040000000	draw_r1	259	8000	8030	100
+1010040000000	draw_r2	259	8000	0	10000
+1010040000000	draw_r3	259	0	2	8192
+1010040000000	draw_r4	259	3	3	0
+1020000000000	switch_req	259	0	0	0
+1020001000000	switch_ret	259	0	0	0
+1020002000000	rebuild_b	259	0	0	0
+1020003000000	cache_b	259	0	0	0
+1020004000000	cache_e	259	1	0	0
+1020005000000	groups_complete	259	3	0	0
+1020006000000	rebuild_e	259	0	0	0
+1020009000000	draw_b	259	0	0	0
+1020010000000	draw_e	259	0	0	0
+1020010000000	draw_r1	259	8000	8030	100
+1020010000000	draw_r2	259	8000	0	10000
+1020010000000	draw_r3	259	0	3	8192
+1020010000000	draw_r4	259	3	3	3

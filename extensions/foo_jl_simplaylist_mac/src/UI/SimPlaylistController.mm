@@ -2295,7 +2295,8 @@ static BOOL isRemotePath(const char *path) {
 }
 
 // A cover this panel isn't showing changes nothing here, while one it's showing may stand in for
-// another size. With no path, there's a new plan to work out, which takes a draw.
+// another size. With no path, there's a new plan to work out, which takes a draw, and any draw of the
+// column looks up all it has in view.
 - (void)artDidChange:(NSNotification *)notification {
     NSString *cover = notification.userInfo[SimPlaylistArtChangedKey];
     if (cover && ![_artVisibleCovers containsObject:cover]) return;
@@ -2309,9 +2310,10 @@ static BOOL isRemotePath(const char *path) {
 }
 
 - (void)performDelayedRedraw {
-    SPL_MARK(art_redraw);
     _artRedrawScheduled = NO;
-    [_playlistView setNeedsDisplay:YES];
+    const NSRect column = _playlistView.artColumnRectInView;
+    SPL_MARK(art_redraw, NSIsEmptyRect(column) ? 0 : 1);
+    [_playlistView setNeedsDisplayInRect:column];
 }
 
 - (void)playlistView:(SimPlaylistView *)view didRequestQueueTracks:(NSIndexSet *)playlistIndices {
@@ -2763,6 +2765,10 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
 
 - (BOOL)probeArtSizeHolding {
     return _artSizeHold.holding();
+}
+
+- (BOOL)probeArtRedrawScheduled {
+    return _artRedrawScheduled;
 }
 
 @end

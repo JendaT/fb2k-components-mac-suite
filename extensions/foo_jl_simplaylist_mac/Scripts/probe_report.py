@@ -54,6 +54,9 @@ PER_THREAD_SPANS = ("art_mgr", "art_mgr_over")
 
 ANCHOR_TOLERANCE_PX = 1.0
 
+# What a trial says if its art never gets to the screen.
+NEVER_ALL_ART = "never all art in view on screen"
+
 # What art_store_e's a says, for a key in view when its b is 0.
 STORE_MISS, STORE_IMAGE, STORE_NO_ART, STORE_CORRUPT = 0, 1, 2, 3
 STORE_NAMES = ((STORE_IMAGE, "image"), (STORE_NO_ART, "no art"), (STORE_MISS, "miss"), (STORE_CORRUPT, "corrupt"))
@@ -150,6 +153,7 @@ class Trial:
         self.flags = []
         self.perturbed = False
         self.first_at_anchor = None  # None where there's no anchor to be at, or no paint
+        self.after_end = []      # from trial_end to what comes next: see past_end_draw
         self.cache = None
         self.store = Counter()  # art_store outcomes for keys in view
         self.completion = None
@@ -382,7 +386,25 @@ def draw_records(events, main_thread):
             current.update(top=event.a, offset=event.b / 100.0, detected_upto=event.c)
         elif current is not None and event.name == "draw_r3":
             current.update(placeholders=event.a, flags=event.b, occlusion=event.c, complete=True)
+        elif current is not None and event.name == "draw_r4":
+            current.update(art_rects=event.a, art_shown=event.b, art_images=event.c)
     return [r for r in records if r["complete"]]
+
+
+def shows_all_art(record):
+    """Whether, after this draw, every art rect in view shows its answer, whatever draw put it there.
+    With no draw_r4, as in a label from before it, all a draw can say is what it drew itself: all of the
+    view, with no placeholder."""
+    if "art_rects" in record:
+        return record["art_shown"] == record["art_rects"]
+    return bool(record["flags"] & DRAW_FULL_VISIBLE) and record["placeholders"] == 0
+
+
+def past_end_draw(launch, trial):
+    """The first draw after trial_end, as a list. Settled didn't always wait for it (OpenPathProbeCore.h,
+    artRedrawPending), so a label from before that can end between its last answer and that answer's draw."""
+    records = [r for r in draw_records(trial.after_end, launch.main_thread) if r["flags"] & DRAW_WINDOW_VISIBLE]
+    return records[:1]
 
 
 def first_where(records, test):
@@ -500,14 +522,20 @@ def analyse_trial(launch, trial, window_events):
             metrics["anchor_shift_rows"] = shift_rows
             metrics["anchor_shift_px"] = shift_px
     # With the volume cut every load comes back empty, so a draw with no placeholders says the answers
-    # are in, and has no art to show. art_answered compares. Art from the store is art, cut or not.
+    # are in, and has no art to show. art_answered compares. A cover in view is art, cut or not, wherever
+    # it came from. With no draw_r4 the store's reads are all that can say so.
     volume_cut = launch.done.get("volume_bookmarks") == "0"
-    store_art = any(e.name == "art_store_e" and e.a == STORE_IMAGE for e in events)
-    if grouped is not None and not trial.host_cut and (not volume_cut or store_art):
+    if grouped is not None and not trial.host_cut:
         later = [r for r in visible if r["t"] >= grouped["t"]]
-        art = first_where(later, lambda r: r["flags"] & DRAW_FULL_VISIBLE and r["placeholders"] == 0)
-        if art is None:
-            trial.flags.append("never a full draw with all art")
+        if any("art_rects" in r for r in later):
+            drew_art = any(r.get("art_images", 0) > 0 for r in later)
+        else:
+            drew_art = any(e.name == "art_store_e" and e.a == STORE_IMAGE and e.b == 0 for e in events)
+        if not volume_cut or drew_art:
+            art = first_where(later + past_end_draw(launch, trial),
+                              lambda r: shows_all_art(r) and (not volume_cut or r.get("art_images", 1) > 0))
+            if art is None:
+                trial.flags.append(NEVER_ALL_ART)
 
     if first is not None:
         metrics["first_paint"] = since_origin(first["t"])
@@ -594,6 +622,25 @@ def analyse_trial(launch, trial, window_events):
         metrics["art_answered"] = since_origin(max(answers))
 
 
+def last_step_to_art(trial, events, records, after, end):
+    """From the last step until the screen shows all its art, or None if it never does. It can be done
+    already: the last step's draw comes before flick_e, and a screen that's all in memory has nothing more
+    to come. A scroll only draws the strip it brings in, so no draw need ever be of the whole view."""
+    art = first_where(after, shows_all_art)
+    if art is not None:
+        return (art["t"] - end.t) / 1e6
+    if records and "art_rects" in records[-1]:
+        return 0.0 if not after and shows_all_art(records[-1]) else None
+    # With no draw_r4 this goes by what the old build did: a placeholder on the final screen is a key in
+    # view, and that key's answer is an art_done and then a full draw. No such draw came, so if nothing
+    # was left waiting at the end and no answer came after the last step, none was on the final screen.
+    if (trial.end_fields.get("status") == "settled" and trial.end_fields.get("art_pending") == "0"
+            and all(r["placeholders"] == 0 for r in after)
+            and not any(e.name == "art_done" and e.t >= end.t for e in events)):
+        return (after[-1]["t"] - end.t) / 1e6 if after else 0.0
+    return None
+
+
 def analyse_flick(launch, trial, events):
     """What art did while the list moved. Times from the last step, counts over the whole trial."""
     metrics = trial.metrics
@@ -613,12 +660,12 @@ def analyse_flick(launch, trial, events):
     records = draw_records(events, launch.main_thread)
     if records:
         metrics["flick_draw_longest"] = max(r["t"] - r["begin"] for r in records) / 1e6
-    art = first_where([r for r in records if r["t"] >= end.t],
-                      lambda r: r["flags"] & DRAW_FULL_VISIBLE and r["placeholders"] == 0)
-    if art is None:
-        trial.flags.append("never a full draw with all art")
+    after = [r for r in records if r["t"] >= end.t]
+    flick_art = last_step_to_art(trial, events, records, after + past_end_draw(launch, trial), end)
+    if flick_art is None:
+        trial.flags.append(NEVER_ALL_ART)
     else:
-        metrics["flick_art"] = (art["t"] - end.t) / 1e6
+        metrics["flick_art"] = flick_art
     metrics["art_requests"] = sum(1 for e in events if e.name == "art_req")
     metrics["art_requests_over"] = sum(1 for e in events if e.name == "art_req_over")
     metrics["art_aborts"] = sum(1 for e in events if e.name == "art_abort")
@@ -634,12 +681,16 @@ def analyse_launch(launch):
             low = 0
         else:
             low = trial.begin_t if trial.begin_t is not None else 0
-        if trial.end_t is not None:
-            high = trial.end_t
-        else:
-            later = [t.begin_t for t in trials[position + 1:] if t.begin_t is not None]
-            high = later[0] if later else float("inf")
+        later = [t.begin_t for t in trials[position + 1:] if t.begin_t is not None]
+        next_begin = later[0] if later else float("inf")
+        high = trial.end_t if trial.end_t is not None else next_begin
         window = [e for e in launch.events if low <= e.t <= high]
+        if trial.end_t is not None:
+            for event in launch.events:
+                if event.t > trial.end_t:
+                    if event.t >= next_begin or event.name == "rebuild_b":
+                        break
+                    trial.after_end.append(event)
         if kind == "flick":
             analyse_flick(launch, trial, window)
         else:
@@ -813,10 +864,10 @@ def volume_cut_lines(launches):
         return []
     lines = ["Volume cut: the run copy had no volume bookmarks in %d of %d launches, so the second process "
              "couldn't reach the music volume. Set against a normal label on the same commit, the difference is "
-             "the remote share. Every load here comes back with no image, so with no cover from the art store a "
-             "draw has no art to show, and Visible art has no number. Last art answer is what compares, and its "
-             "difference holds the decode and the not-found's check of the track as well. A trial with covers "
-             "from the art store has its Visible art as usual, which is what a cut on a primed copy is for."
+             "the remote share. Every load here comes back with no image, so with no cover from the art store or "
+             "memory a draw has no art to show, and Visible art has no number. Last art answer is what compares, "
+             "and its difference holds the decode and the not-found's check of the track as well. A trial that "
+             "draws covers has its Visible art as usual, which is what a cut on a primed copy is for."
              % (len(cut), len(launches))]
     trials = [t for l in cut for t in l.trials if column_of(l, t)]
     requests = sum(t.metrics.get("art_requests", 0) for t in trials)

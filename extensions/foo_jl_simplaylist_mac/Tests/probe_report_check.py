@@ -315,7 +315,7 @@ check_true("a cut label with art from the store says so", ", volume cut" in cut_
 check_true("and has its Visible art", "| Visible art (target under 300) | - | 9509.0 / 9509.0 | - | - |" in cut_store_text)
 check_true("with nothing to flag", "art store:" not in cut_store_text)
 check_true("no rechecks, no line", "Rechecks" not in cut_store_text)
-check_true("and the report says why", "A trial with covers from the art store has its Visible art as usual" in cut_store_text)
+check_true("and the report says why", "A trial that draws covers has its Visible art as usual" in cut_store_text)
 
 empty_store_text, _ = report.make_report(FIXTURES, "storeempty")
 check_true("a hit against a miss label flags", "art store: 1 hits in view, label miss" in empty_store_text)
@@ -323,6 +323,79 @@ check_true("as the cell does", "image 1, miss 1 (label miss) FLAG" in empty_stor
 check_true("a label from before the store has no such row", "Art store" not in text)
 for marker in ("SENTINEL", "AAAAAAAA-0000", "/Users/", "playlist-", "probe 10k"):
     check_true("the cut report doesn't hold '%s'" % marker, marker not in cut_text)
+
+# Visible art from what the draws put on screen (draw_r4), whatever the source and whatever the rect.
+drawn_launches = report.load_launches(FIXTURES, "drawn")[0]
+for launch in drawn_launches:
+    report.analyse_launch(launch)
+drawn = drawn_launches[0].trials
+check("a redraw of the art column is the draw that finishes", drawn[0].metrics["art_complete"], 40.0)
+check("no flag for it being no full draw", drawn[0].flags, [])
+check("all in memory, with nothing read: the first draw", drawn[1].metrics["art_complete"], 10.0)
+check("and that revisit asked for nothing", "art_answered" in drawn[1].metrics, False)
+check("a strip with no placeholder, and a rect outside it with one: the later draw", drawn[2].metrics["art_complete"], 40.0)
+check("a placeholder for a group whose art isn't in view doesn't hold it back", drawn[3].metrics["art_complete"], 10.0)
+check("the settle boundary: the draw after the trial's end counts", drawn[4].metrics["art_complete"], 530.0)
+check("and comes after the last answer", drawn[4].metrics["art_answered"], 500.0)
+check("with no flag", drawn[4].flags, [])
+check_true("none that never gets there", "art_complete" not in drawn[5].metrics)
+check("and that one says so", drawn[5].flags, ["timeout", report.NEVER_ALL_ART])
+drawn_text = report.make_report(FIXTURES, "drawn")[0]
+check_true("a row of them", "| Visible art (target under 300) | - | - | 40.0 / 10.0 | 10.0 / 10.0 |" in drawn_text)
+check_true("a label with draw_r4 isn't a cut", "olume cut" not in drawn_text)
+
+drawncut_launches = report.load_launches(FIXTURES, "drawncut")[0]
+for launch in drawncut_launches:
+    report.analyse_launch(launch)
+overscan_hit, memory_cut = drawncut_launches[0].trials
+check_true("a cut label's hit near the view only isn't art in view", "art_complete" not in overscan_hit.metrics)
+check("and isn't a flag", overscan_hit.flags, [])
+check("a cut label's covers from memory are", memory_cut.metrics["art_complete"], 10.0)
+check("with none from the store", sum(1 for e in drawncut_launches[0].events
+                                      if e.name == "art_store_e" and e.t >= memory_cut.begin_t), 0)
+check_true("in the table, one sample in its own column",
+           "| Visible art (target under 300) | - | - | - | 10.0 / 10.0 |" in report.make_report(FIXTURES, "drawncut")[0])
+
+# The same questions of a draw with no draw_r4, as in every label from before it.
+def switch_launch(events, end_fields=None, cut=False, after_end=None):
+    launch = report.Launch("old.10k-deep.r1.app.a1", "10k-deep", 1, "app", 1, FIXTURES)
+    launch.main_thread = 259
+    launch.done = {"volume_bookmarks": "0" if cut else "1"}
+    start = [(0, "switch_req", 259, 0, 0, 0), (1000000, "rebuild_b", 259, 0, 0, 0), (2000000, "groups_complete", 259, 3, 0, 0)]
+    launch.events = [report.Event(*e) for e in start + events + (after_end or [])]
+    launch.events.sort(key=lambda e: e.t)
+    trial = report.Trial(0)
+    trial.fields = {"kind": "switch", "label": "10k", "anchor": "none", "visit": "first"}
+    trial.begin_t, trial.end_t = 0, 5000000000
+    trial.end_fields = dict({"status": "settled", "active_ok": "1", "anchor_index": "-1"}, **(end_fields or {}))
+    launch.trials = [trial]
+    report.analyse_launch(launch)
+    return trial
+
+def old_draw(t, placeholders, flags=3):
+    return [(t - 1000000, "draw_b", 259, 0, 0, 0), (t, "draw_e", 259, 0, 0, 0), (t, "draw_r1", 259, 0, 30, 100),
+            (t, "draw_r2", 259, 10, 0, 100), (t, "draw_r3", 259, placeholders, flags, 8192)]
+
+check("no draw_r4: a full draw with no placeholder", switch_launch(old_draw(100000000, 2) + old_draw(200000000, 0)).metrics["art_complete"], 200.0)
+check_true("and a part of the view doesn't count", "art_complete" not in switch_launch(old_draw(100000000, 2) + old_draw(200000000, 0, flags=2)).metrics)
+overscan_read = [(150000000, "art_store_e", 400, 1, 1, 0)]
+in_view_read = [(150000000, "art_store_e", 400, 1, 0, 0)]
+old_overscan = switch_launch(old_draw(100000000, 2) + overscan_read + old_draw(200000000, 0), cut=True)
+check_true("no draw_r4, on a cut: a store hit near the view only is no art in view", "art_complete" not in old_overscan.metrics)
+check("and isn't a flag", old_overscan.flags, [])
+check("one in view is", switch_launch(old_draw(100000000, 2) + in_view_read + old_draw(200000000, 0), cut=True).metrics["art_complete"], 200.0)
+check_true("covers from memory, on a cut, can't be told apart there", "art_complete" not in switch_launch(old_draw(100000000, 0), cut=True).metrics)
+
+# t1-normal's trial, as it ran: the last answer, trial_end 3 ms later, and the redraw's draw.
+settle_after = [(5014000000, "art_redraw", 259, 0, 0, 0)] + old_draw(5027000000, 0)
+settle_events = old_draw(100000000, 1) + [(4997000000, "art_done", 259, 1, 0, 0)]
+settle = switch_launch(settle_events, after_end=settle_after)
+check("no draw_r4: the draw after trial_end", settle.metrics["art_complete"], 5027.0)
+check("no flag", settle.flags, [])
+check("only the first one after it", report.NEVER_ALL_ART in
+      switch_launch(settle_events, after_end=old_draw(5010000000, 1) + old_draw(5027000000, 0)).flags, True)
+check("and nothing after a rebuild, which isn't this trial's", report.NEVER_ALL_ART in
+      switch_launch(settle_events, after_end=[(5010000000, "rebuild_b", 259, 0, 0, 0)] + old_draw(5027000000, 0)).flags, True)
 
 # A flick trial and overscan. Made here, as no fixture launch has them and the golden report shouldn't.
 def flick_launch(events, end_fields):
@@ -365,10 +438,42 @@ check("no flick trials, no table", report.flick_lines([]), [])
 _, flick_never = flick_launch(flick_events[:6] + [(1700000000, "flick_e", 259, 0, 0, 0)], {"status": "timeout", "active_ok": "0"})
 check_true("a flick that timed out says so", "timeout" in flick_never.flags)
 check_true("and on another playlist", "another playlist was active" in flick_never.flags)
-check_true("and with no art", "never a full draw with all art" in flick_never.flags)
+check_true("and with no art", report.NEVER_ALL_ART in flick_never.flags)
 _, flick_broken = flick_launch(flick_events[:6], {})
 check_true("one that didn't finish", "unfinished" in flick_broken.flags)
 check_true("with no end mark", "no flick_b or flick_e" in flick_broken.flags)
+
+# A final screen that's already answered. The last step's draw comes before flick_e, so nothing need come after it.
+def r4(t, rects, shown, images):
+    return [(t, "draw_r4", 259, rects, shown, images)]
+
+flick_begin = [(1000000000, "flick_b", 259, 40, 16, 400)]
+flick_end = [(1700000000, "flick_e", 259, 0, 0, 0)]
+flick_done = {"status": "settled", "active_ok": "1", "art_pending": "0"}
+_, final_done = flick_launch(flick_begin + draw_at(1100000000, 5, flags=2) + r4(1100000000, 4, 1, 1) +
+                             draw_at(1690000000, 0, flags=2) + r4(1690000000, 4, 4, 4) + flick_end, flick_done)
+check("the screen was done by the last step", final_done.metrics["flick_art"], 0.0)
+check("no flag", final_done.flags, [])
+_, final_strip = flick_launch(flick_begin + draw_at(1690000000, 0, flags=2) + r4(1690000000, 4, 3, 3) + flick_end +
+                              draw_at(1710000000, 0, flags=2) + r4(1710000000, 4, 4, 4), flick_done)
+check("the last step's strip after flick_e", final_strip.metrics["flick_art"], 10.0)
+_, final_column = flick_launch(flick_begin + draw_at(1690000000, 1, flags=2) + r4(1690000000, 4, 3, 3) + flick_end +
+                               draw_at(1900000000, 0, flags=2) + r4(1900000000, 4, 4, 4), flick_done)
+check("a redraw of the art column ends it too", final_column.metrics["flick_art"], 200.0)
+_, final_short = flick_launch(flick_begin + draw_at(1690000000, 1, flags=2) + r4(1690000000, 4, 3, 3) + flick_end, flick_done)
+check("a rect on the final screen still loading is a flag", final_short.flags, [report.NEVER_ALL_ART])
+
+_, old_flick = flick_launch(flick_begin + draw_at(1600000000, 3, flags=2) + draw_at(1690000000, 0, flags=2) + flick_end, flick_done)
+check("no draw_r4 and nothing after the last step: s28-flick's false flag is gone", old_flick.flags, [])
+check("and the screen was done by it", old_flick.metrics["flick_art"], 0.0)
+_, old_strip = flick_launch(flick_begin + draw_at(1690000000, 0, flags=2) + flick_end + draw_at(1710000000, 0, flags=2), flick_done)
+check("no draw_r4 and a clean strip after it", old_strip.metrics["flick_art"], 10.0)
+_, old_pending = flick_launch(flick_begin + draw_at(1690000000, 0, flags=2) + flick_end, dict(flick_done, art_pending="1"))
+check("no draw_r4 and a key left waiting is a flag", old_pending.flags, [report.NEVER_ALL_ART])
+_, old_answer = flick_launch(flick_begin + draw_at(1690000000, 1, flags=2) + flick_end + [(1800000000, "art_done", 259, 1, 0, 0)], flick_done)
+check("no draw_r4 and an answer with no full draw after it is too", old_answer.flags, [report.NEVER_ALL_ART])
+_, old_loading = flick_launch(flick_begin + flick_end + draw_at(1710000000, 1, flags=2), flick_done)
+check("no draw_r4 and a placeholder after the last step is too", old_loading.flags, [report.NEVER_ALL_ART])
 
 overscan = report.Trial(0)
 overscan.metrics.update({"art_requests": 2, "art_requests_over": 4, "art_aborts": 1, "art_manager_over": 30.0})

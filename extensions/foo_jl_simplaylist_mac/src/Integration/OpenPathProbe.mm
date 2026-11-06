@@ -50,6 +50,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <limits.h>
@@ -120,6 +121,17 @@ double g_anchorOffsetAtSwitch = 0;
 // Main thread only.
 int32_t g_detectedUpTo = 0;
 int32_t g_placeholders = 0;
+bool g_artRedrawAwaitingDraw = false;  // art_redraw asked for a draw, and none has come since
+struct DrawnArt {
+    NSInteger group;
+    NSRect rect;
+    bool loading;  // the placeholder, as an answer is on its way
+    bool image;
+};
+std::vector<DrawnArt> g_drawnArt;  // what the draw under way has looked up
+__weak SimPlaylistView *g_artShownView = nil;
+uint64_t g_artShownGeneration = 0;
+std::unordered_map<NSInteger, ArtRectShown> g_artShown;  // by group, in one panel's layout
 std::string g_profilePath;  // what the interlock checked
 std::string g_homePath;
 uint64_t g_drawCount = 0;
@@ -1138,8 +1150,8 @@ void runProbesTrial(dispatch_block_t next) {
 // --- Timing trials: "cold" and "switch". ---
 //
 // A trial waits until it has settled (OpenPathProbeCore.h): a rebuild has begun, the latest
-// one has signalled groups_complete, no key in view is waiting for art, the panel has drawn
-// since that rebuild, and it has stayed undrawn for kSettledQuietNs. The poll below is all the
+// one has signalled groups_complete, no key in view is waiting for art or for the draw of its
+// answer, the panel has drawn since that rebuild, and it has stayed undrawn for kSettledQuietNs. The poll below is all the
 // probe does on the main queue meanwhile, and it does no file work. 60 s without settling ends
 // the trial as "timeout", and the report says so.
 //
@@ -1253,6 +1265,12 @@ void writeTrialBegin(const TimedTrial &trial, uint64_t t, const double load[3]) 
            load[2]);
 }
 
+// An answer the panel hasn't drawn yet: its batch hasn't fired, or that has and its draw hasn't come. Not
+// -needsDisplay, which on a layer-backed view reads NO straight after -setNeedsDisplayInRect:.
+bool artRedrawPending() {
+    return g_artRedrawAwaitingDraw || [g_controller probeArtRedrawScheduled];
+}
+
 TrialProgress progressOf(const TimedTrial &trial, uint64_t now) {
     TrialProgress progress;
     progress.rebuilds = g_rebuildsBegun.load(std::memory_order_relaxed) - trial.rebuildsAtStart;
@@ -1265,6 +1283,7 @@ TrialProgress progressOf(const TimedTrial &trial, uint64_t now) {
     if (progress.rebuilds > 0 && progress.completions > 0 && !progress.detectionOpen && progress.draws > 0 &&
         progress.sinceLastDrawNs >= kSettledQuietNs) {
         progress.artPending = [[AlbumArtCache sharedCache] probePendingLoadCount];
+        progress.artRedrawPending = artRedrawPending();
     }
     progress.firstRebuildFinished = g_firstRebuildFinished;
     progress.hostSwitched = g_hostSwitched;
@@ -1484,7 +1503,7 @@ void waitForFlickToSettle(std::shared_ptr<TimedTrial> trial, dispatch_block_t ne
     // As in waitUntilSettled: libdispatch isn't exception-transparent.
     try {
         const uint64_t now = nowNs();
-        if (isFlickSettled([[AlbumArtCache sharedCache] probePendingLoadCount], now - g_lastDrawNs)) {
+        if (isFlickSettled([[AlbumArtCache sharedCache] probePendingLoadCount], artRedrawPending(), now - g_lastDrawNs)) {
             endFlick(trial, "settled", next);
         } else if (now - trial->startNs >= kTrialTimeoutNs) {
             endFlick(trial, "timeout", next);
@@ -2465,6 +2484,9 @@ void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
         case settings_applied:
             g_settingsApplied.fetch_add(1, std::memory_order_relaxed);
             break;
+        case art_redraw:
+            g_artRedrawAwaitingDraw = a != 0;
+            break;
         case load_view_b:
             if (g_loadViewNs == 0) g_loadViewNs = t;
             break;
@@ -2491,7 +2513,8 @@ void noteArt(NSImage *image) {
     if (image && image == [AlbumArtCache placeholderImage]) g_placeholders++;
 }
 
-void noteArtRect(SimPlaylistView *view, NSRect rect, NSImage *image) {
+void noteArtRect(SimPlaylistView *view, NSInteger group, NSRect rect, NSImage *image) {
+    g_drawnArt.push_back(DrawnArt{group, rect, image == [AlbumArtCache placeholderImage], image != nil});
     if (view != g_shotView) return;
     if (!image) {
         g_shotDraw.noImage++;
@@ -2533,8 +2556,58 @@ bool configOverlayWriteString(const char *key, const char *value) {
     return overlay.isOn() && overlay.writeString(key, value ? value : "");
 }
 
+// Takes what this draw looked up into what each cover's rect shows, then says how that leaves the view.
+// By the rects the draw really painted: the dirty rect passed in is a union, and a full redraw widens it.
+void noteArtShown(SimPlaylistView *view, NSRect dirtyRect, int32_t *outRects, int32_t *outShown, int32_t *outImages) {
+    const uint64_t generation = [view probeLayoutGeneration];
+    if (view != g_artShownView || generation != g_artShownGeneration) {
+        g_artShown.clear();
+        g_artShownView = view;
+        g_artShownGeneration = generation;
+    }
+    const NSRect visible = view.visibleRect;
+    const NSRect *painted = nullptr;
+    NSInteger paintedCount = 0;
+    [view getRectsBeingDrawn:&painted count:&paintedCount];
+    if (paintedCount == 0) {
+        painted = &dirtyRect;
+        paintedCount = 1;
+    }
+    for (const DrawnArt &art : g_drawnArt) {
+        ArtRectShown &shown = g_artShown[art.group];
+        const NSRect inView = NSIntersectionRect(art.rect, visible);
+        for (NSInteger i = 0; i < paintedCount; i++) {
+            const NSRect part = NSIntersectionRect(art.rect, painted[i]);
+            if (NSIsEmptyRect(part)) continue;
+            if (art.loading) {
+                artRectLoading(shown, NSMinY(part), NSMaxY(part));
+            } else if (NSMinX(part) <= NSMinX(inView) + kArtShownSlop && NSMaxX(part) >= NSMaxX(inView) - kArtShownSlop) {
+                artRectAnswered(shown, NSMinY(part), NSMaxY(part), art.image);
+            }
+        }
+    }
+    g_drawnArt.clear();
+
+    __block int32_t rects = 0;
+    __block int32_t shownRects = 0;
+    __block int32_t images = 0;
+    [view probeEachArtRectInView:^(NSInteger group, NSRect rect) {
+        const NSRect inView = NSIntersectionRect(rect, visible);
+        if (NSIsEmptyRect(inView)) return;
+        rects++;
+        const auto found = g_artShown.find(group);
+        if (found == g_artShown.end() || !artRectIsShown(found->second, NSMinY(inView), NSMaxY(inView))) return;
+        shownRects++;
+        if (found->second.image) images++;
+    }];
+    *outRects = rects;
+    *outShown = shownRects;
+    *outImages = images;
+}
+
 void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
     g_drawCount++;
+    g_artRedrawAwaitingDraw = false;
     g_lastDrawNs = nowNs();
     NSInteger firstRow = 0;
     NSInteger lastRow = 0;
@@ -2561,6 +2634,11 @@ void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
     mark(draw_r2, (int32_t)topIndex, (int32_t)lround(topOffset * 100.0), g_detectedUpTo);
     mark(draw_r3, g_placeholders, flags, (int32_t)occlusion);
     g_placeholders = 0;
+    int32_t artRects = 0;
+    int32_t artShown = 0;
+    int32_t artImages = 0;
+    noteArtShown(view, dirtyRect, &artRects, &artShown, &artImages);
+    mark(draw_r4, artRects, artShown, artImages);
 }
 
 void flush(const char *trialHeader) {

@@ -74,6 +74,8 @@ NS_ASSUME_NONNULL_BEGIN
 // A draw found a key neither held nor wanted, and it may be showing another size meanwhile.
 - (BOOL)probeArtPlanStale;
 - (BOOL)probeArtSizeHolding;
+// An answer has come and the 16 ms batch hasn't fired yet.
+- (BOOL)probeArtRedrawScheduled;
 // The scroll position moves by this much, clamped to the list, as a scroll would.
 - (void)probeScrollBy:(double)points;
 @end

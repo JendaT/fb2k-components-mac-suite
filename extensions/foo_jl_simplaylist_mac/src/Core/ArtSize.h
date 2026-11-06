@@ -47,6 +47,21 @@ inline double artOnWholePixels(double coordinate, double scale) {
     return std::round(coordinate * pixelsPerPoint) / pixelsPerPoint;
 }
 
+// What a cover keeps from the group column's edge when the column has room for that.
+inline constexpr double kArtColumnGap = 6;
+
+// Where a cover of this side goes across a group column: centred, or at the gap if that would take it
+// nearer the edge, which is how a cover wider than its column runs on past the right of it.
+inline double artColumnX(double columnWidth, double side) {
+    return std::max((columnWidth - side) / 2, kArtColumnGap);
+}
+
+// How far across the view art can reach, for the largest side a cover is drawn at: the column, or further
+// for a cover wider than that, with a point for the moves to whole pixels of its corner and of its side.
+inline double artColumnReach(double columnWidth, double largestSide) {
+    return std::max(columnWidth, artColumnX(columnWidth, largestSide) + largestSide + 1);
+}
+
 // A cover at a size: which cover (artStoreKey in ArtStore.h), a #, and the pixels. What's known about
 // missing art goes by the cover alone, as a track with no art has none at any size.
 inline std::string artSizeKey(std::string_view cover, int pixels) {

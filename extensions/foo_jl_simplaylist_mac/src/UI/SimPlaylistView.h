@@ -53,6 +53,8 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // What this panel's covers are decoded to, in pixels: the device pixels it draws them at, as far as
 // the store has them. See Core/ArtSize.h.
 @property (nonatomic, readonly) int artPixels;
+// What a cover's arrival has to redraw. Empty if there's no art column in view.
+@property (nonatomic, readonly) NSRect artColumnRectInView;
 // SimPlaylistColumnsController is the one writer: it keeps the header bar and the fit in step.
 @property (nonatomic, assign) CGFloat groupColumnWidth;
 
@@ -228,6 +230,10 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // The shots render at 2x whatever the display, so the art has to be decoded for that and not for the
 // window's scale. 0 is the window's.
 - (void)probeSetArtScale:(CGFloat)scale;
+// Moves on with every reload of the layout.
+- (uint64_t)probeLayoutGeneration;
+// Each group with rows in view, and where its cover goes, in or out of view.
+- (void)probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit;
 @end
 #endif
 

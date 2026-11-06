@@ -190,6 +190,7 @@ struct TrialProgress {
     uint64_t completions = 0;      // groups_complete signals
     bool detectionOpen = false;    // the latest rebuild hasn't signalled completion yet
     uint64_t artPending = 0;       // keys in view with no answer yet, whoever asked
+    bool artRedrawPending = false; // an answer has come that the panel hasn't drawn yet
     uint64_t draws = 0;            // draws of the panel since the latest rebuild began
     uint64_t sinceLastDrawNs = 0;
     // A cold trial's own.
@@ -198,18 +199,62 @@ struct TrialProgress {
     uint64_t totalDraws = 0;            // draws of the panel since the process started
 };
 
-// How long the panel has to stay undrawn. Longer than the panel's 16 ms art redraw batch.
+// How long the panel has to stay undrawn. An answer doesn't reset this, as its draw is still to come: the
+// quiet can be long over by then, so the redraw it asks for is waited for on its own (artRedrawPending).
 constexpr uint64_t kSettledQuietNs = 300000000ULL;
 
 inline bool isSettled(const TrialProgress &p) {
-    return p.rebuilds > 0 && p.completions > 0 && !p.detectionOpen && p.artPending == 0 && p.draws > 0 &&
-           p.sinceLastDrawNs >= kSettledQuietNs;
+    return p.rebuilds > 0 && p.completions > 0 && !p.detectionOpen && p.artPending == 0 && !p.artRedrawPending &&
+           p.draws > 0 && p.sinceLastDrawNs >= kSettledQuietNs;
 }
 
 // A flick trial has no rebuild or completion to wait for: it has scrolled, so it's over when what's in
 // view now has its answers and the panel has drawn them. Overscan isn't waited for.
-inline bool isFlickSettled(uint64_t artPending, uint64_t sinceLastDrawNs) {
-    return artPending == 0 && sinceLastDrawNs >= kSettledQuietNs;
+inline bool isFlickSettled(uint64_t artPending, bool artRedrawPending, uint64_t sinceLastDrawNs) {
+    return artPending == 0 && !artRedrawPending && sinceLastDrawNs >= kSettledQuietNs;
+}
+
+// What a panel's covers show on screen, for Visible art (draw_r4). A draw paints only what it's asked to,
+// and a scroll or a cover's arrival asks for less than the view, so what a cover's rect shows is what the
+// draws so far add up to. Along the view's y, which a scroll doesn't move: a part counts once a draw has
+// gone all the way across what's in view of it.
+struct ArtRectShown {
+    double top = 0;      // the part drawn with its answer, a cover or word that there's none. Empty: none of it
+    double bottom = 0;
+    bool image = false;  // the latest answer drawn in it is a cover
+};
+
+// A rect lands on whole device pixels in the window, and a scroll can change which, so the same rect's edges
+// move by up to a point. Nothing under that is worth calling a gap.
+constexpr double kArtShownSlop = 1.0;
+
+// A draw put an answer over this part of the rect. A part that isn't next to what's there starts again,
+// which only ever waits for more.
+inline void artRectAnswered(ArtRectShown &shown, double top, double bottom, bool image) {
+    if (!(bottom > top)) return;
+    const bool joins = shown.bottom > shown.top && top <= shown.bottom + kArtShownSlop && bottom >= shown.top - kArtShownSlop;
+    shown.top = joins ? std::min(shown.top, top) : top;
+    shown.bottom = joins ? std::max(shown.bottom, bottom) : bottom;
+    shown.image = image;
+}
+
+// A draw put the placeholder over this part. Across the middle, the longer side stays.
+inline void artRectLoading(ArtRectShown &shown, double top, double bottom) {
+    if (!(bottom > top) || !(shown.bottom > shown.top) || bottom <= shown.top || top >= shown.bottom) return;
+    const double above = top - shown.top;
+    const double below = shown.bottom - bottom;
+    if (above <= 0 && below <= 0) {
+        shown = ArtRectShown{};
+    } else if (above >= below) {
+        shown.bottom = top;
+    } else {
+        shown.top = bottom;
+    }
+}
+
+// Whether what's in view of the rect, from top to bottom, shows its answer.
+inline bool artRectIsShown(const ArtRectShown &shown, double top, double bottom) {
+    return shown.bottom > shown.top && shown.top <= top + kArtShownSlop && shown.bottom >= bottom - kArtShownSlop;
 }
 
 // Whether a plan ending on this kind of trial waits for every art load to come back before it quits, and

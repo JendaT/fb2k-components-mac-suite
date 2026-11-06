@@ -30,6 +30,13 @@
 // A cover is never drawn smaller than this, in points, however short its group.
 static const CGFloat kMinArtSize = 32;
 
+struct GroupArtPlace {
+    CGFloat groupTop;
+    CGFloat groupHeight;
+    CGFloat artBottom;  // Without the move to whole pixels, for what's drawn under it
+    NSRect rect;
+};
+
 NSPasteboardType const SimPlaylistPasteboardType = @"com.foobar2000.simplaylist.rows";
 NSPasteboardType const TidalBrowserPasteboardType = @"com.foobar2000.tidal.browser.rows";
 // foobar2000 native drag types (album list): one [path, subsong] pair, or an array of them.
@@ -603,7 +610,12 @@ static NSString *formatGroupDuration(double seconds) {
     // Draw every row in the range without a per-row dirtyRect intersection test —
     // the range comes from dirtyRect itself, and the extra test would re-introduce
     // the sub-pixel boundary mismatches that left unrendered strips at scroll edges.
+    // A draw that stays in the group column is a different matter: all of a row starts to the right of it
+    // but style 1's header text, and laying out every cell for nothing is most of what a draw costs. It's
+    // what a cover's arrival asks for.
+    const BOOL onlyGroupColumn = NSMaxX(dirtyRect) <= _groupColumnWidth;
     for (NSInteger row = firstRow; row <= lastRow; row++) {
+        if (onlyGroupColumn && (_layout.headerDisplayStyle != 1 || ![self isRowGroupHeader:row])) continue;
         NSRect rowRect = [self rectForRow:row];
         [self drawSparseRow:row inRect:rowRect];
     }
@@ -1257,6 +1269,49 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     [self setNeedsDisplay:YES];
 }
 
+// What a cover's arrival redraws: the group column in view, and further only if a cover at this size goes
+// past it. Everything in it is drawn again as a full draw would, and art puts nothing outside it. Whole
+// device pixels, so that a glyph or a line crossing the edge isn't blended in twice.
+- (NSRect)artColumnRectInView {
+    if (_groupColumnWidth <= 0) return NSZeroRect;
+    const NSRect visible = [self visibleRect];
+    const CGFloat reach = simplaylist::art::artColumnReach(_groupColumnWidth, MAX([self configuredArtSize], kMinArtSize));
+    const NSRect column = NSIntersectionRect(NSMakeRect(0, NSMinY(visible), reach, NSHeight(visible)), visible);
+    if (NSIsEmptyRect(column)) return NSZeroRect;
+    return [self backingAlignedRect:column options:NSAlignAllEdgesOutward];
+}
+
+// Where a group's cover goes, which a draw and the probe's reading of that draw have to agree on.
+- (GroupArtPlace)artPlaceForGroup:(NSInteger)g {
+    const CGFloat padding = simplaylist::art::kArtColumnGap;
+
+    // Calculate group's row range
+    NSInteger groupStartRow = [self rowForGroupHeader:g];
+    CGFloat groupTop = [self yOffsetForRow:groupStartRow];
+    CGFloat groupHeight = [self pixelHeightForGroup:g];
+
+    // Style 0, 1: Album art is below header row
+    // Style 2: Album art starts at header row Y (next to header text in content area)
+    // Style 3: No header row, album art at group top
+    CGFloat headerOffset = (_layout.headerDisplayStyle == 0 || _layout.headerDisplayStyle == 1) ? _layout.headerHeight : 0;
+
+    const BOOL inlineStyle = (_layout.headerDisplayStyle == 2);
+    CGFloat inset = inlineStyle ? simplaylist::kInlineArtInset : padding;
+    CGFloat configuredSize = [self configuredArtSize];
+
+    // Calculate available height for album art (below header if present, minus padding)
+    CGFloat availableHeight = groupHeight - headerOffset - inset * 2;
+
+    // Use configured size, bounded only by available height
+    CGFloat artSize = MIN(configuredSize, availableHeight);
+    artSize = MAX(artSize, kMinArtSize);
+
+    // Album art position - below header row if present, otherwise at group top
+    CGFloat artY = groupTop + headerOffset + inset;
+    CGFloat artX = simplaylist::art::artColumnX(_groupColumnWidth, artSize);  // Center horizontally
+    return GroupArtPlace{groupTop, groupHeight, artY + artSize, [self artRectAtX:artX y:artY points:artSize]};
+}
+
 // Draw album art for visible groups (called AFTER drawing row content)
 - (void)drawAlbumArtInRect:(NSRect)dirtyRect firstRow:(NSInteger)firstRow lastRow:(NSInteger)lastRow {
     if (_layout.groupStarts.count == 0) return;
@@ -1265,37 +1320,10 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     NSInteger firstGroupIndex = [self groupIndexForRow:firstRow];
     NSInteger lastGroupIndex = [self groupIndexForRow:lastRow];
 
-    CGFloat padding = 6;
-
     for (NSInteger g = firstGroupIndex; g <= lastGroupIndex && g < (NSInteger)_layout.groupStarts.count; g++) {
         NSInteger groupStart = [_layout.groupStarts[g] integerValue];
-
-        // Calculate group's row range
-        NSInteger groupStartRow = [self rowForGroupHeader:g];
-        CGFloat groupTop = [self yOffsetForRow:groupStartRow];
-        CGFloat groupHeight = [self pixelHeightForGroup:g];
-
-        // Style 0, 1: Album art is below header row
-        // Style 2: Album art starts at header row Y (next to header text in content area)
-        // Style 3: No header row, album art at group top
-        CGFloat headerOffset = (_layout.headerDisplayStyle == 0 || _layout.headerDisplayStyle == 1) ? _layout.headerHeight : 0;
-
-        const BOOL inlineStyle = (_layout.headerDisplayStyle == 2);
-        CGFloat inset = inlineStyle ? simplaylist::kInlineArtInset : padding;
-        CGFloat configuredSize = [self configuredArtSize];
-
-        // Calculate available height for album art (below header if present, minus padding)
-        CGFloat availableHeight = groupHeight - headerOffset - inset * 2;
-
-        // Use configured size, bounded only by available height
-        CGFloat artSize = MIN(configuredSize, availableHeight);
-        artSize = MAX(artSize, kMinArtSize);
-
-        // Album art position - below header row if present, otherwise at group top
-        CGFloat artY = groupTop + headerOffset + inset;
-        CGFloat artX = (_groupColumnWidth - artSize) / 2;  // Center horizontally
-        if (artX < padding) artX = padding;
-        NSRect artRect = [self artRectAtX:artX y:artY points:artSize];
+        const GroupArtPlace place = [self artPlaceForGroup:g];
+        const NSRect artRect = place.rect;
 
         // Get album art from cache or delegate
         NSImage *albumArt = nil;
@@ -1303,7 +1331,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
             albumArt = [_delegate playlistView:self albumArtForGroupAtPlaylistIndex:groupStart];
         }
         SPL_NOTE_ART(albumArt);
-        SPL_NOTE_ART_RECT(self, artRect, albumArt);
+        SPL_NOTE_ART_RECT(self, g, artRect, albumArt);
 
         if (albumArt) {
             [albumArt drawInRect:artRect
@@ -1318,8 +1346,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
         // For style 3 (under album art), draw header text below album art in the group column
         if (_layout.headerDisplayStyle == 3) {
-            CGFloat artBottom = artY + artSize;
-            [self drawInlineHeaderForGroup:g atGroupTop:groupTop artBottom:artBottom groupHeight:groupHeight];
+            [self drawInlineHeaderForGroup:g atGroupTop:place.groupTop artBottom:place.artBottom groupHeight:place.groupHeight];
         }
     }
 }
@@ -2333,6 +2360,20 @@ static NSDictionary *validatedDragData(id unarchived) {
 
 - (void)probeSetArtScale:(CGFloat)scale {
     self.probeArtScale = scale;
+}
+
+- (uint64_t)probeLayoutGeneration {
+    return self.layoutGeneration;
+}
+
+- (void)probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit {
+    if (_groupColumnWidth <= 0 || _layout.groupStarts.count == 0 || [self rowCount] == 0) return;
+    const NSRect visible = [self visibleRect];
+    if (NSIsEmptyRect(visible)) return;
+    const NSRange groups = [self groupRangeFromY:NSMinY(visible) toY:NSMaxY(visible)];
+    for (NSUInteger g = groups.location; g < NSMaxRange(groups) && g < _layout.groupStarts.count; g++) {
+        visit((NSInteger)g, [self artPlaceForGroup:(NSInteger)g].rect);
+    }
 }
 
 @end

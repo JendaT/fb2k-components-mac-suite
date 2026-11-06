@@ -77,6 +77,53 @@ int main() {
         CHECK(artDrawnPixels(32, 0) == 32, "no window counts as 1x");
     }
     {
+        g_context = "artColumnX";
+        const struct {
+            double column;
+            double side;
+            double x;
+            const char *what;
+        } kCases[] = {
+            {80, 64, 8, "centred"},
+            {200, 128, 36, "with room to spare"},
+            {76, 64, 6, "the gap exactly"},
+            {70, 64, 6, "narrower: the gap, not centred"},
+            {40, 64, 6, "a column narrower than the cover"},
+        };
+        for (const auto &c : kCases) CHECK(std::fabs(artColumnX(c.column, c.side) - c.x) < 1e-9, c.what);
+    }
+    {
+        g_context = "artColumnReach";
+        const struct {
+            double column;
+            double side;
+            double reach;
+            const char *what;
+        } kCases[] = {
+            {80, 64, 80, "a cover in its column: the column"},
+            {200, 128, 200, "a wide column"},
+            {78, 64, 78, "its right edge and the pixel move still inside"},
+            {76, 64, 76, "right up to the gap, with room for the move"},
+            {70, 64, 71, "narrower: the cover's right edge, and a point for the moves"},
+            {40, 64, 71, "a column narrower than the cover: the same"},
+            {80, 512, 519, "the largest cover"},
+        };
+        for (const auto &c : kCases) CHECK(std::fabs(artColumnReach(c.column, c.side) - c.reach) < 1e-9, c.what);
+
+        // What the draw does for any cover up to the largest: nothing it can land on goes past the reach.
+        for (const double column : {0.0, 40.0, 64.0, 70.0, 76.0, 80.0, 128.0, 200.0, 300.5}) {
+            for (const double largest : {32.0, 64.0, 65.0, 128.0, 154.0, 512.0}) {
+                for (double side = 32; side <= largest; side += 1) {
+                    for (const double scale : {1.0, 2.0, 3.0}) {
+                        const double corner = artOnWholePixels(artColumnX(column, side), scale);
+                        const double drawn = artDrawnPixels(side, scale) / scale;
+                        CHECK(corner + drawn <= artColumnReach(column, largest) + 1e-9, "no cover goes past the reach");
+                    }
+                }
+            }
+        }
+    }
+    {
         g_context = "artOnWholePixels";
         const struct {
             double coordinate;

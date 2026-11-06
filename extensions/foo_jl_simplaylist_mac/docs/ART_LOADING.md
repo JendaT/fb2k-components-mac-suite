@@ -23,8 +23,28 @@ How a cover gets from the track to the screen. Code: `Core/AlbumArtCache.mm`, `C
    there's none, or the placeholder while it's coming.
 7. **An answer goes out to every panel** as `SimPlaylistArtChangedNotification`, image or not, by cover. A panel
    showing that cover at any size redraws within 16 ms, in common modes so it works while the
-   scroll knob is held. A redraw is a full `setNeedsDisplay:`, not the group column's rect: a column rect
-   wouldn't be `draw_full_visible`, which is how the report finds Visible art.
+   scroll knob is held. It redraws only `-artColumnRectInView`: see Redraw.
+
+## Redraw
+
+An answer redraws the group column in view, on whole device pixels, and nothing else (`-artColumnRectInView`). A burst of answers
+can ask for about 60 redraws a second, and a full panel's text would be most of what that costs. The rect's y is the visible rect's,
+so a draw of it goes through the same rows and groups as a full draw and paints the same pixels inside it. What's inside it by style:
+
+| Style | In the column | Outside it |
+|---|---|---|
+| 0, above tracks | Art, under its header row | Header text and line, all rows |
+| 1, art aligned | Art, and the start of the header text, at the art's left edge, which may run on past the column | The rest of that text and its line, all other rows |
+| 2, inline | Art, beside the rows | All rows, header text too |
+| 3, under art | Art, and the title under it | All rows |
+
+A draw that stays in the column lays out no row but style 1's headers: laying out every cell for a clip that holds none of them is
+most of a full draw. Those headers are clipped at the column's edge, a whole device pixel, so nothing at the edge is blended in twice.
+Selection, the playing row, a decorator's tint and icon, the focus ring and the drop line all start at the column's right edge or later.
+
+Nothing keeps a cover inside its column, as the two are separate settings. One wider than its column runs on from the 6 pt gap, so the
+rect reaches as far as a cover at this size can (`artColumnReach`), and that draw lays the rows out as a full one does. A column
+scrolled out of view gives an empty rect and no draw, and the draw that brings it back asks for whatever's owed.
 
 ## Sizes
 
