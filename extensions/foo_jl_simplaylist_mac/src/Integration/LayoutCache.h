@@ -31,7 +31,8 @@ void flushLayoutCacheForQuit();
 
 // Once a session: 30 s from the first call, on main, deletes the anchor rows and layout files of
 // playlists that no longer exist. Not sooner, and not at all if the host lists no playlists, so a
-// playlist manager still loading can't cost everyone's positions. v1 rows aren't touched.
+// playlist manager still loading can't cost everyone's positions. v1 rows aren't touched. The art
+// store's own sweep goes along, on its lane.
 void scheduleOrphanSweep();
 
 }  // namespace simplaylist

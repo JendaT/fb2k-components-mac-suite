@@ -8,6 +8,7 @@
 #include "LayoutCache.h"
 
 #include "../fb2k_sdk.h"
+#import "../Core/AlbumArtCache.h"
 #include "../Core/ConfigHelper.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/SchemaRunner.h"
@@ -63,6 +64,7 @@ void runOrphanSweep() {
     }
 
     layoutCacheStore().sweep(live);
+    [AlbumArtCache sweepArtStore];
 }
 
 }  // namespace

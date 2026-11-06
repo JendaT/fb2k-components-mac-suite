@@ -1006,6 +1006,44 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     [self postArtChangedForCover:nullptr];
 }
 
+// The generation has moved on by the time this gets to the lane, so a fetch still out delivers and doesn't
+// write. The redraw clearCache asks for comes later on main, so a read it causes is behind this.
+- (void)clearArtStoreWithCompletion:(nullable dispatch_block_t)completion {
+    [self clearCache];
+    dispatch_async(_lane, ^{
+        @autoreleasepool {
+            if (simplaylist::hostIsShuttingDown()) return;
+            self->_checked.clear();
+            self->_seenThisSession.clear();
+            self->_store->clear();
+            if (completion) dispatch_async(dispatch_get_main_queue(), completion);
+        }
+    });
+}
+
+- (void)artStoreBytesWithCompletion:(void (^)(uint64_t bytes))completion {
+    dispatch_async(_lane, ^{
+        @autoreleasepool {
+            const uint64_t bytes = self->_store->bytesOnDisk();
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(bytes);
+            });
+        }
+    });
+}
+
++ (void)sweepArtStore {
+    AlbumArtCache *cache = [self sharedCache];
+    dispatch_async(cache->_lane, ^{
+        @autoreleasepool {
+            if (simplaylist::hostIsShuttingDown()) return;
+            SPL_BEGIN(art_sweep);
+            cache->_store->sweep();
+            SPL_END(art_sweep);
+        }
+    });
+}
+
 @end
 
 #if SIMPLAYLIST_PROBE

@@ -66,6 +66,7 @@
 //                      b = 1 for a key only near the view
 //   art_recheck        a stored cover asked about again, in the background. a = the answer code,
 //                      b = 1 if its bytes are the ones stored. Not in art_mgr, and nothing waits for it
+//   art_sweep          the art store's sweep, on its lane. Inside the orphan sweep's 30 s
 #define SPL_PROBE_SPANS(X)                                                         \
     X(load_view)                                                                   \
     X(rebuild) X(out_save) X(anchor_load)                                          \
@@ -81,7 +82,7 @@
     X(apply) X(apply_filter) X(apply_pad) X(apply_cache)                           \
     X(dur_handles) X(dur_walk) X(restore_deferred)                                 \
     X(draw) X(draw_art) X(art_plan)                                                \
-    X(art_mgr) X(art_mgr_over) X(art_store) X(art_recheck)
+    X(art_mgr) X(art_mgr_over) X(art_store) X(art_recheck) X(art_sweep)
 
 namespace spl_probe {
 

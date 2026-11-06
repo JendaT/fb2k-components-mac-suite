@@ -89,6 +89,17 @@ NS_ASSUME_NONNULL_BEGIN
 // Clear all images in memory, and everything that's on its way.
 - (void)clearCache;
 
+// That, and empties the local store. Covers come over the network again, so with the volume away what's
+// in view stays on placeholders until it's back. The completion is on main. Nothing's held up while a large
+// store is deleted: it's renamed first.
+- (void)clearArtStoreWithCompletion:(nullable dispatch_block_t)completion;
+
+// What the local store takes up on the disk. Answered on main, once the lane gets to it.
+- (void)artStoreBytesWithCompletion:(void (^)(uint64_t bytes))completion;
+
+// Once a session, from the orphan sweep: what's over the store's budget goes, oldest first. On the lane.
++ (void)sweepArtStore;
+
 // Get placeholder image for missing art
 + (NSImage *)placeholderImage;
 

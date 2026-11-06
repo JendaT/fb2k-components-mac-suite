@@ -812,16 +812,24 @@ def volume_cut_lines(launches):
     return lines
 
 
+def store_sweep_lines(launches):
+    """The art store's sweep, if a launch lasted the 30 s it takes to come."""
+    spans = [ms for ms in (span_ms(l.events, "art_sweep") for l in launches) if ms is not None]
+    if not spans:
+        return []
+    return ["Art store sweep: %d launches, %.1f ms median, %.1f ms longest." % (len(spans), statistics.median(spans), max(spans))]
+
+
 def recheck_lines(launches):
     """What the background rechecks found, over every launch of the label."""
     events = [e for l in launches for e in l.events]
     rechecks = [e for e in events if e.name == "art_recheck_e"]
     if not rechecks:
-        return []
+        return store_sweep_lines(launches)
     same = sum(1 for e in rechecks if e.a == ANSWER_IMAGE and e.b == 1)
     other = sum(1 for e in rechecks if e.a == ANSWER_IMAGE and e.b != 1)
     spent = sum(span_ms(l.events, "art_recheck") or 0 for l in launches)
-    return ["Rechecks in these launches: %d, %.1f ms each. An image with the bytes stored %d, with other bytes %d, "
+    return store_sweep_lines(launches) + ["Rechecks in these launches: %d, %.1f ms each. An image with the bytes stored %d, with other bytes %d, "
             "not found %d, failed %d, aborted %d. Other bytes on a library nobody touched mean the host's bytes "
             "aren't stable, and every recheck then rewrites its cover."
             % (len(rechecks), spent / len(rechecks), same, other,

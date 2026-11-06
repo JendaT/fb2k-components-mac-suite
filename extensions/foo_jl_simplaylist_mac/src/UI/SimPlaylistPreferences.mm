@@ -6,6 +6,7 @@
 //
 
 #import "SimPlaylistPreferences.h"
+#import "../Core/AlbumArtCache.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "../Core/GroupPreset.h"
@@ -38,6 +39,7 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSTextField *subgroupPatternPreview;
 @property (nonatomic, strong) NSSlider *albumArtSizeSlider;
 @property (nonatomic, strong) NSTextField *albumArtSizeLabel;
+@property (nonatomic, strong) NSTextField *artCacheSizeLabel;
 @property (nonatomic, strong) NSPopUpButton *headerStylePopup;
 @property (nonatomic, strong) NSButton *nowPlayingShadingCheckbox;
 @property (nonatomic, strong) NSButton *showFirstSubgroupCheckbox;
@@ -81,7 +83,7 @@ static const double kNoArtDrag = -1;
 - (void)loadView {
     // Build the preferences inside a flipped container, then wrap it in a scroll view
     // so users can scroll if their preferences window is shorter than the content.
-    NSView *container = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 820, 1045)];
+    NSView *container = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 820, 1075)];
     container.autoresizingMask = 0;  // Fixed size so side-by-side layout stays intact
 
     NSScrollView *scrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 820, 600)];
@@ -248,12 +250,12 @@ static const double kNoArtDrag = -1;
     CGFloat displayBoxY = y;
     CGFloat displayContentY = 22;
 
-    NSBox *displayBox = [[NSBox alloc] initWithFrame:NSMakeRect(leftMargin, displayBoxY, 460, 425)];
+    NSBox *displayBox = [[NSBox alloc] initWithFrame:NSMakeRect(leftMargin, displayBoxY, 460, 455)];
     displayBox.title = @"Display Settings";
     displayBox.titlePosition = NSAtTop;
     [container addSubview:displayBox];
 
-    NSView *displayContent = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 440, 395)];
+    NSView *displayContent = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 440, 425)];
     displayBox.contentView = displayContent;
 
     // Header Display Style
@@ -287,6 +289,22 @@ static const double kNoArtDrag = -1;
     _albumArtSizeLabel = [NSTextField labelWithString:@"80 px"];
     _albumArtSizeLabel.frame = NSMakeRect(boxMargin + labelWidth + 190, displayContentY + 2, 60, 20);
     [displayContent addSubview:_albumArtSizeLabel];
+    displayContentY += rowHeight + 4;
+
+    // Album art cache: what the local store takes up, and the way to empty it
+    NSTextField *artCacheLabel = [NSTextField labelWithString:@"Album Art Cache:"];
+    artCacheLabel.frame = NSMakeRect(boxMargin, displayContentY + 3, labelWidth, 20);
+    [displayContent addSubview:artCacheLabel];
+
+    _artCacheSizeLabel = [NSTextField labelWithString:@""];
+    _artCacheSizeLabel.frame = NSMakeRect(boxMargin + labelWidth, displayContentY + 3, 90, 20);
+    [displayContent addSubview:_artCacheSizeLabel];
+
+    NSButton *artCacheClearButton = [NSButton buttonWithTitle:@"Clear" target:self action:@selector(clearArtCache:)];
+    artCacheClearButton.frame = NSMakeRect(boxMargin + labelWidth + 95, displayContentY, 70, 26);
+    artCacheClearButton.toolTip = @"Covers kept on this disk, so they show without reaching the music volume. They come back as they're "
+                                  @"shown. If you clear this while the volume is away, covers stay on placeholders until it's back.";
+    [displayContent addSubview:artCacheClearButton];
     displayContentY += rowHeight + 4;
 
     // Now Playing Shading
@@ -412,7 +430,7 @@ static const double kNoArtDrag = -1;
     dragWarning.lineBreakMode = NSLineBreakByWordWrapping;
     [displayContent addSubview:dragWarning];
 
-    y = displayBoxY + 455;
+    y = displayBoxY + 485;
 
     // ==================== BEHAVIOR SETTINGS ====================
     CGFloat behaviorBoxY = y;
@@ -580,6 +598,8 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
         [_presetPopup selectItemAtIndex:_currentPresetIndex];
         [self updateFieldsForPreset:_presets[_currentPresetIndex]];
     }
+
+    [self refreshArtCacheSize];
 
     // Load album art size
     int64_t artSize = simplaylist_config::getConfigInt(
@@ -972,6 +992,20 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     // Debounce save/notify to avoid rebuilding on every keystroke
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveAndNotify) object:nil];
     [self performSelector:@selector(saveAndNotify) withObject:nil afterDelay:0.5];
+}
+
+- (void)refreshArtCacheSize {
+    __weak SimPlaylistPreferencesController *weakSelf = self;
+    [[AlbumArtCache sharedCache] artStoreBytesWithCompletion:^(uint64_t bytes) {
+        weakSelf.artCacheSizeLabel.stringValue = [NSString stringWithFormat:@"%llu MB", (unsigned long long)(bytes >> 20)];
+    }];
+}
+
+- (void)clearArtCache:(id)sender {
+    __weak SimPlaylistPreferencesController *weakSelf = self;
+    [[AlbumArtCache sharedCache] clearArtStoreWithCompletion:^{
+        [weakSelf refreshArtCacheSize];
+    }];
 }
 
 - (void)albumArtSizeChanged:(id)sender {
