@@ -35,6 +35,7 @@ const std::vector<MountedVolume> kVolumes = {
     {"/Volumes/usb", true},
     {"/Users/me/share", false},
     {"/Users/me/share/disk", true},
+    {"/Users/me/sha\xCC\x81re", false},
     {"/stacked", true},
     {"/stacked", false},
 };
@@ -71,6 +72,17 @@ const Row kRows[] = {
     {"/Users/me/..", false, "dot dot at the end"},
     {"/Users/me/a..flac", true, "dots in a name are a name"},
     {"/Users/me/.hidden/a.flac", true, "and so is a dot at the start of one"},
+    {"//Volumes/music/a.flac", false, "a doubled slash, which the kernel reads as one"},
+    {"//Volumes/usb/a.flac", false, "and the same for a local disk"},
+    {"//Users/me/a.flac", false, "and a local folder: it's no answer, whatever's there"},
+    {"/Users/me//share/a.flac", false, "a doubled slash on the way to a share mounted under a local folder"},
+    {"/Users//me/share/a.flac", false, "earlier on the way"},
+    {"/Users/me/share//a.flac", false, "after the mount point"},
+    {"/System/Volumes//Data/Users/me/share/a.flac", false, "in the data volume's own name"},
+    {"/Users/me/a.flac/", false, "a slash at the end"},
+    {"/", false, "the root: nothing after its slash"},
+    {"/Users/me/sha\xCC\x81re/a.flac", false, "a share under a local folder, with a name in one form"},
+    {"/Users/me/sh\xC3\xA1re/a.flac", true, "in the other form it gets past the text: what's left, says the header"},
     {"Users/me/a.flac", false, "not absolute"},
     {"", false, "empty"},
 };
@@ -146,6 +158,8 @@ void testDragOffer() {
     CHECK(offer("real/a.flac", share) == DragOffer::promise, "on a share");
     CHECK(offer("real/none.flac", share) == DragOffer::promise, "and gone: no check, so not left out");
     CHECK(dragOffer("relative/a.flac", local) == DragOffer::promise, "what the table can't say anything of");
+    CHECK(dragOffer((g_root + "//real/a.flac").c_str(), local) == DragOffer::promise, "a doubled slash: no check, so promised");
+    CHECK(dragOffer((g_root + "//real/none.flac").c_str(), local) == DragOffer::promise, "and gone: not left out either");
 }
 
 }  // namespace

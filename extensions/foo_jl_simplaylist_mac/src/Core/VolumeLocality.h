@@ -55,13 +55,14 @@ inline bool isUnderMount(std::string_view path, std::string_view mount) {
     return path.size() == mount.size() || path[mount.size()] == '/';
 }
 
-// A . or .. can lead out of the mount the path's text says it's in.
-inline bool hasDotComponent(std::string_view path) {
-    size_t start = 0;
+// A . or .. can lead out of the mount the path's text says it's in. An empty component, as in a doubled
+// slash, the kernel reads as nothing, and then the text doesn't match the mount it's in. For an absolute path.
+inline bool hasOddComponent(std::string_view path) {
+    size_t start = 1;
     while (start <= path.size()) {
         const size_t slash = path.find('/', start);
         const std::string_view part = path.substr(start, slash == std::string_view::npos ? std::string_view::npos : slash - start);
-        if (part == "." || part == "..") return true;
+        if (part.empty() || part == "." || part == "..") return true;
         if (slash == std::string_view::npos) break;
         start = slash + 1;
     }
@@ -74,8 +75,13 @@ inline bool hasDotComponent(std::string_view path) {
 // so what's said no to only misses a check it could have had. The text can't show a symlink on the way:
 // localFileState does. The data volume's own name for a firmlinked folder is a no: it reaches what's mounted
 // there as well, and the table lists that only under the other name, as /Users/... or /Volumes/...
+//
+// What's left is a yes for a path that reaches a mount with no symlink on the way. AT_SYMLINK_NOFOLLOW_ANY stops
+// only at symlinks, so localFileState and then AppKit's stat go through that mount, on main. That's a mount under
+// a local folder outside /Volumes, in a path spelling its name in another Unicode form or in a case beyond ASCII,
+// which the volume takes for the same name and the text doesn't, and the kernel's /.nofollow, /.resolve and /.vol.
 inline bool isOnLocalVolume(std::string_view path, const std::vector<MountedVolume> &volumes) {
-    if (path.empty() || path[0] != '/' || detail::hasDotComponent(path)) return false;
+    if (path.empty() || path[0] != '/' || detail::hasOddComponent(path)) return false;
     if (detail::isUnderMount(path, "/System/Volumes/Data")) return false;
     const MountedVolume *deepest = nullptr;
     for (const MountedVolume &volume : volumes) {
@@ -107,7 +113,7 @@ inline LocalFile localFileState(const char *path) {
 enum class DragOffer { leaveOut, url, promise };
 
 // Writing a file URL to a pasteboard makes AppKit stat it on the caller's thread, and that stat follows every
-// symlink, so a URL only goes as it is when nothing else can be behind it. Anything else is promised, whether
+// symlink, so a URL only goes as it is when the checks find nothing else behind it. Anything else is promised, whether
 // it's on a share or can't be told, and Finder reports it if it's gone. Only a local file known gone is left out.
 inline DragOffer dragOffer(const char *path, const std::vector<MountedVolume> &volumes) {
     if (!isOnLocalVolume(path, volumes)) return DragOffer::promise;
