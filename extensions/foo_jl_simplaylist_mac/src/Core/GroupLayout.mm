@@ -128,6 +128,7 @@ DisplayLayout deriveDisplayLayout(const GroupLayout &raw, const DisplayPolicy &p
 GroupLayout continueLayout(const GroupLayout &prefix, const GroupLayout &rest) {
     GroupLayout merged;
     merged.itemCount = rest.itemCount;
+    merged.detectedBegin = prefix.detectedBegin;
     merged.detectedEnd = rest.detectedEnd;
     merged.groupStarts = [prefix.groupStarts arrayByAddingObjectsFromArray:rest.groupStarts];
     merged.groupHeaders = [prefix.groupHeaders arrayByAddingObjectsFromArray:rest.groupHeaders];
@@ -138,6 +139,7 @@ GroupLayout continueLayout(const GroupLayout &prefix, const GroupLayout &rest) {
 
 bool equalRaw(const GroupLayout &a, const GroupLayout &b) {
     return a.itemCount == b.itemCount &&
+           a.detectedBegin == b.detectedBegin &&
            a.detectedEnd == b.detectedEnd &&
            [a.groupStarts isEqualToArray:b.groupStarts] &&
            [a.groupHeaders isEqualToArray:b.groupHeaders] &&

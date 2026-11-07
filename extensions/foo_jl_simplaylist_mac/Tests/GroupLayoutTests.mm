@@ -315,6 +315,9 @@ int main() {
             CHECK(layout.isFull(), "the whole list");
             layout.detectedEnd = 5;
             CHECK(!layout.isFull(), "a prefix");
+            layout.detectedEnd = 10;
+            layout.detectedBegin = 5;
+            CHECK(!layout.isFull(), "a window that reaches the end");
             CHECK(!flatLayout(10).isFull(), "no groups");
             CHECK(!flatLayout(0).isFull(), "nothing");
         }
@@ -511,6 +514,9 @@ int main() {
             other.itemCount++;
             CHECK(!equalRaw(base, other), "item count");
             other = base;
+            other.detectedBegin++;
+            CHECK(!equalRaw(base, other), "detected begin");
+            other = base;
             other.detectedEnd--;
             CHECK(!equalRaw(base, other), "detected end");
             other = base;
@@ -535,6 +541,7 @@ int main() {
             CHECK_EQ(split.prefix.detectedEnd, 3, "prefix stops at the seam");
             CHECK_EQ(split.rest.groupStarts.count, 3, "A goes on: only B, C and D start");
             const GroupLayout merged = continueLayout(split.prefix, split.rest);
+            CHECK_EQ(merged.detectedBegin, 0, "from the first track");
             CHECK_EQ(merged.detectedEnd, 10, "whole list detected");
             checkArray(merged.groupStarts, full.groupStarts, "group starts");
             checkArray(merged.subgroupStarts, full.subgroupStarts, "subgroup starts");

@@ -46,12 +46,15 @@ struct DisplayPolicy {
 };
 
 // Immutable once shared. Nothing here depends on a DisplayPolicy: the subgroup arrays hold
-// single subgroups too, whatever hideSingle says. The arrays are never nil and meet the
-// model's preconditions (PlaylistLayoutModel.h).
+// single subgroups too, whatever hideSingle says. The arrays are never nil and, from
+// detectedBegin 0, meet the model's preconditions (PlaylistLayoutModel.h). A later detectedBegin
+// doesn't: the first start is past 0, so nothing can show such a layout as it stands.
 struct GroupLayout {
     size_t itemCount = 0;
-    // Detection covered [0, detectedEnd). A sync prefix stops short of itemCount: the rows
-    // past it still belong to the last group, but its padding counts only what's detected.
+    // Detection covered [detectedBegin, detectedEnd). A sync prefix stops short of itemCount: the
+    // rows past it still belong to the last group, but its padding counts only what's detected.
+    // A window (DetectionCore.h) has only the groups in its range.
+    size_t detectedBegin = 0;
     size_t detectedEnd = 0;
     NSArray<NSNumber *> *groupStarts = @[];
     NSArray<NSString *> *groupHeaders = @[];
@@ -65,7 +68,9 @@ struct GroupLayout {
     uint64_t fingerprint = 0;  // DetectionCore.h
 
     // Detection covered the whole list and found groups.
-    bool isFull() const { return itemCount > 0 && detectedEnd == itemCount && groupStarts.count > 0; }
+    bool isFull() const {
+        return itemCount > 0 && detectedBegin == 0 && detectedEnd == itemCount && groupStarts.count > 0;
+    }
 };
 using GroupLayoutPtr = std::shared_ptr<const GroupLayout>;
 

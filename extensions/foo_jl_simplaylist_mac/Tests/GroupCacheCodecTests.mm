@@ -192,6 +192,9 @@ int main() {
             GroupLayout partial = sampleLayout();
             partial.detectedEnd = 30;
             CHECK(encodeGroupCache(partial) == nil, "a partial layout");
+            GroupLayout window = sampleLayout();
+            window.detectedBegin = 10;
+            CHECK(encodeGroupCache(window) == nil, "a window, even one that reaches the end");
             CHECK(encodeGroupCache(flatLayout(5)) == nil, "no groups");
             CHECK(encodeGroupCache(flatLayout(0)) == nil, "nothing");
             GroupLayout noDurations = sampleLayout();

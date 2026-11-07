@@ -299,6 +299,9 @@ int main() {
             GroupLayout prefix = *layoutOf(50);
             prefix.detectedEnd = 20;
             store->put(a, std::make_shared<const GroupLayout>(prefix), 0);
+            GroupLayout window = *layoutOf(50);
+            window.detectedBegin = 20;
+            store->put(a, std::make_shared<const GroupLayout>(window), 0);
             CHECK_EQ(store->entryCount(), 0, "none of these");
             store->waitForQueueForTesting();
             CHECK_EQ(store->counts().fileWrites, 0, "nothing written");
