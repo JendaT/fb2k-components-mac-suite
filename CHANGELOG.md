@@ -75,6 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Album art from a very large cover file**: A cover file over 128 MiB isn't read, and the console says so once; the next name or the embedded cover shows instead.
 - **Clicking or dropping while a long list finishes opening**: A click on a track in a multi-selection acts on the track that was under the mouse, or does nothing if the tracks changed; a drop goes where the mouse is; a press no longer starts a drag when the rows move under it. Untested in the app by hand.
 - **Many edits at once**: Adds, removals, moves and replaced tracks that arrive together, such as a playlist's contents being replaced, refresh the list once instead of once per edit.
+- **Tag edits**: A tag edit refreshes the list once instead of twice, and tag updates that arrive together refresh it once in all; untested with a real tag edit.
 
 ### [1.6.2] - 2026-11-05
 

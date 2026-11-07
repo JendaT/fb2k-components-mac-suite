@@ -27,7 +27,8 @@
 //                      a flush of the item callbacks took events of that kind, before any panel's rebuild
 //                      for it. Once a flush, not per panel. a = events of that kind it took. h_modified
 //                      counts replaced items too. Before S19 each panel marked each event as it handled it
-//   h_metadb           a = changed item count
+//   h_metadb           a flush took metadb notes, before any panel's filter. Once a flush, not per panel.
+//                      a = tracks in all its notes, b = notes. Before S19 each panel marked each note, a = its tracks
 //   h_focus            a = the index a focus change on the active playlist went to, -1 for none
 //   settings_applied   a = the SettingsClass bits that differed, 0 if none did
 //   groups_complete    a = CompletionPath

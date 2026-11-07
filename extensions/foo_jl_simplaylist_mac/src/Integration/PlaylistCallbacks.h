@@ -34,8 +34,8 @@ public:
     void onSelectionChanged();
     void onFocusChanged(t_size from, t_size to);
 
-    // Hands every panel what the item callbacks have noted since the last flush, as one change, if
-    // anything's waiting. The first note arms a hop that calls this, and every other event's
+    // Hands every panel what the item and metadb callbacks have noted since the last flush, as one
+    // change, if anything's waiting. The first note arms a hop that calls this, and every other event's
     // handlers call it before they run, so none of them reads rows the host has already changed.
     // Main thread.
     void flushPendingNow();
@@ -47,8 +47,9 @@ public:
     // Queue event dispatch
     void onQueueChanged();
 
-    // Metadb event dispatch — fires when tags are read/updated in background
-    void onMetadbChanged(std::shared_ptr<metadb_handle_list> changed);
+    // Tracks whose tags were read or changed, from on_changed_sorted: noted for the next flush,
+    // beside the item events, so a tag edit's note and its playlist's modify are one refresh.
+    void onMetadbChanged(metadb_handle_list_cref changed);
 
     // Re-sort the library viewer's selection playlist now, if the option is on.
     // Main thread, outside playlist callbacks (the preferences page).

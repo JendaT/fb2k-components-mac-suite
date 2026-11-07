@@ -626,7 +626,7 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Cache | Hit and miss counts against the row's label, with `FLAG` on any mismatch. The label `any` is for what can go either way, and is never flagged |
 | Art store, in view | What the lane found for each key in view, against `expect_art` ("Art store"). Only where there were any |
 | Art store, read and decode, summed | `art_store`, the same reads with overscan's |
-| Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered`, `orphan_sweep` or a second rebuild in the window, which for a cold trial ends at the host's switch. From S19 an item mark is once a flush, with the events it took in `a`, where it was once an event in each panel, and a burst is one rebuild: the flag says the same, its counts are smaller |
+| Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered`, `orphan_sweep` or a second rebuild in the window, which for a cold trial ends at the host's switch. From S19 an item or metadb mark is once a flush, with the events it took in `a` (`h_metadb`: tracks in `a`, notes in `b`), where it was once an event in each panel, and a burst, a tag edit's two events among them, is one rebuild: the flag says the same, its counts are smaller |
 
 What's on screen (`draw_r4`, with `ArtRectShown`'s table tests) is worked out in the probe, draw by draw, as no single draw need
 show it: a cover's arrival redraws only the art column, and a scroll only the strip it brings in. For each group a draw looks up, it

@@ -45,8 +45,10 @@ static bool hasControllers() {
     return g_controllers.count > 0;
 }
 
-// What the active playlist's item callbacks have said since the panels last heard (speed design
-// 8.4). Main thread, as the callbacks are. Its hop is armed by the first note and runs the flush.
+// What the active playlist's item callbacks and the metadb's have said since the panels last heard
+// (speed design 8.4). Main thread, as the callbacks are. Its hop is armed by the first note and runs
+// the flush. The metadb's tracks wait beside it, as Core has no handles.
+static std::shared_ptr<metadb_handle_list> g_changedTracks;
 static simplaylist::PlaylistChangeFlush g_changes([] {
     dispatch_async(dispatch_get_main_queue(), ^{
         g_changes.hopArrived();
@@ -144,23 +146,36 @@ void SimPlaylistCallbackManager::onItemsModified(const bit_array &mask) {
     g_changes.noteModified(activeRefForNote(), rangesOf(mask, count), count);
 }
 
+void SimPlaylistCallbackManager::onMetadbChanged(metadb_handle_list_cref changed) {
+    if (!g_changedTracks) {
+        g_changedTracks = std::make_shared<metadb_handle_list>(changed);
+    } else {
+        g_changedTracks->add_items(changed);
+    }
+    g_changes.noteTracksChanged();
+}
+
 void SimPlaylistCallbackManager::flushPendingNow() {
     const simplaylist::PlaylistChangesPtr changes = g_changes.take();
     if (!changes) return;
+    const std::shared_ptr<const metadb_handle_list> changedTracks = std::move(g_changedTracks);
+    g_changedTracks.reset();
     // Queued before on_quit, running after it. A refresh could start new workers.
     if (simplaylist::hostIsShuttingDown()) return;
     NSArray<SimPlaylistController *> *panels = copyControllers();
     if (panels.count == 0) return;
-    // Once a flush, ahead of every panel's refresh, as each panel's handler marked them ahead of its
-    // rebuild before. a = how many events of that kind this flush took.
+    // Once a flush, ahead of every panel's filter and refresh, as each panel's handler marked them
+    // ahead of its own before. a = how many events of that kind this flush took; h_metadb's a is the
+    // tracks in all its notes, and b the notes.
     if (changes->insertions > 0) SPL_MARK(h_added, (int32_t)changes->insertions);
     if (changes->removals > 0) SPL_MARK(h_removed, (int32_t)changes->removals);
     if (changes->reorders > 0) SPL_MARK(h_reordered, (int32_t)changes->reorders);
     if (changes->modifications > 0) SPL_MARK(h_modified, (int32_t)changes->modifications);
+    if (changedTracks) SPL_MARK(h_metadb, (int32_t)changedTracks->get_count(), (int32_t)changes->trackChanges);
     for (SimPlaylistController *c in panels) {
         // The same changes for every panel, and one failing panel doesn't stop the others.
         simplaylist::runGuarded("Callback handler", ^{
-            [c applyPlaylistChanges:changes];
+            [c applyPlaylistChanges:changes changedTracks:changedTracks];
         });
     }
 }
@@ -194,13 +209,6 @@ void SimPlaylistCallbackManager::onPlaybackStopped() {
 void SimPlaylistCallbackManager::onQueueChanged() {
     dispatchToControllers(^(SimPlaylistController *c) {
         [c handleQueueChanged];
-    });
-}
-
-void SimPlaylistCallbackManager::onMetadbChanged(std::shared_ptr<metadb_handle_list> changed) {
-    auto changedCopy = changed;
-    dispatchToControllers(^(SimPlaylistController *c) {
-        [c handleMetadbChanged:changedCopy];
     });
 }
 
@@ -283,8 +291,7 @@ public:
         // what's in memory outlives every panel.
         if (!fromhook) [AlbumArtCache tracksDidChange:items];
         if (!hasControllers()) return;  // skip the list copy when no panel exists
-        auto copy = std::make_shared<metadb_handle_list>(items);
-        SimPlaylistCallbackManager::instance().onMetadbChanged(copy);
+        SimPlaylistCallbackManager::instance().onMetadbChanged(items);
     }
 };
 static simplaylist_metadb_callback* g_metadb_callback = nullptr;
@@ -791,8 +798,10 @@ void SimPlaylistCallbackManager::shutdownCallbacks() {
     g_playlist_callback = nullptr;
     delete g_metadb_callback;
     g_metadb_callback = nullptr;
-    // With the callbacks gone nothing more is noted. A hop still queued finds nothing.
+    // With the callbacks gone nothing more is noted. A hop still queued finds nothing, and the
+    // handles go now, on main, not at exit.
     g_changes.take();
+    g_changedTracks.reset();
 
     // Last. No worker waits for main: their hops are all dispatch_async, and a hop
     // holds no place in the gate. If a host call does wait for main inside, this

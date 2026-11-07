@@ -1164,14 +1164,18 @@ struct ArtPlanInputs {
     return YES;
 }
 
-// One flush of the item callbacks (PlaylistCallbacks.mm, flushPendingNow): a turn's adds, removes,
-// reorders, modifies and replacements in one go, where each was a rebuild of its own. Still a full
-// refresh: S20 applies the deltas. If another playlist is active by now this is that switch, with
-// all a switch does, so it doesn't matter whether this or the switch's own event comes first.
-// Metadata changes can change grouping too (tracks going from unknown to a resolved album), which
-// the refresh's detection finds; it keeps the viewport through its anchor.
-- (void)applyPlaylistChanges:(const simplaylist::PlaylistChangesPtr &)changes {
-    if (!changes->touchesPlaylist()) return;
+// One flush of the item and metadb callbacks (PlaylistCallbacks.mm, flushPendingNow): a turn's adds,
+// removes, reorders, modifies, replacements and tag updates in one go, where each was a rebuild of
+// its own and a tag edit, a metadb note and a modify, was two. Still a full refresh: S20 applies the
+// deltas. If another playlist is active by now this is that switch, with all a switch does, so it
+// doesn't matter whether this or the switch's own event comes first. Metadata changes can change
+// grouping (tracks going from unknown to a resolved album), which the refresh's detection finds; it
+// keeps the viewport through its anchor.
+- (void)applyPlaylistChanges:(const simplaylist::PlaylistChangesPtr &)changes
+               changedTracks:(const std::shared_ptr<const metadb_handle_list> &)changedTracks {
+    // Ahead of the refresh, which goes on to read what the decorations then ask again.
+    const BOOL tracksHere = changedTracks && [self changedTracksAreOnScreen:*changedTracks];
+    if (!changes->touchesPlaylist() && !tracksHere) return;
     // A removal refreshed with implicit animations off, and still does. Anything else never did.
     const BOOL removed = changes->removals > 0;
     if (removed) {
@@ -1264,25 +1268,25 @@ struct ArtPlanInputs {
 
 #pragma mark - Metadb Event Handlers
 
-- (void)handleMetadbChanged:(std::shared_ptr<metadb_handle_list>)changed {
-    SPL_MARK(h_metadb, changed ? (int32_t)changed->get_count() : 0);
-    // Refresh when foobar2000 reads/updates tags for any track in the current
-    // playlist (e.g., on first playback of an unanalyzed file). Filter to only
-    // changes that affect our current playlist to avoid unnecessary rebuilds.
-    if (!changed || changed->get_count() == 0) return;
+// Whether any of these tracks is in the list on screen, as when foobar2000 reads or updates a track's
+// tags (first playback of an unanalyzed file, a tag edit). If so, decorations cached for them are
+// stale. That's dropped after the filter, because it bumps the coordinator's generation and resets
+// the prepared range, which a change in another playlist has no reason to do.
+- (BOOL)changedTracksAreOnScreen:(const metadb_handle_list &)changed {
+    if (changed.get_count() == 0) return NO;
     const NSInteger current = [self currentPlaylistIndex];
-    if (current < 0) return;
+    if (current < 0) return NO;
 
     auto pm = playlist_manager::get();
     metadb_handle_list playlistHandles;
     pm->playlist_get_all_items((t_size)current, playlistHandles);
-    if (playlistHandles.get_count() == 0) return;
+    if (playlistHandles.get_count() == 0) return NO;
 
     // Use a hash set of the changed handles for O(1) lookup
     std::unordered_set<metadb_handle*> changedSet;
-    changedSet.reserve(changed->get_count());
-    for (t_size i = 0; i < changed->get_count(); i++) {
-        changedSet.insert((*changed)[i].get_ptr());
+    changedSet.reserve(changed.get_count());
+    for (t_size i = 0; i < changed.get_count(); i++) {
+        changedSet.insert(changed[i].get_ptr());
     }
     BOOL anyMatch = NO;
     for (t_size i = 0; i < playlistHandles.get_count(); i++) {
@@ -1291,19 +1295,13 @@ struct ArtPlanInputs {
             break;
         }
     }
-    if (!anyMatch) return;
+    if (!anyMatch) return NO;
 
-    // Cached decorations for changed handles are stale. This comes after the
-    // filter because invalidating bumps the coordinator's generation and resets
-    // the prepared range, which a change in another playlist has no reason to do.
     if (_decorationCoordinator) {
-        [_decorationCoordinator handleMetadbChanged:*changed];
+        [_decorationCoordinator handleMetadbChanged:changed];
         _decorPreparedRange = NSMakeRange(NSNotFound, 0);
     }
-
-    // Metadata may have changed grouping (e.g., album/artist resolved from ?).
-    // rebuildFromPlaylist preserves scroll position via its anchor mechanism.
-    [self rebuildFromPlaylist];
+    return YES;
 }
 
 #pragma mark - SimPlaylistViewDelegate

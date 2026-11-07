@@ -25,8 +25,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Playlist event handlers (called from PlaylistCallbacks)
 - (void)handlePlaylistSwitched;
-// What the active playlist's item callbacks said since the last flush, the same for every panel.
-- (void)applyPlaylistChanges:(const std::shared_ptr<const simplaylist::PlaylistChanges> &)changes;
+// What the active playlist's item callbacks and the metadb's said since the last flush, the same for
+// every panel. changedTracks is null when no metadb note came.
+- (void)applyPlaylistChanges:(const std::shared_ptr<const simplaylist::PlaylistChanges> &)changes
+               changedTracks:(const std::shared_ptr<const metadb_handle_list> &)changedTracks;
 // A playlist was created, removed or the tab order rearranged. Numbers have moved, and the active
 // playlist may be another one by now.
 - (void)handlePlaylistSetChanged;
@@ -39,9 +41,6 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Queue event handlers
 - (void)handleQueueChanged;
-
-// Metadb event handlers — fires when tags are read/updated in background
-- (void)handleMetadbChanged:(std::shared_ptr<metadb_handle_list>)changed;
 
 // Rebuild the view from current playlist
 - (void)rebuildFromPlaylist;
