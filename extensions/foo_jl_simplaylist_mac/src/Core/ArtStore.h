@@ -93,7 +93,8 @@ public:
     void remove(const std::string &key);
 
     // Removes temp files and what a clear left behind, then the oldest entries down to 90% of the
-    // cap, if over it, and to maxEntries. Sizes go by blocks on the disk. Stops if the gate closes.
+    // cap, if over it, and to maxEntries. Sizes go by blocks on the disk. Evicts nothing if the disk
+    // can't say what's free. Stops if the gate closes.
     void sweep();
 
     // Empties the directory now, by renaming it, and deletes the old one off this thread. A delete

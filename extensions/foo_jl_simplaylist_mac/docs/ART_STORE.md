@@ -44,9 +44,9 @@ pixels.
 | Limit | Value |
 |---|---|
 | Cap | min(1 GiB, 10% of free space plus what the store holds), at least 128 MB |
-| Writes | None under 2 GiB free. The first refusal logs one console line, and the panel goes on in memory |
+| Writes | None under 2 GiB free, or if the disk can't say what's free. The first refusal logs one console line, and the panel goes on in memory |
 | Entries | At most 100,000 |
-| Eviction | Oldest mtime first, down to 90% of the cap. A hit touches the mtime at most once a day |
+| Eviction | Oldest mtime first, down to 90% of the cap. A hit touches the mtime at most once a day. None in a sweep that can't read the free space |
 | When | 30 s after a launch, with the orphan sweep, on the lane. Sizes go by blocks on disk |
 
 The cap isn't checked between sweeps: a session can go over it by what it fetches, until the next launch, and never under the

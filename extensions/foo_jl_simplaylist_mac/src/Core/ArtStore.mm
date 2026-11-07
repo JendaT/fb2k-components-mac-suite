@@ -104,11 +104,10 @@ uint64_t blockBytes(const struct stat &info) {
     return (uint64_t)info.st_blocks * 512;
 }
 
-// The disk's free space for an unprivileged writer. 0 if it can't be read, which reads as no room:
-// a disk that can't say is no place to fill up.
-uint64_t freeBytesAt(const std::string &directory) {
+// The disk's free space for an unprivileged writer, or nothing if it can't be read.
+std::optional<uint64_t> freeBytesAt(const std::string &directory) {
     struct statfs info;
-    if (statfs(directory.c_str(), &info) != 0) return 0;
+    if (statfs(directory.c_str(), &info) != 0) return std::nullopt;
     return (uint64_t)info.f_bavail * (uint64_t)info.f_bsize;
 }
 
@@ -261,7 +260,13 @@ bool ArtStore::write(const std::string &key, const ArtEntry &entry) {
     if (!place) return false;
 
     prepareDirectory();
-    if (freeBytesAt(m_directory) < m_limits.minFreeBytes) {
+    // A disk that can't say what's free is no place to fill up.
+    const std::optional<uint64_t> freeBytes = freeBytesAt(m_directory);
+    if (!freeBytes) {
+        logOnce("album art cache isn't saving: can't read the disk's free space");
+        return false;
+    }
+    if (*freeBytes < m_limits.minFreeBytes) {
         logOnce("album art cache isn't saving: under " + std::to_string(m_limits.minFreeBytes >> 30) + " GiB free on the disk");
         return false;
     }
@@ -354,7 +359,11 @@ void ArtStore::sweep() {
     }
     closedir(directory);
 
-    const uint64_t cap = artStoreCap(freeBytesAt(m_directory), total, m_limits);
+    // Not knowing what's free isn't having none, which would take the cap to its floor and most of the store
+    // with it. The next launch's sweep has another go.
+    const std::optional<uint64_t> freeBytes = freeBytesAt(m_directory);
+    if (!freeBytes) return;
+    const uint64_t cap = artStoreCap(*freeBytes, total, m_limits);
     const bool overBytes = total > cap;
     const uint64_t targetBytes = overBytes ? cap / 10 * 9 : total;
     if (!overBytes && files.size() <= m_limits.maxEntries) return;

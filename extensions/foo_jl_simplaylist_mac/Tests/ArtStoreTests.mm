@@ -9,6 +9,8 @@
 #import "../src/Core/ArtStore.h"
 #import "TestHarness.h"
 
+#include <dlfcn.h>
+#include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -20,6 +22,17 @@
 
 using namespace simplaylist;
 using namespace simplaylist::art;
+
+// The store's one way to the disk's free space, and a disk that won't say. ArtStore.mm links against this.
+static bool g_statfsFails = false;
+extern "C" int statfs(const char *path, struct statfs *into) {
+    static const auto real = (int (*)(const char *, struct statfs *))dlsym(RTLD_NEXT, "statfs");
+    if (g_statfsFails) {
+        errno = EIO;
+        return -1;
+    }
+    return real(path, into);
+}
 
 namespace {
 
@@ -384,6 +397,40 @@ void testSweepLeftovers() {
     CHECK(!exists(empty.directory), "no directory, none made");
 }
 
+// Unknown free space isn't none: with the cap at its floor, one failed call would evict about 90% of a full store.
+void testSweepWithNoFreeSpaceToRead() {
+    g_context = "sweep: a disk that won't say what's free";
+    ArtStore::Limits limits = openLimits();
+    limits.maxBytes = 1 << 20;
+    limits.floorBytes = 1 << 20;
+    limits.minFreeBytes = 1;
+    Box box(limits);
+    std::vector<std::string> keys;
+    for (int i = 0; i < 20; i++) {
+        keys.push_back(artStoreKey(("mac-volume://A/" + std::to_string(i) + ".flac").c_str(), 0));
+        CHECK(box.store->write(keys[i], imageEntry(payloadOf(64 * 1024))), "written");
+    }
+    const uint64_t before = box.store->bytesOnDisk();
+    CHECK(before > limits.maxBytes, "over the cap to begin with");
+    const std::string temp = box.directory + "/0123456789abcdef0123456789abcdef.tmp";
+    writeBytes(temp, {1});
+
+    g_statfsFails = true;
+    box.store->sweep();
+    box.store->waitForBackgroundForTesting();
+    const bool refused = !box.store->write(artStoreKey("mac-volume://A/new.flac", 0), imageEntry(payloadOf(64)));
+    g_statfsFails = false;
+
+    CHECK(!exists(temp), "what isn't eviction still goes");
+    for (const std::string &key : keys) CHECK(exists(box.store->pathForTesting(key)), "every entry stays");
+    CHECK(refused, "and a write's guard still says no");
+    CHECK_EQ(box.lines.size(), 1, "with its line");
+
+    box.store->sweep();
+    box.store->waitForBackgroundForTesting();
+    CHECK(box.store->bytesOnDisk() <= limits.maxBytes / 10 * 9, "the next sweep that can read it evicts");
+}
+
 void testCapFormula() {
     g_context = "the cap";
     const ArtStore::Limits limits;
@@ -605,6 +652,7 @@ int main() {
         testSweepOrder();
         testSweepEntries();
         testSweepLeftovers();
+        testSweepWithNoFreeSpaceToRead();
         testCapFormula();
         testFreeSpaceGuard();
         testReadOnlyDirectory();
