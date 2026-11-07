@@ -19,61 +19,17 @@
 
 #import <Foundation/Foundation.h>
 
-#include <cstdio>
-#include <cstring>
-#include <fcntl.h>
 #include <string>
-#include <unistd.h>
 
 struct SubgroupDetector {
     std::string currentSubgroup;   // Tracks the current subgroup value
     bool showFirstSubgroup;        // Config setting
 
-    // Debug logging support
-    FILE* debugFile;
-    bool debugEnabled;
-
-    SubgroupDetector(bool showFirst, bool enableDebug = false)
-        : currentSubgroup("")
-        , showFirstSubgroup(showFirst)
-        , debugFile(nullptr)
-        , debugEnabled(enableDebug)
-    {
-        if (debugEnabled) {
-            // Per-user temp dir + O_NOFOLLOW instead of a fixed world-writable
-            // /tmp path (symlink-follow hazard, CWE-377).
-            NSString *path = [NSTemporaryDirectory()
-                stringByAppendingPathComponent:@"simplaylist_subgroup_debug.txt"];
-            int fd = open(path.fileSystemRepresentation,
-                          O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0600);
-            if (fd >= 0) {
-                debugFile = fdopen(fd, "a");
-                if (!debugFile) close(fd);
-            }
-            if (debugFile) {
-                fprintf(debugFile, "\n=== New SubgroupDetector created (showFirst=%d) ===\n", showFirst);
-                fflush(debugFile);
-            }
-        }
-    }
-
-    ~SubgroupDetector() {
-        if (debugFile) {
-            fclose(debugFile);
-        }
-    }
-
-    // Non-copyable (FILE* ownership)
-    SubgroupDetector(const SubgroupDetector&) = delete;
-    SubgroupDetector& operator=(const SubgroupDetector&) = delete;
+    explicit SubgroupDetector(bool showFirst) : showFirstSubgroup(showFirst) {}
 
     // Call when entering a new group - clears subgroup tracking
     void enterNewGroup() {
         currentSubgroup.clear();
-        if (debugEnabled && debugFile) {
-            fprintf(debugFile, "enterNewGroup: cleared currentSubgroup\n");
-            fflush(debugFile);
-        }
     }
 
     // Check if a subgroup header should be added for this track
@@ -84,15 +40,10 @@ struct SubgroupDetector {
     bool shouldAddSubgroup(const char* formattedSubgroup, bool isNewGroup,
                            NSMutableArray<NSNumber*>* subgroupStarts,
                            NSMutableArray<NSString*>* subgroupHeaders,
-                           size_t playlistIndex, const char* debugTrackName = nullptr) {
+                           size_t playlistIndex) {
 
         // Only consider non-empty subgroup values (ignore tracks with missing disc tags)
         if (!formattedSubgroup || formattedSubgroup[0] == '\0') {
-            if (debugEnabled && debugFile) {
-                fprintf(debugFile, "[%zu] '%s': empty subgroup, skipped\n",
-                        playlistIndex, debugTrackName ? debugTrackName : "");
-                fflush(debugFile);
-            }
             return false;
         }
 
@@ -100,38 +51,14 @@ struct SubgroupDetector {
         bool isDifferentSubgroup = (currentSubgroup != formattedSubgroup);
 
         bool shouldAdd = false;
-        const char* reason = "";
 
         if (isFirstSubgroupInGroup) {
             // First non-empty subgroup in this group
             // Only add if: (1) this is the start of a new group, AND (2) showFirstSubgroup is enabled
-            if (isNewGroup && showFirstSubgroup) {
-                shouldAdd = true;
-                reason = "first subgroup at group start (showFirst=ON)";
-            } else {
-                reason = isNewGroup ? "first subgroup but showFirst=OFF" : "first subgroup but NOT at group start";
-            }
+            shouldAdd = isNewGroup && showFirstSubgroup;
         } else if (isDifferentSubgroup) {
             // Real disc change (e.g., Disc 1 -> Disc 2) - always show
             shouldAdd = true;
-            reason = "disc change";
-        } else {
-            reason = "same subgroup";
-        }
-
-        if (debugEnabled && debugFile) {
-            fprintf(debugFile, "[%zu] '%s': subgroup='%s' (len=%zu), current='%s', isNew=%d, isFirst=%d, isDiff=%d -> %s: %s\n",
-                    playlistIndex,
-                    debugTrackName ? debugTrackName : "",
-                    formattedSubgroup,
-                    strlen(formattedSubgroup),
-                    currentSubgroup.c_str(),
-                    isNewGroup,
-                    isFirstSubgroupInGroup,
-                    isDifferentSubgroup,
-                    shouldAdd ? "ADD" : "SKIP",
-                    reason);
-            fflush(debugFile);
         }
 
         if (shouldAdd) {

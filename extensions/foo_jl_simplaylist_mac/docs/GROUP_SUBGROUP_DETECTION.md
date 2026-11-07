@@ -178,10 +178,8 @@ This prevents the scenario where:
 struct SubgroupDetector {
     std::string currentSubgroup;
     bool showFirstSubgroup;
-    FILE* debugFile;
-    bool debugEnabled;
 
-    SubgroupDetector(bool showFirst, bool enableDebug = false);
+    explicit SubgroupDetector(bool showFirst);
 
     // Called when entering a new album group
     void enterNewGroup();
@@ -191,8 +189,7 @@ struct SubgroupDetector {
                            bool isNewGroup,
                            NSMutableArray<NSNumber*>* subgroupStarts,
                            NSMutableArray<NSString*>* subgroupHeaders,
-                           size_t playlistIndex,
-                           const char* debugTrackName = nullptr);
+                           size_t playlistIndex);
 };
 ```
 
@@ -207,15 +204,6 @@ if (hasSubgroups) {
     detector.shouldAddSubgroup(cb.formatSubgroup(i), isNewGroup, subgroupStarts, subgroupHeaders, i);
 }
 ```
-
-### Debug Logging
-
-The detector's `enableDebug` turns on a log, `simplaylist_subgroup_debug.txt` in the per-user temp folder (`NSTemporaryDirectory()`):
-- Each track's playlist index, subgroup value, current state, flags
-- Decision outcome (ADD or SKIP) with reason
-- Useful for diagnosing detection issues
-
-Nothing passes it, and there's no setting. To use it, pass `true` for a while where `Scan` makes its `m_detector`, in `DetectionCore.mm`.
 
 ## State Carried Between Chunks
 

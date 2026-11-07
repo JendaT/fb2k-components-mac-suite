@@ -91,7 +91,7 @@ GroupLayout wholeListBeforeS16(const Tracks &tracks, const GroupSpec &spec) {
     std::string currentHeader;
     SubgroupDetector detector(spec.showFirstSubgroup);
     buildGroups(0, tracks.size(), hasSubgroups, /* forceFirstNewGroup */ true, currentHeader, detector, callbacks,
-                groupStarts, groupHeaders, nil, subgroupStarts, subgroupHeaders);
+                groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
 
     GroupLayout layout =
         makeGroupLayout(tracks.size(), tracks.size(), groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);

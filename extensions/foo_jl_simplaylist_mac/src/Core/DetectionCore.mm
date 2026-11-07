@@ -82,7 +82,7 @@ public:
     void add(size_t begin, size_t end) {
         const bool first = m_totals.empty();
         buildGroups(begin, end, m_hasSubgroups, first, m_currentHeader, m_detector, m_callbacks, m_groupStarts,
-                    m_groupHeaders, nil, m_subgroupStarts, m_subgroupHeaders);
+                    m_groupHeaders, m_subgroupStarts, m_subgroupHeaders);
 
         // A running total per group, in doubles and in list order, as the walk that made these
         // before did. The sum then cuts to the same 0.1 s, which a sum of floats wouldn't.

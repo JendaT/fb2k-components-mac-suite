@@ -19,16 +19,11 @@
 namespace simplaylist {
 
 struct GroupBuildCallbacks {
-    // Return the formatted header / subgroup / album-art key for track i.
-    // Returned pointers only need to stay valid until the next callback
-    // invocation (callers typically return .c_str() of one reused buffer).
+    // Return the formatted header / subgroup for track i. Returned pointers only
+    // need to stay valid until the next callback invocation (callers typically
+    // return .c_str() of one reused buffer).
     std::function<const char *(size_t index)> formatHeader;
     std::function<const char *(size_t index)> formatSubgroup;  // required iff hasSubgroups
-    std::function<const char *(size_t index)> artKey;          // required iff groupArtKeys isn't nil
-    // Optional cooperative cancellation, checked once per track before any
-    // formatting. When it returns true the build aborts and buildGroups
-    // returns false (partial output must be discarded by the caller).
-    std::function<bool()> isCancelled;
 };
 
 // Appends groups/subgroups detected for tracks [begin, end) to the output
@@ -36,10 +31,8 @@ struct GroupBuildCallbacks {
 // invocations (Scan's, over a detection's ranges). `forceFirstNewGroup`
 // reproduces the "index 0 always starts a group" rule of from-scratch scans —
 // even when its header equals the seeded currentHeader — and must be false
-// for every range after a scan's first. A nil groupArtKeys skips
-// the art keys and what they cost: a path string per group.
-// Returns false if cancelled.
-inline bool buildGroups(size_t begin, size_t end,
+// for every range after a scan's first.
+inline void buildGroups(size_t begin, size_t end,
                         bool hasSubgroups,
                         bool forceFirstNewGroup,
                         std::string &currentHeader,
@@ -47,26 +40,17 @@ inline bool buildGroups(size_t begin, size_t end,
                         const GroupBuildCallbacks &cb,
                         NSMutableArray<NSNumber *> *groupStarts,
                         NSMutableArray<NSString *> *groupHeaders,
-                        NSMutableArray<NSString *> *groupArtKeys,
                         NSMutableArray<NSNumber *> *subgroupStarts,
                         NSMutableArray<NSString *> *subgroupHeaders) {
     for (size_t i = begin; i < end; i++) { @autoreleasepool {
-        if (cb.isCancelled && cb.isCancelled()) return false;
-
         const char *header = cb.formatHeader(i);
         bool isNewGroup = (forceFirstNewGroup && i == begin) || (currentHeader != header);
 
         if (isNewGroup) {
             // stringWithUTF8String: returns nil on invalid UTF-8 in tags;
-            // addObject:nil would throw on a background thread. A NULL is worse
-            // still - stringWithUTF8String:NULL is undefined, and the SDK's
-            // get_path() behind artKey has no non-NULL guarantee.
+            // addObject:nil would throw on a background thread.
             [groupStarts addObject:@(i)];
             [groupHeaders addObject:([NSString stringWithUTF8String:header] ?: @"")];
-            if (groupArtKeys) {
-                const char *art = cb.artKey(i);
-                [groupArtKeys addObject:(art ? ([NSString stringWithUTF8String:art] ?: @"") : @"")];
-            }
             currentHeader = header;
             detector.enterNewGroup();
         }
@@ -76,7 +60,6 @@ inline bool buildGroups(size_t begin, size_t end,
                                        subgroupStarts, subgroupHeaders, i);
         }
     }}
-    return true;
 }
 
 }  // namespace simplaylist

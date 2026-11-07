@@ -149,8 +149,7 @@ GroupLayout scanRange(const FakeTracks &tracks, size_t begin, size_t end, bool f
     NSMutableArray<NSString *> *headers = [NSMutableArray array];
     NSMutableArray<NSNumber *> *subStarts = [NSMutableArray array];
     NSMutableArray<NSString *> *subHeaders = [NSMutableArray array];
-    buildGroups(begin, end, true, first, scan.currentHeader, scan.detector, cb, starts, headers, nil,
-                subStarts, subHeaders);
+    buildGroups(begin, end, true, first, scan.currentHeader, scan.detector, cb, starts, headers, subStarts, subHeaders);
     GroupLayout layout;
     layout.itemCount = tracks.size();
     layout.detectedEnd = end;

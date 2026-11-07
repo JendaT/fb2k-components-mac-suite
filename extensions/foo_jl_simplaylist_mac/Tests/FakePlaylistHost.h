@@ -332,7 +332,7 @@ public:
         std::string currentHeader;
         SubgroupDetector detector(spec.showFirstSubgroup);
         simplaylist::buildGroups(0, tracks.count(), hasSubgroups, /* forceFirstNewGroup */ true, currentHeader, detector,
-                                 callbacks, groupStarts, groupHeaders, nil, subgroupStarts, subgroupHeaders);
+                                 callbacks, groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
         simplaylist::GroupLayout layout = simplaylist::makeGroupLayout(tracks.count(), tracks.count(), groupStarts,
                                                                        groupHeaders, subgroupStarts, subgroupHeaders);
         layout.fingerprint = simplaylist::layoutFingerprint(layout.groupStarts, layout.itemCount, tracks);
