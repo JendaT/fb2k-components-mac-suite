@@ -4,8 +4,8 @@
 //
 //  What happened to one playlist's tracks in one turn, as values, and what that does to a layout.
 //  The host's masks are only good inside its callback, so whoever gets one turns it into ranges at
-//  once and notes them here. No SDK here. Nothing in the product calls this yet: S19 feeds the
-//  accumulator from the callbacks and S20 applies its deltas in the session.
+//  once and notes them here. No SDK here. The callbacks feed the accumulator (S19), and planRefresh
+//  is what the panel decides a flush by (S20).
 //
 //  Tested by Tests/PlaylistDeltaTests.mm.
 //
@@ -87,8 +87,9 @@ private:
 };
 
 struct AppliedDelta {
-    // Null if the layout can't be shifted and the list has to be detected again: replaceAll, a
-    // layout that isn't full or flat, or a delta that doesn't start from its item count.
+    // Null if the layout can't be shifted and the list has to be detected again: replaceAll, a delta
+    // that doesn't start from its item count, a layout that's neither full, flat nor a window, or a
+    // window an edit reaches.
     //
     // It meets the model's preconditions, so it can be shown, but it isn't a result: inside dirty
     // its groups and durations are only what's left of the old ones. Don't cache it. It has no
@@ -97,7 +98,8 @@ struct AppliedDelta {
     // One span, in the new positions, holding everything that changed: scattered edits make a wide
     // one. What's before it is as it was, and what's after it is the same tracks in the same order.
     // Empty at the list's end when a removal left only that to look at. Unset if no track needs
-    // reading: no edits, or nothing left.
+    // reading: no edits and nothing dirty before, or nothing left. For a window it's outside the
+    // window, whose groups need no reading.
     std::optional<IndexRange> dirty;
 };
 
@@ -111,6 +113,60 @@ struct AppliedDelta {
 // or even that group.
 //
 // Old with no groups gives a flat layout with everything dirty, as nothing in it was detected.
-AppliedDelta applyDelta(const GroupLayout &old, const PlaylistDelta &delta);
+//
+// dirty is what old still had to read, in old's positions, as a layout shifted before has. It comes
+// out moved through the edits and joined with theirs, so a layout shifted twice still has one span
+// to read, and detecting it gives what detecting the whole list does.
+//
+// A window (detectWindow, with estimated groups around it) moves as a whole only if no edit reaches
+// its tracks or the track either side of them: dirty, a track wider each way, stays clear of
+// [detectedBegin, detectedEnd) as they now are. Its groups are then the same tracks' in the same order,
+// still what a full scan has over that range, and detectedBegin and detectedEnd move with them. Otherwise
+// it's null, and the window has to be read again.
+AppliedDelta applyDelta(const GroupLayout &old, const PlaylistDelta &delta,
+                        std::optional<IndexRange> dirty = std::nullopt);
+
+// Whether dirty, a track wider each way, reaches [begin, end): the window rule above, for a window's
+// tracks and the track either side of them. An empty dirty is the group before it, so it widens the same
+// way. An empty [begin, end) is always reached.
+bool reaches(const IndexRange &dirty, size_t begin, size_t end);
+
+// Where a track now is after these deltas, oldest first: PlaylistDelta::translateIndex through each.
+size_t translateIndex(const std::vector<const PlaylistDelta *> &deltas, size_t index);
+
+// How many tracks a span may read on main, inline, before it goes off main with the shifted layout up
+// meanwhile. The design's 512 is lowered: at a first read's 47 us a track (the 10k fixture's first visit,
+// S16, the high end of D102 and D104) 512 is 24 ms, and at D103's 65 us 33 ms, one and a half to two
+// frames at 60 Hz. 256 is 12 and 17 ms there, one frame. A span the list has read already this session
+// costs a fraction of that, and a one-track edit's is two groups and a track or two.
+inline constexpr size_t kInlineSpanTracks = 256;
+
+// What a flush does to the layout that's up (speed design 8.5): for the panel, and for the tables that
+// stand in for it.
+struct RefreshPlan {
+    enum Kind {
+        // Nothing to build on: replaceAll, edits that don't follow on from the count, a window an edit
+        // reaches, no groups up, or none left. Open the list again where it lands, as a refresh did
+        // before S20: a window if the count changed, the full layout kept and checked if it didn't.
+        Redetect,
+        // No edit, and nothing that was dirty before: the layout and whatever is running stay.
+        Unchanged,
+        // A window, moved as a whole. Its correction has to start again on the tracks as they are.
+        ShiftWindow,
+        // A full layout, shifted, with dirty to read. Inline if reads is within kInlineSpanTracks,
+        // otherwise off main with the shifted layout up meanwhile, which isn't to be cached.
+        Span,
+    };
+    Kind kind = Redetect;
+    GroupLayoutPtr shifted;           // ShiftWindow and Span; Unchanged's is what's up
+    std::optional<IndexRange> dirty;  // Span: in the new positions, with what was dirty before in it
+    size_t reads = 0;                 // Span: spanReadBound
+
+    bool readsInline() const { return kind == Span && reads <= kInlineSpanTracks; }
+};
+
+// shown is what's up and shownDirty what it still has to read, deltas the list's, oldest first.
+RefreshPlan planRefresh(const GroupLayout &shown, const std::optional<IndexRange> &shownDirty,
+                        const std::vector<const PlaylistDelta *> &deltas);
 
 }  // namespace simplaylist

@@ -198,6 +198,21 @@ NSArray *keptFrom(NSArray *old, const std::vector<Start> &starts) {
     return [kept copy];
 }
 
+// Where a window's end goes in an edit. Ends are only kept where no edit comes near them, so the
+// cases a start would take one way and an end the other never decide anything.
+size_t positionAfter(const PlaylistEdit &edit, size_t position) {
+    switch (edit.kind) {
+        case PlaylistEdit::Insert:
+            return position >= edit.ranges[0].begin ? position + lengthOf(edit.ranges[0]) : position;
+        case PlaylistEdit::Remove:
+            return survivorsBefore(edit, position);
+        case PlaylistEdit::Modify:
+        case PlaylistEdit::Reorder:
+            break;
+    }
+    return position;
+}
+
 // No groups to shift: flat, and if there are any tracks, all of them to read.
 AppliedDelta appliedToNothing(size_t count) {
     AppliedDelta applied;
@@ -306,14 +321,15 @@ PlaylistDelta PlaylistChangeAccumulator::take() {
     return delta;
 }
 
-AppliedDelta applyDelta(const GroupLayout &old, const PlaylistDelta &delta) {
+AppliedDelta applyDelta(const GroupLayout &old, const PlaylistDelta &delta, std::optional<IndexRange> dirty) {
     AppliedDelta applied;
     if (delta.replaceAll) return applied;
 
     const NSUInteger groupCount = old.groupStarts.count;
     const bool flat = groupCount == 0;
     const bool parallel = old.groupHeaders.count == groupCount && old.subgroupHeaders.count == old.subgroupStarts.count;
-    if (!flat && (!old.isFull() || !parallel)) return applied;
+    const bool window = !flat && !old.isFull() && old.detectedBegin < old.detectedEnd && old.detectedEnd <= old.itemCount;
+    if (!flat && ((!old.isFull() && !window) || !parallel)) return applied;
 
     size_t count = old.itemCount;
     bool shiftsTracks = false;
@@ -325,15 +341,28 @@ AppliedDelta applyDelta(const GroupLayout &old, const PlaylistDelta &delta) {
 
     if (delta.edits.empty()) {
         applied.shifted = std::make_shared<const GroupLayout>(old);
+        applied.dirty = dirty;
         return applied;
     }
     if (flat) return appliedToNothing(count);
 
+    applied.dirty = dirty;
     for (const PlaylistEdit &edit : delta.edits) applied.dirty = dirtyAfter(edit, applied.dirty);
 
     GroupLayout shifted = old;
     shifted.itemCount = count;
     shifted.fingerprint = 0;
+    if (window) {
+        size_t begin = old.detectedBegin;
+        size_t end = old.detectedEnd;
+        for (const PlaylistEdit &edit : delta.edits) {
+            begin = positionAfter(edit, begin);
+            end = positionAfter(edit, end);
+        }
+        if (reaches(*applied.dirty, begin, end)) return AppliedDelta();
+        shifted.detectedBegin = begin;
+        shifted.detectedEnd = end;
+    }
     if (shiftsTracks) {
         std::vector<Start> groups = startsOf(old.groupStarts);
         std::vector<Start> subgroups = startsOf(old.subgroupStarts);
@@ -347,7 +376,7 @@ AppliedDelta applyDelta(const GroupLayout &old, const PlaylistDelta &delta) {
             }
         }
         if (groups.empty()) return appliedToNothing(count);
-        shifted.detectedEnd = count;
+        if (!window) shifted.detectedEnd = count;
         shifted.groupStarts = boxedStarts(groups);
         shifted.groupHeaders = keptFrom(old.groupHeaders, groups);
         shifted.subgroupStarts = boxedStarts(subgroups);
@@ -356,6 +385,48 @@ AppliedDelta applyDelta(const GroupLayout &old, const PlaylistDelta &delta) {
     }
     applied.shifted = std::make_shared<const GroupLayout>(std::move(shifted));
     return applied;
+}
+
+bool reaches(const IndexRange &dirty, size_t begin, size_t end) {
+    if (begin >= end) return true;
+    const size_t widenedBegin = dirty.begin > 0 ? dirty.begin - 1 : 0;
+    return dirty.end + 1 > begin && widenedBegin < end;
+}
+
+size_t translateIndex(const std::vector<const PlaylistDelta *> &deltas, size_t index) {
+    for (const PlaylistDelta *delta : deltas) index = delta->translateIndex(index);
+    return index;
+}
+
+RefreshPlan planRefresh(const GroupLayout &shown, const std::optional<IndexRange> &shownDirty,
+                        const std::vector<const PlaylistDelta *> &deltas) {
+    if (shown.groupStarts.count == 0) return RefreshPlan();
+
+    bool edited = false;
+    GroupLayoutPtr layout = std::make_shared<const GroupLayout>(shown);
+    std::optional<IndexRange> dirty = shownDirty;
+    for (const PlaylistDelta *delta : deltas) {
+        AppliedDelta applied = applyDelta(*layout, *delta, dirty);
+        if (!applied.shifted) return RefreshPlan();
+        edited = edited || !delta->edits.empty();
+        layout = std::move(applied.shifted);
+        dirty = applied.dirty;
+    }
+    if (layout->groupStarts.count == 0) return RefreshPlan();
+
+    RefreshPlan plan;
+    plan.shifted = layout;
+    if (!edited) {
+        plan.kind = RefreshPlan::Unchanged;
+        plan.dirty = dirty;
+    } else if (!shown.isFull()) {
+        plan.kind = RefreshPlan::ShiftWindow;
+    } else {
+        plan.kind = RefreshPlan::Span;
+        plan.dirty = dirty;
+        plan.reads = dirty ? spanReadBound(*layout, *dirty) : 0;
+    }
+    return plan;
 }
 
 }  // namespace simplaylist

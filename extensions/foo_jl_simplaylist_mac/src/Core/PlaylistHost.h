@@ -16,8 +16,15 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace simplaylist {
+
+// Tracks [begin, end) of a list.
+struct IndexRange {
+    size_t begin = 0;
+    size_t end = 0;
+};
 
 // 64-bit FNV-1a over a track's path bytes, then its subsong, low byte first. A null path counts
 // as an empty one. Stored in layout fingerprints from S11 on, so a change here is a format
@@ -46,6 +53,18 @@ public:
     virtual uint64_t locationHash(size_t i) const = 0;  // hashTrackLocation of track i
 };
 using TrackListPtr = std::shared_ptr<const TrackList>;
+
+// Tracks the metadb says have changed, as on_changed_sorted names them, whatever list they're in.
+// Immutable, so it can go to another thread. Only the host's own lists can find them, by identity.
+class ChangedTracks {
+public:
+    virtual ~ChangedTracks() = default;
+    virtual size_t count() const = 0;
+    // Where any of these are in tracks: ranges, sorted and apart, empty if none are. No metadb read, so
+    // any thread, and the cost goes by the two lengths, not the tags: one pass over tracks.
+    virtual std::vector<IndexRange> positionsIn(const TrackList &tracks) const = 0;
+};
+using ChangedTracksPtr = std::shared_ptr<const ChangedTracks>;
 
 // Main thread only. A ref whose playlist is gone isn't an error: it doesn't exist, has no items
 // or focus, and its snapshot is null.

@@ -4,8 +4,10 @@
 //
 //  The M2 sequence tables: lists of host operations, and where the viewport ends, what got
 //  persisted and how often things ran. Each table is a block below, and its rows are in the
-//  file's order. Speed design 8 names them a to x; a to n, q, r and v's first load are here so far,
+//  file's order. Speed design 8 names them a to x; a to n, q, r, v's first load and x are here so far,
 //  with the cases around q and r: the flush-first rule, a flush while detection is out, two panels.
+//  And S20's: an edit while a window's up, a full layout's spans, the counting budgets, and P2, P3 and
+//  P6 through the panel rather than on Core alone.
 //
 //  Rig stands in for the controller until S22 moves the commit and the controller's state into the
 //  session. Rig does the work and the session decides, so these tables test the decisions, and
@@ -18,7 +20,9 @@
 //
 //  Shared stands in for PlaylistCallbacks.mm, with the real PlaylistChangeFlush: item and metadb
 //  callbacks note into it inside the mutation, its hop is a posted block, and every other event's
-//  fan-out flushes first. A flush is a full refresh for now, as the controller's is until S20.
+//  fan-out flushes first. A flush applies the list's deltas through planRefresh, as the controller's
+//  does from S20, and looks for the metadb's tracks off main, a lookup the detector holds until a test
+//  completes it, as it does jobs.
 //
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
@@ -27,6 +31,7 @@
 #import <Foundation/Foundation.h>
 #include "../src/Core/FinderOpenDetector.h"
 #include "../src/Core/PlaylistChangeFlush.h"
+#include "../src/Core/PlaylistDelta.h"
 #include "../src/Core/PlaylistViewportSession.h"
 #include "FakePlaylistHost.h"
 #import "TestHarness.h"
@@ -36,6 +41,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -187,11 +193,17 @@ public:
     bool dragging = false;
     bool frameIsReal = true;  // -window of the view: false in loadView, when it has the placeholder's
     int opens = 0;
+    int edits = 0;        // flushes applied to the list on screen, without opening it again (S20)
+    int inlineSpans = 0;  // spans read on main
+    int asyncSpans = 0;   // spans too long for that, read off main with the shifted layout up meanwhile
+    int finds = 0;        // lookups of where changed tracks are, asked off main
+    int findsDropped = 0;  // answered after an open, which read the list after the change anyway
     int applied = 0;      // detection results that came back and were looked at
     int dropped = 0;      // and those that weren't
     int corrections = 0;  // of those looked at, how many changed what's up
-    int layoutWrites = 0;  // and how many went to the cache
-    int trackFilterHits = 0;  // metadb notes with a track on screen: decorations dropped, a refresh
+    int layoutWrites = 0;  // and how many went to the cache, a span's included
+    int trackFilterHits = 0;  // lookups that found changed tracks in the list: decorations dropped for them
+    RefreshPlan::Kind lastPlan = RefreshPlan::Redetect;  // what the last edit came to
     std::vector<size_t> rowsSeen;  // the item count a selection, focus, playback or queue handler read
     PlaylistChangesPtr lastFlush;  // what this panel was handed last
     std::optional<double> staleAverage;  // staleAverageGroupSize: what the cache has for this list, any spec
@@ -248,19 +260,47 @@ public:
         }
     }
 
-    // -applyPlaylistChanges:changedTracks:. A refresh for any event of the playlist's, or for a
-    // metadb note with a track on screen, and a switch if one is on its way, which open() decides.
+    // -applyPlaylistChanges:changedTracks:. If another playlist is active by now, the flush is that switch.
+    // Otherwise the list's own deltas are applied where they can be (S20), and the metadb's tracks are
+    // looked for off main.
     void applyChanges(const PlaylistChangesPtr &changes, const std::vector<std::string> &changedTracks) {
         lastFlush = changes;
-        const bool tracksHere = tracksOnScreen(changedTracks);
-        if (tracksHere) trackFilterHits++;
-        if (!changes->touchesPlaylist() && !tracksHere) return;
-        open();
+        if (!changes->touchesPlaylist() && changedTracks.empty()) return;
+        if (!session.current() || host.activePlaylist() != session.current()) {
+            open();
+            return;
+        }
+        // As things stood when the changes came: a lookup's answer goes by what was read after them.
+        PendingFind find;
+        find.paths = changedTracks;
+        find.openGeneration = m_openGeneration;
+        find.jobsBefore = m_jobsStarted;
+        find.windowsBefore = m_windowsRead;
+        if (changes->touchesPlaylist()) {
+            std::vector<const PlaylistDelta *> mine;
+            for (const PlaylistDelta &delta : changes->deltas) {
+                if (delta.ref == *session.current()) mine.push_back(&delta);
+            }
+            if (!mine.empty()) {
+                applyEdits(mine, !changedTracks.empty());
+            } else if (!changes->deltas.empty()) {
+                open();  // notes that name another list: as a refresh did before
+            }
+        }
+        if (!changedTracks.empty()) findChanged(find);
+    }
+
+    // Lookups first, as their answers can start spans, then jobs, until nothing's left.
+    void completeEverything() {
+        while (detector.pendingFinds() > 0 || detector.pendingJobs() > 0) {
+            detector.completeFinds();
+            detector.completeAll();
+        }
     }
 
     void settle() {
         pump();
-        detector.completeAll();
+        completeEverything();
     }
 
     void openSettled(const PlaylistRef &ref) {
@@ -271,9 +311,7 @@ public:
     // As if a full detection had finished in an earlier session.
     void cacheLayout(const PlaylistRef &ref) {
         const auto tracks = host.fakeSnapshot(ref);
-        const int headerCalls = detector.headerCalls;
         layouts[ref] = detector.detect(*tracks);
-        detector.headerCalls = headerCalls;
     }
 
     // The controller's run after the inline restore, on the next turn, if the last open called for it:
@@ -288,6 +326,11 @@ public:
         probe.anchorsApplied = 0;
         probe.centersApplied = 0;
         opens = 0;
+        edits = 0;
+        inlineSpans = 0;
+        asyncSpans = 0;
+        finds = 0;
+        findsDropped = 0;
         applied = 0;
         dropped = 0;
         corrections = 0;
@@ -296,41 +339,56 @@ public:
         rowsSeen.clear();
         detector.headerCalls = 0;
         detector.windowReads = 0;
+        detector.spanReads = 0;
         shared.log.clear();
         shared.flushes = 0;
     }
 
+    // What's up, as the controller's _rawLayout, and what it still has to read, as _rawDirty.
+    const GroupLayout &shown() const { return m_shown; }
+    const std::optional<IndexRange> &shownDirty() const { return m_dirty; }
+    size_t estimatedK() const { return m_estimatedK; }
+    bool spanOut() const { return m_job == Job::Span; }
+    bool continuationOut() const { return m_job == Job::Continuation; }
+    bool validationOut() const { return m_job == Job::Validation; }
+
 private:
+    // What's out off main for the panel, one at a time, as the controller's _job.
+    enum class Job { None, Continuation, Validation, Span };
+
+    // A lookup asked for, as the controller keeps it: the tracks, and as things stood when they changed.
+    struct PendingFind {
+        std::vector<std::string> paths;
+        uint64_t tracksGeneration = 0;  // the list it looks in
+        uint64_t openGeneration = 0;    // an open since then read the list after the change
+        uint64_t jobsBefore = 0;        // a job started since then reads after it too
+        uint64_t windowsBefore = 0;     // and so does a window read since then
+    };
+
     void start() {
         shared.panels.push_back(this);
         detector.spec.headerPattern = "%album%";
         detector.deliver = [this](uint64_t token, const GroupLayout &layout) { onDetected(token, layout); };
     }
 
-    // The filter -applyPlaylistChanges:changedTracks: runs on main: any of them in the list on screen.
-    bool tracksOnScreen(const std::vector<std::string> &changedTracks) {
-        if (changedTracks.empty() || !session.current()) return false;
-        const auto tracks = host.fakeSnapshot(*session.current());
-        if (!tracks) return false;
-        for (size_t i = 0; i < tracks->count(); i++) {
-            if (std::find(changedTracks.begin(), changedTracks.end(), tracks->track(i).path) != changedTracks.end()) return true;
-        }
-        return false;
-    }
-
-    // -rebuildFromPlaylist.
-    void open() {
+    // -rebuildFromPlaylistCapturingAnchor:. With keep, the position the caller took and moved through an
+    // edit: nothing's captured from the viewport, and a window lands there.
+    void open(std::optional<ScrollAnchor> keep = std::nullopt) {
         opens++;
+        m_openGeneration++;
         shared.log.push_back("open");
         const OpenPlan plan = session.planOpen(dragging);
+        m_job = Job::None;
+        setTracks(nullptr);
         const bool wantsCenter = session.intent() && session.intent()->kind == RestoreIntent::Center;
-        if (plan.captureViewport) {
+        if (plan.captureViewport && !keep) {
             if (const auto viewport = probe.capture()) session.keepAnchor(*plan.outgoing, *viewport);
         }
         if (plan.persistOutgoing) session.persistAnchor(*plan.outgoing);
 
         if (!plan.incoming || host.itemCount(*plan.incoming) == 0) {
             m_shown = flatLayout(0);
+            m_dirty.reset();
             probe.push(m_shown);
             return;
         }
@@ -342,32 +400,172 @@ private:
         }
 
         const auto tracks = host.fakeSnapshot(*plan.incoming);
+        setTracks(tracks);
         // -openCachedLayoutForRef:, and the restore after it. Only on opening a playlist: a refresh of
         // the one on screen never goes near the cache.
         const auto cached = layouts.find(*plan.incoming);
         if (plan.transition.switching && cached != layouts.end() && cached->second.itemCount == count &&
             layoutFingerprint(cached->second.groupStarts, count, *tracks) == cached->second.fingerprint) {
             commit(cached->second);
-            detector.start(session.beginDetection(), tracks);
+            startJob(Job::Validation, tracks);
             noteSecondRun(plan, wantsCenter);
             return;
         }
         // Same list length with the whole list's groups up: they stay, and validation looks behind them.
         if (!plan.transition.switching && m_shown.isFull() && m_shown.itemCount == count) {
-            detector.start(session.beginDetection(), tracks);
+            startJob(Job::Validation, tracks);
             return;
         }
         // -openWindowForRef:. A window has real geometry, so the intent is spent on it.
         const RestoreIntent landing = session.intent() ? *session.intent() : *landingFor(*plan.incoming);
         const GroupLayoutPtr window = detector.window(*tracks, landing.index, kWindowTracksBefore, kWindowAfter);
-        commit(*window, estimateGroupSize(staleAverage, *window));
-        detector.start(session.beginDetection(), tracks);
+        m_windowsRead++;
+        commit(*window, estimateGroupSize(staleAverage, *window), keep);
+        startJob(window->isFull() ? Job::Validation : Job::Continuation, tracks);
         noteSecondRun(plan, wantsCenter);
     }
 
-    // -continuationDidFinish: and -validationDidFinish:. What's up stays, and is written, only if it's
-    // what the whole list says. GroupDetectionService's hop takes what's waiting first: the answer is
-    // about the tracks as they were when it began, and a flush that refreshed has cancelled it.
+    // -applyEdits:waitingForTracks:. What the list's deltas do to what's up, through planRefresh, with the
+    // position held through them. waitingForTracks: the metadb's tracks came in the same flush, and a span
+    // waits for their lookup, which reads it with whatever else it finds as one span.
+    void applyEdits(const std::vector<const PlaylistDelta *> &deltas, bool waitingForTracks) {
+        edits++;
+        shared.log.push_back("edit");
+        const PlaylistRef ref = *session.current();
+        const size_t count = host.itemCount(ref);
+        const std::optional<ScrollAnchor> held = holdThrough(deltas);
+        if (!detector.spec.grouped() || count == 0) {
+            cancel();
+            setTracks(nullptr);
+            commitHeld(flatLayout(count), 0, std::nullopt, held);
+            return;
+        }
+        const RefreshPlan plan = planRefresh(m_shown, m_dirty, deltas);
+        lastPlan = plan.kind;
+        switch (plan.kind) {
+            case RefreshPlan::Redetect:
+                open(session.anchorFor(ref));
+                return;
+            case RefreshPlan::Unchanged:
+                return;
+            case RefreshPlan::ShiftWindow: {
+                const auto tracks = host.fakeSnapshot(ref);
+                setTracks(tracks);
+                cancel();
+                commitHeld(*plan.shifted, m_estimatedK, std::nullopt, held);
+                startJob(Job::Continuation, tracks);
+                return;
+            }
+            case RefreshPlan::Span: {
+                const auto tracks = host.fakeSnapshot(ref);
+                setTracks(tracks);
+                if (waitingForTracks) {
+                    const bool validating = m_job == Job::Validation;
+                    cancel();
+                    commitHeld(*plan.shifted, 0, plan.dirty, held);
+                    if (validating) startJob(Job::Validation, tracks);
+                    return;
+                }
+                detectSpanOver(plan.shifted, *plan.dirty, tracks, held);
+                return;
+            }
+        }
+    }
+
+    // -detectSpanOver:dirty:tracks:holding:. Inline within kInlineSpanTracks, otherwise off main with the
+    // shifted layout up. A validation it stops starts again on the tracks as they are.
+    void detectSpanOver(const GroupLayoutPtr &shifted, IndexRange dirty, const std::shared_ptr<const FakeTrackList> &tracks,
+                        const std::optional<ScrollAnchor> &held) {
+        const bool validating = m_job == Job::Validation;
+        const size_t reads = spanReadBound(*shifted, dirty);
+        cancel();
+        if (reads <= kInlineSpanTracks) {
+            inlineSpans++;
+            const GroupLayout result = detector.spanNow(*tracks, *shifted, dirty);
+            if (!equalRaw(result, m_shown)) {
+                commitHeld(result, 0, std::nullopt, held);
+            } else {
+                m_shown = result;
+                m_dirty.reset();
+            }
+            layoutWrites++;
+            layouts[*session.current()] = result;
+            session.persistCurrent(probe.capture());
+            if (validating) startJob(Job::Validation, tracks);
+        } else {
+            asyncSpans++;
+            commitHeld(*shifted, 0, dirty, held);
+            if (validating) {
+                startJob(Job::Validation, tracks);
+            } else {
+                startJob(Job::Span, tracks, shifted, dirty);
+            }
+        }
+    }
+
+    // -findChangedTracks:. On the list as it is now, taken here if the panel has none.
+    void findChanged(PendingFind find) {
+        const PlaylistRef ref = *session.current();
+        if (!m_tracks || m_tracks->count() != host.itemCount(ref)) setTracks(host.fakeSnapshot(ref));
+        find.tracksGeneration = m_tracksGeneration;
+        const uint64_t id = ++m_nextFind;
+        m_finds[id] = find;
+        finds++;
+        detector.find(m_tracks, std::make_shared<const FakeChangedTracks>(find.paths),
+                      [this, id](std::vector<IndexRange> positions) { onFound(id, std::move(positions)); });
+    }
+
+    // -changedTracksFound:. The hop takes what's waiting first, as every answer's does.
+    void onFound(uint64_t id, std::vector<IndexRange> positions) {
+        shared.flushNow();
+        const auto it = m_finds.find(id);
+        if (it == m_finds.end()) return;
+        const PendingFind find = it->second;
+        m_finds.erase(it);
+        if (find.openGeneration != m_openGeneration) {
+            findsDropped++;
+            return;
+        }
+        // Positions in a list that has changed since: asked again in the list as it is.
+        if (find.tracksGeneration != m_tracksGeneration) {
+            findChanged(find);
+            return;
+        }
+        if (!positions.empty()) trackFilterHits++;
+        // The same tracks, but a fake snapshot keeps the tags it was taken with, where the host's handles
+        // read the metadb as it is now. So what reads from here on reads the list taken again.
+        m_tracks = host.fakeSnapshot(*session.current());
+        if (!detector.spec.grouped() || m_shown.groupStarts.count == 0) return;
+
+        std::optional<IndexRange> dirty = m_dirty;
+        std::optional<IndexRange> hull;
+        if (!positions.empty()) {
+            hull = IndexRange{positions.front().begin, positions.back().end};
+            dirty = dirty ? IndexRange{std::min(dirty->begin, hull->begin), std::max(dirty->end, hull->end)} : *hull;
+        }
+        if (m_shown.isFull()) {
+            if (!dirty) return;
+            if (!hull && m_job == Job::Span) return;  // what's dirty is on its way
+            const std::optional<ScrollAnchor> held = session.established() ? probe.capture() : std::nullopt;
+            detectSpanOver(std::make_shared<const GroupLayout>(m_shown), *dirty, m_tracks, held);
+            return;
+        }
+        // A window. Read again if a change reached it and it's from before the change; a correction from
+        // before then starts again.
+        if (!hull) return;
+        if (m_windowsRead == find.windowsBefore && reaches(*hull, m_shown.detectedBegin, m_shown.detectedEnd)) {
+            open();
+            return;
+        }
+        if (m_job == Job::Continuation && m_jobsStarted == find.jobsBefore) {
+            cancel();
+            startJob(Job::Continuation, m_tracks);
+        }
+    }
+
+    // -continuationDidFinish:, -validationDidFinish: and -spanDidFinish:. What's up stays, and is written,
+    // only if it's what the whole list says. GroupDetectionService's hop takes what's waiting first: the
+    // answer is about the tracks as they were when it began, and a flush that refreshed has cancelled it.
     void onDetected(uint64_t token, const GroupLayout &layout) {
         if (session.detectionIsCurrent(token)) shared.flushNow();
         if (!session.detectionIsCurrent(token)) {
@@ -375,7 +573,8 @@ private:
             return;
         }
         applied++;
-        const bool same = m_shown.isFull() && equalRaw(m_shown, layout) && m_shown.fingerprint == layout.fingerprint;
+        m_job = Job::None;
+        const bool same = m_shown.isFull() && !m_dirty && equalRaw(m_shown, layout) && m_shown.fingerprint == layout.fingerprint;
         if (same) return;
         corrections++;
         commit(layout);
@@ -385,11 +584,13 @@ private:
     }
 
     // Speed design 3.4, as far as it applies yet. An established viewport is the truth, so it's held
-    // across the push.
-    void commit(const GroupLayout &layout, size_t estimatedK = 0) {
-        std::optional<ScrollAnchor> held;
-        if (session.established()) held = probe.capture();
+    // across the push, unless the caller has a position of its own to land on.
+    void commit(const GroupLayout &layout, size_t estimatedK = 0, std::optional<ScrollAnchor> keep = std::nullopt) {
+        std::optional<ScrollAnchor> held = keep;
+        if (!held && session.established()) held = probe.capture();
         m_shown = layout;
+        m_estimatedK = estimatedK;
+        m_dirty.reset();
         probe.push(layout, estimatedK);
         if (const std::optional<RestoreIntent> intent = session.intent()) {
             applyLanding(*intent);
@@ -397,6 +598,48 @@ private:
         } else if (held) {
             probe.apply(*held);
         }
+    }
+
+    // An edit's commit: held is the position moved through it, or nothing if the viewport isn't one.
+    void commitHeld(const GroupLayout &layout, size_t estimatedK, std::optional<IndexRange> dirty,
+                    const std::optional<ScrollAnchor> &held) {
+        m_shown = layout;
+        m_estimatedK = estimatedK;
+        m_dirty = dirty;
+        probe.push(layout, estimatedK);
+        if (held) probe.apply(*held);
+    }
+
+    // -holdPositionThrough:. The viewport's first track if it's a position, or what's held for the list,
+    // moved to where that track now is (D8): an insert above leaves it on screen, a removal of it gives its
+    // next survivor. Kept as the list's anchor, and handed back only if the viewport is one to move.
+    std::optional<ScrollAnchor> holdThrough(const std::vector<const PlaylistDelta *> &deltas) {
+        const PlaylistRef ref = *session.current();
+        const bool live = session.established();
+        std::optional<ScrollAnchor> held = live ? probe.capture() : std::nullopt;
+        if (!held) held = session.anchorFor(ref);
+        if (!held) return std::nullopt;
+        held->index = translateIndex(deltas, held->index);
+        session.keepAnchor(ref, *held);
+        return live ? held : std::nullopt;
+    }
+
+    void startJob(Job kind, std::shared_ptr<const FakeTrackList> tracks, GroupLayoutPtr base = nullptr,
+                  std::optional<IndexRange> dirty = std::nullopt) {
+        m_job = kind;
+        m_jobsStarted++;
+        detector.start(session.beginDetection(), std::move(tracks), std::move(base), dirty);
+    }
+
+    // -cancelGroupDetection.
+    void cancel() {
+        session.beginDetection();
+        m_job = Job::None;
+    }
+
+    void setTracks(std::shared_ptr<const FakeTrackList> tracks) {
+        m_tracks = std::move(tracks);
+        m_tracksGeneration++;
     }
 
     // -performScrollRestore.
@@ -417,6 +660,16 @@ private:
     }
 
     GroupLayout m_shown;
+    size_t m_estimatedK = 0;
+    std::optional<IndexRange> m_dirty;
+    std::shared_ptr<const FakeTrackList> m_tracks;
+    uint64_t m_tracksGeneration = 0;
+    uint64_t m_openGeneration = 0;
+    uint64_t m_jobsStarted = 0;
+    uint64_t m_windowsRead = 0;
+    Job m_job = Job::None;
+    std::unordered_map<uint64_t, PendingFind> m_finds;
+    uint64_t m_nextFind = 0;
     bool secondRunDue = false;
 };
 
@@ -1451,6 +1704,8 @@ void tableK() {
         CHECK_TOP(r, 300, 5, "at the anchor");
     }
 
+    // The cached layout has the old order's count and starts, so it would pass its checks. Since S20 the
+    // edit is read where it is, and before then a refresh detected the whole list again.
     g_context = "k: a refresh keeps away from the cache";
     {
         Rig r;
@@ -1459,13 +1714,13 @@ void tableK() {
         r.cacheLayout(a);
         r.host.activate(a);
         r.settle();
-        const int before = r.applied;
+        r.resetCounts();
 
         r.host.moveTracks(a, 0, 5, 50);
         r.pump();
-        CHECK_EQ(r.detector.pendingJobs(), 1, "it detects again");
-        r.detector.completeAll();
-        CHECK_EQ(r.applied, before + 1, "and that's what's on screen");
+        CHECK_EQ(r.opens, 0, "it doesn't open again");
+        CHECK_EQ(r.inlineSpans, 1, "it reads what moved");
+        CHECK(equalRaw(r.shown(), r.detector.detect(*r.host.fakeSnapshot(a))), "and that's what's on screen");
         CHECK_TOP(r, 1503, 7, "with the viewport held");
     }
 }
@@ -2209,6 +2464,9 @@ void testPersisting() {
 // --- Coalescing (S19): tables q and r, and the cases around them ---
 
 void tableQ() {
+    // Since S20 the flush applies the list's deltas where they are, and the metadb's tracks are looked for
+    // off main. A span that the same flush's tracks could add to waits for their lookup, so the two are one
+    // span, one detection: the design's "one job".
     g_context = "q: 10 metadb events and 1 modified in one turn";
     {
         Rig r;
@@ -2224,13 +2482,19 @@ void tableQ() {
         CHECK_EQ(r.shared.flushes, 1, "one flush");
         CHECK_EQ(r.lastFlush->trackChanges, 10, "with all ten metadb notes");
         CHECK_EQ(r.lastFlush->modifications, 1, "and the modify");
-        CHECK_EQ(r.opens, 1, "one refresh");
-        CHECK_EQ(r.trackFilterHits, 1, "decorations dropped once");
-        CHECK_EQ(r.detector.pendingJobs(), 1, "one job");
+        CHECK_EQ(r.opens, 0, "no open");
+        CHECK_EQ(r.edits, 1, "one refresh");
+        CHECK_EQ(r.finds, 1, "one lookup");
+        CHECK(r.shownDirty().has_value(), "the modify waits for it");
+        CHECK_EQ(r.inlineSpans + r.asyncSpans, 0, "so nothing's read yet");
+        CHECK_EQ(r.detector.pendingJobs(), 0, "and nothing detects");
 
-        r.detector.completeAll();
-        CHECK_EQ(r.applied, 1, "its answer is taken");
-        CHECK_EQ(r.corrections, 1, "with the new group in it");
+        r.completeEverything();
+        CHECK_EQ(r.trackFilterHits, 1, "decorations dropped once, for what's in the list");
+        CHECK_EQ(r.inlineSpans, 1, "one span over both");
+        CHECK_EQ(r.asyncSpans, 0, "on main, a few groups");
+        CHECK_EQ(r.applied + r.dropped, 0, "and no job");
+        CHECK(!r.shownDirty().has_value(), "nothing left to read");
         CHECK_EQ(r.probe.groupCount(), groupsNow(r, a), "as the whole list has it");
         CHECK_TOP(r, 1503, 7, "and the viewport held");
     }
@@ -2245,8 +2509,12 @@ void tableQ() {
         r.host.retag(a, 10, 12, "tagged since", metadbFirst);
         r.pump();
         CHECK_EQ(r.shared.flushes, 1, "one flush");
-        CHECK_EQ(r.opens, 1, "one refresh, where each event had one");
-        CHECK_EQ(r.detector.pendingJobs(), 1, "one job");
+        CHECK_EQ(r.opens, 0, "no open, where each event had one before S19");
+        CHECK_EQ(r.edits, 1, "one refresh");
+        CHECK_EQ(r.finds, 1, "one lookup");
+        r.completeEverything();
+        CHECK_EQ(r.inlineSpans, 1, "one span");
+        CHECK_EQ(r.probe.groupCount(), groupsNow(r, a), "with the edit in it");
     }
 
     g_context = "q: the same in two turns";
@@ -2261,11 +2529,12 @@ void tableQ() {
         r.host.retag(a, 20, 22, "tagged later");
         r.pump();
         CHECK_EQ(r.shared.flushes, 2, "a flush a turn");
-        CHECK_EQ(r.opens, 2, "a refresh each");
-        r.detector.completeAll();
-        CHECK_EQ(r.dropped, 1, "the first job is dropped");
-        CHECK_EQ(r.applied, 1, "the second taken");
+        CHECK_EQ(r.edits, 2, "a refresh each");
+        CHECK_EQ(r.opens, 0, "and no open");
+        r.completeEverything();
+        CHECK(r.inlineSpans >= 1 && r.inlineSpans <= 2, "a span or two");
         CHECK_EQ(r.probe.groupCount(), groupsNow(r, a), "with both edits");
+        CHECK(!r.shownDirty().has_value(), "nothing left to read");
     }
 
     g_context = "q: metadb notes about tracks the list on screen hasn't got";
@@ -2281,9 +2550,12 @@ void tableQ() {
         r.host.tracksChanged({r.host.fakeSnapshot(b)->track(0).path});
         r.pump();
         CHECK_EQ(r.shared.flushes, 1, "flushed");
-        CHECK_EQ(r.trackFilterHits, 0, "none of them here");
-        CHECK_EQ(r.opens, 0, "so nothing refreshes");
+        CHECK_EQ(r.finds, 1, "looked for");
+        CHECK_EQ(r.opens + r.edits, 0, "and nothing refreshes");
         CHECK_EQ(r.detector.pendingJobs(), 1, "and the correction is still on its way");
+        r.detector.completeFinds();
+        CHECK_EQ(r.trackFilterHits, 0, "none of them here");
+        CHECK_EQ(r.detector.pendingJobs(), 1, "so it's left alone");
         r.detector.completeAll();
         CHECK_EQ(r.dropped, 0, "not dropped");
         CHECK_EQ(r.applied, 1, "but taken");
@@ -2302,8 +2574,10 @@ void tableQ() {
         CHECK_EQ(r.lastFlush->removals, 100, "of a hundred events");
         CHECK_EQ(r.lastFlush->deltas.size(), 1, "one delta");
         CHECK_EQ(r.lastFlush->deltas[0].edits.size(), 1, "holding one removal");
-        CHECK_EQ(r.opens, 1, "one refresh");
+        CHECK_EQ(r.edits, 1, "one refresh");
+        CHECK_EQ(r.inlineSpans, 1, "one span");
         CHECK_EQ(r.probe.itemCount(), kTracks - 100, "of the list as it is");
+        CHECK_EQ(r.probe.groupCount(), groupsNow(r, a), "grouped as it is");
     }
 
     g_context = "q: a replaced item is a modify";
@@ -2315,10 +2589,10 @@ void tableQ() {
 
         r.host.replaceTracks(a, 20, fakeAlbumTracks(2, 2, "other"));
         r.pump();
-        CHECK_EQ(r.opens, 1, "a refresh");
+        CHECK_EQ(r.edits, 1, "a refresh");
         CHECK_EQ(r.lastFlush->modifications, 1, "for a modify");
         CHECK_EQ(r.lastFlush->deltas[0].edits[0].kind, PlaylistEdit::Modify, "in the delta too");
-        r.detector.completeAll();
+        CHECK_EQ(r.inlineSpans, 1, "read at once, with no metadb note to wait for");
         CHECK_EQ(r.probe.groupCount(), groupsNow(r, a), "and the new tracks' groups come up");
     }
 }
@@ -2463,9 +2737,10 @@ void tableFlushFirst() {
         r.pump();
         CHECK_EQ(r.rowsSeen.size(), 1, "handled once");
         CHECK_EQ(r.rowsSeen.empty() ? 0 : r.rowsSeen[0], kTracks + 5, "on the rows after the edit");
-        CHECK_STR(logOf(r.shared, {"flush", "open", fakeEventName(event)}),
-                  std::string("flush open ") + fakeEventName(event), "its flush first");
-        CHECK_EQ(r.opens, 1, "and the hop after it had nothing left");
+        CHECK_STR(logOf(r.shared, {"flush", "open", "edit", fakeEventName(event)}),
+                  std::string("flush edit ") + fakeEventName(event), "its flush first");
+        CHECK_EQ(r.edits, 1, "and the hop after it had nothing left");
+        CHECK_EQ(r.opens, 0, "with no open");
     }
 
     g_context = "flush first: a switch, then an edit of the playlist it switched to";
@@ -2513,7 +2788,8 @@ void tableFlushFirst() {
         r.host.createPlaylist("C", {});
         r.host.insertTracks(a, kTracks, fakeAlbumTracks(5, kGroupSize, "new"));
         r.pump();
-        CHECK_EQ(r.opens, 1, "one refresh");
+        CHECK_EQ(r.edits, 1, "one refresh");
+        CHECK_EQ(r.opens, 0, "with no open");
         CHECK(isCurrent(r, a), "and no switch");
         CHECK_EQ(r.probe.itemCount(), kTracks + 5, "with the edit");
     }
@@ -2532,12 +2808,15 @@ void tableInFlight() {
 
         r.host.retag(a, 1500, 1503, "tagged since");
         r.pump();
-        CHECK_EQ(r.opens, 2, "the open, then one refresh");
-        CHECK_TOP(r, 1503, 7, "a new window, where the viewport is");
+        CHECK_EQ(r.opens, 2, "the open, then, as the edit is in the window, a window read again");
+        CHECK_EQ(r.lastPlan, RefreshPlan::Redetect, "which is what the plan said");
+        CHECK_TOP(r, 1503, 7, "where the viewport is");
         CHECK(r.probe.trackInDetectedGroup(1503), "with real groups around it");
         CHECK_EQ(r.detector.pendingJobs(), 2, "and a new job");
 
-        r.detector.completeAll();
+        r.completeEverything();
+        CHECK_EQ(r.findsDropped, 1, "the lookup finds the window read after the change, and leaves it");
+        CHECK_EQ(r.opens, 2, "so no third read");
         CHECK_EQ(r.dropped, 1, "the job from before the edit is dropped");
         CHECK_EQ(r.applied, 1, "the one after it taken");
         CHECK_EQ(r.probe.groupCount(), groupsNow(r, a), "so what's up has the edit");
@@ -2556,10 +2835,12 @@ void tableInFlight() {
         r.detector.complete(0);
         CHECK_EQ(r.dropped, 1, "the answer took the flush first, and the refresh cancelled it");
         CHECK_EQ(r.corrections, 0, "so the list from before the edit never went up");
-        CHECK_EQ(r.opens, 2, "that flush's refresh");
+        CHECK_EQ(r.lastPlan, RefreshPlan::ShiftWindow, "the edit's far from the window, so it stays");
+        CHECK_EQ(r.edits, 1, "that flush's refresh");
+        CHECK_EQ(r.opens, 1, "with no read of a window");
         r.pump();
-        CHECK_EQ(r.opens, 2, "and the hop found nothing left");
-        r.detector.completeAll();
+        CHECK_EQ(r.edits, 1, "and the hop found nothing left");
+        r.completeEverything();
         CHECK_EQ(r.applied, 1, "the new answer is taken");
         CHECK_EQ(r.probe.groupCount(), groupsNow(r, a), "with the edit in it");
         CHECK_TOP(r, 1503, 7, "with the viewport held throughout");
@@ -2580,6 +2861,8 @@ void tableInFlight() {
         CHECK_EQ(r.dropped, 0, "not dropped");
         CHECK_EQ(r.applied, 1, "taken");
         CHECK_EQ(r.opens, 1, "and nothing refreshed");
+        r.detector.completeFinds();
+        CHECK_EQ(r.trackFilterHits, 0, "its lookup finds none of them");
     }
 
     g_context = "in flight: a hit's validation, and tracks added before its answer lands";
@@ -2614,17 +2897,620 @@ void tableInFlight() {
         first.pump();
         CHECK_EQ(first.shared.flushes, 1, "one flush");
         CHECK(first.lastFlush && first.lastFlush == second.lastFlush, "the same changes handed to both");
-        CHECK_EQ(first.opens, 2, "a refresh in one");
-        CHECK_EQ(second.opens, 2, "and in the other");
+        CHECK_EQ(first.edits, 1, "a refresh in one");
+        CHECK_EQ(second.edits, 1, "and in the other");
+        CHECK_EQ(first.opens + second.opens, 2, "with no window read again, as the edit is far from both");
 
-        first.detector.completeAll();
-        second.detector.completeAll();
+        first.completeEverything();
+        second.completeEverything();
         CHECK_EQ(first.dropped, 1, "each drops its old job");
         CHECK_EQ(second.dropped, 1, "both");
         CHECK_EQ(first.applied + second.applied, 2, "and takes its new one");
         CHECK_TOP(first, 1503, 7, "each keeps its own viewport");
         CHECK_TOP(second, 800, 3, "the other's too");
     }
+}
+
+// --- Incremental (S20): table x, an edit while a window's up, budgets, and P2, P3 and P6 through the flush ---
+
+// What a full scan has inside [begin, end), as a window of it would have them.
+GroupLayout sliceOf(const GroupLayout &full, size_t begin, size_t end) {
+    NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
+    NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
+    NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
+    NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
+    for (NSUInteger g = 0; g < full.groupStarts.count; g++) {
+        const size_t start = (size_t)full.groupStarts[g].integerValue;
+        if (start < begin || start >= end) continue;
+        [groupStarts addObject:full.groupStarts[g]];
+        [groupHeaders addObject:full.groupHeaders[g]];
+    }
+    for (NSUInteger s = 0; s < full.subgroupStarts.count; s++) {
+        const size_t start = (size_t)full.subgroupStarts[s].integerValue;
+        if (start < begin || start >= end) continue;
+        [subgroupStarts addObject:full.subgroupStarts[s]];
+        [subgroupHeaders addObject:full.subgroupHeaders[s]];
+    }
+    GroupLayout slice = makeGroupLayout(full.itemCount, end, groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
+    slice.detectedBegin = begin;
+    return slice;
+}
+
+// The whole of what's up against the oracle: groups, durations and spec.
+bool sameAsWholeList(Rig &r, const PlaylistRef &ref) {
+    const GroupLayout whole = r.detector.detect(*r.host.fakeSnapshot(ref));
+    return equalRaw(r.shown(), whole) && [r.shown().groupDurations isEqualToArray:whole.groupDurations] &&
+           r.shown().specKey == whole.specKey;
+}
+
+std::string pathAt(Rig &r, const PlaylistRef &ref, size_t index) {
+    return r.host.fakeSnapshot(ref)->track(index).path;
+}
+
+void tableX() {
+    // The viewport is at track 1503, 7 pt down into it. Groups of 5, so 1503 is in the group 1500 to 1504.
+    const auto opened = [](Rig &r) {
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        r.resetCounts();
+        return a;
+    };
+
+    g_context = "x: insert above the viewport";
+    {
+        Rig r;
+        const PlaylistRef a = opened(r);
+        const std::string top = pathAt(r, a, 1503);
+        r.host.insertTracks(a, 100, fakeAlbumTracks(5, kGroupSize, "new"));
+        r.pump();
+        CHECK_TOP(r, 1508, 7, "the track on screen holds, five further on");
+        CHECK_STR(pathAt(r, a, 1508), top, "and it's the same track");
+        CHECK_EQ(r.opens, 0, "with no open");
+        CHECK_EQ(r.inlineSpans, 1, "one span, on main");
+        CHECK(sameAsWholeList(r, a), "and the groups are the whole list's");
+        CHECK_EQ(r.detector.pendingJobs(), 0, "with nothing off main");
+        CHECK_ANCHOR(r.session.anchorFor(a), 1508, 7, "the held anchor moved with it");
+    }
+
+    g_context = "x: remove above the viewport";
+    {
+        Rig r;
+        const PlaylistRef a = opened(r);
+        const std::string top = pathAt(r, a, 1503);
+        r.host.removeTracks(a, 100, 110);
+        r.pump();
+        CHECK_TOP(r, 1493, 7, "the track on screen holds, ten back");
+        CHECK_STR(pathAt(r, a, 1493), top, "the same track");
+        CHECK(sameAsWholeList(r, a), "the whole list's groups");
+    }
+
+    g_context = "x: remove the anchor track";
+    {
+        Rig r;
+        const PlaylistRef a = opened(r);
+        const std::string next = pathAt(r, a, 1504);
+        r.host.removeTracks(a, 1503, 1504);
+        r.pump();
+        CHECK_TOP(r, 1503, 7, "its next survivor takes its place");
+        CHECK_STR(pathAt(r, a, 1503), next, "which is the track that was after it");
+        CHECK(sameAsWholeList(r, a), "the whole list's groups");
+    }
+
+    g_context = "x: remove the anchor's whole group";
+    {
+        Rig r;
+        const PlaylistRef a = opened(r);
+        const std::string next = pathAt(r, a, 1505);
+        r.host.removeTracks(a, 1500, 1505);
+        r.pump();
+        CHECK_TOP(r, 1500, 7, "the next group's first track");
+        CHECK_STR(pathAt(r, a, 1500), next, "the next survivor");
+        CHECK(sameAsWholeList(r, a), "the whole list's groups");
+    }
+
+    g_context = "x: insert at the anchor track";
+    {
+        Rig r;
+        const PlaylistRef a = opened(r);
+        r.host.insertTracks(a, 1503, fakeAlbumTracks(2, kGroupSize, "new"));
+        r.pump();
+        CHECK_TOP(r, 1505, 7, "the track holds and the new ones go above it");
+    }
+
+    g_context = "x: insert and remove below the viewport";
+    {
+        Rig r;
+        const PlaylistRef a = opened(r);
+        r.host.insertTracks(a, 1800, fakeAlbumTracks(5, kGroupSize, "new"));
+        r.host.removeTracks(a, 1900, 1910);
+        r.pump();
+        CHECK_TOP(r, 1503, 7, "nothing moves");
+        CHECK(sameAsWholeList(r, a), "the whole list's groups");
+        CHECK_EQ(r.shared.flushes, 1, "one flush");
+        CHECK_EQ(r.lastFlush->deltas.size(), 1, "one delta");
+        CHECK_EQ(r.lastFlush->deltas[0].edits.size(), 2, "of two edits");
+    }
+
+    g_context = "x: remove the last tracks, the anchor among them";
+    {
+        Rig r;
+        const PlaylistRef a = opened(r);
+        r.host.removeTracks(a, 1400, kTracks);
+        r.pump();
+        CHECK_EQ(r.probe.itemCount(), 1400, "the list's shorter");
+        CHECK(r.probe.atDocumentEnd(), "and the view at its end");
+        CHECK(sameAsWholeList(r, a), "the whole list's groups");
+    }
+
+    g_context = "x: ungrouped, insert above the viewport";
+    {
+        Rig r;
+        r.detector.spec.headerPattern = "";
+        const PlaylistRef a = opened(r);
+        r.host.insertTracks(a, 100, fakeAlbumTracks(5, kGroupSize, "new"));
+        r.pump();
+        CHECK_TOP(r, 1508, 7, "the track holds there too");
+        CHECK_EQ(r.opens, 0, "with no open");
+        CHECK_EQ(r.probe.itemCount(), kTracks + 5, "flat rows for all of them");
+    }
+
+    g_context = "x: before the second run, a panel with no real frame yet";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+        r.frameIsReal = false;
+        r.host.activate(a);
+        r.pump();
+        r.host.insertTracks(a, 100, fakeAlbumTracks(5, kGroupSize, "new"));
+        r.pump();
+        r.probe.resizeViewport(kViewport);
+        r.secondRun();
+        CHECK_TOP(r, 1508, 7, "the second run lands on the track, moved with the edit");
+    }
+}
+
+// Speed design 8.5, (b) of the brief: what an edit does to a window that's up before its correction. The
+// window is around 1503 on a list with no layout, its correction out.
+void tableWindowEdits() {
+    const auto windowUp = [](Rig &r) {
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.staleAverage = 6;  // so K is the cache's, and a window read again has the same
+        r.host.activate(a);
+        r.pump();
+        r.resetCounts();
+        return a;
+    };
+
+    g_context = "window: an insert well above it";
+    {
+        Rig r;
+        const PlaylistRef a = windowUp(r);
+        const GroupLayout before = r.shown();
+        const size_t k = r.estimatedK();
+        r.host.insertTracks(a, 100, fakeAlbumTracks(3, kGroupSize, "new"));
+        r.pump();
+        CHECK_EQ(r.lastPlan, RefreshPlan::ShiftWindow, "it moves as a whole");
+        CHECK_EQ(r.detector.windowReads, 0, "with nothing read on main");
+        CHECK_EQ(r.shown().detectedBegin, before.detectedBegin + 3, "detectedBegin moved by what came before it");
+        CHECK_EQ(r.shown().detectedEnd, before.detectedEnd + 3, "and detectedEnd");
+        CHECK_EQ(r.estimatedK(), k, "K kept");
+        CHECK_TOP(r, 1506, 7, "the track on screen holds");
+        CHECK(r.continuationOut(), "its correction starts again");
+        CHECK_EQ(r.detector.pendingJobs(), 2, "on the tracks as they are, the old job still to come back");
+        r.completeEverything();
+        CHECK_EQ(r.dropped, 1, "the old one dropped");
+        CHECK_EQ(r.applied, 1, "the new one taken");
+        CHECK(sameAsWholeList(r, a), "and it's the whole list's");
+        CHECK_TOP(r, 1506, 7, "the track still holds");
+    }
+
+    g_context = "window: an insert right above it";
+    {
+        Rig r;
+        const PlaylistRef a = windowUp(r);
+        const size_t begin = r.shown().detectedBegin;
+        const size_t k = r.estimatedK();
+        r.host.insertTracks(a, begin, fakeAlbumTracks(2, kGroupSize, "new"));
+        r.pump();
+        CHECK_EQ(r.lastPlan, RefreshPlan::Redetect, "it reaches the window's first track's neighbour: read again");
+        CHECK(r.detector.windowReads > 0, "on main, where the list now lands");
+        CHECK_EQ(r.opens, 1, "as an open of the same list");
+        CHECK_EQ(r.estimatedK(), k, "with the same K, from the same stale layout");
+        CHECK_TOP(r, 1505, 7, "the track holds");
+        CHECK(r.continuationOut(), "its correction starts again");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+        CHECK_TOP(r, 1505, 7, "still");
+    }
+
+    g_context = "window: the anchor track removed";
+    {
+        Rig r;
+        const PlaylistRef a = windowUp(r);
+        const std::string next = pathAt(r, a, 1504);
+        r.host.removeTracks(a, 1503, 1504);
+        r.pump();
+        CHECK_EQ(r.lastPlan, RefreshPlan::Redetect, "in the window: read again");
+        CHECK_TOP(r, 1503, 7, "its next survivor");
+        CHECK_STR(pathAt(r, a, 1503), next, "the track after it");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+        CHECK_TOP(r, 1503, 7, "still");
+    }
+
+    g_context = "window: a tag edit far from it";
+    {
+        Rig r;
+        const PlaylistRef a = windowUp(r);
+        r.host.retag(a, 10, 12, "tagged since");
+        r.pump();
+        CHECK_EQ(r.lastPlan, RefreshPlan::ShiftWindow, "it stays as it is");
+        CHECK(r.continuationOut(), "and its correction starts again, as it may have read the old tags");
+        r.detector.completeFinds();
+        CHECK_EQ(r.trackFilterHits, 1, "the lookup finds them");
+        CHECK_EQ(r.detector.pendingJobs(), 2, "the correction began after the change, so it isn't asked for again");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's, with the edit");
+    }
+
+    g_context = "window: a metadb note for a track in it, and no playlist event";
+    {
+        Rig r;
+        const PlaylistRef a = windowUp(r);
+        r.host.retagUnseen(a, 1503, 1504, "tagged since");
+        r.host.tracksChanged({pathAt(r, a, 1503)});
+        r.pump();
+        CHECK_EQ(r.edits + r.opens, 0, "nothing at the flush");
+        r.detector.completeFinds();
+        CHECK_EQ(r.opens, 1, "it's in the window, read before the change: read again");
+        CHECK_TOP(r, 1503, 7, "where the viewport is");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's, with the change");
+    }
+
+    g_context = "window: a metadb note for a track outside it";
+    {
+        Rig r;
+        const PlaylistRef a = windowUp(r);
+        r.host.retagUnseen(a, 10, 11, "tagged since");
+        r.host.tracksChanged({pathAt(r, a, 10)});
+        r.pump();
+        r.detector.completeFinds();
+        CHECK_EQ(r.opens, 0, "the window stays");
+        CHECK_EQ(r.detector.pendingJobs(), 2, "its correction, from before the change, starts again");
+        r.completeEverything();
+        CHECK_EQ(r.dropped, 1, "the old one dropped");
+        CHECK(sameAsWholeList(r, a), "the whole list's, with the change");
+    }
+
+    g_context = "window: a sort";
+    {
+        Rig r;
+        const PlaylistRef a = windowUp(r);
+        r.host.moveTracks(a, 0, 900, 1100);
+        r.pump();
+        CHECK_EQ(r.lastPlan, RefreshPlan::Redetect, "replaceAll: read again");
+        CHECK_TOP(r, 1503, 7, "the index kept, as a sort says nothing of where a track went");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+    }
+}
+
+// What a full layout does with edits: off main when the span is long, the shifted layout never cached, a
+// validation from a hit starting again, the lookups' answers, and an empty list filling.
+void tableFullEdits() {
+    // Groups of 5, but 600 tracks of one album from 1000.
+    const auto withLongGroup = [](Rig &r) {
+        std::vector<FakeTrack> tracks = fakeAlbumTracks(kTracks, kGroupSize, "A");
+        for (size_t i = 1000; i < 1600; i++) tracks[i].header = "A long album";
+        const PlaylistRef a = r.host.createPlaylist("A", tracks);
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        r.resetCounts();
+        return a;
+    };
+
+    g_context = "full: an insert in a long group goes off main";
+    {
+        Rig r;
+        const PlaylistRef a = withLongGroup(r);
+        const GroupLayout cached = r.layouts[a];
+        std::vector<FakeTrack> one = fakeAlbumTracks(1, 1, "new");
+        one[0].header = "A long album";
+        r.host.insertTracks(a, 1200, one);
+        r.pump();
+        CHECK_EQ(r.asyncSpans, 1, "a span past kInlineSpanTracks");
+        CHECK_EQ(r.inlineSpans, 0, "not on main");
+        CHECK(r.shownDirty().has_value(), "the shifted layout up meanwhile");
+        CHECK(r.spanOut(), "with its span out");
+        CHECK_TOP(r, 1504, 7, "the track holds");
+        CHECK(equalRaw(r.layouts[a], cached) && r.layouts[a].fingerprint == cached.fingerprint,
+              "and the shifted layout isn't cached");
+        r.completeEverything();
+        CHECK(!r.shownDirty().has_value(), "the span landed");
+        CHECK_EQ(r.layoutWrites, 1, "and that's what's cached");
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+        CHECK(r.layouts[a].fingerprint != 0, "with its fingerprint");
+        CHECK_TOP(r, 1504, 7, "still");
+    }
+
+    g_context = "full: a second edit while that span is out";
+    {
+        Rig r;
+        const PlaylistRef a = withLongGroup(r);
+        std::vector<FakeTrack> one = fakeAlbumTracks(1, 1, "new");
+        one[0].header = "A long album";
+        r.host.insertTracks(a, 1200, one);
+        r.pump();
+        r.host.removeTracks(a, 50, 55);
+        r.pump();
+        CHECK_EQ(r.asyncSpans, 2, "one span over both");
+        CHECK(r.shownDirty() && r.shownDirty()->begin <= 50, "from the first change to the last");
+        r.completeEverything();
+        CHECK_EQ(r.dropped, 1, "the first span dropped");
+        CHECK_EQ(r.applied, 1, "the second taken");
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+        CHECK_TOP(r, 1499, 7, "the track holds through both");
+    }
+
+    g_context = "full: an edit during a hit's validation";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+        r.host.activate(a);
+        r.pump();
+        CHECK(r.validationOut(), "validation out");
+        r.host.insertTracks(a, 100, fakeAlbumTracks(5, kGroupSize, "new"));
+        r.pump();
+        CHECK_EQ(r.inlineSpans, 1, "the edit read on main");
+        CHECK(r.validationOut(), "and validation started again on the list as it is");
+        r.completeEverything();
+        CHECK_EQ(r.dropped, 1, "the first validation dropped");
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+        CHECK_TOP(r, 1508, 7, "the track holds");
+    }
+
+    g_context = "full: a lookup answered after an open is dropped";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.openSettled(a);
+        r.resetCounts();
+        r.host.tracksChanged({pathAt(r, a, 5)});
+        r.pump();
+        r.host.activate(b);
+        r.pump();
+        r.completeEverything();
+        CHECK_EQ(r.findsDropped, 1, "the open read the list after the change");
+        CHECK_EQ(r.trackFilterHits, 0, "so it found nothing to do");
+    }
+
+    g_context = "full: a lookup in a list that changed since is asked again";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+        r.host.retagUnseen(a, 500, 501, "tagged since");
+        r.host.tracksChanged({pathAt(r, a, 500)});
+        r.pump();
+        r.host.insertTracks(a, 100, fakeAlbumTracks(5, kGroupSize, "new"));
+        r.pump();
+        r.completeEverything();
+        CHECK_EQ(r.finds, 2, "asked again in the list as it is");
+        CHECK_EQ(r.trackFilterHits, 1, "where it finds the track, five further on");
+        CHECK(sameAsWholeList(r, a), "the whole list's, both changes in it");
+    }
+
+    g_context = "full: a metadb note for a track in the list, and no playlist event";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+        r.host.retagUnseen(a, 500, 501, "tagged since");
+        r.host.tracksChanged({pathAt(r, a, 500)});
+        r.pump();
+        r.completeEverything();
+        CHECK_EQ(r.inlineSpans, 1, "the span over it");
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+    }
+
+    g_context = "full: an empty list filled";
+    {
+        Rig r;
+        const PlaylistRef a = r.host.createPlaylist("A", {});
+        r.openSettled(a);
+        r.resetCounts();
+        r.host.insertTracks(a, 0, fakeAlbumTracks(kTracks, kGroupSize, "A"));
+        r.pump();
+        CHECK_EQ(r.lastPlan, RefreshPlan::Redetect, "nothing to build on");
+        CHECK_EQ(r.opens, 1, "an open");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+    }
+}
+
+// Speed design 8.5's counting budgets, on a 50k fake through the flush: a one-track edit makes at most
+// 2 x group size + a constant header() calls, the same deep as near the top, and so does a window.
+void tableBudgets() {
+    const size_t fiftyK = 50000;
+    const int constant = 4;
+
+    g_context = "budget: a one-track edit";
+    struct Edit {
+        const char *what;
+        std::function<void(Rig &, const PlaylistRef &, size_t)> make;
+    };
+    const std::vector<Edit> edits = {
+        {"a tag edit", [](Rig &r, const PlaylistRef &a, size_t at) { r.host.retag(a, at + 2, at + 3, "tagged since"); }},
+        {"an insert", [](Rig &r, const PlaylistRef &a, size_t at) { r.host.insertTracks(a, at + 2, fakeAlbumTracks(1, 1, "new")); }},
+        {"a removal", [](Rig &r, const PlaylistRef &a, size_t at) { r.host.removeTracks(a, at + 2, at + 3); }},
+        {"a group's first track replaced", [](Rig &r, const PlaylistRef &a, size_t at) {
+             r.host.replaceTracks(a, at, fakeAlbumTracks(1, 1, "other"));
+         }},
+    };
+    for (const Edit &edit : edits) {
+        g_context = std::string("budget: ") + edit.what;
+        const auto callsAt = [&](size_t at) {
+            Rig r;
+            const PlaylistRef a = r.add("A", fiftyK);
+            r.store.landed[a] = {at, 0};
+            r.cacheLayout(a);
+            r.openSettled(a);
+            r.resetCounts();
+            edit.make(r, a, at);
+            r.settle();
+            CHECK(sameAsWholeList(r, a), "the whole list's groups");
+            CHECK_EQ(r.opens, 0, "with no open");
+            return r.detector.headerCalls;
+        };
+        const int deep = callsAt(49000);
+        const int shallow = callsAt(100);
+        CHECK(deep <= 2 * (int)kGroupSize + constant, "within 2 x group size + a constant");
+        CHECK_EQ(deep, shallow, "the same at 49,000 as at 100");
+    }
+
+    g_context = "budget: a window";
+    {
+        const auto readsAt = [&](size_t at) {
+            Rig r;
+            const PlaylistRef a = r.add("A", fiftyK);
+            r.store.landed[a] = {at, 0};
+            r.host.activate(a);
+            r.pump();
+            return r.detector.headerCalls;
+        };
+        const int deep = readsAt(49000);
+        CHECK_EQ(deep, readsAt(1000), "the same at 49,000 as at 1,000");
+        CHECK(readsAt(100) <= deep, "and no more at 100, where the window's reach runs into the list's start");
+        CHECK(deep <= (int)(kWindowTracksBefore + 1 + kWindowAfter + 2 * 64), "the window and its margins");
+    }
+}
+
+// P2, P3 and P6 of speed design 8, through the panel: the jobs it runs at any chunk size, the windows it puts
+// up, and random edits through the host's callbacks and the flush, against the oracle.
+void tableWiredProperties() {
+    g_context = "P2 through the panel: its jobs at any chunk size";
+    for (const size_t chunk : {(size_t)1, (size_t)7, (size_t)64, kDetectionChunk}) {
+        Rig r;
+        r.detector.chunk = chunk;
+        r.detector.spec.subgroupPattern = "%discnumber%";
+        std::vector<FakeTrack> tracks = fakeAlbumTracks(kTracks, kGroupSize, "A");
+        for (size_t i = 0; i < tracks.size(); i++) tracks[i].subgroup = (i % 7 < 3) ? "1" : "2";
+        const PlaylistRef a = r.host.createPlaylist("A", tracks);
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        CHECK(sameAsWholeList(r, a), "the correction is the single pass's");
+        r.host.retag(a, 1200, 1203, "tagged since");
+        r.settle();
+        CHECK(sameAsWholeList(r, a), "and so is a span's");
+    }
+
+    g_context = "P3 through the panel: a window it puts up, and one it moves";
+    for (const size_t anchor : {(size_t)0, (size_t)3, (size_t)997, (size_t)1503, (size_t)1999}) {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {anchor, 0};
+        r.host.activate(a);
+        r.pump();
+        const GroupLayout whole = r.detector.detect(*r.host.fakeSnapshot(a));
+        CHECK(equalRaw(r.shown(), sliceOf(whole, r.shown().detectedBegin, r.shown().detectedEnd)) || r.shown().isFull(),
+              "the window is the full scan's, over its range");
+        if (r.shown().isFull() || r.shown().detectedBegin < 20) continue;
+        r.host.insertTracks(a, 3, fakeAlbumTracks(2, kGroupSize, "new"));
+        r.pump();
+        const GroupLayout moved = r.detector.detect(*r.host.fakeSnapshot(a));
+        CHECK_EQ(r.lastPlan, RefreshPlan::ShiftWindow, "moved");
+        CHECK(equalRaw(r.shown(), sliceOf(moved, r.shown().detectedBegin, r.shown().detectedEnd)),
+              "and still the full scan's over its range");
+    }
+
+    g_context = "P6 through the panel";
+    size_t inlineSeen = 0;
+    size_t asyncSeen = 0;
+    size_t held = 0;
+    for (uint32_t seed = 1; seed <= 60; seed++) {
+        std::mt19937 random(seed);
+        const auto below = [&](size_t limit) { return limit == 0 ? 0 : (size_t)(random() % limit); };
+        Rig r;
+        std::vector<FakeTrack> tracks = fakeAlbumTracks(kTracks, kGroupSize, "A");
+        // A long album now and then, so some spans go off main.
+        if (seed % 3 == 0) {
+            for (size_t i = 600; i < 1100; i++) tracks[i].header = "A long album";
+        }
+        const PlaylistRef a = r.host.createPlaylist("A", tracks);
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        int nextNew = 0;
+        for (size_t round = 0; round < 8; round++) {
+            r.resetCounts();
+            const std::optional<ScrollAnchor> before = r.probe.capture();
+            const size_t edits = 1 + below(3);
+            for (size_t e = 0; e < edits; e++) {
+                const size_t n = r.host.itemCount(a);
+                const size_t at = below(n);
+                switch (below(5)) {
+                    case 0: {
+                        std::vector<FakeTrack> added = fakeAlbumTracks(1 + below(3), kGroupSize, "new" + std::to_string(nextNew++));
+                        if (below(2) == 0 && n > 0) {
+                            for (FakeTrack &track : added) track.header = r.host.fakeSnapshot(a)->track(std::min(at, n - 1)).header;
+                        }
+                        r.host.insertTracks(a, at, added);
+                        break;
+                    }
+                    case 1:
+                        r.host.removeTracks(a, at, std::min(at + 1 + below(4), n));
+                        break;
+                    case 2:
+                        r.host.retag(a, at, std::min(at + 1 + below(2), n), below(2) == 0 && at > 0 ? r.host.fakeSnapshot(a)->track(at - 1).header : "tagged " + std::to_string(round));
+                        break;
+                    case 3:
+                        r.host.moveTracks(a, at, std::min(at + 2, n), std::min(at + 1 + below(5), n - std::min(at + 2, n) + at));
+                        break;
+                    default:
+                        r.host.replaceTracks(a, at, fakeAlbumTracks(1, 1, "swap" + std::to_string(nextNew++)));
+                        break;
+                }
+            }
+            r.pump();
+            g_context = "P6 through the panel, seed " + std::to_string(seed) + " round " + std::to_string(round);
+            // Where the track on screen should be, by the deltas this flush took, before anything settles.
+            std::optional<size_t> expected;
+            bool startedOver = false;
+            if (r.lastFlush && before) {
+                std::vector<const PlaylistDelta *> mine;
+                for (const PlaylistDelta &delta : r.lastFlush->deltas) {
+                    mine.push_back(&delta);
+                    startedOver = startedOver || delta.replaceAll;
+                }
+                expected = translateIndex(mine, before->index);
+            }
+            r.completeEverything();
+            CHECK(sameAsWholeList(r, a), "the panel's groups are the whole list's");
+            CHECK(!r.shownDirty().has_value(), "with nothing left to read");
+            if (!startedOver) CHECK_EQ(r.opens, 0, "and no open for edits it can apply");
+            const std::optional<ScrollAnchor> after = r.probe.capture();
+            if (expected && after && !startedOver && !r.probe.atDocumentEnd()) {
+                CHECK_EQ(after->index, *expected, "the track on screen is where translateIndex says");
+                CHECK(fabs(after->offset - before->offset) < 0.001, "at the same offset");
+                if (after->index == *expected && fabs(after->offset - before->offset) < 0.001) held++;
+            }
+            inlineSeen += r.inlineSpans;
+            asyncSeen += r.asyncSpans;
+        }
+    }
+    g_context = "P6 through the panel: that it tried what it's for";
+    CHECK(inlineSeen > 100, "plenty of spans on main");
+    CHECK(asyncSeen > 50, "plenty off it, scattered edits making wide spans");
+    CHECK(held > 100, "plenty of rounds held to the pixel");
 }
 
 }  // namespace
@@ -2651,6 +3537,11 @@ int main(void) {
         tableV();
         tableFlushFirst();
         tableInFlight();
+        tableX();
+        tableWindowEdits();
+        tableFullEdits();
+        tableBudgets();
+        tableWiredProperties();
         testClassifyOpen();
         testIntentPrecedence();
         testIntentLifetime();

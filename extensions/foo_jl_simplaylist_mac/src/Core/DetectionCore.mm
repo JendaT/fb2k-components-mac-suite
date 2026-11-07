@@ -312,6 +312,31 @@ GroupLayoutPtr detectSpan(TrackSource &source, const GroupSpec &spec, const Grou
     return scan.finishInto(shifted, scanBegin, stop);
 }
 
+size_t spanReadBound(const GroupLayout &shifted, IndexRange dirty) {
+    const size_t count = shifted.itemCount;
+    NSArray<NSNumber *> *starts = shifted.groupStarts;
+    // What detectSpan calls a layout it can build on, as far as the layout alone says: the rest of its
+    // test is about the source and the spec, which a caller asks about the layout it made for them.
+    const bool canBuildOn = shifted.isFull() && starts[0].integerValue == 0 && shifted.groupHeaders.count == starts.count &&
+                            shifted.groupDurations.count == starts.count &&
+                            shifted.subgroupHeaders.count == shifted.subgroupStarts.count;
+    if (!canBuildOn) return count;
+
+    const size_t dirtyBegin = std::min(dirty.begin, count);
+    const size_t dirtyEnd = std::clamp(dirty.end, dirtyBegin, count);
+    const size_t trackBefore = dirtyBegin > 0 ? dirtyBegin - 1 : 0;
+    const size_t scanBegin = (size_t)starts[firstAtOrAfter(starts, trackBefore + 1) - 1].integerValue;
+
+    const NSUInteger first = firstAtOrAfter(starts, std::max(dirtyEnd, scanBegin + 1));
+    const auto startAt = [&](NSUInteger group) { return group < starts.count ? (size_t)starts[group].integerValue : count; };
+    // A start past dirty whose track before it is past dirty too joins two tracks that haven't changed and
+    // differed before, so it's a stop. Only the first can have a dirty track before it.
+    const size_t candidate = startAt(first);
+    const bool firstStops = candidate == count || candidate - 1 >= dirtyEnd;
+    const size_t stop = firstStops ? candidate : startAt(first + 1);
+    return (stop < count ? stop + 1 : count) - scanBegin + (firstStops ? 0 : 1);
+}
+
 uint64_t layoutFingerprint(NSArray<NSNumber *> *groupStarts, size_t itemCount, const TrackList &tracks) {
     uint64_t hash = mixWord(kFnvOffset, (uint64_t)itemCount);
     const size_t groups = groupStarts.count;

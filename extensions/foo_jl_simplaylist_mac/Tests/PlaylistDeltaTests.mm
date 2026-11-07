@@ -7,6 +7,9 @@
 //  hand, then P6 of the speed design: on random lists and random edits, a delta applied and its
 //  dirty span detected equals detecting the whole list. Seeded so a failure comes back the same.
 //
+//  S20's parts: a window that moves as a whole, a dirty span carried from one shift to the next,
+//  spanReadBound against what detectSpan reads, and planRefresh, which the panel decides by.
+//
 
 // TEST_DEPS: src/Core/DetectionCore.mm src/Core/GroupLayout.mm
 
@@ -350,6 +353,7 @@ void checkDelta(const GroupLayout &old, const PlaylistDelta &delta, const Random
                 FakeSource source(list.tracks);
                 result = detectSpan(source, spec, *applied.shifted, *applied.dirty, nullptr, chunk);
                 CHECK_EQ(source.outside, 0, "reads stay in the range prepared last");
+                CHECK(source.preparedTracks <= spanReadBound(*applied.shifted, *applied.dirty), "within spanReadBound");
                 CHECK(source.lengthCalls <= list.tracks.size(), "each length once at most");
                 if (source.lengthCalls < list.tracks.size()) tally.readLess++;
                 if (source.lengthCalls * 2 < list.tracks.size()) tally.readFewerTracksThanHalf++;
@@ -364,6 +368,47 @@ void checkDelta(const GroupLayout &old, const PlaylistDelta &delta, const Random
         }
     }
     g_context = saved;
+}
+
+// What a full scan has inside [begin, end), as a window of it would have them.
+GroupLayout sliceOf(const GroupLayout &full, size_t begin, size_t end) {
+    NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
+    NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
+    NSMutableArray<NSNumber *> *durations = [NSMutableArray array];
+    NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
+    NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
+    for (NSUInteger g = 0; g < full.groupStarts.count; g++) {
+        const size_t start = (size_t)full.groupStarts[g].integerValue;
+        if (start < begin || start >= end) continue;
+        [groupStarts addObject:full.groupStarts[g]];
+        [groupHeaders addObject:full.groupHeaders[g]];
+        [durations addObject:full.groupDurations[g]];
+    }
+    for (NSUInteger s = 0; s < full.subgroupStarts.count; s++) {
+        const size_t start = (size_t)full.subgroupStarts[s].integerValue;
+        if (start < begin || start >= end) continue;
+        [subgroupStarts addObject:full.subgroupStarts[s]];
+        [subgroupHeaders addObject:full.subgroupHeaders[s]];
+    }
+    GroupLayout slice = makeGroupLayout(full.itemCount, end, groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
+    slice.detectedBegin = begin;
+    slice.groupDurations = durations;
+    slice.specKey = full.specKey;
+    return slice;
+}
+
+GroupLayoutPtr windowOf(const Tracks &tracks, const GroupSpec &spec, size_t target, size_t before, size_t after) {
+    FakeSource source(tracks);
+    return detectWindow(source, spec, target, before, after);
+}
+
+// The window rule, written out on its own, to check reaches() and applyDelta by.
+bool reachesByHand(const IndexRange &dirty, size_t begin, size_t end) {
+    if (begin >= end) return true;
+    for (size_t i = dirty.begin == 0 ? 0 : dirty.begin - 1; i < dirty.end + 1; i++) {
+        if (i >= begin && i < end) return true;
+    }
+    return false;
 }
 
 }  // namespace
@@ -1141,6 +1186,239 @@ int main() {
             }
             g_context = "P6, four shapes of edit on short lists";
             CHECK(cases > 10000, "all of those ran");
+        }
+
+        {
+            // From the group holding the track before dirty to the first start that's sure to stop it,
+            // and that start's own track. Worked out by hand on groups of four.
+            g_context = "spanReadBound";
+            const Tracks tracks = lettered("AAAABBBBCCCCDDDD");
+            GroupLayoutPtr full = detected(tracks, plain);
+            struct Row {
+                const char *what;
+                IndexRange dirty;
+                size_t bound;
+            };
+            const std::vector<Row> rows = {
+                {"inside a group: its group, then the next start's track", {5, 6}, 5},
+                {"a group's first track: the group before it too", {4, 5}, 9},
+                {"a group's last track: the next start may join it, so one more group", {7, 8}, 10},
+                {"the list's first track", {0, 1}, 5},
+                {"the list's last track: to the end", {15, 16}, 4},
+                {"empty at the end, as a removal there leaves", {16, 16}, 4},
+                {"a span over two groups", {3, 9}, 13},
+            };
+            for (const Row &row : rows) {
+                g_context = std::string("spanReadBound: ") + row.what;
+                CHECK_EQ(spanReadBound(*full, row.dirty), row.bound, "the bound");
+                FakeSource source(tracks);
+                detectSpan(source, plain, *full, row.dirty, nullptr);
+                CHECK(source.preparedTracks <= row.bound, "what detectSpan reads is within it");
+            }
+            g_context = "spanReadBound";
+            FakeSource windowSource(tracks);
+            CHECK_EQ(spanReadBound(*detectWindow(windowSource, plain, 5, 0, 0), IndexRange{5, 6}), tracks.size(),
+                     "a layout it can't build on is the whole list");
+        }
+
+        {
+            // Groups of four, and a window over the third, tracks 8 to 11.
+            g_context = "a window moves as a whole";
+            const Tracks tracks = lettered("AAAABBBBCCCCDDDD");
+            GroupLayoutPtr window = windowOf(tracks, plain, 9, 0, 0);
+            CHECK(window && window->detectedBegin == 8 && window->detectedEnd == 12, "the window");
+            struct Row {
+                const char *what;
+                PlaylistEdit note;
+                bool moves;
+                size_t begin;
+            };
+            const std::vector<Row> rows = {
+                {"tracks added well before it", ins(2, 2, 16), true, 10},
+                {"added just before the track before it", ins(7, 3, 16), true, 11},
+                {"added between it and the track before it", ins(8, 1, 16), false, 0},
+                {"added inside it", ins(10, 1, 16), false, 0},
+                {"added right after it", ins(12, 1, 16), false, 0},
+                {"added one track on from it", ins(13, 2, 16), true, 8},
+                {"removed well before it", rem({{0, 2}}, 16), true, 6},
+                {"removed two before it: kept off, a track short of what it needs", rem({{6, 7}}, 16), false, 0},
+                {"the track before it removed", rem({{7, 8}}, 16), false, 0},
+                {"one of its own removed", rem({{9, 10}}, 16), false, 0},
+                {"the track after it removed", rem({{12, 13}}, 16), false, 0},
+                {"removed two on from it", rem({{13, 14}}, 16), true, 8},
+                {"the rest of the list removed, from two on", rem({{13, 16}}, 16), true, 8},
+                {"a track modified two before it", mod({{6, 7}}, 16), true, 8},
+                {"the track before it modified", mod({{7, 8}}, 16), false, 0},
+                {"the track after it modified", mod({{12, 13}}, 16), false, 0},
+                {"a reorder before it", ord(0, 4, 16), true, 8},
+            };
+            for (const Row &row : rows) {
+                g_context = std::string("a window moves as a whole: ") + row.what;
+                const AppliedDelta applied = applyDelta(*window, accumulated({row.note}));
+                CHECK_EQ(applied.shifted != nullptr, row.moves, "moves or not");
+                if (!applied.shifted || !row.moves) {
+                    CHECK(!applied.dirty.has_value(), "and with nothing to read when it doesn't");
+                    continue;
+                }
+                CHECK_EQ(applied.shifted->detectedBegin, row.begin, "where it begins now");
+                CHECK_EQ(applied.shifted->detectedEnd, row.begin + 4, "and ends");
+                CHECK_EQ(applied.shifted->itemCount, row.note.newCount, "the list's count");
+                CHECK(!applied.shifted->isFull(), "still a window");
+                CHECK_EQ(applied.shifted->groupStarts.count, 1, "its one group");
+                CHECK_EQ((size_t)applied.shifted->groupStarts[0].integerValue, row.begin, "at its start");
+                CHECK([applied.shifted->groupHeaders isEqualToArray:window->groupHeaders], "with its header");
+                CHECK([applied.shifted->groupDurations isEqualToArray:window->groupDurations], "and its time");
+                CHECK(applied.dirty.has_value(), "what's outside it to read");
+            }
+        }
+
+        {
+            // Random lists and windows, edits anywhere: a window that moves has what a full scan of the
+            // new list has over its range, and one that doesn't was reached by an edit.
+            g_context = "P6 for a window, random";
+            size_t moved = 0;
+            size_t refused = 0;
+            for (uint32_t seed = 1; seed <= 400; seed++) {
+                ListEditor editor(seed + 5000);
+                RandomList list = editor.randomList(30 + editor.below(250));
+                const GroupSpec &spec = seed % 3 == 0 ? plain : seed % 3 == 1 ? discs : discsNoFirst;
+                const size_t target = editor.below(list.tracks.size());
+                GroupLayoutPtr window = windowOf(list.tracks, spec, target, editor.below(12), editor.below(30));
+                if (!window || window->isFull()) continue;
+
+                const size_t edits = 1 + editor.below(3);
+                std::vector<PlaylistEdit> notes;
+                for (size_t e = 0; e < edits; e++) {
+                    const std::optional<PlaylistEdit> note = editor.edit(list);
+                    if (note) notes.push_back(*note);
+                }
+                g_context = "P6 for a window, random, seed " + std::to_string(seed) + " " + describe(notes);
+                const PlaylistDelta delta = accumulated(notes);
+                const AppliedDelta applied = applyDelta(*window, delta);
+                if (!applied.shifted) {
+                    if (!delta.replaceAll && !list.tracks.empty()) refused++;
+                    continue;
+                }
+                if (applied.shifted->groupStarts.count == 0) continue;  // emptied
+                moved++;
+                const GroupLayout &shifted = *applied.shifted;
+                CHECK(!applied.dirty || !reachesByHand(*applied.dirty, shifted.detectedBegin, shifted.detectedEnd),
+                      "no edit reached it");
+                CHECK_EQ(shifted.itemCount, list.tracks.size(), "the count");
+                checkSameLayout(shifted, sliceOf(*detected(list.tracks, spec), shifted.detectedBegin, shifted.detectedEnd),
+                                "what a full scan of the new list has there");
+            }
+            g_context = "P6 for a window, random: that it tried what it's for";
+            CHECK(moved > 50, "plenty moved");
+            CHECK(refused > 50, "plenty were reached");
+        }
+
+        {
+            // A layout shifted and not yet read, shifted again, and again: the dirty span it carries
+            // comes through each one, and reading it gives the whole list's groups.
+            g_context = "P6, composed";
+            size_t composed = 0;
+            for (uint32_t seed = 1; seed <= 200; seed++) {
+                ListEditor editor(seed + 9000);
+                RandomList list = editor.randomList(20 + editor.below(300));
+                const GroupSpec &spec = seed % 3 == 0 ? plain : seed % 3 == 1 ? discs : discsNoFirst;
+                GroupLayoutPtr layout = detected(list.tracks, spec);
+                std::optional<IndexRange> dirty;
+                std::vector<PlaylistEdit> all;
+                for (size_t round = 0; round < 4 && layout; round++) {
+                    const std::optional<PlaylistEdit> note = editor.edit(list);
+                    if (!note) continue;
+                    all.push_back(*note);
+                    const AppliedDelta applied = applyDelta(*layout, accumulated({*note}), dirty);
+                    layout = applied.shifted;
+                    dirty = applied.dirty;
+                    if (!layout || layout->groupStarts.count == 0) break;
+                    g_context = "P6, composed, seed " + std::to_string(seed) + " " + describe(all);
+                    checkShape(*layout, list.tracks.size());
+                    CHECK(dirty.has_value(), "something to read");
+                    if (!dirty) break;
+                    FakeSource source(list.tracks);
+                    GroupLayoutPtr result = detectSpan(source, spec, *layout, *dirty, nullptr);
+                    CHECK(source.preparedTracks <= spanReadBound(*layout, *dirty), "within spanReadBound");
+                    if (result) checkSameLayout(*result, *detected(list.tracks, spec), "the same as detecting it all");
+                    composed++;
+                }
+            }
+            g_context = "P6, composed";
+            CHECK(composed > 400, "plenty of layouts shifted more than once");
+        }
+
+        {
+            g_context = "reaches";
+            for (size_t db = 0; db < 8; db++) {
+                for (size_t de = db; de < 9; de++) {
+                    for (size_t b = 0; b < 8; b++) {
+                        for (size_t e = b; e < 9; e++) {
+                            CHECK_EQ(reaches(IndexRange{db, de}, b, e), reachesByHand(IndexRange{db, de}, b, e), "by hand");
+                        }
+                    }
+                }
+            }
+        }
+
+        {
+            g_context = "planRefresh";
+            const Tracks tracks = evenTracks(2000, 10);
+            GroupLayoutPtr full = detected(tracks, discs);
+            const std::vector<const PlaylistDelta *> none;
+
+            const PlaylistDelta oneTrack = accumulated({mod({{995, 996}}, 2000)});
+            RefreshPlan plan = planRefresh(*full, std::nullopt, {&oneTrack});
+            CHECK_EQ(plan.kind, RefreshPlan::Span, "a full layout and an edit: a span");
+            CHECK(plan.readsInline(), "of a group or two, inline");
+            CHECK(plan.dirty && plan.dirty->begin == 995 && plan.dirty->end == 996, "over the track");
+            CHECK_EQ(plan.reads, spanReadBound(*plan.shifted, *plan.dirty), "with the bound");
+
+            Tracks oneLongGroup = tracks;
+            for (size_t i = 0; i < 1000; i++) oneLongGroup[i].header = "Long";
+            GroupLayoutPtr withLong = detected(oneLongGroup, discs);
+            const PlaylistDelta inLong = accumulated({ins(500, 1, 2000)});
+            plan = planRefresh(*withLong, std::nullopt, {&inLong});
+            CHECK_EQ(plan.kind, RefreshPlan::Span, "a group of 1,000");
+            CHECK(!plan.readsInline() && plan.reads > kInlineSpanTracks, "is read off main");
+
+            plan = planRefresh(*full, IndexRange{100, 101}, {&oneTrack});
+            CHECK(plan.dirty && plan.dirty->begin == 100 && plan.dirty->end == 996, "what was dirty comes in");
+
+            PlaylistChangeAccumulator changes;
+            changes.noteReordered(kList, 0, 1900, 2000);
+            const PlaylistDelta sorted = changes.take();
+            CHECK_EQ(planRefresh(*full, std::nullopt, {&sorted}).kind, RefreshPlan::Redetect, "replaceAll");
+            const PlaylistDelta wrongCount = accumulated({mod({{4, 5}}, 1999)});
+            CHECK_EQ(planRefresh(*full, std::nullopt, {&wrongCount}).kind, RefreshPlan::Redetect, "a count that doesn't follow");
+            const PlaylistDelta emptied = accumulated({rem({{0, 2000}}, 2000)});
+            CHECK_EQ(planRefresh(*full, std::nullopt, {&emptied}).kind, RefreshPlan::Redetect, "nothing left");
+            CHECK_EQ(planRefresh(flatLayout(0), std::nullopt, {&oneTrack}).kind, RefreshPlan::Redetect, "no groups up");
+
+            PlaylistDelta noEdits;
+            noEdits.ref = kList;
+            noEdits.newCount = 2000;
+            plan = planRefresh(*full, std::nullopt, {&noEdits});
+            CHECK_EQ(plan.kind, RefreshPlan::Unchanged, "no edit");
+            CHECK(plan.shifted && equalRaw(*plan.shifted, *full), "with what's up");
+            CHECK_EQ(planRefresh(*full, std::nullopt, none).kind, RefreshPlan::Unchanged, "no delta at all");
+
+            FakeSource windowSource(tracks);
+            GroupLayoutPtr window = detectWindow(windowSource, discs, 1500, 64, 60);
+            const PlaylistDelta farAbove = accumulated({ins(100, 3, 2000)});
+            plan = planRefresh(*window, std::nullopt, {&farAbove});
+            CHECK_EQ(plan.kind, RefreshPlan::ShiftWindow, "a window and an edit far from it: it moves");
+            CHECK(plan.shifted && plan.shifted->detectedBegin == window->detectedBegin + 3, "by what came before it");
+            const PlaylistDelta inside = accumulated({mod({{1500, 1501}}, 2000)});
+            CHECK_EQ(planRefresh(*window, std::nullopt, {&inside}).kind, RefreshPlan::Redetect, "one in it: read again");
+
+            // Two deltas, oldest first, as a flush hands them over.
+            const PlaylistDelta first = accumulated({ins(100, 3, 2000)});
+            const PlaylistDelta second = accumulated({mod({{1000, 1001}}, 2003)});
+            plan = planRefresh(*full, std::nullopt, {&first, &second});
+            CHECK_EQ(plan.kind, RefreshPlan::Span, "two deltas");
+            CHECK(plan.dirty && plan.dirty->begin == 100 && plan.dirty->end == 1001, "one span over both");
+            CHECK_EQ(translateIndex({&first, &second}, 500), 503, "a track through both");
         }
 
         {

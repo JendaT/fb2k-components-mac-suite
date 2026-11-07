@@ -18,6 +18,11 @@ namespace simplaylist {
 // from anywhere else throws std::bad_cast.
 const metadb_handle_list &handlesOf(const TrackList &tracks);
 
+// on_changed_sorted's tracks, found in one of SdkPlaylistHost's lists by identity: no metadb read and
+// no reference counted, so on any thread. Holds them until the last owner lets go, which on a worker
+// needs its place in the shutdown gate first.
+ChangedTracksPtr makeChangedTracks(std::shared_ptr<const metadb_handle_list> changed);
+
 class SdkPlaylistHost final : public PlaylistHost {
 public:
     std::optional<PlaylistRef> activePlaylist() override;

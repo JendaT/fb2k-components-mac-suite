@@ -248,6 +248,7 @@ const char *workerName(LayoutDetector::Path path) {
     switch (path) {
         case LayoutDetector::Path::Continuation: return "Group detection continuation";
         case LayoutDetector::Path::Validation: return "Group validation";
+        case LayoutDetector::Path::Span: return "Group detection span";
     }
     return "Group detection continuation";
 }
@@ -256,15 +257,18 @@ const char *hopName(LayoutDetector::Path path) {
     switch (path) {
         case LayoutDetector::Path::Continuation: return "Group detection merge";
         case LayoutDetector::Path::Validation: return "Group validation apply";
+        case LayoutDetector::Path::Span: return "Group detection span apply";
     }
     return "Group detection merge";
 }
 
-// A worker's timers by the path it's on. The end of the hop is in each path's completion.
+// A worker's timers by the path it's on. The end of the hop is in each path's completion. A span's
+// read is span_bg from queued to built, as val_bg is a validation's.
 void markQueued(LayoutDetector::Path path) {
     switch (path) {
         case LayoutDetector::Path::Continuation: SPL_BEGIN(cont_wait); break;
         case LayoutDetector::Path::Validation: SPL_BEGIN(val_bg); break;
+        case LayoutDetector::Path::Span: SPL_BEGIN(span_bg); break;
     }
 }
 
@@ -272,6 +276,7 @@ void markStarted(LayoutDetector::Path path) {
     switch (path) {
         case LayoutDetector::Path::Continuation: SPL_END(cont_wait); break;
         case LayoutDetector::Path::Validation: break;
+        case LayoutDetector::Path::Span: break;
     }
 }
 
@@ -279,6 +284,7 @@ void markBuildBegin(LayoutDetector::Path path) {
     switch (path) {
         case LayoutDetector::Path::Continuation: SPL_BEGIN(cont_build); break;
         case LayoutDetector::Path::Validation: SPL_BEGIN(val_build); break;
+        case LayoutDetector::Path::Span: break;
     }
 }
 
@@ -289,6 +295,7 @@ void markBuildEnd(LayoutDetector::Path path) {
             SPL_END(val_build);
             SPL_END(val_bg);
             break;
+        case LayoutDetector::Path::Span: SPL_END(span_bg); break;
     }
 }
 
@@ -296,14 +303,24 @@ void markHopBegin(LayoutDetector::Path path) {
     switch (path) {
         case LayoutDetector::Path::Continuation: SPL_BEGIN(cont_hop); break;
         case LayoutDetector::Path::Validation: SPL_BEGIN(val_main); break;
+        case LayoutDetector::Path::Span: SPL_BEGIN(span_hop); break;
     }
 }
+
+// What a lookup's block owns, in the shutdown gate from when it's queued: releasing either list is a
+// run of host calls.
+struct FindWork {
+    TrackListPtr tracks;
+    ChangedTracksPtr changed;
+};
 
 }  // namespace
 
 GroupDetectionService::GroupDetectionService()
     : m_queue(dispatch_queue_create("foo_simplaylist.detection",
-                                    dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0))) {}
+                                    dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0))),
+      m_findQueue(dispatch_queue_create("foo_simplaylist.changed_tracks",
+                                        dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0))) {}
 
 GroupLayoutPtr GroupDetectionService::detectWindowNow(const TrackListPtr &tracks, const GroupSpec &spec, size_t target,
                                                       size_t before, size_t after) {
@@ -364,6 +381,32 @@ void GroupDetectionService::detectAsync(Job job, Done done) {
 
 void GroupDetectionService::cancelAll() {
     m_tokens.cancelAll();
+}
+
+void GroupDetectionService::findTracksAsync(TrackListPtr tracks, ChangedTracksPtr changed, Found found) {
+    dispatch_assert_queue(dispatch_get_main_queue());
+    auto work = std::make_shared<GateHeld<FindWork>>(hostShutdownGate(), FindWork{std::move(tracks), std::move(changed)});
+    dispatchAsyncGuarded(m_findQueue, "Changed tracks", ^{
+        if (!*work || hostIsShuttingDown()) return;
+        const FindWork &asked = work->value();
+        SPL_BEGIN(find_bg);
+        auto positions = std::make_shared<const std::vector<IndexRange>>(asked.changed->positionsIn(*asked.tracks));
+#if SIMPLAYLIST_PROBE
+        size_t foundTracks = 0;
+        for (const IndexRange &range : *positions) foundTracks += range.end - range.begin;
+        SPL_END(find_bg, (int32_t)foundTracks, (int32_t)asked.changed->count(), (int32_t)asked.tracks->count());
+#endif
+
+        // Captures no part of the work, as a job's hop doesn't. An answer is about the list as it was asked
+        // for, so what the callbacks have noted since goes to the panels first.
+        dispatchAsyncGuarded(dispatch_get_main_queue(), "Changed tracks found", ^{
+            if (hostIsShuttingDown()) return;
+            SPL_BEGIN(find_hop);
+            SimPlaylistCallbackManager::instance().flushPendingNow();
+            found(*positions);
+            SPL_END(find_hop);
+        });
+    });
 }
 
 #if defined(DEBUG) || SIMPLAYLIST_PROBE

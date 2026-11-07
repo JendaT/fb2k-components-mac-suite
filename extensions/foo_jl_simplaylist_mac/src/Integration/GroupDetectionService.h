@@ -28,10 +28,12 @@ public:
     GroupLayoutPtr detectSpanNow(const Job &job) override;
     void detectAsync(Job job, Done done) override;
     void cancelAll() override;
+    void findTracksAsync(TrackListPtr tracks, ChangedTracksPtr changed, Found found) override;
 
 private:
     DetectionTokens m_tokens;
     dispatch_queue_t m_queue;
+    dispatch_queue_t m_findQueue;  // its own, so a lookup never waits behind a detection
 };
 
 #if defined(DEBUG) || SIMPLAYLIST_PROBE

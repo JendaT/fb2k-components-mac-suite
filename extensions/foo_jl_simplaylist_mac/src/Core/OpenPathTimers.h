@@ -114,6 +114,17 @@
 //   quit_wait          on_quit's wait for workers. a = how many were still in when it ended
 //   art_mark           the art column outside the view is marked, on a scroll, a change of frame or an answer.
 //                      a = rects marked
+//   delta              a flush applied to the list on screen without opening it again (S20), on main, with the
+//                      span it read inline in it. a = DeltaPath, b = the tracks its span may read (spanReadBound),
+//                      0 with none, c = the list's count
+//   delta_handles      the list taken again for it, a handle copy on main
+//   span_sync          an edit's span read inline on main, query_called inside it says how many tracks.
+//                      a = spanReadBound
+//   span_bg            an edit's span off main, from queued to read: one past kInlineSpanTracks
+//   span_hop           its hop to main and its commit
+//   find_bg            where the metadb's changed tracks are in the list on screen, off main on a queue of its
+//                      own. a = tracks found, b = changed tracks, c = the list's count
+//   find_hop           its answer on main: the flush it takes first, the decorations and what it reads
 //   frame_cb           the controller's frame-change callbacks, with the refit in them. One can set off
 //                      the other, so they nest: the report takes the outermost
 //   win_order          -[NSWindow makeKeyAndOrderFront:] and orderWindow:relativeTo:, until the first draw with
@@ -137,6 +148,8 @@
     X(draw) X(draw_art) X(art_plan) X(art_mark)                                    \
     X(art_mgr) X(art_mgr_over) X(art_store) X(art_recheck) X(art_sweep)            \
     X(quit_wait)                                                                   \
+    X(delta) X(delta_handles) X(span_sync) X(span_bg) X(span_hop)                  \
+    X(find_bg) X(find_hop)                                                         \
     X(frame_cb) X(win_order) X(win_layout) X(win_display)
 
 namespace spl_probe {
@@ -160,6 +173,18 @@ enum CompletionPath : int32_t {
     complete_sync_full = 4,    // the window, or before S18 the prefix, already covered the whole list
     complete_ungrouped = 5,    // no grouping, nothing to detect
     complete_empty = 6         // no active playlist, or no items
+};
+
+// What a flush did with the list on screen, on delta's a (S20). RefreshPlan's kinds, and the flat rows of a
+// list with no grouping or no tracks.
+enum DeltaPath : int32_t {
+    delta_redetect = 1,     // opened again where it lands, with a rebuild inside this span
+    delta_unchanged = 2,    // nothing to do
+    delta_shift_window = 3, // a window moved, its correction started again
+    delta_span_inline = 4,  // a span read on main
+    delta_span_async = 5,   // a span off main, the shifted layout up meanwhile
+    delta_span_waits = 6,   // a span that waits for the same flush's lookup of changed tracks
+    delta_flat = 7          // no grouping, or no tracks: rows only
 };
 
 // Bits of draw_r3's b.

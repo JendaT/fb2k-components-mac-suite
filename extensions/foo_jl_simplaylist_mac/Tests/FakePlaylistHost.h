@@ -19,8 +19,9 @@
 //  the order they were posted, as dispatch_async to main does.
 //
 //  FakeDetector and FakeProbe stand in for detection and the scroll view. A window is the real
-//  detectWindow, and the probe's geometry the real PlaylistLayoutModel, so a test that uses them
-//  links DetectionCore.mm, GroupLayout.mm and PlaylistLayoutModel.mm.
+//  detectWindow, a job the real detectFull or detectSpan, as GroupDetectionService runs them, and the
+//  probe's geometry the real PlaylistLayoutModel, so a test that uses them links DetectionCore.mm,
+//  GroupLayout.mm and PlaylistLayoutModel.mm.
 //
 //  No "Tests" suffix in the name, so run_tests.sh doesn't make a binary of it.
 //
@@ -41,6 +42,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -68,6 +70,30 @@ public:
 
 private:
     const std::vector<FakeTrack> m_tracks;
+};
+
+// on_changed_sorted's tracks, by path, as onTracksChanged names them.
+class FakeChangedTracks final : public simplaylist::ChangedTracks {
+public:
+    explicit FakeChangedTracks(const std::vector<std::string> &paths) : m_paths(paths.begin(), paths.end()) {}
+
+    size_t count() const override { return m_paths.size(); }
+    std::vector<simplaylist::IndexRange> positionsIn(const simplaylist::TrackList &tracks) const override {
+        const auto &list = dynamic_cast<const FakeTrackList &>(tracks);
+        std::vector<simplaylist::IndexRange> positions;
+        for (size_t i = 0; i < list.count(); i++) {
+            if (!m_paths.count(list.track(i).path)) continue;
+            if (!positions.empty() && positions.back().end == i) {
+                positions.back().end = i + 1;
+            } else {
+                positions.push_back({i, i + 1});
+            }
+        }
+        return positions;
+    }
+
+private:
+    const std::set<std::string> m_paths;
 };
 
 enum class FakeEvent {
@@ -419,19 +445,27 @@ private:
     uint64_t m_seed = 0x9E3779B97F4A7C15ULL;
 };
 
-// Runs the real detection loop over a snapshot. Jobs wait until a test completes them, in
-// whatever order it wants, and each answer goes to deliver with the token the job started with.
+// Runs detection over a snapshot as GroupDetectionService does: a window on main with detectWindow, a
+// span with detectSpan, inline or as a job, and the whole list with detectFull, chunk by chunk. Jobs
+// wait until a test completes them, in whatever order it wants, and each answer goes to deliver with
+// the token the job started with. So do the lookups of changed tracks, which have a queue of their own.
+// detect() is the oracle: one buildGroups over the whole list, as before S16, with no chunks.
 class FakeDetector {
 public:
     using Deliver = std::function<void(uint64_t token, const simplaylist::GroupLayout &layout)>;
+    using Found = std::function<void(std::vector<simplaylist::IndexRange> positions)>;
 
     Deliver deliver;
     simplaylist::GroupSpec spec;
+    size_t chunk = simplaylist::kDetectionChunk;  // what a job reads between looks
     int headerCalls = 0;   // what detection cost, on whichever thread it would have run
     size_t windowReads = 0;  // tracks a window read, on main
+    size_t spanReads = 0;    // tracks a span prepared, inline or as a job
 
-    size_t start(uint64_t token, std::shared_ptr<const FakeTrackList> tracks) {
-        m_jobs.push_back({token, std::move(tracks)});
+    // The whole list, or with base and dirty only what an edit touched.
+    size_t start(uint64_t token, std::shared_ptr<const FakeTrackList> tracks,
+                 simplaylist::GroupLayoutPtr base = nullptr, std::optional<simplaylist::IndexRange> dirty = std::nullopt) {
+        m_jobs.push_back({token, std::move(tracks), std::move(base), dirty});
         return m_jobs.size() - 1;
     }
     size_t pendingJobs() const { return m_jobs.size(); }
@@ -439,25 +473,42 @@ public:
     void complete(size_t i) {
         const Job job = m_jobs[i];
         m_jobs.erase(m_jobs.begin() + (std::ptrdiff_t)i);
-        deliver(job.token, detect(*job.tracks));
+        deliver(job.token, run(*job.tracks, job.base, job.dirty));
     }
     void completeAll() {
         while (!m_jobs.empty()) complete(0);
     }
 
-    // The whole list, with what a job adds before it comes back.
-    simplaylist::GroupLayout detect(const FakeTrackList &tracks) {
+    // detectSpanNow: on main, with the fingerprint, as a job's answer has it.
+    simplaylist::GroupLayout spanNow(const FakeTrackList &tracks, const simplaylist::GroupLayout &base,
+                                     simplaylist::IndexRange dirty) {
+        return run(tracks, std::make_shared<const simplaylist::GroupLayout>(base), dirty);
+    }
+
+    void find(std::shared_ptr<const FakeTrackList> tracks, simplaylist::ChangedTracksPtr changed, Found found) {
+        m_finds.push_back({std::move(tracks), std::move(changed), std::move(found)});
+    }
+    size_t pendingFinds() const { return m_finds.size(); }
+    void completeFind(size_t i) {
+        const Find find = m_finds[i];
+        m_finds.erase(m_finds.begin() + (std::ptrdiff_t)i);
+        find.found(find.changed->positionsIn(*find.tracks));
+    }
+    void completeFinds() {
+        while (!m_finds.empty()) completeFind(0);
+    }
+
+    // The oracle, with what a job adds before it comes back. Counts nothing.
+    simplaylist::GroupLayout detect(const FakeTrackList &tracks) const {
         NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
         NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
         NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
         NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
         const bool hasSubgroups = !spec.subgroupPattern.empty();
+        if (tracks.count() == 0 || !spec.grouped()) return withFingerprint(simplaylist::flatLayout(tracks.count()), tracks);
 
         simplaylist::GroupBuildCallbacks callbacks;
-        callbacks.formatHeader = [&](size_t i) {
-            headerCalls++;
-            return tracks.track(i).header.c_str();
-        };
+        callbacks.formatHeader = [&](size_t i) { return tracks.track(i).header.c_str(); };
         callbacks.formatSubgroup = [&](size_t i) { return tracks.track(i).subgroup.c_str(); };
 
         std::string currentHeader;
@@ -466,13 +517,24 @@ public:
                                  callbacks, groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
         simplaylist::GroupLayout layout = simplaylist::makeGroupLayout(tracks.count(), tracks.count(), groupStarts,
                                                                        groupHeaders, subgroupStarts, subgroupHeaders);
-        layout.fingerprint = simplaylist::layoutFingerprint(layout.groupStarts, layout.itemCount, tracks);
-        return layout;
+        NSMutableArray<NSNumber *> *durations = [NSMutableArray array];
+        for (NSUInteger g = 0; g < groupStarts.count; g++) {
+            const size_t begin = (size_t)groupStarts[g].integerValue;
+            const size_t end = g + 1 < groupStarts.count ? (size_t)groupStarts[g + 1].integerValue : tracks.count();
+            double total = 0;
+            for (size_t i = begin; i < end; i++) {
+                if (tracks.track(i).length > 0) total += tracks.track(i).length;
+            }
+            [durations addObject:@(simplaylist::keptGroupDuration(total))];
+        }
+        layout.groupDurations = durations;
+        layout.specKey = spec.key();
+        return withFingerprint(layout, tracks);
     }
 
     // What detectWindowNow does on main.
     simplaylist::GroupLayoutPtr window(const FakeTrackList &tracks, size_t target, size_t before, size_t after) {
-        Source source(tracks, *this);
+        Source source(tracks, *this, &windowReads);
         return simplaylist::detectWindow(source, spec, target, before, after);
     }
 
@@ -480,13 +542,23 @@ private:
     struct Job {
         uint64_t token;
         std::shared_ptr<const FakeTrackList> tracks;
+        simplaylist::GroupLayoutPtr base;
+        std::optional<simplaylist::IndexRange> dirty;
+    };
+    struct Find {
+        std::shared_ptr<const FakeTrackList> tracks;
+        simplaylist::ChangedTracksPtr changed;
+        Found found;
     };
 
     class Source final : public simplaylist::TrackSource {
     public:
-        Source(const FakeTrackList &tracks, FakeDetector &owner) : m_tracks(tracks), m_owner(owner) {}
+        Source(const FakeTrackList &tracks, FakeDetector &owner, size_t *reads)
+            : m_tracks(tracks), m_owner(owner), m_reads(reads) {}
         size_t count() const override { return m_tracks.count(); }
-        void prepare(size_t begin, size_t end) override { m_owner.windowReads += end - begin; }
+        void prepare(size_t begin, size_t end) override {
+            if (m_reads) *m_reads += end - begin;
+        }
         const char *header(size_t i) override {
             m_owner.headerCalls++;
             return m_tracks.track(i).header.c_str();
@@ -497,9 +569,26 @@ private:
     private:
         const FakeTrackList &m_tracks;
         FakeDetector &m_owner;
+        size_t *m_reads;
     };
 
+    static simplaylist::GroupLayout withFingerprint(simplaylist::GroupLayout layout, const FakeTrackList &tracks) {
+        layout.fingerprint = simplaylist::layoutFingerprint(layout.groupStarts, layout.itemCount, tracks);
+        return layout;
+    }
+
+    // GroupDetectionService's detectJob.
+    simplaylist::GroupLayout run(const FakeTrackList &tracks, const simplaylist::GroupLayoutPtr &base,
+                                 const std::optional<simplaylist::IndexRange> &dirty) {
+        const bool span = base && dirty;
+        Source source(tracks, *this, span ? &spanReads : nullptr);
+        simplaylist::GroupLayoutPtr layout = span ? simplaylist::detectSpan(source, spec, *base, *dirty, nullptr, chunk)
+                                                  : simplaylist::detectFull(source, spec, nullptr, chunk);
+        return withFingerprint(*layout, tracks);
+    }
+
     std::vector<Job> m_jobs;
+    std::vector<Find> m_finds;
 };
 
 // The scroll view and the view's geometry: the real model, and a viewport that clamps as a clip

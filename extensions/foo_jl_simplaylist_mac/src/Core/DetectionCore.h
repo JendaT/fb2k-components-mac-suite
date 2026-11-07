@@ -22,6 +22,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace simplaylist {
 
@@ -41,11 +42,6 @@ public:
     virtual const char *header(size_t i) = 0;            // never null
     virtual const char *subgroup(size_t i) = 0;          // only asked if the spec has a subgroup pattern
     virtual double length(size_t i) = 0;                 // seconds; 0 or less adds nothing to a group
-};
-
-struct IndexRange {
-    size_t begin = 0;
-    size_t end = 0;
 };
 
 // Null means never cancelled.
@@ -104,6 +100,13 @@ GroupLayoutPtr detectWindow(TrackSource &source, const GroupSpec &spec, size_t t
 GroupLayoutPtr detectSpan(TrackSource &source, const GroupSpec &spec, const GroupLayout &shifted, IndexRange dirty,
                           const Cancelled &cancelled, size_t chunkSize = kDetectionChunk);
 
+// The most tracks detectSpan(shifted, dirty) prepares, worked out from shifted alone, so it can be asked
+// before anything is read: from the group holding the track before dirty to the first start past dirty
+// that's sure to be a stop, and that start's own track. That's the first one, unless the track before it
+// is dirty, and then the next, with the first read twice. The list's length for a layout detectSpan
+// can't build on, as it then reads everything.
+size_t spanReadBound(const GroupLayout &shifted, IndexRange dirty);
+
 // Whether a layout still belongs to a list, without reading a single tag: 64-bit FNV-1a over the
 // item count, then the location of each sampled group's first track. Written out rather than
 // std::hash so it's the same on every run. It's stored, so a change here is a format change.
@@ -142,6 +145,7 @@ public:
     enum class Path {
         Continuation,  // the whole list, to correct a window that's up
         Validation,    // the whole list, to check a layout that's up
+        Span,          // what an edit touched, in a layout applyDelta shifted (S20)
     };
 
     struct Job {
@@ -156,6 +160,9 @@ public:
     // gets here doesn't call this at all, and GroupDetectionService hands the panels what the host's
     // callbacks have noted first, which can cancel it.
     using Done = std::function<void(GroupLayoutPtr result)>;
+    // On main, after what the host's callbacks have noted has gone to the panels: where the changed
+    // tracks are in the list that was asked about, sorted and apart, empty if nowhere.
+    using Found = std::function<void(std::vector<IndexRange> positions)>;
 
     virtual ~LayoutDetector() = default;
 
@@ -167,6 +174,11 @@ public:
     // Off main, one at a time. A new job cancels the one before it.
     virtual void detectAsync(Job job, Done done) = 0;
     virtual void cancelAll() = 0;
+
+    // Where the metadb's changed tracks are in a list, off main and on a queue of its own, so it neither
+    // waits for a job nor cancels one: a note about tracks this list hasn't got must cost a correction on
+    // its way nothing. Each one asked is answered, in the order asked, unless the host is going down.
+    virtual void findTracksAsync(TrackListPtr tracks, ChangedTracksPtr changed, Found found) = 0;
 };
 
 }  // namespace simplaylist

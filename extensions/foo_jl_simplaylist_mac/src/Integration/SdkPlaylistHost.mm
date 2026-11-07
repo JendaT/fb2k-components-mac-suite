@@ -7,6 +7,7 @@
 
 #include "SdkPlaylistHost.h"
 
+#include <unordered_set>
 #include <utility>
 
 namespace simplaylist {
@@ -31,10 +32,45 @@ private:
     const metadb_handle_list m_handles;
 };
 
+class SdkChangedTracks final : public ChangedTracks {
+public:
+    explicit SdkChangedTracks(std::shared_ptr<const metadb_handle_list> handles) : m_handles(std::move(handles)) {}
+
+    size_t count() const override { return m_handles ? m_handles->get_count() : 0; }
+
+    // A pointer set against one walk of the list. Indexing either list through metadb_handle_list itself
+    // gives a reference, and get_ptr() touches no count.
+    std::vector<IndexRange> positionsIn(const TrackList &tracks) const override {
+        std::vector<IndexRange> positions;
+        if (!m_handles || m_handles->get_count() == 0) return positions;
+        std::unordered_set<const metadb_handle *> changed;
+        changed.reserve(m_handles->get_count());
+        for (t_size i = 0; i < m_handles->get_count(); i++) changed.insert((*m_handles)[i].get_ptr());
+        const metadb_handle_list &list = handlesOf(tracks);
+        const t_size count = list.get_count();
+        for (t_size i = 0; i < count; i++) {
+            if (!changed.count(list[i].get_ptr())) continue;
+            if (!positions.empty() && positions.back().end == i) {
+                positions.back().end = i + 1;
+            } else {
+                positions.push_back({i, i + 1});
+            }
+        }
+        return positions;
+    }
+
+private:
+    const std::shared_ptr<const metadb_handle_list> m_handles;
+};
+
 }  // namespace
 
 const metadb_handle_list &handlesOf(const TrackList &tracks) {
     return dynamic_cast<const SdkTrackList &>(tracks).handles();
+}
+
+ChangedTracksPtr makeChangedTracks(std::shared_ptr<const metadb_handle_list> changed) {
+    return std::make_shared<const SdkChangedTracks>(std::move(changed));
 }
 
 std::optional<PlaylistRef> SdkPlaylistHost::activePlaylist() {
