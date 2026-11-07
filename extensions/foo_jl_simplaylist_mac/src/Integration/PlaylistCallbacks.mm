@@ -60,8 +60,8 @@ static simplaylist::PlaylistChangeFlush g_changes([] {
 // when no panel exists, then run the per-controller block against a strong
 // snapshot of the registry on the main queue.
 //
-// The flush-first rule: what the item callbacks noted goes to every panel before any handler
-// here runs. Each of them reads the rows or what's in them: a switch or a change to the set of
+// The flush-first rule: what the item and metadb callbacks noted goes to every panel before any
+// handler here runs. Each of them reads the rows or what's in them: a switch or a change to the set of
 // playlists opens or keeps a position, the selection and the focus are row indexes, a new track
 // and a stop set the playing row, and the queue's numbers go by track. Without it, which of
 // their block and the flush's hop came first would decide whether they read the rows from
