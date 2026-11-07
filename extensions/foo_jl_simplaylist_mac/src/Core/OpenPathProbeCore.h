@@ -367,6 +367,20 @@ inline bool planEndWaitsForLoads(const std::string &lastTrialKind) {
            lastTrialKind == "shots" || lastTrialKind == "shadow";
 }
 
+// An in-flight trial's hops to main, one per query. The first to find its query still out quits in it. One that finds
+// it back leaves its number: a try where no hop finds one out, as main was busy for all of the read, quits in the last
+// of them at the trial's timeout, and its events then read as no overlap, that query's query_returned before
+// quit_requested. 0 is no hop at all, so nothing to quit in.
+struct InflightHops {
+    int32_t lastBack = 0;
+
+    bool stillOut(int32_t query, int32_t lastQueryBack) {
+        if (lastQueryBack < query) return true;
+        lastBack = query;
+        return false;
+    }
+};
+
 // The file a launch with sample_load_view in its plan gets, next to its plan.
 constexpr const char *kSampleFile = "sample-load-view.txt";
 

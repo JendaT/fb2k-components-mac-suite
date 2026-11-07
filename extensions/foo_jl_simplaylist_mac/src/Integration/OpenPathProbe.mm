@@ -3263,19 +3263,24 @@ std::atomic<bool> g_inflightWaiting{false};
 std::atomic<int32_t> g_queryBack{0};
 NSUInteger g_inflightIndex = 0;
 uint64_t g_inflightStartNs = 0;
+// On main, as the hops and the timeout are.
+InflightHops g_inflightHops;
 
-// A chunk's read is a few ms, and main is busy with the open as the first ones go by. Each has its hop, and the first
-// that gets here with its query still out quits, which leaves the most of the list unread when the gate closes.
-void quitIfStillInQuery(int32_t query) {
-    if (g_queryBack.load(std::memory_order_acquire) >= query) return;
-    if (!g_inflightWaiting.exchange(false, std::memory_order_acq_rel)) return;
-
+void quitInQuery(int32_t query) {
     SPL_MARK(quit_requested, query);
     note("trial_end", "index=%lu kind=inflight status=quit_requested elapsed_ms=%llu query=%d", (unsigned long)g_inflightIndex,
          (nowNs() - g_inflightStartNs) / NSEC_PER_MSEC, query);
     note("plan_done", "trials=%lu then=quit", (unsigned long)g_trials.count);
     flush(nullptr);
     [NSApp terminate:nil];
+}
+
+// A chunk's read is a few ms, and main is busy with the open as the first ones go by. Each has its hop, and the first
+// that gets here with its query still out quits, which leaves the most of the list unread when the gate closes.
+void quitIfStillInQuery(int32_t query) {
+    if (!g_inflightHops.stillOut(query, g_queryBack.load(std::memory_order_acquire))) return;
+    if (!g_inflightWaiting.exchange(false, std::memory_order_acq_rel)) return;
+    quitInQuery(query);
 }
 
 void startInflight(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
@@ -3297,12 +3302,18 @@ void startInflight(NSUInteger index, NSDictionary *spec, dispatch_block_t next) 
     g_inflightIndex = index;
     g_inflightStartNs = nowNs();
     writeTrialBegin(trial, g_inflightStartNs, load);
+    g_inflightHops = InflightHops{};
     g_inflightWaiting.store(true, std::memory_order_release);
     SPL_MARK(switch_req);
     manager->set_active_playlist(trial.target);
     SPL_MARK(switch_ret);
     afterMs((int64_t)(kTrialTimeoutNs / NSEC_PER_MSEC), ^{
         if (!g_inflightWaiting.exchange(false, std::memory_order_acq_rel)) return;
+        // Every hop found its query back: no overlap, which the driver tries again. No hop at all is another matter.
+        if (g_inflightHops.lastBack != 0) {
+            quitInQuery(g_inflightHops.lastBack);
+            return;
+        }
         note("trial_error", "index=%lu reason=no_query_in_flight", (unsigned long)index);
         next();
     });

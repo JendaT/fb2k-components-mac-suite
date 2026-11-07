@@ -46,7 +46,8 @@
 //   query_entered      a metadb read's first answer: the worker is inside the call. a = the query's number in
 //                      this process, b = 1 for queryMultiParallel, 0 for queryMulti, c = tracks
 //   query_returned     that read has come back. The same a, b and c
-//   quit_requested     an in-flight trial quits now, with a query out. a = that query's number
+//   quit_requested     an in-flight trial quits now. a = the number of the query it quits in: one still out, or at
+//                      its timeout, if no hop found one out, the last hop's, which is back
 //   gate_closed        on_quit has closed the shutdown gate
 //   mark_ns            a = cost of one mark in 1/100 ns, b = calls timed
 //   draw_r1            a = first row, b = last row (of the dirty rect), c = groups

@@ -1038,7 +1038,7 @@ run_inflight() {
         mkdir -p "$OUTS" || die "can't create $OUTS"
         LOG="$OUTS/$LABEL.log"
     fi
-    say "Up to $INFLIGHT_TRIES launches, each on a fresh run copy. Estimate: under a minute each, not measured yet."
+    say "Up to $INFLIGHT_TRIES launches, each on a fresh run copy. Estimate: under a minute each, a little over if no hop finds its query out, not measured yet."
     while [ "$try" -le "$INFLIGHT_TRIES" ]; do
         tag="$LABEL.inflight.r$try.app"
         launch_done "$tag" || with_retry inflight_attempt "$try"

@@ -14,6 +14,7 @@
 #include <vector>
 
 using spl_probe::ConfigOverlay;
+using spl_probe::InflightHops;
 using spl_probe::DragSampleCounts;
 using spl_probe::dragSampleCut;
 using spl_probe::dragSampleVolumesRead;
@@ -468,6 +469,23 @@ void testPlanEndWaitsForLoads() {
     }
 }
 
+// A hop with its query out quits in it. One with its query back leaves its number, and the last of those is what a try
+// with no hop in time quits in, which reads as no overlap and not as a trial that couldn't run.
+void testInflightHops() {
+    InflightHops hops;
+    CHECK(hops.lastBack == 0, "no hop yet is nothing to quit in");
+    CHECK(hops.stillOut(6, 5), "only the query before it is back");
+    CHECK(hops.lastBack == 0, "a hop that can quit leaves no number");
+
+    CHECK(!hops.stillOut(6, 6), "its own query is back");
+    CHECK(hops.lastBack == 6, "and it leaves its number");
+    CHECK(!hops.stillOut(7, 9), "main is behind, and later queries are back too");
+    CHECK(hops.lastBack == 7, "the last hop's number, whose query_returned is in the events");
+
+    CHECK(hops.stillOut(10, 9), "a later hop can still find its query out");
+    CHECK(hops.lastBack == 7, "and leaves the number as it was");
+}
+
 // The host's switch ends a cold trial, whatever detection and art are doing. Without it, a cold
 // trial waits for everything a switch-in waits for.
 void testColdSettled() {
@@ -684,6 +702,7 @@ int main() {
     testReturnRectVerdict();
     testArtRectShown();
     testPlanEndWaitsForLoads();
+    testInflightHops();
     testDragSample();
     testSampleCommand();
     testColdSettled();

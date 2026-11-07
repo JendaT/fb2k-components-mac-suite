@@ -350,6 +350,14 @@ for index, trial in enumerate(plan["trials"]):
         lines.append("# trial_begin\t%d\tindex=%d kind=inflight label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
                      % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
         ev("switch_req")
+        if mode == "inflight_no_query":
+            # No query has sent a hop by the trial's timeout, and the plan ends as any does.
+            lines.append("# trial_error\t%d\tindex=%d reason=no_query_in_flight" % (now, index))
+            ev("gate_closed")
+            ev("quit_wait_b")
+            lines.append("# trial\tquit\tloadavg=0 0 0")
+            ev("quit_wait_e", 0)
+            continue
         ev("query_entered", 1, 1, 2048)
         no_overlap = mode == "inflight_no_overlap" or (mode == "inflight_no_overlap_once" and not os.path.exists(os.path.join(fake, "inflight_seen")))
         open(os.path.join(fake, "inflight_seen"), "w").close()
@@ -1737,9 +1745,16 @@ same "three launches" "$(launch_folders i3)" "3"
 output_has "says so" "no overlap in 3 tries"
 if report_of i3 | grep -q '^FLAG: no try showed'; then ok; else bad "the report doesn't flag it"; fi
 
+# The guard: no mark and no error, which the probe doesn't write. What it does write is the next one.
 echo inflight_no_quit > "$FAKE/app_mode"
 expect_measure "no quit asked for" 2 -- --inflight --label i4
 output_has "says so" "no quit_requested"
+
+echo inflight_no_query > "$FAKE/app_mode"
+expect_measure "no query at all stops it" 2 -- --inflight --label i4q
+same "with no second go" "$(launch_folders i4q)" "1"
+output_has "says which" "reason=no_query_in_flight"
+output_has "and that it couldn't run" "a trial couldn't run"
 
 echo inflight_crash > "$FAKE/app_mode"
 expect_measure "a crash report twice is a failure" 2 -- --inflight --label i5

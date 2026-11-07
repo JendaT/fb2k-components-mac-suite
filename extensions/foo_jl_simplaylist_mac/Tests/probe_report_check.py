@@ -861,6 +861,15 @@ check_true("which try passed", "Pass on try 2: the quit overlapped a query, and 
 check_true("no word on the gate when it was in a query", "isn't shown by this try" not in inflight_text)
 check_true("its trial is in no timing table", "| Samples" not in inflight_text)
 
+# No hop found its query out, so the trial's timeout quits in the last hop's query, with every chunk back.
+late_try = report.inflight_result([report.Event(t, name, 1, a, 1, 2048) for t, name, a in (
+    (1000000, "query_entered", 6), (2000000, "query_returned", 6),
+    (3000000, "query_entered", 7), (4000000, "query_returned", 7),
+    (60000000000, "quit_requested", 7), (60001000000, "gate_closed", 0))])
+check("a try no hop caught its query in is no overlap", late_try["overlap"], False)
+check("with nothing back on the way", late_try["back_on_the_way"], 0)
+check("and no query at the gate", late_try["in_query_at_gate"], False)
+
 _, no_try_text = label_report("inflightno")
 check_true("three tries with no overlap is a FLAG", "FLAG: no try showed an overlap and a clean exit." in no_try_text)
 check_true("and names what waits", "S18 waits on a pass" in no_try_text)
