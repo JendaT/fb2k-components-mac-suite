@@ -119,7 +119,8 @@ the second launch after, and Clear is the way out. A cover replaced shows the ol
 and read as encoded only if that directory isn't there. So a folder really named `a%20b` never borrows from `a b`.
 
 **What won't render.** `NSImage` reads a file lazily, and one cut short passes that, so a cover file is rendered while it's chosen and the
-result is what gets encoded. One that won't render, or can't be read, gives way to the next name and then the manager. If nothing else has an
+result is what gets encoded. One that won't render, or can't be read, gives way to the next name and then the manager, as does one over
+128 MiB, which isn't read, and says so on the console once. If nothing else has an
 image that's Failed, not Not found, since a cover is there and can't be used, and so is the host's own image that won't render. Bytes that
 aren't an image at all are the same as none from that source, so they're Not found only if the other source has nothing wrong either. A draw that leaves nothing counts as won't render, as a PNG cut in its first data chunk draws nothing with no error.
 So a cover like that costs a host call a minute while it's in view, as any error does, and a recheck of the same bytes as the row renders nothing.

@@ -4,13 +4,16 @@
 //
 
 #import "AlbumArtCache.h"
+#include <sys/stat.h>
 #include <atomic>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #import "ArtImage.h"
 #include "ArtBudget.h"
 #include "ArtNegatives.h"
@@ -53,6 +56,9 @@ constexpr int kMaxRechecksQueuedForAChange = 2 * kMaxRechecksQueued;
 // The longest change looked at. Over this it's a retag of a library or a rescan, and what's in the store
 // waits for the next launch's recheck.
 constexpr t_size kMaxChangedTracksWalked = 2000;
+
+// The largest cover file read. It's read whole, and four workers can do that at once.
+constexpr off_t kMaxCoverFileBytes = 128 * 1024 * 1024;
 
 // What a load or a recheck holds for its length, in its place in the shutdown gate: the track, and an
 // abort of its own, which goes out at quit or on a clear. The worker's block owns this, so a worker
@@ -163,13 +169,23 @@ inline double artClockNow() {
     return [NSProcessInfo processInfo].systemUptime;
 }
 
+// True the first time for a file. A cover that fails is asked about once a minute while it's drawn. It goes by the file
+// and not its path, as a name is tried in two cases, and most volumes take those for one file. Never destroyed, as a
+// worker can still be in here while the image's static destructors run.
+bool isFirstMentionOfCoverFile(const struct stat &file) {
+    static std::mutex *mutex = new std::mutex;
+    static std::set<std::pair<dev_t, ino_t>> *mentioned = new std::set<std::pair<dev_t, ino_t>>;
+    std::lock_guard<std::mutex> lock(*mutex);
+    return mentioned->insert({file.st_dev, file.st_ino}).second;
+}
+
 // The first cover file beside the track that renders. Only for paths macOS can open itself: a mac-volume://
 // path has no POSIX form here. NSImage reads a file lazily, and one cut short passes that, so each name is
 // rendered here, as otherwise it would end the search with no image, ahead of the next name and the manager.
 // Bytes that are what skipIfHash says rendered when they were stored, and a recheck has no use for the pixels.
 //
 // Not found if there's no such file, or none that's an image. Failed if one is there that couldn't be read or
-// rendered: that says nothing about the art, so it mustn't end up as a no-art row.
+// rendered, or that's too large to read: that says nothing about the art, so it mustn't end up as a no-art row.
 ArtFetch fetchCoverFileBesideTrack(const metadb_handle_ptr &handle, abort_callback &abort, std::optional<uint64_t> skipIfHash) {
     ArtAnswer answer = ArtAnswer::NotFound;
     @try {
@@ -212,8 +228,15 @@ ArtFetch fetchCoverFileBesideTrack(const metadb_handle_ptr &handle, abort_callba
             if (!name) continue;
             NSString *coverPath = [directory stringByAppendingPathComponent:name];
             // A subfolder named like one isn't a cover at all, damaged or not.
-            BOOL isDirectory = NO;
-            if (![fm fileExistsAtPath:coverPath isDirectory:&isDirectory] || isDirectory) continue;
+            struct stat info;
+            if (stat(coverPath.fileSystemRepresentation, &info) != 0 || S_ISDIR(info.st_mode)) continue;
+            if (info.st_size > kMaxCoverFileBytes) {
+                answer = ArtAnswer::Failed;
+                if (isFirstMentionOfCoverFile(info) && !simplaylist::hostIsShuttingDown()) {
+                    FB2K_console_formatter() << "[SimPlaylist] Cover file over 128 MiB, not read: " << coverPath.UTF8String;
+                }
+                continue;
+            }
             NSData *bytes = [NSData dataWithContentsOfFile:coverPath];
             if (!bytes) {
                 answer = ArtAnswer::Failed;
