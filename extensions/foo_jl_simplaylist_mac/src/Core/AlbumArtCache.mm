@@ -406,6 +406,10 @@ ArtAsked askHostForArt(const metadb_handle_ptr &handle, abort_callback &abort, s
     // on workers too.
     simplaylist::art::ArtNegatives _negatives;
     std::atomic<uint64_t> _generation;
+    // How many clears there have been. All work takes it when it's asked for, and from an earlier one it's
+    // dropped, whatever it was doing and whether or not an abort reached it: a clear stays gone. A recheck can't go
+    // by the generation for this, as it takes that when it starts, so that it lives through a mount.
+    std::atomic<uint64_t> _clearEpoch;
 
     // The store's lane, serial. Every call to the store is on it, and it never asks the host for art, so
     // no volume can hold it up. Hops from it to main hold no ticket.
@@ -454,11 +458,12 @@ static AlbumArtCache *g_sharedCache = nil;
     // Nil if nothing has asked for art, and then nothing's held.
     AlbumArtCache *cache = g_sharedCache;
     if (!cache || tracks.get_count() == 0 || tracks.get_count() > kMaxChangedTracksWalked) return;
+    const uint64_t epoch = cache->_clearEpoch.load(std::memory_order_acquire);
     auto changed = std::make_shared<simplaylist::GateHeld<metadb_handle_list>>(simplaylist::hostShutdownGate(), tracks);
     dispatch_async(cache->_lane, ^{
         @autoreleasepool {
-            if (simplaylist::hostIsShuttingDown()) return;
-            [cache laneTracksDidChange:changed->value()];
+            if (simplaylist::hostIsShuttingDown() || [cache isFromBeforeAClear:epoch]) return;
+            [cache laneTracksDidChange:changed->value() epoch:epoch];
         }
     });
 }
@@ -561,6 +566,10 @@ static AlbumArtCache *g_sharedCache = nil;
     return _generation.load(std::memory_order_acquire);
 }
 
+- (BOOL)isFromBeforeAClear:(uint64_t)epoch {
+    return epoch != _clearEpoch.load(std::memory_order_acquire);
+}
+
 - (uint64_t)newPanel {
     dispatch_assert_queue(dispatch_get_main_queue());
     return ++_nextPanel;
@@ -653,11 +662,12 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     const std::string key = start.key;
     const bool overscan = start.tier == ArtTier::Overscan;
     const uint64_t generation = self.generation;
+    const uint64_t epoch = _clearEpoch.load(std::memory_order_acquire);
     auto ticket = std::make_shared<ArtTicket>(simplaylist::hostShutdownGate(), start.payload);
     dispatch_async(_lane, ^{
         @autoreleasepool {
             if (simplaylist::hostIsShuttingDown()) return;
-            [self laneReadKey:key overscan:overscan generation:generation ticket:ticket];
+            [self laneReadKey:key overscan:overscan generation:generation epoch:epoch ticket:ticket];
         }
     });
 }
@@ -665,7 +675,19 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 - (void)laneReadKey:(const std::string &)key
            overscan:(bool)overscan
          generation:(uint64_t)generation
+              epoch:(uint64_t)epoch
              ticket:(const std::shared_ptr<ArtTicket> &)ticket {
+    // Queued ahead of the clear's own block, so it would find what that's about to delete, and queue a recheck
+    // that the clear's cancel has already gone past. Main still has to hear of it.
+    if ([self isFromBeforeAClear:epoch]) {
+        const std::string dropped = key;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (simplaylist::hostIsShuttingDown()) return;
+            [self readOfKey:dropped cameBackWith:nil found:false generation:generation];
+        });
+        return;
+    }
+
     const std::string cover(simplaylist::art::artKeyCover(key));
     _coversRead.insert(cover);
 
@@ -704,7 +726,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     stored.noArtSeen = entry->noArtSeen;
     stored.sourceHash = entry->sourceHash;
     // With the queue full it's left unchecked, for a later read or the next launch.
-    if ([self laneQueueRecheckOfCover:cover ticket:ticket stored:stored limit:kMaxRechecksQueued]) {
+    if ([self laneQueueRecheckOfCover:cover ticket:ticket stored:stored limit:kMaxRechecksQueued epoch:epoch]) {
         _checked.insert(cover);
     }
 }
@@ -814,9 +836,9 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 }
 
 // On the lane: what the table says an answer does to the store. From before a clear or a mount, what it
-// knows isn't for keeping. From before a mount it can still be shown. From before a clear it gets no further,
-// as the clear took the load away. Asks the file, not the worker's copy, since another answer may have got
-// here first.
+// knows isn't for keeping. From before a mount it can still be shown. From before a clear a load gets no further,
+// as the clear took it away, and a recheck doesn't get here. Asks the file, not the worker's copy, since another
+// answer may have got here first.
 - (ArtDecision)laneApplyAnswer:(const ArtAsked &)asked cover:(const std::string &)cover generation:(uint64_t)generation {
     ArtDecision decision = simplaylist::art::decideArtAction(asked.answer, asked.reachable, [self laneStoredForCover:cover], asked.hash,
                                                              _seenThisSession.count(cover) > 0);
@@ -901,14 +923,18 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 #pragma mark - The recheck
 
 // On the lane. False with this many queued, unless this cover is one of them, as a cover waits once. Stored is
-// what the worker compares with, and the lane asks the file again for what it decides.
+// what the worker compares with, and the lane asks the file again for what it decides. The epoch is that of what
+// asked for it, and with a clear since there's nothing to queue. One that gets past that goes in behind the clear's
+// cancel, and stops at its own start.
 - (BOOL)laneQueueRecheckOfCover:(const std::string &)cover
                          ticket:(const std::shared_ptr<ArtTicket> &)ticket
                          stored:(const ArtStored &)stored
-                          limit:(int)limit {
+                          limit:(int)limit
+                          epoch:(uint64_t)epoch {
 #if SIMPLAYLIST_PROBE
     if (!g_artFault.recheck || g_probeRechecksStopped.load(std::memory_order_relaxed)) return YES;
 #endif
+    if ([self isFromBeforeAClear:epoch]) return YES;
     if (_rechecksWaiting.count(cover) > 0) return YES;
     if (_rechecksQueued.load(std::memory_order_relaxed) >= limit) return NO;
     _rechecksWaiting.insert(cover);
@@ -927,7 +953,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         @autoreleasepool {
             place->started();
             if (simplaylist::hostIsShuttingDown()) return;
-            [self recheckCover:coverCopy ticket:owned stored:storedCopy];
+            [self recheckCover:coverCopy ticket:owned stored:storedCopy epoch:epoch];
         }
     }];
     }
@@ -936,8 +962,12 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 
 // On the lane: a cover is to be asked about again, whatever the file has now. What doesn't fit waits for the next
 // launch, or a later read.
-- (BOOL)laneRecheckCoverAgain:(const std::string &)cover ticket:(const std::shared_ptr<ArtTicket> &)ticket {
-    if ([self laneQueueRecheckOfCover:cover ticket:ticket stored:[self laneStoredForCover:cover] limit:kMaxRechecksQueuedForAChange]) {
+- (BOOL)laneRecheckCoverAgain:(const std::string &)cover ticket:(const std::shared_ptr<ArtTicket> &)ticket epoch:(uint64_t)epoch {
+    if ([self laneQueueRecheckOfCover:cover
+                               ticket:ticket
+                               stored:[self laneStoredForCover:cover]
+                                limit:kMaxRechecksQueuedForAChange
+                                epoch:epoch]) {
         _checked.insert(cover);
         return YES;
     }
@@ -950,12 +980,15 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 // it asks comes after one that it only waited through.
 - (void)recheckCover:(const std::string &)cover
               ticket:(const std::shared_ptr<ArtTicket> &)ticket
-              stored:(const ArtStored &)stored {
-    const uint64_t generation = self.generation;
+              stored:(const ArtStored &)stored
+               epoch:(uint64_t)epoch {
     {
         std::lock_guard<std::mutex> lock(_recheckMutex);
         _recheckRunning = ticket;
     }
+    // In this order. A clear moves the epoch and then looks for what to abort, so it finds this, or this finds that.
+    if ([self isFromBeforeAClear:epoch]) return;
+    const uint64_t generation = self.generation;
     ArtLoad &load = ticket->value();
     const bool holdsImage = stored.present && stored.kind != ArtKind::NoArt;
 
@@ -973,17 +1006,19 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     dispatch_async(_lane, ^{
         @autoreleasepool {
             if (simplaylist::hostIsShuttingDown()) return;
+            // Everything that was on its way at a clear stays gone, and whether its abort got here says nothing:
+            // one that had finished and was waiting on this lane wasn't the running one any more.
+            if ([self isFromBeforeAClear:epoch]) return;
             // A mount while it was out, so what it found is from before that. A cover held isn't read again, so
-            // nothing else would ask, and a change of tags would never reach it. A clear's abort went out as well,
-            // and everything that was on its way is meant to stay gone.
+            // nothing else would ask, and a change of tags would never reach it.
             if (generation != self.generation) {
-                if (!owned->value().abort.is_aborting()) [self laneRecheckCoverAgain:coverCopy ticket:owned];
+                [self laneRecheckCoverAgain:coverCopy ticket:owned epoch:epoch];
                 return;
             }
             const ArtDecision decision = [self laneApplyAnswer:asked cover:coverCopy generation:generation];
             if (decision.show != ArtDecision::Image && decision.show != ArtDecision::Negative) return;
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (simplaylist::hostIsShuttingDown()) return;
+                if (simplaylist::hostIsShuttingDown() || [self isFromBeforeAClear:epoch]) return;
                 [self recheckOfCover:coverCopy decided:decision generation:generation];
             });
         }
@@ -996,8 +1031,9 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 // the read that follows gets the row just written. A refused write left no row, so that read misses, and the
 // fetch delivers. So only what's in view is decoded at once, and with no panel nothing is.
 //
-// A mount or a clear on the way here: the row is written whatever it was, so what's held still has to go out of
-// date, and with a clear nothing's held. What's known about missing art is for after that, so a not-found waits.
+// A mount on the way here: the row is written whatever it was, so what's held still has to go out of date. What's
+// known about missing art is for after that, so a not-found waits. A clear on the way doesn't get here: nothing from
+// before it is held, and what's held since isn't what this is about.
 - (void)recheckOfCover:(const std::string &)cover decided:(const ArtDecision &)decision generation:(uint64_t)generation {
     if (decision.show == ArtDecision::Negative) {
         if (generation != self.generation) return;
@@ -1020,7 +1056,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 // read, so this is only for what's been seen. The same bytes change nothing, which is what most of these
 // are: the host reports a track's first read just like an edit. What doesn't fit waits for the next launch,
 // as a longer change does.
-- (void)laneTracksDidChange:(const metadb_handle_list &)tracks {
+- (void)laneTracksDidChange:(const metadb_handle_list &)tracks epoch:(uint64_t)epoch {
     int32_t known = 0;
     int32_t queued = 0;
     for (t_size i = 0; i < tracks.get_count(); i++) {
@@ -1032,7 +1068,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         known++;
         auto ticket = std::make_shared<ArtTicket>(simplaylist::hostShutdownGate(), track);
         if (!*ticket) return;
-        if ([self laneRecheckCoverAgain:cover ticket:ticket]) queued++;
+        if ([self laneRecheckCoverAgain:cover ticket:ticket epoch:epoch]) queued++;
     }
     if (known > 0) {
         SPL_MARK(art_stale, (int32_t)tracks.get_count(), known, queued);
@@ -1074,6 +1110,8 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 
 - (void)clearCache {
     dispatch_assert_queue(dispatch_get_main_queue());
+    // First, so what the cancel is too late for, or the aborts miss, finds it moved.
+    _clearEpoch.fetch_add(1, std::memory_order_acq_rel);
     _imageStore.clear();
     _budget.clear();
     _sizes.clear();
@@ -1086,9 +1124,10 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     [self postArtChangedForCover:nullptr];
 }
 
-// The generation has moved on by the time this gets to the lane, so a fetch still out doesn't write, and
-// clearCache took its load away, so it doesn't deliver either. The redraw clearCache asks for comes later on
-// main, so a read it causes is behind this.
+// Everything from before this has its epoch out of date by the time this gets to the lane. A load's generation is
+// as old, so a fetch still out doesn't write, and clearCache took its load away, so it doesn't deliver either. A read
+// or a recheck ahead of this on the lane drops itself, and what was past that check gets deleted here. The redraw
+// clearCache asks for comes later on main, so a read it causes is behind this.
 - (void)clearArtStoreWithCompletion:(nullable dispatch_block_t)completion {
     [self clearCache];
     dispatch_async(_lane, ^{
