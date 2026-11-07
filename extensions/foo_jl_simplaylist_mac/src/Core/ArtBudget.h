@@ -26,10 +26,12 @@ namespace simplaylist::art {
 
 class ArtBudget {
 public:
-    // About what the bytes hold at the default 128 px, 64 KB each. The bytes bind above that size and
-    // this below it.
+    // One that's gone comes back from the local store in about 2 ms, so this holds what's in view and what's
+    // been looked at lately, and no more. A cover is decoded to the pixels it's drawn at, so what the bytes hold
+    // goes by the size: 2,048 at the default 128 px, 353 at 308 px and 128 at the largest, 512 px. They bind
+    // from 91 px up. Below that a cover is so small that it's the count that stops the list, at 64 MB at 64 px.
     static constexpr size_t kDefaultCount = 4096;
-    static constexpr size_t kDefaultBytes = size_t(256) * 1024 * 1024;
+    static constexpr size_t kDefaultBytes = size_t(128) * 1024 * 1024;
 
     explicit ArtBudget(size_t maxCount = kDefaultCount, size_t maxBytes = kDefaultBytes)
         : m_maxCount(maxCount), m_maxBytes(maxBytes) {}

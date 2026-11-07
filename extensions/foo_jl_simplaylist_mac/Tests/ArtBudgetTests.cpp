@@ -219,6 +219,32 @@ int main() {
         CHECK(admit(budget, "b", ArtBudget::kDefaultBytes / 4 + 1, false).empty(), "and no more");
     }
     {
+        // A cover is decoded to the pixels it's drawn at, at 4 bytes a pixel. How many stay in memory at a size.
+        g_context = "the default, by the size a panel draws at";
+        const struct {
+            size_t pixels;
+            size_t held;
+            const char *what;
+        } kRows[] = {
+            {32, 4096, "the smallest: the count"},
+            {64, 4096, "the default at 1x: the count"},
+            {90, 4096, "the count, to about here"},
+            {91, 4051, "and the bytes from here"},
+            {128, 2048, "the default at 2x: the bytes"},
+            {308, 353, "a large one: the bytes"},
+            {512, 128, "the largest, about a dozen screens of it"},
+        };
+        for (const auto &row : kRows) {
+            ArtBudget budget;
+            for (int i = 0; i < 5000; i++) {
+                std::vector<std::string> evicted;
+                CHECK(budget.admit("k" + std::to_string(i), row.pixels * row.pixels * 4, evicted), "never too large");
+            }
+            CHECK_EQ(budget.count(), row.held, row.what);
+            CHECK(budget.bytes() <= ArtBudget::kDefaultBytes, "within the bytes");
+        }
+    }
+    {
         g_context = "against the oracle";
         const struct {
             size_t count;

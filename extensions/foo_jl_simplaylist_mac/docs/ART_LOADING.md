@@ -92,6 +92,8 @@ that small and is drawn up.
   stays on the placeholder for that time. For a cover in the store the plan is then a read, with no network.
 - **Sizes left behind** age out of the budget. Nothing removes them early, because another panel may be using
   them.
+- **The budget** is 128 MB and 4,096 covers, and whichever binds first drives eviction, least recently used first. The bytes
+  bind from 91 px up: 2,048 at 128 px, 353 at 308 px, 128 at 512 px. One that's evicted is a read from the store, not a fetch.
 
 ## Rules worth knowing
 

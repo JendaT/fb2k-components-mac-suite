@@ -46,6 +46,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Album art after a tag edit**: A volume mounting no longer loses a cover change on its way to the screen.
 - **Album art named after an album with dots**: A cover file named after a tag such as `...And Justice for All` is found.
 - **Album art in a folder with `%20` in its name**: A real folder named that way uses its own cover file instead of one from a folder with a space in that place.
+- **Album art memory limit**: Covers in memory stop at 128 MB, down from 256 MB, as one that's gone comes back from the local store.
 
 ## [1.6.2] - 2026-11-05
 
