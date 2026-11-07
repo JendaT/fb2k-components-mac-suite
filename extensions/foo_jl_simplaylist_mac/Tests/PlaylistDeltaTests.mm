@@ -1077,9 +1077,11 @@ int main() {
         }
 
         {
-            // Every list of two headers up to 5 long, over each pattern of discs, with every single
-            // edit there is. The random runs below can miss a corner; this can't.
-            g_context = "P6, every single edit on short lists";
+            // Every list of two headers up to 5 long, over each pattern of discs, with four shapes of
+            // edit, each at every place it can go: one track inserted, a contiguous run removed, one
+            // track modified and two neighbours swapped. Other shapes, and more than one edit, are the
+            // random runs' below, which can miss a corner where this can't.
+            g_context = "P6, four shapes of edit on short lists";
             const std::vector<std::string> discPatterns = {"11111", "12121", "11222", "1 2 1", "  1 2"};
             size_t cases = 0;
             for (size_t length = 0; length <= 5; length++) {
@@ -1137,7 +1139,7 @@ int main() {
                     }
                 }
             }
-            g_context = "P6, every single edit on short lists";
+            g_context = "P6, four shapes of edit on short lists";
             CHECK(cases > 10000, "all of those ran");
         }
 

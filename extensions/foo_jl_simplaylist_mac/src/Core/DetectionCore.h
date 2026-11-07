@@ -84,7 +84,8 @@ GroupLayoutPtr detectPrefix(TrackSource &source, const GroupSpec &spec, size_t u
 
 // Re-detects what an edit touched in a layout applyDelta has shifted (PlaylistDelta.h), and takes
 // the rest from that layout. On any thread, like detectFull, with the same result as detectFull on
-// the list as it now is, at a cost that goes by the size of dirty and not the length of the list.
+// the list as it now is, at a cost that goes by the size of the groups around dirty and not the
+// length of the list: one dirty track in a 10,000-track group reads that group.
 // Null if cancelled, which is looked at before each chunk.
 //
 // From the group holding the track before dirty.begin: that track hasn't changed, and it's there
@@ -146,7 +147,7 @@ public:
         Path path = Path::Async;
         GroupSpec spec;
         TrackListPtr tracks;
-        // With both, only what dirty covers in base (detectSpan). Otherwise the whole list.
+        // With both, only the groups around dirty in base (detectSpan). Otherwise the whole list.
         GroupLayoutPtr base;
         std::optional<IndexRange> dirty;
     };
