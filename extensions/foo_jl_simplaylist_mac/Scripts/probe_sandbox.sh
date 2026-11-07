@@ -1362,7 +1362,25 @@ cmd_smoke_check() {
         value="$(quit_wait_text "$events")"
         info "wait at quit: ${value:-no record, so a probe build from before it}"
 
-        # What a drag start's path comes from, against the resolver. Off from it, a drag to Finder offers the wrong file.
+        # What a drag's promise gives a reader, against the resolver: a real item through a private pasteboard
+        # on the real host. Off from it, a drag to Finder offers the wrong file, or one that's gone. No answer
+        # from the resolver, as on a volume cut, leaves nothing to compare, and the text path should stand.
+        value="$(smoke_value promise_read_back "$events")"
+        if [ -z "$value" ]; then
+            info "promise read back: no record, so a probe build from before it"
+        elif [ "$value" = "0 of 0" ]; then
+            info "promise read back: 0 of 0 equal the resolver, so no result"
+        elif [ "${value%% of *}" = "${value##* of }" ]; then
+            pass "promise read back: $value equal the resolver"
+        else
+            fail "promise read back: $value equal the resolver"
+        fi
+        value="$(smoke_value promise_differs "$events")"
+        [ -z "$value" ] || info "the first promise that differs: $value"
+        value="$(smoke_value promise_no_answer "$events")"
+        [ -z "$value" ] || info "with no answer from the resolver: $value"
+
+        # What a drag starts with, the host's text. Where it differs, the line above is what makes the drag right.
         value="$(smoke_value drag_paths "$events")"
         info "drag paths on mac-volume, text against resolver: ${value:-no record, so a probe build from before it}"
         value="$(smoke_value drag_path_differs "$events")"

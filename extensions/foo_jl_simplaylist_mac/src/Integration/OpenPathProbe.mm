@@ -54,6 +54,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -1266,21 +1267,34 @@ void recordWindows() {
 // A drag start takes a mac-volume:// path's POSIX path from the host's text, with no resolve. With the volume
 // there, that should be what the resolver says, and this is the one place that asks both. On a worker, as the
 // resolver is the way to the volume, and for 5 s at most, as it can wait on one that's away.
+// The first track of each volume first. A mount name that's out of date belongs to one of the host's
+// volume rows, so if any track looked at has a text path that differs, one like it is in the sample.
 std::vector<std::string> dragPathsToSample() {
     static const size_t kChecks = 20;
     static const t_size kItemsPerPlaylist = 200;
     std::vector<std::string> paths;
+    std::vector<std::string> rest;
+    std::set<std::string> volumes;
     auto manager = playlist_manager::get();
     const t_size playlists = manager->get_playlist_count();
-    for (t_size p = 0; p < playlists && paths.size() < kChecks; p++) {
+    for (t_size p = 0; p < playlists; p++) {
         const t_size items = pfc::min_t<t_size>(manager->playlist_get_item_count(p), kItemsPerPlaylist);
-        for (t_size i = 0; i < items && paths.size() < kChecks; i++) {
+        for (t_size i = 0; i < items; i++) {
             metadb_handle_ptr handle;
             if (!manager->playlist_get_item_handle(handle, p, i)) continue;
             const char *path = handle->get_path();
-            if (strncmp(path, "mac-volume://", 13) == 0) paths.push_back(path);
+            if (strncmp(path, "mac-volume://", 13) != 0) continue;
+            const char *guid = path + 13;
+            const char *slash = strchr(guid, '/');
+            if (volumes.insert(slash ? std::string(guid, (size_t)(slash - guid)) : std::string(guid)).second) {
+                paths.push_back(path);
+            } else if (rest.size() < kChecks) {
+                rest.push_back(path);
+            }
         }
     }
+    paths.insert(paths.end(), rest.begin(), rest.end());
+    if (paths.size() > kChecks) paths.resize(kChecks);
     return paths;
 }
 
@@ -1288,8 +1302,31 @@ struct DragPathSample {
     int checked = 0;
     int same = 0;
     int unresolved = 0;
+    int unresolvedReadText = 0;
+    int promises = 0;
+    int promisesSame = 0;
     std::string firstDifference;
+    std::string firstPromiseDifference;
 };
+
+// As a reader has it: NSURL can change a name's Unicode form on the way in.
+NSString *pathThroughURL(const char *path) {
+    NSString *string = [NSString stringWithUTF8String:path];
+    return string ? [NSURL fileURLWithPath:string isDirectory:NO].path : nil;
+}
+
+// What a reader gets for a drag's promise, through a pasteboard. Off main AppKit asks the writer on this
+// thread, so nothing here waits for main, and logs "synchronous promise fulfillment requested from a
+// background thread" for each read. A drag's reader is on main, and there the same code runs.
+NSString *promiseReadBack(NSPasteboard *board, const std::string &hostPath, const char *textPath) {
+    NSString *host = [NSString stringWithUTF8String:hostPath.c_str()];
+    NSString *text = [NSString stringWithUTF8String:textPath];
+    if (!host || !text) return nil;
+    [board clearContents];
+    if (![board writeObjects:@[simplaylist::dragPromise(host, [NSURL fileURLWithPath:text isDirectory:NO])]]) return nil;
+    NSURL *read = [board readObjectsForClasses:@[[NSURL class]] options:nil].firstObject;
+    return read.path;
+}
 
 void noteDragPaths(dispatch_block_t next) {
     std::vector<std::string> paths;
@@ -1304,25 +1341,44 @@ void noteDragPaths(dispatch_block_t next) {
         const uint64_t deadline = nowNs() + 5 * NSEC_PER_SEC;
         filesystem::ptr reuse;
         if (*held) {
+            NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
             for (const std::string &path : held->value()) {
                 if (nowNs() > deadline) break;
-                sample->checked++;
-                pfc::string8 fromText;
-                pfc::string8 resolved;
-                const bool hasText = simplaylist::dragNativePath(path.c_str(), fromText, reuse);
-                if (!filesystem::g_get_native_path(path.c_str(), resolved)) {
-                    sample->unresolved++;
-                } else if (hasText && strcmp(fromText.c_str(), resolved.c_str()) == 0) {
-                    sample->same++;
-                } else if (sample->firstDifference.empty()) {
-                    sample->firstDifference = std::string(hasText ? fromText.c_str() : "(none)") + " against " + resolved.c_str();
+                @autoreleasepool {
+                    sample->checked++;
+                    pfc::string8 fromText;
+                    pfc::string8 resolved;
+                    const bool hasText = simplaylist::dragNativePath(path.c_str(), fromText, reuse);
+                    // With no text a drag start leaves the track out, so there's nothing to read back.
+                    NSString *read = hasText ? promiseReadBack(board, path, fromText.c_str()) : nil;
+                    if (!filesystem::g_get_native_path(path.c_str(), resolved)) {
+                        sample->unresolved++;
+                        if (read && [read isEqualToString:pathThroughURL(fromText.c_str())]) sample->unresolvedReadText++;
+                        continue;
+                    }
+                    if (hasText && strcmp(fromText.c_str(), resolved.c_str()) == 0) {
+                        sample->same++;
+                    } else if (sample->firstDifference.empty()) {
+                        sample->firstDifference = std::string(hasText ? fromText.c_str() : "(none)") + " against " + resolved.c_str();
+                    }
+                    sample->promises++;
+                    if (read && [read isEqualToString:pathThroughURL(resolved.c_str())]) {
+                        sample->promisesSame++;
+                    } else if (sample->firstPromiseDifference.empty()) {
+                        sample->firstPromiseDifference = std::string(read ? read.UTF8String : "(none)") + " against " + resolved.c_str();
+                    }
                 }
             }
+            [board clearContents];
+            [board releaseGlobally];
         }
         // No place in the gate on the way to main: see ShutdownGate.h.
         dispatch_async(dispatch_get_main_queue(), ^{
             note("smoke", "drag_paths=%d of %d the same, %d with no answer from the resolver", sample->same, sample->checked, sample->unresolved);
             if (!sample->firstDifference.empty()) note("smoke", "drag_path_differs=%s", sample->firstDifference.c_str());
+            note("smoke", "promise_read_back=%d of %d", sample->promisesSame, sample->promises);
+            note("smoke", "promise_no_answer=%d of %d read the text path", sample->unresolvedReadText, sample->unresolved);
+            if (!sample->firstPromiseDifference.empty()) note("smoke", "promise_differs=%s", sample->firstPromiseDifference.c_str());
             next();
         });
     });
