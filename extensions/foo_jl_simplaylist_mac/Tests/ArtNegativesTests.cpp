@@ -98,9 +98,17 @@ int main() {
 
     {
         g_context = "an abort isn't no image";
-        const ArtAnswer kAllAnswers[] = {ArtAnswer::Image, ArtAnswer::NotFound, ArtAnswer::Failed, ArtAnswer::Aborted};
-        for (const ArtAnswer answer : kAllAnswers) {
+        for (const ArtAnswer answer : {ArtAnswer::Image, ArtAnswer::NotFound, ArtAnswer::Failed}) {
             CHECK(answerGivenAbort(answer, false) == answer, "with no abort, the answer stands");
+        }
+        // An abort nobody sent is the host's own. Left as one it records nothing, so the next draw starts the key
+        // again, and it goes round for as long as the key is wanted.
+        CHECK(answerGivenAbort(ArtAnswer::Aborted, false) == ArtAnswer::Failed, "an abort nobody sent is an error");
+        {
+            ArtNegatives negatives;
+            negatives.record(kKey, answerGivenAbort(ArtAnswer::Aborted, false), true, kNow);
+            CHECK(negatives.hasNoImage(kKey, kNow), "so it waits");
+            CHECK(!negatives.hasNoImage(kKey, kNow + ArtNegatives::kRetrySeconds), "for its minute");
         }
         CHECK(answerGivenAbort(ArtAnswer::Image, true) == ArtAnswer::Image, "an image that beat its abort stays");
         CHECK(answerGivenAbort(ArtAnswer::NotFound, true) == ArtAnswer::Aborted, "a not-found says nothing then");

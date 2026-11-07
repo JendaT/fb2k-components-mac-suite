@@ -37,11 +37,14 @@ inline int artAnswerCode(ArtAnswer answer) {
     return 2;
 }
 
-// What a load's answer is once its abort has gone out: nobody can say what the rest of an aborted
-// call would have found, and it may have ended in any exception, so only an image counts. An abort
-// isn't "no image".
+// What a load's answer is, given whether its abort has gone out. Once it has, nobody can say what the
+// rest of an aborted call would have found, and it may have ended in any exception, so only an image
+// counts. An abort isn't "no image". With none gone out, an abort is the host's own doing and says as
+// little, so it's an error: as an abort it would leave no trace, the next draw would start the key
+// again, and that would go round for as long as the key is wanted.
 inline ArtAnswer answerGivenAbort(ArtAnswer answer, bool aborting) {
-    return aborting && answer != ArtAnswer::Image ? ArtAnswer::Aborted : answer;
+    if (aborting) return answer == ArtAnswer::Image ? answer : ArtAnswer::Aborted;
+    return answer == ArtAnswer::Aborted ? ArtAnswer::Failed : answer;
 }
 
 class ArtNegatives {

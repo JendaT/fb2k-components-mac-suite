@@ -108,7 +108,9 @@ that small and is drawn up.
 - **A key that leaves every panel's lists:** not started, it's just gone, and nothing is recorded. Started, it runs to its
   end, as what it finds is kept for next time. A panel that wants it again while it runs waits for that one.
 - **An abort isn't "no image"**: it goes out only at quit and on a clear. `answerGivenAbort` turns any answer but an image
-  into `Aborted` once it has, whatever exception the host happened to throw, and nothing's recorded for that.
+  into `Aborted` once it has, whatever exception the host happened to throw, and nothing's recorded for that. An
+  `exception_aborted` with no abort sent is the host's own, and counts as an error, with its 60 s wait. As an abort it would
+  leave no trace, and the next draw would start the key again, and again.
 - **A switch withdraws the plan**, so the old playlist's keys that haven't started stop, even if a restore holds off the
   next plan for a while.
 - **Closing a panel removes its keys.** What's running runs on.
