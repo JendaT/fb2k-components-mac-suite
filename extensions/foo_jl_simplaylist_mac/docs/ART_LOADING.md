@@ -23,7 +23,8 @@ How a cover gets from the track to the screen. Code: `Core/AlbumArtCache.mm`, `C
    there's none, or the placeholder while it's coming.
 7. **An answer goes out to every panel** as `SimPlaylistArtChangedNotification`, image or not, by cover. A panel
    showing that cover at any size redraws within 16 ms, in common modes so it works while the
-   scroll knob is held. It redraws only `-artColumnRectInView`: see Redraw.
+   scroll knob is held. It redraws only `-artColumnRectInView`: see Redraw. A cover not in view draws nothing now, and shows
+   when its rows come back: see "What comes back into view".
 
 ## Redraw
 
@@ -41,14 +42,36 @@ so a draw of it goes through the same rows and groups as a full draw and paints 
 A draw that stays in the column lays out no row but style 1's headers: laying out every cell for a clip that holds none of them is
 most of a full draw. Those headers are clipped at the column's edge, a whole device pixel, so nothing at the edge is blended in twice.
 Selection, the playing row, a decorator's tint and icon, the focus ring and the drop line all start at the column's right edge or later.
+So the rect never passes that edge: a width on no whole pixel stops at the pixel before it (`artColumnRightEdge`). Rounding out would clear
+a selected row's first pixel, with no row drawn to put it back, and it would cost the row skip for as long as the width stays.
 
 Nothing keeps a cover inside its column, as the two are separate settings. One wider than its column runs on from the 6 pt gap, so the
 rect reaches as far as a cover at this size can (`artColumnReach`), and that draw lays the rows out as a full one does.
 
 A hidden panel has no visible rect, and coming back brings no draw of its own, as with the shell's pages. So an answer there marks the
 whole panel: nothing draws until it's back, and then once, which looks up what's owed. A column scrolled out sideways gives an empty
-rect and no draw too, and that's open: in a standalone view set up like this one, scrolling the column back drew nothing, as the layer
-keeps what it last drew, so a placeholder could stay until something else redraws it. Not checked in the panel (DEVLOG, 2026-11-07).
+rect and no draw now, and what follows covers it.
+
+### What comes back into view
+
+A layer keeps what it drew. A list scrolled away and back gets no draw at all, whatever the distance, and a plan is only made in a
+draw. So a cover answered while its rows were away would stay a placeholder, and one whose plan was withdrawn would never be asked
+for again. So the part of the column outside the view is always marked (`-markArtColumnOutsideView`, `ArtColumnMarks.h`): above the view,
+below it, and in the rows it shows, left of it when it's scrolled sideways and right of it in a panel narrower than the column.
+
+- **When it's set.** On every change of the clip view's bounds, as a place that comes into view uses up its mark, and of its frame, as no
+  bounds notification comes for a size the frame brought. By every answer as well, in case AppKit has painted rows past the view:
+  `# prepared_content` in the probe says if it does.
+- **What it costs.** Nothing while it's out of view: a mark there draws nothing. A place that comes back draws the column there, with the rows
+  left out, and rows never drawn draw in full as ever. A list with no groups marks nothing.
+- **What that draw does.** It looks up what it has, so a cover that landed shows. And it makes the plan, for all that's in view, as a plan
+  goes by the visible rect and not the dirty one, so what was withdrawn is asked for again.
+- **Whole device pixels.** Each edge that faces the view goes away from it, so a mark takes in no pixel in view, which would be a draw
+  per scroll tick. A pixel the view's edge cuts is in view until the next scroll marks it.
+- **Hidden.** No visible rect means all of the column is outside the view, so it draws when the panel's back.
+
+`--return` in `docs/OPEN_PATH_PROBE.md` is the trial, red on the commit before this and green after it if the panel does what the standalone
+view does.
 
 ## Sizes
 
@@ -65,11 +88,13 @@ short side up. These images aren't for anything that keeps a cover's shape. The 
 that small and is drawn up.
 
 - **A 1:1 draw needs a rect on whole device pixels.** `-artRectAtX:y:points:` puts the corner on the nearest device pixel,
-  in the window's coordinates, and makes the side a whole number of them. An odd gap in the group column centres a cover on half a
-  point, which at 1x is half a pixel, and AppKit leaves a scroll at any position it's given. Off a whole pixel, every pixel of a cover
-  is resampled. A cover moves by at most half a device pixel for this. At 2x with whole-point metrics, which is
-  every reference shot, it doesn't move at all, so the shots' art rects stay as they were. A group too short for its art draws it
-  smaller, and that one resamples at draw.
+  in the view's own coordinates, and makes the side a whole number of them. An odd gap in the group column centres a cover on half a
+  point, which at 1x is half a pixel. Off a whole pixel, every pixel of a cover is resampled. A cover moves by at most half a device
+  pixel for this. The layer's raster is the view's own and a scroll only moves it, so the rect doesn't depend on the scroll, and strips
+  drawn at different scrolls agree. That's 1:1 into the layer: what the compositor does with a layer scrolled to no whole pixel, which
+  a programmatic scroll can leave, isn't ours. At 2x with whole-point metrics, which is every reference shot, the
+  rect doesn't move at all, so the shots' art rects stay as they were. A group too short for its art draws it smaller, and that one
+  resamples at draw.
 - **The key is `<cover>#<pixels>`,** where a cover is `artStoreKey` of the track's path and subsong. Images, wanted keys
   and running loads go by it. Two panels on displays of different scale read one cover twice, from the one copy.
 - **One fetch for a cover, at any number of sizes.** The store holds one copy, so `ArtRequestQueue` lets one load per cover out. Another
