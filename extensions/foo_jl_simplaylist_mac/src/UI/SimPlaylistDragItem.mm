@@ -12,6 +12,36 @@ NSPasteboardType const SimPlaylistPasteboardType = @"com.foobar2000.simplaylist.
 @property (atomic, strong) NSURL *urlAtRead;
 @end
 
+@interface SimPlaylistDragReads ()
+// Atomic, as with urlAtRead: two at once would at worst ask twice.
+@property (atomic, assign) BOOL stopped;
+@end
+
+@implementation SimPlaylistDragReads {
+    double _slowAfter;
+}
+
+- (instancetype)init {
+    return [self initWithSlowAfter:0.5];
+}
+
+- (instancetype)initWithSlowAfter:(double)seconds {
+    self = [super init];
+    if (self) _slowAfter = seconds;
+    return self;
+}
+
+- (NSString *)pathAsking:(NSString *_Nullable (^)(void))ask {
+    if (self.stopped) return nil;
+    NSProcessInfo *process = [NSProcessInfo processInfo];
+    const NSTimeInterval started = process.systemUptime;
+    NSString *path = ask();
+    if (!path || process.systemUptime - started > _slowAfter) self.stopped = YES;
+    return path;
+}
+
+@end
+
 @implementation SimPlaylistDragItem
 
 - (NSArray<NSPasteboardType> *)writableTypesForPasteboard:(NSPasteboard *)pasteboard {
@@ -32,9 +62,11 @@ NSPasteboardType const SimPlaylistPasteboardType = @"com.foobar2000.simplaylist.
 }
 
 - (NSURL *)urlForReading {
+    if (_sameTrack) return [_sameTrack urlForReading];
     NSURL *known = self.urlAtRead;
     if (known) return known;
-    NSString *path = _pathAtRead ? _pathAtRead() : nil;
+    NSString *path = nil;
+    if (_pathAtRead) path = _reads ? [_reads pathAsking:_pathAtRead] : _pathAtRead();
     // Without isDirectory:, NSURL stats the path to find out.
     NSURL *url = path ? [NSURL fileURLWithPath:path isDirectory:NO] : _fileURL;
     self.urlAtRead = url;

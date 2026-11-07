@@ -20,6 +20,18 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // Wraps NSURL pasteboard writing and adds SimPlaylistPasteboardType.
 // NSURL's native writing is required for Finder to accept drops.
 // The custom type is needed for cross-playlist drops (Plorg, other SimPlaylist panels).
+// What the promises of one drag share. A read asks for its own path on the thread that reads, so with a share
+// that has stopped answering a drop of 500 tracks would wait on the host per track. So once one asking in this drag
+// takes too long or has no answer, the rest aren't asked, and read their text paths. That stands for the whole drag,
+// whatever volume each is on, and a text path that's out of date goes to Finder as it is.
+@interface SimPlaylistDragReads : NSObject
+// About half of what the host's resolver waits on a volume that's not answering.
+- (instancetype)init;
+- (instancetype)initWithSlowAfter:(double)seconds NS_DESIGNATED_INITIALIZER;
+// What asking gives, or nil, without asking if that's over for this drag.
+- (nullable NSString *)pathAsking:(NSString *_Nullable (^)(void))ask;
+@end
+
 @interface SimPlaylistDragItem : NSObject <NSPasteboardWriting>
 @property (nonatomic, copy, nullable) NSURL *fileURL;
 @property (nonatomic, copy, nullable) NSData *internalData;
@@ -31,6 +43,10 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // What a promise's URL really is, asked once, when something reads a URL type. nil leaves fileURL
 // standing. Left unset, there's nothing to ask. It runs on the thread that reads.
 @property (nonatomic, copy, nullable) NSString *_Nullable (^pathAtRead)(void);
+// The drag this promise is part of. With none, it goes by pathAtRead alone.
+@property (nonatomic, strong, nullable) SimPlaylistDragReads *reads;
+// Another writer of the same track on this drag, whose URL this one reads, so the track is asked about once.
+@property (nonatomic, strong, nullable) SimPlaylistDragItem *sameTrack;
 @end
 
 NS_ASSUME_NONNULL_END

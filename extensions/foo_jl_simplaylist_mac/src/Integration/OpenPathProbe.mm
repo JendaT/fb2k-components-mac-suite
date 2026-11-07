@@ -1323,7 +1323,8 @@ NSString *promiseReadBack(NSPasteboard *board, const std::string &hostPath, cons
     NSString *text = [NSString stringWithUTF8String:textPath];
     if (!host || !text) return nil;
     [board clearContents];
-    if (![board writeObjects:@[simplaylist::dragPromise(host, [NSURL fileURLWithPath:text isDirectory:NO])]]) return nil;
+    // By itself, as the sample's about what each track's read gives, and has its own limit on the time.
+    if (![board writeObjects:@[simplaylist::dragPromise(host, [NSURL fileURLWithPath:text isDirectory:NO], nil)]]) return nil;
     NSURL *read = [board readObjectsForClasses:@[[NSURL class]] options:nil].firstObject;
     return read.path;
 }

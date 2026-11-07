@@ -41,7 +41,8 @@ inline bool dragNativePath(const char *path, pfc::string_base &out, foobar2000_i
 // What a promise's URL really is, when something reads it. nil leaves the text standing: the resolver
 // has no answer, or the host is on its way out and can't be asked. For a drag the read is on main. It's
 // the one host call on main that can wait on a volume, by the resolver's 1 s, and it only happens where
-// the read's own stat of the file comes right after it, so an in-app drag never gets here.
+// the read's own stat of the file comes right after it, so an in-app drag never gets here. A drag pays
+// that wait once at most: see SimPlaylistDragReads.
 inline NSString *dragPathAtRead(NSString *hostPath) {
     if (hostIsShuttingDown()) return nil;
     __block NSString *answer = nil;
@@ -54,12 +55,14 @@ inline NSString *dragPathAtRead(NSString *hostPath) {
     return answer;
 }
 
-// A file URL only promised. textURL is what dragNativePath gave for hostPath.
-inline SimPlaylistDragItem *dragPromise(NSString *hostPath, NSURL *textURL) {
+// A file URL only promised. textURL is what dragNativePath gave for hostPath. reads is the drag's, or nil for one
+// that goes by itself.
+inline SimPlaylistDragItem *dragPromise(NSString *hostPath, NSURL *textURL, SimPlaylistDragReads *reads) {
     SimPlaylistDragItem *promise = [[SimPlaylistDragItem alloc] init];
     promise.fileURL = textURL;
     promise.promisesFileURL = YES;
     promise.pathAtRead = ^NSString * { return dragPathAtRead(hostPath); };
+    promise.reads = reads;
     return promise;
 }
 

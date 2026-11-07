@@ -1688,6 +1688,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     // else was found to stat a file.
     NSMutableArray<id<NSPasteboardWriting>> *fileWriters = [NSMutableArray array];
     __block BOOL promisesFileURLs = NO;
+    SimPlaylistDragReads *dragReads = [[SimPlaylistDragReads alloc] init];
     NSArray<NSString *> *dragPaths = dragData[@"paths"];
     if (dragPaths) {
         simplaylist::runGuarded("Drag path resolution", ^{
@@ -1707,7 +1708,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
                 if (offer == simplaylist::DragOffer::url) {
                     [fileWriters addObject:url];
                 } else {
-                    [fileWriters addObject:simplaylist::dragPromise(path, url)];
+                    [fileWriters addObject:simplaylist::dragPromise(path, url, dragReads)];
                     promisesFileURLs = YES;
                 }
             }
@@ -1764,7 +1765,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         if ([first isKindOfClass:[SimPlaylistDragItem class]]) {
             writer.fileURL = ((SimPlaylistDragItem *)first).fileURL;
             writer.promisesFileURL = YES;
-            writer.pathAtRead = ((SimPlaylistDragItem *)first).pathAtRead;
+            writer.sameTrack = (SimPlaylistDragItem *)first;
         } else {
             writer.fileURL = (NSURL *)first;
         }
