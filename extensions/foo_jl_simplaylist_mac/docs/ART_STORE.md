@@ -61,7 +61,7 @@ view comes over the network again. With the volume away those stay on placeholde
 | Queue | Width, QoS | Work | Can the volume block it? |
 |---|---|---|---|
 | Main | n/a | Memory lookups, the request queue, delivery, the notification | No |
-| Store lane: serial | 1, user-initiated | Every `ArtStore` call, hit decode, `decideArtAction`, `_checked`, `_coversRead`, `_seenThisSession` | No. It never calls the host for art |
+| Store lane: serial | 1, user-initiated | Every `ArtStore` call, hit decode, `decideArtAction`, `_checked`, `_coversRead`, `_seenThisSession`, `_rechecksWaiting` | No. It never calls the host for art |
 | `_loadQueue` | 4, user-initiated | First-sight fetch, encode, decode | Yes |
 | `_recheckQueue` | 1, utility | Recheck | Yes |
 | `ArtStore`'s deletes | any, utility | A clear's trash, a sweep's trash and evictions, polling the quit flag | No. It has no host call |
@@ -87,6 +87,7 @@ it, and is read again once it's back. A read that missed before the write is bac
 hops keep their order, so a waiting size can't miss that.
 
 **A recheck.** Once a cover per session, one at a time, with at most 64 queued and suspended while a load runs. It's the same fetch.
+A cover waits at most once: a read's and a change's are one recheck. One that has started may have read the old bytes, so a change after that queues another.
 The same bytes end there. Other bytes that the disk refuses take the old row with them, so the read after it misses and the fetch delivers: a changed cover still shows, at one fetch per launch until there's room. A directory that refuses the delete as well keeps the old cover until there's a launch that can write. With the queue full a cover stays unchecked, for a later read or the next launch. A change of tags in the session
 (`on_changed_sorted`, at most 2,000 tracks) queues one for each cover read this session, with up to 64 more places of its own. A first read
 reports the same way, and costs that one fetch. Rechecks are the only way a store ever notices anything: no stats, as `get_filestats` can't see a sidecar and can be invalid after

@@ -113,7 +113,7 @@ that small and is drawn up.
   next plan for a while.
 - **Closing a panel removes its keys.** What's running runs on.
 - **Only main touches the queue, the budget, the image store and the negatives.** There's no lock. Only the lane touches
-  the store, `_checked`, `_coversRead` and `_seenThisSession`.
+  the store, `_checked`, `_coversRead`, `_seenThisSession` and `_rechecksWaiting`.
 
 ## When a track changes
 

@@ -34,7 +34,7 @@
 //   art_redraw         the panel's 16 ms batch of answers fired. a = 1 if a draw is on its way, 0 with no
 //                      art column in view. A hidden panel reads 0: its draw waits for it to come back
 //   art_stale          tracks changed that the art cache has seen this session. a = tracks in the
-//                      change, b = of those, c = rechecks queued for them
+//                      change, b = of those, c = of those, with a recheck queued, one from before included
 //   flick_b, flick_e   a flick trial's scrolling. flick_b: a = steps, b = ms per step, c = points per step
 //   mark_ns            a = cost of one mark in 1/100 ns, b = calls timed
 //   draw_r1            a = first row, b = last row (of the dirty rect), c = groups

@@ -72,12 +72,24 @@ struct RunningLoad {
     std::weak_ptr<ArtTicket> ticket;
 };
 
-// A recheck's place in the count of those queued. The block owns it, so one that's cancelled gives it up
-// too, and it never ran to count itself out.
+// A recheck's place in the count of those queued, and its cover's among those waiting. The block owns it, so
+// one that's cancelled gives them up too, and it never ran to count itself out. A cover stops waiting when its
+// recheck starts, as that may read the old bytes, which goes for whatever asks after that.
 struct RecheckPlace {
     std::atomic<int> &queued;
-    explicit RecheckPlace(std::atomic<int> &count) : queued(count) { queued.fetch_add(1, std::memory_order_relaxed); }
-    ~RecheckPlace() { queued.fetch_sub(1, std::memory_order_relaxed); }
+    dispatch_block_t stopWaiting;
+
+    RecheckPlace(std::atomic<int> &count, dispatch_block_t stop) : queued(count), stopWaiting(stop) {
+        queued.fetch_add(1, std::memory_order_relaxed);
+    }
+    ~RecheckPlace() {
+        started();
+        queued.fetch_sub(1, std::memory_order_relaxed);
+    }
+    void started() {
+        if (stopWaiting) stopWaiting();
+        stopWaiting = nil;
+    }
 };
 
 // abort() runs the on_abort notifications of whoever registered, synchronously and under the object's
@@ -400,6 +412,8 @@ ArtAsked askHostForArt(const metadb_handle_ptr &handle, abort_callback &abort, s
     // On the lane. Covers whose noArtSeen was set in this launch: it takes a not-found in another
     // launch to lose an image.
     std::unordered_set<std::string> _seenThisSession;
+    // On the lane. Covers with a recheck that hasn't started. Whatever asks now gets its answer from that one.
+    std::unordered_set<std::string> _rechecksWaiting;
 
     std::atomic<int> _rechecksQueued;
     // The running recheck's ticket, for an abort at quit. One runs at a time.
@@ -877,8 +891,8 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 
 #pragma mark - The recheck
 
-// On the lane. False with this many queued. Stored is what the worker compares with, and the lane asks the
-// file again for what it decides.
+// On the lane. False with this many queued, unless this cover is one of them, as a cover waits once. Stored is
+// what the worker compares with, and the lane asks the file again for what it decides.
 - (BOOL)laneQueueRecheckOfCover:(const std::string &)cover
                          ticket:(const std::shared_ptr<ArtTicket> &)ticket
                          stored:(const ArtStored &)stored
@@ -886,16 +900,23 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 #if SIMPLAYLIST_PROBE
     if (!g_artFault.recheck || g_probeRechecksStopped.load(std::memory_order_relaxed)) return YES;
 #endif
+    if (_rechecksWaiting.count(cover) > 0) return YES;
     if (_rechecksQueued.load(std::memory_order_relaxed) >= limit) return NO;
-    auto place = std::make_shared<RecheckPlace>(_rechecksQueued);
+    _rechecksWaiting.insert(cover);
     std::shared_ptr<ArtTicket> owned = ticket;
     const std::string coverCopy = cover;
     const ArtStored storedCopy = stored;
+    // Through the lane, in order, so whatever it does next sees this after what came before the recheck started.
+    auto place = std::make_shared<RecheckPlace>(_rechecksQueued, ^{
+        dispatch_async(self->_lane, ^{
+            self->_rechecksWaiting.erase(coverCopy);
+        });
+    });
     // Both pools: see the load's and Tests/ShutdownGateTests.mm.
     @autoreleasepool {
     [_recheckQueue addOperationWithBlock:^{
         @autoreleasepool {
-            (void)place;
+            place->started();
             if (simplaylist::hostIsShuttingDown()) return;
             [self recheckCover:coverCopy ticket:owned stored:storedCopy];
         }
