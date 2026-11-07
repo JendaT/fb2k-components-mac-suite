@@ -429,9 +429,11 @@ ArtAsked askHostForArt(const metadb_handle_ptr &handle, abort_callback &abort, s
     // on workers too.
     simplaylist::art::ArtNegatives _negatives;
     std::atomic<uint64_t> _generation;
-    // How many clears there have been. All work takes it when it's asked for, and from an earlier one it's
-    // dropped, whatever it was doing and whether or not an abort reached it: a clear stays gone. A recheck can't go
-    // by the generation for this, as it takes that when it starts, so that it lives through a mount.
+    // How many clears there have been. A read and a change of tags take it when they're asked for, and hand it to any
+    // recheck they queue. From an earlier one they're dropped, whatever they were doing and whether or not an abort
+    // reached them: a clear stays gone. A recheck can't go by the generation for this, as it takes that when it starts,
+    // so that it lives through a mount. A load carries none: it goes by the generation for what it writes and by _loads
+    // for what it delivers, and a clear moves the one and empties the other.
     std::atomic<uint64_t> _clearEpoch;
 
     // The store's lane, serial. Every call to the store is on it, and it never asks the host for art, so
@@ -1152,10 +1154,10 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     [self postArtChangedForCover:nullptr];
 }
 
-// Everything from before this has its epoch out of date by the time this gets to the lane. A load's generation is
-// as old, so a fetch still out doesn't write, and clearCache took its load away, so it doesn't deliver either. A read
-// or a recheck ahead of this on the lane drops itself, and what was past that check gets deleted here. The redraw
-// clearCache asks for comes later on main, so a read it causes is behind this.
+// Every read and recheck from before this has its epoch out of date by the time this gets to the lane. A load has no
+// epoch, but its generation is as old, so a fetch still out doesn't write, and clearCache took its load away, so it
+// doesn't deliver either. A read or a recheck ahead of this on the lane drops itself, and what was past that check gets
+// deleted here. The redraw clearCache asks for comes later on main, so a read it causes is behind this.
 - (void)clearArtStoreWithCompletion:(nullable dispatch_block_t)completion {
     [self clearCache];
     dispatch_async(_lane, ^{

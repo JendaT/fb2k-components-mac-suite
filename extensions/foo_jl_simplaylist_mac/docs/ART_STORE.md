@@ -130,9 +130,10 @@ what it doesn't gets asked. What's held stays, and a change of tags still reache
 a mount goes on as if nothing happened, and one in the host then is asked again, as a held cover won't be read again. A load from before a mount
 delivers and doesn't write.
 
-**A clear** stays gone, and it has a count of its own for that (`_clearEpoch`), which all work takes when it's asked for, and a recheck keeps through a
-mount. From before a clear, a read or a change of tags queues no recheck, a recheck stops at its start, nothing it found is written or asked again, and a
-load neither delivers nor writes. An abort isn't what decides: one that had finished and was waiting on the lane doesn't get one.
+**A clear** stays gone, and it has a count of its own for that (`_clearEpoch`), which a read and a change of tags take when they're asked for, and a
+recheck gets from them and keeps through a mount. From before a clear, a read or a change of tags queues no recheck, a recheck stops at its start, and
+nothing it found is written or asked again. A load carries no count: the clear moves the generation, so it doesn't write, and empties `_loads`, so it
+doesn't deliver. An abort isn't what decides: one that had finished and was waiting on the lane doesn't get one.
 
 **The volume gone.** Hits and stored no-art rows are unaffected, whatever UUID the playlist holds. A not-found with the track out of reach
 never changes a row. Unseen covers wait 60 s between tries while they're drawn.
