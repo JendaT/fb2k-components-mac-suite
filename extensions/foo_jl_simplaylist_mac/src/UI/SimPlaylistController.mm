@@ -363,6 +363,7 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
     // Sync header bar horizontal scroll with content
     NSClipView *clipView = _scrollView.contentView;
     [_headerBar setScrollOffset:clipView.bounds.origin.x];
+    [_playlistView markArtColumnOutsideView];
     SPL_ON_SCROLL(_playlistView);
 }
 
@@ -374,6 +375,8 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
 - (void)clipViewFrameDidChange:(NSNotification *)notification {
     SPL_SCOPE(frame_cb);
     [_columnsController refitIfClipWidthChanged];
+    // A bounds notification doesn't come for a size the frame brought, and what's in view has changed all the same.
+    [_playlistView markArtColumnOutsideView];
 }
 
 // Add or remove the blur layer behind the header and scroll view.
@@ -2300,10 +2303,12 @@ static BOOL isRemotePath(const char *path) {
     _artPanel = 0;
 }
 
-// A cover this panel isn't showing changes nothing here, while one it's showing may stand in for
-// another size. With no path, there's a new plan to work out, which takes a draw, and any draw of the
-// column looks up all it has in view.
+// A cover not in view draws nothing now. It may be on rows that were painted past the view, which have used
+// up their mark, so what's outside the view is marked again and it shows when they come back. One this panel
+// is showing may stand in for another size. With no path, there's a new plan to work out, which takes a draw,
+// and any draw of the column looks up all it has in view.
 - (void)artDidChange:(NSNotification *)notification {
+    [_playlistView markArtColumnOutsideView];
     NSString *cover = notification.userInfo[SimPlaylistArtChangedKey];
     if (cover && ![_artVisibleCovers containsObject:cover]) return;
     if (_artRedrawScheduled) return;

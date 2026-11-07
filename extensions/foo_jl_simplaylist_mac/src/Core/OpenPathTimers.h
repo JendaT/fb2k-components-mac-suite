@@ -87,6 +87,8 @@
 //                      deletes of trash and evicted entries are after it, off the lane. Inside the
 //                      orphan sweep's 30 s
 //   quit_wait          on_quit's wait for workers. a = how many were still in when it ended
+//   art_mark           the art column outside the view is marked, on a scroll, a change of frame or an answer.
+//                      a = rects marked
 //   frame_cb           the controller's frame-change callbacks, with the refit in them. One can set off
 //                      the other, so they nest: the report takes the outermost
 //   win_order          -[NSWindow makeKeyAndOrderFront:] and orderWindow:relativeTo:, until the first draw with
@@ -107,7 +109,7 @@
     X(async_hop) X(async_apply) X(async_dur) X(async_reload)                       \
     X(apply) X(apply_filter) X(apply_pad) X(apply_cache)                           \
     X(dur_handles) X(dur_walk) X(restore_deferred) X(open_restore)                 \
-    X(draw) X(draw_art) X(art_plan)                                                \
+    X(draw) X(draw_art) X(art_plan) X(art_mark)                                    \
     X(art_mgr) X(art_mgr_over) X(art_store) X(art_recheck) X(art_sweep)            \
     X(quit_wait)                                                                   \
     X(frame_cb) X(win_order) X(win_layout) X(win_display)

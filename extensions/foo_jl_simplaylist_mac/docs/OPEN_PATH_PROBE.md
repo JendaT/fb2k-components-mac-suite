@@ -708,8 +708,8 @@ through `-probeScrollBy:`, with no rebuild, between `flick_b` and `flick_e`. Set
 with table tests) is when no key in view is waiting for art or for the draw of its answer and the panel has stayed
 undrawn for 300 ms, with the same 60 s timeout. It stays out of the timing tables, as it isn't one of their columns. The
 report's `## Flick` table has, per target, how long the scrolling took, the time from the last step to
-all art on screen, by Visible art's rule, the longest draw, and how many loads started in view and for
-overscan. Aborted is 0 since a started load runs to its end (S28), and has a number only on older labels.
+all art on screen, by Visible art's rule, the longest draw, how many draws the trial made, how many loads started in view and for
+overscan, and what marking the art column outside the view took (`art_mark`), median / highest in us over all the marks. Aborted is 0 since a started load runs to its end (S28), and has a number only on older labels.
 
 A scroll draws only the strip it brings in, so no draw need cover the view, and the last step's draw comes
 before `flick_e`. So 0.0 in Last step to all art is a final screen already done by then, as when it's all in

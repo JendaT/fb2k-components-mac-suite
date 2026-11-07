@@ -193,6 +193,7 @@ class Trial:
         self.gap = None          # what's in the gap before the first draw: see gap_parts
         self.host_cut = False    # a cold trial that ends at the host's switch away
         self.off_target = False  # a cold trial whose first rebuild was on another playlist
+        self.mark_us = []        # a flick trial's art_mark spans
 
 
 class Launch:
@@ -862,6 +863,10 @@ def analyse_flick(launch, trial, events):
     metrics["art_requests"] = sum(1 for e in events if e.name == "art_req")
     metrics["art_requests_over"] = sum(1 for e in events if e.name == "art_req_over")
     metrics["art_aborts"] = sum(1 for e in events if e.name == "art_abort")
+    draws = to_int(trial.end_fields.get("draws"))
+    if draws is not None:
+        metrics["flick_draws"] = draws
+    trial.mark_us = [(end_e.t - begin_e.t) / 1e3 for begin_e, end_e in spans_of(events, "art_mark")]
 
 
 def analyse_return(launch, trial, events):
@@ -1180,6 +1185,12 @@ def recheck_lines(launches):
                sum(1 for e in rechecks if e.a == ANSWER_ABORTED))]
 
 
+def fmt_us(values):
+    if not values:
+        return "-"
+    return "%.1f / %.1f" % (statistics.median(values), max(values))
+
+
 def flick_lines(launches):
     """The flick trials' table, one row per target, or nothing if there were none."""
     targets = defaultdict(list)
@@ -1190,17 +1201,20 @@ def flick_lines(launches):
     if not targets:
         return []
     columns = (("Scrolling", "flick_ms", fmt_ms), ("Last step to all art", "flick_art", fmt_ms),
-               ("Longest draw", "flick_draw_longest", fmt_ms), ("Requests in view", "art_requests", fmt_count),
-               ("Overscan", "art_requests_over", fmt_count), ("Aborted", "art_aborts", fmt_count))
+               ("Longest draw", "flick_draw_longest", fmt_ms), ("Draws", "flick_draws", fmt_count),
+               ("Requests in view", "art_requests", fmt_count), ("Overscan", "art_requests_over", fmt_count),
+               ("Aborted", "art_aborts", fmt_count))
     lines = ["## Flick", "",
              "The list scrolls by steps with no rebuild. Times in ms, median / min. Counts are medians, over "
-             "the whole trial.", "",
-             "| Target | Samples | " + " | ".join(c[0] for c in columns) + " |",
-             "|---|---|" + "---|" * len(columns)]
+             "the whole trial. Column mark is what marking the art column outside the view takes each time, in us, "
+             "median / highest over all the marks in the trials.", "",
+             "| Target | Samples | " + " | ".join(c[0] for c in columns) + " | Column mark |",
+             "|---|---|" + "---|" * len(columns) + "---|"]
     for target in sorted(targets, key=lambda name: order_key(name, TARGET_ORDER)):
         trials = targets[target]
         cells = [render([t.metrics[metric] for t in trials if metric in t.metrics]) for _, metric, render in columns]
-        lines.append("| %s | %d | %s |" % (target, len(trials), " | ".join(cells)))
+        marks = [us for t in trials for us in t.mark_us]
+        lines.append("| %s | %d | %s | %s |" % (target, len(trials), " | ".join(cells), fmt_us(marks)))
     lines.append("")
     return lines
 

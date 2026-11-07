@@ -55,6 +55,10 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 @property (nonatomic, readonly) int artPixels;
 // What a cover's arrival has to redraw. Empty if there's no art column in view.
 @property (nonatomic, readonly) NSRect artColumnRectInView;
+// Marks the art column outside what's in view, which draws nothing until it comes back into view, and then the
+// column there and nothing else. See Core/ArtColumnMarks.h. For whatever changes the visible rect, and for an
+// answer that can't be in view.
+- (void)markArtColumnOutsideView;
 // SimPlaylistColumnsController is the one writer: it keeps the header bar and the fit in step.
 @property (nonatomic, assign) CGFloat groupColumnWidth;
 

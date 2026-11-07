@@ -7,6 +7,7 @@
 
 #import "SimPlaylistView.h"
 #import "../Core/AlbumArtCache.h"
+#include "../Core/ArtColumnMarks.h"
 #include "../Core/ArtSize.h"
 #import "../Core/ColumnDefinition.h"
 #include "../Core/DragPayload.h"
@@ -639,7 +640,8 @@ static void retractDragPromises(NSPasteboard *pasteboard, NSDragOperation operat
     // the sub-pixel boundary mismatches that left unrendered strips at scroll edges.
     // A draw that stays in the group column is a different matter: all of a row starts to the right of it
     // but style 1's header text, and laying out every cell for nothing is most of what a draw costs. It's
-    // what a cover's arrival asks for.
+    // what a cover's arrival and a return to rows already drawn ask for, and artColumnRightEdge keeps those
+    // inside this test at any width.
     const BOOL onlyGroupColumn = NSMaxX(dirtyRect) <= _groupColumnWidth;
     for (NSInteger row = firstRow; row <= lastRow; row++) {
         if (onlyGroupColumn && (_layout.headerDisplayStyle != 1 || ![self isRowGroupHeader:row])) continue;
@@ -1233,7 +1235,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     return NSMakeRange((NSUInteger)firstGroup, (NSUInteger)(lastGroup - firstGroup + 1));
 }
 
-// The visible rect and not the dirty rect, which on a scroll is only the newly exposed strip.
+// The visible rect and not the dirty rect, which on a scroll is only the newly exposed strip, and on a return
+// to rows already drawn only the column there.
 - (void)prepareArtForDraw {
     if (!_delegateHasPrepareArt) return;
     NSRange groups = NSMakeRange(0, 0);
@@ -1300,12 +1303,29 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 // past it. Everything in it is drawn again as a full draw would, and art puts nothing outside it. Whole
 // device pixels, so that a glyph or a line crossing the edge isn't blended in twice.
 - (NSRect)artColumnRectInView {
-    if (_groupColumnWidth <= 0) return NSZeroRect;
     const NSRect visible = [self visibleRect];
-    const CGFloat reach = simplaylist::art::artColumnReach(_groupColumnWidth, MAX([self configuredArtSize], kMinArtSize));
-    const NSRect column = NSIntersectionRect(NSMakeRect(0, NSMinY(visible), reach, NSHeight(visible)), visible);
-    if (NSIsEmptyRect(column)) return NSZeroRect;
-    return [self backingAlignedRect:column options:NSAlignAllEdgesOutward];
+    const simplaylist::art::ArtMarkRect column =
+        simplaylist::art::artColumnInView(_groupColumnWidth, MAX([self configuredArtSize], kMinArtSize), [self artScale],
+                                          NSMinX(visible), NSMinY(visible), NSWidth(visible), NSHeight(visible));
+    return NSMakeRect(column.x, column.y, column.width, column.height);
+}
+
+// The layer keeps what it drew, so rows that come back into view bring no draw, and neither does a mark clipped
+// to the view. So all of the column outside the view stays marked, which a place in view uses up as it draws
+// and every change of place sets again. What comes back draws the column there, and a draw is what makes a plan.
+- (void)markArtColumnOutsideView {
+    if (_layout.groupStarts.count == 0) return;
+    SPL_BEGIN(art_mark);
+    const NSRect visible = [self visibleRect];
+    const simplaylist::art::ArtColumnOutside outside =
+        simplaylist::art::artColumnOutsideView(_groupColumnWidth, MAX([self configuredArtSize], kMinArtSize), [self artScale],
+                                               NSHeight(self.bounds), NSMinX(visible), NSMinY(visible), NSWidth(visible),
+                                               NSHeight(visible));
+    for (int i = 0; i < outside.count; i++) {
+        const simplaylist::art::ArtMarkRect &rect = outside.rects[i];
+        [self setNeedsDisplayInRect:NSMakeRect(rect.x, rect.y, rect.width, rect.height)];
+    }
+    SPL_END(art_mark, outside.count);
 }
 
 // Where a group's cover goes, which a draw and the probe's reading of that draw have to agree on.

@@ -502,11 +502,13 @@ def draw_at(t, placeholders, flags=3):
 flick_events = [(1000000000, "flick_b", 259, 40, 16, 400)]
 flick_events += draw_at(1100000000, 5)
 flick_events += [(1200000000, "art_req", 259, 0, 0, 0), (1200000001, "art_req_over", 259, 0, 0, 0),
-                 (1300000000, "art_abort", 259, 0, 0, 0), (1700000000, "flick_e", 259, 0, 0, 0)]
+                 (1300000000, "art_abort", 259, 0, 0, 0), (1400000000, "art_mark_b", 259, 0, 0, 0),
+                 (1400004000, "art_mark_e", 259, 2, 0, 0), (1500000000, "art_mark_b", 259, 0, 0, 0),
+                 (1500012000, "art_mark_e", 259, 2, 0, 0), (1700000000, "flick_e", 259, 0, 0, 0)]
 flick_events += draw_at(1800000000, 2)
 flick_events += draw_at(1900000000, 0, flags=2)  # not the whole view, so it doesn't count
 flick_events += draw_at(2000000000, 0)
-_, flick_trial = flick_launch(flick_events, {"status": "settled", "active_ok": "1"})
+_, flick_trial = flick_launch(flick_events, {"status": "settled", "active_ok": "1", "draws": "40"})
 check("the flick's length", flick_trial.metrics["flick_ms"], 700.0)
 check("art from the last step, a full draw with none left", flick_trial.metrics["flick_art"], 300.0)
 check("requests in view", flick_trial.metrics["art_requests"], 1)
@@ -515,12 +517,13 @@ check("aborts", flick_trial.metrics["art_aborts"], 1)
 check("the longest draw", flick_trial.metrics["flick_draw_longest"], 1.0)
 check("no flags", flick_trial.flags, [])
 
-flick_launch_row, _ = flick_launch(flick_events, {"status": "settled", "active_ok": "1"})
+flick_launch_row, _ = flick_launch(flick_events, {"status": "settled", "active_ok": "1", "draws": "40"})
 flick_table = report.flick_lines([flick_launch_row])
 check("the flick table's heading", flick_table[0], "## Flick")
-check_true("its row", "| 10k | 1 | 700.0 / 700.0 | 300.0 / 300.0 | 1.0 / 1.0 | 1 | 1 | 1 |" in flick_table)
+check_true("its row, with the draws and what a mark took", "| 10k | 1 | 700.0 / 700.0 | 300.0 / 300.0 | 1.0 / 1.0 | 40 | 1 | 1 | 1 | 8.0 / 12.0 |" in flick_table)
 check("no flick trials, no table", report.flick_lines([]), [])
 _, flick_never = flick_launch(flick_events[:6] + [(1700000000, "flick_e", 259, 0, 0, 0)], {"status": "timeout", "active_ok": "0"})
+check("a label from before the mark has none", report.fmt_us(flick_never.mark_us), "-")
 check_true("a flick that timed out says so", "timeout" in flick_never.flags)
 check_true("and on another playlist", "another playlist was active" in flick_never.flags)
 check_true("and with no art", report.NEVER_ALL_ART in flick_never.flags)
