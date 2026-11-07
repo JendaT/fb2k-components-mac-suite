@@ -82,9 +82,9 @@ readonly MAX_ATTEMPTS=2
 # 2 seeded launches so far. At that rate a sample of two launches reaching this limit is unlikely,
 # and hitting it costs a rerun with the same label.
 readonly MAX_HOST_FIRST=12
-# Eight waits of 60 s: five trials and a --return's three, where a --flick has one. The same again after a
-# cold trial the host switched away from, the same again for art loads at the plan's end, startup and quit.
-WAIT_SECONDS=660
+# Nine waits of 60 s: five trials, and a --return's four where a --flick has one. The same again after a cold
+# trial the host switched away from, the same again for art loads at the plan's end, startup and quit.
+WAIT_SECONDS=720
 # The self-test's seam, so a hang there takes seconds. probe_sandbox.sh refuses this mode under the real HOME.
 [ "${SPL_PROBE_SELF_TEST:-}" != 1 ] || WAIT_SECONDS="${SPL_PROBE_TEST_WAIT_SECONDS:-$WAIT_SECONDS}"
 readonly WAIT_SECONDS
@@ -96,10 +96,13 @@ readonly FIXTURE_50K_ITEMS=50000
 # Estimates, from the two smoke launches and the design's numbers. See the docs.
 readonly EST_COLD_ONLY_SECONDS=15
 readonly EST_FIVE_TRIALS_SECONDS=30
-# On top of those: a first sight of two places through the delay, the return's own, and a last wait for overscan.
-readonly EST_RETURN_SECONDS=40
+# On top of those: first sights through the delay, the wait before it, the return's own, and a last wait for overscan.
+readonly EST_RETURN_SECONDS=60
 # Much longer than leaving a place takes, and it's what makes a return's covers land while it's away.
 readonly RETURN_DELAY_MS=1000
+# What overscan from the visits before it gets to finish in before a return starts, with that delay: 4 at a
+# time, so 60 keys. A slot still taken when it starts leaves one of R's covers to be withdrawn and not to land.
+readonly RETURN_SETTLE_MS=15000
 
 readonly PROFILE_REL="Library/foobar2000-v2"
 
@@ -341,9 +344,9 @@ seed_index() {
 }
 
 add_trial() {
-    local kind="$1" target="$2" anchor="$3" visit="$4" expect="$5" seed="${6:-}" fields
+    local kind="$1" target="$2" anchor="$3" visit="$4" expect="$5" seed="${6:-}" extra="${7:-}" fields
     fields="$(target_fields "$target")"
-    TRIALS_JSON="$TRIALS_JSON${TRIALS_JSON:+, }{\"kind\": \"$kind\", \"label\": \"$target\", \"anchor\": \"$anchor\", \"visit\": \"$visit\", \"expect\": \"$expect\", \"expect_art\": \"$ART_EXPECT\", $fields${seed:+, \"anchor_seed\": $seed}}"
+    TRIALS_JSON="$TRIALS_JSON${TRIALS_JSON:+, }{\"kind\": \"$kind\", \"label\": \"$target\", \"anchor\": \"$anchor\", \"visit\": \"$visit\", \"expect\": \"$expect\", \"expect_art\": \"$ART_EXPECT\", $fields${seed:+, \"anchor_seed\": $seed}$extra}"
     TRIALS_TEXT="$TRIALS_TEXT${TRIALS_TEXT:+, }$kind $target $anchor $visit"
 }
 
@@ -367,7 +370,9 @@ build_row_trials() {
     add_trial switch "$target" "$anchor" revisit "$(expected_cache revisit "$phase")"
     # On the target, which the last switch just opened, and starting from its anchor.
     [ "$FLICK" = 0 ] || add_trial flick "$target" "$anchor" flick any
-    # The same place: its R and S count from there.
+    # The same place: its R and S count from there. A flick that goes nowhere is the wait before it, as what's left
+    # of overscan would otherwise hold the load slots that R's covers need.
+    [ "$RETURN_TRIAL" = 0 ] || add_trial flick "$target" "$anchor" settle any "" ", \"steps\": 1, \"step_ms\": $RETURN_SETTLE_MS, \"step_points\": 0"
     [ "$RETURN_TRIAL" = 0 ] || add_trial return "$target" "$anchor" return any
 }
 

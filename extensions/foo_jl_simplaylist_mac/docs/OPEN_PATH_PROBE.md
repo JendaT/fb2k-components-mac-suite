@@ -746,6 +746,10 @@ $M --matrix hit --label ret --rows 10k-deep,50k-deep --no-art-store --return
   couldn't be trusted to be new. `--flick` and `--no-volume` are refused with it as well.
 - **Slower than leaving.** It adds `delay_ms=1000` to `--art-fault` unless that has a delay already, on every fetch of the samples, so the
   launch's first sights take longer too.
+- **A wait first.** Overscan from the visits before it would hold the four load slots, and none of R's covers would start, so all of them
+  would be withdrawn and none would land. So the driver puts a flick that goes nowhere before it: `"visit": "settle"`, one step of
+  0 pt lasting 15 s, room for 60 keys at that delay. The report reads nothing from it. It's in the plan and not the probe, so the build
+  archived before the fix runs the same plan.
 - **The steps.** `ret_b`, `-probeScrollBy:` to R, and one draw lands, with R's placeholders. It holds for `hold_ms`, 30 by default, which
   gives the store's reads time to come back and up to 4 loads time to start, and none of them time to answer. `ret_left`, and to S, 4
   screens further on, so that S's plan can't want R's covers. It waits until S has drawn and all that's out has come back and been drawn,

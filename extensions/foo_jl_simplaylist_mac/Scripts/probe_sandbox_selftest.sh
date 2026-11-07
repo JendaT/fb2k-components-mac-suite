@@ -1525,6 +1525,10 @@ expect_measure "a fixture row" 0 -- --matrix hit --label r1 --rows 10k-deep --no
 same "it follows the last revisit, on the target, at its anchor" \
     "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"][-1]; print(t["kind"], t["label"], t["anchor"], t["expect"], t["expect_art"])' "$ROOT/out/r1.10k-deep.r1.app.a1/plan.json")" \
     "return 10k deep any miss"
+same "a flick that goes nowhere comes first, for what's left of overscan" \
+    "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"][-2]; print(t["kind"], t["visit"], t["steps"], t["step_ms"], t["step_points"])' "$ROOT/out/r1.10k-deep.r1.app.a1/plan.json")" \
+    "flick settle 1 15000 0"
+if grep -q '^## Flick' "$ROOT/out/r1.report.md"; then bad "that wait is in the flick table"; else ok; fi
 same "its fetches are slower than leaving" \
     "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["art_fault"])' "$ROOT/out/r1.10k-deep.r1.app.a1/plan.json")" \
     "{'delay_ms': 1000}"

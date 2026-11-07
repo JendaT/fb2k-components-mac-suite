@@ -908,7 +908,7 @@ def analyse_return(launch, trial, events):
         trial.flags.append("no art rect in view at R, so this says nothing")
     if metrics.get("return_held_at_r", 0) > 0:
         trial.flags.append("%d of R's covers were in memory when it left, so R wasn't new" % metrics["return_held_at_r"])
-    hits = sum(1 for e in events if e.t <= left.t and e.name == "art_store_e" and e.a == STORE_IMAGE)
+    hits = sum(1 for e in events if begin.t <= e.t <= left.t and e.name == "art_store_e" and e.a == STORE_IMAGE and e.b == 0)
     if hits:
         trial.flags.append("%d of R's covers came from the store before it left, so R wasn't new: this label needs --no-art-store" % hits)
     if metrics.get("return_stale", 0) > 0:
@@ -930,13 +930,18 @@ def analyse_return(launch, trial, events):
             trial.flags.append("no picture of the window: " + png.get("reason", "unknown"))
 
 
+def is_settle_wait(trial):
+    """A flick that goes nowhere, which is how a --return waits for overscan before it starts. No measure of anything."""
+    return trial.fields.get("kind") == "flick" and trial.fields.get("visit") == "settle"
+
+
 def analyse_launch(launch):
     if launch.sampled:
         return  # in no number, so nothing to work out
     trials = launch.trials
     for position, trial in enumerate(trials):
         kind = trial.fields.get("kind")
-        if kind not in ("cold", "switch", "flick", "return"):
+        if kind not in ("cold", "switch", "flick", "return") or is_settle_wait(trial):
             continue
         if kind == "cold":
             low = 0
@@ -1196,7 +1201,7 @@ def flick_lines(launches):
     targets = defaultdict(list)
     for launch in launches:
         for trial in launch.trials:
-            if trial.fields.get("kind") == "flick":
+            if trial.fields.get("kind") == "flick" and not is_settle_wait(trial):
                 targets[trial.fields.get("label", "-")].append(trial)
     if not targets:
         return []

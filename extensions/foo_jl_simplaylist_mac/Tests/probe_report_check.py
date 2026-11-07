@@ -522,6 +522,16 @@ flick_table = report.flick_lines([flick_launch_row])
 check("the flick table's heading", flick_table[0], "## Flick")
 check_true("its row, with the draws and what a mark took", "| 10k | 1 | 700.0 / 700.0 | 300.0 / 300.0 | 1.0 / 1.0 | 40 | 1 | 1 | 1 | 8.0 / 12.0 |" in flick_table)
 check("no flick trials, no table", report.flick_lines([]), [])
+settle_launch = report.Launch("flick.10k-deep.r1.app.a1", "10k-deep", 1, "app", 1, FIXTURES)
+settle_launch.main_thread = 259
+settle_trial = report.Trial(5)
+settle_trial.fields = {"kind": "flick", "label": "10k", "anchor": "deep", "visit": "settle"}
+settle_trial.begin_t, settle_trial.end_t = 0, 90000000000
+settle_trial.end_fields = {"status": "timeout", "active_ok": "0"}
+settle_launch.trials = [settle_trial]
+report.analyse_launch(settle_launch)
+check("a flick that goes nowhere is a return's wait, and isn't read", settle_trial.flags, [])
+check("or in the table", report.flick_lines([settle_launch]), [])
 _, flick_never = flick_launch(flick_events[:6] + [(1700000000, "flick_e", 259, 0, 0, 0)], {"status": "timeout", "active_ok": "0"})
 check("a label from before the mark has none", report.fmt_us(flick_never.mark_us), "-")
 check_true("a flick that timed out says so", "timeout" in flick_never.flags)
