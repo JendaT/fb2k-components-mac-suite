@@ -9,6 +9,8 @@
 #include "TestHarness.h"
 #include "../src/Core/ArtPathPolicy.h"
 
+#include <set>
+
 using namespace simplaylist::art;
 
 namespace {
@@ -61,6 +63,46 @@ const PathRow kNormalizeRows[] = {
     {"file:///a/cafe\xCC\x81/x.mp3", "/a/cafe\xCC\x81/x.mp3", "NFD"},
     {"file:///a/caf\xC3\xA9/x.mp3", "/a/caf\xC3\xA9/x.mp3", "NFC"},
     {"file:///a/\xFF/x.mp3", "/a/\xFF/x.mp3", "bad bytes with no % aren't this function's to judge"},
+};
+
+struct DirectoryRow {
+    const char *path;
+    std::set<std::string> there;  // The directories on the disk.
+    const char *expected;
+    std::vector<std::string> asked;  // What it looks at, in that order.
+    const char *what;
+};
+
+const std::vector<DirectoryRow> kDirectoryRows = {
+    // The defect: a real directory named a%20b sent the search to a b, and a cover from the wrong folder got stored.
+    {"file:///m/a%20b/x.mp3", {"/m/a%20b", "/m/a b"}, "/m/a%20b", {"/m/a%20b"}, "both there: the literal one, as the SDK reads the path"},
+    {"file:///m/a%20b/x.mp3", {"/m/a%20b"}, "/m/a%20b", {"/m/a%20b"}, "only the literal one"},
+    {"file:///m/a%20b/x.mp3", {"/m/a b"}, "/m/a b", {"/m/a%20b", "/m/a b"}, "only the decoded one: a path that really is encoded"},
+    {"file:///m/a%20b/x.mp3", {}, "", {"/m/a%20b", "/m/a b"}, "neither"},
+    {"file:///m/a%2fb/x.mp3", {"/m/a/b"}, "/m/a/b", {"/m/a%2fb", "/m/a/b"}, "an encoded slash, decoded as ever"},
+    {"file:///m/album/a%20b.mp3", {"/m/album"}, "/m/album", {"/m/album"}, "an escape in the file's name only"},
+    {"file:///m/album/a%20b.mp3", {}, "", {"/m/album"}, "which decodes to the same directory, so that's one look"},
+    {"file:///m/album/x.mp3", {"/m/album"}, "/m/album", {"/m/album"}, "no escape"},
+    {"file:///m/album/x.mp3", {}, "", {"/m/album"}, "no escape, and it isn't there"},
+
+    // A literal %, which never decodes: only one look.
+    {"file:///m/100% Hits/x.mp3", {"/m/100% Hits"}, "/m/100% Hits", {"/m/100% Hits"}, "a literal %"},
+    {"file:///m/100% Hits/x.mp3", {}, "", {"/m/100% Hits"}, "a literal %, and it isn't there"},
+    {"file:///m/a%20b/100% Hits/x.mp3", {"/m/a b/100% Hits"}, "", {"/m/a%20b/100% Hits"}, "one literal % means none of it was encoded"},
+
+    // A bare path isn't a URL.
+    {"/m/a%20b/x.mp3", {"/m/a%20b", "/m/a b"}, "/m/a%20b", {"/m/a%20b"}, "bare, both there"},
+    {"/m/a%20b/x.mp3", {"/m/a b"}, "", {"/m/a%20b"}, "bare, and only what it would decode to"},
+
+    {"mac-volume://U/m/a%20b/x.flac", {"/m/a%20b", "m/a b"}, "", {}, "mac-volume has no POSIX path here"},
+    {"http://host/x.mp3", {"/"}, "", {}, "nor has http"},
+
+    {"file:///x.mp3", {"/"}, "/", {"/"}, "at the root"},
+    {"/x.mp3", {"/"}, "/", {"/"}, "bare, at the root"},
+    {"x.mp3", {""}, "", {}, "no directory to look at"},
+    {"file://x.mp3", {""}, "", {}, "the same with the scheme"},
+    {"", {""}, "", {}, "nothing"},
+    {"file://~/Music/x.mp3", {"~/Music"}, "~/Music", {"~/Music"}, "the host's compact home stays for the caller to expand"},
 };
 
 struct InsideRow {
@@ -172,6 +214,19 @@ int main() {
         g_context = "normalizePath";
         for (const PathRow &row : kNormalizeRows) {
             CHECK(normalizePath(row.path) == row.expected, row.what);
+        }
+    }
+
+    {
+        g_context = "trackDirectory";
+        for (const DirectoryRow &row : kDirectoryRows) {
+            std::vector<std::string> asked;
+            const std::string found = trackDirectory(row.path, [&](const std::string &directory) {
+                asked.push_back(directory);
+                return row.there.count(directory) > 0;
+            });
+            CHECK(found == row.expected, row.what);
+            CHECK(asked == row.asked, row.what);
         }
     }
 

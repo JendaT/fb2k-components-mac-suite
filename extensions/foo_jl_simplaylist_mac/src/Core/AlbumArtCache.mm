@@ -163,11 +163,18 @@ ArtFetch fetchCoverFileBesideTrack(const metadb_handle_ptr &handle, abort_callba
         const char *path = handle->get_path();
         if (!path) return artFetchAnswer(answer);
 
-        const std::string posixPath = simplaylist::art::normalizePath(path);
-        NSString *filePath = posixPath.empty() ? nil : [NSString stringWithUTF8String:posixPath.c_str()];
-        NSString *directory = [[filePath stringByDeletingLastPathComponent] stringByResolvingSymlinksInPath];
         NSFileManager *fm = [NSFileManager defaultManager];
-        if (directory.length == 0 || ![fm fileExistsAtPath:directory]) return artFetchAnswer(answer);
+        // nil on invalid UTF-8, and that expands a ~.
+        const auto resolved = [](const std::string &posixPath) {
+            return [[NSString stringWithUTF8String:posixPath.c_str()] stringByResolvingSymlinksInPath];
+        };
+        const std::string posixDirectory = simplaylist::art::trackDirectory(path, [&](const std::string &candidate) {
+            BOOL isDirectory = NO;
+            NSString *there = resolved(candidate);
+            return there.length > 0 && [fm fileExistsAtPath:there isDirectory:&isDirectory] && isDirectory;
+        });
+        if (posixDirectory.empty()) return artFetchAnswer(answer);
+        NSString *directory = resolved(posixDirectory);
 
         pfc::string8 albumStr, artistStr;
         try {

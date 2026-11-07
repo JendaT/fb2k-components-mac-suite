@@ -45,6 +45,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Album art from a damaged cover file**: A cover file cut short or unreadable gives way to the next name and then the embedded cover instead of ending the search, and no longer records the track as having no art.
 - **Album art after a tag edit**: A volume mounting no longer loses a cover change on its way to the screen.
 - **Album art named after an album with dots**: A cover file named after a tag such as `...And Justice for All` is found.
+- **Album art in a folder with `%20` in its name**: A real folder named that way uses its own cover file instead of one from a folder with a space in that place.
 
 ## [1.6.2] - 2026-11-05
 

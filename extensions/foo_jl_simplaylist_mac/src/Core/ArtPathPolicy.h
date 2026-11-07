@@ -6,7 +6,7 @@
 //  try beside it, and whether a source the host reports belongs to the track. No I/O and no SDK.
 //
 //  The SDK's extract_native_path takes file:// off and decodes nothing, so a % in such a path is
-//  normally a literal one. Decoding stays for a path that really is encoded. See normalizePath.
+//  normally a literal one. Decoding stays for a path that really is encoded. See trackDirectory.
 //
 
 #pragma once
@@ -96,6 +96,13 @@ inline std::string withoutFileScheme(const std::string &path) {
     return hasFileScheme(path) ? path.substr(7) : path;
 }
 
+// Up to the last slash: "/" for a path at the root, and "" for one with no slash at all.
+inline std::string directoryPart(const std::string &path) {
+    const size_t slash = path.rfind('/');
+    if (slash == std::string::npos) return "";
+    return slash == 0 ? std::string("/") : path.substr(0, slash);
+}
+
 // Whether art's path starts with the directory of track's, slash included. A track path with no
 // slash has no directory to compare, and passes.
 inline bool sharesTrackDirectory(const std::string &art, const std::string &track) {
@@ -105,12 +112,25 @@ inline bool sharesTrackDirectory(const std::string &art, const std::string &trac
 
 }  // namespace detail
 
-// The POSIX path of a track: a file:// path without its scheme and percent-decoded once, and a bare
-// path as it is, since it isn't a URL. "" for any other scheme, such as mac-volume://, whose UUIDs
-// match nothing macOS reports: only the host can read those.
+// A track's path read as encoded: a file:// path without its scheme and percent-decoded once, and a
+// bare path as it is, since it isn't a URL. "" for any other scheme, such as mac-volume://, whose
+// UUIDs match nothing macOS reports: only the host can read those.
 inline std::string normalizePath(const std::string &fb2kPath) {
     if (detail::hasOtherScheme(fb2kPath)) return "";
     return detail::hasFileScheme(fb2kPath) ? detail::percentDecoded(fb2kPath.substr(7)) : fb2kPath;
+}
+
+// The directory to look for a track's cover files in, or "" if there's none to look in. The path as
+// it is first, since that's how the host reads it, so a directory really named a%20b is the track's
+// and a b is somewhere else. Only if that isn't there is the path read as encoded. directoryExists
+// says if a directory is on the disk: the only I/O here, and what it's given may need its ~ expanding.
+template <typename DirectoryExists>
+inline std::string trackDirectory(const std::string &fb2kPath, DirectoryExists directoryExists) {
+    if (detail::hasOtherScheme(fb2kPath)) return "";
+    const std::string literal = detail::directoryPart(detail::withoutFileScheme(fb2kPath));
+    if (!literal.empty() && directoryExists(literal)) return literal;
+    const std::string decoded = detail::directoryPart(normalizePath(fb2kPath));
+    return !decoded.empty() && decoded != literal && directoryExists(decoded) ? decoded : "";
 }
 
 // The cover file names to try in a track's directory, best first: named after the album, then the
