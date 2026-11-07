@@ -138,10 +138,21 @@ const std::vector<CandidateRow> kCandidateRows = {
     {"AC/DC", "", withConventional({}), "a slash in the album"},
     {"AC/DC", "Someone", withConventional({}), "a slash in the album takes both forms"},
     {"Back", "AC/DC", withConventional({"Back.jpg", "Back.png", "Back.jpeg"}), "a slash in the artist takes one"},
-    {"..", "", withConventional({}), "just dots"},
-    {"Wait...", "", withConventional({}), "dots in a name, as ever"},
-    {"Wait", "A..B", withConventional({"Wait.jpg", "Wait.png", "Wait.jpeg"}), "dots in the artist"},
-    {"Foo.", "", withConventional({}), "a dot that the extension's dot makes two"},
+    {"..", "", withConventional({}), "a name that is the parent"},
+    {".", "", withConventional({}), "a name that is the directory"},
+    {"..", "Someone", withConventional({"Someone - ...jpg", "Someone - ...png", "Someone - ...jpeg"}),
+     "and the artist form is a name like any other"},
+    {"...And Justice for All", "Metallica",
+     withConventional({"...And Justice for All.jpg", "...And Justice for All.png", "...And Justice for All.jpeg",
+                       "Metallica - ...And Justice for All.jpg", "Metallica - ...And Justice for All.png",
+                       "Metallica - ...And Justice for All.jpeg"}),
+     "the defect: a legal name from a tag, dots and all"},
+    {"Wait...", "", withConventional({"Wait....jpg", "Wait....png", "Wait....jpeg"}), "dots at the end"},
+    {"Wait", "A..B",
+     withConventional({"Wait.jpg", "Wait.png", "Wait.jpeg", "A..B - Wait.jpg", "A..B - Wait.png", "A..B - Wait.jpeg"}),
+     "dots in the artist"},
+    {"Foo.", "", withConventional({"Foo..jpg", "Foo..png", "Foo..jpeg"}), "a dot that the extension's dot makes two"},
+    {"../..", "", withConventional({}), "a way out has a slash in it"},
     {"/", "", withConventional({}), "nothing left without the slash"},
     {"/", "Someone", withConventional({"Someone - .jpg", "Someone - .png", "Someone - .jpeg"}),
      "and the artist form's trailing slash comes off"},
@@ -185,7 +196,7 @@ int main() {
             for (const std::string &artist : pieces) {
                 for (const std::string &name : candidateNames(album, artist)) {
                     CHECK(name.find('/') == std::string::npos, "no slash");
-                    CHECK(name.find("..") == std::string::npos, "no double dot");
+                    CHECK(name != "." && name != "..", "and not one of the two names that mean a directory");
                 }
             }
         }

@@ -115,8 +115,10 @@ inline std::string normalizePath(const std::string &fb2kPath) {
 
 // The cover file names to try in a track's directory, best first: named after the album, then the
 // artist and album, then the conventional ones. A name from a tag is far less likely to be a false
-// match in a flat directory full of unrelated files. A "/" or ".." in a tag could never name a file
-// in the directory, only leave it, so such a name is left out. Empty tags count as missing.
+// match in a flat directory full of unrelated files. A tag with a "/" in it, or that is just "." or
+// "..", could never name a file in the directory, only leave it, so such a name is left out. Dots
+// anywhere else are a name's own: ...And Justice for All.jpg is in the directory. Empty tags count
+// as missing.
 inline std::vector<std::string> candidateNames(const std::string &album, const std::string &artist) {
     static const char *const kExtensions[] = {"jpg", "png", "jpeg"};
     static const char *const kConventional[] = {
@@ -132,13 +134,8 @@ inline std::vector<std::string> candidateNames(const std::string &album, const s
     const auto addFromTags = [&names](std::string stem) {
         // Trailing slashes go, as stringByAppendingPathExtension: always took them off.
         while (!stem.empty() && stem.back() == '/') stem.pop_back();
-        if (stem.empty()) return;
-        for (const char *extension : kExtensions) {
-            std::string name = stem + "." + extension;
-            if (name.find('/') == std::string::npos && name.find("..") == std::string::npos) {
-                names.push_back(std::move(name));
-            }
-        }
+        if (stem.empty() || stem == "." || stem == ".." || stem.find('/') != std::string::npos) return;
+        for (const char *extension : kExtensions) names.push_back(stem + "." + extension);
     };
 
     if (!album.empty()) {

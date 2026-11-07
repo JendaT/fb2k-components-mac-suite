@@ -67,6 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Album art arriving**: A cover that lands redraws only the art column instead of the whole panel; one that lands while the panel is hidden shows when it comes back.
 - **Album art from a damaged cover file**: A cover file cut short or unreadable gives way to the next name and then the embedded cover instead of ending the search, and no longer records the track as having no art.
 - **Album art after a tag edit**: A volume mounting no longer loses a cover change on its way to the screen.
+- **Album art named after an album with dots**: A cover file named after a tag such as `...And Justice for All` is found.
 
 ### [1.6.2] - 2026-11-05
 
