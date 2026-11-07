@@ -1046,7 +1046,7 @@ expect "wait" 0 -- wait l3 --timeout 30
 expect "smoke-check without the diffs fails" 2 -- smoke-check l3
 output_has "no diffs" "no prefs result"
 output_has "no diffs" "no manifest result"
-output_has "a build from before the wait's record" "INFO  wait at quit: no record, so a probe build from before it"
+output_has "a build from before the wait's record, or a launch killed before its quit" "INFO  wait at quit: no record: a probe build from before it, or a hung share got the launch killed before its quit"
 # Which is also what a hung share leaves, with the launch's wait ending the sample.
 NO_SAMPLE="no record: a probe build from before it, or a hung share held the sample until the launch's wait ended it"
 output_has "and before the read back" "INFO  promise read back: $NO_SAMPLE"

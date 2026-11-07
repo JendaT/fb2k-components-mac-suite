@@ -1311,7 +1311,8 @@ smoke_value() {
     awk -F'\t' -v key="$1=" '$1 == "# smoke" && index($3, key) == 1 { value = substr($3, length(key) + 1) } END { print value }' "$2"
 }
 
-# on_quit's wait for workers, from its span. Empty with no such span: a build from before it.
+# on_quit's wait for workers, from its span. Empty with no such span: a build from before it, or a launch that never got
+# to its quit, as when a hung share holds the plan until the launch's wait kills it.
 quit_wait_text() {
     awk -F'\t' '$2 == "quit_wait_b" { begin = $1 }
                  $2 == "quit_wait_e" && begin != "" { printf "%.1f ms, %d still in", ($1 - begin) / 1000000, $4 }' "$1"
@@ -1436,7 +1437,7 @@ cmd_smoke_check() {
 
         # The wait at quit. A task still in at its end is the risk the wait is there for, not a verdict.
         value="$(quit_wait_text "$events")"
-        info "wait at quit: ${value:-no record, so a probe build from before it}"
+        info "wait at quit: ${value:-no record: a probe build from before it, or a hung share got the launch killed before its quit}"
 
         # What a drag's promise gives a reader, against the resolver: a real item through a private pasteboard
         # on the real host. Off from it, a drag to Finder offers the wrong file, or one that's gone. No answer

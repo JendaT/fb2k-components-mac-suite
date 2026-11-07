@@ -224,8 +224,8 @@ What a pass doesn't say: the sample reads on a worker, where the resolver has up
 1 s and then the text path stands, and a drag stops asking after one slow answer. So it says that a promise asks and hands over what
 it hears, not that a real drag on a slow volume hears it in time. It reads through `dragPromise`, and no gate here reaches the writer
 `mouseDragged:` builds by hand, which is all a one-track drag has: that's a hand check. A hung share can hold the sample past its 5 s,
-as a track already going has no limit, until the launch's `wait --timeout`. These lines then say `no record`, as they do for a probe build
-from before them, and `the plan didn't finish` is what tells the two apart.
+as a track already going has no limit, until the launch's `wait --timeout` kills it. These lines then say `no record`, as they do for a probe
+build from before them, and so does the wait at quit's, as the launch never got to its quit. `the plan didn't finish` is what tells the two apart.
 
 Removing panels changes the host's layout hashes, so a launch writes
 `foo_ui_std-tabs-*` and splitter keys. Those should now appear as `# prefs_diverted` lines and
