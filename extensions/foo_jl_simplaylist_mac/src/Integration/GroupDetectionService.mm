@@ -7,6 +7,7 @@
 
 #include "GroupDetectionService.h"
 
+#import "PlaylistCallbacks.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
 #include "../Core/OpenPathTimers.h"
@@ -350,6 +351,12 @@ void GroupDetectionService::detectAsync(Job job, Done done) {
         // Captures no part of the job: its place in the gate would then wait for main.
         markHopBegin(path);
         dispatchAsyncGuarded(dispatch_get_main_queue(), hopName(path), ^{
+            if (cancelled()) return;
+            // The flush-first rule, for an answer: it's about the tracks as they were when the job
+            // began, and an edit noted since has its flush queued behind this. A flush that refreshes
+            // this panel cancels the job, and its new one answers instead, so a list from before
+            // the edit never goes up over it. One that changes nothing here leaves the answer to land.
+            SimPlaylistCallbackManager::instance().flushPendingNow();
             if (!cancelled()) done(result);
         });
     });

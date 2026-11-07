@@ -153,7 +153,8 @@ public:
         std::optional<IndexRange> dirty;
     };
     // On main, with a full layout: durations, spec key and fingerprint. A job cancelled before it
-    // gets here doesn't call this at all.
+    // gets here doesn't call this at all, and GroupDetectionService hands the panels what the host's
+    // callbacks have noted first, which can cancel it.
     using Done = std::function<void(GroupLayoutPtr result)>;
 
     virtual ~LayoutDetector() = default;

@@ -88,6 +88,8 @@
 //   cache              a = 1 on a hit
 //   cache_get          a = JSON bytes
 //   val_main           a = 1 if the groups changed
+//   cont_hop, val_main from S19 hold the flush the answer's hop takes first. A flush that refreshes the
+//                      panel cancels the job, and the span then has no _e, as a cancelled job's never had
 //   sync               a miss's whole time on main, around a window since S18, around a prefix before it.
 //                      a = detected up to, b = group count detected, c = itemCount
 //   sync_build         its read: since S18 detectWindowNow, and query_called inside it says how many tracks
