@@ -199,7 +199,8 @@ $S smoke-check smoke-1
 ```
 
 `smoke-check` prints one PASS, FAIL, STOP or INFO line per check, and ends with `SMOKE:
-PASSED`, `FAILED` or `STOP`. Removing panels changes the host's layout hashes, so a launch writes
+PASSED`, `FAILED` or `STOP`. An INFO line says how long the wait at quit took and how many workers were
+still in when it ended (`quit_wait`). Removing panels changes the host's layout hashes, so a launch writes
 `foo_ui_std-tabs-*` and splitter keys. Those should now appear as `# prefs_diverted` lines and
 not in `prefs-diff`, which should say `clean`. `--allow-added-tabs` stays for a run where they get
 past the overlay: without it an added tabs key is a stop. It shouldn't be needed.
@@ -380,7 +381,8 @@ $M --matrix hit --label art-empty --reuse-run --no-art-store
 - **The report.** `Art store, in view` tallies each key in view by what the lane found (`art_store`), against
   the trial's `expect_art`, with `FLAG` on a miss under `hit` or a hit under `miss`, and on any corrupt file.
   `Rechecks` is one line over the label's launches: rechecks that found other bytes on a library nobody touched
-  mean the host's bytes aren't stable.
+  mean the host's bytes aren't stable. `The wait at quit` is another, from `quit_wait`, and a launch that left a
+  worker in at its end is flagged. A label's plan stops its rechecks first, so `smoke-check` is the one that sees it under load.
 
 ### Fixtures
 
@@ -918,7 +920,7 @@ selector couldn't be swizzled or the argument domain didn't read back; the launc
 `prefs-diff` decides. Diverted writes reach the file with the flushes, and writes from before the
 interlock wait for the first flush. The total comes at exit, so a killed process doesn't write it.
 
-Events reach the file between trials and at `on_quit`, on the main queue, never during a trial, so
+Events reach the file between trials and at `on_quit`, after the wait for workers there, on the main queue, never during a trial, so
 a process that's killed loses what its current trial marked. The ring holds 65,536 entries; if a
 flush falls that far behind, the oldest go and `# dropped` says how many. Reusing a slot isn't
 synchronized with a flush reading it or another writer in it, so past 65,536 entries an entry can be

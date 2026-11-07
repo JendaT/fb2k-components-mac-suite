@@ -47,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Finder-open override on a locked playlist**: A failed undo or a clear the lock would refuse leaves the replacement as it is instead of adding the tracks a second time.
 - **Finder-open override on undo and redo**: Undo and redo no longer set off the append and send-to-playlist modes, checked with direct undo and redo calls; a real Finder open is untested, and one right after an undo may stay a plain replacement.
 - **Moving tracks by drag**: Tracks go into the destination before leaving the source, so a failed import can no longer lose them; exact tracks and order are kept, and if the source changed during the drag they are copied, not moved.
-- **Quit**: Album art, group detection and row decoration work now stop at quit, with a wait of up to 300 ms, instead of calling into foobar2000 while it shuts down, which could crash it.
+- **Quit**: Album art, group detection and row decoration work now stop at quit, with a wait of up to 1 s that ends once they have, instead of calling into foobar2000 while it shuts down, which could crash it.
 - **Queue column**: Switching playlists no longer shows the previous playlist's queue positions on the new one.
 - **Header scrolled sideways**: Column headers stay labelled and clickable up to the panel's edge, the group column's divider and handle move with the content, and the resize cursor shows only on dividers.
 - **Settings changes**: The first visible track stays in place when Display Size, Header Style, spacing or Album Art Size change, instead of the list moving to whatever now sits at the old pixel offset.

@@ -95,6 +95,18 @@ void testWaitWakesOnLastLeave() {
     leaver.join();
 }
 
+// on_quit's timeout is a limit, not a cost: this is what lets it be 1 s.
+void testWaitWithNothingOutPaysNothing() {
+    g_context = "wait with nothing out pays nothing";
+    ShutdownGate gate;
+    { Entry finished(gate); }
+    gate.beginShutdown();
+    const auto start = Clock::now();
+    CHECK_EQ(gate.waitForDrain(kLongWait), 0, "nobody to wait for");
+    CHECK(elapsedMs(start) < 1000, "back at once");
+    CHECK(!gate.hasTimedOut(), "and it didn't give up");
+}
+
 void testWaitIsBounded() {
     g_context = "wait is bounded";
     ShutdownGate gate;
@@ -421,6 +433,7 @@ int main() {
     testClosedGateRefuses();
     testHolderFromBeforeShutdownStaysCounted();
     testWaitWakesOnLastLeave();
+    testWaitWithNothingOutPaysNothing();
     testWaitIsBounded();
     testTimeoutNeedsAClosedGate();
     testNoWorkerInsideAfterDrain();

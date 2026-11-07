@@ -14,6 +14,9 @@
 #include "../Core/OpenPathTimers.h"
 #include "../Core/ShutdownGate.h"
 #include "SDKGuard.h"
+#if SIMPLAYLIST_PROBE
+#import "OpenPathProbe.h"
+#endif
 #import <atomic>
 #import <chrono>
 #import <mutex>
@@ -699,9 +702,12 @@ void SimPlaylistCallbackManager::onShutdown() {
     }
 }
 
-// How long on_quit waits for workers. A worker that polls gets out in a host call's
-// time, so this is only reached by a call that ignores its abort on a slow mount.
-static const std::chrono::milliseconds kWorkerDrainTimeout{300};
+// How long on_quit waits for workers. The wait ends when the last one is out, so a quit
+// with nothing out pays nothing. A worker that polls gets out in a host call's time, and
+// a settled panel can have a recheck in the host for about 18 s after new covers come
+// into view, 36 s after a tag edit, at 143 ms a call on average and up to 547 ms at p90.
+// This covers those calls. Only a call that ignores its abort on a slow mount reaches it.
+static const std::chrono::milliseconds kWorkerDrainTimeout{1000};
 
 void SimPlaylistCallbackManager::shutdownCallbacks() {
     // First: nothing started from here on reaches the host from a worker. The saves
@@ -735,7 +741,14 @@ void SimPlaylistCallbackManager::shutdownCallbacks() {
     // holds no place in the gate. If a host call does wait for main inside, this
     // costs the timeout and no more. A worker still in after that leaks what its
     // GateHeld holds instead of releasing it into exit().
+    SPL_BEGIN(quit_wait);
     const size_t stillRunning = gate.waitForDrain(kWorkerDrainTimeout);
+    SPL_END(quit_wait, (int32_t)stillRunning);
+#if SIMPLAYLIST_PROBE
+    // The probe's own on_quit writes its last events, and the host decides which of the two
+    // comes first. This way the wait reaches the file either way.
+    spl_probe::flush(nullptr);
+#endif
     if (stillRunning > 0) {
         FB2K_console_formatter() << "[SimPlaylist] " << (unsigned)stillRunning
                                  << " background task(s) still running at quit";

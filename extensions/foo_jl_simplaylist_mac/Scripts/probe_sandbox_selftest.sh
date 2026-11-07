@@ -411,6 +411,10 @@ touch "$HOME/Library/foobar2000-v2/new-file"
     printf '# split\t1\tsplit-a\t0.000000, 0.000000, 11.000000, 21.000000;\n'
     printf '# plan_done\t1\ttrials=1 then=quit\n'
     printf '# trial\tquit\tloadavg=0 0 0\n'
+    if [ ! -f "$SPL_FAKE/app_no_quit_wait" ]; then
+        printf '5000000\tquit_wait_b\t1\t0\t0\t0\n'
+        printf '7500000\tquit_wait_e\t1\t%s\t0\t0\n' "$(cat "$SPL_FAKE/app_quit_left" 2>/dev/null || echo 0)"
+    fi
 } > "$events"
 sleep 2
 EOF
@@ -478,6 +482,7 @@ reset_outside() {
 clear_flags() {
     rm -f "$FAKE/cp_mode" "$FAKE/df_kb" "$FAKE/stat_other_volume" "$FAKE/lsof_mode" "$FAKE/app_mode" \
         "$FAKE/kill.log" "$FAKE/run_holder" "$FAKE/app_playlists" "$FAKE/app_draw" \
+        "$FAKE/app_quit_left" "$FAKE/app_no_quit_wait" \
         "$FAKE/shots_status" "$FAKE/shots_no_image" "$FAKE/shots_no_image_variant2" "$FAKE/second_seen"
 }
 
@@ -904,12 +909,14 @@ output_has "smoke" "PASS  profile path is the clone's"
 output_has "smoke" "PASS  playlist count 2"
 output_has "smoke" "PASS  drawRect: fired"
 output_has "smoke" "on_init"
+output_has "smoke" "INFO  wait at quit: 2.5 ms, 0 still in"
 same "the daily files are unchanged by the whole run" "$(daily_fingerprint)" "$FINGERPRINT"
 
 section "smoke-check failures"
 prepare l2
 echo 3 > "$FAKE/app_playlists"
 echo 0 > "$FAKE/app_draw"
+echo 2 > "$FAKE/app_quit_left"
 expect "launch" 0 -- launch l2
 expect "wait" 0 -- wait l2 --timeout 30
 expect "prefs-diff" 0 -- prefs-diff l2
@@ -917,14 +924,17 @@ expect "manifest-diff" 0 -- manifest-diff l2
 expect "wrong playlist count and no draw fail" 2 -- smoke-check l2
 output_has "smoke fail" "FAIL  playlist count '3', expected 2"
 output_has "smoke fail" "FAIL  drawRect: didn't fire"
+output_has "who the wait at quit left" "INFO  wait at quit: 2.5 ms, 2 still in"
 clear_flags
 prepare l3
+touch "$FAKE/app_no_quit_wait"
 expect "launch" 0 -- launch l3
 expect "smoke-check while running is refused" 1 -- smoke-check l3
 expect "wait" 0 -- wait l3 --timeout 30
 expect "smoke-check without the diffs fails" 2 -- smoke-check l3
 output_has "no diffs" "no prefs result"
 output_has "no diffs" "no manifest result"
+output_has "a build from before the wait's record" "INFO  wait at quit: no record, so a probe build from before it"
 
 section "hang: timeout, then kill by checked pid"
 prepare l4

@@ -284,6 +284,9 @@ def read_events(launch):
         if event.name == "mark_ns":
             launch.mark_ns = event.a / 100.0
             break
+    for event in launch.events:
+        if event.name == "quit_wait_e" and event.a > 0:
+            launch.errors.append("%d tasks were still in the host when the wait at quit ended, so it quit with them running" % event.a)
 
 
 def load_launches(out, label):
@@ -887,6 +890,14 @@ def store_sweep_lines(launches):
     return ["Art store sweep, on its lane: %d launches, %.1f ms median, %.1f ms longest." % (len(spans), statistics.median(spans), max(spans))]
 
 
+def quit_wait_lines(launches):
+    """on_quit's wait for workers, which ends when the last one is out. Who was left is a flag."""
+    waits = [ms for ms in (span_ms(l.events, "quit_wait") for l in launches) if ms is not None]
+    if not waits:
+        return []
+    return ["The wait at quit: %d launches, %.1f ms median, %.1f ms longest." % (len(waits), statistics.median(waits), max(waits))]
+
+
 def recheck_lines(launches):
     """What the background rechecks found, over every launch of the label."""
     events = [e for l in launches for e in l.events]
@@ -951,6 +962,7 @@ def build_report(label, launches, left_out):
         lines.append("The music mount was absent before %d launches: their art rows mean nothing." % absent)
     lines.extend(volume_cut_lines(launches))
     lines.extend(recheck_lines(launches))
+    lines.extend(quit_wait_lines(launches))
     occluded = [t.metrics["occluded"] for l in launches for t in l.trials if "occluded" in t.metrics]
     if occluded:
         lines.append("First paint with the window occluded: %d of %d trials." % (sum(occluded), len(occluded)))
