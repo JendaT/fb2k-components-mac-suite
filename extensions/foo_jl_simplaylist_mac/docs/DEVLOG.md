@@ -832,3 +832,9 @@ Not run in the app, and no launch: the self-test and the report's check are all 
 - **Bash 3.2 reads quotes in a comment inside `<( )`.** An odd apostrophe in a comment there gave no syntax error. It paired with a later one, and `stat_ms` came out empty on every launch. So those bodies are functions.
 - **The report on a no-`draw_r4` flick** can still read 89 s from a full draw past the trial's end, where its own strips were clean. The doc says so now and a check row holds it, as all of those labels are from before and the numbers have been reported as they are.
 - **What a smoke launch's polls count.** `launch` polls once and `wait` polls on entry, about 0.1 s apart, so counting every poll gave 3 on a launch of about 2 s, and the FAIL D90 set out to stop stayed. D90's 2 was the poll log's distinct seconds, which isn't a count. It's `wait`'s polls now, about 1.1 s apart. From the 36 smoke launches in the old folders, by when `wait` returned, so modelled and not from a launch on this count: with 1 poll, 1 of 7 never showed `config.sqlite`; 2, 2 of 15; 3, 3 of 8; 4 or more, 0 of 6. Counted over all 613 folders, whatever kind of launch each held, the 3 read 3 of 36, which hid it. Below 4 is the INFO, one past what D90 asks, as 3 polls can miss it too.
+
+## 2026-11-07: Last small items from the art round (AF11)
+
+Not run in the app, and no launch: the self-test, the test suites and the builds are all that ran these.
+
+- **The third look at a mount.** `capture_refshots.sh` had the same `-d` as the two drivers AF10 bounded, in its preflight and after each capture, with no timeout around either. It goes through the same kind of process now. Not answering in 5 s at the start is a refusal, as with `measure_open_path.sh`, and after a capture it's exit 2 with nothing stored, as a mount that has gone is. As before, a sleep stands in for the hang in the self-test, and it hasn't been tried on a real mount that has stopped answering.

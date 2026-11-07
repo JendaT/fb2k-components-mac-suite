@@ -32,7 +32,8 @@
 #
 # Before the launch it checks local.conf and the music mount, and after it the prefs and the daily
 # files, as measure_open_path.sh does. A crash or hang gets one retry, then exits 2 (the two-attempt
-# rule). A lost mount is a retry for the caller, not a result: it exits 2 and stores nothing.
+# rule). A lost mount, or one that has stopped answering, is a retry for the caller, not a result: it
+# exits 2 and stores nothing.
 #
 # Exit codes: 0 ok; 1 refused; 2 a capture failed, or a shot in it isn't ok, or the stability gate
 # failed; 3 stop launches; 4 only the comparison's "retry" stands between it and a result.
@@ -52,9 +53,14 @@ readonly EXIT_RETRY=4
 readonly MAX_ATTEMPTS=2
 # Every shot at both its timeouts, and startup and quit. The estimate below is what to expect.
 WAIT_SECONDS=1800
+# How long a look at the music mount waits for its answer. See mount_state.
+MOUNT_CHECK_SECONDS=5
 # The self-test's seam, so a hang there takes seconds. probe_sandbox.sh refuses this mode under the real HOME.
-[ "${SPL_PROBE_SELF_TEST:-}" != 1 ] || WAIT_SECONDS="${SPL_PROBE_TEST_WAIT_SECONDS:-$WAIT_SECONDS}"
-readonly WAIT_SECONDS
+if [ "${SPL_PROBE_SELF_TEST:-}" = 1 ]; then
+    WAIT_SECONDS="${SPL_PROBE_TEST_WAIT_SECONDS:-$WAIT_SECONDS}"
+    MOUNT_CHECK_SECONDS="${SPL_PROBE_TEST_MOUNT_STAT_SECONDS:-$MOUNT_CHECK_SECONDS}"
+fi
+readonly WAIT_SECONDS MOUNT_CHECK_SECONDS
 readonly PROFILE_REL="Library/foobar2000-v2"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -109,10 +115,27 @@ guid_index() {
     grep -n -F "$1:" "$BASE_INDEX" | head -1 | awk -F: '{ print $1 - 1 }'
 }
 
-mount_is_lost() {
-    local mount_path
+# The music mount: none set, present, absent, or timeout. A look at one that has stopped answering doesn't come back,
+# and neither the preflight nor the check after a capture has a timeout of its own. So it's a process of its own, as in
+# measure_open_path.sh's stat_latency_ms, and it's left behind if it hasn't answered in time.
+mount_state() {
+    local mount_path state=""
     mount_path="$(conf_value music_mount)"
-    [ -n "$mount_path" ] && [ ! -d "$mount_path" ]
+    if [ -z "$mount_path" ]; then
+        say none
+        return 0
+    fi
+    read -r -t "$MOUNT_CHECK_SECONDS" state < <(mount_look "$mount_path")
+    say "${state:-timeout}"
+}
+
+# The check's process. With exec, as a redirection on the call would leave it holding the originals, and whatever reads
+# this script's stderr would wait for it.
+mount_look() {
+    exec </dev/null 2>/dev/null
+    # The self-test's look that doesn't come back.
+    [ "${SPL_PROBE_SELF_TEST:-}" != 1 ] || [ ! -e "${SPL_FAKE:-}/mount_hang" ] || sleep "$(cat "$SPL_FAKE/mount_hang")"
+    if [ -d "$1" ]; then say present; else say absent; fi
 }
 
 preflight() {
@@ -131,12 +154,19 @@ preflight() {
             problems=1
         fi
     done
-    if mount_is_lost; then
-        say "the music mount in local.conf isn't there, so the art would be missing from every shot"
-        problems=1
-    elif [ -z "$(conf_value music_mount)" ]; then
-        say "NOTE: no music_mount in local.conf, so a lost mount shows up only in the no_image counts."
-    fi
+    case "$(mount_state)" in
+        absent)
+            say "the music mount in local.conf isn't there, so the art would be missing from every shot"
+            problems=1
+            ;;
+        timeout)
+            say "the music mount in local.conf didn't answer in $MOUNT_CHECK_SECONDS s, so the art would be missing from every shot"
+            problems=1
+            ;;
+        none)
+            say "NOTE: no music_mount in local.conf, so a lost mount shows up only in the no_image counts."
+            ;;
+    esac
     [ "$problems" = 0 ] && return 0
     if [ "$DRY_RUN" = 1 ]; then
         say "A real run would refuse for the reasons above. Going on with blanks."
@@ -396,9 +426,10 @@ capture_attempt() {
         fi
         fail_exit "the shots trial couldn't run: $name."
     fi
-    if mount_is_lost; then
-        fail_exit "the music mount went during the capture, so its art can't be trusted. Capture again: $name."
-    fi
+    case "$(mount_state)" in
+        absent) fail_exit "the music mount went during the capture, so its art can't be trusted. Capture again: $name." ;;
+        timeout) fail_exit "the music mount stopped answering during the capture, so its art can't be trusted. Capture again: $name." ;;
+    esac
     bad="$(write_manifest "$OUTS/$name" "$OUTS/$name/shots")" || fail_exit "the shots aren't what the plan asked for: $name"
     write_provenance "$OUTS/$name/shots" "$component" "$commit"
     mkdir -p "$SETS" || die "can't create $SETS"

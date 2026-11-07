@@ -1843,6 +1843,7 @@ CAPTURE_BODY="$(grep -v '^[[:space:]]*#' "$CAPTURE")"
 same "it deletes nothing itself" "$(grep -cE 'rm -|killall|pkill|osascript|xcodebuild' <<< "$CAPTURE_BODY")" "0"
 same "it has no SQL of its own" "$(grep -c 'sqlite3' <<< "$CAPTURE_BODY")" "0"
 same "it starts nothing itself" "$(grep -cE '(^|[^-])open -|Contents/MacOS/foobar' <<< "$CAPTURE_BODY")" "0"
+same "it doesn't look at the mount from its own process" "$(grep -cE '\[ (! )?-[de] "\$(mount_path|value)"' <<< "$CAPTURE_BODY")" "0"
 
 capture() {
     local -a assignments=()
@@ -1906,6 +1907,14 @@ output_has "no mount" "isn't there"
 mkdir -p "$FAKE/mount"
 printf '%s\nmusic_mount=%s\n' "$(grep -v '^music_mount=' <<< "$SAVED_CONF")" "$FAKE/mount" > "$ROOT/local.conf"
 absent "a refusal stores nothing" "$SETS_DIR/x"
+# As with measure_open_path.sh's rows: a sleep stands in for a look that doesn't come back.
+echo 30 > "$FAKE/mount_hang"
+STARTED="$SECONDS"
+expect_capture "the music mount not answering: a refusal, with no wait" 1 SPL_PROBE_TEST_MOUNT_STAT_SECONDS=1 -- --label x
+output_has "says so" "didn't answer in 1 s"
+if [ $((SECONDS - STARTED)) -lt 30 ]; then ok; else bad "the refusal waited for the mount: $((SECONDS - STARTED)) s"; fi
+absent "and stores nothing" "$SETS_DIR/x"
+rm "$FAKE/mount_hang"
 
 rm -f "$FAKE/open.log"
 FOLDERS_BEFORE="$(find "$ROOT/out" -maxdepth 1 | wc -l | tr -d ' ')"
@@ -2040,6 +2049,14 @@ expect_capture "the mount going during the capture" 2 -- --label s10 --only "$ON
 output_has "says so" "the music mount went"
 absent "nothing stored" "$SETS_DIR/s10"
 mkdir -p "$FAKE/mount"
+clear_flags
+
+echo stop_mount > "$FAKE/app_mode"
+STARTED="$SECONDS"
+expect_capture "the mount no longer answering after the capture" 2 SPL_PROBE_TEST_MOUNT_STAT_SECONDS=1 -- --label s10b --only "$ONE_SHOT"
+output_has "says so" "the music mount stopped answering"
+if [ $((SECONDS - STARTED)) -lt 30 ]; then ok; else bad "the check after the capture waited for the mount: $((SECONDS - STARTED)) s"; fi
+absent "nothing stored" "$SETS_DIR/s10b"
 clear_flags
 
 rm -f "$FAKE/daily_pid"
