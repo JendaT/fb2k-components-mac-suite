@@ -3618,7 +3618,7 @@ EstimatedLook estimatedLook(SimPlaylistView *view) {
             const CGFloat top = estimatedGroupTop(view, group);
             const CGFloat bottom = group + 1 < groups ? estimatedGroupTop(view, group + 1) : NSHeight(view.bounds);
             const NSRect inView = NSIntersectionRect(NSMakeRect(0, top, column, bottom - top), visible);
-            const bool blank = estimatedOneColour(rep, visible, inView, &hasPixels);
+            const bool blank = estimatedOneColour(rep, visible, NSInsetRect(inView, 0, kEstimatedBandInsetPt), &hasPixels);
             if (!hasPixels) continue;
             if ([view isGroupDetected:group]) {
                 look.realArt++;
