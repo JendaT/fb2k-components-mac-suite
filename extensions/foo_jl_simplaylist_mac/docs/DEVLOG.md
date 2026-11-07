@@ -901,7 +901,7 @@ Not run in the app, so no number here is from this commit and the view's estimat
 
 Tools: `--matrix miss` and `prepare-run --no-layouts`, the report's "A miss against its target", `First paint where it lands` from a new `focus_index` on `trial_end`, and `Sync detection: tracks read` and `queries`. The art store stays through `--no-layouts`, though the plan's wording predates it being in that folder: a list with no layout file can have its covers, and it isn't what the row is about.
 
-On the manual list, unrun: a click on an estimated header and art column during detection, a draw of one, a badge, a knob drag into the region and a correction landing during it, a cold start on a miss with a panel shorter than the placeholder, and a first visit on the daily profile.
+On the manual list, unrun: a click on an estimated header and art column during detection, a draw of one, a badge, a knob drag into the region and a correction landing during it, a cold start on a miss with a panel shorter than the placeholder, and a first visit on the daily profile. AF13's `--estimated` takes the click, the draw and the badge off that list, and adds Focus Playing Now into a list with no file, a quit during detection on a first visit and a grouping preset change on a large list.
 
 ## 2026-11-07: What's held across a correction (AF13)
 

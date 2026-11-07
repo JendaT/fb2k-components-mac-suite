@@ -981,8 +981,9 @@ modifier. Anything failing is under Flags too, and the driver exits 2. `probe_re
 | A click across the correction acts on the track that was under the mouse | Only that track selected. If its row didn't change the line says that shows nothing |
 | A quit with the worker held goes through: the hold ends at the gate | Its `worker_released` with `a` = 0 from `gate_closed` on, 0 tasks at the end of the wait, `quit=clean` |
 
-**What this leaves to a hand** is in `code-reviews/2026-11-05-v2/hands-on-checks.md`: a knob really dragged, and a correction during it, as this scrolls through the
-clip view and the mouse is only the view's own events. `-[NSWindow sendEvent:]`, hit testing, and a click on a window that isn't key aren't exercised.
+**What this leaves to a hand:** a knob really dragged, and a correction during it, as this scrolls through the clip view and the mouse is only the view's own events.
+A drop across a correction, as this only has a press. `-[NSWindow sendEvent:]`, hit testing, and a click on a window that isn't key aren't exercised. And what only the
+daily profile or a real quit can show: a first visit with a deep focus, Focus Playing Now into a list with no file, a quit during detection, a grouping preset change on a large list.
 
 ## Reference shots
 
