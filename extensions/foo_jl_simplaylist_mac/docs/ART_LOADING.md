@@ -48,9 +48,10 @@ a selected row's first pixel, with no row drawn to put it back, and it would cos
 Nothing keeps a cover inside its column, as the two are separate settings. One wider than its column runs on from the 6 pt gap, so the
 rect reaches as far as a cover at this size can (`artColumnReach`), and that draw lays the rows out as a full one does.
 
-A hidden panel has no visible rect, and coming back brings no draw of its own, as with the shell's pages. So an answer there marks the
-whole panel: nothing draws until it's back, and then once, which looks up what's owed. A column scrolled out sideways gives an empty
-rect and no draw now, and what follows covers it.
+A hidden panel has no visible rect, and coming back brings no draw of its own, as with the shell's pages. So an answer there marks all of
+the column, which is all outside the view (see below): nothing draws until it's back, and then the column once, which looks up what's owed.
+A panel hidden in the 16 ms before the redraw is marked then, as what was in view wasn't marked by the answer. A column scrolled out
+sideways gives an empty rect and no draw now, and what follows covers it.
 
 ### What comes back into view
 

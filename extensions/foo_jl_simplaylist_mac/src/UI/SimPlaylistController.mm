@@ -2327,13 +2327,11 @@ static BOOL isRemotePath(const char *path) {
     _artRedrawScheduled = NO;
     const NSRect column = _playlistView.artColumnRectInView;
     SPL_MARK(art_redraw, NSIsEmptyRect(column) ? 0 : 1);
-    // A hidden view has no visible rect, so its column rect marks nothing, and coming back brings no draw of
-    // its own. So the whole view stays owed: nothing draws until then, and then once.
-    if (_playlistView.isHiddenOrHasHiddenAncestor) {
-        [_playlistView setNeedsDisplay:YES];
-    } else {
-        [_playlistView setNeedsDisplayInRect:column];
-    }
+    [_playlistView setNeedsDisplayInRect:column];
+    // A hidden view has no visible rect, so that marked nothing, and coming back brings no draw of its own. All of
+    // its column is outside the view, so -artDidChange: has it marked, and it draws once when the panel's back. Not
+    // for a panel hidden since that answer, whose part in view wasn't outside it then, so that's marked here.
+    if (NSIsEmptyRect(column)) [_playlistView markArtColumnOutsideView];
 }
 
 - (void)playlistView:(SimPlaylistView *)view didRequestQueueTracks:(NSIndexSet *)playlistIndices {
