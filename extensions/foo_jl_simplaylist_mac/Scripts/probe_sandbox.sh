@@ -1312,11 +1312,23 @@ quit_wait_text() {
                  $2 == "quit_wait_e" && begin != "" { printf "%.1f ms, %d still in", ($1 - begin) / 1000000, $4 }' "$1"
 }
 
+# Whether a drag sample that was cut can have left out a mount name that's out of date, by its two lines. Such a name
+# belongs to a volume, so with every volume's first track read, the tracks left out can't hide one. A playlist looked at
+# in part can: a volume with no track in that part isn't in the count of volumes at all.
+drag_sample_may_miss_a_volume() {
+    local volumes="${1##*the first track of }"
+    case "$2" in
+        *"playlists looked at only to item"*) return 0 ;;
+    esac
+    volumes="${volumes% volumes}"
+    [ "${volumes%% of *}" != "${volumes##* of }" ]
+}
+
 cmd_smoke_check() {
     set_out "${1:-}"
     assert_under_root "$RUN"
     assert_under_root "$BASE"
-    local run_profile="$RUN/$PROFILE_REL" pid events poll="$OUT/lsof-poll.tsv" name value expected holder recorded polls=""
+    local run_profile="$RUN/$PROFILE_REL" pid events poll="$OUT/lsof-poll.tsv" name value expected holder recorded polls="" sample no_sample
 
     [ -f "$OUT/launch.pid" ] || die "no launch in $OUT"
     pid="$(cat "$OUT/launch.pid")"
@@ -1399,10 +1411,12 @@ cmd_smoke_check() {
         # on the real host. Off from it, a drag to Finder offers the wrong file, or one that's gone. No answer
         # from the resolver, as on a volume cut, leaves nothing to compare, and the text path should stand. It reads
         # on a worker, where the resolver has 10 s against a drag's 1 s on main, so a pass doesn't say a real drag
-        # gets the same answer in time, and it doesn't go through the writer a one-track drag is built with.
+        # gets the same answer in time, and it doesn't go through the writer a one-track drag is built with. The sample
+        # notes all of this when it ends, and a track already going has no limit on its time, so no record has two causes.
+        no_sample="no record: a probe build from before it, or a hung share held the sample until the launch's wait ended it"
         value="$(smoke_value promise_read_back "$events")"
         if [ -z "$value" ]; then
-            info "promise read back: no record, so a probe build from before it"
+            info "promise read back: $no_sample"
         elif [ "$value" = "0 of 0" ]; then
             info "promise read back: 0 of 0 equal the resolver, so no result"
         elif [ "${value%% of *}" = "${value##* of }" ]; then
@@ -1417,14 +1431,18 @@ cmd_smoke_check() {
 
         # What a drag starts with, the host's text. Where it differs, the line above is what makes the drag right.
         value="$(smoke_value drag_paths "$events")"
-        info "drag paths on mac-volume, text against resolver: ${value:-no record, so a probe build from before it}"
+        info "drag paths on mac-volume, text against resolver: ${value:-$no_sample}"
         value="$(smoke_value drag_path_differs "$events")"
         [ -z "$value" ] || info "the first that differs: $value"
         # A mount name that's out of date shows only for a volume whose first track was read.
-        value="$(smoke_value drag_sample "$events")"
-        info "drag sample: ${value:-no record, so a probe build from before it}"
+        sample="$(smoke_value drag_sample "$events")"
+        info "drag sample: ${sample:-$no_sample}"
         value="$(smoke_value drag_sample_cut "$events")"
-        [ -z "$value" ] || info "the drag sample was cut: $value. A mount name that's out of date could be in what it left out"
+        if [ -n "$value" ] && drag_sample_may_miss_a_volume "$sample" "$value"; then
+            info "the drag sample was cut: $value. A mount name that's out of date could be in what it left out"
+        elif [ -n "$value" ]; then
+            info "the drag sample was cut: $value"
+        fi
 
         # 6. The part the probe can see of a modal.
         value="$(smoke_value modal "$events")"

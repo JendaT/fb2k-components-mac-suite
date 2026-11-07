@@ -429,10 +429,10 @@ touch "$HOME/Library/foobar2000-v2/new-file"
     printf '# smoke\t1\tis_playing=0\n# smoke\t1\tguard_stops=0\n'
     printf '# smoke\t1\tdraw_fired=%s\n' "$(cat "$SPL_FAKE/app_draw" 2>/dev/null || echo 1)"
     printf '# smoke\t1\tordered_front=0\n# smoke\t1\tocclusion_state=8194\n# smoke\t1\tmodal=0\n'
-    printf '# smoke\t1\tdrag_paths=19 of 20 the same, 0 with no answer from the resolver\n'
-    printf '# smoke\t1\tdrag_path_differs=/Volumes/a/x against /Volumes/a-1/x\n'
     if [ ! -f "$SPL_FAKE/app_no_quit_wait" ]; then
-        printf '# smoke\t1\tdrag_sample=20 of 20 tracks read, the first track of 2 of 2 volumes\n'
+        printf '# smoke\t1\tdrag_paths=19 of 20 the same, 0 with no answer from the resolver\n'
+        printf '# smoke\t1\tdrag_path_differs=/Volumes/a/x against /Volumes/a-1/x\n'
+        printf '# smoke\t1\tdrag_sample=%s\n' "$(cat "$SPL_FAKE/app_drag_sample" 2>/dev/null || echo '20 of 20 tracks read, the first track of 2 of 2 volumes')"
         [ ! -f "$SPL_FAKE/app_drag_cut" ] || printf '# smoke\t1\tdrag_sample_cut=%s\n' "$(cat "$SPL_FAKE/app_drag_cut")"
     fi
     if [ ! -f "$SPL_FAKE/app_no_quit_wait" ]; then
@@ -517,7 +517,7 @@ clear_flags() {
         "$FAKE/kill.log" "$FAKE/run_holder" "$FAKE/app_playlists" "$FAKE/app_draw" \
         "$FAKE/app_quit_left" "$FAKE/app_no_quit_wait" "$FAKE/app_promise_read_back" \
         "$FAKE/shots_status" "$FAKE/shots_no_image" "$FAKE/shots_no_image_variant2" "$FAKE/second_seen" \
-        "$FAKE/variant_shots" "$FAKE/mount_hang" "$FAKE/app_drag_cut" "$FAKE/app_lifetime"
+        "$FAKE/variant_shots" "$FAKE/mount_hang" "$FAKE/app_drag_cut" "$FAKE/app_drag_sample" "$FAKE/app_lifetime"
 }
 
 kill_fakes() {
@@ -978,7 +978,8 @@ echo 3 > "$FAKE/app_playlists"
 echo 0 > "$FAKE/app_draw"
 echo 2 > "$FAKE/app_quit_left"
 echo '19 of 20' > "$FAKE/app_promise_read_back"
-echo 'stopped at its deadline, 14 tracks not read' > "$FAKE/app_drag_cut"
+echo 'stopped at its deadline, 19 tracks not read' > "$FAKE/app_drag_cut"
+echo '1 of 20 tracks read, the first track of 1 of 2 volumes' > "$FAKE/app_drag_sample"
 expect "launch" 0 -- launch l2
 expect "wait" 0 -- wait l2 --timeout 30
 expect "prefs-diff" 0 -- prefs-diff l2
@@ -989,7 +990,7 @@ output_has "smoke fail" "FAIL  drawRect: didn't fire"
 output_has "who the wait at quit left" "INFO  wait at quit: 2.5 ms, 2 still in"
 output_has "a promise off the resolver" "FAIL  promise read back: 19 of 20 equal the resolver"
 output_has "a promise off the resolver" "INFO  the first promise that differs: /Volumes/a/x against /Volumes/a-1/x"
-output_has "a sample that was cut" "INFO  the drag sample was cut: stopped at its deadline, 14 tracks not read. A mount name that's out of date could be in what it left out"
+output_has "a sample that was cut" "INFO  the drag sample was cut: stopped at its deadline, 19 tracks not read. A mount name that's out of date could be in what it left out"
 clear_flags
 prepare l3
 touch "$FAKE/app_no_quit_wait"
@@ -1000,8 +1001,11 @@ expect "smoke-check without the diffs fails" 2 -- smoke-check l3
 output_has "no diffs" "no prefs result"
 output_has "no diffs" "no manifest result"
 output_has "a build from before the wait's record" "INFO  wait at quit: no record, so a probe build from before it"
-output_has "and before the read back" "INFO  promise read back: no record, so a probe build from before it"
-output_has "and before the sample's line" "INFO  drag sample: no record, so a probe build from before it"
+# Which is also what a hung share leaves, with the launch's wait ending the sample.
+NO_SAMPLE="no record: a probe build from before it, or a hung share held the sample until the launch's wait ended it"
+output_has "and before the read back" "INFO  promise read back: $NO_SAMPLE"
+output_has "and before the text's line" "INFO  drag paths on mac-volume, text against resolver: $NO_SAMPLE"
+output_has "and before the sample's line" "INFO  drag sample: $NO_SAMPLE"
 clear_flags
 
 section "smoke-check: too few polls to say"
@@ -1036,6 +1040,31 @@ output_has "4 polls" "FAIL  lsof never showed the run copy's config.sqlite"
 /bin/rm "$ROOT/out/l3p/lsof-polls.txt"
 expect "and with no count, as in a folder from before it" 2 -- smoke-check l3p
 output_has "no count" "FAIL  lsof never showed the run copy's config.sqlite"
+
+section "smoke-check: what a sample that was cut can have left out"
+prepare l3c
+expect "launch" 0 -- launch l3c
+expect "wait" 0 -- wait l3c --timeout 30
+expect "prefs-diff" 0 -- prefs-diff l3c
+expect "manifest-diff" 0 -- manifest-diff l3c
+# A key's last line is the one that counts, so each case adds its own to that launch's events.
+smoke_with_sample() {
+    printf '# smoke\t1\tdrag_sample=%s\n# smoke\t1\tdrag_sample_cut=%s\n' "$1" "$2" >> "$ROOT/out/l3c/events-$(cat "$ROOT/out/l3c/launch.pid").tsv"
+    expect "smoke-check" 0 -- smoke-check l3c
+}
+STALE_NAME="A mount name that's out of date could be in what it left out"
+smoke_with_sample "6 of 20 tracks read, the first track of 2 of 2 volumes" "stopped at its deadline, 14 tracks not read"
+output_has "the deadline with every volume read" "INFO  the drag sample was cut: stopped at its deadline, 14 tracks not read"
+if grep -q "$STALE_NAME" <<< "$OUTPUT"; then bad "with every volume's first track read, a stale name can't be in what was left out"; else ok; fi
+smoke_with_sample "1 of 20 tracks read, the first track of 1 of 2 volumes" "stopped at its deadline, 19 tracks not read"
+output_has "the deadline with a volume unread" "INFO  the drag sample was cut: stopped at its deadline, 19 tracks not read. $STALE_NAME"
+smoke_with_sample "20 of 20 tracks read, the first track of 20 of 23 volumes" "3 volumes past its 20 tracks"
+output_has "volumes past the list" "INFO  the drag sample was cut: 3 volumes past its 20 tracks. $STALE_NAME"
+smoke_with_sample "20 of 20 tracks read, the first track of 2 of 2 volumes" "5 playlists looked at only to item 200"
+output_has "a playlist looked at in part, which can hide a volume from the count" "INFO  the drag sample was cut: 5 playlists looked at only to item 200. $STALE_NAME"
+smoke_with_sample "6 of 20 tracks read, the first track of 2 of 2 volumes" "stopped at its deadline, 14 tracks not read; 5 playlists looked at only to item 200"
+output_has "and that with the deadline" "; 5 playlists looked at only to item 200. $STALE_NAME"
+same "the words the driver goes by are the probe's" "$(grep -c 'the first track of %zu of %zu volumes' "$(dirname "$DRIVER")/../src/Integration/OpenPathProbe.mm") $(grep -c ' playlists looked at only to item ' "$(dirname "$DRIVER")/../src/Core/OpenPathProbeCore.h")" "1 1"
 
 section "hang: timeout, then kill by checked pid"
 prepare l4

@@ -217,13 +217,15 @@ A drag's promise, on up to 20 tracks on a `mac-volume://` path, the first of eac
   it names the first. It's an INFO, as the promise is what makes that drag right (`DragNativePath.h`).
 - `drag sample`: how many tracks were read, and how many volumes had their first track read. Only those volumes' text was compared, so `the
   drag sample was cut` says when something was left out: a track not reached by the 5 s after which none starts, a volume past the 20, or a
-  playlist looked at only to item 200.
+  playlist looked at only to item 200. It adds that a stale mount name could be in what it left out only where a volume went unread, or a
+  playlist looked at in part could have hidden one, as such a name belongs to a volume.
 
 What a pass doesn't say: the sample reads on a worker, where the resolver has up to 10 s, and a real drag reads on main, where it has
 1 s and then the text path stands, and a drag stops asking after one slow answer. So it says that a promise asks and hands over what
 it hears, not that a real drag on a slow volume hears it in time. It reads through `dragPromise`, and no gate here reaches the writer
 `mouseDragged:` builds by hand, which is all a one-track drag has: that's a hand check. A hung share can hold the sample past its 5 s,
-as a track already going has no limit, until the launch's `wait --timeout`.
+as a track already going has no limit, until the launch's `wait --timeout`. These lines then say `no record`, as they do for a probe build
+from before them, and `the plan didn't finish` is what tells the two apart.
 
 Removing panels changes the host's layout hashes, so a launch writes
 `foo_ui_std-tabs-*` and splitter keys. Those should now appear as `# prefs_diverted` lines and
