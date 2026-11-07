@@ -31,8 +31,10 @@ SimPlaylist can display playlist items grouped by album (or other metadata), wit
 Called when:
 - Switching to a different playlist
 - Settings change (grouping pattern, album art size, etc.)
-- Playlist content changes: once a flush of the host's item and metadb callbacks, however many came in
-  the turn (`-applyPlaylistChanges:changedTracks:`, from `flushPendingNow` in `PlaylistCallbacks.mm`)
+- Playlist content changes that the list on screen can't build on. Since S20 a flush of the host's item and metadb
+  callbacks (`-applyPlaylistChanges:changedTracks:`, from `flushPendingNow` in `PlaylistCallbacks.mm`) goes through
+  `planRefresh` in `-applyEdits:waitingForTracks:` first: see "Edits" below. Only replaceAll, edits that reach a window,
+  and notes that don't follow on from the count come here.
 
 ```
 rebuildFromPlaylist
@@ -65,6 +67,28 @@ the placeholder's clip height, and moves to the real one's. With an anchor near 
 and the real frame keeps that top. The report has no number for how far: a sandbox cold sample ends at the host's switch, before that run, so `Moved after the first draw`
 is `n/a` there. A short first draw shows as a `FLAG` on `First paint at the anchor`, and the centring is left to a hand.
 
+## Edits
+
+A flush on the list on screen (S20, speed design 8.5), decided by `planRefresh` in `PlaylistDelta.h`:
+
+```
+applyEdits:waitingForTracks:
+    |
+    +-- holdPositionThrough: the first track on screen, or the held anchor, through translateIndex
+    |
+    +-- [NO GROUPING, OR NO TRACKS] flat rows of the new count
+    +-- [REDETECT] rebuildFromPlaylistCapturingAnchor:NO, landing on the held anchor
+    +-- [SHIFT WINDOW] the window moved by applyDelta, K kept, the correction started again
+    +-- [SPAN] applyDelta's shifted layout, and detectSpanOver: over what the edits touched
+            |
+            +-- spanReadBound within kInlineSpanTracks: detectSpanNow on main, commit, cache
+            +-- past it: the shifted layout up (_rawDirty), Path::Span off main, spanDidFinish:, cache
+            +-- with the metadb's tracks in the same flush: the span waits for their lookup
+```
+
+The metadb's tracks go to `findTracksAsync`, on a queue of its own, and `-changedTracksFound:request:` reads what it finds in a span,
+joined with any span an edit left, or reads a window again if they're in it. A shifted layout is never cached while `_rawDirty` is set.
+
 ## One Detection
 
 Since S16 every path goes through `Scan` in `DetectionCore.mm`, which runs `buildGroups` (`GroupBuilder.h`) over a `TrackSource`. There is one
@@ -75,6 +99,8 @@ copy of the logic, and no state to hand across from one path to the next.
 | A miss's window | `detectWindowNow` | 64 before the target to `windowTracksAfter` past it, out to whole groups | Main, `queryMulti` |
 | After a window | `detectAsync`, `Path::Continuation` | All, the window's tracks again | The panel's serial queue, `queryMultiParallel` per 2,048 |
 | Validation | `detectAsync`, `Path::Validation` | All | The same |
+| An edit's span, short | `detectSpanNow` | From the group before the edit to a stop past it, at most `kInlineSpanTracks` | Main, `queryMulti` |
+| An edit's span, long | `detectAsync`, `Path::Span` | The same, past that | The panel's serial queue, `queryMultiParallel` |
 
 `kBatchedMetadbReads` in `GroupDetectionService.mm` turns the metadb reads into a plain loop over `format_title` and `get_length`.
 
