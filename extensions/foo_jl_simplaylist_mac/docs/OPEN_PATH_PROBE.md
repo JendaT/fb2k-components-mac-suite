@@ -202,7 +202,8 @@ $S smoke-check smoke-1
 ```
 
 `smoke-check` prints one PASS, FAIL, STOP or INFO line per check, and ends with `SMOKE:
-PASSED`, `FAILED` or `STOP`. An INFO line says how long the wait at quit took and how many workers were
+PASSED`, `FAILED` or `STOP`. A file lsof never showed is a FAIL, or an INFO saying the sample's too small below 3 polls,
+as a launch of about 2 s has 2 and they can miss it (`lsof-polls.txt` has one line per poll). An INFO line says how long the wait at quit took and how many workers were
 still in when it ended (`quit_wait`). Another compares what a drag start takes a `mac-volume://` path from, the host's
 text, with what its resolver says, on up to 20 tracks: with the volume there they should all be the same
 (`DragNativePath.h`). Removing panels changes the host's layout hashes, so a launch writes

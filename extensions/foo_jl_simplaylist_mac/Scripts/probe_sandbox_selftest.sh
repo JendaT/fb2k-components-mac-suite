@@ -115,7 +115,7 @@ emit() { printf 'f3\na%s\nt%s\nn%s\n' "$1" "$2" "$3"; }
 echo "p1"
 if [ "$mode" != "none" ]; then
     emit u REG "$run_profile/running"
-    emit u REG "$run_profile/config.sqlite"
+    [ "$mode" = no_config ] || emit u REG "$run_profile/config.sqlite"
     emit u REG "$run_profile/metadb.sqlite"
 fi
 case "$mode" in
@@ -993,6 +993,27 @@ output_has "no diffs" "no prefs result"
 output_has "no diffs" "no manifest result"
 output_has "a build from before the wait's record" "INFO  wait at quit: no record, so a probe build from before it"
 output_has "and before the read back" "INFO  promise read back: no record, so a probe build from before it"
+clear_flags
+
+section "smoke-check: too few polls to say"
+prepare l3p
+echo no_config > "$FAKE/lsof_mode"
+expect "launch" 0 -- launch l3p
+expect "wait" 0 -- wait l3p --timeout 30
+expect "prefs-diff" 0 -- prefs-diff l3p
+expect "manifest-diff" 0 -- manifest-diff l3p
+if [ "$(grep -c . "$ROOT/out/l3p/lsof-polls.txt")" -ge 2 ]; then ok; else bad "every poll should count, new lines or not: $(grep -c . "$ROOT/out/l3p/lsof-polls.txt")"; fi
+printf '1\n2\n' > "$ROOT/out/l3p/lsof-polls.txt"
+expect "a file not seen in 2 polls isn't a failure" 0 -- smoke-check l3p
+output_has "2 polls" "INFO  lsof never showed the run copy's config.sqlite, in 2 polls: too small a sample to say"
+output_has "2 polls" "PASS  lsof showed the run copy's running"
+output_has "2 polls" "SMOKE: PASSED"
+printf '1\n2\n3\n' > "$ROOT/out/l3p/lsof-polls.txt"
+expect "in 3 polls it is" 2 -- smoke-check l3p
+output_has "3 polls" "FAIL  lsof never showed the run copy's config.sqlite"
+/bin/rm "$ROOT/out/l3p/lsof-polls.txt"
+expect "and with no count, as in a folder from before it" 2 -- smoke-check l3p
+output_has "no count" "FAIL  lsof never showed the run copy's config.sqlite"
 
 section "hang: timeout, then kill by checked pid"
 prepare l4
