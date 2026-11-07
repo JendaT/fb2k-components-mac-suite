@@ -921,4 +921,16 @@ A double-click finds its row from the point when the mouse comes up and uses it 
 
 `mouseDown:` drops a held click too, for a `mouseUp:` that never came. Classic is the same but for the wheel above, and one more corner: a drop now goes by where the mouse is at the drop, where it went by the last `draggingUpdated:` before it, a difference with no correction only if the mouse moved in that moment. An outside drag over the list could show the focus ring for the one draw with no indicator, as that goes by `_dropTargetRow < 0`. No shot can move: none has a press or a drag in it, so this isn't an R commit.
 
-`Tests/PlaylistSelectionModelTests.mm` has the held click, and `Tests/EstimatedLayoutTests.mm` both across a real window and its correction, where the row from before names something else. Not run in the app, and the new trial's clicks don't straddle one, as the hold keeps the correction away: that's on the hand-check list.
+`Tests/PlaylistSelectionModelTests.mm` has the held click, and `Tests/EstimatedLayoutTests.mm` both across a real window and its correction, where the row from before names something else. Not run in the app by this commit: the next one's trial has a click straddle a correction, and a drop across one stays on the hand-check list.
+
+## 2026-11-07: A trial for the estimated state (AF13)
+
+Tooling, D21. Not run yet: agents don't launch the host, so the gate is the orchestrator's `measure_open_path.sh --estimated`. See "Estimated groups, held" in `docs/OPEN_PATH_PROBE.md`.
+
+- **Why a hold.** The guards S17 added only run while a window's up, and on a first read of 50k that's about a second, so a hand can't look at them steadily and no timing trial looks at them at all. A worker held before its first query keeps the window up for as long as the trial likes, in nothing but a probe build.
+- **What a blank band is.** The hand check says no text, time, badge, line or art. Counting look-ups would only say what the guards are written to do, so the trial draws what's in view and asks if a band's pixels are all one colour, next to a real header that has to not be. So a wrong draw of any kind fails, one nobody thought of too.
+- **Clicks stop at the view.** `mouseDown:` and `mouseUp:` with real `NSEvent`s, and not `-[NSWindow sendEvent:]`: that makes the window key, which in a sandbox next to the daily instance would take focus from the user, and the guards are all in the view.
+- **Against the brief, more of it.** It asks for the anchor and the window's rows at the release. The hold also makes the one thing that can't otherwise come at a known moment, a click straddling a correction, so item 1's fix gets a look in the app. And a second launch quits with the worker held, since "must still let quit go" should be seen to and `quit-check` is there.
+- **The provider** is the probe's own, as `DebugDummyDecorator.mm` is `#if DEBUG` and a probe build is Release. Only with `SPL_PROBE_DECORATOR=1`, set by `probe_sandbox.sh launch --decorator`, so no other label has a gutter or a decoration in it. It's read from the environment and not the plan, as nothing on a cold trial's start touches a file.
+
+Also moved: `writeReturnWindowPng` is now `writeWindowPng` with a name and a tag, and `--inflight`'s `quit-check` goes by a `QUIT_CHECK` in the driver that both modes set.

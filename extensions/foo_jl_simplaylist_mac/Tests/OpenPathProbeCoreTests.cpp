@@ -14,20 +14,25 @@
 #include <vector>
 
 using spl_probe::ConfigOverlay;
+using spl_probe::DetectionHold;
+using spl_probe::EstimatedStepProgress;
 using spl_probe::InflightHops;
 using spl_probe::DragSampleCounts;
 using spl_probe::dragSampleCut;
 using spl_probe::dragSampleVolumesRead;
 using spl_probe::interlockRefusal;
 using spl_probe::isColdSettled;
+using spl_probe::isEstimatedStepSettled;
 using spl_probe::isGuidText;
 using spl_probe::isFlickSettled;
 using spl_probe::isSettled;
 using spl_probe::isShotArtSettled;
 using spl_probe::isShotLayoutSettled;
+using spl_probe::kEstimatedQuietNs;
 using spl_probe::kSettledQuietNs;
 using spl_probe::nativeProfilePath;
 using spl_probe::pathIsUnder;
+using spl_probe::pixelsAreOneColour;
 using spl_probe::planEndWaitsForLoads;
 using spl_probe::PixelRect;
 using spl_probe::Record;
@@ -37,6 +42,7 @@ using spl_probe::ShotArtProgress;
 using spl_probe::ShotLayoutProgress;
 using spl_probe::shotPixelRect;
 using spl_probe::TrialProgress;
+using spl_probe::viewPixelsInside;
 
 namespace {
 
@@ -461,7 +467,7 @@ void testArtRectShown() {
 // A launch that waited for art quits with no load out. One that didn't quits as it always has, which
 // is the only exposure to a crash at quit that anything checks.
 void testPlanEndWaitsForLoads() {
-    for (const char *kind : {"cold", "switch", "flick", "return", "shots", "shadow"}) {
+    for (const char *kind : {"cold", "switch", "flick", "return", "shots", "shadow", "estimated"}) {
         CHECK(planEndWaitsForLoads(kind), kind);
     }
     for (const char *kind : {"smoke", "probes", "fixtures", "inflight", "", "unknown"}) {
@@ -623,6 +629,108 @@ void testShotPixelRect() {
     }
 }
 
+// The estimated trial's hold, on real threads, as a worker uses it: on its own thread, with the trial or the gate on the
+// other. A stop is what a quit is: the gate's flag, which a held worker has to see for the quit to go.
+void testDetectionHold() {
+    g_context = "detection hold";
+    const auto never = [] { return false; };
+    {
+        DetectionHold hold;
+        CHECK(hold.wait(never) == DetectionHold::End::NotHeld, "not armed: straight past");
+        CHECK(!hold.workerIsHeld(), "and it says none is held");
+    }
+    const auto waitUntilHeld = [](const DetectionHold &hold) {
+        for (int i = 0; i < 5000 && !hold.workerIsHeld(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return hold.workerIsHeld();
+    };
+    {
+        DetectionHold hold;
+        hold.arm();
+        std::atomic<int> end{-1};
+        std::thread worker([&] { end = (int)hold.wait(never); });
+        CHECK(waitUntilHeld(hold), "armed: it stays");
+        CHECK(end.load() == -1, "and hasn't come back");
+        hold.release();
+        worker.join();
+        CHECK(end.load() == (int)DetectionHold::End::Released, "the trial lets go");
+        CHECK(!hold.workerIsHeld(), "none held after");
+        CHECK(hold.wait(never) == DetectionHold::End::NotHeld, "and the next worker goes straight past");
+    }
+    {
+        DetectionHold hold;
+        hold.arm();
+        std::atomic<bool> gateClosed{false};
+        std::atomic<int> end{-1};
+        std::thread worker([&] { end = (int)hold.wait([&] { return gateClosed.load(); }); });
+        CHECK(waitUntilHeld(hold), "armed: it stays");
+        gateClosed = true;
+        worker.join();
+        CHECK(end.load() == (int)DetectionHold::End::Stopped, "the gate ends it with the trial still armed");
+        CHECK(!hold.workerIsHeld(), "none held after");
+    }
+    {
+        DetectionHold hold;
+        hold.arm();
+        CHECK(hold.wait([] { return true; }) == DetectionHold::End::Stopped, "a job already stopped goes at once");
+    }
+}
+
+void testEstimatedStepSettled() {
+    g_context = "estimated step";
+    EstimatedStepProgress p;
+    p.draws = 1;
+    p.sinceLastDrawNs = kEstimatedQuietNs;
+    CHECK(isEstimatedStepSettled(p), "a draw, and quiet since");
+    EstimatedStepProgress undrawn = p;
+    undrawn.draws = 0;
+    CHECK(!isEstimatedStepSettled(undrawn), "no draw since the step");
+    EstimatedStepProgress recent = p;
+    recent.sinceLastDrawNs = kEstimatedQuietNs - 1;
+    CHECK(!isEstimatedStepSettled(recent), "still drawing");
+    EstimatedStepProgress art = p;
+    art.artPending = 1;
+    CHECK(!isEstimatedStepSettled(art), "a key in view with no answer");
+    EstimatedStepProgress redraw = p;
+    redraw.artRedrawPending = true;
+    CHECK(!isEstimatedStepSettled(redraw), "an answer on its way to a draw");
+    EstimatedStepProgress decorations = p;
+    decorations.decorationsPending = true;
+    CHECK(!isEstimatedStepSettled(decorations), "a provider's answers still to come");
+}
+
+void testViewPixelsInside() {
+    g_context = "view pixels";
+    PixelRect rect = viewPixelsInside(10, 100, 50, 22, 0, 100, 2, 200, 400);
+    CHECK(rect.x == 20 && rect.y == 0 && rect.w == 100 && rect.h == 44, "from the view's rect, at 2x");
+    rect = viewPixelsInside(0.25, 100.25, 10, 10, 0, 100, 2, 200, 400);
+    CHECK(rect.x == 1 && rect.y == 1 && rect.w == 19 && rect.h == 19, "inward at a part of a pixel, on each side");
+    rect = viewPixelsInside(0, 90, 10, 20, 0, 100, 1, 200, 400);
+    CHECK(rect.y == 0 && rect.h == 10, "cut at the top of the image");
+    rect = viewPixelsInside(190, 395, 50, 50, 0, 0, 1, 200, 400);
+    CHECK(rect.w == 10 && rect.h == 5, "cut at the bottom right");
+    CHECK(viewPixelsInside(0, 500, 10, 10, 0, 0, 1, 200, 400).w == 0, "nothing of it in the image");
+    CHECK(viewPixelsInside(0, 0, 0, 10, 0, 0, 1, 200, 400).w == 0, "no width");
+    CHECK(viewPixelsInside(0.25, 0, 0.5, 10, 0, 0, 1, 200, 400).w == 0, "under a pixel wide");
+}
+
+void testPixelsAreOneColour() {
+    g_context = "one colour";
+    constexpr size_t kBytes = 4;
+    constexpr size_t kWide = 4;
+    constexpr size_t kRowBytes = 20;  // past the width, as a real image's can be
+    std::vector<unsigned char> image(kRowBytes * 3, 7);
+    const PixelRect whole{0, 0, (int)kWide, 3};
+    CHECK(pixelsAreOneColour(image.data(), kRowBytes, kBytes, whole), "all the same");
+    image[kRowBytes * 2 + 3 * kBytes + 2] = 8;
+    CHECK(!pixelsAreOneColour(image.data(), kRowBytes, kBytes, whole), "one channel of the last pixel");
+    CHECK(pixelsAreOneColour(image.data(), kRowBytes, kBytes, PixelRect{0, 0, (int)kWide, 2}), "that's outside this one");
+    CHECK(pixelsAreOneColour(image.data(), kRowBytes, kBytes, PixelRect{0, 2, 3, 1}), "and this one");
+    image[kRowBytes * 2 + 3 * kBytes + 2] = 7;
+    image[kWide * kBytes] = 9;
+    CHECK(pixelsAreOneColour(image.data(), kRowBytes, kBytes, whole), "what's past the width isn't in it");
+    CHECK(pixelsAreOneColour(image.data(), kRowBytes, kBytes, PixelRect{}), "nothing is one colour");
+}
+
 void testConfigOverlay() {
     g_context = "config overlay";
     ConfigOverlay overlay;
@@ -709,6 +817,10 @@ int main() {
     testShotLayoutSettled();
     testShotArtSettled();
     testShotPixelRect();
+    testDetectionHold();
+    testEstimatedStepSettled();
+    testViewPixelsInside();
+    testPixelsAreOneColour();
     testConfigOverlay();
     TEST_MAIN_END();
 }

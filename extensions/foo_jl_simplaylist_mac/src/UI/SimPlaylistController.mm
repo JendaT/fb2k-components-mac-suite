@@ -1852,6 +1852,7 @@ static BOOL isRemotePath(const char *path) {
 }
 
 - (GroupDecoration *)playlistView:(SimPlaylistView *)view groupDecorationForGroupIndex:(NSInteger)groupIndex {
+    SPL_NOTE_GROUP_BADGE(view, groupIndex);
     return [_decorationCoordinator.store groupDecorationForGroupIndex:groupIndex];
 }
 
@@ -1881,6 +1882,7 @@ static BOOL isRemotePath(const char *path) {
                     ? [groupStarts[groupIndex + 1] integerValue] : itemCount;
                 NSString *header = (groupIndex < (NSInteger)groupHeaders.count)
                     ? groupHeaders[groupIndex] : @"";
+                SPL_NOTE_GROUP_PREPARE(view, groupIndex);
                 [_decorationCoordinator prepareGroup:groupIndex
                                               header:header
                                           indexRange:NSMakeRange(start, end - start)

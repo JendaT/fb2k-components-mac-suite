@@ -250,6 +250,7 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 - (uint64_t)probeLayoutGeneration;
 // Each detected group with rows in view, and where its cover goes, in or out of view.
 - (void)probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit;
+- (BOOL)probeIsRowPadding:(NSInteger)row;
 @end
 #endif
 

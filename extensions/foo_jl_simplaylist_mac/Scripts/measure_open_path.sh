@@ -10,6 +10,7 @@
 #       [--return] [--sample-load-view] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --shadow --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --inflight --label <name> [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --estimated --label <name> [--dry-run] [--no-daily-ok]
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
@@ -19,6 +20,11 @@
 #   --inflight     The in-flight shutdown trial, S18's other gate: quits with a worker inside queryMultiParallel
 #                  on the 50k fixture. A try that shows no overlap runs again, up to 3. See "In-flight
 #                  shutdown" in docs/OPEN_PATH_PROBE.md.
+#   --estimated    What the estimated groups around a window draw and do with a click, with detection's worker held
+#                  so the window stays up, and what the correction holds when it lets go. Then a second launch that
+#                  quits with the worker still held. Not a timing trial. Its PNGs show the library, and stay in the first
+#                  launch's folder, out/<label>.estimated.r1.app.a<n>/. See "Estimated groups, held" in
+#                  docs/OPEN_PATH_PROBE.md.
 #   --matrix       Which rows. See docs/OPEN_PATH_PROBE.md for what each one is for.
 #                    full     10k and 50k at none, mid and deep, and three real playlists at
 #                             their saved positions. Each sample is two launches on one fresh
@@ -150,6 +156,9 @@ DRY_RUN=0
 FIXTURES=0
 SHADOW=0
 INFLIGHT=0
+ESTIMATED=0
+# A launch that quits with work out, which wait can't judge: see quit-check.
+QUIT_CHECK=0
 NO_VOLUME=0
 NO_ART_STORE=0
 ART_FAULT=""
@@ -159,6 +168,7 @@ FLICK=0
 RETURN_TRIAL=0
 SAMPLE_LOAD_VIEW=0
 DAILY_OK=()
+DECORATOR=()
 LOG=/dev/null
 LAUNCH_NUMBER=0
 LAUNCHES_LEFT=0
@@ -689,7 +699,7 @@ run_launch() {
             "$TRIALS_JSON" \
             > "$OUTS/$name/plan-input.json" || fail_exit "can't write the plan: $name"
     fi
-    if sandbox launch "$name" --plan-file "$OUTS/$name/plan-input.json" ${DAILY_OK[@]+"${DAILY_OK[@]}"}; then
+    if sandbox launch "$name" --plan-file "$OUTS/$name/plan-input.json" ${DAILY_OK[@]+"${DAILY_OK[@]}"} ${DECORATOR[@]+"${DECORATOR[@]}"}; then
         sandbox wait "$name" --timeout "$WAIT_SECONDS" || status=$?
     else
         status=$?
@@ -703,7 +713,7 @@ run_launch() {
     check=$?
     [ "$status" != 0 ] || status="$check"
     # What wait can't judge in a launch that quits with work out: see quit-check.
-    if [ "$INFLIGHT" = 1 ] && [ "$status" = 0 ]; then
+    if [ "$QUIT_CHECK" = 1 ] && [ "$status" = 0 ]; then
         sandbox quit-check "$name"
         status=$?
     fi
@@ -728,7 +738,7 @@ run_launch() {
         say "prefs=$prefs"
         say "manifest=$manifest"
         say "volume_bookmarks=$bookmarks"
-        [ "$INFLIGHT" = 0 ] || say "quit=clean"
+        [ "$QUIT_CHECK" = 0 ] || say "quit=clean"
     } > "$OUTS/$name/measure.done" || fail_exit "can't write measure.done: $name"
     case "$stat_ms" in
         [0-9]*) stat_text="$stat_ms ms" ;;
@@ -1024,7 +1034,8 @@ build_inflight_trials() {
     add_trial inflight 50k none inflight miss
 }
 
-# A try starts from nothing: no layout file and no anchor on the 50k fixture, so its whole read is on the worker.
+# A try starts from nothing: no layout file and no anchor on the 50k fixture. Its window is read on main, and the whole
+# list on the worker, which is the read this quits in.
 inflight_attempt() {
     sandbox reset || return $?
     build_seed 10k-none
@@ -1074,6 +1085,67 @@ run_inflight() {
     [ "$DRY_RUN" = 1 ] || [ "$verdict" = overlap ] || fail_exit "no overlap in $INFLIGHT_TRIES tries. That's a test failure, and S18 waits on a pass."
 }
 
+# ------------------------------------------------------------------------ the estimated trial
+
+# Each style, the shot panel's way, with glass off so what's drawn has a background. Or it quits where it's held.
+build_estimated_trials() {
+    local rep="$1" extra=', "styles": [0, 1, 2, 3], "settings": {"glass_background": 0}'
+    TRIALS_JSON=""
+    TRIALS_TEXT=""
+    ART_EXPECT=any
+    [ "$rep" != 2 ] || extra=', "quit_held": true'
+    # The host's own switch and what it brings land first (D46), and it's the 10k fixture that opens.
+    add_trial quiet 10k estimated estimated any
+    add_trial estimated 50k deep estimated miss "$ANCHOR_DEEP_50K" "$extra"
+}
+
+# A fresh copy has no layout file, and this gives it the anchors, so the window lands deep with estimated groups each side.
+estimated_attempt() {
+    sandbox reset || return $?
+    build_seed 10k-deep
+    sandbox prepare-run "${SEED[@]}" || return $?
+    build_estimated_trials "$1"
+    QUIT_CHECK=0
+    [ "$1" != 2 ] || QUIT_CHECK=1
+    run_launch "$LABEL.estimated.r$1.app" estimated "$1" app
+}
+
+# What a finished launch's checks came to: pass, or fail and which.
+estimated_verdict() {
+    local dir
+    for dir in "$OUTS/$1".a*/; do
+        [ -f "${dir}measure.done" ] || continue
+        "$REPORT" --estimated-verdict "${dir%/}" || fail_exit "the report couldn't read $dir"
+    done
+}
+
+run_estimated() {
+    local rep verdict failed=0
+    preflight
+    LAUNCHES_LEFT=2
+    DECORATOR=(--decorator)
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    say "Two launches, each on a fresh run copy: the trial, then a quit with the worker held. Estimate: a few minutes for the first, under a minute for the second, not measured yet."
+    for rep in 1 2; do
+        launch_done "$LABEL.estimated.r$rep.app" || with_retry estimated_attempt "$rep"
+    done
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  The images land in $OUTS/$LABEL.estimated.r1.app.a<n>/estimated-*.png"
+        return
+    fi
+    for rep in 1 2; do
+        verdict="$(estimated_verdict "$LABEL.estimated.r$rep.app")"
+        say "Launch $rep: $verdict"
+        [ "${verdict%%:*}" = pass ] || failed=1
+    done
+    say "The images: $(ls -d "$OUTS/$LABEL".estimated.r1.app.a*/ | tail -1)estimated-*.png"
+    [ "$failed" = 0 ] || fail_exit "a check of the estimated state failed. See the report's \"Estimated groups, held\"."
+}
+
 # --------------------------------------------------------------------------------- main
 
 main() {
@@ -1081,7 +1153,8 @@ main() {
         case "$1" in
             --fixtures) FIXTURES=1 ;;
             --shadow) SHADOW=1 ;;
-            --inflight) INFLIGHT=1 ;;
+            --inflight) INFLIGHT=1; QUIT_CHECK=1 ;;
+            --estimated) ESTIMATED=1 ;;
             --matrix) [ $# -ge 2 ] || die "--matrix needs a value"; MATRIX="$2"; shift ;;
             --label) [ $# -ge 2 ] || die "--label needs a value"; LABEL="$2"; shift ;;
             --rows) [ $# -ge 2 ] || die "--rows needs a value"; ROWS_FILTER="$2"; shift ;;
@@ -1101,24 +1174,27 @@ main() {
     done
 
     if [ "$FIXTURES" = 1 ]; then
-        [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "$SHADOW" = 0 ] && [ "$INFLIGHT" = 0 ] ||
-            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --sample-load-view, --shadow or --inflight"
+        [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "$SHADOW" = 0 ] && [ "$INFLIGHT" = 0 ] && [ "$ESTIMATED" = 0 ] ||
+            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --sample-load-view, --shadow, --inflight or --estimated"
         run_fixtures
         return
     fi
-    if [ "$SHADOW" = 1 ] || [ "$INFLIGHT" = 1 ]; then
-        [ "$SHADOW" = 0 ] || [ "$INFLIGHT" = 0 ] || die "--shadow or --inflight, not both: give each its own label"
+    if [ "$SHADOW" = 1 ] || [ "$INFLIGHT" = 1 ] || [ "$ESTIMATED" = 1 ]; then
+        [ "$((SHADOW + INFLIGHT + ESTIMATED))" = 1 ] || die "--shadow, --inflight or --estimated, not both: give each its own label"
         [ -z "$MATRIX$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
-            die "--shadow and --inflight take a label and no matrix, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return or --sample-load-view"
+            die "--shadow, --inflight and --estimated take a label and no matrix, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return or --sample-load-view"
         case "$LABEL" in
             ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
         esac
         if [ "$SHADOW" = 1 ]; then
             MATRIX=shadow
             run_shadow
-        else
+        elif [ "$INFLIGHT" = 1 ]; then
             MATRIX=inflight
             run_inflight
+        else
+            MATRIX=estimated
+            run_estimated
         fi
         return
     fi

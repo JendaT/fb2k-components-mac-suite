@@ -51,6 +51,8 @@
 //   quit_requested     an in-flight trial quits now. a = the number of the query it quits in: one still out, or at
 //                      its timeout, if no hop found one out, the last hop's, which is back
 //   gate_closed        on_quit has closed the shutdown gate
+//   worker_held        the estimated trial's hold has a detection worker, before its first query
+//   worker_released    the hold has let it go. a = 1 for the trial's release, 0 for the gate or the job's cancel
 //   mark_ns            a = cost of one mark in 1/100 ns, b = calls timed
 //   draw_r1            a = first row, b = last row (of the dirty rect), c = groups detected
 //   draw_r2            a = top index, b = top offset in 1/100 px, c = detected up to
@@ -72,7 +74,7 @@
     X(art_stale) X(art_redraw) X(flick_b) X(flick_e)                               \
     X(ret_b) X(ret_left) X(ret_back) X(ret_e)                                      \
     X(query_called) X(query_entered) X(query_returned)                             \
-    X(quit_requested) X(gate_closed)                                               \
+    X(quit_requested) X(gate_closed) X(worker_held) X(worker_released)             \
     X(rl) X(win_note)
 
 // Spans: <name>_b and <name>_e. A span whose code returns early has no _e. Logged
@@ -220,6 +222,8 @@ struct Scope {
 #define SPL_ON_SCROLL(view)        do { if (SPL_PROBE_ARMED()) spl_probe::onScroll((view)); } while (0)
 #define SPL_NOTE_ART_RECT(view, group, rect, image) \
     do { if (SPL_PROBE_ARMED()) spl_probe::noteArtRect((view), (group), (rect), (image)); } while (0)
+#define SPL_NOTE_GROUP_BADGE(view, group)   do { if (SPL_PROBE_ARMED()) spl_probe::noteGroupBadgeAsked((view), (group)); } while (0)
+#define SPL_NOTE_GROUP_PREPARE(view, group) do { if (SPL_PROBE_ARMED()) spl_probe::noteGroupPrepared((view), (group)); } while (0)
 
 #else  // !SIMPLAYLIST_PROBE
 
@@ -232,5 +236,7 @@ struct Scope {
 #define SPL_NOTE_ART(image)        ((void)0)
 #define SPL_ON_SCROLL(view)        ((void)0)
 #define SPL_NOTE_ART_RECT(view, group, rect, image) ((void)0)
+#define SPL_NOTE_GROUP_BADGE(view, group)   ((void)0)
+#define SPL_NOTE_GROUP_PREPARE(view, group) ((void)0)
 
 #endif  // SIMPLAYLIST_PROBE

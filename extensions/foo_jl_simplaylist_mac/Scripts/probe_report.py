@@ -4,6 +4,7 @@
 Usage:
     probe_report.py <out folder> --label <label> [--output <file>]
     probe_report.py --inflight-verdict <a launch's folder>
+    probe_report.py --estimated-verdict <a launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -17,7 +18,7 @@ A cold trial stops at the host's own switch away (D46): nothing from after it co
 that leaves it without shows as n/a.
 
 With --inflight-verdict it prints what one in-flight launch shows instead, for the driver to decide
-on another try.
+on another try. --estimated-verdict is the same for the estimated trial's checks.
 
 The output holds labels and counts only, never a playlist name, a GUID or a path, so it can be
 pasted into docs/DEVLOG.md. Tests/probe_report_check.py runs it on fixtures. Python 3.9: this is
@@ -116,6 +117,7 @@ CUT_OFF_METRICS = ("first_paint", "positioned_paint", "grouped_paint", "art_comp
 COLUMNS = ("cold OS", "cold app", "first visit", "revisit")
 COLD_COLUMNS = ("cold OS", "cold app")
 TARGET_ORDER = ("10k", "50k", "p4", "p2", "cached")
+ESTIMATED_CLICK_ORDER = ("band", "art_band", "art_padding", "art_track", "track", "control_band", "control_art")
 ANCHOR_ORDER = ("none", "mid", "deep", "saved")
 
 # (row title, metric). Milestones first, then where the time went.
@@ -232,6 +234,11 @@ class Launch:
         self.return_pngs = []    # the fields of each "# return_png"
         self.sampled = False     # perturbed on purpose: in no number
         self.shadow = []         # the fields of each "# shadow"
+        self.estimated_landed = {}    # the fields of "# estimated_landed"
+        self.estimated_places = []    # of each "# estimated_place"
+        self.estimated_clicks = []    # of each "# estimated_click"
+        self.estimated_straddle = {}  # of "# estimated_straddle"
+        self.estimated_pngs = []      # of each "# estimated_png"
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -332,6 +339,16 @@ def read_events(launch):
                     launch.return_pngs.append(key_values(parts[2]))
                 elif tag == "shadow" and len(parts) > 2:
                     launch.shadow.append(key_values(parts[2]))
+                elif tag == "estimated_landed" and len(parts) > 2:
+                    launch.estimated_landed = key_values(parts[2])
+                elif tag == "estimated_place" and len(parts) > 2:
+                    launch.estimated_places.append(key_values(parts[2]))
+                elif tag == "estimated_click" and len(parts) > 2:
+                    launch.estimated_clicks.append(key_values(parts[2]))
+                elif tag == "estimated_straddle" and len(parts) > 2:
+                    launch.estimated_straddle = key_values(parts[2])
+                elif tag == "estimated_png" and len(parts) > 2:
+                    launch.estimated_pngs.append(key_values(parts[2]))
                 elif tag == "gap_watch" and len(parts) > 2:
                     launch.gap_watch = key_values(parts[2])
                     if not parts[2].startswith("installed"):
@@ -1566,6 +1583,193 @@ def inflight_lines(launches):
     return lines
 
 
+def estimated_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "estimated"), None)
+
+
+def estimated_total(places, field):
+    return sum(to_int(place.get(field), 0) for place in places)
+
+
+def click_selects_what_it_should(click):
+    """Whether a click's selection is what it was to be: nothing, or just the tracks it names."""
+    selected = to_int(click.get("selected"), -1)
+    first, last = to_int(click.get("expect_first"), -1), to_int(click.get("expect_last"), -1)
+    if first < 0:
+        return selected == 0
+    return (selected == last - first + 1 and to_int(click.get("first"), -1) == first and to_int(click.get("last"), -1) == last)
+
+
+def estimated_checks(launch):
+    """Each check of the trial, in the words of the hand checks it stands for: (what, passed, what it rests on)."""
+    trial = estimated_trial_of(launch)
+    if trial is None:
+        return []
+    end = trial.end_fields
+
+    def count(field):
+        return to_int(end.get(field), 0)
+
+    if end.get("status") == "quit_requested":
+        closed = next((e for e in launch.events if e.name == "gate_closed"), None)
+        released = next((e for e in launch.events if e.name == "worker_released"), None)
+        wait = next((e for e in launch.events if e.name == "quit_wait_e"), None)
+        wait_ms = span_ms(launch.events, "quit_wait")
+        held = end.get("held") == "1" and any(e.name == "worker_held" for e in launch.events)
+        passed = (held and closed is not None and released is not None and released.a == 0 and released.t >= closed.t
+                  and wait is not None and wait.a == 0 and launch.done.get("quit") == "clean")
+        return [("A quit with the worker held goes through: the hold ends at the gate", passed,
+                 "worker held when it asked: %s; let go at the gate: %s; tasks left at the end of the wait: %s; wait at quit %s ms; exit %s" % (
+                     "yes" if held else "no",
+                     "yes" if released is not None and released.a == 0 and closed is not None and released.t >= closed.t else "no",
+                     wait.a if wait is not None else "-", "%.1f" % wait_ms if wait_ms is not None else "-", launch.done.get("quit", "-")))]
+
+    places = [p for p in launch.estimated_places if p.get("place") in ("above", "below")]
+    every_look = launch.estimated_places
+    clicks = launch.estimated_clicks
+    in_view = sum(1 for p in places if p.get("in_view") == "1" and p.get("estimated_in_view") == "1")
+    sides = {p.get("place") for p in places if p.get("in_view") == "1"}
+    styles = sorted({p.get("style", "-") for p in places})
+    checks = [("Estimated rows were in view above and below the window", in_view == len(places) and sides == {"above", "below"},
+               "%d of %d places, in styles %s" % (in_view, len(places), ", ".join(styles) or "none"))]
+
+    headers, blank = estimated_total(places, "headers"), estimated_total(places, "headers_blank")
+    padding, padding_blank = estimated_total(places, "padding"), estimated_total(places, "padding_blank")
+    real, real_marked = estimated_total(every_look, "real_headers"), estimated_total(every_look, "real_headers_marked")
+    checks.append(("An estimated header draws as a blank band with no text, time, badge, line or art",
+                   headers > 0 and blank == headers and padding == padding_blank and real_marked > 0,
+                   "%d of %d bands one colour, and %d of %d padding rows. %d of %d real headers aren't, which is what says this can see" % (
+                       blank, headers, padding_blank, padding, real_marked, real)))
+
+    columns, columns_blank = estimated_total(places, "art_columns"), estimated_total(places, "art_columns_blank")
+    real_art, real_art_marked = estimated_total(every_look, "real_art"), estimated_total(every_look, "real_art_marked")
+    style_three = estimated_total([p for p in places if p.get("style") == "3"], "art_columns")
+    checks.append(("No cover, placeholder or style 3 text in an estimated group",
+                   columns > 0 and columns_blank == columns and count("art_estimated") == 0 and style_three > 0 and real_art_marked > 0,
+                   "%d of %d art columns one colour, %d of them in style 3. %d art look-ups for an estimated group, against %d for real ones, and %d of %d real art columns aren't one colour" % (
+                       columns_blank, columns, style_three, count("art_estimated"), count("art_real"), real_art_marked, real_art)))
+
+    no_track = [c for c in clicks if c.get("what") in ("band", "art_band", "art_padding")]
+    no_group = [c for c in no_track if click_selects_what_it_should(c) and c.get("group_selected") == "0" and c.get("scrolled") == "0"]
+    checks.append(("A click, cmd-click or shift-click on a band or an estimated group's art column selects no group",
+                   len(no_track) > 0 and len(no_group) == len(no_track),
+                   "%d of %d clicks selected nothing and moved nothing" % (len(no_group), len(no_track))))
+
+    on_track = [c for c in clicks if c.get("what") in ("art_track", "track")]
+    right = [c for c in on_track if click_selects_what_it_should(c) and c.get("scrolled") == "0"]
+    checks.append(("A track row in an estimated group selects that track, in its art column too",
+                   len(on_track) > 0 and len(right) == len(on_track),
+                   "%d of %d clicks selected that track, or with shift from the anchor to it, and moved nothing" % (len(right), len(on_track))))
+
+    control = [c for c in clicks if c.get("what", "").startswith("control_")]
+    control_ok = [c for c in control if c.get("group_selected") == "1" and click_selects_what_it_should(c) and c.get("scrolled") == "0"]
+    checks.append(("A click on a real group's band or art column does select it, which is what says this can see one",
+                   len(control) > 0 and len(control_ok) == len(control), "%d of %d" % (len(control_ok), len(control))))
+
+    decorated = end.get("decorated") == "1"
+    real_badges = estimated_total(every_look, "real_badges")
+    checks.append(("With a decorator provider: no group badge on an estimated header, and no prepareGroup for one",
+                   decorated and count("badge_estimated") == 0 and count("prepare_estimated") == 0 and count("prepare_real") > 0 and real_badges > 0,
+                   ("%d badge look-ups and %d prepareGroup for estimated groups, against %d and %d for real ones, %d decorate_group calls, and %d real headers with their badge" % (
+                       count("badge_estimated"), count("prepare_estimated"), count("badge_real"), count("prepare_real"),
+                       count("decorate_group_calls"), real_badges)) if decorated else "no provider in this launch"))
+
+    track_rows, track_decorated = estimated_total(places, "track_rows"), estimated_total(places, "track_rows_decorated")
+    drawn = estimated_total(places, "track_rows_drawn")
+    checks.append(("Track decorations on its rows still show", decorated and track_rows > 0 and track_decorated == track_rows and drawn > 0,
+                   ("%d of %d track rows have theirs, and %d drew something" % (track_decorated, track_rows, drawn)) if decorated else "no provider in this launch"))
+
+    held = next((e for e in launch.events if e.name == "worker_held"), None)
+    released = next((e for e in launch.events if e.name == "worker_released"), None)
+    early = []
+    if held is not None and released is not None:
+        early = [e for e in launch.events if held.t <= e.t < released.t and (e.name == "groups_complete" or (e.name == "query_called" and e.b == 1))]
+    checks.append(("The window stayed up: no query off main and no correction until the hold let go",
+                   held is not None and released is not None and released.a == 1 and not early and count("rebuilds") == 1,
+                   "%d of those while held, %d rebuilds" % (len(early), count("rebuilds"))))
+
+    top_before, top_after = to_int(end.get("top_before"), -1), to_int(end.get("top_after"), -2)
+    offset_before, offset_after = to_float(end.get("offset_before"), 0.0), to_float(end.get("offset_after"), 0.0)
+    shift_rows, shift_px = abs(top_after - top_before), abs(offset_after - offset_before)
+    landed_ok = str(top_before) == launch.estimated_landed.get("top")
+    checks.append(("The anchor track held across the correction: shift 0 rows, 0 px",
+                   end.get("status") == "ok" and top_before >= 0 and shift_rows == 0 and shift_px < 0.01 and landed_ok,
+                   "shift %d rows, %.2f px, from where it landed: %s" % (shift_rows, shift_px, "yes" if landed_ok else "no")))
+    checks.append(("The window's rows didn't move", end.get("status") == "ok" and count("window_tracks") > 0 and count("window_moved") == 0,
+                   "%d of %d tracks moved on screen" % (count("window_moved"), count("window_tracks"))))
+
+    straddle = launch.estimated_straddle
+    track = to_int(straddle.get("track"), -1)
+    renumbered = straddle.get("row_at_press") != straddle.get("row_at_release")
+    checks.append(("A click across the correction acts on the track that was under the mouse",
+                   track >= 0 and straddle.get("selected") == "1" and to_int(straddle.get("first"), -1) == track and to_int(straddle.get("last"), -1) == track,
+                   "row %s at the press, %s after the correction%s" % (
+                       straddle.get("row_at_press", "-"), straddle.get("row_at_release", "-"),
+                       "" if renumbered else ", so this didn't renumber it and shows nothing")))
+    return checks
+
+
+def estimated_verdict(folder):
+    launch = Launch(os.path.basename(folder), "", 0, "", 0, folder)
+    done_path = os.path.join(folder, "measure.done")
+    if os.path.exists(done_path):
+        with open(done_path, encoding="utf-8") as f:
+            launch.done = dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
+    read_events(launch)
+    checks = estimated_checks(launch)
+    if not checks:
+        return "fail: no estimated trial in this launch"
+    failed = [what for what, passed, _ in checks if not passed]
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def estimated_lines(launches):
+    """What the view does with an estimated group, or nothing with no such launch."""
+    held = [l for l in sorted(launches, key=lambda l: l.rep) if estimated_trial_of(l) is not None]
+    if not held:
+        return []
+    lines = ["## Estimated groups, held", "",
+             "The 50k fixture opens at its deep anchor with no layout file and detection's worker held before its first query, so "
+             "its window stays up with estimated groups around it. Above and below the window, in each style, a look at what a "
+             "draw puts there and real NSEvents through the view's own mouseDown: and mouseUp:. Then it lets go, and reads what "
+             "the correction held. A second launch quits with the worker still held. Pixels are from a draw of what's in view, "
+             "and a band is blank if it's all one colour. Not a timing trial.", "",
+             "| Check | Result | What it rests on |", "|---|---|---|"]
+    for launch in held:
+        for what, passed, evidence in estimated_checks(launch):
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+    lines.append("")
+    for launch in held:
+        if not launch.estimated_clicks:
+            continue
+        lines.extend(["Each click, across the styles and places. Selected is how many tracks, and what each cell holds is what came of it.", "",
+                      "| Where | Modifier | Clicks | Selected | Group selected | As it should be |", "|---|---|---|---|---|---|"])
+        rows = defaultdict(list)
+        for click in launch.estimated_clicks:
+            rows[(click.get("what", "-"), click.get("mod", "-"))].append(click)
+        for (what, mod), clicks in sorted(rows.items(), key=lambda item: (order_key(item[0][0], ESTIMATED_CLICK_ORDER), order_key(item[0][1], ("plain", "cmd", "shift")))):
+            selected = sorted({to_int(c.get("selected"), -1) for c in clicks})
+            group_selected = sum(1 for c in clicks if c.get("group_selected") == "1")
+            right = sum(1 for c in clicks if click_selects_what_it_should(c))
+            lines.append("| %s | %s | %d | %s | %d | %d of %d%s |" % (
+                what, mod, len(clicks), ", ".join(str(n) for n in selected), group_selected, right, len(clicks), "" if right == len(clicks) else " FLAG"))
+        lines.append("")
+        written = [p.get("file", "-") for p in launch.estimated_pngs if p.get("status") == "ok"]
+        missed = sum(1 for p in launch.estimated_pngs if p.get("status") != "ok")
+        lines.append("Reference shots of the real window, in %s's folder, as they show the library: %s.%s" % (
+            launch.name, ", ".join(written) or "none", " FLAG: %d couldn't be written." % missed if missed else ""))
+        timeouts = to_int(estimated_trial_of(launch).end_fields.get("step_timeouts"), 0)
+        if timeouts:
+            lines.append("%d steps went on at the end of the wait for their art or decorations, so a shot may show a placeholder in a real group." % timeouts)
+        lines.append("")
+    return lines
+
+
+def estimated_flags(launches):
+    return ["the estimated state, %s: %s" % (launch.describe(), what)
+            for launch in launches for what, passed, _ in estimated_checks(launch) if not passed]
+
+
 def prepared_lines(launches):
     """How far past the view AppKit had painted at each launch's first scroll, or nothing with no such note."""
     above, below = [], []
@@ -1749,8 +1953,9 @@ def build_report(label, all_launches, left_out):
     lines.extend(gap_lines(launches))
     lines.extend(shadow_lines(launches))
     lines.extend(inflight_lines(launches))
+    lines.extend(estimated_lines(launches))
 
-    flags = shadow_flags(launches) + miss_flags(launches)
+    flags = shadow_flags(launches) + miss_flags(launches) + estimated_flags(launches)
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
         flags.append("this label mixes %d launches with the volume cut and %d without, so its medians mean nothing"
@@ -1806,12 +2011,18 @@ def main():
     parser.add_argument("--label")
     parser.add_argument("--output", help="where to write it; default <out>/<label>.report.md")
     parser.add_argument("--inflight-verdict", metavar="FOLDER", help="prints what one in-flight launch shows: overlap, no_overlap or no_quit")
+    parser.add_argument("--estimated-verdict", metavar="FOLDER", help="prints what one estimated launch's checks came to: pass, or fail and which")
     args = parser.parse_args()
 
     if args.inflight_verdict:
         if not os.path.isdir(args.inflight_verdict):
             sys.exit("no such folder: " + args.inflight_verdict)
         print(inflight_verdict(args.inflight_verdict))
+        return
+    if args.estimated_verdict:
+        if not os.path.isdir(args.estimated_verdict):
+            sys.exit("no such folder: " + args.estimated_verdict)
+        print(estimated_verdict(args.estimated_verdict))
         return
     if not args.out or not args.label:
         parser.error("an out folder and --label are required")

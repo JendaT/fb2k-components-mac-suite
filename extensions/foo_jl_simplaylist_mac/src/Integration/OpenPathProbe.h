@@ -17,6 +17,8 @@
 
 #include "../Core/OpenPathTimers.h"
 
+#include <functional>
+
 @class SimPlaylistView;
 
 namespace spl_probe {
@@ -30,6 +32,15 @@ void noteArt(NSImage *image);
 // One group's art in a draw: where it went and what it was, for the draw record and the reference shots.
 // Main thread.
 void noteArtRect(SimPlaylistView *view, NSInteger group, NSRect rect, NSImage *image);
+
+// A provider's badge for a group was looked up, and a group was sent to the providers. Main thread. What the estimated
+// trial reads, against what's estimated at that moment.
+void noteGroupBadgeAsked(SimPlaylistView *view, NSInteger group);
+void noteGroupPrepared(SimPlaylistView *view, NSInteger group);
+
+// On a detection worker, before its first query. Stays here while the estimated trial wants the correction held, and
+// goes on once it lets go or once cancelled says so, which at quit it does: see DetectionTokens.
+void holdDetectionWorker(const std::function<bool()> &cancelled);
 
 // The clip view's bounds have changed. Keeps what AppKit has prepared at the first scroll after a draw, for
 // the next flush. Main thread.

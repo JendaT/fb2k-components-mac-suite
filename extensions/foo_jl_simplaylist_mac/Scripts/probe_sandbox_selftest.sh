@@ -375,6 +375,44 @@ for index, trial in enumerate(plan["trials"]):
             lines.append("# trial\tquit\tloadavg=0 0 0")
             ev("quit_wait_e", 0)
         continue
+    if kind == "estimated":
+        now += 1000000
+        lines.append("# trial_begin\t%d\tindex=%d kind=estimated label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
+                     % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
+        ev("switch_req")
+        ev("worker_held")
+        with open(os.path.join(fake, "estimated_env"), "w") as f:
+            f.write(os.environ.get("SPL_PROBE_DECORATOR", "unset"))
+        if trial.get("quit_held"):
+            ev("quit_requested")
+            lines.append("# trial_end\t%d\tindex=%d kind=estimated status=quit_requested elapsed_ms=1 held=1" % (now, index))
+            ev("gate_closed")
+            if mode != "estimated_stuck":
+                ev("worker_released")
+            ev("quit_wait_b")
+            lines.append("# trial\tquit\tloadavg=0 0 0")
+            ev("quit_wait_e", 1 if mode == "estimated_stuck" else 0)
+            continue
+        lines.append("# estimated_landed\t%d\ttop=%d offset=0.00 groups=100 detected_first=40 detected_end=60 window_tracks=254 estimated_k=3 column=80.0 decorated=1" % (now, trial["anchor_seed"]))
+        blank = 1 if mode == "estimated_bad" else 2
+        place = "in_view=1 estimated_in_view=1 first_group=39 last_group=41 column=80.0 headers=2 headers_blank=%d padding=0 padding_blank=0 art_columns=2 art_columns_blank=2 real_headers=1 real_headers_marked=1 real_art=1 real_art_marked=1 real_badges=1 track_rows=6 track_rows_drawn=6 track_rows_decorated=6" % blank
+        lines.append("# estimated_click\t%d\tstyle=0 place=landed what=control_band mod=plain row=9 group=45 detected=1 selected=12 first=500 last=511 group_first=500 group_last=511 group_selected=1 expect_first=500 expect_last=511 scrolled=0" % now)
+        for style in trial["styles"]:
+            for where in ("above", "below"):
+                lines.append("# estimated_place\t%d\tstyle=%d place=%s group=39 %s" % (now, style, where, place))
+                lines.append("# estimated_click\t%d\tstyle=%d place=%s what=band mod=plain row=9 group=39 detected=0 selected=0 first=-1 last=-1 group_first=100 group_last=102 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0" % (now, style, where))
+                lines.append("# estimated_click\t%d\tstyle=%d place=%s what=track mod=plain row=9 group=39 detected=0 selected=1 first=101 last=101 group_first=100 group_last=102 group_selected=0 expect_first=101 expect_last=101 scrolled=0" % (now, style, where))
+                name = "estimated-%d-style%d-%s.png" % (index, style, where)
+                write_png(os.path.join(os.path.dirname(plan_path), name), 10)
+                lines.append("# estimated_png\t%d\tstatus=ok file=%s w=4 h=3" % (now, name))
+        ev("worker_released", 1)
+        ev("query_called", 2, 1, 2048)
+        ev("query_returned", 2, 1, 2048)
+        ev("groups_complete", 1)
+        lines.append("# estimated_straddle\t%d\ttrack=%d row_at_press=9 row_at_release=19 selected=1 first=%d last=%d" % (now, trial["anchor_seed"] + 1, trial["anchor_seed"] + 1, trial["anchor_seed"] + 1))
+        lines.append("# trial_end\t%d\tindex=%d kind=estimated status=ok elapsed_ms=1 draws=9 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=%d anchor_offset=0.00 step_timeouts=0 top_before=%d offset_before=0.00 top_after=%d offset_after=0.00 window_tracks=254 window_moved=0 estimated_in_view=0 art_estimated=0 art_real=9 badge_estimated=0 badge_real=9 prepare_estimated=0 prepare_real=9 decorated=1 decorate_calls=9 decorate_group_calls=9"
+                     % (now, index, trial["anchor_seed"], trial["anchor_seed"], trial["anchor_seed"]))
+        continue
     seed = trial.get("anchor_seed", -1)
     now += 1000000
     lines.append("# trial_begin\t%d\tindex=%d kind=%s label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
@@ -460,7 +498,7 @@ case "$mode" in
 esac
 [ "$mode" != lose_mount ] || /bin/rmdir "$SPL_FAKE/mount"
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight)"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     sleep 0.2
     exit 0
@@ -1714,7 +1752,7 @@ same "has none: it has no other fixture to come back from" \
 
 section "measure_open_path.sh: the shadow check"
 expect_measure "--fixtures doesn't take it" 1 -- --fixtures --shadow
-output_has "says so" "--shadow or --inflight"
+output_has "says so" "--shadow, --inflight or --estimated"
 expect_measure "it needs a label" 1 -- --shadow
 output_has "says so" "--label is required"
 expect_measure "and no matrix" 1 -- --shadow --label s0 --matrix hit
@@ -1815,6 +1853,55 @@ expect_measure "no on_quit is a failure" 2 -- --inflight --label i8
 output_has "under the rule" "failed twice"
 if grep -q 'never reached its on_quit' "$ROOT/out/i8.log"; then ok; else bad "the log doesn't say what quit-check found"; fi
 /bin/rm -f "${FAKE:?}/app_mode" "${FAKE:?}/inflight_seen"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: the estimated state, held"
+expect_measure "--fixtures doesn't take it" 1 -- --fixtures --estimated
+expect_measure "it takes no rows" 1 -- --estimated --label e0 --rows 50k-none
+output_has "says so" "take a label and no matrix"
+expect_measure "it's one or another" 1 -- --estimated --inflight --label e0
+output_has "says so" "not both"
+expect_measure "a dry run" 0 -- --estimated --label edry --dry-run
+output_has "two launches" "Two launches"
+output_has "a fresh copy" "probe_sandbox.sh reset"
+output_has "the deep anchors, on the other fixture" "--anchor"
+output_has "its provider" "--decorator"
+output_has "the second launch's check of the quit" "probe_sandbox.sh quit-check edry.estimated.r2.app.a1"
+output_has "where the images land" "edry.estimated.r1.app.a<n>/estimated-*.png"
+if printf '%s\n' "$OUTPUT" | grep -q 'quit-check edry.estimated.r1'; then bad "the first launch doesn't quit with work out"; else ok; fi
+same "it writes nothing" "$(launch_folders edry)" "0"
+
+expect_measure "both launches" 0 -- --estimated --label e1
+same "two" "$(launch_folders e1)" "2"
+same "each on a fresh copy" "$(resets_in e1)" "2"
+same "the first waits out the host's switch, then opens the fixture at each style" \
+    "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"]; print([(x["kind"], x["label"]) for x in t], t[1]["styles"], t[1]["anchor_seed"], t[1]["settings"], "quit_held" in t[1])' "$ROOT/out/e1.estimated.r1.app.a1/plan.json")" \
+    "[('quiet', '10k'), ('estimated', '50k')] [0, 1, 2, 3] 40000 {'glass_background': 0} False"
+same "the second quits where it's held" \
+    "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][1]["quit_held"])' "$ROOT/out/e1.estimated.r2.app.a1/plan.json")" "True"
+same "with the provider asked for" "$(cat "$FAKE/estimated_env")" "1"
+same "and no other launch has it" "$(grep -c 'SPL_PROBE_DECORATOR=1' "$FAKE/open.log")" "2"
+same "only the second counts as a quit" "$(inflight_status e1.estimated.r1.app.a1)|$(inflight_status e1.estimated.r2.app.a1)" "|clean"
+exists "the first launch's shots" "$ROOT/out/e1.estimated.r1.app.a1/estimated-1-style3-below.png"
+output_has "it says where they are" "e1.estimated.r1.app.a1/estimated-*.png"
+output_has "and that both passed" "Launch 2: pass"
+if report_of e1 | grep -q '^## Estimated groups, held'; then ok; else bad "no section in the report"; fi
+if report_of e1 | grep -q 'An estimated header draws as a blank band with no text, time, badge, line or art | pass'; then ok; else bad "the report doesn't pass the band"; fi
+same "and the matrix line" "$(sed -n 3p "$ROOT/out/e1.report.md" | cut -d. -f1)" "Matrix: estimated"
+expect_measure "a rerun has nothing to do" 0 -- --estimated --label e1
+same "no third launch" "$(launch_folders e1)" "2"
+
+echo estimated_bad > "$FAKE/app_mode"
+expect_measure "a check that fails is a failure" 2 -- --estimated --label e2
+same "with both launches kept" "$(launch_folders e2)" "2"
+output_has "says which" "Launch 1: fail: An estimated header draws as a blank band"
+output_has "and where to look" "Estimated groups, held"
+if report_of e2 | grep -q 'An estimated header draws as a blank band with no text, time, badge, line or art | FAIL'; then ok; else bad "the report doesn't fail the band"; fi
+
+echo estimated_stuck > "$FAKE/app_mode"
+expect_measure "a held worker the quit waited out is a failure" 2 -- --estimated --label e3
+output_has "says which" "Launch 2: fail: A quit with the worker held"
+/bin/rm -f "${FAKE:?}/app_mode" "${FAKE:?}/estimated_env"
 /bin/rm -rf "${ROOT:?}/run"
 
 section "measure_open_path.sh: a launch sampled from loadView"

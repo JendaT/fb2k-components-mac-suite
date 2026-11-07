@@ -627,8 +627,8 @@ A label whose launches all had no volume bookmarks says `, volume cut` in its ti
 adds a line saying how many and what that means, and one with a fetch's time per request. A
 label that mixes the two is flagged, since its medians mean nothing.
 
-A label that shows `query_returned` adds a line saying what these rows hold since S16, for setting it against one from before. `--shadow` and
-`--inflight` have their own tables, under those headings, and none of the timing ones.
+A label that shows `query_returned` adds a line saying what these rows hold since S16, for setting it against one from before. `--shadow`,
+`--inflight` and `--estimated` have their own tables, under those headings, and none of the timing ones.
 
 Every trial counts in the medians, whatever its flags say, except a cold one whose first rebuild was
 on another playlist, which says nothing about its target. The Flags section lists each one by row,
@@ -908,6 +908,77 @@ A plan's `then: quit` only comes after settled, by when detection has finished. 
 
 **Pass** is an overlap and a clean exit with no crash report on one try. The report's table says for each try how long it took from the request to the gate, how many queries came back on the way, whether the worker was in a query at the gate, by `query_called` against `query_returned`, as a query's first answer comes some way into it, and what the wait at quit took. A folder from before `query_called` goes by `query_entered`, and misses that part. A pass with the worker out of its query by the gate says so, as that part wasn't shown. The plan's pass doesn't ask for it, and a detection that's done before the gate closes can't show it.
 
+## Estimated groups, held
+
+What the view does with an estimated group, which is only up until the correction lands: about a second on a first read of 50k, so
+no hand gets a steady look. It stands in for the hand checks of S17 and S18 that only need a window up. Not a timing trial.
+
+```bash
+M=./Scripts/measure_open_path.sh
+$M --estimated --label af13-est --dry-run
+$M --estimated --label af13-est
+```
+
+Two launches, each on a fresh run copy with the `10k` fixture opening and both at their deep anchors, so `50k` has no layout file and
+lands at 40,000 with estimated groups each side. A `quiet` first, for the host's own switch.
+
+**The hold.** `DetectionHold` in `OpenPathProbeCore.h`, with tests on real threads, called from `-detectAsync:` under
+`#if SIMPLAYLIST_PROBE`, so normal builds have none. Armed, a worker waits there before its first query, polling every 2 ms, marks
+`worker_held`, and goes on when the trial lets go. It goes on when its `cancelled` says so as well, which reads the shutdown gate's flag, so
+a held worker lets a quit go, and marks `worker_released` with `a` = 0. The window on main isn't held: only the correction.
+
+**The first launch** (`r1`), trial `estimated`, with `styles` from the plan, 0 to 3, and glass off:
+
+1. Opens `50k` with the hold armed, and waits for the worker at the hold and the draw settled (`isEstimatedStepSettled`: a draw since the
+   step that has stood for 150 ms, no art to come in view, a provider's answers in, or 15 s, which it counts and goes on from). Two clicks on a
+   real group, the control.
+2. In each style through the config overlay, as a shot does, with K and the hold as they are, it goes to two places. **Above:** the last estimated
+   group before the window, 10 pt from the top of the view. **Below:** the first after it, half way down. Each gets a look, a shot and the clicks.
+3. **The look** is a draw of what's in view through `cacheDisplayInRect:`, with no layer in between, and each row's pixels inside it, less 1 pt
+   top and bottom. An estimated header or padding row is blank if it's all one colour. So is that group's part of the art column. A real header and
+   real art column have to not be, or the look can't see anything. So style 3's text is covered by the art column, and the "no text, time, badge, line" by
+   the band: nothing but the background can be one colour across it. `noteArtRect` counts art look-ups by group as well.
+4. **The shot** is the real window with `CGWindowListCreateImage`, as a return trial's: `estimated-<trial>-style<n>-above.png` and `-below.png`, then
+   `estimated-<trial>-before.png` and `-after.png` around the release, in the launch's folder, as they show the library.
+5. **The clicks** are real `NSEvent`s through the view's own `mouseDown:` and `mouseUp:`, and not through the window, which would bring it to the
+   front of whatever you're doing. Plain, cmd and shift, on the band, in the art column on the band and on padding, and on a track in the art column and past
+   it. A shift first gets an anchor from a plain click on the group's first track. Between each, the selection clears, and it's read after a hop, which has
+   been through the host and back. Each is a `# estimated_click`, with what it selected, whether all of the group is in that, what it should have been
+   and whether the view moved.
+6. Back at the first style and where it landed, with nothing selected: `before`. It selects three tracks and presses on the second, and with the mouse
+   down it lets the worker go. When `groups_complete` has come and the draw has settled the mouse comes up, as the one click here that straddles a
+   correction. Then what the anchor track did, and how far each track of the window moved on screen, `after`, and the end line.
+
+**The provider.** `probe_sandbox.sh launch --decorator` sets `SPL_PROBE_DECORATOR=1`, and the probe's constructor then registers its own
+`jl_row_decorator_provider`, a local static as `DebugDummyDecorator.mm` has it, so every other launch has none. It tints and marks every track and badges every group
+it's asked about, so anything asked of it shows. `noteGroupBadgeAsked` in `playlistView:groupDecorationForGroupIndex:` and `noteGroupPrepared` just inside the guard
+in `prepareDecorationsForRowRange:` count by group. With the gutter it adds, these launches' columns start 16 pt further on, which is why they aren't timed or compared.
+
+**The second launch** (`r2`), with `quit_held`: opens the same way, and with the worker at the hold it quits, `quit-check` judges the quit, and the gate has to end the
+hold with no task left and no crash report.
+
+**The report** has "Estimated groups, held": pass or fail per check, in the words of the hand checks it stands for, with what each rests on, and a row per kind of click and
+modifier. Anything failing is under Flags too, and the driver exits 2. `probe_report.py --estimated-verdict <folder>` is the same for one launch.
+
+| Check | Goes by |
+|---|---|
+| Estimated rows were in view above and below the window | Each place's group within the rows drawn, and `probeEstimatedGroupInView` |
+| An estimated header draws as a blank band with no text, time, badge, line or art | Every band and padding row one colour, with a real header not, in the same render |
+| No cover, placeholder or style 3 text in an estimated group | Every art column one colour, some in style 3, no art look-up for an estimated group, a real art column not |
+| A click, cmd-click or shift-click on a band or an estimated group's art column selects no group | Each selected nothing and moved nothing |
+| A track row in an estimated group selects that track, in its art column too | That track, or with shift from the anchor to it, and moved nothing |
+| A click on a real group's band or art column does select it | The control |
+| With a decorator provider: no group badge on an estimated header, and no prepareGroup for one | 0 and 0, with a real header's badge there and `prepareGroup` having run for real groups |
+| Track decorations on its rows still show | Each track row of an estimated group has its decoration, and drew something |
+| The window stayed up: no query off main and no correction until the hold let go | No `query_called` with `b` = 1 or `groups_complete` from `worker_held` to `worker_released`, which has `a` = 1, and one rebuild |
+| The anchor track held across the correction: shift 0 rows, 0 px | The top track and its offset either side, and where it landed |
+| The window's rows didn't move | Each of the window's tracks, how far below the view's top, within 0.01 pt |
+| A click across the correction acts on the track that was under the mouse | Only that track selected. If its row didn't change the line says that shows nothing |
+| A quit with the worker held goes through: the hold ends at the gate | Its `worker_released` with `a` = 0 from `gate_closed` on, 0 tasks at the end of the wait, `quit=clean` |
+
+**What this leaves to a hand** is in `code-reviews/2026-11-05-v2/hands-on-checks.md`: a knob really dragged, and a correction during it, as this scrolls through the
+clip view and the mouse is only the view's own events. `-[NSWindow sendEvent:]`, hit testing, and a click on a window that isn't key aren't exercised.
+
 ## Reference shots
 
 Whether classic is unchanged, for the code the benchmark's checksum doesn't cover: `V2_PLAN.md` §4.1.
@@ -1129,6 +1200,7 @@ Kinds:
 - `return`: under "Art after a return". `measure_open_path.sh --return` writes it.
 - `shadow`: under "Shadow check". `measure_open_path.sh --shadow` writes it.
 - `inflight`: under "In-flight shutdown". `measure_open_path.sh --inflight` writes it. It ends the process itself, with `then` never reached.
+- `estimated`: under "Estimated groups, held". `measure_open_path.sh --estimated` writes it. With `quit_held` it ends the process itself too.
 - `quiet`: waits for the first draw and then for the panel to have settled, with no trial lines of its own. `measure_open_path.sh` puts it first in a first visiting launch.
 - `cold`, `switch`, `fixtures`: under "Timing". `measure_open_path.sh` writes these. A timing trial:
 
@@ -1156,6 +1228,7 @@ All next to the plan file:
 | `shots/` | A `shots` trial's PNGs and art rects, until the driver moves them into a set |
 | `sample-load-view.txt` | What `sample` wrote, in a launch with `sample_load_view` in its plan. It holds paths, so it stays in that folder |
 | `return-<index>.png` | The real window at a `return` trial's end. It shows the library, so it stays in that folder |
+| `estimated-<index>-*.png` | The real window at each place of an `estimated` trial, and before and after its release. The same goes for these |
 
 Columns: `t_ns` (`CLOCK_UPTIME_RAW`), `event`, `thread` (mach port; `# main_thread` names
 the main one), `a`, `b`, `c`. `OpenPathTimers.h` lists every event and what its integers
@@ -1165,7 +1238,7 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# shots`, `# shot`,
-`# shot_error`, `# gap_watch`, `# first_draw`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# gap_watch`, `# first_draw`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
@@ -1174,6 +1247,8 @@ begin line:
 # trial_end    <t_ns>  index= kind=flick status=settled|timeout elapsed_ms= draws= art_pending= active_ok=
 # trial_end    <t_ns>  index= kind=return status=settled|timeout away_status=settled|timeout elapsed_ms= draws= draws_back= rects= covers= no_art= stale= unanswered= rects_at_r= held_at_r= landed= landed_no_art= no_answer= back_ok= art_pending= active_ok=
 # trial_end    <t_ns>  index= kind=inflight status=quit_requested elapsed_ms= query=
+# trial_end    <t_ns>  index= kind=estimated status=ok|no_correction|layout_timeout|no_panel|error elapsed_ms= draws= rebuilds= completions= art_pending= ordered_front= active_ok= anchor_ok= anchor_index= anchor_offset= step_timeouts= top_before= offset_before= top_after= offset_after= window_tracks= window_moved= estimated_in_view= art_estimated= art_real= badge_estimated= badge_real= prepare_estimated= prepare_real= decorated= decorate_calls= decorate_group_calls=
+# trial_end    <t_ns>  index= kind=estimated status=quit_requested elapsed_ms= held=
 # shadow       <t_ns>  index= label= patterns=panel|wide compared= no_info= added_no_info= mismatches= header= subgroup= length= batch= unanswered= first=<index,index>|none
 ```
 

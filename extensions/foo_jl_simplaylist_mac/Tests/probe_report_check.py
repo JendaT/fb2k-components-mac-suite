@@ -914,6 +914,64 @@ check("no such folder", done.returncode, 1)
 done = subprocess.run([sys.executable, "-I", "-B", SCRIPT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 check("neither a report nor a verdict", done.returncode, 2)
 
+# The estimated trial, which the probe only reports and this judges.
+estimated_launches, estimated_text = label_report("estimatedok")
+estimated_section = section_of(estimated_text, "## Estimated groups, held")
+check("every line of the trial", (len(estimated_launches[0].estimated_places), len(estimated_launches[0].estimated_pngs)), (5, 6))
+check_true("its section", "## Estimated groups, held" in estimated_text)
+check_true("in no timing table", "| Samples" not in estimated_text)
+for words in ("An estimated header draws as a blank band with no text, time, badge, line or art",
+              "No cover, placeholder or style 3 text in an estimated group",
+              "A click, cmd-click or shift-click on a band or an estimated group's art column selects no group",
+              "A track row in an estimated group selects that track, in its art column too",
+              "With a decorator provider: no group badge on an estimated header, and no prepareGroup for one",
+              "Track decorations on its rows still show",
+              "The window stayed up: no query off main and no correction until the hold let go",
+              "The anchor track held across the correction: shift 0 rows, 0 px",
+              "The window's rows didn't move",
+              "A click across the correction acts on the track that was under the mouse",
+              "A quit with the worker held goes through: the hold ends at the gate"):
+    check_true("passes: " + words, "| %s | pass |" % words in estimated_section)
+check_true("no check fails", "| FAIL |" not in estimated_section)
+check_true("nothing flagged", "the estimated state" not in estimated_text.split("## Flags")[1])
+check_true("what a band rests on", "4 of 4 bands one colour, and 4 of 4 padding rows. 5 of 5 real headers aren't" in estimated_section)
+check_true("what art rests on", "8 of 8 art columns one colour, 4 of them in style 3. 0 art look-ups for an estimated group, against 30 for real ones" in estimated_section)
+check_true("what the quit rests on", "wait at quit 3.0 ms; exit clean" in estimated_section)
+check_true("a row per click and modifier", "| band | plain | 2 | 0 | 0 | 2 of 2 |" in estimated_section)
+check_true("a shift's selection", "| track | shift | 4 | 2 | 0 | 4 of 4 |" in estimated_section)
+check_true("the control's", "| control_band | plain | 1 | 12 | 1 | 1 of 1 |" in estimated_section)
+check_true("where the shots are", "in estimatedok.estimated.r1.app.a1's folder" in estimated_section and "estimated-1-style3-below.png" in estimated_section)
+check("the first launch's verdict", report.estimated_verdict(os.path.join(FIXTURES, "estimatedok.estimated.r1.app.a1")), "pass")
+check("the second's", report.estimated_verdict(os.path.join(FIXTURES, "estimatedok.estimated.r2.app.a1")), "pass")
+check("a launch with no such trial", report.estimated_verdict(os.path.join(FIXTURES, "inflightok.inflight.r2.app.a1")), "fail: no estimated trial in this launch")
+
+bad_launches, bad_text = label_report("estimatedbad")
+bad_section = section_of(bad_text, "## Estimated groups, held")
+for words in ("An estimated header draws as a blank band with no text, time, badge, line or art",
+              "No cover, placeholder or style 3 text in an estimated group",
+              "A click, cmd-click or shift-click on a band or an estimated group's art column selects no group",
+              "A track row in an estimated group selects that track, in its art column too",
+              "A click on a real group's band or art column does select it, which is what says this can see one",
+              "Track decorations on its rows still show",
+              "The window stayed up: no query off main and no correction until the hold let go",
+              "The anchor track held across the correction: shift 0 rows, 0 px",
+              "The window's rows didn't move",
+              "A click across the correction acts on the track that was under the mouse",
+              "A quit with the worker held goes through: the hold ends at the gate"):
+    check_true("fails: " + words, "| %s | FAIL |" % words in bad_section)
+check_true("flagged too", "the estimated state, estimated r1 app: The window's rows didn't move" in bad_text.split("## Flags")[1])
+check_true("a row that's wrong says so", "| band | plain | 1 | 3 | 1 | 0 of 1 FLAG |" in bad_section)
+check_true("a shot that wasn't written", "FLAG: 1 couldn't be written." in bad_section)
+check_true("a step that went on at the wait's end", "3 steps went on at the end of the wait" in bad_section)
+check_true("a straddle that didn't renumber says it shows nothing", "so this didn't renumber it and shows nothing" in bad_section)
+check_true("no provider says so", "no provider in this launch" in bad_section)
+check_true("a quit whose worker stayed", "let go at the gate: no; tasks left at the end of the wait: 1" in bad_section)
+check_true("the verdict names what failed", report.estimated_verdict(os.path.join(FIXTURES, "estimatedbad.estimated.r2.app.a1")).startswith("fail: A quit with the worker held"))
+for arguments, wanted in ((["--estimated-verdict", os.path.join(FIXTURES, "estimatedok.estimated.r1.app.a1")], (0, "pass")),
+                          (["--estimated-verdict", os.path.join(FIXTURES, "nothing-here")], (1, ""))):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
+    check("the command line: " + arguments[1][-20:], (done.returncode, done.stdout.strip()), wanted)
+
 # Where detection reads through the service, the rows about it say what they hold. A label from before has no such line.
 _, drawn_text = label_report("drawn")
 check_true("not on a label from before", "Detection reads through GroupDetectionService" not in drawn_text)

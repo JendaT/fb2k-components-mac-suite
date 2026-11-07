@@ -4,7 +4,7 @@
 //
 //  The SDK-free parts of the open-path probe, split out so unit tests can run
 //  them: the event ring, the interlock's decision, the settled tests, the reference
-//  shots' config overlay and art rects. Only Integration/OpenPathProbe.mm includes
+//  shots' config overlay and art rects, the estimated trial's hold and pixel checks. Only Integration/OpenPathProbe.mm includes
 //  this, and only in a probe build.
 //
 
@@ -12,11 +12,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace spl_probe {
@@ -365,7 +368,7 @@ inline std::string dragSampleCut(const DragSampleCounts &counts) {
 // how the crash at quit was found, and smoke-check and quit-check are what read crash reports.
 inline bool planEndWaitsForLoads(const std::string &lastTrialKind) {
     return lastTrialKind == "cold" || lastTrialKind == "switch" || lastTrialKind == "flick" || lastTrialKind == "return" ||
-           lastTrialKind == "shots" || lastTrialKind == "shadow";
+           lastTrialKind == "shots" || lastTrialKind == "shadow" || lastTrialKind == "estimated";
 }
 
 // An in-flight trial's hops to main, one per query. The first to find its query still out quits in it. One that finds
@@ -381,6 +384,61 @@ struct InflightHops {
         return false;
     }
 };
+
+// --- The estimated trial (docs/OPEN_PATH_PROBE.md, "Estimated groups, held"). ---
+
+// Keeps a detection worker from its first query while the trial is armed, so a window stays committed and no correction
+// lands. A probe build's alone: normal builds have no hold. stop reads the shutdown gate's flag as well as the job's
+// cancel, so a held worker lets a quit go, at most a poll later. A worker that comes when it isn't armed doesn't wait.
+class DetectionHold {
+public:
+    enum class End { NotHeld, Released, Stopped };
+
+    void arm() { m_armed.store(true, std::memory_order_release); }
+    void release() { m_armed.store(false, std::memory_order_release); }
+    bool isArmed() const { return m_armed.load(std::memory_order_acquire); }
+    bool workerIsHeld() const { return m_held.load(std::memory_order_acquire); }
+
+    template <typename Stop>
+    End wait(const Stop &stop, std::chrono::milliseconds poll = std::chrono::milliseconds(2)) {
+        if (!m_armed.load(std::memory_order_acquire)) return End::NotHeld;
+        m_held.store(true, std::memory_order_release);
+        End end = End::Released;
+        while (m_armed.load(std::memory_order_acquire)) {
+            if (stop()) {
+                end = End::Stopped;
+                break;
+            }
+            std::this_thread::sleep_for(poll);
+        }
+        m_held.store(false, std::memory_order_release);
+        return end;
+    }
+
+private:
+    std::atomic<bool> m_armed{false};
+    std::atomic<bool> m_held{false};
+};
+
+// What a step of the trial waits for, after it has moved the list or changed a setting: a draw since then that has stood
+// for a moment, with no art still to come in view and the provider's answers in. A timeout goes on regardless, and says
+// so, as a cover late to a real group's rect isn't what these checks are about.
+struct EstimatedStepProgress {
+    uint64_t draws = 0;             // since the step
+    uint64_t sinceLastDrawNs = 0;
+    uint64_t artPending = 0;        // keys in view with no answer yet, and one more for a stale plan
+    bool artRedrawPending = false;  // an answer that hasn't reached its draw
+    bool decorationsPending = false;
+};
+
+constexpr uint64_t kEstimatedQuietNs = 150ull * 1000 * 1000;
+// Two positions of a track on screen are the same one within this: only arithmetic in doubles can part them.
+constexpr double kAnchorHeldPt = 0.01;
+
+inline bool isEstimatedStepSettled(const EstimatedStepProgress &p) {
+    return p.draws > 0 && p.sinceLastDrawNs >= kEstimatedQuietNs && p.artPending == 0 && !p.artRedrawPending &&
+           !p.decorationsPending;
+}
 
 // The file a launch with sample_load_view in its plan gets, next to its plan.
 constexpr const char *kSampleFile = "sample-load-view.txt";
@@ -461,6 +519,39 @@ inline PixelRect shotPixelRect(double x, double y, double w, double h, double ro
     out.w = right - left;
     out.h = lower - upper;
     return out;
+}
+
+// A rect in points as the pixels wholly inside it, in an image of a flipped view's rect from (originX, originY), which has
+// its first row at the top. Inward, so the edge of what's next to it is left out, and cut to the image. Empty if nothing
+// is left.
+inline PixelRect viewPixelsInside(double x, double y, double w, double h, double originX, double originY, double scale,
+                                  int imageWidth, int imageHeight) {
+    PixelRect out;
+    if (!(w > 0) || !(h > 0) || !(scale > 0)) return out;
+    const int left = std::max(0, (int)std::ceil((x - originX) * scale));
+    const int upper = std::max(0, (int)std::ceil((y - originY) * scale));
+    const int right = std::min(imageWidth, (int)std::floor((x + w - originX) * scale));
+    const int lower = std::min(imageHeight, (int)std::floor((y + h - originY) * scale));
+    if (right <= left || lower <= upper) return out;
+    out.x = left;
+    out.y = upper;
+    out.w = right - left;
+    out.h = lower - upper;
+    return out;
+}
+
+// Whether every pixel of a rect of an image is the same, which is what a blank band is: nothing but the view's background
+// has been drawn there. So is an empty rect: a caller that needs pixels looks at that first.
+inline bool pixelsAreOneColour(const unsigned char *data, size_t rowBytes, size_t pixelBytes, const PixelRect &rect) {
+    if (rect.w <= 0 || rect.h <= 0) return true;
+    const unsigned char *first = data + (size_t)rect.y * rowBytes + (size_t)rect.x * pixelBytes;
+    for (int y = 0; y < rect.h; y++) {
+        const unsigned char *row = first + (size_t)y * rowBytes;
+        for (int x = 0; x < rect.w; x++) {
+            if (memcmp(row + (size_t)x * pixelBytes, first, pixelBytes) != 0) return false;
+        }
+    }
+    return true;
 }
 
 // The shots' settings, and every config write while they run, held in memory. While it's on, reads

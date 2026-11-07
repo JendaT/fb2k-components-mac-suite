@@ -1,0 +1,82 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# trial_begin	2000000000	index=1 kind=estimated label=50k anchor=deep visit=estimated expect=miss expect_art=any target=40 items=50000 resolved_by=name	loadavg=1.00 1.00 1.00
+t_ns	event	thread	a	b	c
+2000000000	switch_req	259	0	0	0
+2001000000	switch_ret	259	0	0	0
+2002000000	query_called	259	1	0	254
+2003000000	query_returned	259	1	0	254
+2010000000	worker_held	800	0	0	0
+2900000000	worker_released	800	1	0	0
+2901000000	query_called	800	2	1	2048
+2902000000	query_entered	900	2	1	2048
+2903000000	query_returned	800	2	1	2048
+2950000000	groups_complete	259	1	0	0
+# estimated_landed	2050000000	top=40000 offset=0.00 groups=17000 detected_first=8000 detected_end=8020 window_tracks=254 estimated_k=3 column=80.0 decorated=1
+# estimated_place	2100000000	style=0 place=landed group=-1 in_view=1 estimated_in_view=1 first_group=-1 last_group=1 column=80.0 headers=0 headers_blank=0 padding=0 padding_blank=0 art_columns=0 art_columns_blank=0 real_headers=3 real_headers_marked=3 real_art=3 real_art_marked=3 real_badges=3 track_rows=0 track_rows_drawn=0 track_rows_decorated=0
+# estimated_click	2200000000	style=0 place=landed what=control_band mod=plain row=1000 group=8005 detected=1 selected=12 first=40000 last=40011 group_first=40000 group_last=40011 group_selected=1 expect_first=40000 expect_last=40011 scrolled=0
+# estimated_click	2200000000	style=0 place=landed what=control_art mod=plain row=1000 group=8005 detected=1 selected=12 first=40000 last=40011 group_first=40000 group_last=40011 group_selected=1 expect_first=40000 expect_last=40011 scrolled=0
+# estimated_place	2100000000	style=0 place=above group=7999 in_view=1 estimated_in_view=1 first_group=7999 last_group=8001 column=80.0 headers=2 headers_blank=2 padding=1 padding_blank=1 art_columns=2 art_columns_blank=2 real_headers=1 real_headers_marked=1 real_art=1 real_art_marked=1 real_badges=1 track_rows=6 track_rows_drawn=6 track_rows_decorated=6
+# estimated_click	2200000000	style=0 place=above what=band mod=plain row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=0 place=above what=art_band mod=plain row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=0 place=above what=art_padding mod=plain row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=0 place=above what=art_track mod=plain row=1000 group=99 detected=0 selected=1 first=801 last=801 group_first=800 group_last=802 group_selected=0 expect_first=801 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=0 place=above what=track mod=plain row=1000 group=99 detected=0 selected=1 first=801 last=801 group_first=800 group_last=802 group_selected=0 expect_first=801 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=0 place=above what=band mod=cmd row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=0 place=above what=art_band mod=cmd row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=0 place=above what=art_padding mod=cmd row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=0 place=above what=art_track mod=cmd row=1000 group=99 detected=0 selected=1 first=801 last=801 group_first=800 group_last=802 group_selected=0 expect_first=801 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=0 place=above what=track mod=cmd row=1000 group=99 detected=0 selected=1 first=801 last=801 group_first=800 group_last=802 group_selected=0 expect_first=801 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=0 place=above what=band mod=shift row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=0 place=above what=art_band mod=shift row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=0 place=above what=art_padding mod=shift row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=0 place=above what=art_track mod=shift row=1000 group=99 detected=0 selected=2 first=800 last=801 group_first=800 group_last=802 group_selected=0 expect_first=800 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=0 place=above what=track mod=shift row=1000 group=99 detected=0 selected=2 first=800 last=801 group_first=800 group_last=802 group_selected=0 expect_first=800 expect_last=801 scrolled=0
+# estimated_png	2300000000	status=ok file=estimated-1-style0-above.png w=3818 h=2580
+# estimated_place	2100000000	style=0 place=below group=8020 in_view=1 estimated_in_view=1 first_group=8020 last_group=8022 column=80.0 headers=2 headers_blank=2 padding=1 padding_blank=1 art_columns=2 art_columns_blank=2 real_headers=1 real_headers_marked=1 real_art=1 real_art_marked=1 real_badges=1 track_rows=6 track_rows_drawn=6 track_rows_decorated=6
+# estimated_click	2200000000	style=0 place=below what=band mod=plain row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=0 place=below what=art_band mod=plain row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=0 place=below what=art_padding mod=plain row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=0 place=below what=art_track mod=plain row=1000 group=99 detected=0 selected=1 first=801 last=801 group_first=800 group_last=802 group_selected=0 expect_first=801 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=0 place=below what=track mod=plain row=1000 group=99 detected=0 selected=1 first=801 last=801 group_first=800 group_last=802 group_selected=0 expect_first=801 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=0 place=below what=band mod=cmd row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=0 place=below what=art_band mod=cmd row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=0 place=below what=art_padding mod=cmd row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=0 place=below what=art_track mod=cmd row=1000 group=99 detected=0 selected=1 first=801 last=801 group_first=800 group_last=802 group_selected=0 expect_first=801 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=0 place=below what=track mod=cmd row=1000 group=99 detected=0 selected=1 first=801 last=801 group_first=800 group_last=802 group_selected=0 expect_first=801 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=0 place=below what=band mod=shift row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=0 place=below what=art_band mod=shift row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=0 place=below what=art_padding mod=shift row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=0 place=below what=art_track mod=shift row=1000 group=99 detected=0 selected=2 first=800 last=801 group_first=800 group_last=802 group_selected=0 expect_first=800 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=0 place=below what=track mod=shift row=1000 group=99 detected=0 selected=2 first=800 last=801 group_first=800 group_last=802 group_selected=0 expect_first=800 expect_last=801 scrolled=0
+# estimated_png	2300000000	status=ok file=estimated-1-style0-below.png w=3818 h=2580
+# estimated_place	2100000000	style=3 place=above group=7999 in_view=1 estimated_in_view=1 first_group=7999 last_group=8001 column=80.0 headers=0 headers_blank=0 padding=1 padding_blank=1 art_columns=2 art_columns_blank=2 real_headers=0 real_headers_marked=0 real_art=1 real_art_marked=1 real_badges=0 track_rows=6 track_rows_drawn=6 track_rows_decorated=6
+# estimated_click	2200000000	style=3 place=above what=art_padding mod=plain row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=3 place=above what=art_track mod=plain row=1000 group=99 detected=0 selected=1 first=801 last=801 group_first=800 group_last=802 group_selected=0 expect_first=801 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=3 place=above what=track mod=plain row=1000 group=99 detected=0 selected=1 first=801 last=801 group_first=800 group_last=802 group_selected=0 expect_first=801 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=3 place=above what=art_padding mod=cmd row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=3 place=above what=art_track mod=cmd row=1000 group=99 detected=0 selected=1 first=801 last=801 group_first=800 group_last=802 group_selected=0 expect_first=801 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=3 place=above what=track mod=cmd row=1000 group=99 detected=0 selected=1 first=801 last=801 group_first=800 group_last=802 group_selected=0 expect_first=801 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=3 place=above what=art_padding mod=shift row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=3 place=above what=art_track mod=shift row=1000 group=99 detected=0 selected=2 first=800 last=801 group_first=800 group_last=802 group_selected=0 expect_first=800 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=3 place=above what=track mod=shift row=1000 group=99 detected=0 selected=2 first=800 last=801 group_first=800 group_last=802 group_selected=0 expect_first=800 expect_last=801 scrolled=0
+# estimated_png	2300000000	status=ok file=estimated-1-style3-above.png w=3818 h=2580
+# estimated_place	2100000000	style=3 place=below group=8020 in_view=1 estimated_in_view=1 first_group=8020 last_group=8022 column=80.0 headers=0 headers_blank=0 padding=1 padding_blank=1 art_columns=2 art_columns_blank=2 real_headers=0 real_headers_marked=0 real_art=1 real_art_marked=1 real_badges=0 track_rows=6 track_rows_drawn=6 track_rows_decorated=6
+# estimated_click	2200000000	style=3 place=below what=art_padding mod=plain row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=3 place=below what=art_track mod=plain row=1000 group=99 detected=0 selected=1 first=801 last=801 group_first=800 group_last=802 group_selected=0 expect_first=801 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=3 place=below what=track mod=plain row=1000 group=99 detected=0 selected=1 first=801 last=801 group_first=800 group_last=802 group_selected=0 expect_first=801 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=3 place=below what=art_padding mod=cmd row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=3 place=below what=art_track mod=cmd row=1000 group=99 detected=0 selected=1 first=801 last=801 group_first=800 group_last=802 group_selected=0 expect_first=801 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=3 place=below what=track mod=cmd row=1000 group=99 detected=0 selected=1 first=801 last=801 group_first=800 group_last=802 group_selected=0 expect_first=801 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=3 place=below what=art_padding mod=shift row=1000 group=99 detected=0 selected=0 first=-1 last=-1 group_first=800 group_last=802 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0
+# estimated_click	2200000000	style=3 place=below what=art_track mod=shift row=1000 group=99 detected=0 selected=2 first=800 last=801 group_first=800 group_last=802 group_selected=0 expect_first=800 expect_last=801 scrolled=0
+# estimated_click	2200000000	style=3 place=below what=track mod=shift row=1000 group=99 detected=0 selected=2 first=800 last=801 group_first=800 group_last=802 group_selected=0 expect_first=800 expect_last=801 scrolled=0
+# estimated_png	2300000000	status=ok file=estimated-1-style3-below.png w=3818 h=2580
+# estimated_png	2400000000	status=ok file=estimated-1-before.png w=3818 h=2580
+# estimated_straddle	2960000000	track=40001 row_at_press=25000 row_at_release=48000 selected=1 first=40001 last=40001
+# estimated_png	2970000000	status=ok file=estimated-1-after.png w=3818 h=2580
+# trial_end	3000000000	index=1 kind=estimated status=ok elapsed_ms=1000 draws=40 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=40000 anchor_offset=0.00 step_timeouts=0 top_before=40000 offset_before=0.00 top_after=40000 offset_after=0.00 window_tracks=254 window_moved=0 estimated_in_view=0 art_estimated=0 art_real=30 badge_estimated=0 badge_real=20 prepare_estimated=0 prepare_real=8 decorated=1 decorate_calls=10 decorate_group_calls=8
+# plan_done	3000000000	trials=2 then=quit

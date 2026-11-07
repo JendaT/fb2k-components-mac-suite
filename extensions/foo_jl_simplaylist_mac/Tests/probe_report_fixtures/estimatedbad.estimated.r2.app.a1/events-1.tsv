@@ -1,0 +1,16 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# trial_begin	2000000000	index=1 kind=estimated label=50k anchor=deep visit=estimated expect=miss expect_art=any target=40 items=50000 resolved_by=name	loadavg=1.00 1.00 1.00
+t_ns	event	thread	a	b	c
+2000000000	switch_req	259	0	0	0
+2010000000	worker_held	800	0	0	0
+2500000000	quit_requested	259	0	0	0
+# trial_end	2500000000	index=1 kind=estimated status=quit_requested elapsed_ms=500 held=1
+# plan_done	2500000000	trials=2 then=quit
+2510000000	gate_closed	259	0	0	0
+2513000000	quit_wait_b	259	0	0	0
+# trial	quit	loadavg=0 0 0
+3513000000	quit_wait_e	259	1	0	0

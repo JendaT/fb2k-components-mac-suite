@@ -2460,6 +2460,10 @@ static NSDictionary *validatedDragData(id unarchived) {
     return self.layoutGeneration;
 }
 
+- (BOOL)probeIsRowPadding:(NSInteger)row {
+    return [self isRowPaddingRow:row];
+}
+
 - (void)probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit {
     if (_groupColumnWidth <= 0 || _layout.groupStarts.count == 0 || [self rowCount] == 0) return;
     const NSRect visible = [self visibleRect];

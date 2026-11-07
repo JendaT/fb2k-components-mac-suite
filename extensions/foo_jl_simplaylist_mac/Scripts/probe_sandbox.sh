@@ -36,12 +36,13 @@
 #                           stays frozen after that, and every run copy has them.
 #   manifest-before <name>  Stat the daily files that must not change during a launch.
 #   prefs-before <name>     Export the prefs domain the two instances share.
-#   launch <name> [--trials smoke,probes | --plan-file <file>] [--direct] [--no-daily-ok]
+#   launch <name> [--trials smoke,probes | --plan-file <file>] [--direct] [--no-daily-ok] [--decorator]
 #                           Start the second process. --plan-file takes the plan from a JSON
 #                           object with a "trials" array; this script sets where it runs.
 #                           --direct execs the binary instead of using open. --no-daily-ok
 #                           allows a launch with no daily instance running, for after the
-#                           smoke test has passed.
+#                           smoke test has passed. --decorator registers the probe's own row
+#                           decorator provider in that process, for the estimated trial.
 #   wait <name> [--timeout seconds]
 #                           Poll lsof at 1 Hz until the process ends. Kills it, by checked
 #                           pid, on a timeout or a containment hit.
@@ -1140,13 +1141,14 @@ mount_look() {
 cmd_launch() {
     set_out "${1:-}"
     shift
-    local trials="smoke" plan_file="" trials_given=0 direct=0 daily_ok=0 daily_pid before message music_mount
+    local trials="smoke" plan_file="" trials_given=0 direct=0 daily_ok=0 decorator=0 daily_pid before message music_mount
     while [ $# -gt 0 ]; do
         case "$1" in
             --trials) [ $# -ge 2 ] || die "--trials needs a value"; trials="$2"; trials_given=1; shift ;;
             --plan-file) [ $# -ge 2 ] || die "--plan-file needs a value"; plan_file="$2"; shift ;;
             --direct) direct=1 ;;
             --no-daily-ok) daily_ok=1 ;;
+            --decorator) decorator=1 ;;
             *) die "unknown option: $1" ;;
         esac
         shift
@@ -1194,14 +1196,14 @@ cmd_launch() {
 
     before="$(pgrep -x "$APP_PROCESS" | sort)"
     if [ "$direct" = 1 ]; then
-        HOME="$RUN" CFFIXED_USER_HOME="$RUN" SPL_PROBE_PLAN="$OUT/plan.json" nohup \
+        HOME="$RUN" CFFIXED_USER_HOME="$RUN" SPL_PROBE_PLAN="$OUT/plan.json" SPL_PROBE_DECORATOR="$decorator" nohup \
             "$APP/Contents/MacOS/$APP_PROCESS" -noresume -ApplePersistenceIgnoreState YES \
             > "$OUT/direct.log" 2>&1 &
         NEW_PID=$!
         disown "$NEW_PID" 2>/dev/null
     else
         open -n -g -a "$APP" \
-            --env HOME="$RUN" --env CFFIXED_USER_HOME="$RUN" --env SPL_PROBE_PLAN="$OUT/plan.json" \
+            --env HOME="$RUN" --env CFFIXED_USER_HOME="$RUN" --env SPL_PROBE_PLAN="$OUT/plan.json" --env SPL_PROBE_DECORATOR="$decorator" \
             --args -noresume -ApplePersistenceIgnoreState YES || fail_exit "open failed"
         find_new_pid "$before" || fail_exit "no new $APP_PROCESS process appeared"
     fi

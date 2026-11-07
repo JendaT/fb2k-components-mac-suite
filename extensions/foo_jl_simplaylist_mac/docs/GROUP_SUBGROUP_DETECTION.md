@@ -97,6 +97,8 @@ a real group checks `isGroupDetected:`:
 | Group column fill, style 1 (`fillGroupColumnBackgroundInRect:`) | Unchanged: it's only background |
 | Probe (`probeGroupCount`, `probeEachArtRectInView:`, `draw_estimated_in_view`) | Counts and art rects are detected groups only. A draw with an estimated group in view isn't a grouped paint |
 
+`measure_open_path.sh --estimated` holds a window up in a probe build and runs what's in this table on it, drawn and clicked: "Estimated groups, held" in `docs/OPEN_PATH_PROBE.md`.
+
 What goes by row mapping needs no change, and `Tests/EstimatedLayoutTests.mm` runs it over estimated groups on the real models:
 keyboard moves, shift across groups, drop positions and where a drop inserts, track decorations and their tooltips, a double-click,
 a right-click, anchors. A knob drag only moves the clip view: a correction landing during one holds the track in view and moves the knob

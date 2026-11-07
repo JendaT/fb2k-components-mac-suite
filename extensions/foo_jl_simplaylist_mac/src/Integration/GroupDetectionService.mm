@@ -12,6 +12,9 @@
 #include "../Core/OpenPathTimers.h"
 #include "../Core/ShutdownGate.h"
 #include "../Core/TitleFormatHelper.h"
+#if SIMPLAYLIST_PROBE
+#import "OpenPathProbe.h"
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -330,6 +333,12 @@ void GroupDetectionService::detectAsync(Job job, Done done) {
     dispatchAsyncGuarded(m_queue, workerName(path), ^{
         markStarted(path);
         if (!*work || cancelled()) return;
+#if SIMPLAYLIST_PROBE
+        if (SPL_PROBE_ARMED()) {
+            spl_probe::holdDetectionWorker(cancelled);
+            if (cancelled()) return;
+        }
+#endif
 
         markBuildBegin(path);
         GroupLayoutPtr result = detectJob(work->value().job, work->value().compiled, Reads::Parallel, cancelled);

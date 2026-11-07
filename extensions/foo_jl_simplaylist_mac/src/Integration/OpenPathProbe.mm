@@ -19,7 +19,8 @@
 //  Once the interlock has passed, the playback guard stops any playback start, and the
 //  plan file's trials run on the main queue, one at a time. Nothing here writes to a
 //  media file. The only edits are in the sandbox's own profile: to playlists the probes
-//  and fixtures trials create, and a shot's selection and queue entry, which it undoes.
+//  and fixtures trials create, a shot's selection and queue entry, which it undoes, and
+//  the estimated trial's clicks, which select tracks in a fixture and clear them again.
 //
 //  A timing trial does no file work between its start and its settling: events stay in
 //  the ring, and flush and every note come between trials. See "Timing trials" below.
@@ -47,6 +48,7 @@
 #include "GroupDetectionService.h"
 #include "SDKGuard.h"
 #include "SimPlaylistSettingsLoader.h"
+#import "../../../../shared/jl_decorator_api.h"
 
 #include <SDK/menu_helpers.h>
 
@@ -177,6 +179,21 @@ uint64_t g_planStartNs = 0;
 id g_activity = nil;  // kept for the life of the process, against App Nap
 size_t g_watchedPlaylist = SIZE_MAX;
 unsigned g_ensureVisibleCount = 0;
+
+// The estimated trial's hold on detection's worker, and what it reads of art and badges by group: see "Trial kind estimated".
+DetectionHold g_detectionHold;
+struct EstimatedSpy {
+    bool on = false;
+    unsigned artEstimated = 0;      // an art look-up for an estimated group
+    unsigned artReal = 0;
+    unsigned badgeEstimated = 0;    // a provider's badge looked up for one
+    unsigned badgeReal = 0;
+    unsigned prepareEstimated = 0;  // one sent to the providers
+    unsigned prepareReal = 0;
+};
+EstimatedSpy g_estimatedSpy;  // main thread
+std::atomic<uint64_t> g_decorateCalls{0};
+std::atomic<uint64_t> g_decorateGroupCalls{0};
 
 const char *const kEventNames[] = {
 #define SPL_PROBE_POINT_NAME(name) #name,
@@ -2343,35 +2360,39 @@ ReturnTally tallyReturnRects(SimPlaylistController *controller) {
 
 // What's really on the layer, which cacheDisplayInRect: can't show as it draws again. The function is gone from
 // the SDK headers, so by name. It needs no permission for this process's own window. Next to the plan, as
-// it shows the library, and outside any timing: the trial has ended.
-void writeReturnWindowPng(SimPlaylistController *controller, NSUInteger index) {
+// it shows the library, and outside any timing: the trial has ended, or isn't timed.
+void writeWindowPng(SimPlaylistController *controller, const char *name, const char *tag) {
     typedef CGImageRef (*WindowListCreateImage)(CGRect, uint32_t, uint32_t, uint32_t);
     constexpr uint32_t kListIncludingWindow = 8;
     constexpr uint32_t kImageBoundsIgnoreFraming = 1;
     const auto capture = (WindowListCreateImage)dlsym(RTLD_DEFAULT, "CGWindowListCreateImage");
     NSWindow *window = controller.playlistView.window;
     if (!capture || !window) {
-        note("return_png", "status=failed reason=%s", capture ? "no_window" : "no_function");
+        note(tag, "status=failed reason=%s", capture ? "no_window" : "no_function");
         return;
     }
     CGImageRef image = capture(CGRectNull, kListIncludingWindow, (uint32_t)window.windowNumber, kImageBoundsIgnoreFraming);
     if (!image) {
-        note("return_png", "status=failed reason=no_image");
+        note(tag, "status=failed reason=no_image");
         return;
     }
     NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:image];
     const size_t width = CGImageGetWidth(image);
     const size_t height = CGImageGetHeight(image);
     CGImageRelease(image);
-    char name[64];
-    snprintf(name, sizeof(name), "return-%lu.png", (unsigned long)index);
     const std::string path = directoryOf(g_planPath) + "/" + name;
     NSData *data = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
     if (!data || ![data writeToFile:@(path.c_str()) atomically:YES]) {
-        note("return_png", "status=failed reason=no_file");
+        note(tag, "status=failed reason=no_file");
         return;
     }
-    note("return_png", "status=ok file=%s w=%zu h=%zu", name, width, height);
+    note(tag, "status=ok file=%s w=%zu h=%zu", name, width, height);
+}
+
+void writeReturnWindowPng(SimPlaylistController *controller, NSUInteger index) {
+    char name[64];
+    snprintf(name, sizeof(name), "return-%lu.png", (unsigned long)index);
+    writeWindowPng(controller, name, "return_png");
 }
 
 void endReturn(const ReturnRunPtr &run, const char *status) {
@@ -3344,6 +3365,783 @@ void runInflightTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t nex
     });
 }
 
+// --- Trial kind "estimated": a window held up, and what the estimated groups around it do. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Estimated groups, held". What's only there until a correction lands is otherwise only seen by a
+// hand fast enough. So detection's worker waits before its first query (DetectionHold), the window stays committed, and the
+// trial goes to rows estimated above and below it, at each style in the plan. It looks at what a draw puts there, through
+// the view's own draw, and clicks there with real NSEvents through the view's own mouseDown: and mouseUp:. Not through
+// the window, which would bring it to the front. It lets go at the end, and reads what the correction held.
+//
+// Not a timing trial. What it writes goes straight to the file, and the PNGs next to the plan, as they show the library.
+// The report judges: this only says what happened. With a plan's quit_held, it quits with the worker still held instead.
+
+constexpr int64_t kEstimatedPollMs = 50;
+// Long enough for a click's selection, its hop to the host and the host's echo, which are all main-queue hops.
+constexpr int64_t kEstimatedHopMs = 50;
+constexpr uint64_t kEstimatedStepWaitNs = 15 * NSEC_PER_SEC;
+constexpr CGFloat kEstimatedLeadPt = 10;
+// Past the art column, in the first column of a track.
+constexpr CGFloat kEstimatedTrackX = 60;
+// Of a row's top and bottom: what's next to it can reach a little over the line with no fault of the row's.
+constexpr CGFloat kEstimatedBandInsetPt = 1;
+
+struct EstimatedLook {
+    unsigned headers = 0, headersBlank = 0;          // an estimated group's header row, all one colour
+    unsigned padding = 0, paddingBlank = 0;          // its padding rows
+    unsigned artColumns = 0, artColumnsBlank = 0;    // its part of the art column
+    unsigned realHeaders = 0, realHeadersMarked = 0;  // a detected group's, with something drawn: what tells this can see
+    unsigned realArt = 0, realArtMarked = 0;
+    unsigned realBadges = 0;
+    unsigned trackRows = 0, trackRowsDrawn = 0, trackRowsDecorated = 0;  // an estimated group's tracks
+};
+
+struct EstimatedRun {
+    TimedTrial trial;
+    dispatch_block_t next = nil;
+    std::vector<long> styles;
+    size_t nextStyle = 0;
+    long style = 0;
+    NSDictionary *settings = nil;
+    uint64_t rebuildsAtOpen = 0;
+    uint64_t drawsAtStep = 0;
+    uint64_t stepNs = 0;
+    unsigned stepTimeouts = 0;
+    NSInteger landedTop = -1;
+    double landedOffset = 0;
+    NSRange detected = NSMakeRange(0, 0);
+    NSRange windowTracks = NSMakeRange(0, 0);
+    NSInteger topBefore = -1;
+    double offsetBefore = 0;
+    std::vector<double> rowsBefore;  // of each track in the window, how far below the top of the view
+    uint64_t completionsAtRelease = 0;
+    NSInteger pressTrack = -1;
+    NSInteger pressRow = -1;
+    NSPoint pressInWindow = NSZeroPoint;
+    NSInteger eventNumber = 0;
+    bool finished = false;
+};
+using EstimatedRunPtr = std::shared_ptr<EstimatedRun>;
+
+const char *estimatedPlaceName(bool above) {
+    return above ? "above" : "below";
+}
+
+void endEstimated(const EstimatedRunPtr &run, const char *status, long topAfter = -1, double offsetAfter = 0,
+                  unsigned windowMoved = 0, bool estimatedInView = false) {
+    if (run->finished) return;
+    run->finished = true;
+    g_detectionHold.release();
+    const EstimatedSpy spy = g_estimatedSpy;
+    g_estimatedSpy.on = false;
+    SimPlaylistController *controller = g_controller;
+    const uint64_t endNs = nowNs();
+    NSInteger seed = 0;
+    const bool anchorOk = !integerField(run->trial.spec, @"anchor_seed", &seed) || seed == run->trial.anchorIndex;
+    const bool activeOk = run->trial.target == playlist_manager::get()->get_active_playlist();
+    const bool decorated = controller && controller.playlistView.decorationsEnabled;
+    flush(nullptr);
+    noteAt("trial_end", endNs,
+           "index=%lu kind=estimated status=%s elapsed_ms=%llu draws=%llu rebuilds=%llu completions=%llu art_pending=%lu ordered_front=%d active_ok=%d anchor_ok=%d anchor_index=%ld anchor_offset=%.2f step_timeouts=%u top_before=%ld offset_before=%.2f top_after=%ld offset_after=%.2f window_tracks=%zu window_moved=%u estimated_in_view=%d art_estimated=%u art_real=%u badge_estimated=%u badge_real=%u prepare_estimated=%u prepare_real=%u decorated=%d decorate_calls=%llu decorate_group_calls=%llu",
+           (unsigned long)run->trial.index, status, (endNs - run->trial.startNs) / NSEC_PER_MSEC, g_drawCount - run->trial.drawsAtStart,
+           g_rebuildsBegun.load(std::memory_order_relaxed) - run->rebuildsAtOpen,
+           g_completions.load(std::memory_order_relaxed) - run->trial.completionsAtStart,
+           (unsigned long)[[AlbumArtCache sharedCache] probePendingLoadCount], g_orderedFront ? 1 : 0, activeOk ? 1 : 0, anchorOk ? 1 : 0,
+           (long)run->trial.anchorIndex, run->trial.anchorOffset, run->stepTimeouts, (long)run->topBefore, run->offsetBefore, topAfter,
+           offsetAfter, run->rowsBefore.size(), windowMoved, estimatedInView ? 1 : 0, spy.artEstimated, spy.artReal, spy.badgeEstimated, spy.badgeReal,
+           spy.prepareEstimated, spy.prepareReal, decorated ? 1 : 0, g_decorateCalls.load(std::memory_order_relaxed),
+           g_decorateGroupCalls.load(std::memory_order_relaxed));
+    afterMs(kBetweenTrialsMs, run->next);
+}
+
+// As in returnStep: libdispatch isn't exception-transparent. A failure lets the worker go on its way out.
+void estimatedStep(const EstimatedRunPtr &run, NS_NOESCAPE dispatch_block_t step) {
+    if (run->finished) return;
+    try {
+        step();
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->trial.index, e.what());
+        endEstimated(run, "error");
+    }
+}
+
+bool estimatedDecorationsPending(SimPlaylistView *view) {
+    if (!view.decorationsEnabled) return false;
+    id<SimPlaylistViewDelegate> delegate = view.delegate;
+    NSInteger first = 0;
+    NSInteger last = 0;
+    [view probeRowsInRect:view.visibleRect first:&first last:&last];
+    for (NSInteger row = first; row <= last; row++) {
+        const NSInteger index = [view playlistIndexForRow:row];
+        if (index >= 0 && ![delegate playlistView:view rowDecorationForPlaylistIndex:index]) return true;
+        if ([view isRowGroupHeader:row]) {
+            const NSInteger group = [view groupIndexForRow:row];
+            if ([view isGroupDetected:group] && ![delegate playlistView:view groupDecorationForGroupIndex:group]) return true;
+        }
+    }
+    return false;
+}
+
+// done runs when what the last step set off has settled, or after the wait's end. From here to the end of the trial the
+// run goes by value, as in returnStep's users.
+void estimatedWaitForStep(EstimatedRunPtr run, dispatch_block_t done) {
+    estimatedStep(run, ^{
+        SimPlaylistController *controller = g_controller;
+        if (!controller) {
+            endEstimated(run, "no_panel");
+            return;
+        }
+        const uint64_t now = nowNs();
+        EstimatedStepProgress progress;
+        progress.draws = g_drawCount - run->drawsAtStep;
+        progress.sinceLastDrawNs = progress.draws > 0 ? now - g_lastDrawNs : 0;
+        progress.artPending = [[AlbumArtCache sharedCache] probePendingLoadCount] + ([controller probeArtPlanStale] ? 1 : 0);
+        progress.artRedrawPending = artRedrawPending();
+        progress.decorationsPending = estimatedDecorationsPending(controller.playlistView);
+        if (isEstimatedStepSettled(progress)) {
+            done();
+        } else if (now - run->stepNs >= kEstimatedStepWaitNs) {
+            run->stepTimeouts++;
+            done();
+        } else {
+            afterMs(kEstimatedPollMs, ^{
+                estimatedWaitForStep(run, done);
+            });
+        }
+    });
+}
+
+void estimatedStartStep(const EstimatedRunPtr &run, SimPlaylistView *view) {
+    run->drawsAtStep = g_drawCount;
+    run->stepNs = nowNs();
+    // A step that moves nothing still needs its draw.
+    [view setNeedsDisplay:YES];
+}
+
+NSEvent *estimatedMouseEvent(const EstimatedRunPtr &run, SimPlaylistView *view, NSEventType type, NSPoint inWindow, NSEventModifierFlags flags) {
+    return [NSEvent mouseEventWithType:type
+                              location:inWindow
+                         modifierFlags:flags
+                             timestamp:NSProcessInfo.processInfo.systemUptime
+                          windowNumber:view.window.windowNumber
+                               context:nil
+                           eventNumber:++run->eventNumber
+                            clickCount:1
+                              pressure:1.0];
+}
+
+void estimatedClick(const EstimatedRunPtr &run, SimPlaylistView *view, NSPoint point, NSEventModifierFlags flags) {
+    const NSPoint inWindow = [view convertPoint:point toView:nil];
+    [view mouseDown:estimatedMouseEvent(run, view, NSEventTypeLeftMouseDown, inWindow, flags)];
+    [view mouseUp:estimatedMouseEvent(run, view, NSEventTypeLeftMouseUp, inWindow, flags)];
+}
+
+NSRange estimatedTracksOfGroup(SimPlaylistView *view, NSInteger group) {
+    NSArray<NSNumber *> *starts = view.groupStarts;
+    const NSInteger first = starts[(NSUInteger)group].integerValue;
+    const NSInteger end = group + 1 < (NSInteger)starts.count ? starts[(NSUInteger)group + 1].integerValue : view.itemCount;
+    return NSMakeRange((NSUInteger)first, (NSUInteger)(end - first));
+}
+
+CGFloat estimatedGroupTop(SimPlaylistView *view, NSInteger group) {
+    return [view yOffsetForRow:[view rowForGroupHeader:group]];
+}
+
+// What a draw puts in view now, with no layer in between. As the shots render: a draw at the view's own scale, so the
+// report's look is at what a draw does and the PNG at what's on the layer.
+NSBitmapImageRep *estimatedRender(SimPlaylistView *view) {
+    const NSRect visible = view.visibleRect;
+    NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:visible];
+    [view.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        [view cacheDisplayInRect:visible toBitmapImageRep:rep];
+    }];
+    return rep;
+}
+
+// Whether a rect in the view has one colour in that render. False in *hasPixels with nothing of it to look at.
+bool estimatedOneColour(NSBitmapImageRep *rep, NSRect visible, NSRect rect, bool *hasPixels) {
+    const double scale = (double)rep.pixelsWide / NSWidth(visible);
+    const PixelRect pixels = viewPixelsInside(NSMinX(rect), NSMinY(rect), NSWidth(rect), NSHeight(rect), NSMinX(visible), NSMinY(visible), scale,
+                                              (int)rep.pixelsWide, (int)rep.pixelsHigh);
+    *hasPixels = pixels.w > 0 && pixels.h > 0;
+    return pixelsAreOneColour(rep.bitmapData, (size_t)rep.bytesPerRow, (size_t)rep.bitsPerPixel / 8, pixels);
+}
+
+EstimatedLook estimatedLook(SimPlaylistView *view) {
+    EstimatedLook look;
+    NSBitmapImageRep *rep = estimatedRender(view);
+    const NSRect visible = view.visibleRect;
+    const CGFloat column = view.groupColumnWidth;
+    id<SimPlaylistViewDelegate> delegate = view.delegate;
+    NSInteger firstRow = 0;
+    NSInteger lastRow = 0;
+    [view probeRowsInRect:visible first:&firstRow last:&lastRow];
+    bool hasPixels = false;
+    for (NSInteger row = firstRow; row <= lastRow; row++) {
+        const NSInteger group = [view groupIndexForRow:row];
+        const bool detected = [view isGroupDetected:group];
+        const NSRect rect = NSIntersectionRect([view rectForRow:row], visible);
+        const NSRect band = NSInsetRect(rect, 0, kEstimatedBandInsetPt);
+        if ([view isRowGroupHeader:row]) {
+            const bool blank = estimatedOneColour(rep, visible, band, &hasPixels);
+            if (!hasPixels) continue;
+            if (detected) {
+                look.realHeaders++;
+                if (!blank) look.realHeadersMarked++;
+                if (view.decorationsEnabled && [delegate playlistView:view groupDecorationForGroupIndex:group]) look.realBadges++;
+            } else {
+                look.headers++;
+                if (blank) look.headersBlank++;
+            }
+        } else if ([view probeIsRowPadding:row]) {
+            if (detected) continue;
+            const bool blank = estimatedOneColour(rep, visible, band, &hasPixels);
+            if (!hasPixels) continue;
+            look.padding++;
+            if (blank) look.paddingBlank++;
+        } else if (!detected && [view playlistIndexForRow:row] >= 0) {
+            const NSRect content = NSMakeRect(column, NSMinY(band), NSWidth(band) - column, NSHeight(band));
+            const bool blank = estimatedOneColour(rep, visible, content, &hasPixels);
+            if (!hasPixels) continue;
+            look.trackRows++;
+            if (!blank) look.trackRowsDrawn++;
+            if (view.decorationsEnabled && [delegate playlistView:view rowDecorationForPlaylistIndex:[view playlistIndexForRow:row]]) {
+                look.trackRowsDecorated++;
+            }
+        }
+    }
+    if (column > 0) {
+        const NSInteger firstGroup = [view groupIndexForRow:firstRow];
+        const NSInteger lastGroup = [view groupIndexForRow:lastRow];
+        const NSInteger groups = (NSInteger)view.groupStarts.count;
+        for (NSInteger group = firstGroup; group <= lastGroup && group < groups; group++) {
+            const CGFloat top = estimatedGroupTop(view, group);
+            const CGFloat bottom = group + 1 < groups ? estimatedGroupTop(view, group + 1) : NSHeight(view.bounds);
+            const NSRect inView = NSIntersectionRect(NSMakeRect(0, top, column, bottom - top), visible);
+            const bool blank = estimatedOneColour(rep, visible, inView, &hasPixels);
+            if (!hasPixels) continue;
+            if ([view isGroupDetected:group]) {
+                look.realArt++;
+                if (!blank) look.realArtMarked++;
+            } else {
+                look.artColumns++;
+                if (blank) look.artColumnsBlank++;
+            }
+        }
+    }
+    return look;
+}
+
+struct EstimatedClickCase {
+    const char *what;
+    const char *mod;
+    NSPoint point;
+    NSEventModifierFlags flags;
+    NSPoint anchorPoint;  // a plain click here first, for a shift to extend from
+    bool hasAnchor;
+    NSInteger expectFirst;  // -1: nothing selected
+    NSInteger expectLast;
+    NSInteger group;
+};
+
+// In one estimated group: a click on its band and in the art column on its band and padding, which take no track, and in
+// the art column and past it on a track, plain, cmd and shift. What's out of view isn't there to click on.
+std::vector<EstimatedClickCase> estimatedClickCases(SimPlaylistView *view, NSInteger group) {
+    std::vector<EstimatedClickCase> cases;
+    const NSRange tracks = estimatedTracksOfGroup(view, group);
+    if (tracks.length == 0) return cases;
+    const NSInteger first = (NSInteger)tracks.location;
+    const NSInteger second = tracks.length > 1 ? first + 1 : first;
+    const NSInteger headerRow = [view rowForGroupHeader:group];
+    const bool hasHeader = [view isRowGroupHeader:headerRow];
+    const NSInteger lastTrackRow = [view rowForPlaylistIndex:(NSInteger)NSMaxRange(tracks) - 1];
+    const bool hasPadding = lastTrackRow + 1 < [view rowCount] && [view probeIsRowPadding:lastTrackRow + 1];
+    const CGFloat column = view.groupColumnWidth;
+    const CGFloat trackX = column + kEstimatedTrackX;
+    const CGFloat artX = column / 2;
+    const CGFloat secondY = NSMidY([view rectForRow:[view rowForPlaylistIndex:second]]);
+    const NSPoint anchorPoint = NSMakePoint(trackX, NSMidY([view rectForRow:[view rowForPlaylistIndex:first]]));
+    const NSRect visible = view.visibleRect;
+    struct Mod {
+        const char *name;
+        NSEventModifierFlags flags;
+        bool shift;
+    };
+    const Mod mods[] = {{"plain", 0, false}, {"cmd", NSEventModifierFlagCommand, false}, {"shift", NSEventModifierFlagShift, true}};
+    for (const Mod &mod : mods) {
+        const auto add = [&](const char *what, NSPoint point, bool takesTrack) {
+            if (!NSPointInRect(point, visible)) return;
+            EstimatedClickCase c{what, mod.name, point, mod.flags, anchorPoint, takesTrack && mod.shift, -1, -1, group};
+            if (takesTrack) {
+                c.expectFirst = mod.shift ? first : second;
+                c.expectLast = second;
+            }
+            cases.push_back(c);
+        };
+        if (hasHeader) {
+            const CGFloat headerY = NSMidY([view rectForRow:headerRow]);
+            add("band", NSMakePoint(trackX, headerY), false);
+            if (column > 0) add("art_band", NSMakePoint(artX, headerY), false);
+        }
+        if (hasPadding && column > 0) add("art_padding", NSMakePoint(artX, NSMidY([view rectForRow:lastTrackRow + 1])), false);
+        if (column > 0) add("art_track", NSMakePoint(artX, secondY), true);
+        add("track", NSMakePoint(trackX, secondY), true);
+    }
+    return cases;
+}
+
+void estimatedNoteClick(const EstimatedRunPtr &run, SimPlaylistView *view, const EstimatedClickCase &c, const char *place, double scrollAtStart) {
+    SimPlaylistController *controller = g_controller;
+    NSIndexSet *selected = view.selectedIndices;
+    const NSRange tracks = estimatedTracksOfGroup(view, c.group);
+    const bool scrolled = controller && [controller probeScrollY] != scrollAtStart;
+    note("estimated_click",
+         "style=%ld place=%s what=%s mod=%s row=%ld group=%ld detected=%d selected=%lu first=%ld last=%ld group_first=%lu group_last=%lu group_selected=%d expect_first=%ld expect_last=%ld scrolled=%d",
+         run->style, place, c.what, c.mod, (long)[view rowAtPoint:c.point], (long)c.group, [view isGroupDetected:c.group] ? 1 : 0,
+         (unsigned long)selected.count, selected.count ? (long)selected.firstIndex : -1L, selected.count ? (long)selected.lastIndex : -1L,
+         (unsigned long)tracks.location, (unsigned long)NSMaxRange(tracks) - 1, [selected containsIndexesInRange:tracks] ? 1 : 0,
+         (long)c.expectFirst, (long)c.expectLast, scrolled ? 1 : 0);
+}
+
+using EstimatedCasesPtr = std::shared_ptr<std::vector<EstimatedClickCase>>;
+
+// One click per few hops: what it finds has been through the host and back.
+void estimatedRunClicks(EstimatedRunPtr run, EstimatedCasesPtr cases, size_t index, const char *place, double scrollAtStart, dispatch_block_t done) {
+    estimatedStep(run, ^{
+        SimPlaylistController *controller = g_controller;
+        if (!controller) {
+            endEstimated(run, "no_panel");
+            return;
+        }
+        SimPlaylistView *view = controller.playlistView;
+        if (index >= cases->size()) {
+            [view deselectAll];
+            afterMs(kEstimatedHopMs, done);
+            return;
+        }
+        // A shift goes from an anchor, which clearing the selection leaves where it is.
+        const EstimatedClickCase &c = (*cases)[index];
+        if (c.hasAnchor) estimatedClick(run, view, c.anchorPoint, 0);
+        [view deselectAll];
+        afterMs(kEstimatedHopMs, ^{
+            estimatedStep(run, ^{
+                SimPlaylistController *clicking = g_controller;
+                if (!clicking) {
+                    endEstimated(run, "no_panel");
+                    return;
+                }
+                estimatedClick(run, clicking.playlistView, (*cases)[index].point, (*cases)[index].flags);
+                afterMs(kEstimatedHopMs, ^{
+                    estimatedStep(run, ^{
+                        SimPlaylistController *reading = g_controller;
+                        if (!reading) {
+                            endEstimated(run, "no_panel");
+                            return;
+                        }
+                        estimatedNoteClick(run, reading.playlistView, (*cases)[index], place, scrollAtStart);
+                        estimatedRunClicks(run, cases, index + 1, place, scrollAtStart, done);
+                    });
+                });
+            });
+        });
+    });
+}
+
+void estimatedNotePlace(const EstimatedRunPtr &run, SimPlaylistView *view, const char *place, NSInteger group, const EstimatedLook &look) {
+    NSInteger firstRow = 0;
+    NSInteger lastRow = 0;
+    const NSRect visible = view.visibleRect;
+    [view probeRowsInRect:visible first:&firstRow last:&lastRow];
+    const bool inView = group >= 0 && [view groupIndexForRow:firstRow] <= group && group <= [view groupIndexForRow:lastRow];
+    note("estimated_place",
+         "style=%ld place=%s group=%ld in_view=%d estimated_in_view=%d first_group=%ld last_group=%ld column=%.1f headers=%u headers_blank=%u padding=%u padding_blank=%u art_columns=%u art_columns_blank=%u real_headers=%u real_headers_marked=%u real_art=%u real_art_marked=%u real_badges=%u track_rows=%u track_rows_drawn=%u track_rows_decorated=%u",
+         run->style, place, (long)group, inView ? 1 : 0, [view probeEstimatedGroupInView] ? 1 : 0, (long)[view groupIndexForRow:firstRow],
+         (long)[view groupIndexForRow:lastRow], view.groupColumnWidth, look.headers, look.headersBlank, look.padding, look.paddingBlank, look.artColumns,
+         look.artColumnsBlank, look.realHeaders, look.realHeadersMarked, look.realArt, look.realArtMarked, look.realBadges, look.trackRows, look.trackRowsDrawn,
+         look.trackRowsDecorated);
+}
+
+std::string estimatedPngName(const EstimatedRunPtr &run, const char *what) {
+    char name[96];
+    snprintf(name, sizeof(name), "estimated-%lu-%s.png", (unsigned long)run->trial.index, what);
+    return name;
+}
+
+void estimatedNextStyle(EstimatedRunPtr run);
+
+void estimatedGoToPlace(EstimatedRunPtr run, bool above);
+
+void estimatedAtPlace(EstimatedRunPtr run, bool above, NSInteger group) {
+    estimatedStep(run, ^{
+        SimPlaylistController *controller = g_controller;
+        if (!controller) {
+            endEstimated(run, "no_panel");
+            return;
+        }
+        SimPlaylistView *view = controller.playlistView;
+        const char *place = estimatedPlaceName(above);
+        estimatedNotePlace(run, view, place, group, estimatedLook(view));
+        char what[48];
+        snprintf(what, sizeof(what), "style%ld-%s", run->style, place);
+        writeWindowPng(controller, estimatedPngName(run, what).c_str(), "estimated_png");
+        flush(nullptr);
+        auto cases = std::make_shared<std::vector<EstimatedClickCase>>(estimatedClickCases(view, group));
+        estimatedRunClicks(run, cases, 0, place, [controller probeScrollY], ^{
+            if (above) {
+                estimatedGoToPlace(run, false);
+            } else {
+                estimatedNextStyle(run);
+            }
+        });
+    });
+}
+
+// Above: the last estimated group before the window, at the top of the view, with what's real after it below that. Below:
+// the first after it, in the middle of the view, with the window's end above it.
+void estimatedGoToPlace(EstimatedRunPtr run, bool above) {
+    estimatedStep(run, ^{
+        SimPlaylistController *controller = g_controller;
+        if (!controller) {
+            endEstimated(run, "no_panel");
+            return;
+        }
+        SimPlaylistView *view = controller.playlistView;
+        [view deselectAll];
+        const NSInteger group = above ? (NSInteger)run->detected.location - 1 : (NSInteger)NSMaxRange(run->detected);
+        const CGFloat top = estimatedGroupTop(view, group);
+        const CGFloat target = above ? top - kEstimatedLeadPt : top - NSHeight(view.visibleRect) / 2;
+        [controller probeScrollBy:target - [controller probeScrollY]];
+        estimatedStartStep(run, view);
+        estimatedWaitForStep(run, ^{
+            estimatedAtPlace(run, above, group);
+        });
+    });
+}
+
+// Each is a plain setting through the config overlay, as a shot's is, with what's held and K as they are.
+void estimatedApplyStyle(EstimatedRunPtr run, long style, dispatch_block_t done) {
+    run->style = style;
+    writeShotSettings(@{}, @{@"header_display_style" : @(style)});
+    const LayoutMark mark = markLayoutStart();
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+    waitForShotLayout(mark, [run, done](bool settled) {
+        estimatedStep(run, ^{
+            if (settled) {
+                done();
+            } else {
+                endEstimated(run, "layout_timeout");
+            }
+        });
+    });
+}
+
+void estimatedRelease(EstimatedRunPtr run);
+
+void estimatedNextStyle(EstimatedRunPtr run) {
+    estimatedStep(run, ^{
+        if (run->nextStyle >= run->styles.size()) {
+            estimatedRelease(run);
+            return;
+        }
+        estimatedApplyStyle(run, run->styles[run->nextStyle++], ^{
+            estimatedGoToPlace(run, true);
+        });
+    });
+}
+
+// How far below the top of the view each of the window's tracks is, whichever rows it has. Those it can't find aren't
+// compared. The view's top is the same pixel either side of the correction, or these all move.
+std::vector<double> estimatedWindowRows(const EstimatedRunPtr &run, SimPlaylistController *controller) {
+    SimPlaylistView *view = controller.playlistView;
+    const double scrollY = [controller probeScrollY];
+    std::vector<double> rows;
+    rows.reserve(run->windowTracks.length);
+    for (NSUInteger i = run->windowTracks.location; i < NSMaxRange(run->windowTracks); i++) {
+        const NSInteger row = [view rowForPlaylistIndex:(NSInteger)i];
+        rows.push_back(row < 0 ? NAN : [view yOffsetForRow:row] - scrollY);
+    }
+    return rows;
+}
+
+// The correction has landed, and the press from before it comes up.
+void estimatedAfterCorrection(EstimatedRunPtr run) {
+    estimatedStep(run, ^{
+        SimPlaylistController *controller = g_controller;
+        if (!controller) {
+            endEstimated(run, "no_panel");
+            return;
+        }
+        SimPlaylistView *view = controller.playlistView;
+        const NSInteger rowAtRelease = [view rowForPlaylistIndex:run->pressTrack];
+        if (run->pressTrack >= 0) {
+            [view mouseUp:estimatedMouseEvent(run, view, NSEventTypeLeftMouseUp, run->pressInWindow, 0)];
+        }
+        afterMs(kEstimatedHopMs, ^{
+            estimatedStep(run, ^{
+                SimPlaylistController *settling = g_controller;
+                if (!settling) {
+                    endEstimated(run, "no_panel");
+                    return;
+                }
+                SimPlaylistView *settled = settling.playlistView;
+                NSIndexSet *selected = settled.selectedIndices;
+                note("estimated_straddle", "track=%ld row_at_press=%ld row_at_release=%ld selected=%lu first=%ld last=%ld",
+                     (long)run->pressTrack, (long)run->pressRow, (long)rowAtRelease, (unsigned long)selected.count,
+                     selected.count ? (long)selected.firstIndex : -1L, selected.count ? (long)selected.lastIndex : -1L);
+                [settled deselectAll];
+                estimatedStartStep(run, settled);
+                estimatedWaitForStep(run, ^{
+                    estimatedStep(run, ^{
+                        SimPlaylistController *last = g_controller;
+                        if (!last) {
+                            endEstimated(run, "no_panel");
+                            return;
+                        }
+                        NSInteger topAfter = -1;
+                        double offsetAfter = 0;
+                        [last probeAnchorIndex:&topAfter offset:&offsetAfter];
+                        const std::vector<double> rowsAfter = estimatedWindowRows(run, last);
+                        unsigned moved = 0;
+                        for (size_t i = 0; i < rowsAfter.size() && i < run->rowsBefore.size(); i++) {
+                            if (!(fabs(rowsAfter[i] - run->rowsBefore[i]) < kAnchorHeldPt)) moved++;
+                        }
+                        const bool estimatedInView = [last.playlistView probeEstimatedGroupInView];
+                        writeWindowPng(last, estimatedPngName(run, "after").c_str(), "estimated_png");
+                        endEstimated(run, "ok", (long)topAfter, offsetAfter, moved, estimatedInView);
+                    });
+                });
+            });
+        });
+    });
+}
+
+void estimatedWaitForCorrection(EstimatedRunPtr run) {
+    estimatedStep(run, ^{
+        if (g_completions.load(std::memory_order_relaxed) != run->completionsAtRelease) {
+            estimatedStartStep(run, g_controller.playlistView);
+            estimatedWaitForStep(run, ^{
+                estimatedAfterCorrection(run);
+            });
+        } else if (nowNs() - run->stepNs >= kTrialTimeoutNs) {
+            endEstimated(run, "no_correction");
+        } else {
+            afterMs(kEstimatedPollMs, ^{
+                estimatedWaitForCorrection(run);
+            });
+        }
+    });
+}
+
+// A press on a track in a multi-selection, with the mouse down over what comes next. So the trial's one click across a
+// correction, as nothing else can have one come at a known moment.
+void estimatedPressAndLetGo(EstimatedRunPtr run) {
+    estimatedStep(run, ^{
+        SimPlaylistController *controller = g_controller;
+        if (!controller) {
+            endEstimated(run, "no_panel");
+            return;
+        }
+        SimPlaylistView *view = controller.playlistView;
+        const NSRect visible = view.visibleRect;
+        const NSInteger first = run->landedTop;
+        const CGFloat trackX = view.groupColumnWidth + kEstimatedTrackX;
+        const auto midOf = [&](NSInteger track) { return NSMakePoint(trackX, NSMidY([view rectForRow:[view rowForPlaylistIndex:track]])); };
+        if (first >= 0 && first + 2 < view.itemCount && NSPointInRect(midOf(first), visible) && NSPointInRect(midOf(first + 2), visible)) {
+            estimatedClick(run, view, midOf(first), 0);
+            estimatedClick(run, view, midOf(first + 2), NSEventModifierFlagShift);
+            run->pressTrack = first + 1;
+            run->pressRow = [view rowForPlaylistIndex:run->pressTrack];
+            run->pressInWindow = [view convertPoint:midOf(run->pressTrack) toView:nil];
+            [view mouseDown:estimatedMouseEvent(run, view, NSEventTypeLeftMouseDown, run->pressInWindow, 0)];
+        }
+        run->completionsAtRelease = g_completions.load(std::memory_order_relaxed);
+        run->stepNs = nowNs();
+        g_detectionHold.release();
+        estimatedWaitForCorrection(run);
+    });
+}
+
+// Back where it landed, at the first style, as it was before any of this.
+void estimatedRelease(EstimatedRunPtr run) {
+    estimatedApplyStyle(run, run->styles.front(), ^{
+        SimPlaylistController *controller = g_controller;
+        if (!controller) {
+            endEstimated(run, "no_panel");
+            return;
+        }
+        SimPlaylistView *view = controller.playlistView;
+        [view deselectAll];
+        [controller probeScrollToPlaylistIndex:run->landedTop offset:run->landedOffset];
+        estimatedStartStep(run, view);
+        estimatedWaitForStep(run, ^{
+            estimatedStep(run, ^{
+                SimPlaylistController *panel = g_controller;
+                if (!panel) {
+                    endEstimated(run, "no_panel");
+                    return;
+                }
+                [panel probeAnchorIndex:&run->topBefore offset:&run->offsetBefore];
+                run->rowsBefore = estimatedWindowRows(run, panel);
+                writeWindowPng(panel, estimatedPngName(run, "before").c_str(), "estimated_png");
+                flush(nullptr);
+                afterMs(kEstimatedHopMs, ^{
+                    estimatedPressAndLetGo(run);
+                });
+            });
+        });
+    });
+}
+
+// A click on a real group's band and art column first: what shows a group click can be seen at all. A window's first real
+// group is as good as any, and a click finds its row whether that's in view or not.
+void estimatedControlClicks(EstimatedRunPtr run, dispatch_block_t done) {
+    SimPlaylistController *controller = g_controller;
+    SimPlaylistView *view = controller.playlistView;
+    auto cases = std::make_shared<std::vector<EstimatedClickCase>>();
+    const CGFloat column = view.groupColumnWidth;
+    const NSInteger group = (NSInteger)run->detected.location;
+    const NSInteger headerRow = [view rowForGroupHeader:group];
+    const NSRange tracks = estimatedTracksOfGroup(view, group);
+    const NSInteger first = (NSInteger)tracks.location;
+    const NSInteger last = (NSInteger)NSMaxRange(tracks) - 1;
+    const NSPoint band = NSMakePoint(column + kEstimatedTrackX, NSMidY([view rectForRow:headerRow]));
+    cases->push_back(EstimatedClickCase{"control_band", "plain", band, 0, band, false, first, last, group});
+    if (column > 0) {
+        const NSPoint art = NSMakePoint(column / 2, NSMidY([view rectForRow:[view rowForPlaylistIndex:first]]));
+        cases->push_back(EstimatedClickCase{"control_art", "plain", art, 0, art, false, first, last, group});
+    }
+    estimatedRunClicks(run, cases, 0, "landed", [controller probeScrollY], done);
+}
+
+// With the worker held and the window up. In a quit_held plan that's all it asked for.
+void estimatedAtWindow(EstimatedRunPtr run) {
+    estimatedStep(run, ^{
+        SimPlaylistController *controller = g_controller;
+        if (!controller) {
+            endEstimated(run, "no_panel");
+            return;
+        }
+        if ([run->trial.spec[@"quit_held"] isEqual:@YES]) {
+            run->finished = true;
+            SPL_MARK(quit_requested, 0);
+            note("trial_end", "index=%lu kind=estimated status=quit_requested elapsed_ms=%llu held=%d", (unsigned long)run->trial.index,
+                 (nowNs() - run->trial.startNs) / NSEC_PER_MSEC, g_detectionHold.workerIsHeld() ? 1 : 0);
+            note("plan_done", "trials=%lu then=quit", (unsigned long)g_trials.count);
+            flush(nullptr);
+            [NSApp terminate:nil];
+            return;
+        }
+        SimPlaylistView *view = controller.playlistView;
+        [controller probeAnchorIndex:&run->landedTop offset:&run->landedOffset];
+        run->detected = view.detectedGroupRange;
+        const NSUInteger groups = view.groupStarts.count;
+        if (run->detected.location == 0 || NSMaxRange(run->detected) >= groups) {
+            note("trial_error", "index=%lu reason=nothing_estimated_on_both_sides", (unsigned long)run->trial.index);
+            endEstimated(run, "error");
+            return;
+        }
+        const NSRange firstReal = estimatedTracksOfGroup(view, (NSInteger)run->detected.location);
+        const NSRange lastReal = estimatedTracksOfGroup(view, (NSInteger)NSMaxRange(run->detected) - 1);
+        run->windowTracks = NSMakeRange(firstReal.location, NSMaxRange(lastReal) - firstReal.location);
+        note("estimated_landed", "top=%ld offset=%.2f groups=%lu detected_first=%lu detected_end=%lu window_tracks=%lu estimated_k=%lu column=%.1f decorated=%d",
+             (long)run->landedTop, run->landedOffset, (unsigned long)groups, (unsigned long)run->detected.location,
+             (unsigned long)NSMaxRange(run->detected), (unsigned long)run->windowTracks.length,
+             (unsigned long)estimatedTracksOfGroup(view, 0).length, view.groupColumnWidth, view.decorationsEnabled ? 1 : 0);
+        estimatedNotePlace(run, view, "landed", -1, estimatedLook(view));
+        estimatedControlClicks(run, ^{
+            estimatedNextStyle(run);
+        });
+    });
+}
+
+void estimatedWaitForWindow(EstimatedRunPtr run) {
+    estimatedStep(run, ^{
+        const uint64_t now = nowNs();
+        const uint64_t rebuilds = g_rebuildsBegun.load(std::memory_order_relaxed) - run->rebuildsAtOpen;
+        SimPlaylistController *controller = g_controller;
+        if (rebuilds > 0 && g_detectionHold.workerIsHeld() && controller) {
+            estimatedStartStep(run, controller.playlistView);
+            estimatedWaitForStep(run, ^{
+                estimatedAtWindow(run);
+            });
+        } else if (now - run->trial.startNs >= kTrialTimeoutNs) {
+            note("trial_error", "index=%lu reason=no_worker_at_the_hold", (unsigned long)run->trial.index);
+            endEstimated(run, "error");
+        } else {
+            afterMs(kEstimatedPollMs, ^{
+                estimatedWaitForWindow(run);
+            });
+        }
+    });
+}
+
+void estimatedOpen(EstimatedRunPtr run) {
+    g_detectionHold.arm();
+    g_estimatedSpy = EstimatedSpy();
+    g_estimatedSpy.on = true;
+    run->rebuildsAtOpen = g_rebuildsBegun.load(std::memory_order_relaxed);
+    run->trial.completionsAtStart = g_completions.load(std::memory_order_relaxed);
+    run->trial.drawsAtStart = g_drawCount;
+    run->trial.startNs = nowNs();
+    SPL_MARK(switch_req);
+    playlist_manager::get()->set_active_playlist(run->trial.target);
+    SPL_MARK(switch_ret);
+    estimatedWaitForWindow(run);
+}
+
+void startEstimated(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<EstimatedRun>();
+    run->trial.index = index;
+    run->trial.spec = spec;
+    run->next = next;
+    run->trial.target = resolvePlaylist(spec, &run->trial.resolvedBy);
+    if (run->trial.target == SIZE_MAX || run->trial.target == playlist_manager::get()->get_active_playlist()) {
+        // Already active would open nothing, so no window.
+        note("trial_error", "index=%lu reason=%s label=%s", (unsigned long)index, run->trial.target == SIZE_MAX ? "playlist_not_found" : "already_active",
+             tokenField(spec, @"label").c_str());
+        next();
+        return;
+    }
+    id styles = spec[@"styles"];
+    if ([styles isKindOfClass:[NSArray class]]) {
+        for (id style in (NSArray *)styles) {
+            if ([style isKindOfClass:[NSNumber class]]) run->styles.push_back([(NSNumber *)style longValue]);
+        }
+    }
+    if (run->styles.empty()) run->styles.push_back(0);
+    readSavedAnchor(run->trial.target, &run->trial.anchorIndex, &run->trial.anchorOffset);
+
+    double load[3] = {};
+    getloadavg(load, 3);
+    flush(nullptr);
+    run->trial.startNs = nowNs();
+    writeTrialBegin(run->trial, run->trial.startNs, load);
+
+    // Before it opens: what's up now changes, and what's opened lands in it.
+    configOverlay().setOn(true);
+    id settings = spec[@"settings"];
+    if ([settings isKindOfClass:[NSDictionary class]]) writeShotSettings(@{}, settings);
+    estimatedApplyStyle(run, run->styles.front(), ^{
+        estimatedOpen(run);
+    });
+}
+
+void runEstimatedTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        // A crash at quit here has to be detection's, as in the in-flight trial.
+        waitForLoadsBack(nowNs(), ^{
+            waitForRechecksBack(nowNs(), ^{
+                try {
+                    startEstimated(index, spec, next);
+                } catch (const std::exception &e) {
+                    note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+                    next();
+                }
+            });
+        });
+    });
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -3397,6 +4195,8 @@ void runNextTrial() {
         runShadowTrial(index, trial, next);
     } else if ([name isEqualToString:@"inflight"]) {
         runInflightTrial(index, trial, next);
+    } else if ([name isEqualToString:@"estimated"]) {
+        runEstimatedTrial(index, trial, next);
     } else if ([name isEqualToString:@"fixtures"]) {
         runFixturesTrial(index, trial, next);
     } else if ([name isEqualToString:@"shots"]) {
@@ -3503,6 +4303,31 @@ void watchHostSwitch(uint64_t t) {
     readSavedAnchor(g_firstRebuildPlaylist, &g_anchorAtSwitch, &g_anchorOffsetAtSwitch);
 }
 
+// A provider for the estimated trial, which asks what a real one would and answers every track and group, so a look at
+// what's drawn can tell. Only in a launch with SPL_PROBE_DECORATOR=1, which measure_open_path.sh --estimated asks for,
+// as a provider changes what a panel draws and asks for.
+class probe_decorator : public jl_row_decorator_provider {
+public:
+    void decorate(metadb_handle_list_cref items, pfc::list_t<jl_row_decoration> &out) override {
+        g_decorateCalls.fetch_add(1, std::memory_order_relaxed);
+        out.set_count(items.get_count());
+        for (t_size i = 0; i < items.get_count(); i++) {
+            out[i].bg_tint = jl_rgba(0x4A, 0x90, 0xD9, 0x38);
+            out[i].icon = jl_icon_circle_open;
+        }
+    }
+    bool decorate_group(const jl_group_key &, metadb_handle_list_cref, jl_group_decoration &out) override {
+        g_decorateGroupCalls.fetch_add(1, std::memory_order_relaxed);
+        out.badge_text = "probe badge";
+        out.icon = jl_icon_arrow_right;
+        return true;
+    }
+    void context_actions(metadb_handle_list_cref, pfc::list_t<jl_context_action> &) override {}
+    void execute_context_action(uint32_t, metadb_handle_list_cref) override {}
+    void register_invalidate_callback(jl_decoration_invalidate_callback *) override {}
+    void unregister_invalidate_callback(jl_decoration_invalidate_callback *) override {}
+};
+
 // dlopen time: no SDK call works yet, and this touches nothing outside this process.
 __attribute__((constructor)) void armFromEnvironment() {
     const char *plan = getenv("SPL_PROBE_PLAN");
@@ -3511,6 +4336,12 @@ __attribute__((constructor)) void armFromEnvironment() {
     g_ring = new Ring();
     g_ring->allocate(kRingEntries);
     armed.store(true, std::memory_order_relaxed);
+
+    // A local static, so without the variable the service never enters the chain, as in DebugDummyDecorator.mm.
+    const char *decorator = getenv("SPL_PROBE_DECORATOR");
+    if (decorator && strcmp(decorator, "1") == 0) {
+        static service_factory_single_t<probe_decorator> factory;
+    }
 
     const uint64_t startedAt = processStartNs();
     if (startedAt != 0) {
@@ -3592,7 +4423,39 @@ void noteArt(NSImage *image) {
     if (image && image == [AlbumArtCache placeholderImage]) g_placeholders++;
 }
 
+void noteGroupBadgeAsked(SimPlaylistView *view, NSInteger group) {
+    if (!g_estimatedSpy.on) return;
+    if ([view isGroupDetected:group]) {
+        g_estimatedSpy.badgeReal++;
+    } else {
+        g_estimatedSpy.badgeEstimated++;
+    }
+}
+
+void noteGroupPrepared(SimPlaylistView *view, NSInteger group) {
+    if (!g_estimatedSpy.on) return;
+    if ([view isGroupDetected:group]) {
+        g_estimatedSpy.prepareReal++;
+    } else {
+        g_estimatedSpy.prepareEstimated++;
+    }
+}
+
+void holdDetectionWorker(const std::function<bool()> &cancelled) {
+    if (!g_detectionHold.isArmed()) return;
+    SPL_MARK(worker_held);
+    const DetectionHold::End end = g_detectionHold.wait(cancelled);
+    SPL_MARK(worker_released, end == DetectionHold::End::Released ? 1 : 0);
+}
+
 void noteArtRect(SimPlaylistView *view, NSInteger group, NSRect rect, NSImage *image) {
+    if (g_estimatedSpy.on) {
+        if ([view isGroupDetected:group]) {
+            g_estimatedSpy.artReal++;
+        } else {
+            g_estimatedSpy.artEstimated++;
+        }
+    }
     g_drawnArt.push_back(DrawnArt{group, rect, image == [AlbumArtCache placeholderImage], image != nil});
     if (view != g_shotView) return;
     if (!image) {
