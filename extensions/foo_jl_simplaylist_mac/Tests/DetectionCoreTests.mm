@@ -6,7 +6,8 @@
 //  through a TrackSource: chunks and windows against today's whole-list result, which is one
 //  buildGroups over the list as the controller's worker runs it, and what each may read.
 //
-//  P2 and P3 of the speed design, seeded so a failure comes back the same.
+//  P2 and P3 of the speed design, seeded so a failure comes back the same. detectSpan is in
+//  PlaylistDeltaTests.mm, with the layouts it builds on.
 //
 
 // TEST_DEPS: src/Core/GroupLayout.mm src/Core/GroupCacheCodec.mm
@@ -16,6 +17,7 @@
 #import "../src/Core/GroupBuilder.h"
 #import "../src/Core/GroupCacheCodec.h"
 #import "TestHarness.h"
+#include "FakeTrackSource.h"
 
 #include <cmath>
 #include <memory>
@@ -57,71 +59,6 @@ NSArray<NSNumber *> *everyNth(size_t count, size_t n) {
     return starts;
 }
 
-struct Track {
-    std::string header;
-    std::string subgroup;
-    double length = 0;
-};
-using Tracks = std::vector<Track>;
-
-// Holds a source to what its contract says: a read outside the range prepared last is counted,
-// and a string is freed at the next call, so a pointer kept past that is an ASan failure.
-class FakeSource final : public TrackSource {
-public:
-    explicit FakeSource(const Tracks &tracks) : m_tracks(tracks) {}
-
-    size_t count() const override { return m_tracks.size(); }
-    void prepare(size_t begin, size_t end) override {
-        prepares.push_back({begin, end});
-        preparedTracks += end - begin;
-        if (begin > end || end > m_tracks.size()) outside++;
-        m_prepared = {begin, end};
-    }
-    const char *header(size_t i) override {
-        headerCalls++;
-        check(i);
-        return handOut(m_tracks[i].header);
-    }
-    const char *subgroup(size_t i) override {
-        subgroupCalls++;
-        check(i);
-        return handOut(m_tracks[i].subgroup);
-    }
-    double length(size_t i) override {
-        lengthCalls++;
-        check(i);
-        return m_tracks[i].length;
-    }
-
-    std::vector<IndexRange> prepares;
-    size_t preparedTracks = 0;
-    size_t headerCalls = 0;
-    size_t subgroupCalls = 0;
-    size_t lengthCalls = 0;
-    size_t outside = 0;
-
-private:
-    void check(size_t i) {
-        if (i < m_prepared.begin || i >= m_prepared.end) outside++;
-    }
-    const char *handOut(const std::string &text) {
-        m_handedOut = std::make_unique<std::string>(text);
-        return m_handedOut->c_str();
-    }
-
-    const Tracks &m_tracks;
-    IndexRange m_prepared;
-    std::unique_ptr<std::string> m_handedOut;
-};
-
-GroupSpec specOf(bool subgroups, bool showFirst) {
-    GroupSpec spec;
-    spec.headerPattern = "%album%";
-    spec.subgroupPattern = subgroups ? "%discnumber%" : "";
-    spec.showFirstSubgroup = showFirst;
-    return spec;
-}
-
 // The controller's worker today: one buildGroups over the whole list, then
 // completeLayoutForCache's walk.
 GroupLayout todaysWholeList(const Tracks &tracks, const GroupSpec &spec) {
@@ -156,22 +93,6 @@ GroupLayout todaysWholeList(const Tracks &tracks, const GroupSpec &spec) {
     layout.specKey = spec.key();
     return layout;
 }
-
-void checkSameLayoutImpl(const GroupLayout &got, const GroupLayout &want, const char *what, const char *file, int line) {
-    g_checks++;
-    const bool same = equalRaw(got, want) && [got.groupDurations isEqualToArray:want.groupDurations] &&
-                      got.specKey == want.specKey;
-    if (!same) {
-        FAIL_AT(file, line, "%s: got %zu..%zu of %zu, %s %s %s %s %s, expected %zu..%zu of %zu, %s %s %s %s %s", what,
-                got.detectedBegin, got.detectedEnd, got.itemCount, got.groupStarts.description.UTF8String,
-                got.groupHeaders.description.UTF8String, got.groupDurations.description.UTF8String,
-                got.subgroupStarts.description.UTF8String, got.subgroupHeaders.description.UTF8String,
-                want.detectedBegin, want.detectedEnd, want.itemCount, want.groupStarts.description.UTF8String,
-                want.groupHeaders.description.UTF8String, want.groupDurations.description.UTF8String,
-                want.subgroupStarts.description.UTF8String, want.subgroupHeaders.description.UTF8String);
-    }
-}
-#define checkSameLayout(got, want, what) checkSameLayoutImpl(got, want, what, __FILE__, __LINE__)
 
 // What a full scan has inside [begin, end), as a window of it would have them.
 GroupLayout sliceOf(const GroupLayout &full, size_t begin, size_t end) {
@@ -229,17 +150,6 @@ Tracks randomTracks(uint32_t seed, size_t count, uint32_t longRunEvery) {
             if (random() % 8 == 0) length = (random() % 2) ? 0 : -1;
             tracks.push_back({header, subgroup, length});
         }
-    }
-    return tracks;
-}
-
-// Every group the same size, each one disc.
-Tracks evenTracks(size_t count, size_t groupSize) {
-    Tracks tracks(count);
-    for (size_t i = 0; i < count; i++) {
-        tracks[i].header = "Album " + std::to_string(i / groupSize);
-        tracks[i].subgroup = "Disc 1";
-        tracks[i].length = 200;
     }
     return tracks;
 }

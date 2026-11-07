@@ -1,0 +1,361 @@
+//
+//  PlaylistDelta.mm
+//  foo_simplaylist_mac
+//
+//  See PlaylistDelta.h.
+//
+
+#import "PlaylistDelta.h"
+
+#include <algorithm>
+#include <memory>
+#include <utility>
+
+namespace simplaylist {
+
+namespace {
+
+size_t lengthOf(const IndexRange &range) {
+    return range.end - range.begin;
+}
+
+// Sorted, apart and not empty, or false if a range is backwards or goes past limit.
+bool normalized(std::vector<IndexRange> &ranges, size_t limit) {
+    for (const IndexRange &range : ranges) {
+        if (range.begin > range.end || range.end > limit) return false;
+    }
+    std::sort(ranges.begin(), ranges.end(), [](const IndexRange &a, const IndexRange &b) { return a.begin < b.begin; });
+    std::vector<IndexRange> merged;
+    merged.reserve(ranges.size());
+    for (const IndexRange &range : ranges) {
+        if (range.begin == range.end) continue;
+        if (!merged.empty() && range.begin <= merged.back().end) merged.back().end = std::max(merged.back().end, range.end);
+        else merged.push_back(range);
+    }
+    ranges = std::move(merged);
+    return true;
+}
+
+size_t removedTotal(const std::vector<IndexRange> &ranges) {
+    size_t total = 0;
+    for (const IndexRange &range : ranges) total += lengthOf(range);
+    return total;
+}
+
+// The second removal's ranges are in positions the first already moved. Back in the first's
+// positions they can take in what it removed, which is why they're walked together.
+std::vector<IndexRange> bothRemovals(const std::vector<IndexRange> &first, const std::vector<IndexRange> &second) {
+    std::vector<IndexRange> both = first;
+    size_t next = 0;
+    size_t removedBefore = 0;
+    const auto positionBefore = [&](size_t position) {
+        while (next < first.size() && first[next].begin <= position + removedBefore) {
+            removedBefore += lengthOf(first[next]);
+            next++;
+        }
+        return position + removedBefore;
+    };
+    for (const IndexRange &range : second) {
+        const size_t begin = positionBefore(range.begin);
+        const size_t end = positionBefore(range.end - 1) + 1;
+        both.push_back({begin, end});
+    }
+    normalized(both, SIZE_MAX);
+    return both;
+}
+
+// Whether edit amounts to more of last, and last now holds both.
+bool mergedInto(PlaylistEdit &last, const PlaylistEdit &edit) {
+    if (last.kind != edit.kind) return false;
+    switch (edit.kind) {
+        case PlaylistEdit::Insert: {
+            IndexRange &inserted = last.ranges[0];
+            if (edit.ranges[0].begin < inserted.begin || edit.ranges[0].begin > inserted.end) return false;
+            inserted.end += lengthOf(edit.ranges[0]);
+            break;
+        }
+        case PlaylistEdit::Remove:
+            last.ranges = bothRemovals(last.ranges, edit.ranges);
+            break;
+        case PlaylistEdit::Modify:
+            last.ranges.insert(last.ranges.end(), edit.ranges.begin(), edit.ranges.end());
+            normalized(last.ranges, SIZE_MAX);
+            break;
+        case PlaylistEdit::Reorder:
+            last.ranges[0].begin = std::min(last.ranges[0].begin, edit.ranges[0].begin);
+            last.ranges[0].end = std::max(last.ranges[0].end, edit.ranges[0].end);
+            break;
+    }
+    last.newCount = edit.newCount;
+    return true;
+}
+
+void startOver(PlaylistDelta &delta) {
+    delta.replaceAll = true;
+    delta.edits.clear();
+}
+
+// A group or subgroup start, and which of the old layout's it is.
+struct Start {
+    size_t index;
+    NSUInteger old;
+};
+
+std::vector<Start> startsOf(NSArray<NSNumber *> *starts) {
+    std::vector<Start> result;
+    result.reserve(starts.count);
+    NSUInteger old = 0;
+    for (NSNumber *start in starts) result.push_back({(size_t)start.integerValue, old++});
+    return result;
+}
+
+void shiftForInsert(std::vector<Start> &starts, const IndexRange &inserted, bool keepFirstAtZero) {
+    for (Start &start : starts) {
+        if (start.index < inserted.begin) continue;
+        if (keepFirstAtZero && start.index == 0) continue;
+        start.index += lengthOf(inserted);
+    }
+}
+
+// One walk over both, since both are sorted.
+void shiftForRemove(std::vector<Start> &starts, const PlaylistEdit &edit, bool toNextSurvivor) {
+    size_t range = 0;
+    size_t removedBefore = 0;
+    size_t kept = 0;
+    for (const Start &start : starts) {
+        while (range < edit.ranges.size() && edit.ranges[range].end <= start.index) {
+            removedBefore += lengthOf(edit.ranges[range]);
+            range++;
+        }
+        const bool removed = range < edit.ranges.size() && edit.ranges[range].begin <= start.index;
+        if (removed && !toNextSurvivor) continue;
+        const size_t index = (removed ? edit.ranges[range].begin : start.index) - removedBefore;
+        if (index >= edit.newCount) continue;
+        if (kept > 0 && starts[kept - 1].index == index) kept--;
+        starts[kept++] = {index, start.old};
+    }
+    starts.resize(kept);
+}
+
+// Where a position goes in a removal: to the number of survivors before it. A removed track's
+// comes out as its next survivor's.
+size_t survivorsBefore(const PlaylistEdit &edit, size_t position) {
+    size_t removedBefore = 0;
+    for (const IndexRange &range : edit.ranges) {
+        if (position <= range.begin) break;
+        removedBefore += std::min(position, range.end) - range.begin;
+    }
+    return position - removedBefore;
+}
+
+IndexRange hullOf(const std::vector<IndexRange> &ranges) {
+    return {ranges.front().begin, ranges.back().end};
+}
+
+// What the edit itself makes dirty, and what was dirty before it, where that is now.
+IndexRange dirtyAfter(const PlaylistEdit &edit, const std::optional<IndexRange> &dirty) {
+    IndexRange own;
+    std::optional<IndexRange> moved = dirty;
+    switch (edit.kind) {
+        case PlaylistEdit::Insert: {
+            own = edit.ranges[0];
+            if (moved) {
+                const size_t by = lengthOf(own);
+                if (moved->begin >= own.begin) moved->begin += by;
+                if (moved->end > own.begin) moved->end += by;
+            }
+            break;
+        }
+        case PlaylistEdit::Remove: {
+            // No track changed, but each first survivor has a new one before it. Its start may
+            // be one that moved there, so it can't be where a scan stops. Past the end there's
+            // no such track, and the empty range still says where to look.
+            const size_t first = survivorsBefore(edit, edit.ranges.front().begin);
+            const size_t last = survivorsBefore(edit, edit.ranges.back().begin);
+            own = {first, std::min(last + 1, edit.newCount)};
+            if (moved) moved = IndexRange{survivorsBefore(edit, moved->begin), survivorsBefore(edit, moved->end)};
+            break;
+        }
+        case PlaylistEdit::Modify:
+        case PlaylistEdit::Reorder:
+            own = hullOf(edit.ranges);
+            break;
+    }
+    if (!moved) return own;
+    return {std::min(moved->begin, own.begin), std::max(moved->end, own.end)};
+}
+
+NSArray<NSNumber *> *boxedStarts(const std::vector<Start> &starts) {
+    NSMutableArray<NSNumber *> *boxed = [NSMutableArray arrayWithCapacity:starts.size()];
+    for (const Start &start : starts) [boxed addObject:@(start.index)];
+    return [boxed copy];
+}
+
+// What's left of a parallel array.
+NSArray *keptFrom(NSArray *old, const std::vector<Start> &starts) {
+    NSMutableArray *kept = [NSMutableArray arrayWithCapacity:starts.size()];
+    for (const Start &start : starts) [kept addObject:old[start.old]];
+    return [kept copy];
+}
+
+// No groups to shift: flat, and if there are any tracks, all of them to read.
+AppliedDelta appliedToNothing(size_t count) {
+    AppliedDelta applied;
+    applied.shifted = std::make_shared<const GroupLayout>(flatLayout(count));
+    if (count > 0) applied.dirty = IndexRange{0, count};
+    return applied;
+}
+
+}  // namespace
+
+size_t PlaylistDelta::translateIndex(size_t index) const {
+    if (replaceAll) return (emptied || newCount == 0) ? 0 : std::min(index, newCount - 1);
+
+    for (const PlaylistEdit &edit : edits) {
+        if (edit.kind == PlaylistEdit::Insert) {
+            if (index >= edit.ranges[0].begin) index += lengthOf(edit.ranges[0]);
+        } else if (edit.kind == PlaylistEdit::Remove) {
+            if (edit.newCount == 0) {
+                index = 0;
+                continue;
+            }
+            index = std::min(survivorsBefore(edit, index), edit.newCount - 1);
+        }
+    }
+    return index;
+}
+
+PlaylistDelta &PlaylistChangeAccumulator::deltaFor(const PlaylistRef &ref) {
+    if (m_pending.empty() || m_pending.back().ref != ref) {
+        PlaylistDelta delta;
+        delta.ref = ref;
+        m_pending.push_back(std::move(delta));
+    }
+    return m_pending.back();
+}
+
+void PlaylistChangeAccumulator::note(const PlaylistRef &ref, PlaylistEdit edit, bool valid) {
+    PlaylistDelta &delta = deltaFor(ref);
+    const bool started = delta.replaceAll || !delta.edits.empty();
+    const bool followsOn = !started || edit.oldCount == delta.newCount;
+    const bool refilled = delta.emptied && edit.kind == PlaylistEdit::Insert;
+
+    delta.newCount = edit.newCount;
+    if (edit.kind == PlaylistEdit::Remove && edit.newCount == 0) delta.emptied = true;
+    if (delta.replaceAll) return;
+    if (!valid || !followsOn || refilled) {
+        startOver(delta);
+        return;
+    }
+
+    if (delta.edits.empty() || !mergedInto(delta.edits.back(), edit)) delta.edits.push_back(std::move(edit));
+
+    const PlaylistEdit &last = delta.edits.back();
+    const bool wideReorder = last.kind == PlaylistEdit::Reorder && lengthOf(last.ranges[0]) > last.newCount / 4;
+    if (wideReorder || delta.edits.size() > kMaxDeltaEdits) startOver(delta);
+}
+
+void PlaylistChangeAccumulator::noteInserted(const PlaylistRef &ref, size_t at, size_t count, size_t oldCount) {
+    if (count == 0) return;
+    PlaylistEdit edit;
+    edit.kind = PlaylistEdit::Insert;
+    edit.oldCount = oldCount;
+    edit.newCount = oldCount + count;
+    edit.ranges.push_back({at, at + count});
+    note(ref, std::move(edit), at <= oldCount);
+}
+
+void PlaylistChangeAccumulator::noteRemoved(const PlaylistRef &ref, std::vector<IndexRange> removed, size_t oldCount,
+                                            size_t newCount) {
+    const bool sensible = normalized(removed, oldCount);
+    if (sensible && removed.empty() && oldCount == newCount) return;
+    PlaylistEdit edit;
+    edit.kind = PlaylistEdit::Remove;
+    edit.oldCount = oldCount;
+    edit.newCount = newCount;
+    const bool valid = sensible && !removed.empty() && removedTotal(removed) == oldCount - newCount;
+    edit.ranges = std::move(removed);
+    note(ref, std::move(edit), valid);
+}
+
+void PlaylistChangeAccumulator::noteModified(const PlaylistRef &ref, std::vector<IndexRange> ranges, size_t count) {
+    const bool valid = normalized(ranges, count);
+    if (valid && ranges.empty()) return;
+    PlaylistEdit edit;
+    edit.kind = PlaylistEdit::Modify;
+    edit.oldCount = count;
+    edit.newCount = count;
+    edit.ranges = std::move(ranges);
+    note(ref, std::move(edit), valid);
+}
+
+void PlaylistChangeAccumulator::noteReordered(const PlaylistRef &ref, size_t first, size_t lastPlusOne, size_t count) {
+    if (first >= lastPlusOne) return;
+    PlaylistEdit edit;
+    edit.kind = PlaylistEdit::Reorder;
+    edit.oldCount = count;
+    edit.newCount = count;
+    edit.ranges.push_back({first, lastPlusOne});
+    note(ref, std::move(edit), lastPlusOne <= count);
+}
+
+PlaylistDelta PlaylistChangeAccumulator::take() {
+    if (m_pending.empty()) return PlaylistDelta();
+    PlaylistDelta delta = std::move(m_pending.front());
+    m_pending.erase(m_pending.begin());
+    return delta;
+}
+
+AppliedDelta applyDelta(const GroupLayout &old, const PlaylistDelta &delta) {
+    AppliedDelta applied;
+    if (delta.replaceAll) return applied;
+
+    const NSUInteger groupCount = old.groupStarts.count;
+    const bool flat = groupCount == 0;
+    const bool parallel = old.groupHeaders.count == groupCount && old.subgroupHeaders.count == old.subgroupStarts.count;
+    if (!flat && (!old.isFull() || !parallel)) return applied;
+
+    size_t count = old.itemCount;
+    bool shiftsTracks = false;
+    for (const PlaylistEdit &edit : delta.edits) {
+        if (edit.oldCount != count) return applied;
+        count = edit.newCount;
+        if (edit.kind == PlaylistEdit::Insert || edit.kind == PlaylistEdit::Remove) shiftsTracks = true;
+    }
+
+    if (delta.edits.empty()) {
+        applied.shifted = std::make_shared<const GroupLayout>(old);
+        return applied;
+    }
+    if (flat) return appliedToNothing(count);
+
+    for (const PlaylistEdit &edit : delta.edits) applied.dirty = dirtyAfter(edit, applied.dirty);
+
+    GroupLayout shifted = old;
+    shifted.itemCount = count;
+    shifted.fingerprint = 0;
+    if (shiftsTracks) {
+        std::vector<Start> groups = startsOf(old.groupStarts);
+        std::vector<Start> subgroups = startsOf(old.subgroupStarts);
+        for (const PlaylistEdit &edit : delta.edits) {
+            if (edit.kind == PlaylistEdit::Insert) {
+                shiftForInsert(groups, edit.ranges[0], /* keepFirstAtZero */ true);
+                shiftForInsert(subgroups, edit.ranges[0], /* keepFirstAtZero */ false);
+            } else if (edit.kind == PlaylistEdit::Remove) {
+                shiftForRemove(groups, edit, /* toNextSurvivor */ true);
+                shiftForRemove(subgroups, edit, /* toNextSurvivor */ false);
+            }
+        }
+        if (groups.empty()) return appliedToNothing(count);
+        shifted.detectedEnd = count;
+        shifted.groupStarts = boxedStarts(groups);
+        shifted.groupHeaders = keptFrom(old.groupHeaders, groups);
+        shifted.subgroupStarts = boxedStarts(subgroups);
+        shifted.subgroupHeaders = keptFrom(old.subgroupHeaders, subgroups);
+        shifted.groupDurations = old.groupDurations.count == groupCount ? keptFrom(old.groupDurations, groups) : @[];
+    }
+    applied.shifted = std::make_shared<const GroupLayout>(std::move(shifted));
+    return applied;
+}
+
+}  // namespace simplaylist

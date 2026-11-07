@@ -37,6 +37,32 @@ GroupLayoutPtr flatResult(size_t itemCount) {
     return std::make_shared<const GroupLayout>(flatLayout(itemCount));
 }
 
+// In a rising array, the first that's at index or past it.
+NSUInteger firstAtOrAfter(NSArray<NSNumber *> *starts, size_t index) {
+    NSUInteger low = 0;
+    NSUInteger high = starts.count;
+    while (low < high) {
+        const NSUInteger middle = low + (high - low) / 2;
+        if ((size_t)starts[middle].integerValue < index) low = middle + 1;
+        else high = middle;
+    }
+    return low;
+}
+
+NSRange rangeBetween(NSArray<NSNumber *> *starts, size_t begin, size_t end) {
+    const NSUInteger first = firstAtOrAfter(starts, begin);
+    return NSMakeRange(first, firstAtOrAfter(starts, end) - first);
+}
+
+NSArray *spliced(NSArray *whole, NSRange replaced, NSArray *replacement) {
+    NSMutableArray *result = [NSMutableArray arrayWithCapacity:whole.count - replaced.length + replacement.count];
+    [result addObjectsFromArray:[whole subarrayWithRange:NSMakeRange(0, replaced.location)]];
+    [result addObjectsFromArray:replacement];
+    const NSUInteger rest = NSMaxRange(replaced);
+    [result addObjectsFromArray:[whole subarrayWithRange:NSMakeRange(rest, whole.count - rest)]];
+    return result;
+}
+
 // One detection over ranges that follow each other, with what has to carry across them. Each is
 // the already-tested chunked path through buildGroups, and only the first forces a group.
 class Scan {
@@ -70,19 +96,40 @@ public:
         }
     }
 
-    GroupLayoutPtr finish(size_t detectedBegin, size_t detectedEnd) const {
-        NSMutableArray<NSNumber *> *durations = [NSMutableArray arrayWithCapacity:m_totals.size()];
-        for (double total : m_totals) [durations addObject:@(keptGroupDuration(total))];
+    // Whether track i, the one after those added and prepared, would start a group: buildGroups'
+    // own test, as it can't be the first.
+    bool startsGroupAt(size_t i) { return m_currentHeader != m_source.header(i); }
 
+    GroupLayoutPtr finish(size_t detectedBegin, size_t detectedEnd) const {
         GroupLayout layout = makeGroupLayout(m_source.count(), detectedEnd, m_groupStarts, m_groupHeaders,
                                              m_subgroupStarts, m_subgroupHeaders);
         layout.detectedBegin = detectedBegin;
-        layout.groupDurations = [durations copy];
+        layout.groupDurations = durations();
+        layout.specKey = m_spec.key();
+        return std::make_shared<const GroupLayout>(std::move(layout));
+    }
+
+    // This scan in place of what a layout has from scanBegin up to stop.
+    GroupLayoutPtr finishInto(const GroupLayout &shifted, size_t scanBegin, size_t stop) const {
+        const NSRange groups = rangeBetween(shifted.groupStarts, scanBegin, stop);
+        const NSRange subgroups = rangeBetween(shifted.subgroupStarts, scanBegin, stop);
+        GroupLayout layout = makeGroupLayout(m_source.count(), m_source.count(),
+                                             spliced(shifted.groupStarts, groups, m_groupStarts),
+                                             spliced(shifted.groupHeaders, groups, m_groupHeaders),
+                                             spliced(shifted.subgroupStarts, subgroups, m_subgroupStarts),
+                                             spliced(shifted.subgroupHeaders, subgroups, m_subgroupHeaders));
+        layout.groupDurations = [spliced(shifted.groupDurations, groups, durations()) copy];
         layout.specKey = m_spec.key();
         return std::make_shared<const GroupLayout>(std::move(layout));
     }
 
 private:
+    NSArray<NSNumber *> *durations() const {
+        NSMutableArray<NSNumber *> *durations = [NSMutableArray arrayWithCapacity:m_totals.size()];
+        for (double total : m_totals) [durations addObject:@(keptGroupDuration(total))];
+        return [durations copy];
+    }
+
     TrackSource &m_source;
     const GroupSpec &m_spec;
     const bool m_hasSubgroups;
@@ -146,6 +193,54 @@ GroupLayoutPtr detectWindow(TrackSource &source, const GroupSpec &spec, size_t t
     Scan scan(source, spec);
     scan.add(edges.begin, edges.end);
     return scan.finish(edges.begin, edges.end);
+}
+
+GroupLayoutPtr detectSpan(TrackSource &source, const GroupSpec &spec, const GroupLayout &shifted, IndexRange dirty,
+                          const Cancelled &cancelled, size_t chunkSize) {
+    const size_t count = source.count();
+    if (count == 0 || !spec.grouped()) return flatResult(count);
+
+    NSArray<NSNumber *> *starts = shifted.groupStarts;
+    const bool canBuildOn = shifted.isFull() && shifted.itemCount == count && starts[0].integerValue == 0 &&
+                            shifted.specKey == spec.key() && shifted.groupHeaders.count == starts.count &&
+                            shifted.groupDurations.count == starts.count &&
+                            shifted.subgroupHeaders.count == shifted.subgroupStarts.count;
+    if (!canBuildOn) return detectFull(source, spec, cancelled, chunkSize);
+
+    const size_t chunk = std::max<size_t>(chunkSize, 1);
+    const size_t dirtyBegin = std::min(dirty.begin, count);
+    const size_t dirtyEnd = std::clamp(dirty.end, dirtyBegin, count);
+
+    const size_t trackBefore = dirtyBegin > 0 ? dirtyBegin - 1 : 0;
+    const size_t scanBegin = (size_t)starts[firstAtOrAfter(starts, trackBefore + 1) - 1].integerValue;
+
+    // The next place this can stop, and its own track has to be read to know. A chunk that ends
+    // short of it just goes on, and one that takes it in stops being added to right there.
+    NSUInteger stopGroup = firstAtOrAfter(starts, std::max(dirtyEnd, scanBegin + 1));
+    Scan scan(source, spec);
+    size_t position = scanBegin;
+    size_t stop = count;
+    while (true) {
+        if (cancelled && cancelled()) return nullptr;
+        const size_t candidate = stopGroup < starts.count ? (size_t)starts[stopGroup].integerValue : count;
+        const size_t limit = candidate < count ? candidate + 1 : count;
+        const size_t end = position + std::min(chunk, limit - position);
+        source.prepare(position, end);
+        if (end <= candidate) {
+            scan.add(position, end);
+            position = end;
+            if (position == count) break;
+            continue;
+        }
+        scan.add(position, candidate);
+        position = candidate;
+        if (scan.startsGroupAt(candidate)) {
+            stop = candidate;
+            break;
+        }
+        stopGroup++;
+    }
+    return scan.finishInto(shifted, scanBegin, stop);
 }
 
 uint64_t layoutFingerprint(NSArray<NSNumber *> *groupStarts, size_t itemCount, const TrackList &tracks) {

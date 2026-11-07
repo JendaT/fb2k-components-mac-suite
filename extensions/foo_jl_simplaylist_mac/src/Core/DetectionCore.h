@@ -2,9 +2,10 @@
 //  DetectionCore.h
 //  foo_simplaylist_mac
 //
-//  Pure group detection: a list's groups read through a TrackSource, whole or around one track,
-//  and the fingerprint a cached layout is checked against. No SDK and no host here. Nothing in the
-//  product detects through this yet: S16 gives it a source on metadb_v2.
+//  Pure group detection: a list's groups read through a TrackSource, whole, around one track or
+//  over what an edit touched, and the fingerprint a cached layout is checked against. No SDK and
+//  no host here. Nothing in the product detects through this yet: S16 gives it a source on
+//  metadb_v2.
 //
 
 #pragma once
@@ -72,10 +73,28 @@ GroupLayoutPtr detectFull(TrackSource &source, const GroupSpec &spec, const Canc
 // of those makes a second, out to the caps.
 GroupLayoutPtr detectWindow(TrackSource &source, const GroupSpec &spec, size_t target, size_t before, size_t after);
 
-// Re-detects a dirty range of a layout an edit has shifted. Only declared, so a call doesn't link:
-// S15 brings it, with the applyDelta and the property test it needs.
+// Re-detects what an edit touched in a layout applyDelta has shifted (PlaylistDelta.h), and takes
+// the rest from that layout. On any thread, like detectFull, with the same result as detectFull on
+// the list as it now is, at a cost that goes by the size of dirty and not the length of the list.
+// Null if cancelled, which is looked at before each chunk.
+//
+// From the group holding the track before dirty.begin: that track hasn't changed, and it's there
+// because the first dirty track may now belong to its group. Every start below dirty.begin is
+// true, so the scan begins on one.
+//
+// Up to the first group start at or past dirty.end that's a start in both the shifted layout and
+// this scan. The tracks from there on haven't changed and a group's start resets the subgroup
+// detector, so the rest is the same, durations too. A start up there is always the old list's, so
+// its track differs from the one before it unless that one is dirty, which makes this at most one
+// group past dirty.end.
+//
+// An empty dirty still reads the group before it, which is how a removal at the list's end gets
+// its last group's duration.
+//
+// A layout this can't build on is no error, only slower: this is then detectFull. That's one that
+// isn't full, has no groups or no durations, or was made for another spec or another count.
 GroupLayoutPtr detectSpan(TrackSource &source, const GroupSpec &spec, const GroupLayout &shifted, IndexRange dirty,
-                          const Cancelled &cancelled);
+                          const Cancelled &cancelled, size_t chunkSize = kDetectionChunk);
 
 // Whether a layout still belongs to a list, without reading a single tag: 64-bit FNV-1a over the
 // item count, then the location of each sampled group's first track. Written out rather than
