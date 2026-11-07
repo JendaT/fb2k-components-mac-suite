@@ -449,7 +449,7 @@ touch "$HOME/Library/foobar2000-v2/new-file"
         printf '7500000\tquit_wait_e\t1\t%s\t0\t0\n' "$(cat "$SPL_FAKE/app_quit_left" 2>/dev/null || echo 0)"
     fi
 } > "$events"
-sleep 2
+sleep "$(cat "$SPL_FAKE/app_lifetime" 2>/dev/null || echo 2)"
 EOF
     chmod +x "$APP_DIR/Contents/MacOS/foobar2000"
 }
@@ -517,7 +517,7 @@ clear_flags() {
         "$FAKE/kill.log" "$FAKE/run_holder" "$FAKE/app_playlists" "$FAKE/app_draw" \
         "$FAKE/app_quit_left" "$FAKE/app_no_quit_wait" "$FAKE/app_promise_read_back" \
         "$FAKE/shots_status" "$FAKE/shots_no_image" "$FAKE/shots_no_image_variant2" "$FAKE/second_seen" \
-        "$FAKE/variant_shots" "$FAKE/mount_hang" "$FAKE/app_drag_cut"
+        "$FAKE/variant_shots" "$FAKE/mount_hang" "$FAKE/app_drag_cut" "$FAKE/app_lifetime"
 }
 
 kill_fakes() {
@@ -1007,11 +1007,20 @@ clear_flags
 section "smoke-check: too few polls to say"
 prepare l3p
 echo no_config > "$FAKE/lsof_mode"
+# Long enough for wait's second poll, gone before its third: the shape of the launches D90 names.
+echo 1.7 > "$FAKE/app_lifetime"
 expect "launch" 0 -- launch l3p
+if [ -f "$ROOT/out/l3p/lsof-polls.txt" ] && [ "$(grep -c . "$ROOT/out/l3p/lsof-polls.txt")" -eq 0 ]; then ok; else bad "launch's own poll should make the count's file and add no line"; fi
 expect "wait" 0 -- wait l3p --timeout 30
 expect "prefs-diff" 0 -- prefs-diff l3p
 expect "manifest-diff" 0 -- manifest-diff l3p
-if [ "$(grep -c . "$ROOT/out/l3p/lsof-polls.txt")" -ge 2 ]; then ok; else bad "every poll should count, new lines or not: $(grep -c . "$ROOT/out/l3p/lsof-polls.txt")"; fi
+if [ "$(grep -c . "$ROOT/out/l3p/lsof-polls.txt")" -ge 2 ]; then ok; else bad "every poll of wait's should count, new lines or not: $(grep -c . "$ROOT/out/l3p/lsof-polls.txt")"; fi
+expect "on the count that launch really gave, a file not seen isn't a failure" 0 -- smoke-check l3p
+output_has "the real count" "INFO  lsof never showed the run copy's config.sqlite, in"
+output_has "the real count" "SMOKE: PASSED"
+: > "$ROOT/out/l3p/lsof-polls.txt"
+expect "seen by launch's poll and none of wait's" 0 -- smoke-check l3p
+output_has "0 polls" "INFO  lsof never showed the run copy's config.sqlite, in 0 polls: too small a sample to say"
 printf '1\n2\n' > "$ROOT/out/l3p/lsof-polls.txt"
 expect "a file not seen in 2 polls isn't a failure" 0 -- smoke-check l3p
 output_has "2 polls" "INFO  lsof never showed the run copy's config.sqlite, in 2 polls: too small a sample to say"

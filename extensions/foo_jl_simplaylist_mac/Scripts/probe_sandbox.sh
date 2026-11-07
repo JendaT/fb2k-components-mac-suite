@@ -80,7 +80,7 @@ readonly PROFILE_REL="Library/foobar2000-v2"
 readonly MIN_FREE_GIB=8
 readonly MAX_CLONE_GROWTH_GIB=1
 readonly DEFAULT_WAIT_SECONDS=300
-# Below this many polls, a file lsof never showed says nothing: see smoke-check.
+# Below this many of wait's polls, a file lsof never showed says nothing: see smoke-check.
 readonly MIN_LSOF_POLLS=3
 # How long a launch waits to hear if the music mount is there. See mount_state.
 MOUNT_CHECK_SECONDS=5
@@ -1007,7 +1007,7 @@ is_app_process() {
 # the run copy and the out folder, which could be a media file. A write under ~/Library that
 # isn't the daily profile is logged, for smoke-check.
 poll_lsof() {
-    local pid="$1" now snapshot fresh hits
+    local pid="$1" from="$2" now snapshot fresh hits
     now="$(date +%s)"
     snapshot="$(lsof -nP -p "$pid" -Fftan 2>/dev/null | awk '
         /^f/ { mode = ""; type = "" }
@@ -1015,8 +1015,10 @@ poll_lsof() {
         /^t/ { type = substr($0, 2) }
         /^n/ { print mode "\t" type "\t" substr($0, 2) }')"
     [ -n "$snapshot" ] || return 0
-    # The log below has only what's new, so it can't say how many polls saw the process. smoke-check wants that.
-    say "$now" >> "$OUT/lsof-polls.txt"
+    # The log below has only what's new, so it can't say how many polls saw the process. smoke-check wants that, and
+    # only wait's count: launch's poll lands about 0.1 s before wait's first, so it's no sample of its own.
+    touch "$OUT/lsof-polls.txt"
+    [ "$from" = launch ] || say "$now" >> "$OUT/lsof-polls.txt"
     touch "$OUT/lsof-seen.txt"
     fresh="$(printf '%s\n' "$snapshot" | grep -Fxv -f "$OUT/lsof-seen.txt")"
     [ -n "$fresh" ] || return 0
@@ -1189,7 +1191,7 @@ cmd_launch() {
     say "$NEW_PID" > "$OUT/launch.pid"
     say "launched pid $NEW_PID; daily pid ${daily_pid:-none}"
     say "next, at once: wait ${OUT##*/}"
-    poll_lsof "$NEW_PID" || containment_stop "lsof at launch"
+    poll_lsof "$NEW_PID" launch || containment_stop "lsof at launch"
 }
 
 # For a containment stop: kill by checked pid, save the manifest diff and lsof output, don't
@@ -1222,7 +1224,7 @@ cmd_wait() {
     deadline=$(($(date +%s) + timeout))
 
     while pid_alive "$pid"; do
-        poll_lsof "$pid" || containment_stop "lsof shows the second process under the daily profile, or writing outside the sandbox"
+        poll_lsof "$pid" wait || containment_stop "lsof shows the second process under the daily profile, or writing outside the sandbox"
         [ ! -e "$OUT/refused.txt" ] || containment_stop "the probe's interlock refused"
         if [ "$(date +%s)" -ge "$deadline" ]; then
             kill_checked || say "NOT KILLED: lsof doesn't confirm this pid holds the run copy's lock."
@@ -1320,8 +1322,9 @@ cmd_smoke_check() {
     ! pid_alive "$pid" || die "pid $pid is still running; run: wait ${OUT##*/}"
     events="$OUT/events-$pid.tsv"
 
-    # 1. Open files: the sandbox's, none of the daily profile's. The polls are 1 s apart, so a launch of about 2 s has
-    # 2 of them, and what they didn't catch says nothing (D90). A folder with no count is from before it, so it's as it was.
+    # 1. Open files: the sandbox's, none of the daily profile's. The count is wait's polls, about 1.1 s apart, so a launch
+    # of about 2 s has 2 of them, and what they didn't catch says nothing (D90). A folder with no count is from before it,
+    # so it's as it was.
     [ -f "$poll" ] || fail "no lsof poll log"
     [ ! -f "$OUT/lsof-polls.txt" ] || polls="$(wc -l < "$OUT/lsof-polls.txt" | tr -d ' ')"
     for name in running config.sqlite metadb.sqlite; do
