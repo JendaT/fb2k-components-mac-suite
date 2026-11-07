@@ -40,6 +40,21 @@ NSSize SourceSize(NSImage *source) {
     return size;
 }
 
+// Whether a draw left any mark. A source cut short can report its size and then draw nothing at all, with no
+// error anywhere: a PNG cut in its first data chunk, a JPEG cut just after its headers. A cover is never wholly clear, and
+// this stops at its first pixel with anything in it.
+bool DrewAnything(NSBitmapImageRep *rep) {
+    const NSInteger alphaAt = (rep.bitmapFormat & NSBitmapFormatAlphaFirst) ? 0 : 3;
+    const unsigned char *row = rep.bitmapData;
+    if (!row) return false;
+    for (NSInteger y = 0; y < rep.pixelsHigh; y++, row += rep.bytesPerRow) {
+        for (NSInteger x = 0; x < rep.pixelsWide; x++) {
+            if (row[x * 4 + alphaAt] != 0) return true;
+        }
+    }
+    return false;
+}
+
 // Every failure path here fails *closed*: returning the source image instead would
 // hand back a full-resolution decode that the caller believes is capped, which
 // defeats the cache's byte budget.
@@ -78,6 +93,8 @@ NSImage *RenderToBitmap(NSImage *source, NSSize newSize) {
     } @finally {
         [NSGraphicsContext restoreGraphicsState];
     }
+
+    if (!DrewAnything(rep)) return nil;
 
     NSImage *resizedImage = [[NSImage alloc] initWithSize:newSize];
     [resizedImage addRepresentation:rep];

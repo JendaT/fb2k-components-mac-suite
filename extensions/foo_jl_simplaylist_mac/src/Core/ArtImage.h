@@ -5,7 +5,7 @@
 //  A cover's pixels: sized, and encoded for the local store and back. AppKit only, and no SDK.
 //
 //  All of these run off main. Each returns nil if it can't, and never hands back more pixels than it
-//  was asked for: the callers treat nil as "no art", which the byte budget relies on.
+//  was asked for, which the byte budget relies on. A cover whose draw leaves nothing is one it can't.
 //
 //  A hit and a miss both show the decode of the same encoded bytes, so what's on screen doesn't depend
 //  on where the cover came from.
@@ -36,7 +36,8 @@ NSImage *artForStore(NSImage *source);
 // JPEG at quality 0.9, or PNG if any pixel isn't opaque. nil on failure.
 NSData *artEncode(NSImage *resized, ArtKind *kindOut);
 
-// Whatever bytes an image file has, decoded, or nil. Lazily: the pixels aren't touched until a resize.
+// Whatever bytes an image file has, decoded, or nil. Lazily: the pixels aren't touched until a resize. So
+// nil says they aren't an image, and an image here can still turn out not to render, as a file cut short does.
 NSImage *artFromBytes(NSData *bytes);
 
 // Encoded bytes to the image for a panel at this size, with the decode paid for here. nil if they

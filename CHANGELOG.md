@@ -65,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Album art sharpness**: Covers decode to the exact pixels they're drawn at, so each is resampled once instead of twice, at any Album Art Size.
 - **Opening a playlist**: A list with a saved layout, and an ungrouped one, draw their first frame at the saved position, instead of at the top of the list or at the old playlist's offset for a frame.
 - **Album art arriving**: A cover that lands redraws only the art column instead of the whole panel; one that lands while the panel is hidden shows when it comes back.
+- **Album art from a damaged cover file**: A cover file cut short or unreadable gives way to the next name and then the embedded cover instead of ending the search, and no longer records the track as having no art.
 
 ### [1.6.2] - 2026-11-05
 

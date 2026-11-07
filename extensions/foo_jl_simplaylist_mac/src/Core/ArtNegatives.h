@@ -21,8 +21,8 @@ namespace simplaylist::art {
 
 enum class ArtAnswer {
     Image,     // Art came back
-    NotFound,  // The host has no art for the track, or none that passes the guard or decodes
-    Failed,    // Anything else, which says nothing about the art
+    NotFound,  // The host has no art for the track, or none that passes the guard or is an image
+    Failed,    // Anything else, an image that won't render included, which says nothing about the art
     Aborted,   // The call was cut short
 };
 

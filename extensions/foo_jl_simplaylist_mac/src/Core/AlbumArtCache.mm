@@ -104,10 +104,12 @@ inline void throwIfHostShuttingDown() {
     if (simplaylist::hostIsShuttingDown()) throw foobar2000_io::exception_aborted();
 }
 
-// What the host said, and the source's own bytes if it had an image.
+// What the host said, and the source's own bytes if it had an image. Sized is those bytes rendered for the
+// store, if finding them took that.
 struct ArtFetch {
     ArtAnswer answer;
     NSData *bytes;
+    NSImage *sized;
 };
 
 #if SIMPLAYLIST_PROBE
@@ -139,7 +141,7 @@ void artFaultHang() {
 #endif  // SIMPLAYLIST_PROBE
 
 ArtFetch artFetchAnswer(ArtAnswer answer) {
-    return ArtFetch{answer, nil};
+    return ArtFetch{answer, nil, nil};
 }
 
 // Seconds for ArtNegatives, which only go forward.
@@ -147,20 +149,25 @@ inline double artClockNow() {
     return [NSProcessInfo processInfo].systemUptime;
 }
 
-// The first cover file beside the track that can be read, or nil. Only for paths macOS can open itself:
-// a mac-volume:// path has no POSIX form here. An image in the file gets checked by the caller, as one
-// that doesn't render should give way to the next name.
-NSData *bytesFromCoverFileBesideTrack(const metadb_handle_ptr &handle, abort_callback &abort) {
+// The first cover file beside the track that renders. Only for paths macOS can open itself: a mac-volume://
+// path has no POSIX form here. NSImage reads a file lazily, and one cut short passes that, so each name is
+// rendered here, as otherwise it would end the search with no image, ahead of the next name and the manager.
+// Bytes that are what skipIfHash says rendered when they were stored, and a recheck has no use for the pixels.
+//
+// Not found if there's no such file, or none that's an image. Failed if one is there that couldn't be read or
+// rendered: that says nothing about the art, so it mustn't end up as a no-art row.
+ArtFetch fetchCoverFileBesideTrack(const metadb_handle_ptr &handle, abort_callback &abort, std::optional<uint64_t> skipIfHash) {
+    ArtAnswer answer = ArtAnswer::NotFound;
     @try {
-        if (!handle.is_valid() || abort.is_aborting()) return nil;
+        if (!handle.is_valid() || abort.is_aborting()) return artFetchAnswer(answer);
         const char *path = handle->get_path();
-        if (!path) return nil;
+        if (!path) return artFetchAnswer(answer);
 
         const std::string posixPath = simplaylist::art::normalizePath(path);
         NSString *filePath = posixPath.empty() ? nil : [NSString stringWithUTF8String:posixPath.c_str()];
         NSString *directory = [[filePath stringByDeletingLastPathComponent] stringByResolvingSymlinksInPath];
         NSFileManager *fm = [NSFileManager defaultManager];
-        if (directory.length == 0 || ![fm fileExistsAtPath:directory]) return nil;
+        if (directory.length == 0 || ![fm fileExistsAtPath:directory]) return artFetchAnswer(answer);
 
         pfc::string8 albumStr, artistStr;
         try {
@@ -185,16 +192,26 @@ NSData *bytesFromCoverFileBesideTrack(const metadb_handle_ptr &handle, abort_cal
             NSString *coverPath = [directory stringByAppendingPathComponent:name];
             if (![fm fileExistsAtPath:coverPath]) continue;
             NSData *bytes = [NSData dataWithContentsOfFile:coverPath];
-            // A file that can't be read or rendered: keep trying the remaining
-            // candidate names rather than giving up on the directory because of it.
-            if (simplaylist::art::artFromBytes(bytes)) return bytes;
+            if (!bytes) {
+                answer = ArtAnswer::Failed;
+                continue;
+            }
+            if (skipIfHash && *skipIfHash == simplaylist::art::artSourceHash(bytes.bytes, bytes.length)) {
+                return ArtFetch{ArtAnswer::Image, bytes, nil};
+            }
+            NSImage *source = simplaylist::art::artFromBytes(bytes);
+            if (!source) continue;
+            NSImage *sized = simplaylist::art::artForStore(source);
+            if (sized) return ArtFetch{ArtAnswer::Image, bytes, sized};
+            answer = ArtAnswer::Failed;
         }
     } @catch (NSException *exception) {
+        answer = ArtAnswer::Failed;
         if (!simplaylist::hostIsShuttingDown()) {
             FB2K_console_formatter() << "[SimPlaylist] Album art file load error: " << (exception.reason.UTF8String ?: "unknown");
         }
     }
-    return nil;
+    return artFetchAnswer(answer);
 }
 
 // album_art_manager_v2, which handles all fb2k path schemes natively, including mac-volume://UUID
@@ -268,17 +285,19 @@ ArtFetch fetchArtFromManager(const metadb_handle_ptr &handle, abort_callback &ab
     }
 }
 
-// What a fetch is: a cover file beside the track, then the manager. The same for a load and a recheck.
-ArtFetch fetchArtFromHost(const metadb_handle_ptr &handle, abort_callback &abort) {
+// What a fetch is: a cover file beside the track, then the manager. The same for a load and a recheck. The
+// manager's not-found doesn't outweigh a cover file that's there and couldn't be used.
+ArtFetch fetchArtFromHost(const metadb_handle_ptr &handle, abort_callback &abort, std::optional<uint64_t> skipIfHash) {
 #if SIMPLAYLIST_PROBE
     artFaultWait(abort);
     if (g_artFault.answer == ArtFault::Hang) artFaultHang();
     if (g_artFault.answer == ArtFault::Io) return artFetchAnswer(ArtAnswer::Failed);
     if (g_artFault.answer == ArtFault::NoArt) return artFetchAnswer(ArtAnswer::NotFound);
 #endif
-    NSData *bytes = bytesFromCoverFileBesideTrack(handle, abort);
-    if (bytes) return ArtFetch{ArtAnswer::Image, bytes};
-    return fetchArtFromManager(handle, abort);
+    const ArtFetch file = fetchCoverFileBesideTrack(handle, abort, skipIfHash);
+    if (file.answer == ArtAnswer::Image) return file;
+    const ArtFetch manager = fetchArtFromManager(handle, abort);
+    return manager.answer == ArtAnswer::NotFound ? file : manager;
 }
 
 // Whether a not-found can be believed. A throw means no, as a volume that's away may answer in any
@@ -303,22 +322,23 @@ struct ArtAsked {
     NSData *payload = nil;
 };
 
-// Asks the host, and encodes what it gave, unless skipIfHash is what it gave. Off main, on a worker. An
-// image nothing can decode is the same as none. One that can't be encoded says nothing about the art.
+// Asks the host, and encodes what it gave, unless skipIfHash is what it gave. Off main, on a worker. Bytes
+// that aren't an image are the same as none. An image that won't render or can't be encoded says nothing
+// about the art.
 ArtAsked askHostForArt(const metadb_handle_ptr &handle, abort_callback &abort, std::optional<uint64_t> skipIfHash) {
     ArtAsked asked;
-    const ArtFetch fetch = fetchArtFromHost(handle, abort);
+    const ArtFetch fetch = fetchArtFromHost(handle, abort, skipIfHash);
     asked.answer = fetch.answer;
     if (fetch.bytes) {
         asked.hash = simplaylist::art::artSourceHash(fetch.bytes.bytes, fetch.bytes.length);
         if (!skipIfHash || *skipIfHash != asked.hash) {
-            NSImage *source = simplaylist::art::artFromBytes(fetch.bytes);
-            NSImage *sized = source ? simplaylist::art::artForStore(source) : nil;
-            if (!sized) {
-                asked.answer = ArtAnswer::NotFound;
-            } else {
+            NSImage *source = fetch.sized ? nil : simplaylist::art::artFromBytes(fetch.bytes);
+            NSImage *sized = fetch.sized ?: (source ? simplaylist::art::artForStore(source) : nil);
+            if (sized) {
                 asked.payload = simplaylist::art::artEncode(sized, &asked.kind);
                 if (!asked.payload) asked.answer = ArtAnswer::Failed;
+            } else {
+                asked.answer = source ? ArtAnswer::Failed : ArtAnswer::NotFound;
             }
         }
     }

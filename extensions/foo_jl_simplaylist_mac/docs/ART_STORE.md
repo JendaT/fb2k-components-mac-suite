@@ -112,6 +112,12 @@ a remount.
 A false "no art" is the risk that matters, hence the reachability check and the two launches. So a cover taken out of the tags stays until
 the second launch after, and Clear is the way out. A cover replaced shows the old one for seconds at first view, by design.
 
+**What won't render.** `NSImage` reads a file lazily, and one cut short passes that, so a cover file is rendered while it's chosen and the
+result is what gets encoded. One that won't render, or can't be read, gives way to the next name and then the manager. If nothing else has an
+image that's Failed, not Not found, since a cover is there and can't be used, and so is the host's own image that won't render. Bytes that
+aren't an image at all are Not found. A draw that leaves nothing counts as won't render, as a PNG cut in its first data chunk draws nothing with no error.
+So a cover like that costs a host call a minute while it's in view, as any error does, and a recheck of the same bytes as the row renders nothing.
+
 **A mount** forgets what's known about missing art in memory, and clears `_checked`. The store refills what it knows with no network, and
 what it doesn't gets asked. What's held stays, and a change of tags still reaches it. A fetch from before it, or a clear, delivers and doesn't write.
 

@@ -70,6 +70,24 @@ NSData *alphaFile(int width, int height) {
     return [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
 }
 
+// A JPEG up to the end of its scan's header, with no scan.
+NSData *cutAfterHeaders(NSData *jpeg) {
+    const unsigned char *bytes = (const unsigned char *)jpeg.bytes;
+    for (NSUInteger i = 0; i + 3 < jpeg.length; i++) {
+        if (bytes[i] == 0xFF && bytes[i + 1] == 0xDA) {
+            const NSUInteger length = ((NSUInteger)bytes[i + 2] << 8) | bytes[i + 3];
+            return [jpeg subdataWithRange:NSMakeRange(0, i + 2 + length)];
+        }
+    }
+    return nil;
+}
+
+// A PNG cut inside its first data chunk.
+NSData *cutInFirstData(NSData *png) {
+    const NSRange found = [png rangeOfData:[@"IDAT" dataUsingEncoding:NSASCIIStringEncoding] options:0 range:NSMakeRange(0, png.length)];
+    return found.location == NSNotFound ? nil : [png subdataWithRange:NSMakeRange(0, found.location + found.length + 16)];
+}
+
 bool samePixels(NSImage *a, NSImage *b) {
     NSBitmapImageRep *left = bitmapOf(a);
     NSBitmapImageRep *right = bitmapOf(b);
@@ -252,6 +270,42 @@ void testGarbage() {
     CHECK(artDecode([real subdataWithRange:NSMakeRange(0, 40)], 128) == nil, "a file cut off in its headers gives nil");
 }
 
+// What passes artFromBytes, which is lazy, and then won't render. A candidate that does this has to give way to
+// the next one, so "it's an image" is decided by these calls, and nothing else. Which of them artFromBytes passes
+// is up to the OS: what they come to isn't.
+void testWontRender() {
+    g_context = "an image that won't render";
+    NSData *jpeg = opaqueFile(600, 600);
+    NSData *png = opaqueFile(600, 600, NSBitmapImageFileTypePNG);
+    const struct {
+        NSData *bytes;
+        const char *what;
+    } kRows[] = {
+        {[jpeg subdataWithRange:NSMakeRange(0, 40)], "a JPEG cut off in its headers"},
+        {cutAfterHeaders(jpeg), "a JPEG cut just after them, which reports its size and draws nothing"},
+        {[png subdataWithRange:NSMakeRange(0, 40)], "a PNG cut off in its headers"},
+        {cutInFirstData(png), "a PNG cut in its first data chunk, the same"},
+    };
+    for (const auto &row : kRows) {
+        NSImage *image = artFromBytes(row.bytes);
+        CHECK(!image || artForStore(image) == nil, row.what);
+        CHECK(!image || artResize(image, 128) == nil, "at a panel's size too");
+        CHECK(artDecode(row.bytes, 128) == nil, "and as a decode");
+    }
+    CHECK(artFromBytes([jpeg subdataWithRange:NSMakeRange(0, 40)]) != nil, "the lazy check does pass that one, on this OS");
+
+    // Cut later there's a picture to show, of which some is missing.
+    CHECK(artForStore(artFromBytes([jpeg subdataWithRange:NSMakeRange(0, jpeg.length / 2)])) != nil, "a JPEG with some of its scan left still renders");
+
+    CHECK(artForStore(artFromBytes(alphaFile(64, 64))) != nil, "partly clear is a cover");
+    NSBitmapImageRep *allClear = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:32 pixelsHigh:32 bitsPerSample:8
+                                                                    samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+                                                                     colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    memset(allClear.bitmapData, 0, (size_t)allClear.bytesPerRow * 32);
+    NSData *clearFile = [allClear representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    CHECK(artForStore(artFromBytes(clearFile)) == nil, "wholly clear isn't: there's no telling it from a draw that did nothing");
+}
+
 // Nothing on a worker catches what gets past these: an exception would take the host down, and with no
 // row written, it would again each launch that draws this cover.
 void testDrawThatRaises() {
@@ -279,6 +333,7 @@ int main() {
         testDrawnOneToOne();
         testColourBias();
         testGarbage();
+        testWontRender();
         testDrawThatRaises();
     }
     TEST_MAIN_END();
