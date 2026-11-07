@@ -25,8 +25,9 @@
 #                           v1 options do the row 1.6.x has under a sanitized name, which a run
 #                           copy that hasn't migrated yet copies to the GUID key if none is
 #                           there. --no-volume-bookmarks takes out the rows the host reaches a
-#                           mac-volume:// path through, so this process can't reach the music
-#                           volume ("Volume cut" in docs/OPEN_PATH_PROBE.md). --no-art-store removes
+#                           mac-volume:// path through, and the library's watched folders, so this
+#                           process can't reach the music volume ("Volume cut" in
+#                           docs/OPEN_PATH_PROBE.md). --no-art-store removes
 #                           simplaylist_layout/art from the copy, so its covers are fetched again.
 #                           Options can repeat.
 #   promote-fixtures        Move the fixture playlists from the run copy into base, once. Base
@@ -682,6 +683,11 @@ cmd_prepare_run() {
 
     if [ "$no_art" = 1 ]; then
         safe_rm_rf "$RUN/$PROFILE_REL/simplaylist_layout/art"
+    fi
+    # The host's library scans its watched folders by their own file:// paths, which no bookmark gates. A
+    # folder that leads to the mount would still be opened there at launch, so a cut has none.
+    if [ "$cut" = 1 ]; then
+        safe_rm_rf "$RUN/$PROFILE_REL/library-v2.0/folders"
     fi
     if [ -n "$sql" ]; then
         sql_run "$db" "BEGIN; $sql COMMIT;" || fail_exit "the edit failed: $SQL_RESULT"

@@ -1135,8 +1135,11 @@ BASE_DB="$ROOT/base/Library/foobar2000-v2/config.sqlite"
 BASE_SUM="$(shasum "$BASE_DB")"
 config_count() { /usr/bin/sqlite3 -readonly "$RUN_DB" "SELECT count(*) FROM $1 WHERE name LIKE '$2';"; }
 same "a run copy starts with the host's rows" "$(config_count configBlobs 'mac.volume.%.bookmark')" "2"
+same "and the library's watched folders" "$([ -f "$(dirname "$RUN_DB")/library-v2.0/folders" ] && echo there)" "there"
 expect "the volume bookmarks come out" 0 -- prepare-run --no-volume-bookmarks
 output_has "how many" "volume bookmarks taken out: 2"
+absent "the library's watched folders go too" "$(dirname "$RUN_DB")/library-v2.0/folders"
+same "base keeps its own" "$([ -f "$ROOT/base/Library/foobar2000-v2/library-v2.0/folders" ] && echo there)" "there"
 same "none left" "$(config_count configBlobs 'mac.volume.%.bookmark')" "0"
 same "other blobs stay" "$(config_count configBlobs 'cfg_var.%')" "1"
 same "the original paths stay" "$(config_count configStrings 'mac.volume.%.originalPath')" "1"

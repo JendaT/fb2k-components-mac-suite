@@ -318,6 +318,9 @@ Before every launch of the label, the first visiting one too, `prepare-run` take
 `mac.volume.<GUID>.bookmark` rows out of `configBlobs`. `launch` logs how many the copy had, and
 `measure.done` keeps that as `volume_bookmarks=`. The report goes by that and not by the flag, so a
 `--reuse-run` on a cut copy counts as cut, whatever it asked for. A fresh `reset` brings the rows back.
+It also removes the run copy's `library-v2.0/folders`, as the host's library scans its watched folders at
+launch by their own `file://` paths, which no bookmark gates. One that leads to the mount by a symlink was
+seen open there in about a third of launches, on every build, and would end the label.
 
 Every row before Visible art compares straight. A trial that draws no cover in view, from the art store or
 from memory, has no Visible art number in a cut label: every load comes back with no image, so the redraw
