@@ -166,7 +166,7 @@ GroupLayout detectAll(const FakeTracks &tracks, bool showFirst) {
     return scanRange(tracks, 0, tracks.size(), true, scan);
 }
 
-// The sync prefix up to k, as -detectGroupsForPlaylistSync: shows it.
+// The groups of the first k tracks: the shape of a window at the top of a list.
 GroupLayout detectPrefixOf(const FakeTracks &tracks, size_t k, bool showFirst) {
     Scan head(showFirst);
     return scanRange(tracks, 0, k, true, head);
@@ -302,7 +302,7 @@ int main() {
             GroupLayout layout = makeGroupLayout(10, 10, @[@0], @[@"a"], @[], @[]);
             CHECK(layout.isFull(), "the whole list");
             layout.detectedEnd = 5;
-            CHECK(!layout.isFull(), "a prefix");
+            CHECK(!layout.isFull(), "a window at the top");
             layout.detectedEnd = 10;
             layout.detectedBegin = 5;
             CHECK(!layout.isFull(), "a window that reaches the end");
@@ -425,8 +425,8 @@ int main() {
             checkAgainstModel(flatDisplay, p);
         }
 
-        // A sync prefix: the last group's padding counts detected tracks, not the rows past
-        // the seam, and the rest of the list still maps to rows.
+        // A window: the last group's padding counts detected tracks, not the rows past the seam,
+        // and the rest of the list still maps to rows.
         g_context = "last group end";
         {
             FakeTracks tracks = golden;
@@ -440,15 +440,16 @@ int main() {
             p.rowHeight = 22;
             const DisplayLayout d = deriveDisplayLayout(prefix, p);
             // D so far: one track, one subgroup. 4 content rows, so 2 of padding.
-            CHECK_EQ([d.groupPaddingRows.lastObject integerValue], paddingRowsForGroup(1, 1, 64, 22, 0, 0), "by the formula");
-            CHECK_EQ([d.groupPaddingRows.lastObject integerValue], 2, "by hand");
+            const NSUInteger lastDetected = NSMaxRange(d.detectedGroups) - 1;
+            CHECK_EQ(d.groupPaddingRows[lastDetected].integerValue, paddingRowsForGroup(1, 1, 64, 22, 0, 0), "by the formula");
+            CHECK_EQ(d.groupPaddingRows[lastDetected].integerValue, 2, "by hand");
             const DisplayLayout whole = deriveDisplayLayout(detectAll(tracks, true), p);
             CHECK_EQ([whole.groupPaddingRows.lastObject integerValue], 0, "enough tracks once detected");
             checkAgainstModel(d, p);
         }
 
-        // Parity with what the controller did, and the split point: however far a sync
-        // prefix got, what's derived after the merge is what a full scan gives (M3).
+        // Parity with what the controller did, and the split point: however far a window at
+        // the top got, what's derived after the merge is what a full scan gives (M3).
         g_rngState = 0x5EED5EED;
         for (int round = 0; round < 60; round++) {
             const long count = randRange(1, 48);
@@ -476,12 +477,13 @@ int main() {
                         checkAgainstModel(d, p);
 
                         for (size_t k = 1; k < tracks.size(); k++) {
-                            // The prefix on its own has the shape the view will be given.
+                            // Its own groups come out as the oracle says, ahead of the estimated ones.
                             const GroupLayout prefix = detectPrefixOf(tracks, k, showFirst);
                             const DisplayLayout prefixDisplay = deriveDisplayLayout(prefix, p);
                             const OracleView prefixOracle = oracleApply(prefix, p);
-                            checkArray(prefixDisplay.groupPaddingRows, prefixOracle.groupPaddingRows, "prefix padding");
-                            checkArray(prefixDisplay.subgroupCountPerGroup, prefixOracle.subgroupCountPerGroup, "prefix counts");
+                            const NSRange real = prefixDisplay.detectedGroups;
+                            checkArray([prefixDisplay.groupPaddingRows subarrayWithRange:real], prefixOracle.groupPaddingRows, "prefix padding");
+                            checkArray([prefixDisplay.subgroupCountPerGroup subarrayWithRange:real], prefixOracle.subgroupCountPerGroup, "prefix counts");
                         }
                     }
                 }

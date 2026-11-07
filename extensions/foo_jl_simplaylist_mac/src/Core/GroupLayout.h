@@ -46,15 +46,13 @@ struct DisplayPolicy {
 };
 
 // Immutable once shared. Nothing here depends on a DisplayPolicy: the subgroup arrays hold
-// single subgroups too, whatever hideSingle says. The arrays are never nil and, from
-// detectedBegin 0, meet the model's preconditions (PlaylistLayoutModel.h). A later detectedBegin
-// doesn't, as its first start is past 0: deriveDisplayLayout makes up what the rows need.
+// single subgroups too, whatever hideSingle says. The arrays are never nil. A full layout meets the
+// model's preconditions (PlaylistLayoutModel.h), and for one that isn't, deriveDisplayLayout makes up
+// what the rows need.
 struct GroupLayout {
     size_t itemCount = 0;
-    // Detection covered [detectedBegin, detectedEnd). A sync prefix stops short of itemCount: the
-    // rows past it still belong to the last group, but its padding counts only what's detected.
-    // A window (DetectionCore.h) has only the groups in its range, and estimated groups around it
-    // once it's shown.
+    // Detection covered [detectedBegin, detectedEnd). A window (DetectionCore.h) has only the groups
+    // in its range, and estimated groups around it once it's shown.
     size_t detectedBegin = 0;
     size_t detectedEnd = 0;
     NSArray<NSNumber *> *groupStarts = @[];
@@ -62,9 +60,9 @@ struct GroupLayout {
     NSArray<NSNumber *> *subgroupStarts = @[];
     NSArray<NSString *> *subgroupHeaders = @[];
 
-    // Durations are in keptGroupDuration's form, one per group, and what detection covered: a sync
-    // prefix's last group counts only what's read. The other two are what a layout carries once it
-    // can be cached, unset until then, as on a sync prefix.
+    // Durations are in keptGroupDuration's form, one per group. A group a window cut has 0, which
+    // shows as no time. The other two are what a layout carries once it can be cached, unset until
+    // then, as on a window.
     NSArray<NSNumber *> *groupDurations = @[];
     std::string specKey;     // GroupSpec::key
     uint64_t fingerprint = 0;  // DetectionCore.h
@@ -115,15 +113,11 @@ struct DisplayLayout {
     NSRange detectedGroups = NSMakeRange(0, 0);
 };
 
-// With estimatedK, what's outside [detectedBegin, detectedEnd) is a group every K tracks, K clamped
-// to [2, 64]: a header with no text, one shared object, no subgroups, and padding for K tracks from
-// the real function. Row mapping over the result is exact, and the real groups come out as they do
-// in the full layout, with the same rows and pixels between them, so a correction only moves what's
-// above and below them. A first start past 0 can't be shown any other way, so with no K it takes
-// kDefaultEstimatedGroupSize.
-//
-// With no K, a sync prefix as it's shown until S18: the rows past detectedEnd belong to its last
-// group. A window at the top of a list has the same shape as a prefix, and only K tells them apart.
+// What's outside [detectedBegin, detectedEnd) is a group every K tracks, K clamped to [2, 64], and with no
+// K kDefaultEstimatedGroupSize: a header with no text, one shared object, no subgroups, and padding for K
+// tracks from the real function. Row mapping over the result is exact, and the real groups come out as
+// they do in the full layout, with the same rows and pixels between them, so a correction only moves
+// what's above and below them.
 //
 // A flat layout stays flat and a full one has nothing to estimate, whatever K says.
 DisplayLayout deriveDisplayLayout(const GroupLayout &raw, const DisplayPolicy &policy, size_t estimatedK = 0);

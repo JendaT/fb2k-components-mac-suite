@@ -110,28 +110,6 @@ GroupLayout wholeListBeforeS16(const Tracks &tracks, const GroupSpec &spec) {
     return layout;
 }
 
-// The sync path before S16: one buildGroups over the first upTo tracks, with the rows past it left
-// to the last group. Its durations are the source's own: see "the prefix".
-GroupLayout prefixBeforeS16(const Tracks &tracks, const GroupSpec &spec, size_t upTo) {
-    NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
-    const bool hasSubgroups = !spec.subgroupPattern.empty();
-
-    GroupBuildCallbacks callbacks;
-    callbacks.formatHeader = [&](size_t i) { return tracks[i].header.c_str(); };
-    if (hasSubgroups) callbacks.formatSubgroup = [&](size_t i) { return tracks[i].subgroup.c_str(); };
-
-    std::string currentHeader;
-    SubgroupDetector detector(spec.showFirstSubgroup);
-    buildGroups(0, upTo, hasSubgroups, /* forceFirstNewGroup */ true, currentHeader, detector, callbacks, groupStarts,
-                groupHeaders, nil, subgroupStarts, subgroupHeaders);
-    GroupLayout layout = makeGroupLayout(tracks.size(), upTo, groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
-    layout.specKey = spec.key();
-    return layout;
-}
-
 // What a full scan has inside [begin, end), as a window of it would have them.
 GroupLayout sliceOf(const GroupLayout &full, size_t begin, size_t end) {
     NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
@@ -447,46 +425,6 @@ int main() {
             looks = 0;
             FakeSource last(tracks);
             CHECK(detectFull(last, spec, [&] { return ++looks > 3; }) != nullptr, "there's no look after the last chunk");
-        }
-
-        {
-            g_context = "the prefix";
-            const GroupSpec spec = specOf(true, true);
-            const Tracks tracks = randomTracks(77, 500, 0);
-            for (size_t upTo : {size_t(1), size_t(2), size_t(63), size_t(64), size_t(200), size_t(499), size_t(500)}) {
-                FakeSource source(tracks);
-                GroupLayoutPtr prefix = detectPrefix(source, spec, upTo);
-                const GroupLayout before = prefixBeforeS16(tracks, spec, upTo);
-                CHECK(prefix != nullptr && equalRaw(*prefix, before), "the groups the sync path showed before");
-                CHECK_EQ(prefix->detectedBegin, 0, "from the first track");
-                CHECK_EQ(prefix->detectedEnd, upTo, "to where it was asked");
-                CHECK_EQ(prefix->itemCount, 500, "the rows past it are still rows");
-                CHECK_EQ(source.prepares.size(), 1, "one prepare");
-                CHECK_EQ(source.preparedTracks, upTo, "of just that");
-                CHECK_EQ(source.outside, 0, "reads stay in it");
-                CHECK(prefix->specKey == spec.key(), "the spec it was detected under");
-                CHECK_EQ(prefix->fingerprint, 0, "not a layout to cache");
-                CHECK_EQ(prefix->groupDurations.count, prefix->groupStarts.count, "a duration per group");
-            }
-
-            // The rows past it aren't read, so the last group's length is only what's been read.
-            const Tracks two = tracksOf({"A", "A", "B", "B", "B"}, {}, {10, 20, 1, 2, 4});
-            FakeSource twoSource(two);
-            GroupLayoutPtr cut = detectPrefix(twoSource, specOf(false, true), 4);
-            CHECK(cut != nullptr && [cut->groupDurations isEqualToArray:(@[@30.0, @3.0])], "up to where it stops");
-
-            FakeSource wholeSource(tracks);
-            GroupLayoutPtr whole = detectPrefix(wholeSource, spec, 10000);
-            CHECK(whole != nullptr && whole->isFull(), "past the end is the whole list");
-            FakeSource fullSource(tracks);
-            checkSameLayout(*whole, *detectFull(fullSource, spec, nullptr), "and a whole list's result");
-
-            GroupSpec ungrouped = spec;
-            ungrouped.headerPattern.clear();
-            FakeSource flatSource(tracks);
-            GroupLayoutPtr flat = detectPrefix(flatSource, ungrouped, 100);
-            CHECK(flat != nullptr && equalRaw(*flat, flatLayout(500)), "no pattern is flat");
-            CHECK_EQ(flatSource.prepares.size(), 0, "and reads nothing");
         }
 
         {

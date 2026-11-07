@@ -23,7 +23,6 @@ class GroupDetectionService final : public LayoutDetector {
 public:
     GroupDetectionService();
 
-    GroupLayoutPtr detectPrefixNow(const TrackListPtr &tracks, const GroupSpec &spec, size_t upTo) override;
     GroupLayoutPtr detectWindowNow(const TrackListPtr &tracks, const GroupSpec &spec, size_t target, size_t before,
                                    size_t after) override;
     GroupLayoutPtr detectSpanNow(const Job &job) override;

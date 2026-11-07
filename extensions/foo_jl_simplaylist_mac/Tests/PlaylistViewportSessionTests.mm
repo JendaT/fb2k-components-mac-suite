@@ -4,23 +4,20 @@
 //
 //  The M2 sequence tables: lists of host operations, and where the viewport ends, what got
 //  persisted and how often things ran. Each table is a block below, and its rows are in the
-//  file's order. Speed design 8 names them a to x; a to k and v's first load are here so far.
+//  file's order. Speed design 8 names them a to x; a to n and v's first load are here so far.
 //
-//  Rig stands in for the controller until S18 and S22 move the open path and the commit into the
+//  Rig stands in for the controller until S22 moves the commit and the controller's state into the
 //  session. Rig does the work and the session decides, so these tables test the decisions, and
-//  Rig's paths are today's: a layout the cache has, up at once with validation behind it; no
-//  position, flat rows and then the groups; a saved position, a sync prefix and then the rest. An
-//  open is one call here, so what it leaves on screen is what the first draw after it shows. Three
-//  things in Rig are the M2 intent rather than what the controller does yet, and each is said where
-//  it happens: the prefix reaches the intent's target (S18), a first visit always has an intent
-//  (D9, S18), and an anchor is applied once. The controller sets its marker again after the inline
-//  restore and runs the restore a second time on the next turn, on every path but a center, so a
-//  count of applies below is Rig's, and "spent" is the session's intent and not the controller's
-//  marker. secondRun() is that run, for table v, the one place it changes where a list lands.
+//  Rig's paths are the controller's: a layout the cache has, up at once with validation behind it;
+//  anything else that has no layout up, a window around where it lands and then the whole list. A
+//  window is the real detectWindow, and the target, its reach and K what the controller's come from.
+//  An open is one call here, so what it leaves on screen is what the first draw after it shows. A
+//  count of applies below is Rig's: the controller's inline restore is one too, and its second run is
+//  secondRun(), only for a panel still to get its real frame.
 //
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
-// TEST_DEPS: src/Core/GroupLayout.mm src/Core/PlaylistLayoutModel.mm
+// TEST_DEPS: src/Core/DetectionCore.mm src/Core/GroupLayout.mm src/Core/PlaylistLayoutModel.mm
 
 #import <Foundation/Foundation.h>
 #include "../src/Core/PlaylistViewportSession.h"
@@ -47,7 +44,7 @@ const double kRow = 22;
 const double kHeader = 28;
 const double kViewport = 300;
 const double kCentered = (kViewport - kRow) / 2;
-const size_t kPrefixBuffer = 200;  // kSyncDetectAnchorBuffer in the controller
+const size_t kWindowAfter = windowTracksAfter(kViewport, 0, kRow);
 
 DisplayPolicy testPolicy() {
     DisplayPolicy policy;
@@ -102,10 +99,14 @@ public:
     FakeProbe probe{testPolicy(), kViewport, kHeader};
     FakeDetector detector;
     bool dragging = false;
+    bool frameIsReal = true;  // -window of the view: false in loadView, when it has the placeholder's
     int opens = 0;
-    int applied = 0;  // detection results that got on screen
-    int dropped = 0;  // and those that didn't
+    int applied = 0;      // detection results that came back and were looked at
+    int dropped = 0;      // and those that weren't
+    int corrections = 0;  // of those looked at, how many changed what's up
+    int layoutWrites = 0;  // and how many went to the cache
     std::unordered_map<PlaylistRef, GroupLayout, PlaylistRefHash> layouts;  // what the layout cache holds
+    std::optional<double> staleAverage;  // staleAverageGroupSize: what the cache has for this list, any spec
 
     Rig() {
         detector.spec.headerPattern = "%album%";
@@ -154,16 +155,16 @@ public:
     void cacheLayout(const PlaylistRef &ref) {
         const auto tracks = host.fakeSnapshot(ref);
         const int headerCalls = detector.headerCalls;
-        layouts[ref] = detector.detect(*tracks, tracks->count());
+        layouts[ref] = detector.detect(*tracks);
         detector.headerCalls = headerCalls;
     }
 
-    // The controller's run after the inline restore: -rebuildFromPlaylist sets the marker again and
-    // -performScrollRestore goes to the anchor once more, on the next turn. Not part of an open here.
+    // The controller's run after the inline restore, on the next turn, if the last open called for it:
+    // where it lands, once more, by the frame it has now. Not part of an open here.
     void secondRun() {
-        const std::optional<PlaylistRef> current = session.current();
-        if (!current) return;
-        if (const std::optional<ScrollAnchor> anchor = session.anchorFor(*current)) probe.apply(*anchor);
+        if (!secondRunDue) return;
+        secondRunDue = false;
+        applyLanding(*landingFor(*session.current()));
     }
 
     void resetCounts() {
@@ -172,6 +173,10 @@ public:
         opens = 0;
         applied = 0;
         dropped = 0;
+        corrections = 0;
+        layoutWrites = 0;
+        detector.headerCalls = 0;
+        detector.windowReads = 0;
     }
 
 private:
@@ -179,22 +184,21 @@ private:
     void open() {
         opens++;
         const OpenPlan plan = session.planOpen(dragging);
+        const bool wantsCenter = session.intent() && session.intent()->kind == RestoreIntent::Center;
         if (plan.captureViewport) {
             if (const auto viewport = probe.capture()) session.keepAnchor(*plan.outgoing, *viewport);
         }
         if (plan.persistOutgoing) session.persistAnchor(*plan.outgoing);
 
-        if (!plan.incoming) {
-            commit(flatLayout(0));
+        if (!plan.incoming || host.itemCount(*plan.incoming) == 0) {
+            m_shown = flatLayout(0);
+            probe.push(m_shown);
             return;
         }
         const size_t count = host.itemCount(*plan.incoming);
-        if (count == 0) {
-            commit(flatLayout(0));
-            return;
-        }
         if (!detector.spec.grouped()) {
             commit(flatLayout(count));
+            noteSecondRun(plan, wantsCenter);
             return;
         }
 
@@ -202,60 +206,77 @@ private:
         // -openCachedLayoutForRef:, and the restore after it. Only on opening a playlist: a refresh of
         // the one on screen never goes near the cache.
         const auto cached = layouts.find(*plan.incoming);
-        if (plan.transition.switching && cached != layouts.end() && cached->second.itemCount == count) {
+        if (plan.transition.switching && cached != layouts.end() && cached->second.itemCount == count &&
+            layoutFingerprint(cached->second.groupStarts, count, *tracks) == cached->second.fingerprint) {
             commit(cached->second);
+            detector.start(session.beginDetection(), tracks);
+            noteSecondRun(plan, wantsCenter);
+            return;
+        }
+        // Same list length with the whole list's groups up: they stay, and validation looks behind them.
+        if (!plan.transition.switching && m_shown.isFull() && m_shown.itemCount == count) {
             detector.start(session.beginDetection(), tracks);
             return;
         }
-        if (const auto saved = session.anchorFor(*plan.incoming)) {
-            // The sync prefix. The controller's reaches the saved anchor plus a buffer, whatever
-            // the target is, so a Focus Playing Now past it drifts at the merge. The M2 intent is
-            // that the target picks it.
-            const size_t target = session.intent() ? session.intent()->index : saved->index;
-            const size_t upTo = std::min(count, target + kPrefixBuffer);
-            commit(detector.detect(*tracks, upTo));
-            if (upTo == count) {
-                session.persistCurrent(probe.capture());
-            } else {
-                detector.start(session.beginDetection(), tracks);
-            }
-        } else {
-            // The flat rows are no geometry to keep an intent's result on, so it's applied again
-            // when the groups come.
-            commit(flatLayout(count), /* provisional */ true);
-            detector.start(session.beginDetection(), tracks);
-        }
+        // -openWindowForRef:. A window has real geometry, so the intent is spent on it.
+        const RestoreIntent landing = session.intent() ? *session.intent() : *landingFor(*plan.incoming);
+        const GroupLayoutPtr window = detector.window(*tracks, landing.index, kWindowTracksBefore, kWindowAfter);
+        commit(*window, estimateGroupSize(staleAverage, *window));
+        detector.start(session.beginDetection(), tracks);
+        noteSecondRun(plan, wantsCenter);
     }
 
+    // -continuationDidFinish: and -validationDidFinish:. What's up stays, and is written, only if it's
+    // what the whole list says.
     void onDetected(uint64_t token, const GroupLayout &layout) {
         if (!session.detectionIsCurrent(token)) {
             dropped++;
             return;
         }
         applied++;
+        const bool same = m_shown.isFull() && equalRaw(m_shown, layout) && m_shown.fingerprint == layout.fingerprint;
+        if (same) return;
+        corrections++;
         commit(layout);
+        layoutWrites++;
+        layouts[*session.current()] = layout;
         session.persistCurrent(probe.capture());
     }
 
-    // Speed design 3.4, as far as it applies yet. An established viewport is the truth, so it's
-    // held across the push, except at the very top: there a flat anchor is track 0, and holding it
-    // would push the first header off screen (M2 b).
-    void commit(const GroupLayout &layout, bool provisional = false) {
+    // Speed design 3.4, as far as it applies yet. An established viewport is the truth, so it's held
+    // across the push.
+    void commit(const GroupLayout &layout, size_t estimatedK = 0) {
         std::optional<ScrollAnchor> held;
-        if (session.established() && probe.y() > 0) held = probe.capture();
-        probe.push(layout);
+        if (session.established()) held = probe.capture();
+        m_shown = layout;
+        probe.push(layout, estimatedK);
         if (const std::optional<RestoreIntent> intent = session.intent()) {
-            if (intent->kind == RestoreIntent::Anchor) {
-                probe.apply({intent->index, intent->offset});
-            } else {
-                probe.center(intent->index);
-            }
-            // Spent on the first apply, the M2 intent. The controller's marker comes back: secondRun().
-            if (!provisional) session.intentApplied();
+            applyLanding(*intent);
+            session.intentApplied();
         } else if (held) {
             probe.apply(*held);
         }
     }
+
+    // -performScrollRestore.
+    void applyLanding(const RestoreIntent &landing) {
+        if (landing.kind == RestoreIntent::Anchor) {
+            probe.apply({landing.index, landing.offset});
+        } else {
+            probe.center(landing.index);
+        }
+    }
+
+    std::optional<RestoreIntent> landingFor(const PlaylistRef &ref) {
+        return restoreIntentFor(ref, host.itemCount(ref), std::nullopt, session.anchorFor(ref), host.focusItem(ref));
+    }
+
+    void noteSecondRun(const OpenPlan &plan, bool centered) {
+        secondRunDue = openNeedsSecondRun(plan.transition.switching, centered, frameIsReal);
+    }
+
+    GroupLayout m_shown;
+    bool secondRunDue = false;
 };
 
 void checkTopAt(const Rig &rig, size_t index, double offset, const char *what, const char *file, int line) {
@@ -316,7 +337,7 @@ void tableA() {
         r.host.activate(b);
         r.pump();
         CHECK(isCurrent(r, b), "B is on screen");
-        CHECK(r.session.established(), "the prefix was real geometry, so the intent is spent");
+        CHECK(r.session.established(), "a window is real geometry, so the intent is spent");
         CHECK_EQ(r.probe.centersApplied, 1, "centered");
         CHECK_EQ(r.probe.anchorsApplied, 0, "the saved anchor wasn't applied");
         CHECK_CENTERED(r, 900, "on the target");
@@ -325,7 +346,7 @@ void tableA() {
         r.detector.completeAll();
         CHECK_EQ(r.applied, 1, "the rest came in");
         CHECK_EQ(r.probe.centersApplied, 1, "not centered again");
-        CHECK_EQ(r.probe.anchorsApplied, 1, "only the merge holding the viewport");
+        CHECK_EQ(r.probe.anchorsApplied, 1, "only the correction holding the viewport");
         CHECK_CENTERED(r, 900, "no later jump, no drift");
 
         const auto stored = landedFor(r, b);
@@ -333,7 +354,8 @@ void tableA() {
         CHECK_ANCHOR(stored, top->index, top->offset, "what's stored is where it ended, not 500");
     }
     {
-        // A target so near the end the prefix is the whole list: no job at all.
+        // Past anchor + 200, which is as far as the sync prefix read, so a center there used to drift
+        // at the merge (D57).
         Rig r;
         const PlaylistRef a = r.add("A");
         const PlaylistRef b = r.add("B");
@@ -344,10 +366,32 @@ void tableA() {
         r.session.requestCenter(b, kTracks - 100);
         r.host.activate(b);
         r.pump();
-        CHECK_EQ(r.detector.pendingJobs(), 0, "nothing left to detect");
+        CHECK(r.probe.trackInDetectedGroup(kTracks - 100), "the window went to the target, not the anchor");
         CHECK_EQ(r.probe.centersApplied, 1, "centered once");
         CHECK_EQ(r.probe.anchorsApplied, 0, "no anchor");
         CHECK_CENTERED(r, kTracks - 100, "on the target");
+        r.detector.completeAll();
+        CHECK_CENTERED(r, kTracks - 100, "and no drift");
+    }
+    {
+        // A list so short the window is all of it. Validation is all that's left, for the cache.
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B", 40);
+        r.store.landed[b] = {5, 0};
+        r.openSettled(a);
+        r.resetCounts();
+
+        r.session.requestCenter(b, 30);
+        r.host.activate(b);
+        r.pump();
+        CHECK_EQ(r.probe.groupCount(), 40 / kGroupSize, "every group is a real one");
+        CHECK_EQ(r.probe.detectedGroupCount(), 40 / kGroupSize, "all of them");
+        CHECK_EQ(r.detector.pendingJobs(), 1, "validation is on its way");
+        CHECK_EQ(r.probe.centersApplied, 1, "centered once");
+        const double y = r.probe.y();
+        r.detector.completeAll();
+        CHECK_DOUBLE_EQ(r.probe.y(), y, "and nothing moves");
     }
 }
 
@@ -363,14 +407,13 @@ void tableB() {
         r.session.requestCenter(b, 900);
         r.host.activate(b);
         r.pump();
-        CHECK(!r.session.established(), "flat rows don't spend the intent");
-        CHECK_EQ(r.probe.centersApplied, 1, "centered on the flat rows meanwhile");
-        CHECK_CENTERED(r, 900, "on the target, flat");
+        CHECK(r.session.established(), "a window spends the intent");
+        CHECK_EQ(r.probe.centersApplied, 1, "centered");
+        CHECK_CENTERED(r, 900, "on the target");
 
         r.detector.completeAll();
-        CHECK(r.session.established(), "the groups do");
-        CHECK_EQ(r.probe.centersApplied, 2, "centered again on them");
-        CHECK_EQ(r.probe.anchorsApplied, 0, "nothing held across that");
+        CHECK_EQ(r.probe.centersApplied, 1, "not centered again");
+        CHECK_EQ(r.probe.anchorsApplied, 1, "only the correction holding the viewport");
         CHECK_CENTERED(r, 900, "stays centered");
     }
 
@@ -401,10 +444,11 @@ void tableB() {
         r.session.requestCenter(b, 900);
         r.host.activate(b);
         r.pump();
+        const auto landed = r.probe.capture();
         r.host.activate(c);
         r.pump();
-        CHECK(!r.session.anchorFor(b).has_value(), "a viewport that isn't a position isn't kept");
-        CHECK_EQ(r.store.savesFor(b), 0, "and isn't stored");
+        CHECK_ANCHOR(r.session.anchorFor(b), landed->index, landed->offset, "where it landed is a position, and it's kept");
+        CHECK_EQ(r.store.savesFor(b), 1, "and stored");
 
         r.detector.completeAll();
         CHECK_EQ(r.dropped, 1, "B's job is dropped");
@@ -412,13 +456,13 @@ void tableB() {
 
         r.host.activate(b);
         r.settle();
-        CHECK_TOP(r, 0, -kHeader, "the center died with the switch: no anchor, no focus, the top");
+        CHECK_CENTERED(r, 900, "back where it landed, by its anchor");
     }
 
     g_context = "b: first visit, nothing aimed at it";
     {
-        // Against the controller until S18, which leaves the viewport at the outgoing playlist's
-        // pixel offset: a first-visit miss schedules no restore (D9).
+        // D57 and D71: no draw at the outgoing playlist's pixel offset, as an open leaves on screen what
+        // the first draw shows.
         Rig r;
         const PlaylistRef a = r.add("A");
         const PlaylistRef b = r.add("B");
@@ -426,23 +470,28 @@ void tableB() {
         r.probe.userScrollToTrack(1500, 0);
         r.host.activate(b);
         r.pump();
-        CHECK_DOUBLE_EQ(r.probe.y(), 0, "the top of the flat rows");
+        CHECK_DOUBLE_EQ(r.probe.y(), 0, "the top");
+        CHECK(r.probe.trackInDetectedGroup(0), "with a real group");
         r.detector.completeAll();
-        CHECK_DOUBLE_EQ(r.probe.y(), 0, "and of the groups");
+        CHECK_DOUBLE_EQ(r.probe.y(), 0, "and it stays there");
         CHECK_TOP(r, 0, -kHeader, "the first header isn't pushed off screen");
     }
 
     g_context = "b: first visit, with a focus";
     {
-        // D9: one fallback everywhere. The controller's miss path doesn't center until S18.
+        // D9: one fallback everywhere.
         Rig r;
         const PlaylistRef a = r.add("A");
         const PlaylistRef b = r.add("B");
         r.host.setFocus(b, 900);
         r.openSettled(a);
+        r.probe.userScrollToTrack(1500, 0);
         r.host.activate(b);
-        r.settle();
-        CHECK_CENTERED(r, 900, "the focused track");
+        r.pump();
+        CHECK_CENTERED(r, 900, "the focused track, for the first draw");
+        CHECK(r.probe.trackInDetectedGroup(900), "with a real group");
+        r.detector.completeAll();
+        CHECK_CENTERED(r, 900, "and after");
     }
 }
 
@@ -599,7 +648,7 @@ void tableE() {
         CHECK_EQ(r.applied, 0, "nothing applied");
         CHECK_EQ(r.probe.rowCount(), rows, "B's rows untouched");
         CHECK_TOP(r, 300, 5, "B's viewport untouched");
-        CHECK_EQ(r.store.savesFor(a), 0, "nothing stored for A");
+        CHECK_EQ(r.store.savesFor(a), 1, "for A only where it landed, stored as B opened, and nothing from its job");
 
         r.detector.completeAll();
         CHECK_EQ(r.applied, 1, "B's result applied");
@@ -901,7 +950,7 @@ void tableJ() {
         CHECK_ANCHOR(landedFor(r, e), 1503, 7, "and stored");
     }
 
-    g_context = "j: emptied while an intent waits";
+    g_context = "j: emptied while the whole list detects";
     {
         Rig r;
         const PlaylistRef a = r.add("A");
@@ -910,11 +959,12 @@ void tableJ() {
         r.session.requestCenter(b, 900);
         r.host.activate(b);
         r.pump();
-        CHECK(!r.session.established(), "waiting for the groups");
+        CHECK_EQ(r.detector.pendingJobs(), 1, "detecting");
 
         r.host.removeTracks(b, 0, kTracks);
         r.settle();
-        CHECK(r.session.established(), "nothing left to land on");
+        CHECK_EQ(r.dropped, 1, "what it found is dropped");
+        CHECK(r.session.established(), "nothing to land on");
         CHECK_EQ(r.probe.itemCount(), 0, "flat and empty");
     }
 
@@ -956,7 +1006,6 @@ void tableJ() {
 
     g_context = "j: ungrouped, first visit, no focus";
     {
-        // Against the controller until S18, which stays at the outgoing playlist's offset.
         Rig r;
         const PlaylistRef a = r.add("A");
         const PlaylistRef u = r.add("U");
@@ -1066,8 +1115,7 @@ void tableK() {
 
     g_context = "k: a hit with no anchor";
     {
-        // Against the controller until S18: it leaves this to the deferred run, so its first draw is
-        // still at the outgoing pixel offset, though it asks for no art there (D9).
+        // D57 and D71, for a layout that's up as well: its first draw isn't at the outgoing pixel offset.
         Rig r;
         const PlaylistRef a = r.add("A");
         const PlaylistRef b = r.add("B");
@@ -1094,8 +1142,27 @@ void tableK() {
 
         r.host.activate(b);
         r.pump();
-        CHECK(r.probe.groupCount() < kTracks / kGroupSize, "the sync prefix, not the file");
+        CHECK(r.probe.detectedGroupCount() < kTracks / kGroupSize, "a window, not the file");
         CHECK_TOP(r, 300, 5, "at the anchor all the same");
+    }
+
+    g_context = "k: a layout whose tracks have moved";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.store.landed[b] = {300, 5};
+        r.cacheLayout(b);
+        r.host.moveTracks(b, 0, 5, 1000);
+        r.host.pump([](FakeEvent) {});
+        r.openSettled(a);
+        r.resetCounts();
+
+        r.host.activate(b);
+        r.pump();
+        CHECK(r.probe.detectedGroupCount() < kTracks / kGroupSize, "the fingerprint says so: a window");
+        CHECK(r.detector.headerCalls > 0, "which reads, on main");
+        CHECK_TOP(r, 300, 5, "at the anchor");
     }
 
     g_context = "k: a refresh keeps away from the cache";
@@ -1114,6 +1181,307 @@ void tableK() {
         r.detector.completeAll();
         CHECK_EQ(r.applied, before + 1, "and that's what's on screen");
         CHECK_TOP(r, 1503, 7, "with the viewport held");
+    }
+}
+
+void tableL() {
+    g_context = "l: a hit, and validation finds a difference above the anchor";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+        r.host.retagUnseen(a, 10, 12, "tagged since");
+
+        r.host.activate(a);
+        r.pump();
+        CHECK_TOP(r, 1503, 7, "what the file says, at the anchor");
+        const size_t groups = r.probe.groupCount();
+        const double y = r.probe.y();
+
+        r.detector.completeAll();
+        CHECK_EQ(r.corrections, 1, "one correction");
+        CHECK_EQ(r.layoutWrites, 1, "written");
+        CHECK_EQ(r.probe.groupCount(), groups + 1, "with the new group");
+        CHECK_TOP(r, 1503, 7, "the anchor hasn't moved on screen");
+        CHECK(r.probe.y() > y, "though everything above it has");
+        CHECK_EQ(r.probe.anchorsApplied, 2, "the landing, and the correction holding it");
+        CHECK_ANCHOR(landedFor(r, a), 1503, 7, "what's stored is what's on screen");
+    }
+
+    g_context = "l: a difference in the anchor's own group";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+        r.host.retagUnseen(a, 1500, 1503, "tagged since");
+
+        r.host.activate(a);
+        r.pump();
+        r.detector.completeAll();
+        CHECK_EQ(r.corrections, 1, "one correction");
+        CHECK_TOP(r, 1503, 7, "the anchor hasn't moved");
+    }
+
+    g_context = "l: the user has scrolled by the time it lands";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+        r.host.retagUnseen(a, 10, 12, "tagged since");
+
+        r.host.activate(a);
+        r.pump();
+        r.probe.userScrollToTrack(1000, 3);
+        r.detector.completeAll();
+        CHECK_TOP(r, 1000, 3, "the live viewport, not the saved anchor");
+        CHECK_ANCHOR(landedFor(r, a), 1000, 3, "and that's what's stored");
+    }
+}
+
+void tableM() {
+    g_context = "m: a hit, and validation finds no difference";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+
+        r.host.activate(a);
+        r.pump();
+        const double y = r.probe.y();
+        const int savesBefore = r.store.totalSaves;
+        r.detector.completeAll();
+        CHECK_EQ(r.applied, 1, "it came back");
+        CHECK_EQ(r.corrections, 0, "no commit");
+        CHECK_EQ(r.layoutWrites, 0, "no write");
+        CHECK_EQ(r.store.totalSaves, savesBefore, "no anchor written either");
+        CHECK_EQ(r.probe.anchorsApplied, 1, "only the landing");
+        CHECK_DOUBLE_EQ(r.probe.y(), y, "nothing moved");
+    }
+
+    g_context = "m: a window that was all of the list";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A", 40);
+        r.store.landed[a] = {5, 0};
+        r.host.activate(a);
+        r.pump();
+        const double y = r.probe.y();
+        r.detector.completeAll();
+        CHECK_EQ(r.corrections, 1, "this one does take what's new: the fingerprint, for the cache");
+        CHECK_EQ(r.layoutWrites, 1, "and it's written");
+        CHECK_DOUBLE_EQ(r.probe.y(), y, "with nothing moved");
+    }
+}
+
+void tableN() {
+    g_context = "n: a saved anchor past the end, on a miss";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {kTracks + 50, 12};
+        r.host.activate(a);
+        r.pump();
+        CHECK(r.session.established(), "landed");
+        CHECK(r.probe.atDocumentEnd(), "at the end of the list");
+        CHECK(r.probe.trackInDetectedGroup(kTracks - 1), "with its real groups, as the window went to the last track");
+        const double offset = r.probe.screenOffset(kTracks - 1);
+        r.detector.completeAll();
+        CHECK(r.probe.atDocumentEnd(), "and after");
+        CHECK_DOUBLE_EQ(r.probe.screenOffset(kTracks - 1), offset, "the same pixels");
+        CHECK_EQ(r.probe.groupCount(), kTracks / kGroupSize, "with all its groups");
+    }
+
+    g_context = "n: on a hit";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {kTracks + 50, 12};
+        r.cacheLayout(a);
+        r.host.activate(a);
+        r.pump();
+        CHECK_EQ(r.detector.headerCalls, 0, "no detection on main");
+        CHECK(r.probe.atDocumentEnd(), "at the end of the list");
+    }
+
+    g_context = "n: an anchor on the last track keeps its offset";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {kTracks - 1, -3};
+        r.host.activate(a);
+        r.pump();
+        CHECK_ANCHOR(r.session.anchorFor(a), kTracks - 1, -3, "it's still there, so it isn't clamped");
+        CHECK(r.probe.atDocumentEnd(), "though the document's end clamps where it lands");
+    }
+
+    g_context = "n: a center and a focus past the end";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.openSettled(a);
+        r.session.requestCenter(b, kTracks + 50);
+        r.host.activate(b);
+        r.pump();
+        CHECK(r.probe.trackInDetectedGroup(kTracks - 1), "a center goes to the last track");
+        CHECK(r.probe.atDocumentEnd(), "which clamps at the end");
+
+        Rig fresh;
+        const PlaylistRef c = fresh.add("C");
+        fresh.host.setFocus(c, kTracks + 50);
+        fresh.host.activate(c);
+        fresh.pump();
+        CHECK_DOUBLE_EQ(fresh.probe.y(), 0, "a focus past the end counts as none, so the top");
+    }
+}
+
+// What S18 is for, and tests nothing a hit does: a window, then the whole list, with what's on screen held.
+void tableMiss() {
+    g_context = "miss: a deep anchor";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+
+        r.host.activate(a);
+        r.pump();
+        CHECK(r.session.established(), "a window is real geometry, so the intent is spent");
+        CHECK_TOP(r, 1503, 7, "the first draw is at the anchor");
+        CHECK_EQ(r.probe.anchorsApplied, 1, "applied once");
+        CHECK(r.probe.trackInDetectedGroup(1503), "with a real group");
+        CHECK(r.probe.trackInDetectedGroup(1503 - kWindowTracksBefore), "and what the window goes back to");
+        CHECK(r.probe.trackInDetectedGroup(1503 + kWindowAfter), "and on to");
+        CHECK(!r.probe.trackInDetectedGroup(0), "and not the rest");
+        CHECK_EQ(r.probe.itemCount(), kTracks, "though every track has its row");
+        CHECK_EQ(r.detector.pendingJobs(), 1, "the rest is detecting");
+        CHECK_EQ(r.layoutWrites, 0, "and a window is never written");
+        CHECK_EQ(r.store.totalSaves, 0, "and neither is its position yet");
+
+        r.detector.completeAll();
+        CHECK_EQ(r.corrections, 1, "one correction");
+        CHECK_EQ(r.probe.anchorsApplied, 2, "the landing, and the correction holding it");
+        CHECK_TOP(r, 1503, 7, "the anchor hasn't moved on screen");
+        CHECK_EQ(r.probe.groupCount(), kTracks / kGroupSize, "all the groups are real");
+        CHECK_EQ(r.probe.detectedGroupCount(), kTracks / kGroupSize, "and known to be");
+        CHECK_EQ(r.layoutWrites, 1, "the whole list is written");
+        CHECK_ANCHOR(landedFor(r, a), 1503, 7, "with its position");
+    }
+
+    g_context = "miss: what it reads doesn't depend on how deep";
+    {
+        const auto readsAt = [](size_t anchor) {
+            Rig r;
+            const PlaylistRef a = r.add("A");
+            r.store.landed[a] = {anchor, 0};
+            r.host.activate(a);
+            r.pump();
+            return r.detector.windowReads;
+        };
+        CHECK_EQ(readsAt(1500), readsAt(500), "the same at 1,500 as at 500");
+        CHECK(readsAt(500) <= kWindowTracksBefore + 1 + kWindowAfter + 2 * 64, "the window and its margins");
+        CHECK(readsAt(10) <= readsAt(500), "and no more near the start");
+    }
+
+    g_context = "miss: a saved position stays after the whole list is in, and the next open hits";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        r.openSettled(b);
+        r.resetCounts();
+
+        r.host.activate(a);
+        r.pump();
+        CHECK_EQ(r.detector.headerCalls, 0, "a hit now: no detection on main");
+        CHECK_TOP(r, 1503, 7, "at the same place");
+    }
+
+    g_context = "miss: the user scrolls past the window before the rest comes";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {300, 5};
+        r.host.activate(a);
+        r.pump();
+
+        CHECK(!r.probe.trackInDetectedGroup(1800), "where it goes is estimated");
+        r.probe.userScrollToTrack(1800, 3);
+        CHECK_TOP(r, 1800, 3, "the rows are there all the same");
+        r.detector.completeAll();
+        CHECK_TOP(r, 1800, 3, "and the track it's on doesn't move when the groups come");
+        CHECK_ANCHOR(landedFor(r, a), 1800, 3, "what's stored is where it is now");
+    }
+
+    g_context = "miss: the user scrolls to the top of what's estimated";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+        r.probe.scrollTo(0);
+        r.detector.completeAll();
+        CHECK_DOUBLE_EQ(r.probe.y(), 0, "still at the top");
+        CHECK_TOP(r, 0, -kHeader, "with the first header showing");
+    }
+
+    g_context = "miss: an estimate that's off doesn't move what's held";
+    {
+        for (const double stale : {2.0, 8.0, 64.0}) {
+            Rig r;
+            const PlaylistRef a = r.add("A");
+            r.staleAverage = stale;
+            r.store.landed[a] = {1503, 7};
+            r.host.activate(a);
+            r.pump();
+            CHECK_TOP(r, 1503, 7, "at the anchor");
+            r.detector.completeAll();
+            CHECK_TOP(r, 1503, 7, "and after");
+        }
+    }
+
+    g_context = "miss: a group longer than the walk's cap";
+    {
+        // A target in the middle of 6,000 tracks of one group, with the group start out of the cap's reach.
+        Rig r;
+        std::vector<FakeTrack> tracks = fakeAlbumTracks(6000, 6000, "Long");
+        const PlaylistRef a = r.host.createPlaylist("A", tracks);
+        r.store.landed[a] = {3000, 5};
+        r.host.activate(a);
+        r.pump();
+        CHECK_TOP(r, 3000, 5, "at the anchor, with a window that couldn't find its group's start");
+        CHECK(r.detector.windowReads <= kWindowTracksBefore + 1 + kWindowAfter + 2 * kWindowWalkCap, "and no further than the caps");
+        CHECK(r.probe.groupCount() > 1, "what's outside is estimated");
+        CHECK_EQ(r.probe.detectedGroupCount(), 1, "and a cut group is the one real one");
+        r.detector.completeAll();
+        CHECK_TOP(r, 3000, 5, "and it's held when the whole list comes");
+        CHECK_EQ(r.probe.groupCount(), 1, "with the one group");
+    }
+
+    g_context = "miss: a refresh with the window up";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+        r.probe.userScrollToTrack(1504, 2);
+
+        r.host.removeTracks(a, kTracks - 5, kTracks);
+        r.pump();
+        CHECK_TOP(r, 1504, 2, "the viewport is the position, and a new window goes around it");
+        CHECK(r.probe.trackInDetectedGroup(1504), "with its real group");
+        r.detector.completeAll();
+        CHECK_EQ(r.dropped, 1, "the old list's answer is dropped");
+        CHECK_EQ(r.applied, 1, "the new one's isn't");
+        CHECK_TOP(r, 1504, 2, "and it's held through that");
+        CHECK_EQ(r.probe.itemCount(), kTracks - 5, "on the list as it is");
     }
 }
 
@@ -1159,10 +1527,80 @@ void tableV() {
         // restore clamps short and the real frame keeps that top. One apply, the M2 intent, stays there.
         // It's the second run that gets the controller to the end, if the real frame is there by then.
         Rig taller;
+        taller.frameIsReal = false;
         openAtTheEnd(taller, kViewport * 3);
         CHECK(taller.probe.y() < real.probe.y(), "one apply on a taller frame stops short of the end");
         taller.secondRun();
         CHECK_FLOAT_EQ(taller.probe.y(), real.probe.y(), "and the second run, on the real frame, gets there");
+    }
+
+    g_context = "v: the same on a miss, as an open with no layout file goes";
+    {
+        const auto openAtTheEnd = [](Rig &r, double firstHeight) {
+            const PlaylistRef a = r.add("A");
+            r.store.landed[a] = {kTracks - 1, 0};
+            r.frameIsReal = false;
+            r.probe.resizeViewport(firstHeight);
+            r.host.activate(a);
+            r.pump();
+            r.probe.resizeViewport(kViewport);
+        };
+        Rig real;
+        openAtTheEnd(real, kViewport);
+        Rig taller;
+        openAtTheEnd(taller, kViewport * 3);
+        CHECK(taller.probe.y() < real.probe.y(), "one apply stops short");
+        taller.secondRun();
+        CHECK_FLOAT_EQ(taller.probe.y(), real.probe.y(), "and the second run gets there");
+        taller.detector.completeAll();
+        CHECK(taller.probe.atDocumentEnd(), "and it's held through the whole list");
+    }
+
+    g_context = "v: a first visit on a miss before the real frame";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.host.setFocus(a, 900);
+        r.frameIsReal = false;
+        r.probe.resizeViewport(kViewport / 3);
+        r.host.activate(a);
+        r.pump();
+        r.probe.resizeViewport(kViewport);
+        r.secondRun();
+        CHECK_CENTERED(r, 900, "centered by the frame it has now");
+        r.detector.completeAll();
+        CHECK_CENTERED(r, 900, "and held");
+    }
+
+    g_context = "v: with its real frame, an open lands once";
+    {
+        const auto opened = [](Rig &r) {
+            const PlaylistRef a = r.add("A");
+            const PlaylistRef b = r.add("B");
+            r.store.landed[b] = {300, 5};
+            r.openSettled(a);
+            r.probe.resetApplied();
+            r.host.activate(b);
+            r.pump();
+        };
+        Rig miss;
+        opened(miss);
+        CHECK_EQ(miss.probe.anchorsApplied, 1, "a miss, once");
+        miss.secondRun();
+        CHECK_EQ(miss.probe.anchorsApplied, 1, "with no second run");
+
+        Rig hit;
+        const PlaylistRef a = hit.add("A");
+        const PlaylistRef b = hit.add("B");
+        hit.store.landed[b] = {300, 5};
+        hit.cacheLayout(b);
+        hit.openSettled(a);
+        hit.probe.resetApplied();
+        hit.host.activate(b);
+        hit.pump();
+        CHECK_EQ(hit.probe.anchorsApplied, 1, "a hit, once");
+        hit.secondRun();
+        CHECK_EQ(hit.probe.anchorsApplied, 1, "with no second run");
     }
 
     g_context = "v: an anchor a taller first frame can reach";
@@ -1368,6 +1806,66 @@ void testClamping() {
     CHECK_EQ(fresh.intent()->index, 0, "a focus past the end counts as none");
 }
 
+void testLandingRules() {
+    g_context = "restoreIntentFor";
+    PlaylistRef ref;
+    ref.bytes[0] = 7;
+    const ScrollAnchor anchor{30, 1.5};
+    const struct {
+        const char *what;
+        size_t count;
+        std::optional<size_t> center;
+        std::optional<ScrollAnchor> anchor;
+        std::optional<size_t> focus;
+        RestoreIntent::Kind kind;
+        size_t index;
+        double offset;
+    } kRows[] = {
+        {"a center beats all", 100, 70, anchor, 5, RestoreIntent::Center, 70, 0},
+        {"an anchor beats the focus", 100, std::nullopt, anchor, 5, RestoreIntent::Anchor, 30, 1.5},
+        {"the focus", 100, std::nullopt, std::nullopt, 5, RestoreIntent::FocusFallback, 5, 0},
+        {"nothing: the first track", 100, std::nullopt, std::nullopt, std::nullopt, RestoreIntent::FocusFallback, 0, 0},
+        {"a center past the end: the last", 100, 500, anchor, 5, RestoreIntent::Center, 99, 0},
+        {"an anchor past the end loses its offset", 20, std::nullopt, anchor, 5, RestoreIntent::Anchor, 19, 0},
+        {"an anchor at the last track keeps it", 31, std::nullopt, anchor, 5, RestoreIntent::Anchor, 30, 1.5},
+        {"a focus past the end counts as none", 3, std::nullopt, std::nullopt, 5, RestoreIntent::FocusFallback, 0, 0},
+    };
+    for (const auto &row : kRows) {
+        const auto landing = restoreIntentFor(ref, row.count, row.center, row.anchor, row.focus);
+        CHECK(landing.has_value(), row.what);
+        if (!landing) continue;
+        CHECK(landing->ref == ref, row.what);
+        CHECK(landing->kind == row.kind, row.what);
+        CHECK_EQ(landing->index, row.index, row.what);
+        CHECK_DOUBLE_EQ(landing->offset, row.offset, row.what);
+    }
+    CHECK(!restoreIntentFor(ref, 0, 3, anchor, 1).has_value(), "no items: nowhere to land");
+
+    g_context = "windowTracksAfter";
+    CHECK_EQ(windowTracksAfter(300, 0, 22), 55, "a placeholder's 300 pt: the floor's 1,200 pt");
+    CHECK_EQ(windowTracksAfter(0, 0, 22), 55, "no height at all: the same");
+    CHECK_EQ(windowTracksAfter(1000, 0, 22), 91, "above the floor: two screens");
+    CHECK_EQ(windowTracksAfter(300, 1600, 22), 73, "a screen taller than the floor");
+    CHECK_EQ(windowTracksAfter(300, 1000, 22), 55, "and one that isn't");
+    CHECK_EQ(windowTracksAfter(300, 0, 40), 30, "goes by the row");
+    CHECK_EQ(windowTracksAfter(300, 0, 0), 1200, "no row height yet can't divide by zero");
+
+    g_context = "openNeedsSecondRun";
+    const struct {
+        bool switching, centered, frameIsReal, wanted;
+        const char *what;
+    } kRuns[] = {
+        {true, false, false, true, "a first load: no real frame yet"},
+        {true, false, true, false, "a switch in a window that has one"},
+        {true, true, false, false, "a center is spent, and a second run would go to the anchor"},
+        {false, false, false, false, "a refresh keeps its viewport"},
+        {false, false, true, false, "a refresh keeps its viewport"},
+    };
+    for (const auto &row : kRuns) {
+        CHECK_EQ(openNeedsSecondRun(row.switching, row.centered, row.frameIsReal), row.wanted, row.what);
+    }
+}
+
 void testDetectionTokens() {
     g_context = "detection tokens";
     FakePlaylistHost host;
@@ -1436,11 +1934,16 @@ int main(void) {
         tableI();
         tableJ();
         tableK();
+        tableL();
+        tableM();
+        tableN();
+        tableMiss();
         tableV();
         testClassifyOpen();
         testIntentPrecedence();
         testIntentLifetime();
         testClamping();
+        testLandingRules();
         testDetectionTokens();
         testPersisting();
     }

@@ -129,9 +129,9 @@ that small and is drawn up.
 - **Nothing is planned until a scroll restore has run**, as the view isn't where it will be and that art
   isn't what's wanted. So every way out of `-performScrollRestore` asks for a plan and a redraw. A new
   place that clears `_scrollRestoreRef` has to as well. A path that has its layout restores inline, so on
-  a switch the plan is made before the first draw, at the right rows. The second run that follows, for
-  cold start's placeholder frame, sets the marker again, so a draw in between asks for nothing new. In
-  `loadView` there's no window yet, so a cold start's plan comes from that second run.
+  a switch the plan is made before the first draw, at the right rows, with no second run. Only a panel with
+  no window yet has one, for its real frame: it sets the marker again, and a draw in between asks for nothing
+  new. So a cold start's plan comes from that second run.
 - **A draw can find a key that's neither held nor wanted**: a retry that's now due, an evicted image, a
   track swapped under the same number. That marks the plan stale and hops to make a new one. The hop
   doesn't draw, so it can't loop. It's also how the "try again after 60 s, on the next draw" rule of
@@ -205,3 +205,9 @@ whichever track happens to be at that number. The view gives its delegate only t
 the plan's walk goes from the end of what's in view to the end of the overscan. A draw skips such a group in the art loop,
 so no look-up and no placeholder. `artPlaceForGroup` isn't asked. `ArtColumnMarks` reads no groups: what's marked is the
 column, with or without covers in it. The probe's art rects leave them out, so a blank band isn't a cover waiting.
+
+A window's real groups go by the same rules, from S18 on: the plan reads what's committed, and a cover in memory or the store
+answers by key whichever layout asked. The whole list's landing moves the layout generation, so the next draw plans again,
+with the same keys in view and more overscan, and nothing in view is withdrawn. The flick and return trials run after a revisit that has
+settled, so they only ever see a full layout, and a miss's art is what `--matrix miss` reads. Read through by hand: neither
+trial's art rects or places depend on a group being real, as `probeEachArtRectInView:` gives detected groups only.

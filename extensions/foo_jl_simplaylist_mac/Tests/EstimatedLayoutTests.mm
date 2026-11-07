@@ -350,7 +350,7 @@ int main() {
             window.detectedBegin = 100;
 
             DisplayLayout d = deriveDisplayLayout(window, p);
-            CHECK_EQ(d.groupStarts[1].integerValue, (NSInteger)kDefaultEstimatedGroupSize, "a first start past 0 with no K takes the default");
+            CHECK_EQ(d.groupStarts[1].integerValue, (NSInteger)kDefaultEstimatedGroupSize, "no K takes the default");
             CHECK_EQ(d.groupStarts[0].integerValue, 0, "so it still starts at 0");
             CHECK(d.groupStarts.lastObject.integerValue > 110, "and estimates what's after it too");
 
@@ -359,18 +359,17 @@ int main() {
             d = deriveDisplayLayout(window, p, 1000);
             CHECK_EQ(d.groupStarts[1].integerValue, 64, "a K over 64 is 64");
 
-            GroupLayout prefix = makeGroupLayout(200, 110, @[@0, @50], @[@"A", @"B"], @[], @[]);
-            d = deriveDisplayLayout(prefix, p);
-            CHECK(d.groupStarts == prefix.groupStarts, "no K: a prefix keeps its own starts");
-            CHECK(d.groupHeaders == prefix.groupHeaders, "and its own headers");
-            CHECK(NSEqualRanges(d.detectedGroups, NSMakeRange(0, 2)), "and all of them are detected");
+            GroupLayout top = makeGroupLayout(200, 110, @[@0, @50], @[@"A", @"B"], @[], @[]);
+            d = deriveDisplayLayout(top, p);
+            CHECK(NSEqualRanges(d.detectedGroups, NSMakeRange(0, 2)), "a window at the top has its groups first");
+            CHECK_EQ(d.groupStarts.count, 2 + 12, "and no K makes a group of 8 of the rest");
             const long lastPadding = paddingRowsForGroup(60, 0, 64, 22, 0, 1);
             CHECK_EQ(d.groupPaddingRows[1].integerValue, lastPadding, "its last group's padding counts what's detected");
-            PlaylistLayoutModel *prefixModel = modelOf(d, p);
-            CHECK(NSEqualRanges([prefixModel playlistIndexRangeForGroup:1], NSMakeRange(50, 150)), "and the rest are that group's rows");
+            PlaylistLayoutModel *topModel = modelOf(d, p);
+            CHECK(NSEqualRanges([topModel playlistIndexRangeForGroup:1], NSMakeRange(50, 60)), "and its rows end where detection did");
 
-            d = deriveDisplayLayout(prefix, p, 10);
-            CHECK_EQ(d.groupStarts.count, 2 + 9, "with K the same shape is a window at the top");
+            d = deriveDisplayLayout(top, p, 10);
+            CHECK_EQ(d.groupStarts.count, 2 + 9, "with K the rest goes by K");
             CHECK(NSEqualRanges(d.detectedGroups, NSMakeRange(0, 2)), "its groups first");
 
             GroupLayout full = makeGroupLayout(200, 200, @[@0, @50], @[@"A", @"B"], @[], @[]);

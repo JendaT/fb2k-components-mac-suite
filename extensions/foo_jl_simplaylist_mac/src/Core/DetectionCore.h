@@ -63,8 +63,8 @@ GroupLayoutPtr detectFull(TrackSource &source, const GroupSpec &spec, const Canc
                           size_t chunkSize = kDetectionChunk);
 
 // The groups around one track, at a cost that doesn't depend on how deep it is or how long the
-// list is. deriveDisplayLayout shows one with estimated groups around it, and nothing commits one
-// until S18. A target past the end means the last track.
+// list is. deriveDisplayLayout shows one with estimated groups around it, until detectFull corrects
+// it. A target past the end means the last track.
 //
 // Covers `before` tracks before the target, the target and `after` tracks after it, then out to
 // whole groups, and that makes it equal a full scan over [detectedBegin, detectedEnd), since a
@@ -79,11 +79,6 @@ GroupLayoutPtr detectFull(TrackSource &source, const GroupSpec &spec, const Canc
 // and a duration of 0, which shows as no time, as the sum of what's read would be a shorter time than
 // the group's. A group cut on both sides is the worst case: `before` + `after` + 4,097 reads.
 GroupLayoutPtr detectWindow(TrackSource &source, const GroupSpec &spec, size_t target, size_t before, size_t after);
-
-// The groups of the first upTo tracks in one prepare, as the sync path shows them until the whole
-// list is in: the rows past upTo still belong to the last group, whose duration counts only what's
-// read. S18's window replaces it.
-GroupLayoutPtr detectPrefix(TrackSource &source, const GroupSpec &spec, size_t upTo);
 
 // Re-detects what an edit touched in a layout applyDelta has shifted (PlaylistDelta.h), and takes
 // the rest from that layout. On any thread, like detectFull, with the same result as detectFull on
@@ -144,10 +139,13 @@ private:
 class LayoutDetector {
 public:
     // Which of the panel's paths a job belongs to, which names its worker and its timers.
-    enum class Path { Async, Continuation, Validation };
+    enum class Path {
+        Continuation,  // the whole list, to correct a window that's up
+        Validation,    // the whole list, to check a layout that's up
+    };
 
     struct Job {
-        Path path = Path::Async;
+        Path path = Path::Continuation;
         GroupSpec spec;
         TrackListPtr tracks;
         // With both, only the groups around dirty in base (detectSpan). Otherwise the whole list.
@@ -161,7 +159,6 @@ public:
     virtual ~LayoutDetector() = default;
 
     // These read on the thread that asks, with no fan-out over the host's threads.
-    virtual GroupLayoutPtr detectPrefixNow(const TrackListPtr &tracks, const GroupSpec &spec, size_t upTo) = 0;
     virtual GroupLayoutPtr detectWindowNow(const TrackListPtr &tracks, const GroupSpec &spec, size_t target,
                                            size_t before, size_t after) = 0;
     virtual GroupLayoutPtr detectSpanNow(const Job &job) = 0;

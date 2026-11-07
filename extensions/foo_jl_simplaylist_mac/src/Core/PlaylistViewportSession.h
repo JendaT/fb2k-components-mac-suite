@@ -6,9 +6,10 @@
 //  position, and where the incoming playlist lands. All of that is decided before detection
 //  starts, so the order detection finishes in can't change the answer (M2).
 //
-//  A skeleton so far. It decides and keeps state, and whoever holds it does the work: S18 moves
-//  the open path in here and S22 the commit. Until then only the tables hold one
-//  (Tests/PlaylistViewportSessionTests.mm), and the controller shares classifyOpen.
+//  A skeleton so far. It decides and keeps state, and whoever holds it does the work: S22 moves the
+//  commit and the controller's state in here. Until then only the tables hold one
+//  (Tests/PlaylistViewportSessionTests.mm), and the controller shares what's outside the class:
+//  classifyOpen, restoreIntentFor, what a window reads and the second run's rule.
 //
 //  No SDK here. Main thread only.
 //
@@ -39,6 +40,26 @@ struct RestoreIntent {
     size_t index = 0;
     double offset = 0;
 };
+
+// Where a list lands. A center beats an anchor, which beats the focus, which beats the first track. All
+// of them are clamped to what the list has now, and an anchor past the end has lost its offset with its
+// row. A list with no items has nowhere to land.
+std::optional<RestoreIntent> restoreIntentFor(const PlaylistRef &ref, size_t count, std::optional<size_t> center,
+                                              const std::optional<ScrollAnchor> &anchor, std::optional<size_t> focus);
+
+// What a window reads around the track a list lands on (DetectionCore.h). Back far enough that when the
+// target is the first of its group, the group before it comes in: its padding and art can show above.
+inline constexpr size_t kWindowTracksBefore = 64;
+// A first load runs at the placeholder's 300 pt, before the host has sized the panel, so what's below the
+// target is at least this, or the screen's height, whichever is taller.
+inline constexpr double kWindowFloorPoints = 1200;
+size_t windowTracksAfter(double viewportHeight, double screenHeight, double rowHeight);
+
+// Whether an open needs its landing applied once more on the next turn, by the frame it then has. An open
+// lands before its first draw, so that's only for a panel still to get its real frame: it has no window yet.
+// A first frame taller than the real one stops short of an anchor near the end, and the real frame keeps
+// that top (speed design 8, table v). A center has been spent, and it would fall back to the saved anchor.
+bool openNeedsSecondRun(bool switching, bool centered, bool frameIsReal);
 
 // What the active playlist being looked at again means for the one on screen.
 struct OpenTransition {

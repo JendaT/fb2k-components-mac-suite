@@ -590,6 +590,27 @@ int main() {
         }
 
         {
+            // A list that changed while nothing was running: what a window asks for right after a miss.
+            g_context = "stale average, after a file that doesn't fit";
+            Sandbox box;
+            box.store()->put(a, layoutOf(50, 1, kSpec, 5), 0);
+            auto store = box.store();
+            CHECK(!store->lookup(a, kSpec, 51, 0).has_value(), "another count is a miss");
+            CHECK_EQ(store->counts().fileReads, 1, "for one read");
+            const auto average = store->staleAverageGroupSize(a);
+            CHECK(average && *average == 5, "its average is there");
+            CHECK_EQ(store->counts().fileReads, 1, "with no second read");
+            CHECK(!store->lookup(a, kOtherSpec, 50, 0).has_value(), "another spec is a miss, from memory too");
+            CHECK_EQ(store->counts().fileReads, 1, "the same read");
+            store->saveIfNeeded(a);
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().fileWrites, 0, "and what's only been read is never written");
+            store->put(a, layoutOf(51, 1, kSpec, 5), 0);
+            CHECK(store->lookup(a, kSpec, 51, 0).has_value(), "the whole list takes its place");
+            store->waitForQueueForTesting();
+        }
+
+        {
             g_context = "flush";
             Sandbox box;
             auto store = box.store();

@@ -445,8 +445,8 @@ The estimates assume 15 s for a launch with one trial and 30 s for one with five
 its checks took about 10 s, with 2.5 s to `loadView`. The rest is a guess at trials that haven't run:
 art over the network and 50k detection decide it.
 
-Positions: `none` has no saved anchor, so the async path. `mid` is 2,249, a sync prefix. `deep` is
-8,000 or 40,000, past the 5,000 cap. `saved` is whatever the real playlist has in `base`. The driver
+Positions: `none` has no saved anchor, so it lands by the focus. `mid` is 2,249. `deep` is 8,000 or
+40,000, past what the sync prefix's 5,000 cap reached before S18. `saved` is whatever the real playlist has in `base`. The driver
 seeds both fixtures before each launch, with the process down, along with which playlist opens. Seeds
 go under `scroll_anchor.g.<GUID>`, the GUIDs from `base`'s `index.txt`. `none` takes the fixtures' v1
 rows off as well, because a run copy's first launch copies a v1 row to a GUID key that has no row, and
@@ -541,9 +541,10 @@ folder, with no `measure.done`, and shows under "Attempts left out".
 How to read a cold row:
 
 - **Measured, up to the switch:** handle copy, cache read, sync detection, durations, the rest of the
-  first rebuild, first paint, positioned paint, and grouped paint if one came before the switch. A miss
-  at a deep anchor usually won't have one, as the prefix doesn't reach it. A hit has its groups and its
-  position before the first draw, so it has all three.
+  first rebuild, first paint, positioned paint, and grouped paint if one came before the switch. From S18
+  on a miss has its window and its position before the first draw, so it has all three unless an estimated
+  group is in view. Before it, a miss at a deep anchor usually won't have one, as the prefix doesn't reach
+  it. A hit has its groups and its position before the first draw, so it has all three.
 - **Not measured:** full detection and visible art. They show `n/a`, even if a sample's completion
   beat the switch, as samples that happened to would give a number biased low. They come from a first
   visit of that fixture and anchor, which isn't the cold start `V2_PLAN.md` §3.1 also sets targets for.
@@ -575,7 +576,8 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 |---|---|
 | First paint | End of the first draw after this trial's first `rebuild_b`, with the window visible |
 | Positioned paint | The first one at the anchor, within 1 px. With no anchor, the first paint |
-| First paint at the anchor | Of a cell's samples with an anchor and a paint, how many had the two as the same draw, with `FLAG` on any that didn't. A median can hide one. Only where there's an anchor: a first visit with none is S18's |
+| First paint at the anchor | Of a cell's samples with an anchor and a paint, how many had the two as the same draw, with `FLAG` on any that didn't. A median can hide one. Only where there's an anchor |
+| First paint where it lands | The same with no anchor, from S18 on, by the `focus_index` on the trial's end line: the focus within the rows the first draw covers, or with no focus the first track at the top. One that isn't is flagged too, as it may be at the outgoing playlist's offset. A label from before has no field, and no row |
 | Grouped paint | The first positioned one with groups, `top_idx < detected_upto` and no estimated group in view (`draw_estimated_in_view` on `draw_r3`, from S17, which a label from before it never has). Target under 100 ms |
 | Visible art | The first grouped one, or later, after which every art rect in view shows its answer (an estimated group has no art rect), whatever put it there: memory, the store or a fetch, one draw or several (`draw_r4`). An answer is a cover or word that there's none, and not the placeholder for a key still on its way. Target under 300 ms. In a volume cut label it also takes a cover in view, or there's no number ("Volume cut"). A label with no `draw_r4` goes by a draw of the whole view with no placeholder, and a cut one by a read from the store for a key in view. The draw can be the first after `# trial_end`, as a label from before settled waited for the redraw can end between an answer and its draw |
 | Last art answer | The trial's last `art_done`, image or not, for a key wanted in view when it came, so fetches and not store hits. It takes no draw of its own, so it means the same with and without a volume cut. After a not-found it comes after one more host call, asking whether the track exists. `(2 of 3)` here is how many samples asked for art. Against Visible art: "Volume cut" |
@@ -589,10 +591,11 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Host's switch away | `host_switch_ms`, from `load_view_b` |
 | Handle copy | `sync_handles`, `async_handles`, `val_handles`, and `dur_handles` in a label from before S16 |
 | Cache read | The `cache` span: on a hit, the file read and decode, the handle copy, the fingerprint and the apply. Split below it, and a span that returned early ends at `cache_e`. Only on opening a playlist, so a same-playlist refresh has none |
-| Sync detection, prefix | `sync_build` |
-| Restore before the first draw | `open_restore`: a hit or an ungrouped list going to its anchor or center inline, or a center once the groups are in. No trial sets a center, so in a label this is only ever an anchor, and a center's paths have no number. The sync path's is `sync_restore`. On a switch it holds the art plan too |
+| Sync detection | `sync_build`. From S18 on a window around where the list lands. Before it, in a label's own report, the prefix: up to 5,000 tracks from the top, and none for a list with no anchor |
+| Sync detection: tracks read, queries | The `query_called` marks on main inside `sync_build`: how many tracks that read, and in how many goes. One go unless a group ran past the 64-track margin (`detectWindow`). Only where a label has those marks, so a prefix from S16's lows on shows its 5,000 and 1 |
+| Restore before the first draw | `open_restore`: a hit or an ungrouped list going to where it lands inline, and before S18 a center once the groups were in. No trial sets a center, so in a label this is an anchor or from S18 on the focus, and a center's paths have no number. A miss's is `sync_restore`. On a switch it holds the art plan too |
 | Durations | `dur_walk`. Up to S16 the walk over `get_length` on main. Since then the setting of what the layout has, as the walk's in detection and off main |
-| Background detection | `cont_build`, `async_build`, `val_build`. On the sync path it's the whole list from S16 on, where it used to start at the prefix's end, and on every path it holds the lengths |
+| Background detection | `cont_build`, `val_build`, and `async_build` in a label from before S18, where a list with no anchor had a path of its own. On a miss it's the whole list from S16 on, where it used to start at the prefix's end, and on every path it holds the lengths |
 | Cache | Hit and miss counts against the row's label, with `FLAG` on any mismatch. The label `any` is for what can go either way, and is never flagged |
 | Art store, in view | What the lane found for each key in view, against `expect_art` ("Art store"). Only where there were any |
 | Art store, read and decode, summed | `art_store`, the same reads with overscan's |

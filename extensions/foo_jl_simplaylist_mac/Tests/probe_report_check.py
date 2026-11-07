@@ -919,6 +919,32 @@ _, drawn_text = label_report("drawn")
 check_true("not on a label from before", "Detection reads through GroupDetectionService" not in drawn_text)
 check_true("on one that shows it", "Detection reads through GroupDetectionService" in inflight_text)
 
+# With no anchor, a first paint is held to where a list lands. From S18 on, as a label from before has no focus_index.
+landing_launches, landing_text = label_report("landing")
+landing = landing_launches[0].trials
+check("the focus in view, centered", landing[0].first_at_landing, True)
+check("no focus, at the top", landing[1].first_at_landing, True)
+check("no focus, elsewhere: the outgoing offset", landing[2].first_at_landing, False)
+check("a focus out of view", landing[3].first_at_landing, False)
+check("nothing to go by: not judged", landing[4].first_at_landing, None)
+check("those two are flagged", [len(t.flags) for t in landing], [0, 0, 1, 1, 0])
+check("a label before S18 is judged by nothing, as a trial from before it has no field",
+      [t.first_at_landing for l in by_name.values() for t in l.trials if t.first_at_landing is not None], [])
+check_true("the row, in a table", "| First paint where it lands | - | - | 1 of 1 | 0 of 1 FLAG |" in landing_text)
+check_true("and no such row with nothing to go by", "First paint where it lands" not in text)
+check_true("and the flag", "the first paint isn't where that lands" in landing_text)
+
+# What a window read, on main. A parallel query off main isn't one of its.
+check("one query", (landing[0].metrics["sync_reads"], landing[0].metrics["sync_queries"]), (248, 1))
+check("a step, and it's the sum", (landing[1].metrics["sync_reads"], landing[1].metrics["sync_queries"]), (312, 2))
+check_true("the row", "| Sync detection: tracks read | - | - | 312 | 120 |" in landing_text)
+check_true("and how many goes", "| Sync detection: queries | - | - | 2 | 1 |" in landing_text)
+check_true("a label before query_called has none", "Sync detection: tracks read" not in text)
+check("and what's read outside a sync_build isn't one",
+      report.sync_reads([report.Event(1, "query_called", 259, 1, 0, 50)], 259), [])
+check_true("the line that says what a miss is now", "A miss opens anchor-first here" in landing_text)
+check_true("not on a label from before", "A miss opens anchor-first here" not in text)
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

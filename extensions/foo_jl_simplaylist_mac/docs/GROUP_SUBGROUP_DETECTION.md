@@ -22,7 +22,7 @@ SimPlaylist can display playlist items grouped by album (or other metadata), wit
 
 ### Detection State (SimPlaylistController)
 - `_detector` - The panel's `GroupDetectionService`, behind `LayoutDetector` (`DetectionCore.h`)
-- `_currentPlaylistInitialized: BOOL` - Whether full detection is complete
+- `_estimatedK` - Tracks to an estimated group while a window's up, 0 otherwise
 - `_scrollRestoreRef` - The playlist awaiting scroll restore, if any
 - Saved scroll positions are per playlist, through `savedAnchorForRef:`
 
@@ -42,34 +42,23 @@ rebuildFromPlaylist
     |
     +-- [SAME LIST, SAME SPEC, ALL GROUPS UP] Keep them, validate off main
     |
-    +-- [ASYNC PATH] No saved scroll position (first visit)
-    |       |
-    |       +-- detectGroupsForPlaylist:itemCount:
-    |               |
-    |               +-- Set flat list immediately (responsive UI)
-    |               +-- detectAsync, Path::Async: the whole list off main
-    |               +-- detectionDidFinish:ref:itemCount:, on main
-    |                       |
-    |                       +-- Apply the layout, store it
-    |                       +-- Set _currentPlaylistInitialized = YES
-    |
-    +-- [SYNC PATH] Has saved scroll position
+    +-- [MISS] openWindowForRef:playlist:itemCount:
             |
-            +-- detectGroupsForPlaylistSync:itemCount:
-                    |
-                    +-- detectPrefixNow: tracks 0 to MIN(itemCount, anchorIndex+200, 5000), on main
-                    +-- Apply the prefix
-                    +-- performScrollRestore (immediate)
-                    +-- IF more tracks remain:
-                    |       |
-                    |       +-- detectAsync, Path::Continuation: the whole list off main
-                    |       +-- continuationDidFinish:ref:itemCount:, on main
-                    |               |
-                    |               +-- Apply the layout in the prefix's place, hold the position
-                    |               +-- Set _currentPlaylistInitialized = YES, store it
-                    |
-                    +-- ELSE: Set _currentPlaylistInitialized = YES, validate off main
+            +-- landingForRef:count: where it lands: a center, the saved anchor, the focus, or the first track
+            +-- detectWindowNow around that track, on main
+            +-- Apply it with estimated groups around it, performScrollRestore, durations
+            +-- IF it isn't the whole list:
+            |       |
+            |       +-- detectAsync, Path::Continuation: the whole list off main
+            |       +-- continuationDidFinish:ref:itemCount:, on main
+            |               |
+            |               +-- Capture what's in view, apply the layout, hold it, store it
+            |
+            +-- ELSE: validate off main, for the fingerprint a cached layout needs
 ```
+
+Every path that has a list to show lands before the first draw. The second run on the next turn (`openNeedsSecondRun`) is only for a panel
+with no window yet: a first frame taller than the real one stops short of an anchor near the end, and the real frame keeps that top.
 
 ## One Detection
 
@@ -78,9 +67,8 @@ copy of the logic, and no state to hand across from one path to the next.
 
 | Job | Path | Tracks | Where |
 |---|---|---|---|
-| Sync prefix | `detectPrefixNow` | 0 to `MIN(itemCount, anchorIndex+200, 5000)` | Main, `queryMulti` |
-| First visit | `detectAsync`, `Path::Async` | All | The panel's serial queue, `queryMultiParallel` per 2,048 |
-| After a prefix | `detectAsync`, `Path::Continuation` | All, the prefix's tracks again | The same |
+| A miss's window | `detectWindowNow` | 64 before the target to `windowTracksAfter` past it, out to whole groups | Main, `queryMulti` |
+| After a window | `detectAsync`, `Path::Continuation` | All, the window's tracks again | The panel's serial queue, `queryMultiParallel` per 2,048 |
 | Validation | `detectAsync`, `Path::Validation` | All | The same |
 
 `kBatchedMetadbReads` in `GroupDetectionService.mm` turns the metadb reads into a plain loop over `format_title` and `get_length`.
@@ -89,8 +77,11 @@ copy of the logic, and no state to hand across from one path to the next.
 
 A window (`detectWindow`) has only the groups around one track. `deriveDisplayLayout` with an `estimatedK` shows it with a group
 every K tracks on either side, so the model's preconditions hold and row mapping is exact: real titles, real order, real selection.
-`DisplayLayout.detectedGroups`, then the model's and the view's `detectedGroupRange`, say which groups are real. Nothing commits a
-window until S18, and until then only a prefix has rows past `detectedEnd`, which belong to its last group, as with no K.
+`DisplayLayout.detectedGroups`, then the model's and the view's `detectedGroupRange`, say which groups are real. K stays with the window
+(`_estimatedK`) until the whole list lands, as a new one would renumber the groups a badge and a duration go by.
+
+K is what the cache has for this list under any spec, then the window's own average if it has 8 groups, then 8. Only the knob and the
+estimated rows' places depend on it. What's held across the correction is the track at the viewport's top, to the pixel.
 
 Everything that reads a group was gone through by hand for S17. A group number on its own says nothing about a track, so what needs
 a real group checks `isGroupDetected:`:
@@ -108,7 +99,26 @@ a real group checks `isGroupDetected:`:
 
 What goes by row mapping needs no change, and `Tests/EstimatedLayoutTests.mm` runs it over estimated groups on the real models:
 keyboard moves, shift across groups, drop positions and where a drop inserts, track decorations and their tooltips, a double-click,
-a right-click, anchors. A knob drag only moves the clip view: the correction it could be thrown by comes at S18, and its deferral at S23.
+a right-click, anchors. A knob drag only moves the clip view: a correction landing during one holds the track in view and moves the knob
+under the mouse, as a merge did with a prefix, and the next drag event goes by the knob's new place. Its deferral is S23's.
+
+Scrolled to while they're estimated (speed design 5): rows draw as they always do, with real titles, order, selection and clicks. A header
+and its padding are a blank band, no text or art. Nothing detects on demand: the whole list replaces them all at once.
+
+### What a window shows
+
+- **Durations:** only what's known. A group the window read to both its ends has its time, the same as the full scan's, as the walk reads
+  it all. An estimated one shows none. A group a walk cut at its cap (`kWindowWalkCap`) has the right text and shows no time, as what's read
+  is only part of it. The whole list's landing puts in every time. That's no worse than a sync prefix was, whose last group showed a shorter
+  time until then.
+- **Art:** the plan reads groups from what's committed, and the store and memory answer by key. A real group's key is its first track's, the
+  same in a window as in the full layout unless the group's cut. A cut group's start is at least 2,048 tracks from the target, and it asks for
+  its cut track's cover until the correction. Overscan is the detected part only, so what's asked for grows when the whole list lands.
+- **A group longer than the cap:** the window can't find its start, and commits it from the cut with what it read. Reads by group length, on
+  top of the window and its margins, on one side: 65 tracks past the margin, 64 more; 1,000, about 960 more; past 2,048, the cap. Each side
+  goes by itself, and past both caps it's 4,096 tracks plus the window. At what the s16-t1 label's prefix cost a track (about 195 us OS-cold,
+  47 on a first read of warm pages, 14 at app-cold) that's about 800, 200 and 60 ms on main, against about 50, 12 and 3.5 for an ordinary window
+  of 250. The report's `Sync detection: tracks read` and `queries` say what a label's did.
 
 ## Subgroup Detection Logic
 

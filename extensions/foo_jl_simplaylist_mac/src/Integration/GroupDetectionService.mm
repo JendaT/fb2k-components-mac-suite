@@ -241,26 +241,23 @@ struct AsyncWork {
 
 const char *workerName(LayoutDetector::Path path) {
     switch (path) {
-        case LayoutDetector::Path::Async: return "Group detection";
         case LayoutDetector::Path::Continuation: return "Group detection continuation";
         case LayoutDetector::Path::Validation: return "Group validation";
     }
-    return "Group detection";
+    return "Group detection continuation";
 }
 
 const char *hopName(LayoutDetector::Path path) {
     switch (path) {
-        case LayoutDetector::Path::Async: return "Group detection apply";
         case LayoutDetector::Path::Continuation: return "Group detection merge";
         case LayoutDetector::Path::Validation: return "Group validation apply";
     }
-    return "Group detection apply";
+    return "Group detection merge";
 }
 
 // A worker's timers by the path it's on. The end of the hop is in each path's completion.
 void markQueued(LayoutDetector::Path path) {
     switch (path) {
-        case LayoutDetector::Path::Async: SPL_BEGIN(async_wait); break;
         case LayoutDetector::Path::Continuation: SPL_BEGIN(cont_wait); break;
         case LayoutDetector::Path::Validation: SPL_BEGIN(val_bg); break;
     }
@@ -268,7 +265,6 @@ void markQueued(LayoutDetector::Path path) {
 
 void markStarted(LayoutDetector::Path path) {
     switch (path) {
-        case LayoutDetector::Path::Async: SPL_END(async_wait); break;
         case LayoutDetector::Path::Continuation: SPL_END(cont_wait); break;
         case LayoutDetector::Path::Validation: break;
     }
@@ -276,7 +272,6 @@ void markStarted(LayoutDetector::Path path) {
 
 void markBuildBegin(LayoutDetector::Path path) {
     switch (path) {
-        case LayoutDetector::Path::Async: SPL_BEGIN(async_build); break;
         case LayoutDetector::Path::Continuation: SPL_BEGIN(cont_build); break;
         case LayoutDetector::Path::Validation: SPL_BEGIN(val_build); break;
     }
@@ -284,7 +279,6 @@ void markBuildBegin(LayoutDetector::Path path) {
 
 void markBuildEnd(LayoutDetector::Path path) {
     switch (path) {
-        case LayoutDetector::Path::Async: SPL_END(async_build); break;
         case LayoutDetector::Path::Continuation: SPL_END(cont_build); break;
         case LayoutDetector::Path::Validation:
             SPL_END(val_build);
@@ -295,7 +289,6 @@ void markBuildEnd(LayoutDetector::Path path) {
 
 void markHopBegin(LayoutDetector::Path path) {
     switch (path) {
-        case LayoutDetector::Path::Async: SPL_BEGIN(async_hop); break;
         case LayoutDetector::Path::Continuation: SPL_BEGIN(cont_hop); break;
         case LayoutDetector::Path::Validation: SPL_BEGIN(val_main); break;
     }
@@ -307,22 +300,16 @@ GroupDetectionService::GroupDetectionService()
     : m_queue(dispatch_queue_create("foo_simplaylist.detection",
                                     dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0))) {}
 
-GroupLayoutPtr GroupDetectionService::detectPrefixNow(const TrackListPtr &tracks, const GroupSpec &spec, size_t upTo) {
+GroupLayoutPtr GroupDetectionService::detectWindowNow(const TrackListPtr &tracks, const GroupSpec &spec, size_t target,
+                                                      size_t before, size_t after) {
     SPL_BEGIN(sync_compile);
     const CompiledSpec compiled(spec);
     SPL_END(sync_compile);
     SPL_BEGIN(sync_build);
     SdkTrackSource source(handlesOf(*tracks), compiled, readsWanted(compiled, Reads::Batch));
-    GroupLayoutPtr prefix = detectPrefix(source, spec, upTo);
+    GroupLayoutPtr window = detectWindow(source, spec, target, before, after);
     SPL_END(sync_build);
-    return prefix;
-}
-
-GroupLayoutPtr GroupDetectionService::detectWindowNow(const TrackListPtr &tracks, const GroupSpec &spec, size_t target,
-                                                      size_t before, size_t after) {
-    const CompiledSpec compiled(spec);
-    SdkTrackSource source(handlesOf(*tracks), compiled, readsWanted(compiled, Reads::Batch));
-    return detectWindow(source, spec, target, before, after);
+    return window;
 }
 
 GroupLayoutPtr GroupDetectionService::detectSpanNow(const Job &job) {

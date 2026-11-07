@@ -40,7 +40,7 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 | Handle copy | - | 2.0 / 2.0 | - | - |
 | Cache read | - | 1.0 / 1.0 | - | - |
 | Cache: file read | - | 0.5 / 0.5 | - | - |
-| Sync detection, prefix | - | 50.0 / 50.0 | - | - |
+| Sync detection | - | 50.0 / 50.0 | - | - |
 | Sync path, whole | - | 74.0 / 74.0 | - | - |
 | Durations | - | 10.0 / 10.0 | - | - |
 | Group apply | - | 10.0 / 10.0 | - | - |
@@ -85,7 +85,7 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 | Handle copy | 2.0 / 2.0 | 2.0 / 2.0 | - | 2.0 / 2.0 |
 | Cache read | 1.0 / 1.0 | 1.0 / 1.0 | - | 1.0 / 1.0 |
 | Cache: file read | 0.5 / 0.5 | 0.5 / 0.5 | - | 0.5 / 0.5 |
-| Sync detection, prefix | 100.0 / 90.0 | 60.0 / 50.0 | - | 60.0 / 50.0 |
+| Sync detection | 100.0 / 90.0 | 60.0 / 50.0 | - | 60.0 / 50.0 |
 | Sync path, whole | 124.0 / 114.0 | 84.0 / 74.0 | - | 84.0 / 74.0 |
 | Durations | 10.0 / 10.0 | 10.0 / 10.0 | - | 10.0 / 10.0 |
 | Group apply | 10.0 / 10.0 | 10.0 / 10.0 | - | 10.0 / 10.0 |
@@ -171,7 +171,7 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 | Handle copy | 2.0 / 2.0 | - | - | - |
 | Cache read | 1.0 / 1.0 | - | - | - |
 | Cache: file read | 0.5 / 0.5 | - | - | - |
-| Sync detection, prefix | 200.0 / 200.0 | - | - | - |
+| Sync detection | 200.0 / 200.0 | - | - | - |
 | Sync path, whole | 314.0 / 314.0 | - | - | - |
 | Durations | 100.0 / 100.0 | - | - | - |
 | Group apply | 10.0 / 10.0 | - | - | - |
@@ -207,7 +207,7 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 | Handle copy | - | - | 2.0 / 2.0 | - |
 | Cache read | - | - | 1.0 / 1.0 | - |
 | Cache: file read | - | - | 0.5 / 0.5 | - |
-| Sync detection, prefix | - | - | 60.0 / 50.0 | - |
+| Sync detection | - | - | 60.0 / 50.0 | - |
 | Sync path, whole | - | - | 84.0 / 74.0 | - |
 | Durations | - | - | 10.0 / 10.0 | - |
 | Group apply | - | - | 10.0 / 10.0 | - |
@@ -252,7 +252,7 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 | Handle copy | 2.0 / 2.0 | - | - | - |
 | Cache read | 1.0 / 1.0 | - | - | - |
 | Cache: file read | 0.5 / 0.5 | - | - | - |
-| Sync detection, prefix | 200.0 / 200.0 | - | - | - |
+| Sync detection | 200.0 / 200.0 | - | - | - |
 | Sync path, whole | 314.0 / 314.0 | - | - | - |
 | Durations | 100.0 / 100.0 | - | - | - |
 | Group apply | 10.0 / 10.0 | - | - | - |
@@ -327,7 +327,7 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 | Cache: parse | - | 1.0 / 1.0 | - | - |
 | Cache: validate | - | 3.5 / 1.0 | - | - |
 | Cache: apply | - | 1.0 / 1.0 | - | - |
-| Sync detection, prefix | - | 50.0 / 50.0 | - | - |
+| Sync detection | - | 50.0 / 50.0 | - | - |
 | Sync path, whole | - | 53.0 / 53.0 | - | - |
 | Restore before the first draw | - | 1.0 / 1.0 | - | - |
 | First draw | - | 10.0 / 10.0 | - | - |

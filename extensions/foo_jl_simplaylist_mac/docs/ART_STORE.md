@@ -155,7 +155,7 @@ to look for this crash, as `smoke-check` reads crash reports.
 
 - **The first sight of a cover** is what it was. After an install the store is empty, so the first pass through each playlist looks as it
   did. No idle fill: a full one is an estimated 17-58 min of NAS reads competing with playback. Overscan fills one screen ahead.
-- **A playlist with no layout file** still waits for detection, which is local and takes 1.3-3.2 s at 50k. S16 and S18 are for that, not this.
+- **A playlist with no layout file** asks for what's in view as soon as its window is up, and for overscan past the window when the whole list lands.
 - **One placeholder frame** stays on a switch.
 
 ## Going back to 1.6.x

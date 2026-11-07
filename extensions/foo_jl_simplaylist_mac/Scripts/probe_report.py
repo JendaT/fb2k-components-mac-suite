@@ -140,7 +140,7 @@ TIME_ROWS = (
     ("Cache: parse", "cache_parse"),
     ("Cache: validate", "cache_valid"),
     ("Cache: apply", "cache_apply"),
-    ("Sync detection, prefix", "sync_build"),
+    ("Sync detection", "sync_build"),
     ("Sync path, whole", "sync_whole"),
     ("Sync: restore", "sync_restore"),
     ("Restore before the first draw", "open_restore"),
@@ -173,6 +173,8 @@ COUNT_ROWS = (
 COUNT_ROWS_IF_ANY = (
     ("Overscan art requests", "art_requests_over"),
     ("Art loads aborted", "art_aborts"),
+    ("Sync detection: tracks read", "sync_reads"),
+    ("Sync detection: queries", "sync_queries"),
 )
 
 
@@ -195,6 +197,7 @@ class Trial:
         self.flags = []
         self.perturbed = False
         self.first_at_anchor = None  # None where there's no anchor to be at, or no paint
+        self.first_at_landing = None  # The same with no anchor, where the probe says where the focus is
         self.after_end = []      # from trial_end to what comes next: see past_end_draw
         self.cache = None
         self.store = Counter()  # art_store outcomes for keys in view
@@ -728,6 +731,10 @@ def analyse_trial(launch, trial, window_events):
             trial.flags.append("anchor not known")
     if first is not None and anchor_index >= 0:
         trial.first_at_anchor = positioned is first
+    if first is not None and anchor_index == -1 and "focus_index" in end_fields:
+        trial.first_at_landing = lands_at(first, to_int(end_fields.get("focus_index"), -1))
+        if not trial.first_at_landing:
+            trial.flags.append("no anchor, and the first paint isn't where that lands: it may be at the outgoing playlist's offset")
     if positioned is not None:
         after = [r for r in visible if r["t"] >= positioned["t"]]
         grouped = first_where(after, lambda r: r["groups"] > 0 and 0 <= r["top"] < r["detected_upto"]
@@ -797,6 +804,10 @@ def analyse_trial(launch, trial, window_events):
     for name in ENDS_AT_CACHE_E:
         put(name, span_ms(from_rebuild, name))
     put("sync_build", span_ms(from_rebuild, "sync_build"))
+    reads = sync_reads(from_rebuild, main_thread)
+    if reads:
+        metrics["sync_reads"] = sum(reads)
+        metrics["sync_queries"] = len(reads)
     put("sync_whole", span_ms(from_rebuild, "sync"))
     put("sync_restore", span_ms(from_rebuild, "sync_restore"))
     put("open_restore", span_ms(from_rebuild, "open_restore"))
@@ -834,6 +845,26 @@ def analyse_trial(launch, trial, window_events):
     answers = [e.t for e in from_rebuild if e.name == "art_done"]
     if answers:
         metrics["art_answered"] = since_origin(max(answers))
+
+
+def sync_reads(events, main_thread):
+    """The tracks each query on main read inside the first sync_build: a window's, and before S18 a prefix's. A label
+    from before query_called (S16's lows) has none, and no row."""
+    begin = next((e for e in events if e.name == "sync_build_b"), None)
+    if begin is None:
+        return []
+    end = next((e for e in events if e.name == "sync_build_e" and e.t >= begin.t), None)
+    if end is None:
+        return []
+    return [e.c for e in events if e.name == "query_called" and e.thread == main_thread and begin.t <= e.t <= end.t]
+
+
+def lands_at(first, focus):
+    """Whether a first paint is where a list with no anchor lands: the focus in view, or the top with no focus. By
+    rows, as a track is at most one, and centered it has that many on either side of it."""
+    if focus < 0:
+        return first["top"] == 0
+    return first["top"] <= focus <= first["top"] + first["last_row"] - first["first_row"] + 1
 
 
 def same_place(record, other):
@@ -1108,6 +1139,12 @@ def table_rows(cells):
             return "-"
         return "%d of %d%s" % (sum(known), len(known), "" if all(known) else " FLAG")
 
+    def first_at_landing_cell(trials):
+        known = [t.first_at_landing for t in trials if t.first_at_landing is not None]
+        if not known:
+            return "-"
+        return "%d of %d%s" % (sum(known), len(known), "" if all(known) else " FLAG")
+
     lines = ["| Row | " + " | ".join(COLUMNS) + " |", "|---|" + "---|" * len(COLUMNS)]
 
     def add(title, values):
@@ -1123,6 +1160,8 @@ def table_rows(cells):
     add("Completion", by_column(completion_cell))
     if any(t.first_at_anchor is not None for trials in cells.values() for t in trials):
         add("First paint at the anchor", by_column(first_at_anchor_cell))
+    if any(t.first_at_landing is not None for trials in cells.values() for t in trials):
+        add("First paint where it lands", by_column(first_at_landing_cell))
     for title, metric in COUNT_ROWS:
         add(title, by_column(lambda trials: fmt_count(metric_values(trials, metric))))
     for title, metric in COUNT_ROWS_IF_ANY:
@@ -1321,8 +1360,19 @@ def detection_read_lines(launches):
     return ["Detection reads through GroupDetectionService here, as from S16 on: metadb_v2, or the plain loop with "
             "kBatchedMetadbReads off. Against a label before that: Background detection on the "
             "sync path covers the whole list, where it used to start at the prefix's end, and it holds the lengths. Sync "
-            "detection, prefix holds its lengths too. Durations is the setting of what the layout has, where it was a walk "
+            "detection holds its lengths too. Durations is the setting of what the layout has, where it was a walk "
             "over get_length on main."]
+
+
+def window_lines(launches):
+    """What a miss is from S18 on, wherever a launch shows it: focus_index came in with it."""
+    if not any("focus_index" in t.end_fields for l in launches for t in l.trials):
+        return []
+    return ["A miss opens anchor-first here, as from S18 on. Against a label before that: Sync detection is a window around "
+            "where the list lands, with no flat rows and no cap, where it was a prefix from the top of up to 5,000 tracks, "
+            "or nothing with no anchor. Grouped paint comes before the rest of the list does, unless an estimated group "
+            "is in view. Full detection is that rest. Sync detection: tracks read says what the window read, and queries "
+            "how many goes that took, which is one unless a group ran past its margin."]
 
 
 def shadow_problems(row):
@@ -1596,6 +1646,7 @@ def build_report(label, all_launches, left_out):
     lines.extend(volume_cut_lines(launches))
     lines.extend(art_fetch_lines(launches))
     lines.extend(detection_read_lines(launches))
+    lines.extend(window_lines(launches))
     lines.extend(recheck_lines(launches))
     lines.extend(quit_wait_lines(launches))
     lines.extend(prepared_lines(launches))

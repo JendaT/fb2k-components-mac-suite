@@ -66,6 +66,7 @@ NSArray *withFiller(NSUInteger before, NSArray *real, NSUInteger after, id fille
 
 // The groups outside what's detected, around the real ones already in display. Past the last start
 // as well as past detectedEnd, so a layout that says otherwise still can't break the model's order.
+// With no K, the default.
 void addEstimatedGroups(DisplayLayout &display, const GroupLayout &raw, const std::vector<NSInteger> &realStarts,
                         const DisplayPolicy &policy, size_t estimatedK) {
     const size_t k = std::clamp(estimatedK > 0 ? estimatedK : kDefaultEstimatedGroupSize, kMinEstimatedGroupSize,
@@ -166,9 +167,7 @@ DisplayLayout deriveDisplayLayout(const GroupLayout &raw, const DisplayPolicy &p
     display.groupPaddingRows = boxed(padding);
     display.subgroupCountPerGroup = boxed(counts);
     display.detectedGroups = NSMakeRange(0, groupStarts.size());
-    if (!groupStarts.empty() && (estimatedK > 0 || groupStarts.front() > 0)) {
-        addEstimatedGroups(display, raw, groupStarts, policy, estimatedK);
-    }
+    if (!groupStarts.empty() && !raw.isFull()) addEstimatedGroups(display, raw, groupStarts, policy, estimatedK);
     SPL_END(apply_pad);
     return display;
 }

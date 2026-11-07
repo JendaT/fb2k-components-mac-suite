@@ -117,6 +117,9 @@ struct ArtPlanInputs {
     // cache saves read this. The view holds what the settings make of it, which can't stand
     // in for it. Written only by -applyRawLayout:; never null.
     simplaylist::GroupLayoutPtr _rawLayout;
+    // Tracks to an estimated group while a window's up. It stays with the window, as a new K would
+    // renumber the groups a badge and a duration go by. 0 with anything else up.
+    size_t _estimatedK;
     // Stateless, and how every number below is looked up.
     simplaylist::SdkPlaylistHost _host;
     // Stateless. Where a position outlasts the session.
@@ -148,7 +151,6 @@ struct ArtPlanInputs {
 @property (nonatomic, strong) SimPlaylistHeaderBar *headerBar;
 @property (nonatomic, strong) NSScrollView *scrollView;
 @property (nonatomic, assign) BOOL artRedrawScheduled;  // Album-art redraw batching flag (16 ms window)
-@property (nonatomic, assign) BOOL currentPlaylistInitialized;  // True once the groups for the whole list are up
 // True once the viewport reflects the user's position for the current playlist
 // (after restore ran, or when there was nothing to restore). Gates anchor
 // saving so a pre-restore viewport never overwrites a good anchor.
@@ -157,6 +159,7 @@ struct ArtPlanInputs {
 
 - (void)pushGroupDurations;
 - (void)applyRawLayout:(const simplaylist::GroupLayout &)layout;
+- (void)applyRawLayout:(const simplaylist::GroupLayout &)layout estimatedK:(size_t)estimatedK;
 - (void)pushDisplayLayout;
 - (void)refreshSelectionTracking;
 - (NSInteger)currentPlaylistIndex;
@@ -172,7 +175,6 @@ struct ArtPlanInputs {
     if (self) {
         _columnsController = [[SimPlaylistColumnsController alloc] initWithHost:self];
         _contextMenu = [[SimPlaylistContextMenu alloc] initWithHost:self];
-        _currentPlaylistInitialized = NO;
         _scrollPositionEstablished = NO;
         _pendingCenterIndex = -1;
         _rawLayout = std::make_shared<const simplaylist::GroupLayout>();
@@ -436,9 +438,9 @@ struct ArtPlanInputs {
     // It would capture its own anchor from the moved viewport, over this one.
     [self rebuildFromPlaylistCapturingAnchor:(anchor == nil)];
 
-    // Detection's sync path has restored it. The ungrouped path leaves a same-playlist
-    // refresh's viewport where it is, at a pixel offset that now shows other tracks. If the
-    // rebuild switched playlists, it has scheduled its own restore.
+    // A window has restored it. The ungrouped path leaves a same-playlist refresh's viewport
+    // where it is, at a pixel offset that now shows other tracks. If the rebuild switched
+    // playlists, it has landed on its own.
     if (anchor && anchoredRef && _currentRef == anchoredRef && _scrollRestoreRef == anchoredRef) {
         [self performScrollRestore];
     }
@@ -527,9 +529,8 @@ struct ArtPlanInputs {
     // draggingSession:endedAtPoint:, after performDragOperation, while the
     // reorder callbacks are already queued on the main queue. Skipping the
     // capture there left the anchor from the last rebuild BEFORE the user
-    // scrolled away, and the synchronous detection path's inline restore then
-    // jumped the view back to it. The viewport at the drop is exactly the
-    // position to keep.
+    // scrolled away, and a window's inline restore would then jump the view
+    // back to it. The viewport at the drop is exactly the position to keep.
     //
     // Skip it too when the playlist on screen has been removed. Its viewport is
     // nobody's position now.
@@ -558,10 +559,7 @@ struct ArtPlanInputs {
     // the user's position and anchors must keep being saved.
     if (isSwitchingPlaylist) {
         _scrollPositionEstablished = NO;
-        // A restore still waiting on the outgoing playlist dies with it. One that
-        // waits out a first-visit detection can be pending for seconds. Left set,
-        // the next playlist's completion would schedule a restore aimed at the old
-        // playlist, which does nothing, and its position would never be established.
+        // A restore still waiting on the outgoing playlist dies with it.
         _scrollRestoreRef.reset();
         if (_pendingCenterRef != activeRef) {
             _pendingCenterIndex = -1;
@@ -570,7 +568,6 @@ struct ArtPlanInputs {
         // The outgoing playlist's art is no use now, and a restore can hold off the next plan.
         [self withdrawArtPlan];
     }
-    _currentPlaylistInitialized = NO;
 
     // Invalidate any in-progress async group detection from the previous playlist.
     // Without this, switching to an ungrouped/empty playlist, which doesn't start its
@@ -624,7 +621,7 @@ struct ArtPlanInputs {
     // Check if grouping is enabled
     BOOL useGrouping = !_settings.headerPattern.empty();
 
-    // Read before detection: the sync path's inline restore consumes it.
+    // Read before anything lands: a landing consumes it.
     BOOL wantsPendingCenter = (_pendingCenterIndex >= 0 && _pendingCenterRef == activeRef);
 
     if (useGrouping) {
@@ -644,22 +641,11 @@ struct ArtPlanInputs {
             [self restoreBeforeFirstDrawForRef:*activeRef];
         } else if (!isSwitchingPlaylist && [self showsFullLayoutForItemCount:itemCount]) {
             // Same list length, same spec, with the whole list's groups up. They stay until
-            // validation says otherwise, so no flat rows and nothing detected on main. A same-count
+            // validation says otherwise, so no window and nothing detected on main. A same-count
             // edit shows the old groups until then, and S20's incremental refresh fixes that.
-            _currentPlaylistInitialized = YES;
             [self validateLayoutForPlaylist:activePlaylist];
         } else {
-            // Cache miss - fall back to existing detection paths
-            BOOL hasSavedPosition = ([self savedAnchorForRef:*activeRef] != nil);
-
-            if (hasSavedPosition) {
-                // SYNCHRONOUS: Detect groups immediately for instant scroll restore
-                _scrollRestoreRef = activeRef;
-                [self detectGroupsForPlaylistSync:activePlaylist itemCount:itemCount];
-            } else {
-                // ASYNC: First visit or no saved position - async is fine
-                [self detectGroupsForPlaylist:activePlaylist itemCount:itemCount];
-            }
+            [self openWindowForRef:*activeRef playlist:activePlaylist itemCount:itemCount];
         }
     } else {
         // No grouping - just the item count
@@ -688,40 +674,12 @@ struct ArtPlanInputs {
     [_playlistView reloadData];
     SPL_END(reload);
 
-    // Scroll restoration
-    //
-    // If an inline restore centered the pending track, a deferred restore would
-    // find no pending center left and scroll to the saved anchor, undoing a
-    // cross-playlist Focus Playing Now. Only a pending center skips the deferred
-    // restore: on cold start the inline one ran in loadView against the placeholder
-    // frame, so that second run stays. A draw before it is at the right rows already
-    // and asks for no art, which the second run does.
-    BOOL centeredInline = wantsPendingCenter && _pendingCenterIndex < 0;
-    if (isSwitchingPlaylist && !centeredInline) {
-        if (useGrouping && ([self savedAnchorForRef:*activeRef] != nil || wantsPendingCenter)) {
-            // The inline restore above has spent _scrollRestoreRef, and the
-            // async case hasn't had one: set it for the run below in both.
-            _scrollRestoreRef = activeRef;
-            if (!_currentPlaylistInitialized && [self savedAnchorForRef:*activeRef] == nil) {
-                // Progressive path: only flat rows exist so far. Center on them
-                // now and leave the pending center and the restore marker set, so
-                // the completion centers again on the grouped layout.
-                [self scrollPlaylistIndexToCenter:_pendingCenterIndex];
-            } else {
-                [self scheduleDeferredScrollRestore];
-            }
-        } else if (!useGrouping) {
-            _scrollRestoreRef = activeRef;
-            [self scheduleDeferredScrollRestore];
-        } else if (_currentPlaylistInitialized) {
-            // Grouped, data already complete (cache hit), but no saved anchor:
-            // nothing to restore - run the restore path anyway so the focus
-            // fallback applies and the position is marked established.
-            _scrollRestoreRef = activeRef;
-            [self scheduleDeferredScrollRestore];
-        }
-        // Async detection path with no anchor: position is marked established
-        // when detection completes (detectGroupsForPlaylist:).
+    // Every path above has landed, so a draw from here on is at the right rows. A panel still to get
+    // its real frame goes once more on the next turn. Until then a draw there asks for no art, which
+    // that run does.
+    if (simplaylist::openNeedsSecondRun(isSwitchingPlaylist, wantsPendingCenter, _playlistView.window != nil)) {
+        _scrollRestoreRef = activeRef;
+        [self scheduleDeferredScrollRestore];
     }
     // When NOT switching (just refreshing same playlist), keep current scroll position
 }
@@ -753,12 +711,20 @@ struct ArtPlanInputs {
     [_playlistView setNeedsDisplay:YES];
 }
 
-// The layout is up, so an anchor or a center says where the list lands, and no draw has to see it
-// anywhere else first. With neither, the focus is what's left, and that stays with the deferred run: the
-// view doesn't have this playlist's focus yet, and where a first visit lands is S18's.
+// Where this playlist lands, going by what's held for it now. The focus is the host's, as the view
+// doesn't have this playlist's yet on the way in.
+- (std::optional<simplaylist::RestoreIntent>)landingForRef:(const simplaylist::PlaylistRef &)ref count:(size_t)count {
+    std::optional<size_t> center;
+    if (_pendingCenterIndex >= 0 && _pendingCenterRef == ref) center = (size_t)_pendingCenterIndex;
+    std::optional<simplaylist::ScrollAnchor> anchor;
+    if (NSDictionary *saved = [self savedAnchorForRef:ref]) {
+        anchor = simplaylist::ScrollAnchor{(size_t)[saved[kAnchorIndexKey] integerValue], [saved[kAnchorOffsetKey] doubleValue]};
+    }
+    return simplaylist::restoreIntentFor(ref, count, center, anchor, _host.focusItem(ref));
+}
+
+// The layout is up, so no draw has to see the list anywhere but where it lands.
 - (void)restoreBeforeFirstDrawForRef:(const simplaylist::PlaylistRef &)ref {
-    const BOOL centers = _pendingCenterIndex >= 0 && _pendingCenterRef == ref;
-    if (!centers && ![self savedAnchorForRef:ref]) return;
     _scrollRestoreRef = ref;
     SPL_BEGIN(open_restore);
     [self performScrollRestore];
@@ -772,36 +738,17 @@ struct ArtPlanInputs {
         return;
     }
 
-    // "Focus playing now" navigation takes priority over anchor restore.
-    if (_pendingCenterIndex >= 0) {
-        NSInteger centerIndex = _pendingCenterIndex;
-        BOOL forThisPlaylist = (_pendingCenterRef == _currentRef);
-        _pendingCenterIndex = -1;
-        _pendingCenterRef.reset();
-        if (forThisPlaylist) {
-            [self scrollPlaylistIndexToCenter:centerIndex];
-            _scrollRestoreRef.reset();
-            _scrollPositionEstablished = YES;
-            [self scrollRestoreDidEnd];
-            return;
-        }
-        // Stale pending center (user switched elsewhere first): discard and
-        // fall through to the normal anchor restore.
-    }
-
-    NSDictionary *anchor = [self savedAnchorForRef:*_scrollRestoreRef];
-    if (anchor) {
-        NSInteger playlistIndex = [anchor[kAnchorIndexKey] integerValue];
-        CGFloat offset = [anchor[kAnchorOffsetKey] doubleValue];
-        // Clamp to valid range (items may have been deleted after the anchor)
-        if (playlistIndex >= _playlistView.itemCount) {
-            playlistIndex = MAX(0, _playlistView.itemCount - 1);
-            offset = 0;
-        }
-        [self scrollToPlaylistIndex:playlistIndex pixelOffset:offset];
-    } else if (_playlistView.focusIndex >= 0) {
-        // No saved position - center the focus item (first time viewing this playlist)
-        [self scrollPlaylistIndexToCenter:_playlistView.focusIndex];
+    // "Focus playing now" navigation takes priority over anchor restore, and a center is used once. One
+    // aimed elsewhere (the user switched elsewhere first) goes too.
+    const std::optional<simplaylist::RestoreIntent> landing =
+        [self landingForRef:*_scrollRestoreRef count:(size_t)_playlistView.itemCount];
+    _pendingCenterIndex = -1;
+    _pendingCenterRef.reset();
+    if (landing && landing->kind == simplaylist::RestoreIntent::Anchor) {
+        [self scrollToPlaylistIndex:(NSInteger)landing->index pixelOffset:landing->offset];
+    } else if (landing) {
+        // A center, or a first visit: the focus, or with none the first track, which is the top.
+        [self scrollPlaylistIndexToCenter:(NSInteger)landing->index];
     }
 
     // Clear the restore marker; the viewport now reflects the user's position,
@@ -878,7 +825,12 @@ struct ArtPlanInputs {
 // view takes what the settings make of it. Group badges go by group index, which can now mean
 // another group, and answers still in flight are dropped.
 - (void)applyRawLayout:(const simplaylist::GroupLayout &)layout {
+    [self applyRawLayout:layout estimatedK:0];
+}
+
+- (void)applyRawLayout:(const simplaylist::GroupLayout &)layout estimatedK:(size_t)estimatedK {
     _rawLayout = std::make_shared<const simplaylist::GroupLayout>(layout);
+    _estimatedK = estimatedK;
     [_decorationCoordinator noteGroupsChanged];
     [self pushDisplayLayout];
 }
@@ -887,47 +839,35 @@ struct ArtPlanInputs {
 // when this returns. The prepared range counts rows, so it goes with them, here and only here.
 - (void)pushDisplayLayout {
     SPL_BEGIN(apply);
-    [_playlistView applyDisplayLayout:simplaylist::deriveDisplayLayout(*_rawLayout, simplaylist::displayPolicy(_settings))];
+    [_playlistView applyDisplayLayout:simplaylist::deriveDisplayLayout(*_rawLayout, simplaylist::displayPolicy(_settings), _estimatedK)];
     _decorPreparedRange = NSMakeRange(NSNotFound, 0);
     SPL_END(apply, (int32_t)_rawLayout->groupStarts.count);
 }
 
-// FAST PARTIAL GROUP DETECTION: Only detect groups up to scroll anchor for instant restore
-- (void)detectGroupsForPlaylistSync:(t_size)playlist itemCount:(t_size)itemCount {
+// A miss: nothing saved fits this list. The groups around where it lands go up now, at a cost that doesn't
+// depend on how deep that is, with estimated groups around them, and it lands there before its first draw.
+// The whole list is detected off main, and -continuationDidFinish: takes that with the viewport held.
+- (void)openWindowForRef:(const simplaylist::PlaylistRef &)ref playlist:(t_size)playlist itemCount:(t_size)itemCount {
     SPL_BEGIN(sync);
-    // Where its completion saves: by then this number may name another playlist.
-    const simplaylist::PlaylistRef playlistRef = *_currentRef;
-    // Get the anchor position we need to scroll to
-    NSDictionary *anchor = [self savedAnchorForRef:playlistRef];
-    NSInteger anchorIndex = anchor ? [anchor[kAnchorIndexKey] integerValue] : 0;
-
-    // Only detect groups up to anchor + buffer (for visible area)
-    // Cap at 5000 to prevent main thread blocking for deep scroll positions
-    static const t_size kMaxSyncDetect = 5000;
-    // Buffer past the anchor so the visible area below it is fully grouped
-    static const t_size kSyncDetectAnchorBuffer = 200;
-    t_size detectUpTo = MIN(itemCount, MIN((t_size)anchorIndex + kSyncDetectAnchorBuffer, kMaxSyncDetect));
-
-    // Cancel any in-progress async detection
-    [self cancelGroupDetection];
-
-    // The whole list: the prefix only reads [0, detectUpTo), and the job at the end of this method
-    // takes the list with it.
     SPL_BEGIN(sync_handles);
     simplaylist::TrackListPtr tracks = _host.snapshotAt(playlist);
     SPL_END(sync_handles);
     const simplaylist::GroupSpec spec = simplaylist::groupSpec(_settings);
 
-    // Up to detectUpTo, with its compile and its read timed inside. The last group ends there: the
-    // rest is still undetected, and the frame size gets updated again when full detection completes.
-    const simplaylist::GroupLayoutPtr prefix = _detector.detectPrefixNow(tracks, spec, detectUpTo);
+    _scrollRestoreRef = ref;
+    const std::optional<simplaylist::RestoreIntent> landing = [self landingForRef:ref count:itemCount];
+    const size_t after = simplaylist::windowTracksAfter(_scrollView.contentView.bounds.size.height,
+                                                        NSScreen.mainScreen.frame.size.height, _playlistView.rowHeight);
+    // With its compile and its read timed inside.
+    const simplaylist::GroupLayoutPtr window =
+        _detector.detectWindowNow(tracks, spec, landing ? landing->index : 0, simplaylist::kWindowTracksBefore, after);
+    const size_t estimatedK = simplaylist::estimateGroupSize(simplaylist::layoutCacheStore().staleAverageGroupSize(ref), *window);
 
     SPL_BEGIN(sync_apply);
-    [self applyRawLayout:*prefix];
+    [self applyRawLayout:*window estimatedK:estimatedK];
     SPL_END(sync_apply);
-    SPL_DETECTED_UPTO(detectUpTo);
+    SPL_DETECTED_UPTO(window->detectedEnd);
 
-    // Restore scroll position immediately (we have enough groups)
     SPL_BEGIN(sync_restore);
     [self performScrollRestore];
     SPL_END(sync_restore);
@@ -937,32 +877,31 @@ struct ArtPlanInputs {
     SPL_END(sync_dur);
     [_playlistView setNeedsDisplay:YES];
 
-    if (detectUpTo < itemCount) {
-        // Off main, the whole list: what comes back takes the prefix's place, and it has the same
-        // groups up to where the prefix ends, as a scan is the same from the start either way.
+    if (window->isFull()) {
+        // Every group is up with its durations. What's left for the cache is what comes off main,
+        // and validation does that on its way.
+        [self validateLayoutWithTracks:std::move(tracks) ref:ref finishingSync:YES];
+    } else {
         simplaylist::LayoutDetector::Job job;
         job.path = simplaylist::LayoutDetector::Path::Continuation;
         job.spec = spec;
         job.tracks = std::move(tracks);
+        const simplaylist::PlaylistRef playlistRef = ref;
         __weak SimPlaylistController *weakSelf = self;
         _detector.detectAsync(std::move(job), [weakSelf, playlistRef, itemCount](simplaylist::GroupLayoutPtr full) {
             SPL_END(cont_hop);
             [weakSelf continuationDidFinish:full ref:playlistRef itemCount:itemCount];
         });
-    } else {
-        // Every group is up with its durations. What's left for the cache is what comes off main,
-        // and validation does that on its way.
-        _currentPlaylistInitialized = YES;
-        [self validateLayoutWithTracks:std::move(tracks) ref:playlistRef finishingSync:YES];
     }
-    SPL_END(sync, (int32_t)detectUpTo, (int32_t)_playlistView.groupStarts.count, (int32_t)itemCount);
+    SPL_END(sync, (int32_t)window->detectedEnd, (int32_t)window->groupStarts.count, (int32_t)itemCount);
 }
 
 - (void)continuationDidFinish:(const simplaylist::GroupLayoutPtr &)full
                           ref:(const simplaylist::PlaylistRef &)playlistRef
                     itemCount:(t_size)itemCount {
     SPL_BEGIN(cont_merge);
-    // Save scroll anchor BEFORE merging groups (new groups shift items)
+    // What's in view now, against the estimated groups: wherever the user has gone, it's the same
+    // track at the same pixels after this. What's above it and the knob are what move.
     NSDictionary *mergeAnchor = [self captureScrollAnchor];
 
     [self applyRawLayout:*full];
@@ -977,9 +916,6 @@ struct ArtPlanInputs {
     }
     SPL_END(cont_anchor);
 
-    // NOW it's safe to save scroll positions - full data available
-    _currentPlaylistInitialized = YES;
-
     SPL_BEGIN(cont_save);
     [self storeFullLayoutForRef:playlistRef];
     SPL_END(cont_save);
@@ -991,89 +927,6 @@ struct ArtPlanInputs {
     [self.playlistView reloadData];
     SPL_END(cont_reload);
     SPL_MARK(groups_complete, spl_probe::complete_sync_merge);
-}
-
-// PROGRESSIVE GROUP DETECTION: Shows UI immediately, detects groups without freezing
-- (void)detectGroupsForPlaylist:(t_size)playlist itemCount:(t_size)itemCount {
-    // Where its completion saves: by then this number may name another playlist.
-    const simplaylist::PlaylistRef playlistRef = *_currentRef;
-
-    // Cancel any in-progress detection
-    [self cancelGroupDetection];
-
-    // IMMEDIATE: Set item count and show flat list right away
-    SPL_BEGIN(async_flat);
-    [self applyRawLayout:simplaylist::flatLayout(itemCount)];
-    SPL_DETECTED_UPTO(0);
-    SPL_END(async_flat);
-
-    // Get all handles NOW (on main thread, this is fast as it's just pointer copies)
-    simplaylist::LayoutDetector::Job job;
-    SPL_BEGIN(async_handles);
-    job.tracks = _host.snapshotAt(playlist);
-    SPL_END(async_handles);
-    job.path = simplaylist::LayoutDetector::Path::Async;
-    job.spec = simplaylist::groupSpec(_settings);
-
-    // PROGRESSIVE: Detect groups in background without blocking UI
-    __weak SimPlaylistController *weakSelf = self;
-    _detector.detectAsync(std::move(job), [weakSelf, playlistRef, itemCount](simplaylist::GroupLayoutPtr detected) {
-        SPL_END(async_hop);
-        [weakSelf detectionDidFinish:detected ref:playlistRef itemCount:itemCount];
-    });
-}
-
-- (void)detectionDidFinish:(const simplaylist::GroupLayoutPtr &)detected
-                       ref:(const simplaylist::PlaylistRef &)playlistRef
-                 itemCount:(t_size)itemCount {
-    SPL_BEGIN(async_apply);
-    // Headers are about to appear above the viewport, so capture the
-    // position against the flat rows to re-establish it afterwards. Not
-    // when a restore is pending, which positions the viewport itself
-    // below. Not at the very top either: the flat anchor there is track 0,
-    // and re-anchoring on it would push the first group header off screen.
-    NSDictionary *applyAnchor = nil;
-    if (!_scrollRestoreRef && NSMinY(_scrollView.contentView.bounds) > 0) {
-        applyAnchor = [self captureScrollAnchor];
-    }
-
-    [self applyRawLayout:*detected];
-
-    if (applyAnchor) {
-        [self scrollToPlaylistIndex:[applyAnchor[kAnchorIndexKey] integerValue]
-                        pixelOffset:[applyAnchor[kAnchorOffsetKey] doubleValue]];
-    }
-    SPL_END(async_apply);
-    SPL_DETECTED_UPTO(itemCount);
-
-    // Full detection complete - safe to save scroll positions now
-    _currentPlaylistInitialized = YES;
-
-    [self storeFullLayoutForRef:playlistRef];
-
-    const BOOL restoreWaits = _scrollRestoreRef.has_value();
-    if (!restoreWaits) {
-        // First visit, nothing to restore: the viewport (top, or
-        // wherever the user scrolled during detection) IS the
-        // position - start saving anchors from it.
-        _scrollPositionEstablished = YES;
-    }
-
-    SPL_BEGIN(async_dur);
-    [self pushGroupDurations];
-    SPL_END(async_dur);
-    SPL_BEGIN(async_reload);
-    [self.playlistView reloadData];
-    SPL_END(async_reload);
-
-    // The groups have moved every row under the viewport, and the frame is right. No draw
-    // gets to see them at the old pixel offset.
-    if (restoreWaits) {
-        SPL_BEGIN(open_restore);
-        [self performScrollRestore];
-        SPL_END(open_restore);
-    }
-    SPL_MARK(groups_complete, spl_probe::complete_async);
 }
 
 // =============================================================================
@@ -1153,7 +1006,6 @@ struct ArtPlanInputs {
     SPL_END(cache_apply);
     SPL_DETECTED_UPTO(itemCount);
 
-    _currentPlaylistInitialized = YES;
     [self pushGroupDurations];
     _scrollRestoreRef = ref;
     [self validateLayoutWithTracks:std::move(tracks) ref:ref finishingSync:NO];
@@ -1168,7 +1020,7 @@ struct ArtPlanInputs {
 }
 
 // Detects the whole list off main and compares it with what's up, which stays up meanwhile.
-// finishingSync: the sync path had already covered the whole list, and this is its completion.
+// finishingSync: a window had already covered the whole list, and this is its completion.
 - (void)validateLayoutWithTracks:(simplaylist::TrackListPtr)tracks
                              ref:(const simplaylist::PlaylistRef &)playlistRef
                    finishingSync:(BOOL)finishingSync {
@@ -1197,7 +1049,6 @@ struct ArtPlanInputs {
     const BOOL detailsChanged = shown.fingerprint != detected->fingerprint ||
                                 ![shown.groupDurations isEqualToArray:detected->groupDurations];
     SPL_END(val_main, groupsChanged ? 1 : 0);
-    _currentPlaylistInitialized = YES;
 
     if (groupsChanged) {
         // Data changed (e.g. a tag edit the fingerprint can't see).

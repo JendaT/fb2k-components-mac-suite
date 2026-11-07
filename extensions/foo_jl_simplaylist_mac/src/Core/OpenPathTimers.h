@@ -81,7 +81,11 @@
 //   cache              a = 1 on a hit
 //   cache_get          a = JSON bytes
 //   val_main           a = 1 if the groups changed
-//   sync               a = detectUpTo, b = group count, c = itemCount
+//   sync               a miss's whole time on main, around a window since S18, around a prefix before it.
+//                      a = detected up to, b = group count detected, c = itemCount
+//   sync_build         its read: since S18 detectWindowNow, and query_called inside it says how many tracks
+//   async_*            nothing marks them since S18: a label from before has them, for a list with no position
+//                      that went up as flat rows first
 //   job_compile        a detection job's patterns compiled on main, and its place taken in the gate
 //   dur_handles        nothing marks it since S16: a label from before has it, as a handle copy on main
 //   dur_walk           before S16 the walk over get_length on main, a = handle count. Since then the setting of
@@ -141,10 +145,10 @@ enum Event : uint16_t {
 // Which code path finished, on groups_complete. Ungrouped and empty playlists
 // signal too: "settled" needs a completion signal on every path.
 enum CompletionPath : int32_t {
-    complete_sync_merge = 1,   // the sync path's background continuation merged
-    complete_async = 2,        // async detection applied
+    complete_sync_merge = 1,   // the whole list corrected a window, or before S18 a prefix
+    complete_async = 2,        // before S18: async detection applied. A label from before has it
     complete_validate = 3,     // validation after a cache hit finished
-    complete_sync_full = 4,    // the sync prefix already covered the whole list
+    complete_sync_full = 4,    // the window, or before S18 the prefix, already covered the whole list
     complete_ungrouped = 5,    // no grouping, nothing to detect
     complete_empty = 6         // no active playlist, or no items
 };

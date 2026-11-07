@@ -264,17 +264,6 @@ GroupLayoutPtr detectWindow(TrackSource &source, const GroupSpec &spec, size_t t
                        edges.end == limit.end && limit.end < count);
 }
 
-GroupLayoutPtr detectPrefix(TrackSource &source, const GroupSpec &spec, size_t upTo) {
-    const size_t count = source.count();
-    if (count == 0 || !spec.grouped()) return flatResult(count);
-
-    const size_t end = std::min(upTo, count);
-    source.prepare(0, end);
-    Scan scan(source, spec);
-    scan.add(0, end);
-    return scan.finish(0, end);
-}
-
 GroupLayoutPtr detectSpan(TrackSource &source, const GroupSpec &spec, const GroupLayout &shifted, IndexRange dirty,
                           const Cancelled &cancelled, size_t chunkSize) {
     const size_t count = source.count();

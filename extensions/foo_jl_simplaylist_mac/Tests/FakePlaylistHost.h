@@ -13,8 +13,9 @@
 //  playlist exists before anything can activate it. Item events fire for the active playlist
 //  only, as playlist_callback_single does.
 //
-//  FakeDetector and FakeProbe stand in for detection and the scroll view. The probe's geometry
-//  is the real PlaylistLayoutModel, and a test that uses them links it and GroupLayout.mm.
+//  FakeDetector and FakeProbe stand in for detection and the scroll view. A window is the real
+//  detectWindow, and the probe's geometry the real PlaylistLayoutModel, so a test that uses them
+//  links DetectionCore.mm, GroupLayout.mm and PlaylistLayoutModel.mm.
 //
 //  No "Tests" suffix in the name, so run_tests.sh doesn't make a binary of it.
 //
@@ -23,6 +24,7 @@
 
 #import <Foundation/Foundation.h>
 
+#include "../src/Core/DetectionCore.h"
 #include "../src/Core/GroupBuilder.h"
 #include "../src/Core/GroupLayout.h"
 #import "../src/Core/PlaylistLayoutModel.h"
@@ -222,6 +224,14 @@ public:
         if (Playlist *playlist = find(ref)) playlist->focus = focus;
     }
 
+    // A tag edit made while nothing was watching: no event, and the tracks are where they were, so a
+    // fingerprint can't see it.
+    void retagUnseen(const simplaylist::PlaylistRef &ref, size_t begin, size_t end, const std::string &header) {
+        Playlist *playlist = find(ref);
+        if (!playlist) return;
+        for (size_t i = begin; i < end && i < playlist->tracks.size(); i++) playlist->tracks[i].header = header;
+    }
+
     // --- Events ---
 
     bool hasPendingEvents() const { return !m_events.empty(); }
@@ -286,7 +296,8 @@ public:
 
     Deliver deliver;
     simplaylist::GroupSpec spec;
-    int headerCalls = 0;  // what detection cost, on whichever thread it would have run
+    int headerCalls = 0;   // what detection cost, on whichever thread it would have run
+    size_t windowReads = 0;  // tracks a window read, on main
 
     size_t start(uint64_t token, std::shared_ptr<const FakeTrackList> tracks) {
         m_jobs.push_back({token, std::move(tracks)});
@@ -297,15 +308,14 @@ public:
     void complete(size_t i) {
         const Job job = m_jobs[i];
         m_jobs.erase(m_jobs.begin() + (std::ptrdiff_t)i);
-        deliver(job.token, detect(*job.tracks, job.tracks->count()));
+        deliver(job.token, detect(*job.tracks));
     }
     void completeAll() {
         while (!m_jobs.empty()) complete(0);
     }
 
-    // Groups for the first upTo tracks, as today's sync prefix makes them: the rows past it still
-    // belong to the last group.
-    simplaylist::GroupLayout detect(const FakeTrackList &tracks, size_t upTo) {
+    // The whole list, with what a job adds before it comes back.
+    simplaylist::GroupLayout detect(const FakeTrackList &tracks) {
         NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
         NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
         NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
@@ -321,10 +331,18 @@ public:
 
         std::string currentHeader;
         SubgroupDetector detector(spec.showFirstSubgroup);
-        simplaylist::buildGroups(0, upTo, hasSubgroups, /* forceFirstNewGroup */ true, currentHeader, detector,
+        simplaylist::buildGroups(0, tracks.count(), hasSubgroups, /* forceFirstNewGroup */ true, currentHeader, detector,
                                  callbacks, groupStarts, groupHeaders, nil, subgroupStarts, subgroupHeaders);
-        return simplaylist::makeGroupLayout(tracks.count(), upTo, groupStarts, groupHeaders, subgroupStarts,
-                                            subgroupHeaders);
+        simplaylist::GroupLayout layout = simplaylist::makeGroupLayout(tracks.count(), tracks.count(), groupStarts,
+                                                                       groupHeaders, subgroupStarts, subgroupHeaders);
+        layout.fingerprint = simplaylist::layoutFingerprint(layout.groupStarts, layout.itemCount, tracks);
+        return layout;
+    }
+
+    // What detectWindowNow does on main.
+    simplaylist::GroupLayoutPtr window(const FakeTrackList &tracks, size_t target, size_t before, size_t after) {
+        Source source(tracks, *this);
+        return simplaylist::detectWindow(source, spec, target, before, after);
     }
 
 private:
@@ -332,6 +350,24 @@ private:
         uint64_t token;
         std::shared_ptr<const FakeTrackList> tracks;
     };
+
+    class Source final : public simplaylist::TrackSource {
+    public:
+        Source(const FakeTrackList &tracks, FakeDetector &owner) : m_tracks(tracks), m_owner(owner) {}
+        size_t count() const override { return m_tracks.count(); }
+        void prepare(size_t begin, size_t end) override { m_owner.windowReads += end - begin; }
+        const char *header(size_t i) override {
+            m_owner.headerCalls++;
+            return m_tracks.track(i).header.c_str();
+        }
+        const char *subgroup(size_t i) override { return m_tracks.track(i).subgroup.c_str(); }
+        double length(size_t i) override { return m_tracks.track(i).length; }
+
+    private:
+        const FakeTrackList &m_tracks;
+        FakeDetector &m_owner;
+    };
+
     std::vector<Job> m_jobs;
 };
 
@@ -352,14 +388,15 @@ public:
     }
 
     // -applyDisplayLayout:. A shorter document pulls the viewport up with it.
-    void push(const simplaylist::GroupLayout &raw) {
-        const simplaylist::DisplayLayout display = simplaylist::deriveDisplayLayout(raw, m_policy);
+    void push(const simplaylist::GroupLayout &raw, size_t estimatedK = 0) {
+        const simplaylist::DisplayLayout display = simplaylist::deriveDisplayLayout(raw, m_policy, estimatedK);
         m_model.itemCount = (NSInteger)display.itemCount;
         m_model.groupStarts = display.groupStarts;
         m_model.groupPaddingRows = display.groupPaddingRows;
         m_model.subgroupStarts = display.subgroupStarts;
         m_model.subgroupHeaders = display.subgroupHeaders;
         m_model.subgroupCountPerGroup = display.subgroupCountPerGroup;
+        m_model.detectedGroupRange = display.detectedGroups;
         [m_model rebuildPaddingCache];
         [m_model rebuildSubgroupRowCache];
         scrollTo(m_y);
@@ -389,6 +426,11 @@ public:
         scrollTo([m_model yOffsetForRow:row] + [m_model heightForRow:row] / 2.0 - m_viewportHeight / 2.0);
     }
 
+    void resetApplied() {
+        anchorsApplied = 0;
+        centersApplied = 0;
+    }
+
     // The user's own scrolling, which counts as nothing the code did.
     void userScrollToTrack(size_t index, double offset) { moveToAnchor({index, offset}); }
 
@@ -401,8 +443,14 @@ public:
     }
 
     double y() const { return m_y; }
+    bool atDocumentEnd() const { return m_y >= maxY() - 0.001; }
     size_t itemCount() const { return (size_t)m_model.itemCount; }
     size_t groupCount() const { return m_model.groupStarts.count; }
+    size_t detectedGroupCount() const { return m_model.detectedGroupRange.length; }
+    // Whether the group this track is in is one detection found.
+    bool trackInDetectedGroup(size_t index) const {
+        return [m_model isGroupDetected:[m_model groupIndexForRow:[m_model rowForPlaylistIndex:(NSInteger)index]]];
+    }
     NSInteger rowCount() const { return [m_model rowCount]; }
     double viewportHeight() const { return m_viewportHeight; }
     double rowHeight() const { return m_model.rowHeight; }

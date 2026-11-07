@@ -209,12 +209,15 @@ std::optional<GroupCacheStore::Hit> GroupCacheStore::lookup(const PlaylistRef &r
     }
 
     GroupLayoutPtr layout = readFile(ref, true);
-    if (!layout || layout->specKey != specKey || layout->itemCount != itemCount) return std::nullopt;
+    if (!layout) return std::nullopt;
 
+    // Kept even if it doesn't fit: a window asks for its average straight after, and a second decode is
+    // what that would cost. It's what the file has, so it writes nothing, and the next put replaces it.
     const EntryPtr entry = insert(ref, layout);
     entry->savedGeneration.store(entry->generation, std::memory_order_release);
     entry->fileKnown = true;
     evictOverBudget();
+    if (layout->specKey != specKey || layout->itemCount != itemCount) return std::nullopt;
 
     Hit hit;
     hit.layout = std::move(layout);

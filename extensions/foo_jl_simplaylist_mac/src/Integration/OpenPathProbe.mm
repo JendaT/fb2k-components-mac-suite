@@ -1937,13 +1937,20 @@ void endTimedTrial(std::shared_ptr<TimedTrial> trial, const char *status, dispat
     const bool anchorOk = !integerField(trial->spec, @"anchor_seed", &seed) || seed == trial->anchorIndex ||
                           anchorUnknownToSwitch;
 
+    // Where a list with no anchor should land, for the report to hold its first paint to. -1 for none.
+    long focusIndex = -1;
+    if (trial->target != SIZE_MAX && trial->target < playlist_manager::get()->get_playlist_count()) {
+        const t_size focus = playlist_manager::get()->playlist_get_focus_item(trial->target);
+        if (focus != SIZE_MAX) focusIndex = (long)focus;
+    }
+
     writeStateIfChanged();
     flush(nullptr);
     noteAt("trial_end", endNs,
-           "index=%lu kind=%s status=%s elapsed_ms=%llu draws=%llu rebuilds=%llu completions=%llu art_pending=%lu ordered_front=%d active_ok=%d anchor_ok=%d anchor_index=%ld anchor_offset=%.2f%s",
+           "index=%lu kind=%s status=%s elapsed_ms=%llu draws=%llu rebuilds=%llu completions=%llu art_pending=%lu ordered_front=%d active_ok=%d anchor_ok=%d anchor_index=%ld anchor_offset=%.2f focus_index=%ld%s",
            (unsigned long)trial->index, trial->cold ? "cold" : "switch", status, (endNs - trial->startNs) / NSEC_PER_MSEC,
            draws, rebuilds, completions, (unsigned long)artPending, g_orderedFront ? 1 : 0, activeOk ? 1 : 0,
-           anchorOk ? 1 : 0, (long)trial->anchorIndex, trial->anchorOffset, coldFields.c_str());
+           anchorOk ? 1 : 0, (long)trial->anchorIndex, trial->anchorOffset, focusIndex, coldFields.c_str());
     if (trial->cold && g_switchFirst && !firstRebuildOk) {
         // The driver throws this launch away, so its other trials would only cost time.
         g_nextTrial = g_trials.count;
