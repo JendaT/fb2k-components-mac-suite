@@ -54,6 +54,9 @@ NS_ASSUME_NONNULL_BEGIN
 // Stop any running group detection (called at shutdown, after the save above)
 - (void)cancelGroupDetection;
 
+// For on_quit, after the saves: lets go of the list it holds, and with it the host's handles.
+- (void)releaseTracksForQuit;
+
 @end
 
 #if SIMPLAYLIST_PROBE
@@ -82,6 +85,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (double)probeScrollY;
 // What memory has for a group's cover, with no plan touched and nothing asked for. Neither: no answer yet.
 - (void)probeArtForGroup:(NSInteger)group held:(BOOL *)outHeld noArt:(BOOL *)outNoArt;
+// A detection job of this panel's is out, a rebuild's or an edit's (S20). An edit can start one with no rebuild.
+- (BOOL)probeEditWorkPending;
 @end
 #endif
 

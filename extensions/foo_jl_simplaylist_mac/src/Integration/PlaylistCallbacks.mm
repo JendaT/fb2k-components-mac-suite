@@ -760,6 +760,7 @@ void SimPlaylistCallbackManager::onShutdown() {
         }
         // Outside the try: a failed save must not leave detection running.
         [c cancelGroupDetection];
+        [c releaseTracksForQuit];
     }
 }
 

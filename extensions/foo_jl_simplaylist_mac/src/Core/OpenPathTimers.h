@@ -24,9 +24,10 @@
 //   schema_run         a = SchemaOutcome
 //   orphan_sweep       a = anchor rows listed, b = erased, c = 1 if it ran. Marks a cold or switch trial perturbed
 //   h_added, h_removed, h_reordered, h_modified
-//                      a flush of the item callbacks took events of that kind, before any panel's rebuild
+//                      a flush of the item callbacks took events of that kind, before any panel's refresh
 //                      for it. Once a flush, not per panel. a = events of that kind it took. h_modified
-//                      counts replaced items too. Before S19 each panel marked each event as it handled it
+//                      counts replaced items too. Before S19 each panel marked each event as it handled it.
+//                      From S20 the refresh of the list on screen is a delta span, a rebuild only if it opens again
 //   h_metadb           a flush took metadb notes, before any panel's filter. Once a flush, not per panel.
 //                      a = tracks in all its notes, b = notes. Before S19 each panel marked each note, a = its tracks
 //   h_focus            a = the index a focus change on the active playlist went to, -1 for none

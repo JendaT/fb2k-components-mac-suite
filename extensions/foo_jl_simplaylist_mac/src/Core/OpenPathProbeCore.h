@@ -197,6 +197,9 @@ struct TrialProgress {
     bool artRedrawPending = false; // an answer has come that the panel hasn't drawn yet
     uint64_t draws = 0;            // draws of the panel since the latest rebuild began
     uint64_t sinceLastDrawNs = 0;
+    // A job of the panel's is still out. From S20 a flush can start one with no rebuild: an edit's span off
+    // main, or a window's correction started again, so detectionOpen alone no longer says.
+    bool panelWorkOut = false;
     // A cold trial's own.
     bool firstRebuildFinished = false;  // the panel's first rebuild has ended
     bool hostSwitched = false;          // the host has switched away from what it rebuilt on
@@ -208,8 +211,8 @@ struct TrialProgress {
 constexpr uint64_t kSettledQuietNs = 300000000ULL;
 
 inline bool isSettled(const TrialProgress &p) {
-    return p.rebuilds > 0 && p.completions > 0 && !p.detectionOpen && p.artPending == 0 && !p.artRedrawPending &&
-           p.draws > 0 && p.sinceLastDrawNs >= kSettledQuietNs;
+    return p.rebuilds > 0 && p.completions > 0 && !p.detectionOpen && !p.panelWorkOut && p.artPending == 0 &&
+           !p.artRedrawPending && p.draws > 0 && p.sinceLastDrawNs >= kSettledQuietNs;
 }
 
 // A flick trial has no rebuild or completion to wait for: it has scrolled, so it's over when what's in

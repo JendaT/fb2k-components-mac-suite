@@ -76,6 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Clicking or dropping while a long list finishes opening**: A click on a track in a multi-selection acts on the track that was under the mouse, or does nothing if the tracks changed; a drop goes where the mouse is; a press no longer starts a drag when the rows move under it. Untested in the app by hand.
 - **Many edits at once**: Adds, removals, moves and replaced tracks that arrive together, such as a playlist's contents being replaced, refresh the list once instead of once per edit.
 - **Tag edits**: A tag edit refreshes the list once instead of twice, and tag updates that arrive together refresh it once in all; untested with a real tag edit.
+- **Editing a long playlist**: Adding, removing, moving or replacing tracks updates only the albums around the change instead of reading the whole list again, and the track at the top of the view stays put when tracks come or go above it, or gives way to the next one when it's removed; untested in the app by hand.
 
 ### [1.6.2] - 2026-11-05
 

@@ -512,7 +512,9 @@ first rebuild and at a `cb_switch`.
 a real one. A target already active is skipped, because nothing would ever settle.
 
 **Settled** (`isSettled` in `OpenPathProbeCore.h`, with table tests, D21): a rebuild has begun since
-the trial started, the latest rebuild has signalled `groups_complete`, no key in view is waiting for
+the trial started, the latest rebuild has signalled `groups_complete`, no job of the panel's is out
+(`-probeEditWorkPending`, from S20: an edit can start one with no rebuild, a span off main or a window's
+correction started again), no key in view is waiting for
 art, no answer is waiting for its draw (the 16 ms batch, then `art_redraw` until the next draw), the
 panel has drawn since that rebuild, and it has stayed undrawn for 300 ms. The quiet alone doesn't cover the
 last answer, which can come long after the last draw. Then a flush, `# trial_end`
@@ -584,8 +586,9 @@ going by where the view lands, a focus change to the new last track (`h_focus`, 
 hop to main, and until S19 with no word of which playlist they were about, so they acted on whatever was on
 screen by then. From S19 the add is noted with its playlist and reaches the panel in the next flush, which
 the focus's handler takes first; when the switch's own block comes first, the same flush makes that
-switch's one rebuild, where the add's handler used to rebuild a second time. A cold trial waits them out. A
-plan with a switch first has `quiet` before it, for the same reason.
+switch's one rebuild, where the add's handler used to rebuild a second time. From S20 a flush on the list
+already on screen is no rebuild: it applies the add where it is, a `delta` span with an inline `span_sync`.
+A cold trial waits them out. A plan with a switch first has `quiet` before it, for the same reason.
 
 ### Report
 
@@ -626,7 +629,7 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Cache | Hit and miss counts against the row's label, with `FLAG` on any mismatch. The label `any` is for what can go either way, and is never flagged |
 | Art store, in view | What the lane found for each key in view, against `expect_art` ("Art store"). Only where there were any |
 | Art store, read and decode, summed | `art_store`, the same reads with overscan's |
-| Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered`, `orphan_sweep` or a second rebuild in the window, which for a cold trial ends at the host's switch. From S19 an item or metadb mark is once a flush, with the events it took in `a` (`h_metadb`: tracks in `a`, notes in `b`), where it was once an event in each panel, and a burst, a tag edit's two events among them, is one rebuild: the flag says the same, its counts are smaller |
+| Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered`, `orphan_sweep` or a second rebuild in the window, which for a cold trial ends at the host's switch. From S19 an item or metadb mark is once a flush, with the events it took in `a` (`h_metadb`: tracks in `a`, notes in `b`), where it was once an event in each panel, and a burst, a tag edit's two events among them, is one rebuild: the flag says the same, its counts are smaller. From S20 a flush on the list on screen is a `delta` span and no rebuild, unless it has to open the list again, so a perturbed trial's "rebuilds" can read 1 where it read 2: the item mark still flags it |
 
 What's on screen (`draw_r4`, with `ArtRectShown`'s table tests) is worked out in the probe, draw by draw, as no single draw need
 show it: a cover's arrival redraws only the art column, and a scroll only the strip it brings in. For each group a draw looks up, it
@@ -1311,6 +1314,18 @@ synchronized with a flush reading it or another writer in it, so past 65,536 ent
 torn, even with nothing dropped: `# ring_wrapped` says the launch got that far, and the report flags it.
 The largest launch on record wrote under 3,000 lines, before `rl`. `mark_ns` is the measured
 cost of one mark, timed off main at startup, about 340 ms before `loadView` in the smoke launches.
+
+## Edits on the list on screen (S20)
+
+A flush on the playlist on screen applies its deltas where they are (`RefreshPlan` in `PlaylistDelta.h`), so it marks no rebuild:
+
+- `delta` is the whole of it on main. `a` is `DeltaPath`: 1 opened again (a `rebuild` span inside it), 2 nothing to do, 3 a
+  window moved and its correction started again, 4 a span read inline, 5 a span off main with the shifted layout up, 6 a span that
+  waits for the same flush's lookup of changed tracks, 7 flat rows. `b` is the tracks its span may read (`spanReadBound`), `c` the count.
+- `delta_handles` is the list taken again for it.
+- `span_sync` is an inline span's read, with its `query_called` inside. `span_bg` and `span_hop` are one off main, as `val_bg` and
+  `val_main` are a validation's. A window's correction started again has the `cont_*` spans, as on an open.
+- `find_bg` and `find_hop`: where the metadb's changed tracks are in the list, off main, and its answer on main.
 
 ## Adding or moving a timer
 

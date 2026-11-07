@@ -299,6 +299,10 @@ void testSettled() {
     CHECK(!isSettled(p), "a later rebuild hasn't signalled yet, whatever an earlier one did");
 
     p = settledProgress();
+    p.panelWorkOut = true;
+    CHECK(!isSettled(p), "an edit's job out, which no rebuild began");
+
+    p = settledProgress();
     p.artPending = 1;
     CHECK(!isSettled(p), "art still loading");
 
@@ -508,6 +512,10 @@ void testColdSettled() {
     loading.artPending = 1;
     CHECK(!isColdSettled(loading), "no switch, and art pending: a fast row's signal comes before the switch");
 
+    TrialProgress working = p;
+    working.panelWorkOut = true;
+    CHECK(!isColdSettled(working), "no switch, and a job out");
+
     TrialProgress noisy = p;
     noisy.sinceLastDrawNs = kSettledQuietNs - 1;
     CHECK(!isColdSettled(noisy), "no switch, and drew too recently: the switch could still come");
@@ -522,8 +530,9 @@ void testColdSettled() {
     switched.totalDraws = 1;
     switched.rebuilds = 2;
     switched.detectionOpen = true;
+    switched.panelWorkOut = true;
     switched.artPending = 3;
-    CHECK(isColdSettled(switched), "switched: no wait for detection, art or quiet");
+    CHECK(isColdSettled(switched), "switched: no wait for detection, a job, art or quiet");
 
     TrialProgress undrawn = switched;
     undrawn.totalDraws = 0;

@@ -1879,9 +1879,10 @@ TrialProgress progressOf(const TimedTrial &trial, uint64_t now) {
     // Only a draw after the latest rebuild can show what it did.
     if (progress.rebuilds > 0) progress.draws = g_drawCount - g_drawsAtLastRebuild.load(std::memory_order_relaxed);
     progress.sinceLastDrawNs = progress.draws > 0 ? now - g_lastDrawNs : 0;
+    progress.panelWorkOut = [g_controller probeEditWorkPending];
     // Last, and only when it can decide: it takes the cache's lock.
-    if (progress.rebuilds > 0 && progress.completions > 0 && !progress.detectionOpen && progress.draws > 0 &&
-        progress.sinceLastDrawNs >= kSettledQuietNs) {
+    if (progress.rebuilds > 0 && progress.completions > 0 && !progress.detectionOpen && !progress.panelWorkOut &&
+        progress.draws > 0 && progress.sinceLastDrawNs >= kSettledQuietNs) {
         progress.artPending = [[AlbumArtCache sharedCache] probePendingLoadCount];
         progress.artRedrawPending = artRedrawPending();
     }

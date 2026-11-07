@@ -22,6 +22,7 @@
 #import "../Core/DecorationStore.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/PlaylistChangeFlush.h"
+#include "../Core/PlaylistDelta.h"
 #include "../Core/PlaylistRef.h"
 #include "../Core/PlaylistViewportSession.h"
 #include "../Core/SimPlaylistSettings.h"
@@ -76,6 +77,14 @@ static __weak SimPlaylistController *g_lastFocusPusher = nil;
 @implementation SimPlaylistDragSnapshot
 @end
 
+// What's out off main for a panel, one at a time: a new job cancels the one before it.
+enum class PanelJob {
+    None,
+    Continuation,  // the whole list, to correct a window
+    Validation,    // the whole list, to check what's up
+    Span,          // what an edit touched, with a shifted layout up (S20)
+};
+
 // What a panel's plan for its art was worked out from.
 struct ArtPlanInputs {
     std::optional<simplaylist::PlaylistRef> playlist;
@@ -121,6 +130,14 @@ struct ArtPlanInputs {
     // Tracks to an estimated group while a window's up. It stays with the window, as a new K would
     // renumber the groups a badge and a duration go by. 0 with anything else up.
     size_t _estimatedK;
+    // What _rawLayout still has to read, in its positions, when it's a layout applyDelta shifted and its
+    // span is off main (S20). Such a layout is never cached: inside this its groups are what's left of the
+    // old ones. Written only by -applyRawLayout:estimatedK:dirty: and where validation takes its answer.
+    std::optional<simplaylist::IndexRange> _rawDirty;
+    // The list on screen as an open or a flush last took it, for what reads it next. Null when nothing has
+    // needed one since the last open. Let go of at quit, as it holds the host's handles.
+    simplaylist::TrackListPtr _tracks;
+    PanelJob _job;
     // Stateless, and how every number below is looked up.
     simplaylist::SdkPlaylistHost _host;
     // Stateless. Where a position outlasts the session.
@@ -161,6 +178,9 @@ struct ArtPlanInputs {
 - (void)pushGroupDurations;
 - (void)applyRawLayout:(const simplaylist::GroupLayout &)layout;
 - (void)applyRawLayout:(const simplaylist::GroupLayout &)layout estimatedK:(size_t)estimatedK;
+- (void)applyRawLayout:(const simplaylist::GroupLayout &)layout
+            estimatedK:(size_t)estimatedK
+                 dirty:(std::optional<simplaylist::IndexRange>)dirty;
 - (void)pushDisplayLayout;
 - (void)refreshSelectionTracking;
 - (NSInteger)currentPlaylistIndex;
@@ -452,6 +472,12 @@ struct ArtPlanInputs {
 // what this can't reach.
 - (void)cancelGroupDetection {
     _detector.cancelAll();
+    _job = PanelJob::None;
+}
+
+// At quit, after the saves: the list holds the host's handles, which mustn't be let go of past on_quit.
+- (void)releaseTracksForQuit {
+    _tracks.reset();
 }
 
 - (void)dealloc {
@@ -505,8 +531,11 @@ struct ArtPlanInputs {
     simplaylist::ensureSchemaCurrent();
     simplaylist::scheduleOrphanSweep();
     SPL_SCOPE(rebuild);
-    // Every change to a playlist comes through here. A correction doesn't, as it changes no track.
+    // Every change to a playlist comes through here or -applyEdits:, and a correction through neither, as
+    // it changes no track.
     [_playlistView tracksMayHaveChanged];
+    // Whatever path follows takes the list again if it reads it.
+    _tracks.reset();
     auto pm = playlist_manager::get();
     t_size activePlaylist = pm->get_active_playlist();
     const std::optional<simplaylist::PlaylistRef> activeRef = _host.refAt(activePlaylist);
@@ -644,8 +673,9 @@ struct ArtPlanInputs {
             [self restoreBeforeFirstDrawForRef:*activeRef];
         } else if (!isSwitchingPlaylist && [self showsFullLayoutForItemCount:itemCount]) {
             // Same list length, same spec, with the whole list's groups up. They stay until
-            // validation says otherwise, so no window and nothing detected on main. A same-count
-            // edit shows the old groups until then, and S20's incremental refresh fixes that.
+            // validation says otherwise, so no window and nothing detected on main. Since S20 only an
+            // edit applyDelta can't build on gets here, a sort or another replaceAll that kept the count,
+            // and shows the old groups until then.
             [self validateLayoutForPlaylist:activePlaylist];
         } else {
             [self openWindowForRef:*activeRef playlist:activePlaylist itemCount:itemCount];
@@ -832,8 +862,16 @@ struct ArtPlanInputs {
 }
 
 - (void)applyRawLayout:(const simplaylist::GroupLayout &)layout estimatedK:(size_t)estimatedK {
+    [self applyRawLayout:layout estimatedK:estimatedK dirty:std::nullopt];
+}
+
+// dirty: the layout is one applyDelta shifted, with this still to read, and isn't to be cached.
+- (void)applyRawLayout:(const simplaylist::GroupLayout &)layout
+            estimatedK:(size_t)estimatedK
+                 dirty:(std::optional<simplaylist::IndexRange>)dirty {
     _rawLayout = std::make_shared<const simplaylist::GroupLayout>(layout);
     _estimatedK = estimatedK;
+    _rawDirty = dirty;
     [_decorationCoordinator noteGroupsChanged];
     [self pushDisplayLayout];
 }
@@ -856,6 +894,7 @@ struct ArtPlanInputs {
     SPL_BEGIN(sync_handles);
     simplaylist::TrackListPtr tracks = _host.snapshotAt(playlist);
     SPL_END(sync_handles);
+    _tracks = tracks;
     const simplaylist::GroupSpec spec = simplaylist::groupSpec(_settings);
 
     const std::optional<simplaylist::RestoreIntent> landing = [self landingForRef:ref count:itemCount];
@@ -886,23 +925,32 @@ struct ArtPlanInputs {
         // and validation does that on its way.
         [self validateLayoutWithTracks:std::move(tracks) ref:ref finishingSync:YES];
     } else {
-        simplaylist::LayoutDetector::Job job;
-        job.path = simplaylist::LayoutDetector::Path::Continuation;
-        job.spec = spec;
-        job.tracks = std::move(tracks);
-        const simplaylist::PlaylistRef playlistRef = ref;
-        __weak SimPlaylistController *weakSelf = self;
-        _detector.detectAsync(std::move(job), [weakSelf, playlistRef, itemCount](simplaylist::GroupLayoutPtr full) {
-            SPL_END(cont_hop);
-            [weakSelf continuationDidFinish:full ref:playlistRef itemCount:itemCount];
-        });
+        [self startContinuationWithTracks:std::move(tracks) ref:ref itemCount:itemCount];
     }
     SPL_END(sync, (int32_t)window->detectedEnd, (int32_t)window->groupStarts.count, (int32_t)itemCount);
+}
+
+// The whole list off main, to correct the window that's up.
+- (void)startContinuationWithTracks:(simplaylist::TrackListPtr)tracks
+                                ref:(const simplaylist::PlaylistRef &)ref
+                          itemCount:(t_size)itemCount {
+    simplaylist::LayoutDetector::Job job;
+    job.path = simplaylist::LayoutDetector::Path::Continuation;
+    job.spec = simplaylist::groupSpec(_settings);
+    job.tracks = std::move(tracks);
+    const simplaylist::PlaylistRef playlistRef = ref;
+    __weak SimPlaylistController *weakSelf = self;
+    _job = PanelJob::Continuation;
+    _detector.detectAsync(std::move(job), [weakSelf, playlistRef, itemCount](simplaylist::GroupLayoutPtr full) {
+        SPL_END(cont_hop);
+        [weakSelf continuationDidFinish:full ref:playlistRef itemCount:itemCount];
+    });
 }
 
 - (void)continuationDidFinish:(const simplaylist::GroupLayoutPtr &)full
                           ref:(const simplaylist::PlaylistRef &)playlistRef
                     itemCount:(t_size)itemCount {
+    _job = PanelJob::None;
     SPL_BEGIN(cont_merge);
     // What's in view now, against the estimated groups: wherever the user has gone, it's the same
     // track at the same pixels after this. What's above it and the knob are what move.
@@ -968,9 +1016,10 @@ struct ArtPlanInputs {
     }
 }
 
-// Detection has finished, and the groups for the whole list are the model of record.
+// Detection has finished, and the groups for the whole list are the model of record. Never a layout
+// applyDelta shifted whose span is still out: its text in that span is from before the edit.
 - (void)storeFullLayoutForRef:(const simplaylist::PlaylistRef &)ref {
-    if (_host.exists(ref)) simplaylist::layoutCacheStore().put(ref, _rawLayout, simplaylist::kNoMetadbEpoch);
+    if (_host.exists(ref) && !_rawDirty) simplaylist::layoutCacheStore().put(ref, _rawLayout, simplaylist::kNoMetadbEpoch);
     [self persistPositionForRef:ref];
 }
 
@@ -999,6 +1048,7 @@ struct ArtPlanInputs {
     SPL_BEGIN(val_handles);
     simplaylist::TrackListPtr tracks = _host.snapshotAt(playlist);
     SPL_END(val_handles);
+    _tracks = tracks;
 
     SPL_BEGIN(cache_valid);
     const uint64_t fingerprint = simplaylist::layoutFingerprint(hit->layout->groupStarts, itemCount, *tracks);
@@ -1020,6 +1070,7 @@ struct ArtPlanInputs {
     SPL_BEGIN(val_handles);
     simplaylist::TrackListPtr tracks = _host.snapshotAt(playlist);
     SPL_END(val_handles);
+    _tracks = tracks;
     [self validateLayoutWithTracks:std::move(tracks) ref:*_currentRef finishingSync:NO];
 }
 
@@ -1035,6 +1086,7 @@ struct ArtPlanInputs {
 
     // By ref, where its completion saves: by then a number may name another playlist.
     __weak SimPlaylistController *weakSelf = self;
+    _job = PanelJob::Validation;
     _detector.detectAsync(std::move(job), [weakSelf, playlistRef, finishingSync](simplaylist::GroupLayoutPtr detected) {
         [weakSelf validationDidFinish:detected ref:playlistRef finishingSync:finishingSync];
     });
@@ -1043,6 +1095,7 @@ struct ArtPlanInputs {
 - (void)validationDidFinish:(const simplaylist::GroupLayoutPtr &)detected
                         ref:(const simplaylist::PlaylistRef &)playlistRef
               finishingSync:(BOOL)finishingSync {
+    _job = PanelJob::None;
     // Raw against raw. The view's arrays are filtered under hideSingle, so comparing
     // those forced a reapply and a cache rewrite on every switch-in, on any playlist
     // with a single-subgroup group.
@@ -1071,7 +1124,9 @@ struct ArtPlanInputs {
         [self pushGroupDurations];
         [self.playlistView reloadData];
     } else if (detailsChanged) {
+        // Also how a shifted layout whose span came out the same is let go of: it had no fingerprint.
         _rawLayout = detected;
+        _rawDirty.reset();
         [self pushGroupDurations];
         [self.playlistView setNeedsDisplay:YES];
     }
@@ -1165,12 +1220,10 @@ struct ArtPlanInputs {
 }
 
 // One flush of the item and metadb callbacks (PlaylistCallbacks.mm, flushPendingNow): a turn's adds,
-// removes, reorders, modifies, replacements and tag updates in one go, where each was a rebuild of
-// its own and a tag edit, a metadb note and a modify, was two. Still a full refresh: S20 applies the
-// deltas. If another playlist is active by now this is that switch, with all a switch does, so it
-// doesn't matter whether this or the switch's own event comes first. Metadata changes can change
-// grouping (tracks going from unknown to a resolved album), which the refresh's detection finds; it
-// keeps the viewport through its anchor.
+// removes, reorders, modifies, replacements and tag updates in one go. If another playlist is active by
+// now this is that switch, with all a switch does, so it doesn't matter whether this or the switch's own
+// event comes first. Otherwise the list's deltas are applied where they can be (S20, -applyEdits:), and
+// only what they can't build on opens the list again.
 - (void)applyPlaylistChanges:(const simplaylist::PlaylistChangesPtr &)changes
                changedTracks:(const std::shared_ptr<const metadb_handle_list> &)changedTracks {
     // Ahead of the refresh, which goes on to read what the decorations then ask again.
@@ -1184,10 +1237,203 @@ struct ArtPlanInputs {
     }
     if (_host.activePlaylist() != _currentRef) {
         [self openActivePlaylistIfDifferent];
+    } else if (!_currentRef) {
+        [self rebuildFromPlaylist];
+    } else if (changes->touchesPlaylist()) {
+        std::vector<const simplaylist::PlaylistDelta *> mine;
+        for (const simplaylist::PlaylistDelta &delta : changes->deltas) {
+            if (delta.ref == *_currentRef) mine.push_back(&delta);
+        }
+        if (!mine.empty()) {
+            [self applyEdits:mine];
+        } else if (!changes->deltas.empty()) {
+            // Notes that name another list, which the flush-first rule should have kept from happening: as
+            // a refresh did before.
+            [self rebuildFromPlaylist];
+        }
+        // With no delta at all the events changed nothing: a reorder that moved nothing, an add of none.
     } else {
+        // Metadata changes can change grouping (tracks going from unknown to a resolved album), which the
+        // refresh's detection finds; it keeps the viewport through its anchor.
         [self rebuildFromPlaylist];
     }
     if (removed) [CATransaction commit];
+}
+
+// What the deltas do to what's up, by planRefresh, with what's on screen held through them. A window that
+// no edit reaches moves as a whole and its correction starts again. A full layout reads the span the edits
+// touched, inline within kInlineSpanTracks, otherwise off main with the shifted layout up meanwhile. What
+// none of that can build on, replaceAll or a window an edit reaches, opens the list again where it lands:
+// a window if the count changed, the full layout kept and checked if it didn't.
+- (void)applyEdits:(const std::vector<const simplaylist::PlaylistDelta *> &)deltas {
+    SPL_BEGIN(delta);
+    const NSInteger playlist = [self currentPlaylistIndex];
+    const size_t count = playlist >= 0 ? playlist_manager::get()->playlist_get_item_count((t_size)playlist) : 0;
+    NSDictionary *held = [self holdPositionThrough:deltas];
+    const simplaylist::GroupSpec spec = simplaylist::groupSpec(_settings);
+
+    if (playlist >= 0 && (!spec.grouped() || count == 0)) {
+        [self cancelGroupDetection];
+        [self commitEditedLayout:simplaylist::flatLayout(count) estimatedK:0 dirty:std::nullopt holding:held];
+        [self finishEdit];
+        SPL_END(delta, spl_probe::delta_flat, 0, (int32_t)count);
+        return;
+    }
+    // A layout from another spec is the open's to replace, and detectSpan would read the whole list for it.
+    const BOOL sameSpec = _rawLayout->groupStarts.count == 0 || _rawLayout->specKey == spec.key();
+    const simplaylist::RefreshPlan plan = playlist >= 0 && sameSpec ? simplaylist::planRefresh(*_rawLayout, _rawDirty, deltas)
+                                                                   : simplaylist::RefreshPlan();
+    switch (plan.kind) {
+        case simplaylist::RefreshPlan::Redetect:
+            // It keeps the anchor held above, which a window lands on.
+            [self rebuildFromPlaylistCapturingAnchor:NO];
+            SPL_END(delta, spl_probe::delta_redetect, 0, (int32_t)count);
+            return;
+        case simplaylist::RefreshPlan::Unchanged:
+            SPL_END(delta, spl_probe::delta_unchanged, 0, (int32_t)count);
+            return;
+        case simplaylist::RefreshPlan::ShiftWindow: {
+            simplaylist::TrackListPtr tracks = [self takeTracksAt:(t_size)playlist];
+            [self cancelGroupDetection];
+            [self commitEditedLayout:*plan.shifted estimatedK:_estimatedK dirty:std::nullopt holding:held];
+            [self startContinuationWithTracks:std::move(tracks) ref:*_currentRef itemCount:count];
+            [self finishEdit];
+            SPL_END(delta, spl_probe::delta_shift_window, 0, (int32_t)count);
+            return;
+        }
+        case simplaylist::RefreshPlan::Span: {
+            simplaylist::TrackListPtr tracks = [self takeTracksAt:(t_size)playlist];
+            [self detectSpanOver:plan.shifted dirty:*plan.dirty tracks:std::move(tracks) holding:held];
+            [self finishEdit];
+            SPL_END(delta, plan.readsInline() ? spl_probe::delta_span_inline : spl_probe::delta_span_async, (int32_t)plan.reads,
+                    (int32_t)count);
+            return;
+        }
+    }
+}
+
+// Before the layout changes: the viewport's first track if it's a position, else what's held for this list,
+// moved to where that track now is (D8). A track on screen stays still when tracks come or go above it, and
+// a removed one gives its next survivor at the same offset. It's kept as the list's anchor, so a restore
+// still to come lands on it too, and handed back only if the viewport is a position to move. A center on
+// its way here moves with its track.
+- (NSDictionary *)holdPositionThrough:(const std::vector<const simplaylist::PlaylistDelta *> &)deltas {
+    if (_pendingCenterIndex >= 0 && _pendingCenterRef == _currentRef) {
+        _pendingCenterIndex = (NSInteger)simplaylist::translateIndex(deltas, (size_t)_pendingCenterIndex);
+    }
+    NSDictionary *anchor = _scrollPositionEstablished ? [self captureScrollAnchor] : nil;
+    if (!anchor) anchor = [self savedAnchorForRef:*_currentRef];
+    if (!anchor) return nil;
+    const size_t index = simplaylist::translateIndex(deltas, (size_t)MAX(0, [anchor[kAnchorIndexKey] integerValue]));
+    NSDictionary *moved = @{kAnchorIndexKey: @((NSInteger)index), kAnchorOffsetKey: anchor[kAnchorOffsetKey]};
+    _scrollAnchors[*_currentRef] = moved;
+    return _scrollPositionEstablished ? moved : nil;
+}
+
+// The list as it is now, for what an edit reads.
+- (simplaylist::TrackListPtr)takeTracksAt:(t_size)playlist {
+    SPL_BEGIN(delta_handles);
+    _tracks = _host.snapshotAt(playlist);
+    SPL_END(delta_handles);
+    return _tracks;
+}
+
+// An edit's layout, with held, the position moved through the edit, where it now is.
+- (void)commitEditedLayout:(const simplaylist::GroupLayout &)layout
+                estimatedK:(size_t)estimatedK
+                     dirty:(std::optional<simplaylist::IndexRange>)dirty
+                   holding:(NSDictionary *)held {
+    [self applyRawLayout:layout estimatedK:estimatedK dirty:dirty];
+    SPL_DETECTED_UPTO(layout.detectedEnd);
+    if (held) {
+        [self scrollToPlaylistIndex:[held[kAnchorIndexKey] integerValue] pixelOffset:[held[kAnchorOffsetKey] doubleValue]];
+    }
+    [self pushGroupDurations];
+}
+
+// The span an edit touched in a layout applyDelta shifted. Inline within kInlineSpanTracks, and what it gives
+// is cached; otherwise off main with the shifted layout up, which isn't, until -spanDidFinish:. A validation
+// it stops, a hit's look behind what's up, starts again on the list as it is.
+- (void)detectSpanOver:(const simplaylist::GroupLayoutPtr &)shifted
+                 dirty:(simplaylist::IndexRange)dirty
+                tracks:(simplaylist::TrackListPtr)tracks
+               holding:(NSDictionary *)held {
+    const BOOL validating = _job == PanelJob::Validation;
+    const size_t reads = simplaylist::spanReadBound(*shifted, dirty);
+    [self cancelGroupDetection];
+
+    simplaylist::LayoutDetector::Job job;
+    job.path = simplaylist::LayoutDetector::Path::Span;
+    job.spec = simplaylist::groupSpec(_settings);
+    job.tracks = tracks;
+    job.base = shifted;
+    job.dirty = dirty;
+    const simplaylist::PlaylistRef ref = *_currentRef;
+
+    if (reads <= simplaylist::kInlineSpanTracks) {
+        SPL_BEGIN(span_sync);
+        const simplaylist::GroupLayoutPtr result = _detector.detectSpanNow(job);
+        SPL_END(span_sync, (int32_t)reads);
+        if (!simplaylist::equalRaw(*result, *_rawLayout)) {
+            [self commitEditedLayout:*result estimatedK:0 dirty:std::nullopt holding:held];
+        } else {
+            // The same groups: the durations and fingerprint are what's new.
+            _rawLayout = result;
+            _rawDirty.reset();
+            [self pushGroupDurations];
+        }
+        [self storeFullLayoutForRef:ref];
+        if (validating) [self validateLayoutWithTracks:std::move(tracks) ref:ref finishingSync:NO];
+        return;
+    }
+
+    [self commitEditedLayout:*shifted estimatedK:0 dirty:dirty holding:held];
+    if (validating) {
+        // The whole list, which takes in the span.
+        [self validateLayoutWithTracks:std::move(tracks) ref:ref finishingSync:NO];
+        return;
+    }
+    __weak SimPlaylistController *weakSelf = self;
+    _job = PanelJob::Span;
+    _detector.detectAsync(std::move(job), [weakSelf, ref](simplaylist::GroupLayoutPtr result) {
+        [weakSelf spanDidFinish:result ref:ref];
+    });
+}
+
+// An edit's span off main has landed: the layout of record, with what's in view held to the pixel.
+- (void)spanDidFinish:(const simplaylist::GroupLayoutPtr &)result ref:(const simplaylist::PlaylistRef &)ref {
+    _job = PanelJob::None;
+    NSDictionary *anchor = [self captureScrollAnchor];
+    const BOOL groupsChanged = !simplaylist::equalRaw(*result, *_rawLayout);
+    if (groupsChanged) {
+        [self applyRawLayout:*result];
+        if (anchor) {
+            [self scrollToPlaylistIndex:[anchor[kAnchorIndexKey] integerValue]
+                            pixelOffset:[anchor[kAnchorOffsetKey] doubleValue]];
+        }
+    } else {
+        _rawLayout = result;
+        _rawDirty.reset();
+    }
+    [self pushGroupDurations];
+    [self storeFullLayoutForRef:ref];
+    [self.playlistView reloadData];
+    SPL_END(span_hop, groupsChanged ? 1 : 0);
+}
+
+// What every edit's refresh does after its layout, as -rebuildFromPlaylist's tail does: rows may name other
+// tracks, so what's kept by row or by index goes.
+- (void)finishEdit {
+    [_playlistView tracksMayHaveChanged];
+    [_playlistView clearFormattedValuesCache];
+    [_columnsController invalidateQueueMap];
+    [_decorationCoordinator noteIndexMappingChanged];
+    _decorPreparedRange = NSMakeRange(NSNotFound, 0);
+    [self syncSelectionFromPlaylist];
+    const t_size focusItem = playlist_manager::get()->activeplaylist_get_focus_item();
+    _playlistView.focusIndex = (focusItem != SIZE_MAX) ? (NSInteger)focusItem : -1;
+    [self updatePlayingIndicator];
+    [_playlistView reloadData];
 }
 
 - (void)handleSelectionChanged {
@@ -2279,6 +2525,10 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
 
 - (BOOL)probeArtRedrawScheduled {
     return _artRedrawScheduled;
+}
+
+- (BOOL)probeEditWorkPending {
+    return _job != PanelJob::None;
 }
 
 @end
