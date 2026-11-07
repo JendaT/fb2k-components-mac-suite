@@ -890,6 +890,9 @@ called_try = report.inflight_result([report.Event(t, name, 1, a, 1, 2048) for t,
 check("a query at the gate before its first answer is in a query", called_try["in_query_at_gate"], True)
 old_folder = report.inflight_result([report.Event(t, name, 1, a, 1, 2048) for t, name, a in before_answer if name != "query_called"])
 check("which a folder from before the call's mark can't see", old_folder["in_query_at_gate"], False)
+old_folder_in_query = report.inflight_result([report.Event(t, name, 1, a, 1, 2048) for t, name, a in before_answer if name != "query_called"]
+                                             + [report.Event(5500000, "query_entered", 1, 7, 1, 2048)])
+check("but one with its first answer in, and not back, it can", old_folder_in_query["in_query_at_gate"], True)
 back_try = report.inflight_result([report.Event(t, name, 1, a, 1, 2048) for t, name, a in before_answer[:4] + [(6000000, "gate_closed", 0)]])
 check("and a query back by the gate isn't one", back_try["in_query_at_gate"], False)
 main_try = report.inflight_result([report.Event(t, name, 1, a, 0, 2048) for t, name, a in before_answer])
