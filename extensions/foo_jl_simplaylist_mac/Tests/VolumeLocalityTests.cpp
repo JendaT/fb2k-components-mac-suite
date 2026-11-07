@@ -3,7 +3,8 @@
 //  foo_simplaylist_mac
 //
 //  Unit tests for VolumeLocality: which paths count as local against a made-up mount table, the real
-//  table, and the existence check on a real tree with a symlink in it. Run by Scripts/build.sh.
+//  table, and on a real tree with symlinks in it the existence check and what a drag start does with
+//  each path. Run by Scripts/build.sh.
 //
 
 #include "../src/Core/VolumeLocality.h"
@@ -16,8 +17,11 @@
 #include <unistd.h>
 #include <vector>
 
+using simplaylist::DragOffer;
+using simplaylist::dragOffer;
 using simplaylist::isOnLocalVolume;
-using simplaylist::localFileIsMissing;
+using simplaylist::LocalFile;
+using simplaylist::localFileState;
 using simplaylist::mountedVolumes;
 using simplaylist::MountedVolume;
 
@@ -26,6 +30,7 @@ namespace {
 const std::vector<MountedVolume> kVolumes = {
     {"/", true},
     {"/System/Volumes/Data", true},
+    {"/System/Volumes/Preboot", true},
     {"/Volumes/music", false},
     {"/Volumes/usb", true},
     {"/Users/me/share", false},
@@ -42,7 +47,12 @@ struct Row {
 
 const Row kRows[] = {
     {"/Users/me/Music/a.flac", true, "on the boot volume"},
-    {"/System/Volumes/Data/a.flac", true, "on another local mount"},
+    {"/System/Volumes/Preboot/a.flac", true, "on another local mount"},
+    {"/System/Volumes/Data/Volumes/music/a.flac", false, "a share by the data volume's name for /Volumes"},
+    {"/System/Volumes/Data/Users/me/share/a.flac", false, "or for /Users"},
+    {"/System/volumes/data/Users/me/a.flac", false, "in another case too, and even for a local file"},
+    {"/System/Volumes/Data", false, "that volume's own mount point"},
+    {"/System/Volumes/Data2/a.flac", true, "a name that only starts like it"},
     {"/Volumes/usb/a.flac", true, "on a local disk under /Volumes"},
     {"/Volumes/usb", true, "the mount point itself"},
     {"/Volumes/music/a.flac", false, "on a share"},
@@ -100,18 +110,42 @@ void write(const std::string &path) {
 void testExistenceCheck() {
     g_context = "the existence check";
     write(under("real/a.flac"));
-    CHECK(!localFileIsMissing(under("real/a.flac").c_str()), "a file that's there");
-    CHECK(localFileIsMissing(under("real/none.flac").c_str()), "a file that isn't");
-    CHECK(localFileIsMissing(under("none/none.flac").c_str()), "nor its directory");
-    CHECK(localFileIsMissing(under("real/a.flac/none.flac").c_str()), "a file where a directory should be");
+    CHECK(localFileState(under("real/a.flac").c_str()) == LocalFile::there, "a file that's there");
+    CHECK(localFileState(under("real/none.flac").c_str()) == LocalFile::missing, "a file that isn't");
+    CHECK(localFileState(under("none/none.flac").c_str()) == LocalFile::missing, "nor its directory");
+    CHECK(localFileState(under("real/a.flac/none.flac").c_str()) == LocalFile::missing, "a file where a directory should be");
 
-    // Followed, the last two would both be missing: not following is what's being checked here.
+    // Followed, the second would be missing and the last there: not following is what's being checked here.
     CHECK_EQ(symlink(under("real").c_str(), under("link").c_str()), 0, "the test's link");
-    CHECK(!localFileIsMissing(under("link/a.flac").c_str()), "a symlink on the way, to something there");
-    CHECK(!localFileIsMissing(under("link/none.flac").c_str()), "and to nothing: not followed, so no answer");
+    CHECK(localFileState(under("link/a.flac").c_str()) == LocalFile::noAnswer, "a symlink on the way, to something there");
+    CHECK(localFileState(under("link/none.flac").c_str()) == LocalFile::noAnswer, "and to nothing");
     CHECK_EQ(symlink(under("nowhere").c_str(), under("dangling").c_str()), 0, "the test's other link");
-    CHECK(!localFileIsMissing(under("dangling/a.flac").c_str()), "a dangling link on the way");
-    CHECK(!localFileIsMissing(under("dangling").c_str()), "or as the file: it's there, and it's where a stat of it stops");
+    CHECK(localFileState(under("dangling/a.flac").c_str()) == LocalFile::noAnswer, "a dangling link on the way");
+    CHECK(localFileState(under("dangling").c_str()) == LocalFile::noAnswer, "or as the file");
+    CHECK_EQ(symlink(under("real/a.flac").c_str(), under("filelink").c_str()), 0, "the test's link to a file");
+    CHECK(localFileState(under("filelink").c_str()) == LocalFile::noAnswer, "a link to a file: a stat of its URL would follow it");
+}
+
+void testDragOffer() {
+    g_context = "what a drag start offers";
+    const auto offer = [](const char *name, const std::vector<MountedVolume> &volumes) {
+        return dragOffer(under(name).c_str(), volumes);
+    };
+    const std::vector<MountedVolume> local = {{"/", true}};
+    CHECK(offer("real/a.flac", local) == DragOffer::url, "a local file goes as a URL");
+    CHECK(offer("real/none.flac", local) == DragOffer::leaveOut, "a local file that's gone is left out");
+    CHECK(offer("none/none.flac", local) == DragOffer::leaveOut, "and with its directory");
+    CHECK(offer("link/a.flac", local) == DragOffer::promise, "local by its text, a symlink on the way");
+    CHECK(offer("link/none.flac", local) == DragOffer::promise, "and not left out, as it can't be told");
+    CHECK(offer("dangling/a.flac", local) == DragOffer::promise, "a dangling link on the way");
+    CHECK(offer("dangling", local) == DragOffer::promise, "a dangling link as the file");
+    CHECK(offer("filelink", local) == DragOffer::promise, "a link as the file");
+
+    // A share over the same tree, so a check that ran would find these: a file there, and one that isn't.
+    const std::vector<MountedVolume> share = {{"/", true}, {g_root + "/real", false}};
+    CHECK(offer("real/a.flac", share) == DragOffer::promise, "on a share");
+    CHECK(offer("real/none.flac", share) == DragOffer::promise, "and gone: no check, so not left out");
+    CHECK(dragOffer("relative/a.flac", local) == DragOffer::promise, "what the table can't say anything of");
 }
 
 }  // namespace
@@ -129,8 +163,10 @@ int main() {
         g_root = real;
         CHECK_EQ(mkdir(under("real").c_str(), 0700), 0, "the test's directory");
         testExistenceCheck();
+        testDragOffer();
         unlink(under("link").c_str());
         unlink(under("dangling").c_str());
+        unlink(under("filelink").c_str());
         unlink(under("real/a.flac").c_str());
         rmdir(under("real").c_str());
         rmdir(real);

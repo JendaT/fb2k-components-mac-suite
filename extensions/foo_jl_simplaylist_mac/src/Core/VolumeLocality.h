@@ -2,9 +2,10 @@
 //  VolumeLocality.h
 //  foo_simplaylist_mac
 //
-//  Whether a POSIX path is on a local volume, told without touching any volume, and an
-//  existence check that stays on the local ones. For code on main with a path that may be
-//  on a share that has stopped answering, where a stat doesn't come back.
+//  Whether a POSIX path is on a local volume, told without touching any volume, an existence
+//  check that stays on the local ones, and what a drag start does with the two answers. For code
+//  on main with a path that may be on a share that has stopped answering, where a stat doesn't
+//  come back.
 //
 //  No foobar2000 SDK. Unit tested in Tests/VolumeLocalityTests.cpp.
 //
@@ -13,6 +14,7 @@
 
 #include <sys/param.h>
 #include <sys/mount.h>
+#include <sys/stat.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <strings.h>
@@ -69,10 +71,12 @@ inline bool hasDotComponent(std::string_view path) {
 }  // namespace detail
 
 // True only for an absolute path whose deepest mount by its text is local. No answer counts as no,
-// so what's said no to only misses a check it could have had. Two things the text can't show are left to
-// localFileIsMissing: a symlink on the way, and a mount reached through a firmlinked name.
+// so what's said no to only misses a check it could have had. The text can't show a symlink on the way:
+// localFileState does. The data volume's own name for a firmlinked folder is a no: it reaches what's mounted
+// there as well, and the table lists that only under the other name, as /Users/... or /Volumes/...
 inline bool isOnLocalVolume(std::string_view path, const std::vector<MountedVolume> &volumes) {
     if (path.empty() || path[0] != '/' || detail::hasDotComponent(path)) return false;
+    if (detail::isUnderMount(path, "/System/Volumes/Data")) return false;
     const MountedVolume *deepest = nullptr;
     for (const MountedVolume &volume : volumes) {
         if (!detail::isUnderMount(path, volume.mountPoint)) continue;
@@ -87,11 +91,29 @@ inline bool isOnLocalVolume(std::string_view path, const std::vector<MountedVolu
     return !(deepest->mountPoint == "/" && detail::isUnderMount(path, "/Volumes"));
 }
 
-// False for what exists, and for what can't be told without leaving the local volumes: a symlink on the way
-// may lead anywhere, so none is followed. A kernel without that flag is the same: no answer, not missing.
-inline bool localFileIsMissing(const char *path) {
-    if (faccessat(AT_FDCWD, path, F_OK, AT_SYMLINK_NOFOLLOW_ANY) == 0) return false;
-    return errno != ELOOP && errno != EINVAL;
+enum class LocalFile { there, missing, noAnswer };
+
+// What can be told without leaving the local volumes. A symlink may lead anywhere, so none is followed, and
+// one on the way or as the file itself is no answer. So is a kernel without that flag. It has to be a stat:
+// faccessat with this flag says yes to a symlink as the file, which looks like a file that's there.
+inline LocalFile localFileState(const char *path) {
+    struct stat info;
+    if (fstatat(AT_FDCWD, path, &info, AT_SYMLINK_NOFOLLOW_ANY) == 0) {
+        return S_ISLNK(info.st_mode) ? LocalFile::noAnswer : LocalFile::there;
+    }
+    return errno == ELOOP || errno == EINVAL ? LocalFile::noAnswer : LocalFile::missing;
+}
+
+enum class DragOffer { leaveOut, url, promise };
+
+// Writing a file URL to a pasteboard makes AppKit stat it on the caller's thread, and that stat follows every
+// symlink, so a URL only goes as it is when nothing else can be behind it. Anything else is promised, whether
+// it's on a share or can't be told, and Finder reports it if it's gone. Only a local file known gone is left out.
+inline DragOffer dragOffer(const char *path, const std::vector<MountedVolume> &volumes) {
+    if (!isOnLocalVolume(path, volumes)) return DragOffer::promise;
+    const LocalFile file = localFileState(path);
+    if (file == LocalFile::missing) return DragOffer::leaveOut;
+    return file == LocalFile::there ? DragOffer::url : DragOffer::promise;
 }
 
 }  // namespace simplaylist

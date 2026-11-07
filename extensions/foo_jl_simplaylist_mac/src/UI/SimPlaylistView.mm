@@ -122,8 +122,8 @@ static NSString *formatGroupDuration(double seconds) {
 @property (nonatomic, copy) NSURL *fileURL;
 @property (nonatomic, copy) NSData *internalData;
 // Writing a file URL to a pasteboard makes AppKit stat the file, on this thread, however it's
-// written. So one off the local volumes is only promised, and that stat waits for something to
-// read the URL, which a drag inside the app doesn't.
+// written. So one off the local volumes, or with a symlink that may lead off them, is only
+// promised, and that stat waits for something to read the URL, which a drag inside the app doesn't.
 @property (nonatomic, assign) BOOL promisesFileURL;
 @end
 
@@ -1688,8 +1688,9 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
     // Build file URLs for Finder compatibility. This loop walks the entire selection on the main
     // thread, and a share that isn't answering doesn't let a stat come back, so nothing here touches
-    // a volume that isn't local: Finder reports a file that's gone. dragNativePath says why it's not
-    // g_get_native_path, and docs/DEVLOG.md what else was found to stat a file.
+    // a volume that isn't local, or follows a symlink that may lead to one: Finder reports a file
+    // that's gone. dragNativePath says why it's not g_get_native_path, and docs/DEVLOG.md what else
+    // was found to stat a file.
     NSMutableArray<id<NSPasteboardWriting>> *fileWriters = [NSMutableArray array];
     __block BOOL promisesFileURLs = NO;
     NSArray<NSString *> *dragPaths = dragData[@"paths"];
@@ -1700,15 +1701,15 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
             for (NSString *path in dragPaths) {
                 pfc::string8 nativePath;
                 if (!simplaylist::dragNativePath(path.UTF8String, nativePath, reuse)) continue;
-                const bool local = simplaylist::isOnLocalVolume(nativePath.c_str(), volumes);
-                // Only a local file is checked. Missing entries cost no NSString or NSURL.
-                if (local && simplaylist::localFileIsMissing(nativePath.c_str())) continue;
+                const simplaylist::DragOffer offer = simplaylist::dragOffer(nativePath.c_str(), volumes);
+                // Missing entries cost no NSString or NSURL.
+                if (offer == simplaylist::DragOffer::leaveOut) continue;
                 NSString *posix = [NSString stringWithUTF8String:nativePath.c_str()];
                 if (!posix) continue;
                 // Without isDirectory:, NSURL stats the path to find out.
                 NSURL *url = [NSURL fileURLWithPath:posix isDirectory:NO];
                 if (!url) continue;
-                if (local) {
+                if (offer == simplaylist::DragOffer::url) {
                     [fileWriters addObject:url];
                 } else {
                     SimPlaylistDragItem *promise = [[SimPlaylistDragItem alloc] init];
