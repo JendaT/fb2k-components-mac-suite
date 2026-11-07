@@ -44,7 +44,6 @@
 #include <optional>
 #include <set>
 #include <unordered_map>
-#include <unordered_set>
 #include <tuple>
 #include <vector>
 
@@ -83,6 +82,17 @@ enum class PanelJob {
     Continuation,  // the whole list, to correct a window
     Validation,    // the whole list, to check what's up
     Span,          // what an edit touched, with a shifted layout up (S20)
+};
+
+// A lookup of where the metadb's changed tracks are in the list on screen, kept on main while it's off it,
+// and how things stood when the tracks changed, which is when the flush that brought them began.
+struct PendingFind {
+    simplaylist::ChangedTracksPtr changed;
+    uint64_t tracksGeneration = 0;  // the list it looks in: an answer about another is asked again
+    uint64_t openGeneration = 0;    // an open since then read the list after the change
+    uint64_t jobsBefore = 0;        // a job started since then reads after it too
+    uint64_t windowsBefore = 0;     // and so does a window read since then
+    uint64_t editsBefore = 0;       // an edit's refresh since then has dropped every decoration by track
 };
 
 // What a panel's plan for its art was worked out from.
@@ -137,7 +147,16 @@ struct ArtPlanInputs {
     // The list on screen as an open or a flush last took it, for what reads it next. Null when nothing has
     // needed one since the last open. Let go of at quit, as it holds the host's handles.
     simplaylist::TrackListPtr _tracks;
+    uint64_t _tracksGeneration;  // moves whenever _tracks is taken again
     PanelJob _job;
+    // Counts a lookup's answer goes by: opens, jobs started, windows read, edits' refreshes.
+    uint64_t _openGeneration;
+    uint64_t _jobsStarted;
+    uint64_t _windowsRead;
+    uint64_t _editRefreshes;
+    // Lookups out, by number. They hold the changed tracks, which the worker's answer mustn't.
+    std::unordered_map<uint64_t, PendingFind> _finds;
+    uint64_t _nextFind;
     // Stateless, and how every number below is looked up.
     simplaylist::SdkPlaylistHost _host;
     // Stateless. Where a position outlasts the session.
@@ -475,9 +494,17 @@ struct ArtPlanInputs {
     _job = PanelJob::None;
 }
 
-// At quit, after the saves: the list holds the host's handles, which mustn't be let go of past on_quit.
+// At quit, after the saves: the list and the lookups hold the host's handles, which mustn't be let go of
+// past on_quit. An answer still to come finds nothing to go by.
 - (void)releaseTracksForQuit {
-    _tracks.reset();
+    [self setTracks:nullptr];
+    _finds.clear();
+}
+
+// Every time the list is taken again, so a lookup about the one before is asked again.
+- (void)setTracks:(simplaylist::TrackListPtr)tracks {
+    _tracks = std::move(tracks);
+    _tracksGeneration++;
 }
 
 - (void)dealloc {
@@ -534,8 +561,10 @@ struct ArtPlanInputs {
     // Every change to a playlist comes through here or -applyEdits:, and a correction through neither, as
     // it changes no track.
     [_playlistView tracksMayHaveChanged];
-    // Whatever path follows takes the list again if it reads it.
-    _tracks.reset();
+    // Whatever path follows takes the list again if it reads it, and reads the metadb after any change a
+    // lookup still out was asked about.
+    [self setTracks:nullptr];
+    _openGeneration++;
     auto pm = playlist_manager::get();
     t_size activePlaylist = pm->get_active_playlist();
     const std::optional<simplaylist::PlaylistRef> activeRef = _host.refAt(activePlaylist);
@@ -894,7 +923,8 @@ struct ArtPlanInputs {
     SPL_BEGIN(sync_handles);
     simplaylist::TrackListPtr tracks = _host.snapshotAt(playlist);
     SPL_END(sync_handles);
-    _tracks = tracks;
+    [self setTracks:tracks];
+    _windowsRead++;
     const simplaylist::GroupSpec spec = simplaylist::groupSpec(_settings);
 
     const std::optional<simplaylist::RestoreIntent> landing = [self landingForRef:ref count:itemCount];
@@ -941,6 +971,7 @@ struct ArtPlanInputs {
     const simplaylist::PlaylistRef playlistRef = ref;
     __weak SimPlaylistController *weakSelf = self;
     _job = PanelJob::Continuation;
+    _jobsStarted++;
     _detector.detectAsync(std::move(job), [weakSelf, playlistRef, itemCount](simplaylist::GroupLayoutPtr full) {
         SPL_END(cont_hop);
         [weakSelf continuationDidFinish:full ref:playlistRef itemCount:itemCount];
@@ -1048,7 +1079,7 @@ struct ArtPlanInputs {
     SPL_BEGIN(val_handles);
     simplaylist::TrackListPtr tracks = _host.snapshotAt(playlist);
     SPL_END(val_handles);
-    _tracks = tracks;
+    [self setTracks:tracks];
 
     SPL_BEGIN(cache_valid);
     const uint64_t fingerprint = simplaylist::layoutFingerprint(hit->layout->groupStarts, itemCount, *tracks);
@@ -1070,7 +1101,7 @@ struct ArtPlanInputs {
     SPL_BEGIN(val_handles);
     simplaylist::TrackListPtr tracks = _host.snapshotAt(playlist);
     SPL_END(val_handles);
-    _tracks = tracks;
+    [self setTracks:tracks];
     [self validateLayoutWithTracks:std::move(tracks) ref:*_currentRef finishingSync:NO];
 }
 
@@ -1087,6 +1118,7 @@ struct ArtPlanInputs {
     // By ref, where its completion saves: by then a number may name another playlist.
     __weak SimPlaylistController *weakSelf = self;
     _job = PanelJob::Validation;
+    _jobsStarted++;
     _detector.detectAsync(std::move(job), [weakSelf, playlistRef, finishingSync](simplaylist::GroupLayoutPtr detected) {
         [weakSelf validationDidFinish:detected ref:playlistRef finishingSync:finishingSync];
     });
@@ -1222,13 +1254,13 @@ struct ArtPlanInputs {
 // One flush of the item and metadb callbacks (PlaylistCallbacks.mm, flushPendingNow): a turn's adds,
 // removes, reorders, modifies, replacements and tag updates in one go. If another playlist is active by
 // now this is that switch, with all a switch does, so it doesn't matter whether this or the switch's own
-// event comes first. Otherwise the list's deltas are applied where they can be (S20, -applyEdits:), and
-// only what they can't build on opens the list again.
+// event comes first. Otherwise the list's deltas are applied where they can be (S20, -applyEdits:), only
+// what they can't build on opens the list again, and the metadb's tracks are looked for off main
+// (-findChangedTracks:). Metadata changes can change grouping (tracks going from unknown to a resolved
+// album), which the span over them finds.
 - (void)applyPlaylistChanges:(const simplaylist::PlaylistChangesPtr &)changes
                changedTracks:(const std::shared_ptr<const metadb_handle_list> &)changedTracks {
-    // Ahead of the refresh, which goes on to read what the decorations then ask again.
-    const BOOL tracksHere = changedTracks && [self changedTracksAreOnScreen:*changedTracks];
-    if (!changes->touchesPlaylist() && !tracksHere) return;
+    if (!changes->touchesPlaylist() && !changedTracks) return;
     // A removal refreshed with implicit animations off, and still does. Anything else never did.
     const BOOL removed = changes->removals > 0;
     if (removed) {
@@ -1239,23 +1271,32 @@ struct ArtPlanInputs {
         [self openActivePlaylistIfDifferent];
     } else if (!_currentRef) {
         [self rebuildFromPlaylist];
-    } else if (changes->touchesPlaylist()) {
-        std::vector<const simplaylist::PlaylistDelta *> mine;
-        for (const simplaylist::PlaylistDelta &delta : changes->deltas) {
-            if (delta.ref == *_currentRef) mine.push_back(&delta);
-        }
-        if (!mine.empty()) {
-            [self applyEdits:mine];
-        } else if (!changes->deltas.empty()) {
-            // Notes that name another list, which the flush-first rule should have kept from happening: as
-            // a refresh did before.
-            [self rebuildFromPlaylist];
-        }
-        // With no delta at all the events changed nothing: a reorder that moved nothing, an add of none.
     } else {
-        // Metadata changes can change grouping (tracks going from unknown to a resolved album), which the
-        // refresh's detection finds; it keeps the viewport through its anchor.
-        [self rebuildFromPlaylist];
+        // As things stood when the tracks changed, for the lookup's answer to go by.
+        PendingFind find;
+        find.openGeneration = _openGeneration;
+        find.jobsBefore = _jobsStarted;
+        find.windowsBefore = _windowsRead;
+        find.editsBefore = _editRefreshes;
+        if (changes->touchesPlaylist()) {
+            std::vector<const simplaylist::PlaylistDelta *> mine;
+            for (const simplaylist::PlaylistDelta &delta : changes->deltas) {
+                if (delta.ref == *_currentRef) mine.push_back(&delta);
+            }
+            if (!mine.empty()) {
+                [self applyEdits:mine waitingForTracks:changedTracks != nullptr];
+            } else if (!changes->deltas.empty()) {
+                // Notes that name another list, which the flush-first rule should have kept from happening:
+                // as a refresh did before.
+                [self rebuildFromPlaylist];
+            }
+            // With no delta at all the events changed nothing: a reorder that moved nothing, an add of none.
+        }
+        // Unless that opened the list again, which read it after the change and dropped every decoration.
+        if (changedTracks && find.openGeneration == _openGeneration) {
+            find.changed = simplaylist::makeChangedTracks(changedTracks);
+            [self findChangedTracks:std::move(find)];
+        }
     }
     if (removed) [CATransaction commit];
 }
@@ -1265,7 +1306,11 @@ struct ArtPlanInputs {
 // touched, inline within kInlineSpanTracks, otherwise off main with the shifted layout up meanwhile. What
 // none of that can build on, replaceAll or a window an edit reaches, opens the list again where it lands:
 // a window if the count changed, the full layout kept and checked if it didn't.
-- (void)applyEdits:(const std::vector<const simplaylist::PlaylistDelta *> &)deltas {
+//
+// waitingForTracks: the metadb's tracks came in the same flush, as a tag edit's note and modify do. A span
+// then waits for their lookup, which reads it with whatever else it finds, as one span: one tag edit, one
+// detection.
+- (void)applyEdits:(const std::vector<const simplaylist::PlaylistDelta *> &)deltas waitingForTracks:(BOOL)waitingForTracks {
     SPL_BEGIN(delta);
     const NSInteger playlist = [self currentPlaylistIndex];
     const size_t count = playlist >= 0 ? playlist_manager::get()->playlist_get_item_count((t_size)playlist) : 0;
@@ -1303,6 +1348,15 @@ struct ArtPlanInputs {
         }
         case simplaylist::RefreshPlan::Span: {
             simplaylist::TrackListPtr tracks = [self takeTracksAt:(t_size)playlist];
+            if (waitingForTracks) {
+                const BOOL validating = _job == PanelJob::Validation;
+                [self cancelGroupDetection];
+                [self commitEditedLayout:*plan.shifted estimatedK:0 dirty:plan.dirty holding:held];
+                if (validating) [self validateLayoutWithTracks:std::move(tracks) ref:*_currentRef finishingSync:NO];
+                [self finishEdit];
+                SPL_END(delta, spl_probe::delta_span_waits, (int32_t)plan.reads, (int32_t)count);
+                return;
+            }
             [self detectSpanOver:plan.shifted dirty:*plan.dirty tracks:std::move(tracks) holding:held];
             [self finishEdit];
             SPL_END(delta, plan.readsInline() ? spl_probe::delta_span_inline : spl_probe::delta_span_async, (int32_t)plan.reads,
@@ -1330,10 +1384,10 @@ struct ArtPlanInputs {
     return _scrollPositionEstablished ? moved : nil;
 }
 
-// The list as it is now, for what an edit reads.
+// The list as it is now, for what an edit or a lookup reads.
 - (simplaylist::TrackListPtr)takeTracksAt:(t_size)playlist {
     SPL_BEGIN(delta_handles);
-    _tracks = _host.snapshotAt(playlist);
+    [self setTracks:_host.snapshotAt(playlist)];
     SPL_END(delta_handles);
     return _tracks;
 }
@@ -1359,12 +1413,13 @@ struct ArtPlanInputs {
                 tracks:(simplaylist::TrackListPtr)tracks
                holding:(NSDictionary *)held {
     const BOOL validating = _job == PanelJob::Validation;
-    const size_t reads = simplaylist::spanReadBound(*shifted, dirty);
-    [self cancelGroupDetection];
-
     simplaylist::LayoutDetector::Job job;
     job.path = simplaylist::LayoutDetector::Path::Span;
     job.spec = simplaylist::groupSpec(_settings);
+    // detectSpan reads the whole list for a layout from another spec, which mustn't be on main.
+    const size_t reads = shifted->specKey == job.spec.key() ? simplaylist::spanReadBound(*shifted, dirty) : shifted->itemCount;
+    [self cancelGroupDetection];
+
     job.tracks = tracks;
     job.base = shifted;
     job.dirty = dirty;
@@ -1395,6 +1450,7 @@ struct ArtPlanInputs {
     }
     __weak SimPlaylistController *weakSelf = self;
     _job = PanelJob::Span;
+    _jobsStarted++;
     _detector.detectAsync(std::move(job), [weakSelf, ref](simplaylist::GroupLayoutPtr result) {
         [weakSelf spanDidFinish:result ref:ref];
     });
@@ -1424,6 +1480,7 @@ struct ArtPlanInputs {
 // What every edit's refresh does after its layout, as -rebuildFromPlaylist's tail does: rows may name other
 // tracks, so what's kept by row or by index goes.
 - (void)finishEdit {
+    _editRefreshes++;
     [_playlistView tracksMayHaveChanged];
     [_playlistView clearFormattedValuesCache];
     [_columnsController invalidateQueueMap];
@@ -1434,6 +1491,86 @@ struct ArtPlanInputs {
     _playlistView.focusIndex = (focusItem != SIZE_MAX) ? (NSInteger)focusItem : -1;
     [self updatePlayingIndicator];
     [_playlistView reloadData];
+}
+
+// Where the metadb's changed tracks are in the list on screen, off main (speed design 8.5, M11): the scan
+// that ran on main over every track for every note doesn't any more. In the list as it is now, taken here
+// if the panel has none.
+- (void)findChangedTracks:(PendingFind)find {
+    const NSInteger playlist = [self currentPlaylistIndex];
+    if (playlist < 0 || !find.changed) return;
+    if (!_tracks || _tracks->count() != playlist_manager::get()->playlist_get_item_count((t_size)playlist)) {
+        [self takeTracksAt:(t_size)playlist];
+    }
+    find.tracksGeneration = _tracksGeneration;
+    const uint64_t request = ++_nextFind;
+    const simplaylist::ChangedTracksPtr changed = find.changed;
+    _finds[request] = std::move(find);
+    __weak SimPlaylistController *weakSelf = self;
+    _detector.findTracksAsync(_tracks, changed, [weakSelf, request](std::vector<simplaylist::IndexRange> positions) {
+        [weakSelf changedTracksFound:positions request:request];
+    });
+}
+
+// A lookup's answer, after the flush GroupDetectionService's hop takes first. An open since read the list
+// after the change, and a list taken again since is asked about again. Decorations go for the tracks
+// found, and only those, unless an edit's refresh has dropped them all since (M11, L10, D42). Then what
+// the tracks change in the groups.
+- (void)changedTracksFound:(const std::vector<simplaylist::IndexRange> &)positions request:(uint64_t)request {
+    const auto pending = _finds.find(request);
+    if (pending == _finds.end()) return;
+    PendingFind find = std::move(pending->second);
+    _finds.erase(pending);
+    if (find.openGeneration != _openGeneration || !_tracks) return;
+    if (find.tracksGeneration != _tracksGeneration) {
+        [self findChangedTracks:std::move(find)];
+        return;
+    }
+    if (!positions.empty()) {
+        if (_decorationCoordinator && find.editsBefore == _editRefreshes) {
+            const metadb_handle_list &all = simplaylist::handlesOf(*_tracks);
+            metadb_handle_list found;
+            for (const simplaylist::IndexRange &range : positions) {
+                for (size_t i = range.begin; i < range.end; i++) found.add_item(all[i]);
+            }
+            [_decorationCoordinator handleMetadbChanged:found];
+            _decorPreparedRange = NSMakeRange(NSNotFound, 0);
+        }
+        [_playlistView clearFormattedValuesCache];
+        [_playlistView setNeedsDisplay:YES];
+    }
+    [self groupsChangedAt:positions find:find];
+}
+
+// What the changed tracks do to what's up. A full layout reads them in a span, with what an edit left to
+// read joined in. A window is read again if they're in it and it's from before they changed, and a
+// correction from before then starts again.
+- (void)groupsChangedAt:(const std::vector<simplaylist::IndexRange> &)positions find:(const PendingFind &)find {
+    if (_settings.headerPattern.empty() || _rawLayout->groupStarts.count == 0 || !_currentRef) return;
+    std::optional<simplaylist::IndexRange> found;
+    if (!positions.empty()) found = simplaylist::IndexRange{positions.front().begin, positions.back().end};
+    std::optional<simplaylist::IndexRange> dirty = _rawDirty;
+    if (found) dirty = dirty ? simplaylist::IndexRange{std::min(dirty->begin, found->begin), std::max(dirty->end, found->end)} : *found;
+
+    if (_rawLayout->isFull()) {
+        if (!dirty) return;
+        // What an edit left to read is already on its way.
+        if (!found && _job == PanelJob::Span) return;
+        NSDictionary *held = _scrollPositionEstablished ? [self captureScrollAnchor] : nil;
+        [self detectSpanOver:_rawLayout dirty:*dirty tracks:_tracks holding:held];
+        [_playlistView reloadData];
+        return;
+    }
+    if (!found) return;
+    if (_windowsRead == find.windowsBefore &&
+        simplaylist::reaches(*found, _rawLayout->detectedBegin, _rawLayout->detectedEnd)) {
+        [self rebuildFromPlaylist];
+        return;
+    }
+    if (_job == PanelJob::Continuation && _jobsStarted == find.jobsBefore) {
+        [self cancelGroupDetection];
+        [self startContinuationWithTracks:_tracks ref:*_currentRef itemCount:_tracks->count()];
+    }
 }
 
 - (void)handleSelectionChanged {
@@ -1510,44 +1647,6 @@ struct ArtPlanInputs {
 
 - (void)handleQueueChanged {
     [_columnsController invalidateQueueMap];
-}
-
-#pragma mark - Metadb Event Handlers
-
-// Whether any of these tracks is in the list on screen, as when foobar2000 reads or updates a track's
-// tags (first playback of an unanalyzed file, a tag edit). If so, decorations cached for them are
-// stale. That's dropped after the filter, because it bumps the coordinator's generation and resets
-// the prepared range, which a change in another playlist has no reason to do.
-- (BOOL)changedTracksAreOnScreen:(const metadb_handle_list &)changed {
-    if (changed.get_count() == 0) return NO;
-    const NSInteger current = [self currentPlaylistIndex];
-    if (current < 0) return NO;
-
-    auto pm = playlist_manager::get();
-    metadb_handle_list playlistHandles;
-    pm->playlist_get_all_items((t_size)current, playlistHandles);
-    if (playlistHandles.get_count() == 0) return NO;
-
-    // Use a hash set of the changed handles for O(1) lookup
-    std::unordered_set<metadb_handle*> changedSet;
-    changedSet.reserve(changed.get_count());
-    for (t_size i = 0; i < changed.get_count(); i++) {
-        changedSet.insert(changed[i].get_ptr());
-    }
-    BOOL anyMatch = NO;
-    for (t_size i = 0; i < playlistHandles.get_count(); i++) {
-        if (changedSet.count(playlistHandles[i].get_ptr())) {
-            anyMatch = YES;
-            break;
-        }
-    }
-    if (!anyMatch) return NO;
-
-    if (_decorationCoordinator) {
-        [_decorationCoordinator handleMetadbChanged:changed];
-        _decorPreparedRange = NSMakeRange(NSNotFound, 0);
-    }
-    return YES;
 }
 
 #pragma mark - SimPlaylistViewDelegate
@@ -2528,7 +2627,7 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
 }
 
 - (BOOL)probeEditWorkPending {
-    return _job != PanelJob::None;
+    return _job != PanelJob::None || !_finds.empty();
 }
 
 @end

@@ -28,8 +28,9 @@
 //                      for it. Once a flush, not per panel. a = events of that kind it took. h_modified
 //                      counts replaced items too. Before S19 each panel marked each event as it handled it.
 //                      From S20 the refresh of the list on screen is a delta span, a rebuild only if it opens again
-//   h_metadb           a flush took metadb notes, before any panel's filter. Once a flush, not per panel.
-//                      a = tracks in all its notes, b = notes. Before S19 each panel marked each note, a = its tracks
+//   h_metadb           a flush took metadb notes, before any panel's lookup of them. Once a flush, not per panel.
+//                      a = tracks in all its notes, b = notes. Before S19 each panel marked each note, a = its tracks.
+//                      From S20 the lookup is off main, find_bg, where it was a scan of the list on main
 //   h_focus            a = the index a focus change on the active playlist went to, -1 for none
 //   settings_applied   a = the SettingsClass bits that differed, 0 if none did
 //   groups_complete    a = CompletionPath

@@ -85,7 +85,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (double)probeScrollY;
 // What memory has for a group's cover, with no plan touched and nothing asked for. Neither: no answer yet.
 - (void)probeArtForGroup:(NSInteger)group held:(BOOL *)outHeld noArt:(BOOL *)outNoArt;
-// A detection job of this panel's is out, a rebuild's or an edit's (S20). An edit can start one with no rebuild.
+// A detection job of this panel's is out, a rebuild's or an edit's, or a lookup of changed tracks (S20). An edit
+// can start either with no rebuild.
 - (BOOL)probeEditWorkPending;
 @end
 #endif

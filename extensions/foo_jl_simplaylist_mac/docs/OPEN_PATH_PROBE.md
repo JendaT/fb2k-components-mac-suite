@@ -1325,7 +1325,9 @@ A flush on the playlist on screen applies its deltas where they are (`RefreshPla
 - `delta_handles` is the list taken again for it.
 - `span_sync` is an inline span's read, with its `query_called` inside. `span_bg` and `span_hop` are one off main, as `val_bg` and
   `val_main` are a validation's. A window's correction started again has the `cont_*` spans, as on an open.
-- `find_bg` and `find_hop`: where the metadb's changed tracks are in the list, off main, and its answer on main.
+- `find_bg` and `find_hop`: where the metadb's changed tracks are in the list, off main, and its answer on main, with the flush it
+  takes first and the span it reads inside. `find_bg`'s `a` is the tracks found, `b` the changed tracks, `c` the count. Before S20 that
+  was a scan of the whole list on main in each panel's flush, with no mark. A lookup out holds settled back as a job does.
 
 ## Adding or moving a timer
 

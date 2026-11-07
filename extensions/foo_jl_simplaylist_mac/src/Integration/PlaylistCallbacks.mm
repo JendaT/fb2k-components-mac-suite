@@ -164,8 +164,8 @@ void SimPlaylistCallbackManager::flushPendingNow() {
     if (simplaylist::hostIsShuttingDown()) return;
     NSArray<SimPlaylistController *> *panels = copyControllers();
     if (panels.count == 0) return;
-    // Once a flush, ahead of every panel's filter and refresh, as each panel's handler marked them
-    // ahead of its own before. a = how many events of that kind this flush took; h_metadb's a is the
+    // Once a flush, ahead of every panel's refresh and lookup of the changed tracks, as each panel's
+    // handler marked them ahead of its own before. a = how many events of that kind this flush took; h_metadb's a is the
     // tracks in all its notes, and b the notes.
     if (changes->insertions > 0) SPL_MARK(h_added, (int32_t)changes->insertions);
     if (changes->removals > 0) SPL_MARK(h_removed, (int32_t)changes->removals);
