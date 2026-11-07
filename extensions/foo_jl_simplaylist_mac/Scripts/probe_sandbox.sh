@@ -80,8 +80,9 @@ readonly PROFILE_REL="Library/foobar2000-v2"
 readonly MIN_FREE_GIB=8
 readonly MAX_CLONE_GROWTH_GIB=1
 readonly DEFAULT_WAIT_SECONDS=300
-# Below this many of wait's polls, a file lsof never showed says nothing: see smoke-check.
-readonly MIN_LSOF_POLLS=3
+# Below this many of wait's polls, a file lsof never showed says nothing: see smoke-check. Among smoke launches a miss
+# came at 3 polls in 3 of 8 and at 4 or more in 0 of 6 (docs/DEVLOG.md, AF10).
+readonly MIN_LSOF_POLLS=4
 # How long a launch waits to hear if the music mount is there. See mount_state.
 MOUNT_CHECK_SECONDS=5
 

@@ -202,8 +202,8 @@ $S smoke-check smoke-1
 ```
 
 `smoke-check` prints one PASS, FAIL, STOP or INFO line per check, and ends with `SMOKE:
-PASSED`, `FAILED` or `STOP`. A file lsof never showed is a FAIL, or an INFO saying the sample's too small below 3 polls,
-as a launch of about 2 s has 2 and they can miss it (`lsof-polls.txt` has one line per poll of `wait`'s, about 1.1 s apart; the one
+PASSED`, `FAILED` or `STOP`. A file lsof never showed is a FAIL, or an INFO saying the sample's too small below 4 polls,
+as a launch of about 2 s has 2 and 3 can miss it too (`lsof-polls.txt` has one line per poll of `wait`'s, about 1.1 s apart; the one
 `launch` makes lands about 0.1 s before `wait`'s first, so it adds no line). An INFO line says how long the wait
 at quit took and how many workers were still in when it ended (`quit_wait`).
 

@@ -1027,8 +1027,12 @@ output_has "2 polls" "INFO  lsof never showed the run copy's config.sqlite, in 2
 output_has "2 polls" "PASS  lsof showed the run copy's running"
 output_has "2 polls" "SMOKE: PASSED"
 printf '1\n2\n3\n' > "$ROOT/out/l3p/lsof-polls.txt"
-expect "in 3 polls it is" 2 -- smoke-check l3p
-output_has "3 polls" "FAIL  lsof never showed the run copy's config.sqlite"
+expect "nor in 3, which can miss it too" 0 -- smoke-check l3p
+output_has "3 polls" "INFO  lsof never showed the run copy's config.sqlite, in 3 polls: too small a sample to say"
+output_has "3 polls" "SMOKE: PASSED"
+printf '1\n2\n3\n4\n' > "$ROOT/out/l3p/lsof-polls.txt"
+expect "in 4 polls it is" 2 -- smoke-check l3p
+output_has "4 polls" "FAIL  lsof never showed the run copy's config.sqlite"
 /bin/rm "$ROOT/out/l3p/lsof-polls.txt"
 expect "and with no count, as in a folder from before it" 2 -- smoke-check l3p
 output_has "no count" "FAIL  lsof never showed the run copy's config.sqlite"
