@@ -340,6 +340,9 @@ Before every launch of the label, the first visiting one too, `prepare-run` take
 It also removes the run copy's `library-v2.0/folders`, as the host's library scans its watched folders at
 launch by their own `file://` paths, which no bookmark gates. One that leads to the mount by a symlink was
 seen open there in about a third of launches, on every build, and would end the label.
+Base and normal copies keep them, so this is a trap on any label: a file on the mount in `lsof-poll.tsv` needn't be
+the component's reading. A watched folder can reach the mount by a plain path, and the scan reads it at launch. A sudden change in how
+often the mount shows is worth checking against the library's folders before the build: here it started when such a symlink was made.
 
 Every row before Visible art compares straight. A trial that draws no cover in view, from the art store or
 from memory, has no Visible art number in a cut label: every load comes back with no image, so the redraw
@@ -740,16 +743,24 @@ no key waiting, no `art_done` came after the last step and no strip after it had
 placeholder on the final screen in such a build means a key in view, and its answer an `art_done` and a full
 draw, and neither came.
 
-A later draw of a screen already done takes nothing back, and one at another place is the last step's own strip. A draw past
-the trial's end counts only where the trial's own draws leave it open, as that's the label from before settled waited for the
-redraw, and by then it can be of anything. With the volume cut the rule's other half holds: the final screen needs a cover in view,
+The first draw after the last step decides what that 0.0 is worth (`last_step_to_art`). At the same place and showing all its art,
+the 0.0 stands. At the same place and showing less, it's taken back: the number is the first draw that shows all of it, or there's
+none and a flag. At another place, it's the last step's own strip, so the number is likewise the first draw that shows all of it.
+
+With `draw_r4`, a draw past the trial's end counts only where the trial's own draws leave it open, as that's the label from before
+settled waited for the redraw, and by then it can be of anything. With no `draw_r4` nothing holds it back that way: a draw of the whole
+view with no placeholder past the end counts ahead of the rule above, so such a label can read 89 s where its own strips were clean.
+
+With the volume cut the rule's other half holds: the final screen needs a cover in view,
 or there's no number and no flag. With no `draw_r4` that's a read from the store for a key in view, anywhere in the trial, as
 such a label can't say where it was.
 
 A load that has started holds one of the four slots until it's back. That cost shows up here as a longer
 wait after the last step, for covers the store hasn't got. Scrolling through
 `-probeScrollBy:` isn't the same as a trackpad: no momentum, and it doesn't hold the run loop in
-event tracking mode. Art landing while the knob is held needs a hand check.
+event tracking mode. Art landing while the knob is held needs a hand check. A flick moves one way, so it brings in rows not yet
+drawn, and a return jumps there and back. So no trial scrolls by ticks over rows already drawn, and the strip of the column such a
+tick draws has only a standalone's number (`DEVLOG.md`, AF6): a hand check too.
 
 ## Art after a return
 
@@ -776,8 +787,9 @@ $M --matrix hit --label ret --rows 10k-deep,50k-deep --no-art-store --return
   launch's first sights take longer too.
 - **A wait first.** Overscan from the visits before it would hold the four load slots, and none of R's covers would start, so all of them
   would be withdrawn and none would land. So the driver puts a flick that goes nowhere before it: `"visit": "settle"`, one step of
-  0 pt lasting 15 s, room for 60 keys at that delay. The report reads nothing from it. It's in the plan and not the probe, so the build
-  archived before the fix runs the same plan.
+  0 pt lasting 15 s, room for 60 keys at that delay. The report reads nothing from it. It's in the plan and not the probe, so a build
+  from before the fix runs the same plan. No archive from before fab0367 can finish a return trial, as its waits read dead memory, so the
+  red run is the trial's commit plus that fix: 7df7117 and fab0367, built in a temporary worktree as e625c4c, flagged in every sample (D87).
 - **So what gets withdrawn.** With the slots free the first 4 keys in view start, and those land. What's withdrawn is all of R's overscan,
   and a cover in view only past the 4th. The flick samples at these rows have at most 5 in view per place, so expect 0 or 1 of those. That's
   why the report reads what's asked for again from the plan after the return, which overscan shows in any case.

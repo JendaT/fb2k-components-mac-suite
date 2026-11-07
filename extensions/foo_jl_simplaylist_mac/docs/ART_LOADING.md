@@ -64,15 +64,18 @@ below it, and in the rows it shows, left of it when it's scrolled sideways and r
   bounds notification comes for a size the frame brought. By every answer as well, in case AppKit has painted rows past the view:
   `# prepared_content` in the probe says if it does.
 - **What it costs.** Nothing while it's out of view: a mark there draws nothing. A place that comes back draws the column there, with the rows
-  left out, and rows never drawn draw in full as ever. A list with no groups marks nothing.
+  left out, and rows never drawn draw in full as ever. A list with no groups marks nothing. In the panel, `--return` and `--flick` give the
+  draws and the mark's time. Neither scrolls by ticks over rows already drawn, so the strip of the column such a tick draws has only a
+  standalone's number (`DEVLOG.md`, AF6), and is a hand check.
 - **What that draw does.** It looks up what it has, so a cover that landed shows. And it makes the plan, for all that's in view, as a plan
   goes by the visible rect and not the dirty one, so what was withdrawn is asked for again.
 - **Whole device pixels.** Each edge that faces the view goes away from it, so a mark takes in no pixel in view, which would be a draw
   per scroll tick. A pixel the view's edge cuts is in view until the next scroll marks it.
 - **Hidden.** No visible rect means all of the column is outside the view, so it draws when the panel's back.
 
-`--return` in `docs/OPEN_PATH_PROBE.md` is the trial, red on the commit before this and green after it if the panel does what the standalone
-view does.
+`--return` in `docs/OPEN_PATH_PROBE.md` is the trial. No archive from before fab0367 can finish one, so the red build was the trial's commit plus
+that fix, 7df7117 and fab0367, built in a temporary worktree as e625c4c: 0 draws after the return and a flag in every sample at 10k and 50k
+(D87). Green at 26a5247: 1 or 2 draws after the return, all of the column, and every cover shown.
 
 ## Sizes
 

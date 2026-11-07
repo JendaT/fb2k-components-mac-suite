@@ -595,7 +595,7 @@ check("a redraw of the art column ends it too", final_column.metrics["flick_art"
 _, final_short = flick_launch(flick_begin + draw_at(1690000000, 1, flags=2) + r4(1690000000, 4, 3, 3) + flick_end, flick_done)
 check("a rect on the final screen still loading is a flag", final_short.flags, [report.NEVER_ALL_ART])
 
-# It's done by the last step, and what comes later doesn't take that back.
+# It's done by the last step, and a later draw only takes that back by showing less of the same screen.
 def draw_elsewhere(t, placeholders=0, flags=2):
     return [(t - 1000000, "draw_b", 259, 0, 0, 0), (t, "draw_e", 259, 0, 0, 0), (t, "draw_r1", 259, 0, 30, 100),
             (t, "draw_r2", 259, 90, 0, 100), (t, "draw_r3", 259, placeholders, flags, 8192)]
@@ -618,6 +618,9 @@ _, moved_loading = flick_launch(flick_begin + screen_done + flick_end + draw_els
 check("and if that one's still loading, it isn't done", moved_loading.flags, [report.NEVER_ALL_ART])
 _, went_back = flick_launch(flick_begin + screen_done + flick_end + draw_at(1900000000, 1, flags=2) + r4(1900000000, 4, 3, 3), flick_done)
 check("a later draw of it that shows less: it isn't done", went_back.flags, [report.NEVER_ALL_ART])
+_, went_back_and_on = flick_launch(flick_begin + screen_done + flick_end + draw_at(1800000000, 1, flags=2) + r4(1800000000, 4, 3, 3) +
+                                   draw_at(1900000000, 0, flags=2) + r4(1900000000, 4, 4, 4), flick_done)
+check("and the number is then the first that shows all of it", went_back_and_on.metrics["flick_art"], 200.0)
 _, open_then_past = flick_launch(flick_begin + draw_at(1690000000, 1, flags=2) + r4(1690000000, 4, 3, 3) + flick_end, flick_done,
                                  after_end=draw_at(past_end_at, 0, flags=2) + r4(past_end_at, 4, 4, 4))
 check("what the trial leaves open a draw past its end can still finish", open_then_past.metrics["flick_art"], 89300.0)
@@ -652,6 +655,8 @@ check("no draw_r4 and a draw with placeholders past the trial's end: the trial's
 _, old_full_past = flick_launch(flick_begin + draw_at(1690000000, 1, flags=2) + flick_end, flick_done,
                                 after_end=draw_at(past_end_at, 0))
 check("no draw_r4 and a full draw past the trial's end still finishes it", old_full_past.metrics["flick_art"], 89300.0)
+_, old_clean_past = flick_launch(flick_begin + draw_at(1690000000, 0, flags=2) + flick_end, flick_done, after_end=draw_at(past_end_at, 0))
+check("and it counts ahead of what the trial's own say: the limit is for draw_r4 only", old_clean_past.metrics["flick_art"], 89300.0)
 
 _, old_flick = flick_launch(flick_begin + draw_at(1600000000, 3, flags=2) + draw_at(1690000000, 0, flags=2) + flick_end, flick_done)
 check("no draw_r4 and nothing after the last step: s28-flick's false flag is gone", old_flick.flags, [])

@@ -834,8 +834,9 @@ def same_place(record, other):
 def last_step_to_art(trial, events, records, past_end, end, shows):
     """From the last step until the screen shows all its art, or None if it never does. It can be done
     already: the last step's draw comes before flick_e, and a screen that's all in memory has nothing more
-    to come. A scroll only draws the strip it brings in, so no draw need ever be of the whole view. A draw
-    past the trial's end only counts where the trial's own leave it open, as it can be of anything by then."""
+    to come. A scroll only draws the strip it brings in, so no draw need ever be of the whole view. With
+    draw_r4, a draw past the trial's end only counts where the trial's own leave it open, as it can be of
+    anything by then. With none, a full draw with no placeholder past the end counts first."""
     before = [r for r in records if r["t"] < end.t]
     after = [r for r in records if r["t"] >= end.t]
     if before and "art_rects" in before[-1] and shows(before[-1]):
