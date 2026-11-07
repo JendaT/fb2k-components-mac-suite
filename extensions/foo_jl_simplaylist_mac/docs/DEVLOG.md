@@ -797,3 +797,10 @@ Not run in the app or with a real drag. The class is under `Tests/DragItemTests.
 - **What's left after the text check.** `AT_SYMLINK_NOFOLLOW_ANY` stops only at symlinks, so a mount reached by a name the table doesn't have goes through. The firmlinks in `/usr/share/firmlinks` all have their other name under `/System/Volumes/Data`, which is a no. That leaves a mount under a local folder outside `/Volumes`, in a path spelling its name in another Unicode form or a case beyond ASCII, and `/.nofollow`, `/.resolve` and `/.vol`. Seen on the data volume: a folder found through all four spellings with the flag on, and `/.nofollow/Users` and `/.resolve/1/Users` with it. No mount was tried behind them, and no track is known to have such a path.
 
 What's left on main after this: a read of a promised URL, which is the resolver's wait and a stat per track, and a quit within 5 s of a drop outside the app. A text path that names a mount that's there and local, by another disk taking the old name, still decides from what it finds: plain if a file's there, left out if not. No case is known.
+
+
+## 2026-11-07: Corrections from the fix batch's low findings (AF8)
+
+Not run in the app.
+
+- **What the second run is for.** Table v only had a first frame smaller than the real one, which can't clamp short. A first frame 3x the real one with an anchor at the end stops short by the difference in height, the real frame keeps that top, and only the second run gets to the end. So a panel shorter than the 300 pt placeholder needs it, and speed design 8's "intent consumed; later resize keeps position" would lose it: S18 and S22 have to keep that case when the open path moves. Rig has the second run as a call of its own, so this is the geometry and not the controller's timing: nothing here shows that the real frame is there by the time it runs.

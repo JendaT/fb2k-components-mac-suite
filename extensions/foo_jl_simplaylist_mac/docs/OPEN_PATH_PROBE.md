@@ -561,7 +561,7 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Handle copy | `sync_handles`, `async_handles`, `val_handles`, `dur_handles` |
 | Cache read | The `cache` span: on a hit, the file read and decode, the handle copy, the fingerprint and the apply. Split below it, and a span that returned early ends at `cache_e`. Only on opening a playlist, so a same-playlist refresh has none |
 | Sync detection, prefix | `sync_build` |
-| Restore before the first draw | `open_restore`: a hit or an ungrouped list going to its anchor or center inline, or a center once the groups are in. The sync path's is `sync_restore`. On a switch it holds the art plan too |
+| Restore before the first draw | `open_restore`: a hit or an ungrouped list going to its anchor or center inline, or a center once the groups are in. No trial sets a center, so in a label this is only ever an anchor, and a center's paths have no number. The sync path's is `sync_restore`. On a switch it holds the art plan too |
 | Durations | `dur_walk` |
 | Cache | Hit and miss counts against the row's label, with `FLAG` on any mismatch. The label `any` is for what can go either way, and is never flagged |
 | Art store, in view | What the lane found for each key in view, against `expect_art` ("Art store"). Only where there were any |

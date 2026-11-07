@@ -10,10 +10,13 @@
 //  session. Rig does the work and the session decides, so these tables test the decisions, and
 //  Rig's paths are today's: a layout the cache has, up at once with validation behind it; no
 //  position, flat rows and then the groups; a saved position, a sync prefix and then the rest. An
-//  open is one call here, so what it leaves on screen is what the first draw after it shows. Two
+//  open is one call here, so what it leaves on screen is what the first draw after it shows. Three
 //  things in Rig are the M2 intent rather than what the controller does yet, and each is said where
-//  it happens: the prefix reaches the intent's target (S18), and a first visit always has an intent
-//  (D9, S18).
+//  it happens: the prefix reaches the intent's target (S18), a first visit always has an intent
+//  (D9, S18), and an anchor is applied once. The controller sets its marker again after the inline
+//  restore and runs the restore a second time on the next turn, on every path but a center, so a
+//  count of applies below is Rig's, and "spent" is the session's intent and not the controller's
+//  marker. secondRun() is that run, for table v, the one place it changes where a list lands.
 //
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
@@ -155,6 +158,14 @@ public:
         detector.headerCalls = headerCalls;
     }
 
+    // The controller's run after the inline restore: -rebuildFromPlaylist sets the marker again and
+    // -performScrollRestore goes to the anchor once more, on the next turn. Not part of an open here.
+    void secondRun() {
+        const std::optional<PlaylistRef> current = session.current();
+        if (!current) return;
+        if (const std::optional<ScrollAnchor> anchor = session.anchorFor(*current)) probe.apply(*anchor);
+    }
+
     void resetCounts() {
         probe.anchorsApplied = 0;
         probe.centersApplied = 0;
@@ -239,6 +250,7 @@ private:
             } else {
                 probe.center(intent->index);
             }
+            // Spent on the first apply, the M2 intent. The controller's marker comes back: secondRun().
             if (!provisional) session.intentApplied();
         } else if (held) {
             probe.apply(*held);
@@ -920,7 +932,7 @@ void tableJ() {
         r.pump();
         CHECK(r.session.established(), "established at once");
         CHECK_EQ(r.probe.groupCount(), 0, "flat");
-        CHECK_EQ(r.probe.anchorsApplied, 1, "anchor applied once");
+        CHECK_EQ(r.probe.anchorsApplied, 1, "anchor applied once, in Rig");
         CHECK_TOP(r, 700, 4, "at its position");
         CHECK_EQ(r.detector.pendingJobs(), 0, "no detection");
     }
@@ -970,9 +982,9 @@ void tableK() {
 
         r.host.activate(a);
         r.pump();
-        CHECK(r.session.established(), "a layout that's up is real geometry, so the intent is spent");
+        CHECK(r.session.established(), "a layout that's up is real geometry, so the session's intent is spent");
         CHECK_TOP(r, 1503, 7, "the first draw is at the anchor, not at the top");
-        CHECK_EQ(r.probe.anchorsApplied, 1, "applied once");
+        CHECK_EQ(r.probe.anchorsApplied, 1, "applied once, in Rig");
         CHECK_EQ(r.probe.groupCount(), kTracks / kGroupSize, "with all the groups");
         CHECK_EQ(r.detector.headerCalls, 0, "and no detection on main");
         CHECK_EQ(r.detector.pendingJobs(), 1, "validation is on its way");
@@ -999,7 +1011,7 @@ void tableK() {
         CHECK(isCurrent(r, b), "B is on screen");
         CHECK(r.session.established(), "and has landed");
         CHECK_TOP(r, 300, 5, "the first draw is at B's anchor, not at A's pixel offset");
-        CHECK_EQ(r.probe.anchorsApplied, 1, "applied once");
+        CHECK_EQ(r.probe.anchorsApplied, 1, "applied once, in Rig");
         CHECK_ANCHOR(r.session.anchorFor(a), 1503, 7, "A's viewport went to A");
         CHECK_ANCHOR(landedFor(r, a), 1503, 7, "and is stored for A");
 
@@ -1116,11 +1128,14 @@ void tableV() {
 
         r.host.activate(a);
         r.pump();
-        CHECK(r.session.established(), "the intent is spent on the placeholder");
+        CHECK(r.session.established(), "the session's intent is spent on the first frame, though the controller's marker comes back");
         CHECK_TOP(r, 1503, 7, "at the anchor");
 
         r.probe.resizeViewport(kViewport);
         CHECK_TOP(r, 1503, 7, "and the real frame keeps it there");
+
+        r.secondRun();
+        CHECK_TOP(r, 1503, 7, "as does the second run");
     }
 
     g_context = "v: an anchor the real frame can't reach";
@@ -1139,6 +1154,31 @@ void tableV() {
         openAtTheEnd(placeholder, kViewport / 3);
         openAtTheEnd(real, kViewport);
         CHECK_FLOAT_EQ(placeholder.probe.y(), real.probe.y(), "stops at the end, where the restore would have");
+
+        // A first frame taller than the real one, as 300 pt is for a smaller panel, ends sooner, so the
+        // restore clamps short and the real frame keeps that top. One apply, the M2 intent, stays there.
+        // It's the second run that gets the controller to the end, if the real frame is there by then.
+        Rig taller;
+        openAtTheEnd(taller, kViewport * 3);
+        CHECK(taller.probe.y() < real.probe.y(), "one apply on a taller frame stops short of the end");
+        taller.secondRun();
+        CHECK_FLOAT_EQ(taller.probe.y(), real.probe.y(), "and the second run, on the real frame, gets there");
+    }
+
+    g_context = "v: an anchor a taller first frame can reach";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+        r.probe.resizeViewport(kViewport * 3);
+
+        r.host.activate(a);
+        r.pump();
+        CHECK_TOP(r, 1503, 7, "at the anchor");
+
+        r.probe.resizeViewport(kViewport);
+        CHECK_TOP(r, 1503, 7, "and the real frame keeps it there");
     }
 }
 
