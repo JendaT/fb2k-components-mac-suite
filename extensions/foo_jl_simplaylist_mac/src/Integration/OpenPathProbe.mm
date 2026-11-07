@@ -973,6 +973,28 @@ std::string describeFrame(void *frame) {
 
 // Once, at the first flush after that draw. The fields are what the report goes by. The stack comes after a
 // tab, innermost first.
+// What AppKit has prepared of the view at the first scroll, for whether it paints past what's in view: a mark
+// that's outside the view is only good for what's still not painted. Taken in memory, as a scroll can come
+// in a timing trial. Written by the next flush.
+struct PreparedNote {
+    bool taken = false;
+    bool written = false;
+    uint64_t t = 0;
+    NSRect prepared = NSZeroRect;
+    NSRect visible = NSZeroRect;
+};
+PreparedNote g_preparedNote;  // main thread
+
+void writePreparedNote() {
+    if (!g_preparedNote.taken || g_preparedNote.written) return;
+    g_preparedNote.written = true;
+    const NSRect p = g_preparedNote.prepared;
+    const NSRect v = g_preparedNote.visible;
+    noteAt("prepared_content", g_preparedNote.t,
+           "prepared_x=%.2f prepared_y=%.2f prepared_w=%.2f prepared_h=%.2f visible_x=%.2f visible_y=%.2f visible_w=%.2f visible_h=%.2f",
+           p.origin.x, p.origin.y, p.size.width, p.size.height, v.origin.x, v.origin.y, v.size.width, v.size.height);
+}
+
 void writeFirstDrawNote() {
     if (!g_firstDraw.taken || g_firstDraw.written) return;
     g_firstDraw.written = true;
@@ -2038,6 +2060,273 @@ void runFlickTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) 
     });
 }
 
+// --- Trial kind "return": what's on the layer when the list comes back to rows it left. ---
+//
+// A layer keeps what it drew, so a scroll away and back can bring no draw at all, and a plan is only made in a
+// draw. So the list goes to R, whose covers nothing has asked for, and one draw puts their placeholders on the
+// layer. It leaves for S before they can come, waits for all that's out, and scrolls back to R exactly. What
+// it asks then is what's on the layer, from what the draws painted, as there may be no draw to ask. The report
+// reads it from the end line. The label has to start each sample with no art store and slow its fetches, which
+// measure_open_path.sh sees to: see "Art after a return" in docs/OPEN_PATH_PROBE.md.
+
+// Against a fetch that the label's delay makes much longer than this: the store's reads have come back and
+// the first loads have started, and none has answered. So what started lands while it's away, and what hadn't
+// is withdrawn, and the trial sees both.
+constexpr NSInteger kReturnHoldMs = 30;
+constexpr int64_t kReturnDrawPollMs = 1;
+
+struct ReturnRun {
+    TimedTrial trial;
+    ReturnPlaces places;
+    NSInteger holdMs = kReturnHoldMs;
+    std::vector<NSInteger> groupsAtR;
+    int32_t rectsAtR = 0;
+    int32_t heldAtR = 0;
+    int32_t landedCover = 0;
+    int32_t landedNoArt = 0;
+    int32_t noAnswer = 0;
+    uint64_t drawsAtStep = 0;  // since the last scroll
+    uint64_t stepNs = 0;
+    const char *awayStatus = "settled";
+    bool backOk = false;
+    dispatch_block_t next = nil;
+};
+using ReturnRunPtr = std::shared_ptr<ReturnRun>;
+
+void returnStep(const ReturnRunPtr &run, NS_NOESCAPE dispatch_block_t step) {
+    // As in waitUntilSettled: libdispatch isn't exception-transparent.
+    try {
+        step();
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->trial.index, e.what());
+        run->next();
+    }
+}
+
+ReturnArt returnArtOfGroup(SimPlaylistController *controller, NSInteger group) {
+    BOOL held = NO;
+    BOOL noArt = NO;
+    [controller probeArtForGroup:group held:&held noArt:&noArt];
+    return held ? ReturnArt::Cover : noArt ? ReturnArt::NoArt : ReturnArt::Nothing;
+}
+
+struct ReturnTally {
+    int32_t rects = 0;
+    int32_t covers = 0;
+    int32_t noArt = 0;
+    int32_t stale = 0;
+    int32_t unanswered = 0;
+};
+
+// Each art rect in view, by what the draws so far have painted there, against what memory has for its cover.
+ReturnTally tallyReturnRects(SimPlaylistController *controller) {
+    SimPlaylistView *view = controller.playlistView;
+    const NSRect visible = view.visibleRect;
+    __block ReturnTally tally;
+    [view probeEachArtRectInView:^(NSInteger group, NSRect rect) {
+        const NSRect inView = NSIntersectionRect(rect, visible);
+        if (NSIsEmptyRect(inView)) return;
+        tally.rects++;
+        const auto found = g_artShown.find(group);
+        const bool painted = found != g_artShown.end() && artRectIsShown(found->second, NSMinY(inView), NSMaxY(inView));
+        switch (returnRectVerdict(painted, painted && found->second.image, returnArtOfGroup(controller, group))) {
+            case ReturnRect::Cover: tally.covers++; break;
+            case ReturnRect::NoArt: tally.noArt++; break;
+            case ReturnRect::Stale: tally.stale++; break;
+            case ReturnRect::Unanswered: tally.unanswered++; break;
+        }
+    }];
+    return tally;
+}
+
+// What's really on the layer, which cacheDisplayInRect: can't show as it draws again. The function is gone from
+// the SDK headers, so by name. It needs no permission for this process's own window. Next to the plan, as
+// it shows the library, and outside any timing: the trial has ended.
+void writeReturnWindowPng(SimPlaylistController *controller, NSUInteger index) {
+    typedef CGImageRef (*WindowListCreateImage)(CGRect, uint32_t, uint32_t, uint32_t);
+    constexpr uint32_t kListIncludingWindow = 8;
+    constexpr uint32_t kImageBoundsIgnoreFraming = 1;
+    const auto capture = (WindowListCreateImage)dlsym(RTLD_DEFAULT, "CGWindowListCreateImage");
+    NSWindow *window = controller.playlistView.window;
+    if (!capture || !window) {
+        note("return_png", "status=failed reason=%s", capture ? "no_window" : "no_function");
+        return;
+    }
+    CGImageRef image = capture(CGRectNull, kListIncludingWindow, (uint32_t)window.windowNumber, kImageBoundsIgnoreFraming);
+    if (!image) {
+        note("return_png", "status=failed reason=no_image");
+        return;
+    }
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:image];
+    const size_t width = CGImageGetWidth(image);
+    const size_t height = CGImageGetHeight(image);
+    CGImageRelease(image);
+    char name[64];
+    snprintf(name, sizeof(name), "return-%lu.png", (unsigned long)index);
+    const std::string path = directoryOf(g_planPath) + "/" + name;
+    NSData *data = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    if (!data || ![data writeToFile:@(path.c_str()) atomically:YES]) {
+        note("return_png", "status=failed reason=no_file");
+        return;
+    }
+    note("return_png", "status=ok file=%s w=%zu h=%zu", name, width, height);
+}
+
+void endReturn(const ReturnRunPtr &run, const char *status) {
+    SimPlaylistController *controller = g_controller;
+    const ReturnTally tally = controller ? tallyReturnRects(controller) : ReturnTally();
+    SPL_MARK(ret_e, tally.rects, tally.covers, tally.stale + tally.unanswered);
+    const uint64_t endNs = nowNs();
+    const bool activeOk = run->trial.target == playlist_manager::get()->get_active_playlist();
+    flush(nullptr);
+    noteAt("trial_end", endNs,
+           "index=%lu kind=return status=%s away_status=%s elapsed_ms=%llu draws=%llu draws_back=%llu rects=%d covers=%d no_art=%d stale=%d unanswered=%d rects_at_r=%d held_at_r=%d landed=%d landed_no_art=%d no_answer=%d back_ok=%d art_pending=%lu active_ok=%d",
+           (unsigned long)run->trial.index, status, run->awayStatus, (endNs - run->trial.startNs) / NSEC_PER_MSEC,
+           g_drawCount - run->trial.drawsAtStart, g_drawCount - run->drawsAtStep, tally.rects, tally.covers, tally.noArt,
+           tally.stale, tally.unanswered, run->rectsAtR, run->heldAtR, run->landedCover, run->landedNoArt, run->noAnswer,
+           run->backOk ? 1 : 0, (unsigned long)[[AlbumArtCache sharedCache] probePendingLoadCount], activeOk ? 1 : 0);
+    if (controller) writeReturnWindowPng(controller, run->trial.index);
+    afterMs(kBetweenTrialsMs, run->next);
+}
+
+void returnWaitAtBack(const ReturnRunPtr &run) {
+    returnStep(run, ^{
+        const uint64_t now = nowNs();
+        // A key a draw has found neither held nor wanted is on its way into a plan, so that counts as waiting.
+        const uint64_t pending = [[AlbumArtCache sharedCache] probePendingLoadCount] + ([g_controller probeArtPlanStale] ? 1 : 0);
+        if (isReturnSettled(now - run->stepNs, pending, artRedrawPending(), now - g_lastDrawNs)) {
+            endReturn(run, "settled");
+        } else if (now - run->stepNs >= kTrialTimeoutNs) {
+            endReturn(run, "timeout");
+        } else {
+            afterMs(kSettledPollMs, ^{
+                returnWaitAtBack(run);
+            });
+        }
+    });
+}
+
+void returnGoBack(const ReturnRunPtr &run) {
+    SimPlaylistController *controller = g_controller;
+    if (!controller) {
+        endReturn(run, "timeout");
+        return;
+    }
+    for (const NSInteger group : run->groupsAtR) {
+        switch (returnArtOfGroup(controller, group)) {
+            case ReturnArt::Cover: run->landedCover++; break;
+            case ReturnArt::NoArt: run->landedNoArt++; break;
+            case ReturnArt::Nothing: run->noAnswer++; break;
+        }
+    }
+    SPL_MARK(ret_back, run->landedCover, run->landedNoArt, run->noAnswer);
+    run->drawsAtStep = g_drawCount;
+    run->stepNs = nowNs();
+    [controller probeScrollBy:run->places.r - [controller probeScrollY]];
+    run->backOk = [controller probeScrollY] == run->places.r;
+    afterMs(kSettledPollMs, ^{
+        returnWaitAtBack(run);
+    });
+}
+
+void returnWaitAway(const ReturnRunPtr &run) {
+    returnStep(run, ^{
+        const uint64_t now = nowNs();
+        AlbumArtCache *cache = [AlbumArtCache sharedCache];
+        const bool done = isReturnAwayDone(g_drawCount - run->drawsAtStep, [cache probeLoadsOutCount], [cache probePendingLoadCount],
+                                           artRedrawPending(), now - g_lastDrawNs);
+        if (done || now - run->stepNs >= kTrialTimeoutNs) {
+            if (!done) run->awayStatus = "timeout";
+            returnGoBack(run);
+        } else {
+            afterMs(kSettledPollMs, ^{
+                returnWaitAway(run);
+            });
+        }
+    });
+}
+
+void returnLeaveR(const ReturnRunPtr &run) {
+    returnStep(run, ^{
+        SimPlaylistController *controller = g_controller;
+        if (!controller) {
+            endReturn(run, "timeout");
+            return;
+        }
+        SimPlaylistView *view = controller.playlistView;
+        const NSRect visible = view.visibleRect;
+        [view probeEachArtRectInView:^(NSInteger group, NSRect rect) {
+            if (NSIsEmptyRect(NSIntersectionRect(rect, visible))) return;
+            run->groupsAtR.push_back(group);
+            run->rectsAtR++;
+            if (returnArtOfGroup(controller, group) != ReturnArt::Nothing) run->heldAtR++;
+        }];
+        SPL_MARK(ret_left, run->rectsAtR, run->heldAtR, (int32_t)run->holdMs);
+        run->drawsAtStep = g_drawCount;
+        run->stepNs = nowNs();
+        [controller probeScrollBy:run->places.s - [controller probeScrollY]];
+        afterMs(kSettledPollMs, ^{
+            returnWaitAway(run);
+        });
+    });
+}
+
+void returnWaitAtR(const ReturnRunPtr &run) {
+    returnStep(run, ^{
+        if (g_drawCount != run->drawsAtStep) {
+            afterMs(run->holdMs, ^{
+                returnLeaveR(run);
+            });
+        } else if (nowNs() - run->stepNs >= kTrialTimeoutNs) {
+            endReturn(run, "timeout");
+        } else {
+            afterMs(kReturnDrawPollMs, ^{
+                returnWaitAtR(run);
+            });
+        }
+    });
+}
+
+void runReturnTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        auto run = std::make_shared<ReturnRun>();
+        run->trial.index = index;
+        run->trial.spec = spec;
+        run->next = next;
+        returnStep(run, ^{
+            SimPlaylistController *controller = g_controller;
+            run->trial.target = playlist_manager::get()->get_active_playlist();
+            if (!controller || run->trial.target == SIZE_MAX) {
+                note("trial_error", "index=%lu reason=nothing_to_scroll", (unsigned long)index);
+                next();
+                return;
+            }
+            SimPlaylistView *view = controller.playlistView;
+            const double startY = [controller probeScrollY];
+            const double screen = NSHeight(view.visibleRect);
+            run->places = returnPlaces(startY, screen, NSHeight(view.bounds));
+            if (!run->places.fits) {
+                note("trial_error", "index=%lu reason=list_too_short", (unsigned long)index);
+                next();
+                return;
+            }
+            integerField(spec, @"hold_ms", &run->holdMs);
+
+            double load[3] = {};
+            getloadavg(load, 3);
+            flush(nullptr);
+            run->trial.startNs = nowNs();
+            writeTrialBegin(run->trial, run->trial.startNs, load);
+            run->trial.drawsAtStart = g_drawCount;
+            SPL_MARK(ret_b, (int32_t)run->places.r, (int32_t)run->places.s, (int32_t)screen);
+            run->drawsAtStep = g_drawCount;
+            run->stepNs = nowNs();
+            [controller probeScrollBy:run->places.r - startY];
+            returnWaitAtR(run);
+        });
+    });
+}
+
 // --- Trial kind "fixtures": the large grouped playlists, in this sandbox only. ---
 //
 // Each fixture is a new playlist holding the sources' tracks, in order, cut at its size. The
@@ -2812,6 +3101,8 @@ void runNextTrial() {
         runSwitchTrial(index, trial, next);
     } else if ([name isEqualToString:@"flick"]) {
         runFlickTrial(index, trial, next);
+    } else if ([name isEqualToString:@"return"]) {
+        runReturnTrial(index, trial, next);
     } else if ([name isEqualToString:@"fixtures"]) {
         runFixturesTrial(index, trial, next);
     } else if ([name isEqualToString:@"shots"]) {
@@ -3123,6 +3414,14 @@ void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
     if ((flags & draw_window_visible) && !g_firstDraw.taken) takeFirstDrawNote(window);
 }
 
+void onScroll(SimPlaylistView *view) {
+    if (g_preparedNote.taken || g_drawCount == 0) return;
+    g_preparedNote.taken = true;
+    g_preparedNote.t = nowNs();
+    g_preparedNote.prepared = view.preparedContentRect;
+    g_preparedNote.visible = view.visibleRect;
+}
+
 void flush(const char *trialHeader) {
     dispatch_assert_queue(dispatch_get_main_queue());
     if (!g_interlockPassed.load(std::memory_order_acquire)) return;
@@ -3147,6 +3446,7 @@ void flush(const char *trialHeader) {
     }
     if (trialHeader || written > 0) fflush(g_events);
     writeFirstDrawNote();
+    writePreparedNote();
     writeSampleNote();
     drainDivertedWrites(g_events);
 }

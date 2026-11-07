@@ -445,7 +445,7 @@ whatever is in the run copy, and refuses if there's none. It serves the hit rows
 is already primed, the cold rows from A9 on, because a fresh copy would pay the migrations in the
 first launch, and S18's miss row: remove the run copy's `simplaylist_layout/`, then relaunch with it.
 
-**`--no-art-store`, `--art-fault`:** under "Art store".
+**`--no-art-store`, `--art-fault`:** under "Art store". **`--flick`:** under "Flick". **`--return`:** under "Art after a return".
 
 **`--rows`:** only these rows of the matrix. The control build of `fca88b0` plus the probe commits:
 in its temporary worktree, `./Scripts/build_probe.sh`, then
@@ -723,6 +723,56 @@ wait after the last step, for covers the store hasn't got. Scrolling through
 `-probeScrollBy:` isn't the same as a trackpad: no momentum, and it doesn't hold the run loop in
 event tracking mode. Art landing while the knob is held needs a hand check.
 
+## Art after a return
+
+Whether a list that comes back to rows it left shows their covers. A layer keeps what it drew, so a scroll away and back can bring no
+draw at all, and a plan is only made in a draw. `--return` adds a trial to the app-cold launches of the fixture rows, after the last
+revisit, so it starts on the target at its anchor.
+
+```bash
+M=./Scripts/measure_open_path.sh
+$M --matrix hit --label ret --rows 10k-deep,50k-deep --no-art-store --return
+```
+
+```json
+{"kind": "return", "label": "10k", "anchor": "deep", "visit": "return", "expect": "any", "hold_ms": 30}
+```
+
+- **R** is 6 screens down the list from where it starts, or up if that doesn't fit (`returnPlaces`, with a table). A plan reaches a
+  screen each way, so nothing near the anchor has asked for R's covers.
+- **What the label has to do.** R's covers have to be in neither memory nor the store. Memory takes care of itself, as a launch has only
+  been at the anchors by then. The store takes `--no-art-store`, which empties it before every sample, a rerun on the same copy too, so
+  the driver refuses `--return` without it. The fixtures share tracks with each other and with the first visiting launch, so a fixed R on a primed copy
+  couldn't be trusted to be new. `--flick` and `--no-volume` are refused with it as well.
+- **Slower than leaving.** It adds `delay_ms=1000` to `--art-fault` unless that has a delay already, on every fetch of the samples, so the
+  launch's first sights take longer too.
+- **The steps.** `ret_b`, `-probeScrollBy:` to R, and one draw lands, with R's placeholders. It holds for `hold_ms`, 30 by default, which
+  gives the store's reads time to come back and up to 4 loads time to start, and none of them time to answer. `ret_left`, and to S, 4
+  screens further on, so that S's plan can't want R's covers. It waits until S has drawn and all that's out has come back and been drawn,
+  overscan's too (`isReturnAwayDone`), which takes in what R started. `ret_back`, and exactly back to R. It settles when no key in view
+  is waiting, no answer is waiting for its draw, nothing has drawn for 300 ms and the scroll is at least 1 s old (`isReturnSettled`), as no
+  draw may ever come. Each of the three waits has the 60 s timeout. `ret_e`.
+- **What it reads at the end.** There may be no draw to read, so it goes by what the draws so far have painted (`ArtRectShown`, as
+  `draw_r4`), against what memory has for each cover (`returnRectVerdict`, with a table). Last painted with a cover is fine. A cover with
+  no art is exempt, as a placeholder and "no art" look the same, as in Visible art. A cover in memory with something else on the layer
+  is `stale`. No answer at all, so nothing has asked, is `unanswered`. Those two are the flag.
+- **A picture.** The trial then writes `return-<index>.png` next to the plan: the real window, through
+  `CGWindowListCreateImage` found by `dlsym`, list option 8 (`kCGWindowListOptionIncludingWindow`), image option 1
+  (`kCGWindowImageBoundsIgnoreFraming`). It needs no permission for the process's own window, and it shows what's on the layer, which
+  `cacheDisplayInRect:` can't, as it draws again. It shows the library, so it stays in that folder. `# return_png` says how it went.
+
+The report's `## Art after a return` table has, per target: draws after the return and how many of those were of the whole view, art
+rects in view, last painted with a cover, no art, the two placeholder counts, how many of R's covers landed while away and how many
+were withdrawn (no answer at the turn), the time from the return to all art by Visible art's rule, the longest draw, and `FLAG` or
+`all shown`. It flags R not being new, in memory or the store, a rebuild or a change in the window, as it redraws the whole
+view and would pass for a return's draw, a turn with loads still out, and not landing on R exactly.
+
+Once per launch, at the first scroll after a draw, the probe keeps `preparedContentRect` and the visible rect and writes them as
+`# prepared_content` at the next flush, and the report has one line on it. If AppKit paints past the view, a mark there is used up by that
+paint, which is why an answer marks again.
+
+Scrolling through `-probeScrollBy:` isn't the same as a trackpad: no momentum, and it doesn't hold the run loop in event tracking mode.
+
 ## Reference shots
 
 Whether classic is unchanged, for the code the benchmark's checksum doesn't cover: `V2_PLAN.md` §4.1.
@@ -922,7 +972,7 @@ gap before the first draw": it makes the launch useless for timing.
 goes next to it. Trials run in order on the main queue, after `on_init`, and `then: quit` ends the
 process cleanly with `[NSApp terminate:nil]` after the last one.
 
-If that last one is `cold`, `switch`, `flick` or `shots`, the plan first waits for every art load out
+If that last one is `cold`, `switch`, `flick`, `return` or `shots`, the plan first waits for every art load out
 to come back, overscan's too (`planEndWaitsForLoads`, with a table test), as settled only waits for keys
 in view. `# loads_wait` says how long, and after 60 s it quits anyway and the report flags it, or
 `capture_refshots.sh` warns, as no report runs on a shot launch. Then it
@@ -941,6 +991,7 @@ Kinds:
 - `probes`: the table above.
 - `shots`: under "Reference shots". `capture_refshots.sh` writes it.
 - `flick`: under "Flick". `measure_open_path.sh --flick` writes it.
+- `return`: under "Art after a return". `measure_open_path.sh --return` writes it.
 - `quiet`: waits for the first draw and then for the panel to have settled, with no trial lines of its own. `measure_open_path.sh` puts it first in a first visiting launch.
 - `cold`, `switch`, `fixtures`: under "Timing". `measure_open_path.sh` writes these. A timing trial:
 
@@ -967,6 +1018,7 @@ All next to the plan file:
 | `events-<pid>.tsv` | One event per line, under a `#` header of paths and pid |
 | `shots/` | A `shots` trial's PNGs and art rects, until the driver moves them into a set |
 | `sample-load-view.txt` | What `sample` wrote, in a launch with `sample_load_view` in its plan. It holds paths, so it stays in that folder |
+| `return-<index>.png` | The real window at a `return` trial's end. It shows the library, so it stays in that folder |
 
 Columns: `t_ns` (`CLOCK_UPTIME_RAW`), `event`, `thread` (mach port; `# main_thread` names
 the main one), `a`, `b`, `c`. `OpenPathTimers.h` lists every event and what its integers
@@ -976,13 +1028,14 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# shots`, `# shot`,
-`# shot_error`, `# gap_watch`, `# first_draw`, `# sample`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# gap_watch`, `# first_draw`, `# prepared_content`, `# return_png`, `# sample`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
 # trial_begin  <t_ns>  index= kind= label= anchor= visit= expect= expect_art= target= items= resolved_by=  loadavg=<1> <5> <15>
 # trial_end    <t_ns>  index= kind= status=settled|timeout elapsed_ms= draws= rebuilds= completions= art_pending= ordered_front= active_ok= anchor_ok= anchor_index= anchor_offset=
 # trial_end    <t_ns>  index= kind=flick status=settled|timeout elapsed_ms= draws= art_pending= active_ok=
+# trial_end    <t_ns>  index= kind=return status=settled|timeout away_status=settled|timeout elapsed_ms= draws= draws_back= rects= covers= no_art= stale= unanswered= rects_at_r= held_at_r= landed= landed_no_art= no_answer= back_ok= art_pending= active_ok=
 ```
 
 `anchor_index` is what the panel would open at, read before a switch and after a cold trial settles,

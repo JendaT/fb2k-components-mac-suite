@@ -78,6 +78,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)probeArtRedrawScheduled;
 // The scroll position moves by this much, clamped to the list, as a scroll would.
 - (void)probeScrollBy:(double)points;
+- (double)probeScrollY;
+// What memory has for a group's cover, with no plan touched and nothing asked for. Neither: no answer yet.
+- (void)probeArtForGroup:(NSInteger)group held:(BOOL *)outHeld noArt:(BOOL *)outNoArt;
 @end
 #endif
 

@@ -31,6 +31,10 @@ void noteArt(NSImage *image);
 // Main thread.
 void noteArtRect(SimPlaylistView *view, NSInteger group, NSRect rect, NSImage *image);
 
+// The clip view's bounds have changed. Keeps what AppKit has prepared at the first scroll after a draw, for
+// the next flush. Main thread.
+void onScroll(SimPlaylistView *view);
+
 // Appends what the ring holds to the events file. Main queue. trialHeader, if not
 // null, is written first, with the load average beside it.
 void flush(const char *trialHeader);

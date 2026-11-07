@@ -36,6 +36,13 @@
 //   art_stale          tracks changed that the art cache has seen this session. a = tracks in the
 //                      change, b = of those, c = of those, with a recheck queued, one from before included
 //   flick_b, flick_e   a flick trial's scrolling. flick_b: a = steps, b = ms per step, c = points per step
+//   ret_b              a return trial sets off for R. a = R's y, b = S's y, c = the screen's height, in points
+//   ret_left           one draw has landed at R, and it leaves. a = art rects in view, b = of those, a cover or word
+//                      that there's none already in memory (R wasn't fresh), c = held for how many ms first
+//   ret_back           the loads are back, and it scrolls back to R. Of R's rects, a = a cover came, b = word that
+//                      there's none came, c = nothing came
+//   ret_e              it has settled at R. a = art rects in view, b = of those, last painted with a cover,
+//                      c = of those, left with no cover though one is there or nothing has asked
 //   mark_ns            a = cost of one mark in 1/100 ns, b = calls timed
 //   draw_r1            a = first row, b = last row (of the dirty rect), c = groups
 //   draw_r2            a = top index, b = top offset in 1/100 px, c = detected up to
@@ -55,6 +62,7 @@
     X(draw_r1) X(draw_r2) X(draw_r3) X(draw_r4)                                    \
     X(art_req) X(art_req_over) X(art_op) X(art_done) X(art_done_over)              \
     X(art_stale) X(art_redraw) X(flick_b) X(flick_e)                               \
+    X(ret_b) X(ret_left) X(ret_back) X(ret_e)                                      \
     X(rl) X(win_note)
 
 // Spans: <name>_b and <name>_e. A span whose code returns early has no _e. Logged
@@ -190,6 +198,7 @@ struct Scope {
 // Need Integration/OpenPathProbe.h at the call site.
 #define SPL_ON_DRAW(view, rect)    do { if (SPL_PROBE_ARMED()) spl_probe::onDraw((view), (rect)); } while (0)
 #define SPL_NOTE_ART(image)        do { if (SPL_PROBE_ARMED()) spl_probe::noteArt((image)); } while (0)
+#define SPL_ON_SCROLL(view)        do { if (SPL_PROBE_ARMED()) spl_probe::onScroll((view)); } while (0)
 #define SPL_NOTE_ART_RECT(view, group, rect, image) \
     do { if (SPL_PROBE_ARMED()) spl_probe::noteArtRect((view), (group), (rect), (image)); } while (0)
 
@@ -202,6 +211,7 @@ struct Scope {
 #define SPL_DETECTED_UPTO(n)       ((void)0)
 #define SPL_ON_DRAW(view, rect)    ((void)0)
 #define SPL_NOTE_ART(image)        ((void)0)
+#define SPL_ON_SCROLL(view)        ((void)0)
 #define SPL_NOTE_ART_RECT(view, group, rect, image) ((void)0)
 
 #endif  // SIMPLAYLIST_PROBE

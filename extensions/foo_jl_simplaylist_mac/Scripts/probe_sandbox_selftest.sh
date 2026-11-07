@@ -1512,6 +1512,32 @@ same "and three samples in it" "$(grep -m1 '^| 10k | ' "$ROOT/out/f1.report.md" 
 same "it isn't one of the timing columns" "$(grep -m1 '^| Samples' "$ROOT/out/f1.report.md")" "| Samples | - | 3 | - | 6 |"
 /bin/rm -rf "$ROOT/run"
 
+section "measure_open_path.sh: the return"
+expect_measure "--fixtures doesn't take it" 1 -- --fixtures --return
+output_has "says so" "--flick, --return or"
+expect_measure "it needs an art store that starts empty" 1 -- --matrix hit --label r0 --rows 10k-deep --return
+output_has "says so" "--return needs --no-art-store"
+expect_measure "and it isn't for a flick's label" 1 -- --matrix hit --label r0 --rows 10k-deep --no-art-store --flick --return
+output_has "says so" "--return and --flick"
+expect_measure "or a cut one" 1 -- --matrix hit --label r0 --rows 10k-deep --no-art-store --no-volume --return
+output_has "says so" "--return with --no-volume"
+expect_measure "a fixture row" 0 -- --matrix hit --label r1 --rows 10k-deep --no-art-store --return
+same "it follows the last revisit, on the target, at its anchor" \
+    "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"][-1]; print(t["kind"], t["label"], t["anchor"], t["expect"], t["expect_art"])' "$ROOT/out/r1.10k-deep.r1.app.a1/plan.json")" \
+    "return 10k deep any miss"
+same "its fetches are slower than leaving" \
+    "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["art_fault"])' "$ROOT/out/r1.10k-deep.r1.app.a1/plan.json")" \
+    "{'delay_ms': 1000}"
+same "the first visiting launch has none, and no delay" \
+    "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); print(sum(t["kind"] == "return" for t in p["trials"]), "art_fault" in p)' "$ROOT/out/r1.prime.a1/plan.json")" "0 False"
+if grep -q '^## Art after a return' "$ROOT/out/r1.report.md"; then ok; else bad "no return table in the report"; fi
+expect_measure "a delay of its own stays" 0 -- --matrix hit --label r2 --rows 10k-deep --no-art-store --return --art-fault delay_ms=200,answer=noart --dry-run
+expect_measure "a real playlist's row" 0 -- --matrix hit --label r3 --rows cached-saved --no-art-store --return
+same "has none: it has no other fixture to come back from" \
+    "$(python3 -I -c 'import json, sys; print([t["kind"] for t in json.load(open(sys.argv[1]))["trials"]])' "$ROOT/out/r3.cached-saved.r1.app.a1/plan.json")" \
+    "['cold']"
+/bin/rm -rf "$ROOT/run"
+
 section "measure_open_path.sh: a launch sampled from loadView"
 expect_measure "--fixtures doesn't take it" 1 -- --fixtures --sample-load-view
 output_has "says so" "--sample-load-view"

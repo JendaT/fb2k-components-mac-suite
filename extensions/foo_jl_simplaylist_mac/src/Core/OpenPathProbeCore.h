@@ -215,6 +215,73 @@ inline bool isFlickSettled(uint64_t artPending, bool artRedrawPending, uint64_t 
     return artPending == 0 && !artRedrawPending && sinceLastDrawNs >= kSettledQuietNs;
 }
 
+// --- The return trial (docs/OPEN_PATH_PROBE.md, "Art after a return"). ---
+
+// How far it goes, in screens. R is far enough that nothing near where it starts has asked for R's covers:
+// a plan reaches a screen each way. S is more than two screens on from R, so that S's plan doesn't want them.
+constexpr double kReturnScreensToR = 6;
+constexpr double kReturnScreensToS = 4;
+
+struct ReturnPlaces {
+    double r = 0;
+    double s = 0;
+    bool fits = false;
+};
+
+// Down the list if that fits, otherwise up it. On whole points, so that the way back lands exactly.
+inline ReturnPlaces returnPlaces(double startY, double screen, double contentHeight) {
+    ReturnPlaces places;
+    if (!(screen > 0)) return places;
+    const double last = contentHeight - screen;
+    const double down = std::round(startY + kReturnScreensToR * screen);
+    const double up = std::round(startY - kReturnScreensToR * screen);
+    if (down + kReturnScreensToS * screen <= last) {
+        places = ReturnPlaces{down, down + kReturnScreensToS * screen, true};
+    } else if (up - kReturnScreensToS * screen >= 0) {
+        places = ReturnPlaces{up, up - kReturnScreensToS * screen, true};
+    }
+    return places;
+}
+
+// Away from R: S has been drawn, which is what withdraws R's plan, and all that's out has come back, which R's
+// started loads are part of. Then what's in view at S has been drawn too, so nothing is on its way at the turn.
+inline bool isReturnAwayDone(uint64_t drawsSinceLeaving, uint64_t loadsOut, uint64_t artPending, bool artRedrawPending,
+                             uint64_t sinceLastDrawNs) {
+    return drawsSinceLeaving > 0 && loadsOut == 0 && isFlickSettled(artPending, artRedrawPending, sinceLastDrawNs);
+}
+
+// How long a return gets to bring a draw. Far longer than a display pass, as no draw is what this trial is about.
+constexpr uint64_t kReturnQuietNs = 1000000000ULL;
+
+// Back at R. The last draw may be long ago, and none may ever come, so the quiet runs from the scroll as well.
+inline bool isReturnSettled(uint64_t sinceBackNs, uint64_t artPending, bool artRedrawPending, uint64_t sinceLastDrawNs) {
+    return sinceBackNs >= kReturnQuietNs && isFlickSettled(artPending, artRedrawPending, sinceLastDrawNs);
+}
+
+// What memory has for a cover.
+enum class ReturnArt {
+    Nothing,  // no answer: it was withdrawn, or nothing has asked
+    Cover,    // an image, at this size or another
+    NoArt,    // known to have none, or a place no plan asks about
+};
+
+// What an art rect in view comes to at the end. A draw of the placeholder and a draw of "no art" look the
+// same, so a cover with none is exempt whatever was drawn last, as in Visible art.
+enum class ReturnRect {
+    Cover,       // last painted with a cover
+    NoArt,       // exempt
+    Stale,       // there's a cover to show, and the layer has something else
+    Unanswered,  // nothing's there to show, and nothing has asked
+};
+
+// painted: a draw put an answer over all of what's in view of it. paintedCover: that answer was a cover.
+inline ReturnRect returnRectVerdict(bool painted, bool paintedCover, ReturnArt art) {
+    if (painted && paintedCover) return ReturnRect::Cover;
+    if (art == ReturnArt::Cover) return ReturnRect::Stale;
+    if (painted || art == ReturnArt::NoArt) return ReturnRect::NoArt;
+    return ReturnRect::Unanswered;
+}
+
 // What a panel's covers show on screen, for Visible art (draw_r4). A draw paints only what it's asked to,
 // and a scroll or a cover's arrival asks for less than the view, so what a cover's rect shows is what the
 // draws so far add up to. Along the view's y, which a scroll doesn't move: a part counts once a draw has
@@ -264,7 +331,8 @@ inline bool artRectIsShown(const ArtRectShown &shown, double top, double bottom)
 // The others have never waited for art, and that stays: a smoke launch quitting with loads running is
 // how the crash at quit was found, and smoke-check is the only thing that reads crash reports.
 inline bool planEndWaitsForLoads(const std::string &lastTrialKind) {
-    return lastTrialKind == "cold" || lastTrialKind == "switch" || lastTrialKind == "flick" || lastTrialKind == "shots";
+    return lastTrialKind == "cold" || lastTrialKind == "switch" || lastTrialKind == "flick" || lastTrialKind == "return" ||
+           lastTrialKind == "shots";
 }
 
 // The file a launch with sample_load_view in its plan gets, next to its plan.

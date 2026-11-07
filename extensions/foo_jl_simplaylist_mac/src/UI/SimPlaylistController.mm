@@ -35,6 +35,9 @@
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SdkPlaylistHost.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
+#if SIMPLAYLIST_PROBE
+#import "../Integration/OpenPathProbe.h"
+#endif
 #import "../../../../shared/UIStyles.h"
 
 #include <atomic>
@@ -360,6 +363,7 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
     // Sync header bar horizontal scroll with content
     NSClipView *clipView = _scrollView.contentView;
     [_headerBar setScrollOffset:clipView.bounds.origin.x];
+    SPL_ON_SCROLL(_playlistView);
 }
 
 - (void)scrollViewFrameDidChange:(NSNotification *)notification {
@@ -2752,6 +2756,32 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
 
 - (void)probeScrollBy:(double)points {
     [self scrollViewportToY:_scrollView.contentView.bounds.origin.y + points];
+}
+
+- (double)probeScrollY {
+    return _scrollView.contentView.bounds.origin.y;
+}
+
+- (void)probeArtForGroup:(NSInteger)group held:(BOOL *)outHeld noArt:(BOOL *)outNoArt {
+    *outHeld = NO;
+    *outNoArt = NO;
+    NSArray<NSNumber *> *starts = _playlistView.groupStarts;
+    t_size playlist = 0;
+    if (group < 0 || group >= (NSInteger)starts.count || ![self resolveActivePlaylist:&playlist]) return;
+    metadb_handle_ptr handle;
+    if (!playlist_manager::get()->playlist_get_item_handle(handle, playlist, (t_size)starts[group].integerValue)) return;
+    const char *path = handle->get_path();
+    // No plan asks for these, and a draw has nothing else for them.
+    if (isRemotePath(path) || ![NSString stringWithUTF8String:path]) {
+        *outNoArt = YES;
+        return;
+    }
+    AlbumArtCache *cache = [AlbumArtCache sharedCache];
+    const int pixels = _playlistView.artPixels;
+    const std::string cover = simplaylist::art::artStoreKey(path, handle->get_subsong_index());
+    *outHeld = [cache cachedImageForKey:simplaylist::art::artSizeKey(cover, pixels)] != nil ||
+               [cache standInImageForCover:cover pixels:pixels] != nil;
+    *outNoArt = !*outHeld && [cache hasNoImageForCover:cover];
 }
 
 - (void)probeRemoveScrollers {

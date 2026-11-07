@@ -212,6 +212,8 @@ class Launch:
         self.first_draw = {}     # the fields of "# first_draw"
         self.gap_watch = {}      # the fields of "# gap_watch"
         self.sample_lines = []   # the fields of each "# sample"
+        self.prepared = {}       # the fields of "# prepared_content"
+        self.return_pngs = []    # the fields of each "# return_png"
         self.sampled = False     # perturbed on purpose: in no number
 
     def describe(self):
@@ -307,6 +309,10 @@ def read_events(launch):
                     launch.first_draw = key_values(parts[2])
                 elif tag == "sample" and len(parts) > 2:
                     launch.sample_lines.append(key_values(parts[2]))
+                elif tag == "prepared_content" and len(parts) > 2:
+                    launch.prepared = key_values(parts[2])
+                elif tag == "return_png" and len(parts) > 2:
+                    launch.return_pngs.append(key_values(parts[2]))
                 elif tag == "gap_watch" and len(parts) > 2:
                     launch.gap_watch = key_values(parts[2])
                     if not parts[2].startswith("installed"):
@@ -858,13 +864,74 @@ def analyse_flick(launch, trial, events):
     metrics["art_aborts"] = sum(1 for e in events if e.name == "art_abort")
 
 
+def analyse_return(launch, trial, events):
+    """What's on the layer after the list has come back to rows it left. A trial with no draw after the
+    return is the point of it, so what the art rects show comes from the end line, which reads what the
+    draws so far have painted. Everything else about the return comes from the events after ret_back."""
+    metrics, fields = trial.metrics, trial.end_fields
+    status = fields.get("status")
+    if status is None:
+        trial.flags.append("unfinished")
+    elif status != "settled":
+        trial.flags.append(status)
+    if fields.get("away_status") not in (None, "settled"):
+        trial.flags.append("the loads out while it was away never came back, so it returned with them out")
+    if fields.get("active_ok") == "0":
+        trial.flags.append("another playlist was active")
+    if fields.get("back_ok") == "0":
+        trial.flags.append("it didn't land back on R exactly")
+    begin = next((e for e in events if e.name == "ret_b"), None)
+    left = next((e for e in events if e.name == "ret_left"), None)
+    back = next((e for e in events if e.name == "ret_back"), None)
+    if begin is None or left is None or back is None:
+        trial.flags.append("no ret_b, ret_left or ret_back")
+        return
+
+    # A rebuild or a change redraws the whole view, which would pass for a return's draw.
+    reasons = Counter(e.name for e in events if e.t >= begin.t and e.name in PERTURBING + ("rebuild_b",))
+    if reasons:
+        trial.perturbed = True
+        trial.flags.append("perturbed, so its draws say nothing about a return: " +
+                           ", ".join("%s %d" % item for item in sorted(reasons.items())))
+
+    for metric in ("rects", "covers", "no_art", "stale", "unanswered", "rects_at_r", "held_at_r", "landed",
+                   "landed_no_art", "no_answer"):
+        value = to_int(fields.get(metric))
+        if value is not None:
+            metrics["return_" + metric] = value
+    if metrics.get("return_rects_at_r", 0) == 0:
+        trial.flags.append("no art rect in view at R, so this says nothing")
+    if metrics.get("return_held_at_r", 0) > 0:
+        trial.flags.append("%d of R's covers were in memory when it left, so R wasn't new" % metrics["return_held_at_r"])
+    hits = sum(1 for e in events if e.t <= left.t and e.name == "art_store_e" and e.a == STORE_IMAGE)
+    if hits:
+        trial.flags.append("%d of R's covers came from the store before it left, so R wasn't new: this label needs --no-art-store" % hits)
+    if metrics.get("return_stale", 0) > 0:
+        trial.flags.append("%d art rects left on a placeholder with a cover in memory" % metrics["return_stale"])
+    if metrics.get("return_unanswered", 0) > 0:
+        trial.flags.append("%d art rects left on a placeholder that nothing has asked a cover for" % metrics["return_unanswered"])
+
+    records = [r for r in draw_records(events, launch.main_thread) if r["t"] >= back.t]
+    metrics["return_draws"] = len(records)
+    metrics["return_full_draws"] = sum(1 for r in records if r["flags"] & DRAW_FULL_VISIBLE)
+    if records:
+        metrics["return_draw_longest"] = max(r["t"] - r["begin"] for r in records) / 1e6
+    art = first_where(records, shows_all_art)
+    if art is not None:
+        metrics["return_art"] = (art["t"] - back.t) / 1e6
+    metrics["art_requests"] = sum(1 for e in events if e.t >= back.t and e.name == "art_req")
+    for png in launch.return_pngs:
+        if png.get("status") != "ok":
+            trial.flags.append("no picture of the window: " + png.get("reason", "unknown"))
+
+
 def analyse_launch(launch):
     if launch.sampled:
         return  # in no number, so nothing to work out
     trials = launch.trials
     for position, trial in enumerate(trials):
         kind = trial.fields.get("kind")
-        if kind not in ("cold", "switch", "flick"):
+        if kind not in ("cold", "switch", "flick", "return"):
             continue
         if kind == "cold":
             low = 0
@@ -882,6 +949,8 @@ def analyse_launch(launch):
                     trial.after_end.append(event)
         if kind == "flick":
             analyse_flick(launch, trial, window)
+        elif kind == "return":
+            analyse_return(launch, trial, window)
         else:
             analyse_trial(launch, trial, window)
 
@@ -1136,6 +1205,62 @@ def flick_lines(launches):
     return lines
 
 
+def return_flagged(trial):
+    return trial.metrics.get("return_stale", 0) + trial.metrics.get("return_unanswered", 0) > 0
+
+
+def return_lines(launches):
+    """The return trials' table, one row per target, or nothing if there were none."""
+    targets = defaultdict(list)
+    for launch in launches:
+        for trial in launch.trials:
+            if trial.fields.get("kind") == "return":
+                targets[trial.fields.get("label", "-")].append(trial)
+    if not targets:
+        return []
+    columns = (("Draws after the return", "return_draws", fmt_count), ("Of the whole view", "return_full_draws", fmt_count),
+               ("Art rects in view", "return_rects", fmt_count), ("Last painted with a cover", "return_covers", fmt_count),
+               ("No art", "return_no_art", fmt_count), ("Placeholder, cover in memory", "return_stale", fmt_count),
+               ("Placeholder, nothing asked", "return_unanswered", fmt_count), ("Landed while away", "return_landed", fmt_count),
+               ("Withdrawn", "return_no_answer", fmt_count), ("Return to all art", "return_art", fmt_ms),
+               ("Longest draw", "return_draw_longest", fmt_ms))
+    lines = ["## Art after a return", "",
+             "The list goes to rows whose covers nothing has asked for, one draw lands, it leaves for rows more than two "
+             "screens on, what's out comes back, and it scrolls back. What the art rects show is what the draws so far "
+             "painted, cover by cover. Withdrawn is R's covers with no answer at the turn, Landed the ones with an "
+             "image. Counts are medians, times in ms, median / min, over the trials that have one.", "",
+             "| Target | Samples | " + " | ".join(c[0] for c in columns) + " | Art after a return |",
+             "|---|---|" + "---|" * len(columns) + "---|"]
+    for target in sorted(targets, key=lambda name: order_key(name, TARGET_ORDER)):
+        trials = targets[target]
+        cells = [render([t.metrics[metric] for t in trials if metric in t.metrics]) for _, metric, render in columns]
+        flagged = sum(1 for t in trials if return_flagged(t))
+        verdict = "FLAG, %d of %d" % (flagged, len(trials)) if flagged else "all shown"
+        lines.append("| %s | %d | %s | %s |" % (target, len(trials), " | ".join(cells), verdict))
+    lines.append("")
+    return lines
+
+
+def prepared_lines(launches):
+    """How far past the view AppKit had painted at each launch's first scroll, or nothing with no such note."""
+    above, below = [], []
+    for launch in launches:
+        fields = launch.prepared
+        prepared_h = to_float(fields.get("prepared_h"))
+        visible_h = to_float(fields.get("visible_h"))
+        if prepared_h is None or visible_h is None:
+            continue
+        prepared_y = to_float(fields.get("prepared_y"), 0.0)
+        visible_y = to_float(fields.get("visible_y"), 0.0)
+        above.append(max(0.0, visible_y - prepared_y) if prepared_h > 0 else 0.0)
+        below.append(max(0.0, prepared_y + prepared_h - visible_y - visible_h) if prepared_h > 0 else 0.0)
+    if not above:
+        return []
+    return ["AppKit's prepared content at the first scroll: %.1f pt above the view and %.1f pt below it (median, highest "
+            "%.1f and %.1f). More than none means it paints past the view." %
+            (statistics.median(above), statistics.median(below), max(above), max(below))]
+
+
 def screen_label(launch):
     """The screen a launch's first draw was on, as a heading."""
     fields = launch.first_draw
@@ -1255,6 +1380,7 @@ def build_report(label, all_launches, left_out):
     lines.extend(art_fetch_lines(launches))
     lines.extend(recheck_lines(launches))
     lines.extend(quit_wait_lines(launches))
+    lines.extend(prepared_lines(launches))
     occluded = [t.metrics["occluded"] for l in launches for t in l.trials if "occluded" in t.metrics]
     if occluded:
         lines.append("First paint with the window occluded: %d of %d trials." % (sum(occluded), len(occluded)))
@@ -1287,6 +1413,7 @@ def build_report(label, all_launches, left_out):
             lines.append("")
 
     lines.extend(flick_lines(launches))
+    lines.extend(return_lines(launches))
     lines.extend(gap_lines(launches))
 
     flags = []
@@ -1317,7 +1444,7 @@ def build_report(label, all_launches, left_out):
         if launch.done.get("prefs") not in (None, "clean"):
             flags.append("%s: prefs %s" % (where, launch.done.get("prefs")))
         for trial in launch.trials:
-            if column_of(launch, trial) is None and trial.fields.get("kind") != "flick":
+            if column_of(launch, trial) is None and trial.fields.get("kind") not in ("flick", "return"):
                 continue
             for flag in trial.flags:
                 flags.append("%s, trial %d (%s %s): %s" % (where, trial.index, trial.fields.get("kind", "-"),

@@ -1,0 +1,46 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# prepared_content	1000500000000	prepared_x=0.00 prepared_y=176000.00 prepared_w=900.00 prepared_h=900.00 visible_x=0.00 visible_y=176100.00 visible_w=900.00 visible_h=600.00
+# trial_begin	1000000000000	index=5 kind=return label=10k anchor=deep visit=return expect=any expect_art=miss target=39 items=10000 resolved_by=name	loadavg=2.50 1.00 1.00
+# trial_end	1004000000001	index=5 kind=return status=settled away_status=settled elapsed_ms=4000 draws=3 draws_back=0 rects=6 covers=0 no_art=1 stale=3 unanswered=2 rects_at_r=6 held_at_r=0 landed=3 landed_no_art=1 no_answer=2 back_ok=1 art_pending=0 active_ok=1
+# return_png	1004001000001	status=ok file=return-5.png w=1800 h=1200
+t_ns	event	thread	a	b	c
+1000100000000	ret_b	259	179700	182100	600
+1000109000000	draw_b	259	0	0	0
+1000110000000	draw_e	259	0	0	0
+1000110000000	draw_r1	259	8200	8230	100
+1000110000000	draw_r2	259	8200	0	10000
+1000110000000	draw_r3	259	6	3	8192
+1000110000000	draw_r4	259	6	0	0
+1000111000000	art_store_e	259	0	0	0
+1000111010000	art_store_e	259	0	0	0
+1000111020000	art_store_e	259	0	0	0
+1000111030000	art_store_e	259	0	0	0
+1000111040000	art_store_e	259	0	0	0
+1000111050000	art_store_e	259	0	0	0
+1000112000000	art_req	259	0	0	0
+1000112010000	art_req	259	0	0	0
+1000112020000	art_req	259	0	0	0
+1000112030000	art_req	259	0	0	0
+1000140000000	ret_left	259	6	0	30
+1000149000000	draw_b	259	0	0	0
+1000150000000	draw_e	259	0	0	0
+1000150000000	draw_r1	259	8300	8330	100
+1000150000000	draw_r2	259	8300	0	10000
+1000150000000	draw_r3	259	4	3	8192
+1000150000000	draw_r4	259	4	0	0
+1001000000000	art_done_over	259	1	0	0
+1001001000000	art_done_over	259	1	0	0
+1001002000000	art_done_over	259	1	0	0
+1001003000000	art_done_over	259	0	0	0
+1001999000000	draw_b	259	0	0	0
+1002000000000	draw_e	259	0	0	0
+1002000000000	draw_r1	259	8300	8330	100
+1002000000000	draw_r2	259	8300	0	10000
+1002000000000	draw_r3	259	0	2	8192
+1002000000000	draw_r4	259	4	4	4
+1003000000000	ret_back	259	3	1	2
+1004000000000	ret_e	259	6	0	5

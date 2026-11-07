@@ -316,6 +316,77 @@ void testSettled() {
     CHECK(!isFlickSettled(0, false, spl_probe::kSettledQuietNs - 1), "a flick: drew too recently");
 }
 
+// Where a return trial goes, and when it may go on.
+void testReturnPlaces() {
+    using spl_probe::returnPlaces;
+    const struct {
+        double start, screen, content;
+        bool fits;
+        double r, s;
+        const char *what;
+    } kRows[] = {
+        {1000, 600, 100000, true, 4600, 7000, "down the list"},
+        {0, 600, 100000, true, 3600, 6000, "from the top"},
+        {100.5, 600, 100000, true, 3701, 6101, "R on a whole point, so the way back lands exactly"},
+        {99000, 600, 100000, true, 95400, 93000, "no room below: up"},
+        {6400, 600, 7000, true, 2800, 400, "all the room is above"},
+        {3000, 600, 6000, false, 0, 0, "room neither way"},
+        {0, 600, 600, false, 0, 0, "a list shorter than a screen"},
+        {0, 0, 100000, false, 0, 0, "no screen: a hidden view"},
+    };
+    for (const auto &row : kRows) {
+        const auto places = returnPlaces(row.start, row.screen, row.content);
+        CHECK(places.fits == row.fits, row.what);
+        if (!row.fits) continue;
+        CHECK(places.r == row.r, row.what);
+        CHECK(places.s == row.s, row.what);
+        CHECK(std::fabs(places.r - row.start) > 2 * row.screen, "R has nothing to do with where it set off");
+        CHECK(std::fabs(places.s - places.r) > 2 * row.screen, "S's plan can't want R's covers");
+        CHECK(places.s >= 0 && places.s <= row.content - row.screen, "and it fits");
+    }
+}
+
+void testReturnSettled() {
+    using spl_probe::isReturnAwayDone;
+    using spl_probe::isReturnSettled;
+    using spl_probe::kReturnQuietNs;
+    const uint64_t quiet = kSettledQuietNs;
+    CHECK(isReturnAwayDone(1, 0, 0, false, quiet), "away: S drawn, all back, drawn and quiet");
+    CHECK(!isReturnAwayDone(0, 0, 0, false, quiet), "away: S hasn't drawn, so R's plan still holds");
+    CHECK(!isReturnAwayDone(1, 1, 0, false, quiet), "away: a load is out, though nothing in view waits");
+    CHECK(!isReturnAwayDone(1, 0, 1, false, quiet), "away: a key in view has no answer");
+    CHECK(!isReturnAwayDone(1, 0, 0, true, quiet), "away: an answer not drawn yet");
+    CHECK(!isReturnAwayDone(1, 0, 0, false, quiet - 1), "away: drew too recently");
+
+    CHECK(isReturnSettled(kReturnQuietNs, 0, false, quiet), "back: no draw came in all that time");
+    CHECK(!isReturnSettled(kReturnQuietNs - 1, 0, false, quiet * 100), "back: the last draw is old, and a draw may be on its way");
+    CHECK(!isReturnSettled(kReturnQuietNs * 100, 1, false, quiet * 100), "back: a key in view has no answer");
+    CHECK(!isReturnSettled(kReturnQuietNs * 100, 0, true, quiet * 100), "back: an answer not drawn yet");
+    CHECK(!isReturnSettled(kReturnQuietNs * 100, 0, false, quiet - 1), "back: drew too recently");
+}
+
+void testReturnRectVerdict() {
+    using spl_probe::ReturnArt;
+    using spl_probe::ReturnRect;
+    using spl_probe::returnRectVerdict;
+    const struct {
+        bool painted, paintedCover;
+        ReturnArt art;
+        ReturnRect verdict;
+        const char *what;
+    } kRows[] = {
+        {true, true, ReturnArt::Cover, ReturnRect::Cover, "a cover painted, and there"},
+        {true, true, ReturnArt::Nothing, ReturnRect::Cover, "a cover painted and aged out since: the layer still has it"},
+        {false, false, ReturnArt::Cover, ReturnRect::Stale, "the placeholder on the layer, and a cover landed: the bug"},
+        {true, false, ReturnArt::Cover, ReturnRect::Stale, "drawn as having none, and a cover came since"},
+        {false, false, ReturnArt::Nothing, ReturnRect::Unanswered, "the placeholder, and nothing has asked: withdrawn"},
+        {false, false, ReturnArt::NoArt, ReturnRect::NoArt, "the placeholder, and it has no art: it looks the same"},
+        {true, false, ReturnArt::NoArt, ReturnRect::NoArt, "drawn as having none"},
+        {true, false, ReturnArt::Nothing, ReturnRect::NoArt, "drawn as having none, with that since forgotten"},
+    };
+    for (const auto &row : kRows) CHECK(returnRectVerdict(row.painted, row.paintedCover, row.art) == row.verdict, row.what);
+}
+
 // What a cover's rect shows, from draws that each paint part of the view.
 void testArtRectShown() {
     using spl_probe::ArtRectShown;
@@ -386,7 +457,7 @@ void testArtRectShown() {
 // A launch that waited for art quits with no load out. One that didn't quits as it always has, which
 // is the only exposure to a crash at quit that anything checks.
 void testPlanEndWaitsForLoads() {
-    for (const char *kind : {"cold", "switch", "flick", "shots"}) {
+    for (const char *kind : {"cold", "switch", "flick", "return", "shots"}) {
         CHECK(planEndWaitsForLoads(kind), kind);
     }
     for (const char *kind : {"smoke", "probes", "fixtures", "", "unknown"}) {
@@ -581,6 +652,9 @@ int main() {
     testRingConcurrent();
     testGuidText();
     testSettled();
+    testReturnPlaces();
+    testReturnSettled();
+    testReturnRectVerdict();
     testArtRectShown();
     testPlanEndWaitsForLoads();
     testSampleCommand();

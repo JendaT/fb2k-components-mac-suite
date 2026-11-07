@@ -406,6 +406,82 @@ check("only the first one after it", report.NEVER_ALL_ART in
 check("and nothing after a rebuild, which isn't this trial's", report.NEVER_ALL_ART in
       switch_launch(settle_events, after_end=[(5010000000, "rebuild_b", 259, 0, 0, 0)] + old_draw(5027000000, 0)).flags, True)
 
+# A return. Red: the list comes back and nothing draws, so three covers that landed while it was away and two
+# that were withdrawn are left on the placeholder, with the sixth exempt as it has no art.
+def return_trial(label):
+    launches = report.load_launches(FIXTURES, label)[0]
+    for launch in launches:
+        report.analyse_launch(launch)
+    return launches[0], next(t for t in launches[0].trials if t.fields.get("kind") == "return")
+
+red_launch, red = return_trial("retred")
+check("red: no draw after the return", red.metrics["return_draws"], 0)
+check("red: none of the view either", red.metrics["return_full_draws"], 0)
+check("red: the art rects at R", red.metrics["return_rects_at_r"], 6)
+check("red: all new when it left", red.metrics["return_held_at_r"], 0)
+check("red: landed while away", red.metrics["return_landed"], 3)
+check("red: withdrawn", red.metrics["return_no_answer"], 2)
+check("red: none last painted with a cover", red.metrics["return_covers"], 0)
+check("red: never shows all its art", "return_art" in red.metrics, False)
+check("red: its flags say which", red.flags, ["3 art rects left on a placeholder with a cover in memory",
+                                              "2 art rects left on a placeholder that nothing has asked a cover for"])
+red_text = report.make_report(FIXTURES, "retred")[0]
+check_true("red: the table", "## Art after a return" in red_text)
+check_true("red: its row", "| 10k | 1 | 0 | 0 | 6 | 0 | 1 | 3 | 2 | 3 | 2 | - | - | FLAG, 1 of 1 |" in red_text)
+check_true("red: in the flags too", "10k-deep r1 app, trial 5 (return 10k): 3 art rects left on a placeholder" in red_text)
+check_true("how far AppKit had painted past the view",
+           "AppKit's prepared content at the first scroll: 100.0 pt above the view and 200.0 pt below it" in red_text)
+
+# Green: the return draws the column, which makes the plan, and what was withdrawn comes.
+green_launch, green = return_trial("retgreen")
+check("green: draws after the return", green.metrics["return_draws"], 2)
+check("green: none of them the whole view", green.metrics["return_full_draws"], 0)
+check("green: last painted with covers", green.metrics["return_covers"], 5)
+check("green: the one with no art is exempt", green.metrics["return_no_art"], 1)
+check("green: asked for what was withdrawn", green.metrics["art_requests"], 2)
+check("green: from the return to all art", green.metrics["return_art"], 1020.0)
+check("green: no flags", green.flags, [])
+green_text = report.make_report(FIXTURES, "retgreen")[0]
+check_true("green: its row", "| 10k | 1 | 2 | 0 | 6 | 5 | 1 | 0 | 0 | 3 | 2 | 1020.0 / 1020.0 | 1.0 / 1.0 | all shown |" in green_text)
+check_true("green: nothing to flag", "## Flags\n\nNone." in green_text)
+
+# What makes a return's reading worthless, or not one at all.
+def return_fields(**changes):
+    fields = dict(red.end_fields)
+    fields.update(changes)
+    return fields
+
+def edited_return(events=None, **changes):
+    launch = report.Launch("retedit.10k-deep.r1.app.a1", "10k-deep", 1, "app", 1, FIXTURES)
+    launch.main_thread = 259
+    launch.events = list(red_launch.events if events is None else events)
+    edited = report.Trial(5)
+    edited.fields = dict(red.fields)
+    edited.begin_t, edited.end_t = red.begin_t, red.end_t
+    edited.end_fields = return_fields(**changes)
+    launch.trials = [edited]
+    report.analyse_launch(launch)
+    return launch, edited
+
+_, not_new = edited_return(held_at_r="2")
+check_true("R wasn't new: in memory", "2 of R's covers were in memory when it left, so R wasn't new" in not_new.flags)
+_, away_timeout = edited_return(away_status="timeout")
+check_true("what was out never came back", "the loads out while it was away never came back, so it returned with them out" in away_timeout.flags)
+_, off_r = edited_return(back_ok="0")
+check_true("it didn't land on R", "it didn't land back on R exactly" in off_r.flags)
+_, no_rects = edited_return(rects_at_r="0")
+check_true("nothing in view at R", "no art rect in view at R, so this says nothing" in no_rects.flags)
+store_hit = sorted(red_launch.events + [report.Event(red_launch.events[0].t + 1, "art_store_e", 259, 1, 0, 0)], key=lambda e: e.t)
+_, from_store = edited_return(store_hit)
+check_true("R wasn't new: in the store", any("came from the store" in f for f in from_store.flags))
+rebuilt = sorted(red_launch.events + [report.Event(next(e for e in red_launch.events if e.name == "ret_back").t + 1, "rebuild_b", 259, 0, 0, 0)], key=lambda e: e.t)
+_, rebuilt_trial = edited_return(rebuilt)
+check_true("a rebuild passes for a return's draw, so it's flagged", rebuilt_trial.perturbed)
+_, cut_short = edited_return([e for e in red_launch.events if e.name != "ret_back"])
+check_true("no ret_back", "no ret_b, ret_left or ret_back" in cut_short.flags)
+check("no return trials, no table", report.return_lines([]), [])
+check("no note, no line", report.prepared_lines([]), [])
+
 # A flick trial and overscan. Made here, as no fixture launch has them and the golden report shouldn't.
 def flick_launch(events, end_fields):
     launch = report.Launch("flick.10k-deep.r1.app.a1", "10k-deep", 1, "app", 1, FIXTURES)

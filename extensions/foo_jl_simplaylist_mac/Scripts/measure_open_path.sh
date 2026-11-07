@@ -7,7 +7,7 @@
 #   ./Scripts/measure_open_path.sh --fixtures [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --matrix full|hit|reduced --label <name>
 #       [--reuse-run] [--rows <row,row>] [--no-volume] [--no-art-store] [--art-fault <fault>] [--flick]
-#       [--sample-load-view] [--dry-run] [--no-daily-ok]
+#       [--return] [--sample-load-view] [--dry-run] [--no-daily-ok]
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
@@ -38,6 +38,12 @@
 #   --flick        On an app-cold launch of a fixture row, a flick trial follows the last revisit: the
 #                  list scrolls by steps from where it is, and the report says what art did. See
 #                  "Flick" in docs/OPEN_PATH_PROBE.md.
+#   --return       On an app-cold launch of a fixture row, a return trial follows the last revisit: the list
+#                  goes to rows nothing has asked for, leaves before their covers come, and comes back, and the
+#                  report says what's on the layer. Needs --no-art-store, which is what keeps those covers new in
+#                  a rerun on the same copy. Adds delay_ms=1000 to --art-fault unless it has a delay. Not with
+#                  --flick, which would start from where this ends, or --no-volume. See "Art after a return" in
+#                  docs/OPEN_PATH_PROBE.md.
 #   --sample-load-view
 #                  Perturbed on purpose: as loadView starts, a sample's process runs /usr/bin/sample on itself,
 #                  into sample-load-view.txt in its folder. The report uses none of its timings, so give it
@@ -76,9 +82,9 @@ readonly MAX_ATTEMPTS=2
 # 2 seeded launches so far. At that rate a sample of two launches reaching this limit is unlikely,
 # and hitting it costs a rerun with the same label.
 readonly MAX_HOST_FIRST=12
-# Six trials at their 60 s timeouts, one of them only with --flick, the same again after a cold
-# trial the host switched away from, the same again for art loads at the plan's end, startup and quit.
-WAIT_SECONDS=540
+# Eight waits of 60 s: five trials and a --return's three, where a --flick has one. The same again after a
+# cold trial the host switched away from, the same again for art loads at the plan's end, startup and quit.
+WAIT_SECONDS=660
 # The self-test's seam, so a hang there takes seconds. probe_sandbox.sh refuses this mode under the real HOME.
 [ "${SPL_PROBE_SELF_TEST:-}" != 1 ] || WAIT_SECONDS="${SPL_PROBE_TEST_WAIT_SECONDS:-$WAIT_SECONDS}"
 readonly WAIT_SECONDS
@@ -90,6 +96,10 @@ readonly FIXTURE_50K_ITEMS=50000
 # Estimates, from the two smoke launches and the design's numbers. See the docs.
 readonly EST_COLD_ONLY_SECONDS=15
 readonly EST_FIVE_TRIALS_SECONDS=30
+# On top of those: a first sight of two places through the delay, the return's own, and a last wait for overscan.
+readonly EST_RETURN_SECONDS=40
+# Much longer than leaving a place takes, and it's what makes a return's covers land while it's away.
+readonly RETURN_DELAY_MS=1000
 
 readonly PROFILE_REL="Library/foobar2000-v2"
 
@@ -121,6 +131,7 @@ ART_FAULT=""
 ART_FAULT_JSON=""
 ART_EXPECT=any
 FLICK=0
+RETURN_TRIAL=0
 SAMPLE_LOAD_VIEW=0
 DAILY_OK=()
 LOG=/dev/null
@@ -356,6 +367,8 @@ build_row_trials() {
     add_trial switch "$target" "$anchor" revisit "$(expected_cache revisit "$phase")"
     # On the target, which the last switch just opened, and starting from its anchor.
     [ "$FLICK" = 0 ] || add_trial flick "$target" "$anchor" flick any
+    # The same place: its R and S count from there.
+    [ "$RETURN_TRIAL" = 0 ] || add_trial return "$target" "$anchor" return any
 }
 
 # Visits the targets given and switches away again, so each one has been saved before the samples. One
@@ -759,9 +772,10 @@ pair_launches_left() {
 
 # Sets LAUNCHES_LEFT, and prints what's ahead.
 print_estimate() {
-    local row rep total=0 left=0 seconds=0 prime=0 target
+    local row rep total=0 left=0 seconds=0 prime=0 target extra=0
     local count_phases
     count_phases="$(phases | wc -w | tr -d ' ')"
+    [ "$RETURN_TRIAL" = 0 ] || extra="$EST_RETURN_SECONDS"
     for row in $(selected_rows); do
         target="${row%-*}"
         rep=1
@@ -773,7 +787,7 @@ print_estimate() {
                 left=$((left + n))
                 case "$target" in
                     10k|50k)
-                        [ "$n" = 0 ] || seconds=$((seconds + EST_FIVE_TRIALS_SECONDS))
+                        [ "$n" = 0 ] || seconds=$((seconds + EST_FIVE_TRIALS_SECONDS + extra))
                         [ "$n" != 2 ] || seconds=$((seconds + EST_COLD_ONLY_SECONDS))
                         ;;
                     *) seconds=$((seconds + n * EST_COLD_ONLY_SECONDS)) ;;
@@ -781,7 +795,7 @@ print_estimate() {
             elif ! launch_done "$LABEL.$row.r$rep.app"; then
                 left=$((left + 1))
                 case "$target" in
-                    10k|50k) seconds=$((seconds + EST_FIVE_TRIALS_SECONDS)) ;;
+                    10k|50k) seconds=$((seconds + EST_FIVE_TRIALS_SECONDS + extra)) ;;
                     *) seconds=$((seconds + EST_COLD_ONLY_SECONDS)) ;;
                 esac
             fi
@@ -899,6 +913,7 @@ main() {
             --no-art-store) NO_ART_STORE=1 ;;
             --art-fault) [ $# -ge 2 ] || die "--art-fault needs a value"; ART_FAULT="$2"; shift ;;
             --flick) FLICK=1 ;;
+            --return) RETURN_TRIAL=1 ;;
             --sample-load-view) SAMPLE_LOAD_VIEW=1 ;;
             --dry-run) DRY_RUN=1 ;;
             --no-daily-ok) DAILY_OK=(--no-daily-ok) ;;
@@ -909,8 +924,8 @@ main() {
     done
 
     if [ "$FIXTURES" = 1 ]; then
-        [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
-            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick or --sample-load-view"
+        [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
+            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return or --sample-load-view"
         run_fixtures
         return
     fi
@@ -922,6 +937,15 @@ main() {
     case "$LABEL" in
         ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
     esac
+    if [ "$RETURN_TRIAL" = 1 ]; then
+        [ "$NO_ART_STORE" = 1 ] || die "--return needs --no-art-store: the covers it goes to have to be new to the store in every sample, a rerun on this copy too"
+        [ "$FLICK" = 0 ] || die "--return and --flick each start from the anchor, and neither ends there. Give each its own label."
+        [ "$NO_VOLUME" = 0 ] || die "--return with --no-volume: no cover would come, so there would be nothing to come back to"
+        case ",$ART_FAULT," in
+            *,delay_ms=*) ;;
+            *) ART_FAULT="${ART_FAULT:+$ART_FAULT,}delay_ms=$RETURN_DELAY_MS" ;;
+        esac
+    fi
     parse_art_fault
     ART_EXPECT="$(expected_art)"
     run_matrix
