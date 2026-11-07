@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <type_traits>
 
 // C++17 inline variables: one shared instance per binary even if a suite
 // ever spans multiple translation units.
@@ -29,9 +30,13 @@ inline std::string g_context;
         }                                                                       \
     } while (0)
 
-// Whole numbers. A double loses its fraction here, so 0.9 and 0 pass as equal: use CHECK_DOUBLE_EQ.
+// Whole numbers. A double would lose its fraction here, so 0.9 and 0 would pass as equal, and neither side may be
+// floating: use CHECK_DOUBLE_EQ.
 #define CHECK_EQ(actual, expected, what)                                          \
     do {                                                                          \
+        static_assert(!std::is_floating_point<std::decay_t<decltype(actual)>>::value && \
+                          !std::is_floating_point<std::decay_t<decltype(expected)>>::value, \
+                      "CHECK_EQ takes whole numbers: use CHECK_DOUBLE_EQ");       \
         g_checks++;                                                              \
         long long chk_a = (long long)(actual), chk_e = (long long)(expected);    \
         if (chk_a != chk_e) {                                                    \

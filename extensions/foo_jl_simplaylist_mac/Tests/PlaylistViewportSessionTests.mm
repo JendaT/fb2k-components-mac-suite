@@ -385,7 +385,7 @@ void tableB() {
         r.session.requestCenter(b, 1);
         r.host.activate(b);
         r.settle();
-        CHECK_EQ(r.probe.y(), 0, "at the very top");
+        CHECK_DOUBLE_EQ(r.probe.y(), 0, "at the very top");
         CHECK_TOP(r, 0, -kHeader, "the first header shows");
     }
 
@@ -426,9 +426,9 @@ void tableB() {
         r.probe.userScrollToTrack(1500, 0);
         r.host.activate(b);
         r.pump();
-        CHECK_EQ(r.probe.y(), 0, "the top of the flat rows");
+        CHECK_DOUBLE_EQ(r.probe.y(), 0, "the top of the flat rows");
         r.detector.completeAll();
-        CHECK_EQ(r.probe.y(), 0, "and of the groups");
+        CHECK_DOUBLE_EQ(r.probe.y(), 0, "and of the groups");
         CHECK_TOP(r, 0, -kHeader, "the first header isn't pushed off screen");
     }
 
@@ -551,7 +551,7 @@ void tableD() {
         CHECK_ANCHOR(r.session.anchorFor(a), 1503, 7, "A's viewport went to A");
         CHECK_ANCHOR(landedFor(r, a), 1503, 7, "and is stored for A");
         CHECK(!landedFor(r, c).has_value(), "nothing stored for C yet");
-        CHECK_EQ(r.probe.y(), 0, "C opens at its own top, not at A's offset");
+        CHECK_DOUBLE_EQ(r.probe.y(), 0, "C opens at its own top, not at A's offset");
 
         r.detector.completeAll();
         CHECK_TOP(r, 0, -kHeader, "still");
@@ -848,7 +848,7 @@ void tableJ() {
         CHECK_EQ(r.opens, 1, "one open, to nothing");
         CHECK(!r.session.current().has_value(), "nothing current");
         CHECK_EQ(r.probe.itemCount(), 0, "flat and empty");
-        CHECK_EQ(r.probe.y(), 0, "at the top");
+        CHECK_DOUBLE_EQ(r.probe.y(), 0, "at the top");
         CHECK(r.session.established(), "established");
         CHECK_EQ(r.detector.pendingJobs(), 0, "no detection");
         CHECK_ANCHOR(r.session.anchorFor(a), 1503, 7, "A's position kept, the playlist's still there");
@@ -967,7 +967,7 @@ void tableJ() {
         r.host.activate(u);
         r.pump();
         CHECK(r.session.established(), "established at once");
-        CHECK_EQ(r.probe.y(), 0, "at the top");
+        CHECK_DOUBLE_EQ(r.probe.y(), 0, "at the top");
         CHECK_TOP(r, 0, 0, "the first track");
     }
 }
