@@ -20,6 +20,17 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // Wraps NSURL pasteboard writing and adds SimPlaylistPasteboardType.
 // NSURL's native writing is required for Finder to accept drops.
 // The custom type is needed for cross-playlist drops (Plorg, other SimPlaylist panels).
+// How long after a drop a slow reader can still have the promised URLs, from the session's end and from its last read.
+static const double kDragPromiseGraceSeconds = 5.0;
+// And how long at most, from the session's end, whatever's still reading. While they're there a quit would read them all in.
+static const double kDragPromiseLongestSeconds = 120.0;
+
+// How long to leave a drag's promises on the pasteboard yet, with the times in seconds that only go forward. 0 or less
+// is not at all. A read counts: clearing between two slow ones would have Finder copy part of a selection, with no error.
+static inline double dragPromiseRetractWait(double now, double endedAt, double lastReadAt) {
+    return MIN(MAX(endedAt, lastReadAt) + kDragPromiseGraceSeconds, endedAt + kDragPromiseLongestSeconds) - now;
+}
+
 // What the promises of one drag share. A read asks for its own path on the thread that reads, so with a share
 // that has stopped answering a drop of 500 tracks would wait on the host per track. So once one asking in this drag
 // takes too long or has no answer, the rest aren't asked, and read their text paths. That stands for the whole drag,
@@ -30,6 +41,10 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 - (instancetype)initWithSlowAfter:(double)seconds NS_DESIGNATED_INITIALIZER;
 // What asking gives, or nil, without asking if that's over for this drag.
 - (nullable NSString *)pathAsking:(NSString *_Nullable (^)(void))ask;
+// A URL type of one of these promises is being read. On the thread that reads.
+- (void)noteRead;
+// When one last was, in systemUptime, or 0 if none has been.
+@property (atomic, readonly) double lastReadAt;
 @end
 
 @interface SimPlaylistDragItem : NSObject <NSPasteboardWriting>

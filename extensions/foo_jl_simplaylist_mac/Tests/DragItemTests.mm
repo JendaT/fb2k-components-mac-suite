@@ -253,6 +253,82 @@ void testTheFirstTracksTwoWriters() {
     [board releaseGlobally];
 }
 
+void testWhenPromisesGo() {
+    g_context = "when a drag's promises go";
+    const double end = 1000;
+    const struct {
+        double now;
+        double lastRead;
+        double wait;
+        const char *what;
+    } rows[] = {
+        {end, 0, 5, "no read: the grace, from the session's end"},
+        {end + 5, 0, 0, "and then they go"},
+        {end, end - 2, 5, "a read before the end changes nothing"},
+        {end + 5, end + 3, 3, "a read after the end: the grace, from that read"},
+        {end + 8, end + 3, 0, "and then they go"},
+        {end + 110, end + 109, 4, "reads going on keep them"},
+        {end + 119, end + 118, 1, "up to the limit"},
+        {end + 120, end + 119.9, 0, "where they go, with a read just gone"},
+        {end + 400, end + 399, -280, "and past it"},
+    };
+    for (const auto &row : rows) {
+        CHECK_EQ(dragPromiseRetractWait(row.now, end, row.lastRead), row.wait, row.what);
+    }
+}
+
+// A read that took this long after the writer had answered: what AppKit's stat of the URL does on this thread.
+void waitOnThisThread(double seconds) {
+    usleep((useconds_t)(seconds * 1000 * 1000));
+}
+
+void drainMainQueue() {
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, false);
+}
+
+void testAReadRefreshesTheGrace() {
+    g_context = "a read refreshes the grace";
+    SimPlaylistDragReads *reads = [[SimPlaylistDragReads alloc] init];
+    NSString *(^resolver)(void) = ^NSString * { return nil; };
+    SimPlaylistDragItem *first = promiseFrom(reads, @"/Volumes/name-1/1.flac", resolver);
+    SimPlaylistDragItem *second = promiseFrom(reads, @"/Volumes/name-1/2.flac", resolver);
+    first.internalData = [@"rows" dataUsingEncoding:NSUTF8StringEncoding];
+    NSProcessInfo *process = [NSProcessInfo processInfo];
+
+    CHECK_EQ(reads.lastReadAt, 0.0, "nothing read");
+    [first pasteboardPropertyListForType:SimPlaylistPasteboardType];
+    drainMainQueue();
+    CHECK_EQ(reads.lastReadAt, 0.0, "and the internal type doesn't count, as it reaches no file");
+
+    const double before = process.systemUptime;
+    readPath(first);
+    CHECK(reads.lastReadAt >= before, "a read counts when it's made");
+    const double atRead = reads.lastReadAt;
+    waitOnThisThread(0.03);
+    CHECK_EQ(reads.lastReadAt, atRead, "off the run loop, nothing has moved it");
+    const double afterTheStat = process.systemUptime;
+    drainMainQueue();
+    CHECK(reads.lastReadAt >= afterTheStat, "and it counts from when main is free again, with AppKit's stat over");
+
+    // With the drag asking nothing any more: a read still reaches the file.
+    waitOnThisThread(0.01);
+    const double later = process.systemUptime;
+    readPath(second);
+    drainMainQueue();
+    CHECK(reads.lastReadAt >= later, "a read with the resolver out of it counts too");
+
+    // The drag's item for the first track.
+    SimPlaylistDragReads *other = [[SimPlaylistDragReads alloc] init];
+    SimPlaylistDragItem *list = promiseFrom(other, @"/Volumes/name-1/1.flac", resolver);
+    SimPlaylistDragItem *writer = [[SimPlaylistDragItem alloc] init];
+    writer.fileURL = list.fileURL;
+    writer.promisesFileURL = YES;
+    writer.sameTrack = list;
+    writer.reads = other;
+    readPath(writer);
+    CHECK(other.lastReadAt > 0, "the drag's own item counts");
+}
+
 }  // namespace
 
 int main() {
@@ -267,6 +343,8 @@ int main() {
         testHowSlowIsTooSlow();
         testAPasteboardOfPromisesOnAShareThatIsGone();
         testTheFirstTracksTwoWriters();
+        testWhenPromisesGo();
+        testAReadRefreshesTheGrace();
     }
     TEST_MAIN_END();
 }

@@ -15,6 +15,7 @@ NSPasteboardType const SimPlaylistPasteboardType = @"com.foobar2000.simplaylist.
 @interface SimPlaylistDragReads ()
 // Atomic, as with urlAtRead: two at once would at worst ask twice.
 @property (atomic, assign) BOOL stopped;
+@property (atomic, readwrite, assign) double lastReadAt;
 @end
 
 @implementation SimPlaylistDragReads {
@@ -38,6 +39,17 @@ NSPasteboardType const SimPlaylistPasteboardType = @"com.foobar2000.simplaylist.
     NSString *path = ask();
     if (!path || process.systemUptime - started > _slowAfter) self.stopped = YES;
     return path;
+}
+
+// What's slow about a read is mostly still to come: the resolver and then AppKit's stat of the URL, on this thread, once
+// the writer has answered. On main the block runs when those are done, and ahead of a retract that came due meanwhile,
+// as that's queued behind it.
+- (void)noteRead {
+    NSProcessInfo *process = [NSProcessInfo processInfo];
+    self.lastReadAt = process.systemUptime;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self.lastReadAt = process.systemUptime;
+    });
 }
 
 @end
@@ -77,6 +89,7 @@ NSPasteboardType const SimPlaylistPasteboardType = @"com.foobar2000.simplaylist.
     if ([type isEqualToString:SimPlaylistPasteboardType]) {
         return _internalData;
     }
+    [_reads noteRead];
     return [[self urlForReading] pasteboardPropertyListForType:type];
 }
 

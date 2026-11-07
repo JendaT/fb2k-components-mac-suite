@@ -116,29 +116,43 @@ static NSString *formatGroupDuration(double seconds) {
     return [NSString stringWithFormat:@"%d:%02d", m, s];
 }
 
-// How long after a drop a slow reader can still have the promised URLs.
-static const double kDragPromiseGraceSeconds = 5.0;
-
 // Whether a mouse-down at this point would hit one of this app's windows, out of every app's, which the
 // window server answers. So no volume comes into it, and the drag image doesn't count, as it lets the mouse through.
 static BOOL isOverThisAppsWindow(NSPoint screenPoint) {
     return [NSApp windowWithWindowNumber:[NSWindow windowNumberAtPoint:screenPoint belowWindowWithWindowNumber:0]] != nil;
 }
 
+// Goes round until dragPromiseRetractWait says it's time. Anything else on the pasteboard since is another
+// drag's, and not ours to clear.
+static void retractDragPromisesAfterGrace(NSPasteboard *pasteboard, NSInteger written, SimPlaylistDragReads *reads, double endedAt) {
+    if (pasteboard.changeCount != written) return;
+    const double wait = dragPromiseRetractWait([NSProcessInfo processInfo].systemUptime, endedAt, reads.lastReadAt);
+    if (wait <= 0) {
+        [pasteboard clearContents];
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        retractDragPromisesAfterGrace(pasteboard, written, reads, endedAt);
+    });
+}
+
 // AppKit reads in every promise nobody has read before it posts its will-terminate, on main, so a quit
 // would pay the stat a promise put off, and the resolver's wait, per track, with no flag or gate that could
 // stop it. So they go once nobody can want them: at once if nothing was dropped, or if the drop was inside
-// this app, as its views read what they want during the drop, and after the grace otherwise. A quit within
-// the grace still pays. A wrong "inside" costs a slow reader its URLs, so the session's end point and the
-// cursor both have to say so: no real drag has shown which of them the end point is.
-static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NSDragOperation operation) {
+// this app, as its views read what they want during the drop, and otherwise after the grace, which each read
+// starts again, up to a limit. A quit before then still pays. A wrong "inside" costs a slow reader its URLs,
+// so the session's end point and the cursor both have to say so: no real drag has shown which of them the end
+// point is.
+static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NSDragOperation operation, SimPlaylistDragReads *reads) {
     NSPasteboard *pasteboard = session.draggingPasteboard;
     const NSInteger written = pasteboard.changeCount;
     const BOOL noReaderLeft = operation == NSDragOperationNone ||
                               (isOverThisAppsWindow(endPoint) && isOverThisAppsWindow(session.draggingLocation));
-    const double delay = noReaderLeft ? 0 : kDragPromiseGraceSeconds;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        // Anything else since is another drag's, and not ours to clear.
+    if (!noReaderLeft) {
+        retractDragPromisesAfterGrace(pasteboard, written, reads, [NSProcessInfo processInfo].systemUptime);
+        return;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
         if (pasteboard.changeCount == written) [pasteboard clearContents];
     });
 }
@@ -154,7 +168,7 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 @property (nonatomic, assign) BOOL dragToFinderMove;  // A drag to Finder moves files by default, instead of copying
 @property (nonatomic, strong) NSDictionary *currentDragData;  // Internal drag data, passed via draggingSource
 @property (nonatomic, strong) id currentDragSnapshot;  // Delegate's capture at drag start, read via draggingSource. Never archived.
-@property (nonatomic, assign) BOOL dragPromisesFileURLs;  // This session's pasteboard has URLs a stat hasn't seen
+@property (nonatomic, strong) SimPlaylistDragReads *dragPromiseReads;  // This session's pasteboard has URLs a stat hasn't seen, if set
 // Pure geometry/index model — owns the row-mapping arithmetic. The view mirrors
 // its geometry ivars into this model (see the custom setters below) and forwards
 // all mapping queries to it. Extracted for unit-testing without an NSView/host.
@@ -1766,6 +1780,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
             writer.fileURL = ((SimPlaylistDragItem *)first).fileURL;
             writer.promisesFileURL = YES;
             writer.sameTrack = (SimPlaylistDragItem *)first;
+            writer.reads = dragReads;
         } else {
             writer.fileURL = (NSURL *)first;
         }
@@ -1788,7 +1803,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
     dragItem.draggingFrame = dragFrame;
     dragItem.imageComponentsProvider = imageProvider;
-    _dragPromisesFileURLs = promisesFileURLs;
+    _dragPromiseReads = promisesFileURLs ? dragReads : nil;
 
     NSDraggingSession *session = [self beginDraggingSessionWithItems:@[dragItem] event:event source:self];
 
@@ -2040,9 +2055,10 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     _dropTargetRow = -1;
     _currentDragData = nil;
     _currentDragSnapshot = nil;
-    if (_dragPromisesFileURLs) {
-        _dragPromisesFileURLs = NO;
-        retractDragPromises(session, screenPoint, operation);
+    if (_dragPromiseReads) {
+        SimPlaylistDragReads *reads = _dragPromiseReads;
+        _dragPromiseReads = nil;
+        retractDragPromises(session, screenPoint, operation, reads);
     }
     // Suppress focus ring briefly to avoid flash on wrong item during rebuild
     _suppressFocusRing = YES;
