@@ -335,7 +335,9 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
         typeof(self) strongSelf = weakSelf;
         if (!strongSelf) return;
         strongSelf->_decorPreparedRange = NSMakeRange(NSNotFound, 0);
-        [strongSelf.playlistView setNeedsDisplayInRect:strongSelf.playlistView.visibleRect];
+        // All of it: a provider's change is everywhere, a layer keeps what it drew, and a hidden panel has no
+        // visible rect. What's out of view draws when it comes back, and nothing draws before that.
+        [strongSelf.playlistView setNeedsDisplay:YES];
     }];
     if (_decorationCoordinator) {
         // View and header bar must agree or columns misalign against headers
