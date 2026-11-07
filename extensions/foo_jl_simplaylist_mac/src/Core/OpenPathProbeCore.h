@@ -336,7 +336,8 @@ struct DragSampleCounts {
 };
 
 // How many volumes had their first track read. A stale mount name belongs to a volume, so that's what a sample
-// can say about one: the others' tracks weren't compared.
+// can say about one: the others' tracks weren't compared. Nor was a track read with no answer from the resolver,
+// and smoke-check takes that from the sample's text against resolver line.
 inline size_t dragSampleVolumesRead(const DragSampleCounts &counts) {
     return std::min(counts.read, std::min(counts.volumes, counts.limit));
 }

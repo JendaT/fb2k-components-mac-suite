@@ -1318,14 +1318,17 @@ quit_wait_text() {
                  $2 == "quit_wait_e" && begin != "" { printf "%.1f ms, %d still in", ($1 - begin) / 1000000, $4 }' "$1"
 }
 
-# Whether a drag sample that was cut can have left out a mount name that's out of date, by its two lines. Such a name
-# belongs to a volume, so with every volume's first track read, the tracks left out can't hide one. A playlist looked at
-# in part can: a volume with no track in that part isn't in the count of volumes at all.
+# Whether a drag sample that was cut can have left out a mount name that's out of date, by its three lines: the sample,
+# what cut it, and text against resolver. Such a name belongs to a volume, so with every volume's first track compared, the
+# tracks left out can't hide one. A playlist looked at in part can: a volume with no track in that part isn't in the count
+# of volumes at all. And a track read with no answer from the resolver wasn't compared. The count doesn't say whose track
+# that was, so any of them leaves it open.
 drag_sample_may_miss_a_volume() {
-    local volumes="${1##*the first track of }"
+    local volumes="${1##*the first track of }" no_answer="${3##*, }"
     case "$2" in
         *"playlists looked at only to item"*) return 0 ;;
     esac
+    [ "${no_answer%% with no answer*}" = 0 ] || return 0
     volumes="${volumes% volumes}"
     [ "${volumes%% of *}" != "${volumes##* of }" ]
 }
@@ -1360,7 +1363,7 @@ cmd_smoke_check() {
     set_out "${1:-}"
     assert_under_root "$RUN"
     assert_under_root "$BASE"
-    local run_profile="$RUN/$PROFILE_REL" pid events poll="$OUT/lsof-poll.tsv" name value expected holder recorded polls="" sample no_sample
+    local run_profile="$RUN/$PROFILE_REL" pid events poll="$OUT/lsof-poll.tsv" name value expected holder recorded polls="" sample no_sample text_paths
 
     [ -f "$OUT/launch.pid" ] || die "no launch in $OUT"
     pid="$(cat "$OUT/launch.pid")"
@@ -1462,15 +1465,15 @@ cmd_smoke_check() {
         [ -z "$value" ] || info "with no answer from the resolver: $value"
 
         # What a drag starts with, the host's text. Where it differs, the line above is what makes the drag right.
-        value="$(smoke_value drag_paths "$events")"
-        info "drag paths on mac-volume, text against resolver: ${value:-$no_sample}"
+        text_paths="$(smoke_value drag_paths "$events")"
+        info "drag paths on mac-volume, text against resolver: ${text_paths:-$no_sample}"
         value="$(smoke_value drag_path_differs "$events")"
         [ -z "$value" ] || info "the first that differs: $value"
-        # A mount name that's out of date shows only for a volume whose first track was read.
+        # A mount name that's out of date shows only for a volume with a track the resolver answered for.
         sample="$(smoke_value drag_sample "$events")"
         info "drag sample: ${sample:-$no_sample}"
         value="$(smoke_value drag_sample_cut "$events")"
-        if [ -n "$value" ] && drag_sample_may_miss_a_volume "$sample" "$value"; then
+        if [ -n "$value" ] && drag_sample_may_miss_a_volume "$sample" "$value" "$text_paths"; then
             info "the drag sample was cut: $value. A mount name that's out of date could be in what it left out"
         elif [ -n "$value" ]; then
             info "the drag sample was cut: $value"

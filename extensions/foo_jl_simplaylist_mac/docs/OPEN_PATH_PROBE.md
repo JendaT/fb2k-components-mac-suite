@@ -215,10 +215,11 @@ A drag's promise, on up to 20 tracks on a `mac-volume://` path, the first of eac
 - `drag paths on mac-volume, text against resolver`: what a drag start takes the path from, the host's text, against the resolver. They
   needn't be the same with the volume there: a mount name that's out of date gives a text path that differs (D82), and the line under
   it names the first. It's an INFO, as the promise is what makes that drag right (`DragNativePath.h`).
-- `drag sample`: how many tracks were read, and how many volumes had their first track read. Only those volumes' text was compared, so `the
-  drag sample was cut` says when something was left out: a track not reached by the 5 s after which none starts, a volume past the 20, or a
-  playlist looked at only to item 200. It adds that a stale mount name could be in what it left out only where a volume went unread, or a
-  playlist looked at in part could have hidden one, as such a name belongs to a volume.
+- `drag sample`: how many tracks were read, and how many volumes had their first track read. Only those volumes' text was compared, and of
+  those, not a track the resolver gave no answer for, so `the drag sample was cut` says when something was left out: a track not reached by the
+  5 s after which none starts, a volume past the 20, or a playlist looked at only to item 200. It adds that a stale mount name could be in what
+  it left out only where a volume went unread, a track read had no answer, or a playlist looked at in part could have hidden one, as such a
+  name belongs to a volume. The lines don't say whose track had no answer, so any of them counts.
 
 What a pass doesn't say: the sample reads on a worker, where the resolver has up to 10 s, and a real drag reads on main, where it has
 1 s and then the text path stands, and a drag stops asking after one slow answer. So it says that a promise asks and hands over what

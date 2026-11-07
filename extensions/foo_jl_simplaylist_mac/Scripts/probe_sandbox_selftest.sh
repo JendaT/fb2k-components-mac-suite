@@ -1095,7 +1095,7 @@ expect "prefs-diff" 0 -- prefs-diff l3c
 expect "manifest-diff" 0 -- manifest-diff l3c
 # A key's last line is the one that counts, so each case adds its own to that launch's events.
 smoke_with_sample() {
-    printf '# smoke\t1\tdrag_sample=%s\n# smoke\t1\tdrag_sample_cut=%s\n' "$1" "$2" >> "$ROOT/out/l3c/events-$(cat "$ROOT/out/l3c/launch.pid").tsv"
+    printf '# smoke\t1\tdrag_sample=%s\n# smoke\t1\tdrag_sample_cut=%s\n# smoke\t1\tdrag_paths=%s\n' "$1" "$2" "${3:-5 of 6 the same, 0 with no answer from the resolver}" >> "$ROOT/out/l3c/events-$(cat "$ROOT/out/l3c/launch.pid").tsv"
     expect "smoke-check" 0 -- smoke-check l3c
 }
 STALE_NAME="A mount name that's out of date could be in what it left out"
@@ -1110,7 +1110,9 @@ smoke_with_sample "20 of 20 tracks read, the first track of 2 of 2 volumes" "5 p
 output_has "a playlist looked at in part, which can hide a volume from the count" "INFO  the drag sample was cut: 5 playlists looked at only to item 200. $STALE_NAME"
 smoke_with_sample "6 of 20 tracks read, the first track of 2 of 2 volumes" "stopped at its deadline, 14 tracks not read; 5 playlists looked at only to item 200"
 output_has "and that with the deadline" "; 5 playlists looked at only to item 200. $STALE_NAME"
-same "the words the driver goes by are the probe's" "$(grep -c 'the first track of %zu of %zu volumes' "$(dirname "$DRIVER")/../src/Integration/OpenPathProbe.mm") $(grep -c ' playlists looked at only to item ' "$(dirname "$DRIVER")/../src/Core/OpenPathProbeCore.h")" "1 1"
+smoke_with_sample "6 of 20 tracks read, the first track of 2 of 2 volumes" "stopped at its deadline, 14 tracks not read" "4 of 6 the same, 2 with no answer from the resolver"
+output_has "a first track read with no answer wasn't compared" "INFO  the drag sample was cut: stopped at its deadline, 14 tracks not read. $STALE_NAME"
+same "the words the driver goes by are the probe's" "$(grep -c 'the first track of %zu of %zu volumes' "$(dirname "$DRIVER")/../src/Integration/OpenPathProbe.mm") $(grep -c ' playlists looked at only to item ' "$(dirname "$DRIVER")/../src/Core/OpenPathProbeCore.h") $(grep -c 'drag_paths=%d of %d the same, %d with no answer from the resolver' "$(dirname "$DRIVER")/../src/Integration/OpenPathProbe.mm")" "1 1 1"
 
 section "hang: timeout, then kill by checked pid"
 prepare l4
