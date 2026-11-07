@@ -200,7 +200,9 @@ $S smoke-check smoke-1
 
 `smoke-check` prints one PASS, FAIL, STOP or INFO line per check, and ends with `SMOKE:
 PASSED`, `FAILED` or `STOP`. An INFO line says how long the wait at quit took and how many workers were
-still in when it ended (`quit_wait`). Removing panels changes the host's layout hashes, so a launch writes
+still in when it ended (`quit_wait`). Another compares what a drag start takes a `mac-volume://` path from, the host's
+text, with what its resolver says, on up to 20 tracks: with the volume there they should all be the same
+(`DragNativePath.h`). Removing panels changes the host's layout hashes, so a launch writes
 `foo_ui_std-tabs-*` and splitter keys. Those should now appear as `# prefs_diverted` lines and
 not in `prefs-diff`, which should say `clean`. `--allow-added-tabs` stays for a run where they get
 past the overlay: without it an added tabs key is a stop. It shouldn't be needed.

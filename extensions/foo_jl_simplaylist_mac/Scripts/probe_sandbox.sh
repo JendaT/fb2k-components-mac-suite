@@ -1354,6 +1354,12 @@ cmd_smoke_check() {
         value="$(quit_wait_text "$events")"
         info "wait at quit: ${value:-no record, so a probe build from before it}"
 
+        # What a drag start's path comes from, against the resolver. Off from it, a drag to Finder offers the wrong file.
+        value="$(smoke_value drag_paths "$events")"
+        info "drag paths on mac-volume, text against resolver: ${value:-no record, so a probe build from before it}"
+        value="$(smoke_value drag_path_differs "$events")"
+        [ -z "$value" ] || info "the first that differs: $value"
+
         # 6. The part the probe can see of a modal.
         value="$(smoke_value modal "$events")"
         if [ "$value" = "0" ]; then pass "no modal window in the process"; else fail "modal: '$value'"; fi

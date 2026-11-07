@@ -39,6 +39,7 @@
 #import "PlaylistCallbacks.h"
 #include "../Core/ConfigHelper.h"
 #include "../Core/OpenPathProbeCore.h"
+#include "DragNativePath.h"
 
 #include <SDK/menu_helpers.h>
 
@@ -835,6 +836,47 @@ void recordWindows() {
 
 // --- Trial kind "smoke": what the smoke test reads. ---
 
+// A drag start takes a mac-volume:// path's POSIX path from the host's text, with no resolve. With the volume
+// there, that should be what the resolver says, and this is the one place that asks both. A sample,
+// on main, which no timing here minds.
+void noteDragPaths() {
+    static const int kChecks = 20;
+    static const t_size kItemsPerPlaylist = 200;
+    int checked = 0;
+    int same = 0;
+    int unresolved = 0;
+    std::string firstDifference;
+    try {
+        auto manager = playlist_manager::get();
+        filesystem::ptr reuse;
+        const t_size playlists = manager->get_playlist_count();
+        for (t_size p = 0; p < playlists && checked < kChecks; p++) {
+            const t_size items = pfc::min_t<t_size>(manager->playlist_get_item_count(p), kItemsPerPlaylist);
+            for (t_size i = 0; i < items && checked < kChecks; i++) {
+                metadb_handle_ptr handle;
+                if (!manager->playlist_get_item_handle(handle, p, i)) continue;
+                const char *path = handle->get_path();
+                if (strncmp(path, "mac-volume://", 13) != 0) continue;
+                checked++;
+                pfc::string8 fromText;
+                pfc::string8 resolved;
+                const bool hasText = simplaylist::dragNativePath(path, fromText, reuse);
+                if (!filesystem::g_get_native_path(path, resolved)) {
+                    unresolved++;
+                } else if (hasText && strcmp(fromText.c_str(), resolved.c_str()) == 0) {
+                    same++;
+                } else if (firstDifference.empty()) {
+                    firstDifference = std::string(hasText ? fromText.c_str() : "(none)") + " against " + resolved.c_str();
+                }
+            }
+        }
+    } catch (const std::exception &e) {
+        note("smoke", "drag_paths_error=%s", e.what());
+    }
+    note("smoke", "drag_paths=%d of %d the same, %d with no answer from the resolver", same, checked, unresolved);
+    if (!firstDifference.empty()) note("smoke", "drag_path_differs=%s", firstDifference.c_str());
+}
+
 void runSmokeTrial(dispatch_block_t next) {
     waitForFirstDraw(^{
         writeStateIfChanged();
@@ -859,6 +901,7 @@ void runSmokeTrial(dispatch_block_t next) {
         note("smoke", "window_visible=%d", window.isVisible ? 1 : 0);
         note("smoke", "modal=%d", NSApp.modalWindow != nil ? 1 : 0);
         note("smoke", "app_active=%d", NSApp.isActive ? 1 : 0);
+        noteDragPaths();
         recordWindows();
         next();
     });

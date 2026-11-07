@@ -407,6 +407,8 @@ touch "$HOME/Library/foobar2000-v2/new-file"
     printf '# smoke\t1\tis_playing=0\n# smoke\t1\tguard_stops=0\n'
     printf '# smoke\t1\tdraw_fired=%s\n' "$(cat "$SPL_FAKE/app_draw" 2>/dev/null || echo 1)"
     printf '# smoke\t1\tordered_front=0\n# smoke\t1\tocclusion_state=8194\n# smoke\t1\tmodal=0\n'
+    printf '# smoke\t1\tdrag_paths=19 of 20 the same, 0 with no answer from the resolver\n'
+    printf '# smoke\t1\tdrag_path_differs=/Volumes/a/x against /Volumes/a-1/x\n'
     printf '# window\t1\tfoobar2000-main\t5 6 7 8 0 0 9 9 \n'
     printf '# split\t1\tsplit-a\t0.000000, 0.000000, 11.000000, 21.000000;\n'
     printf '# plan_done\t1\ttrials=1 then=quit\n'
@@ -910,6 +912,8 @@ output_has "smoke" "PASS  playlist count 2"
 output_has "smoke" "PASS  drawRect: fired"
 output_has "smoke" "on_init"
 output_has "smoke" "INFO  wait at quit: 2.5 ms, 0 still in"
+output_has "smoke" "INFO  drag paths on mac-volume, text against resolver: 19 of 20 the same, 0 with no answer from the resolver"
+output_has "smoke" "INFO  the first that differs: /Volumes/a/x against /Volumes/a-1/x"
 same "the daily files are unchanged by the whole run" "$(daily_fingerprint)" "$FINGERPRINT"
 
 section "smoke-check failures"

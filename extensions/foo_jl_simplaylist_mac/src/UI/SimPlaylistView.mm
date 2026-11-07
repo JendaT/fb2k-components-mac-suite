@@ -18,13 +18,14 @@
 #import "../Core/DecorationStore.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/SimPlaylistSettings.h"
+#include "../Core/VolumeLocality.h"
+#include "../Integration/DragNativePath.h"
 #include "../Integration/SDKGuard.h"
 #if SIMPLAYLIST_PROBE
 #import "../Integration/OpenPathProbe.h"
 #endif
 #import "../../../../shared/UIStyles.h"
 
-#include <unistd.h>
 #include <vector>
 
 // A cover is never drawn smaller than this, in points, however short its group.
@@ -120,6 +121,10 @@ static NSString *formatGroupDuration(double seconds) {
 @interface SimPlaylistDragItem : NSObject <NSPasteboardWriting>
 @property (nonatomic, copy) NSURL *fileURL;
 @property (nonatomic, copy) NSData *internalData;
+// Writing a file URL to a pasteboard makes AppKit stat the file, on this thread, however it's
+// written. So one off the local volumes is only promised, and that stat waits for something to
+// read the URL, which a drag inside the app doesn't.
+@property (nonatomic, assign) BOOL promisesFileURL;
 @end
 
 @implementation SimPlaylistDragItem
@@ -130,6 +135,12 @@ static NSString *formatGroupDuration(double seconds) {
     }
     return types;
 }
+- (NSPasteboardWritingOptions)writingOptionsForType:(NSPasteboardType)type pasteboard:(NSPasteboard *)pasteboard {
+    if (_promisesFileURL && ![type isEqualToString:SimPlaylistPasteboardType]) {
+        return NSPasteboardWritingPromised;
+    }
+    return 0;
+}
 - (id)pasteboardPropertyListForType:(NSPasteboardType)type {
     if ([type isEqualToString:SimPlaylistPasteboardType]) {
         return _internalData;
@@ -137,6 +148,21 @@ static NSString *formatGroupDuration(double seconds) {
     return [_fileURL pasteboardPropertyListForType:type];
 }
 @end
+
+// How long after a drop a slow reader can still have the promised URLs.
+static const double kDragPromiseGraceSeconds = 5.0;
+
+// AppKit reads in every promise nobody has read before it posts its will-terminate, on main, so a quit
+// would pay the stat a promise put off, per track, with no flag or gate that could stop it. So they
+// go once nobody can want them. A quit within the grace still pays.
+static void retractDragPromises(NSPasteboard *pasteboard, NSDragOperation operation) {
+    const NSInteger written = pasteboard.changeCount;
+    const double delay = operation == NSDragOperationNone ? 0 : kDragPromiseGraceSeconds;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        // Anything else since is another drag's, and not ours to clear.
+        if (pasteboard.changeCount == written) [pasteboard clearContents];
+    });
+}
 
 @interface SimPlaylistView ()
 @property (nonatomic, assign) NSPoint dragStartPoint;
@@ -149,6 +175,7 @@ static NSString *formatGroupDuration(double seconds) {
 @property (nonatomic, assign) BOOL dragToFinderMove;  // A drag to Finder moves files by default, instead of copying
 @property (nonatomic, strong) NSDictionary *currentDragData;  // Internal drag data, passed via draggingSource
 @property (nonatomic, strong) id currentDragSnapshot;  // Delegate's capture at drag start, read via draggingSource. Never archived.
+@property (nonatomic, assign) BOOL dragPromisesFileURLs;  // This session's pasteboard has URLs a stat hasn't seen
 // Pure geometry/index model — owns the row-mapping arithmetic. The view mirrors
 // its geometry ivars into this model (see the custom setters below) and forwards
 // all mapping queries to it. Extracted for unit-testing without an NSView/host.
@@ -1659,25 +1686,36 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         ? [_delegate playlistView:self dragSnapshotForPlaylistIndices:_selectedIndices]
         : nil;
 
-    // Build file URLs for Finder compatibility
-    // Uses SDK filesystem::g_get_native_path() to resolve all foobar2000 path schemes
-    // (file://, mac-volume://, etc.) to POSIX paths
-    NSMutableArray<NSURL *> *fileURLs = [NSMutableArray array];
+    // Build file URLs for Finder compatibility. This loop walks the entire selection on the main
+    // thread, and a share that isn't answering doesn't let a stat come back, so nothing here touches
+    // a volume that isn't local: Finder reports a file that's gone. dragNativePath says why it's not
+    // g_get_native_path, and docs/DEVLOG.md what else was found to stat a file.
+    NSMutableArray<id<NSPasteboardWriting>> *fileWriters = [NSMutableArray array];
+    __block BOOL promisesFileURLs = NO;
     NSArray<NSString *> *dragPaths = dragData[@"paths"];
     if (dragPaths) {
         simplaylist::runGuarded("Drag path resolution", ^{
+            const std::vector<simplaylist::MountedVolume> volumes = simplaylist::mountedVolumes();
+            filesystem::ptr reuse;
             for (NSString *path in dragPaths) {
                 pfc::string8 nativePath;
-                if (filesystem::g_get_native_path(path.UTF8String, nativePath)) {
-                    // Same existence test as -fileExistsAtPath:, but on the native
-                    // bytes we already hold: this loop walks the entire selection on
-                    // the main thread, so missing entries cost no NSString/NSURL.
-                    if (access(nativePath.c_str(), F_OK) != 0) continue;
-                    NSString *posix = [NSString stringWithUTF8String:nativePath.c_str()];
-                    if (posix) {
-                        NSURL *url = [NSURL fileURLWithPath:posix];
-                        if (url) [fileURLs addObject:url];
-                    }
+                if (!simplaylist::dragNativePath(path.UTF8String, nativePath, reuse)) continue;
+                const bool local = simplaylist::isOnLocalVolume(nativePath.c_str(), volumes);
+                // Only a local file is checked. Missing entries cost no NSString or NSURL.
+                if (local && simplaylist::localFileIsMissing(nativePath.c_str())) continue;
+                NSString *posix = [NSString stringWithUTF8String:nativePath.c_str()];
+                if (!posix) continue;
+                // Without isDirectory:, NSURL stats the path to find out.
+                NSURL *url = [NSURL fileURLWithPath:posix isDirectory:NO];
+                if (!url) continue;
+                if (local) {
+                    [fileWriters addObject:url];
+                } else {
+                    SimPlaylistDragItem *promise = [[SimPlaylistDragItem alloc] init];
+                    promise.fileURL = url;
+                    promise.promisesFileURL = YES;
+                    [fileWriters addObject:promise];
+                    promisesFileURLs = YES;
                 }
             }
         });
@@ -1726,10 +1764,16 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     // so the pasteboard writer only needs to handle Finder compatibility.
     NSDraggingItem *dragItem;
 
-    if (fileURLs.count > 0) {
+    if (fileWriters.count > 0) {
         // Use SimPlaylistDragItem with first URL for Finder single-file drop
         SimPlaylistDragItem *writer = [[SimPlaylistDragItem alloc] init];
-        writer.fileURL = fileURLs.firstObject;
+        NSObject<NSPasteboardWriting> *first = (NSObject<NSPasteboardWriting> *)fileWriters.firstObject;
+        if ([first isKindOfClass:[SimPlaylistDragItem class]]) {
+            writer.fileURL = ((SimPlaylistDragItem *)first).fileURL;
+            writer.promisesFileURL = YES;
+        } else {
+            writer.fileURL = (NSURL *)first;
+        }
         writer.internalData = internalData;
         dragItem = [[NSDraggingItem alloc] initWithPasteboardWriter:writer];
     } else {
@@ -1749,12 +1793,13 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
     dragItem.draggingFrame = dragFrame;
     dragItem.imageComponentsProvider = imageProvider;
+    _dragPromisesFileURLs = promisesFileURLs;
 
     NSDraggingSession *session = [self beginDraggingSessionWithItems:@[dragItem] event:event source:self];
 
     // For multi-file Finder drops, write all file URLs to the session pasteboard
-    if (fileURLs.count > 1) {
-        [session.draggingPasteboard writeObjects:fileURLs];
+    if (fileWriters.count > 1) {
+        [session.draggingPasteboard writeObjects:fileWriters];
     }
 }
 
@@ -2000,6 +2045,10 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     _dropTargetRow = -1;
     _currentDragData = nil;
     _currentDragSnapshot = nil;
+    if (_dragPromisesFileURLs) {
+        _dragPromisesFileURLs = NO;
+        retractDragPromises(session.draggingPasteboard, operation);
+    }
     // Suppress focus ring briefly to avoid flash on wrong item during rebuild
     _suppressFocusRing = YES;
     [self setNeedsDisplay:YES];
