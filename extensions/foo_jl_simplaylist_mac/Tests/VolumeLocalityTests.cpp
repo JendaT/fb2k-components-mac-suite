@@ -19,6 +19,7 @@
 
 using simplaylist::DragOffer;
 using simplaylist::dragOffer;
+using simplaylist::dragOfferForTrack;
 using simplaylist::isOnLocalVolume;
 using simplaylist::LocalFile;
 using simplaylist::localFileState;
@@ -196,6 +197,26 @@ void testDragOffer() {
     CHECK(dragOffer((g_root + "//real/none.flac").c_str(), local) == DragOffer::promise, "and gone: not left out either");
 }
 
+void testTrackOffer() {
+    g_context = "what a track offers, by the path the host has";
+    const std::vector<MountedVolume> local = {{"/", true}};
+    const std::string there = under("real/a.flac");
+    const std::string gone = under("real/none.flac");
+    const std::string fileThere = "file://" + there;
+    const std::string fileGone = "file://" + gone;
+    const char *macVolume = "mac-volume://0123-4567/Album/a.flac";
+
+    // The display text of a mac-volume path may name another disk that has taken the old name, or a mount that's gone.
+    CHECK(dragOfferForTrack(macVolume, there.c_str(), local) == DragOffer::promise, "text naming a local file that's there: not a URL to what may be the wrong file");
+    CHECK(dragOfferForTrack(macVolume, gone.c_str(), local) == DragOffer::promise, "text naming a local file that's gone: not left out, the resolver knows better");
+    CHECK(dragOfferForTrack(macVolume, "/Volumes/gone/a.flac", local) == DragOffer::promise, "text naming a mount that's gone");
+
+    CHECK(dragOfferForTrack(fileThere.c_str(), there.c_str(), local) == DragOffer::url, "a file:// path goes by what's there");
+    CHECK(dragOfferForTrack(fileGone.c_str(), gone.c_str(), local) == DragOffer::leaveOut, "and is left out when gone");
+    CHECK(dragOfferForTrack(there.c_str(), there.c_str(), local) == DragOffer::url, "a bare path too");
+    CHECK(dragOfferForTrack("mac-volumes://x", there.c_str(), local) == DragOffer::url, "only that scheme");
+}
+
 }  // namespace
 
 int main() {
@@ -213,6 +234,7 @@ int main() {
         CHECK_EQ(mkdir(under("real").c_str(), 0700), 0, "the test's directory");
         testExistenceCheck();
         testDragOffer();
+        testTrackOffer();
         unlink(under("link").c_str());
         unlink(under("dangling").c_str());
         unlink(under("filelink").c_str());

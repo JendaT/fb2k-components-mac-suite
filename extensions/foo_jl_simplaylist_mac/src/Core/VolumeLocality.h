@@ -17,6 +17,7 @@
 #include <sys/stat.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <string.h>
 #include <strings.h>
 #include <unistd.h>
 
@@ -127,6 +128,18 @@ inline DragOffer dragOffer(const char *path, const std::vector<MountedVolume> &v
     const LocalFile file = localFileState(path);
     if (file == LocalFile::missing) return DragOffer::leaveOut;
     return file == LocalFile::there ? DragOffer::url : DragOffer::promise;
+}
+
+// A path on a volume the host keeps by its own id. Its POSIX form here is only the host's text for that volume.
+inline bool isMacVolumePath(const char *hostPath) {
+    return strncmp(hostPath, "mac-volume://", 13) == 0;
+}
+
+// The same for a track, by the path the host has and the POSIX path that gave. A mac-volume path's text can be out of
+// date, and may then name another disk's file or a mount that's gone, so nothing is checked on it: it's always promised,
+// and asks the resolver when it's read.
+inline DragOffer dragOfferForTrack(const char *hostPath, const char *path, const std::vector<MountedVolume> &volumes) {
+    return isMacVolumePath(hostPath) ? DragOffer::promise : dragOffer(path, volumes);
 }
 
 }  // namespace simplaylist

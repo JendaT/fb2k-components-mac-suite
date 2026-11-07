@@ -1696,7 +1696,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
             for (NSString *path in dragPaths) {
                 pfc::string8 nativePath;
                 if (!simplaylist::dragNativePath(path.UTF8String, nativePath, reuse)) continue;
-                const simplaylist::DragOffer offer = simplaylist::dragOffer(nativePath.c_str(), volumes);
+                const simplaylist::DragOffer offer = simplaylist::dragOfferForTrack(path.UTF8String, nativePath.c_str(), volumes);
                 // Missing entries cost no NSString or NSURL.
                 if (offer == simplaylist::DragOffer::leaveOut) continue;
                 NSString *posix = [NSString stringWithUTF8String:nativePath.c_str()];

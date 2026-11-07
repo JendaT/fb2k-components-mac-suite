@@ -9,18 +9,18 @@
 //  through the host's bookmark resolver, where a call on main can wait 1 s on a volume that's not
 //  answering (docs/DEVLOG.md, "How a mac-volume path reaches the disk"). So a drag start, which would
 //  pay that per track, takes the display path, from the text the host keeps for that volume, with no
-//  resolve. That text can be out of date if the volume has since mounted elsewhere, so a promise only
-//  uses it to start with, and asks the resolver when it's read.
+//  resolve. That text can be out of date if the volume has since mounted elsewhere, so such a track is
+//  always a promise, whatever the text names (dragOfferForTrack), which only uses it to start with, and
+//  asks the resolver when it's read.
 //
 
 #pragma once
 
 #include "../fb2k_sdk.h"
 #include "../Core/ShutdownGate.h"
+#include "../Core/VolumeLocality.h"
 #import "../UI/SimPlaylistDragItem.h"
 #include "SDKGuard.h"
-
-#include <cstring>
 
 namespace simplaylist {
 
@@ -28,7 +28,7 @@ namespace simplaylist {
 inline bool dragNativePath(const char *path, pfc::string_base &out, foobar2000_io::filesystem::ptr &reuse) {
     // A string operation: file:// off, or a bare path as it is.
     if (foobar2000_io::extract_native_path(path, out)) return true;
-    if (strncmp(path, "mac-volume://", 13) != 0) return false;
+    if (!isMacVolumePath(path)) return false;
     try {
         foobar2000_io::filesystem::g_get_display_path(path, out, reuse);
     } catch (...) {
