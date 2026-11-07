@@ -781,13 +781,12 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
     CGFloat lineStartX;
     CGFloat lineEndX = rect.size.width - 8;
     CGFloat lineY;
-    CGFloat padding = 6;
 
     if (_layout.headerDisplayStyle == 1) {
-        // Style 1 (Album art aligned): text aligned with album art left edge
-        CGFloat artX = (_groupColumnWidth - _albumArtSize) / 2;
-        if (artX < padding) artX = padding;
-        textX = artX;
+        // Style 1 (Album art aligned): text aligned with album art left edge, where a draw puts a cover at this
+        // size. One in a group too short for that is smaller, and centred.
+        const CGFloat artSide = MAX([self configuredArtSize], kMinArtSize);
+        textX = NSMinX([self artRectAtX:simplaylist::art::artColumnX(_groupColumnWidth, artSide) y:0 points:artSide]);
         // Center text vertically in the (now variable height) row
         textY = rect.origin.y + (rect.size.height - textSize.height) / 2;
         lineStartX = textX + textSize.width + 12;
