@@ -69,7 +69,9 @@
 //                      b = 1 for a key only near the view
 //   art_recheck        a stored cover asked about again, in the background. a = the answer code,
 //                      b = 1 if its bytes are the ones stored. Not in art_mgr, and nothing waits for it
-//   art_sweep          the art store's sweep, on its lane. Inside the orphan sweep's 30 s
+//   art_sweep          the art store's sweep, on its lane: the walk, temp files and what to evict. The
+//                      deletes of trash and evicted entries are after it, off the lane. Inside the
+//                      orphan sweep's 30 s
 #define SPL_PROBE_SPANS(X)                                                         \
     X(load_view)                                                                   \
     X(rebuild) X(out_save) X(anchor_load)                                          \

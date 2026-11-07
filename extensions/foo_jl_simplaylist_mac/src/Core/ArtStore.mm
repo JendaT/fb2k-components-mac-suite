@@ -26,6 +26,7 @@
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
+#include <memory>
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -327,16 +328,24 @@ void ArtStore::sweep() {
     ShutdownGate::Entry place(m_gate);
     if (!place) return;
 
+    // Bulk deletes are off this thread, as this thread's readers mustn't wait for them. A clear's trash stays
+    // named as it was, so the worst a clear running with this can do is leave some of it for the next sweep.
+    ShutdownGate *gate = &m_gate;
+    const dispatch_queue_t deletes = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
     const std::string parent = parentOf(m_directory);
     const std::string trashPrefix = baseNameOf(m_directory) + kTrashInfix;
-    if (DIR *directory = opendir(parent.c_str())) {
+    dispatch_group_async(m_background, deletes, ^{
+        ShutdownGate::Entry deleting(*gate);
+        if (!deleting) return;
+        DIR *directory = opendir(parent.c_str());
+        if (!directory) return;
         while (struct dirent *entry = readdir(directory)) {
-            if (m_gate.isShuttingDown()) break;
+            if (gate->isShuttingDown()) break;
             if (strncmp(entry->d_name, trashPrefix.c_str(), trashPrefix.size()) != 0) continue;
-            removeTree(parent + "/" + entry->d_name, m_gate);
+            removeTree(parent + "/" + entry->d_name, *gate);
         }
         closedir(directory);
-    }
+    });
 
     struct File {
         std::string name;
@@ -378,14 +387,24 @@ void ArtStore::sweep() {
         if (a.modified.tv_sec != b.modified.tv_sec) return a.modified.tv_sec < b.modified.tv_sec;
         return a.modified.tv_nsec < b.modified.tv_nsec;
     });
+    auto oldest = std::make_shared<std::vector<std::string>>();
     size_t left = files.size();
     for (const File &file : files) {
         if (total <= targetBytes && left <= m_limits.maxEntries) break;
-        if (m_gate.isShuttingDown()) return;
-        unlink((m_directory + "/" + file.name).c_str());
+        oldest->push_back(m_directory + "/" + file.name);
         total -= file.bytes;
         left--;
     }
+
+    // A file written again or read while this runs goes all the same, which is one more miss, and a miss costs a fetch.
+    dispatch_group_async(m_background, deletes, ^{
+        ShutdownGate::Entry deleting(*gate);
+        if (!deleting) return;
+        for (const std::string &path : *oldest) {
+            if (gate->isShuttingDown()) return;
+            unlink(path.c_str());
+        }
+    });
 }
 
 void ArtStore::clear() {

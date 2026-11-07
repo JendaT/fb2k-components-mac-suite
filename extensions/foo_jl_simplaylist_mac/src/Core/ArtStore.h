@@ -94,7 +94,8 @@ public:
 
     // Removes temp files and what a clear left behind, then the oldest entries down to 90% of the
     // cap, if over it, and to maxEntries. Sizes go by blocks on the disk. Evicts nothing if the disk
-    // can't say what's free. Stops if the gate closes.
+    // can't say what's free. Stops if the gate closes. What's left behind and what's evicted are
+    // deleted off this thread, so the readers on it don't wait, and those may still be going when this returns.
     void sweep();
 
     // Empties the directory now, by renaming it, and deletes the old one off this thread. A delete

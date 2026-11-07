@@ -306,7 +306,7 @@ check_true("what rechecks found",
            "Rechecks in these launches: 5, 14.0 ms each. An image with the bytes stored 1, with other bytes 1, "
            "not found 1, failed 1, aborted 1." in store_text)
 check_true("a store label isn't a cut", "olume cut" not in store_text)
-check_true("the sweep, where a launch lasted", "Art store sweep: 1 launches, 2.0 ms median, 2.0 ms longest." in store_text)
+check_true("the sweep, where a launch lasted", "Art store sweep, on its lane: 1 launches, 2.0 ms median, 2.0 ms longest." in store_text)
 check_true("and no line where none did", "Art store sweep" not in report.make_report(FIXTURES, "storecut")[0])
 check_true("no fetch, so no art through the manager", "| Art through the manager" not in store_text)
 

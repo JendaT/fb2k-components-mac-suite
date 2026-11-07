@@ -47,7 +47,7 @@ pixels.
 | Writes | None under 2 GiB free, or if the disk can't say what's free. The first refusal logs one console line, and the panel goes on in memory |
 | Entries | At most 100,000 |
 | Eviction | Oldest mtime first, down to 90% of the cap. A hit touches the mtime at most once a day. None in a sweep that can't read the free space |
-| When | 30 s after a launch, with the orphan sweep, on the lane. Sizes go by blocks on disk |
+| When | 30 s after a launch, with the orphan sweep. The walk and temp files are on the lane, and what it evicts is deleted off it. Sizes go by blocks on disk |
 
 The cap isn't checked between sweeps: a session can go over it by what it fetches, until the next launch, and never under the
 2 GiB floor. Estimated for the whole library, unmeasured: 450-700 MB, from about 7,000 covers at 64-96 KB and 17 MB of no-art rows.
@@ -64,6 +64,7 @@ view comes over the network again. With the volume away those stay on placeholde
 | Store lane: serial | 1, user-initiated | Every `ArtStore` call, hit decode, `decideArtAction`, `_checked`, `_coversRead`, `_seenThisSession` | No. It never calls the host for art |
 | `_loadQueue` | 4, user-initiated | First-sight fetch, encode, decode | Yes |
 | `_recheckQueue` | 1, utility | Recheck | Yes |
+| `ArtStore`'s deletes | any, utility | A clear's trash, a sweep's trash and evictions, polling the quit flag | No. It has no host call |
 
 Rules for whoever changes this:
 
@@ -72,7 +73,7 @@ Rules for whoever changes this:
 - **`@autoreleasepool` around every `addOperationWithBlock:` and `cancelAllOperations`.** `Tests/ShutdownGateTests.mm` shows why.
 - **A suspended queue never gets round to a cancelled operation,** so cancelling has to resume it, or its block and its place in the
   gate stay.
-- **Writes, flags, sweeps and clears hold a `ShutdownGate::Entry`.** A refused entry skips the disk work.
+- **Writes, flags, sweeps, clears and their deletes hold a `ShutdownGate::Entry`.** A refused entry skips the disk work.
 
 ## What happens
 

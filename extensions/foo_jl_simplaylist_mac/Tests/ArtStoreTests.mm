@@ -9,19 +9,49 @@
 #import "../src/Core/ArtStore.h"
 #import "TestHarness.h"
 
+#include <atomic>
+
 #include <dlfcn.h>
+#include <pthread.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
 
 #include <fstream>
+#include <functional>
+#include <mutex>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace simplaylist;
 using namespace simplaylist::art;
+
+// Who deletes what, and on which thread. ArtStore.mm links against these.
+static std::mutex g_deletesMutex;
+static std::vector<std::pair<std::string, pthread_t>> g_deletes;
+static std::function<void()> g_onDelete;
+static void noteDelete(const char *path) {
+    std::function<void()> hook;
+    {
+        std::lock_guard<std::mutex> lock(g_deletesMutex);
+        g_deletes.emplace_back(path, pthread_self());
+        hook = g_onDelete;
+    }
+    if (hook) hook();
+}
+extern "C" int unlink(const char *path) {
+    static const auto real = (int (*)(const char *))dlsym(RTLD_NEXT, "unlink");
+    noteDelete(path);
+    return real(path);
+}
+extern "C" int unlinkat(int fd, const char *path, int flags) {
+    static const auto real = (int (*)(int, const char *, int))dlsym(RTLD_NEXT, "unlinkat");
+    noteDelete(path);
+    return real(fd, path, flags);
+}
 
 // The store's one way to the disk's free space, and a disk that won't say. ArtStore.mm links against this.
 static bool g_statfsFails = false;
@@ -339,6 +369,7 @@ void testSweepOrder() {
     CHECK(before > limits.maxBytes, "over the cap to begin with");
 
     box.store->sweep();
+    box.store->waitForBackgroundForTesting();
     const uint64_t after = box.store->bytesOnDisk();
     CHECK(after <= limits.maxBytes / 10 * 9, "down to 90% of the cap");
     CHECK(after > limits.maxBytes / 10 * 8, "and no further");
@@ -349,6 +380,7 @@ void testSweepOrder() {
     CHECK(exists(foreign), "and what isn't an entry is left alone, however old");
 
     box.store->sweep();
+    box.store->waitForBackgroundForTesting();
     CHECK_EQ(box.store->bytesOnDisk(), after, "under the cap a sweep takes nothing");
 }
 
@@ -364,6 +396,7 @@ void testSweepEntries() {
         setAge(box.store->pathForTesting(keys[i]), 100 - i);
     }
     box.store->sweep();
+    box.store->waitForBackgroundForTesting();
     for (int i = 0; i < 8; i++) {
         CHECK(exists(box.store->pathForTesting(keys[i])) == (i >= 3), "the oldest over the count");
     }
@@ -386,6 +419,7 @@ void testSweepLeftovers() {
     writeBytes(neighbour, {1});
 
     box.store->sweep();
+    box.store->waitForBackgroundForTesting();
     CHECK(!exists(temp), "a temp file from a crash goes");
     CHECK(!exists(trash), "so does a clear's leftovers");
     CHECK(exists(box.store->pathForTesting(key)), "an entry stays");
@@ -394,6 +428,7 @@ void testSweepLeftovers() {
 
     Box empty;
     empty.store->sweep();
+    empty.store->waitForBackgroundForTesting();
     CHECK(!exists(empty.directory), "no directory, none made");
 }
 
@@ -429,6 +464,77 @@ void testSweepWithNoFreeSpaceToRead() {
     box.store->sweep();
     box.store->waitForBackgroundForTesting();
     CHECK(box.store->bytesOnDisk() <= limits.maxBytes / 10 * 9, "the next sweep that can read it evicts");
+}
+
+// A store's readers wait on this thread, so what a sweep deletes in bulk is deleted off it. Temp files are few, and
+// have to be on it, as that's where a write's temp file is known not to be live.
+void testSweepDeletesOffThread() {
+    g_context = "sweep: its bulk deletes";
+    ArtStore::Limits limits = openLimits();
+    limits.maxBytes = 1 << 20;
+    limits.floorBytes = 1 << 20;
+    Box box(limits);
+    std::vector<std::string> keys;
+    for (int i = 0; i < 20; i++) {
+        keys.push_back(artStoreKey(("mac-volume://A/" + std::to_string(i) + ".flac").c_str(), 0));
+        CHECK(box.store->write(keys[i], imageEntry(payloadOf(64 * 1024))), "written");
+    }
+    const std::string trash = box.directory + ".trash.1.2";
+    mkdir(trash.c_str(), 0755);
+    writeBytes(trash + "/a.art", {1});
+    writeBytes(box.directory + "/0123456789abcdef0123456789abcdef.tmp", {1});
+
+    {
+        std::lock_guard<std::mutex> lock(g_deletesMutex);
+        g_deletes.clear();
+    }
+    box.store->sweep();
+    box.store->waitForBackgroundForTesting();
+    size_t evictions = 0;
+    size_t onThisThread = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_deletesMutex);
+        for (const auto &deleted : g_deletes) {
+            if (deleted.first.find(".art") == std::string::npos) continue;
+            evictions++;
+            if (pthread_equal(deleted.second, pthread_self())) onThisThread++;
+        }
+    }
+    CHECK(evictions > 2, "entries and the trash's file went");
+    CHECK_EQ(onThisThread, 0, "off this thread");
+    CHECK(!exists(trash), "the trash went");
+    CHECK(box.store->bytesOnDisk() <= limits.maxBytes / 10 * 9, "and it's down to 90% of the cap");
+}
+
+// The wait at quit covers the deletes, and they stop at the next file.
+void testSweepDeletesStopAtQuit() {
+    g_context = "sweep: its bulk deletes at quit";
+    ArtStore::Limits limits = openLimits();
+    limits.maxBytes = 1 << 20;
+    limits.floorBytes = 1 << 20;
+    Box box(limits);
+    size_t entries = 0;
+    for (int i = 0; i < 20; i++) {
+        CHECK(box.store->write(artStoreKey(("mac-volume://A/" + std::to_string(i) + ".flac").c_str(), 0), imageEntry(payloadOf(64 * 1024))), "written");
+        entries++;
+    }
+    std::atomic<int> deletes{0};
+    {
+        std::lock_guard<std::mutex> lock(g_deletesMutex);
+        g_onDelete = [&] {
+            deletes++;
+            box.gate.beginShutdown();
+        };
+    }
+    box.store->sweep();
+    box.store->waitForBackgroundForTesting();
+    {
+        std::lock_guard<std::mutex> lock(g_deletesMutex);
+        g_onDelete = nullptr;
+    }
+    CHECK_EQ(deletes.load(), 1, "the one under way, and no more");
+    NSArray<NSString *> *left = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:@(box.directory.c_str()) error:nil];
+    CHECK_EQ(left.count, entries - 1, "the rest stay");
 }
 
 // art.trash.* is removed by name, so a symlink called that mustn't take what it points at with it. The same for
@@ -616,6 +722,7 @@ void testGateClosed() {
     box.store->setNoArtSeen(key, true);
     CHECK(readBytes(box.store->pathForTesting(key)) == before, "no flag");
     box.store->sweep();
+    box.store->waitForBackgroundForTesting();
     CHECK(exists(temp), "no sweep");
     box.store->clear();
     box.store->waitForBackgroundForTesting();
@@ -693,6 +800,8 @@ int main() {
         testSweepEntries();
         testSweepLeftovers();
         testSweepWithNoFreeSpaceToRead();
+        testSweepDeletesOffThread();
+        testSweepDeletesStopAtQuit();
         testTrashSymlink();
         testCapFormula();
         testFreeSpaceGuard();

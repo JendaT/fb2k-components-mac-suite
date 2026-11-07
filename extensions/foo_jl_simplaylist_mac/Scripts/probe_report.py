@@ -880,11 +880,11 @@ def volume_cut_lines(launches):
 
 
 def store_sweep_lines(launches):
-    """The art store's sweep, if a launch lasted the 30 s it takes to come."""
+    """The art store's sweep, if a launch lasted the 30 s it takes to come. Its time on the lane: its bulk deletes aren't."""
     spans = [ms for ms in (span_ms(l.events, "art_sweep") for l in launches) if ms is not None]
     if not spans:
         return []
-    return ["Art store sweep: %d launches, %.1f ms median, %.1f ms longest." % (len(spans), statistics.median(spans), max(spans))]
+    return ["Art store sweep, on its lane: %d launches, %.1f ms median, %.1f ms longest." % (len(spans), statistics.median(spans), max(spans))]
 
 
 def recheck_lines(launches):
