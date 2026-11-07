@@ -596,6 +596,20 @@ def shows_all_art(record):
     return bool(record["flags"] & DRAW_FULL_VISIBLE) and record["placeholders"] == 0
 
 
+def shows_all_art_given(record, volume_cut):
+    """Visible art's rule for a draw. With the volume cut every load comes back empty, so a draw with nothing
+    left to answer says the answers are in, and has no art to show. So it takes a cover in view as well."""
+    return shows_all_art(record) and (not volume_cut or record.get("art_images", 1) > 0)
+
+
+def drew_a_cover(records, events):
+    """Whether these draws had a cover in view, wherever it came from, for a label with the volume cut. With
+    no draw_r4 the store's reads are all that can say so."""
+    if any("art_rects" in r for r in records):
+        return any(r.get("art_images", 0) > 0 for r in records)
+    return any(e.name == "art_store_e" and e.a == STORE_IMAGE and e.b == 0 for e in events)
+
+
 def past_end_draw(launch, trial):
     """The first draw after trial_end, as a list. Settled didn't always wait for it (OpenPathProbeCore.h,
     artRedrawPending), so a label from before that can end between its last answer and that answer's draw."""
@@ -717,19 +731,12 @@ def analyse_trial(launch, trial, window_events):
                            default=0.0)
             metrics["anchor_shift_rows"] = shift_rows
             metrics["anchor_shift_px"] = shift_px
-    # With the volume cut every load comes back empty, so a draw with no placeholders says the answers
-    # are in, and has no art to show. art_answered compares. A cover in view is art, cut or not, wherever
-    # it came from. With no draw_r4 the store's reads are all that can say so.
+    # With the volume cut and no cover in view there's no number, and art_answered compares.
     volume_cut = launch.done.get("volume_bookmarks") == "0"
     if grouped is not None and not trial.host_cut:
         later = [r for r in visible if r["t"] >= grouped["t"]]
-        if any("art_rects" in r for r in later):
-            drew_art = any(r.get("art_images", 0) > 0 for r in later)
-        else:
-            drew_art = any(e.name == "art_store_e" and e.a == STORE_IMAGE and e.b == 0 for e in events)
-        if not volume_cut or drew_art:
-            art = first_where(later + past_end_draw(launch, trial),
-                              lambda r: shows_all_art(r) and (not volume_cut or r.get("art_images", 1) > 0))
+        if not volume_cut or drew_a_cover(later, events):
+            art = first_where(later + past_end_draw(launch, trial), lambda r: shows_all_art_given(r, volume_cut))
             if art is None:
                 trial.flags.append(NEVER_ALL_ART)
 
@@ -820,15 +827,26 @@ def analyse_trial(launch, trial, window_events):
         metrics["art_answered"] = since_origin(max(answers))
 
 
-def last_step_to_art(trial, events, records, after, end):
+def same_place(record, other):
+    return record.get("top") == other.get("top") and record.get("offset") == other.get("offset")
+
+
+def last_step_to_art(trial, events, records, past_end, end, shows):
     """From the last step until the screen shows all its art, or None if it never does. It can be done
     already: the last step's draw comes before flick_e, and a screen that's all in memory has nothing more
-    to come. A scroll only draws the strip it brings in, so no draw need ever be of the whole view."""
-    art = first_where(after, shows_all_art)
+    to come. A scroll only draws the strip it brings in, so no draw need ever be of the whole view. A draw
+    past the trial's end only counts where the trial's own leave it open, as it can be of anything by then."""
+    before = [r for r in records if r["t"] < end.t]
+    after = [r for r in records if r["t"] >= end.t]
+    if before and "art_rects" in before[-1] and shows(before[-1]):
+        # The final screen, unless a draw after it is at another place: that's the last step's own strip.
+        if not after or (same_place(before[-1], after[0]) and shows(after[0])):
+            return 0.0
+    art = first_where(after + past_end, shows)
     if art is not None:
         return (art["t"] - end.t) / 1e6
     if records and "art_rects" in records[-1]:
-        return 0.0 if not after and shows_all_art(records[-1]) else None
+        return None
     # With no draw_r4 this goes by what the old build did: a placeholder on the final screen is a key in
     # view, and that key's answer is an art_done and then a full draw. No such draw came, so if nothing
     # was left waiting at the end and no answer came after the last step, none was on the final screen.
@@ -858,12 +876,16 @@ def analyse_flick(launch, trial, events):
     records = draw_records(events, launch.main_thread)
     if records:
         metrics["flick_draw_longest"] = max(r["t"] - r["begin"] for r in records) / 1e6
-    after = [r for r in records if r["t"] >= end.t]
-    flick_art = last_step_to_art(trial, events, records, after + past_end_draw(launch, trial), end)
-    if flick_art is None:
-        trial.flags.append(NEVER_ALL_ART)
-    else:
-        metrics["flick_art"] = flick_art
+    # Visible art's rule, cut label and all, on the screen it ends at: it went past others on its way there.
+    volume_cut = launch.done.get("volume_bookmarks") == "0"
+    final_screen = [r for r in records if same_place(r, records[-1])]
+    if not volume_cut or drew_a_cover(final_screen, events):
+        flick_art = last_step_to_art(trial, events, records, past_end_draw(launch, trial), end,
+                                     lambda r: shows_all_art_given(r, volume_cut))
+        if flick_art is None:
+            trial.flags.append(NEVER_ALL_ART)
+        else:
+            metrics["flick_art"] = flick_art
     metrics["art_requests"] = sum(1 for e in events if e.name == "art_req")
     metrics["art_requests_over"] = sum(1 for e in events if e.name == "art_req_over")
     metrics["art_aborts"] = sum(1 for e in events if e.name == "art_abort")

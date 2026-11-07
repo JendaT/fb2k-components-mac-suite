@@ -718,6 +718,12 @@ no key waiting, no `art_done` came after the last step and no strip after it had
 placeholder on the final screen in such a build means a key in view, and its answer an `art_done` and a full
 draw, and neither came.
 
+A later draw of a screen already done takes nothing back, and one at another place is the last step's own strip. A draw past
+the trial's end counts only where the trial's own draws leave it open, as that's the label from before settled waited for the
+redraw, and by then it can be of anything. With the volume cut the rule's other half holds: the final screen needs a cover in view,
+or there's no number and no flag. With no `draw_r4` that's a read from the store for a key in view, anywhere in the trial, as
+such a label can't say where it was.
+
 A load that has started holds one of the four slots until it's back. That cost shows up here as a longer
 wait after the last step, for covers the store hasn't got. Scrolling through
 `-probeScrollBy:` isn't the same as a trackpad: no momentum, and it doesn't hold the run loop in

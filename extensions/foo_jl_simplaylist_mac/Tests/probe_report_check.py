@@ -515,10 +515,12 @@ check("no return trials, no table", report.return_lines([]), [])
 check("no note, no line", report.prepared_lines([]), [])
 
 # A flick trial and overscan. Made here, as no fixture launch has them and the golden report shouldn't.
-def flick_launch(events, end_fields):
+def flick_launch(events, end_fields, after_end=None, cut=False):
     launch = report.Launch("flick.10k-deep.r1.app.a1", "10k-deep", 1, "app", 1, FIXTURES)
     launch.main_thread = 259
-    launch.events = [report.Event(*e) for e in events]
+    if cut:
+        launch.done = {"volume_bookmarks": "0"}
+    launch.events = [report.Event(*e) for e in events + (after_end or [])]
     trial = report.Trial(5)
     trial.fields = {"kind": "flick", "label": "10k", "anchor": "deep"}
     trial.begin_t, trial.end_t = 0, 90000000000
@@ -592,6 +594,64 @@ _, final_column = flick_launch(flick_begin + draw_at(1690000000, 1, flags=2) + r
 check("a redraw of the art column ends it too", final_column.metrics["flick_art"], 200.0)
 _, final_short = flick_launch(flick_begin + draw_at(1690000000, 1, flags=2) + r4(1690000000, 4, 3, 3) + flick_end, flick_done)
 check("a rect on the final screen still loading is a flag", final_short.flags, [report.NEVER_ALL_ART])
+
+# It's done by the last step, and what comes later doesn't take that back.
+def draw_elsewhere(t, placeholders=0, flags=2):
+    return [(t - 1000000, "draw_b", 259, 0, 0, 0), (t, "draw_e", 259, 0, 0, 0), (t, "draw_r1", 259, 0, 30, 100),
+            (t, "draw_r2", 259, 90, 0, 100), (t, "draw_r3", 259, placeholders, flags, 8192)]
+
+screen_done = draw_at(1690000000, 0, flags=2) + r4(1690000000, 4, 4, 4)
+past_end_at = 91000000000
+_, done_then_draw = flick_launch(flick_begin + screen_done + flick_end + draw_at(1900000000, 0, flags=2) + r4(1900000000, 4, 4, 4), flick_done)
+check("a final screen already done plus a later draw of it: still done by the last step", done_then_draw.metrics["flick_art"], 0.0)
+check("with no flag", done_then_draw.flags, [])
+_, done_then_past = flick_launch(flick_begin + screen_done + flick_end, flick_done,
+                                 after_end=draw_at(past_end_at, 0, flags=2) + r4(past_end_at, 4, 4, 4))
+check("plus a draw past the trial's end, all shown: still done by the last step", done_then_past.metrics["flick_art"], 0.0)
+_, done_then_other = flick_launch(flick_begin + screen_done + flick_end, flick_done,
+                                  after_end=draw_elsewhere(past_end_at, 2) + r4(past_end_at, 6, 2, 2))
+check("plus a draw past the trial's end somewhere else, with rects loading: done too", done_then_other.metrics["flick_art"], 0.0)
+check("and no flag from what the trial never showed", done_then_other.flags, [])
+_, moved_after = flick_launch(flick_begin + screen_done + flick_end + draw_elsewhere(1710000000) + r4(1710000000, 4, 4, 4), flick_done)
+check("all shown, and then the last step's own strip at another place: that strip's the one", moved_after.metrics["flick_art"], 10.0)
+_, moved_loading = flick_launch(flick_begin + screen_done + flick_end + draw_elsewhere(1710000000, 2) + r4(1710000000, 4, 2, 2), flick_done)
+check("and if that one's still loading, it isn't done", moved_loading.flags, [report.NEVER_ALL_ART])
+_, went_back = flick_launch(flick_begin + screen_done + flick_end + draw_at(1900000000, 1, flags=2) + r4(1900000000, 4, 3, 3), flick_done)
+check("a later draw of it that shows less: it isn't done", went_back.flags, [report.NEVER_ALL_ART])
+_, open_then_past = flick_launch(flick_begin + draw_at(1690000000, 1, flags=2) + r4(1690000000, 4, 3, 3) + flick_end, flick_done,
+                                 after_end=draw_at(past_end_at, 0, flags=2) + r4(past_end_at, 4, 4, 4))
+check("what the trial leaves open a draw past its end can still finish", open_then_past.metrics["flick_art"], 89300.0)
+check("with no flag", open_then_past.flags, [])
+
+# Visible art's rule for a cut label: a cover in view, or there's no number.
+_, cut_done = flick_launch(flick_begin + screen_done + flick_end, flick_done, cut=True)
+check("cut, with covers on the final screen: the same as uncut", (cut_done.metrics["flick_art"], cut_done.flags), (0.0, []))
+_, cut_empty = flick_launch(flick_begin + draw_at(1690000000, 0, flags=2) + r4(1690000000, 4, 4, 0) + flick_end, flick_done, cut=True)
+check_true("cut, all answered and no cover on the final screen: no number", "flick_art" not in cut_empty.metrics)
+check("and no flag", cut_empty.flags, [])
+_, uncut_empty = flick_launch(flick_begin + draw_at(1690000000, 0, flags=2) + r4(1690000000, 4, 4, 0) + flick_end, flick_done)
+check("not cut, that's a screen with no art, and done", uncut_empty.metrics["flick_art"], 0.0)
+_, cut_earlier = flick_launch(flick_begin + draw_elsewhere(1100000000) + r4(1100000000, 4, 4, 4) +
+                              draw_at(1690000000, 0, flags=2) + r4(1690000000, 4, 4, 0) + flick_end, flick_done, cut=True)
+check_true("cut, with covers only on a screen it passed: no number", "flick_art" not in cut_earlier.metrics)
+check("and no flag", cut_earlier.flags, [])
+_, cut_partial = flick_launch(flick_begin + draw_at(1690000000, 1, flags=2) + r4(1690000000, 4, 3, 2) + flick_end, flick_done, cut=True)
+check("cut, with a cover in view and a rect still on its placeholder: a flag", cut_partial.flags, [report.NEVER_ALL_ART])
+_, cut_later = flick_launch(flick_begin + draw_at(1690000000, 0, flags=2) + r4(1690000000, 4, 4, 0) + flick_end +
+                            draw_at(1800000000, 0, flags=2) + r4(1800000000, 4, 4, 1), flick_done, cut=True)
+check("cut, and the cover comes after the last step: from when it's there", cut_later.metrics["flick_art"], 100.0)
+_, old_cut_none = flick_launch(flick_begin + draw_at(1690000000, 0, flags=2) + flick_end, flick_done, cut=True)
+check_true("no draw_r4, cut, and nothing read from the store in view: no number", "flick_art" not in old_cut_none.metrics)
+check("and no flag", old_cut_none.flags, [])
+_, old_cut_read = flick_launch(flick_begin + [(1650000000, "art_store_e", 400, 1, 0, 0)] + draw_at(1690000000, 0, flags=2) + flick_end, flick_done, cut=True)
+check("no draw_r4, cut, and a read in view: as with no cut", (old_cut_read.metrics["flick_art"], old_cut_read.flags), (0.0, []))
+
+_, old_past = flick_launch(flick_begin + draw_at(1690000000, 0, flags=2) + flick_end, flick_done,
+                           after_end=draw_elsewhere(past_end_at, 2))
+check("no draw_r4 and a draw with placeholders past the trial's end: the trial's own say it's done", (old_past.metrics["flick_art"], old_past.flags), (0.0, []))
+_, old_full_past = flick_launch(flick_begin + draw_at(1690000000, 1, flags=2) + flick_end, flick_done,
+                                after_end=draw_at(past_end_at, 0))
+check("no draw_r4 and a full draw past the trial's end still finishes it", old_full_past.metrics["flick_art"], 89300.0)
 
 _, old_flick = flick_launch(flick_begin + draw_at(1600000000, 3, flags=2) + draw_at(1690000000, 0, flags=2) + flick_end, flick_done)
 check("no draw_r4 and nothing after the last step: s28-flick's false flag is gone", old_flick.flags, [])
