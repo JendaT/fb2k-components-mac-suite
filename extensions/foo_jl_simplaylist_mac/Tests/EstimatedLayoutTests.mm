@@ -30,12 +30,8 @@ using namespace simplaylist;
 
 namespace {
 
-// Into the model in -applyDisplayLayout:'s order.
-PlaylistLayoutModel *modelOf(const DisplayLayout &d, const DisplayPolicy &p) {
-    PlaylistLayoutModel *model = [[PlaylistLayoutModel alloc] init];
-    model.rowHeight = p.rowHeight;
-    model.headerHeight = p.rowHeight + 6;
-    model.headerDisplayStyle = p.headerStyle;
+// Into a model that's up, in -applyDisplayLayout:'s order.
+void applyTo(PlaylistLayoutModel *model, const DisplayLayout &d) {
     model.itemCount = (NSInteger)d.itemCount;
     model.groupStarts = d.groupStarts;
     model.groupPaddingRows = d.groupPaddingRows;
@@ -45,6 +41,14 @@ PlaylistLayoutModel *modelOf(const DisplayLayout &d, const DisplayPolicy &p) {
     model.detectedGroupRange = d.detectedGroups;
     [model rebuildPaddingCache];
     [model rebuildSubgroupRowCache];
+}
+
+PlaylistLayoutModel *modelOf(const DisplayLayout &d, const DisplayPolicy &p) {
+    PlaylistLayoutModel *model = [[PlaylistLayoutModel alloc] init];
+    model.rowHeight = p.rowHeight;
+    model.headerHeight = p.rowHeight + 6;
+    model.headerDisplayStyle = p.headerStyle;
+    applyTo(model, d);
     return model;
 }
 
@@ -544,6 +548,45 @@ int main() {
                     }
                 }
             }
+        }
+
+        // A click and a drop that a correction lands in the middle of. Albums of 10 against a K of 3, so
+        // every row of the window has another number after it, and what's held on screen is the track.
+        g_context = "across a correction";
+        {
+            Tracks tracks(1000);
+            for (size_t i = 0; i < tracks.size(); i++) {
+                tracks[i].header = "Album " + std::to_string(i / 10);
+                tracks[i].length = 200;
+            }
+            const GroupSpec spec = specOf(false, true);
+            const DisplayPolicy p = policyOf(0, false, 0, 22);
+            FakeSource windowSource(tracks);
+            const GroupLayoutPtr window = detectWindow(windowSource, spec, 805, 30, 30);
+            FakeSource wholeSource(tracks);
+            const GroupLayoutPtr whole = detectFull(wholeSource, spec, nullptr);
+            PlaylistLayoutModel *model = modelOf(deriveDisplayLayout(*window, p, 3), p);
+            PlaylistSelectionModel *selection = [[PlaylistSelectionModel alloc] initWithLayout:model];
+
+            constexpr NSInteger kTrack = 805;
+            constexpr CGFloat kIntoRow = 3;
+            [selection addIndexesInRange:NSMakeRange(800, 10)];
+            [selection holdClickOnPlaylistIndex:kTrack];
+            const NSInteger rowAtPress = [model rowForPlaylistIndex:kTrack];
+            const NSInteger dropRowBefore = [model dropPositionNearY:yOfTrack(model, kTrack) + kIntoRow radius:32];
+            CHECK_EQ([model insertionPlaylistIndexForDropRow:dropRowBefore], kTrack, "before: a drop goes before the track");
+
+            applyTo(model, deriveDisplayLayout(*whole, p));
+            CHECK([model rowForPlaylistIndex:kTrack] != rowAtPress, "the correction renumbers it");
+            CHECK([model playlistIndexForRow:rowAtPress] != kTrack, "so its old row is another place");
+
+            CHECK([selection commitHeldClick], "the mouse comes up");
+            CHECK_EQ(selection.selectedIndices.count, 1, "one track");
+            CHECK([selection.selectedIndices containsIndex:kTrack], "the one that was under the mouse");
+
+            const NSInteger dropRowAfter = [model dropPositionNearY:yOfTrack(model, kTrack) + kIntoRow radius:32];
+            CHECK_EQ([model insertionPlaylistIndexForDropRow:dropRowAfter], kTrack, "asked again, a drop goes where the mouse is");
+            CHECK([model insertionPlaylistIndexForDropRow:dropRowBefore] != kTrack, "the row from before would go elsewhere");
         }
 
         g_context = "a long list";

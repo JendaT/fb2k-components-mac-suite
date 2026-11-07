@@ -328,6 +328,49 @@ int main(void) {
         CHECK_EQ(sel.focusIndex, 4, "focus at the landing track");
     }
 
+    // --- A click held for the mouse coming up: by the track, whatever its row is by then ---
+    {
+        g_context = "held-click";
+        PlaylistLayoutModel *moving = makeGroupedLayout();
+        PlaylistSelectionModel *sel = makeSelection(moving);
+        [sel addIndexesInRange:NSMakeRange(0, 6)];
+        const NSInteger rowAtPress = [moving rowForPlaylistIndex:4];
+
+        [sel holdClickOnPlaylistIndex:4];
+        checkSelection(sel, rangeSet(0, 5), "the selection waits for the mouse");
+
+        moving.groupStarts = @[@0, @2, @4, @10];
+        [moving rebuildPaddingCache];
+        [moving rebuildSubgroupRowCache];
+        CHECK([moving playlistIndexForRow:rowAtPress] != 4, "its old row is something else now");
+
+        CHECK([sel commitHeldClick], "the mouse comes up");
+        checkSelection(sel, singleSet(4), "the track that was under it");
+        CHECK_EQ(sel.focusIndex, 4, "focus follows, as for a single click");
+        CHECK_EQ(sel.anchorIndex, 4, "and the anchor");
+        CHECK(![sel commitHeldClick], "and it's held no longer");
+    }
+    {
+        g_context = "held-click-dropped";
+        PlaylistSelectionModel *sel = makeSelection(layout);
+        [sel addIndexesInRange:NSMakeRange(0, 6)];
+        CHECK(![sel commitHeldClick], "nothing held");
+        [sel holdClickOnPlaylistIndex:4];
+        [sel dropHeldClick];
+        CHECK(![sel commitHeldClick], "a drag began, or the tracks changed");
+        checkSelection(sel, rangeSet(0, 5), "and the selection stays");
+    }
+    {
+        g_context = "held-click-gone";
+        PlaylistLayoutModel *shrinking = makeGroupedLayout();
+        PlaylistSelectionModel *sel = makeSelection(shrinking);
+        [sel addIndexesInRange:NSMakeRange(0, 12)];
+        [sel holdClickOnPlaylistIndex:11];
+        shrinking.itemCount = 11;
+        CHECK(![sel commitHeldClick], "nothing at that index any more");
+        checkSelection(sel, rangeSet(0, 11), "so nothing changes");
+    }
+
     TEST_MAIN_END();
 
     }

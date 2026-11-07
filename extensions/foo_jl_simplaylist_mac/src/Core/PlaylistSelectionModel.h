@@ -58,6 +58,16 @@ NS_ASSUME_NONNULL_BEGIN
 // to the group's first track in all cases.
 - (void)clickGroupRange:(NSRange)range commandKey:(BOOL)hasCmd shiftKey:(BOOL)hasShift;
 
+// A plain click on a track already in a multi-selection: the mouse coming up decides, as a drag of
+// them all may start first. Held as a playlist index, as a row can be another track by then: a
+// window's correction renumbers every row with the mouse down, and no track moves.
+- (void)holdClickOnPlaylistIndex:(NSInteger)playlistIndex;
+// Forgets it: a drag began, or the index may be another track by now.
+- (void)dropHeldClick;
+// The mouse came up. Selects what's held as a single click would, and says whether it did: there may
+// be nothing held, or nothing at that index any more. Nothing's held after this either way.
+- (BOOL)commitHeldClick;
+
 // Keyboard navigation by `delta` display rows from the current focus,
 // skipping header/subgroup/padding rows (searching forward in the movement
 // direction, then backward from the target). Updates selection, anchor and

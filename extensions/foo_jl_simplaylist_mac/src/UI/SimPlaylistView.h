@@ -107,6 +107,9 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 - (void)selectAll;
 - (void)deselectAll;
 - (void)toggleSelectionAtIndex:(NSInteger)index;
+// What a playlist index names may have changed, so a click held for the mouse coming up is dropped.
+// Not for a correction: that moves rows, and no track.
+- (void)tracksMayHaveChanged;
 
 // Focus management
 - (void)setFocusIndex:(NSInteger)index;

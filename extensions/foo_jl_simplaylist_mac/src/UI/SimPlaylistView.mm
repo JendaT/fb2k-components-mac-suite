@@ -158,11 +158,13 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 }
 
 @interface SimPlaylistView ()
-@property (nonatomic, assign) NSPoint dragStartPoint;
+// Where the mouse went down, in the window: a correction moves the rows under a mouse that hasn't moved.
+@property (nonatomic, assign) NSPoint dragStartInWindow;
 @property (nonatomic, readwrite, assign) BOOL isDragging;
 @property (nonatomic, assign) BOOL suppressFocusRing;  // Suppress focus ring briefly after drag
-@property (nonatomic, assign) NSInteger dropTargetRow;  // Row where items would be dropped
-@property (nonatomic, assign) NSInteger pendingClickRow;  // Row to select on mouseUp if no drag (for multi-select drag)
+// Row where items would be dropped, for the indicator. -1 once a layout push has renumbered the rows,
+// until the next -draggingUpdated:. -performDragOperation: asks again for itself.
+@property (nonatomic, assign) NSInteger dropTargetRow;
 @property (nonatomic, assign) BOOL needsFullRedraw;  // Force full visible rect redraw after group data changes
 @property (nonatomic, assign) BOOL debugRendering;   // Show diagnostic text on rendering anomalies
 @property (nonatomic, assign) BOOL dragToFinderMove;  // A drag to Finder moves files by default, instead of copying
@@ -221,7 +223,6 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
     _playingIndex = -1;
     _isDragging = NO;
     _dropTargetRow = -1;
-    _pendingClickRow = -1;
 
     // SPARSE GROUP MODEL - lives on _layout (its init sets the empty defaults);
     // the view's geometry properties are pure forwarders to it. Only the
@@ -439,6 +440,9 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
     [_layout rebuildPaddingCache];
     [_layout rebuildSubgroupRowCache];
     SPL_END(apply_cache);
+
+    // A row number means another place from here on.
+    _dropTargetRow = -1;
 
     SPL_BEGIN(frame);
     [self reloadData];
@@ -1493,6 +1497,10 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     [self setNeedsDisplay:YES];
 }
 
+- (void)tracksMayHaveChanged {
+    [_selection dropHeldClick];
+}
+
 - (void)toggleSelectionAtIndex:(NSInteger)index {
     NSInteger totalRows = [self rowCount];
     if (index < 0 || index >= totalRows) return;
@@ -1584,8 +1592,9 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     NSInteger row = [self rowAtPoint:location];
 
     // Store for potential drag
-    _dragStartPoint = location;
+    _dragStartInWindow = event.locationInWindow;
     _isDragging = NO;
+    [_selection dropHeldClick];
 
     if (row < 0) {
         [self deselectAll];
@@ -1624,11 +1633,9 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         if (playlistIndex >= 0) {
             _selection.focusIndex = playlistIndex;
         }
-        _pendingClickRow = -1;
     } else if (hasShift && _selection.focusIndex >= 0) {
         // Shift+click: extend selection
         [self selectRowAtIndex:row extendSelection:YES];
-        _pendingClickRow = -1;
     } else {
         // Regular click: check if item is already selected
         BOOL alreadySelected = (playlistIndex >= 0 && [_selectedIndices containsIndex:playlistIndex]);
@@ -1636,11 +1643,10 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         if (alreadySelected && _selectedIndices.count > 1) {
             // Clicked on already-selected item in multi-selection
             // Defer selection change until mouseUp (allows multi-item drag)
-            _pendingClickRow = row;
+            [_selection holdClickOnPlaylistIndex:playlistIndex];
         } else {
             // Not selected or single selection - select immediately
             [self selectRowAtIndex:row extendSelection:NO];
-            _pendingClickRow = -1;
         }
     }
 }
@@ -1649,15 +1655,15 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
 
     // Check drag threshold (5 pixels)
-    CGFloat dx = location.x - _dragStartPoint.x;
-    CGFloat dy = location.y - _dragStartPoint.y;
+    CGFloat dx = event.locationInWindow.x - _dragStartInWindow.x;
+    CGFloat dy = event.locationInWindow.y - _dragStartInWindow.y;
     if (!_isDragging && (dx * dx + dy * dy) < 25) {
         return;
     }
 
     if (_isDragging) return;  // Already started drag
     _isDragging = YES;
-    _pendingClickRow = -1;  // Cancel pending selection change since drag started
+    [_selection dropHeldClick];  // Cancel pending selection change since drag started
 
     // Only drag if there's a selection. Reset the flag on this and the later
     // early return: no session begins, so the session-ended callback that
@@ -1826,11 +1832,11 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
 - (void)mouseUp:(NSEvent *)event {
     // If we had a pending click (multi-selection drag start) and no drag occurred,
-    // now select just the clicked row
-    if (_pendingClickRow >= 0 && !_isDragging) {
-        [self selectRowAtIndex:_pendingClickRow extendSelection:NO];
+    // now select just the clicked track
+    if ([_selection commitHeldClick]) {
+        [self notifySelectionChanged];
+        [self setNeedsDisplay:YES];
     }
-    _pendingClickRow = -1;
 
     // Handle double-click
     if (event.clickCount == 2) {
@@ -2142,13 +2148,18 @@ static BOOL isSupportedURLString(NSString *str) {
     [self setNeedsDisplayInRect:NSMakeRect(0, y - 2, self.bounds.size.width, 5)];
 }
 
-- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
+// Where the mouse is over the rows as they are now.
+- (NSInteger)dropRowForInfo:(id<NSDraggingInfo>)sender {
     NSPoint location = [self convertPoint:[sender draggingLocation] fromView:nil];
 
     // Only positions near the cursor can win the distance test; 32 rows each
     // way covers any run of header/padding rows between albums while keeping
     // the scan O(1) per mouse-move instead of O(totalRows).
-    [self updateDropTargetRow:[_layout dropPositionNearY:location.y radius:32]];
+    return [_layout dropPositionNearY:location.y radius:32];
+}
+
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
+    [self updateDropTargetRow:[self dropRowForInfo:sender]];
 
     // An empty list takes any drag, as a copy.
     return ([self rowCount] == 0) ? NSDragOperationCopy : [self dragOperationForInfo:sender];
@@ -2204,6 +2215,10 @@ static NSDictionary *validatedDragData(id unarchived) {
 }
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    // A correction during the drag renumbers every row, and this can come before the next
+    // -draggingUpdated: has looked.
+    _dropTargetRow = [self dropRowForInfo:sender];
+
     NSPasteboard *pb = [sender draggingPasteboard];
 
     // Drag data is stored on the source view to avoid pasteboard type conflicts with Finder

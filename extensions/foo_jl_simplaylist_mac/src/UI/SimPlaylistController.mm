@@ -504,6 +504,8 @@ struct ArtPlanInputs {
     simplaylist::ensureSchemaCurrent();
     simplaylist::scheduleOrphanSweep();
     SPL_SCOPE(rebuild);
+    // Every change to a playlist comes through here. A correction doesn't, as it changes no track.
+    [_playlistView tracksMayHaveChanged];
     auto pm = playlist_manager::get();
     t_size activePlaylist = pm->get_active_playlist();
     const std::optional<simplaylist::PlaylistRef> activeRef = _host.refAt(activePlaylist);

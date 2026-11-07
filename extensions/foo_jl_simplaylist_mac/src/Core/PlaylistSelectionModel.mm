@@ -9,7 +9,9 @@
 #import "PlaylistSelectionModel.h"
 #import "PlaylistLayoutModel.h"
 
-@implementation PlaylistSelectionModel
+@implementation PlaylistSelectionModel {
+    NSInteger _heldClickIndex;  // -1: none
+}
 
 - (instancetype)initWithLayout:(PlaylistLayoutModel *)layout {
     self = [super init];
@@ -18,6 +20,7 @@
         _selectedIndices = [NSMutableIndexSet indexSet];
         _focusIndex = -1;
         _anchorIndex = -1;
+        _heldClickIndex = -1;
     }
     return self;
 }
@@ -87,6 +90,22 @@
         _anchorIndex = range.location;
     }
     _focusIndex = range.location;
+}
+
+- (void)holdClickOnPlaylistIndex:(NSInteger)playlistIndex {
+    _heldClickIndex = playlistIndex;
+}
+
+- (void)dropHeldClick {
+    _heldClickIndex = -1;
+}
+
+- (BOOL)commitHeldClick {
+    const NSInteger index = _heldClickIndex;
+    _heldClickIndex = -1;
+    if (index < 0 || index >= _layout.itemCount) return NO;
+    [self selectPlaylistIndex:index extendFromAnchor:NO];
+    return YES;
 }
 
 - (NSInteger)moveFocusBy:(NSInteger)delta extendSelection:(BOOL)extend {

@@ -902,3 +902,23 @@ Not run in the app, so no number here is from this commit and the view's estimat
 Tools: `--matrix miss` and `prepare-run --no-layouts`, the report's "A miss against its target", `First paint where it lands` from a new `focus_index` on `trial_end`, and `Sync detection: tracks read` and `queries`. The art store stays through `--no-layouts`, though the plan's wording predates it being in that folder: a list with no layout file can have its covers, and it isn't what the row is about.
 
 On the manual list, unrun: a click on an estimated header and art column during detection, a draw of one, a badge, a knob drag into the region and a correction landing during it, a cold start on a miss with a panel shorter than the placeholder, and a first visit on the daily profile.
+
+## 2026-11-07: What's held across a correction (AF13)
+
+S18 commits a window on every miss, and its correction holds the track on screen to the pixel while it renumbers every row. So whatever holds a row across events now has a case for going wrong on any deep first visit, where it took a resort before. Read through the view and the controller for what's held from one event to the next:
+
+| What | Held from, to | As | What a correction did to it | Now |
+|---|---|---|---|---|
+| `_pendingClickRow` | `mouseDown:` to `mouseUp:` | Row | Selected another track, or a header, which did nothing | `PlaylistSelectionModel`'s held click, a playlist index. `-rebuildFromPlaylist...` drops it through `-tracksMayHaveChanged`, as every change to a playlist comes through there and a correction doesn't. A row isn't checked: the index can't be a header, as only a track already selected gets held |
+| `_dropTargetRow` | `draggingUpdated:` to the next, and `performDragOperation:` | Row | The indicator at another place, and the drop at another track | Cleared in `-applyDisplayLayout:`, so at most one draw has no indicator, until the next `draggingUpdated:`, which AppKit sends while the mouse is still. `performDragOperation:` asks from `draggingLocation` over the rows as they are |
+| `_dragStartPoint` | `mouseDown:` to `mouseDragged:` | The view's y | **Not on the brief.** The y moves by however far the rows did, so a press with no movement past the 5 pt start a drag at the next event | `_dragStartInWindow`. A scroll wheel turned with the button down no longer counts towards the 5 pt either |
+| `_decorPreparedRange` | One draw to the next | Rows | Nothing: `-pushDisplayLayout` resets it | As it was |
+| `_artPlan`'s group range | One plan to the next | Group numbers | Nothing: `layoutGeneration` is in the same comparison, and a push moves it | As it was |
+| `_scrollAnchors`, `_pendingCenterIndex`, a drag's snapshot, the selection, focus and anchor, the formatted values cache | Various | Playlist index | Nothing: a correction moves no track | As they were |
+| The art column's marks | One draw to the next | The layer's own y | Nothing: a push reloads and draws all of the view | As they were |
+
+A double-click finds its row from the point when the mouse comes up and uses it there, and so do `rightMouseDown:` and the tooltip. A drag's row goes to the delegate in the same call, which turns it into an index.
+
+`mouseDown:` drops a held click too, for a `mouseUp:` that never came. Classic is the same but for the wheel above, and one more corner: a drop now goes by where the mouse is at the drop, where it went by the last `draggingUpdated:` before it, a difference with no correction only if the mouse moved in that moment. An outside drag over the list could show the focus ring for the one draw with no indicator, as that goes by `_dropTargetRow < 0`. No shot can move: none has a press or a drag in it, so this isn't an R commit.
+
+`Tests/PlaylistSelectionModelTests.mm` has the held click, and `Tests/EstimatedLayoutTests.mm` both across a real window and its correction, where the row from before names something else. Not run in the app, and the new trial's clicks don't straddle one, as the hold keeps the correction away: that's on the hand-check list.
