@@ -453,6 +453,23 @@ void testRefusedReplace() {
     CHECK(exists(box.store->pathForTesting(key)), "and what's there isn't touched, as nothing was refused");
 }
 
+// A write and a replace each take a place in the gate, and a quit can come between them. Then write says no with
+// nothing refused, and that mustn't cost a good row. A test can't get in between those two, so this closes the gate
+// at the next point it can reach, from the line a refused write logs.
+void testGateClosesDuringReplace() {
+    g_context = "the gate closing during a replacement";
+    Box box;
+    const std::string key = artStoreKey("mac-volume://A/g.flac", 0);
+    CHECK(box.store->write(key, imageEntry(payloadOf(64), 1)), "the row");
+    const std::vector<uint8_t> before = readBytes(box.store->pathForTesting(key));
+
+    ArtStore::Limits limits = openLimits();
+    limits.minFreeBytes = UINT64_MAX;
+    ArtStore full(box.directory, limits, box.gate, [&box](const std::string &) { box.gate.beginShutdown(); });
+    CHECK(!full.replace(key, imageEntry(payloadOf(32), 2)), "not written");
+    CHECK(readBytes(box.store->pathForTesting(key)) == before, "and the row is as it was");
+}
+
 void testBackupExclusion() {
     g_context = "not in backups";
     Box box;
@@ -592,6 +609,7 @@ int main() {
         testFreeSpaceGuard();
         testReadOnlyDirectory();
         testRefusedReplace();
+        testGateClosesDuringReplace();
         testBackupExclusion();
         testClear();
         testGateClosed();

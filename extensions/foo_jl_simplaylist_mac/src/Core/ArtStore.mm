@@ -293,7 +293,8 @@ bool ArtStore::replace(const std::string &key, const ArtEntry &entry) {
     ShutdownGate::Entry place(m_gate);
     if (!place) return false;
     if (write(key, entry)) return true;
-    remove(key);
+    // write has a place of its own, and a quit between the two is no refusal.
+    if (!m_gate.isShuttingDown()) remove(key);
     return false;
 }
 
