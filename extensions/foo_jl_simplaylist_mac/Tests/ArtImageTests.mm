@@ -5,6 +5,7 @@
 //  A cover's pixels through the store's formats: that a hit shows what a miss shows, and that going
 //  through JPEG doesn't shift the colours.
 //
+// TEST_DEPS: src/Core/ArtStore.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import <Cocoa/Cocoa.h>
@@ -13,6 +14,8 @@
 #import "TestHarness.h"
 
 #include <cstdlib>
+#include <optional>
+#include <string>
 
 using namespace simplaylist::art;
 
@@ -152,16 +155,59 @@ void testFormats() {
     }
 }
 
+// A miss: the host's bytes rendered for the store and encoded, and what a panel's shown is the decode of that,
+// which is what the fetch in AlbumArtCache.mm does. A hit: those bytes through a store's file, then the same decode.
+// Nothing here links AlbumArtCache.mm, so that it keeps to this is for the scratch harness's row.
 void testHitEqualsMiss() {
     g_context = "a hit shows what a miss shows";
-    ArtKind kind = ArtKind::NoArt;
-    NSData *encoded = artEncode(artForStore(artFromBytes(opaqueFile(1400, 1400))), &kind);
-    for (const CGFloat size : {32.0, 64.0, 127.0, 128.0, 256.0, 296.0, 308.0, 511.0, 512.0}) {
-        CHECK(samePixels(artDecode(encoded, size), artDecode(encoded, size)), "the same bytes make the same pixels");
-        CHECK(NSEqualSizes(pixels(artDecode(encoded, size)), NSMakeSize(size, size)), "and exactly that many");
+    char pattern[] = "/tmp/spl_artimage_XXXXXX";
+    const std::string root = mkdtemp(pattern);
+    simplaylist::ShutdownGate gate;
+    ArtStore::Limits limits;
+    limits.minFreeBytes = 0;
+    ArtStore store(root + "/art", limits, gate, nullptr);
+
+    const struct {
+        NSData *file;
+        ArtKind kind;
+        const char *what;
+    } kSources[] = {
+        {opaqueFile(1400, 1400), ArtKind::Jpeg, "a JPEG row"},
+        {opaqueFile(1400, 700), ArtKind::Jpeg, "not square"},
+        {opaqueFile(300, 300), ArtKind::Jpeg, "smaller than the store's size"},
+        {alphaFile(1400, 1400), ArtKind::Png, "a PNG row"},
+    };
+    for (const auto &source : kSources) {
+        const std::string cover = artStoreKey(source.what, 0);
+        NSImage *image = artFromBytes(source.file);
+        ArtEntry entry;
+        entry.sourceHash = artSourceHash(source.file.bytes, source.file.length);
+        entry.payload = artEncode(artForStore(image), &entry.kind);
+        CHECK(entry.payload != nil, source.what);
+        CHECK(entry.kind == source.kind, source.what);
+        CHECK(store.write(cover, entry), source.what);
+        const std::optional<ArtEntry> stored = store.read(cover);
+        CHECK(stored && stored->kind == entry.kind && stored->sourceHash == entry.sourceHash, source.what);
+        if (!stored) continue;
+        const NSSize kept = pixels(artForStore(image));
+
+        for (const CGFloat size : {32.0, 64.0, 127.0, 128.0, 256.0, 296.0, 308.0, 511.0, 512.0}) {
+            NSImage *miss = artDecode(entry.payload, size);
+            NSImage *hit = artDecode(stored->payload, size);
+            CHECK(miss && hit && miss != hit, source.what);
+            CHECK(samePixels(miss, hit), source.what);
+            CHECK(NSEqualSizes(pixels(hit), NSMakeSize(MIN(size, kept.width), MIN(size, kept.height))), "at that size, capped per side");
+        }
+        ArtKind again = ArtKind::NoArt;
+        CHECK([artEncode(artForStore(artFromBytes(source.file)), &again) isEqualToData:entry.payload], "and the same source makes the same bytes");
     }
-    NSData *second = artEncode(artForStore(artFromBytes(opaqueFile(1400, 1400))), &kind);
-    CHECK([encoded isEqualToData:second], "and the same source makes the same bytes");
+
+    // Going through the encode does something, so those two matching says something: the source straight to a size,
+    // as a miss drew it before the store, comes out otherwise.
+    NSImage *source = artFromBytes(kSources[0].file);
+    ArtKind kind = ArtKind::NoArt;
+    CHECK(!samePixels(artResize(source, 308), artDecode(artEncode(artForStore(source), &kind), 308)), "not the source at that size");
+    [[NSFileManager defaultManager] removeItemAtPath:@(root.c_str()) error:nil];
 }
 
 // What a panel's draw does with a decoded cover. Sized by ArtSize.h and on whole device pixels, what lands
