@@ -6,6 +6,7 @@
 //
 
 #import "SimPlaylistView.h"
+#import "SimPlaylistDragItem.h"
 #import "../Core/AlbumArtCache.h"
 #include "../Core/ArtColumnMarks.h"
 #include "../Core/ArtSize.h"
@@ -39,7 +40,6 @@ struct GroupArtPlace {
     NSRect rect;
 };
 
-NSPasteboardType const SimPlaylistPasteboardType = @"com.foobar2000.simplaylist.rows";
 NSPasteboardType const TidalBrowserPasteboardType = @"com.foobar2000.tidal.browser.rows";
 // foobar2000 native drag types (album list): one [path, subsong] pair, or an array of them.
 static NSPasteboardType const Fb2kLocationPasteboardType = @"com.foobar2000.location";
@@ -115,40 +115,6 @@ static NSString *formatGroupDuration(double seconds) {
     }
     return [NSString stringWithFormat:@"%d:%02d", m, s];
 }
-
-// Wraps NSURL pasteboard writing and adds SimPlaylistPasteboardType.
-// NSURL's native writing is required for Finder to accept drops.
-// The custom type is needed for cross-playlist drops (Plorg, other SimPlaylist panels).
-@interface SimPlaylistDragItem : NSObject <NSPasteboardWriting>
-@property (nonatomic, copy) NSURL *fileURL;
-@property (nonatomic, copy) NSData *internalData;
-// Writing a file URL to a pasteboard makes AppKit stat the file, on this thread, however it's
-// written. So one off the local volumes, or with a symlink that may lead off them, is only
-// promised, and that stat waits for something to read the URL, which a drag inside the app doesn't.
-@property (nonatomic, assign) BOOL promisesFileURL;
-@end
-
-@implementation SimPlaylistDragItem
-- (NSArray<NSPasteboardType> *)writableTypesForPasteboard:(NSPasteboard *)pasteboard {
-    NSMutableArray *types = [NSMutableArray arrayWithArray:[_fileURL writableTypesForPasteboard:pasteboard]];
-    if (_internalData) {
-        [types addObject:SimPlaylistPasteboardType];
-    }
-    return types;
-}
-- (NSPasteboardWritingOptions)writingOptionsForType:(NSPasteboardType)type pasteboard:(NSPasteboard *)pasteboard {
-    if (_promisesFileURL && ![type isEqualToString:SimPlaylistPasteboardType]) {
-        return NSPasteboardWritingPromised;
-    }
-    return 0;
-}
-- (id)pasteboardPropertyListForType:(NSPasteboardType)type {
-    if ([type isEqualToString:SimPlaylistPasteboardType]) {
-        return _internalData;
-    }
-    return [_fileURL pasteboardPropertyListForType:type];
-}
-@end
 
 // How long after a drop a slow reader can still have the promised URLs.
 static const double kDragPromiseGraceSeconds = 5.0;
@@ -1706,8 +1672,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     // Build file URLs for Finder compatibility. This loop walks the entire selection on the main
     // thread, and a share that isn't answering doesn't let a stat come back, so nothing here touches
     // a volume that isn't local, or follows a symlink that may lead to one: Finder reports a file
-    // that's gone. dragNativePath says why it's not g_get_native_path, and docs/DEVLOG.md what else
-    // was found to stat a file.
+    // that's gone. dragNativePath says why it's not g_get_native_path here, and docs/DEVLOG.md what
+    // else was found to stat a file.
     NSMutableArray<id<NSPasteboardWriting>> *fileWriters = [NSMutableArray array];
     __block BOOL promisesFileURLs = NO;
     NSArray<NSString *> *dragPaths = dragData[@"paths"];
@@ -1729,10 +1695,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
                 if (offer == simplaylist::DragOffer::url) {
                     [fileWriters addObject:url];
                 } else {
-                    SimPlaylistDragItem *promise = [[SimPlaylistDragItem alloc] init];
-                    promise.fileURL = url;
-                    promise.promisesFileURL = YES;
-                    [fileWriters addObject:promise];
+                    [fileWriters addObject:simplaylist::dragPromise(path, url)];
                     promisesFileURLs = YES;
                 }
             }
@@ -1789,6 +1752,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         if ([first isKindOfClass:[SimPlaylistDragItem class]]) {
             writer.fileURL = ((SimPlaylistDragItem *)first).fileURL;
             writer.promisesFileURL = YES;
+            writer.pathAtRead = ((SimPlaylistDragItem *)first).pathAtRead;
         } else {
             writer.fileURL = (NSURL *)first;
         }

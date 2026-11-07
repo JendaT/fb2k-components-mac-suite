@@ -2,18 +2,23 @@
 //  DragNativePath.h
 //  foo_simplaylist_mac
 //
-//  A track's POSIX path at drag start, on main, with nothing that can reach its volume.
+//  A track's POSIX path for a drag: at the start, on main, with nothing that can reach its volume,
+//  and for a promised URL, when something reads it.
 //
-//  filesystem::g_get_native_path would do, but for a mac-volume:// path it goes through the host's
-//  bookmark resolver, where a call on main can wait 1 s on a volume that's not answering
-//  (docs/DEVLOG.md, "How a mac-volume path reaches the disk"), once per track. The display path comes
-//  from the text the host keeps for that volume, with no resolve. It can be out of date if the volume
-//  has since mounted elsewhere, and then Finder reports the file as missing.
+//  filesystem::g_get_native_path is what knows where a track is, but for a mac-volume:// path it goes
+//  through the host's bookmark resolver, where a call on main can wait 1 s on a volume that's not
+//  answering (docs/DEVLOG.md, "How a mac-volume path reaches the disk"). So a drag start, which would
+//  pay that per track, takes the display path, from the text the host keeps for that volume, with no
+//  resolve. That text can be out of date if the volume has since mounted elsewhere, so a promise only
+//  uses it to start with, and asks the resolver when it's read.
 //
 
 #pragma once
 
 #include "../fb2k_sdk.h"
+#include "../Core/ShutdownGate.h"
+#import "../UI/SimPlaylistDragItem.h"
+#include "SDKGuard.h"
 
 #include <cstring>
 
@@ -31,6 +36,31 @@ inline bool dragNativePath(const char *path, pfc::string_base &out, foobar2000_i
         return false;
     }
     return out.get_ptr()[0] == '/';
+}
+
+// What a promise's URL really is, when something reads it. nil leaves the text standing: the resolver
+// has no answer, or the host is on its way out and can't be asked. For a drag the read is on main. It's
+// the one host call on main that can wait on a volume, by the resolver's 1 s, and it only happens where
+// the read's own stat of the file comes right after it, so an in-app drag never gets here.
+inline NSString *dragPathAtRead(NSString *hostPath) {
+    if (hostIsShuttingDown()) return nil;
+    __block NSString *answer = nil;
+    runGuarded("Drag path read", ^{
+        pfc::string8 native;
+        if (foobar2000_io::filesystem::g_get_native_path(hostPath.UTF8String, native) && native.get_ptr()[0] == '/') {
+            answer = [NSString stringWithUTF8String:native.c_str()];
+        }
+    });
+    return answer;
+}
+
+// A file URL only promised. textURL is what dragNativePath gave for hostPath.
+inline SimPlaylistDragItem *dragPromise(NSString *hostPath, NSURL *textURL) {
+    SimPlaylistDragItem *promise = [[SimPlaylistDragItem alloc] init];
+    promise.fileURL = textURL;
+    promise.promisesFileURL = YES;
+    promise.pathAtRead = ^NSString * { return dragPathAtRead(hostPath); };
+    return promise;
 }
 
 }  // namespace simplaylist
