@@ -10,6 +10,7 @@
 #include "GroupBuilder.h"
 
 #include <algorithm>
+#include <deque>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,7 +22,8 @@ namespace {
 const uint64_t kFnvOffset = 0xcbf29ce484222325ULL;
 const uint64_t kFnvPrime = 0x100000001b3ULL;
 const size_t kMaxSampledGroups = 4096;
-// Most groups are well under this, so most windows find both ends in their one prepare.
+// Most groups are well under this, so most windows find both ends in their one read. A walk that
+// runs out goes on in steps that double, on its own side, up to kWindowWalkCap.
 const size_t kWindowMargin = 64;
 
 // Low byte first, so the value doesn't depend on the machine.
@@ -100,11 +102,20 @@ public:
     // own test, as it can't be the first.
     bool startsGroupAt(size_t i) { return m_currentHeader != m_source.header(i); }
 
-    GroupLayoutPtr finish(size_t detectedBegin, size_t detectedEnd) const {
+    // cutFirst and cutLast: that group goes on past what's read. Its time would be for only part of
+    // it, so it has none, which is what a header shows as no time.
+    GroupLayoutPtr finish(size_t detectedBegin, size_t detectedEnd, bool cutFirst = false, bool cutLast = false) const {
         GroupLayout layout = makeGroupLayout(m_source.count(), detectedEnd, m_groupStarts, m_groupHeaders,
                                              m_subgroupStarts, m_subgroupHeaders);
         layout.detectedBegin = detectedBegin;
-        layout.groupDurations = durations();
+        NSArray<NSNumber *> *totals = durations();
+        if ((cutFirst || cutLast) && totals.count > 0) {
+            NSMutableArray<NSNumber *> *known = [totals mutableCopy];
+            if (cutFirst) known[0] = @0;
+            if (cutLast) known[known.count - 1] = @0;
+            totals = [known copy];
+        }
+        layout.groupDurations = totals;
         layout.specKey = m_spec.key();
         return std::make_shared<const GroupLayout>(std::move(layout));
     }
@@ -143,16 +154,60 @@ private:
     NSMutableArray<NSString *> *m_subgroupHeaders = [NSMutableArray array];
 };
 
-// Out from [from, to) to where the header changes, inside the prepared range. A walk that reaches
-// the edge of that range hasn't found the change, unless the edge is where it may stop anyway.
-IndexRange walkToGroupEdges(TrackSource &source, size_t from, size_t to, IndexRange prepared) {
-    IndexRange edges{from, to};
-    const std::string firstHeader = source.header(from);
-    while (edges.begin > prepared.begin && firstHeader == source.header(edges.begin - 1)) edges.begin--;
-    const std::string lastHeader = source.header(to - 1);
-    while (edges.end < prepared.end && lastHeader == source.header(edges.end)) edges.end++;
-    return edges;
-}
+// A window's tracks as they come in. What the source hands out only holds until its next prepare, so
+// this keeps it: a walk can ask for more on its own side with nothing read twice, and the scan then
+// goes over all of it.
+class WindowReads final : public TrackSource {
+public:
+    WindowReads(TrackSource &source, bool hasSubgroups) : m_source(source), m_hasSubgroups(hasSubgroups) {}
+
+    size_t count() const override { return m_source.count(); }
+
+    // Reads what [begin, end) has outside what's held, which it has to reach.
+    void prepare(size_t begin, size_t end) override {
+        if (m_tracks.empty()) {
+            m_begin = begin;
+            read(begin, end, false);
+            return;
+        }
+        if (begin < m_begin) {
+            read(begin, m_begin, true);
+            m_begin = begin;
+        }
+        const size_t held = m_begin + m_tracks.size();
+        if (end > held) read(held, end, false);
+    }
+
+    const char *header(size_t i) override { return m_tracks[i - m_begin].header.c_str(); }
+    const char *subgroup(size_t i) override { return m_tracks[i - m_begin].subgroup.c_str(); }
+    double length(size_t i) override { return m_tracks[i - m_begin].length; }
+
+private:
+    struct Read {
+        std::string header;
+        std::string subgroup;
+        double length = 0;
+    };
+
+    void read(size_t begin, size_t end, bool atFront) {
+        if (begin >= end) return;
+        m_source.prepare(begin, end);
+        std::vector<Read> reads(end - begin);
+        for (size_t i = begin; i < end; i++) {
+            Read &read = reads[i - begin];
+            read.header = m_source.header(i);
+            if (m_hasSubgroups) read.subgroup = m_source.subgroup(i);
+            read.length = m_source.length(i);
+        }
+        m_tracks.insert(atFront ? m_tracks.begin() : m_tracks.end(), std::make_move_iterator(reads.begin()),
+                        std::make_move_iterator(reads.end()));
+    }
+
+    TrackSource &m_source;
+    const bool m_hasSubgroups;
+    size_t m_begin = 0;
+    std::deque<Read> m_tracks;
+};
 
 }  // namespace
 
@@ -181,18 +236,32 @@ GroupLayoutPtr detectWindow(TrackSource &source, const GroupSpec &spec, size_t t
     const size_t to = target + 1 + std::min(after, count - 1 - target);
 
     const IndexRange limit{from - std::min(kWindowWalkCap, from), to + std::min(kWindowWalkCap, count - to)};
-    const IndexRange first{from - std::min(kWindowMargin, from), to + std::min(kWindowMargin, count - to)};
 
-    source.prepare(first.begin, first.end);
-    IndexRange edges = walkToGroupEdges(source, from, to, first);
-    if ((edges.begin == first.begin && first.begin > limit.begin) || (edges.end == first.end && first.end < limit.end)) {
-        source.prepare(limit.begin, limit.end);
-        edges = walkToGroupEdges(source, from, to, limit);
+    WindowReads reads(source, !spec.subgroupPattern.empty());
+    reads.prepare(from - std::min(kWindowMargin, from), to + std::min(kWindowMargin, count - to));
+
+    // Out from [from, to) to where the header changes. A walk that reaches what's read hasn't found
+    // the change, unless that's as far as it may go.
+    IndexRange edges{from, to};
+    const std::string firstHeader = reads.header(from);
+    for (size_t margin = kWindowMargin;; margin = std::min(margin * 2, kWindowWalkCap)) {
+        const size_t reach = from - std::min(margin, from);
+        reads.prepare(reach, to);
+        while (edges.begin > reach && firstHeader == reads.header(edges.begin - 1)) edges.begin--;
+        if (edges.begin > reach || reach == limit.begin) break;
+    }
+    const std::string lastHeader = reads.header(to - 1);
+    for (size_t margin = kWindowMargin;; margin = std::min(margin * 2, kWindowWalkCap)) {
+        const size_t reach = to + std::min(margin, count - to);
+        reads.prepare(edges.begin, reach);
+        while (edges.end < reach && lastHeader == reads.header(edges.end)) edges.end++;
+        if (edges.end < reach || reach == limit.end) break;
     }
 
-    Scan scan(source, spec);
+    Scan scan(reads, spec);
     scan.add(edges.begin, edges.end);
-    return scan.finish(edges.begin, edges.end);
+    return scan.finish(edges.begin, edges.end, edges.begin == limit.begin && limit.begin > 0,
+                       edges.end == limit.end && limit.end < count);
 }
 
 GroupLayoutPtr detectPrefix(TrackSource &source, const GroupSpec &spec, size_t upTo) {

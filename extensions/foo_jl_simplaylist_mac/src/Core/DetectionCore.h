@@ -70,12 +70,14 @@ GroupLayoutPtr detectFull(TrackSource &source, const GroupSpec &spec, const Canc
 // whole groups, and that makes it equal a full scan over [detectedBegin, detectedEnd), since a
 // group's start resets the subgroup detector.
 //
-// A walk out to a group's edge stops at kWindowWalkCap. A group longer than that is cut there: a
-// start the full scan doesn't have, a duration for only what's covered and maybe a subgroup at the
-// cut, until detectFull corrects it.
+// Usually one prepare, of the range and 64 tracks to each side for the walks. A walk that runs out of
+// those goes on by itself, in steps that double (128, 256 and on), so a group costs about what its
+// own length costs, at most twice that, in one more prepare per step. No track is read twice.
 //
-// Usually one prepare, of the range and 64 tracks to each side for the walks. A walk that runs out
-// of those makes a second, out to the caps.
+// A walk stops at kWindowWalkCap. A group longer than that is cut there: a start the full scan doesn't
+// have, and maybe a subgroup at the cut, until detectFull corrects it. Its header has the right text
+// and a duration of 0, which shows as no time, as the sum of what's read would be a shorter time than
+// the group's. A group cut on both sides is the worst case: `before` + `after` + 4,097 reads.
 GroupLayoutPtr detectWindow(TrackSource &source, const GroupSpec &spec, size_t target, size_t before, size_t after);
 
 // The groups of the first upTo tracks in one prepare, as the sync path shows them until the whole

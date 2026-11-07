@@ -19,6 +19,7 @@
 #import "TestHarness.h"
 #include "FakeTrackSource.h"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <random>
@@ -29,6 +30,21 @@
 using namespace simplaylist;
 
 namespace {
+
+// How many tracks these ranges take in between them, each one once.
+size_t distinctTracks(std::vector<IndexRange> ranges) {
+    std::sort(ranges.begin(), ranges.end(), [](const IndexRange &a, const IndexRange &b) { return a.begin < b.begin; });
+    size_t total = 0;
+    size_t reached = 0;
+    for (const IndexRange &range : ranges) {
+        const size_t begin = std::max(range.begin, reached);
+        if (range.end > begin) {
+            total += range.end - begin;
+            reached = range.end;
+        }
+    }
+    return total;
+}
 
 class CountingTrackList final : public TrackList {
 public:
@@ -662,7 +678,9 @@ int main() {
                                   "ends where a group does");
                             checkSameLayout(*window, sliceOf(full, window->detectedBegin, window->detectedEnd), "the slice");
                             CHECK_EQ(source.outside, 0, "reads stay in the range prepared last");
-                            CHECK(source.prepares.size() <= 2, "at most two prepares");
+                            CHECK(source.prepares.size() <= 11, "the first, and at most five steps a side");
+                            CHECK_EQ(source.preparedTracks, distinctTracks(source.prepares), "no track read twice");
+                            CHECK_EQ(source.headerCalls, source.preparedTracks, "and each header asked for once");
                         }
                     }
                 }
@@ -687,9 +705,64 @@ int main() {
                 checkArray(window->groupStarts, @[@136], "one group");
                 checkArray(window->groupDurations, @[@129], "whole");
             }
-            CHECK_EQ(source.prepares.size(), 2, "a second look, up to the caps");
-            CHECK_EQ(source.prepares[1].begin, 0, "back as far as there is");
-            CHECK_EQ(source.prepares[1].end, 600, "on as far as there is");
+            CHECK_EQ(source.prepares.size(), 3, "a second look on each side");
+            CHECK_EQ(source.prepares[1].begin, 72, "the next step back");
+            CHECK_EQ(source.prepares[1].end, 136, "from what's read");
+            CHECK_EQ(source.prepares[2].begin, 265, "the next step on");
+            CHECK_EQ(source.prepares[2].end, 329, "the same size");
+            CHECK_EQ(source.preparedTracks, 129 + 64 + 64, "and nothing past those");
+        }
+
+        {
+            // The one S14 read about 4,200 tracks for.
+            g_context = "a group a little past the margin";
+            Tracks tracks(10000);
+            for (size_t i = 0; i < tracks.size(); i++) {
+                tracks[i].header = i < 5000 ? "Album " + std::to_string(i / 10)
+                                            : i < 5065 ? "Long" : "Album " + std::to_string(i / 10);
+                tracks[i].length = 1;
+            }
+            const GroupSpec spec = specOf(false, true);
+            FakeSource source(tracks);
+            GroupLayoutPtr window = detectWindow(source, spec, 5000, 0, 0);
+            CHECK(window != nullptr, "a layout");
+            if (window) {
+                CHECK_EQ(window->detectedBegin, 5000, "begins at its start");
+                CHECK_EQ(window->detectedEnd, 5065, "ends at its end");
+                checkArray(window->groupDurations, @[@65], "whole");
+            }
+            CHECK_EQ(source.prepares.size(), 2, "the margin, then one step on");
+            CHECK_EQ(source.preparedTracks, 129 + 64, "under 200 tracks, for a group of 65");
+
+            g_context = "a long group, by how long";
+            struct Row {
+                size_t tracksPast;
+                size_t prepares;
+                size_t read;
+            };
+            // Past the window on one side, starting a group at the target so the other finds its edge at once.
+            const Row rows[] = {
+                {63, 1, 1 + 64 + 64},
+                {64, 2, 1 + 64 + 64 + 64},
+                {128, 3, 1 + 64 + 64 + 64 + 128},
+                {256, 4, 1 + 64 + 64 + 64 + 128 + 256},
+                {1000, 5, 1 + 64 + 64 + 64 + 128 + 256 + 512},
+                {2047, 6, 1 + 64 + 2048},
+            };
+            for (const Row &row : rows) {
+                Tracks one(8000);
+                for (size_t i = 0; i < one.size(); i++) {
+                    one[i].header = i >= 4000 && i <= 4000 + row.tracksPast ? "Long" : "Before " + std::to_string(i);
+                    one[i].length = 1;
+                }
+                FakeSource longOne(one);
+                GroupLayoutPtr found = detectWindow(longOne, spec, 4000, 0, 0);
+                CHECK(found != nullptr, "a layout");
+                if (found) CHECK_EQ(found->detectedEnd, 4001 + row.tracksPast, "out to its end");
+                // Each track before it is its own group, so the walk back stops at the first it reads.
+                CHECK_EQ(longOne.preparedTracks, row.read, "this many reads");
+                CHECK_EQ(longOne.prepares.size(), row.prepares, "in this many goes");
+            }
         }
 
         {
@@ -709,12 +782,46 @@ int main() {
                 CHECK_EQ(window->detectedEnd, 4549, "and 2,048 on");
                 checkArray(window->groupStarts, @[@452], "a start the full scan doesn't have, until correction");
                 checkArray(window->groupHeaders, @[@"Long"], "the right text");
-                checkArray(window->groupDurations, @[@4097], "for what's covered");
+                checkArray(window->groupDurations, @[@0], "no time, as what's covered isn't the group's");
                 checkArray(window->subgroupStarts, @[@452, @1000, @2500, @4000], "a subgroup at the cut, and the real ones");
                 CHECK(!window->isFull(), "not full");
             }
-            CHECK_EQ(source.prepares.size(), 2, "the margin, then the caps");
-            CHECK_EQ(source.preparedTracks, (64 + 1 + 64) + (2048 + 1 + 2048), "and no more");
+            CHECK_EQ(source.prepares.size(), 1 + 5 + 5, "the margin, then five steps a side");
+            CHECK_EQ(source.preparedTracks, 2048 + 1 + 2048, "and no track twice");
+
+            g_context = "a group cut on one side";
+            Tracks cut(10000);
+            for (size_t i = 0; i < cut.size(); i++) {
+                cut[i].header = i < 5000 ? "Before " + std::to_string(i / 10) : "Long";
+                cut[i].length = 1;
+            }
+            FakeSource endCut(cut);
+            GroupLayoutPtr atEnd = detectWindow(endCut, specOf(false, true), 5000, 20, 0);
+            CHECK(atEnd != nullptr, "a layout");
+            if (atEnd) {
+                const NSUInteger last = atEnd->groupDurations.count - 1;
+                CHECK_EQ(atEnd->detectedEnd, 5001 + 2048, "cut at the cap");
+                CHECK_DOUBLE_EQ(atEnd->groupDurations[last].doubleValue, 0, "the cut one has no time");
+                CHECK_DOUBLE_EQ(atEnd->groupDurations[0].doubleValue, 10, "a whole one has its own");
+                CHECK(![atEnd->groupHeaders[last] isEqualToString:@""], "and the cut one its text");
+            }
+            FakeSource startCut(cut);
+            GroupLayoutPtr atStart = detectWindow(startCut, specOf(false, true), 9500, 0, 0);
+            CHECK(atStart != nullptr, "a layout");
+            if (atStart) {
+                CHECK_EQ(atStart->detectedBegin, 9500 - 2048, "cut back at the cap");
+                CHECK_EQ(atStart->detectedEnd, 10000, "to the list's end, which is no cut");
+                CHECK_DOUBLE_EQ(atStart->groupDurations[0].doubleValue, 0, "no time, cut on one side is enough");
+            }
+            Tracks wholeOfIt(3000);
+            for (Track &track : wholeOfIt) {
+                track.header = "All";
+                track.length = 1;
+            }
+            FakeSource noCut(wholeOfIt);
+            GroupLayoutPtr reachesBoth = detectWindow(noCut, specOf(false, true), 1500, 0, 0);
+            CHECK(reachesBoth != nullptr && reachesBoth->isFull(), "caps past both ends of the list: it's all of it");
+            if (reachesBoth) checkArray(reachesBoth->groupDurations, @[@3000], "with its time");
         }
 
         {
@@ -751,17 +858,17 @@ int main() {
             detectWindow(at100, spec, 100, before, after);
             FakeSource at49000(fiftyK);
             detectWindow(at49000, spec, 49000, before, after);
-            CHECK_EQ(at49000.headerCalls, at100.headerCalls, "the same header calls at 49,000 as at 100");
-            CHECK_EQ(at49000.subgroupCalls, at100.subgroupCalls, "the same subgroup calls");
-            CHECK_EQ(at49000.lengthCalls, at100.lengthCalls, "the same length calls");
+            CHECK(at100.headerCalls <= at49000.headerCalls, "no more at 100, where the margin runs into the list's start");
             CHECK_EQ(at49000.prepares.size(), 1, "one prepare");
             CHECK_EQ(at100.prepares.size(), 1, "at both");
-            // The window out to its groups' edges, read once, and the walks over those edges once more.
-            CHECK(at49000.headerCalls <= (before + 1 + after + 2 * 10) + (2 * 10 + 2), "no more than the window");
-            CHECK(at49000.preparedTracks == before + 1 + after + 2 * 64, "prepared: the window and the margins");
+            CHECK_EQ(at49000.preparedTracks, before + 1 + after + 2 * 64, "the window and the margins");
+            CHECK_EQ(at49000.headerCalls, at49000.preparedTracks, "and each header asked for once");
 
             FakeSource at1000(fiftyK);
             detectWindow(at1000, spec, 1000, before, after);
+            CHECK_EQ(at49000.headerCalls, at1000.headerCalls, "the same header calls at 49,000 as at 1,000");
+            CHECK_EQ(at49000.subgroupCalls, at1000.subgroupCalls, "the same subgroup calls");
+            CHECK_EQ(at49000.lengthCalls, at1000.lengthCalls, "the same length calls");
             CHECK_EQ(at1000.preparedTracks, at49000.preparedTracks, "prepared the same away from the list's start");
 
             g_context = "budget: a window on any length of list";
@@ -774,7 +881,7 @@ int main() {
             g_context = "budget: groups of 7, where no two depths line up by chance";
             const Tracks sevens = evenTracks(50000, 7);
             FakeSource shallow(sevens);
-            detectWindow(shallow, spec, 100, before, after);
+            detectWindow(shallow, spec, 100 + 7 * 200, before, after);
             FakeSource deep(sevens);
             detectWindow(deep, spec, 100 + 7 * 6985, before, after);
             CHECK_EQ(deep.headerCalls, shallow.headerCalls, "the same at the same place in a group");
@@ -787,9 +894,8 @@ int main() {
             FakeSource at20k(oneGroup);
             detectWindow(at20k, spec, 20000, before, after);
             CHECK_EQ(at20k.headerCalls, at10k.headerCalls, "the same at any depth");
-            CHECK_EQ(at20k.prepares.size(), 2, "two prepares");
-            CHECK_EQ(at20k.preparedTracks, (before + 1 + after + 2 * 64) + (before + 1 + after + 2 * kWindowWalkCap),
-                     "the margins, then the caps");
+            CHECK_EQ(at20k.prepares.size(), 1 + 5 + 5, "the first, then five steps a side");
+            CHECK_EQ(at20k.preparedTracks, before + 1 + after + 2 * kWindowWalkCap, "out to the caps, each track once");
 
             g_context = "budget: the whole list";
             FakeSource whole(fiftyK);
