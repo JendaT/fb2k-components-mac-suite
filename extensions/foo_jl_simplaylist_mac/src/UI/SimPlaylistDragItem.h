@@ -2,7 +2,7 @@
 //  SimPlaylistDragItem.h
 //  foo_simplaylist_mac
 //
-//  One track on a drag's pasteboard, and what a reader gets for it.
+//  One track on a drag's pasteboard, what a reader gets for it, and what a drag's promises share.
 //
 //  No foobar2000 SDK: Integration/DragNativePath.h has what asks the host.
 //  Unit tested in Tests/DragItemTests.mm.
@@ -17,9 +17,6 @@ NS_ASSUME_NONNULL_BEGIN
 // Pasteboard type for internal drag & drop
 extern NSPasteboardType const SimPlaylistPasteboardType;
 
-// Wraps NSURL pasteboard writing and adds SimPlaylistPasteboardType.
-// NSURL's native writing is required for Finder to accept drops.
-// The custom type is needed for cross-playlist drops (Plorg, other SimPlaylist panels).
 // How long after a drop a slow reader can still have the promised URLs, from the session's end and from its last read.
 static const double kDragPromiseGraceSeconds = 5.0;
 // And how long at most, from the session's end, whatever's still reading. While they're there a quit would read them all in.
@@ -47,6 +44,9 @@ static inline double dragPromiseRetractWait(double now, double endedAt, double l
 @property (atomic, readonly) double lastReadAt;
 @end
 
+// Wraps NSURL pasteboard writing and adds SimPlaylistPasteboardType.
+// NSURL's native writing is required for Finder to accept drops.
+// The custom type is needed for cross-playlist drops (Plorg, other SimPlaylist panels).
 @interface SimPlaylistDragItem : NSObject <NSPasteboardWriting>
 @property (nonatomic, copy, nullable) NSURL *fileURL;
 @property (nonatomic, copy, nullable) NSData *internalData;
