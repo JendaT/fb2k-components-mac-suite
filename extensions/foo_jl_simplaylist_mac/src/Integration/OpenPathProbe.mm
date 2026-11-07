@@ -2189,7 +2189,9 @@ void endReturn(const ReturnRunPtr &run, const char *status) {
     afterMs(kBetweenTrialsMs, run->next);
 }
 
-void returnWaitAtBack(const ReturnRunPtr &run) {
+// From here to returnWaitAtR the run goes by value. A block captures a reference as a reference, with no share of
+// the run, so one that outlives the call would read a shared_ptr that's gone.
+void returnWaitAtBack(ReturnRunPtr run) {
     returnStep(run, ^{
         const uint64_t now = nowNs();
         // A key a draw has found neither held nor wanted is on its way into a plan, so that counts as waiting.
@@ -2206,7 +2208,7 @@ void returnWaitAtBack(const ReturnRunPtr &run) {
     });
 }
 
-void returnGoBack(const ReturnRunPtr &run) {
+void returnGoBack(ReturnRunPtr run) {
     SimPlaylistController *controller = g_controller;
     if (!controller) {
         endReturn(run, "timeout");
@@ -2229,7 +2231,7 @@ void returnGoBack(const ReturnRunPtr &run) {
     });
 }
 
-void returnWaitAway(const ReturnRunPtr &run) {
+void returnWaitAway(ReturnRunPtr run) {
     returnStep(run, ^{
         const uint64_t now = nowNs();
         AlbumArtCache *cache = [AlbumArtCache sharedCache];
@@ -2246,7 +2248,7 @@ void returnWaitAway(const ReturnRunPtr &run) {
     });
 }
 
-void returnLeaveR(const ReturnRunPtr &run) {
+void returnLeaveR(ReturnRunPtr run) {
     returnStep(run, ^{
         SimPlaylistController *controller = g_controller;
         if (!controller) {
@@ -2271,7 +2273,7 @@ void returnLeaveR(const ReturnRunPtr &run) {
     });
 }
 
-void returnWaitAtR(const ReturnRunPtr &run) {
+void returnWaitAtR(ReturnRunPtr run) {
     returnStep(run, ^{
         if (g_drawCount != run->drawsAtStep) {
             afterMs(run->holdMs, ^{
