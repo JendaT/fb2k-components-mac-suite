@@ -116,9 +116,9 @@ and its padding are a blank band, no text or art. Nothing detects on demand: the
   its cut track's cover until the correction. Overscan is the detected part only, so what's asked for grows when the whole list lands.
 - **A group longer than the cap:** the window can't find its start, and commits it from the cut with what it read. Reads by group length, on
   top of the window and its margins, on one side: 65 tracks past the margin, 64 more; 1,000, about 960 more; past 2,048, the cap. Each side
-  goes by itself, and past both caps it's 4,096 tracks plus the window. At what the s16-t1 label's prefix cost a track (about 195 us OS-cold,
-  47 on a first read of warm pages, 14 at app-cold) that's about 800, 200 and 60 ms on main, against about 50, 12 and 3.5 for an ordinary window
-  of 250. The report's `Sync detection: tracks read` and `queries` say what a label's did.
+  goes by itself, and past both caps it's 4,096 tracks plus the window. At the most a prefix cost a track in the s16-t1 label (about 195 us OS-cold,
+  47 on a first read of warm pages, 14 at app-cold, and 6 to 30 times less on another stretch of the library) that's about 800, 200 and 60 ms on main,
+  against about 50, 12 and 3.5 for an ordinary window of 250. The report's `Sync detection: tracks read` and `queries` say what a label's did.
 
 ## Subgroup Detection Logic
 

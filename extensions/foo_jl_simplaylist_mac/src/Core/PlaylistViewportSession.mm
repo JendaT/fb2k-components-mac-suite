@@ -84,8 +84,9 @@ std::optional<RestoreIntent> PlaylistViewportSession::makeIntent(const PlaylistR
     const std::optional<PendingCenter> pending = m_pendingCenter;
     m_pendingCenter.reset();  // one aimed elsewhere dies with the switch
 
-    return restoreIntentFor(ref, m_host.itemCount(ref), pending && pending->ref == ref ? std::optional<size_t>(pending->index) : std::nullopt,
-                            anchorFor(ref), m_host.focusItem(ref));
+    std::optional<size_t> center;
+    if (pending && pending->ref == ref) center = pending->index;
+    return restoreIntentFor(ref, m_host.itemCount(ref), center, anchorFor(ref), m_host.focusItem(ref));
 }
 
 void PlaylistViewportSession::requestCenter(const PlaylistRef &ref, size_t index) {

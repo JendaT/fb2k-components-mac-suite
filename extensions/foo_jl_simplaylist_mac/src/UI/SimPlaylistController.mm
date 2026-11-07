@@ -854,7 +854,6 @@ struct ArtPlanInputs {
     SPL_END(sync_handles);
     const simplaylist::GroupSpec spec = simplaylist::groupSpec(_settings);
 
-    _scrollRestoreRef = ref;
     const std::optional<simplaylist::RestoreIntent> landing = [self landingForRef:ref count:itemCount];
     const size_t after = simplaylist::windowTracksAfter(_scrollView.contentView.bounds.size.height,
                                                         NSScreen.mainScreen.frame.size.height, _playlistView.rowHeight);
@@ -869,6 +868,7 @@ struct ArtPlanInputs {
     SPL_DETECTED_UPTO(window->detectedEnd);
 
     SPL_BEGIN(sync_restore);
+    _scrollRestoreRef = ref;
     [self performScrollRestore];
     SPL_END(sync_restore);
 

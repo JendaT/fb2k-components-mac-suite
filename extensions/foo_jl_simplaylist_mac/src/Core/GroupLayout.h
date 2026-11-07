@@ -85,7 +85,7 @@ GroupLayout makeGroupLayout(size_t itemCount, size_t detectedEnd, NSArray<NSNumb
                             NSArray<NSString *> *groupHeaders, NSArray<NSNumber *> *subgroupStarts,
                             NSArray<NSString *> *subgroupHeaders);
 
-// No groups: every row is a track. For a list with no grouping, and until detection has run.
+// No groups: every row is a track. For a list with no grouping, or no items.
 GroupLayout flatLayout(size_t itemCount);
 
 // How many tracks to an estimated group, which is how tall what isn't detected reads until it is.
