@@ -3402,7 +3402,6 @@ struct EstimatedRun {
     std::vector<long> styles;
     size_t nextStyle = 0;
     long style = 0;
-    NSDictionary *settings = nil;
     uint64_t rebuildsAtOpen = 0;
     uint64_t drawsAtStep = 0;
     uint64_t stepNs = 0;
