@@ -77,7 +77,10 @@ check("groups from the last draw", cold.metrics["groups"], 1000)
 check("cache outcome", cold.cache, "miss")
 check("completion path", cold.completion, "sync merge")
 check("art requests", cold.metrics["art_requests"], 3)
-check("no flags on a clean trial", cold.flags, [])
+check("a clean trial's one flag is what a prefix did: its first draw at the top, and then the anchor",
+      cold.flags, ["the view moved after its first draw, on a list with an anchor: 8000 rows, 0.00 px"])
+check("how far, in rows", cold.metrics["moved_rows"], 8000)
+check("and no px, as the top isn't the same", cold.metrics["moved_px"], 0.0)
 
 # Sync path, switch: the same, from switch_req.
 first_visit = trial("fixture.10k-deep.r2.app.a1", 1)
@@ -264,7 +267,7 @@ check_true("none from the draw after them", "art_complete" not in other_draw_aft
 check_true("nor from p_starttime", "art_complete_launch" not in other_draw_after.metrics)
 check("the last answer needs no draw", no_draw_after.metrics["art_answered"], 9505.5)
 check("and a later draw doesn't move it", other_draw_after.metrics["art_answered"], 9505.5)
-check("no art flag for what a cut always does", no_draw_after.flags, [])
+check("no art flag for what a cut always does", [f for f in no_draw_after.flags if "art" in f], [])
 check_true("no Visible art row", "| Visible art" not in cut_text)
 check_true("a Last art answer row", "| Last art answer | 9505.5 / 9505.5 | 9505.5 / 9505.5 | - | - |" in cut_text)
 check_true("the report says which one compares", "Visible art has no number. Last art answer is what compares" in cut_text)
@@ -913,6 +916,43 @@ done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--inflight-verdict",
 check("no such folder", done.returncode, 1)
 done = subprocess.run([sys.executable, "-I", "-B", SCRIPT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 check("neither a report nor a verdict", done.returncode, 2)
+
+# How far the view moved between its first draw and settled, on any open. Positioned paint can't say, with no anchor.
+def moved_trial(anchor_index, anchor_offset, tops):
+    events = [report.Event(1000, "switch_req", 259, 0, 0, 0), report.Event(2000, "rebuild_b", 259, 0, 0, 0)]
+    for number, (top, offset) in enumerate(tops):
+        t = 3000 + number * 1000
+        events += [report.Event(t, "draw_b", 259, 0, 0, 0), report.Event(t + 1, "draw_e", 259, 0, 0, 0),
+                   report.Event(t + 2, "draw_r1", 259, 0, 40, 9), report.Event(t + 3, "draw_r2", 259, top, round(offset * 100), 50000),
+                   report.Event(t + 4, "draw_r3", 259, 0, report.DRAW_WINDOW_VISIBLE, 0)]
+    launch = report.Launch("x", "", 0, "", 0, FIXTURES)
+    launch.main_thread = 259
+    moved = report.Trial(1)
+    moved.fields = {"kind": "switch", "label": "50k", "anchor": "none", "visit": "first"}
+    moved.end_fields = {"status": "settled", "anchor_index": str(anchor_index), "anchor_offset": str(anchor_offset), "focus_index": "120"}
+    report.analyse_trial(launch, moved, events)
+    return moved
+
+
+def moved_flags(trial_):
+    return [f for f in trial_.flags if "moved after" in f]
+
+
+centred = moved_trial(-1, 0, [(100, 0.0), (100, 0.0), (90, 4.5)])
+check("no anchor: a move shows", (centred.metrics["moved_rows"], centred.metrics["moved_px"]), (10, 0.0))
+check("and isn't flagged", moved_flags(centred), [])
+check("what lands_at can't see", centred.first_at_landing, True)
+check("positioned paint is the first by definition", centred.metrics["positioned_paint"], centred.metrics["first_paint"])
+still = moved_trial(100, 4.0, [(100, 4.0), (100, 4.0)])
+check("an anchor that stays", (still.metrics["moved_rows"], still.metrics["moved_px"], moved_flags(still)), (0, 0.0, []))
+slid = moved_trial(100, 4.0, [(100, 4.0), (100, 44.0)])
+check("a move at the same top, in px", (slid.metrics["moved_rows"], slid.metrics["moved_px"]), (0, 40.0))
+check("flagged on a list with an anchor", moved_flags(slid), ["the view moved after its first draw, on a list with an anchor: 0 rows, 40.00 px"])
+nudge = moved_trial(100, 4.0, [(100, 4.0), (100, 4.5)])
+check("under the anchor's own tolerance it isn't flagged, and shows", (nudge.metrics["moved_px"], moved_flags(nudge)), (0.5, []))
+later = moved_trial(100, 4.0, [(90, 4.0), (100, 4.0)])
+check("a first draw short of the anchor is flagged in rows", moved_flags(later), ["the view moved after its first draw, on a list with an anchor: 10 rows, 0.00 px"])
+check("no position at its first draw is no number", moved_trial(100, 4.0, [(-1, 0.0), (100, 4.0)]).metrics.get("moved_rows"), None)
 
 # The estimated trial, which the probe only reports and this judges.
 estimated_launches, estimated_text = label_report("estimatedok")

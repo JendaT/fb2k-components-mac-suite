@@ -24,6 +24,8 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 | Anchor shift, rows | - | 0 | - | - |
 | Anchor shift, px | - | 0 | - | - |
 | Art requests | - | 0 | - | - |
+| Moved after the first draw, rows, most | - | 0 | - | - |
+| Moved after the first draw, px at the same top, most | - | 0 | - | - |
 | First paint | - | 110.0 / 110.0 | - | - |
 | Positioned paint | - | 110.0 / 110.0 | - | - |
 | Grouped paint (target under 100) | - | 110.0 / 110.0 | - | - |
@@ -67,6 +69,8 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 | Anchor shift, rows | 0 | 0 | - | 0 |
 | Anchor shift, px | 0 | 0 | - | 0 |
 | Art requests | 3 | 3 | - | 0 |
+| Moved after the first draw, rows, most | 8000 | 8000 | - | 0 |
+| Moved after the first draw, px at the same top, most | 0 | 0 | - | 0 |
 | First paint | 160.0 / 150.0 | 120.0 / 110.0 | - | 250.0 / 240.0 |
 | Positioned paint | 210.0 / 200.0 | 170.0 / 160.0 | - | 250.0 / 240.0 |
 | Grouped paint (target under 100) | 540.0 / 530.0 | 500.0 / 490.0 | - | 710.0 / 700.0 |
@@ -112,6 +116,8 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 | Anchor shift, rows | - | 0 | - | - |
 | Anchor shift, px | - | 0 | - | - |
 | Art requests | - | 0 | - | - |
+| Moved after the first draw, rows, most | - | 0 | - | - |
+| Moved after the first draw, px at the same top, most | - | 0 | - | - |
 | First paint | - | 50.0 / 50.0 | - | - |
 | Positioned paint | - | 50.0 / 50.0 | - | - |
 | Grouped paint (target under 100) | - | 950.0 / 950.0 | - | - |
@@ -152,6 +158,8 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 | Anchor shift, rows | - | - | - | - |
 | Anchor shift, px | - | - | - | - |
 | Art requests | - | - | 0 | - |
+| Moved after the first draw, rows, most | 0 | - | - | - |
+| Moved after the first draw, px at the same top, most | 0 | - | - | - |
 | First paint | 410.0 / 410.0 | - | - | - |
 | Positioned paint | 410.0 / 410.0 | - | - | - |
 | Grouped paint (target under 100) | 410.0 / 410.0 | - | - | - |
@@ -194,6 +202,8 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 | Anchor shift, rows | - | - | 0 | - |
 | Anchor shift, px | - | - | 0 | - |
 | Art requests | - | - | 0 | - |
+| Moved after the first draw, rows, most | - | - | 0 | - |
+| Moved after the first draw, px at the same top, most | - | - | 0 | - |
 | First paint | - | - | 250.0 / 240.0 | - |
 | Positioned paint | - | - | 250.0 / 240.0 | - |
 | Grouped paint (target under 100) | - | - | 710.0 / 700.0 | - |
@@ -234,6 +244,8 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 | Anchor shift, rows | - | - | - | - |
 | Anchor shift, px | - | - | - | - |
 | Art requests | - | - | - | - |
+| Moved after the first draw, rows, most | 0 | - | - | - |
+| Moved after the first draw, px at the same top, most | 0 | - | - | - |
 | First paint | 380.0 / 380.0 (1 of 2) | - | - | - |
 | Positioned paint | 380.0 / 380.0 (1 of 2) | - | - | - |
 | Grouped paint (target under 100) | n/a | - | - | - |
@@ -276,6 +288,8 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 | Anchor shift, rows | - | - | - | - |
 | Anchor shift, px | - | - | - | - |
 | Art requests | - | - | - | - |
+| Moved after the first draw, rows, most | - | - | - | - |
+| Moved after the first draw, px at the same top, most | - | - | - | - |
 | First paint | n/a | n/a | - | - |
 | Positioned paint | n/a | n/a | - | - |
 | Grouped paint (target under 100) | n/a | n/a | - | - |
@@ -308,6 +322,8 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 | Anchor shift, rows | - | 0 | - | - |
 | Anchor shift, px | - | 0 | - | - |
 | Art requests | - | 0 | - | - |
+| Moved after the first draw, rows, most | - | 0 | - | - |
+| Moved after the first draw, px at the same top, most | - | 0 | - | - |
 | First paint | - | 60.0 / 30.0 | - | - |
 | Positioned paint | - | 60.0 / 30.0 | - | - |
 | Grouped paint (target under 100) | - | 60.0 / 30.0 | - | - |
@@ -339,6 +355,10 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 
 ## Flags
 
+- 10k-deep r1 app, trial 0 (cold 10k): the view moved after its first draw, on a list with an anchor: 8000 rows, 0.00 px
+- 10k-deep r1 os, trial 0 (cold 10k): the view moved after its first draw, on a list with an anchor: 8000 rows, 0.00 px
+- 10k-deep r2 app, trial 0 (cold 10k): the view moved after its first draw, on a list with an anchor: 8000 rows, 0.00 px
+- 10k-deep r2 os, trial 0 (cold 10k): the view moved after its first draw, on a list with an anchor: 8000 rows, 0.00 px
 - 10k-mid r1 app: art loads were still out 60 s after the plan's end, so it quit with them running
 - 10k-mid r1 app: a recheck was still out 3 s after its abort at the plan's end, so it quit with one in the host
 - 10k-mid r1 app: 5 events dropped

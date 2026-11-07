@@ -847,7 +847,8 @@ struct ArtPlanInputs {
 }
 
 // A miss: nothing saved fits this list. The groups around where it lands go up now, at a cost that doesn't
-// depend on how deep that is, with estimated groups around them, and it lands there before its first draw.
+// depend on how deep that is, with estimated groups around them, and it lands there before its first draw,
+// by the frame it has: see openNeedsSecondRun for a panel with no window yet.
 // The whole list is detected off main, and -continuationDidFinish: takes that with the viewport held.
 - (void)openWindowForRef:(const simplaylist::PlaylistRef &)ref playlist:(t_size)playlist itemCount:(t_size)itemCount {
     SPL_BEGIN(sync);

@@ -59,6 +59,8 @@ size_t windowTracksAfter(double viewportHeight, double screenHeight, double rowH
 // lands before its first draw, so that's only for a panel still to get its real frame: it has no window yet.
 // A first frame taller than the real one stops short of an anchor near the end, and the real frame keeps
 // that top (speed design 8, table v). A center has been spent, and it would fall back to the saved anchor.
+// That panel's first draw comes before this run. So in that corner, and on a cold start with no saved position
+// and a focus, which centres on the placeholder's clip height until then, what's first drawn isn't where it stays.
 bool openNeedsSecondRun(bool switching, bool centered, bool frameIsReal);
 
 // What the active playlist being looked at again means for the one on screen.

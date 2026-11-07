@@ -559,7 +559,11 @@ How to read a cold row:
   first rebuild, first paint, positioned paint, and grouped paint if one came before the switch. From S18
   on a miss has its window and its position before the first draw, so it has all three unless an estimated
   group is in view. Before it, a miss at a deep anchor usually won't have one, as the prefix doesn't reach
-  it. A hit has its groups and its position before the first draw, so it has all three.
+  it. A hit has its groups and its position before the first draw, so it has all three. Two exceptions, on a miss
+  or a hit, and both come from a panel with no window yet, whose first restore has the placeholder's frame. With no
+  saved position and a focus, it centres on the placeholder's clip height, and the second run centres on the real one's
+  after that first draw. With an anchor near the end, a first frame taller than the real one stops short of it, and
+  that first draw is short by the difference. `Moved after the first draw` shows both, and flags the second.
 - **Not measured:** full detection and visible art. They show `n/a`, even if a sample's completion
   beat the switch, as samples that happened to would give a number biased low. They come from a first
   visit of that fixture and anchor, which isn't the cold start `V2_PLAN.md` §3.1 also sets targets for.
@@ -590,9 +594,10 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Row | Definition |
 |---|---|
 | First paint | End of the first draw after this trial's first `rebuild_b`, with the window visible |
-| Positioned paint | The first one at the anchor, within 1 px. With no anchor, the first paint |
+| Positioned paint | The first one at the anchor, within 1 px. With no anchor, the first paint, by definition, so it can't show a move: `Moved after the first draw` can |
 | First paint at the anchor | Of a cell's samples with an anchor and a paint, how many had the two as the same draw, with `FLAG` on any that didn't. A median can hide one. Only where there's an anchor |
-| First paint where it lands | The same with no anchor, from S18 on, by the `focus_index` on the trial's end line: the focus within the rows the first draw covers, or with no focus the first track at the top. One that isn't is flagged too, as it may be at the outgoing playlist's offset. A label from before has no field, and no row |
+| First paint where it lands | The same with no anchor, from S18 on, by the `focus_index` on the trial's end line: the focus within the rows the first draw covers, or with no focus the first track at the top. One that isn't is flagged too, as it may be at the outgoing playlist's offset. So it doesn't ask if the view stays there. A label from before has no field, and no row |
+| Moved after the first draw | How far the top track went between the first draw with the window visible and the trial's last, in rows, and in px at the same top, the most of a cell's samples, as a median would hide one. On any open, and for a cold column as far as the host's switch. A move on a list with an anchor is flagged, past the 1 px Positioned paint allows. With no anchor it's the row to read: a cold start's first draw centres on the placeholder's clip height, and its second run on the real one |
 | Grouped paint | The first positioned one with groups, `top_idx < detected_upto` and no estimated group in view (`draw_estimated_in_view` on `draw_r3`, from S17, which a label from before it never has). Target under 100 ms |
 | Visible art | The first grouped one, or later, after which every art rect in view shows its answer (an estimated group has no art rect), whatever put it there: memory, the store or a fetch, one draw or several (`draw_r4`). An answer is a cover or word that there's none, and not the placeholder for a key still on its way. Target under 300 ms. In a volume cut label it also takes a cover in view, or there's no number ("Volume cut"). A label with no `draw_r4` goes by a draw of the whole view with no placeholder, and a cut one by a read from the store for a key in view. The draw can be the first after `# trial_end`, as a label from before settled waited for the redraw can end between an answer and its draw |
 | Last art answer | The trial's last `art_done`, image or not, for a key wanted in view when it came, so fetches and not store hits. It takes no draw of its own, so it means the same with and without a volume cut. After a not-found it comes after one more host call, asking whether the track exists. `(2 of 3)` here is how many samples asked for art. Against Visible art: "Volume cut" |

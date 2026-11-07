@@ -57,8 +57,11 @@ rebuildFromPlaylist
             +-- ELSE: validate off main, for the fingerprint a cached layout needs
 ```
 
-Every path that has a list to show lands before the first draw. The second run on the next turn (`openNeedsSecondRun`) is only for a panel
-with no window yet: a first frame taller than the real one stops short of an anchor near the end, and the real frame keeps that top.
+Every path that has a list to show lands before the first draw, by the frame it has. So a switch's first paint is where it stays. The second run
+on the next turn (`openNeedsSecondRun`) is only for a panel with no window yet, whose frame is the placeholder's, and a cold start's first draw comes
+before that run, so its first paint isn't always where it stays. Two cases, with no change in behaviour meant: with no saved position and a focus it centres on
+the placeholder's clip height, and moves to the real one's. With an anchor near the end, a first frame taller than the real one stops short of the anchor,
+and the real frame keeps that top. The report's `Moved after the first draw` shows how far.
 
 ## One Detection
 

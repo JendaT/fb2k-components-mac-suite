@@ -174,6 +174,12 @@ COUNT_ROWS = (
     ("Art requests", "art_requests"),
 )
 
+# The largest of a cell's samples, as a median would hide the one that moved.
+MOST_ROWS = (
+    ("Moved after the first draw, rows, most", "moved_rows"),
+    ("Moved after the first draw, px at the same top, most", "moved_px"),
+)
+
 # Counts that say nothing where they're zero, so a label from before overscan keeps its table.
 COUNT_ROWS_IF_ANY = (
     ("Overscan art requests", "art_requests_over"),
@@ -767,6 +773,17 @@ def analyse_trial(launch, trial, window_events):
                            default=0.0)
             metrics["anchor_shift_rows"] = shift_rows
             metrics["anchor_shift_px"] = shift_px
+    # With no anchor, positioned_paint is the first paint by definition and lands_at only asks whether the focus is in its
+    # rows, so a list that moves after that shows nowhere else. A host's cut ends what this sees, as it does the rest.
+    if first is not None:
+        last = visible[-1]
+        if first["top"] >= 0 and last["top"] >= 0:
+            moved_rows = abs(last["top"] - first["top"])
+            moved_px = 0.0 if moved_rows else abs(last["offset"] - first["offset"])
+            metrics["moved_rows"] = moved_rows
+            metrics["moved_px"] = moved_px
+            if anchor_index >= 0 and (moved_rows or moved_px > ANCHOR_TOLERANCE_PX):
+                trial.flags.append("the view moved after its first draw, on a list with an anchor: %d rows, %.2f px" % (moved_rows, moved_px))
     # With the volume cut and no cover in view there's no number, and art_answered compares.
     volume_cut = launch.done.get("volume_bookmarks") == "0"
     if grouped is not None and not trial.host_cut:
@@ -881,7 +898,8 @@ def sync_reads(events, main_thread):
 
 def lands_at(first, focus):
     """Whether a first paint is where a list with no anchor lands: the focus in view, or the top with no focus. By
-    rows, as a track is at most one, and centered it has that many on either side of it."""
+    rows, as a track is at most one, and centered it has that many on either side of it. So not whether it stays there:
+    that's the moved rows."""
     if focus < 0:
         return first["top"] == 0
     return first["top"] <= focus <= first["top"] + first["last_row"] - first["first_row"] + 1
@@ -1088,6 +1106,10 @@ def fmt_count(values):
     return ("%d" % median) if float(median).is_integer() else ("%.1f" % median)
 
 
+def fmt_most(values):
+    return "%g" % max(values) if values else "-"
+
+
 def fmt_tally(values):
     if not values:
         return "-"
@@ -1184,6 +1206,8 @@ def table_rows(cells):
         add("First paint where it lands", by_column(first_at_landing_cell))
     for title, metric in COUNT_ROWS:
         add(title, by_column(lambda trials: fmt_count(metric_values(trials, metric))))
+    for title, metric in MOST_ROWS:
+        add(title, by_column(lambda trials: fmt_most(metric_values(trials, metric))))
     for title, metric in COUNT_ROWS_IF_ANY:
         if any(t.metrics.get(metric) for trials in cells.values() for t in trials):
             add(title, by_column(lambda trials: fmt_count(metric_values(trials, metric))))
