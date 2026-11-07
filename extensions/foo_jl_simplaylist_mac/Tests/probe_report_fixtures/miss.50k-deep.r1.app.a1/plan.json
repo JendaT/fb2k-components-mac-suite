@@ -1,0 +1,10 @@
+{
+ "row": "50k-deep",
+ "rep": 1,
+ "phase": "app",
+ "trials": [],
+ "matrix": "miss",
+ "reuse_run": false,
+ "sandbox": "/Users/SENTINEL/Projects/Foobar2000-probe/run",
+ "out": "/Users/SENTINEL/Projects/Foobar2000-probe/out/miss.50k-deep.r1.app.a1"
+}

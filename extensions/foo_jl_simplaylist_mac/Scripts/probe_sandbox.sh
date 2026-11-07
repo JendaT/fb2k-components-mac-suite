@@ -19,7 +19,7 @@
 #                           next one looks too. A plain reset removes that.
 #   prepare-run [--active <index>] [--anchor <guid> <index> <offset>] [--no-anchor <guid>]
 #               [--v1-anchor <key> <index> <offset>] [--no-v1-anchor <key>]
-#               [--no-volume-bookmarks] [--no-art-store]
+#               [--no-volume-bookmarks] [--no-art-store] [--no-layouts]
 #                           Edit the run copy's config.sqlite, with its process down: which
 #                           playlist opens, and the saved scroll position by playlist GUID. The
 #                           v1 options do the row 1.6.x has under a sanitized name, which a run
@@ -29,7 +29,9 @@
 #                           process can't reach the music volume ("Volume cut" in
 #                           docs/OPEN_PATH_PROBE.md). --no-art-store removes
 #                           simplaylist_layout/art from the copy, so its covers are fetched again.
-#                           Options can repeat.
+#                           --no-layouts removes the files in simplaylist_layout/ and leaves the art
+#                           store in there, so every list opens as a miss with its anchor and the
+#                           migrations as they were. Options can repeat.
 #   promote-fixtures        Move the fixture playlists from the run copy into base, once. Base
 #                           stays frozen after that, and every run copy has them.
 #   manifest-before <name>  Stat the daily files that must not change during a launch.
@@ -623,7 +625,7 @@ count_volume_bookmarks() {
 # With the process down. Whole or not at all, read back after. A failure means what the design
 # took for the host's tables isn't so, and no launch should follow it.
 cmd_prepare_run() {
-    local db="$RUN/$PROFILE_REL/config.sqlite" sql="" active="" count=0 key index offset cut=0 taken=0 no_art=0
+    local db="$RUN/$PROFILE_REL/config.sqlite" sql="" active="" count=0 key index offset cut=0 taken=0 no_art=0 no_layouts=0 layout layouts_gone=0
     local -a checks=()
     assert_under_root "$RUN"
     assert_under_root "$db"
@@ -674,6 +676,7 @@ cmd_prepare_run() {
                 sql="$sql DELETE FROM configBlobs WHERE $VOLUME_BOOKMARKS;"
                 ;;
             --no-art-store) no_art=1 ;;
+            --no-layouts) no_layouts=1 ;;
             *) die "unknown option: $1" ;;
         esac
         count=$((count + 1))
@@ -694,6 +697,14 @@ cmd_prepare_run() {
 
     if [ "$no_art" = 1 ]; then
         safe_rm_rf "$RUN/$PROFILE_REL/simplaylist_layout/art"
+    fi
+    # Only what's directly in there and a plain file: the art store and what a clear left are folders.
+    if [ "$no_layouts" = 1 ]; then
+        while IFS= read -r -d '' layout; do
+            safe_rm_rf "$layout"
+            layouts_gone=$((layouts_gone + 1))
+        done < <(find "$RUN/$PROFILE_REL/simplaylist_layout" -mindepth 1 -maxdepth 1 -type f -print0 2>/dev/null)
+        say "layout files taken out: $layouts_gone"
     fi
     # The host's library scans its watched folders by their own file:// paths, which no bookmark gates. A
     # folder that leads to the mount would still be opened there at launch, so a cut has none.

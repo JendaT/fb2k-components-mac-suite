@@ -945,6 +945,21 @@ check("and what's read outside a sync_build isn't one",
 check_true("the line that says what a miss is now", "A miss opens anchor-first here" in landing_text)
 check_true("not on a label from before", "A miss opens anchor-first here" not in text)
 
+# A miss against its target. 10k's first visit is under it, 50k's over, with a long group's four queries.
+miss_launches, miss_text = label_report("miss")
+check("three per fixture", len(miss_launches), 6)
+miss_section = section_of(miss_text, "## A miss against its target")
+check_true("a first visit under the target isn't judged anything but that",
+           "| 50k | first visit | 3 |" in miss_section and "| 248 | 1 | 3 of 3 |" in miss_section)
+check_true("one over it is", "| 10k | first visit | 3 |" in miss_section and "| 696 | 4 | 0 of 3 FLAG |" in miss_section)
+check_true("a cold trial over it is shown and not judged", "| 10k | cold app | 3 |" in miss_section and "| 0 of 3 |" in miss_section)
+check_true("the flag says what's owed", "a miss on 10k, first visit: 3 of 3 samples at or over the 100 ms target, a gap to explain" in miss_text)
+check_true("and only that one", "a miss on 50k" not in miss_text)
+check_true("with Grouped paint later where an estimated group is in view",
+           [t for l in miss_launches for t in l.trials if t.fields.get("label") == "10k" and t.fields.get("visit") == "first"][0].metrics["grouped_paint"] > 300)
+check_true("no such section on any other label", "A miss against its target" not in text)
+check("a trial with no paint counts as over", report.miss_over_target(report.Trial(0)), True)
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

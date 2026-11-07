@@ -96,6 +96,9 @@ SAMPLE_FILE = "sample-load-view.txt"
 
 ANCHOR_TOLERANCE_PX = 1.0
 
+# What a miss's first paint and positioned paint are held to, on a first visit (plan, "Measure miss path").
+MISS_TARGET_MS = 100
+
 # What a trial says if its art never gets to the screen.
 NEVER_ALL_ART = "never all art in view on screen"
 
@@ -1364,6 +1367,65 @@ def detection_read_lines(launches):
             "over get_length on main."]
 
 
+def miss_trials(launches):
+    """What --matrix miss is for, by target and column: its cold trials and first visits, each one a miss."""
+    trials = defaultdict(list)
+    for launch in launches:
+        if launch.plan.get("matrix") != "miss":
+            continue
+        for trial in launch.trials:
+            column = column_of(launch, trial)
+            if column in ("cold app", "first visit"):
+                trials[(trial.fields.get("label", "-"), column)].append(trial)
+    return trials
+
+
+def miss_over_target(trial):
+    """Whether its first paint or positioned paint came after the target, or never did."""
+    return any(trial.metrics.get(metric, float("inf")) >= MISS_TARGET_MS for metric in ("first_paint", "positioned_paint"))
+
+
+def miss_lines(launches):
+    """A miss against its target, from S18 on, or nothing with no such launch."""
+    trials = miss_trials(launches)
+    if not trials:
+        return []
+    columns = (("First paint", "first_paint"), ("Positioned paint", "positioned_paint"), ("Grouped paint", "grouped_paint"),
+               ("Sync detection", "sync_build"), ("First draw", "first_draw"), ("Unaccounted", "unaccounted"))
+    lines = ["## A miss against its target", "",
+             "App-cold, at the deep anchor: the OS cache warm from the launch before, and the run copy's layout files taken "
+             "out with the process down. The target is first paint and positioned paint under %d ms, from switch_req, so a "
+             "first visit over it is a flag, with Sync detection, First draw and Unaccounted saying where that went. A cold "
+             "trial counts from loadView, and has what's before the first draw that isn't ours (N3) in Unaccounted, so it's "
+             "shown and not judged. Times in ms, median / min. A sample over the target can't hide in a median: the last "
+             "column counts them." % MISS_TARGET_MS, "",
+             "| Target | Column | Samples | " + " | ".join(c[0] for c in columns) + " | Tracks read | Queries | Under %d |" % MISS_TARGET_MS,
+             "|---|---|---|" + "---|" * len(columns) + "---|---|---|"]
+    for key in sorted(trials, key=lambda k: (order_key(k[0], TARGET_ORDER), order_key(k[1], COLUMNS))):
+        cell = trials[key]
+        cells = [fmt_ms([t.metrics[metric] for t in cell if metric in t.metrics]) for _, metric in columns]
+        over = sum(1 for t in cell if miss_over_target(t))
+        verdict = "%d of %d" % (len(cell) - over, len(cell))
+        if key[1] == "first visit" and over:
+            verdict += " FLAG"
+        lines.append("| %s | %s | %d | %s | %s | %s | %s |" % (
+            key[0], key[1], len(cell), " | ".join(cells),
+            fmt_count([t.metrics["sync_reads"] for t in cell if "sync_reads" in t.metrics]),
+            fmt_count([t.metrics["sync_queries"] for t in cell if "sync_queries" in t.metrics]), verdict))
+    lines.append("")
+    return lines
+
+
+def miss_flags(launches):
+    flags = []
+    for (target, column), cell in miss_trials(launches).items():
+        over = sum(1 for t in cell if miss_over_target(t))
+        if column == "first visit" and over:
+            flags.append("a miss on %s, first visit: %d of %d samples at or over the %d ms target, a gap to explain"
+                         % (target, over, len(cell), MISS_TARGET_MS))
+    return flags
+
+
 def window_lines(launches):
     """What a miss is from S18 on, wherever a launch shows it: focus_index came in with it."""
     if not any("focus_index" in t.end_fields for l in launches for t in l.trials):
@@ -1681,13 +1743,14 @@ def build_report(label, all_launches, left_out):
             lines.append(note)
             lines.append("")
 
+    lines.extend(miss_lines(launches))
     lines.extend(flick_lines(launches))
     lines.extend(return_lines(launches))
     lines.extend(gap_lines(launches))
     lines.extend(shadow_lines(launches))
     lines.extend(inflight_lines(launches))
 
-    flags = shadow_flags(launches)
+    flags = shadow_flags(launches) + miss_flags(launches)
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
         flags.append("this label mixes %d launches with the volume cut and %d without, so its medians mean nothing"

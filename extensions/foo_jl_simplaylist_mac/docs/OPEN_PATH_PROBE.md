@@ -172,7 +172,8 @@ domain during a run.
 - `prepare-run` writes only to the run copy's `config.sqlite`, with no process holding the copy,
   in one transaction, and reads it back. Keys and numbers are checked before they reach the SQL.
   `--no-volume-bookmarks` takes the host's volume rows out of the run copy only, and exits 2 if
-  base has none, because a cut would then change nothing ("Volume cut").
+  base has none, because a cut would then change nothing ("Volume cut"). `--no-art-store` and `--no-layouts`
+  only remove from the run copy's `simplaylist_layout/`.
 - `promote-fixtures` is the only thing that changes `base` after it's made. It refuses unless the
   run copy's `index.txt` is exactly base's lines, in order, plus the two fixtures.
 
@@ -440,6 +441,7 @@ launch, and nothing reaches `base`.
 | `full` | `10k` and `50k` at `none`, `mid`, `deep`; `p4`, `p2`, `cached` at `saved` | 27 | 2 | 54 | 18 to 35 min | Baseline, phase 3 exit |
 | `hit` | `10k-deep`, `50k-deep`, `cached-saved` | 9 | 1 | 10 | 5 to 10 min | S13 |
 | `reduced` | `10k-deep`, `50k-deep`, `50k-none`, `cached-saved` | 12 | 1 | 14 | 6 to 12 min | Phases 4 and 5 |
+| `miss` | `10k-deep`, `50k-deep` | 6 | 1 | 7 | 4 to 6 min | S18, phase 3 exit |
 
 The estimates assume 15 s for a launch with one trial and 30 s for one with five. A smoke launch and
 its checks took about 10 s, with 2.5 s to `loadView`. The rest is a guess at trials that haven't run:
@@ -471,8 +473,21 @@ away so each is saved, then one launch per sample on that copy. In `hit`, every 
 
 **`--reuse-run`:** no reset and no first launch, one launch per sample, app-cold rows only. It uses
 whatever is in the run copy, and refuses if there's none. It serves the hit rows when the run copy
-is already primed, the cold rows from A9 on, because a fresh copy would pay the migrations in the
-first launch, and S18's miss row: remove the run copy's `simplaylist_layout/`, then relaunch with it.
+is already primed, and the cold rows from A9 on, because a fresh copy would pay the migrations in the
+first launch.
+
+**`miss`, S18:** from S13 on a first launch saves the layout, so an app-cold row in `hit` or `full` is a hit, and
+that leaves S18's path with no row. Here a launch that visits both fixtures at `deep` warms the OS cache. Then
+before each sample, with the process down, `prepare-run --no-layouts` takes out the files directly in the run copy's
+`simplaylist_layout/`, and the sample runs on that copy as `--reuse-run` does. So its cold trial and its first visit
+are misses at the deep anchor, with the anchors and migrations as they were. The art store stays, though it's in
+that folder: a real list with no layout file can still have its covers, and it isn't what the row is about. `--no-art-store`
+takes that out as well. With `--reuse-run` there's no warming launch, for a copy that's warm already.
+The first time back on the target is labelled `any`, as the host's switch can cut its cold trial short (D46).
+
+The report adds "A miss against its target": first paint and positioned paint against 100 ms from the switch request on a
+first visit, flagged over it, with what it read and what it took. A cold trial is in it too, counted from `loadView`, and isn't judged,
+as about 100 ms before the first draw isn't ours (N3).
 
 **`--no-art-store`, `--art-fault`:** under "Art store". **`--flick`:** under "Flick". **`--return`:** under "Art after a return".
 

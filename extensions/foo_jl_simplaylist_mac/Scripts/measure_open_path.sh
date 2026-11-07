@@ -5,7 +5,7 @@
 #
 # Usage:
 #   ./Scripts/measure_open_path.sh --fixtures [--dry-run] [--no-daily-ok]
-#   ./Scripts/measure_open_path.sh --matrix full|hit|reduced --label <name>
+#   ./Scripts/measure_open_path.sh --matrix full|hit|reduced|miss --label <name>
 #       [--reuse-run] [--rows <row,row>] [--no-volume] [--no-art-store] [--art-fault <fault>] [--flick]
 #       [--return] [--sample-load-view] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --shadow --label <name> [--dry-run] [--no-daily-ok]
@@ -27,6 +27,10 @@
 #                             on one run copy, after a launch that visits them all, which saves
 #                             their layouts. The label says hit, so a miss is flagged.
 #                    reduced  The same way, with 50k at none as well.
+#                    miss     10k and 50k at deep. A launch that visits them both warms the OS cache, then
+#                             before each sample, with the process down, the run copy loses the files in
+#                             simplaylist_layout/, so its cold trial and first visit are app-cold misses at
+#                             that anchor. Its anchors, migrations and art store stay. Three per fixture.
 #   --label        Names this run: its folders are out/<label>.<row>.r<n>.<phase>.a<attempt>/,
 #                  its report out/<label>.report.md. Rerun with the same label to finish what's
 #                  missing. Letters, digits, '_' and '-'.
@@ -279,6 +283,7 @@ matrix_rows() {
         full) say "10k-none 10k-mid 10k-deep 50k-none 50k-mid 50k-deep p4-saved p2-saved cached-saved" ;;
         hit) say "10k-deep 50k-deep cached-saved" ;;
         reduced) say "10k-deep 50k-deep 50k-none cached-saved" ;;
+        miss) say "10k-deep 50k-deep" ;;
     esac
 }
 
@@ -325,7 +330,14 @@ uses_prime() {
 # OS-cold launch or on the row's target in the app-cold one.
 expected_cache() {
     local trial="$1" phase="$2"
-    if [ "$MATRIX" != full ]; then
+    if [ "$MATRIX" = miss ]; then
+        # What a sample took out of the copy, and what its own launch has by then.
+        case "$trial" in
+            cold|first) say miss ;;
+            back) say any ;;
+            *) say hit ;;
+        esac
+    elif [ "$MATRIX" != full ]; then
         say hit
     elif [ "$REUSE" = 1 ]; then
         say any
@@ -741,6 +753,7 @@ run_row_launch() {
     build_row_trials "$row" "$phase"
     build_seed "$row"
     [ "$NO_ART_STORE" = 0 ] || SEED+=(--no-art-store)
+    [ "$MATRIX" != miss ] || SEED+=(--no-layouts)
     sandbox prepare-run "${SEED[@]}" || return $?
     run_launch "$LABEL.$row.r$rep.$phase" "$row" "$rep" "$phase"
 }
@@ -1110,9 +1123,9 @@ main() {
         return
     fi
     case "$MATRIX" in
-        full|hit|reduced) ;;
-        "") die "--matrix is required: full, hit or reduced" ;;
-        *) die "no matrix '$MATRIX': full, hit or reduced" ;;
+        full|hit|reduced|miss) ;;
+        "") die "--matrix is required: full, hit, reduced or miss" ;;
+        *) die "no matrix '$MATRIX': full, hit, reduced or miss" ;;
     esac
     case "$LABEL" in
         ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;

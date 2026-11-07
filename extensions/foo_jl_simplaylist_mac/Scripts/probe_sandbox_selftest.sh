@@ -1276,6 +1276,22 @@ exists "and the layouts stay" "$RUN_LAYOUT/a.json"
 expect "with none there" 0 -- prepare-run --no-art-store
 expect "as part of a seed" 0 -- prepare-run --active 3 --no-art-store
 same "the seed took" "$(config_int)" "3"
+mkdir -p "$RUN_LAYOUT/art" "$RUN_LAYOUT/art.trash.1.2"
+echo cover > "$RUN_LAYOUT/art/a.art"
+echo cover > "$RUN_LAYOUT/art.trash.1.2/a.art"
+echo layout > "$RUN_LAYOUT/b.json"
+expect "the layouts come out" 0 -- prepare-run --no-layouts
+output_has "how many" "layout files taken out: 2"
+absent "gone" "$RUN_LAYOUT/a.json"
+absent "both" "$RUN_LAYOUT/b.json"
+exists "the art store stays" "$RUN_LAYOUT/art/a.art"
+exists "and what a clear left" "$RUN_LAYOUT/art.trash.1.2/a.art"
+expect "with none there" 0 -- prepare-run --no-layouts
+output_has "none this time" "layout files taken out: 0"
+/bin/rm -rf "$RUN_LAYOUT"
+expect "or no folder at all" 0 -- prepare-run --no-layouts
+expect "and as part of a seed" 0 -- prepare-run --active 3 --anchor "$GUID_10K" 1 0.0 --no-layouts
+same "the seed took" "$(config_int)" "3"
 expect "the active playlist again" 0 -- prepare-run --active 5
 expect "again, for the next launch on a copy" 0 -- prepare-run --no-volume-bookmarks
 output_has "none this time" "volume bookmarks taken out: 0"
@@ -1504,6 +1520,16 @@ expect_measure "reduced, dry" 0 -- --matrix reduced --label dry --dry-run
 output_has "reduced count" "14 launches to run, of 14, 2 of them first visiting launches"
 output_has "one per fixture anchor" "dry.prime.none.a1"
 output_has "the first at its anchor" "prepare-run --active 7 --anchor $GUID_10K 8000 0.0 --anchor $GUID_50K 40000 0.0"
+expect_measure "the miss row, dry" 0 -- --matrix miss --label dry --dry-run
+output_has "three per fixture and a launch to warm the OS cache" "7 launches to run, of 7, one of them the first visiting launch"
+same "the samples lose their layouts" "$(grep -c 'probe_sandbox.sh prepare-run .*--no-layouts' <<< "$OUTPUT")" "6"
+same "and only after that launch" "$(grep -n 'dry.prime.a1\|--no-layouts' <<< "$OUTPUT" | head -1 | grep -c 'dry.prime.a1')" "1"
+same "one reset, for the warming launch" "$(grep -c 'probe_sandbox.sh reset' <<< "$OUTPUT")" "1"
+output_has "at the deep anchor" "dry.50k-deep.r3.app.a1: cold 50k deep cold, switch 10k deep first"
+expect_measure "reusing a warm copy, dry" 0 -- --matrix miss --label dry --reuse-run --dry-run
+output_has "with no warming launch" "6 launches to run, of 6"
+expect_measure "only fixtures' deep rows" 1 -- --matrix miss --label dry --rows cached-saved --dry-run
+output_has "says so" "no row 'cached-saved' in the miss matrix"
 expect_measure "a store-empty row, dry" 0 -- --matrix hit --label dry --no-art-store --dry-run
 same "on every sample" "$(grep -c 'probe_sandbox.sh prepare-run .*--no-art-store' <<< "$OUTPUT")" "9"
 expect_measure "a bad fault" 1 -- --matrix hit --label dry --art-fault answer=maybe --dry-run
@@ -1621,6 +1647,14 @@ same "goes in the plan" \
 expect_measure "the store-empty rows" 0 -- --matrix hit --label t3e --rows cached-saved --reuse-run --no-art-store
 same "say miss" \
     "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][0]["expect_art"])' "$ROOT/out/t3e.cached-saved.r1.app.a1/plan.json")" "miss"
+expect_measure "the miss rows" 0 -- --matrix miss --label t3m --rows 10k-deep
+same "miss, on what it took out" \
+    "$(python3 -I -c 'import json, sys; print(" ".join(t["expect"] for t in json.load(open(sys.argv[1]))["trials"]))' "$ROOT/out/t3m.10k-deep.r1.app.a1/plan.json")" \
+    "miss miss any hit hit"
+same "and the art store's still there to hit" \
+    "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][0]["expect_art"])' "$ROOT/out/t3m.10k-deep.r1.app.a1/plan.json")" "hit"
+same "one reset, for the warming launch" "$(resets_in t3m)" "1"
+same "and one launch per sample after it" "$(launch_folders t3m)" "4"
 expect_measure "a first visit with a fault" 0 -- --matrix hit --label t3p --rows cached-saved --art-fault answer=noart
 same "has none" \
     "$(python3 -I -c 'import json, sys; print("art_fault" in json.load(open(sys.argv[1])))' "$ROOT/out/t3p.prime.a1/plan.json")" "False"
