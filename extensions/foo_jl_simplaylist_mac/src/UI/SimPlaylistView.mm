@@ -1280,17 +1280,14 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 }
 
 // Where a cover goes: on whole device pixels, and a whole number of them on a side, which is what makes a
-// cover decoded to -artPixels a 1:1 draw. An odd gap in the group column centres it on half a point, and
-// at 1x that resamples every pixel of it. Done in the window's coordinates, as a scroll can leave the
-// view itself on no whole pixel.
+// cover decoded to -artPixels a 1:1 draw into the layer. An odd gap in the group column centres it on half
+// a point, and at 1x that resamples every pixel of it. Done in the view's own coordinates, as the layer's
+// raster is the view's own and a scroll only moves it, so the rect stays where it is at any scroll. What the
+// compositor makes of a layer that's been scrolled to no whole pixel is another matter, and not ours.
 - (NSRect)artRectAtX:(CGFloat)x y:(CGFloat)y points:(CGFloat)points {
     const CGFloat scale = [self artScale];
     const CGFloat side = simplaylist::art::artDrawnPixels(points, scale) / scale;
-    NSPoint corner = [self convertPoint:NSMakePoint(x, y) toView:nil];
-    corner.x = simplaylist::art::artOnWholePixels(corner.x, scale);
-    corner.y = simplaylist::art::artOnWholePixels(corner.y, scale);
-    corner = [self convertPoint:corner fromView:nil];
-    return NSMakeRect(corner.x, corner.y, side, side);
+    return NSMakeRect(simplaylist::art::artOnWholePixels(x, scale), simplaylist::art::artOnWholePixels(y, scale), side, side);
 }
 
 // On another display a cover may want another size. The next draw asks for it, before it looks any up.

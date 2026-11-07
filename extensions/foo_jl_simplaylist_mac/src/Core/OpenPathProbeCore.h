@@ -292,8 +292,8 @@ struct ArtRectShown {
     bool image = false;  // the latest answer drawn in it is a cover
 };
 
-// A rect lands on whole device pixels in the window, and a scroll can change which, so the same rect's edges
-// move by up to a point. Nothing under that is worth calling a gap.
+// A rect's edges and a draw's are each on whole device pixels of the view, and need not be the same ones.
+// Nothing under a point is worth calling a gap.
 constexpr double kArtShownSlop = 1.0;
 
 // A draw put an answer over this part of the rect. A part that isn't next to what's there starts again,

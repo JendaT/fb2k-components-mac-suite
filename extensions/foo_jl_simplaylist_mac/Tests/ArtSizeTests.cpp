@@ -137,7 +137,7 @@ int main() {
             {6.5, 2, 6.5, "and a whole pixel at 2x"},
             {6.25, 2, 6.5, "a quarter point at 2x is half a pixel"},
             {6.2, 2, 6, "down at 2x"},
-            {-6.5, 1, -7, "the far side of the window's origin"},
+            {-6.5, 1, -7, "the far side of the view's origin"},
             {6.5, 0, 7, "no window counts as 1x"},
             {6.5, -1, 7, "and a negative scale"},
             {0, 2, 0, "zero"},

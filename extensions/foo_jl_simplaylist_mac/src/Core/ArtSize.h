@@ -40,8 +40,8 @@ inline int artDecodePixels(double points, double scale) {
     return static_cast<int>(drawn);
 }
 
-// A coordinate in the window, moved to the nearest device pixel. Away from one, a 1:1 draw resamples
-// every pixel it has.
+// A coordinate in the view, moved to the nearest device pixel of its layer. Away from one, a 1:1 draw
+// resamples every pixel it has.
 inline double artOnWholePixels(double coordinate, double scale) {
     const double pixelsPerPoint = scale > 0 ? scale : 1.0;
     return std::round(coordinate * pixelsPerPoint) / pixelsPerPoint;
