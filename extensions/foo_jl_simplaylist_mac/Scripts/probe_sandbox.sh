@@ -80,6 +80,8 @@ readonly PROFILE_REL="Library/foobar2000-v2"
 readonly MIN_FREE_GIB=8
 readonly MAX_CLONE_GROWTH_GIB=1
 readonly DEFAULT_WAIT_SECONDS=300
+# How long a launch waits to hear if the music mount is there. See mount_state.
+MOUNT_CHECK_SECONDS=5
 
 # Default deny: a component that is on neither list isn't cloned either. The probe build of
 # SimPlaylist comes in at reset.
@@ -139,6 +141,7 @@ apply_self_test_seam() {
     done
     PATH="$SPL_PROBE_STUBS:$PATH"
     KILL_BIN="$SPL_PROBE_STUBS/kill"
+    MOUNT_CHECK_SECONDS="${SPL_PROBE_TEST_MOUNT_STAT_SECONDS:-$MOUNT_CHECK_SECONDS}"
     RUN="${SPL_PROBE_TEST_RUN:-$RUN}"
     BASE="${SPL_PROBE_TEST_BASE:-$BASE}"
     RECOVERY="${SPL_PROBE_TEST_RECOVERY:-$RECOVERY}"
@@ -1088,22 +1091,33 @@ with open(target, "w", encoding="utf-8") as f:
 PY
 }
 
+# Whether the music mount is there. A look at one that has stopped answering doesn't come back, and a launch's wait
+# hasn't started yet here. So it's a process of its own, as in measure_open_path.sh's stat_latency_ms, and it's left
+# behind if it hasn't answered in time: that's a result, and doesn't stop the launch.
 mount_state() {
-    local mount_path=""
+    local mount_path="" state=""
     [ -f "$LOCAL_CONF" ] && mount_path="$(sed -n 's/^music_mount=//p' "$LOCAL_CONF" | head -1)"
     if [ -z "$mount_path" ]; then
         say "not configured"
-    elif [ -d "$mount_path" ]; then
-        say "present"
-    else
-        say "absent"
+        return 0
     fi
+    read -r -t "$MOUNT_CHECK_SECONDS" state < <(mount_look "$mount_path")
+    say "${state:-no answer in $MOUNT_CHECK_SECONDS s}"
+}
+
+# The check's process. With exec, as a redirection on the call would leave it holding the originals, and whatever reads
+# this script's stderr would wait for it.
+mount_look() {
+    exec </dev/null 2>/dev/null
+    # The self-test's look that doesn't come back.
+    [ "${SPL_PROBE_SELF_TEST:-}" != 1 ] || [ ! -e "${SPL_FAKE:-}/mount_hang" ] || sleep "$(cat "$SPL_FAKE/mount_hang")"
+    if [ -d "$1" ]; then say present; else say absent; fi
 }
 
 cmd_launch() {
     set_out "${1:-}"
     shift
-    local trials="smoke" plan_file="" trials_given=0 direct=0 daily_ok=0 daily_pid before message
+    local trials="smoke" plan_file="" trials_given=0 direct=0 daily_ok=0 daily_pid before message music_mount
     while [ $# -gt 0 ]; do
         case "$1" in
             --trials) [ $# -ge 2 ] || die "--trials needs a value"; trials="$2"; trials_given=1; shift ;;
@@ -1143,16 +1157,17 @@ cmd_launch() {
     else
         write_plan "$trials"
     fi
+    music_mount="$(mount_state)"
     {
         say "started $(date '+%Y-%m-%d %H:%M:%S')"
         say "free_gib $(($(free_kb) / 1024 / 1024))"
-        say "music_mount $(mount_state)"
+        say "music_mount $music_mount"
         say "volume_bookmarks $BOOKMARK_COUNT"
         say "daily_pid $daily_pid"
         say "trials $trials"
     } > "$OUT/launch.log"
     touch "$OUT/stamp" || die "can't write in $OUT"
-    say "music mount: $(mount_state)"
+    say "music mount: $music_mount"
 
     before="$(pgrep -x "$APP_PROCESS" | sort)"
     if [ "$direct" = 1 ]; then

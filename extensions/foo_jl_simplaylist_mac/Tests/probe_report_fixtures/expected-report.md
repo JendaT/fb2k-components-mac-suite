@@ -5,6 +5,7 @@ A mark costs 21.0 ns (median).
 Load average before a launch: 2.0 median, 9.0 highest.
 Mount stat before a launch: 3.50 ms median, 3.50 ms highest.
 The music mount was absent before 1 launches: their art rows mean nothing.
+The music mount didn't answer a stat in time before 1 launches: their art rows may have run with it not answering.
 First paint with the window occluded: 14 of 14 trials.
 
 Times in ms, median / min. Cold columns count from loadView (D10), switch columns from switch_req. Every trial counts, whatever its flags say, but for a cold one whose first rebuild was on another playlist, which counts in no number. A cold trial stops at the host's own switch away, if there is one (D46): nothing after it counts. (2 of 3) beside a number: it comes from only that many of the cell's samples.

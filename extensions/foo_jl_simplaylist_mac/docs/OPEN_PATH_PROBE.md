@@ -82,7 +82,7 @@ components/  Probe builds kept by build_probe.sh --archive, one per commit.
 local.conf   Untracked key=value lines, for what doesn't belong in a public script.
 ```
 
-`local.conf` keys are under "Timing". A launch logs whether `music_mount` is there.
+`local.conf` keys are under "Timing". A launch logs whether `music_mount` is there, or `no answer in 5 s`.
 
 Excluded from `base`: plorg, tidal, scrobble, cloud_streamer, biography, bpm, shell. A
 component on neither of the script's two lists isn't cloned either, and the script says so.
@@ -254,7 +254,7 @@ per line. Nothing but the GUID of a playlist: names stay out of the plans and th
 
 | Key | What |
 |---|---|
-| `music_mount` | The path of the mounted music volume. Set and missing is a refusal: the art rows would mean nothing. `--no-volume` needs it, to see if the cut held |
+| `music_mount` | The path of the mounted music volume. Set and missing, or not answering in 5 s, is a refusal: the art rows would mean nothing. `--no-volume` needs it, to see if the cut held. Past the start, each launch's check runs in a process of its own and waits 5 s: `measure.done` then says `stat_ms=timeout`, the report has a line, and the launch goes on, with that process left behind until its stat comes back. So a cut label, whose host doesn't need the mount, isn't held up by it. Not tried on a real mount that has stopped answering: the self-test puts a sleep there instead |
 | `guid_p1` | The largest playlist: 22,781 tracks when the design was written. First source of `probe 50k` |
 | `guid_p2` | 9,699 tracks. First source of `probe 10k`, second of `probe 50k`, and a control row |
 | `guid_p3` | 8,732 tracks. Third source of `probe 50k` |

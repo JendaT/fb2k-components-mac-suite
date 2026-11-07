@@ -412,6 +412,7 @@ case "$mode" in
         ;;
 esac
 [ "$mode" != lose_mount ] || /bin/rmdir "$SPL_FAKE/mount"
+[ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
 if grep -Eq '"kind": "(cold|switch|fixtures|shots)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     sleep 0.2
@@ -512,7 +513,7 @@ clear_flags() {
         "$FAKE/kill.log" "$FAKE/run_holder" "$FAKE/app_playlists" "$FAKE/app_draw" \
         "$FAKE/app_quit_left" "$FAKE/app_no_quit_wait" "$FAKE/app_promise_read_back" \
         "$FAKE/shots_status" "$FAKE/shots_no_image" "$FAKE/shots_no_image_variant2" "$FAKE/second_seen" \
-        "$FAKE/variant_shots"
+        "$FAKE/variant_shots" "$FAKE/mount_hang"
 }
 
 kill_fakes() {
@@ -1634,6 +1635,32 @@ same "one launch, no retry" "$(launch_folders c5)" "1"
 absent "it isn't done" "$ROOT/out/c5.p4-saved.r1.os.a1/measure.done"
 expect_measure "which is nothing special on a normal label" 0 -- --matrix hit --label c6 --rows cached-saved
 same "it counted" "$(bookmarks_of c6.cached-saved.r1.app.a1)" "2"
+clear_flags
+
+# A real stat can't be made to hang here, so mount_hang puts a sleep ahead of the look, in the same process. What this
+# shows is that nothing waits for that process, stderr included, as this script's capture would then wait too.
+section "measure_open_path.sh: a mount that stops answering"
+same "the driver doesn't look at the mount from its own process" "$(grep -cE '\[ (! )?-[de] "\$(mount_path|value)"' <<< "$MEASURE_BODY")" "0"
+done_value() { sed -n "s/^$2=//p" "$ROOT/out/$1/measure.done"; }
+echo 30 > "$FAKE/mount_hang"
+STARTED="$SECONDS"
+expect_measure "not answering at the start: a refusal, with no wait" 1 SPL_PROBE_TEST_MOUNT_STAT_SECONDS=1 -- --matrix hit --label h0 --rows cached-saved
+output_has "says so" "didn't answer in 1 s"
+if [ $((SECONDS - STARTED)) -lt 30 ]; then ok; else bad "the refusal waited for the mount: $((SECONDS - STARTED)) s"; fi
+same "no launch" "$(launch_folders h0)" "0"
+rm "$FAKE/mount_hang"
+
+echo stop_mount > "$FAKE/app_mode"
+STARTED="$SECONDS"
+expect_measure "stops after the first launch, on a cut label: the rest go on" 0 SPL_PROBE_TEST_MOUNT_STAT_SECONDS=1 -- --matrix hit --label h1 --rows cached-saved --no-volume
+if [ $((SECONDS - STARTED)) -lt 30 ]; then ok; else bad "a launch waited for the mount: $((SECONDS - STARTED)) s"; fi
+same "all of them" "$(launch_folders h1)" "4"
+case "$(done_value h1.prime.a1 stat_ms)" in [0-9]*) ok ;; *) bad "the first launch's stat should have a number: $(done_value h1.prime.a1 stat_ms)" ;; esac
+same "a timeout is the result" "$(done_value h1.cached-saved.r1.app.a1 stat_ms)" "timeout"
+same "and on the last" "$(done_value h1.cached-saved.r3.app.a1 stat_ms)" "timeout"
+same "the launch says the same" "$(sed -n 's/^music_mount //p' "$ROOT/out/h1.cached-saved.r1.app.a1/launch.log")" "no answer in 1 s"
+output_has "the progress line" "mount stat timeout, prefs"
+if grep -q "The music mount didn't answer a stat in time before 3 launches" "$ROOT/out/h1.report.md"; then ok; else bad "no line on the timeouts in the report"; fi
 clear_flags
 printf '%s\nmusic_mount=%s\n' "$GOOD_CONF" "$FAKE" > "$ROOT/local.conf"
 

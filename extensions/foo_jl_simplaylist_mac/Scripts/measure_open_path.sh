@@ -85,9 +85,15 @@ readonly MAX_HOST_FIRST=12
 # Nine waits of 60 s: five trials, and a --return's four where a --flick has one. The same again after a cold
 # trial the host switched away from, the same again for art loads at the plan's end, startup and quit.
 WAIT_SECONDS=720
+# How long a check of the music mount waits for its answer. A stat there read 0.01 ms in every report so far, and one
+# on a mount that has stopped answering doesn't come back.
+MOUNT_STAT_SECONDS=5
 # The self-test's seam, so a hang there takes seconds. probe_sandbox.sh refuses this mode under the real HOME.
-[ "${SPL_PROBE_SELF_TEST:-}" != 1 ] || WAIT_SECONDS="${SPL_PROBE_TEST_WAIT_SECONDS:-$WAIT_SECONDS}"
-readonly WAIT_SECONDS
+if [ "${SPL_PROBE_SELF_TEST:-}" = 1 ]; then
+    WAIT_SECONDS="${SPL_PROBE_TEST_WAIT_SECONDS:-$WAIT_SECONDS}"
+    MOUNT_STAT_SECONDS="${SPL_PROBE_TEST_MOUNT_STAT_SECONDS:-$MOUNT_STAT_SECONDS}"
+fi
+readonly WAIT_SECONDS MOUNT_STAT_SECONDS
 readonly ANCHOR_MID=2249
 readonly ANCHOR_DEEP_10K=8000
 readonly ANCHOR_DEEP_50K=40000
@@ -223,11 +229,17 @@ preflight() {
             problems=1
         fi
     done
+    case "$(stat_latency_ms)" in
+        absent)
+            say "the music mount in local.conf isn't there, so the art rows would mean nothing"
+            problems=1
+            ;;
+        timeout)
+            say "the music mount in local.conf didn't answer in $MOUNT_STAT_SECONDS s, so the art rows would mean nothing"
+            problems=1
+            ;;
+    esac
     value="$(conf_value music_mount)"
-    if [ -n "$value" ] && [ ! -d "$value" ]; then
-        say "the music mount in local.conf isn't there, so the art rows would mean nothing"
-        problems=1
-    fi
     if [ -z "$value" ] && [ "$NO_VOLUME" = 1 ]; then
         say "--no-volume with no music_mount in local.conf: nothing could show the cut failed"
         problems=1
@@ -540,20 +552,40 @@ load_now() {
     sysctl -n vm.loadavg | tr -d '{}' | awk '{ print $1, $2, $3 }'
 }
 
-# How long a stat of the mount takes right now, for the art rows (risks to the numbers).
+# How long a stat of the mount takes right now, for the art rows (risks to the numbers): none, absent, a number
+# of ms, or timeout. A look at a mount that has stopped answering doesn't come back, and a launch's own timeout hasn't
+# started yet here. So the whole check is a process of its own, and only the wait for its line has a limit. It's
+# left behind past that, and ends when its stat does: a kill may not reach it there, and it holds nothing of ours
+# but the pipe that's closed by then. That's one left per check for as long as the mount isn't answering.
 stat_latency_ms() {
-    local mount_path
+    local mount_path line
     mount_path="$(conf_value music_mount)"
     if [ -z "$mount_path" ]; then
         say none
-    elif [ ! -d "$mount_path" ]; then
-        say absent
+    elif read -r -t "$MOUNT_STAT_SECONDS" line < <(mount_stat "$mount_path"); then
+        say "$line"
     else
-        python3 -I -c 'import os, sys, time
-start = time.perf_counter()
-os.stat(sys.argv[1])
-print("%.2f" % ((time.perf_counter() - start) * 1000))' "$mount_path"
+        say timeout
     fi
+}
+
+# The check's process. With exec, as a redirection on the call would leave it holding the originals, and whatever reads
+# this script's stderr would wait for it.
+mount_stat() {
+    exec </dev/null 2>/dev/null
+    # The self-test's stat that doesn't come back.
+    [ "${SPL_PROBE_SELF_TEST:-}" != 1 ] || [ ! -e "${SPL_FAKE:-}/mount_hang" ] || sleep "$(cat "$SPL_FAKE/mount_hang")"
+    python3 -I -c 'import os, sys, time
+if not os.path.isdir(sys.argv[1]):
+    print("absent")
+    sys.exit()
+start = time.perf_counter()
+try:
+    os.stat(sys.argv[1])
+except OSError:
+    print("absent")
+    sys.exit()
+print("%.2f" % ((time.perf_counter() - start) * 1000))' "$1"
 }
 
 # Stops here for what a retry wouldn't change: the host not doing what the plan rests on. A cold
@@ -611,7 +643,7 @@ check_volume_cut() {
 
 # run_launch <name prefix> <row or "-"> <rep or 0> <phase>, with TRIALS_JSON and TRIALS_TEXT set.
 run_launch() {
-    local prefix="$1" row="$2" rep="$3" phase="$4" name started load stat_ms status=0 check prefs manifest elapsed bookmarks
+    local prefix="$1" row="$2" rep="$3" phase="$4" name started load stat_ms status=0 check prefs manifest elapsed bookmarks stat_text
     name="$(next_name "$prefix")"
     LAUNCH_NUMBER=$((LAUNCH_NUMBER + 1))
     if [ "$DRY_RUN" = 1 ]; then
@@ -620,7 +652,8 @@ run_launch() {
 
     started="$(date +%s)"
     load="$(load_now)"
-    stat_ms="$(stat_latency_ms)"
+    # A dry run starts nothing, and has no use for it.
+    [ "$DRY_RUN" = 1 ] || stat_ms="$(stat_latency_ms)"
     sandbox manifest-before "$name" || return $?
     sandbox prefs-before "$name" || return $?
     if [ "$DRY_RUN" = 0 ]; then
@@ -667,7 +700,11 @@ run_launch() {
         say "manifest=$manifest"
         say "volume_bookmarks=$bookmarks"
     } > "$OUTS/$name/measure.done" || fail_exit "can't write measure.done: $name"
-    say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: ok, $elapsed s, load $load, mount stat $stat_ms ms, prefs $prefs, manifest $manifest$([ "$bookmarks" = 0 ] && say ", volume cut")"
+    case "$stat_ms" in
+        [0-9]*) stat_text="$stat_ms ms" ;;
+        *) stat_text="$stat_ms" ;;
+    esac
+    say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: ok, $elapsed s, load $load, mount stat $stat_text, prefs $prefs, manifest $manifest$([ "$bookmarks" = 0 ] && say ", volume cut")"
 }
 
 run_owner() {

@@ -1439,6 +1439,10 @@ def build_report(label, all_launches, left_out):
     absent = sum(1 for l in launches if l.done.get("stat_ms") == "absent")
     if absent:
         lines.append("The music mount was absent before %d launches: their art rows mean nothing." % absent)
+    no_answer = sum(1 for l in launches if l.done.get("stat_ms") == "timeout")
+    if no_answer:
+        lines.append("The music mount didn't answer a stat in time before %d launches: their art rows may have run with it "
+                     "not answering." % no_answer)
     lines.extend(volume_cut_lines(launches))
     lines.extend(art_fetch_lines(launches))
     lines.extend(recheck_lines(launches))
