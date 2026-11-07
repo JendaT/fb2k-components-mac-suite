@@ -332,7 +332,8 @@ bool trackIsReachable(const metadb_handle_ptr &handle, abort_callback &abort) {
     }
 }
 
-// What a worker takes to the lane. No ticket: a lane block that outlives the worker holds no host object.
+// What a worker takes to the lane. No ticket in this: a load's lane block that outlives the worker holds no
+// host object, and only a recheck's, which may have to ask again, keeps its own.
 struct ArtAsked {
     ArtAnswer answer = ArtAnswer::Failed;
     bool reachable = true;

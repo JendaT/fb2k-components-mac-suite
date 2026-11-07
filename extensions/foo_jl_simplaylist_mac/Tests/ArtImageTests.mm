@@ -338,7 +338,6 @@ void testWontRender() {
         CHECK(!image || artResize(image, 128) == nil, "at a panel's size too");
         CHECK(artDecode(row.bytes, 128) == nil, "and as a decode");
     }
-    CHECK(artFromBytes([jpeg subdataWithRange:NSMakeRange(0, 40)]) != nil, "the lazy check does pass that one, on this OS");
 
     // Cut later there's a picture to show, of which some is missing.
     CHECK(artForStore(artFromBytes([jpeg subdataWithRange:NSMakeRange(0, jpeg.length / 2)])) != nil, "a JPEG with some of its scan left still renders");

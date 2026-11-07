@@ -12,6 +12,7 @@
 #include <atomic>
 
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
@@ -56,12 +57,15 @@ extern "C" int unlinkat(int fd, const char *path, int flags) {
 // The store's one way to the disk's free space, and a disk that won't say. ArtStore.mm links against this.
 static bool g_statfsFails = false;
 extern "C" int statfs(const char *path, struct statfs *into) {
-    static const auto real = (int (*)(const char *, struct statfs *))dlsym(RTLD_NEXT, "statfs");
     if (g_statfsFails) {
         errno = EIO;
         return -1;
     }
-    return real(path, into);
+    const int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    const int result = fstatfs(fd, into);
+    close(fd);
+    return result;
 }
 
 namespace {

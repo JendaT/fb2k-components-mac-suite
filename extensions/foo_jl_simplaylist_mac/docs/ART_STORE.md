@@ -68,7 +68,8 @@ view comes over the network again. With the volume away those stay on placeholde
 
 Rules for whoever changes this:
 
-- **No hop to main captures a ticket.** A read's ticket is made on main, and the lane's block moves it to a recheck or lets it go.
+- **No hop to main captures a ticket.** A read's ticket is made on main, and the lane's block moves it to a recheck or lets it go. A
+  recheck's answer keeps its ticket on the way to the lane, in case a mount means asking again, and gives it up there. A load's answer has none.
 - **A block can't capture a C++ reference.** It keeps the reference, and that dangles once the caller's gone. Copy first.
 - **`@autoreleasepool` around every `addOperationWithBlock:` and `cancelAllOperations`.** `Tests/ShutdownGateTests.mm` shows why.
 - **A suspended queue never gets round to a cancelled operation,** so cancelling has to resume it, or its block and its place in the
@@ -113,6 +114,9 @@ a remount.
 
 A false "no art" is the risk that matters, hence the reachability check and the two launches. So a cover taken out of the tags stays until
 the second launch after, and Clear is the way out. A cover replaced shows the old one for seconds at first view, by design.
+
+**Which folder.** A cover file is looked for beside the track, in `trackDirectory`: the path as it is first, which is how the host reads it,
+and read as encoded only if that directory isn't there. So a folder really named `a%20b` never borrows from `a b`.
 
 **What won't render.** `NSImage` reads a file lazily, and one cut short passes that, so a cover file is rendered while it's chosen and the
 result is what gets encoded. One that won't render, or can't be read, gives way to the next name and then the manager. If nothing else has an
