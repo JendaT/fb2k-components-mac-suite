@@ -39,6 +39,7 @@
 #import "PlaylistCallbacks.h"
 #include "../Core/ConfigHelper.h"
 #include "../Core/OpenPathProbeCore.h"
+#include "../Core/ShutdownGate.h"
 #include "DragNativePath.h"
 
 #include <SDK/menu_helpers.h>
@@ -837,44 +838,68 @@ void recordWindows() {
 // --- Trial kind "smoke": what the smoke test reads. ---
 
 // A drag start takes a mac-volume:// path's POSIX path from the host's text, with no resolve. With the volume
-// there, that should be what the resolver says, and this is the one place that asks both. A sample,
-// on main, which no timing here minds.
-void noteDragPaths() {
-    static const int kChecks = 20;
+// there, that should be what the resolver says, and this is the one place that asks both. On a worker, as the
+// resolver is the way to the volume, and for 5 s at most, as it can wait on one that's away.
+std::vector<std::string> dragPathsToSample() {
+    static const size_t kChecks = 20;
     static const t_size kItemsPerPlaylist = 200;
+    std::vector<std::string> paths;
+    auto manager = playlist_manager::get();
+    const t_size playlists = manager->get_playlist_count();
+    for (t_size p = 0; p < playlists && paths.size() < kChecks; p++) {
+        const t_size items = pfc::min_t<t_size>(manager->playlist_get_item_count(p), kItemsPerPlaylist);
+        for (t_size i = 0; i < items && paths.size() < kChecks; i++) {
+            metadb_handle_ptr handle;
+            if (!manager->playlist_get_item_handle(handle, p, i)) continue;
+            const char *path = handle->get_path();
+            if (strncmp(path, "mac-volume://", 13) == 0) paths.push_back(path);
+        }
+    }
+    return paths;
+}
+
+struct DragPathSample {
     int checked = 0;
     int same = 0;
     int unresolved = 0;
     std::string firstDifference;
+};
+
+void noteDragPaths(dispatch_block_t next) {
+    std::vector<std::string> paths;
     try {
-        auto manager = playlist_manager::get();
-        filesystem::ptr reuse;
-        const t_size playlists = manager->get_playlist_count();
-        for (t_size p = 0; p < playlists && checked < kChecks; p++) {
-            const t_size items = pfc::min_t<t_size>(manager->playlist_get_item_count(p), kItemsPerPlaylist);
-            for (t_size i = 0; i < items && checked < kChecks; i++) {
-                metadb_handle_ptr handle;
-                if (!manager->playlist_get_item_handle(handle, p, i)) continue;
-                const char *path = handle->get_path();
-                if (strncmp(path, "mac-volume://", 13) != 0) continue;
-                checked++;
-                pfc::string8 fromText;
-                pfc::string8 resolved;
-                const bool hasText = simplaylist::dragNativePath(path, fromText, reuse);
-                if (!filesystem::g_get_native_path(path, resolved)) {
-                    unresolved++;
-                } else if (hasText && strcmp(fromText.c_str(), resolved.c_str()) == 0) {
-                    same++;
-                } else if (firstDifference.empty()) {
-                    firstDifference = std::string(hasText ? fromText.c_str() : "(none)") + " against " + resolved.c_str();
-                }
-            }
-        }
+        paths = dragPathsToSample();
     } catch (const std::exception &e) {
         note("smoke", "drag_paths_error=%s", e.what());
     }
-    note("smoke", "drag_paths=%d of %d the same, %d with no answer from the resolver", same, checked, unresolved);
-    if (!firstDifference.empty()) note("smoke", "drag_path_differs=%s", firstDifference.c_str());
+    auto held = std::make_shared<simplaylist::GateHeld<std::vector<std::string>>>(simplaylist::hostShutdownGate(), std::move(paths));
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        auto sample = std::make_shared<DragPathSample>();
+        const uint64_t deadline = nowNs() + 5 * NSEC_PER_SEC;
+        filesystem::ptr reuse;
+        if (*held) {
+            for (const std::string &path : held->value()) {
+                if (nowNs() > deadline) break;
+                sample->checked++;
+                pfc::string8 fromText;
+                pfc::string8 resolved;
+                const bool hasText = simplaylist::dragNativePath(path.c_str(), fromText, reuse);
+                if (!filesystem::g_get_native_path(path.c_str(), resolved)) {
+                    sample->unresolved++;
+                } else if (hasText && strcmp(fromText.c_str(), resolved.c_str()) == 0) {
+                    sample->same++;
+                } else if (sample->firstDifference.empty()) {
+                    sample->firstDifference = std::string(hasText ? fromText.c_str() : "(none)") + " against " + resolved.c_str();
+                }
+            }
+        }
+        // No place in the gate on the way to main: see ShutdownGate.h.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            note("smoke", "drag_paths=%d of %d the same, %d with no answer from the resolver", sample->same, sample->checked, sample->unresolved);
+            if (!sample->firstDifference.empty()) note("smoke", "drag_path_differs=%s", sample->firstDifference.c_str());
+            next();
+        });
+    });
 }
 
 void runSmokeTrial(dispatch_block_t next) {
@@ -901,9 +926,10 @@ void runSmokeTrial(dispatch_block_t next) {
         note("smoke", "window_visible=%d", window.isVisible ? 1 : 0);
         note("smoke", "modal=%d", NSApp.modalWindow != nil ? 1 : 0);
         note("smoke", "app_active=%d", NSApp.isActive ? 1 : 0);
-        noteDragPaths();
-        recordWindows();
-        next();
+        noteDragPaths(^{
+            recordWindows();
+            next();
+        });
     });
 }
 
