@@ -99,6 +99,13 @@ inline bool isOnLocalVolume(std::string_view path, const std::vector<MountedVolu
 
 enum class LocalFile { there, missing, noAnswer };
 
+// Only what says the file isn't there makes it missing. Anything else says nothing about the file: a folder that
+// can't be searched, an I/O error, a name too long, and what the check itself can't do, a symlink on the way and a
+// kernel without its flag.
+inline LocalFile localFileStateForError(int error) {
+    return error == ENOENT || error == ENOTDIR ? LocalFile::missing : LocalFile::noAnswer;
+}
+
 // What can be told without leaving the local volumes. A symlink may lead anywhere, so none is followed, and
 // one on the way or as the file itself is no answer. So is a kernel without that flag. It has to be a stat:
 // faccessat with this flag says yes to a symlink as the file, which looks like a file that's there.
@@ -107,7 +114,7 @@ inline LocalFile localFileState(const char *path) {
     if (fstatat(AT_FDCWD, path, &info, AT_SYMLINK_NOFOLLOW_ANY) == 0) {
         return S_ISLNK(info.st_mode) ? LocalFile::noAnswer : LocalFile::there;
     }
-    return errno == ELOOP || errno == EINVAL ? LocalFile::noAnswer : LocalFile::missing;
+    return localFileStateForError(errno);
 }
 
 enum class DragOffer { leaveOut, url, promise };

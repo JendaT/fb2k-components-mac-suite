@@ -22,6 +22,7 @@ using simplaylist::dragOffer;
 using simplaylist::isOnLocalVolume;
 using simplaylist::LocalFile;
 using simplaylist::localFileState;
+using simplaylist::localFileStateForError;
 using simplaylist::mountedVolumes;
 using simplaylist::MountedVolume;
 
@@ -136,6 +137,36 @@ void testExistenceCheck() {
     CHECK(localFileState(under("dangling").c_str()) == LocalFile::noAnswer, "or as the file");
     CHECK_EQ(symlink(under("real/a.flac").c_str(), under("filelink").c_str()), 0, "the test's link to a file");
     CHECK(localFileState(under("filelink").c_str()) == LocalFile::noAnswer, "a link to a file: a stat of its URL would follow it");
+
+    // Not known gone: only the two errors that say so count as missing.
+    CHECK_EQ(mkdir(under("sealed").c_str(), 0700), 0, "the test's closed folder");
+    write(under("sealed/a.flac"));
+    CHECK_EQ(chmod(under("sealed").c_str(), 0), 0, "closed");
+    CHECK(localFileState(under("sealed/a.flac").c_str()) == LocalFile::noAnswer, "in a folder that can't be searched");
+    const std::string tooLong = under(std::string(300, 'x').c_str());
+    CHECK(localFileState(tooLong.c_str()) == LocalFile::noAnswer, "a name too long");
+}
+
+void testErrors() {
+    g_context = "what each error says";
+    const struct {
+        int error;
+        LocalFile state;
+        const char *what;
+    } rows[] = {
+        {ENOENT, LocalFile::missing, "no such file"},
+        {ENOTDIR, LocalFile::missing, "a file where a folder should be"},
+        {ELOOP, LocalFile::noAnswer, "a symlink on the way"},
+        {EINVAL, LocalFile::noAnswer, "a kernel without the flag"},
+        {EACCES, LocalFile::noAnswer, "a folder that can't be searched"},
+        {EPERM, LocalFile::noAnswer, "not allowed"},
+        {EIO, LocalFile::noAnswer, "an I/O error"},
+        {ENAMETOOLONG, LocalFile::noAnswer, "a name too long"},
+        {ETIMEDOUT, LocalFile::noAnswer, "and any other"},
+    };
+    for (const auto &row : rows) {
+        CHECK(localFileStateForError(row.error) == row.state, row.what);
+    }
 }
 
 void testDragOffer() {
@@ -152,6 +183,9 @@ void testDragOffer() {
     CHECK(offer("dangling/a.flac", local) == DragOffer::promise, "a dangling link on the way");
     CHECK(offer("dangling", local) == DragOffer::promise, "a dangling link as the file");
     CHECK(offer("filelink", local) == DragOffer::promise, "a link as the file");
+    CHECK(offer("sealed/a.flac", local) == DragOffer::promise, "in a folder that can't be searched: not known gone, so it stays in");
+    CHECK(offer("sealed/none.flac", local) == DragOffer::promise, "whatever is in there");
+    CHECK(offer(std::string(300, 'x').c_str(), local) == DragOffer::promise, "a name too long");
 
     // A share over the same tree, so a check that ran would find these: a file there, and one that isn't.
     const std::vector<MountedVolume> share = {{"/", true}, {g_root + "/real", false}};
@@ -167,6 +201,7 @@ void testDragOffer() {
 int main() {
     testTable();
     testRealTable();
+    testErrors();
 
     char temp[] = "/tmp/volume-locality.XXXXXX";
     char *made = mkdtemp(temp);
@@ -181,6 +216,9 @@ int main() {
         unlink(under("link").c_str());
         unlink(under("dangling").c_str());
         unlink(under("filelink").c_str());
+        chmod(under("sealed").c_str(), 0700);
+        unlink(under("sealed/a.flac").c_str());
+        rmdir(under("sealed").c_str());
         unlink(under("real/a.flac").c_str());
         rmdir(under("real").c_str());
         rmdir(real);

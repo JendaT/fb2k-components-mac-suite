@@ -47,6 +47,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Album art from a damaged cover file**: A cover file cut short or unreadable gives way to the next name and then the embedded cover, and no longer records the track as having no art.
 - **Album art named after an album with dots**: A cover file named after a tag such as `...And Justice for All` is found.
 - **Album art with `%` in a folder's name**: A folder with a literal `%`, or really named with `%20`, uses its own cover file.
+- **Dragging a track from a folder that can't be read**: It stays in the drag and Finder reports it, instead of dropping out with no word.
 
 ## [1.6.2] - 2026-11-05
 
