@@ -117,11 +117,13 @@ inline void throwIfHostShuttingDown() {
 }
 
 // What the host said, and the source's own bytes if it had an image. Sized is those bytes rendered for the
-// store, if finding them took that.
+// store, if finding them took that. Bytes that turn out to be no image are the same as none from that source,
+// and ifNotAnImage is what the fetch comes to then.
 struct ArtFetch {
     ArtAnswer answer;
     NSData *bytes;
     NSImage *sized;
+    ArtAnswer ifNotAnImage = ArtAnswer::NotFound;
 };
 
 #if SIMPLAYLIST_PROBE
@@ -305,7 +307,8 @@ ArtFetch fetchArtFromManager(const metadb_handle_ptr &handle, abort_callback &ab
 }
 
 // What a fetch is: a cover file beside the track, then the manager. The same for a load and a recheck. The
-// manager's not-found doesn't outweigh a cover file that's there and couldn't be used.
+// manager's not-found doesn't outweigh a cover file that's there and couldn't be used, and neither do bytes of
+// its that aren't an image, which only the render finds out.
 ArtFetch fetchArtFromHost(const metadb_handle_ptr &handle, abort_callback &abort, std::optional<uint64_t> skipIfHash) {
 #if SIMPLAYLIST_PROBE
     artFaultWait(abort);
@@ -315,8 +318,10 @@ ArtFetch fetchArtFromHost(const metadb_handle_ptr &handle, abort_callback &abort
 #endif
     const ArtFetch file = fetchCoverFileBesideTrack(handle, abort, skipIfHash);
     if (file.answer == ArtAnswer::Image) return file;
-    const ArtFetch manager = fetchArtFromManager(handle, abort);
-    return manager.answer == ArtAnswer::NotFound ? file : manager;
+    ArtFetch manager = fetchArtFromManager(handle, abort);
+    if (manager.answer == ArtAnswer::NotFound) return file;
+    manager.ifNotAnImage = file.answer;
+    return manager;
 }
 
 // Whether a not-found can be believed. A throw means no, as a volume that's away may answer in any
@@ -343,8 +348,8 @@ struct ArtAsked {
 };
 
 // Asks the host, and encodes what it gave, unless skipIfHash is what it gave. Off main, on a worker. Bytes
-// that aren't an image are the same as none. An image that won't render or can't be encoded says nothing
-// about the art.
+// that aren't an image are the same as none from that source. An image that won't render or can't be encoded
+// says nothing about the art.
 ArtAsked askHostForArt(const metadb_handle_ptr &handle, abort_callback &abort, std::optional<uint64_t> skipIfHash) {
     ArtAsked asked;
     const ArtFetch fetch = fetchArtFromHost(handle, abort, skipIfHash);
@@ -358,7 +363,7 @@ ArtAsked askHostForArt(const metadb_handle_ptr &handle, abort_callback &abort, s
                 asked.payload = simplaylist::art::artEncode(sized, &asked.kind);
                 if (!asked.payload) asked.answer = ArtAnswer::Failed;
             } else {
-                asked.answer = source ? ArtAnswer::Failed : ArtAnswer::NotFound;
+                asked.answer = source ? ArtAnswer::Failed : fetch.ifNotAnImage;
             }
         }
     }
