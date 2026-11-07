@@ -633,7 +633,8 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
     // A draw that stays in the group column is a different matter: all of a row starts to the right of it
     // but style 1's header text, and laying out every cell for nothing is most of what a draw costs. It's
     // what a cover's arrival and a return to rows already drawn ask for, and artColumnRightEdge keeps those
-    // inside this test at any width.
+    // inside this test at any width of a column that holds its cover. A cover wider than its column is marked
+    // past the width, and that draw lays out the rows as a full one does.
     const BOOL onlyGroupColumn = NSMaxX(dirtyRect) <= _groupColumnWidth;
     for (NSInteger row = firstRow; row <= lastRow; row++) {
         if (onlyGroupColumn && (_layout.headerDisplayStyle != 1 || ![self isRowGroupHeader:row])) continue;

@@ -38,6 +38,7 @@ const std::vector<MountedVolume> kVolumes = {
     {"/Users/me/share", false},
     {"/Users/me/share/disk", true},
     {"/Users/me/sha\xCC\x81re", false},
+    {"/Volumes/usb/sha\xCC\x81re", false},
     {"/stacked", true},
     {"/stacked", false},
 };
@@ -85,6 +86,8 @@ const Row kRows[] = {
     {"/", false, "the root: nothing after its slash"},
     {"/Users/me/sha\xCC\x81re/a.flac", false, "a share under a local folder, with a name in one form"},
     {"/Users/me/sh\xC3\xA1re/a.flac", true, "in the other form it gets past the text: what's left, says the header"},
+    {"/Volumes/usb/sha\xCC\x81re/a.flac", false, "a share under a local disk in /Volumes, with a name in one form"},
+    {"/Volumes/usb/sh\xC3\xA1re/a.flac", true, "in the other form it gets past the text there too"},
     {"Users/me/a.flac", false, "not absolute"},
     {"", false, "empty"},
 };

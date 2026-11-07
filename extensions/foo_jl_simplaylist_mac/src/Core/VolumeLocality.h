@@ -79,8 +79,9 @@ inline bool hasOddComponent(std::string_view path) {
 //
 // What's left is a yes for a path that reaches a mount with no symlink on the way. AT_SYMLINK_NOFOLLOW_ANY stops
 // only at symlinks, so localFileState and then AppKit's stat go through that mount, on main. That's a mount under
-// a local folder outside /Volumes, in a path spelling its name in another Unicode form or in a case beyond ASCII,
-// which the volume takes for the same name and the text doesn't, and the kernel's /.nofollow, /.resolve and /.vol.
+// a local folder, on the boot volume or on a local disk in /Volumes, in a path spelling its name in another Unicode
+// form or in a case beyond ASCII, which the volume takes for the same name and the text doesn't, and the kernel's
+// /.nofollow, /.resolve and /.vol. A name directly in /Volumes gets no such yes, by the last check here.
 inline bool isOnLocalVolume(std::string_view path, const std::vector<MountedVolume> &volumes) {
     if (path.empty() || path[0] != '/' || detail::hasOddComponent(path)) return false;
     if (detail::isUnderMount(path, "/System/Volumes/Data")) return false;

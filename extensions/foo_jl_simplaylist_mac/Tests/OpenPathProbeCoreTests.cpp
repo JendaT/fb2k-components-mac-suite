@@ -442,7 +442,7 @@ void testArtRectShown() {
     artRectAnswered(shown, 200, 228, true);
     CHECK(artRectIsShown(shown, 200, 228) && !artRectIsShown(shown, 100, 228), "a gap starts again");
 
-    // A rect goes on whole device pixels in the window, so a scroll can move its edges by up to a point.
+    // A rect's edges and a draw's are each on whole device pixels of the view, and need not be the same ones.
     shown = ArtRectShown{};
     artRectAnswered(shown, 100.5, 228.5, true);
     CHECK(artRectIsShown(shown, 100, 228), "less than a point off is the same rect");
