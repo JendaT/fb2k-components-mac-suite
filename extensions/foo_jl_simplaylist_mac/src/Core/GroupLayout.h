@@ -3,8 +3,8 @@
 //  foo_simplaylist_mac
 //
 //  A playlist's groups as detection produced them (GroupLayout), and what the view shows
-//  of them under the current settings (DisplayLayout). Raw is what gets merged, compared
-//  and cached; display is derived from it, so a display setting never needs detection.
+//  of them under the current settings (DisplayLayout). Raw is what's compared and cached, and
+//  a correction replaces it whole; display is derived from it, so a display setting never needs detection.
 //  No SDK here. Tested by Tests/GroupLayoutTests.mm.
 //
 

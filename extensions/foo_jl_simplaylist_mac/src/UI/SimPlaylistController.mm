@@ -113,8 +113,8 @@ struct ArtPlanInputs {
     // Per panel: there can be several at once, and one's rebuild mustn't cancel another's
     // detection. What it's running doesn't keep this controller alive.
     simplaylist::GroupDetectionService _detector;
-    // The groups as detection produced them: the model of record. Merges, comparisons and
-    // cache saves read this. The view holds what the settings make of it, which can't stand
+    // The groups as detection produced them: the model of record. Comparisons and cache
+    // saves read this. The view holds what the settings make of it, which can't stand
     // in for it. Written only by -applyRawLayout:; never null.
     simplaylist::GroupLayoutPtr _rawLayout;
     // Tracks to an estimated group while a window's up. It stays with the window, as a new K would

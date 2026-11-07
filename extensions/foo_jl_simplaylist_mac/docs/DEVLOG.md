@@ -863,7 +863,7 @@ What to read from the gates, as nothing here has a number yet. The hit path shou
 
 ## 2026-11-07: Estimated groups, and what reads a group (S17)
 
-Not run in the app: nothing commits a window until S18, so the guards only run there. `Tests/EstimatedLayoutTests.mm` has P4 and what goes by row mapping, on the real models. The view's own guards are on S18's manual list. What everything does with an estimated group is in `docs/GROUP_SUBGROUP_DETECTION.md`, "Estimated Groups".
+Not run in the app: nothing commits a window until S18, so the guards only run there. `Tests/EstimatedLayoutTests.mm` has P4, keyboard moves and drops, on the real models. The view's own guards are on S18's manual list. What everything does with an estimated group is in `docs/GROUP_SUBGROUP_DETECTION.md`, "Estimated Groups".
 
 - **Against the design.** It names four guards and says selection, keyboard and drag need none. Those hold. Reading every user of a group number found two more: a duration goes by the view's number, so a window's would land on the wrong header, and the art plan's walk needs a range clamped to the detected end and not intersected. `DisplayLayout` has no `groupDurations` as the design's does: `displayGroupDurations` works them out where they're pushed, as validation can change durations with no push of the layout.
 - **K is an argument with 0 meaning none.** A window at the top of a list has the same shape as a sync prefix, and the prefix has to go on showing what it does until S18, so only K tells them apart. A first start past 0 can't be shown any other way and takes 8 with no K. S18 can pass K always and drop that rule with the prefix.

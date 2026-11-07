@@ -448,8 +448,9 @@ int main() {
             checkAgainstModel(d, p);
         }
 
-        // Parity with what the controller did, and the split point: however far a window at
-        // the top got, what's derived after the merge is what a full scan gives (M3).
+        // Parity with what the controller did: what's derived from a full scan is what the oracle says, and so
+        // are a window's own groups, however far one at the top got. Nothing's merged since S18: a correction
+        // puts a full scan up in its place, so the first of these is what shows after one (M3).
         g_rngState = 0x5EED5EED;
         for (int round = 0; round < 60; round++) {
             const long count = randRange(1, 48);

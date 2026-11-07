@@ -34,7 +34,8 @@ constexpr bool kBatchedMetadbReads = true;
 enum class Reads { Parallel, Batch, Loop };
 
 // How a source reads, and whether its marks name a queryMultiParallel. The loop that stands in for
-// one marks itself as one, so the in-flight trial and the report go the same with the switch off.
+// one marks itself as one, for the in-flight trial and the report with the switch off. That's untested:
+// the switch has been on in every build so far.
 struct ReadPlan {
     Reads reads;
     bool markedParallel;

@@ -858,8 +858,8 @@ Scrolling through `-probeScrollBy:` isn't the same as a trackpad: no momentum, a
 
 Whether detection's reads through `metadb_v2` (S16) give what `format_title` gives. S18 goes on only with tracks compared above 0 and 0
 mismatches on the panel's patterns, and otherwise with the plain loop: `kBatchedMetadbReads` in `GroupDetectionService.mm`, one switch, which
-makes every read a loop and changes nothing else. The loop marks as the read it stands in for, so the in-flight trial runs the same on it, its
-first answer being its first track's.
+makes every read a loop and changes nothing else. The loop marks as the read it stands in for, so the in-flight trial should run the same on it, its
+first answer being its first track's. That's untested: the switch has been on in every build so far, so no launch has read that way.
 
 ```bash
 M=./Scripts/measure_open_path.sh
@@ -902,7 +902,7 @@ $M --inflight --label s16-inflight
 
 A plan's `then: quit` only comes after settled, by when detection has finished. So this trial doesn't wait for settled:
 
-1. A fresh run copy, with the `10k` fixture opening and no anchor on either fixture, so `50k` has no layout file and all of its read is on the worker.
+1. A fresh run copy, with the `10k` fixture opening and no anchor on either fixture, so `50k` has no layout file. Its window is read on main first, as for any list that has none, and the whole list on the worker, which is the read this quits in.
 2. A `quiet`, for the host's own switch. Then the trial waits for art loads and rechecks to come back, so that a crash can only be detection's.
 3. It opens `50k`. A `queryMultiParallel` marks `query_called` on its way in. Its first answer, on one of the host's threads, marks `query_entered` and sends main a hop.
 4. The first hop to find its query still out marks `quit_requested`, writes `# trial_end` and `# plan_done`, flushes, and calls `[NSApp terminate:nil]`. So what's in the file then isn't what's lost in a crash. A chunk's read is a few ms, and main is busy with the open as the first ones go by, which is why every query gets a hop and not only the first. If none has found its query out by the trial's 60 s, as main was busy for all of the read, the timeout does the same in the last hop's query, which is back. No hop at all by then is `# trial_error reason=no_query_in_flight`, which stops the driver, as a list that opens with no query isn't something a retry changes.

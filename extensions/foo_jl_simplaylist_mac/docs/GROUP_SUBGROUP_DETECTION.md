@@ -102,9 +102,11 @@ a real group checks `isGroupDetected:`:
 
 `measure_open_path.sh --estimated` holds a window up in a probe build and runs what's in this table on it, drawn and clicked: "Estimated groups, held" in `docs/OPEN_PATH_PROBE.md`.
 
-What goes by row mapping needs no change, and `Tests/EstimatedLayoutTests.mm` runs it over estimated groups on the real models:
-keyboard moves, shift across groups, drop positions and where a drop inserts, track decorations and their tooltips, a double-click,
-a right-click, anchors. A knob drag only moves the clip view: a correction landing during one holds the track in view and moves the knob
+What goes by row mapping needs no change. `Tests/EstimatedLayoutTests.mm` runs part of that over estimated groups on the real models: keyboard moves,
+shift across groups, a page, drop positions and where a drop inserts, and a held click and a drop across a correction. Next to that it has P4, what the art
+plan is given and a duration's number. Track decorations and their tooltips, a double-click, a right-click and anchors go by the same mapping and have no
+test over an estimated group: `--estimated` looks at a track's decoration and at clicks in the app, and a tooltip, a double-click and a right-click there are
+untested. A knob drag only moves the clip view: a correction landing during one holds the track in view and moves the knob
 under the mouse, as a merge did with a prefix, and the next drag event goes by the knob's new place. Its deferral is S23's.
 
 Scrolled to while they're estimated (speed design 5): rows draw as they always do, with real titles, order, selection and clicks. A header
@@ -119,8 +121,8 @@ and its padding are a blank band, no text or art. Nothing detects on demand: the
 - **Art:** the plan reads groups from what's committed, and the store and memory answer by key. A real group's key is its first track's, the
   same in a window as in the full layout unless the group's cut. A cut group's start is at least 2,048 tracks from the target, and it asks for
   its cut track's cover until the correction. Overscan is the detected part only, so what's asked for grows when the whole list lands.
-- **A group longer than the cap:** the window can't find its start, and commits it from the cut with what it read. Reads by group length, on
-  top of the window and its margins, on one side: 65 tracks past the margin, 64 more; 1,000, about 960 more; past 2,048, the cap. Each side
+- **A group longer than the cap:** the window can't find its start, and commits it from the cut with what it read. Reads by how far a group runs
+  past the window, on top of the window and its margins, on one side: 65 tracks, 64 more; 1,000, about 960 more; past 2,048, the cap. Each side
   goes by itself, and past both caps it's 4,096 tracks plus the window. At the most a prefix cost a track in the s16-t1 label (about 195 us OS-cold,
   47 on a first read of warm pages, 14 at app-cold, and 6 to 30 times less on another stretch of the library) that's about 800, 200 and 60 ms on main,
   against about 50, 12 and 3.5 for an ordinary window of 250. The report's `Sync detection: tracks read` and `queries` say what a label's did.

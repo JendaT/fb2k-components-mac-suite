@@ -1080,7 +1080,7 @@ int main() {
             // Every list of two headers up to 5 long, over each pattern of discs, with four shapes of
             // edit, each at every place it can go: one track inserted, a contiguous run removed, one
             // track modified and two neighbours swapped. Other shapes, and more than one edit, are the
-            // random runs' below, which can miss a corner where this can't.
+            // random runs' below. Those only try what they draw. This tries every place, and only for these.
             g_context = "P6, four shapes of edit on short lists";
             const std::vector<std::string> discPatterns = {"11111", "12121", "11222", "1 2 1", "  1 2"};
             size_t cases = 0;
