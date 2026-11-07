@@ -31,7 +31,8 @@ SimPlaylist can display playlist items grouped by album (or other metadata), wit
 Called when:
 - Switching to a different playlist
 - Settings change (grouping pattern, album art size, etc.)
-- Playlist content changes
+- Playlist content changes: once a flush of the host's item and metadb callbacks, however many came in
+  the turn (`-applyPlaylistChanges:changedTracks:`, from `flushPendingNow` in `PlaylistCallbacks.mm`)
 
 ```
 rebuildFromPlaylist
