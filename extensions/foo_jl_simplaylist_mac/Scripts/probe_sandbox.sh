@@ -14,7 +14,9 @@
 #                           A fresh run copy of base, with the probe build in it. --component
 #                           takes an archived build from components/ under the probe root.
 #                           --keep-art-store carries the old copy's simplaylist_layout/art over,
-#                           and nothing else, and refuses if there's none.
+#                           and nothing else, and refuses if there's none. If one fails on the
+#                           way, the store is in art-store.keep under the probe root, where the
+#                           next one looks too. A plain reset removes that.
 #   prepare-run [--active <index>] [--anchor <guid> <index> <offset>] [--no-anchor <guid>]
 #               [--v1-anchor <key> <index> <offset>] [--no-v1-anchor <key>]
 #               [--no-volume-bookmarks] [--no-art-store]
@@ -540,12 +542,18 @@ cmd_reset() {
     assert_run_not_held
     ensure_root
     assert_free_floor
-    if [ "$keep_art" = 1 ]; then
+    assert_under_root "$kept"
+    if [ "$keep_art" = 0 ]; then
+        safe_rm_rf "$kept"
+    elif [ -d "$art" ]; then
         assert_under_root "$art"
-        assert_under_root "$kept"
-        [ -d "$art" ] || die "--keep-art-store, and the run copy has no art store"
         safe_rm_rf "$kept"
         mv "$art" "$kept" || die "can't move the art store aside"
+    elif [ -d "$kept" ]; then
+        assert_under_root "$art"
+        say "the art store is where a reset that failed left it: $kept"
+    else
+        die "--keep-art-store, and the run copy has no art store"
     fi
     safe_rm_rf "$RUN"
     clone "$BASE" "$RUN" || die "cp -c failed: $BASE"

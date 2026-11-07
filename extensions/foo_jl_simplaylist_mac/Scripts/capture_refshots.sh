@@ -28,7 +28,7 @@
 #   bisect         D20: after a batch's tip differs from --ref, find the commit. It takes the commits
 #                  after --good up to --bad, keeps those with an archived build, and captures from
 #                  them, halving, against the same base. --bad isn't captured: comparing it is what
-#                  brought you here. A set it has made is reused if you run it again.
+#                  brought you here. A set it has made of the same shots is reused if you run it again.
 #
 # Before the launch it checks local.conf and the music mount, and after it the prefs and the daily
 # files, as measure_open_path.sh does. A crash or hang gets one retry, then exits 2 (the two-attempt
@@ -51,7 +51,10 @@ readonly EXIT_RETRY=4
 
 readonly MAX_ATTEMPTS=2
 # Every shot at both its timeouts, and startup and quit. The estimate below is what to expect.
-readonly WAIT_SECONDS=1800
+WAIT_SECONDS=1800
+# The self-test's seam, so a hang there takes seconds. probe_sandbox.sh refuses this mode under the real HOME.
+[ "${SPL_PROBE_SELF_TEST:-}" != 1 ] || WAIT_SECONDS="${SPL_PROBE_TEST_WAIT_SECONDS:-$WAIT_SECONDS}"
+readonly WAIT_SECONDS
 readonly PROFILE_REL="Library/foobar2000-v2"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -80,6 +83,7 @@ DRY_RUN=0
 DAILY_OK=()
 LOG=/dev/null
 BAD_SHOTS=0
+SHOTS_ID=""
 
 usage() {
     sed -n '3,/^# Personal mapping/p' "${BASH_SOURCE[0]}" | sed -e '$d' -e 's/^# \{0,1\}//'
@@ -143,7 +147,8 @@ preflight() {
 
 # ---------------------------------------------------------------------------------- the shots
 
-# Writes the plan to $1, and prints the shots' names. Everything about the set is here.
+# Writes the plan to $1, and prints the shots' names. Everything about the set is here. With
+# --identity it writes nothing, and prints what names these shots, whatever order --only had them in.
 write_plan() {
     local subgroups_label=cached subgroups_guid
     subgroups_guid="$(conf_value guid_subgroups)"
@@ -156,7 +161,7 @@ write_plan() {
         "$(conf_value guid_cached)" "$(guid_index "$(conf_value guid_cached)")" \
         "$(conf_value guid_p4)" "$(guid_index "$(conf_value guid_p4)")" \
         "$subgroups_label" "$subgroups_guid" "$(guid_index "$subgroups_guid")" <<'PY'
-import json, sys
+import hashlib, json, sys
 
 target, only, cached_guid, cached_index, p4_guid, p4_index, sub_label, sub_guid, sub_index = sys.argv[1:10]
 
@@ -225,6 +230,10 @@ if only:
     if unknown:
         sys.exit("no such shot: " + ", ".join(unknown))
     shots = [s for s in shots if s["name"] in wanted]
+
+if target == "--identity":
+    print(hashlib.sha256(json.dumps(shots, sort_keys=True).encode("utf-8")).hexdigest()[:12])
+    sys.exit(0)
 
 if target != "-":
     # Glass off unless a shot says so: behind glass a shot would show nothing the window doesn't.
@@ -321,6 +330,18 @@ write_provenance() {
     } > "$folder/provenance.txt"
 }
 
+# What probe_report.py flags on a label's launch, as no report runs on a shot launch. The shots were
+# taken by then, so they stand. It's about how the launch quit: a crash there wouldn't show, as only
+# smoke-check reads crash reports.
+warn_plan_end() {
+    if grep -q '^# loads_wait.*status=timeout' "$1"; then
+        say "WARNING: $2: art loads were still out 60 s after the plan's end, so it quit with them running."
+    fi
+    if grep -q '^# recheck_wait.*status=timeout' "$1"; then
+        say "WARNING: $2: a recheck was still out 3 s after its abort at the plan's end, so it quit with one in the host."
+    fi
+}
+
 # One attempt. Sets BAD_SHOTS, and moves the shots into the set. Non-zero if it's worth a retry.
 capture_attempt() {
     local label="$1" name folder="$SETS/$1" status=0 check component events pid bad commit
@@ -352,7 +373,8 @@ capture_attempt() {
     else
         status=$?
     fi
-    # Whatever happened to the launch. A restore applies only to what D24 allows.
+    # Whatever happened to the launch. A restore applies only to what D24 allows. Exit 3 from either
+    # beats a failure already in status, as sandbox() has exited with it, so there's no retry.
     sandbox prefs-diff "$name" --restore
     check=$?
     [ "$status" != 0 ] || status="$check"
@@ -366,6 +388,7 @@ capture_attempt() {
 
     pid="$(cat "$OUTS/$name/launch.pid")"
     events="$OUTS/$name/events-$pid.tsv"
+    warn_plan_end "$events" "$name"
     if grep -q '^# trial_error' "$events"; then
         grep '^# trial_error' "$events"
         if grep -q 'unknown_kind=shots' "$events"; then
@@ -523,7 +546,9 @@ run_capture() {
 judge_commit() {
     local ref="$1" commit="$2" label status attempt
     for attempt in 1 2; do
-        label="bisect-$ref-$(cut -c1-12 <<< "$commit")"
+        # The shots are part of what a capture is: --subset compares what two sets share, so another
+        # selection's set could only say "same" about shots it never took.
+        label="bisect-$ref-$(cut -c1-12 <<< "$commit")-$SHOTS_ID"
         [ "$attempt" = 1 ] || label="$label-again"
         COMPONENT_COMMIT="$commit"
         if [ "$DRY_RUN" = 1 ]; then
@@ -580,6 +605,7 @@ run_bisect() {
     [ "${archived[$((${#archived[@]} - 1))]}" = "$bad_full" ] || die "--bad has no archived build, so what it differs in can't be replayed"
     preflight
     print_plan_summary
+    SHOTS_ID="$(write_plan --identity)" || die "the plan: see above"
     say "$count commits, ${#archived[@]} archived. About $(awk -v n="${#archived[@]}" 'BEGIN { c = 0; while (n > 1) { n = n / 2; c++ } print c }') captures."
     start_log "bisect-$ref"
 

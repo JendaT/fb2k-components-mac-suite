@@ -73,7 +73,10 @@ readonly MAX_ATTEMPTS=2
 readonly MAX_HOST_FIRST=12
 # Six trials at their 60 s timeouts, one of them only with --flick, the same again after a cold
 # trial the host switched away from, the same again for art loads at the plan's end, startup and quit.
-readonly WAIT_SECONDS=540
+WAIT_SECONDS=540
+# The self-test's seam, so a hang there takes seconds. probe_sandbox.sh refuses this mode under the real HOME.
+[ "${SPL_PROBE_SELF_TEST:-}" != 1 ] || WAIT_SECONDS="${SPL_PROBE_TEST_WAIT_SECONDS:-$WAIT_SECONDS}"
+readonly WAIT_SECONDS
 readonly ANCHOR_MID=2249
 readonly ANCHOR_DEEP_10K=8000
 readonly ANCHOR_DEEP_50K=40000
@@ -609,7 +612,8 @@ run_launch() {
     else
         status=$?
     fi
-    # Whatever happened to the launch. A restore applies only to what D24 allows.
+    # Whatever happened to the launch. A restore applies only to what D24 allows. Exit 3 from either
+    # beats a failure already in status, as sandbox() has exited with it, so there's no retry.
     sandbox prefs-diff "$name" --restore
     check=$?
     [ "$status" != 0 ] || status="$check"

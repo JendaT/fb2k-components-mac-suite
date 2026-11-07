@@ -286,6 +286,7 @@ def run_shots(index, trial):
     with open(binary) as f:
         variant = ([line.split("=")[1].strip() for line in f if line.startswith("variant=")] or ["0"])[0]
     statuses = flags("shots_status")
+    variant_shots = flags("variant_shots")
     no_image = flags("shots_no_image")
     if variant == "2":
         no_image.update(flags("shots_no_image_variant2"))
@@ -304,7 +305,8 @@ def run_shots(index, trial):
     for number, shot in enumerate(shots):
         name = shot["name"]
         # The first shot is the one that differs, so the others show it's only that.
-        red = 10 + int(variant) * 20 + (100 if second_time and number == 0 else 0)
+        changes = not variant_shots or name in variant_shots
+        red = 10 + (int(variant) * 20 if changes else 0) + (100 if second_time and number == 0 else 0)
         write_png(os.path.join(folder, name + ".png"), red)
         if second_time and number == 0 and mode == "second_no_image":
             no_image[name] = "1"
@@ -368,6 +370,8 @@ for index, trial in enumerate(plan["trials"]):
         end_fields = "index=%d status=settled" % index
     lines.append("# trial_end\t%d\t%s elapsed_ms=1 draws=1 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=%d anchor_ok=%d anchor_index=%d anchor_offset=0.00%s"
                  % (now, end_fields, active_ok, 0 if mode == "wrong_anchor" else 1, seed, cold_fields))
+lines.append("# loads_wait\t%d\tstatus=%s" % (now, "timeout out=2 waited_ms=60000" if mode == "loads_timeout" else "back out=0 waited_ms=1"))
+lines.append("# recheck_wait\t%d\tstatus=%s" % (now, "timeout out=1 waited_ms=3000" if mode == "recheck_timeout" else "back out=0 waited_ms=1"))
 lines.append("# plan_done\t%d\ttrials=%d then=quit" % (now, len(plan["trials"])))
 with open(events_path, "w") as f:
     f.write("\n".join(lines) + "\n")
@@ -389,6 +393,20 @@ case "$mode" in
     host_first_once) rm -f "$SPL_FAKE/app_mode" ;;
     leak) plutil -insert spl_leak -string x "$SPL_FAKE/prefs.plist" ;;
     touch_daily) touch "$SPL_FAKE/home/Library/foobar2000-v2/version.txt" ;;
+    hang_touch_daily)
+        touch "$SPL_FAKE/home/Library/foobar2000-v2/version.txt"
+        exec sleep 300
+        ;;
+    crash_touch_daily)
+        touch "$SPL_FAKE/home/Library/foobar2000-v2/version.txt"
+        printf '# spl_probe\t1\n' > "$events"
+        exit 1
+        ;;
+    crash_leak)
+        plutil -insert spl_leak -string x "$SPL_FAKE/prefs.plist"
+        printf '# spl_probe\t1\n' > "$events"
+        exit 1
+        ;;
 esac
 [ "$mode" != lose_mount ] || /bin/rmdir "$SPL_FAKE/mount"
 if grep -Eq '"kind": "(cold|switch|fixtures|shots)"' "$SPL_PROBE_PLAN"; then
@@ -485,7 +503,8 @@ clear_flags() {
     rm -f "$FAKE/cp_mode" "$FAKE/df_kb" "$FAKE/stat_other_volume" "$FAKE/lsof_mode" "$FAKE/app_mode" \
         "$FAKE/kill.log" "$FAKE/run_holder" "$FAKE/app_playlists" "$FAKE/app_draw" \
         "$FAKE/app_quit_left" "$FAKE/app_no_quit_wait" \
-        "$FAKE/shots_status" "$FAKE/shots_no_image" "$FAKE/shots_no_image_variant2" "$FAKE/second_seen"
+        "$FAKE/shots_status" "$FAKE/shots_no_image" "$FAKE/shots_no_image_variant2" "$FAKE/second_seen" \
+        "$FAKE/variant_shots"
 }
 
 kill_fakes() {
@@ -775,8 +794,28 @@ exists "the store's there" "$R/simplaylist_layout/art/a.art"
 absent "and only the store" "$R/simplaylist_layout/a.json"
 absent "the rest has gone" "$R/stale"
 absent "nothing left aside" "$ROOT/art-store.keep"
+echo fail > "$FAKE/cp_mode"
+expect "a clone that fails after the store has moved" 1 -- reset --keep-art-store
+exists "the store is aside" "$ROOT/art-store.keep/a.art"
+expect "the next try fails the same way" 1 -- reset --keep-art-store
+exists "and doesn't lose it" "$ROOT/art-store.keep/a.art"
+rm "$FAKE/cp_mode"
+expect "and the one that works finds it there" 0 -- reset --keep-art-store
+output_has "says where it was" "where a reset that failed left it"
+exists "the store's back" "$R/simplaylist_layout/art/a.art"
+absent "nothing left aside" "$ROOT/art-store.keep"
 expect "and a plain one takes it away" 0 -- reset
 absent "the store" "$R/simplaylist_layout"
+expect "keeping it, as above" 1 -- reset --keep-art-store
+mkdir -p "$R/simplaylist_layout/art"
+echo cover > "$R/simplaylist_layout/art/a.art"
+echo fail > "$FAKE/cp_mode"
+expect "a failed one again" 1 -- reset --keep-art-store
+rm "$FAKE/cp_mode"
+expect "a plain reset after it" 0 -- reset
+absent "takes what was aside too" "$ROOT/art-store.keep"
+expect "so a later one has nothing old to bring back" 1 -- reset --keep-art-store
+output_has "says so" "has no art store"
 
 section "manifest"
 expect "manifest-diff needs a before" 1 -- manifest-diff m1
@@ -1548,6 +1587,27 @@ same "one launch, no retry" "$(launch_folders t6)" "1"
 touch -r "$FAKE/version.saved" "$DAILY/version.txt"
 clear_flags
 
+# Exit 2 from the launch, then a stop from the checks after it. The daily profile changed, so no second launch.
+echo hang_touch_daily > "$FAKE/app_mode"
+expect_measure "a timeout, then exit 3 from manifest-diff, stops" 3 SPL_PROBE_TEST_WAIT_SECONDS=2 -- --matrix full --label t6b --rows p4-saved
+output_has "stop" "said to stop launches"
+same "no second launch" "$(launch_folders t6b)" "1"
+same "it did time out first" "$(grep -c 'timed out after 2 s' "$ROOT/out/t6b.log")" "1"
+touch -r "$FAKE/version.saved" "$DAILY/version.txt"
+clear_flags
+
+echo crash_touch_daily > "$FAKE/app_mode"
+expect_measure "a crash, then exit 3 from manifest-diff, stops" 3 -- --matrix full --label t6c --rows p4-saved
+same "no second launch" "$(launch_folders t6c)" "1"
+touch -r "$FAKE/version.saved" "$DAILY/version.txt"
+clear_flags
+
+echo crash_leak > "$FAKE/app_mode"
+expect_measure "a crash, then exit 3 from prefs-diff, stops" 3 -- --matrix full --label t6d --rows p4-saved
+same "no second launch" "$(launch_folders t6d)" "1"
+plutil -remove spl_leak "$FAKE/prefs.plist"
+clear_flags
+
 echo crash > "$FAKE/app_mode"
 expect_measure "a crash twice is a failed test" 2 -- --matrix full --label t7 --rows p4-saved
 output_has "the rule" "failed twice"
@@ -1791,6 +1851,42 @@ absent "nothing stored" "$SETS_DIR/s7"
 plutil -remove spl_leak "$FAKE/prefs.plist"
 clear_flags
 
+# Exit 2 from the launch, then a stop from the checks after it. The daily profile changed, so no second launch.
+echo hang_touch_daily > "$FAKE/app_mode"
+expect_capture "a timeout, then exit 3 from manifest-diff, stops" 3 SPL_PROBE_TEST_WAIT_SECONDS=2 -- --label s7b --only "$ONE_SHOT"
+output_has "stop" "said to stop launches"
+same "no second launch" "$(shot_launches s7b)" "1"
+same "it did time out first" "$(grep -c 'timed out after 2 s' "$ROOT/out/shots.s7b.log")" "1"
+absent "nothing stored" "$SETS_DIR/s7b"
+touch -r "$FAKE/version.saved" "$DAILY/version.txt"
+clear_flags
+
+echo crash_touch_daily > "$FAKE/app_mode"
+expect_capture "a crash, then exit 3 from manifest-diff, stops" 3 -- --label s7c --only "$ONE_SHOT"
+same "no second launch" "$(shot_launches s7c)" "1"
+touch -r "$FAKE/version.saved" "$DAILY/version.txt"
+clear_flags
+
+echo crash_leak > "$FAKE/app_mode"
+expect_capture "a crash, then exit 3 from prefs-diff, stops" 3 -- --label s7d --only "$ONE_SHOT"
+same "no second launch" "$(shot_launches s7d)" "1"
+plutil -remove spl_leak "$FAKE/prefs.plist"
+clear_flags
+
+echo loads_timeout > "$FAKE/app_mode"
+expect_capture "art loads out at the plan's end: a warning, and the set stands" 0 -- --label s7e --only "$ONE_SHOT"
+output_has "says so" "WARNING: shots.s7e.a1: art loads were still out 60 s after the plan's end"
+exists "the set" "$SETS_DIR/s7e/$ONE_SHOT.png"
+clear_flags
+
+echo recheck_timeout > "$FAKE/app_mode"
+expect_capture "a recheck out at the plan's end: the same" 0 -- --label s7f --only "$ONE_SHOT"
+output_has "says so" "WARNING: shots.s7f.a1: a recheck was still out 3 s after its abort"
+clear_flags
+
+expect_capture "and with both back, no warning" 0 -- --label s7g --only "$ONE_SHOT"
+if grep -q WARNING <<< "$OUTPUT"; then bad "a warning with both back: $OUTPUT"; else ok; fi
+
 echo shots_old > "$FAKE/app_mode"
 expect_capture "a probe build older than the script" 2 -- --label s8 --only "$ONE_SHOT"
 output_has "says so" "older than this script"
@@ -1895,6 +1991,27 @@ same "two captures" "$(find "$ROOT/out" -maxdepth 1 -type d -name 'shots.bisect-
 expect_capture "again: the sets are reused" 0 -- bisect --ref bref --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT"
 output_has "reused" "already captured"
 same "no new captures" "$(find "$ROOT/out" -maxdepth 1 -type d -name 'shots.bisect-*' | wc -l | tr -d ' ')" "2"
+
+# Now a commit changes only the other shot, so one's set says "same" about every commit, and that's right
+# for it. Reused for the other, it would say the same, and name the wrong commit.
+OTHER_SHOT=cached-saved-queue
+/bin/rm -rf "$SETS_DIR"/bisect-*
+printf '%s x\n' "$OTHER_SHOT" > "$FAKE/variant_shots"
+expect_capture "a reference with both shots" 0 -- --label bref2 --only "$ONE_SHOT,$OTHER_SHOT"
+expect_capture "bisect of the shot that doesn't change" 0 -- bisect --ref bref2 --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT"
+BISECT_SETS="$(find "$SETS_DIR" -maxdepth 1 -type d -name 'bisect-*' | wc -l | tr -d ' ')"
+expect_capture "bisect of the one that does, on the same commits" 0 -- bisect --ref bref2 --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$OTHER_SHOT"
+if grep -q "already captured" <<< "$OUTPUT"; then bad "another selection's capture was reused: $OUTPUT"; else ok; fi
+output_has "the commit that changes it" "first archived commit that differs: ${COMMITS[2]}"
+output_has "the one before" "last one that matches:              ${COMMITS[1]}"
+if [ "$(find "$SETS_DIR" -maxdepth 1 -type d -name 'bisect-*' | wc -l | tr -d ' ')" -gt "$BISECT_SETS" ]; then ok; else bad "the second selection captured nothing of its own"; fi
+expect_capture "the same selection again" 0 -- bisect --ref bref2 --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$OTHER_SHOT"
+output_has "is reused" "already captured"
+expect_capture "two shots" 0 -- bisect --ref bref2 --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT,$OTHER_SHOT"
+output_has "the commit" "first archived commit that differs: ${COMMITS[2]}"
+expect_capture "the same two the other way round" 0 -- bisect --ref bref2 --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$OTHER_SHOT,$ONE_SHOT"
+output_has "are the same capture" "already captured"
+clear_flags
 
 /bin/rm -rf "$ROOT/components/${COMMITS[1]}.component"
 /bin/rm -rf "$SETS_DIR"/bisect-*

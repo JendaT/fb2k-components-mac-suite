@@ -670,14 +670,16 @@ could change what's drawn, and `./Scripts/compare_shots.sh --self-test` if they 
 
 A capture starts from a reset, so its covers are all fetched and the store is empty. `--prime` adds a pass
 as `<label>.primed`, on a fresh run copy that keeps only the art store (`reset --keep-art-store`), so covers
-come from the store and everything else is as it was for the first pass. A plain second launch on the same copy
+come from the store and everything else is as it was for the first pass. A reset that fails on the way leaves the store in
+`art-store.keep` under the probe root, and the next `--keep-art-store` takes it from there; a plain reset removes it. A plain second launch on the same copy
 wouldn't compare: a shot's `saved` is what the copy opens with, and the first pass moved that. It compares the
 two with tolerance 0 and no mask, as a hit has to show what a miss shows, and exits 2 if they differ.
 
 The stability gate has to pass first: two captures of one build, every shot the same. It writes
 `STABLE` into the set, or `unstable.txt`, which comparisons then skip (D22). Bisect only reaches
 archived commits, so it names the first archived commit that differs and how many unarchived ones lie
-before it. It assumes a difference stays once it has come. A set is never overwritten.
+before it. It assumes a difference stays once it has come. Its sets are named by commit and by a hash of the
+shots' plan, so a rerun reuses a set of the same shots and no other. A set is never overwritten.
 
 ### The set
 
@@ -831,10 +833,11 @@ process cleanly with `[NSApp terminate:nil]` after the last one.
 
 If that last one is `cold`, `switch`, `flick` or `shots`, the plan first waits for every art load out
 to come back, overscan's too (`planEndWaitsForLoads`, with a table test), as settled only waits for keys
-in view. `# loads_wait` says how long, and after 60 s it quits anyway and the report flags it. Then it
+in view. `# loads_wait` says how long, and after 60 s it quits anyway and the report flags it, or
+`capture_refshots.sh` warns, as no report runs on a shot launch. Then it
 stops the rechecks: none queues from there, what's queued is cancelled and the running one gets its abort,
 as they all would at quit a moment later, and it waits for that one. `# recheck_wait` says how long, and
-after 3 s it quits anyway and the report flags it. A worker in the host at `exit()` is the crash at quit
+after 3 s it quits anyway, flagged the same way. A worker in the host at `exit()` is the crash at quit
 (D49), and only `smoke-check` reads crash reports, so a label or shot launch that crashed there would go
 unreported. The other kinds quit with whatever is running, as a smoke launch is what found that crash.
 
