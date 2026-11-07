@@ -211,7 +211,9 @@ ArtFetch fetchCoverFileBesideTrack(const metadb_handle_ptr &handle, abort_callba
             NSString *name = [NSString stringWithUTF8String:candidate.c_str()];
             if (!name) continue;
             NSString *coverPath = [directory stringByAppendingPathComponent:name];
-            if (![fm fileExistsAtPath:coverPath]) continue;
+            // A subfolder named like one isn't a cover at all, damaged or not.
+            BOOL isDirectory = NO;
+            if (![fm fileExistsAtPath:coverPath isDirectory:&isDirectory] || isDirectory) continue;
             NSData *bytes = [NSData dataWithContentsOfFile:coverPath];
             if (!bytes) {
                 answer = ArtAnswer::Failed;
