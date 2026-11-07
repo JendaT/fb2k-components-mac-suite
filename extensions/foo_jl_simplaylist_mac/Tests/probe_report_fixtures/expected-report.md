@@ -158,8 +158,8 @@ Times in ms, median / min. Cold columns count from loadView (D10), switch column
 | Anchor shift, rows | - | - | - | - |
 | Anchor shift, px | - | - | - | - |
 | Art requests | - | - | 0 | - |
-| Moved after the first draw, rows, most | 0 | - | - | - |
-| Moved after the first draw, px at the same top, most | 0 | - | - | - |
+| Moved after the first draw, rows, most | n/a | - | - | - |
+| Moved after the first draw, px at the same top, most | n/a | - | - | - |
 | First paint | 410.0 / 410.0 | - | - | - |
 | Positioned paint | 410.0 / 410.0 | - | - | - |
 | Grouped paint (target under 100) | 410.0 / 410.0 | - | - | - |
@@ -244,8 +244,8 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 | Anchor shift, rows | - | - | - | - |
 | Anchor shift, px | - | - | - | - |
 | Art requests | - | - | - | - |
-| Moved after the first draw, rows, most | 0 | - | - | - |
-| Moved after the first draw, px at the same top, most | 0 | - | - | - |
+| Moved after the first draw, rows, most | n/a | - | - | - |
+| Moved after the first draw, px at the same top, most | n/a | - | - | - |
 | First paint | 380.0 / 380.0 (1 of 2) | - | - | - |
 | Positioned paint | 380.0 / 380.0 (1 of 2) | - | - | - |
 | Grouped paint (target under 100) | n/a | - | - | - |
@@ -288,8 +288,8 @@ n/a in a cold column: the host's switch or a first rebuild elsewhere left that s
 | Anchor shift, rows | - | - | - | - |
 | Anchor shift, px | - | - | - | - |
 | Art requests | - | - | - | - |
-| Moved after the first draw, rows, most | - | - | - | - |
-| Moved after the first draw, px at the same top, most | - | - | - | - |
+| Moved after the first draw, rows, most | n/a | n/a | - | - |
+| Moved after the first draw, px at the same top, most | n/a | n/a | - | - |
 | First paint | n/a | n/a | - | - |
 | Positioned paint | n/a | n/a | - | - |
 | Grouped paint (target under 100) | n/a | n/a | - | - |

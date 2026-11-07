@@ -774,8 +774,10 @@ def analyse_trial(launch, trial, window_events):
             metrics["anchor_shift_rows"] = shift_rows
             metrics["anchor_shift_px"] = shift_px
     # With no anchor, positioned_paint is the first paint by definition and lands_at only asks whether the focus is in its
-    # rows, so a list that moves after that shows nowhere else. A host's cut ends what this sees, as it does the rest.
-    if first is not None:
+    # rows, so a list that moves after that shows nowhere else. A host's cut ends what this sees, as it does the rest, and
+    # one draw before it has nothing to compare: no number, as a 0 would read as measured. The second run comes after the
+    # cut (openNeedsSecondRun), so that's nearly every cold trial, and a move there stays out of sight.
+    if first is not None and (len(visible) > 1 or not trial.host_cut):
         last = visible[-1]
         if first["top"] >= 0 and last["top"] >= 0:
             moved_rows = abs(last["top"] - first["top"])
@@ -899,7 +901,7 @@ def sync_reads(events, main_thread):
 def lands_at(first, focus):
     """Whether a first paint is where a list with no anchor lands: the focus in view, or the top with no focus. By
     rows, as a track is at most one, and centered it has that many on either side of it. So not whether it stays there:
-    that's the moved rows."""
+    that's the moved rows, where a trial has a second draw."""
     if focus < 0:
         return first["top"] == 0
     return first["top"] <= focus <= first["top"] + first["last_row"] - first["first_row"] + 1
@@ -1138,6 +1140,15 @@ def table_rows(cells):
             return "%s (%d of %d)" % (fmt_ms(values), len(values), len(trials))
         return fmt_ms(values)
 
+    def most_cell(trials, metric):
+        values = metric_values(trials, metric)
+        missing = cut_off(trials, metric)
+        if missing and not values:
+            return "n/a"
+        if missing:
+            return "%s (%d of %d)" % (fmt_most(values), len(values), len(trials))
+        return fmt_most(values)
+
     def completion_cell(trials):
         completions = [t.completion for t in trials if t.completion]
         if not completions and any(t.host_cut or t.off_target for t in trials):
@@ -1207,7 +1218,7 @@ def table_rows(cells):
     for title, metric in COUNT_ROWS:
         add(title, by_column(lambda trials: fmt_count(metric_values(trials, metric))))
     for title, metric in MOST_ROWS:
-        add(title, by_column(lambda trials: fmt_most(metric_values(trials, metric))))
+        add(title, by_column(lambda trials: most_cell(trials, metric)))
     for title, metric in COUNT_ROWS_IF_ANY:
         if any(t.metrics.get(metric) for trials in cells.values() for t in trials):
             add(title, by_column(lambda trials: fmt_count(metric_values(trials, metric))))

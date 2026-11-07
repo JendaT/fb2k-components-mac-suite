@@ -61,7 +61,8 @@ Every path that has a list to show lands before the first draw, by the frame it 
 on the next turn (`openNeedsSecondRun`) is only for a panel with no window yet, whose frame is the placeholder's, and a cold start's first draw comes
 before that run, so its first paint isn't always where it stays. Two cases, with no change in behaviour meant: with no saved position and a focus it centres on
 the placeholder's clip height, and moves to the real one's. With an anchor near the end, a first frame taller than the real one stops short of the anchor,
-and the real frame keeps that top. The report's `Moved after the first draw` shows how far.
+and the real frame keeps that top. The report has no number for how far: a sandbox cold sample ends at the host's switch, before that run, so `Moved after the first draw`
+is `n/a` there. A short first draw shows as a `FLAG` on `First paint at the anchor`, and the centring is left to a hand.
 
 ## One Detection
 

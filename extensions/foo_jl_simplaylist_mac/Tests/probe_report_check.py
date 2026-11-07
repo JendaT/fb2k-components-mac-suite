@@ -920,9 +920,11 @@ check("no such folder", done.returncode, 1)
 done = subprocess.run([sys.executable, "-I", "-B", SCRIPT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 check("neither a report nor a verdict", done.returncode, 2)
 
-# How far the view moved between its first draw and settled, on any open. Positioned paint can't say, with no anchor.
-def moved_trial(anchor_index, anchor_offset, tops):
-    events = [report.Event(1000, "switch_req", 259, 0, 0, 0), report.Event(2000, "rebuild_b", 259, 0, 0, 0)]
+# How far the view moved between its first draw and settled, or a cold trial's cut. Positioned paint can't say, with no anchor.
+# cut_after makes it a cold trial the host's switch ends after that many of its draws.
+def moved_trial(anchor_index, anchor_offset, tops, cut_after=None):
+    origin = "switch_req" if cut_after is None else "load_view_b"
+    events = [report.Event(1000, origin, 259, 0, 0, 0), report.Event(2000, "rebuild_b", 259, 0, 0, 0)]
     for number, (top, offset) in enumerate(tops):
         t = 3000 + number * 1000
         events += [report.Event(t, "draw_b", 259, 0, 0, 0), report.Event(t + 1, "draw_e", 259, 0, 0, 0),
@@ -931,8 +933,11 @@ def moved_trial(anchor_index, anchor_offset, tops):
     launch = report.Launch("x", "", 0, "", 0, FIXTURES)
     launch.main_thread = 259
     moved = report.Trial(1)
-    moved.fields = {"kind": "switch", "label": "50k", "anchor": "none", "visit": "first"}
+    moved.fields = {"kind": "switch" if cut_after is None else "cold", "label": "50k", "anchor": "none", "visit": "first"}
     moved.end_fields = {"status": "settled", "anchor_index": str(anchor_index), "anchor_offset": str(anchor_offset), "focus_index": "120"}
+    if cut_after is not None:
+        # In ms from the origin, and half way between that draw and the next.
+        moved.end_fields.update({"first_rebuild_ok": "1", "host_switched": "1", "host_switch_ms": str((1500 + cut_after * 1000) / 1e6)})
     report.analyse_trial(launch, moved, events)
     return moved
 
@@ -956,6 +961,31 @@ check("under the anchor's own tolerance it isn't flagged, and shows", (nudge.met
 later = moved_trial(100, 4.0, [(90, 4.0), (100, 4.0)])
 check("a first draw short of the anchor is flagged in rows", moved_flags(later), ["the view moved after its first draw, on a list with an anchor: 10 rows, 0.00 px"])
 check("no position at its first draw is no number", moved_trial(100, 4.0, [(-1, 0.0), (100, 4.0)]).metrics.get("moved_rows"), None)
+whole = moved_trial(100, 4.0, [(100, 4.0)])
+check("one draw on a trial that ran to its end stayed put", (whole.metrics["moved_rows"], whole.metrics["moved_px"]), (0, 0.0))
+
+# A cold start's second run comes after the host's switch, so the cut leaves one draw and its move is on the far side.
+centring = moved_trial(-1, 0, [(100, 0.0), (90, 0.0)], cut_after=1)
+check("the cut really is a cut", (centring.host_cut, centring.metrics["first_paint"] > 0), (True, True))
+check("one draw before a cut compares nothing, so no number", ("moved_rows" in centring.metrics, "moved_px" in centring.metrics), (False, False))
+check("and it reads as where it lands: nothing in the report can see this one", (centring.first_at_landing, centring.flags), (True, []))
+short = moved_trial(100, 4.0, [(90, 4.0), (100, 4.0)], cut_after=1)
+check("a short first draw before a cut has no number either", "moved_rows" in short.metrics, False)
+check("it shows on the row beside it", short.first_at_anchor, False)
+check_true("as a flag", "| First paint at the anchor | - | 0 of 1 FLAG | - | - |" in report.table_rows({"cold app": [short]}))
+both = moved_trial(-1, 0, [(100, 0.0), (90, 0.0)], cut_after=2)
+check("a cut with two draws before it compares them", (both.metrics["moved_rows"], both.metrics["moved_px"]), (10, 0.0))
+stayed = moved_trial(100, 4.0, [(100, 4.0), (100, 4.0)], cut_after=2)
+check("and a measured 0 stays a 0", (stayed.metrics["moved_rows"], stayed.metrics["moved_px"]), (0, 0.0))
+
+
+def moved_rows_line(cell):
+    return next(l for l in report.table_rows({"cold app": cell}) if l.startswith("| Moved after the first draw, rows"))
+
+
+check("a cell the cut left without any says n/a", moved_rows_line([centring, short]), "| Moved after the first draw, rows, most | - | n/a | - | - |")
+check("one that has some says how many", moved_rows_line([centring, stayed, short]), "| Moved after the first draw, rows, most | - | 0 (1 of 3) | - | - |")
+check("and a cell with nothing missing is as ever", moved_rows_line([stayed, whole]), "| Moved after the first draw, rows, most | - | 0 | - | - |")
 
 # The estimated trial, which the probe only reports and this judges.
 estimated_launches, estimated_text = label_report("estimatedok")
