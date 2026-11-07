@@ -22,7 +22,7 @@
 // Instants. The name is the event in the TSV. Logged integers (a b c), 0 if unset:
 //   init_stage         a = the stage id from init_stages
 //   schema_run         a = SchemaOutcome
-//   orphan_sweep       a = anchor rows listed, b = erased, c = 1 if it ran. Marks a trial perturbed
+//   orphan_sweep       a = anchor rows listed, b = erased, c = 1 if it ran. Marks a cold or switch trial perturbed
 //   h_metadb           a = changed item count
 //   h_focus            a = the index a focus change on the active playlist went to, -1 for none
 //   settings_applied   a = the SettingsClass bits that differed, 0 if none did

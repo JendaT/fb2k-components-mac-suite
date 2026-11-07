@@ -46,6 +46,10 @@ COMPLETION_PATHS = {
 # Anything here in a trial's window marks it perturbed (design, Points).
 PERTURBING = ("h_metadb", "h_modified", "h_added", "h_removed", "h_reordered", "orphan_sweep")
 
+# What redraws the whole view, and in a return's window would pass for a return's draw. The orphan sweep isn't
+# one: it can move a timed row's numbers, and marks no view.
+REDRAWS_WHOLE_VIEW = tuple(name for name in PERTURBING if name != "orphan_sweep") + ("rebuild_b",)
+
 # A cache span may return early, and then it ends where cache ends.
 ENDS_AT_CACHE_E = ("cache_get", "cache_parse", "cache_valid", "cache_apply")
 
@@ -892,8 +896,7 @@ def analyse_return(launch, trial, events):
         trial.flags.append("no ret_b, ret_left or ret_back")
         return
 
-    # A rebuild or a change redraws the whole view, which would pass for a return's draw.
-    reasons = Counter(e.name for e in events if e.t >= begin.t and e.name in PERTURBING + ("rebuild_b",))
+    reasons = Counter(e.name for e in events if e.t >= begin.t and e.name in REDRAWS_WHOLE_VIEW)
     if reasons:
         trial.perturbed = True
         trial.flags.append("perturbed, so its draws say nothing about a return: " +

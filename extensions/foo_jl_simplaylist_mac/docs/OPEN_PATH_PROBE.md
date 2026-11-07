@@ -769,7 +769,8 @@ The report's `## Art after a return` table has, per target: draws after the retu
 rects in view, last painted with a cover, no art, the two placeholder counts, how many of R's covers landed while away and how many
 were withdrawn (no answer at the turn), the time from the return to all art by Visible art's rule, the longest draw, and `FLAG` or
 `all shown`. It flags R not being new, in memory or the store, a rebuild or a change in the window, as it redraws the whole
-view and would pass for a return's draw, a turn with loads still out, and not landing on R exactly.
+view and would pass for a return's draw, a turn with loads still out, and not landing on R exactly. The orphan sweep, 30 s after the
+first rebuild and often in this window, isn't flagged: it marks no view, and no row here is timed against a target.
 
 Once per launch, at the first scroll after a draw, the probe keeps `preparedContentRect` and the visible rect and writes them as
 `# prepared_content` at the next flush, and the report has one line on it. If AppKit paints past the view, a mark there is used up by that
