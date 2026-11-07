@@ -4,7 +4,8 @@
 //
 //  The M2 sequence tables: lists of host operations, and where the viewport ends, what got
 //  persisted and how often things ran. Each table is a block below, and its rows are in the
-//  file's order. Speed design 8 names them a to x; a to n and v's first load are here so far.
+//  file's order. Speed design 8 names them a to x; a to n, q, r and v's first load are here so far,
+//  with the cases around q and r: the flush-first rule, a flush while detection is out, two panels.
 //
 //  Rig stands in for the controller until S22 moves the commit and the controller's state into the
 //  session. Rig does the work and the session decides, so these tables test the decisions, and
@@ -15,17 +16,25 @@
 //  count of applies below is Rig's: the controller's inline restore is one too, and its second run is
 //  secondRun(), only for a panel still to get its real frame.
 //
+//  Shared stands in for PlaylistCallbacks.mm, with the real PlaylistChangeFlush: item and metadb
+//  callbacks note into it inside the mutation, its hop is a posted block, and every other event's
+//  fan-out flushes first. A flush is a full refresh for now, as the controller's is until S20.
+//
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
-// TEST_DEPS: src/Core/DetectionCore.mm src/Core/GroupLayout.mm src/Core/PlaylistLayoutModel.mm
+// TEST_DEPS: src/Core/DetectionCore.mm src/Core/GroupLayout.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistDelta.mm
 
 #import <Foundation/Foundation.h>
+#include "../src/Core/FinderOpenDetector.h"
+#include "../src/Core/PlaylistChangeFlush.h"
 #include "../src/Core/PlaylistViewportSession.h"
 #include "FakePlaylistHost.h"
 #import "TestHarness.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -91,10 +100,87 @@ private:
     std::vector<std::pair<PlaylistRef, ScrollAnchor>> m_pending;
 };
 
-class Rig {
-public:
+class Rig;
+
+// What every panel shares: the host, the store positions and layouts are kept in, and
+// PlaylistCallbacks.mm's part, which is one flush and one list of changed tracks for all panels,
+// handed out in its fan-out. The callbacks below are that file's, in the order initCallbacks
+// registers them: the item callback, then the Finder-open policy, unless policyFirst.
+struct Shared {
     FakePlaylistHost host;
     FakeAnchorStore store;
+    std::unordered_map<PlaylistRef, GroupLayout, PlaylistRefHash> layouts;  // what the layout cache holds
+    std::vector<Rig *> panels;
+    std::vector<std::string> log;  // what ran on main, in order: "flush", "open", and the handlers' own
+    int flushes = 0;
+    PlaylistChangesPtr lastFlush;
+    // simplaylist_finder_open_policy, when a table has one. It hears every playlist.
+    std::function<void(const FakeItemChange &)> policy;
+    bool policyFirst = false;
+
+    PlaylistChangeFlush changes{[this] {
+        host.post([this] {
+            changes.hopArrived();
+            flushNow();
+        });
+    }};
+
+    Shared() {
+        host.onItemChange = [this](const FakeItemChange &change) {
+            if (policyFirst && policy) policy(change);
+            // simplaylist_playlist_callback: the active playlist only, and nothing with no panel.
+            if (change.active && !panels.empty()) note(change);
+            if (!policyFirst && policy) policy(change);
+        };
+        host.onTracksChanged = [this](const std::vector<std::string> &paths) {
+            if (panels.empty()) return;
+            m_changedTracks.insert(m_changedTracks.end(), paths.begin(), paths.end());
+            changes.noteTracksChanged();
+        };
+    }
+
+    // What the callbacks turn the host's payload into, while it's good.
+    void note(const FakeItemChange &change) {
+        switch (change.kind) {
+            case FakeItemChange::Removing:
+                break;  // not subscribed
+            case FakeItemChange::Removed:
+                changes.noteRemoved(change.ref, change.ranges, change.oldCount, change.newCount);
+                break;
+            case FakeItemChange::Added:
+                changes.noteInserted(change.ref, change.ranges[0].begin, change.ranges[0].end - change.ranges[0].begin,
+                                     change.oldCount);
+                break;
+            case FakeItemChange::Reordered:
+                changes.noteReordered(change.ref, reorderedSpan(change.order.data(), change.order.size()),
+                                      change.newCount);
+                break;
+            case FakeItemChange::Modified:
+            case FakeItemChange::Replaced:
+                changes.noteModified(change.ref, change.ranges, change.newCount);
+                break;
+        }
+    }
+
+    // flushPendingNow: what's waiting, to every panel, the same for each.
+    void flushNow();
+
+    // dispatchToControllers: the flush first, then the handler in each panel. Item events don't come
+    // here: the flush has them, armed by the first note.
+    void deliver(FakeEvent event);
+
+private:
+    std::vector<std::string> m_changedTracks;
+};
+
+class Rig {
+    std::unique_ptr<Shared> m_own;
+
+public:
+    Shared &shared;
+    FakePlaylistHost &host;
+    FakeAnchorStore &store;
+    std::unordered_map<PlaylistRef, GroupLayout, PlaylistRefHash> &layouts;
     PlaylistViewportSession session{host, store};
     FakeProbe probe{testPolicy(), kViewport, kHeader};
     FakeDetector detector;
@@ -105,40 +191,71 @@ public:
     int dropped = 0;      // and those that weren't
     int corrections = 0;  // of those looked at, how many changed what's up
     int layoutWrites = 0;  // and how many went to the cache
-    std::unordered_map<PlaylistRef, GroupLayout, PlaylistRefHash> layouts;  // what the layout cache holds
+    int trackFilterHits = 0;  // metadb notes with a track on screen: decorations dropped, a refresh
+    std::vector<size_t> rowsSeen;  // the item count a selection, focus, playback or queue handler read
+    PlaylistChangesPtr lastFlush;  // what this panel was handed last
     std::optional<double> staleAverage;  // staleAverageGroupSize: what the cache has for this list, any spec
 
-    Rig() {
-        detector.spec.headerPattern = "%album%";
-        detector.deliver = [this](uint64_t token, const GroupLayout &layout) { onDetected(token, layout); };
+    Rig() : m_own(std::make_unique<Shared>()), shared(*m_own), host(shared.host), store(shared.store), layouts(shared.layouts) {
+        start();
     }
+    // Another panel, on the same host. Both are on the active playlist, as every panel is.
+    explicit Rig(Shared &onSameHost)
+        : shared(onSameHost), host(shared.host), store(shared.store), layouts(shared.layouts) {
+        start();
+    }
+    ~Rig() { shared.panels.erase(std::remove(shared.panels.begin(), shared.panels.end(), this), shared.panels.end()); }
+    Rig(const Rig &) = delete;
+    Rig &operator=(const Rig &) = delete;
 
     PlaylistRef add(const std::string &name, size_t tracks = kTracks) {
         return host.createPlaylist(name, fakeAlbumTracks(tracks, kGroupSize, name));
     }
 
-    // The hop to main: each event goes where PlaylistCallbacks.mm sends it.
+    // The hops to main, in order: each event goes where PlaylistCallbacks.mm sends it, and posted
+    // blocks, the flush's among them, run in their places.
     void pump() {
-        host.pump([this](FakeEvent event) {
-            switch (event) {
-                case FakeEvent::PlaylistCreated:
-                case FakeEvent::PlaylistsRemoved:
-                case FakeEvent::PlaylistsReordered:
-                case FakeEvent::PlaylistSwitched:
-                    // -handlePlaylistSetChanged and -handlePlaylistSwitched: only a different
-                    // playlist is a switch, and whichever event comes first takes it.
-                    if (host.activePlaylist() != session.current()) open();
-                    break;
-                case FakeEvent::ItemsAdded:
-                case FakeEvent::ItemsRemoved:
-                case FakeEvent::ItemsReordered:
-                case FakeEvent::ItemsModified:
-                    open();
-                    break;
-                case FakeEvent::PlaylistRenamed:
-                    break;  // nothing subscribes to it
-            }
-        });
+        host.pump([this](FakeEvent event) { shared.deliver(event); });
+    }
+
+    // A handler's part for one event, in this panel.
+    void handle(FakeEvent event) {
+        switch (event) {
+            case FakeEvent::PlaylistCreated:
+            case FakeEvent::PlaylistsRemoved:
+            case FakeEvent::PlaylistsReordered:
+            case FakeEvent::PlaylistSwitched:
+                // -handlePlaylistSetChanged and -handlePlaylistSwitched: only a different
+                // playlist is a switch, and whichever event comes first takes it.
+                if (host.activePlaylist() != session.current()) open();
+                break;
+            case FakeEvent::SelectionChanged:
+            case FakeEvent::FocusChanged:
+            case FakeEvent::PlaybackNewTrack:
+            case FakeEvent::PlaybackStopped:
+            case FakeEvent::QueueChanged:
+                // Each reads the rows: the selection's indexes, the focus row, the playing row, the
+                // queue's numbers. Which rows they are is what's looked at.
+                rowsSeen.push_back(probe.itemCount());
+                shared.log.push_back(fakeEventName(event));
+                break;
+            case FakeEvent::ItemsAdded:
+            case FakeEvent::ItemsRemoved:
+            case FakeEvent::ItemsReordered:
+            case FakeEvent::ItemsModified:
+            case FakeEvent::PlaylistRenamed:
+                break;
+        }
+    }
+
+    // -applyPlaylistChanges:changedTracks:. A refresh for any event of the playlist's, or for a
+    // metadb note with a track on screen, and a switch if one is on its way, which open() decides.
+    void applyChanges(const PlaylistChangesPtr &changes, const std::vector<std::string> &changedTracks) {
+        lastFlush = changes;
+        const bool tracksHere = tracksOnScreen(changedTracks);
+        if (tracksHere) trackFilterHits++;
+        if (!changes->touchesPlaylist() && !tracksHere) return;
+        open();
     }
 
     void settle() {
@@ -175,14 +292,36 @@ public:
         dropped = 0;
         corrections = 0;
         layoutWrites = 0;
+        trackFilterHits = 0;
+        rowsSeen.clear();
         detector.headerCalls = 0;
         detector.windowReads = 0;
+        shared.log.clear();
+        shared.flushes = 0;
     }
 
 private:
+    void start() {
+        shared.panels.push_back(this);
+        detector.spec.headerPattern = "%album%";
+        detector.deliver = [this](uint64_t token, const GroupLayout &layout) { onDetected(token, layout); };
+    }
+
+    // The filter -applyPlaylistChanges:changedTracks: runs on main: any of them in the list on screen.
+    bool tracksOnScreen(const std::vector<std::string> &changedTracks) {
+        if (changedTracks.empty() || !session.current()) return false;
+        const auto tracks = host.fakeSnapshot(*session.current());
+        if (!tracks) return false;
+        for (size_t i = 0; i < tracks->count(); i++) {
+            if (std::find(changedTracks.begin(), changedTracks.end(), tracks->track(i).path) != changedTracks.end()) return true;
+        }
+        return false;
+    }
+
     // -rebuildFromPlaylist.
     void open() {
         opens++;
+        shared.log.push_back("open");
         const OpenPlan plan = session.planOpen(dragging);
         const bool wantsCenter = session.intent() && session.intent()->kind == RestoreIntent::Center;
         if (plan.captureViewport) {
@@ -227,8 +366,10 @@ private:
     }
 
     // -continuationDidFinish: and -validationDidFinish:. What's up stays, and is written, only if it's
-    // what the whole list says.
+    // what the whole list says. GroupDetectionService's hop takes what's waiting first: the answer is
+    // about the tracks as they were when it began, and a flush that refreshed has cancelled it.
     void onDetected(uint64_t token, const GroupLayout &layout) {
+        if (session.detectionIsCurrent(token)) shared.flushNow();
         if (!session.detectionIsCurrent(token)) {
             dropped++;
             return;
@@ -279,6 +420,33 @@ private:
     bool secondRunDue = false;
 };
 
+void Shared::flushNow() {
+    changes.flushPendingNow([this](const PlaylistChangesPtr &flushed) {
+        flushes++;
+        lastFlush = flushed;
+        log.push_back("flush");
+        const std::vector<std::string> changedTracks = std::move(m_changedTracks);
+        m_changedTracks.clear();
+        for (Rig *panel : std::vector<Rig *>(panels)) panel->applyChanges(flushed, changedTracks);
+    });
+}
+
+void Shared::deliver(FakeEvent event) {
+    switch (event) {
+        case FakeEvent::ItemsAdded:
+        case FakeEvent::ItemsRemoved:
+        case FakeEvent::ItemsReordered:
+        case FakeEvent::ItemsModified:
+        case FakeEvent::PlaylistRenamed:  // nothing subscribes to it
+            return;
+        default:
+            break;
+    }
+    if (panels.empty()) return;
+    flushNow();
+    for (Rig *panel : std::vector<Rig *>(panels)) panel->handle(event);
+}
+
 void checkTopAt(const Rig &rig, size_t index, double offset, const char *what, const char *file, int line) {
     g_checks++;
     const auto top = rig.probe.capture();
@@ -320,6 +488,124 @@ std::optional<ScrollAnchor> landedFor(const Rig &rig, const PlaylistRef &ref) {
 bool isCurrent(const Rig &rig, const PlaylistRef &ref) {
     return rig.session.current() == std::optional<PlaylistRef>(ref);
 }
+
+#define CHECK_STR(actual, expected, what)                                        \
+    do {                                                                         \
+        g_checks++;                                                              \
+        const std::string chk_a = (actual), chk_e = (expected);                  \
+        if (chk_a != chk_e) {                                                    \
+            FAIL_AT(__FILE__, __LINE__, "%s: got \"%s\", expected \"%s\"", what, \
+                    chk_a.c_str(), chk_e.c_str());                               \
+        }                                                                        \
+    } while (0)
+
+// What ran on main, in order, leaving out anything not named.
+std::string logOf(const Shared &shared, const std::vector<std::string> &names) {
+    std::string out;
+    for (const std::string &entry : shared.log) {
+        if (std::find(names.begin(), names.end(), entry) == names.end()) continue;
+        if (!out.empty()) out += " ";
+        out += entry;
+    }
+    return out;
+}
+
+std::vector<FakeTrack> tracksOf(Rig &rig, const PlaylistRef &ref) {
+    std::vector<FakeTrack> tracks;
+    const auto snapshot = rig.host.fakeSnapshot(ref);
+    for (size_t i = 0; i < snapshot->count(); i++) tracks.push_back(snapshot->track(i));
+    return tracks;
+}
+
+// How many groups the whole list has now, as detection would find them.
+size_t groupsNow(Rig &rig, const PlaylistRef &ref) {
+    const int headerCalls = rig.detector.headerCalls;
+    const size_t groups = rig.detector.detect(*rig.host.fakeSnapshot(ref)).groupStarts.count;
+    rig.detector.headerCalls = headerCalls;
+    return groups;
+}
+
+// simplaylist_finder_open_policy and runFinderOpenOverride on the fake: the real detector, its blocks
+// posted where that code dispatches them, and the override's edits made the way the host makes them.
+// playlist_undo_restore is a clear and then the old tracks added at 0, as the M4 probe saw.
+class FinderPolicy {
+public:
+    int behavior = 1;        // 1 appends to the active playlist, 2 sends to another
+    bool redoAfter = false;  // playlist_is_redo_available after the add: true for an undo
+    int overrides = 0;
+    std::optional<PlaylistRef> target;
+
+    FinderPolicy(Shared &shared, std::vector<FakeTrack> previous) : m_shared(shared), m_previous(std::move(previous)) {
+        shared.policy = [this](const FakeItemChange &change) { heard(change); };
+    }
+    ~FinderPolicy() { m_shared.policy = nullptr; }
+    FinderPolicy(const FinderPolicy &) = delete;
+    FinderPolicy &operator=(const FinderPolicy &) = delete;
+
+private:
+    void heard(const FakeItemChange &change) {
+        FakePlaylistHost &host = m_shared.host;
+        switch (change.kind) {
+            case FakeItemChange::Removing:
+                if (change.newCount != 0 || !change.active || behavior == 0) return;
+                m_detector.noteRemoving(change.playlist, false);
+                break;
+            case FakeItemChange::Removed:
+                if (change.newCount != 0 || !change.active) return;
+                m_detector.noteCleared(change.playlist);
+                host.post([this] {
+                    m_shared.log.push_back("disarm");
+                    m_detector.disarm();
+                });
+                break;
+            case FakeItemChange::Added: {
+                if (!m_detector.isArmedFor(change.playlist)) return;
+                const IndexRange added = change.ranges[0];
+                if (!m_detector.noteAdded(change.playlist, added.begin, added.end - added.begin, redoAfter)) return;
+                if (behavior == 0) return;
+                const auto snapshot = host.fakeSnapshot(change.ref);
+                std::vector<FakeTrack> handles;
+                for (size_t i = added.begin; i < added.end; i++) handles.push_back(snapshot->track(i));
+                const PlaylistRef ref = change.ref;
+                host.post([this, ref, handles] { run(ref, handles); });
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    void run(const PlaylistRef &ref, const std::vector<FakeTrack> &handles) {
+        FakePlaylistHost &host = m_shared.host;
+        m_shared.log.push_back("override");
+        overrides++;
+        m_detector.setSuppressed(true);
+        if (host.activePlaylist() == std::optional<PlaylistRef>(ref) && holdsExactly(ref, handles)) {
+            // Behavior 2 finds or makes its playlist before it touches the active one.
+            if (behavior == 2 && !target) target = host.createPlaylist("Finder", {});
+            host.removeTracks(ref, 0, host.itemCount(ref));
+            host.insertTracks(ref, 0, m_previous);
+            host.insertTracks(behavior == 2 ? *target : ref, FakePlaylistHost::kAtEnd, handles);
+        }
+        host.post([this] {
+            m_shared.log.push_back("unsuppress");
+            m_detector.setSuppressed(false);
+        });
+    }
+
+    bool holdsExactly(const PlaylistRef &ref, const std::vector<FakeTrack> &handles) {
+        const auto snapshot = m_shared.host.fakeSnapshot(ref);
+        if (snapshot->count() != handles.size()) return false;
+        for (size_t i = 0; i < handles.size(); i++) {
+            if (snapshot->track(i).path != handles[i].path) return false;
+        }
+        return true;
+    }
+
+    Shared &m_shared;
+    std::vector<FakeTrack> m_previous;
+    FinderOpenDetector m_detector;
+};
 
 // --- The tables ---
 
@@ -1919,6 +2205,428 @@ void testPersisting() {
     CHECK_EQ(store.totalSaves, before, "nothing held, nothing written");
 }
 
+
+// --- Coalescing (S19): tables q and r, and the cases around them ---
+
+void tableQ() {
+    g_context = "q: 10 metadb events and 1 modified in one turn";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        r.resetCounts();
+
+        const auto tracks = r.host.fakeSnapshot(a);
+        for (size_t i = 0; i < 9; i++) r.host.tracksChanged({tracks->track(1500 + i).path});
+        r.host.retag(a, 1490, 1493, "tagged since");  // its metadb note, then its modify
+        r.pump();
+        CHECK_EQ(r.shared.flushes, 1, "one flush");
+        CHECK_EQ(r.lastFlush->trackChanges, 10, "with all ten metadb notes");
+        CHECK_EQ(r.lastFlush->modifications, 1, "and the modify");
+        CHECK_EQ(r.opens, 1, "one refresh");
+        CHECK_EQ(r.trackFilterHits, 1, "decorations dropped once");
+        CHECK_EQ(r.detector.pendingJobs(), 1, "one job");
+
+        r.detector.completeAll();
+        CHECK_EQ(r.applied, 1, "its answer is taken");
+        CHECK_EQ(r.corrections, 1, "with the new group in it");
+        CHECK_EQ(r.probe.groupCount(), groupsNow(r, a), "as the whole list has it");
+        CHECK_TOP(r, 1503, 7, "and the viewport held");
+    }
+
+    g_context = "q: a tag edit's two events, in either order";
+    for (const bool metadbFirst : {true, false}) {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+
+        r.host.retag(a, 10, 12, "tagged since", metadbFirst);
+        r.pump();
+        CHECK_EQ(r.shared.flushes, 1, "one flush");
+        CHECK_EQ(r.opens, 1, "one refresh, where each event had one");
+        CHECK_EQ(r.detector.pendingJobs(), 1, "one job");
+    }
+
+    g_context = "q: the same in two turns";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+
+        r.host.retag(a, 10, 12, "tagged since");
+        r.pump();
+        r.host.retag(a, 20, 22, "tagged later");
+        r.pump();
+        CHECK_EQ(r.shared.flushes, 2, "a flush a turn");
+        CHECK_EQ(r.opens, 2, "a refresh each");
+        r.detector.completeAll();
+        CHECK_EQ(r.dropped, 1, "the first job is dropped");
+        CHECK_EQ(r.applied, 1, "the second taken");
+        CHECK_EQ(r.probe.groupCount(), groupsNow(r, a), "with both edits");
+    }
+
+    g_context = "q: metadb notes about tracks the list on screen hasn't got";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+        r.resetCounts();
+
+        r.host.tracksChanged({r.host.fakeSnapshot(b)->track(0).path});
+        r.pump();
+        CHECK_EQ(r.shared.flushes, 1, "flushed");
+        CHECK_EQ(r.trackFilterHits, 0, "none of them here");
+        CHECK_EQ(r.opens, 0, "so nothing refreshes");
+        CHECK_EQ(r.detector.pendingJobs(), 1, "and the correction is still on its way");
+        r.detector.completeAll();
+        CHECK_EQ(r.dropped, 0, "not dropped");
+        CHECK_EQ(r.applied, 1, "but taken");
+    }
+
+    g_context = "q: a burst of one-by-one removals";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+
+        for (int i = 0; i < 100; i++) r.host.removeTracks(a, 0, 1);
+        r.pump();
+        CHECK_EQ(r.shared.flushes, 1, "one flush");
+        CHECK_EQ(r.lastFlush->removals, 100, "of a hundred events");
+        CHECK_EQ(r.lastFlush->deltas.size(), 1, "one delta");
+        CHECK_EQ(r.lastFlush->deltas[0].edits.size(), 1, "holding one removal");
+        CHECK_EQ(r.opens, 1, "one refresh");
+        CHECK_EQ(r.probe.itemCount(), kTracks - 100, "of the list as it is");
+    }
+
+    g_context = "q: a replaced item is a modify";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+
+        r.host.replaceTracks(a, 20, fakeAlbumTracks(2, 2, "other"));
+        r.pump();
+        CHECK_EQ(r.opens, 1, "a refresh");
+        CHECK_EQ(r.lastFlush->modifications, 1, "for a modify");
+        CHECK_EQ(r.lastFlush->deltas[0].edits[0].kind, PlaylistEdit::Modify, "in the delta too");
+        r.detector.completeAll();
+        CHECK_EQ(r.probe.groupCount(), groupsNow(r, a), "and the new tracks' groups come up");
+    }
+}
+
+void tableR() {
+    // What the host does on a Finder open: a clear, then an add at 0, in one turn.
+    const auto openFromFinder = [](Rig &r, const PlaylistRef &ref, const std::vector<FakeTrack> &imported) {
+        r.host.removeTracks(ref, 0, r.host.itemCount(ref));
+        r.host.insertTracks(ref, 0, imported);
+    };
+    const std::vector<std::string> order = {"flush", "override", "unsuppress"};
+    const auto imported = fakeAlbumTracks(7, kGroupSize, "imported");
+
+    // With per-event blocks the order was: refreshes of the replacement, the override, refreshes of
+    // its edits, unsuppress. Each run of refreshes is one flush now, and the override still comes
+    // after the first and its edits' flush before unsuppress. Which callback the host calls first
+    // moves the disarm, not that.
+    g_context = "r: clear then add in one turn, Finder override on: append";
+    for (const bool policyFirst : {false, true}) {
+        Rig r;
+        r.shared.policyFirst = policyFirst;
+        const PlaylistRef a = r.add("A", 40);
+        r.openSettled(a);
+        FinderPolicy policy(r.shared, tracksOf(r, a));
+        r.resetCounts();
+
+        openFromFinder(r, a, imported);
+        r.pump();
+        CHECK_EQ(policy.overrides, 1, "the override ran once");
+        CHECK_STR(logOf(r.shared, order), "flush override flush unsuppress", "in the order it had");
+        CHECK_EQ(r.opens, 2, "a refresh each side of it");
+        CHECK_EQ(r.host.itemCount(a), 47, "the old tracks, then the imported ones");
+        CHECK_EQ(r.probe.itemCount(), 47, "and that's what's on screen");
+        r.detector.completeAll();
+        CHECK_EQ(r.dropped, 1, "the replacement's job is dropped");
+        CHECK_EQ(r.applied, 1, "the end's is taken");
+        CHECK_EQ(r.probe.groupCount(), groupsNow(r, a), "grouped as the whole list is");
+    }
+
+    g_context = "r: send to another playlist";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A", 40);
+        r.openSettled(a);
+        FinderPolicy policy(r.shared, tracksOf(r, a));
+        policy.behavior = 2;
+        r.resetCounts();
+
+        openFromFinder(r, a, imported);
+        r.pump();
+        CHECK_EQ(policy.overrides, 1, "once");
+        CHECK_STR(logOf(r.shared, order), "flush override flush unsuppress", "in the order it had");
+        CHECK(policy.target.has_value(), "the other playlist made");
+        CHECK_EQ(r.host.itemCount(*policy.target), 7, "with the imported tracks");
+        CHECK_EQ(r.host.itemCount(a), 40, "and this one as it was");
+        CHECK(isCurrent(r, a), "still on screen");
+        r.detector.completeAll();
+        CHECK_EQ(r.probe.itemCount(), 40, "with its own tracks");
+    }
+
+    g_context = "r: override off";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A", 40);
+        r.openSettled(a);
+        FinderPolicy policy(r.shared, tracksOf(r, a));
+        policy.behavior = 0;
+        r.resetCounts();
+
+        openFromFinder(r, a, imported);
+        r.pump();
+        CHECK_EQ(policy.overrides, 0, "no override");
+        CHECK_STR(logOf(r.shared, order), "flush", "one flush");
+        CHECK_EQ(r.probe.itemCount(), 7, "of the replacement");
+    }
+
+    g_context = "r: clear and add in two turns";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A", 40);
+        r.openSettled(a);
+        FinderPolicy policy(r.shared, tracksOf(r, a));
+        r.resetCounts();
+
+        r.host.removeTracks(a, 0, 40);
+        r.pump();
+        r.host.insertTracks(a, 0, imported);
+        r.pump();
+        CHECK_EQ(policy.overrides, 0, "the disarm came between, so it isn't a Finder open");
+        CHECK_STR(logOf(r.shared, order), "flush flush", "a flush a turn");
+        CHECK_EQ(r.probe.itemCount(), 7, "what was added");
+    }
+
+    g_context = "r: an undo looks like one and is left alone";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A", 40);
+        r.openSettled(a);
+        FinderPolicy policy(r.shared, tracksOf(r, a));
+        policy.redoAfter = true;
+        r.resetCounts();
+
+        openFromFinder(r, a, imported);
+        r.pump();
+        CHECK_EQ(policy.overrides, 0, "redo after the add: an undo");
+        CHECK_EQ(r.opens, 1, "one refresh");
+    }
+
+    g_context = "r: two panels";
+    {
+        Rig r;
+        Rig second(r.shared);
+        const PlaylistRef a = r.add("A", 40);
+        r.openSettled(a);
+        second.detector.completeAll();
+        FinderPolicy policy(r.shared, tracksOf(r, a));
+        r.resetCounts();
+        second.resetCounts();
+
+        openFromFinder(r, a, imported);
+        r.pump();
+        CHECK_EQ(policy.overrides, 1, "one override, however many panels");
+        CHECK_EQ(r.opens, 2, "a refresh each side in one panel");
+        CHECK_EQ(second.opens, 2, "and in the other");
+        CHECK_EQ(second.probe.itemCount(), 47, "both on the list as it ends");
+    }
+}
+
+// Every SDK-event handler takes what's waiting before it reads the rows, so it doesn't matter
+// whether its block or the flush's hop comes first.
+void tableFlushFirst() {
+    for (const FakeEvent event : {FakeEvent::SelectionChanged, FakeEvent::FocusChanged, FakeEvent::PlaybackNewTrack,
+                                  FakeEvent::PlaybackStopped, FakeEvent::QueueChanged}) {
+        g_context = std::string("flush first: ") + fakeEventName(event) + " queued before an edit in its turn";
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+
+        r.host.hostEvent(event);
+        r.host.insertTracks(a, kTracks, fakeAlbumTracks(5, kGroupSize, "new"));
+        r.pump();
+        CHECK_EQ(r.rowsSeen.size(), 1, "handled once");
+        CHECK_EQ(r.rowsSeen.empty() ? 0 : r.rowsSeen[0], kTracks + 5, "on the rows after the edit");
+        CHECK_STR(logOf(r.shared, {"flush", "open", fakeEventName(event)}),
+                  std::string("flush open ") + fakeEventName(event), "its flush first");
+        CHECK_EQ(r.opens, 1, "and the hop after it had nothing left");
+    }
+
+    g_context = "flush first: a switch, then an edit of the playlist it switched to";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.openSettled(a);
+        r.resetCounts();
+
+        r.host.activate(b);
+        r.host.insertTracks(b, kTracks, fakeAlbumTracks(5, kGroupSize, "new"));
+        r.pump();
+        CHECK_EQ(r.opens, 1, "one open");
+        CHECK(isCurrent(r, b), "which is the switch");
+        CHECK_EQ(r.probe.itemCount(), kTracks + 5, "with the edit in it");
+    }
+
+    g_context = "flush first: an edit, then a switch";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.openSettled(a);
+        r.probe.userScrollToTrack(1000, 3);
+        r.resetCounts();
+
+        r.host.insertTracks(a, kTracks, fakeAlbumTracks(5, kGroupSize, "new"));
+        r.host.activate(b);
+        r.pump();
+        CHECK(r.lastFlush && r.lastFlush->deltas.size() == 1 && r.lastFlush->deltas[0].ref == a,
+              "the old playlist's delta, first");
+        CHECK_EQ(r.opens, 1, "and its flush opened B");
+        CHECK(isCurrent(r, b), "B");
+        CHECK_ANCHOR(r.session.anchorFor(a), 1000, 3, "A's position kept on the way out");
+    }
+
+    g_context = "flush first: a playlist made, then an edit";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+
+        r.host.createPlaylist("C", {});
+        r.host.insertTracks(a, kTracks, fakeAlbumTracks(5, kGroupSize, "new"));
+        r.pump();
+        CHECK_EQ(r.opens, 1, "one refresh");
+        CHECK(isCurrent(r, a), "and no switch");
+        CHECK_EQ(r.probe.itemCount(), kTracks + 5, "with the edit");
+    }
+}
+
+// A flush while detection is out restarts it, and an answer from before the edit is never put up.
+void tableInFlight() {
+    g_context = "in flight: an edit while a window's correction detects";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+        CHECK_EQ(r.detector.pendingJobs(), 1, "the correction's job is out");
+
+        r.host.retag(a, 1500, 1503, "tagged since");
+        r.pump();
+        CHECK_EQ(r.opens, 2, "the open, then one refresh");
+        CHECK_TOP(r, 1503, 7, "a new window, where the viewport is");
+        CHECK(r.probe.trackInDetectedGroup(1503), "with real groups around it");
+        CHECK_EQ(r.detector.pendingJobs(), 2, "and a new job");
+
+        r.detector.completeAll();
+        CHECK_EQ(r.dropped, 1, "the job from before the edit is dropped");
+        CHECK_EQ(r.applied, 1, "the one after it taken");
+        CHECK_EQ(r.probe.groupCount(), groupsNow(r, a), "so what's up has the edit");
+        CHECK_TOP(r, 1503, 7, "and the viewport held");
+    }
+
+    g_context = "in flight: the answer is on its way to main when an edit comes";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+
+        r.host.retag(a, 10, 12, "tagged since");  // its flush is queued behind the answer
+        r.detector.complete(0);
+        CHECK_EQ(r.dropped, 1, "the answer took the flush first, and the refresh cancelled it");
+        CHECK_EQ(r.corrections, 0, "so the list from before the edit never went up");
+        CHECK_EQ(r.opens, 2, "that flush's refresh");
+        r.pump();
+        CHECK_EQ(r.opens, 2, "and the hop found nothing left");
+        r.detector.completeAll();
+        CHECK_EQ(r.applied, 1, "the new answer is taken");
+        CHECK_EQ(r.probe.groupCount(), groupsNow(r, a), "with the edit in it");
+        CHECK_TOP(r, 1503, 7, "with the viewport held throughout");
+    }
+
+    g_context = "in flight: a metadb note about other tracks costs the answer nothing";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+
+        r.host.tracksChanged({r.host.fakeSnapshot(b)->track(0).path});
+        r.detector.complete(0);
+        CHECK_EQ(r.shared.flushes, 1, "the flush ran first");
+        CHECK_EQ(r.dropped, 0, "not dropped");
+        CHECK_EQ(r.applied, 1, "taken");
+        CHECK_EQ(r.opens, 1, "and nothing refreshed");
+    }
+
+    g_context = "in flight: a hit's validation, and tracks added before its answer lands";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+        r.host.activate(a);
+        r.pump();
+
+        r.host.insertTracks(a, kTracks, fakeAlbumTracks(5, kGroupSize, "new"));
+        r.detector.complete(0);
+        CHECK_EQ(r.dropped, 1, "the old list's answer is dropped");
+        r.settle();
+        CHECK_EQ(r.applied, 1, "the new list's taken");
+        CHECK_EQ(r.probe.itemCount(), kTracks + 5, "on the list as it is");
+        CHECK_TOP(r, 1503, 7, "at the anchor");
+    }
+
+    g_context = "in flight: two panels on one playlist";
+    {
+        Rig first;
+        Rig second(first.shared);
+        const PlaylistRef a = first.add("A");
+        first.store.landed[a] = {1503, 7};
+        first.host.activate(a);
+        first.pump();
+        second.probe.userScrollToTrack(800, 3);
+
+        first.host.retag(a, 10, 12, "tagged since");
+        first.pump();
+        CHECK_EQ(first.shared.flushes, 1, "one flush");
+        CHECK(first.lastFlush && first.lastFlush == second.lastFlush, "the same changes handed to both");
+        CHECK_EQ(first.opens, 2, "a refresh in one");
+        CHECK_EQ(second.opens, 2, "and in the other");
+
+        first.detector.completeAll();
+        second.detector.completeAll();
+        CHECK_EQ(first.dropped, 1, "each drops its old job");
+        CHECK_EQ(second.dropped, 1, "both");
+        CHECK_EQ(first.applied + second.applied, 2, "and takes its new one");
+        CHECK_TOP(first, 1503, 7, "each keeps its own viewport");
+        CHECK_TOP(second, 800, 3, "the other's too");
+    }
+}
+
 }  // namespace
 
 int main(void) {
@@ -1938,7 +2646,11 @@ int main(void) {
         tableM();
         tableN();
         tableMiss();
+        tableQ();
+        tableR();
         tableV();
+        tableFlushFirst();
+        tableInFlight();
         testClassifyOpen();
         testIntentPrecedence();
         testIntentLifetime();

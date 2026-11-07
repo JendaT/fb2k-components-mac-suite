@@ -248,6 +248,74 @@ int main(void) {
         (void)a;
     }
 
+    {
+        g_context = "callbacks in the mutation";
+        FakePlaylistHost host;
+        const PlaylistRef a = host.createPlaylist("A", fakeAlbumTracks(6, 2));
+        const PlaylistRef b = host.createPlaylist("B", fakeAlbumTracks(6, 2));
+        host.activate(a);
+        pumped(host);
+
+        std::vector<FakeItemChange> heard;
+        std::vector<size_t> countsThen;
+        host.onItemChange = [&](const FakeItemChange &change) {
+            heard.push_back(change);
+            countsThen.push_back(host.itemCount(change.ref));
+        };
+        host.removeTracks(a, 1, 3);
+        CHECK_EQ(heard.size(), 2, "removing, then removed");
+        CHECK_EQ(heard[0].kind, FakeItemChange::Removing, "removing first");
+        CHECK_EQ(countsThen[0], 6, "while the tracks are still there");
+        CHECK_EQ(heard[1].kind, FakeItemChange::Removed, "then removed");
+        CHECK_EQ(countsThen[1], 4, "once they've gone");
+        CHECK(heard[1].ranges.size() == 1 && heard[1].ranges[0].begin == 1 && heard[1].ranges[0].end == 3,
+              "in the old positions");
+        CHECK_EQ(heard[1].oldCount, 6, "from 6");
+        CHECK_EQ(heard[1].newCount, 4, "to 4");
+        CHECK(heard[1].active, "the active playlist's");
+
+        heard.clear();
+        host.insertTracks(a, 2, fakeAlbumTracks(3, 3, "new"));
+        CHECK(heard.size() == 1 && heard[0].kind == FakeItemChange::Added, "added");
+        CHECK(heard[0].ranges[0].begin == 2 && heard[0].ranges[0].end == 5, "where they are now");
+        CHECK_EQ(heard[0].newCount, 7, "7 now");
+
+        heard.clear();
+        host.moveTracks(a, 0, 2, 3);
+        const std::vector<size_t> order = {2, 3, 4, 0, 1, 5, 6};
+        CHECK(heard.size() == 1 && heard[0].order == order, "the host's order: where each track was");
+
+        heard.clear();
+        host.insertTracks(b, 0, fakeAlbumTracks(1, 1));
+        CHECK(heard.size() == 1 && !heard[0].active, "another playlist's is heard, as not the active one's");
+        CHECK_EQ(heard[0].playlist, 1, "by its number");
+
+        std::vector<std::string> paths;
+        host.onTracksChanged = [&](const std::vector<std::string> &changed) { paths = changed; };
+        heard.clear();
+        host.retag(a, 0, 2, "tagged");
+        CHECK_EQ(paths.size(), 2, "the metadb's tracks");
+        CHECK(heard.size() == 1 && heard[0].kind == FakeItemChange::Modified, "and the playlist's modify");
+        CHECK_STR(pumped(host), "items_removed items_added items_reordered items_modified",
+                  "the active playlist's events still queue");
+    }
+
+    {
+        g_context = "posted blocks";
+        FakePlaylistHost host;
+        const PlaylistRef a = host.createPlaylist("A");
+        std::string order;
+        host.post([&] { order += "block "; });
+        host.activate(a);
+        host.post([&] { order += "second "; });
+        const size_t delivered = host.pump([&](FakeEvent event) {
+            order += fakeEventName(event);
+            order += " ";
+        });
+        CHECK_STR(order, "created block switched second ", "in their places among the events");
+        CHECK_EQ(delivered, 2, "blocks aren't events");
+    }
+
     }
     TEST_MAIN_END();
 }

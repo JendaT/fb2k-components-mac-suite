@@ -1,0 +1,146 @@
+//
+//  PlaylistChangeFlush.h
+//  foo_simplaylist_mac
+//
+//  What the host's item and metadb callbacks have said since the panels last heard, and the one hop
+//  to main that takes it to them (speed design 8.4). The first note arms that hop, and every note
+//  until it runs joins it, so a turn's events reach a panel as one change. A handler that reads the
+//  rows takes what's waiting first (flushPendingNow in Integration/PlaylistCallbacks.mm), so what it
+//  reads doesn't depend on which block the main queue runs first.
+//
+//  Main thread only, as the callbacks are. No SDK here: the callbacks turn masks and orders into
+//  ranges with the helpers at the end, while they're still good, and keep the metadb's own list
+//  themselves. Tested by Tests/PlaylistChangeFlushTests.mm and the viewport tables q and r.
+//
+
+#pragma once
+
+#include "PlaylistDelta.h"
+#include "PlaylistRef.h"
+
+#include <atomic>
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
+
+namespace simplaylist {
+
+// One flush: the same for every panel, and nobody changes it once it's taken.
+struct PlaylistChanges {
+    std::vector<PlaylistDelta> deltas;  // oldest first, a new one each time the notes change playlist
+
+    // Callbacks heard, by kind. A note the accumulator found nothing in still counts here: the
+    // event came, and a panel refreshes for it as it did for each event.
+    size_t insertions = 0;
+    size_t removals = 0;
+    size_t reorders = 0;
+    size_t modifications = 0;  // items modified or replaced
+    size_t trackChanges = 0;   // metadb notes, whatever playlist their tracks are in
+
+    bool touchesPlaylist() const { return insertions + removals + reorders + modifications > 0; }
+};
+using PlaylistChangesPtr = std::shared_ptr<const PlaylistChanges>;
+
+class PlaylistChangeFlush {
+public:
+    // Schedules one hop to main, which calls hopArrived and then takes what's waiting.
+    using Arm = std::function<void()>;
+
+    explicit PlaylistChangeFlush(Arm arm) : m_arm(std::move(arm)) {}
+    PlaylistChangeFlush(const PlaylistChangeFlush &) = delete;
+    PlaylistChangeFlush &operator=(const PlaylistChangeFlush &) = delete;
+
+    void noteInserted(const PlaylistRef &ref, size_t at, size_t count, size_t oldCount) {
+        m_accumulator.noteInserted(ref, at, count, oldCount);
+        m_changes.insertions++;
+        noted();
+    }
+    void noteRemoved(const PlaylistRef &ref, std::vector<IndexRange> removed, size_t oldCount, size_t newCount) {
+        m_accumulator.noteRemoved(ref, std::move(removed), oldCount, newCount);
+        m_changes.removals++;
+        noted();
+    }
+    void noteModified(const PlaylistRef &ref, std::vector<IndexRange> ranges, size_t count) {
+        m_accumulator.noteModified(ref, std::move(ranges), count);
+        m_changes.modifications++;
+        noted();
+    }
+    // A span from the first track that moved to the last, empty if none did.
+    void noteReordered(const PlaylistRef &ref, std::optional<IndexRange> moved, size_t count) {
+        if (moved) m_accumulator.noteReordered(ref, moved->begin, moved->end, count);
+        m_changes.reorders++;
+        noted();
+    }
+    // Which tracks is the caller's to keep: a metadb handle isn't for Core.
+    void noteTracksChanged() {
+        m_changes.trackChanges++;
+        noted();
+    }
+
+    bool hasPending() const { return m_pending; }
+
+    // The armed hop has come. A note from here on arms another.
+    void hopArrived() { m_armed.store(false); }
+
+    // All that's waiting, or null if nothing is. Anything noted after this is the next flush's.
+    PlaylistChangesPtr take() {
+        if (!m_pending) return nullptr;
+        auto changes = std::make_shared<PlaylistChanges>(std::move(m_changes));
+        while (m_accumulator.hasPending()) changes->deltas.push_back(m_accumulator.take());
+        m_changes = PlaylistChanges();
+        m_pending = false;
+        return changes;
+    }
+
+    // What arrives at one panel. Taken once and handed to each, so they all get the same.
+    template <class Deliver>
+    void flushPendingNow(const Deliver &deliver) {
+        if (PlaylistChangesPtr changes = take()) deliver(changes);
+    }
+
+private:
+    // The pattern PlaylistCallbacks.mm's other deferred checks use: one test-and-set, so two notes
+    // can't both see it unarmed and schedule two hops.
+    void noted() {
+        m_pending = true;
+        bool expected = false;
+        if (m_armed.compare_exchange_strong(expected, true)) m_arm();
+    }
+
+    Arm m_arm;
+    PlaylistChangeAccumulator m_accumulator;
+    PlaylistChanges m_changes;
+    bool m_pending = false;
+    std::atomic<bool> m_armed{false};
+};
+
+// A host mask as ranges, sorted and apart, over [0, count). findFirst(value, begin, end) is the
+// first index in [begin, end) whose bit is value, or end: bit_array::find_first, which the mask's
+// own class can answer faster than one get per track.
+template <class FindFirst>
+std::vector<IndexRange> rangesOfMask(size_t count, const FindFirst &findFirst) {
+    std::vector<IndexRange> ranges;
+    for (size_t begin = findFirst(true, 0, count); begin < count;) {
+        const size_t end = findFirst(false, begin + 1, count);
+        ranges.push_back({begin, end});
+        // The bit at end is known to be clear.
+        begin = end + 1 < count ? findFirst(true, end + 1, count) : count;
+    }
+    return ranges;
+}
+
+// What on_items_reordered's order moved: order[i] is where the track now at i was. From the first
+// track not where it was to the last, or nothing if every one is.
+inline std::optional<IndexRange> reorderedSpan(const size_t *order, size_t count) {
+    size_t first = 0;
+    while (first < count && order[first] == first) first++;
+    if (first == count) return std::nullopt;
+    size_t last = count - 1;
+    while (order[last] == last) last--;
+    return IndexRange{first, last + 1};
+}
+
+}  // namespace simplaylist

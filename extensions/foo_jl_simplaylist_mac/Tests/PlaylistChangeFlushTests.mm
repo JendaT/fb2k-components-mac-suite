@@ -1,0 +1,274 @@
+//
+//  PlaylistChangeFlushTests.mm
+//  foo_simplaylist_mac
+//
+//  The flush's hop and what one flush holds: one hop per burst, a take before the hop leaving the hop
+//  nothing, a burst of one-by-one notes as one edit, metadb notes counted beside the playlist's. Then
+//  the helpers the callbacks turn the host's masks and orders with, against a plain walk. The order
+//  the panels see it in is the viewport tables' (Tests/PlaylistViewportSessionTests.mm, q and r).
+//
+//  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
+//
+
+// TEST_DEPS: src/Core/PlaylistDelta.mm src/Core/DetectionCore.mm src/Core/GroupLayout.mm
+
+#import <Foundation/Foundation.h>
+#include "../src/Core/PlaylistChangeFlush.h"
+#import "TestHarness.h"
+
+#include <optional>
+#include <random>
+#include <vector>
+
+using namespace simplaylist;
+
+namespace {
+
+const PlaylistRef kList = *PlaylistRef::parse("00000000-0000-0000-0000-000000000001");
+const PlaylistRef kOtherList = *PlaylistRef::parse("00000000-0000-0000-0000-000000000002");
+
+// The hop as a count, run when the test says it arrives.
+struct Hops {
+    int armed = 0;
+    PlaylistChangeFlush flush{[this] { armed++; }};
+
+    // What the real hop does: hopArrived, then take what's waiting and hand it on.
+    int arrive(std::vector<PlaylistChangesPtr> &delivered) {
+        flush.hopArrived();
+        int count = 0;
+        flush.flushPendingNow([&](const PlaylistChangesPtr &changes) {
+            delivered.push_back(changes);
+            count++;
+        });
+        return count;
+    }
+};
+
+void testOneHopPerBurst() {
+    g_context = "one hop for what comes before it";
+    {
+        Hops h;
+        h.flush.noteInserted(kList, 0, 1, 10);
+        h.flush.noteModified(kList, {{3, 4}}, 11);
+        h.flush.noteTracksChanged();
+        CHECK_EQ(h.armed, 1, "the first note armed it, the rest joined");
+        CHECK(h.flush.hasPending(), "waiting");
+
+        std::vector<PlaylistChangesPtr> delivered;
+        CHECK_EQ(h.arrive(delivered), 1, "the hop takes it");
+        CHECK(!h.flush.hasPending(), "nothing left");
+        CHECK_EQ(delivered[0]->insertions, 1, "one insert heard");
+        CHECK_EQ(delivered[0]->modifications, 1, "one modify");
+        CHECK_EQ(delivered[0]->trackChanges, 1, "one metadb note");
+
+        h.flush.noteRemoved(kList, {{0, 1}}, 11, 10);
+        CHECK_EQ(h.armed, 2, "a note after the hop arms another");
+    }
+
+    g_context = "a handler's take before the hop";
+    {
+        Hops h;
+        h.flush.noteInserted(kList, 0, 1, 10);
+        int handed = 0;
+        h.flush.flushPendingNow([&](const PlaylistChangesPtr &) { handed++; });
+        CHECK_EQ(handed, 1, "the handler's flush has it");
+
+        h.flush.noteModified(kList, {{0, 1}}, 11);
+        CHECK_EQ(h.armed, 1, "the hop is still on its way, so this joins it");
+
+        std::vector<PlaylistChangesPtr> delivered;
+        CHECK_EQ(h.arrive(delivered), 1, "and the hop takes what came after the take");
+        CHECK_EQ(delivered[0]->insertions, 0, "not the insert again");
+        CHECK_EQ(delivered[0]->modifications, 1, "the modify");
+        CHECK_EQ(h.arrive(delivered), 0, "a hop with nothing waiting hands on nothing");
+    }
+
+    g_context = "nothing noted";
+    {
+        Hops h;
+        CHECK(!h.flush.take(), "null");
+        CHECK_EQ(h.armed, 0, "no hop");
+    }
+}
+
+void testWhatOneFlushHolds() {
+    g_context = "a burst of one-by-one removals is one edit";
+    {
+        Hops h;
+        for (size_t i = 0; i < 100; i++) h.flush.noteRemoved(kList, {{0, 1}}, 1000 - i, 999 - i);
+        const PlaylistChangesPtr changes = h.flush.take();
+        CHECK_EQ(changes->removals, 100, "every event counted");
+        CHECK_EQ(changes->deltas.size(), 1, "one playlist");
+        CHECK(!changes->deltas[0].replaceAll, "a shape the accumulator keeps");
+        CHECK_EQ(changes->deltas[0].edits.size(), 1, "one removal");
+        CHECK_EQ(changes->deltas[0].edits[0].ranges[0].end, 100, "of the first 100");
+        CHECK_EQ(changes->deltas[0].newCount, 900, "leaving 900");
+    }
+
+    g_context = "a clear and an add";
+    {
+        Hops h;
+        h.flush.noteRemoved(kList, {{0, 50}}, 50, 0);
+        h.flush.noteInserted(kList, 0, 7, 0);
+        const PlaylistChangesPtr changes = h.flush.take();
+        CHECK_EQ(h.armed, 1, "one hop");
+        CHECK(changes->deltas[0].replaceAll, "the list is new");
+        CHECK(changes->deltas[0].emptied, "it was empty in between");
+        CHECK_EQ(changes->deltas[0].newCount, 7, "with what was added");
+    }
+
+    g_context = "ten metadb notes and one modify";
+    {
+        Hops h;
+        for (int i = 0; i < 10; i++) h.flush.noteTracksChanged();
+        h.flush.noteModified(kList, {{5, 6}}, 100);
+        const PlaylistChangesPtr changes = h.flush.take();
+        CHECK_EQ(h.armed, 1, "one hop");
+        CHECK_EQ(changes->trackChanges, 10, "all ten");
+        CHECK_EQ(changes->modifications, 1, "and the modify");
+        CHECK(changes->touchesPlaylist(), "which is the playlist's");
+        CHECK_EQ(changes->deltas.size(), 1, "one delta");
+    }
+
+    g_context = "metadb notes alone";
+    {
+        Hops h;
+        h.flush.noteTracksChanged();
+        const PlaylistChangesPtr changes = h.flush.take();
+        CHECK(changes != nullptr, "something to take");
+        CHECK(!changes->touchesPlaylist(), "no playlist event");
+        CHECK(changes->deltas.empty(), "and no delta");
+    }
+
+    g_context = "notes for two playlists";
+    {
+        Hops h;
+        h.flush.noteInserted(kList, 0, 1, 10);
+        h.flush.noteInserted(kOtherList, 0, 1, 20);
+        h.flush.noteModified(kList, {{0, 1}}, 11);
+        const PlaylistChangesPtr changes = h.flush.take();
+        CHECK_EQ(changes->deltas.size(), 3, "a delta each time the playlist changes");
+        CHECK(changes->deltas[0].ref == kList && changes->deltas[1].ref == kOtherList && changes->deltas[2].ref == kList,
+              "oldest first");
+    }
+
+    g_context = "a reorder that moved nothing";
+    {
+        Hops h;
+        h.flush.noteReordered(kList, std::nullopt, 10);
+        const PlaylistChangesPtr changes = h.flush.take();
+        CHECK_EQ(h.armed, 1, "the event still arms");
+        CHECK_EQ(changes->reorders, 1, "and counts, as a panel refreshed for it before");
+        CHECK(changes->deltas.empty(), "with no edit");
+        CHECK(changes->touchesPlaylist(), "it's the playlist's");
+    }
+
+    g_context = "a reorder";
+    {
+        Hops h;
+        h.flush.noteReordered(kList, IndexRange{4, 9}, 100);
+        const PlaylistChangesPtr changes = h.flush.take();
+        CHECK_EQ(changes->deltas[0].edits.size(), 1, "an edit");
+        CHECK_EQ(changes->deltas[0].edits[0].kind, PlaylistEdit::Reorder, "a reorder");
+        CHECK_EQ(changes->deltas[0].edits[0].ranges[0].begin, 4, "from the first moved");
+        CHECK_EQ(changes->deltas[0].edits[0].ranges[0].end, 9, "to the last");
+    }
+}
+
+// A mask as the host's bit_array is, with find_first as its default does it, counting reads.
+struct Mask {
+    std::vector<bool> bits;
+    mutable size_t reads = 0;
+    size_t findFirst(bool value, size_t begin, size_t end) const {
+        for (size_t i = begin; i < end; i++) {
+            reads++;
+            if (bits[i] == value) return i;
+        }
+        return end;
+    }
+};
+
+std::vector<IndexRange> plainRanges(const std::vector<bool> &bits) {
+    std::vector<IndexRange> ranges;
+    for (size_t i = 0; i < bits.size(); i++) {
+        if (!bits[i]) continue;
+        if (!ranges.empty() && ranges.back().end == i) {
+            ranges.back().end++;
+        } else {
+            ranges.push_back({i, i + 1});
+        }
+    }
+    return ranges;
+}
+
+bool sameRanges(const std::vector<IndexRange> &a, const std::vector<IndexRange> &b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); i++) {
+        if (a[i].begin != b[i].begin || a[i].end != b[i].end) return false;
+    }
+    return true;
+}
+
+std::vector<IndexRange> rangesOf(const Mask &mask) {
+    return rangesOfMask(mask.bits.size(), [&](bool value, size_t begin, size_t end) {
+        return mask.findFirst(value, begin, end);
+    });
+}
+
+void testRangesOfMask() {
+    g_context = "a mask as ranges";
+    const std::vector<std::vector<bool>> cases = {
+        {},
+        {false, false, false},
+        {true, true, true},
+        {true, false, false},
+        {false, false, true},
+        {true, false, true, false, true},
+        {false, true, true, false, true, true, true, false},
+    };
+    for (const auto &bits : cases) {
+        Mask mask{bits};
+        CHECK(sameRanges(rangesOf(mask), plainRanges(bits)), "the same as a walk");
+        CHECK(mask.reads <= bits.size(), "each bit read once at most");
+    }
+
+    g_context = "random masks";
+    std::mt19937 random(19);
+    for (int round = 0; round < 500; round++) {
+        std::vector<bool> bits(random() % 64);
+        for (size_t i = 0; i < bits.size(); i++) bits[i] = random() % 3 == 0;
+        Mask mask{bits};
+        CHECK(sameRanges(rangesOf(mask), plainRanges(bits)), "the same as a walk");
+    }
+}
+
+void testReorderedSpan() {
+    g_context = "what a reorder moved";
+    const std::vector<size_t> same = {0, 1, 2, 3};
+    CHECK(!reorderedSpan(same.data(), same.size()).has_value(), "nothing moved");
+    CHECK(!reorderedSpan(nullptr, 0).has_value(), "an empty list");
+
+    const std::vector<size_t> ends = {3, 1, 2, 0};
+    auto span = reorderedSpan(ends.data(), ends.size());
+    CHECK(span && span->begin == 0 && span->end == 4, "the ends swapped: all of it");
+
+    const std::vector<size_t> middle = {0, 1, 4, 2, 3, 5, 6};
+    span = reorderedSpan(middle.data(), middle.size());
+    CHECK(span && span->begin == 2 && span->end == 5, "a track moved back two: the three it passed");
+
+    const std::vector<size_t> last = {0, 1, 3, 2};
+    span = reorderedSpan(last.data(), last.size());
+    CHECK(span && span->begin == 2 && span->end == 4, "the last two swapped");
+}
+
+}  // namespace
+
+int main(void) {
+    @autoreleasepool {
+        testOneHopPerBurst();
+        testWhatOneFlushHolds();
+        testRangesOfMask();
+        testReorderedSpan();
+    }
+    TEST_MAIN_END();
+}

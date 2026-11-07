@@ -13,6 +13,11 @@
 //  playlist exists before anything can activate it. Item events fire for the active playlist
 //  only, as playlist_callback_single does.
 //
+//  What a callback does inside the mutation, before any hop, goes to onItemChange and
+//  onTracksChanged: the payloads the host's masks and orders give only there, for every playlist,
+//  as playlist_callback hears them. Blocks a callback posts join the same queue as the events, in
+//  the order they were posted, as dispatch_async to main does.
+//
 //  FakeDetector and FakeProbe stand in for detection and the scroll view. A window is the real
 //  detectWindow, and the probe's geometry the real PlaylistLayoutModel, so a test that uses them
 //  links DetectionCore.mm, GroupLayout.mm and PlaylistLayoutModel.mm.
@@ -75,6 +80,32 @@ enum class FakeEvent {
     ItemsRemoved,
     ItemsReordered,
     ItemsModified,
+    // Change no state here: hostEvent queues them, for a handler to read the rows by.
+    SelectionChanged,
+    FocusChanged,
+    PlaybackNewTrack,
+    PlaybackStopped,
+    QueueChanged,
+};
+
+// What a playlist callback is told about items, inside the mutation.
+struct FakeItemChange {
+    enum Kind {
+        Removing,   // on_items_removing: before, so the tracks are still there
+        Removed,
+        Added,      // on_items_added
+        Reordered,  // on_items_reordered
+        Modified,   // on_items_modified
+        Replaced,   // on_items_replaced
+    };
+    Kind kind = Modified;
+    simplaylist::PlaylistRef ref;
+    size_t playlist = 0;  // its number then
+    bool active = false;  // playlist_callback_single hears it too
+    size_t oldCount = 0;
+    size_t newCount = 0;
+    std::vector<simplaylist::IndexRange> ranges;  // Removing and Removed in the old positions, Added where they are now
+    std::vector<size_t> order;                    // Reordered: order[i] is where the track now at i was
 };
 
 inline const char *fakeEventName(FakeEvent event) {
@@ -88,6 +119,11 @@ inline const char *fakeEventName(FakeEvent event) {
         case FakeEvent::ItemsRemoved: return "items_removed";
         case FakeEvent::ItemsReordered: return "items_reordered";
         case FakeEvent::ItemsModified: return "items_modified";
+        case FakeEvent::SelectionChanged: return "selection";
+        case FakeEvent::FocusChanged: return "focus";
+        case FakeEvent::PlaybackNewTrack: return "new_track";
+        case FakeEvent::PlaybackStopped: return "stopped";
+        case FakeEvent::QueueChanged: return "queue";
     }
     return "?";
 }
@@ -95,6 +131,11 @@ inline const char *fakeEventName(FakeEvent event) {
 class FakePlaylistHost final : public simplaylist::PlaylistHost {
 public:
     static constexpr size_t kAtEnd = SIZE_MAX;
+
+    // The callbacks' own part, in the mutation. Unset, nothing hears it.
+    std::function<void(const FakeItemChange &)> onItemChange;
+    // metadb_io_callback's on_changed_sorted, with the tracks by path.
+    std::function<void(const std::vector<std::string> &paths)> onTracksChanged;
 
     // --- PlaylistHost ---
 
@@ -139,7 +180,7 @@ public:
         const simplaylist::PlaylistRef ref = playlist.ref;
         const size_t index = std::min(at, m_playlists.size());
         m_playlists.insert(m_playlists.begin() + (std::ptrdiff_t)index, std::move(playlist));
-        m_events.push_back(FakeEvent::PlaylistCreated);
+        queue(FakeEvent::PlaylistCreated);
         return ref;
     }
 
@@ -148,7 +189,7 @@ public:
         if (ref == m_active) return;
         if (ref && !exists(*ref)) return;
         m_active = ref;
-        m_events.push_back(FakeEvent::PlaylistSwitched);
+        queue(FakeEvent::PlaylistSwitched);
     }
 
     // remove_playlist: removing the active one leaves none active.
@@ -156,7 +197,7 @@ public:
         const size_t index = indexOf(ref);
         if (index == SIZE_MAX) return;
         m_playlists.erase(m_playlists.begin() + (std::ptrdiff_t)index);
-        m_events.push_back(FakeEvent::PlaylistsRemoved);
+        queue(FakeEvent::PlaylistsRemoved);
         if (m_active == ref) activate(std::nullopt);
     }
 
@@ -177,13 +218,13 @@ public:
         Playlist playlist = std::move(m_playlists[from]);
         m_playlists.erase(m_playlists.begin() + (std::ptrdiff_t)from);
         m_playlists.insert(m_playlists.begin() + (std::ptrdiff_t)std::min(to, m_playlists.size()), std::move(playlist));
-        m_events.push_back(FakeEvent::PlaylistsReordered);
+        queue(FakeEvent::PlaylistsReordered);
     }
 
     void renamePlaylist(const simplaylist::PlaylistRef &ref, const std::string &name) {
         if (Playlist *playlist = find(ref)) {
             playlist->name = name;
-            m_events.push_back(FakeEvent::PlaylistRenamed);
+            queue(FakeEvent::PlaylistRenamed);
         }
     }
 
@@ -192,8 +233,12 @@ public:
     void insertTracks(const simplaylist::PlaylistRef &ref, size_t at, const std::vector<FakeTrack> &tracks) {
         Playlist *playlist = find(ref);
         if (!playlist) return;
-        const size_t index = std::min(at, playlist->tracks.size());
+        const size_t oldCount = playlist->tracks.size();
+        const size_t index = std::min(at, oldCount);
         playlist->tracks.insert(playlist->tracks.begin() + (std::ptrdiff_t)index, tracks.begin(), tracks.end());
+        FakeItemChange change = changeOf(FakeItemChange::Added, ref, oldCount);
+        change.ranges.push_back({index, index + tracks.size()});
+        tell(change);
         itemEvent(ref, FakeEvent::ItemsAdded);
     }
 
@@ -202,9 +247,16 @@ public:
         if (!playlist) return;
         end = std::min(end, playlist->tracks.size());
         if (begin >= end) return;
+        const size_t oldCount = playlist->tracks.size();
+        FakeItemChange change = changeOf(FakeItemChange::Removing, ref, oldCount);
+        change.newCount = oldCount - (end - begin);
+        change.ranges.push_back({begin, end});
+        tell(change);
         playlist->tracks.erase(playlist->tracks.begin() + (std::ptrdiff_t)begin,
                                playlist->tracks.begin() + (std::ptrdiff_t)end);
         if (playlist->focus && *playlist->focus >= playlist->tracks.size()) playlist->focus = std::nullopt;
+        change.kind = FakeItemChange::Removed;
+        tell(change);
         itemEvent(ref, FakeEvent::ItemsRemoved);
     }
 
@@ -217,8 +269,59 @@ public:
         playlist->tracks.erase(playlist->tracks.begin() + (std::ptrdiff_t)begin,
                                playlist->tracks.begin() + (std::ptrdiff_t)end);
         playlist->tracks.insert(playlist->tracks.begin() + (std::ptrdiff_t)to, moved.begin(), moved.end());
+        // The same move on the old positions, which is what the host's order says.
+        FakeItemChange change = changeOf(FakeItemChange::Reordered, ref, playlist->tracks.size());
+        for (size_t i = 0; i < playlist->tracks.size(); i++) change.order.push_back(i);
+        std::vector<size_t> taken(change.order.begin() + (std::ptrdiff_t)begin, change.order.begin() + (std::ptrdiff_t)end);
+        change.order.erase(change.order.begin() + (std::ptrdiff_t)begin, change.order.begin() + (std::ptrdiff_t)end);
+        change.order.insert(change.order.begin() + (std::ptrdiff_t)to, taken.begin(), taken.end());
+        tell(change);
         itemEvent(ref, FakeEvent::ItemsReordered);
     }
+
+    // A tag edit the host saw: the metadb's callback and the playlist's on_items_modified, in one
+    // turn, in the order given. The tracks stay where they are, so only detection can see it.
+    void retag(const simplaylist::PlaylistRef &ref, size_t begin, size_t end, const std::string &header,
+               bool metadbFirst = true) {
+        Playlist *playlist = find(ref);
+        if (!playlist) return;
+        end = std::min(end, playlist->tracks.size());
+        std::vector<std::string> paths;
+        for (size_t i = begin; i < end; i++) {
+            playlist->tracks[i].header = header;
+            paths.push_back(playlist->tracks[i].path);
+        }
+        FakeItemChange change = changeOf(FakeItemChange::Modified, ref, playlist->tracks.size());
+        change.ranges.push_back({begin, end});
+        if (metadbFirst) tracksChanged(paths);
+        tell(change);
+        itemEvent(ref, FakeEvent::ItemsModified);
+        if (!metadbFirst) tracksChanged(paths);
+    }
+
+    // playlist_replace_item: other tracks in these places. on_items_replaced, which the panel takes
+    // as a modify.
+    void replaceTracks(const simplaylist::PlaylistRef &ref, size_t at, const std::vector<FakeTrack> &tracks) {
+        Playlist *playlist = find(ref);
+        if (!playlist || at + tracks.size() > playlist->tracks.size()) return;
+        std::copy(tracks.begin(), tracks.end(), playlist->tracks.begin() + (std::ptrdiff_t)at);
+        FakeItemChange change = changeOf(FakeItemChange::Replaced, ref, playlist->tracks.size());
+        change.ranges.push_back({at, at + tracks.size()});
+        tell(change);
+        itemEvent(ref, FakeEvent::ItemsModified);
+    }
+
+    // metadb_io's on_changed_sorted with no playlist event, such as dispatch_refresh, or a track
+    // that's in no playlist.
+    void tracksChanged(const std::vector<std::string> &paths) {
+        if (onTracksChanged) onTracksChanged(paths);
+    }
+
+    // One of the events that change nothing here, as the host fires it for the active playlist.
+    void hostEvent(FakeEvent event) { queue(event); }
+
+    // dispatch_async to main, from a callback or a handler: it runs after what's queued now.
+    void post(std::function<void()> block) { m_events.push_back({FakeEvent::QueueChanged, std::move(block)}); }
 
     void setFocus(const simplaylist::PlaylistRef &ref, std::optional<size_t> focus) {
         if (Playlist *playlist = find(ref)) playlist->focus = focus;
@@ -236,15 +339,19 @@ public:
 
     bool hasPendingEvents() const { return !m_events.empty(); }
 
-    // Delivers what's queued, in order, including what a handler's own mutations queue. Returns
-    // how many went out.
+    // Delivers what's queued, in order, including what a handler's own mutations queue, and runs
+    // posted blocks in their places. Returns how many events went out.
     size_t pump(const std::function<void(FakeEvent)> &deliver) {
         size_t delivered = 0;
         while (!m_events.empty()) {
-            const FakeEvent event = m_events.front();
+            Queued queued = std::move(m_events.front());
             m_events.erase(m_events.begin());
+            if (queued.block) {
+                queued.block();
+                continue;
+            }
             delivered++;
-            deliver(event);
+            deliver(queued.event);
         }
         return delivered;
     }
@@ -266,8 +373,32 @@ private:
         return index == SIZE_MAX ? nullptr : &m_playlists[index];
     }
 
+    struct Queued {
+        FakeEvent event;              // unused for a block
+        std::function<void()> block;  // set for a posted block, which isn't an event
+    };
+
+    void queue(FakeEvent event) { m_events.push_back({event, nullptr}); }
+
     void itemEvent(const simplaylist::PlaylistRef &ref, FakeEvent event) {
-        if (m_active == ref) m_events.push_back(event);
+        if (m_active == ref) queue(event);
+    }
+
+    FakeItemChange changeOf(FakeItemChange::Kind kind, const simplaylist::PlaylistRef &ref, size_t count) const {
+        FakeItemChange change;
+        change.kind = kind;
+        change.ref = ref;
+        change.playlist = indexOf(ref);
+        change.active = (m_active == ref);
+        change.oldCount = count;
+        change.newCount = count;
+        return change;
+    }
+
+    // A callback may only read, so nothing it does changes the playlists under the caller.
+    void tell(FakeItemChange &change) {
+        if (change.kind == FakeItemChange::Added) change.newCount += change.ranges[0].end - change.ranges[0].begin;
+        if (onItemChange) onItemChange(change);
     }
 
     // Spread over all 16 bytes, like a real GUID, so hashing them proves something.
@@ -284,7 +415,7 @@ private:
 
     std::vector<Playlist> m_playlists;
     std::optional<simplaylist::PlaylistRef> m_active;
-    std::vector<FakeEvent> m_events;
+    std::vector<Queued> m_events;
     uint64_t m_seed = 0x9E3779B97F4A7C15ULL;
 };
 
