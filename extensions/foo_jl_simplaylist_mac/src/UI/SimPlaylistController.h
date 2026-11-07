@@ -11,6 +11,10 @@
 #include <memory>
 #include "../fb2k_sdk.h"
 
+namespace simplaylist {
+struct PlaylistChanges;
+}
+
 NS_ASSUME_NONNULL_BEGIN
 
 @class SimPlaylistView;
@@ -21,15 +25,13 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Playlist event handlers (called from PlaylistCallbacks)
 - (void)handlePlaylistSwitched;
-- (void)handleItemsAdded:(NSInteger)base count:(NSInteger)count;
-- (void)handleItemsRemoved:(NSInteger)newCount;
-- (void)handleItemsReordered;
+// What the active playlist's item callbacks said since the last flush, the same for every panel.
+- (void)applyPlaylistChanges:(const std::shared_ptr<const simplaylist::PlaylistChanges> &)changes;
 // A playlist was created, removed or the tab order rearranged. Numbers have moved, and the active
 // playlist may be another one by now.
 - (void)handlePlaylistSetChanged;
 - (void)handleSelectionChanged;
 - (void)handleFocusChanged:(NSInteger)from to:(NSInteger)to;
-- (void)handleItemsModified;
 
 // Playback event handlers
 - (void)handlePlaybackNewTrack:(metadb_handle_ptr)track;

@@ -22,15 +22,23 @@ public:
 
     // Playlist event dispatch
     void onPlaylistSwitched();
+    // The active playlist's items. Inside the host's callback, where the mask and the order are
+    // good: each is noted for the next flush at once.
     void onItemsAdded(t_size base, t_size count);
-    void onItemsRemoved(t_size newCount);
-    void onItemsReordered();
+    void onItemsRemoved(const bit_array &mask, t_size oldCount, t_size newCount);
+    void onItemsReordered(const t_size *order, t_size count);
+    void onItemsModified(const bit_array &mask);  // replaced items too
     // The set of playlists changed (created / removed / reordered). Numbers have moved, and the
     // active playlist may be another one by now.
     void onPlaylistSetChanged();
     void onSelectionChanged();
     void onFocusChanged(t_size from, t_size to);
-    void onItemsModified();
+
+    // Hands every panel what the item callbacks have noted since the last flush, as one change, if
+    // anything's waiting. The first note arms a hop that calls this, and every other event's
+    // handlers call it before they run, so none of them reads rows the host has already changed.
+    // Main thread.
+    void flushPendingNow();
 
     // Playback event dispatch
     void onPlaybackNewTrack(metadb_handle_ptr track);

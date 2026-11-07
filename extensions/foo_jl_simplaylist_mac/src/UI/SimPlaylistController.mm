@@ -21,6 +21,7 @@
 #import "../Core/GroupLayout.h"
 #import "../Core/DecorationStore.h"
 #include "../Core/OpenPathTimers.h"
+#include "../Core/PlaylistChangeFlush.h"
 #include "../Core/PlaylistRef.h"
 #include "../Core/PlaylistViewportSession.h"
 #include "../Core/SimPlaylistSettings.h"
@@ -1163,22 +1164,26 @@ struct ArtPlanInputs {
     return YES;
 }
 
-- (void)handleItemsAdded:(NSInteger)base count:(NSInteger)count {
-    SPL_MARK(h_added);
-    [self rebuildFromPlaylist];
-}
-
-- (void)handleItemsRemoved:(NSInteger)newCount {
-    SPL_MARK(h_removed);
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    [self rebuildFromPlaylist];
-    [CATransaction commit];
-}
-
-- (void)handleItemsReordered {
-    SPL_MARK(h_reordered);
-    [self rebuildFromPlaylist];
+// One flush of the item callbacks (PlaylistCallbacks.mm, flushPendingNow): a turn's adds, removes,
+// reorders, modifies and replacements in one go, where each was a rebuild of its own. Still a full
+// refresh: S20 applies the deltas. If another playlist is active by now this is that switch, with
+// all a switch does, so it doesn't matter whether this or the switch's own event comes first.
+// Metadata changes can change grouping too (tracks going from unknown to a resolved album), which
+// the refresh's detection finds; it keeps the viewport through its anchor.
+- (void)applyPlaylistChanges:(const simplaylist::PlaylistChangesPtr &)changes {
+    if (!changes->touchesPlaylist()) return;
+    // A removal refreshed with implicit animations off, and still does. Anything else never did.
+    const BOOL removed = changes->removals > 0;
+    if (removed) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+    }
+    if (_host.activePlaylist() != _currentRef) {
+        [self openActivePlaylistIfDifferent];
+    } else {
+        [self rebuildFromPlaylist];
+    }
+    if (removed) [CATransaction commit];
 }
 
 - (void)handleSelectionChanged {
@@ -1217,14 +1222,6 @@ struct ArtPlanInputs {
         }
     }
     [_playlistView setNeedsDisplay:YES];
-}
-
-- (void)handleItemsModified {
-    SPL_MARK(h_modified);
-    // Metadata changed - rebuild groups since discovery can change grouping
-    // (e.g. tracks going from unknown to resolved album/artist)
-    // rebuildFromPlaylist preserves scroll position via anchor mechanism
-    [self rebuildFromPlaylist];
 }
 
 #pragma mark - Playback Event Handlers

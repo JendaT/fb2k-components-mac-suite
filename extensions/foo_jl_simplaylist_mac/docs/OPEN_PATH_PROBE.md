@@ -581,8 +581,11 @@ outgoing save is that playlist's, not a fixture's.
 
 The switch brings an add to the end of that playlist (`h_added`, one track per launch of a run copy) and,
 going by where the view lands, a focus change to the new last track (`h_focus`, marked from AF2 on). Both
-hop to main with no word of which playlist they were about, so they act on whatever's on screen by then.
-A cold trial waits them out. A plan with a switch first has `quiet` before it, for the same reason.
+hop to main, and until S19 with no word of which playlist they were about, so they acted on whatever was on
+screen by then. From S19 the add is noted with its playlist and reaches the panel in the next flush, which
+the focus's handler takes first; when the switch's own block comes first, the same flush makes that
+switch's one rebuild, where the add's handler used to rebuild a second time. A cold trial waits them out. A
+plan with a switch first has `quiet` before it, for the same reason.
 
 ### Report
 
@@ -623,7 +626,7 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Cache | Hit and miss counts against the row's label, with `FLAG` on any mismatch. The label `any` is for what can go either way, and is never flagged |
 | Art store, in view | What the lane found for each key in view, against `expect_art` ("Art store"). Only where there were any |
 | Art store, read and decode, summed | `art_store`, the same reads with overscan's |
-| Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered`, `orphan_sweep` or a second rebuild in the window, which for a cold trial ends at the host's switch |
+| Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered`, `orphan_sweep` or a second rebuild in the window, which for a cold trial ends at the host's switch. From S19 an item mark is once a flush, with the events it took in `a`, where it was once an event in each panel, and a burst is one rebuild: the flag says the same, its counts are smaller |
 
 What's on screen (`draw_r4`, with `ArtRectShown`'s table tests) is worked out in the probe, draw by draw, as no single draw need
 show it: a cover's arrival redraws only the art column, and a scroll only the strip it brings in. For each group a draw looks up, it

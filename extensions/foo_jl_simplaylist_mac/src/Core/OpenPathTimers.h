@@ -23,6 +23,10 @@
 //   init_stage         a = the stage id from init_stages
 //   schema_run         a = SchemaOutcome
 //   orphan_sweep       a = anchor rows listed, b = erased, c = 1 if it ran. Marks a cold or switch trial perturbed
+//   h_added, h_removed, h_reordered, h_modified
+//                      a flush of the item callbacks took events of that kind, before any panel's rebuild
+//                      for it. Once a flush, not per panel. a = events of that kind it took. h_modified
+//                      counts replaced items too. Before S19 each panel marked each event as it handled it
 //   h_metadb           a = changed item count
 //   h_focus            a = the index a focus change on the active playlist went to, -1 for none
 //   settings_applied   a = the SettingsClass bits that differed, 0 if none did

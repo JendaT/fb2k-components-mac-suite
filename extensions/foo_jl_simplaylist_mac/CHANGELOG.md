@@ -51,6 +51,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **First open of a long playlist**: Opens at once at its saved position, or on the focused track if it has none, with its albums in place around you and nothing to wait for, where it used to stall for seconds, start flat or draw at the old playlist's offset; until the rest of the list is read, albums further away have blank headers and the scrollbar is an estimate.
 - **Album art from a very large cover file**: A cover file over 128 MiB isn't read, and the console says so once; the next name or the embedded cover shows instead.
 - **Clicking or dropping while a long list finishes opening**: A click on a track in a multi-selection acts on the track that was under the mouse, or does nothing if the tracks changed; a drop goes where the mouse is; a press no longer starts a drag when the rows move under it. Untested in the app by hand.
+- **Many edits at once**: Adds, removals, moves and replaced tracks that arrive together, such as a playlist's contents being replaced, refresh the list once instead of once per edit.
 
 ## [1.6.2] - 2026-11-05
 

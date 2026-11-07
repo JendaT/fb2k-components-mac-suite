@@ -12,14 +12,17 @@
 #include "LayoutCache.h"
 #include "../Core/FinderOpenDetector.h"
 #include "../Core/OpenPathTimers.h"
+#include "../Core/PlaylistChangeFlush.h"
 #include "../Core/ShutdownGate.h"
 #include "SDKGuard.h"
+#include "SdkPlaylistHost.h"
 #if SIMPLAYLIST_PROBE
 #import "OpenPathProbe.h"
 #endif
 #import <atomic>
 #import <chrono>
 #import <mutex>
+#include <vector>
 
 // Global controller storage - NSHashTable with weak memory properly supports ARC zeroing
 static std::mutex g_controllersMutex;
@@ -42,14 +45,32 @@ static bool hasControllers() {
     return g_controllers.count > 0;
 }
 
+// What the active playlist's item callbacks have said since the panels last heard (speed design
+// 8.4). Main thread, as the callbacks are. Its hop is armed by the first note and runs the flush.
+static simplaylist::PlaylistChangeFlush g_changes([] {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        g_changes.hopArrived();
+        SimPlaylistCallbackManager::instance().flushPendingNow();
+    });
+});
+
 // Shared fan-out for every event forwarder below: skip the main-queue hop
 // when no panel exists, then run the per-controller block against a strong
 // snapshot of the registry on the main queue.
+//
+// The flush-first rule: what the item callbacks noted goes to every panel before any handler
+// here runs. Each of them reads the rows or what's in them: a switch or a change to the set of
+// playlists opens or keeps a position, the selection and the focus are row indexes, a new track
+// and a stop set the playing row, and the queue's numbers go by track. Without it, which of
+// their block and the flush's hop came first would decide whether they read the rows from
+// before an edit the host has already made. One place, so a handler added here gets it too.
+// There's no ensure-visible handler: nothing subscribes to it (D45).
 static void dispatchToControllers(void (^perController)(SimPlaylistController *)) {
     if (!hasControllers()) return;
     dispatch_async(dispatch_get_main_queue(), ^{
         // Queued before on_quit, running after it. A handler could start new workers.
         if (simplaylist::hostIsShuttingDown()) return;
+        SimPlaylistCallbackManager::instance().flushPendingNow();
         for (SimPlaylistController *c in copyControllers()) {
             // Per panel: one failing panel must not terminate the host, nor stop
             // the remaining panels from being notified.
@@ -85,25 +106,63 @@ void SimPlaylistCallbackManager::onPlaylistSwitched() {
     });
 }
 
+// The playlist a playlist_callback_single event is about, which is the active one. A null ref on a
+// host without playlist_manager_v5, where no playlist has one: the refresh copes with that as it
+// does with no playlist.
+static simplaylist::PlaylistRef activeRefForNote() {
+    simplaylist::SdkPlaylistHost host;
+    return host.activePlaylist().value_or(simplaylist::PlaylistRef());
+}
+
+static std::vector<simplaylist::IndexRange> rangesOf(const bit_array &mask, t_size count) {
+    return simplaylist::rangesOfMask(count, [&mask](bool value, size_t begin, size_t end) {
+        return (size_t)mask.find_first(value, begin, end);
+    });
+}
+
+// These run inside the host's callback, which may only read playlists. No panel, nothing to note,
+// as no hop was made for one before either.
 void SimPlaylistCallbackManager::onItemsAdded(t_size base, t_size count) {
-    NSInteger b = base;
-    NSInteger cnt = count;
-    dispatchToControllers(^(SimPlaylistController *c) {
-        [c handleItemsAdded:b count:cnt];
-    });
+    if (!hasControllers()) return;
+    const t_size now = playlist_manager::get()->activeplaylist_get_item_count();
+    g_changes.noteInserted(activeRefForNote(), base, count, now >= count ? now - count : 0);
 }
 
-void SimPlaylistCallbackManager::onItemsRemoved(t_size newCount) {
-    NSInteger nc = (NSInteger)newCount;
-    dispatchToControllers(^(SimPlaylistController *c) {
-        [c handleItemsRemoved:nc];
-    });
+void SimPlaylistCallbackManager::onItemsRemoved(const bit_array &mask, t_size oldCount, t_size newCount) {
+    if (!hasControllers()) return;
+    g_changes.noteRemoved(activeRefForNote(), rangesOf(mask, oldCount), oldCount, newCount);
 }
 
-void SimPlaylistCallbackManager::onItemsReordered() {
-    dispatchToControllers(^(SimPlaylistController *c) {
-        [c handleItemsReordered];
-    });
+void SimPlaylistCallbackManager::onItemsReordered(const t_size *order, t_size count) {
+    if (!hasControllers()) return;
+    g_changes.noteReordered(activeRefForNote(), simplaylist::reorderedSpan(order, count), count);
+}
+
+void SimPlaylistCallbackManager::onItemsModified(const bit_array &mask) {
+    if (!hasControllers()) return;
+    const t_size count = playlist_manager::get()->activeplaylist_get_item_count();
+    g_changes.noteModified(activeRefForNote(), rangesOf(mask, count), count);
+}
+
+void SimPlaylistCallbackManager::flushPendingNow() {
+    const simplaylist::PlaylistChangesPtr changes = g_changes.take();
+    if (!changes) return;
+    // Queued before on_quit, running after it. A refresh could start new workers.
+    if (simplaylist::hostIsShuttingDown()) return;
+    NSArray<SimPlaylistController *> *panels = copyControllers();
+    if (panels.count == 0) return;
+    // Once a flush, ahead of every panel's refresh, as each panel's handler marked them ahead of its
+    // rebuild before. a = how many events of that kind this flush took.
+    if (changes->insertions > 0) SPL_MARK(h_added, (int32_t)changes->insertions);
+    if (changes->removals > 0) SPL_MARK(h_removed, (int32_t)changes->removals);
+    if (changes->reorders > 0) SPL_MARK(h_reordered, (int32_t)changes->reorders);
+    if (changes->modifications > 0) SPL_MARK(h_modified, (int32_t)changes->modifications);
+    for (SimPlaylistController *c in panels) {
+        // The same changes for every panel, and one failing panel doesn't stop the others.
+        simplaylist::runGuarded("Callback handler", ^{
+            [c applyPlaylistChanges:changes];
+        });
+    }
 }
 
 void SimPlaylistCallbackManager::onSelectionChanged() {
@@ -117,12 +176,6 @@ void SimPlaylistCallbackManager::onFocusChanged(t_size from, t_size to) {
     NSInteger t = (to == SIZE_MAX) ? -1 : to;
     dispatchToControllers(^(SimPlaylistController *c) {
         [c handleFocusChanged:f to:t];
-    });
-}
-
-void SimPlaylistCallbackManager::onItemsModified() {
-    dispatchToControllers(^(SimPlaylistController *c) {
-        [c handleItemsModified];
     });
 }
 
@@ -185,11 +238,11 @@ public:
     }
 
     void on_items_removed(const bit_array& mask, t_size old_count, t_size new_count) override {
-        SimPlaylistCallbackManager::instance().onItemsRemoved(new_count);
+        SimPlaylistCallbackManager::instance().onItemsRemoved(mask, old_count, new_count);
     }
 
     void on_items_reordered(const t_size* order, t_size count) override {
-        SimPlaylistCallbackManager::instance().onItemsReordered();
+        SimPlaylistCallbackManager::instance().onItemsReordered(order, count);
     }
 
     void on_items_selection_change(const bit_array& affected, const bit_array& state) override {
@@ -201,12 +254,13 @@ public:
     }
 
     void on_items_modified(const bit_array& mask) override {
-        SimPlaylistCallbackManager::instance().onItemsModified();
+        SimPlaylistCallbackManager::instance().onItemsModified(mask);
     }
 
+    // Other tracks in the same places: a modify, as far as groups go.
     void on_items_replaced(const bit_array& mask,
                            const pfc::list_base_const_t<playlist_callback::t_on_items_replaced_entry>& data) override {
-        SimPlaylistCallbackManager::instance().onItemsModified();
+        SimPlaylistCallbackManager::instance().onItemsModified(mask);
     }
 
     void on_playlist_switch() override {
@@ -737,6 +791,8 @@ void SimPlaylistCallbackManager::shutdownCallbacks() {
     g_playlist_callback = nullptr;
     delete g_metadb_callback;
     g_metadb_callback = nullptr;
+    // With the callbacks gone nothing more is noted. A hop still queued finds nothing.
+    g_changes.take();
 
     // Last. No worker waits for main: their hops are all dispatch_async, and a hop
     // holds no place in the gate. If a host call does wait for main inside, this
