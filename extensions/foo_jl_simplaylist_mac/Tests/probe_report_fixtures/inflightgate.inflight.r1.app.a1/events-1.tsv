@@ -6,6 +6,7 @@
 # trial_begin	2000000000	index=1 kind=inflight label=50k anchor=none visit=inflight expect=miss expect_art=any target=40 items=50000 resolved_by=name	loadavg=1.00 1.00 1.00
 t_ns	event	thread	a	b	c
 2000000000	switch_req	259	0	0	0
+2004000000	query_called	800	1	1	2048
 2005000000	query_entered	900	1	1	2048
 2008000000	quit_requested	259	1	0	0
 # trial_end	2008000000	index=1 kind=inflight status=quit_requested elapsed_ms=8 query=1

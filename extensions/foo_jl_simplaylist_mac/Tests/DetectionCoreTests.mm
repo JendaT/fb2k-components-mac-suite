@@ -3,8 +3,8 @@
 //  foo_simplaylist_mac
 //
 //  The layout fingerprint: its golden values, since it's stored, and what it catches. Detection
-//  through a TrackSource: chunks and windows against today's whole-list result, which is one
-//  buildGroups over the list as the controller's worker runs it, and what each may read.
+//  through a TrackSource: chunks and windows against the whole-list result from before S16, which is
+//  one buildGroups over the list as the controller's worker ran it, and what each may read.
 //
 //  P2 and P3 of the speed design, seeded so a failure comes back the same. detectSpan is in
 //  PlaylistDeltaTests.mm, with the layouts it builds on.
@@ -59,9 +59,9 @@ NSArray<NSNumber *> *everyNth(size_t count, size_t n) {
     return starts;
 }
 
-// The controller's worker today: one buildGroups over the whole list, then
-// completeLayoutForCache's walk.
-GroupLayout todaysWholeList(const Tracks &tracks, const GroupSpec &spec) {
+// The controller's worker before S16: one buildGroups over the whole list, then a walk over the
+// groups that added up each one's durations.
+GroupLayout wholeListBeforeS16(const Tracks &tracks, const GroupSpec &spec) {
     NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
     NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
     NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
@@ -96,7 +96,7 @@ GroupLayout todaysWholeList(const Tracks &tracks, const GroupSpec &spec) {
 
 // The sync path before S16: one buildGroups over the first upTo tracks, with the rows past it left
 // to the last group. Its durations are the source's own: see "the prefix".
-GroupLayout todaysPrefix(const Tracks &tracks, const GroupSpec &spec, size_t upTo) {
+GroupLayout prefixBeforeS16(const Tracks &tracks, const GroupSpec &spec, size_t upTo) {
     NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
     NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
     NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
@@ -328,7 +328,7 @@ int main() {
 
             for (const SeamCase &seam : cases) {
                 g_context = std::string("seam table: ") + seam.name;
-                const GroupLayout oracle = todaysWholeList(seam.tracks, seam.spec);
+                const GroupLayout oracle = wholeListBeforeS16(seam.tracks, seam.spec);
                 checkArray(oracle.groupStarts, seam.groupStarts, "oracle's group starts");
                 checkArray(oracle.groupHeaders, seam.groupHeaders, "oracle's group headers");
                 checkArray(oracle.groupDurations, seam.durations, "oracle's durations");
@@ -369,7 +369,7 @@ int main() {
                 checkArray(found->groupDurations, @[@2000, @100, @1900, @96, @904], "lengths add up over seams");
                 checkArray(found->subgroupStarts, @[@2048], "the disc change on the seam");
                 checkArray(found->subgroupHeaders, @[@"2"], "and its text");
-                checkSameLayout(*found, todaysWholeList(tracks, spec), "today's result");
+                checkSameLayout(*found, wholeListBeforeS16(tracks, spec), "the result from before S16");
                 CHECK(found->isFull(), "the whole list");
             }
             CHECK_EQ(source.prepares.size(), 3, "three chunks");
@@ -382,11 +382,11 @@ int main() {
 
         {
             // P2.
-            g_context = "any chunk size is today's result";
+            g_context = "any chunk size is the result from before S16";
             for (uint32_t seed = 1; seed <= 20; seed++) {
                 const Tracks tracks = randomTracks(seed, 30 + seed, 0);
                 for (const GroupSpec &spec : {specOf(false, true), specOf(true, true), specOf(true, false)}) {
-                    const GroupLayout oracle = todaysWholeList(tracks, spec);
+                    const GroupLayout oracle = wholeListBeforeS16(tracks, spec);
                     for (size_t chunk = 1; chunk <= tracks.size() + 1; chunk++) {
                         FakeSource source(tracks);
                         GroupLayoutPtr found = detectFull(source, spec, nullptr, chunk);
@@ -440,8 +440,8 @@ int main() {
             for (size_t upTo : {size_t(1), size_t(2), size_t(63), size_t(64), size_t(200), size_t(499), size_t(500)}) {
                 FakeSource source(tracks);
                 GroupLayoutPtr prefix = detectPrefix(source, spec, upTo);
-                const GroupLayout today = todaysPrefix(tracks, spec, upTo);
-                CHECK(prefix != nullptr && equalRaw(*prefix, today), "the groups the sync path showed before");
+                const GroupLayout before = prefixBeforeS16(tracks, spec, upTo);
+                CHECK(prefix != nullptr && equalRaw(*prefix, before), "the groups the sync path showed before");
                 CHECK_EQ(prefix->detectedBegin, 0, "from the first track");
                 CHECK_EQ(prefix->detectedEnd, upTo, "to where it was asked");
                 CHECK_EQ(prefix->itemCount, 500, "the rows past it are still rows");
@@ -603,7 +603,7 @@ int main() {
             FakeSource source(tracks);
             GroupLayoutPtr all = detectWindow(source, spec, 5, 100, 100);
             CHECK(all != nullptr && all->isFull(), "full");
-            if (all) checkSameLayout(*all, todaysWholeList(tracks, spec), "today's result");
+            if (all) checkSameLayout(*all, wholeListBeforeS16(tracks, spec), "the result from before S16");
 
             g_context = "window table: a window's first track starts a group whatever its header";
             const Tracks noHeader = tracksOf({"A", "", "", "B"});
@@ -644,7 +644,7 @@ int main() {
             for (const auto &[seed, longRunEvery] : lists) {
                 const Tracks tracks = randomTracks(seed, 240, longRunEvery);
                 for (const GroupSpec &spec : {specOf(true, true), specOf(true, false)}) {
-                    const GroupLayout full = todaysWholeList(tracks, spec);
+                    const GroupLayout full = wholeListBeforeS16(tracks, spec);
                     NSSet<NSNumber *> *fullStarts = [NSSet setWithArray:full.groupStarts];
                     for (const Reach &reach : reaches) {
                         for (size_t target = 0; target < tracks.size(); target++) {
@@ -727,7 +727,7 @@ int main() {
                 tracks[i].length = 1;
             }
             const GroupSpec spec = specOf(true, true);
-            const GroupLayout full = todaysWholeList(tracks, spec);
+            const GroupLayout full = wholeListBeforeS16(tracks, spec);
             FakeSource source(tracks);
             GroupLayoutPtr window = detectWindow(source, spec, 3000, 200, 20);
             CHECK(window != nullptr, "a layout");

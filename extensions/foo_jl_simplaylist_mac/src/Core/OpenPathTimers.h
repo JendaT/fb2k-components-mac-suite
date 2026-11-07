@@ -43,8 +43,10 @@
 //                      there's none came, c = nothing came
 //   ret_e              it has settled at R. a = art rects in view, b = of those, last painted with a cover,
 //                      c = of those, left with no cover though one is there or nothing has asked
-//   query_entered      a metadb read's first answer: the worker is inside the call. a = the query's number in
-//                      this process, b = 1 for queryMultiParallel, 0 for queryMulti, c = tracks
+//   query_called       a metadb read is about to be made. a = the query's number in this process, b = 1 for
+//                      queryMultiParallel, 0 for queryMulti, c = tracks. With kBatchedMetadbReads off, the plain
+//                      loop that stands in for one marks as that one
+//   query_entered      that read's first answer: the worker is inside the call. The same a, b and c
 //   query_returned     that read has come back. The same a, b and c
 //   quit_requested     an in-flight trial quits now. a = the number of the query it quits in: one still out, or at
 //                      its timeout, if no hop found one out, the last hop's, which is back
@@ -69,7 +71,8 @@
     X(art_req) X(art_req_over) X(art_op) X(art_done) X(art_done_over)              \
     X(art_stale) X(art_redraw) X(flick_b) X(flick_e)                               \
     X(ret_b) X(ret_left) X(ret_back) X(ret_e)                                      \
-    X(query_entered) X(query_returned) X(quit_requested) X(gate_closed)            \
+    X(query_called) X(query_entered) X(query_returned)                             \
+    X(quit_requested) X(gate_closed)                                               \
     X(rl) X(win_note)
 
 // Spans: <name>_b and <name>_e. A span whose code returns early has no _e. Logged

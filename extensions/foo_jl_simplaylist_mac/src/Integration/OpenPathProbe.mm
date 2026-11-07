@@ -3553,7 +3553,8 @@ void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
             watchHostSwitch(t);
             break;
         case query_entered:
-            // On one of the host's threads, inside its queryMultiParallel, so only the hop is done here.
+            // On one of the host's threads, inside its queryMultiParallel, or on the worker in the loop that
+            // stands in for it, so only the hop is done here.
             if (b == 1 && g_inflightWaiting.load(std::memory_order_acquire)) {
                 const int32_t query = a;
                 dispatch_async(dispatch_get_main_queue(), ^{

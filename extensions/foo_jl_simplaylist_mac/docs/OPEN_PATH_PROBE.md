@@ -835,7 +835,8 @@ Scrolling through `-probeScrollBy:` isn't the same as a trackpad: no momentum, a
 
 Whether detection's reads through `metadb_v2` (S16) give what `format_title` gives. S18 goes on only with tracks compared above 0 and 0
 mismatches on the panel's patterns, and otherwise with the plain loop: `kBatchedMetadbReads` in `GroupDetectionService.mm`, one switch, which
-makes every read a loop and changes nothing else.
+makes every read a loop and changes nothing else. The loop marks as the read it stands in for, so the in-flight trial runs the same on it, its
+first answer being its first track's.
 
 ```bash
 M=./Scripts/measure_open_path.sh
@@ -880,14 +881,14 @@ A plan's `then: quit` only comes after settled, by when detection has finished. 
 
 1. A fresh run copy, with the `10k` fixture opening and no anchor on either fixture, so `50k` has no layout file and all of its read is on the worker.
 2. A `quiet`, for the host's own switch. Then the trial waits for art loads and rechecks to come back, so that a crash can only be detection's.
-3. It opens `50k`. A `queryMultiParallel`'s first answer, on one of the host's threads, marks `query_entered` and sends main a hop.
+3. It opens `50k`. A `queryMultiParallel` marks `query_called` on its way in. Its first answer, on one of the host's threads, marks `query_entered` and sends main a hop.
 4. The first hop to find its query still out marks `quit_requested`, writes `# trial_end` and `# plan_done`, flushes, and calls `[NSApp terminate:nil]`. So what's in the file then isn't what's lost in a crash. A chunk's read is a few ms, and main is busy with the open as the first ones go by, which is why every query gets a hop and not only the first. If none has found its query out by the trial's 60 s, as main was busy for all of the read, the timeout does the same in the last hop's query, which is back. No hop at all by then is `# trial_error reason=no_query_in_flight`, which stops the driver, as a list that opens with no query isn't something a retry changes.
 5. `on_quit` marks `gate_closed`. The worker sees the flag at its next chunk, stops and leaves its place.
 6. `quit-check`: the process reached its `on_quit`, its wait has an end, and 5 s after it's gone no crash report has its pid. Only that report can show a crash inside `exit()`, and `wait` can't judge this launch as it goes by `# plan_done`.
 
 **Overlap** is that query not having come back when the quit was asked for: no `query_returned` with its number before `quit_requested`. So a chunk that came back before it doesn't count, nor does a query from before the trial. What's left to lose it is the moment between that look and the mark, and a try where no hop found its query out. With no overlap, the driver tries again on a fresh copy, up to 3 tries in all, each as `r1`, `r2`, `r3`. All 3 without one is a failure, exit 2. A crash, a hang or a failed `quit-check` is one under the two-attempt rule: one retry of that try, then exit 2.
 
-**Pass** is an overlap and a clean exit with no crash report on one try. The report's table says for each try how long it took from the request to the gate, how many queries came back on the way, whether the worker was in a query at the gate, and what the wait at quit took. A pass with the worker out of its query by the gate says so, as that part wasn't shown. The plan's pass doesn't ask for it, and a detection that's done before the gate closes can't show it.
+**Pass** is an overlap and a clean exit with no crash report on one try. The report's table says for each try how long it took from the request to the gate, how many queries came back on the way, whether the worker was in a query at the gate, by `query_called` against `query_returned`, as a query's first answer comes some way into it, and what the wait at quit took. A folder from before `query_called` goes by `query_entered`, and misses that part. A pass with the worker out of its query by the gate says so, as that part wasn't shown. The plan's pass doesn't ask for it, and a detection that's done before the gate closes can't show it.
 
 ## Reference shots
 

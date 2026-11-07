@@ -107,7 +107,7 @@ int main(void) {
         checkArray(r.groupStarts, @[], "no forced group in continuation");
     }
 
-    // --- Chunked build == full build (the sync + continuation seam) ---
+    // --- Chunked build == full build (a Scan's ranges) ---
     {
         g_context = "chunked-equals-full";
         FakeTracks t;

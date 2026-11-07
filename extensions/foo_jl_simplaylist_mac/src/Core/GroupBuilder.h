@@ -2,10 +2,9 @@
 //  GroupBuilder.h
 //  foo_simplaylist_mac
 //
-//  The group/subgroup detection loop, shared by all four detection code paths
-//  in SimPlaylistController (sync partial scan, background continuation, full
-//  background scan, background cache validation). Previously quadruplicated
-//  with drift risk; SDK-free (callback-fed) so it is unit-testable standalone.
+//  The group/subgroup detection loop. Scan in DetectionCore.mm runs every
+//  detection through it, a range at a time. SDK-free (callback-fed) so it is
+//  unit-testable standalone.
 //
 
 #pragma once
@@ -34,10 +33,10 @@ struct GroupBuildCallbacks {
 
 // Appends groups/subgroups detected for tracks [begin, end) to the output
 // arrays. `currentHeader` and `detector` carry state across chunked
-// invocations (the background continuation passes the sync scan's final
-// values). `forceFirstNewGroup` reproduces the "index 0 always starts a
-// group" rule of from-scratch scans — even when its header equals the seeded
-// currentHeader — and must be false for continuations. A nil groupArtKeys skips
+// invocations (Scan's, over a detection's ranges). `forceFirstNewGroup`
+// reproduces the "index 0 always starts a group" rule of from-scratch scans —
+// even when its header equals the seeded currentHeader — and must be false
+// for every range after a scan's first. A nil groupArtKeys skips
 // the art keys and what they cost: a path string per group.
 // Returns false if cancelled.
 inline bool buildGroups(size_t begin, size_t end,

@@ -870,6 +870,18 @@ check("a try no hop caught its query in is no overlap", late_try["overlap"], Fal
 check("with nothing back on the way", late_try["back_on_the_way"], 0)
 check("and no query at the gate", late_try["in_query_at_gate"], False)
 
+# A query with no answer yet is in the host all the same. A folder from before query_called can't say so.
+before_answer = [(1000000, "query_called", 6), (2000000, "query_entered", 6), (3000000, "quit_requested", 6),
+                 (4000000, "query_returned", 6), (5000000, "query_called", 7), (6000000, "gate_closed", 0)]
+called_try = report.inflight_result([report.Event(t, name, 1, a, 1, 2048) for t, name, a in before_answer])
+check("a query at the gate before its first answer is in a query", called_try["in_query_at_gate"], True)
+old_folder = report.inflight_result([report.Event(t, name, 1, a, 1, 2048) for t, name, a in before_answer if name != "query_called"])
+check("which a folder from before the call's mark can't see", old_folder["in_query_at_gate"], False)
+back_try = report.inflight_result([report.Event(t, name, 1, a, 1, 2048) for t, name, a in before_answer[:4] + [(6000000, "gate_closed", 0)]])
+check("and a query back by the gate isn't one", back_try["in_query_at_gate"], False)
+main_try = report.inflight_result([report.Event(t, name, 1, a, 0, 2048) for t, name, a in before_answer])
+check("nor is a read on main, as that's no queryMultiParallel", main_try["in_query_at_gate"], False)
+
 _, no_try_text = label_report("inflightno")
 check_true("three tries with no overlap is a FLAG", "FLAG: no try showed an overlap and a clean exit." in no_try_text)
 check_true("and names what waits", "S18 waits on a pass" in no_try_text)
@@ -892,10 +904,10 @@ check("no such folder", done.returncode, 1)
 done = subprocess.run([sys.executable, "-I", "-B", SCRIPT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 check("neither a report nor a verdict", done.returncode, 2)
 
-# Where detection reads through metadb_v2, the rows about it say what they hold. A label from before has no such line.
+# Where detection reads through the service, the rows about it say what they hold. A label from before has no such line.
 _, drawn_text = label_report("drawn")
-check_true("not on a label from before", "Detection reads through metadb_v2" not in drawn_text)
-check_true("on one that shows it", "Detection reads through metadb_v2" in inflight_text)
+check_true("not on a label from before", "Detection reads through GroupDetectionService" not in drawn_text)
+check_true("on one that shows it", "Detection reads through GroupDetectionService" in inflight_text)
 
 # The command line.
 with tempfile.TemporaryDirectory() as folder:

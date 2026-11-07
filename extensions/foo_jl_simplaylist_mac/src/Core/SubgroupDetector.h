@@ -2,10 +2,10 @@
 //  SubgroupDetector.h
 //  foo_simplaylist_mac
 //
-//  Subgroup (disc-header) detection state machine, shared by all group
-//  detection code paths so they use IDENTICAL logic. Moved out of
-//  SimPlaylistController and switched from pfc::string8 to std::string so it
-//  compiles without the foobar2000 SDK and is unit-testable standalone.
+//  Subgroup (disc-header) detection state machine, which buildGroups runs for
+//  every detection. Moved out of SimPlaylistController and switched from
+//  pfc::string8 to std::string so it compiles without the foobar2000 SDK and is
+//  unit-testable standalone.
 //
 //  Semantics (unchanged from the original):
 //  - Empty formatted values are skipped and do NOT update the tracking state.
@@ -66,15 +66,6 @@ struct SubgroupDetector {
     // Non-copyable (FILE* ownership)
     SubgroupDetector(const SubgroupDetector&) = delete;
     SubgroupDetector& operator=(const SubgroupDetector&) = delete;
-
-    // Initialize from existing state (for continuation from partial detection)
-    void initFromState(const char* existingSubgroup) {
-        currentSubgroup = existingSubgroup ? existingSubgroup : "";
-        if (debugEnabled && debugFile) {
-            fprintf(debugFile, "initFromState: '%s'\n", currentSubgroup.c_str());
-            fflush(debugFile);
-        }
-    }
 
     // Call when entering a new group - clears subgroup tracking
     void enterNewGroup() {
@@ -156,10 +147,5 @@ struct SubgroupDetector {
         }
 
         return shouldAdd;
-    }
-
-    // Get current subgroup value (for passing to continuation)
-    const char* getCurrentSubgroup() const {
-        return currentSubgroup.c_str();
     }
 };

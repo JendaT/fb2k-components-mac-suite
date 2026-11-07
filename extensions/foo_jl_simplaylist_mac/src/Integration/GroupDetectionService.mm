@@ -30,6 +30,13 @@ constexpr bool kBatchedMetadbReads = true;
 
 enum class Reads { Parallel, Batch, Loop };
 
+// How a source reads, and whether its marks name a queryMultiParallel. The loop that stands in for
+// one marks itself as one, so the in-flight trial and the report go the same with the switch off.
+struct ReadPlan {
+    Reads reads;
+    bool markedParallel;
+};
+
 // What a job reads with. Compiled once per job, on the thread that asks, and used by all of the
 // host's threads at once, as sort_by_format does. The metadb goes with it, so a worker has no
 // service to look up on its way through a quit.
@@ -49,12 +56,15 @@ struct CompiledSpec {
 
 #if SIMPLAYLIST_PROBE
 
-// A query's first answer and its return, for the in-flight trial and the report. a = the query's
-// number in this process, b = 1 for queryMultiParallel, c = tracks. The first answer is how a worker
-// knows it's inside the call: by then the host's threads are running.
+// A query's call, its first answer and its return, for the in-flight trial and the report. a = the
+// query's number in this process, b = 1 for queryMultiParallel, c = tracks. The first answer is how
+// a worker knows it's inside the call: by then the host's threads are running. Until then, the call's
+// mark is what says it's in one.
 class QueryMarks {
 public:
-    QueryMarks(bool parallel, size_t tracks) : m_id(nextId()), m_parallel(parallel ? 1 : 0), m_tracks((int32_t)tracks) {}
+    QueryMarks(bool parallel, size_t tracks) : m_id(nextId()), m_parallel(parallel ? 1 : 0), m_tracks((int32_t)tracks) {
+        SPL_MARK(query_called, m_id, m_parallel, m_tracks);
+    }
     ~QueryMarks() { SPL_MARK(query_returned, m_id, m_parallel, m_tracks); }
 
     void entered() {
@@ -87,8 +97,8 @@ struct QueryMarks {
 // A job's tracks as detection reads them. Reads hold until the next prepare.
 class SdkTrackSource final : public TrackSource {
 public:
-    SdkTrackSource(const metadb_handle_list &handles, const CompiledSpec &compiled, Reads reads)
-        : m_handles(handles), m_compiled(compiled), m_reads(reads) {}
+    SdkTrackSource(const metadb_handle_list &handles, const CompiledSpec &compiled, ReadPlan plan)
+        : m_handles(handles), m_compiled(compiled), m_plan(plan) {}
 
     size_t count() const override { return m_handles.get_count(); }
 
@@ -106,7 +116,7 @@ public:
 #endif
         if (tracks == 0) return;
 
-        switch (m_reads) {
+        switch (m_plan.reads) {
             case Reads::Parallel:
                 readParallel(tracks);
                 break;
@@ -151,7 +161,7 @@ private:
             Thread() { buffer.prealloc(512); }
             pfc::string8 buffer;
         };
-        QueryMarks marks(true, tracks);
+        QueryMarks marks(m_plan.markedParallel, tracks);
         const pfc::list_partial_ref_t<metadb_handle_ptr> part(m_handles, m_begin, tracks);
         m_compiled.metadb->queryMultiParallelEx_<Thread>(part, [&](size_t i, const metadb_v2::rec_t &record, Thread &thread) {
             marks.entered();
@@ -160,7 +170,7 @@ private:
     }
 
     void readBatch(size_t tracks) {
-        QueryMarks marks(false, tracks);
+        QueryMarks marks(m_plan.markedParallel, tracks);
         pfc::string8 buffer;
         const pfc::list_partial_ref_t<metadb_handle_ptr> part(m_handles, m_begin, tracks);
         m_compiled.metadb->queryMulti_(part, [&](size_t i, const metadb_v2::rec_t &record) {
@@ -171,6 +181,7 @@ private:
 
     // What every worker did before metadb_v2: the metadb asked per track, on one thread.
     void readLoop(size_t tracks) {
+        QueryMarks marks(m_plan.markedParallel, tracks);
         pfc::string8 buffer;
         for (size_t slot = 0; slot < tracks; slot++) {
             const metadb_handle_ptr &handle = m_handles[m_begin + slot];
@@ -184,12 +195,13 @@ private:
 #if defined(DEBUG) || SIMPLAYLIST_PROBE
             m_answered[slot] = 1;
 #endif
+            marks.entered();
         }
     }
 
     const metadb_handle_list &m_handles;
     const CompiledSpec &m_compiled;
-    const Reads m_reads;
+    const ReadPlan m_plan;
     size_t m_begin = 0;
     std::vector<std::string> m_headers;
     std::vector<std::string> m_subgroups;
@@ -200,8 +212,8 @@ private:
 #endif
 };
 
-Reads readsWanted(const CompiledSpec &compiled, Reads wanted) {
-    return kBatchedMetadbReads && compiled.metadb.is_valid() ? wanted : Reads::Loop;
+ReadPlan readsWanted(const CompiledSpec &compiled, Reads wanted) {
+    return {kBatchedMetadbReads && compiled.metadb.is_valid() ? wanted : Reads::Loop, wanted == Reads::Parallel};
 }
 
 // What a full layout needs before it can be cached, from the very list it was detected on.
@@ -358,9 +370,9 @@ DetectionShadow runDetectionShadow(const metadb_handle_list &tracks, const Group
     if (compiled.metadb.is_empty()) return shadow;
 
     const bool hasSubgroup = compiled.subgroup.is_valid();
-    SdkTrackSource parallel(tracks, compiled, Reads::Parallel);
-    SdkTrackSource batch(tracks, compiled, Reads::Batch);
-    SdkTrackSource loop(tracks, compiled, Reads::Loop);
+    SdkTrackSource parallel(tracks, compiled, {Reads::Parallel, true});
+    SdkTrackSource batch(tracks, compiled, {Reads::Batch, false});
+    SdkTrackSource loop(tracks, compiled, {Reads::Loop, false});
 
     const size_t count = tracks.get_count();
     for (size_t begin = 0; begin < count;) {

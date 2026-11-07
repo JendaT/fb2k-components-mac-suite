@@ -358,6 +358,7 @@ for index, trial in enumerate(plan["trials"]):
             lines.append("# trial\tquit\tloadavg=0 0 0")
             ev("quit_wait_e", 0)
             continue
+        ev("query_called", 1, 1, 2048)
         ev("query_entered", 1, 1, 2048)
         no_overlap = mode == "inflight_no_overlap" or (mode == "inflight_no_overlap_once" and not os.path.exists(os.path.join(fake, "inflight_seen")))
         open(os.path.join(fake, "inflight_seen"), "w").close()

@@ -21,10 +21,10 @@ SimPlaylist can display playlist items grouped by album (or other metadata), wit
 - `subgroupRowToIndex: NSDictionary<NSNumber*,NSNumber*>` - Map row -> subgroup index (O(1) lookup)
 
 ### Detection State (SimPlaylistController)
-- `_groupDetectionGeneration: NSInteger` - Generation counter to cancel stale detections
+- `_detector` - The panel's `GroupDetectionService`, behind `LayoutDetector` (`DetectionCore.h`)
 - `_currentPlaylistInitialized: BOOL` - Whether full detection is complete
-- `_scrollAnchorIndices: NSMutableDictionary` - Saved scroll positions per playlist
-- `_scrollRestorePlaylistIndex: NSInteger` - Playlist awaiting scroll restore
+- `_scrollRestoreRef` - The playlist awaiting scroll restore, if any
+- Saved scroll positions are per playlist, through `savedAnchorForRef:`
 
 ## Entry Point: rebuildFromPlaylist
 
@@ -36,133 +36,54 @@ Called when:
 ```
 rebuildFromPlaylist
     |
+    +-- [CACHE HIT] openCachedLayoutForRef:playlist:itemCount:
+    |       |
+    |       +-- Show the stored layout, restore the position, validate off main
+    |
+    +-- [SAME LIST, SAME SPEC, ALL GROUPS UP] Keep them, validate off main
+    |
     +-- [ASYNC PATH] No saved scroll position (first visit)
     |       |
-    |       +-- detectGroupsForPlaylist:itemCount:preset:
+    |       +-- detectGroupsForPlaylist:itemCount:
     |               |
-    |               +-- Clear all group/subgroup data
     |               +-- Set flat list immediately (responsive UI)
-    |               +-- dispatch_async to background queue
+    |               +-- detectAsync, Path::Async: the whole list off main
+    |               +-- detectionDidFinish:ref:itemCount:, on main
     |                       |
-    |                       +-- Iterate ALL tracks (0 to itemCount)
-    |                       +-- Detect groups and subgroups
-    |                       +-- dispatch_async to main queue
-    |                               |
-    |                               +-- Set all data to view
-    |                               +-- Rebuild caches
-    |                               +-- Set _currentPlaylistInitialized = YES
+    |                       +-- Apply the layout, store it
+    |                       +-- Set _currentPlaylistInitialized = YES
     |
     +-- [SYNC PATH] Has saved scroll position
             |
-            +-- detectGroupsForPlaylistSync:itemCount:preset:
+            +-- detectGroupsForPlaylistSync:itemCount:
                     |
-                    +-- Iterate PARTIAL tracks (0 to anchorIndex+200)
-                    +-- Set partial data to view
-                    +-- Rebuild caches
+                    +-- detectPrefixNow: tracks 0 to MIN(itemCount, anchorIndex+200, 5000), on main
+                    +-- Apply the prefix
                     +-- performScrollRestore (immediate)
                     +-- IF more tracks remain:
                     |       |
-                    |       +-- dispatch_async to background queue
+                    |       +-- detectAsync, Path::Continuation: the whole list off main
+                    |       +-- continuationDidFinish:ref:itemCount:, on main
                     |               |
-                    |               +-- Iterate REMAINING tracks (detectUpTo to end)
-                    |               +-- Detect more groups and subgroups
-                    |               +-- dispatch_async to main queue
-                    |                       |
-                    |                       +-- MERGE with existing data
-                    |                       +-- Rebuild caches
-                    |                       +-- Set _currentPlaylistInitialized = YES
+                    |               +-- Apply the layout in the prefix's place, hold the position
+                    |               +-- Set _currentPlaylistInitialized = YES, store it
                     |
-                    +-- ELSE: Set _currentPlaylistInitialized = YES
+                    +-- ELSE: Set _currentPlaylistInitialized = YES, validate off main
 ```
 
-## Three Code Paths for Subgroup Detection
+## One Detection
 
-### Path 1: Sync Initial Detection (Lines 524-564)
-**When:** User switches to playlist with saved scroll position
-**Processes:** Tracks 0 to MIN(itemCount, anchorIndex+200)
-**Thread:** Main thread (synchronous)
+Since S16 every path goes through `Scan` in `DetectionCore.mm`, which runs `buildGroups` (`GroupBuilder.h`) over a `TrackSource`. There is one
+copy of the logic, and no state to hand across from one path to the next.
 
-```objc
-// Variables
-pfc::string8 currentHeader("");
-pfc::string8 currentSubgroup("");
+| Job | Path | Tracks | Where |
+|---|---|---|---|
+| Sync prefix | `detectPrefixNow` | 0 to `MIN(itemCount, anchorIndex+200, 5000)` | Main, `queryMulti` |
+| First visit | `detectAsync`, `Path::Async` | All | The panel's serial queue, `queryMultiParallel` per 2,048 |
+| After a prefix | `detectAsync`, `Path::Continuation` | All, the prefix's tracks again | The same |
+| Validation | `detectAsync`, `Path::Validation` | All | The same |
 
-// Loop
-for (t_size i = 0; i < detectUpTo; i++) {
-    // Format header
-    BOOL isNewGroup = (i == 0 || headerChanged);
-
-    if (isNewGroup) {
-        // Add group
-        currentSubgroup = "";  // CLEAR subgroup for new group
-    }
-
-    // Subgroup detection
-    if (formattedSubgroup.length > 0) {
-        BOOL isFirstSubgroupInGroup = (currentSubgroup.length == 0);
-        BOOL isDifferentSubgroup = (formattedSubgroup != currentSubgroup);
-
-        if (isFirstSubgroupInGroup) {
-            if (isNewGroup && showFirstSubgroup) {
-                // ADD first subgroup at group start
-            }
-        } else if (isDifferentSubgroup) {
-            // ADD real disc change
-        }
-        currentSubgroup = formattedSubgroup;  // UPDATE tracking
-    }
-}
-```
-
-### Path 2: Sync Background Continuation (Lines 658-699)
-**When:** Sync path didn't process all tracks
-**Processes:** Tracks detectUpTo to itemCount
-**Thread:** Background thread (async)
-
-```objc
-// Variables - INITIALIZED FROM SYNC PORTION
-pfc::string8 bgCurrentHeader([lastHeader UTF8String]);
-pfc::string8 bgCurrentSubgroup([lastSubgroup UTF8String]);
-
-// Loop - NO i==0 check since this is a continuation
-for (t_size i = detectUpTo; i < itemCount; i++) {
-    // Format header
-    BOOL isNewGroup = (headerChanged);  // No i==0 check
-
-    if (isNewGroup) {
-        // Add group
-        bgCurrentSubgroup = "";  // CLEAR subgroup for new group
-    }
-
-    // Subgroup detection - IDENTICAL LOGIC to Path 1
-    ...
-}
-```
-
-### Path 3: Async Full Detection (Lines 838-880)
-**When:** First visit to playlist (no saved scroll position)
-**Processes:** All tracks (0 to itemCount)
-**Thread:** Background thread (async)
-
-```objc
-// Variables
-pfc::string8 currentHeader("");
-pfc::string8 currentSubgroup("");
-
-// Loop
-for (t_size i = 0; i < itemCount; i++) {
-    // Format header
-    BOOL isNewGroup = (i == 0 || headerChanged);
-
-    if (isNewGroup) {
-        // Add group
-        currentSubgroup = "";  // CLEAR subgroup for new group
-    }
-
-    // Subgroup detection - IDENTICAL LOGIC to Path 1
-    ...
-}
-```
+`kBatchedMetadbReads` in `GroupDetectionService.mm` turns the metadb reads into a plain loop over `format_title` and `get_length`.
 
 ## Subgroup Detection Logic
 
@@ -208,91 +129,72 @@ This prevents the scenario where:
 
 ## SubgroupDetector Helper Struct
 
-To ensure all three code paths use identical detection logic (DRY principle), a shared
-helper struct encapsulates all subgroup detection logic:
+`buildGroups` holds one of these for a detection, and it holds all of the subgroup logic:
 
 ```cpp
-// SimPlaylistController.mm lines 28-146
+// SubgroupDetector.h
 struct SubgroupDetector {
-    pfc::string8 currentSubgroup;
+    std::string currentSubgroup;
     bool showFirstSubgroup;
-    bool debugEnabled;
     FILE* debugFile;
+    bool debugEnabled;
 
-    // Constructor
-    SubgroupDetector(bool showFirst, bool debug);
-    ~SubgroupDetector();
+    SubgroupDetector(bool showFirst, bool enableDebug = false);
 
     // Called when entering a new album group
     void enterNewGroup();
 
     // Core decision logic - returns true if subgroup header should be added
-    bool shouldAddSubgroup(const pfc::string8& formattedSubgroup,
+    bool shouldAddSubgroup(const char* formattedSubgroup,
                            bool isNewGroup,
                            NSMutableArray<NSNumber*>* subgroupStarts,
                            NSMutableArray<NSString*>* subgroupHeaders,
-                           t_size playlistIndex);
-
-    // Initialize from existing state (for sync continuation)
-    void initFromState(const char* existingSubgroup);
-
-    // Get current state (for passing to continuation)
-    const char* getCurrentSubgroup();
+                           size_t playlistIndex,
+                           const char* debugTrackName = nullptr);
 };
 ```
 
-### Usage in All Three Paths
+### Usage
 
 ```objc
-// Path 1 & 3: Create fresh detector
-SubgroupDetector detector(showFirstSubgroup, g_subgroupDebugEnabled);
-
-// Path 2: Initialize from sync portion's final state
-SubgroupDetector bgDetector(showFirstSubgroup, g_subgroupDebugEnabled);
-bgDetector.initFromState([lastSubgroup UTF8String]);
-
-// In all paths:
+// In buildGroups, per track:
 if (isNewGroup) {
     detector.enterNewGroup();  // Clear state for new album
 }
-detector.shouldAddSubgroup(formattedSubgroup, isNewGroup, starts, headers, index);
+if (hasSubgroups) {
+    detector.shouldAddSubgroup(cb.formatSubgroup(i), isNewGroup, subgroupStarts, subgroupHeaders, i);
+}
 ```
 
 ### Debug Logging
 
-When `g_subgroupDebugEnabled = true`, the detector writes to `/tmp/simplaylist_subgroup_debug.txt`:
+The detector's `enableDebug` turns on a log, `simplaylist_subgroup_debug.txt` in the per-user temp folder (`NSTemporaryDirectory()`):
 - Each track's playlist index, subgroup value, current state, flags
 - Decision outcome (ADD or SKIP) with reason
 - Useful for diagnosing detection issues
 
-## State Passing Between Sync and Continuation
+Nothing passes it, and there's no setting. To use it, pass `true` for a while where `Scan` makes its `m_detector`, in `DetectionCore.mm`.
 
-When sync detection spawns background continuation:
+## State Carried Between Chunks
 
-```objc
-// At end of sync portion - get actual state from detector:
-NSString *lastSubgroup = [NSString stringWithUTF8String:subgroupDetector.getCurrentSubgroup()];
+A `Scan` reads in chunks, and holds the current header and the detector across them, so a chunk's end changes nothing. A range after the scan's
+first passes `forceFirstNewGroup` as false:
+- Disc changes that span a chunk's end are still found
+- A group's first subgroup after a chunk's end is still only emitted on the group's first track
 
-// At start of continuation - initialize from that state:
-SubgroupDetector bgDetector(showFirstSubgroup, debugEnabled);
-bgDetector.initFromState([lastSubgroup UTF8String]);
-```
-
-This preserves the tracking state so continuation can correctly detect:
-- Disc changes that span the sync/continuation boundary
-- First subgroups in groups that start in continuation
+The test for it is P2, every chunk size against one pass over the list (`Tests/DetectionCoreTests.mm`).
 
 ## Cache Rebuild Chain
 
 After setting group/subgroup data, caches must be rebuilt **IN THE CORRECT ORDER**:
 
 ```
-1. updateSubgroupCountPerGroup
-   - Calculates how many subgroups are in each group
-   - Used for row count calculations
+1. deriveDisplayLayout (GroupLayout.mm)
+   - Filters single subgroups, if set
+   - Calculates how many subgroups are in each group, used for row count calculations
+   - Calculates groupPaddingRows, which depend on track count per group
 
-2. Calculate and set groupPaddingRows
-   - Padding depends on track count per group
+2. applyDisplayLayout:, which sets the above on the view and runs 3 and 4
 
 3. rebuildPaddingCache
    - Calculates _totalPaddingRowsCached
@@ -342,19 +244,19 @@ When called prematurely:
 [_playlistView rebuildSubgroupRowCache];  // Now has correct padding
 ```
 
-## Generation Counter for Cancellation
+## Cancellation
 
-The `_groupDetectionGeneration` counter prevents stale async results:
+A job takes a token from `DetectionTokens` (`DetectionCore.h`), and a new one cancels the one before it:
 
-```objc
-// At start of any detection:
-NSInteger currentGeneration = ++_groupDetectionGeneration;
+```cpp
+// Main, in detectAsync:
+const Cancelled cancelled = m_tokens.cancelledFor(m_tokens.begin());
 
-// Throughout background work:
-if (_groupDetectionGeneration != currentGeneration) return;  // Cancelled
+// Before each chunk's read, and once more on main before Done:
+if (cancelled()) return;  // Stale, or the host is going down
 ```
 
-This ensures that if user switches playlists rapidly, old detections are discarded.
+This ensures that if user switches playlists rapidly, old detections are discarded. A cancelled job never calls its `Done`.
 
 ## Known Issues to Watch For
 
@@ -368,18 +270,13 @@ Albums where some tracks have discnumber and others don't can cause unexpected b
 - `Disc %discnumber%` - Without brackets: returns "Disc " if tag missing (WRONG)
 
 ### Issue 3: State Initialization
-All three code paths MUST:
-1. Initialize currentSubgroup to empty string `""`
-2. Clear currentSubgroup when entering new group
-3. Only update currentSubgroup when formattedSubgroup is non-empty
+`SubgroupDetector` starts with currentSubgroup empty, and `buildGroups` and the detector then:
+1. Clear currentSubgroup when entering new group
+2. Only update currentSubgroup when formattedSubgroup is non-empty
 
 ### Issue 4: Cache Consistency
-After ANY modification to subgroupStarts/subgroupHeaders, MUST call:
-1. `updateSubgroupCountPerGroup`
-2. `rebuildSubgroupRowCache`
-
-After ANY modification to groupPaddingRows, MUST call:
-1. `rebuildPaddingCache`
+A layout reaches the view whole, through `applyDisplayLayout:`, which runs `rebuildPaddingCache` and then `rebuildSubgroupRowCache`. Anything that
+changes the view's subgroup or padding arrays has to come through there.
 
 ## Testing Checklist
 

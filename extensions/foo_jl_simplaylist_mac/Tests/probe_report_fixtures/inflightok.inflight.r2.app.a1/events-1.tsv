@@ -5,14 +5,17 @@
 # main_thread	259
 # trial_begin	2000000000	index=1 kind=inflight label=50k anchor=none visit=inflight expect=miss expect_art=any target=40 items=50000 resolved_by=name	loadavg=1.00 1.00 1.00
 t_ns	event	thread	a	b	c
+999000000	query_called	800	1	1	2048
 1000000000	query_entered	900	1	1	2048
 1100000000	query_returned	800	1	1	2048
 2000000000	switch_req	259	0	0	0
+2004000000	query_called	800	2	1	2048
 2005000000	query_entered	900	2	1	2048
 2008000000	quit_requested	259	2	0	0
 # trial_end	2008000000	index=1 kind=inflight status=quit_requested elapsed_ms=8 query=2
 # plan_done	2008000000	trials=2 then=quit
 2020000000	query_returned	800	2	1	2048
+2020500000	query_called	800	3	1	2048
 2021000000	query_entered	900	3	1	2048
 2030000000	gate_closed	259	0	0	0
 2040000000	query_returned	800	3	1	2048

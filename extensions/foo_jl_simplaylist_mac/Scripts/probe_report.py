@@ -1316,7 +1316,8 @@ def detection_read_lines(launches):
     """What the rows about detection hold since S16, wherever a launch shows it read that way."""
     if not any(e.name == "query_returned" for l in launches for e in l.events):
         return []
-    return ["Detection reads through metadb_v2 here, as from S16 on. Against a label before that: Background detection on the "
+    return ["Detection reads through GroupDetectionService here, as from S16 on: metadb_v2, or the plain loop with "
+            "kBatchedMetadbReads off. Against a label before that: Background detection on the "
             "sync path covers the whole list, where it used to start at the prefix's end, and it holds the lengths. Sync "
             "detection, prefix holds its lengths too. Durations is the setting of what the layout has, where it was a walk "
             "over get_length on main."]
@@ -1384,11 +1385,14 @@ def inflight_result(events):
     result = {"overlap": not any(e.name == "query_returned" and e.a == asked.a and e.t < asked.t for e in events)}
     if closed is not None:
         between = [e for e in events if e.name == "query_returned" and asked.t <= e.t < closed.t]
-        entered = sum(1 for e in events if e.name == "query_entered" and e.b == 1 and e.t < closed.t)
+        # A query's first answer comes some way into it, so it's the call that says it's in one. A folder from before
+        # query_called has only the answer, and says no for the part before it.
+        start = "query_called" if any(e.name == "query_called" for e in events) else "query_entered"
+        started = sum(1 for e in events if e.name == start and e.b == 1 and e.t < closed.t)
         returned = sum(1 for e in events if e.name == "query_returned" and e.b == 1 and e.t < closed.t)
         result["to_gate"] = (closed.t - asked.t) / 1e6
         result["back_on_the_way"] = len(between)
-        result["in_query_at_gate"] = entered > returned
+        result["in_query_at_gate"] = started > returned
     wait = next((e for e in events if e.name == "quit_wait_e"), None)
     if wait is not None:
         result["left"] = wait.a
@@ -1419,7 +1423,7 @@ def inflight_lines(launches):
 
     lines = ["## In-flight shutdown", "",
              "The 50k fixture opens with no layout file, and main asks to quit at the first answer from inside a "
-             "queryMultiParallel. A try overlaps if that query hasn't come back by then. A launch only counts if its on_quit "
+             "queryMultiParallel, or the plain loop with kBatchedMetadbReads off. A try overlaps if that query hasn't come back by then. A launch only counts if its on_quit "
              "ran and no crash report has its pid.", "",
              "| Try | Overlap | Request to gate, ms | Queries back on the way | In a query at the gate | Wait at quit, ms | "
              "Tasks left | Exit |",
