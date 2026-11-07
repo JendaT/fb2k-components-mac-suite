@@ -1194,7 +1194,7 @@ gap before the first draw": it makes the launch useless for timing.
 goes next to it. Trials run in order on the main queue, after `on_init`, and `then: quit` ends the
 process cleanly with `[NSApp terminate:nil]` after the last one.
 
-If that last one is `cold`, `switch`, `flick`, `return`, `shots` or `shadow`, the plan first waits for every art load out
+If that last one is `cold`, `switch`, `flick`, `edits`, `return`, `shots` or `shadow`, the plan first waits for every art load out
 to come back, overscan's too (`planEndWaitsForLoads`, with a table test), as settled only waits for keys
 in view. `# loads_wait` says how long, and after 60 s it quits anyway and the report flags it, or
 `capture_refshots.sh` warns, as no report runs on a shot launch. Then it
@@ -1213,6 +1213,7 @@ Kinds:
 - `probes`: the table above.
 - `shots`: under "Reference shots". `capture_refshots.sh` writes it.
 - `flick`: under "Flick". `measure_open_path.sh --flick` writes it.
+- `edits`: under "Edits on a large list". `measure_open_path.sh --edits` writes it. It edits the run copy's list and puts it back.
 - `return`: under "Art after a return". `measure_open_path.sh --return` writes it.
 - `shadow`: under "Shadow check". `measure_open_path.sh --shadow` writes it.
 - `inflight`: under "In-flight shutdown". `measure_open_path.sh --inflight` writes it. It ends the process itself, with `then` never reached.
@@ -1254,13 +1255,14 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# shots`, `# shot`,
-`# shot_error`, `# gap_watch`, `# first_draw`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# gap_watch`, `# first_draw`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
 # trial_begin  <t_ns>  index= kind= label= anchor= visit= expect= expect_art= target= items= resolved_by=  loadavg=<1> <5> <15>
 # trial_end    <t_ns>  index= kind= status=settled|timeout elapsed_ms= draws= rebuilds= completions= art_pending= ordered_front= active_ok= anchor_ok= anchor_index= anchor_offset=
 # trial_end    <t_ns>  index= kind=flick status=settled|timeout elapsed_ms= draws= art_pending= active_ok=
+# trial_end    <t_ns>  index= kind=edits status=settled|timeout elapsed_ms= steps= timeouts= skipped= active_ok=
 # trial_end    <t_ns>  index= kind=return status=settled|timeout away_status=settled|timeout elapsed_ms= draws= draws_back= rects= covers= no_art= stale= unanswered= rects_at_r= held_at_r= landed= landed_no_art= no_answer= back_ok= art_pending= active_ok=
 # trial_end    <t_ns>  index= kind=inflight status=quit_requested elapsed_ms= query=
 # trial_end    <t_ns>  index= kind=estimated status=ok|no_correction|layout_timeout|no_panel|error elapsed_ms= draws= rebuilds= completions= art_pending= ordered_front= active_ok= anchor_ok= anchor_index= anchor_offset= step_timeouts= top_before= offset_before= top_after= offset_after= window_tracks= window_moved= estimated_in_view= art_estimated= art_real= badge_estimated= badge_real= prepare_estimated= prepare_real= decorated= decorate_calls= decorate_group_calls=
@@ -1314,6 +1316,38 @@ synchronized with a flush reading it or another writer in it, so past 65,536 ent
 torn, even with nothing dropped: `# ring_wrapped` says the launch got that far, and the report flags it.
 The largest launch on record wrote under 3,000 lines, before `rl`. `mark_ns` is the measured
 cost of one mark, timed off main at startup, about 340 ms before `loadView` in the smoke launches.
+
+## Edits on a large list
+
+What an edit costs on main from the moment it's made to the next draw, and whether the whole list is read for it: the visible gain
+S20 is for. `--edits` adds a trial to the app-cold launches of the fixture rows, after the last revisit, so it starts on the target at
+its anchor.
+
+```bash
+M=./Scripts/measure_open_path.sh
+$M --matrix hit --label s20-edits --rows 50k-deep --edits --dry-run
+$M --matrix hit --label s20-edits --rows 10k-deep,50k-deep --edits
+```
+
+```json
+{"kind": "edits", "label": "50k", "anchor": "deep", "visit": "edits", "expect": "any"}
+```
+
+- **What it edits, in the run copy only.** A copy of the last track's handle added after it, then removed; a copy of the middle
+  track's added before it, above the view at a deep anchor, then removed. Only the copy the trial added is removed, at the index
+  `playlist_insert_items` gave it, so the list ends as it started. Then `metadb_io::dispatch_refresh` on the track at the top of the view:
+  the metadb's callback fires for it as for a tag edit, and no file is opened or written, which is the plan's rule for media (R11). Whether
+  the host also fires `on_items_modified` for it isn't known, and the report's path says which it was.
+- **Each step** marks `edit_b` (`a` the step, `b` the index, `c` the count) just before its call, and waits for `isEditStepSettled`: the
+  flush that takes it, nothing it set off still out (a rebuild, a job, a lookup), a draw since that has stood for 300 ms, nothing in view
+  waiting for art. Then `edit_e` (`b` 1 settled, 0 timed out at 60 s) and 500 ms before the next.
+- **The report's `## Edits on a large list`**, a row per target and step: from the edit to the first draw after its flush, to the flush, the
+  main thread's part (`delta`, and `find_hop` for the tag update), what its queries read, in how many samples the whole list was read (a
+  `rebuild` or as many tracks as the list has: `FLAG`), and what the flush did, by `delta`'s path. Before S20 every row would flag.
+- **Not with `--flick` or `--return`**, which start from the anchor too: give each its own label. The driver waits 300 s longer for such a
+  launch. A `prime` launch has none.
+
+Not run in the app yet: no launch has made an edit with the probe.
 
 ## Edits on the list on screen (S20)
 

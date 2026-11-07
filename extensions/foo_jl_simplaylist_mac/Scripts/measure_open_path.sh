@@ -7,7 +7,7 @@
 #   ./Scripts/measure_open_path.sh --fixtures [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --matrix full|hit|reduced|miss --label <name>
 #       [--reuse-run] [--rows <row,row>] [--no-volume] [--no-art-store] [--art-fault <fault>] [--flick]
-#       [--return] [--sample-load-view] [--dry-run] [--no-daily-ok]
+#       [--return] [--edits] [--sample-load-view] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --shadow --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --inflight --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --estimated --label <name> [--dry-run] [--no-daily-ok]
@@ -62,6 +62,12 @@
 #                  a rerun on the same copy. Adds delay_ms=1000 to --art-fault unless it has a delay. Not with
 #                  --flick, which would start from where this ends, or --no-volume. See "Art after a return" in
 #                  docs/OPEN_PATH_PROBE.md.
+#   --edits        On an app-cold launch of a fixture row, an edits trial follows the last revisit: in the run copy
+#                  only, a track added at the end and removed, one added in the middle and removed, and a tag-style
+#                  update of the track at the top of the view through dispatch_refresh, which writes no file. The
+#                  report says what each took on main from the edit to the next draw, and whether the whole list was
+#                  read. Not with --flick or --return, which start from the anchor too. See "Edits on a large list" in
+#                  docs/OPEN_PATH_PROBE.md.
 #   --sample-load-view
 #                  Perturbed on purpose: as loadView starts, a sample's process runs /usr/bin/sample on itself,
 #                  into sample-load-view.txt in its folder. The report uses none of its timings, so give it
@@ -101,8 +107,10 @@ readonly MAX_ATTEMPTS=2
 # and hitting it costs a rerun with the same label.
 readonly MAX_HOST_FIRST=12
 # Nine waits of 60 s: five trials, and a --return's four where a --flick has one. The same again after a cold
-# trial the host switched away from, the same again for art loads at the plan's end, startup and quit.
+# trial the host switched away from, the same again for art loads at the plan's end, startup and quit. An
+# --edits trial has five steps of its own, each with its wait, which EDITS_WAIT_SECONDS adds.
 WAIT_SECONDS=720
+EDITS_WAIT_SECONDS=300
 # How long a check of the music mount waits for its answer. A stat there read 0.01 ms in every report so far, and one
 # on a mount that has stopped answering doesn't come back.
 MOUNT_STAT_SECONDS=5
@@ -122,6 +130,8 @@ readonly EST_COLD_ONLY_SECONDS=15
 readonly EST_FIVE_TRIALS_SECONDS=30
 # On top of those: first sights through the delay, the wait before it, the return's own, and a last wait for overscan.
 readonly EST_RETURN_SECONDS=60
+# Five steps of an edit, a settle and a pause each: a guess, as none has run.
+readonly EST_EDITS_SECONDS=15
 # Much longer than leaving a place takes, and it's what makes a return's covers land while it's away.
 readonly RETURN_DELAY_MS=1000
 # What overscan from the visits before it gets to finish in before a return starts, with that delay: 4 at a
@@ -166,6 +176,7 @@ ART_FAULT_JSON=""
 ART_EXPECT=any
 FLICK=0
 RETURN_TRIAL=0
+EDITS_TRIAL=0
 SAMPLE_LOAD_VIEW=0
 DAILY_OK=()
 DECORATOR=()
@@ -420,6 +431,8 @@ build_row_trials() {
     # of overscan would otherwise hold the load slots that R's covers need.
     [ "$RETURN_TRIAL" = 0 ] || add_trial flick "$target" "$anchor" settle any "" ", \"steps\": 1, \"step_ms\": $RETURN_SETTLE_MS, \"step_points\": 0"
     [ "$RETURN_TRIAL" = 0 ] || add_trial return "$target" "$anchor" return any
+    # On the target, at its anchor. Its edits put the list back as it was.
+    [ "$EDITS_TRIAL" = 0 ] || add_trial edits "$target" "$anchor" edits any
 }
 
 # Visits the targets given and switches away again, so each one has been saved before the samples. One
@@ -700,7 +713,7 @@ run_launch() {
             > "$OUTS/$name/plan-input.json" || fail_exit "can't write the plan: $name"
     fi
     if sandbox launch "$name" --plan-file "$OUTS/$name/plan-input.json" ${DAILY_OK[@]+"${DAILY_OK[@]}"} ${DECORATOR[@]+"${DECORATOR[@]}"}; then
-        sandbox wait "$name" --timeout "$WAIT_SECONDS" || status=$?
+        sandbox wait "$name" --timeout "$((WAIT_SECONDS + EDITS_TRIAL * EDITS_WAIT_SECONDS))" || status=$?
     else
         status=$?
     fi
@@ -859,6 +872,7 @@ print_estimate() {
     local count_phases
     count_phases="$(phases | wc -w | tr -d ' ')"
     [ "$RETURN_TRIAL" = 0 ] || extra="$EST_RETURN_SECONDS"
+    [ "$EDITS_TRIAL" = 0 ] || extra=$((extra + EST_EDITS_SECONDS))
     for row in $(selected_rows); do
         target="${row%-*}"
         rep=1
@@ -1164,6 +1178,7 @@ main() {
             --art-fault) [ $# -ge 2 ] || die "--art-fault needs a value"; ART_FAULT="$2"; shift ;;
             --flick) FLICK=1 ;;
             --return) RETURN_TRIAL=1 ;;
+            --edits) EDITS_TRIAL=1 ;;
             --sample-load-view) SAMPLE_LOAD_VIEW=1 ;;
             --dry-run) DRY_RUN=1 ;;
             --no-daily-ok) DAILY_OK=(--no-daily-ok) ;;
@@ -1174,15 +1189,15 @@ main() {
     done
 
     if [ "$FIXTURES" = 1 ]; then
-        [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "$SHADOW" = 0 ] && [ "$INFLIGHT" = 0 ] && [ "$ESTIMATED" = 0 ] ||
-            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --sample-load-view, --shadow, --inflight or --estimated"
+        [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "$SHADOW" = 0 ] && [ "$INFLIGHT" = 0 ] && [ "$ESTIMATED" = 0 ] ||
+            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits, --sample-load-view, --shadow, --inflight or --estimated"
         run_fixtures
         return
     fi
     if [ "$SHADOW" = 1 ] || [ "$INFLIGHT" = 1 ] || [ "$ESTIMATED" = 1 ]; then
         [ "$((SHADOW + INFLIGHT + ESTIMATED))" = 1 ] || die "--shadow, --inflight or --estimated, not both: give each its own label"
-        [ -z "$MATRIX$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
-            die "--shadow, --inflight and --estimated take a label and no matrix, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return or --sample-load-view"
+        [ -z "$MATRIX$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
+            die "--shadow, --inflight and --estimated take a label and no matrix, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits or --sample-load-view"
         case "$LABEL" in
             ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
         esac
@@ -1206,6 +1221,9 @@ main() {
     case "$LABEL" in
         ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
     esac
+    if [ "$EDITS_TRIAL" = 1 ]; then
+        [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] || die "--edits with --flick or --return: each starts from the anchor. Give each its own label."
+    fi
     if [ "$RETURN_TRIAL" = 1 ]; then
         [ "$NO_ART_STORE" = 1 ] || die "--return needs --no-art-store: the covers it goes to have to be new to the store in every sample, a rerun on this copy too"
         [ "$FLICK" = 0 ] || die "--return and --flick each start from the anchor, and neither ends there. Give each its own label."

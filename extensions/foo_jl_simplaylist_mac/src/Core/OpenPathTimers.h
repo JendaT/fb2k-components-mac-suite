@@ -58,6 +58,9 @@
 //   quit_requested     an in-flight trial quits now. a = the number of the query it quits in: one still out, or at
 //                      its timeout, if no hop found one out, the last hop's, which is back
 //   gate_closed        on_quit has closed the shutdown gate
+//   edit_b             an edits trial's step is about to make its edit on main. a = EditStep, b = the index it
+//                      edits, c = the list's count before it
+//   edit_e             that step has settled, or timed out. a = EditStep, b = 1 settled, 0 timed out, c = the count
 //   worker_held        the estimated trial's hold has a detection worker, before its first query
 //   worker_released    the hold has let it go. a = 1 for the trial's release, 0 for the gate or the job's cancel
 //   mark_ns            a = cost of one mark in 1/100 ns, b = calls timed
@@ -82,6 +85,7 @@
     X(ret_b) X(ret_left) X(ret_back) X(ret_e)                                      \
     X(query_called) X(query_entered) X(query_returned)                             \
     X(quit_requested) X(gate_closed) X(worker_held) X(worker_released)             \
+    X(edit_b) X(edit_e)                                                            \
     X(rl) X(win_note)
 
 // Spans: <name>_b and <name>_e. A span whose code returns early has no _e. Logged
@@ -187,6 +191,15 @@ enum DeltaPath : int32_t {
     delta_span_async = 5,   // a span off main, the shifted layout up meanwhile
     delta_span_waits = 6,   // a span that waits for the same flush's lookup of changed tracks
     delta_flat = 7          // no grouping, or no tracks: rows only
+};
+
+// An edits trial's steps, on edit_b's and edit_e's a. In this order, so the list ends as it started.
+enum EditStep : int32_t {
+    edit_add_end = 1,       // a copy of the last track's handle, added after it
+    edit_remove_end = 2,    // that one removed
+    edit_add_middle = 3,    // a copy of the middle track's handle, added before it: above the view at a deep anchor
+    edit_remove_middle = 4, // that one removed
+    edit_refresh = 5        // metadb_io::dispatch_refresh on the track at the top of the view: no file is written
 };
 
 // Bits of draw_r3's b.

@@ -137,6 +137,7 @@ std::atomic<uint64_t> g_completions{0};
 std::atomic<bool> g_detectionOpen{false};
 std::atomic<uint64_t> g_drawsAtLastRebuild{0};
 std::atomic<uint64_t> g_settingsApplied{0};
+std::atomic<uint64_t> g_flushMarks{0};  // item and metadb marks: a flush has reached the panels
 
 // A cold trial's watch on the host's own switch (D46), from mark(). Main thread, where the load
 // view, rebuild and cb_switch marks are.
@@ -2279,6 +2280,175 @@ void runFlickTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) 
     });
 }
 
+// --- Trial kind "edits": what an edit of a large list costs on main, and whether the whole list is read (S20). ---
+//
+// On the target at its anchor, after the last revisit, in the run copy only. A copy of the last track's handle is
+// added after it and removed, then a copy of the middle track's, above the view at a deep anchor, is added before
+// it and removed, so the list ends as it started. Then metadb_io::dispatch_refresh on the track at the top of the
+// view, a tag update with nothing written: the metadb's callback fires for it, as for a tag edit, with no file
+// touched. Each step marks edit_b just before its call and edit_e once it has settled (isEditStepSettled); the
+// report reads the rest from the events between. See "Edits on a large list" in docs/OPEN_PATH_PROBE.md.
+
+const EditStep kEditSteps[] = {edit_add_end, edit_remove_end, edit_add_middle, edit_remove_middle, edit_refresh};
+
+struct EditsTrial {
+    TimedTrial timed;
+    size_t step = 0;
+    size_t added = SIZE_MAX;  // where the last copy went, and only that is removed
+    uint64_t stepNs = 0;
+    uint64_t flushesAtStep = 0;
+    uint64_t drawsAtStep = 0;
+    unsigned timeouts = 0;
+    unsigned skipped = 0;
+};
+
+void runEditStep(std::shared_ptr<EditsTrial> trial, dispatch_block_t next);
+
+void endEdits(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
+    const uint64_t endNs = nowNs();
+    const bool activeOk = trial->timed.target == playlist_manager::get()->get_active_playlist();
+    flush(nullptr);
+    noteAt("trial_end", endNs, "index=%lu kind=edits status=%s elapsed_ms=%llu steps=%lu timeouts=%u skipped=%u active_ok=%d",
+           (unsigned long)trial->timed.index, trial->timeouts == 0 ? "settled" : "timeout",
+           (endNs - trial->timed.startNs) / NSEC_PER_MSEC, (unsigned long)trial->step, trial->timeouts, trial->skipped,
+           activeOk ? 1 : 0);
+    afterMs(kBetweenTrialsMs, next);
+}
+
+void waitForEditStep(std::shared_ptr<EditsTrial> trial, EditStep step, dispatch_block_t next) {
+    // As in waitUntilSettled: libdispatch isn't exception-transparent.
+    try {
+        const uint64_t now = nowNs();
+        EditStepProgress progress;
+        progress.flushes = g_flushMarks.load(std::memory_order_relaxed) - trial->flushesAtStep;
+        progress.detectionOpen = g_detectionOpen.load(std::memory_order_relaxed);
+        progress.panelWorkOut = [g_controller probeEditWorkPending];
+        progress.draws = g_drawCount - trial->drawsAtStep;
+        progress.sinceLastDrawNs = progress.draws > 0 ? now - g_lastDrawNs : 0;
+        if (progress.flushes > 0 && !progress.panelWorkOut && progress.draws > 0 && progress.sinceLastDrawNs >= kSettledQuietNs) {
+            progress.artPending = [[AlbumArtCache sharedCache] probePendingLoadCount];
+            progress.artRedrawPending = artRedrawPending();
+        }
+        const bool settled = isEditStepSettled(progress);
+        if (settled || now - trial->stepNs >= kTrialTimeoutNs) {
+            if (!settled) trial->timeouts++;
+            const auto count = (int32_t)playlist_manager::get()->playlist_get_item_count(trial->timed.target);
+            SPL_MARK(edit_e, (int32_t)step, settled ? 1 : 0, count);
+            trial->step++;
+            afterMs(kBetweenTrialsMs, ^{
+                runEditStep(trial, next);
+            });
+            return;
+        }
+        afterMs(kSettledPollMs, ^{
+            waitForEditStep(trial, step, next);
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)trial->timed.index, e.what());
+        next();
+    }
+}
+
+void runEditStep(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
+    try {
+        constexpr size_t kSteps = sizeof(kEditSteps) / sizeof(kEditSteps[0]);
+        if (trial->step >= kSteps) {
+            endEdits(trial, next);
+            return;
+        }
+        auto manager = playlist_manager::get();
+        const size_t playlist = trial->timed.target;
+        if (manager->get_active_playlist() != playlist || playlist == SIZE_MAX) {
+            note("trial_error", "index=%lu reason=target_not_active step=%lu", (unsigned long)trial->timed.index,
+                 (unsigned long)trial->step);
+            endEdits(trial, next);
+            return;
+        }
+        const EditStep step = kEditSteps[trial->step];
+        const size_t count = manager->playlist_get_item_count(playlist);
+        size_t index = SIZE_MAX;
+        metadb_handle_ptr handle;
+        switch (step) {
+            case edit_add_end:
+                if (count > 0 && manager->playlist_get_item_handle(handle, playlist, count - 1)) index = count;
+                break;
+            case edit_add_middle:
+                if (count > 0 && manager->playlist_get_item_handle(handle, playlist, count / 2)) index = count / 2;
+                break;
+            case edit_remove_end:
+            case edit_remove_middle:
+                // Only the copy this trial added, and only if it's where it went.
+                if (trial->added < count) index = trial->added;
+                trial->added = SIZE_MAX;
+                break;
+            case edit_refresh: {
+                NSInteger top = -1;
+                double offset = 0;
+                const size_t at = [g_controller probeAnchorIndex:&top offset:&offset] && top >= 0 ? (size_t)top : count / 2;
+                if (at < count && manager->playlist_get_item_handle(handle, playlist, at)) index = at;
+                break;
+            }
+        }
+        if (index == SIZE_MAX) {
+            trial->skipped++;
+            note("edits_skipped", "index=%lu step=%d count=%lu", (unsigned long)trial->timed.index, (int)step,
+                 (unsigned long)count);
+            trial->step++;
+            runEditStep(trial, next);
+            return;
+        }
+
+        trial->stepNs = nowNs();
+        trial->flushesAtStep = g_flushMarks.load(std::memory_order_relaxed);
+        trial->drawsAtStep = g_drawCount;
+        SPL_MARK(edit_b, (int32_t)step, (int32_t)index, (int32_t)count);
+        switch (step) {
+            case edit_add_end:
+            case edit_add_middle:
+                trial->added = manager->playlist_insert_items(playlist, index, pfc::list_single_ref_t<metadb_handle_ptr>(handle),
+                                                              pfc::bit_array_false());
+                break;
+            case edit_remove_end:
+            case edit_remove_middle:
+                manager->playlist_remove_items(playlist, pfc::bit_array_one(index));
+                break;
+            case edit_refresh:
+                // Callbacks only: the SDK's word for asking for a retitle. No file is opened or written.
+                metadb_io::get()->dispatch_refresh(handle);
+                break;
+        }
+        waitForEditStep(trial, step, next);
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)trial->timed.index, e.what());
+        next();
+    }
+}
+
+void runEditsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        try {
+            auto trial = std::make_shared<EditsTrial>();
+            trial->timed.index = index;
+            trial->timed.spec = spec;
+            trial->timed.target = playlist_manager::get()->get_active_playlist();
+            if (!g_controller || trial->timed.target == SIZE_MAX) {
+                note("trial_error", "index=%lu reason=nothing_to_edit", (unsigned long)index);
+                next();
+                return;
+            }
+            double load[3] = {};
+            getloadavg(load, 3);
+            flush(nullptr);
+            trial->timed.startNs = nowNs();
+            writeTrialBegin(trial->timed, trial->timed.startNs, load);
+            runEditStep(trial, next);
+        } catch (const std::exception &e) {
+            note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+            next();
+        }
+    });
+}
+
 // --- Trial kind "return": what's on the layer when the list comes back to rows it left. ---
 //
 // A layer keeps what it drew, so a scroll away and back can bring no draw at all, and a plan is only made in a
@@ -4189,6 +4359,8 @@ void runNextTrial() {
         runSwitchTrial(index, trial, next);
     } else if ([name isEqualToString:@"flick"]) {
         runFlickTrial(index, trial, next);
+    } else if ([name isEqualToString:@"edits"]) {
+        runEditsTrial(index, trial, next);
     } else if ([name isEqualToString:@"return"]) {
         runReturnTrial(index, trial, next);
     } else if ([name isEqualToString:@"shadow"]) {
@@ -4409,6 +4581,7 @@ void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
         case h_removed:
         case h_reordered:
             g_perturbations++;
+            g_flushMarks.fetch_add(1, std::memory_order_relaxed);
             break;
         default:
             break;

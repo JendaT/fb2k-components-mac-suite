@@ -49,6 +49,29 @@ COMPLETION_PATHS = {
     6: "empty",
 }
 
+# An edits trial's steps, edit_b's a: OpenPathTimers.h, EditStep.
+EDIT_STEPS = {
+    1: "add at the end",
+    2: "remove it",
+    3: "add in the middle",
+    4: "remove it",
+    5: "tag update, no write",
+}
+
+# delta's a: OpenPathTimers.h, DeltaPath.
+DELTA_PATHS = {
+    1: "opened again",
+    2: "nothing to do",
+    3: "window moved",
+    4: "span on main",
+    5: "span off main",
+    6: "span after its lookup",
+    7: "flat rows",
+}
+
+# What a flush marks once it has the panels' changes in hand.
+FLUSH_MARKS = ("h_metadb", "h_modified", "h_added", "h_removed", "h_reordered")
+
 # Anything here in a trial's window marks it perturbed (design, Points).
 PERTURBING = ("h_metadb", "h_modified", "h_added", "h_removed", "h_reordered", "orphan_sweep")
 
@@ -217,6 +240,7 @@ class Trial:
         self.host_cut = False    # a cold trial that ends at the host's switch away
         self.off_target = False  # a cold trial whose first rebuild was on another playlist
         self.mark_us = []        # a flick trial's art_mark spans
+        self.edit_steps = []     # an edits trial's steps: see analyse_edits
 
 
 class Launch:
@@ -976,6 +1000,57 @@ def analyse_flick(launch, trial, events):
     trial.mark_us = [(end_e.t - begin_e.t) / 1e3 for begin_e, end_e in spans_of(events, "art_mark")]
 
 
+def analyse_edits(launch, trial, events):
+    """Each step of an edits trial: from its edit to the first draw that comes after the flush taking it, the main
+    thread's part of that (the flush's delta, a lookup's answer), what its spans read, and whether the whole list was
+    read, by a rebuild or by as many tracks as the list has. Nothing in the timing tables."""
+    status = trial.end_fields.get("status")
+    if status is None:
+        trial.flags.append("unfinished")
+    elif status != "settled":
+        trial.flags.append("a step timed out")
+    if trial.end_fields.get("active_ok") == "0":
+        trial.flags.append("another playlist was active")
+    skipped = to_int(trial.end_fields.get("skipped"), 0)
+    if skipped:
+        trial.flags.append("%d steps skipped" % skipped)
+    begins = [e for e in events if e.name == "edit_b"]
+    if not begins:
+        trial.flags.append("no edit_b")
+    for position, begin in enumerate(begins):
+        later = begins[position + 1].t if position + 1 < len(begins) else (trial.end_t or float("inf"))
+        end = next((e for e in events if e.name == "edit_e" and begin.t < e.t <= later and e.a == begin.a), None)
+        high = end.t if end else later
+        window = [e for e in events if begin.t <= e.t <= high]
+        step = {"step": begin.a, "count": begin.c, "settled": end is not None and end.b == 1}
+        flush = next((e for e in window if e.name in FLUSH_MARKS), None)
+        if flush is not None:
+            step["to_flush"] = (flush.t - begin.t) / 1e6
+            draws = [r for r in draw_records(window, launch.main_thread) if r["begin"] >= flush.t]
+            if draws:
+                step["to_draw"] = (draws[0]["t"] - begin.t) / 1e6
+        main_ms = span_ms(window, "delta", "find_hop")
+        if main_ms is not None:
+            step["main"] = main_ms
+        paths = [e.a for e in window if e.name == "delta_e"]
+        if paths:
+            step["path"] = DELTA_PATHS.get(paths[-1], "path %d" % paths[-1])
+        step["reads"] = sum(e.c for e in window if e.name == "query_called")
+        step["queries"] = sum(1 for e in window if e.name == "query_called")
+        step["rebuilds"] = sum(1 for e in window if e.name == "rebuild_b")
+        step["whole"] = step["rebuilds"] > 0 or (begin.c > 0 and step["reads"] >= begin.c)
+        name = EDIT_STEPS.get(begin.a, "step %d" % begin.a)
+        if not step["settled"]:
+            trial.flags.append("%s: %s" % (name, "timed out" if end is not None else "no edit_e"))
+        if flush is None:
+            trial.flags.append("%s: no flush took it" % name)
+        elif "to_draw" not in step:
+            trial.flags.append("%s: no draw after its flush" % name)
+        if step["whole"]:
+            trial.flags.append("%s: the whole list was read (%d tracks, %d rebuilds)" % (name, step["reads"], step["rebuilds"]))
+        trial.edit_steps.append(step)
+
+
 def analyse_return(launch, trial, events):
     """What's on the layer after the list has come back to rows it left. A trial with no draw after the
     return is the point of it, so what the art rects show comes from the end line, which reads what the
@@ -1058,7 +1133,7 @@ def analyse_launch(launch):
     trials = launch.trials
     for position, trial in enumerate(trials):
         kind = trial.fields.get("kind")
-        if kind not in ("cold", "switch", "flick", "return") or is_settle_wait(trial):
+        if kind not in ("cold", "switch", "flick", "return", "edits") or is_settle_wait(trial):
             continue
         if kind == "cold":
             low = 0
@@ -1076,6 +1151,8 @@ def analyse_launch(launch):
                     trial.after_end.append(event)
         if kind == "flick":
             analyse_flick(launch, trial, window)
+        elif kind == "edits":
+            analyse_edits(launch, trial, window)
         elif kind == "return":
             analyse_return(launch, trial, window)
         else:
@@ -1360,6 +1437,43 @@ def flick_lines(launches):
         cells = [render([t.metrics[metric] for t in trials if metric in t.metrics]) for _, metric, render in columns]
         marks = [us for t in trials for us in t.mark_us]
         lines.append("| %s | %d | %s | %s |" % (target, len(trials), " | ".join(cells), fmt_us(marks)))
+    lines.append("")
+    return lines
+
+
+def edits_lines(launches):
+    """The edits trials' table, one row per target and step, or nothing if there were none."""
+    rows = defaultdict(list)
+    for launch in launches:
+        for trial in launch.trials:
+            if trial.fields.get("kind") != "edits":
+                continue
+            for step in trial.edit_steps:
+                rows[(trial.fields.get("label", "-"), step["step"])].append(step)
+    if not rows:
+        return []
+    lines = ["## Edits on a large list", "",
+             "Each step's edit, made on main in the run copy, to the first draw after the flush that takes it, median / min in "
+             "ms. On main is the flush's part on the main thread: its delta and, for a tag update, the lookup's answer. Read is "
+             "the tracks its queries read, median / highest. Whole list: in how many samples a rebuild or as many tracks as "
+             "the list has were read, which S20 is there to stop. Path is what the flush did, most often.", "",
+             "| Target | Step | Samples | Edit to draw | Edit to flush | On main | Read | Whole list | Path |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for target, step in sorted(rows, key=lambda k: (order_key(k[0], TARGET_ORDER), k[1])):
+        steps = rows[(target, step)]
+
+        def times(metric):
+            return fmt_ms([s[metric] for s in steps if metric in s])
+
+        reads = [s["reads"] for s in steps]
+        read_cell = "%d / %d" % (statistics.median(reads), max(reads)) if reads else "-"
+        whole = sum(1 for s in steps if s["whole"])
+        whole_cell = ("FLAG %d of %d" % (whole, len(steps))) if whole else "0 of %d" % len(steps)
+        paths = Counter(s["path"] for s in steps if "path" in s)
+        path_cell = paths.most_common(1)[0][0] if paths else "-"
+        lines.append("| %s | %s | %d | %s | %s | %s | %s | %s | %s |" % (
+            target, EDIT_STEPS.get(step, "step %d" % step), len(steps), times("to_draw"), times("to_flush"), times("main"),
+            read_cell, whole_cell, path_cell))
     lines.append("")
     return lines
 
@@ -1984,6 +2098,7 @@ def build_report(label, all_launches, left_out):
 
     lines.extend(miss_lines(launches))
     lines.extend(flick_lines(launches))
+    lines.extend(edits_lines(launches))
     lines.extend(return_lines(launches))
     lines.extend(gap_lines(launches))
     lines.extend(shadow_lines(launches))
@@ -2018,7 +2133,7 @@ def build_report(label, all_launches, left_out):
         if launch.done.get("prefs") not in (None, "clean"):
             flags.append("%s: prefs %s" % (where, launch.done.get("prefs")))
         for trial in launch.trials:
-            if column_of(launch, trial) is None and trial.fields.get("kind") not in ("flick", "return"):
+            if column_of(launch, trial) is None and trial.fields.get("kind") not in ("flick", "return", "edits"):
                 continue
             for flag in trial.flags:
                 flags.append("%s, trial %d (%s %s): %s" % (where, trial.index, trial.fields.get("kind", "-"),

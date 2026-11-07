@@ -375,6 +375,25 @@ for index, trial in enumerate(plan["trials"]):
             lines.append("# trial\tquit\tloadavg=0 0 0")
             ev("quit_wait_e", 0)
         continue
+    if kind == "edits":
+        now += 1000000
+        lines.append("# trial_begin\t%d\tindex=%d kind=edits label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
+                     % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
+        for step, flush in ((1, "h_added"), (2, "h_removed"), (3, "h_added"), (4, "h_removed"), (5, "h_metadb")):
+            ev("edit_b", step, 50, 100)
+            ev(flush, 1, 1)
+            ev("delta_b")
+            ev("query_called", 1, 0, 12)
+            ev("delta_e", 4, 12, 100)
+            ev("draw_b")
+            ev("draw_e")
+            ev("draw_r1", 0, 30, 10)
+            ev("draw_r2", 50, 0, 100)
+            ev("draw_r3", 0, 3, 8192)
+            ev("edit_e", step, 1, 100)
+        now += 1000000
+        lines.append("# trial_end\t%d\tindex=%d kind=edits status=settled elapsed_ms=1 steps=5 timeouts=0 skipped=0 active_ok=1" % (now, index))
+        continue
     if kind == "estimated":
         now += 1000000
         lines.append("# trial_begin\t%d\tindex=%d kind=estimated label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
@@ -1718,6 +1737,23 @@ same "the first visiting launch has none" \
 if grep -q '^## Flick' "$ROOT/out/f1.report.md"; then ok; else bad "no flick table in the report"; fi
 same "and three samples in it" "$(grep -m1 '^| 10k | ' "$ROOT/out/f1.report.md" | cut -d'|' -f3 | tr -d ' ')" "3"
 same "it isn't one of the timing columns" "$(grep -m1 '^| Samples' "$ROOT/out/f1.report.md")" "| Samples | - | 3 | - | 6 |"
+/bin/rm -rf "$ROOT/run"
+
+section "measure_open_path.sh: the edits"
+expect_measure "--fixtures doesn't take it" 1 -- --fixtures --edits
+output_has "says so" "--return, --edits,"
+expect_measure "a fixture row" 0 -- --matrix hit --label ed1 --rows 10k-deep --edits
+same "it follows the last revisit, on the target, at its anchor" \
+    "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"][-1]; print(t["kind"], t["label"], t["anchor"], t["expect"])' "$ROOT/out/ed1.10k-deep.r1.app.a1/plan.json")" \
+    "edits 10k deep any"
+same "the first visiting launch has none" \
+    "$(python3 -I -c 'import json, sys; print(sum(t["kind"] == "edits" for t in json.load(open(sys.argv[1]))["trials"]))' "$ROOT/out/ed1.prime.a1/plan.json")" "0"
+if grep -q '^## Edits on a large list' "$ROOT/out/ed1.report.md"; then ok; else bad "no edits table in the report"; fi
+same "a row per step, three samples each" "$(grep -c '^| 10k | .* | 3 | ' "$ROOT/out/ed1.report.md")" "5"
+same "none read the whole list" "$(sed -n '/^## Edits on a large list/,/^## /p' "$ROOT/out/ed1.report.md" | grep -c 'FLAG')" "0"
+same "it isn't one of the timing columns" "$(grep -m1 '^| Samples' "$ROOT/out/ed1.report.md")" "| Samples | - | 3 | - | 6 |"
+expect_measure "not with a flick" 1 -- --matrix hit --label ed0 --rows 10k-deep --edits --flick
+output_has "says so" "--edits with --flick or --return"
 /bin/rm -rf "$ROOT/run"
 
 section "measure_open_path.sh: the return"

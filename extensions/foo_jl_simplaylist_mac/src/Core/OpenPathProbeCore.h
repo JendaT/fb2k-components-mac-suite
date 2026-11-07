@@ -371,7 +371,28 @@ inline std::string dragSampleCut(const DragSampleCounts &counts) {
 // how the crash at quit was found, and smoke-check and quit-check are what read crash reports.
 inline bool planEndWaitsForLoads(const std::string &lastTrialKind) {
     return lastTrialKind == "cold" || lastTrialKind == "switch" || lastTrialKind == "flick" || lastTrialKind == "return" ||
-           lastTrialKind == "shots" || lastTrialKind == "shadow" || lastTrialKind == "estimated";
+           lastTrialKind == "shots" || lastTrialKind == "shadow" || lastTrialKind == "estimated" || lastTrialKind == "edits";
+}
+
+// --- The edits trial (docs/OPEN_PATH_PROBE.md, "Edits on a large list"). ---
+
+// What a step waits for after its edit: the flush that took it, nothing it set off still out (a rebuild if
+// it opened the list again, a job, a lookup of changed tracks), a draw since the edit that has stood for the
+// usual quiet, and nothing in view waiting for art. State and the flush as the signal, as settled is. The
+// step's own timeout goes on regardless, and says so.
+struct EditStepProgress {
+    uint64_t flushes = 0;          // item or metadb marks since the edit
+    bool detectionOpen = false;    // a rebuild that began hasn't signalled
+    bool panelWorkOut = false;     // a job or a lookup of the panel's is out
+    uint64_t draws = 0;            // since the edit
+    uint64_t sinceLastDrawNs = 0;
+    uint64_t artPending = 0;
+    bool artRedrawPending = false;
+};
+
+inline bool isEditStepSettled(const EditStepProgress &p) {
+    return p.flushes > 0 && !p.detectionOpen && !p.panelWorkOut && p.draws > 0 && p.sinceLastDrawNs >= kSettledQuietNs &&
+           p.artPending == 0 && !p.artRedrawPending;
 }
 
 // An in-flight trial's hops to main, one per query. The first to find its query still out quits in it. One that finds

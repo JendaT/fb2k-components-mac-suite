@@ -18,10 +18,12 @@ using spl_probe::DetectionHold;
 using spl_probe::EstimatedStepProgress;
 using spl_probe::InflightHops;
 using spl_probe::DragSampleCounts;
+using spl_probe::EditStepProgress;
 using spl_probe::dragSampleCut;
 using spl_probe::dragSampleVolumesRead;
 using spl_probe::interlockRefusal;
 using spl_probe::isColdSettled;
+using spl_probe::isEditStepSettled;
 using spl_probe::isEstimatedStepSettled;
 using spl_probe::isGuidText;
 using spl_probe::isFlickSettled;
@@ -468,10 +470,44 @@ void testArtRectShown() {
     CHECK(!artRectIsShown(untouched, 228, 228), "an empty part draws nothing");
 }
 
+// An edit's step: each condition alone holds it back, and time alone never settles it.
+void testEditStepSettled() {
+    EditStepProgress done;
+    done.flushes = 1;
+    done.draws = 1;
+    done.sinceLastDrawNs = kSettledQuietNs;
+    CHECK(isEditStepSettled(done), "flushed, drawn, quiet, nothing out");
+
+    EditStepProgress p = done;
+    p.flushes = 0;
+    CHECK(!isEditStepSettled(p), "the flush hasn't come");
+    p = done;
+    p.detectionOpen = true;
+    CHECK(!isEditStepSettled(p), "it opened the list again, and that hasn't signalled");
+    p = done;
+    p.panelWorkOut = true;
+    CHECK(!isEditStepSettled(p), "a span off main or a lookup out");
+    p = done;
+    p.draws = 0;
+    CHECK(!isEditStepSettled(p), "no draw since the edit");
+    p = done;
+    p.sinceLastDrawNs = kSettledQuietNs - 1;
+    CHECK(!isEditStepSettled(p), "drew too recently");
+    p = done;
+    p.artPending = 1;
+    CHECK(!isEditStepSettled(p), "art to come in view");
+    p = done;
+    p.artRedrawPending = true;
+    CHECK(!isEditStepSettled(p), "an answer not drawn yet");
+    EditStepProgress waiting;
+    waiting.sinceLastDrawNs = 3600ULL * 1000000000ULL;
+    CHECK(!isEditStepSettled(waiting), "an hour of nothing");
+}
+
 // A launch that waited for art quits with no load out. One that didn't quits as it always has, which
 // is the only exposure to a crash at quit that anything checks.
 void testPlanEndWaitsForLoads() {
-    for (const char *kind : {"cold", "switch", "flick", "return", "shots", "shadow", "estimated"}) {
+    for (const char *kind : {"cold", "switch", "flick", "return", "shots", "shadow", "estimated", "edits"}) {
         CHECK(planEndWaitsForLoads(kind), kind);
     }
     for (const char *kind : {"smoke", "probes", "fixtures", "inflight", "", "unknown"}) {
@@ -819,6 +855,7 @@ int main() {
     testReturnRectVerdict();
     testArtRectShown();
     testPlanEndWaitsForLoads();
+    testEditStepSettled();
     testInflightHops();
     testDragSample();
     testSampleCommand();

@@ -588,6 +588,64 @@ _, flick_broken = flick_launch(flick_events[:6], {})
 check_true("one that didn't finish", "unfinished" in flick_broken.flags)
 check_true("with no end mark", "no flick_b or flick_e" in flick_broken.flags)
 
+# An edits trial (S20). Made here, as no fixture launch has one. 50,000 tracks; times picked to be read by hand.
+def edits_launch(events, end_fields):
+    launch = report.Launch("edits.50k-deep.r1.app.a1", "50k-deep", 1, "app", 1, FIXTURES)
+    launch.main_thread = 259
+    launch.events = [report.Event(*e) for e in events]
+    trial = report.Trial(6)
+    trial.fields = {"kind": "edits", "label": "50k", "anchor": "deep"}
+    trial.begin_t, trial.end_t = 0, 90000000000
+    trial.end_fields = end_fields
+    launch.trials = [trial]
+    report.analyse_launch(launch)
+    return launch, trial
+
+def edit_step(t, step, count, flush, path, reads, rebuild=False, settled=1):
+    """An edit at t, its flush 1 ms on, a delta of 2 ms, a span's query of `reads` tracks, a draw ending 5 ms after the edit."""
+    events = [(t, "edit_b", 259, step, 40000, count),
+              (t + 1000000, flush, 259, 1, 1, 0),
+              (t + 1000000, "delta_b", 259, 0, 0, 0)]
+    if rebuild:
+        events += [(t + 1100000, "rebuild_b", 259, 0, 0, 0), (t + 1200000, "rebuild_e", 259, 0, 0, 0)]
+    events += [(t + 1500000, "query_called", 259, 1, 0, reads), (t + 2000000, "query_returned", 259, 1, 0, reads),
+               (t + 3000000, "delta_e", 259, path, reads, count)]
+    events += draw_at(t + 5000000, 0)
+    events += [(t + 400000000, "edit_e", 259, step, settled, count)]
+    return events
+
+edits_events = (edit_step(1000000000, 1, 50000, "h_added", 4, 12) + edit_step(2000000000, 2, 50001, "h_removed", 4, 12) +
+                edit_step(3000000000, 3, 50000, "h_added", 4, 14) + edit_step(4000000000, 4, 50001, "h_removed", 4, 14) +
+                edit_step(5000000000, 5, 50000, "h_metadb", 6, 9))
+edits_row, edits_trial = edits_launch(edits_events, {"status": "settled", "active_ok": "1", "skipped": "0"})
+check("five steps", len(edits_trial.edit_steps), 5)
+check("the edit to the draw after its flush", edits_trial.edit_steps[0]["to_draw"], 5.0)
+check("to the flush", edits_trial.edit_steps[0]["to_flush"], 1.0)
+check("on main, the delta", edits_trial.edit_steps[0]["main"], 2.0)
+check("what its span read", edits_trial.edit_steps[0]["reads"], 12)
+check("not the whole list", edits_trial.edit_steps[0]["whole"], False)
+check("what the flush did", edits_trial.edit_steps[0]["path"], "span on main")
+check("the tag update's lookup", edits_trial.edit_steps[4]["path"], "span after its lookup")
+check("no flags", edits_trial.flags, [])
+edits_table = report.edits_lines([edits_row])
+check("the edits table's heading", edits_table[0], "## Edits on a large list")
+check_true("a step's row", "| 50k | add at the end | 1 | 5.0 / 5.0 | 1.0 / 1.0 | 2.0 / 2.0 | 12 / 12 | 0 of 1 | span on main |" in edits_table)
+check("no edits trials, no table", report.edits_lines([]), [])
+
+# Before S20: each edit's refresh opened the list again and read all of it.
+old_events = (edit_step(1000000000, 1, 50000, "h_added", 1, 50001, rebuild=True) +
+              edit_step(5000000000, 5, 50000, "h_metadb", 1, 50000, rebuild=True, settled=0))
+old_row, old_trial = edits_launch(old_events, {"status": "timeout", "active_ok": "1", "skipped": "1"})
+check_true("the whole list read is flagged", "add at the end: the whole list was read (50001 tracks, 1 rebuilds)" in old_trial.flags)
+check_true("a step that timed out", "tag update, no write: timed out" in old_trial.flags)
+check_true("and the trial says so", "a step timed out" in old_trial.flags)
+check_true("a skipped step", "1 steps skipped" in old_trial.flags)
+check_true("the table flags it", any("FLAG 1 of 1" in line for line in report.edits_lines([old_row])))
+_, no_flush = edits_launch([e for e in edits_events[:13] if e[1] != "h_added"], {"status": "settled", "active_ok": "1"})
+check_true("an edit no flush took", "add at the end: no flush took it" in no_flush.flags)
+_, unfinished = edits_launch([], {})
+check_true("nothing ran", "no edit_b" in unfinished.flags and "unfinished" in unfinished.flags)
+
 # A final screen that's already answered. The last step's draw comes before flick_e, so nothing need come after it.
 def r4(t, rects, shown, images):
     return [(t, "draw_r4", 259, rects, shown, images)]
