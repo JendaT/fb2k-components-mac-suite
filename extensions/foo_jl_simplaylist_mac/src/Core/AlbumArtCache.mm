@@ -814,8 +814,9 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 }
 
 // On the lane: what the table says an answer does to the store. From before a clear or a mount, what it
-// knows isn't for keeping, though it can still be shown. Asks the file, not the worker's copy, since
-// another answer may have got here first.
+// knows isn't for keeping. From before a mount it can still be shown. From before a clear it gets no further,
+// as the clear took the load away. Asks the file, not the worker's copy, since another answer may have got
+// here first.
 - (ArtDecision)laneApplyAnswer:(const ArtAsked &)asked cover:(const std::string &)cover generation:(uint64_t)generation {
     ArtDecision decision = simplaylist::art::decideArtAction(asked.answer, asked.reachable, [self laneStoredForCover:cover], asked.hash,
                                                              _seenThisSession.count(cover) > 0);
@@ -1085,8 +1086,9 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     [self postArtChangedForCover:nullptr];
 }
 
-// The generation has moved on by the time this gets to the lane, so a fetch still out delivers and doesn't
-// write. The redraw clearCache asks for comes later on main, so a read it causes is behind this.
+// The generation has moved on by the time this gets to the lane, so a fetch still out doesn't write, and
+// clearCache took its load away, so it doesn't deliver either. The redraw clearCache asks for comes later on
+// main, so a read it causes is behind this.
 - (void)clearArtStoreWithCompletion:(nullable dispatch_block_t)completion {
     [self clearCache];
     dispatch_async(_lane, ^{
