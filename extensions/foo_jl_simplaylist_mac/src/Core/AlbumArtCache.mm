@@ -675,7 +675,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     stored.noArtSeen = entry->noArtSeen;
     stored.sourceHash = entry->sourceHash;
     // With the queue full it's left unchecked, for a later read or the next launch.
-    if ([self laneQueueRecheckOfCover:cover ticket:ticket stored:stored generation:generation limit:kMaxRechecksQueued]) {
+    if ([self laneQueueRecheckOfCover:cover ticket:ticket stored:stored limit:kMaxRechecksQueued]) {
         _checked.insert(cover);
     }
 }
@@ -772,10 +772,8 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     } // @autoreleasepool
 }
 
-// On the lane: what the table says an answer does to the store. From before a clear or a mount, what it
-// knows isn't for keeping, though it can still be shown. Asks the file, not the worker's copy, since
-// another answer may have got here first.
-- (ArtDecision)laneApplyAnswer:(const ArtAsked &)asked cover:(const std::string &)cover generation:(uint64_t)generation {
+// On the lane: what the file has for a decision.
+- (ArtStored)laneStoredForCover:(const std::string &)cover {
     ArtStored stored;
     if (const std::optional<ArtStore::Header> header = _store->header(cover)) {
         stored.present = true;
@@ -783,7 +781,14 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         stored.noArtSeen = header->noArtSeen;
         stored.sourceHash = header->sourceHash;
     }
-    ArtDecision decision = simplaylist::art::decideArtAction(asked.answer, asked.reachable, stored, asked.hash,
+    return stored;
+}
+
+// On the lane: what the table says an answer does to the store. From before a clear or a mount, what it
+// knows isn't for keeping, though it can still be shown. Asks the file, not the worker's copy, since
+// another answer may have got here first.
+- (ArtDecision)laneApplyAnswer:(const ArtAsked &)asked cover:(const std::string &)cover generation:(uint64_t)generation {
+    ArtDecision decision = simplaylist::art::decideArtAction(asked.answer, asked.reachable, [self laneStoredForCover:cover], asked.hash,
                                                              _seenThisSession.count(cover) > 0);
     // A worker that was told its hash was the stored one has no image to write. Whoever changed the file
     // since is as new as this.
@@ -870,7 +875,6 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 - (BOOL)laneQueueRecheckOfCover:(const std::string &)cover
                          ticket:(const std::shared_ptr<ArtTicket> &)ticket
                          stored:(const ArtStored &)stored
-                     generation:(uint64_t)generation
                           limit:(int)limit {
 #if SIMPLAYLIST_PROBE
     if (!g_artFault.recheck || g_probeRechecksStopped.load(std::memory_order_relaxed)) return YES;
@@ -886,19 +890,31 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         @autoreleasepool {
             (void)place;
             if (simplaylist::hostIsShuttingDown()) return;
-            [self recheckCover:coverCopy ticket:owned stored:storedCopy generation:generation];
+            [self recheckCover:coverCopy ticket:owned stored:storedCopy];
         }
     }];
     }
     return YES;
 }
 
+// On the lane: a cover is to be asked about again, whatever the file has now. What doesn't fit waits for the next
+// launch, or a later read.
+- (BOOL)laneRecheckCoverAgain:(const std::string &)cover ticket:(const std::shared_ptr<ArtTicket> &)ticket {
+    if ([self laneQueueRecheckOfCover:cover ticket:ticket stored:[self laneStoredForCover:cover] limit:kMaxRechecksQueuedForAChange]) {
+        _checked.insert(cover);
+        return YES;
+    }
+    _checked.erase(cover);
+    return NO;
+}
+
 // On the recheck queue: the same fetch as a load, off the visible path. Nothing waits for it, and what's
-// on screen stays until the lane says otherwise.
+// on screen stays until the lane says otherwise. A mount counts from here, not from when it was queued, as what
+// it asks comes after one that it only waited through.
 - (void)recheckCover:(const std::string &)cover
               ticket:(const std::shared_ptr<ArtTicket> &)ticket
-              stored:(const ArtStored &)stored
-          generation:(uint64_t)generation {
+              stored:(const ArtStored &)stored {
+    const uint64_t generation = self.generation;
     {
         std::lock_guard<std::mutex> lock(_recheckMutex);
         _recheckRunning = ticket;
@@ -914,11 +930,19 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 
     if (simplaylist::hostIsShuttingDown()) return;
 
-    // No ticket in this: see ShutdownGate.h.
+    // The lane's block gives the ticket up at once on the flag. Its hop to main has none: see ShutdownGate.h.
     const std::string coverCopy = cover;
+    std::shared_ptr<ArtTicket> owned = ticket;
     dispatch_async(_lane, ^{
         @autoreleasepool {
             if (simplaylist::hostIsShuttingDown()) return;
+            // A mount while it was out, so what it found is from before that. A cover held isn't read again, so
+            // nothing else would ask, and a change of tags would never reach it. A clear's abort went out as well,
+            // and everything that was on its way is meant to stay gone.
+            if (generation != self.generation) {
+                if (!owned->value().abort.is_aborting()) [self laneRecheckCoverAgain:coverCopy ticket:owned];
+                return;
+            }
             const ArtDecision decision = [self laneApplyAnswer:asked cover:coverCopy generation:generation];
             if (decision.show != ArtDecision::Image && decision.show != ArtDecision::Negative) return;
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -934,9 +958,12 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 // draw finds its key out of date and not wanted, and makes a plan, as for an image that has been evicted, and
 // the read that follows gets the row just written. A refused write left no row, so that read misses, and the
 // fetch delivers. So only what's in view is decoded at once, and with no panel nothing is.
+//
+// A mount or a clear on the way here: the row is written whatever it was, so what's held still has to go out of
+// date, and with a clear nothing's held. What's known about missing art is for after that, so a not-found waits.
 - (void)recheckOfCover:(const std::string &)cover decided:(const ArtDecision &)decision generation:(uint64_t)generation {
-    if (generation != self.generation) return;
     if (decision.show == ArtDecision::Negative) {
+        if (generation != self.generation) return;
         for (const int pixels : _sizes) {
             const std::string key = simplaylist::art::artSizeKey(cover, pixels);
             _budget.remove(key);
@@ -968,19 +995,7 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
         known++;
         auto ticket = std::make_shared<ArtTicket>(simplaylist::hostShutdownGate(), track);
         if (!*ticket) return;
-        ArtStored stored;
-        if (const std::optional<ArtStore::Header> header = _store->header(cover)) {
-            stored.present = true;
-            stored.kind = header->kind;
-            stored.noArtSeen = header->noArtSeen;
-            stored.sourceHash = header->sourceHash;
-        }
-        if ([self laneQueueRecheckOfCover:cover ticket:ticket stored:stored generation:self.generation limit:kMaxRechecksQueuedForAChange]) {
-            _checked.insert(cover);
-            queued++;
-        } else {
-            _checked.erase(cover);
-        }
+        if ([self laneRecheckCoverAgain:cover ticket:ticket]) queued++;
     }
     if (known > 0) {
         SPL_MARK(art_stale, (int32_t)tracks.get_count(), known, queued);

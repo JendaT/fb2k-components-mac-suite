@@ -128,7 +128,8 @@ be told apart from it. `+tracksDidChange:` takes it from there, on the lane, wit
   another track in the album changes nothing here.
 - **What happens.** A recheck: the host is asked in the background, and the same bytes end there, so a first read costs one
   fetch and shows nothing. `art_stale` marks it. A change has 64 places behind the 64 a read can fill, so a backlog doesn't
-  cost it its turn. Past those, it waits for the next launch, as a longer change does.
+  cost it its turn. Past those, it waits for the next launch, as a longer change does. A mount doesn't lose it: see "A mount"
+  in `docs/ART_STORE.md`.
 - **Other bytes.** The lane writes the row. On main, every size held goes out of date in `ArtBudget` and stays on screen, as
   a stand-in for its own new image, and what's known about missing art goes. A draw finds the key neither up to date nor
   wanted, which makes a new plan as for an evicted image, and the plan's read gets the row just written, or, with the disk
