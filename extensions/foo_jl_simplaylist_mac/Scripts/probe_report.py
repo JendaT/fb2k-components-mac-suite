@@ -9,7 +9,8 @@ latest attempt of each, and writes <out folder>/<label>.report.md: one table per
 anchor. Cold columns count from loadView (D10), with rows from p_starttime beside them; switch
 columns count from switch_req. Every trial counts in its medians, whatever its flags say, and
 the flags are listed so a number can be thrown out by a person. The exception is a cold trial
-whose first rebuild was on another playlist, which says nothing about its target.
+whose first rebuild was on another playlist, which says nothing about its target, and a launch
+sampled from loadView on, which is perturbed on purpose.
 
 A cold trial stops at the host's own switch away (D46): nothing from after it counts, and what
 that leaves it without shows as n/a.
@@ -51,6 +52,38 @@ ENDS_AT_CACHE_E = ("cache_get", "cache_parse", "cache_valid", "cache_apply")
 # Runs on several threads at once, so a begin pairs with an end on its own thread. Every other
 # span runs one at a time, and may end on another thread than it began on.
 PER_THREAD_SPANS = ("art_mgr", "art_mgr_over")
+
+# One frame callback can set off the other, so these pair by depth, and the outermost is the span.
+NESTING_SPANS = ("frame_cb",)
+
+# What the gap before the first draw adds (N3). They wrap the host's and AppKit's work, or in frame_cb's
+# case ours, that was in Unaccounted in every label before them. They stay out of it, so that row still
+# compares, and the table of the gap says what they found.
+GAP_SPANS = ("frame_cb", "win_order", "win_layout", "win_display")
+GAP_MARKS = ("rl", "win_note") + tuple(name + end for name in GAP_SPANS for end in ("_b", "_e"))
+
+# rl's a, a CFRunLoopActivity, and its b: OpenPathTimers.h, RunLoopObserver.
+RL_BEFORE_WAITING, RL_AFTER_WAITING, RL_EXIT = 32, 64, 128
+RL_FIRST, RL_LAST = 0, 1
+
+# win_note's a: OpenPathTimers.h, WindowNote.
+WINDOW_OCCLUSION, WINDOW_SCREEN, WINDOW_BACKING = 1, 2, 3
+
+# Every part of the gap, each instant in the first that covers it. See gap_parts.
+GAP_ROWS = (
+    ("Our loadView", "load_view"),
+    ("Our draws", "draw"),
+    ("Our frame callbacks", "frame_cb"),
+    ("Our other spans", "ours"),
+    ("Window display calls", "win_display"),
+    ("Window layout calls", "win_layout"),
+    ("Window order calls", "win_order"),
+    ("Rest of the display pass", "display_pass"),
+    ("Main thread asleep", "asleep"),
+    ("No mark", "no_mark"),
+)
+
+SAMPLE_FILE = "sample-load-view.txt"
 
 ANCHOR_TOLERANCE_PX = 1.0
 
@@ -157,6 +190,7 @@ class Trial:
         self.cache = None
         self.store = Counter()  # art_store outcomes for keys in view
         self.completion = None
+        self.gap = None          # what's in the gap before the first draw: see gap_parts
         self.host_cut = False    # a cold trial that ends at the host's switch away
         self.off_target = False  # a cold trial whose first rebuild was on another playlist
 
@@ -175,6 +209,10 @@ class Launch:
         self.guard_stops = 0
         self.errors = []
         self.mark_ns = None
+        self.first_draw = {}     # the fields of "# first_draw"
+        self.gap_watch = {}      # the fields of "# gap_watch"
+        self.sample_lines = []   # the fields of each "# sample"
+        self.sampled = False     # perturbed on purpose: in no number
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -265,6 +303,14 @@ def read_events(launch):
                 elif tag == "recheck_wait" and len(parts) > 2:
                     if key_values(parts[2]).get("status") == "timeout":
                         launch.errors.append("a recheck was still out 3 s after its abort at the plan's end, so it quit with one in the host")
+                elif tag == "first_draw" and len(parts) > 2:
+                    launch.first_draw = key_values(parts[2])
+                elif tag == "sample" and len(parts) > 2:
+                    launch.sample_lines.append(key_values(parts[2]))
+                elif tag == "gap_watch" and len(parts) > 2:
+                    launch.gap_watch = key_values(parts[2])
+                    if not parts[2].startswith("installed"):
+                        launch.errors.append("the watch on the gap before the first draw didn't install whole: " + parts[2])
                 continue
             if len(parts) < 6:
                 continue
@@ -318,12 +364,33 @@ def load_launches(out, label):
             with open(plan_path, encoding="utf-8") as f:
                 launch.plan = json.load(f)
         read_events(launch)
+        launch.sampled = launch.plan.get("sample_load_view") is True or bool(launch.sample_lines)
     return launches, left_out
+
+
+def outermost_spans(events, name):
+    """(begin, end) event pairs of a span that can nest, the outermost of each."""
+    begin_name, end_name = name + "_b", name + "_e"
+    pairs = []
+    depth = 0
+    begin = None
+    for event in events:
+        if event.name == begin_name:
+            if depth == 0:
+                begin = event
+            depth += 1
+        elif event.name == end_name and depth > 0:
+            depth -= 1
+            if depth == 0:
+                pairs.append((begin, event))
+    return pairs
 
 
 def spans_of(events, name):
     """(begin, end) event pairs of a span. A begin with no end is left out, except that a
     cache span that returned early ends where cache ends."""
+    if name in NESTING_SPANS:
+        return outermost_spans(events, name)
     begin_name, end_name = name + "_b", name + "_e"
     closes_at = "cache_e" if name in ENDS_AT_CACHE_E else None
     per_thread = name in PER_THREAD_SPANS
@@ -355,6 +422,8 @@ def main_thread_covered_ms(events, main_thread, low, high):
     """How much of [low, high] the main thread spent inside measured spans, nesting counted once."""
     intervals = []
     for name in span_names(events):
+        if name in GAP_SPANS:
+            continue
         for begin, end in spans_of(events, name):
             if begin.thread != main_thread or end.thread != main_thread:
                 continue
@@ -392,6 +461,119 @@ def draw_records(events, main_thread):
         elif current is not None and event.name == "draw_r4":
             current.update(art_rects=event.a, art_shown=event.b, art_images=event.c)
     return [r for r in records if r["complete"]]
+
+
+def merged_intervals(intervals, low, high):
+    """These, clipped to [low, high], sorted and with no two overlapping."""
+    merged = []
+    for start, stop in sorted(intervals):
+        start, stop = max(start, low), min(stop, high)
+        if start >= stop:
+            continue
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], stop)
+        else:
+            merged.append([start, stop])
+    return merged
+
+
+def take_intervals(left, intervals):
+    """How much of left these cover, and what of left they leave. Both sorted, with no overlaps."""
+    taken = 0
+    rest = []
+    for start, stop in left:
+        position = start
+        for low, high in intervals:
+            if high <= position or low >= stop:
+                continue
+            if low > position:
+                rest.append([position, low])
+            end = min(high, stop)
+            taken += end - max(low, position)
+            position = end
+        if position < stop:
+            rest.append([position, stop])
+    return taken, rest
+
+
+def runloop_intervals(events, end):
+    """What the two runloop observers show: (display passes, sleeps). A display pass is what lies between the
+    first observer's and the last one's BeforeWaiting or Exit, which is where the observers that commit and
+    display run. It can have no end, as the first draw takes the observers away. A sleep is from the last
+    observer's BeforeWaiting to the next AfterWaiting."""
+    passes, sleeps = [], []
+    pass_at = sleep_at = None
+    for event in events:
+        if event.name != "rl":
+            continue
+        if event.a in (RL_BEFORE_WAITING, RL_EXIT):
+            if event.b == RL_FIRST:
+                pass_at = event.t
+            elif pass_at is not None:
+                passes.append((pass_at, event.t))
+                pass_at = None
+            if event.b == RL_LAST and event.a == RL_BEFORE_WAITING:
+                sleep_at = event.t
+        elif event.a == RL_AFTER_WAITING and sleep_at is not None:
+            sleeps.append((sleep_at, event.t))
+            sleep_at = None
+    if pass_at is not None:
+        passes.append((pass_at, end))
+    return passes, sleeps
+
+
+def gap_parts(launch, events, origin, first):
+    """What the main thread did from loadView to the end of the first draw, or None for a label from before
+    the marks. Each instant goes in the first of GAP_ROWS that covers it, so the parts add up to the whole."""
+    if not any(event.name == "rl" for event in events):
+        return None
+    main_thread = launch.main_thread
+    low, high = origin, first["t"]
+
+    def spans(*names):
+        found = []
+        for name in names:
+            found.extend((begin.t, end.t) for begin, end in spans_of(events, name)
+                         if begin.thread == main_thread and end.thread == main_thread)
+        return found
+
+    passes, sleeps = runloop_intervals(events, high)
+    not_other = ("load_view", "draw") + GAP_SPANS
+    sources = {
+        "load_view": spans("load_view"),
+        "draw": spans("draw"),
+        "frame_cb": spans("frame_cb"),
+        "ours": spans(*[name for name in span_names(events) if name not in not_other]),
+        "win_display": spans("win_display"),
+        "win_layout": spans("win_layout"),
+        "win_order": spans("win_order"),
+        "display_pass": passes,
+        "asleep": sleeps,
+    }
+    parts = {"whole": (high - low) / 1e6}
+    left = [[low, high]]
+    for _, part in GAP_ROWS[:-1]:
+        taken, left = take_intervals(left, merged_intervals(sources[part], low, high))
+        parts[part] = taken / 1e6
+    parts["no_mark"] = sum(stop - start for start, stop in left) / 1e6
+
+    marks = [event for event in events if event.name == "rl" and low <= event.t <= high]
+    parts["passes"] = sum(1 for event in marks if event.a == RL_AFTER_WAITING)
+    # The longest one callout can be, sleeps left out.
+    longest = 0
+    previous_t, previous = low, None
+    for event in marks + [None]:
+        t = high if event is None else event.t
+        asleep = previous is not None and previous.a == RL_BEFORE_WAITING and previous.b == RL_LAST
+        if not asleep:
+            longest = max(longest, t - previous_t)
+        previous_t, previous = t, event
+    parts["longest_awake"] = longest / 1e6
+    parts["marks"] = sum(1 for event in events if event.name in GAP_MARKS and event.t <= high)
+    notes = [event.a for event in events if event.name == "win_note" and low <= event.t <= high]
+    parts["occlusion_changes"] = sum(1 for what in notes if what == WINDOW_OCCLUSION)
+    parts["screen_changes"] = sum(1 for what in notes if what in (WINDOW_SCREEN, WINDOW_BACKING))
+    return parts
 
 
 def shows_all_art(record):
@@ -549,6 +731,8 @@ def analyse_trial(launch, trial, window_events):
         window_ms = since_origin(first["t"])
         covered = main_thread_covered_ms(window_events, main_thread, origin, first["t"])
         metrics["unaccounted"] = window_ms - covered
+        if kind == "cold":
+            trial.gap = gap_parts(launch, window_events, origin, first)
     if positioned is not None:
         metrics["positioned_paint"] = since_origin(positioned["t"])
     if grouped is not None:
@@ -675,6 +859,8 @@ def analyse_flick(launch, trial, events):
 
 
 def analyse_launch(launch):
+    if launch.sampled:
+        return  # in no number, so nothing to work out
     trials = launch.trials
     for position, trial in enumerate(trials):
         kind = trial.fields.get("kind")
@@ -950,13 +1136,109 @@ def flick_lines(launches):
     return lines
 
 
-def build_report(label, launches, left_out):
+def screen_label(launch):
+    """The screen a launch's first draw was on, as a heading."""
+    fields = launch.first_draw
+    screen = fields.get("screen")
+    if not screen:
+        return "Screen not recorded"
+    if screen == "none":
+        return "No screen"
+    return "%s pt, %gx, %s fps, %s" % (screen.replace("x", " x "), to_float(fields.get("scale"), 0.0), fields.get("fps", "?"),
+                                       "built-in" if fields.get("builtin") == "1" else "external")
+
+
+def gap_lines(launches):
+    """The table of what's between loadView and the first draw, one per screen, or nothing with no such marks."""
+    screens = defaultdict(lambda: defaultdict(list))
+    for launch in launches:
+        for trial in launch.trials:
+            if trial.gap is not None:
+                screens[screen_label(launch)][column_of(launch, trial)].append(trial)
+    if not screens:
+        return []
+
+    def render(trials, metric, fmt):
+        return fmt([t.gap[metric] for t in trials])
+
+    lines = ["## loadView to first draw", "",
+             "What the main thread did from load_view_b to the end of the first draw, on the cold trials, by the screen "
+             "that draw was on, as the whole depends on it. Each instant is in the first part that covers it, so a trial's "
+             "parts add up to its whole, which is its First paint. Medians don't have to. Window calls hold what the host and "
+             "AppKit do inside them. The display pass is the runloop's observers, where a commit and its layout and "
+             "display run. No mark is the rest: the host, other panels and AppKit on the main thread outside all of these. "
+             "Times in ms, median / min.", ""]
+    for screen in sorted(screens, key=lambda name: (-sum(len(t) for t in screens[name].values()), name)):
+        columns = screens[screen]
+        lines.extend(["### " + screen, "", "| Part | " + " | ".join(COLD_COLUMNS) + " |", "|---|" + "---|" * len(COLD_COLUMNS)])
+
+        def add(title, metric, fmt):
+            cells = [render(columns.get(column, []), metric, fmt) for column in COLD_COLUMNS]
+            lines.append("| %s | %s |" % (title, " | ".join(cells)))
+
+        lines.append("| Samples | %s |" % " | ".join(str(len(columns.get(column, []))) if columns.get(column) else "-"
+                                                     for column in COLD_COLUMNS))
+        add("loadView to first draw", "whole", fmt_ms)
+        for title, metric in GAP_ROWS:
+            add(title, metric, fmt_ms)
+        add("Runloop passes", "passes", fmt_count)
+        add("Longest stretch between runloop marks, awake", "longest_awake", fmt_ms)
+        add("Screen or backing changes", "screen_changes", fmt_count)
+        add("Occlusion changes", "occlusion_changes", fmt_count)
+        lines.append("")
+
+    costs = []
+    counts = [t.gap["marks"] for l in launches for t in l.trials if t.gap is not None]
+    mark_times = [l.mark_ns for l in launches if l.mark_ns is not None]
+    if mark_times:
+        each = statistics.median(mark_times)
+        costs.append("These marks: %s in a launch up to its first draw, about %.1f us at %.1f ns a mark." %
+                     (fmt_count(counts), statistics.median(counts) * each / 1e3, each))
+    else:
+        costs.append("These marks: %s in a launch up to its first draw." % fmt_count(counts))
+    captures = [v for v in (to_int(l.first_draw.get("capture_ns")) for l in launches) if v is not None]
+    if captures:
+        costs.append("The first draw's note took %.1f us, after that draw's end." % (statistics.median(captures) / 1e3))
+    installs = [v for v in (to_int(l.gap_watch.get("install_us")) for l in launches) if v is not None]
+    if installs:
+        costs.append("Installing the watch took %.1f ms, before loadView." % (statistics.median(installs) / 1e3))
+    lines.extend([" ".join(costs), ""])
+    return lines
+
+
+def sample_problems(launch):
+    """What's wrong with a sampled launch's sample, if anything."""
+    if not launch.sample_lines:
+        return ["the plan asked for a sample and no sample started"]
+    started = launch.sample_lines[0]
+    if started.get("status") == "failed":
+        return ["the sample couldn't start, error %s" % started.get("error", "?")]
+    problems = []
+    if started.get("attached") != "1":
+        problems.append("the sample didn't say it had started in time, so the gap may not be in it")
+    ended = launch.sample_lines[-1]
+    if ended.get("status") == "timeout":
+        problems.append("the sample was still running 30 s after the plan's end")
+    elif ended.get("status") == "back":
+        if ended.get("exit") != "0":
+            problems.append("the sample exited with %s" % ended.get("exit", "?"))
+        if to_int(ended.get("file_bytes"), 0) <= 0:
+            problems.append("the sample left no file")
+    return problems
+
+
+def build_report(label, all_launches, left_out):
+    launches = [l for l in all_launches if not l.sampled]
+    sampled = [l for l in all_launches if l.sampled]
     all_cut = launches and all(l.done.get("volume_bookmarks") == "0" for l in launches)
     lines = ["# Open-path timings: %s%s" % (label, ", volume cut" if all_cut else ""), ""]
-    matrices = sorted({str(l.plan.get("matrix")) for l in launches if l.plan.get("matrix")})
-    reuse = any(l.plan.get("reuse_run") for l in launches)
+    matrices = sorted({str(l.plan.get("matrix")) for l in all_launches if l.plan.get("matrix")})
+    reuse = any(l.plan.get("reuse_run") for l in all_launches)
     lines.append("Matrix: %s%s. Launches used: %d. Attempts left out: %d." %
                  ("/".join(matrices) or "unknown", ", reused run copy" if reuse else "", len(launches), left_out))
+    if sampled:
+        lines.append("Sampled from loadView on, so perturbed and in no number here: %d launches. Its stacks are in %s, in "
+                     "each one's folder." % (len(sampled), SAMPLE_FILE))
     marks = [l.mark_ns for l in launches if l.mark_ns is not None]
     if marks:
         lines.append("A mark costs %.1f ns (median)." % statistics.median(marks))
@@ -1005,14 +1287,22 @@ def build_report(label, launches, left_out):
             lines.append("")
 
     lines.extend(flick_lines(launches))
+    lines.extend(gap_lines(launches))
 
     flags = []
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
         flags.append("this label mixes %d launches with the volume cut and %d without, so its medians mean nothing"
                      % (cut_count, len(launches) - cut_count))
-    for launch in launches:
+    screens = {screen_label(l) for l in launches if l.first_draw}
+    if len(screens) > 1:
+        flags.append("this label's first draws were on %d screens, and the gap before the first draw depends on the screen, so "
+                     "its other tables mix them" % len(screens))
+    for launch in all_launches:
         where = launch.describe()
+        if launch.sampled:
+            flags.append("%s: sampled from loadView on, so no timing of it is used" % where)
+            flags.extend("%s: %s" % (where, problem) for problem in sample_problems(launch))
         for error in launch.errors:
             flags.append("%s: %s" % (where, error))
         if launch.dropped:

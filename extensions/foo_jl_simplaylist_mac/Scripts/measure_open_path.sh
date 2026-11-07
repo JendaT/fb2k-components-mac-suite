@@ -7,7 +7,7 @@
 #   ./Scripts/measure_open_path.sh --fixtures [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --matrix full|hit|reduced --label <name>
 #       [--reuse-run] [--rows <row,row>] [--no-volume] [--no-art-store] [--art-fault <fault>] [--flick]
-#       [--dry-run] [--no-daily-ok]
+#       [--sample-load-view] [--dry-run] [--no-daily-ok]
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
@@ -38,6 +38,11 @@
 #   --flick        On an app-cold launch of a fixture row, a flick trial follows the last revisit: the
 #                  list scrolls by steps from where it is, and the report says what art did. See
 #                  "Flick" in docs/OPEN_PATH_PROBE.md.
+#   --sample-load-view
+#                  Perturbed on purpose: as loadView starts, a sample's process runs /usr/bin/sample on itself,
+#                  into sample-load-view.txt in its folder. The report uses none of its timings, so give it
+#                  its own label. Not in a first visiting launch. See "The gap before the first draw" in
+#                  docs/OPEN_PATH_PROBE.md.
 #   --dry-run      Print every command it would run, and start nothing. Writes nothing.
 #   --no-daily-ok  Passed to launch: no daily instance needs to be running.
 #
@@ -116,6 +121,7 @@ ART_FAULT=""
 ART_FAULT_JSON=""
 ART_EXPECT=any
 FLICK=0
+SAMPLE_LOAD_VIEW=0
 DAILY_OK=()
 LOG=/dev/null
 LAUNCH_NUMBER=0
@@ -600,10 +606,11 @@ run_launch() {
     sandbox manifest-before "$name" || return $?
     sandbox prefs-before "$name" || return $?
     if [ "$DRY_RUN" = 0 ]; then
-        printf '{"matrix": "%s", "label": "%s", "row": "%s", "rep": %s, "phase": "%s", "reuse_run": %s, "launch": %s,%s\n "trials": [%s],\n "then": "quit"}\n' \
+        printf '{"matrix": "%s", "label": "%s", "row": "%s", "rep": %s, "phase": "%s", "reuse_run": %s, "launch": %s,%s%s\n "trials": [%s],\n "then": "quit"}\n' \
             "${MATRIX:-fixtures}" "${LABEL:-fixtures}" "$row" "$rep" "$phase" \
             "$([ "$REUSE" = 1 ] && say true || say false)" "$LAUNCH_NUMBER" \
             "$([ "$row" = prime ] || [ -z "$ART_FAULT_JSON" ] || printf '\n "art_fault": %s,' "$ART_FAULT_JSON")" \
+            "$([ "$row" = prime ] || [ "$SAMPLE_LOAD_VIEW" = 0 ] || printf '\n "sample_load_view": true,')" \
             "$TRIALS_JSON" \
             > "$OUTS/$name/plan-input.json" || fail_exit "can't write the plan: $name"
     fi
@@ -802,6 +809,9 @@ print_estimate() {
     if [ "$NO_VOLUME" = 1 ]; then
         say "Volume cut: the second process can't reach the music volume. With no covers drawn, from the art store or memory, Visible art has no number and Last art answer is what compares."
     fi
+    if [ "$SAMPLE_LOAD_VIEW" = 1 ]; then
+        say "Sampled: each sample runs /usr/bin/sample on itself from loadView on, so the report uses none of its timings. Each takes 2 s or more longer."
+    fi
 }
 
 run_matrix() {
@@ -889,6 +899,7 @@ main() {
             --no-art-store) NO_ART_STORE=1 ;;
             --art-fault) [ $# -ge 2 ] || die "--art-fault needs a value"; ART_FAULT="$2"; shift ;;
             --flick) FLICK=1 ;;
+            --sample-load-view) SAMPLE_LOAD_VIEW=1 ;;
             --dry-run) DRY_RUN=1 ;;
             --no-daily-ok) DAILY_OK=(--no-daily-ok) ;;
             --help|-h|help) usage 0 ;;
@@ -898,8 +909,8 @@ main() {
     done
 
     if [ "$FIXTURES" = 1 ]; then
-        [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] ||
-            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault or --flick"
+        [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
+            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick or --sample-load-view"
         run_fixtures
         return
     fi

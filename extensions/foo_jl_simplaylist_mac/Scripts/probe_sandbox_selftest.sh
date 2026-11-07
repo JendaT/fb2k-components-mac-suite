@@ -345,6 +345,9 @@ for index, trial in enumerate(plan["trials"]):
     lines.append("# trial_begin\t%d\tindex=%d kind=%s label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
                  % (now, index, kind, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
     ev("load_view_b" if kind == "cold" else "switch_req")
+    if kind == "cold" and plan.get("sample_load_view") is True:
+        lines.append("# sample\t%d\tstatus=started pid=2 error=0 attached=1 attach_ms=50.0 file=sample-load-view.txt" % now)
+        lines.append("# sample\t%d\tstatus=back exit=0 file_bytes=1000 waited_ms=10" % now)
     ev("rebuild_b")
     ev("cache_e", 0)
     ev("groups_complete", 1)
@@ -1507,6 +1510,25 @@ same "the first visiting launch has none" \
 if grep -q '^## Flick' "$ROOT/out/f1.report.md"; then ok; else bad "no flick table in the report"; fi
 same "and three samples in it" "$(grep -m1 '^| 10k | ' "$ROOT/out/f1.report.md" | cut -d'|' -f3 | tr -d ' ')" "3"
 same "it isn't one of the timing columns" "$(grep -m1 '^| Samples' "$ROOT/out/f1.report.md")" "| Samples | - | 3 | - | 6 |"
+/bin/rm -rf "$ROOT/run"
+
+section "measure_open_path.sh: a launch sampled from loadView"
+expect_measure "--fixtures doesn't take it" 1 -- --fixtures --sample-load-view
+output_has "says so" "--sample-load-view"
+expect_measure "a dry run says what it costs" 0 -- --matrix hit --label dry --rows cached-saved --sample-load-view --dry-run
+output_has "says so" "the report uses none of its timings"
+expect_measure "a sampled row" 0 -- --matrix hit --label sl1 --rows cached-saved --sample-load-view
+same "the samples ask for it" \
+    "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["sample_load_view"])' "$ROOT/out/sl1.cached-saved.r1.app.a1/plan.json")" "True"
+same "the first visiting launch doesn't" \
+    "$(python3 -I -c 'import json, sys; print("sample_load_view" in json.load(open(sys.argv[1])))' "$ROOT/out/sl1.prime.a1/plan.json")" "False"
+same "the report uses none of them" "$(grep -c 'Launches used: 0\.' "$ROOT/out/sl1.report.md")" "1"
+same "and says which" "$(grep -c 'sampled from loadView on, so no timing of it is used' "$ROOT/out/sl1.report.md")" "3"
+same "no table holds them" "$(grep -c '^| Samples' "$ROOT/out/sl1.report.md")" "0"
+expect_measure "a row with no sampling" 0 -- --matrix hit --label sl2 --rows cached-saved
+same "doesn't ask for it" \
+    "$(python3 -I -c 'import json, sys; print("sample_load_view" in json.load(open(sys.argv[1])))' "$ROOT/out/sl2.cached-saved.r1.app.a1/plan.json")" "False"
+same "and has its samples" "$(grep -c '^| Samples | - | 3 |' "$ROOT/out/sl2.report.md")" "1"
 /bin/rm -rf "$ROOT/run"
 
 section "measure_open_path.sh: the volume cut"

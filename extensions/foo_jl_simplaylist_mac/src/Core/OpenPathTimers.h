@@ -42,6 +42,10 @@
 //   draw_r3            a = placeholders, b = DrawFlags, c = NSWindow occlusionState
 //   draw_r4            what's on screen after this draw, whatever earlier draws gave it (ArtRectShown):
 //                      a = art rects in view, b = of those, all of it shows an answer, c = of those, a cover
+//   rl                 the main runloop, until the first draw with the window visible. a = the
+//                      CFRunLoopActivity bit, b = RunLoopObserver: which of the two observers saw it
+//   win_note           a window changed. a = WindowNote, b = its windowNumber, c = its occlusionState
+//                      for an occlusion change, its backing scale in 1/100 for a backing change
 #define SPL_PROBE_POINTS(X)                                                        \
     X(proc_start) X(comp_loaded) X(init_stage) X(on_init) X(instantiate)           \
     X(schema_run) X(orphan_sweep)                                                  \
@@ -50,7 +54,8 @@
     X(groups_complete) X(settings_applied) X(mark_ns)                              \
     X(draw_r1) X(draw_r2) X(draw_r3) X(draw_r4)                                    \
     X(art_req) X(art_req_over) X(art_op) X(art_done) X(art_done_over)              \
-    X(art_stale) X(art_redraw) X(flick_b) X(flick_e)
+    X(art_stale) X(art_redraw) X(flick_b) X(flick_e)                               \
+    X(rl) X(win_note)
 
 // Spans: <name>_b and <name>_e. A span whose code returns early has no _e. Logged
 // integers go on the _e:
@@ -74,6 +79,12 @@
 //                      deletes of trash and evicted entries are after it, off the lane. Inside the
 //                      orphan sweep's 30 s
 //   quit_wait          on_quit's wait for workers. a = how many were still in when it ended
+//   frame_cb           the controller's frame-change callbacks, with the refit in them. One can set off
+//                      the other, so they nest: the report takes the outermost
+//   win_order          -[NSWindow makeKeyAndOrderFront:] and orderWindow:relativeTo:, until the first draw with
+//                      the window visible and only the outermost. a = WindowCall, b = its windowNumber
+//   win_layout         the same for setFrame:display: and layoutIfNeeded
+//   win_display        the same for display and displayIfNeeded
 #define SPL_PROBE_SPANS(X)                                                         \
     X(load_view)                                                                   \
     X(rebuild) X(out_save) X(anchor_load)                                          \
@@ -90,7 +101,8 @@
     X(dur_handles) X(dur_walk) X(restore_deferred) X(open_restore)                 \
     X(draw) X(draw_art) X(art_plan)                                                \
     X(art_mgr) X(art_mgr_over) X(art_store) X(art_recheck) X(art_sweep)            \
-    X(quit_wait)
+    X(quit_wait)                                                                   \
+    X(frame_cb) X(win_order) X(win_layout) X(win_display)
 
 namespace spl_probe {
 
@@ -120,6 +132,30 @@ enum DrawFlags : int32_t {
     draw_full_visible = 1,     // the dirty rect covers the whole visible rect
     draw_window_visible = 2,   // -[NSWindow isVisible]
     draw_not_occluded = 4      // occlusionState has NSWindowOcclusionStateVisible
+};
+
+// What rl's b says. The first runs before anything else at each activity, the last after everything else at
+// the two it watches. So a display pass in a runloop's observers is what lies between them.
+enum RunLoopObserver : int32_t {
+    observer_first = 0,
+    observer_last = 1
+};
+
+// What a window span's a says.
+enum WindowCall : int32_t {
+    call_make_key_and_order_front = 1,
+    call_order_window = 2,
+    call_set_frame = 3,
+    call_layout_if_needed = 4,
+    call_display = 5,
+    call_display_if_needed = 6
+};
+
+// What win_note's a says.
+enum WindowNote : int32_t {
+    window_occlusion = 1,
+    window_screen = 2,
+    window_backing = 3
 };
 
 // True from the constructor in OpenPathProbe.mm if SPL_PROBE_PLAN is set, until

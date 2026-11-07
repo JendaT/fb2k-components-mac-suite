@@ -212,10 +212,13 @@ check_true("a first paint off the anchor flags its cell",
            "| First paint at the anchor | 0 of 2 FLAG | 0 of 2 FLAG | - | 2 of 2 |" in text)
 
 # Cold rows and the host's switch, in the table.
+def section_of(report_text, title):
+    start = report_text.index(title)
+    ends = [i for i in (report_text.find("\n## ", start + 1), report_text.find("\n### ", start + 1)) if i >= 0]
+    return report_text[start:min(ends)] if ends else report_text[start:]
+
 def section(title):
-    start = text.index("## " + title)
-    end = text.find("\n## ", start + 1)
-    return text[start:end]
+    return section_of(text, "## " + title)
 
 with_first_visit = section("50k, anchor mid")
 check_true("it says how many switched", "| Host switched away | 1 of 1 | - | - | - |" in with_first_visit)
@@ -492,6 +495,103 @@ check_true("none where there's none, so an old label keeps its table",
 racing = [report.Event(0, "art_mgr_over_b", 7, 0, 0, 0), report.Event(1000000, "art_mgr_over_b", 8, 0, 0, 0),
           report.Event(5000000, "art_mgr_over_e", 7, 1, 0, 0), report.Event(9000000, "art_mgr_over_e", 8, 1, 0, 0)]
 check("overscan loads overlap too, each on its own thread", report.span_ms(racing, "art_mgr_over"), 13.0)
+
+# The gap before the first draw: two launches on one screen, one on another, one sampled. On each, in ms from the
+# launch: loadView 2000-2010. Frame callbacks 2012-2015, one inside the other. Order 2020-2030 with layout 2025-2028 in
+# it. A display pass 2040-2041, asleep to 2060. An art plan 2070-2072. The last pass from 2100, display from 2105, the
+# first draw 2108-2110. r1.os has 40 more and r2.app 25 more before that last pass, in one long callout.
+gap_launches = {launch.name: launch for launch in report.load_launches(FIXTURES, "gap")[0]}
+for launch in gap_launches.values():
+    report.analyse_launch(launch)
+gap = gap_launches["gap.10k-deep.r1.app.a1"].trials[0]
+check("the whole gap is the first paint", (gap.gap["whole"], gap.metrics["first_paint"]), (110.0, 110.0))
+check("each instant in the first part that covers it",
+      {name: gap.gap[name] for name in ("load_view", "draw", "frame_cb", "ours", "win_display", "win_layout", "win_order",
+                                        "display_pass", "asleep", "no_mark")},
+      {"load_view": 10.0, "draw": 2.0, "frame_cb": 3.0, "ours": 2.0, "win_display": 3.0, "win_layout": 3.0, "win_order": 7.0,
+       "display_pass": 6.0, "asleep": 19.0, "no_mark": 55.0})
+check("so the parts add up to the whole", round(sum(gap.gap[metric] for _, metric in report.GAP_ROWS), 6), 110.0)
+check("a pass with an AfterWaiting", gap.gap["passes"], 1)
+check("the longest stretch awake leaves the sleep out", gap.gap["longest_awake"], 40.0)
+check("these marks up to the first draw, from before loadView on", gap.gap["marks"], 17)
+check("the window's changes in it", (gap.gap["occlusion_changes"], gap.gap["screen_changes"]), (1, 0))
+check("a clean trial has no flags", gap.flags, [])
+gap_events = gap_launches["gap.10k-deep.r1.app.a1"].events
+check("nested frame callbacks are one span, the outermost", report.span_ms(gap_events, "frame_cb"), 3.0)
+check("Unaccounted leaves these spans out: all but the loadView, the art plan and the draw",
+      gap.metrics["unaccounted"], 96.0)
+without_marks = [e for e in gap_events if e.name not in report.GAP_MARKS]
+check("so it's what it would be with none of the new marks, and compares with any label before them",
+      report.main_thread_covered_ms(without_marks, 259, 2000.0, float("inf")),
+      report.main_thread_covered_ms(gap_events, 259, 2000.0, float("inf")))
+check("the longer launch has it all in the long callout",
+      (gap_launches["gap.10k-deep.r1.os.a1"].trials[0].gap["whole"], gap_launches["gap.10k-deep.r1.os.a1"].trials[0].gap["no_mark"],
+       gap_launches["gap.10k-deep.r1.os.a1"].trials[0].gap["longest_awake"]), (150.0, 95.0, 80.0))
+switched_gap = gap_launches["gap.10k-deep.r2.app.a1"].trials[0]
+check("a host's switch after the first draw leaves it whole", (switched_gap.host_cut, switched_gap.gap["whole"]), (True, 135.0))
+check_true("an old label has no gap", all(t.gap is None for l in launches for t in l.trials))
+check_true("and no such table", "loadView to first draw" not in text)
+
+# A launch with no BeforeWaiting yet still has a whole: nothing but no mark and loadView.
+bare = report.gap_parts(gap_launches["gap.10k-deep.r1.app.a1"], [report.Event(1, "rl", 259, 1, 0, 0), report.Event(10, "load_view_b", 259, 0, 0, 0),
+                                                                 report.Event(4000010, "load_view_e", 259, 0, 0, 0)], 10, {"t": 5000010})
+check("a span in its part and the rest in no mark", (bare["whole"], bare["load_view"], bare["no_mark"]), (5.0, 4.0, 1.0))
+check("nothing from a label before the marks", report.gap_parts(gap_launches["gap.10k-deep.r1.app.a1"], [], 0, {"t": 1}), None)
+check("intervals merge and clip", report.merged_intervals([(5, 9), (1, 3), (2, 4), (20, 30)], 2, 25), [[2, 4], [5, 9], [20, 25]])
+check("taking some leaves the rest", report.take_intervals([[0, 10], [20, 30]], [[2, 4], [8, 22]]), (6, [[0, 2], [4, 8], [22, 30]]))
+check("taking none leaves it all", report.take_intervals([[0, 10]], []), (0, [[0, 10]]))
+
+# The report: by screen, in the launch kinds it has, with nothing of the sampled launch in any number.
+gap_text, gap_count = report.make_report(FIXTURES, "gap")
+check("every launch is found, the sampled one too", gap_count, 4)
+check_true("the three it used", "Launches used: 3." in gap_text)
+check_true("and the one it didn't", "Sampled from loadView on, so perturbed and in no number here: 1 launches." in gap_text)
+built_in = section_of(gap_text, "### 1512 x 982 pt, 2x, 120 fps, built-in")
+external = section_of(gap_text, "### 2560 x 1440 pt, 1x, 60 fps, external")
+check_true("a screen's table", "| loadView to first draw | 150.0 / 150.0 | 110.0 / 110.0 |" in built_in)
+check_true("its parts", "| Window order calls | 7.0 / 7.0 | 7.0 / 7.0 |" in built_in)
+check_true("what no mark covers", "| No mark | 95.0 / 95.0 | 55.0 / 55.0 |" in built_in)
+check_true("the window's changes", "| Screen or backing changes | 0 | 0 |" in built_in and "| Occlusion changes | 1 | 1 |" in built_in)
+check_true("another screen's", "| loadView to first draw | - | 135.0 / 135.0 |" in external)
+check_true("so the 25 ms a screen adds shows", "| No mark | - | 80.0 / 80.0 |" in external)
+check_true("what these marks cost, every time", "These marks: 17 in a launch up to its first draw, about 0.2 us at 10.0 ns a mark. "
+           "The first draw's note took 8.0 us, after that draw's end. Installing the watch took 0.2 ms, before loadView." in gap_text)
+check_true("a label on two screens says so", "this label's first draws were on 2 screens" in gap_text)
+check_true("a label on one doesn't", "screens" not in report.make_report(FIXTURES, "fixture")[0])
+check_true("the sampled launch is flagged", "- 10k-deep r3 app: sampled from loadView on, so no timing of it is used" in gap_text)
+check("and worked out no numbers", (gap_launches["gap.10k-deep.r3.app.a1"].trials[0].metrics, gap_launches["gap.10k-deep.r3.app.a1"].trials[0].gap), ({}, None))
+check_true("so its 1010 ms is nowhere", "1010" not in gap_text)
+check_true("the table's samples leave it out", "| Samples | 1 | 2 | - | - |" in gap_text)
+check_true("the stack stays out of the report", "SENTINEL" not in gap_text)
+
+def sampled_launch(*lines):
+    launch = report.Launch("sampled.10k-deep.r1.app.a1", "10k-deep", 1, "app", 1, FIXTURES)
+    launch.sample_lines = list(lines)
+    return launch
+
+started = {"status": "started", "attached": "1"}
+back = {"status": "back", "exit": "0", "file_bytes": "1000"}
+check("a sample that did its job has no problems", report.sample_problems(sampled_launch(started, back)), [])
+check("the plan asked and none started", report.sample_problems(sampled_launch()), ["the plan asked for a sample and no sample started"])
+check("one that couldn't start", report.sample_problems(sampled_launch({"status": "failed", "error": "2"})), ["the sample couldn't start, error 2"])
+check("one that didn't say it had started", report.sample_problems(sampled_launch({"status": "started", "attached": "0"}, back)),
+      ["the sample didn't say it had started in time, so the gap may not be in it"])
+check("one that outlasted the plan", report.sample_problems(sampled_launch(started, {"status": "timeout"})), ["the sample was still running 30 s after the plan's end"])
+check("one that failed", report.sample_problems(sampled_launch(started, {"status": "back", "exit": "1", "file_bytes": "0"})),
+      ["the sample exited with 1", "the sample left no file"])
+check("a launch's screen", report.screen_label(gap_launches["gap.10k-deep.r2.app.a1"]), "2560 x 1440 pt, 1x, 60 fps, external")
+check("no line for it", report.screen_label(sampled_launch()), "Screen not recorded")
+off_screen = sampled_launch()
+off_screen.first_draw = {"screen": "none"}
+check("a window on no screen", report.screen_label(off_screen), "No screen")
+
+with tempfile.TemporaryDirectory() as folder:
+    with open(os.path.join(folder, "events-1.tsv"), "w", encoding="utf-8") as f:
+        f.write("# gap_watch\t1\tfailed selectors=5/6 install_us=1 not_swizzled=display\n")
+    half_watched = report.Launch("half.10k-deep.r1.app.a1", "10k-deep", 1, "app", 1, folder)
+    report.read_events(half_watched)
+    check("a watch that didn't install whole is an error", half_watched.errors,
+          ["the watch on the gap before the first draw didn't install whole: failed selectors=5/6 install_us=1 not_swizzled=display"])
 
 # The command line.
 with tempfile.TemporaryDirectory() as folder:

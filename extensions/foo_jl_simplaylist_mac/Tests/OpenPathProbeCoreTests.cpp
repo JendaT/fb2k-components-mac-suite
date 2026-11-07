@@ -28,6 +28,7 @@ using spl_probe::planEndWaitsForLoads;
 using spl_probe::PixelRect;
 using spl_probe::Record;
 using spl_probe::Ring;
+using spl_probe::sampleCommand;
 using spl_probe::ShotArtProgress;
 using spl_probe::ShotLayoutProgress;
 using spl_probe::shotPixelRect;
@@ -564,6 +565,12 @@ void testConfigOverlay() {
     CHECK(!overlay.readString("c", &text), "off again: nothing answers");
 }
 
+void testSampleCommand() {
+    const std::vector<std::string> command = sampleCommand(4242, "/a/out/run.a1");
+    const std::vector<std::string> expected = {"sample", "4242", "2", "1", "-mayDie", "-file", "/a/out/run.a1/sample-load-view.txt"};
+    CHECK(command == expected, "its own pid, 2 s at 1 ms, keeping symbols, into the launch's folder, and no -wait");
+}
+
 }  // namespace
 
 int main() {
@@ -576,6 +583,7 @@ int main() {
     testSettled();
     testArtRectShown();
     testPlanEndWaitsForLoads();
+    testSampleCommand();
     testColdSettled();
     testShotLayoutSettled();
     testShotArtSettled();

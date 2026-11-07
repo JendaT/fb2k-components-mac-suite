@@ -17,6 +17,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace spl_probe {
 
@@ -264,6 +265,15 @@ inline bool artRectIsShown(const ArtRectShown &shown, double top, double bottom)
 // how the crash at quit was found, and smoke-check is the only thing that reads crash reports.
 inline bool planEndWaitsForLoads(const std::string &lastTrialKind) {
     return lastTrialKind == "cold" || lastTrialKind == "switch" || lastTrialKind == "flick" || lastTrialKind == "shots";
+}
+
+// The file a launch with sample_load_view in its plan gets, next to its plan.
+constexpr const char *kSampleFile = "sample-load-view.txt";
+
+// What that launch runs, as loadView starts: this process by its pid, for 2 s at 1 ms, keeping the symbols
+// in case it quits first. Never by name and never with -wait, as that's how it would find the daily instance.
+inline std::vector<std::string> sampleCommand(int pid, const std::string &outDir) {
+    return {"sample", std::to_string(pid), "2", "1", "-mayDie", "-file", outDir + "/" + kSampleFile};
 }
 
 // A cold trial can end two ways. The host's own switch away is the explicit signal for one: what

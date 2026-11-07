@@ -34,7 +34,9 @@ archived is left as it is.
    around the file isn't enough: the prefix header alone gives a translation unit a static
    initializer from the SDK (`service_by_guid<ui_element>` in `ui_element.h`), which moves
    `__text`.
-2. **Probe build, no plan:** nothing arms without `SPL_PROBE_PLAN` in the environment.
+2. **Probe build, no plan:** nothing arms without `SPL_PROBE_PLAN` in the environment. That holds for the
+   prefs overlay and for the runloop observers and window wrappers of "The gap before the first draw" too:
+   all of them are installed by the constructor, after that test.
 3. **Armed:** the interlock below.
 
 To check that a normal build has no trace of it:
@@ -43,6 +45,7 @@ To check that a normal build has no trace of it:
 BIN=build/Release/foo_jl_simplaylist.component/Contents/MacOS/foo_jl_simplaylist
 nm "$BIN" | grep -c spl_probe                                # 0
 otool -arch arm64 -s __TEXT __text "$BIN" | shasum -a 256    # same with and without the macros
+nm -u "$BIN" | grep -cE 'CFRunLoopObserverCreate|posix_spawn$' # 0: no observers and no sample in a normal build
 ```
 
 ## Arming and the interlock
@@ -552,7 +555,7 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Art loads aborted | `art_abort`, from labels before a started load ran to its end (S28). Only where there were any |
 | Full detection | `groups_complete` |
 | Anchor shift | How far the top row moved after the positioned paint, in rows and in px at the same row |
-| Unaccounted | First paint, minus the main thread's measured spans before it, nesting counted once. Holds the host, other panels and queue hops. Measured from `load_view_b` when cold. It ends at the first paint, so a host's switch after that isn't in it, and with no paint before the switch there is no number |
+| Unaccounted | First paint, minus the main thread's measured spans before it, nesting counted once. Holds the host, other panels and queue hops. Measured from `load_view_b` when cold. It ends at the first paint, so a host's switch after that isn't in it, and with no paint before the switch there is no number. `frame_cb` and the `win_` spans don't count as measured, so the row compares with every label from before them. What's inside it, when cold: the next section |
 | Host switched away, First rebuild elsewhere | Of a column's cold samples, how many of each |
 | Host's switch away | `host_switch_ms`, from `load_view_b` |
 | Handle copy | `sync_handles`, `async_handles`, `val_handles`, `dur_handles` |
@@ -582,6 +585,92 @@ sample and trial, so a person can throw a number out or rerun it. `Tests/probe_r
 the script on `Tests/probe_report_fixtures/`, as part of `run_tests.sh`. To change what the report
 says: change the script and the checks, look at the difference, then copy the new output over
 `expected-report.md`.
+
+### The gap before the first draw
+
+Why (N3, D62): about 100 ms pass between `load_view_b` and the first draw, whatever the playlist's size, the launch
+kind or the load, and about 8-16 ms of that is ours. It looks like window creation by the host, AppKit and other panels,
+but about 56 ms of it had no mark. It also rose about 25 ms when the window moved to an external screen.
+
+What's marked, on every armed launch, from the constructor to the first draw with the window visible. It's all
+in the ring, with no file work:
+
+- `rl`: two observers on the main runloop, in its common modes. The first runs before anything else at every activity,
+  the last after everything else at BeforeWaiting and Exit. A run through its order: `rl 32 0`, the observers that commit
+  and display, `rl 32 1`, asleep, `rl 64 0`.
+- `win_order`, `win_layout`, `win_display`: `makeKeyAndOrderFront:`, `orderWindow:relativeTo:`, `setFrame:display:`,
+  `layoutIfNeeded`, `display` and `displayIfNeeded` on `NSWindow`, wrapped, the outermost of each span only. All six were
+  `NSWindow`'s own on Darwin 27. `# gap_watch` says how many it found and how long installing took, and the report flags one
+  that didn't install whole.
+- `frame_cb`, around the controller's two frame callbacks, for the whole launch. They can nest.
+- `win_note`, for occlusion, screen and backing changes, for the whole launch.
+
+At that first draw the observers go away and each wrapper is down to one relaxed load, so a later trial has none of
+it. A launch that never draws stops the observers at 16,384 marks, so they can't fill the ring. After that draw's `draw_r4`,
+still inside it, the probe takes the addresses of the stack, the runloop mode and the screen. The next flush
+turns them into `# first_draw`: the screen's size in points, its scale, its highest frame rate, whether it's built in,
+the mode, what taking them cost, and the stack, innermost first, by the image's file name and the symbol.
+
+What the marks cost, in a standalone check around these sections of `OpenPathProbe.mm`, on arm64: 13-22 ns a wrapped call
+while watching and about 10 ns after; about 170-190 ns a runloop pass with its five marks and their callouts; 210-290 us to
+install; about 8 us to take the note with a 7-frame stack. At a mark's 10.7 ns the report's own line says the same for each
+label, minus the callouts. Set against 100 ms, that's nothing to see in a row.
+
+The report's table, "loadView to first draw", has one part per thing above, per screen, for the cold columns. Each instant counts
+in the first part that covers it, in this order, so a trial's parts add up to its First paint:
+
+| Part | What |
+|---|---|
+| Our loadView | `load_view` |
+| Our draws | `draw` |
+| Our frame callbacks | `frame_cb` |
+| Our other spans | Any other span on the main thread |
+| Window display calls | `win_display` outside the above |
+| Window layout calls | `win_layout` outside the above |
+| Window order calls | `win_order` outside the above |
+| Rest of the display pass | The runloop's observers, from the first BeforeWaiting or Exit to the last, outside the above |
+| Main thread asleep | The last observer's BeforeWaiting to the next AfterWaiting |
+| No mark | The rest: sources, timers and whatever the host does in them |
+
+Below them, Runloop passes (AfterWaitings in the window), the longest stretch between runloop marks, awake, the most that
+one callout can have taken, and how many `win_note`s came in the window. A label whose first draws were on more than one screen is
+flagged, as its other tables mix them. A pass count of 0 with most of it under No mark can mean the host ran its own runloop mode,
+outside the common ones: `mode=` in `# first_draw` says.
+
+**A launch sampled from `loadView`** is for what the marks can't say, which is whose code it is. It's off unless the plan
+has `"sample_load_view": true`, which `measure_open_path.sh --sample-load-view` writes for its samples and not its first
+visiting launch. Give it its own label:
+
+```bash
+./Scripts/measure_open_path.sh --matrix hit --label n3-sample --rows 10k-deep --sample-load-view
+```
+
+As `load_view_b` is marked, the first time, the probe spawns `sample <own pid> 2 1 -mayDie -file <out folder>/sample-load-view.txt`.
+Never `-wait` and never by name, because that's a way to the daily instance. `sample` stops the process every millisecond, so the
+launch is perturbed, and the report leaves it out of every number and flags it, by the plan's key or a `# sample` line. It
+inherits nothing but stdin and stdout to `/dev/null` and stderr to a pipe. `loadView` then waits on that pipe, up to 5 s, for the
+`Sampling process` line, and sleeps three times what that took, 300 ms to 1 s. On a scratch process with AppKit, the line took 40-80 ms,
+over 1.5 s the first time, and the first stack came 50-150 ms after it, so with no wait a sample started here misses the gap it's for.
+On the real host it hasn't run yet. What shows it started in time: `usleep` under `loadView` in the file. At the plan's end the
+launch waits for it, up to 30 s, so it's not on top of the next launch.
+
+`# sample` comes twice: `status=started|failed pid= error= attached= attach_ms= file=` at the first flush after it, and
+`status=back|timeout exit= file_bytes= waited_ms=` at the plan's end. The report flags a sample that didn't start, didn't say it
+had started, was still running, exited with anything but 0 or left no file.
+
+**What could change timings beyond the marks.** Nothing has been measured in the host yet. `reset --component` and `--reuse-run` with a build
+from before these marks is the comparison, same screen and same minute:
+
+- Swizzling flushes the method cache, in the constructor, so the next messages miss once. `Launch to loadView` also holds the install.
+- AppKit could take another path if it compares a method's implementation with one it kept earlier. `objc_getClass`, not `[NSWindow class]`,
+  so `+initialize` hasn't run and nothing kept is older than the swizzle. Its private code doesn't have to go through these six at all,
+  which only means an empty row.
+- The first draw takes a few us longer to return, so a second draw's numbers hold that. First paint ends before it.
+- The first flush after that draw looks up about 100 symbols. A flush is between trials, before the 500 ms pause.
+- The observers are removed inside a draw, which takes the runloop's lock for a moment.
+- The notifications' observers: AppKit may do something extra with someone listening, for occlusion most of all. It's read at every
+  draw anyway.
+- More ring entries in a launch, up to 16,384, which is far from the 65,536 that would flag it.
 
 ### What the first launches were to show
 
@@ -822,10 +911,12 @@ unstable.txt      Failed it: the shots comparisons skip.
 ```json
 { "sandbox": "<probe root>/run", "out": "<probe root>/out/<name>", "launch": 1,
   "art_fault": {"delay_ms": 5000, "answer": "hang", "recheck": false},
+  "sample_load_view": true,
   "trials": [{"kind": "smoke"}], "then": "quit" }
 ```
 
-`art_fault` is optional, and under "Art store". The probe logs it as `# art_fault`.
+`art_fault` is optional, and under "Art store". The probe logs it as `# art_fault`. `sample_load_view` is optional, and under "The
+gap before the first draw": it makes the launch useless for timing.
 
 `launch` writes it, from `--trials` or from `--plan-file`, setting `sandbox` and `out` itself. Output
 goes next to it. Trials run in order on the main queue, after `on_init`, and `then: quit` ends the
@@ -875,6 +966,7 @@ All next to the plan file:
 | `probe.pid` | This process's pid |
 | `events-<pid>.tsv` | One event per line, under a `#` header of paths and pid |
 | `shots/` | A `shots` trial's PNGs and art rects, until the driver moves them into a set |
+| `sample-load-view.txt` | What `sample` wrote, in a launch with `sample_load_view` in its plan. It holds paths, so it stays in that folder |
 
 Columns: `t_ns` (`CLOCK_UPTIME_RAW`), `event`, `thread` (mach port; `# main_thread` names
 the main one), `a`, `b`, `c`. `OpenPathTimers.h` lists every event and what its integers
@@ -884,7 +976,7 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# shots`, `# shot`,
-`# shot_error`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# gap_watch`, `# first_draw`, `# sample`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
@@ -900,6 +992,13 @@ time the plan started. A cold trial's end line goes on with `first_rebuild_ok= f
 switch_first= host_switched= host_switch_ms=`: the first rebuild's playlist index against the target's,
 `-1` if there was none, and the time from `load_view_b` to the `cb_switch` in question, in ms to the
 ns, below zero for `switch_first`, or `none`.
+
+The watch on the gap before the first draw, and that draw's note, with the stack after a tab:
+
+```
+# gap_watch   <t_ns>  installed|failed selectors=6/6 install_us= not_swizzled=<selector>
+# first_draw  <t_ns>  screen=<w>x<h>|none scale= fps= builtin=0|1 mode= capture_ns=  <image symbol | image symbol ...>
+```
 
 A shot's line, and a `shots` trial's end. `no_image` counts groups whose art load ended with no image,
 `loading` those still on the placeholder, `art` those with art, all in the last render. `perturbed`
@@ -930,7 +1029,7 @@ a process that's killed loses what its current trial marked. The ring holds 65,5
 flush falls that far behind, the oldest go and `# dropped` says how many. Reusing a slot isn't
 synchronized with a flush reading it or another writer in it, so past 65,536 entries an entry can be
 torn, even with nothing dropped: `# ring_wrapped` says the launch got that far, and the report flags it.
-The largest launch on record wrote under 3,000 lines. `mark_ns` is the measured
+The largest launch on record wrote under 3,000 lines, before `rl`. `mark_ns` is the measured
 cost of one mark, timed off main at startup, about 340 ms before `loadView` in the smoke launches.
 
 ## Adding or moving a timer

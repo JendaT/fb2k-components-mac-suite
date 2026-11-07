@@ -363,10 +363,12 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
 }
 
 - (void)scrollViewFrameDidChange:(NSNotification *)notification {
+    SPL_SCOPE(frame_cb);
     [_columnsController refit];
 }
 
 - (void)clipViewFrameDidChange:(NSNotification *)notification {
+    SPL_SCOPE(frame_cb);
     [_columnsController refitIfClipWidthChanged];
 }
 

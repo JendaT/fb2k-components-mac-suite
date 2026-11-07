@@ -26,6 +26,8 @@
 //
 //  Armed, the constructor also keeps this process's defaults writes in memory, because
 //  the sandbox shares its prefs domain with the daily instance. See "Prefs overlay" below.
+//  And it watches the main runloop and the window's calls up to the first draw. See "The gap
+//  before the first draw" below.
 //
 
 #if SIMPLAYLIST_PROBE
@@ -45,6 +47,7 @@
 #include <SDK/menu_helpers.h>
 
 #include <cctype>
+#include <climits>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -55,13 +58,21 @@
 #include <unordered_map>
 #include <vector>
 
+#include <crt_externs.h>
+#include <dlfcn.h>
+#include <execinfo.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <pthread.h>
+#include <poll.h>
 #include <pwd.h>
+#include <spawn.h>
+#include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <sys/time.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -90,6 +101,18 @@ constexpr int64_t kBetweenTrialsMs = 500;
 // The longest host call measured over SMB is 1.7 s, so a recheck that has had its abort and isn't back after
 // this is held in a kernel wait, and it could be any length of time.
 constexpr uint64_t kRecheckWaitNs = 3 * NSEC_PER_SEC;
+// A launch that never draws can't fill the ring with runloop marks: a launch on record has under 3,000 lines.
+constexpr uint32_t kGapRunLoopMarks = 16384;
+// More than a draw's stack holds, and what's past it is the host's start of the call anyway.
+constexpr int kFirstDrawFrames = 128;
+// 2 s of sampling, then its symbols. A launch that asks for it waits this long at most before it quits.
+constexpr uint64_t kSampleWaitNs = 30 * NSEC_PER_SEC;
+// How long loadView waits for sample to say it has started. Over 1.5 s the first time on a scratch process.
+constexpr uint64_t kSampleAttachWaitNs = 5 * NSEC_PER_SEC;
+// And then for its first stack, which came 1.2 to 2.4 times that later on a scratch process: three times that,
+// within these bounds, as it only samples for 2 s.
+constexpr uint64_t kSampleLeadMinNs = 300 * NSEC_PER_MSEC;
+constexpr uint64_t kSampleLeadMaxNs = 1 * NSEC_PER_SEC;
 
 // Set in the constructor, before armed, and never freed: other threads may still
 // mark while static destructors run at exit.
@@ -602,6 +625,195 @@ void writeOverlayTotal(FILE *file) {
     fflush(file);
 }
 
+// --- The gap before the first draw (N3). ---
+//
+// About 100 ms pass between loadView and the panel's first draw, whatever the playlist, the launch kind or
+// the load, and about 8-16 ms of that is ours (D62). This says where the rest goes, in the ring, with no file
+// work, from the constructor to the first draw with the window visible:
+//
+// - Two observers on the main runloop. One runs before anything else at every activity, the other after
+//   everything else at BeforeWaiting and Exit. So between a pass's two BeforeWaiting marks are the observers
+//   that commit and display, and from the last of them to the next AfterWaiting the main thread sleeps.
+// - The NSWindow calls that order, lay out and display, wrapped. A wrapper always calls its original, with what
+//   it was given, and only says when it went in and came out. Only the outermost of a span marks:
+//   makeKeyAndOrderFront: can call orderWindow:relativeTo:, and the report pairs a begin with the next end.
+//
+// At that first draw the observers go away and each wrapper is down to one relaxed load, so a later trial's
+// window has none of it. win_note isn't part of that: a window changing is rare, and may matter later too.
+
+std::atomic<bool> g_gapWatch{false};
+CFRunLoopObserverRef g_runLoopFirst = nullptr;  // main thread
+CFRunLoopObserverRef g_runLoopLast = nullptr;
+uint32_t g_runLoopMarks = 0;
+uint64_t g_gapWatchInstalledAt = 0;
+std::string *g_gapWatchStatus = nullptr;  // never freed, as g_overlayStatus
+
+IMP g_makeKeyAndOrderFront, g_orderWindow, g_setFrameDisplay, g_layoutIfNeeded, g_display, g_displayIfNeeded;
+int g_orderDepth = 0;  // main thread, as is everything a wrapper marks
+int g_layoutDepth = 0;
+int g_displayDepth = 0;
+
+// Main thread. Fine from inside an observer's or a draw's callout: a runloop walks a copy of its observers, and
+// skips any that's no longer valid.
+void stopGapWatch() {
+    g_gapWatch.store(false, std::memory_order_relaxed);
+    if (g_runLoopFirst) {
+        CFRunLoopObserverInvalidate(g_runLoopFirst);
+        CFRelease(g_runLoopFirst);
+        g_runLoopFirst = nullptr;
+    }
+    if (g_runLoopLast) {
+        CFRunLoopObserverInvalidate(g_runLoopLast);
+        CFRelease(g_runLoopLast);
+        g_runLoopLast = nullptr;
+    }
+}
+
+void markRunLoop(CFRunLoopActivity activity, RunLoopObserver which) {
+    if (!g_gapWatch.load(std::memory_order_relaxed)) return;
+    if (++g_runLoopMarks > kGapRunLoopMarks) {
+        stopGapWatch();
+        return;
+    }
+    mark(rl, (int32_t)activity, which);
+}
+
+void onRunLoopFirst(CFRunLoopObserverRef, CFRunLoopActivity activity, void *) {
+    markRunLoop(activity, observer_first);
+}
+
+void onRunLoopLast(CFRunLoopObserverRef, CFRunLoopActivity activity, void *) {
+    markRunLoop(activity, observer_last);
+}
+
+// One wrapped call. A span that began ends, even if the first draw has stopped the watch inside it. The
+// window's number comes from the end, as a window has none until it's first ordered in.
+class GapCall {
+public:
+    GapCall(int &depth, uint16_t begin, uint16_t end, WindowCall call, NSWindow *window) {
+        if (!g_gapWatch.load(std::memory_order_relaxed) || !pthread_main_np()) return;
+        m_depth = &depth;
+        if (depth++ > 0) return;
+        m_end = end;
+        m_call = call;
+        m_window = window;
+        mark(begin);
+    }
+    ~GapCall() {
+        if (m_depth && --*m_depth == 0) mark(m_end, m_call, (int32_t)m_window.windowNumber);
+    }
+    GapCall(const GapCall &) = delete;
+    GapCall &operator=(const GapCall &) = delete;
+
+private:
+    int *m_depth = nullptr;
+    uint16_t m_end = 0;
+    int32_t m_call = 0;
+    NSWindow *m_window = nil;
+};
+
+void splMakeKeyAndOrderFront(NSWindow *self, SEL cmd, id sender) {
+    GapCall call(g_orderDepth, win_order_b, win_order_e, call_make_key_and_order_front, self);
+    callOriginal(g_makeKeyAndOrderFront, self, cmd, sender);
+}
+
+void splOrderWindow(NSWindow *self, SEL cmd, NSWindowOrderingMode place, NSInteger otherWindow) {
+    GapCall call(g_orderDepth, win_order_b, win_order_e, call_order_window, self);
+    callOriginal(g_orderWindow, self, cmd, place, otherWindow);
+}
+
+void splSetFrameDisplay(NSWindow *self, SEL cmd, NSRect frame, BOOL display) {
+    GapCall call(g_layoutDepth, win_layout_b, win_layout_e, call_set_frame, self);
+    callOriginal(g_setFrameDisplay, self, cmd, frame, display);
+}
+
+void splLayoutIfNeeded(NSWindow *self, SEL cmd) {
+    GapCall call(g_layoutDepth, win_layout_b, win_layout_e, call_layout_if_needed, self);
+    callOriginal(g_layoutIfNeeded, self, cmd);
+}
+
+void splDisplay(NSWindow *self, SEL cmd) {
+    GapCall call(g_displayDepth, win_display_b, win_display_e, call_display, self);
+    callOriginal(g_display, self, cmd);
+}
+
+void splDisplayIfNeeded(NSWindow *self, SEL cmd) {
+    GapCall call(g_displayDepth, win_display_b, win_display_e, call_display_if_needed, self);
+    callOriginal(g_displayIfNeeded, self, cmd);
+}
+
+// From queue:nil, so on the thread that posts, which for these is main.
+void watchWindowNotes() {
+    const struct {
+        NSNotificationName name;
+        WindowNote what;
+    } notes[] = {
+        {NSWindowDidChangeOcclusionStateNotification, window_occlusion},
+        {NSWindowDidChangeScreenNotification, window_screen},
+        {NSWindowDidChangeBackingPropertiesNotification, window_backing},
+    };
+    for (const auto &entry : notes) {
+        const WindowNote what = entry.what;
+        [NSNotificationCenter.defaultCenter addObserverForName:entry.name object:nil queue:nil usingBlock:^(NSNotification *notification) {
+            NSWindow *window = notification.object;
+            const int32_t detail = what == window_occlusion ? (int32_t)window.occlusionState
+                                   : what == window_backing ? (int32_t)lround(window.backingScaleFactor * 100.0)
+                                                            : 0;
+            SPL_MARK(win_note, what, (int32_t)window.windowNumber, detail);
+        }];
+    }
+}
+
+// In the constructor, after comp_loaded. objc_getClass, as [NSWindow class] would run its +initialize now.
+void installGapWatch() {
+    @autoreleasepool {
+        g_gapWatchInstalledAt = nowNs();
+        const struct {
+            const char *name;
+            IMP replacement;
+            IMP *original;
+        } wrappers[] = {
+            {"makeKeyAndOrderFront:", (IMP)splMakeKeyAndOrderFront, &g_makeKeyAndOrderFront},
+            {"orderWindow:relativeTo:", (IMP)splOrderWindow, &g_orderWindow},
+            {"setFrame:display:", (IMP)splSetFrameDisplay, &g_setFrameDisplay},
+            {"layoutIfNeeded", (IMP)splLayoutIfNeeded, &g_layoutIfNeeded},
+            {"display", (IMP)splDisplay, &g_display},
+            {"displayIfNeeded", (IMP)splDisplayIfNeeded, &g_displayIfNeeded},
+        };
+        const Class cls = objc_getClass("NSWindow");
+        const int total = (int)(sizeof(wrappers) / sizeof(wrappers[0]));
+        int replaced = 0;
+        std::string missing;
+        for (const auto &wrapper : wrappers) {
+            const Method method = cls ? ownMethod(cls, sel_registerName(wrapper.name)) : nullptr;
+            if (!method) {
+                missing += std::string(" not_swizzled=") + wrapper.name;
+                continue;
+            }
+            *wrapper.original = method_getImplementation(method);
+            method_setImplementation(method, wrapper.replacement);
+            replaced++;
+        }
+
+        g_gapWatch.store(true, std::memory_order_relaxed);
+        g_runLoopFirst = CFRunLoopObserverCreate(kCFAllocatorDefault, kCFRunLoopAllActivities, true, LONG_MIN, onRunLoopFirst, nullptr);
+        g_runLoopLast = CFRunLoopObserverCreate(kCFAllocatorDefault, kCFRunLoopBeforeWaiting | kCFRunLoopExit, true, LONG_MAX, onRunLoopLast, nullptr);
+        const CFRunLoopRef mainLoop = CFRunLoopGetMain();
+        CFRunLoopAddObserver(mainLoop, g_runLoopFirst, kCFRunLoopCommonModes);
+        CFRunLoopAddObserver(mainLoop, g_runLoopLast, kCFRunLoopCommonModes);
+        watchWindowNotes();
+
+        const uint64_t tookNs = nowNs() - g_gapWatchInstalledAt;
+        g_gapWatchStatus = new std::string(replaced == total ? "installed" : "failed");
+        *g_gapWatchStatus += " selectors=" + std::to_string(replaced) + "/" + std::to_string(total);
+        *g_gapWatchStatus += " install_us=" + std::to_string(tookNs / NSEC_PER_USEC) + missing;
+    }
+}
+
+void writeGapWatchStatus(FILE *file) {
+    fprintf(file, "# gap_watch\t%llu\t%s\n", g_gapWatchInstalledAt, g_gapWatchStatus->c_str());
+}
+
 // --- The interlock. ---
 
 // Times marks into a ring of its own, so the real one keeps the startup events. Off
@@ -645,6 +857,7 @@ void runInterlock() {
 
     if (refusal) {
         armed.store(false, std::memory_order_relaxed);
+        stopGapWatch();
         writeRefusal(outDir, refusal, sandbox, profile, home);
         FB2K_console_formatter() << "[SimPlaylist probe] Refused: " << refusal;
         return;
@@ -654,6 +867,7 @@ void runInterlock() {
             getpid(), g_planPath, sandbox.c_str(), profile.c_str(), home.c_str(), kRingEntries);
     fprintf(g_events, "t_ns\tevent\tthread\ta\tb\tc\n");
     writeOverlayStatus(g_events);
+    writeGapWatchStatus(g_events);
     fflush(g_events);
     g_profilePath = profile;
     g_homePath = home;
@@ -716,6 +930,196 @@ __attribute__((format(printf, 3, 4))) void noteAt(const char *tag, uint64_t t, c
 
 void afterMs(int64_t ms, dispatch_block_t block) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ms * (int64_t)NSEC_PER_MSEC), dispatch_get_main_queue(), block);
+}
+
+// --- The first draw's note: the stack, the runloop mode and the screen. ---
+//
+// Taken inside that draw, after draw_e and draw_r4, so no draw's own time holds it. What it costs the rest is
+// capture_ns. Only addresses and references here: a timing trial does no file work and no symbol lookups, so
+// the line waits for the next flush.
+
+struct FirstDrawNote {
+    bool taken = false;
+    bool written = false;
+    uint64_t t = 0;
+    uint64_t captureNs = 0;
+    int frameCount = 0;
+    void *frames[kFirstDrawFrames];
+    CFStringRef mode = nullptr;
+    NSScreen *screen = nil;
+};
+FirstDrawNote g_firstDraw;  // main thread
+
+void takeFirstDrawNote(NSWindow *window) {
+    g_firstDraw.taken = true;
+    g_firstDraw.t = nowNs();
+    stopGapWatch();
+    g_firstDraw.frameCount = backtrace(g_firstDraw.frames, kFirstDrawFrames);
+    g_firstDraw.mode = CFRunLoopCopyCurrentMode(CFRunLoopGetMain());
+    g_firstDraw.screen = window.screen;
+    g_firstDraw.captureNs = nowNs() - g_firstDraw.t;
+}
+
+// One frame, by the image's file name and not its path: a path can hold a name.
+std::string describeFrame(void *frame) {
+    Dl_info info = {};
+    if (!dladdr(frame, &info)) return "?";
+    const char *slash = info.dli_fname ? strrchr(info.dli_fname, '/') : nullptr;
+    std::string text = slash ? slash + 1 : (info.dli_fname ?: "?");
+    text += " ";
+    text += info.dli_sname ?: "?";
+    return text;
+}
+
+// Once, at the first flush after that draw. The fields are what the report goes by. The stack comes after a
+// tab, innermost first.
+void writeFirstDrawNote() {
+    if (!g_firstDraw.taken || g_firstDraw.written) return;
+    g_firstDraw.written = true;
+    char mode[128] = "none";
+    if (g_firstDraw.mode && !CFStringGetCString(g_firstDraw.mode, mode, sizeof(mode), kCFStringEncodingUTF8)) {
+        strlcpy(mode, "unknown", sizeof(mode));
+    }
+    for (char *c = mode; *c; c++) {
+        if (isspace((unsigned char)*c)) *c = '_';
+    }
+    char screenText[96] = "screen=none";
+    NSScreen *screen = g_firstDraw.screen;
+    if (screen) {
+        const NSSize size = screen.frame.size;
+        const CGDirectDisplayID display = [(NSNumber *)screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+        snprintf(screenText, sizeof(screenText), "screen=%ldx%ld scale=%.2f fps=%ld builtin=%d", (long)size.width, (long)size.height,
+                 screen.backingScaleFactor, (long)screen.maximumFramesPerSecond, CGDisplayIsBuiltin(display) ? 1 : 0);
+    }
+    std::string stack;
+    for (int i = 0; i < g_firstDraw.frameCount; i++) {
+        if (i > 0) stack += " | ";
+        stack += describeFrame(g_firstDraw.frames[i]);
+    }
+    noteAt("first_draw", g_firstDraw.t, "%s mode=%s capture_ns=%llu\t%s", screenText, mode, g_firstDraw.captureNs, stack.c_str());
+}
+
+// --- The plan's sample_load_view: a launch perturbed on purpose. ---
+//
+// For what the marks can't say, which is whose code the gap is. /usr/bin/sample stops this process every
+// millisecond to read its stacks, so nothing this launch times is worth using: the plan and "# sample" say so,
+// and the report leaves the launch out. It's off unless the plan asks. The plan is read at on_init, and with
+// no key g_sampleWanted stays false, and mark's one test of it is all that's left of this.
+//
+// sample takes 90-230 ms to its first stack on a scratch process with AppKit in it, as much as the gap itself or
+// more, and over 1.5 s the first time. There's no signal for that first stack, but there is a "Sampling process"
+// line before it, so loadView waits for the line and then a few times that long, as nothing here is timed. That
+// sleep is in the sample, under loadView, which is what shows the sample started in time.
+
+bool g_sampleWanted = false;     // main thread
+uint64_t g_sampleStartNs = 0;    // 0: none started
+uint64_t g_sampleAttachNs = 0;   // how long it took to say it had started
+bool g_sampleAttached = false;
+int g_sampleError = 0;           // posix_spawn's answer, or pipe's
+pid_t g_samplePid = 0;
+bool g_sampleNoted = false;
+std::atomic<bool> g_sampleBack{false};
+std::atomic<int> g_sampleStatus{0};
+
+// Whether what comes down fd says it has started, within kSampleAttachWaitNs.
+bool waitForSampleLine(int fd) {
+    const uint64_t deadline = nowNs() + kSampleAttachWaitNs;
+    std::string seen;
+    char buffer[256];
+    while (true) {
+        const uint64_t now = nowNs();
+        if (now >= deadline) return false;
+        struct pollfd entry = {fd, POLLIN, 0};
+        const int ready = poll(&entry, 1, (int)((deadline - now) / NSEC_PER_MSEC) + 1);
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready <= 0) return false;
+        const ssize_t got = read(fd, buffer, sizeof(buffer));
+        if (got <= 0) return false;  // it has gone
+        seen.append(buffer, (size_t)got);
+        if (seen.find("Sampling process") != std::string::npos) return true;
+    }
+}
+
+// As loadView starts, on main. It inherits only stdin and stdout going nowhere and stderr to here, so it can't
+// hold the sandbox's lock or the events file open after this process has gone. The pipe's read end stays
+// open until sample has gone, as it writes twice more on its way out.
+void startSample() {
+    g_sampleWanted = false;
+    g_sampleStartNs = nowNs();
+    int ends[2] = {-1, -1};
+    if (pipe(ends) != 0) {
+        g_sampleError = errno;
+        return;
+    }
+    fcntl(ends[0], F_SETFD, FD_CLOEXEC);
+    fcntl(ends[1], F_SETFD, FD_CLOEXEC);
+
+    const std::vector<std::string> command = sampleCommand(getpid(), directoryOf(g_planPath));
+    std::vector<char *> arguments;
+    for (const std::string &argument : command) arguments.push_back(const_cast<char *>(argument.c_str()));
+    arguments.push_back(nullptr);
+
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_adddup2(&actions, ends[1], STDERR_FILENO);
+    posix_spawnattr_t attributes;
+    posix_spawnattr_init(&attributes);
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
+    g_sampleError = posix_spawn(&g_samplePid, "/usr/bin/sample", &actions, &attributes, arguments.data(), *_NSGetEnviron());
+    posix_spawnattr_destroy(&attributes);
+    posix_spawn_file_actions_destroy(&actions);
+    close(ends[1]);
+    if (g_sampleError != 0) {
+        close(ends[0]);
+        return;
+    }
+
+    g_sampleAttached = waitForSampleLine(ends[0]);
+    g_sampleAttachNs = nowNs() - g_sampleStartNs;
+    if (g_sampleAttached) {
+        usleep((useconds_t)(std::min(std::max(3 * g_sampleAttachNs, kSampleLeadMinNs), kSampleLeadMaxNs) / NSEC_PER_USEC));
+    }
+    const pid_t pid = g_samplePid;
+    const int readEnd = ends[0];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        int status = 0;
+        const pid_t waited = waitpid(pid, &status, 0);
+        close(readEnd);
+        g_sampleStatus.store(waited == pid && WIFEXITED(status) ? WEXITSTATUS(status) : -1, std::memory_order_relaxed);
+        g_sampleBack.store(true, std::memory_order_release);
+    });
+}
+
+void writeSampleNote() {
+    if (g_sampleStartNs == 0 || g_sampleNoted) return;
+    g_sampleNoted = true;
+    noteAt("sample", g_sampleStartNs, "status=%s pid=%d error=%d attached=%d attach_ms=%.1f file=%s", g_sampleError == 0 ? "started" : "failed",
+           (int)g_samplePid, g_sampleError, g_sampleAttached ? 1 : 0, (double)g_sampleAttachNs / 1e6, kSampleFile);
+}
+
+// At the plan's end: a sample still running would be on top of whatever launch comes next, and its file isn't
+// there until it's done. Nothing is timed from here on.
+void waitForSampleBack(uint64_t startNs, dispatch_block_t next) {
+    if (g_sampleStartNs == 0 || g_sampleError != 0) {
+        next();
+        return;
+    }
+    const uint64_t waitedNs = nowNs() - startNs;
+    const bool back = g_sampleBack.load(std::memory_order_acquire);
+    if (back || waitedNs >= kSampleWaitNs) {
+        struct stat info;
+        const std::string path = directoryOf(g_planPath) + "/" + kSampleFile;
+        const long long bytes = stat(path.c_str(), &info) == 0 ? (long long)info.st_size : -1;
+        note("sample", "status=%s exit=%d file_bytes=%lld waited_ms=%llu", back ? "back" : "timeout",
+             back ? g_sampleStatus.load(std::memory_order_relaxed) : -1, bytes, waitedNs / NSEC_PER_MSEC);
+        next();
+        return;
+    }
+    afterMs(kSettledPollMs, ^{
+        waitForSampleBack(startNs, next);
+    });
 }
 
 // --- Playback guard: the sandbox stays silent, whatever starts playback. ---
@@ -2362,17 +2766,20 @@ void waitForRechecksBack(uint64_t startNs, dispatch_block_t next) {
 }
 
 void finishPlan() {
+    dispatch_block_t end = ^{
+        waitForSampleBack(nowNs(), ^{
+            endPlan();
+        });
+    };
     id last = g_trials.lastObject;
     NSString *kind = [last isKindOfClass:[NSDictionary class]] ? stringField(last, @"kind") : nil;
     if ([g_then isEqualToString:@"quit"] && kind && planEndWaitsForLoads(kind.UTF8String)) {
         waitForLoadsBack(nowNs(), ^{
-            waitForRechecksBack(nowNs(), ^{
-                endPlan();
-            });
+            waitForRechecksBack(nowNs(), end);
         });
         return;
     }
-    endPlan();
+    end();
 }
 
 void runNextTrial() {
@@ -2423,6 +2830,7 @@ void startPlan() {
     g_then = [then isKindOfClass:[NSString class]] ? then : nil;
     g_planStartNs = nowNs();
     getloadavg(g_loadAtPlanStart, 3);
+    g_sampleWanted = [plan[@"sample_load_view"] isEqual:@YES];
     // Before anything has asked for art. A class of its own, as the panel may not exist yet.
     id artFault = plan[@"art_fault"];
     if ([artFault isKindOfClass:[NSDictionary class]]) {
@@ -2528,6 +2936,7 @@ __attribute__((constructor)) void armFromEnvironment() {
     // After the mark, so comp_loaded doesn't include this.
     installPrefsOverlay();
     atexit(writeOverlayAtExit);
+    installGapWatch();
 }
 
 }  // namespace
@@ -2557,7 +2966,10 @@ void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
             g_artRedrawAwaitingDraw = a != 0;
             break;
         case load_view_b:
-            if (g_loadViewNs == 0) g_loadViewNs = t;
+            if (g_loadViewNs == 0) {
+                g_loadViewNs = t;
+                if (g_sampleWanted) startSample();
+            }
             break;
         case cb_switch:
             watchHostSwitch(t);
@@ -2708,6 +3120,7 @@ void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
     int32_t artImages = 0;
     noteArtShown(view, dirtyRect, &artRects, &artShown, &artImages);
     mark(draw_r4, artRects, artShown, artImages);
+    if ((flags & draw_window_visible) && !g_firstDraw.taken) takeFirstDrawNote(window);
 }
 
 void flush(const char *trialHeader) {
@@ -2733,6 +3146,8 @@ void flush(const char *trialHeader) {
         fprintf(g_events, "# ring_wrapped\t%llu\n", kRingEntries);
     }
     if (trialHeader || written > 0) fflush(g_events);
+    writeFirstDrawNote();
+    writeSampleNote();
     drainDivertedWrites(g_events);
 }
 
