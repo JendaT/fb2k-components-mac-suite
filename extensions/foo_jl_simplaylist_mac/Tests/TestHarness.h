@@ -29,6 +29,7 @@ inline std::string g_context;
         }                                                                       \
     } while (0)
 
+// Whole numbers. A double loses its fraction here, so 0.9 and 0 pass as equal: use CHECK_DOUBLE_EQ.
 #define CHECK_EQ(actual, expected, what)                                          \
     do {                                                                          \
         g_checks++;                                                              \
@@ -49,6 +50,19 @@ inline std::string g_context;
         printf("FAIL %s:%d [%s] ", file, line, g_context.c_str());               \
         printf(__VA_ARGS__);                                                     \
         printf("\n");                                                            \
+    } while (0)
+
+// Exactly equal, for a value a table can say exactly, or one that mustn't have moved at all. It prints enough digits
+// to tell any two doubles apart. For a value worked out some other way, CHECK_FLOAT_EQ.
+#define CHECK_DOUBLE_EQ(actual, expected, what)                                   \
+    do {                                                                          \
+        g_checks++;                                                              \
+        double chk_a = (actual), chk_e = (expected);                             \
+        if (chk_a != chk_e) {                                                    \
+            g_failures++;                                                        \
+            printf("FAIL %s:%d [%s] %s: got %.17g, expected %.17g\n",            \
+                   __FILE__, __LINE__, g_context.c_str(), what, chk_a, chk_e);   \
+        }                                                                        \
     } while (0)
 
 #define CHECK_FLOAT_EQ(actual, expected, what)                                    \

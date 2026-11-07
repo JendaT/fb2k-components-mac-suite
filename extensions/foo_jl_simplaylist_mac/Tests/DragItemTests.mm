@@ -273,7 +273,7 @@ void testWhenPromisesGo() {
         {end + 400, end + 399, -280, "and past it"},
     };
     for (const auto &row : rows) {
-        CHECK_EQ(dragPromiseRetractWait(row.now, end, row.lastRead), row.wait, row.what);
+        CHECK_DOUBLE_EQ(dragPromiseRetractWait(row.now, end, row.lastRead), row.wait, row.what);
     }
 }
 
@@ -295,17 +295,17 @@ void testAReadRefreshesTheGrace() {
     first.internalData = [@"rows" dataUsingEncoding:NSUTF8StringEncoding];
     NSProcessInfo *process = [NSProcessInfo processInfo];
 
-    CHECK_EQ(reads.lastReadAt, 0.0, "nothing read");
+    CHECK_DOUBLE_EQ(reads.lastReadAt, 0.0, "nothing read");
     [first pasteboardPropertyListForType:SimPlaylistPasteboardType];
     drainMainQueue();
-    CHECK_EQ(reads.lastReadAt, 0.0, "and the internal type doesn't count, as it reaches no file");
+    CHECK_DOUBLE_EQ(reads.lastReadAt, 0.0, "and the internal type doesn't count, as it reaches no file");
 
     const double before = process.systemUptime;
     readPath(first);
     CHECK(reads.lastReadAt >= before, "a read counts when it's made");
     const double atRead = reads.lastReadAt;
     waitOnThisThread(0.03);
-    CHECK_EQ(reads.lastReadAt, atRead, "off the run loop, nothing has moved it");
+    CHECK_DOUBLE_EQ(reads.lastReadAt, atRead, "off the run loop, nothing has moved it");
     const double afterTheStat = process.systemUptime;
     drainMainQueue();
     CHECK(reads.lastReadAt >= afterTheStat, "and it counts from when main is free again, with AppKit's stat over");
