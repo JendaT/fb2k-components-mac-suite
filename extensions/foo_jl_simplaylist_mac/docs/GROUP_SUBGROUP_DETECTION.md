@@ -85,6 +85,31 @@ copy of the logic, and no state to hand across from one path to the next.
 
 `kBatchedMetadbReads` in `GroupDetectionService.mm` turns the metadb reads into a plain loop over `format_title` and `get_length`.
 
+## Estimated Groups
+
+A window (`detectWindow`) has only the groups around one track. `deriveDisplayLayout` with an `estimatedK` shows it with a group
+every K tracks on either side, so the model's preconditions hold and row mapping is exact: real titles, real order, real selection.
+`DisplayLayout.detectedGroups`, then the model's and the view's `detectedGroupRange`, say which groups are real. Nothing commits a
+window until S18, and until then only a prefix has rows past `detectedEnd`, which belong to its last group, as with no K.
+
+Everything that reads a group was gone through by hand for S17. A group number on its own says nothing about a track, so what needs
+a real group checks `isGroupDetected:`:
+
+| What | With an estimated group |
+|---|---|
+| Header row (`drawSparseHeaderRow:`) | A blank band: no text, time, badge or line |
+| Art loop (`drawAlbumArtInRect:`), style 3's text | Skipped, so no look-up and no placeholder |
+| Art plan (`prepareArtForDraw`, `-prepareArtForGroupRange:`) | Only the detected part of what's in reach. See `docs/ART_LOADING.md` |
+| Click on a header or the art column (`mouseDown:`) | Not a group click. The normal click takes a track and ignores any other row |
+| Group decorations (`prepareDecorationsForRowRange:`) | Not asked for. A badge is only asked for by a header's draw, so that goes too |
+| Durations (`pushGroupDurations`) | `displayGroupDurations` puts the layout's at the view's numbers, 0 for an estimated one, which shows no time |
+| Group column fill, style 1 (`fillGroupColumnBackgroundInRect:`) | Unchanged: it's only background |
+| Probe (`probeGroupCount`, `probeEachArtRectInView:`, `draw_estimated_in_view`) | Counts and art rects are detected groups only. A draw with an estimated group in view isn't a grouped paint |
+
+What goes by row mapping needs no change, and `Tests/EstimatedLayoutTests.mm` runs it over estimated groups on the real models:
+keyboard moves, shift across groups, drop positions and where a drop inserts, track decorations and their tooltips, a double-click,
+a right-click, anchors. A knob drag only moves the clip view: the correction it could be thrown by comes at S18, and its deferral at S23.
+
 ## Subgroup Detection Logic
 
 The subgroup detection uses this decision tree:

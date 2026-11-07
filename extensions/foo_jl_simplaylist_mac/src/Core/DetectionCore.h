@@ -63,7 +63,8 @@ GroupLayoutPtr detectFull(TrackSource &source, const GroupSpec &spec, const Canc
                           size_t chunkSize = kDetectionChunk);
 
 // The groups around one track, at a cost that doesn't depend on how deep it is or how long the
-// list is. Nothing shows one yet (GroupLayout.h). A target past the end means the last track.
+// list is. deriveDisplayLayout shows one with estimated groups around it, and nothing commits one
+// until S18. A target past the end means the last track.
 //
 // Covers `before` tracks before the target, the target and `after` tracks after it, then out to
 // whole groups, and that makes it equal a full scan over [detectedBegin, detectedEnd), since a

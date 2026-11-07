@@ -36,6 +36,7 @@ from collections import Counter, defaultdict
 DRAW_FULL_VISIBLE = 1
 DRAW_WINDOW_VISIBLE = 2
 DRAW_NOT_OCCLUDED = 4
+DRAW_ESTIMATED_IN_VIEW = 8
 
 # groups_complete's a. OpenPathTimers.h, CompletionPath.
 COMPLETION_PATHS = {
@@ -729,7 +730,8 @@ def analyse_trial(launch, trial, window_events):
         trial.first_at_anchor = positioned is first
     if positioned is not None:
         after = [r for r in visible if r["t"] >= positioned["t"]]
-        grouped = first_where(after, lambda r: r["groups"] > 0 and 0 <= r["top"] < r["detected_upto"])
+        grouped = first_where(after, lambda r: r["groups"] > 0 and 0 <= r["top"] < r["detected_upto"]
+                              and not r["flags"] & DRAW_ESTIMATED_IN_VIEW)
         if grouped is None and not trial.host_cut:
             trial.flags.append("never a grouped paint")
         if not trial.host_cut:  # up to a switch, it hasn't seen the merge a shift would come from

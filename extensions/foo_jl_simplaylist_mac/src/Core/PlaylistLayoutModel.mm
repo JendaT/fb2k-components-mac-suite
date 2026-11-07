@@ -57,6 +57,7 @@ static inline NSInteger readGroupHeaderRow(const std::vector<NSInteger> &rows, N
         _subgroupRowSet = [NSIndexSet indexSet];
         _subgroupRowToIndex = @{};
         _headerDisplayStyle = 0;
+        _detectedGroupRange = NSMakeRange(0, NSIntegerMax);
         _rowHeight = 22;
         _headerHeight = 28;
     }
@@ -439,6 +440,20 @@ static inline NSInteger readGroupHeaderRow(const std::vector<NSInteger> &rows, N
     NSInteger headerRowsOffset = (_headerDisplayStyle == 3) ? 0 : (groupIndex + 1);
 
     return subgroupPlaylistIndex + headerRowsOffset + subgroupsBefore + cumulativePadding;
+}
+
+#pragma mark - Detected groups
+
+- (BOOL)isGroupDetected:(NSInteger)groupIndex {
+    return groupIndex >= 0 && NSLocationInRange((NSUInteger)groupIndex, _detectedGroupRange);
+}
+
+- (NSRange)detectedPartOfGroupRange:(NSRange)groups {
+    const NSUInteger first = _detectedGroupRange.location;
+    const NSUInteger last = NSMaxRange(_detectedGroupRange);
+    const NSUInteger begin = MIN(MAX(groups.location, first), last);
+    const NSUInteger end = MIN(MAX(NSMaxRange(groups), first), last);
+    return NSMakeRange(begin, end - begin);
 }
 
 #pragma mark - Pixel geometry

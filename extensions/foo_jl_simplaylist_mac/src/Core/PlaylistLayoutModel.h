@@ -28,7 +28,8 @@ NS_ASSUME_NONNULL_BEGIN
 //   - groupPaddingRows.count == groupStarts.count
 //   - rebuildPaddingCache runs before rebuildSubgroupRowCache after any change
 // Violating the first turns playlistIndexForRow: into a negative index and
-// blanks the leading rows rather than failing loudly.
+// blanks the leading rows rather than failing loudly. Estimated groups
+// (GroupLayout.h) meet these like any others.
 @interface PlaylistLayoutModel : NSObject
 
 // --- Inputs (sparse group model) ---
@@ -43,6 +44,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSIndexSet *subgroupRowSet;                             // Subgroup row numbers (computed by rebuildSubgroupRowCache)
 @property (nonatomic, copy) NSDictionary<NSNumber *, NSNumber *> *subgroupRowToIndex; // row -> subgroup index (computed)
 @property (nonatomic, assign) NSInteger headerDisplayStyle;                         // 0 = above, 1 = art aligned, 2 = inline, 3 = under art
+// Which groups detection found. The others only say where rows go: the first track of one is
+// whichever track comes at that number, and its header has no text. No row or pixel method looks
+// at this. All of them unless set.
+@property (nonatomic, assign) NSRange detectedGroupRange;
 
 // --- Pixel metrics (for offset/height queries) ---
 @property (nonatomic, assign) CGFloat rowHeight;
@@ -68,6 +73,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)isRowSubgroupHeader:(NSInteger)row;
 - (nullable NSString *)subgroupHeaderForRow:(NSInteger)row;
 - (NSInteger)rowForSubgroupAtPlaylistIndex:(NSInteger)subgroupPlaylistIndex;
+
+// --- Detected groups (pure) ---
+- (BOOL)isGroupDetected:(NSInteger)groupIndex;
+// The part of these groups that's detected. With none, an empty range at the nearest end of the
+// detected ones, so a range inside another stays inside what's left of that one.
+- (NSRange)detectedPartOfGroupRange:(NSRange)groups;
 
 // --- Pixel geometry (pure) ---
 - (CGFloat)heightForRow:(NSInteger)row;

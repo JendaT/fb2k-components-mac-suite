@@ -8,6 +8,7 @@
 #include "GroupPadding.h"
 #include "OpenPathTimers.h"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -55,7 +56,50 @@ std::vector<NSInteger> subgroupCounts(const std::vector<NSInteger> &groupStarts,
     return counts;
 }
 
+NSArray *withFiller(NSUInteger before, NSArray *real, NSUInteger after, id filler) {
+    NSMutableArray *all = [NSMutableArray arrayWithCapacity:before + real.count + after];
+    for (NSUInteger i = 0; i < before; i++) [all addObject:filler];
+    [all addObjectsFromArray:real];
+    for (NSUInteger i = 0; i < after; i++) [all addObject:filler];
+    return [all copy];
+}
+
+// The groups outside what's detected, around the real ones already in display. Past the last start
+// as well as past detectedEnd, so a layout that says otherwise still can't break the model's order.
+void addEstimatedGroups(DisplayLayout &display, const GroupLayout &raw, const std::vector<NSInteger> &realStarts,
+                        const DisplayPolicy &policy, size_t estimatedK) {
+    const size_t k = std::clamp(estimatedK > 0 ? estimatedK : kDefaultEstimatedGroupSize, kMinEstimatedGroupSize,
+                                kMaxEstimatedGroupSize);
+    std::vector<NSInteger> starts;
+    for (size_t start = 0; start < (size_t)realStarts.front(); start += k) starts.push_back((NSInteger)start);
+    const NSUInteger before = starts.size();
+    starts.insert(starts.end(), realStarts.begin(), realStarts.end());
+    const size_t tail = std::max(raw.detectedEnd, (size_t)realStarts.back() + 1);
+    for (size_t start = tail; start < raw.itemCount; start += k) starts.push_back((NSInteger)start);
+    const NSUInteger after = starts.size() - before - realStarts.size();
+
+    display.detectedGroups = NSMakeRange(before, realStarts.size());
+    if (before == 0 && after == 0) return;
+
+    const long padding = paddingRowsForGroup((long)k, 0, policy.albumArtSize, policy.rowHeight, policy.headerStyle,
+                                             policy.inlineSpacingRows);
+    display.groupStarts = boxed(starts);
+    display.groupHeaders = withFiller(before, display.groupHeaders, after, @"");
+    display.groupPaddingRows = withFiller(before, display.groupPaddingRows, after, @(padding));
+    display.subgroupCountPerGroup = withFiller(before, display.subgroupCountPerGroup, after, @0);
+}
+
 }  // namespace
+
+size_t estimateGroupSize(std::optional<double> staleAverage, const GroupLayout &window) {
+    double average = (double)kDefaultEstimatedGroupSize;
+    if (staleAverage && *staleAverage > 0 && std::isfinite(*staleAverage)) {
+        average = *staleAverage;
+    } else if (window.groupStarts.count >= kMinGroupsForWindowAverage && window.detectedEnd > window.detectedBegin) {
+        average = (double)(window.detectedEnd - window.detectedBegin) / (double)window.groupStarts.count;
+    }
+    return (size_t)std::lround(std::clamp(average, (double)kMinEstimatedGroupSize, (double)kMaxEstimatedGroupSize));
+}
 
 GroupLayout makeGroupLayout(size_t itemCount, size_t detectedEnd, NSArray<NSNumber *> *groupStarts,
                             NSArray<NSString *> *groupHeaders, NSArray<NSNumber *> *subgroupStarts,
@@ -76,7 +120,7 @@ GroupLayout flatLayout(size_t itemCount) {
     return layout;
 }
 
-DisplayLayout deriveDisplayLayout(const GroupLayout &raw, const DisplayPolicy &policy) {
+DisplayLayout deriveDisplayLayout(const GroupLayout &raw, const DisplayPolicy &policy, size_t estimatedK) {
     SPL_BEGIN(apply_filter);
     DisplayLayout display;
     display.itemCount = raw.itemCount;
@@ -121,8 +165,18 @@ DisplayLayout deriveDisplayLayout(const GroupLayout &raw, const DisplayPolicy &p
     }
     display.groupPaddingRows = boxed(padding);
     display.subgroupCountPerGroup = boxed(counts);
+    display.detectedGroups = NSMakeRange(0, groupStarts.size());
+    if (!groupStarts.empty() && (estimatedK > 0 || groupStarts.front() > 0)) {
+        addEstimatedGroups(display, raw, groupStarts, policy, estimatedK);
+    }
     SPL_END(apply_pad);
     return display;
+}
+
+NSArray<NSNumber *> *displayGroupDurations(NSArray<NSNumber *> *durations, NSRange detectedGroups, NSUInteger groupCount) {
+    if (durations.count != detectedGroups.length || NSMaxRange(detectedGroups) > groupCount) return nil;
+    if (detectedGroups.length == groupCount) return durations;
+    return withFiller(detectedGroups.location, durations, groupCount - NSMaxRange(detectedGroups), @0);
 }
 
 bool equalRaw(const GroupLayout &a, const GroupLayout &b) {

@@ -37,6 +37,11 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 @property (nonatomic, readonly) NSArray<NSString *> *groupHeaders;  // Header text per group
 @property (nonatomic, copy, nullable) NSArray<NSNumber *> *groupDurations;  // Total seconds per group, or nil if disabled
 @property (nonatomic, readonly) NSArray<NSNumber *> *groupPaddingRows;  // Extra padding rows per group for min height
+// Which of these groups detection found. Any other only says where rows go: it has no real first
+// track and no header text, so it gets no art, no badge, no decoration and no group click. Its
+// tracks are real, and go by row mapping like any others.
+@property (nonatomic, readonly) NSRange detectedGroupRange;
+- (BOOL)isGroupDetected:(NSInteger)groupIndex;
 
 // SUBGROUPS - playlist indices where subgroups start, header text per subgroup
 @property (nonatomic, readonly) NSArray<NSNumber *> *subgroupStarts;  // Playlist indices where subgroups start
@@ -162,7 +167,8 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 
 // Which groups' art this view needs. Called in every draw before any art is looked up, so the same
 // numbers come round often. groups is what's in view plus a screen each way, visibleGroups the part in
-// view, both empty if it draws no art. layoutGeneration moves on with every reload of the layout.
+// view, both empty if it draws no art. Detected groups only, so visibleGroups may be empty with groups not.
+// It's always inside groups. layoutGeneration moves on with every reload of the layout.
 - (void)playlistView:(SimPlaylistView *)view
     prepareArtForGroupRange:(NSRange)groups
           visibleGroupRange:(NSRange)visibleGroups
@@ -221,7 +227,10 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 @interface SimPlaylistView (OpenPathProbe)
 // The rows a draw of this rect covers, derived as -drawSparseModelInRect: does.
 - (void)probeRowsInRect:(NSRect)rect first:(NSInteger *)outFirst last:(NSInteger *)outLast;
+// The groups detection found. Estimated ones aren't groups to anything that reads this.
 - (NSInteger)probeGroupCount;
+// Whether any group with rows in view is estimated.
+- (BOOL)probeEstimatedGroupInView;
 // For the reference shots.
 - (NSInteger)probeSubgroupCount;
 // The playlist index of the first subgroup, -1 if there is none.
@@ -236,7 +245,7 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 - (void)probeSetArtScale:(CGFloat)scale;
 // Moves on with every reload of the layout.
 - (uint64_t)probeLayoutGeneration;
-// Each group with rows in view, and where its cover goes, in or out of view.
+// Each detected group with rows in view, and where its cover goes, in or out of view.
 - (void)probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit;
 @end
 #endif

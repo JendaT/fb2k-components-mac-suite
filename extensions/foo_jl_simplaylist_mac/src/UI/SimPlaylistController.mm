@@ -478,12 +478,16 @@ struct ArtPlanInputs {
 
 #pragma mark - Playlist Data Loading (SPARSE MODEL)
 
-// What the headers show. It's always the layout's: detection sums it off main as it reads.
+// What the headers show. It's always the layout's: detection sums it off main as it reads. The view
+// numbers its groups with any estimated ones in, so this comes after the push of those groups.
 - (void)pushGroupDurations {
     const BOOL shown = _playlistView.showGroupDuration && _rawLayout->groupStarts.count > 0 &&
                        _rawLayout->groupDurations.count == _rawLayout->groupStarts.count;
     SPL_BEGIN(dur_walk);
-    _playlistView.groupDurations = shown ? _rawLayout->groupDurations : nil;
+    _playlistView.groupDurations = shown ? simplaylist::displayGroupDurations(_rawLayout->groupDurations,
+                                                                              _playlistView.detectedGroupRange,
+                                                                              _playlistView.groupStarts.count)
+                                         : nil;
     SPL_END(dur_walk, (int32_t)_rawLayout->groupStarts.count);
 }
 
@@ -2016,8 +2020,9 @@ static BOOL isRemotePath(const char *path) {
         if (NSLocationInRange((NSUInteger)row, _decorPreparedRange)) continue;
 
         if ([view isRowGroupHeader:row]) {
+            // An estimated group has no members to ask a provider about, and no badge to show.
             NSInteger groupIndex = [view groupIndexForRow:row];
-            if (groupIndex >= 0 && groupIndex < (NSInteger)groupStarts.count) {
+            if ([view isGroupDetected:groupIndex] && groupIndex < (NSInteger)groupStarts.count) {
                 NSInteger start = [groupStarts[groupIndex] integerValue];
                 NSInteger end = (groupIndex + 1 < (NSInteger)groupStarts.count)
                     ? [groupStarts[groupIndex + 1] integerValue] : itemCount;

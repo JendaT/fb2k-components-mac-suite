@@ -861,3 +861,13 @@ Tools: `measure_open_path.sh --shadow` and `--inflight`, `probe_sandbox.sh quit-
 
 What to read from the gates, as nothing here has a number yet. The hit path should read about the same, as it only reads through this off main. OS-cold first paint at 50k deep is what should move: its loadView held the walk and 5,000 `format_title` calls on main.
 
+## 2026-11-07: Estimated groups, and what reads a group (S17)
+
+Not run in the app: nothing commits a window until S18, so the guards only run there. `Tests/EstimatedLayoutTests.mm` has P4 and what goes by row mapping, on the real models. The view's own guards are on S18's manual list. What everything does with an estimated group is in `docs/GROUP_SUBGROUP_DETECTION.md`, "Estimated Groups".
+
+- **Against the design.** It names four guards and says selection, keyboard and drag need none. Those hold. Reading every user of a group number found two more: a duration goes by the view's number, so a window's would land on the wrong header, and the art plan's walk needs a range clamped to the detected end and not intersected. `DisplayLayout` has no `groupDurations` as the design's does: `displayGroupDurations` works them out where they're pushed, as validation can change durations with no push of the layout.
+- **K is an argument with 0 meaning none.** A window at the top of a list has the same shape as a sync prefix, and the prefix has to go on showing what it does until S18, so only K tells them apart. A first start past 0 can't be shown any other way and takes 8 with no K. S18 can pass K always and drop that rule with the prefix.
+- **K has to be kept with the window.** A settings change derives again, and a new K would renumber the groups, which a badge and a duration go by. S18 keeps the one it chose until the correction.
+- **Estimated padding is for K tracks,** as the design says, also for a last estimated group that's shorter. The groups in question have no art, and it's one call to the real function.
+- **What a push costs, -O2 standalone, median of 25, derive and then the model's rebuild, K 2 as the worst case:** 10k, 0.29 and 0.36 ms; 50k, 0.81 and 1.02 ms; 200k, 2.80 and 3.72 ms. At K 8: 0.19 and 0.24 ms at 50k. So that's not what a window's first paint will wait on.
+- **Tooling.** Grouped paint now also takes no estimated group in view, through a new bit in `draw_r3`'s flags, and the probe's group count and art rects are detected groups only. Old labels never set the bit, and read as they did.

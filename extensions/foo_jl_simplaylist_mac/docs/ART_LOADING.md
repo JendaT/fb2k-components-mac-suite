@@ -197,7 +197,11 @@ on_quit's wait covers it. A lane block returns at once on the flag, which gives 
   wait, each for up to the rest of a load. No slot is kept back for keys in view, and that choice is still open. In a probe
   run this lands in the next trial's art rows: `docs/DEVLOG.md`, 2026-11-06.
 
-## When estimated groups arrive
+## Estimated groups
 
-S17's estimated groups have no real first track. A plan has to skip them, as it would otherwise load art for
-whichever track happens to be at that number.
+An estimated group (`GroupLayout.h`, S17) has no real first track, so a plan skips it, as it would otherwise load art for
+whichever track happens to be at that number. The view gives its delegate only the detected part of what's in reach
+(`-detectedPartOfGroupRange:`). That part is empty at the nearest detected end, not at `NSIntersectionRange`'s `{0, 0}`, as
+the plan's walk goes from the end of what's in view to the end of the overscan. A draw skips such a group in the art loop,
+so no look-up and no placeholder. `artPlaceForGroup` isn't asked. `ArtColumnMarks` reads no groups: what's marked is the
+column, with or without covers in it. The probe's art rects leave them out, so a blank band isn't a cover waiting.

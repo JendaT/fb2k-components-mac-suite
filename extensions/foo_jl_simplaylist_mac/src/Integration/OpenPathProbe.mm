@@ -3701,6 +3701,7 @@ void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
     if (NSContainsRect(dirtyRect, view.visibleRect)) flags |= draw_full_visible;
     if (window.isVisible) flags |= draw_window_visible;
     if (occlusion & NSWindowOcclusionStateVisible) flags |= draw_not_occluded;
+    if ([view probeEstimatedGroupInView]) flags |= draw_estimated_in_view;
 
     mark(draw_r1, (int32_t)firstRow, (int32_t)lastRow, groups);
     mark(draw_r2, (int32_t)topIndex, (int32_t)lround(topOffset * 100.0), g_detectedUpTo);

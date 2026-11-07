@@ -385,6 +385,16 @@ def old_draw(t, placeholders, flags=3):
     return [(t - 1000000, "draw_b", 259, 0, 0, 0), (t, "draw_e", 259, 0, 0, 0), (t, "draw_r1", 259, 0, 30, 100),
             (t, "draw_r2", 259, 10, 0, 100), (t, "draw_r3", 259, placeholders, flags, 8192)]
 
+# A window's paint isn't a grouped one while any group in view is estimated, and a label from before
+# the flag never has it, so it reads as it did.
+ESTIMATED = report.DRAW_ESTIMATED_IN_VIEW | 3
+estimated_window = switch_launch(old_draw(100000000, 0, flags=ESTIMATED) + old_draw(200000000, 0))
+check("an estimated group in view waits for the draw without one", estimated_window.metrics["grouped_paint"], 200.0)
+check("that draw is still a first paint", estimated_window.metrics["first_paint"], 100.0)
+check_true("all estimated to the end is never a grouped paint",
+           "never a grouped paint" in switch_launch(old_draw(100000000, 0, flags=ESTIMATED)).flags)
+check("no flag: the first draw", switch_launch(old_draw(100000000, 0)).metrics["grouped_paint"], 100.0)
+
 check("no draw_r4: a full draw with no placeholder", switch_launch(old_draw(100000000, 2) + old_draw(200000000, 0)).metrics["art_complete"], 200.0)
 check_true("and a part of the view doesn't count", "art_complete" not in switch_launch(old_draw(100000000, 2) + old_draw(200000000, 0, flags=2)).metrics)
 overscan_read = [(150000000, "art_store_e", 400, 1, 1, 0)]

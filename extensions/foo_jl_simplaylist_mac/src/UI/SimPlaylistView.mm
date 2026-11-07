@@ -297,6 +297,8 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 - (NSArray<NSNumber *> *)groupStarts { return _layout.groupStarts; }
 
 - (NSArray<NSNumber *> *)groupPaddingRows { return _layout.groupPaddingRows; }
+- (NSRange)detectedGroupRange { return _layout.detectedGroupRange; }
+- (BOOL)isGroupDetected:(NSInteger)groupIndex { return [_layout isGroupDetected:groupIndex]; }
 
 - (NSArray<NSNumber *> *)subgroupStarts { return _layout.subgroupStarts; }
 
@@ -431,6 +433,7 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
     _layout.subgroupStarts = layout.subgroupStarts;
     _layout.subgroupHeaders = layout.subgroupHeaders;
     _layout.subgroupCountPerGroup = layout.subgroupCountPerGroup;
+    _layout.detectedGroupRange = layout.detectedGroups;
 
     SPL_BEGIN(apply_cache);
     [_layout rebuildPaddingCache];
@@ -757,8 +760,10 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 // Style 1: Album art aligned (text aligned with album art left edge)
 // Style 2: Header row, but album art starts at same Y (text in content area)
 // Style 3: Not used (no header rows)
+// An estimated group's row is a blank band: no text, time, badge or line.
 - (void)drawSparseHeaderRow:(NSInteger)groupIndex inRect:(NSRect)rect {
     if (groupIndex < 0 || groupIndex >= (NSInteger)_groupHeaders.count) return;
+    if (![_layout isGroupDetected:groupIndex]) return;
 
     // Text attributes: bold, primary color. Fixed contents, so one allocation
     // for the process lifetime instead of one per header row per frame
@@ -1237,8 +1242,9 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         const NSRect visible = [self visibleRect];
         if (NSIsEmptyRect(visible)) return;
         const CGFloat screen = visible.size.height;
-        visibleGroups = [self groupRangeFromY:NSMinY(visible) toY:NSMaxY(visible)];
-        groups = [self groupRangeFromY:NSMinY(visible) - screen toY:NSMaxY(visible) + screen];
+        // An estimated group's first track is whichever comes at that number, so its art is nothing anyone wants.
+        visibleGroups = [_layout detectedPartOfGroupRange:[self groupRangeFromY:NSMinY(visible) toY:NSMaxY(visible)]];
+        groups = [_layout detectedPartOfGroupRange:[self groupRangeFromY:NSMinY(visible) - screen toY:NSMaxY(visible) + screen]];
     }
     [_delegate playlistView:self
         prepareArtForGroupRange:groups
@@ -1357,6 +1363,9 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     NSInteger lastGroupIndex = [self groupIndexForRow:lastRow];
 
     for (NSInteger g = firstGroupIndex; g <= lastGroupIndex && g < (NSInteger)_layout.groupStarts.count; g++) {
+        // No art for an estimated group, and in style 3 no text under it either.
+        if (![_layout isGroupDetected:g]) continue;
+
         NSInteger groupStart = [_layout.groupStarts[g] integerValue];
         const GroupArtPlace place = [self artPlaceForGroup:g];
         const NSRect artRect = place.rect;
@@ -1591,9 +1600,11 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     BOOL isInGroupColumn = (location.x < _groupColumnWidth && _groupColumnWidth > 0 && _layout.groupStarts.count > 0);
 
     if (isGroupHeader || isInGroupColumn) {
-        // Select all items in the group (cmd toggles, shift extends from anchor)
+        // Select all items in the group (cmd toggles, shift extends from anchor). An estimated group
+        // isn't one to select: this falls through to the normal click, which takes a track and ignores
+        // any other row.
         NSInteger groupIndex = [self groupIndexForRow:row];
-        if (groupIndex >= 0) {
+        if ([_layout isGroupDetected:groupIndex]) {
             NSRange range = [self playlistIndexRangeForGroup:groupIndex];
             if (range.location != NSNotFound && range.length > 0) {
                 [_selection clickGroupRange:range commandKey:hasCmd shiftKey:hasShift];
@@ -2395,7 +2406,15 @@ static NSDictionary *validatedDragData(id unarchived) {
 }
 
 - (NSInteger)probeGroupCount {
-    return (NSInteger)self.groupStarts.count;
+    return (NSInteger)[_layout detectedPartOfGroupRange:NSMakeRange(0, self.groupStarts.count)].length;
+}
+
+- (BOOL)probeEstimatedGroupInView {
+    if (_layout.groupStarts.count == 0 || [self rowCount] == 0) return NO;
+    const NSRect visible = [self visibleRect];
+    if (NSIsEmptyRect(visible)) return NO;
+    const NSRange groups = [self groupRangeFromY:NSMinY(visible) toY:NSMaxY(visible)];
+    return groups.length > 0 && !NSEqualRanges(groups, [_layout detectedPartOfGroupRange:groups]);
 }
 
 - (NSInteger)probeSubgroupCount {
@@ -2430,7 +2449,7 @@ static NSDictionary *validatedDragData(id unarchived) {
     if (_groupColumnWidth <= 0 || _layout.groupStarts.count == 0 || [self rowCount] == 0) return;
     const NSRect visible = [self visibleRect];
     if (NSIsEmptyRect(visible)) return;
-    const NSRange groups = [self groupRangeFromY:NSMinY(visible) toY:NSMaxY(visible)];
+    const NSRange groups = [_layout detectedPartOfGroupRange:[self groupRangeFromY:NSMinY(visible) toY:NSMaxY(visible)]];
     for (NSUInteger g = groups.location; g < NSMaxRange(groups) && g < _layout.groupStarts.count; g++) {
         visit((NSInteger)g, [self artPlaceForGroup:(NSInteger)g].rect);
     }

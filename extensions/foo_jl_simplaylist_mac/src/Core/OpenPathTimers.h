@@ -52,7 +52,7 @@
 //                      its timeout, if no hop found one out, the last hop's, which is back
 //   gate_closed        on_quit has closed the shutdown gate
 //   mark_ns            a = cost of one mark in 1/100 ns, b = calls timed
-//   draw_r1            a = first row, b = last row (of the dirty rect), c = groups
+//   draw_r1            a = first row, b = last row (of the dirty rect), c = groups detected
 //   draw_r2            a = top index, b = top offset in 1/100 px, c = detected up to
 //   draw_r3            a = placeholders, b = DrawFlags, c = NSWindow occlusionState
 //   draw_r4            what's on screen after this draw, whatever earlier draws gave it (ArtRectShown):
@@ -153,7 +153,8 @@ enum CompletionPath : int32_t {
 enum DrawFlags : int32_t {
     draw_full_visible = 1,     // the dirty rect covers the whole visible rect
     draw_window_visible = 2,   // -[NSWindow isVisible]
-    draw_not_occluded = 4      // occlusionState has NSWindowOcclusionStateVisible
+    draw_not_occluded = 4,     // occlusionState has NSWindowOcclusionStateVisible
+    draw_estimated_in_view = 8 // a group with rows in view is estimated, so this isn't a grouped paint
 };
 
 // What rl's b says. The first runs before anything else at each activity, the last after everything else at
