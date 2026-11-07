@@ -1,0 +1,9 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# trial_begin	2000000000	index=1 kind=inflight label=50k anchor=none visit=inflight expect=miss expect_art=any target=40 items=50000 resolved_by=name	loadavg=1.00 1.00 1.00
+t_ns	event	thread	a	b	c
+2000000000	switch_req	259	0	0	0
+# plan_done	2008000000	trials=2 then=quit

@@ -50,6 +50,8 @@
 #                           added frame keys instead of as a stop.
 #   manifest-diff <name>    Compare the daily files.
 #   smoke-check <name>      The smoke test's verdict, from what the steps above saved.
+#   quit-check <name>       Whether a launch that quit with work out got through it: its on_quit
+#                           ran, its wait for workers ended, and no crash report has its pid.
 #   kill-run <name>         Kill the run's process, only if lsof confirms it holds the
 #                           run copy's lock.
 #   status                  What exists and what's running. Read-only.
@@ -85,6 +87,8 @@ readonly DEFAULT_WAIT_SECONDS=300
 readonly MIN_LSOF_POLLS=4
 # How long a launch waits to hear if the music mount is there. See mount_state.
 MOUNT_CHECK_SECONDS=5
+# What ReportCrash gets to write its report in, after the process has gone. See quit-check.
+CRASH_REPORT_WAIT_SECONDS=5
 
 # Default deny: a component that is on neither list isn't cloned either. The probe build of
 # SimPlaylist comes in at reset.
@@ -145,6 +149,7 @@ apply_self_test_seam() {
     PATH="$SPL_PROBE_STUBS:$PATH"
     KILL_BIN="$SPL_PROBE_STUBS/kill"
     MOUNT_CHECK_SECONDS="${SPL_PROBE_TEST_MOUNT_STAT_SECONDS:-$MOUNT_CHECK_SECONDS}"
+    CRASH_REPORT_WAIT_SECONDS=0
     RUN="${SPL_PROBE_TEST_RUN:-$RUN}"
     BASE="${SPL_PROBE_TEST_BASE:-$BASE}"
     RECOVERY="${SPL_PROBE_TEST_RECOVERY:-$RECOVERY}"
@@ -1324,6 +1329,32 @@ drag_sample_may_miss_a_volume() {
     [ "${volumes%% of *}" != "${volumes##* of }" ]
 }
 
+# Each one's path, NUL after it. Needs OUT.
+crash_reports_since_launch() {
+    find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -newer "$OUT/stamp" -name "$APP_PROCESS*" -print0 2>/dev/null
+}
+
+# For a launch that quit on purpose with work out, which wait can't judge: it goes by plan_done, and that comes before
+# the quit. A crash inside exit() comes after every line here too, so only a report shows it, and that's written
+# after the process has gone.
+cmd_quit_check() {
+    set_out "${1:-}"
+    assert_under_root "$RUN"
+    [ -f "$OUT/launch.pid" ] || die "no launch in $OUT"
+    local pid events name
+    pid="$(cat "$OUT/launch.pid")"
+    events="$OUT/events-$pid.tsv"
+    sleep "$CRASH_REPORT_WAIT_SECONDS"
+    while IFS= read -r -d '' name; do
+        if grep -Eq "\"pid\" *: *$pid[^0-9]" "$name"; then
+            fail_exit "crash report of pid $pid: $name. A crash counts under the two-attempt rule."
+        fi
+    done < <(crash_reports_since_launch)
+    grep -q $'^# trial\tquit' "$events" 2>/dev/null || fail_exit "pid $pid never reached its on_quit."
+    grep -q $'\tquit_wait_e\t' "$events" 2>/dev/null || fail_exit "pid $pid has no end to its wait at quit."
+    say "pid $pid quit clean"
+}
+
 cmd_smoke_check() {
     set_out "${1:-}"
     assert_under_root "$RUN"
@@ -1495,7 +1526,7 @@ cmd_smoke_check() {
     # Crash reports, of this process.
     while IFS= read -r -d '' name; do
         if grep -Eq "\"pid\" *: *$pid[^0-9]" "$name"; then fail "crash report of pid $pid: $name"; else info "another crash report since the launch: $name"; fi
-    done < <(find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -newer "$OUT/stamp" -name "$APP_PROCESS*" -print0 2>/dev/null)
+    done < <(crash_reports_since_launch)
 
     if [ "$SMOKE_STOP" = 1 ]; then
         say "SMOKE: STOP"
@@ -1562,6 +1593,7 @@ main() {
         launch) cmd_launch "$@" ;;
         wait) cmd_wait "$@" ;;
         smoke-check) cmd_smoke_check "$@" ;;
+        quit-check) cmd_quit_check "$@" ;;
         kill-run) cmd_kill_run "$@" ;;
         status) cmd_status "$@" ;;
         *) die "unknown command: $command" ;;

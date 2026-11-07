@@ -25,30 +25,16 @@ public:
         return hashTrackLocation(location.get_path(), location.get_subsong());
     }
 
+    const metadb_handle_list &handles() const { return m_handles; }
+
 private:
     const metadb_handle_list m_handles;
 };
 
-// The same over a list someone else owns, for as long as a call lasts.
-class HandleListView final : public TrackList {
-public:
-    explicit HandleListView(const metadb_handle_list &handles) : m_handles(handles) {}
-
-    size_t count() const override { return m_handles.get_count(); }
-
-    uint64_t locationHash(size_t i) const override {
-        const playable_location &location = m_handles[i]->get_location();
-        return hashTrackLocation(location.get_path(), location.get_subsong());
-    }
-
-private:
-    const metadb_handle_list &m_handles;
-};
-
 }  // namespace
 
-uint64_t fingerprintOfHandles(NSArray<NSNumber *> *groupStarts, size_t itemCount, const metadb_handle_list &handles) {
-    return layoutFingerprint(groupStarts, itemCount, HandleListView(handles));
+const metadb_handle_list &handlesOf(const TrackList &tracks) {
+    return dynamic_cast<const SdkTrackList &>(tracks).handles();
 }
 
 std::optional<PlaylistRef> SdkPlaylistHost::activePlaylist() {
@@ -67,6 +53,10 @@ size_t SdkPlaylistHost::itemCount(const PlaylistRef &ref) {
 TrackListPtr SdkPlaylistHost::snapshot(const PlaylistRef &ref) {
     const t_size index = indexOf(ref);
     if (index == SIZE_MAX) return nullptr;
+    return snapshotAt(index);
+}
+
+TrackListPtr SdkPlaylistHost::snapshotAt(t_size index) {
     metadb_handle_list handles;
     playlist_manager::get()->playlist_get_all_items(index, handles);
     return std::make_shared<const SdkTrackList>(std::move(handles));

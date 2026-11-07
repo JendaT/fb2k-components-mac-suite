@@ -3,6 +3,7 @@
 
 Usage:
     probe_report.py <out folder> --label <label> [--output <file>]
+    probe_report.py --inflight-verdict <a launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -14,6 +15,9 @@ sampled from loadView on, which is perturbed on purpose.
 
 A cold trial stops at the host's own switch away (D46): nothing from after it counts, and what
 that leaves it without shows as n/a.
+
+With --inflight-verdict it prints what one in-flight launch shows instead, for the driver to decide
+on another try.
 
 The output holds labels and counts only, never a playlist name, a GUID or a path, so it can be
 pasted into docs/DEVLOG.md. Tests/probe_report_check.py runs it on fixtures. Python 3.9: this is
@@ -220,6 +224,7 @@ class Launch:
         self.prepared = {}       # the fields of "# prepared_content"
         self.return_pngs = []    # the fields of each "# return_png"
         self.sampled = False     # perturbed on purpose: in no number
+        self.shadow = []         # the fields of each "# shadow"
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -318,6 +323,8 @@ def read_events(launch):
                     launch.prepared = key_values(parts[2])
                 elif tag == "return_png" and len(parts) > 2:
                     launch.return_pngs.append(key_values(parts[2]))
+                elif tag == "shadow" and len(parts) > 2:
+                    launch.shadow.append(key_values(parts[2]))
                 elif tag == "gap_watch" and len(parts) > 2:
                     launch.gap_watch = key_values(parts[2])
                     if not parts[2].startswith("installed"):
@@ -1305,6 +1312,142 @@ def return_lines(launches):
     return lines
 
 
+def detection_read_lines(launches):
+    """What the rows about detection hold since S16, wherever a launch shows it read that way."""
+    if not any(e.name == "query_returned" for l in launches for e in l.events):
+        return []
+    return ["Detection reads through metadb_v2 here, as from S16 on. Against a label before that: Background detection on the "
+            "sync path covers the whole list, where it used to start at the prefix's end, and it holds the lengths. Sync "
+            "detection, prefix holds its lengths too. Durations is the setting of what the layout has, where it was a walk "
+            "over get_length on main."]
+
+
+def shadow_problems(row):
+    """What's wrong with one shadow line, for the flags."""
+    problems = []
+    if to_int(row.get("compared"), 0) == 0:
+        problems.append("no tracks compared")
+    if to_int(row.get("mismatches"), 0) > 0:
+        problems.append("%s mismatches, the first at %s" % (row.get("mismatches"), row.get("first")))
+    if to_int(row.get("no_info"), 0) == 0:
+        problems.append("no track with no info came through it")
+    return problems
+
+
+def shadow_flags(launches):
+    return ["shadow check, %s, %s patterns: %s" % (row.get("label", "-"), row.get("patterns", "-"), problem)
+            for launch in launches for row in launch.shadow for problem in shadow_problems(row)]
+
+
+def shadow_lines(launches):
+    """S18's gate: what detection reads against format_title, or nothing with no such launch."""
+    rows = [row for launch in launches for row in launch.shadow]
+    if not rows:
+        return []
+    columns = (("Tracks compared", "compared"), ("With no info", "no_info"), ("Mismatches", "mismatches"),
+               ("Header", "header"), ("Subgroup", "subgroup"), ("Length", "length"), ("queryMulti", "batch"),
+               ("No answer", "unanswered"), ("First at", "first"))
+    lines = ["## Shadow check", "",
+             "Every track of each playlist, and %s more the host has no info for, through detection's own reads and through "
+             "format_title and get_length on one thread. Header, Subgroup and Length are queryMultiParallel with "
+             "formatTitle_v2 against those, queryMulti is the same in any field, and First at is by index, as no string "
+             "from the library is written. Panel is the panel's own patterns, wide a pattern with every kind of field."
+             % rows[0].get("added_no_info", "some"), "",
+             "| Target | Patterns | " + " | ".join(c[0] for c in columns) + " |",
+             "|---|---|" + "---|" * len(columns)]
+    for row in sorted(rows, key=lambda r: order_key(r.get("label"), TARGET_ORDER)):
+        lines.append("| %s | %s | %s |" % (row.get("label", "-"), row.get("patterns", "-"),
+                                           " | ".join(row.get(key, "-") for _, key in columns)))
+    lines.append("")
+    panel = [row for row in rows if row.get("patterns") == "panel"]
+    compared = sum(to_int(row.get("compared"), 0) for row in panel)
+    mismatches = sum(to_int(row.get("mismatches"), 0) for row in panel)
+    if compared > 0 and mismatches == 0:
+        lines.append("Panel's patterns: %d tracks compared, 0 mismatches. S18 can read through metadb_v2." % compared)
+    else:
+        lines.append("FLAG: panel's patterns: %d tracks compared, %d mismatches. S18 goes on only with the plain loop: "
+                     "kBatchedMetadbReads in GroupDetectionService.mm." % (compared, mismatches))
+    wide = sum(to_int(row.get("mismatches"), 0) for row in rows if row.get("patterns") == "wide")
+    if wide:
+        lines.append("FLAG: the wide pattern has %d mismatches, in a field the panel's patterns don't reach today, and a "
+                     "user's could." % wide)
+    lines.append("")
+    return lines
+
+
+def inflight_result(events):
+    """What an in-flight launch shows, or None if it never asked to quit."""
+    asked = next((e for e in events if e.name == "quit_requested"), None)
+    if asked is None:
+        return None
+    closed = next((e for e in events if e.name == "gate_closed"), None)
+    result = {"overlap": not any(e.name == "query_returned" and e.a == asked.a and e.t < asked.t for e in events)}
+    if closed is not None:
+        between = [e for e in events if e.name == "query_returned" and asked.t <= e.t < closed.t]
+        entered = sum(1 for e in events if e.name == "query_entered" and e.b == 1 and e.t < closed.t)
+        returned = sum(1 for e in events if e.name == "query_returned" and e.b == 1 and e.t < closed.t)
+        result["to_gate"] = (closed.t - asked.t) / 1e6
+        result["back_on_the_way"] = len(between)
+        result["in_query_at_gate"] = entered > returned
+    wait = next((e for e in events if e.name == "quit_wait_e"), None)
+    if wait is not None:
+        result["left"] = wait.a
+    wait_ms = span_ms(events, "quit_wait")
+    if wait_ms is not None:
+        result["wait"] = wait_ms
+    return result
+
+
+def inflight_verdict(folder):
+    launch = Launch(os.path.basename(folder), "", 0, "", 0, folder)
+    read_events(launch)
+    result = inflight_result(launch.events)
+    if result is None:
+        return "no_quit"
+    return "overlap" if result["overlap"] else "no_overlap"
+
+
+def inflight_lines(launches):
+    """S18's other gate: a quit with a worker inside queryMultiParallel, or nothing with no such launch."""
+    tries = [(l, inflight_result(l.events)) for l in sorted(launches, key=lambda l: l.rep)
+             if any(t.fields.get("kind") == "inflight" for t in l.trials)]
+    if not tries:
+        return []
+
+    def flag(value):
+        return "yes" if value else "no"
+
+    lines = ["## In-flight shutdown", "",
+             "The 50k fixture opens with no layout file, and main asks to quit at the first answer from inside a "
+             "queryMultiParallel. A try overlaps if that query hasn't come back by then. A launch only counts if its on_quit "
+             "ran and no crash report has its pid.", "",
+             "| Try | Overlap | Request to gate, ms | Queries back on the way | In a query at the gate | Wait at quit, ms | "
+             "Tasks left | Exit |",
+             "|---|---|---|---|---|---|---|---|"]
+    for launch, result in tries:
+        if result is None:
+            lines.append("| %d | no quit asked for | - | - | - | - | - | - |" % launch.rep)
+            continue
+        lines.append("| %d | %s | %s | %s | %s | %s | %s | %s |" % (
+            launch.rep, flag(result["overlap"]),
+            "%.1f" % result["to_gate"] if "to_gate" in result else "-",
+            result.get("back_on_the_way", "-"),
+            flag(result["in_query_at_gate"]) if "in_query_at_gate" in result else "-",
+            "%.1f" % result["wait"] if "wait" in result else "-",
+            result.get("left", "-"), launch.done.get("quit", "-")))
+    lines.append("")
+    passed = [launch.rep for launch, result in tries if result and result["overlap"] and launch.done.get("quit") == "clean"]
+    if passed:
+        lines.append("Pass on try %d: the quit overlapped a query, and it exited clean with no crash report." % passed[0])
+        at_gate = next(result for launch, result in tries if launch.rep == passed[0])
+        if not at_gate.get("in_query_at_gate"):
+            lines.append("Its worker wasn't in a query when on_quit closed the gate, so that part of the quit isn't shown by this try.")
+    else:
+        lines.append("FLAG: no try showed an overlap and a clean exit. That's a test failure, and S18 waits on a pass.")
+    lines.append("")
+    return lines
+
+
 def prepared_lines(launches):
     """How far past the view AppKit had painted at each launch's first scroll, or nothing with no such note."""
     above, below = [], []
@@ -1446,6 +1589,7 @@ def build_report(label, all_launches, left_out):
                      "not answering." % no_answer)
     lines.extend(volume_cut_lines(launches))
     lines.extend(art_fetch_lines(launches))
+    lines.extend(detection_read_lines(launches))
     lines.extend(recheck_lines(launches))
     lines.extend(quit_wait_lines(launches))
     lines.extend(prepared_lines(launches))
@@ -1483,8 +1627,10 @@ def build_report(label, all_launches, left_out):
     lines.extend(flick_lines(launches))
     lines.extend(return_lines(launches))
     lines.extend(gap_lines(launches))
+    lines.extend(shadow_lines(launches))
+    lines.extend(inflight_lines(launches))
 
-    flags = []
+    flags = shadow_flags(launches)
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
         flags.append("this label mixes %d launches with the volume cut and %d without, so its medians mean nothing"
@@ -1536,11 +1682,19 @@ def make_report(out, label):
 
 def main():
     parser = argparse.ArgumentParser(description="The open-path timing table.")
-    parser.add_argument("out", help="the folder holding the launches' folders")
-    parser.add_argument("--label", required=True)
+    parser.add_argument("out", nargs="?", help="the folder holding the launches' folders")
+    parser.add_argument("--label")
     parser.add_argument("--output", help="where to write it; default <out>/<label>.report.md")
+    parser.add_argument("--inflight-verdict", metavar="FOLDER", help="prints what one in-flight launch shows: overlap, no_overlap or no_quit")
     args = parser.parse_args()
 
+    if args.inflight_verdict:
+        if not os.path.isdir(args.inflight_verdict):
+            sys.exit("no such folder: " + args.inflight_verdict)
+        print(inflight_verdict(args.inflight_verdict))
+        return
+    if not args.out or not args.label:
+        parser.error("an out folder and --label are required")
     if not os.path.isdir(args.out):
         sys.exit("no such folder: " + args.out)
     report, count = make_report(args.out, args.label)

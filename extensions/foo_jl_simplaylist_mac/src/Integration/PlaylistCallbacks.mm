@@ -714,6 +714,7 @@ void SimPlaylistCallbackManager::shutdownCallbacks() {
     // in onShutdown are synchronous and don't go through the gate.
     auto &gate = simplaylist::hostShutdownGate();
     gate.beginShutdown();
+    SPL_MARK(gate_closed);
     [AlbumArtCache stopLoadsForHostShutdown];
     onShutdown();
     // Writes already queued hold places in the gate, and this waits for them first. It costs

@@ -1,0 +1,1 @@
+{"matrix": "inflight", "label": "inflightnoquit", "row": "inflight", "rep": 1, "phase": "app", "reuse_run": false, "trials": [{"kind": "inflight"}], "then": "quit"}

@@ -361,10 +361,10 @@ inline std::string dragSampleCut(const DragSampleCounts &counts) {
 // then stops its rechecks and waits for the running one.
 // These kinds wait for art, but only for keys in view, so overscan can still be out when they end.
 // The others have never waited for art, and that stays: a smoke launch quitting with loads running is
-// how the crash at quit was found, and smoke-check is the only thing that reads crash reports.
+// how the crash at quit was found, and smoke-check and quit-check are what read crash reports.
 inline bool planEndWaitsForLoads(const std::string &lastTrialKind) {
     return lastTrialKind == "cold" || lastTrialKind == "switch" || lastTrialKind == "flick" || lastTrialKind == "return" ||
-           lastTrialKind == "shots";
+           lastTrialKind == "shots" || lastTrialKind == "shadow";
 }
 
 // The file a launch with sample_load_view in its plan gets, next to its plan.

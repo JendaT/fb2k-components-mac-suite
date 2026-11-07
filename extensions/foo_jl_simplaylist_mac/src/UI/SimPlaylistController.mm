@@ -18,16 +18,14 @@
 #import "../Core/ReorderPlanner.h"
 #include "../Core/DragSourceCheck.h"
 #include "../Core/FocusEcho.h"
-#import "../Core/SubgroupDetector.h"
-#import "../Core/GroupBuilder.h"
 #import "../Core/GroupLayout.h"
 #import "../Core/DecorationStore.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/PlaylistRef.h"
 #include "../Core/PlaylistViewportSession.h"
-#include "../Core/ShutdownGate.h"
 #include "../Core/SimPlaylistSettings.h"
 #include "../Integration/ConfigAnchorStore.h"
+#include "../Integration/GroupDetectionService.h"
 #include "../Integration/LayoutCache.h"
 #import "../Integration/DecorationCoordinator.h"
 #import "../Integration/PlaylistCallbacks.h"
@@ -40,7 +38,6 @@
 #endif
 #import "../../../../shared/UIStyles.h"
 
-#include <atomic>
 #include <numeric>
 #include <optional>
 #include <set>
@@ -48,14 +45,6 @@
 #include <unordered_set>
 #include <tuple>
 #include <vector>
-
-// Subgroup detection state machine lives in Core/SubgroupDetector.h
-// (SDK-free, unit-tested) so all detection code paths share IDENTICAL logic.
-
-// Global debug flag - set to true to enable debug logging.
-// Output goes to simplaylist_subgroup_debug.txt in NSTemporaryDirectory()
-// (see SubgroupDetector.h - a fixed /tmp path would be symlink-attackable).
-static std::atomic<bool> g_subgroupDebugEnabled{false};
 
 // Scroll-anchor dictionary keys.
 static NSString * const kAnchorIndexKey = @"index";
@@ -100,54 +89,14 @@ struct ArtPlanInputs {
     bool operator==(const ArtPlanInputs &) const = default;
 };
 
-// The track list a detection worker reads, held with the worker's place in the shutdown
-// gate. Make it when the worker is queued, and let the worker's block own it. No hop to
-// main may capture the list, or the wait would be waiting for itself.
-static std::shared_ptr<metadb_handle_list> makeDetectionTrackList(metadb_handle_list &&tracks) {
-    auto list = std::make_shared<simplaylist::GateHeld<metadb_handle_list>>(simplaylist::hostShutdownGate(), std::move(tracks));
-    return std::shared_ptr<metadb_handle_list>(list, &list->value());
-}
-
-// Whether a detection worker should stop: the panel has moved on, or the host is going down.
-static inline bool detectionIsStale(const std::shared_ptr<std::atomic<NSInteger>> &counter, NSInteger generation) {
-    return *counter != generation || simplaylist::hostIsShuttingDown();
-}
-
-// What a full layout needs besides its groups before it can be cached: the durations, the
-// fingerprint and the spec. On the worker, from the very list it was detected on. False if the
-// panel moved on meanwhile.
-static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::string &specKey,
-                                   const metadb_handle_list &handles,
-                                   const std::shared_ptr<std::atomic<NSInteger>> &counter, NSInteger generation) {
-    NSArray<NSNumber *> *starts = layout.groupStarts;
-    const t_size itemCount = handles.get_count();
-    NSMutableArray<NSNumber *> *durations = [NSMutableArray arrayWithCapacity:starts.count];
-    for (NSUInteger g = 0; g < starts.count; g++) {
-        if (detectionIsStale(counter, generation)) return false;
-        const t_size start = (t_size)starts[g].integerValue;
-        t_size end = (g + 1 < starts.count) ? (t_size)starts[g + 1].integerValue : itemCount;
-        if (end > itemCount) end = itemCount;
-        double total = 0;
-        for (t_size i = start; i < end; i++) {
-            const double length = handles[i]->get_length();
-            if (length > 0) total += length;
-        }
-        [durations addObject:@(simplaylist::keptGroupDuration(total))];
-    }
-    layout.groupDurations = [durations copy];
-    layout.specKey = specKey;
-    layout.fingerprint = simplaylist::fingerprintOfHandles(starts, layout.itemCount, handles);
-    return true;
-}
-
 @interface SimPlaylistController () <SimPlaylistViewDelegate, SimPlaylistContextMenuHost, SimPlaylistColumnsHost> {
     // Held for the panel's lifetime: menu items target it, and execute_by_id needs its
     // stored manager after the menu has closed.
     SimPlaylistContextMenu *_contextMenu;
     // The column list, the header bar's delegate, and row formatting.
     SimPlaylistColumnsController *_columnsController;
-    // The settings as last loaded, in -loadView and -handleSettingsChanged:. Detection
-    // workers get what they need from it by value, so none of them reads config.
+    // The settings as last loaded, in -loadView and -handleSettingsChanged:. A detection job
+    // gets what it needs from it by value, so no worker reads config.
     simplaylist::SimPlaylistSettings _settings;
     // Blur layer behind the header and scroll view while glass mode is on.
     // A subview of the controller's permanent root view — see
@@ -161,11 +110,9 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
     // Last row range handed to the coordinator; only newly entered rows are
     // index-mapped each draw. Reset on invalidation/mapping changes.
     NSRange _decorPreparedRange;
-    // Cancels stale group detection. Per-instance: the component supports several
-    // panels at once, and a process-wide counter let one panel's rebuild cancel
-    // another's in-flight detection. Heap-allocated so background blocks can
-    // observe it by value without keeping the controller alive.
-    std::shared_ptr<std::atomic<NSInteger>> _groupDetectionGeneration;
+    // Per panel: there can be several at once, and one's rebuild mustn't cancel another's
+    // detection. What it's running doesn't keep this controller alive.
+    simplaylist::GroupDetectionService _detector;
     // The groups as detection produced them: the model of record. Merges, comparisons and
     // cache saves read this. The view holds what the settings make of it, which can't stand
     // in for it. Written only by -applyRawLayout:; never null.
@@ -208,8 +155,6 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
 @property (nonatomic, assign) BOOL scrollPositionEstablished;
 @property (nonatomic, assign) NSInteger pendingCenterIndex;  // see _pendingCenterRef
 
-- (void)recomputeGroupDurations;
-- (void)recomputeGroupDurationsWithHandles:(const metadb_handle_list &)handles;
 - (void)pushGroupDurations;
 - (void)applyRawLayout:(const simplaylist::GroupLayout &)layout;
 - (void)pushDisplayLayout;
@@ -230,7 +175,6 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
         _currentPlaylistInitialized = NO;
         _scrollPositionEstablished = NO;
         _pendingCenterIndex = -1;
-        _groupDetectionGeneration = std::make_shared<std::atomic<NSInteger>>(0);
         _rawLayout = std::make_shared<const simplaylist::GroupLayout>();
     }
     return self;
@@ -471,7 +415,6 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
     _headerBar.glassBackground = _settings.glass;
     fb2k_ui::configureScrollViewForGlass(_scrollView, _settings.glass);
 
-    // It can mean a walk over every track, so only when it's the setting that changed.
     if (previous.showGroupDuration != _settings.showGroupDuration) {
         [self pushGroupDurations];
     }
@@ -501,12 +444,11 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
     }
 }
 
-// Detection runs on a background queue and polls this counter per track, so a
-// bump stops it there. It holds its own reference to the counter, and nothing
-// else stops it once the panel is on the way out. At quit the shutdown gate's
-// flag, which it polls too, stops a run this bump can't reach.
+// A running job looks at this between chunks, and one still queued as it starts. A completion on
+// its way to main looks once more. At quit the shutdown gate's flag, which they all read too, stops
+// what this can't reach.
 - (void)cancelGroupDetection {
-    if (_groupDetectionGeneration) ++(*_groupDetectionGeneration);
+    _detector.cancelAll();
 }
 
 - (void)dealloc {
@@ -536,80 +478,13 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
 
 #pragma mark - Playlist Data Loading (SPARSE MODEL)
 
-- (void)recomputeGroupDurations {
-    if (!_playlistView.showGroupDuration) {
-        _playlistView.groupDurations = nil;
-        return;
-    }
-    const NSInteger current = [self currentPlaylistIndex];
-    if (current < 0) {
-        _playlistView.groupDurations = nil;
-        return;
-    }
-    if (_playlistView.groupStarts.count == 0) {
-        _playlistView.groupDurations = nil;
-        return;
-    }
-
-    auto pm = playlist_manager::get();
-    metadb_handle_list handles;
-    SPL_BEGIN(dur_handles);
-    pm->playlist_get_all_items((t_size)current, handles);
-    SPL_END(dur_handles, (int32_t)handles.get_count());
-    [self recomputeGroupDurationsWithHandles:handles];
-}
-
-// What the headers show, from the layout when it's full. A sync prefix has no durations yet, nor
-// does anything that hasn't reached a worker, so those walk.
+// What the headers show. It's always the layout's: detection sums it off main as it reads.
 - (void)pushGroupDurations {
-    if (!_playlistView.showGroupDuration) {
-        _playlistView.groupDurations = nil;
-        return;
-    }
-    if (_rawLayout->groupStarts.count > 0 && _rawLayout->groupDurations.count == _rawLayout->groupStarts.count) {
-        _playlistView.groupDurations = _rawLayout->groupDurations;
-        return;
-    }
-    [self recomputeGroupDurations];
-}
-
-// Overload for callers that already hold the playlist's handle list: the fetch
-// above copies the whole list (one refcount per item) on the main thread, and
-// the sync detection path had just fetched the identical list.
-- (void)recomputeGroupDurationsWithHandles:(const metadb_handle_list &)handles {
-    if (!_playlistView.showGroupDuration) {
-        _playlistView.groupDurations = nil;
-        return;
-    }
-    if (!_currentRef) {
-        _playlistView.groupDurations = nil;
-        return;
-    }
-    NSArray<NSNumber *> *starts = _playlistView.groupStarts;
-    if (starts.count == 0) {
-        _playlistView.groupDurations = nil;
-        return;
-    }
-
-    t_size itemCount = handles.get_count();
-
+    const BOOL shown = _playlistView.showGroupDuration && _rawLayout->groupStarts.count > 0 &&
+                       _rawLayout->groupDurations.count == _rawLayout->groupStarts.count;
     SPL_BEGIN(dur_walk);
-    NSMutableArray<NSNumber *> *durations = [NSMutableArray arrayWithCapacity:starts.count];
-    for (NSUInteger g = 0; g < starts.count; g++) {
-        t_size gs = (t_size)[starts[g] integerValue];
-        t_size ge = (g + 1 < starts.count)
-            ? (t_size)[starts[g + 1] integerValue]
-            : itemCount;
-        if (ge > itemCount) ge = itemCount;
-        double total = 0;
-        for (t_size i = gs; i < ge; i++) {
-            double len = handles[i]->get_length();
-            if (len > 0) total += len;
-        }
-        [durations addObject:@(total)];
-    }
-    _playlistView.groupDurations = durations;
-    SPL_END(dur_walk, (int32_t)itemCount);
+    _playlistView.groupDurations = shown ? _rawLayout->groupDurations : nil;
+    SPL_END(dur_walk, (int32_t)_rawLayout->groupStarts.count);
 }
 
 - (void)rebuildFromPlaylist {
@@ -694,10 +569,9 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
     _currentPlaylistInitialized = NO;
 
     // Invalidate any in-progress async group detection from the previous playlist.
-    // Without this, switching to an ungrouped/empty playlist (which doesn't start
-    // its own detection) leaves the generation counter unchanged, allowing stale
-    // callbacks to apply old group data to the new playlist's view.
-    ++(*_groupDetectionGeneration);
+    // Without this, switching to an ungrouped/empty playlist, which doesn't start its
+    // own detection, would let a stale completion apply old groups to the new playlist.
+    [self cancelGroupDetection];
 
     // Clear cached data on any playlist change (incremental invalidation is
     // tracked in BACKLOG.md)
@@ -769,7 +643,7 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
             // validation says otherwise, so no flat rows and nothing detected on main. A same-count
             // edit shows the old groups until then, and S20's incremental refresh fixes that.
             _currentPlaylistInitialized = YES;
-            [self validateLayoutForPlaylist:activePlaylist itemCount:itemCount];
+            [self validateLayoutForPlaylist:activePlaylist];
         } else {
             // Cache miss - fall back to existing detection paths
             BOOL hasSavedPosition = ([self savedAnchorForRef:*activeRef] != nil);
@@ -1030,81 +904,22 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
     static const t_size kSyncDetectAnchorBuffer = 200;
     t_size detectUpTo = MIN(itemCount, MIN((t_size)anchorIndex + kSyncDetectAnchorBuffer, kMaxSyncDetect));
 
-    // Increment generation to cancel any in-progress async detection
-    auto generationCounter = _groupDetectionGeneration;
-    NSInteger currentGeneration = ++(*generationCounter);
+    // Cancel any in-progress async detection
+    [self cancelGroupDetection];
 
-    // Fetch all handles: the sync pass below only walks [0, detectUpTo), but
-    // the background continuation started at the end of this method consumes
-    // the rest of the list.
-    auto pm = playlist_manager::get();
-    metadb_handle_list handles;
+    // The whole list: the prefix only reads [0, detectUpTo), and the job at the end of this method
+    // takes the list with it.
     SPL_BEGIN(sync_handles);
-    pm->playlist_get_all_items(playlist, handles);
+    simplaylist::TrackListPtr tracks = _host.snapshotAt(playlist);
     SPL_END(sync_handles);
+    const simplaylist::GroupSpec spec = simplaylist::groupSpec(_settings);
 
-    // By value: the continuation below takes these with it.
-    const std::string headerPattern = _settings.headerPattern;
-    const std::string subgroupPattern = _settings.subgroupPattern;
-    const bool showFirstSubgroup = _settings.showFirstSubgroup;
-    const std::string specKey = simplaylist::groupSpec(_settings).key();
+    // Up to detectUpTo, with its compile and its read timed inside. The last group ends there: the
+    // rest is still undetected, and the frame size gets updated again when full detection completes.
+    const simplaylist::GroupLayoutPtr prefix = _detector.detectPrefixNow(tracks, spec, detectUpTo);
 
-    // Compile header pattern
-    SPL_BEGIN(sync_compile);
-    titleformat_object::ptr headerScript =
-        simplaylist::TitleFormatHelper::compileWithFallback(headerPattern.c_str(), nullptr);
-
-    // Compile subgroup pattern (if any)
-    titleformat_object::ptr subgroupScript;
-    BOOL hasSubgroups = !subgroupPattern.empty();
-    if (hasSubgroups) {
-        subgroupScript = simplaylist::TitleFormatHelper::compileWithFallback(subgroupPattern.c_str(), nullptr);
-    }
-    SPL_END(sync_compile);
-
-    // Build group data synchronously - only up to detectUpTo
-    NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
-
-    // Build subgroup data
-    NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
-
-    // Use shared SubgroupDetector to ensure consistent logic across all code paths
-    SubgroupDetector subgroupDetector(showFirstSubgroup, g_subgroupDebugEnabled);
-
-    std::string currentHeader;
-    pfc::string8 formattedHeader;
-    pfc::string8 formattedSubgroup;
-
-    simplaylist::GroupBuildCallbacks buildCb;
-    buildCb.formatHeader = [&](size_t i) {
-        handles[i]->format_title(nullptr, formattedHeader, headerScript, nullptr);
-        return formattedHeader.c_str();
-    };
-    if (hasSubgroups) {
-        buildCb.formatSubgroup = [&](size_t i) {
-            handles[i]->format_title(nullptr, formattedSubgroup, subgroupScript, nullptr);
-            return formattedSubgroup.c_str();
-        };
-    }
-
-    SPL_BEGIN(sync_build);
-    simplaylist::buildGroups(0, MIN((size_t)detectUpTo, (size_t)handles.get_count()),
-                             hasSubgroups, /* forceFirstNewGroup */ true,
-                             currentHeader, subgroupDetector, buildCb,
-                             groupStarts, groupHeaders, nil,
-                             subgroupStarts, subgroupHeaders);
-    SPL_END(sync_build);
-
-    // Set partial data immediately - enough for visible area. The last group
-    // ends at detectUpTo, not itemCount: the rest is still undetected.
-    // Frame size gets updated again when full detection completes.
     SPL_BEGIN(sync_apply);
-    simplaylist::GroupLayout prefixLayout = simplaylist::makeGroupLayout(itemCount, detectUpTo, groupStarts, groupHeaders,
-                                                                         subgroupStarts, subgroupHeaders);
-    prefixLayout.specKey = specKey;
-    [self applyRawLayout:prefixLayout];
+    [self applyRawLayout:*prefix];
     SPL_END(sync_apply);
     SPL_DETECTED_UPTO(detectUpTo);
 
@@ -1113,134 +928,65 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
     [self performScrollRestore];
     SPL_END(sync_restore);
 
-    // handles is still owned here (moved into handlesPtr below), so reuse it
-    // instead of refetching the same list.
     SPL_BEGIN(sync_dur);
-    [self recomputeGroupDurationsWithHandles:handles];
+    [self pushGroupDurations];
     SPL_END(sync_dur);
     [_playlistView setNeedsDisplay:YES];
 
-    // Continue detecting remaining groups in background
     if (detectUpTo < itemCount) {
-        auto handlesPtr = makeDetectionTrackList(std::move(handles));
-        // IMPORTANT: Use the actual subgroup state from detector, not subgroupHeaders.lastObject
-        // because if showFirstSubgroup=OFF, the first subgroup wasn't added to the list.
-        // Both kept as std::string: the NSString round-trip yielded nil for invalid
-        // UTF-8, which silently reset the continuation state at the seam. The header
-        // array holds @"" for such a header, so it can't seed the continuation either.
-        std::string seamHeader(currentHeader);
-        std::string lastSubgroup(subgroupDetector.getCurrentSubgroup());
-        // Immutable, and what's on screen until this run's merge: the generation keeps it so.
-        const simplaylist::GroupLayoutPtr prefix = _rawLayout;
-
-        __weak typeof(self) weakSelf = self;
-        SPL_BEGIN(cont_wait);
-        simplaylist::dispatchAsyncGuarded(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), "Group detection continuation", ^{
-            SPL_END(cont_wait);
-            if (detectionIsStale(generationCounter, currentGeneration)) return;
-
-            // Continue from where we left off
-            NSMutableArray<NSNumber *> *moreGroupStarts = [NSMutableArray array];
-            NSMutableArray<NSString *> *moreGroupHeaders = [NSMutableArray array];
-            NSMutableArray<NSNumber *> *moreSubgroupStarts = [NSMutableArray array];
-            NSMutableArray<NSString *> *moreSubgroupHeaders = [NSMutableArray array];
-
-            std::string bgCurrentHeader(seamHeader);
-            pfc::string8 bgFormattedHeader;
-            pfc::string8 bgFormattedSubgroup;
-
-            titleformat_object::ptr bgHeaderScript =
-                simplaylist::TitleFormatHelper::compileWithFallback(headerPattern.c_str(), nullptr);
-
-            titleformat_object::ptr bgSubgroupScript;
-            if (hasSubgroups) {
-                bgSubgroupScript = simplaylist::TitleFormatHelper::compileWithFallback(subgroupPattern.c_str(), nullptr);
-            }
-
-            // Use shared SubgroupDetector - initialized from sync portion's final state
-            SubgroupDetector bgSubgroupDetector(showFirstSubgroup, g_subgroupDebugEnabled);
-            bgSubgroupDetector.initFromState(lastSubgroup.c_str());
-
-            // Continuation: no forced first group (the seam is only a group
-            // boundary if the header actually changes from the sync portion).
-            simplaylist::GroupBuildCallbacks buildCb;
-            buildCb.formatHeader = [&](size_t i) {
-                (*handlesPtr)[i]->format_title(nullptr, bgFormattedHeader, bgHeaderScript, nullptr);
-                return bgFormattedHeader.c_str();
-            };
-            if (hasSubgroups) {
-                buildCb.formatSubgroup = [&](size_t i) {
-                    (*handlesPtr)[i]->format_title(nullptr, bgFormattedSubgroup, bgSubgroupScript, nullptr);
-                    return bgFormattedSubgroup.c_str();
-                };
-            }
-            buildCb.isCancelled = [&]() { return detectionIsStale(generationCounter, currentGeneration); };
-
-            SPL_BEGIN(cont_build);
-            if (!simplaylist::buildGroups(detectUpTo, handlesPtr->get_count(),
-                                          hasSubgroups, /* forceFirstNewGroup */ false,
-                                          bgCurrentHeader, bgSubgroupDetector, buildCb,
-                                          moreGroupStarts, moreGroupHeaders, nil,
-                                          moreSubgroupStarts, moreSubgroupHeaders)) {
-                return;
-            }
-
-            // Whole list is detected now, so the last group ends at itemCount.
-            simplaylist::GroupLayout full = simplaylist::continueLayout(
-                *prefix, simplaylist::makeGroupLayout(itemCount, itemCount, moreGroupStarts, moreGroupHeaders,
-                                                      moreSubgroupStarts, moreSubgroupHeaders));
-            if (!completeLayoutForCache(full, specKey, *handlesPtr, generationCounter, currentGeneration)) return;
-            SPL_END(cont_build);
-
-            if (*generationCounter != currentGeneration) return;
-
-            // Merge results on main thread
-            SPL_BEGIN(cont_hop);
-            simplaylist::dispatchAsyncGuarded(dispatch_get_main_queue(), "Group detection merge", ^{
-                SPL_END(cont_hop);
-                __strong typeof(weakSelf) strongSelf = weakSelf;
-                if (!strongSelf) return;
-                if (*generationCounter != currentGeneration) return;
-
-                SPL_BEGIN(cont_merge);
-                // Save scroll anchor BEFORE merging groups (new groups shift items)
-                NSDictionary *mergeAnchor = [strongSelf captureScrollAnchor];
-
-                [strongSelf applyRawLayout:full];
-                SPL_END(cont_merge);
-                SPL_DETECTED_UPTO(itemCount);
-
-                // Restore scroll position pixel-exactly (new groups shifted items down)
-                SPL_BEGIN(cont_anchor);
-                if (mergeAnchor) {
-                    [strongSelf scrollToPlaylistIndex:[mergeAnchor[kAnchorIndexKey] integerValue]
-                                          pixelOffset:[mergeAnchor[kAnchorOffsetKey] doubleValue]];
-                }
-                SPL_END(cont_anchor);
-
-                // NOW it's safe to save scroll positions - full data available
-                strongSelf->_currentPlaylistInitialized = YES;
-
-                SPL_BEGIN(cont_save);
-                [strongSelf storeFullLayoutForRef:playlistRef];
-                SPL_END(cont_save);
-
-                SPL_BEGIN(cont_dur);
-                [strongSelf pushGroupDurations];
-                SPL_END(cont_dur);
-                SPL_BEGIN(cont_reload);
-                [strongSelf.playlistView reloadData];
-                SPL_END(cont_reload);
-                SPL_MARK(groups_complete, spl_probe::complete_sync_merge);
-            });
+        // Off main, the whole list: what comes back takes the prefix's place, and it has the same
+        // groups up to where the prefix ends, as a scan is the same from the start either way.
+        simplaylist::LayoutDetector::Job job;
+        job.path = simplaylist::LayoutDetector::Path::Continuation;
+        job.spec = spec;
+        job.tracks = std::move(tracks);
+        __weak SimPlaylistController *weakSelf = self;
+        _detector.detectAsync(std::move(job), [weakSelf, playlistRef, itemCount](simplaylist::GroupLayoutPtr full) {
+            SPL_END(cont_hop);
+            [weakSelf continuationDidFinish:full ref:playlistRef itemCount:itemCount];
         });
     } else {
-        // Every group is up, and the headers have their durations from the walk above. What's left
-        // for the cache is what comes off main, and validation does that on its way.
+        // Every group is up with its durations. What's left for the cache is what comes off main,
+        // and validation does that on its way.
         _currentPlaylistInitialized = YES;
-        [self validateLayoutForPlaylist:playlist itemCount:itemCount handles:std::move(handles) finishingSync:YES];
+        [self validateLayoutWithTracks:std::move(tracks) ref:playlistRef finishingSync:YES];
     }
     SPL_END(sync, (int32_t)detectUpTo, (int32_t)_playlistView.groupStarts.count, (int32_t)itemCount);
+}
+
+- (void)continuationDidFinish:(const simplaylist::GroupLayoutPtr &)full
+                          ref:(const simplaylist::PlaylistRef &)playlistRef
+                    itemCount:(t_size)itemCount {
+    SPL_BEGIN(cont_merge);
+    // Save scroll anchor BEFORE merging groups (new groups shift items)
+    NSDictionary *mergeAnchor = [self captureScrollAnchor];
+
+    [self applyRawLayout:*full];
+    SPL_END(cont_merge);
+    SPL_DETECTED_UPTO(itemCount);
+
+    // Restore scroll position pixel-exactly (new groups shifted items down)
+    SPL_BEGIN(cont_anchor);
+    if (mergeAnchor) {
+        [self scrollToPlaylistIndex:[mergeAnchor[kAnchorIndexKey] integerValue]
+                        pixelOffset:[mergeAnchor[kAnchorOffsetKey] doubleValue]];
+    }
+    SPL_END(cont_anchor);
+
+    // NOW it's safe to save scroll positions - full data available
+    _currentPlaylistInitialized = YES;
+
+    SPL_BEGIN(cont_save);
+    [self storeFullLayoutForRef:playlistRef];
+    SPL_END(cont_save);
+
+    SPL_BEGIN(cont_dur);
+    [self pushGroupDurations];
+    SPL_END(cont_dur);
+    SPL_BEGIN(cont_reload);
+    [self.playlistView reloadData];
+    SPL_END(cont_reload);
+    SPL_MARK(groups_complete, spl_probe::complete_sync_merge);
 }
 
 // PROGRESSIVE GROUP DETECTION: Shows UI immediately, detects groups without freezing
@@ -1248,9 +994,8 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
     // Where its completion saves: by then this number may name another playlist.
     const simplaylist::PlaylistRef playlistRef = *_currentRef;
 
-    // Increment generation to cancel any in-progress detection
-    auto generationCounter = _groupDetectionGeneration;
-    NSInteger currentGeneration = ++(*generationCounter);
+    // Cancel any in-progress detection
+    [self cancelGroupDetection];
 
     // IMMEDIATE: Set item count and show flat list right away
     SPL_BEGIN(async_flat);
@@ -1259,142 +1004,72 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
     SPL_END(async_flat);
 
     // Get all handles NOW (on main thread, this is fast as it's just pointer copies)
-    auto pm = playlist_manager::get();
-    metadb_handle_list handles;
+    simplaylist::LayoutDetector::Job job;
     SPL_BEGIN(async_handles);
-    pm->playlist_get_all_items(playlist, handles);
+    job.tracks = _host.snapshotAt(playlist);
     SPL_END(async_handles);
-
-    // Copy handles to a shared_ptr for thread safety
-    auto handlesPtr = makeDetectionTrackList(std::move(handles));
-    const std::string headerPattern = _settings.headerPattern;
-    const std::string subgroupPattern = _settings.subgroupPattern;
-    const bool showFirstSubgroup = _settings.showFirstSubgroup;
-    const std::string specKey = simplaylist::groupSpec(_settings).key();
+    job.path = simplaylist::LayoutDetector::Path::Async;
+    job.spec = simplaylist::groupSpec(_settings);
 
     // PROGRESSIVE: Detect groups in background without blocking UI
-    __weak typeof(self) weakSelf = self;
-    SPL_BEGIN(async_wait);
-    simplaylist::dispatchAsyncGuarded(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), "Group detection", ^{
-        SPL_END(async_wait);
-        if (detectionIsStale(generationCounter, currentGeneration)) return;
-
-        // Compile header pattern
-        titleformat_object::ptr headerScript =
-            simplaylist::TitleFormatHelper::compileWithFallback(headerPattern.c_str(), nullptr);
-
-        // Compile subgroup pattern (if any)
-        titleformat_object::ptr subgroupScript;
-        BOOL hasSubgroups = !subgroupPattern.empty();
-        if (hasSubgroups) {
-            subgroupScript = simplaylist::TitleFormatHelper::compileWithFallback(subgroupPattern.c_str(), nullptr);
-        }
-
-        // Build group data
-        NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
-        NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
-
-        // Build subgroup data
-        NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
-        NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
-
-        // Use shared SubgroupDetector to ensure consistent logic across all code paths
-        SubgroupDetector subgroupDetector(showFirstSubgroup, g_subgroupDebugEnabled);
-
-        // format_title with metadb_handle is thread-safe for reading
-        std::string currentHeader;
-        pfc::string8 formattedHeader;
-        pfc::string8 formattedSubgroup;
-
-        simplaylist::GroupBuildCallbacks buildCb;
-        buildCb.formatHeader = [&](size_t i) {
-            (*handlesPtr)[i]->format_title(nullptr, formattedHeader, headerScript, nullptr);
-            return formattedHeader.c_str();
-        };
-        if (hasSubgroups) {
-            buildCb.formatSubgroup = [&](size_t i) {
-                (*handlesPtr)[i]->format_title(nullptr, formattedSubgroup, subgroupScript, nullptr);
-                return formattedSubgroup.c_str();
-            };
-        }
-        buildCb.isCancelled = [&]() { return detectionIsStale(generationCounter, currentGeneration); };
-
-        SPL_BEGIN(async_build);
-        if (!simplaylist::buildGroups(0, handlesPtr->get_count(),
-                                      hasSubgroups, /* forceFirstNewGroup */ true,
-                                      currentHeader, subgroupDetector, buildCb,
-                                      groupStarts, groupHeaders, nil,
-                                      subgroupStarts, subgroupHeaders)) {
-            return;
-        }
-
-        // The captured itemCount is the count these groups were detected against.
-        simplaylist::GroupLayout detected =
-            simplaylist::makeGroupLayout(itemCount, itemCount, groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
-        if (!completeLayoutForCache(detected, specKey, *handlesPtr, generationCounter, currentGeneration)) return;
-        SPL_END(async_build);
-
-        if (*generationCounter != currentGeneration) return;
-
-        // Update UI on main thread
-        SPL_BEGIN(async_hop);
-        simplaylist::dispatchAsyncGuarded(dispatch_get_main_queue(), "Group detection apply", ^{
-            SPL_END(async_hop);
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) return;
-            if (*generationCounter != currentGeneration) return;
-
-            SPL_BEGIN(async_apply);
-            // Headers are about to appear above the viewport, so capture the
-            // position against the flat rows to re-establish it afterwards. Not
-            // when a restore is pending, which positions the viewport itself
-            // below. Not at the very top either: the flat anchor there is track 0,
-            // and re-anchoring on it would push the first group header off screen.
-            NSDictionary *applyAnchor = nil;
-            if (!strongSelf->_scrollRestoreRef &&
-                NSMinY(strongSelf->_scrollView.contentView.bounds) > 0) {
-                applyAnchor = [strongSelf captureScrollAnchor];
-            }
-
-            [strongSelf applyRawLayout:detected];
-
-            if (applyAnchor) {
-                [strongSelf scrollToPlaylistIndex:[applyAnchor[kAnchorIndexKey] integerValue]
-                                      pixelOffset:[applyAnchor[kAnchorOffsetKey] doubleValue]];
-            }
-            SPL_END(async_apply);
-            SPL_DETECTED_UPTO(itemCount);
-
-            // Full detection complete - safe to save scroll positions now
-            strongSelf->_currentPlaylistInitialized = YES;
-
-            [strongSelf storeFullLayoutForRef:playlistRef];
-
-            const BOOL restoreWaits = strongSelf->_scrollRestoreRef.has_value();
-            if (!restoreWaits) {
-                // First visit, nothing to restore: the viewport (top, or
-                // wherever the user scrolled during detection) IS the
-                // position - start saving anchors from it.
-                strongSelf->_scrollPositionEstablished = YES;
-            }
-
-            SPL_BEGIN(async_dur);
-            [strongSelf pushGroupDurations];
-            SPL_END(async_dur);
-            SPL_BEGIN(async_reload);
-            [strongSelf.playlistView reloadData];
-            SPL_END(async_reload);
-
-            // The groups have moved every row under the viewport, and the frame is right. No draw
-            // gets to see them at the old pixel offset.
-            if (restoreWaits) {
-                SPL_BEGIN(open_restore);
-                [strongSelf performScrollRestore];
-                SPL_END(open_restore);
-            }
-            SPL_MARK(groups_complete, spl_probe::complete_async);
-        });
+    __weak SimPlaylistController *weakSelf = self;
+    _detector.detectAsync(std::move(job), [weakSelf, playlistRef, itemCount](simplaylist::GroupLayoutPtr detected) {
+        SPL_END(async_hop);
+        [weakSelf detectionDidFinish:detected ref:playlistRef itemCount:itemCount];
     });
+}
+
+- (void)detectionDidFinish:(const simplaylist::GroupLayoutPtr &)detected
+                       ref:(const simplaylist::PlaylistRef &)playlistRef
+                 itemCount:(t_size)itemCount {
+    SPL_BEGIN(async_apply);
+    // Headers are about to appear above the viewport, so capture the
+    // position against the flat rows to re-establish it afterwards. Not
+    // when a restore is pending, which positions the viewport itself
+    // below. Not at the very top either: the flat anchor there is track 0,
+    // and re-anchoring on it would push the first group header off screen.
+    NSDictionary *applyAnchor = nil;
+    if (!_scrollRestoreRef && NSMinY(_scrollView.contentView.bounds) > 0) {
+        applyAnchor = [self captureScrollAnchor];
+    }
+
+    [self applyRawLayout:*detected];
+
+    if (applyAnchor) {
+        [self scrollToPlaylistIndex:[applyAnchor[kAnchorIndexKey] integerValue]
+                        pixelOffset:[applyAnchor[kAnchorOffsetKey] doubleValue]];
+    }
+    SPL_END(async_apply);
+    SPL_DETECTED_UPTO(itemCount);
+
+    // Full detection complete - safe to save scroll positions now
+    _currentPlaylistInitialized = YES;
+
+    [self storeFullLayoutForRef:playlistRef];
+
+    const BOOL restoreWaits = _scrollRestoreRef.has_value();
+    if (!restoreWaits) {
+        // First visit, nothing to restore: the viewport (top, or
+        // wherever the user scrolled during detection) IS the
+        // position - start saving anchors from it.
+        _scrollPositionEstablished = YES;
+    }
+
+    SPL_BEGIN(async_dur);
+    [self pushGroupDurations];
+    SPL_END(async_dur);
+    SPL_BEGIN(async_reload);
+    [self.playlistView reloadData];
+    SPL_END(async_reload);
+
+    // The groups have moved every row under the viewport, and the frame is right. No draw
+    // gets to see them at the old pixel offset.
+    if (restoreWaits) {
+        SPL_BEGIN(open_restore);
+        [self performScrollRestore];
+        SPL_END(open_restore);
+    }
+    SPL_MARK(groups_complete, spl_probe::complete_async);
 }
 
 // =============================================================================
@@ -1460,13 +1135,12 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
         ref, simplaylist::groupSpec(_settings).key(), itemCount, simplaylist::kNoMetadbEpoch);
     if (!hit) return NO;
 
-    metadb_handle_list handles;
     SPL_BEGIN(val_handles);
-    playlist_manager::get()->playlist_get_all_items(playlist, handles);
+    simplaylist::TrackListPtr tracks = _host.snapshotAt(playlist);
     SPL_END(val_handles);
 
     SPL_BEGIN(cache_valid);
-    const uint64_t fingerprint = simplaylist::fingerprintOfHandles(hit->layout->groupStarts, itemCount, handles);
+    const uint64_t fingerprint = simplaylist::layoutFingerprint(hit->layout->groupStarts, itemCount, *tracks);
     SPL_END(cache_valid);
     if (fingerprint != hit->layout->fingerprint) return NO;
 
@@ -1478,141 +1152,76 @@ static bool completeLayoutForCache(simplaylist::GroupLayout &layout, const std::
     _currentPlaylistInitialized = YES;
     [self pushGroupDurations];
     _scrollRestoreRef = ref;
-    [self validateLayoutForPlaylist:playlist itemCount:itemCount handles:std::move(handles) finishingSync:NO];
+    [self validateLayoutWithTracks:std::move(tracks) ref:ref finishingSync:NO];
     return YES;
 }
 
-- (void)validateLayoutForPlaylist:(t_size)playlist itemCount:(t_size)itemCount {
-    metadb_handle_list handles;
+- (void)validateLayoutForPlaylist:(t_size)playlist {
     SPL_BEGIN(val_handles);
-    playlist_manager::get()->playlist_get_all_items(playlist, handles);
+    simplaylist::TrackListPtr tracks = _host.snapshotAt(playlist);
     SPL_END(val_handles);
-    [self validateLayoutForPlaylist:playlist itemCount:itemCount handles:std::move(handles) finishingSync:NO];
+    [self validateLayoutWithTracks:std::move(tracks) ref:*_currentRef finishingSync:NO];
 }
 
 // Detects the whole list off main and compares it with what's up, which stays up meanwhile.
 // finishingSync: the sync path had already covered the whole list, and this is its completion.
-- (void)validateLayoutForPlaylist:(t_size)playlist
-                        itemCount:(t_size)itemCount
-                          handles:(metadb_handle_list &&)handles
-                    finishingSync:(BOOL)finishingSync {
-    // Where its completion saves: by then this number may name another playlist.
-    const simplaylist::PlaylistRef playlistRef = *_currentRef;
+- (void)validateLayoutWithTracks:(simplaylist::TrackListPtr)tracks
+                             ref:(const simplaylist::PlaylistRef &)playlistRef
+                   finishingSync:(BOOL)finishingSync {
+    simplaylist::LayoutDetector::Job job;
+    job.path = simplaylist::LayoutDetector::Path::Validation;
+    job.spec = simplaylist::groupSpec(_settings);
+    job.tracks = std::move(tracks);
 
-    auto generationCounter = _groupDetectionGeneration;
-    NSInteger currentGeneration = ++(*generationCounter);
-
-    auto handlesPtr = makeDetectionTrackList(std::move(handles));
-    const std::string headerPattern = _settings.headerPattern;
-    const std::string subgroupPattern = _settings.subgroupPattern;
-    const bool showFirstSubgroup = _settings.showFirstSubgroup;
-    const std::string specKey = simplaylist::groupSpec(_settings).key();
-
-    __weak typeof(self) weakSelf = self;
-    SPL_BEGIN(val_bg);
-    simplaylist::dispatchAsyncGuarded(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), "Group validation", ^{
-        if (detectionIsStale(generationCounter, currentGeneration)) return;
-
-        // Compile patterns
-        titleformat_object::ptr headerScript =
-            simplaylist::TitleFormatHelper::compileWithFallback(headerPattern.c_str(), nullptr);
-
-        titleformat_object::ptr subgroupScript;
-        BOOL hasSubgroups = !subgroupPattern.empty();
-        if (hasSubgroups) {
-            subgroupScript = simplaylist::TitleFormatHelper::compileWithFallback(subgroupPattern.c_str(), nullptr);
-        }
-
-        // Detect groups
-        NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
-        NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
-        NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
-        NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
-
-        SubgroupDetector subgroupDetector(showFirstSubgroup, g_subgroupDebugEnabled);
-
-        std::string currentHeader;
-        pfc::string8 formattedHeader;
-        pfc::string8 formattedSubgroup;
-
-        simplaylist::GroupBuildCallbacks buildCb;
-        buildCb.formatHeader = [&](size_t i) {
-            (*handlesPtr)[i]->format_title(nullptr, formattedHeader, headerScript, nullptr);
-            return formattedHeader.c_str();
-        };
-        if (hasSubgroups) {
-            buildCb.formatSubgroup = [&](size_t i) {
-                (*handlesPtr)[i]->format_title(nullptr, formattedSubgroup, subgroupScript, nullptr);
-                return formattedSubgroup.c_str();
-            };
-        }
-        buildCb.isCancelled = [&]() { return detectionIsStale(generationCounter, currentGeneration); };
-
-        SPL_BEGIN(val_build);
-        if (!simplaylist::buildGroups(0, handlesPtr->get_count(),
-                                      hasSubgroups, /* forceFirstNewGroup */ true,
-                                      currentHeader, subgroupDetector, buildCb,
-                                      groupStarts, groupHeaders, nil,
-                                      subgroupStarts, subgroupHeaders)) {
-            return;
-        }
-
-        simplaylist::GroupLayout detected =
-            simplaylist::makeGroupLayout(itemCount, itemCount, groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
-        if (!completeLayoutForCache(detected, specKey, *handlesPtr, generationCounter, currentGeneration)) return;
-        SPL_END(val_build);
-
-        if (*generationCounter != currentGeneration) return;
-        SPL_END(val_bg);
-
-        // Compare with what's up, on main thread
-        SPL_BEGIN(val_main);
-        simplaylist::dispatchAsyncGuarded(dispatch_get_main_queue(), "Group validation apply", ^{
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) return;
-            if (*generationCounter != currentGeneration) return;
-
-            // Raw against raw. The view's arrays are filtered under hideSingle, so comparing
-            // those forced a reapply and a cache rewrite on every switch-in, on any playlist
-            // with a single-subgroup group.
-            const simplaylist::GroupLayout &shown = *strongSelf->_rawLayout;
-            const BOOL groupsChanged = !simplaylist::equalRaw(shown, detected);
-            // Nothing to move on screen: a length that changed under a header, or a list that
-            // reads the same but no longer has the tracks the fingerprint sampled.
-            const BOOL detailsChanged = shown.fingerprint != detected.fingerprint ||
-                                        ![shown.groupDurations isEqualToArray:detected.groupDurations];
-            SPL_END(val_main, groupsChanged ? 1 : 0);
-            strongSelf->_currentPlaylistInitialized = YES;
-
-            if (groupsChanged) {
-                // Data changed (e.g. a tag edit the fingerprint can't see).
-                // Capture the viewport position against the OLD layout first so
-                // it can be re-established pixel-exactly in the new one.
-                NSDictionary *applyAnchor = [strongSelf captureScrollAnchor];
-
-                [strongSelf applyRawLayout:detected];
-
-                // Re-establish the viewport position in the corrected layout
-                if (applyAnchor) {
-                    [strongSelf scrollToPlaylistIndex:[applyAnchor[kAnchorIndexKey] integerValue]
-                                          pixelOffset:[applyAnchor[kAnchorOffsetKey] doubleValue]];
-                }
-
-                [strongSelf pushGroupDurations];
-                [strongSelf.playlistView reloadData];
-            } else if (detailsChanged) {
-                strongSelf->_rawLayout = std::make_shared<const simplaylist::GroupLayout>(detected);
-                [strongSelf pushGroupDurations];
-                [strongSelf.playlistView setNeedsDisplay:YES];
-            }
-
-            // When nothing changed the store already holds what was just verified.
-            if (groupsChanged || detailsChanged) {
-                [strongSelf storeFullLayoutForRef:playlistRef];
-            }
-            SPL_MARK(groups_complete, finishingSync ? spl_probe::complete_sync_full : spl_probe::complete_validate);
-        });
+    // By ref, where its completion saves: by then a number may name another playlist.
+    __weak SimPlaylistController *weakSelf = self;
+    _detector.detectAsync(std::move(job), [weakSelf, playlistRef, finishingSync](simplaylist::GroupLayoutPtr detected) {
+        [weakSelf validationDidFinish:detected ref:playlistRef finishingSync:finishingSync];
     });
+}
+
+- (void)validationDidFinish:(const simplaylist::GroupLayoutPtr &)detected
+                        ref:(const simplaylist::PlaylistRef &)playlistRef
+              finishingSync:(BOOL)finishingSync {
+    // Raw against raw. The view's arrays are filtered under hideSingle, so comparing
+    // those forced a reapply and a cache rewrite on every switch-in, on any playlist
+    // with a single-subgroup group.
+    const simplaylist::GroupLayout &shown = *_rawLayout;
+    const BOOL groupsChanged = !simplaylist::equalRaw(shown, *detected);
+    // Nothing to move on screen: a length that changed under a header, or a list that
+    // reads the same but no longer has the tracks the fingerprint sampled.
+    const BOOL detailsChanged = shown.fingerprint != detected->fingerprint ||
+                                ![shown.groupDurations isEqualToArray:detected->groupDurations];
+    SPL_END(val_main, groupsChanged ? 1 : 0);
+    _currentPlaylistInitialized = YES;
+
+    if (groupsChanged) {
+        // Data changed (e.g. a tag edit the fingerprint can't see).
+        // Capture the viewport position against the OLD layout first so
+        // it can be re-established pixel-exactly in the new one.
+        NSDictionary *applyAnchor = [self captureScrollAnchor];
+
+        [self applyRawLayout:*detected];
+
+        // Re-establish the viewport position in the corrected layout
+        if (applyAnchor) {
+            [self scrollToPlaylistIndex:[applyAnchor[kAnchorIndexKey] integerValue]
+                            pixelOffset:[applyAnchor[kAnchorOffsetKey] doubleValue]];
+        }
+
+        [self pushGroupDurations];
+        [self.playlistView reloadData];
+    } else if (detailsChanged) {
+        _rawLayout = detected;
+        [self pushGroupDurations];
+        [self.playlistView setNeedsDisplay:YES];
+    }
+
+    // When nothing changed the store already holds what was just verified.
+    if (groupsChanged || detailsChanged) {
+        [self storeFullLayoutForRef:playlistRef];
+    }
+    SPL_MARK(groups_complete, finishingSync ? spl_probe::complete_sync_full : spl_probe::complete_validate);
 }
 
 - (void)syncSelectionFromPlaylist {

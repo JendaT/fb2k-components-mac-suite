@@ -1,0 +1,59 @@
+//
+//  GroupDetectionService.h
+//  foo_simplaylist_mac
+//
+//  LayoutDetector on metadb_v2: a track's tags, its length and its formatted header come out of one
+//  batched read of the metadb, as the SDK's sort_by_format does it, rather than a database query per
+//  track. See docs/OPEN_PATH_PROBE.md, "Shadow check", for how that's compared with format_title.
+//
+
+#pragma once
+
+#include "../fb2k_sdk.h"
+#include "../Core/DetectionCore.h"
+
+#include <cstddef>
+#include <vector>
+
+namespace simplaylist {
+
+// One per panel. Its jobs hold what they need in the shutdown gate, not this object, so a panel can
+// go while one is still stopping.
+class GroupDetectionService final : public LayoutDetector {
+public:
+    GroupDetectionService();
+
+    GroupLayoutPtr detectPrefixNow(const TrackListPtr &tracks, const GroupSpec &spec, size_t upTo) override;
+    GroupLayoutPtr detectWindowNow(const TrackListPtr &tracks, const GroupSpec &spec, size_t target, size_t before,
+                                   size_t after) override;
+    GroupLayoutPtr detectSpanNow(const Job &job) override;
+    void detectAsync(Job job, Done done) override;
+    void cancelAll() override;
+
+private:
+    DetectionTokens m_tokens;
+    dispatch_queue_t m_queue;
+};
+
+#if defined(DEBUG) || SIMPLAYLIST_PROBE
+
+// What detection reads against what it read before S16, for S18's gate. Counts and indexes only.
+struct DetectionShadow {
+    size_t compared = 0;
+    size_t noInfo = 0;              // of those, tracks whose record has no info
+    size_t mismatches = 0;          // of those, tracks that differ in any way
+    size_t headerMismatches = 0;    // queryMultiParallel and formatTitle_v2 against format_title
+    size_t subgroupMismatches = 0;
+    size_t lengthMismatches = 0;    // its info's length against get_length
+    size_t batchMismatches = 0;     // queryMulti, what the window and small spans use, in any field
+    size_t unanswered = 0;          // no callback came for the track
+    std::vector<size_t> firstMismatches;
+};
+
+// Every track, through the source detection uses and through a plain loop. Off main, with tracks and
+// the call in a place in the shutdown gate. It stops early once cancelled says so.
+DetectionShadow runDetectionShadow(const metadb_handle_list &tracks, const GroupSpec &spec, const Cancelled &cancelled);
+
+#endif
+
+}  // namespace simplaylist

@@ -42,7 +42,11 @@
 #include "../Core/ConfigHelper.h"
 #include "../Core/OpenPathProbeCore.h"
 #include "../Core/ShutdownGate.h"
+#include "../Core/SimPlaylistSettings.h"
 #include "DragNativePath.h"
+#include "GroupDetectionService.h"
+#include "SDKGuard.h"
+#include "SimPlaylistSettingsLoader.h"
 
 #include <SDK/menu_helpers.h>
 
@@ -2058,6 +2062,112 @@ void runQuietTrial(dispatch_block_t next) {
     });
 }
 
+// --- Trial kind "shadow": what detection reads, against what it read before S16. ---
+//
+// S18 goes by this: docs/OPEN_PATH_PROBE.md, "Shadow check". The trial makes its playlist active, waits for that
+// to settle, and reads every track of it, plus some the host has no info for, through detection's own source and
+// through format_title, off main in a place in the gate. Only its own lines say anything, as counts and indexes,
+// so no string from the library reaches the events file. Its reads are in no timed window: the kind is its own.
+
+// A path that's nowhere has no info, which a list of real tracks may not have any of. Only the handle is made: it's
+// in no playlist, and nothing opens the path.
+constexpr int kShadowNoInfoTracks = 16;
+
+// Every kind of field a pattern can reach, as a panel's own patterns may not, and the user can change those.
+constexpr const char *kShadowWidePattern =
+    "%artist%|%album artist%|%album%|%title%|%date%|%genre%|%tracknumber%|%discnumber%|%totaltracks%|%length%|"
+    "%length_seconds_fp%|%length_samples%|%bitrate%|%samplerate%|%channels%|%codec%|%filesize%|%last_modified%|"
+    "%path%|%filename%|%subsong%|%rating%|%play_count%|$if2(%composer%,%performer%)";
+
+struct ShadowWork {
+    metadb_handle_list tracks;
+    simplaylist::GroupSpec panel;
+    simplaylist::GroupSpec wide;
+
+    ShadowWork(metadb_handle_list &&list, const simplaylist::GroupSpec &panelSpec, const simplaylist::GroupSpec &wideSpec)
+        : tracks(std::move(list)), panel(panelSpec), wide(wideSpec) {}
+};
+
+void noteShadow(NSUInteger index, NSDictionary *spec, const char *patterns, const simplaylist::DetectionShadow &shadow) {
+    std::string first;
+    for (size_t at : shadow.firstMismatches) first += (first.empty() ? "" : ",") + std::to_string(at);
+    note("shadow",
+         "index=%lu label=%s patterns=%s compared=%zu no_info=%zu added_no_info=%d mismatches=%zu header=%zu subgroup=%zu length=%zu batch=%zu unanswered=%zu first=%s",
+         (unsigned long)index, tokenField(spec, @"label").c_str(), patterns, shadow.compared, shadow.noInfo,
+         kShadowNoInfoTracks, shadow.mismatches, shadow.headerMismatches, shadow.subgroupMismatches,
+         shadow.lengthMismatches, shadow.batchMismatches, shadow.unanswered, first.empty() ? "none" : first.c_str());
+}
+
+void runShadowOnActive(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto manager = playlist_manager::get();
+    metadb_handle_list tracks;
+    manager->playlist_get_all_items(manager->get_active_playlist(), tracks);
+    auto metadb = metadb::get();
+    for (int i = 0; i < kShadowNoInfoTracks; i++) {
+        const std::string path = "file://" + g_profilePath + "/simplaylist-shadow-no-info-" + std::to_string(i) + ".flac";
+        tracks.add_item(metadb->handle_create(path.c_str(), 0));
+    }
+
+    simplaylist::GroupSpec wide;
+    wide.headerPattern = kShadowWidePattern;
+    auto work = std::make_shared<simplaylist::GateHeld<ShadowWork>>(simplaylist::hostShutdownGate(), std::move(tracks),
+                                                                    simplaylist::groupSpec(simplaylist::loadSettings()), wide);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        __block simplaylist::DetectionShadow panelResult;
+        __block simplaylist::DetectionShadow wideResult;
+        const bool finished = simplaylist::runGuarded("Shadow check", ^{
+            if (!*work) return;
+            const simplaylist::Cancelled quitting = [] { return simplaylist::hostIsShuttingDown(); };
+            panelResult = simplaylist::runDetectionShadow(work->value().tracks, work->value().panel, quitting);
+            wideResult = simplaylist::runDetectionShadow(work->value().tracks, work->value().wide, quitting);
+        });
+        const simplaylist::DetectionShadow panel = panelResult;
+        const simplaylist::DetectionShadow widest = wideResult;
+        // Captures no part of the work: its place in the gate would then wait for main.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (finished) {
+                noteShadow(index, spec, "panel", panel);
+                noteShadow(index, spec, "wide", widest);
+            } else {
+                note("trial_error", "index=%lu reason=shadow_failed", (unsigned long)index);
+            }
+            next();
+        });
+    });
+}
+
+void runShadowTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        // As in waitUntilSettled: libdispatch isn't exception-transparent.
+        try {
+            std::string resolvedBy;
+            const size_t target = resolvePlaylist(spec, &resolvedBy);
+            if (target == SIZE_MAX) {
+                note("trial_error", "index=%lu reason=playlist_not_found label=%s", (unsigned long)index,
+                     tokenField(spec, @"label").c_str());
+                next();
+                return;
+            }
+            auto manager = playlist_manager::get();
+            if (target != manager->get_active_playlist()) manager->set_active_playlist(target);
+            // The rebuild is a main-queue hop away, and until it begins the last one reads as settled.
+            afterMs(kFirstSettledPollMs, ^{
+                waitForPanelQuiet(nowNs(), ^{
+                    try {
+                        runShadowOnActive(index, spec, next);
+                    } catch (const std::exception &e) {
+                        note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+                        next();
+                    }
+                });
+            });
+        } catch (const std::exception &e) {
+            note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+            next();
+        }
+    });
+}
+
 // --- Trial kind "flick": art while the list is moving. ---
 //
 // The active playlist scrolls by a fixed step at a fixed rate, as a held key or a flick of the wheel
@@ -3141,6 +3251,81 @@ void waitForRechecksBack(uint64_t startNs, dispatch_block_t next) {
     });
 }
 
+// --- Trial kind "inflight": a quit with a worker inside queryMultiParallel. ---
+//
+// docs/OPEN_PATH_PROBE.md, "In-flight shutdown". The plan's own quit only comes after settled, when detection has
+// finished. So this one doesn't wait: it opens its playlist, and each queryMultiParallel's first answer, on one of the
+// host's threads, sends main here. What's left of the trial's own events reach the file at on_quit.
+
+// Set while the trial waits for a query it can quit in.
+std::atomic<bool> g_inflightWaiting{false};
+// The last queryMultiParallel back. One worker at a time, as a sandbox has one panel, so they come back in order.
+std::atomic<int32_t> g_queryBack{0};
+NSUInteger g_inflightIndex = 0;
+uint64_t g_inflightStartNs = 0;
+
+// A chunk's read is a few ms, and main is busy with the open as the first ones go by. Each has its hop, and the first
+// that gets here with its query still out quits, which leaves the most of the list unread when the gate closes.
+void quitIfStillInQuery(int32_t query) {
+    if (g_queryBack.load(std::memory_order_acquire) >= query) return;
+    if (!g_inflightWaiting.exchange(false, std::memory_order_acq_rel)) return;
+
+    SPL_MARK(quit_requested, query);
+    note("trial_end", "index=%lu kind=inflight status=quit_requested elapsed_ms=%llu query=%d", (unsigned long)g_inflightIndex,
+         (nowNs() - g_inflightStartNs) / NSEC_PER_MSEC, query);
+    note("plan_done", "trials=%lu then=quit", (unsigned long)g_trials.count);
+    flush(nullptr);
+    [NSApp terminate:nil];
+}
+
+void startInflight(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    TimedTrial trial;
+    trial.index = index;
+    trial.spec = spec;
+    trial.target = resolvePlaylist(spec, &trial.resolvedBy);
+    auto manager = playlist_manager::get();
+    if (trial.target == SIZE_MAX || trial.target == manager->get_active_playlist()) {
+        // Already active would open nothing, so no query would come. It's no use to skip this.
+        note("trial_error", "index=%lu reason=%s label=%s", (unsigned long)index,
+             trial.target == SIZE_MAX ? "playlist_not_found" : "already_active", tokenField(spec, @"label").c_str());
+        next();
+        return;
+    }
+    double load[3] = {};
+    getloadavg(load, 3);
+    flush(nullptr);
+    g_inflightIndex = index;
+    g_inflightStartNs = nowNs();
+    writeTrialBegin(trial, g_inflightStartNs, load);
+    g_inflightWaiting.store(true, std::memory_order_release);
+    SPL_MARK(switch_req);
+    manager->set_active_playlist(trial.target);
+    SPL_MARK(switch_ret);
+    afterMs((int64_t)(kTrialTimeoutNs / NSEC_PER_MSEC), ^{
+        if (!g_inflightWaiting.exchange(false, std::memory_order_acq_rel)) return;
+        note("trial_error", "index=%lu reason=no_query_in_flight", (unsigned long)index);
+        next();
+    });
+}
+
+void runInflightTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        // A worker of the art cache's in the host at quit is the crash at quit (D49), and a crash here has to be
+        // detection's. So they're all back first, and this waits for no draw of what it opens.
+        waitForLoadsBack(nowNs(), ^{
+            waitForRechecksBack(nowNs(), ^{
+                // As in waitUntilSettled: libdispatch isn't exception-transparent.
+                try {
+                    startInflight(index, spec, next);
+                } catch (const std::exception &e) {
+                    note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+                    next();
+                }
+            });
+        });
+    });
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -3190,6 +3375,10 @@ void runNextTrial() {
         runFlickTrial(index, trial, next);
     } else if ([name isEqualToString:@"return"]) {
         runReturnTrial(index, trial, next);
+    } else if ([name isEqualToString:@"shadow"]) {
+        runShadowTrial(index, trial, next);
+    } else if ([name isEqualToString:@"inflight"]) {
+        runInflightTrial(index, trial, next);
     } else if ([name isEqualToString:@"fixtures"]) {
         runFixturesTrial(index, trial, next);
     } else if ([name isEqualToString:@"shots"]) {
@@ -3351,6 +3540,18 @@ void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
             break;
         case cb_switch:
             watchHostSwitch(t);
+            break;
+        case query_entered:
+            // On one of the host's threads, inside its queryMultiParallel, so only the hop is done here.
+            if (b == 1 && g_inflightWaiting.load(std::memory_order_acquire)) {
+                const int32_t query = a;
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    quitIfStillInQuery(query);
+                });
+            }
+            break;
+        case query_returned:
+            if (b == 1) g_queryBack.store(a, std::memory_order_release);
             break;
         case h_metadb:
         case h_modified:

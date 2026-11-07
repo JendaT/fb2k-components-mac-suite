@@ -1,0 +1,400 @@
+//
+//  GroupDetectionService.mm
+//  foo_simplaylist_mac
+//
+//  See GroupDetectionService.h.
+//
+
+#include "GroupDetectionService.h"
+
+#include "SDKGuard.h"
+#include "SdkPlaylistHost.h"
+#include "../Core/OpenPathTimers.h"
+#include "../Core/ShutdownGate.h"
+#include "../Core/TitleFormatHelper.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <string>
+#include <utility>
+
+namespace simplaylist {
+
+namespace {
+
+// The one switch: false makes every read the plain loop, with nothing else changing, if the shadow
+// check finds that formatTitle_v2 differs or the timings find queryMultiParallel slower. The check
+// itself asks for each kind of read by name, so it goes on comparing all three.
+constexpr bool kBatchedMetadbReads = true;
+
+enum class Reads { Parallel, Batch, Loop };
+
+// What a job reads with. Compiled once per job, on the thread that asks, and used by all of the
+// host's threads at once, as sort_by_format does. The metadb goes with it, so a worker has no
+// service to look up on its way through a quit.
+struct CompiledSpec {
+    titleformat_object::ptr header;
+    titleformat_object::ptr subgroup;  // empty if the spec has none
+    metadb_v2::ptr metadb;             // empty on a host without it, which reads in a loop
+
+    explicit CompiledSpec(const GroupSpec &spec) {
+        header = TitleFormatHelper::compileWithFallback(spec.headerPattern.c_str(), nullptr);
+        if (!spec.subgroupPattern.empty()) {
+            subgroup = TitleFormatHelper::compileWithFallback(spec.subgroupPattern.c_str(), nullptr);
+        }
+        metadb_v2::tryGet(metadb);
+    }
+};
+
+#if SIMPLAYLIST_PROBE
+
+// A query's first answer and its return, for the in-flight trial and the report. a = the query's
+// number in this process, b = 1 for queryMultiParallel, c = tracks. The first answer is how a worker
+// knows it's inside the call: by then the host's threads are running.
+class QueryMarks {
+public:
+    QueryMarks(bool parallel, size_t tracks) : m_id(nextId()), m_parallel(parallel ? 1 : 0), m_tracks((int32_t)tracks) {}
+    ~QueryMarks() { SPL_MARK(query_returned, m_id, m_parallel, m_tracks); }
+
+    void entered() {
+        if (!m_entered.load(std::memory_order_relaxed) && !m_entered.exchange(true, std::memory_order_relaxed)) {
+            SPL_MARK(query_entered, m_id, m_parallel, m_tracks);
+        }
+    }
+
+private:
+    static int32_t nextId() {
+        static std::atomic<int32_t> latest{0};
+        return latest.fetch_add(1, std::memory_order_relaxed) + 1;
+    }
+
+    const int32_t m_id;
+    const int32_t m_parallel;
+    const int32_t m_tracks;
+    std::atomic<bool> m_entered{false};
+};
+
+#else
+
+struct QueryMarks {
+    QueryMarks(bool, size_t) {}
+    void entered() {}
+};
+
+#endif
+
+// A job's tracks as detection reads them. Reads hold until the next prepare.
+class SdkTrackSource final : public TrackSource {
+public:
+    SdkTrackSource(const metadb_handle_list &handles, const CompiledSpec &compiled, Reads reads)
+        : m_handles(handles), m_compiled(compiled), m_reads(reads) {}
+
+    size_t count() const override { return m_handles.get_count(); }
+
+    void prepare(size_t begin, size_t end) override {
+        const size_t tracks = end - begin;
+        m_begin = begin;
+        m_headers.resize(tracks);
+        m_subgroups.resize(m_compiled.subgroup.is_valid() ? tracks : 0);
+        for (std::string &text : m_headers) text.clear();
+        for (std::string &text : m_subgroups) text.clear();
+        m_lengths.assign(tracks, 0);
+#if defined(DEBUG) || SIMPLAYLIST_PROBE
+        m_answered.assign(tracks, 0);
+        m_noInfo.assign(tracks, 0);
+#endif
+        if (tracks == 0) return;
+
+        switch (m_reads) {
+            case Reads::Parallel:
+                readParallel(tracks);
+                break;
+            case Reads::Batch:
+                readBatch(tracks);
+                break;
+            case Reads::Loop:
+                readLoop(tracks);
+                break;
+        }
+    }
+
+    const char *header(size_t i) override { return m_headers[i - m_begin].c_str(); }
+    const char *subgroup(size_t i) override { return m_subgroups[i - m_begin].c_str(); }
+    double length(size_t i) override { return m_lengths[i - m_begin]; }
+
+#if defined(DEBUG) || SIMPLAYLIST_PROBE
+    bool answered(size_t i) const { return m_answered[i - m_begin] != 0; }
+    bool noInfo(size_t i) const { return m_noInfo[i - m_begin] != 0; }
+#endif
+
+private:
+    // Each track has its own slot, so the host's threads share nothing here. The list itself is
+    // indexed through m_handles, which doesn't touch a track's reference count.
+    void answer(size_t slot, const metadb_v2::rec_t &record, pfc::string8 &buffer) {
+        const metadb_handle_ptr &handle = m_handles[m_begin + slot];
+        handle->formatTitle_v2_(record, nullptr, buffer, m_compiled.header, nullptr);
+        m_headers[slot] = buffer.c_str();
+        if (m_compiled.subgroup.is_valid()) {
+            handle->formatTitle_v2_(record, nullptr, buffer, m_compiled.subgroup, nullptr);
+            m_subgroups[slot] = buffer.c_str();
+        }
+        m_lengths[slot] = record.info.is_valid() ? record.info->info().get_length() : 0;
+#if defined(DEBUG) || SIMPLAYLIST_PROBE
+        m_answered[slot] = 1;
+        m_noInfo[slot] = record.info.is_valid() ? 0 : 1;
+#endif
+    }
+
+    void readParallel(size_t tracks) {
+        struct Thread {
+            Thread() { buffer.prealloc(512); }
+            pfc::string8 buffer;
+        };
+        QueryMarks marks(true, tracks);
+        const pfc::list_partial_ref_t<metadb_handle_ptr> part(m_handles, m_begin, tracks);
+        m_compiled.metadb->queryMultiParallelEx_<Thread>(part, [&](size_t i, const metadb_v2::rec_t &record, Thread &thread) {
+            marks.entered();
+            answer(i, record, thread.buffer);
+        });
+    }
+
+    void readBatch(size_t tracks) {
+        QueryMarks marks(false, tracks);
+        pfc::string8 buffer;
+        const pfc::list_partial_ref_t<metadb_handle_ptr> part(m_handles, m_begin, tracks);
+        m_compiled.metadb->queryMulti_(part, [&](size_t i, const metadb_v2::rec_t &record) {
+            marks.entered();
+            answer(i, record, buffer);
+        });
+    }
+
+    // What every worker did before metadb_v2: the metadb asked per track, on one thread.
+    void readLoop(size_t tracks) {
+        pfc::string8 buffer;
+        for (size_t slot = 0; slot < tracks; slot++) {
+            const metadb_handle_ptr &handle = m_handles[m_begin + slot];
+            handle->format_title(nullptr, buffer, m_compiled.header, nullptr);
+            m_headers[slot] = buffer.c_str();
+            if (m_compiled.subgroup.is_valid()) {
+                handle->format_title(nullptr, buffer, m_compiled.subgroup, nullptr);
+                m_subgroups[slot] = buffer.c_str();
+            }
+            m_lengths[slot] = handle->get_length();
+#if defined(DEBUG) || SIMPLAYLIST_PROBE
+            m_answered[slot] = 1;
+#endif
+        }
+    }
+
+    const metadb_handle_list &m_handles;
+    const CompiledSpec &m_compiled;
+    const Reads m_reads;
+    size_t m_begin = 0;
+    std::vector<std::string> m_headers;
+    std::vector<std::string> m_subgroups;
+    std::vector<double> m_lengths;
+#if defined(DEBUG) || SIMPLAYLIST_PROBE
+    std::vector<char> m_answered;
+    std::vector<char> m_noInfo;
+#endif
+};
+
+Reads readsWanted(const CompiledSpec &compiled, Reads wanted) {
+    return kBatchedMetadbReads && compiled.metadb.is_valid() ? wanted : Reads::Loop;
+}
+
+// What a full layout needs before it can be cached, from the very list it was detected on.
+GroupLayoutPtr withFingerprint(const GroupLayoutPtr &detected, const TrackList &tracks) {
+    if (!detected) return nullptr;
+    auto layout = std::make_shared<GroupLayout>(*detected);
+    layout->fingerprint = layoutFingerprint(layout->groupStarts, layout->itemCount, tracks);
+    return layout;
+}
+
+GroupLayoutPtr detectJob(const LayoutDetector::Job &job, const CompiledSpec &compiled, Reads reads, const Cancelled &cancelled) {
+    SdkTrackSource source(handlesOf(*job.tracks), compiled, readsWanted(compiled, reads));
+    GroupLayoutPtr detected = job.base && job.dirty ? detectSpan(source, job.spec, *job.base, *job.dirty, cancelled)
+                                                    : detectFull(source, job.spec, cancelled);
+    return withFingerprint(detected, *job.tracks);
+}
+
+// What the block on its queue owns, in the shutdown gate from when it's queued.
+struct AsyncWork {
+    LayoutDetector::Job job;
+    CompiledSpec compiled;
+
+    explicit AsyncWork(LayoutDetector::Job &&asked) : job(std::move(asked)), compiled(job.spec) {}
+};
+
+const char *workerName(LayoutDetector::Path path) {
+    switch (path) {
+        case LayoutDetector::Path::Async: return "Group detection";
+        case LayoutDetector::Path::Continuation: return "Group detection continuation";
+        case LayoutDetector::Path::Validation: return "Group validation";
+    }
+    return "Group detection";
+}
+
+const char *hopName(LayoutDetector::Path path) {
+    switch (path) {
+        case LayoutDetector::Path::Async: return "Group detection apply";
+        case LayoutDetector::Path::Continuation: return "Group detection merge";
+        case LayoutDetector::Path::Validation: return "Group validation apply";
+    }
+    return "Group detection apply";
+}
+
+// A worker's timers by the path it's on. The end of the hop is in each path's completion.
+void markQueued(LayoutDetector::Path path) {
+    switch (path) {
+        case LayoutDetector::Path::Async: SPL_BEGIN(async_wait); break;
+        case LayoutDetector::Path::Continuation: SPL_BEGIN(cont_wait); break;
+        case LayoutDetector::Path::Validation: SPL_BEGIN(val_bg); break;
+    }
+}
+
+void markStarted(LayoutDetector::Path path) {
+    switch (path) {
+        case LayoutDetector::Path::Async: SPL_END(async_wait); break;
+        case LayoutDetector::Path::Continuation: SPL_END(cont_wait); break;
+        case LayoutDetector::Path::Validation: break;
+    }
+}
+
+void markBuildBegin(LayoutDetector::Path path) {
+    switch (path) {
+        case LayoutDetector::Path::Async: SPL_BEGIN(async_build); break;
+        case LayoutDetector::Path::Continuation: SPL_BEGIN(cont_build); break;
+        case LayoutDetector::Path::Validation: SPL_BEGIN(val_build); break;
+    }
+}
+
+void markBuildEnd(LayoutDetector::Path path) {
+    switch (path) {
+        case LayoutDetector::Path::Async: SPL_END(async_build); break;
+        case LayoutDetector::Path::Continuation: SPL_END(cont_build); break;
+        case LayoutDetector::Path::Validation:
+            SPL_END(val_build);
+            SPL_END(val_bg);
+            break;
+    }
+}
+
+void markHopBegin(LayoutDetector::Path path) {
+    switch (path) {
+        case LayoutDetector::Path::Async: SPL_BEGIN(async_hop); break;
+        case LayoutDetector::Path::Continuation: SPL_BEGIN(cont_hop); break;
+        case LayoutDetector::Path::Validation: SPL_BEGIN(val_main); break;
+    }
+}
+
+}  // namespace
+
+GroupDetectionService::GroupDetectionService()
+    : m_queue(dispatch_queue_create("foo_simplaylist.detection",
+                                    dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0))) {}
+
+GroupLayoutPtr GroupDetectionService::detectPrefixNow(const TrackListPtr &tracks, const GroupSpec &spec, size_t upTo) {
+    SPL_BEGIN(sync_compile);
+    const CompiledSpec compiled(spec);
+    SPL_END(sync_compile);
+    SPL_BEGIN(sync_build);
+    SdkTrackSource source(handlesOf(*tracks), compiled, readsWanted(compiled, Reads::Batch));
+    GroupLayoutPtr prefix = detectPrefix(source, spec, upTo);
+    SPL_END(sync_build);
+    return prefix;
+}
+
+GroupLayoutPtr GroupDetectionService::detectWindowNow(const TrackListPtr &tracks, const GroupSpec &spec, size_t target,
+                                                      size_t before, size_t after) {
+    const CompiledSpec compiled(spec);
+    SdkTrackSource source(handlesOf(*tracks), compiled, readsWanted(compiled, Reads::Batch));
+    return detectWindow(source, spec, target, before, after);
+}
+
+GroupLayoutPtr GroupDetectionService::detectSpanNow(const Job &job) {
+    const CompiledSpec compiled(job.spec);
+    return detectJob(job, compiled, Reads::Batch, nullptr);
+}
+
+void GroupDetectionService::detectAsync(Job job, Done done) {
+    dispatch_assert_queue(dispatch_get_main_queue());
+    const Path path = job.path;
+    const Cancelled cancelled = m_tokens.cancelledFor(m_tokens.begin());
+
+    SPL_BEGIN(job_compile);
+    auto work = std::make_shared<GateHeld<AsyncWork>>(hostShutdownGate(), std::move(job));
+    SPL_END(job_compile);
+
+    markQueued(path);
+    dispatchAsyncGuarded(m_queue, workerName(path), ^{
+        markStarted(path);
+        if (!*work || cancelled()) return;
+
+        markBuildBegin(path);
+        GroupLayoutPtr result = detectJob(work->value().job, work->value().compiled, Reads::Parallel, cancelled);
+        if (!result) return;
+        markBuildEnd(path);
+        if (cancelled()) return;
+
+        // Captures no part of the job: its place in the gate would then wait for main.
+        markHopBegin(path);
+        dispatchAsyncGuarded(dispatch_get_main_queue(), hopName(path), ^{
+            if (!cancelled()) done(result);
+        });
+    });
+}
+
+void GroupDetectionService::cancelAll() {
+    m_tokens.cancelAll();
+}
+
+#if defined(DEBUG) || SIMPLAYLIST_PROBE
+
+DetectionShadow runDetectionShadow(const metadb_handle_list &tracks, const GroupSpec &spec, const Cancelled &cancelled) {
+    DetectionShadow shadow;
+    const CompiledSpec compiled(spec);
+    if (compiled.metadb.is_empty()) return shadow;
+
+    const bool hasSubgroup = compiled.subgroup.is_valid();
+    SdkTrackSource parallel(tracks, compiled, Reads::Parallel);
+    SdkTrackSource batch(tracks, compiled, Reads::Batch);
+    SdkTrackSource loop(tracks, compiled, Reads::Loop);
+
+    const size_t count = tracks.get_count();
+    for (size_t begin = 0; begin < count;) {
+        if (cancelled && cancelled()) break;
+        const size_t end = begin + std::min(kDetectionChunk, count - begin);
+        parallel.prepare(begin, end);
+        batch.prepare(begin, end);
+        loop.prepare(begin, end);
+        for (size_t i = begin; i < end; i++) {
+            const bool headerSame = strcmp(parallel.header(i), loop.header(i)) == 0;
+            const bool subgroupSame = !hasSubgroup || strcmp(parallel.subgroup(i), loop.subgroup(i)) == 0;
+            const bool lengthSame = parallel.length(i) == loop.length(i);
+            const bool batchSame = strcmp(batch.header(i), loop.header(i)) == 0 &&
+                                   (!hasSubgroup || strcmp(batch.subgroup(i), loop.subgroup(i)) == 0) &&
+                                   batch.length(i) == loop.length(i);
+            const bool answered = parallel.answered(i) && batch.answered(i);
+
+            shadow.compared++;
+            if (parallel.noInfo(i)) shadow.noInfo++;
+            if (!headerSame) shadow.headerMismatches++;
+            if (!subgroupSame) shadow.subgroupMismatches++;
+            if (!lengthSame) shadow.lengthMismatches++;
+            if (!batchSame) shadow.batchMismatches++;
+            if (!answered) shadow.unanswered++;
+            if (!headerSame || !subgroupSame || !lengthSame || !batchSame || !answered) {
+                shadow.mismatches++;
+                if (shadow.firstMismatches.size() < 5) shadow.firstMismatches.push_back(i);
+            }
+        }
+        begin = end;
+    }
+    return shadow;
+}
+
+#endif
+
+}  // namespace simplaylist

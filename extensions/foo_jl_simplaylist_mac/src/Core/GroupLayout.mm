@@ -125,18 +125,6 @@ DisplayLayout deriveDisplayLayout(const GroupLayout &raw, const DisplayPolicy &p
     return display;
 }
 
-GroupLayout continueLayout(const GroupLayout &prefix, const GroupLayout &rest) {
-    GroupLayout merged;
-    merged.itemCount = rest.itemCount;
-    merged.detectedBegin = prefix.detectedBegin;
-    merged.detectedEnd = rest.detectedEnd;
-    merged.groupStarts = [prefix.groupStarts arrayByAddingObjectsFromArray:rest.groupStarts];
-    merged.groupHeaders = [prefix.groupHeaders arrayByAddingObjectsFromArray:rest.groupHeaders];
-    merged.subgroupStarts = [prefix.subgroupStarts arrayByAddingObjectsFromArray:rest.subgroupStarts];
-    merged.subgroupHeaders = [prefix.subgroupHeaders arrayByAddingObjectsFromArray:rest.subgroupHeaders];
-    return merged;
-}
-
 bool equalRaw(const GroupLayout &a, const GroupLayout &b) {
     return a.itemCount == b.itemCount &&
            a.detectedBegin == b.detectedBegin &&

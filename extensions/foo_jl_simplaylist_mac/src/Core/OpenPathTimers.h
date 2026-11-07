@@ -43,6 +43,11 @@
 //                      there's none came, c = nothing came
 //   ret_e              it has settled at R. a = art rects in view, b = of those, last painted with a cover,
 //                      c = of those, left with no cover though one is there or nothing has asked
+//   query_entered      a metadb read's first answer: the worker is inside the call. a = the query's number in
+//                      this process, b = 1 for queryMultiParallel, 0 for queryMulti, c = tracks
+//   query_returned     that read has come back. The same a, b and c
+//   quit_requested     an in-flight trial quits now, with a query out. a = that query's number
+//   gate_closed        on_quit has closed the shutdown gate
 //   mark_ns            a = cost of one mark in 1/100 ns, b = calls timed
 //   draw_r1            a = first row, b = last row (of the dirty rect), c = groups
 //   draw_r2            a = top index, b = top offset in 1/100 px, c = detected up to
@@ -63,6 +68,7 @@
     X(art_req) X(art_req_over) X(art_op) X(art_done) X(art_done_over)              \
     X(art_stale) X(art_redraw) X(flick_b) X(flick_e)                               \
     X(ret_b) X(ret_left) X(ret_back) X(ret_e)                                      \
+    X(query_entered) X(query_returned) X(quit_requested) X(gate_closed)            \
     X(rl) X(win_note)
 
 // Spans: <name>_b and <name>_e. A span whose code returns early has no _e. Logged
@@ -72,8 +78,10 @@
 //   cache_get          a = JSON bytes
 //   val_main           a = 1 if the groups changed
 //   sync               a = detectUpTo, b = group count, c = itemCount
-//   dur_handles        a = handle count
-//   dur_walk           a = handle count
+//   job_compile        a detection job's patterns compiled on main, and its place taken in the gate
+//   dur_handles        nothing marks it since S16: a label from before has it, as a handle copy on main
+//   dur_walk           before S16 the walk over get_length on main, a = handle count. Since then the setting of
+//                      the headers' durations from the layout, a = group count, as the walk's now in detection
 //   art_plan           a = visible keys asked for, b = overscan keys asked for
 //   art_mgr            all of a load on its worker: the cover file, the host's manager, the encode, the
 //                      decode and, after a not-found, g_exists. a = what the host answered:
@@ -108,7 +116,7 @@
     X(async_flat) X(async_handles) X(async_wait) X(async_build)                    \
     X(async_hop) X(async_apply) X(async_dur) X(async_reload)                       \
     X(apply) X(apply_filter) X(apply_pad) X(apply_cache)                           \
-    X(dur_handles) X(dur_walk) X(restore_deferred) X(open_restore)                 \
+    X(job_compile) X(dur_handles) X(dur_walk) X(restore_deferred) X(open_restore)  \
     X(draw) X(draw_art) X(art_plan) X(art_mark)                                    \
     X(art_mgr) X(art_mgr_over) X(art_store) X(art_recheck) X(art_sweep)            \
     X(quit_wait)                                                                   \

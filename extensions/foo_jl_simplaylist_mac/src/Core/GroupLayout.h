@@ -19,8 +19,7 @@
 
 namespace simplaylist {
 
-// What decides the groups. No worker takes it yet: they copy the patterns one by one, and S14
-// to S16 hand it to them by value.
+// What decides the groups.
 struct GroupSpec {
     std::string headerPattern;
     std::string subgroupPattern;
@@ -61,8 +60,9 @@ struct GroupLayout {
     NSArray<NSNumber *> *subgroupStarts = @[];
     NSArray<NSString *> *subgroupHeaders = @[];
 
-    // What a layout carries once it can be cached. Empty and unset until then, as on a sync
-    // prefix. Durations are in keptGroupDuration's form, one per group.
+    // Durations are in keptGroupDuration's form, one per group, and what detection covered: a sync
+    // prefix's last group counts only what's read. The other two are what a layout carries once it
+    // can be cached, unset until then, as on a sync prefix.
     NSArray<NSNumber *> *groupDurations = @[];
     std::string specKey;     // GroupSpec::key
     uint64_t fingerprint = 0;  // DetectionCore.h
@@ -100,10 +100,6 @@ struct DisplayLayout {
 };
 
 DisplayLayout deriveDisplayLayout(const GroupLayout &raw, const DisplayPolicy &policy);
-
-// A prefix followed by the detection that continued it. Raw on both sides, so a group
-// straddling the seam keeps its subgroups whatever hideSingle says.
-GroupLayout continueLayout(const GroupLayout &prefix, const GroupLayout &rest);
 
 // The groups themselves, which is what the view has to change for. Not the durations or the
 // fingerprint.

@@ -1,0 +1,1 @@
+{"matrix": "shadow", "label": "shadowwide", "row": "shadow", "rep": 1, "phase": "app", "reuse_run": false, "trials": [{"kind": "shadow"}], "then": "quit"}

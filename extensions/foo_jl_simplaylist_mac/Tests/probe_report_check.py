@@ -801,6 +801,93 @@ with tempfile.TemporaryDirectory() as folder:
     check("a watch that didn't install whole is an error", half_watched.errors,
           ["the watch on the gap before the first draw didn't install whole: failed selectors=5/6 install_us=1 not_swizzled=display"])
 
+# The shadow check.
+def label_report(label):
+    launches_of_label, _ = report.load_launches(FIXTURES, label)
+    for launch in launches_of_label:
+        report.analyse_launch(launch)
+    return launches_of_label, report.build_report(label, launches_of_label, 0)
+
+
+shadow_launches, shadow_text = label_report("shadowok")
+check("every line of a launch", len(shadow_launches[0].shadow), 4)
+check("a line's fields", shadow_launches[0].shadow[2]["no_info"], "17")
+check_true("it has its table", "## Shadow check" in shadow_text)
+check_true("a row, by its counts", "| 10k | panel | 10016 | 17 | 0 | 0 | 0 | 0 | 0 | 0 | none |" in shadow_text)
+check_true("what's added to each", "16 more the host has no info for" in shadow_text)
+check_true("what S18 can do, on the panel's patterns", "Panel's patterns: 60032 tracks compared, 0 mismatches. S18 can read through metadb_v2." in shadow_text)
+check_true("nothing to flag", "## Flags\n\nNone." in shadow_text)
+check("a clean label has no flags of its own", report.shadow_flags(shadow_launches), [])
+check_true("the matrix", "Matrix: shadow." in shadow_text)
+check_true("no in-flight table", "## In-flight shutdown" not in shadow_text)
+
+bad_launches, bad_text = label_report("shadowbad")
+check_true("mismatches are a FLAG", "FLAG: panel's patterns: 50016 tracks compared, 3 mismatches." in bad_text)
+check_true("and name the switch", "kBatchedMetadbReads" in bad_text)
+check_true("the wide pattern on its own line", "FLAG: the wide pattern has 5 mismatches" in bad_text)
+check_true("first at, by index", "| 50k | panel | 50016 | 16 | 3 | 2 | 1 | 0 | 0 | 0 | 12,70,4097 |" in bad_text)
+check_true("no strings in it", "SENTINEL" not in bad_text)
+check("the flags", report.shadow_flags(bad_launches), [
+    "shadow check, 50k, panel patterns: 3 mismatches, the first at 12,70,4097",
+    "shadow check, 50k, wide patterns: 5 mismatches, the first at 1,2,3,4,5",
+    "shadow check, 10k, panel patterns: no tracks compared",
+    "shadow check, 10k, panel patterns: no track with no info came through it",
+    "shadow check, 10k, wide patterns: no track with no info came through it"])
+check_true("the flags are listed", "- shadow check, 10k, panel patterns: no tracks compared" in bad_text)
+
+_, wide_text = label_report("shadowwide")
+check_true("the wide pattern alone leaves the panel's verdict", "S18 can read through metadb_v2." in wide_text)
+check_true("and is flagged", "FLAG: the wide pattern has 1 mismatches" in wide_text)
+
+no_compare = report.Launch("x", "", 0, "", 0, FIXTURES)
+no_compare.shadow = [{"patterns": "panel", "label": "50k", "compared": "0", "no_info": "0", "mismatches": "0"}]
+check_true("no tracks compared isn't a pass", any("FLAG: panel's patterns: 0 tracks compared" in line for line in report.shadow_lines([no_compare])))
+
+# The in-flight trial.
+inflight_launches, inflight_text = label_report("inflightok")
+no_overlap_try = report.inflight_result(inflight_launches[0].events)
+check("its query came back first", no_overlap_try["overlap"], False)
+overlap_try = report.inflight_result(inflight_launches[1].events)
+check("a query from before the trial doesn't count against it", overlap_try["overlap"], True)
+check("from the request to the gate", overlap_try["to_gate"], 22.0)
+check("one query back on the way", overlap_try["back_on_the_way"], 1)
+check("and the next still in", overlap_try["in_query_at_gate"], True)
+check("the wait at quit", overlap_try["wait"], 2.5)
+check("nothing left", overlap_try["left"], 0)
+check_true("the table", "## In-flight shutdown" in inflight_text)
+check_true("the first try's row", "| 1 | no | 22.0 | 0 | no | 2.5 | 0 | clean |" in inflight_text)
+check_true("the second's", "| 2 | yes | 22.0 | 1 | yes | 2.5 | 0 | clean |" in inflight_text)
+check_true("which try passed", "Pass on try 2: the quit overlapped a query, and it exited clean with no crash report." in inflight_text)
+check_true("no word on the gate when it was in a query", "isn't shown by this try" not in inflight_text)
+check_true("its trial is in no timing table", "| Samples" not in inflight_text)
+
+_, no_try_text = label_report("inflightno")
+check_true("three tries with no overlap is a FLAG", "FLAG: no try showed an overlap and a clean exit." in no_try_text)
+check_true("and names what waits", "S18 waits on a pass" in no_try_text)
+
+gate_launches, gate_text = label_report("inflightgate")
+check_true("a pass that had left its query by the gate says so", "isn't shown by this try" in gate_text)
+check("a task left at the end of the wait is the launch's flag", gate_launches[0].errors,
+      ["1 tasks were still in the host when the wait at quit ended, so it quit with them running"])
+_, never_text = label_report("inflightnoquit")
+check_true("no quit asked for", "| 1 | no quit asked for |" in never_text)
+
+for folder_name, wanted in (("inflightok.inflight.r1.app.a1", "no_overlap"), ("inflightok.inflight.r2.app.a1", "overlap"),
+                            ("inflightnoquit.inflight.r1.app.a1", "no_quit")):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--inflight-verdict", os.path.join(FIXTURES, folder_name)],
+                          stdout=subprocess.PIPE, universal_newlines=True)
+    check("the verdict of " + folder_name, (done.returncode, done.stdout.strip()), (0, wanted))
+done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--inflight-verdict", os.path.join(FIXTURES, "nothing-here")],
+                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+check("no such folder", done.returncode, 1)
+done = subprocess.run([sys.executable, "-I", "-B", SCRIPT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+check("neither a report nor a verdict", done.returncode, 2)
+
+# Where detection reads through metadb_v2, the rows about it say what they hold. A label from before has no such line.
+_, drawn_text = label_report("drawn")
+check_true("not on a label from before", "Detection reads through metadb_v2" not in drawn_text)
+check_true("on one that shows it", "Detection reads through metadb_v2" in inflight_text)
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

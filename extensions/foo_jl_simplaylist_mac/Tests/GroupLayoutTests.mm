@@ -166,22 +166,10 @@ GroupLayout detectAll(const FakeTracks &tracks, bool showFirst) {
     return scanRange(tracks, 0, tracks.size(), true, scan);
 }
 
-// The sync prefix up to k, and the continuation with the seam's state, as
-// -detectGroupsForPlaylistSync: hands it over.
-struct SplitDetection {
-    GroupLayout prefix;
-    GroupLayout rest;
-};
-
-SplitDetection detectSplit(const FakeTracks &tracks, size_t k, bool showFirst) {
-    SplitDetection split;
+// The sync prefix up to k, as -detectGroupsForPlaylistSync: shows it.
+GroupLayout detectPrefixOf(const FakeTracks &tracks, size_t k, bool showFirst) {
     Scan head(showFirst);
-    split.prefix = scanRange(tracks, 0, k, true, head);
-    Scan tail(showFirst);
-    tail.currentHeader = head.currentHeader;
-    tail.detector.initFromState(head.detector.getCurrentSubgroup());
-    split.rest = scanRange(tracks, k, tracks.size(), false, tail);
-    return split;
+    return scanRange(tracks, 0, k, true, head);
 }
 
 // ---------------------------------------------------------------------------
@@ -488,15 +476,10 @@ int main() {
                         checkAgainstModel(d, p);
 
                         for (size_t k = 1; k < tracks.size(); k++) {
-                            const SplitDetection split = detectSplit(tracks, k, showFirst);
-                            const GroupLayout merged = continueLayout(split.prefix, split.rest);
-                            CHECK(equalRaw(merged, full), "merged raw equals full raw");
-                            const DisplayLayout mergedDisplay = deriveDisplayLayout(merged, p);
-                            CHECK_DISPLAY_EQ(mergedDisplay, d, "split");
-
                             // The prefix on its own has the shape the view will be given.
-                            const DisplayLayout prefixDisplay = deriveDisplayLayout(split.prefix, p);
-                            const OracleView prefixOracle = oracleApply(split.prefix, p);
+                            const GroupLayout prefix = detectPrefixOf(tracks, k, showFirst);
+                            const DisplayLayout prefixDisplay = deriveDisplayLayout(prefix, p);
+                            const OracleView prefixOracle = oracleApply(prefix, p);
                             checkArray(prefixDisplay.groupPaddingRows, prefixOracle.groupPaddingRows, "prefix padding");
                             checkArray(prefixDisplay.subgroupCountPerGroup, prefixOracle.subgroupCountPerGroup, "prefix counts");
                         }
@@ -532,19 +515,6 @@ int main() {
             other.subgroupHeaders = @[@"Disc 1", @"Disc 2", @"Disc 1", @"Disc 1", @"Disc 3"];
             CHECK(!equalRaw(base, other), "subgroup headers");
             CHECK(!equalRaw(detectAll(golden, true), detectAll(golden, false)), "showFirst shapes raw");
-        }
-
-        g_context = "continueLayout";
-        {
-            const GroupLayout full = detectAll(golden, true);
-            const SplitDetection split = detectSplit(golden, 3, true);  // inside A's second disc
-            CHECK_EQ(split.prefix.detectedEnd, 3, "prefix stops at the seam");
-            CHECK_EQ(split.rest.groupStarts.count, 3, "A goes on: only B, C and D start");
-            const GroupLayout merged = continueLayout(split.prefix, split.rest);
-            CHECK_EQ(merged.detectedBegin, 0, "from the first track");
-            CHECK_EQ(merged.detectedEnd, 10, "whole list detected");
-            checkArray(merged.groupStarts, full.groupStarts, "group starts");
-            checkArray(merged.subgroupStarts, full.subgroupStarts, "subgroup starts");
         }
 
         g_context = "makeGroupLayout";

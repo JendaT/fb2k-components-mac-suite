@@ -14,9 +14,9 @@
 
 namespace simplaylist {
 
-// layoutFingerprint over handles already in hand, with no copy. Off main too: a track's location
-// is on the handle, so this is no metadb read.
-uint64_t fingerprintOfHandles(NSArray<NSNumber *> *groupStarts, size_t itemCount, const metadb_handle_list &handles);
+// The handles behind a list from SdkPlaylistHost, for as long as that list lasts. Any thread. A list
+// from anywhere else throws std::bad_cast.
+const metadb_handle_list &handlesOf(const TrackList &tracks);
 
 class SdkPlaylistHost final : public PlaylistHost {
 public:
@@ -27,6 +27,9 @@ public:
     // the shutdown gate first (GateHeld, ShutdownGate.h).
     TrackListPtr snapshot(const PlaylistRef &ref) override;
     std::optional<size_t> focusItem(const PlaylistRef &ref) override;
+
+    // The same by a number just looked up. Never null: a number past the end is an empty list.
+    TrackListPtr snapshotAt(t_size index);
 
     // For the calls that still go by number, until phase 4 moves them behind this class. A number
     // is only good until the set of playlists next changes, so look it up where it's used.

@@ -94,6 +94,28 @@ GroupLayout todaysWholeList(const Tracks &tracks, const GroupSpec &spec) {
     return layout;
 }
 
+// The sync path before S16: one buildGroups over the first upTo tracks, with the rows past it left
+// to the last group. Its durations are the source's own: see "the prefix".
+GroupLayout todaysPrefix(const Tracks &tracks, const GroupSpec &spec, size_t upTo) {
+    NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
+    NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
+    NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
+    NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
+    const bool hasSubgroups = !spec.subgroupPattern.empty();
+
+    GroupBuildCallbacks callbacks;
+    callbacks.formatHeader = [&](size_t i) { return tracks[i].header.c_str(); };
+    if (hasSubgroups) callbacks.formatSubgroup = [&](size_t i) { return tracks[i].subgroup.c_str(); };
+
+    std::string currentHeader;
+    SubgroupDetector detector(spec.showFirstSubgroup);
+    buildGroups(0, upTo, hasSubgroups, /* forceFirstNewGroup */ true, currentHeader, detector, callbacks, groupStarts,
+                groupHeaders, nil, subgroupStarts, subgroupHeaders);
+    GroupLayout layout = makeGroupLayout(tracks.size(), upTo, groupStarts, groupHeaders, subgroupStarts, subgroupHeaders);
+    layout.specKey = spec.key();
+    return layout;
+}
+
 // What a full scan has inside [begin, end), as a window of it would have them.
 GroupLayout sliceOf(const GroupLayout &full, size_t begin, size_t end) {
     NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
@@ -412,6 +434,74 @@ int main() {
         }
 
         {
+            g_context = "the prefix";
+            const GroupSpec spec = specOf(true, true);
+            const Tracks tracks = randomTracks(77, 500, 0);
+            for (size_t upTo : {size_t(1), size_t(2), size_t(63), size_t(64), size_t(200), size_t(499), size_t(500)}) {
+                FakeSource source(tracks);
+                GroupLayoutPtr prefix = detectPrefix(source, spec, upTo);
+                const GroupLayout today = todaysPrefix(tracks, spec, upTo);
+                CHECK(prefix != nullptr && equalRaw(*prefix, today), "the groups the sync path showed before");
+                CHECK_EQ(prefix->detectedBegin, 0, "from the first track");
+                CHECK_EQ(prefix->detectedEnd, upTo, "to where it was asked");
+                CHECK_EQ(prefix->itemCount, 500, "the rows past it are still rows");
+                CHECK_EQ(source.prepares.size(), 1, "one prepare");
+                CHECK_EQ(source.preparedTracks, upTo, "of just that");
+                CHECK_EQ(source.outside, 0, "reads stay in it");
+                CHECK(prefix->specKey == spec.key(), "the spec it was detected under");
+                CHECK_EQ(prefix->fingerprint, 0, "not a layout to cache");
+                CHECK_EQ(prefix->groupDurations.count, prefix->groupStarts.count, "a duration per group");
+            }
+
+            // The rows past it aren't read, so the last group's length is only what's been read.
+            const Tracks two = tracksOf({"A", "A", "B", "B", "B"}, {}, {10, 20, 1, 2, 4});
+            FakeSource twoSource(two);
+            GroupLayoutPtr cut = detectPrefix(twoSource, specOf(false, true), 4);
+            CHECK(cut != nullptr && [cut->groupDurations isEqualToArray:(@[@30.0, @3.0])], "up to where it stops");
+
+            FakeSource wholeSource(tracks);
+            GroupLayoutPtr whole = detectPrefix(wholeSource, spec, 10000);
+            CHECK(whole != nullptr && whole->isFull(), "past the end is the whole list");
+            FakeSource fullSource(tracks);
+            checkSameLayout(*whole, *detectFull(fullSource, spec, nullptr), "and a whole list's result");
+
+            GroupSpec ungrouped = spec;
+            ungrouped.headerPattern.clear();
+            FakeSource flatSource(tracks);
+            GroupLayoutPtr flat = detectPrefix(flatSource, ungrouped, 100);
+            CHECK(flat != nullptr && equalRaw(*flat, flatLayout(500)), "no pattern is flat");
+            CHECK_EQ(flatSource.prepares.size(), 0, "and reads nothing");
+        }
+
+        {
+            g_context = "what a job looks at";
+            DetectionTokens tokens;
+            const Cancelled first = tokens.cancelledFor(tokens.begin());
+            CHECK(!first(), "a new job is wanted");
+            const Cancelled second = tokens.cancelledFor(tokens.begin());
+            CHECK(first(), "the next one cancels it");
+            CHECK(!second(), "and is wanted itself");
+            tokens.cancelAll();
+            CHECK(second(), "cancelAll reaches the latest");
+            const Cancelled third = tokens.cancelledFor(tokens.begin());
+            CHECK(!third(), "and a job after it is wanted");
+
+            Cancelled outlives;
+            {
+                DetectionTokens goes;
+                outlives = goes.cancelledFor(goes.begin());
+                CHECK(!outlives(), "wanted");
+                goes.cancelAll();
+            }
+            CHECK(outlives(), "it can still say so after the panel has gone");
+
+            DetectionTokens other;
+            const Cancelled elsewhere = other.cancelledFor(other.begin());
+            tokens.cancelAll();
+            CHECK(!elsewhere(), "one panel's cancel doesn't reach another's job");
+        }
+
+        {
             g_context = "nothing to detect";
             const Tracks tracks = evenTracks(100, 7);
             GroupSpec ungrouped = specOf(true, true);
@@ -711,6 +801,18 @@ int main() {
             CHECK_EQ(whole.prepares.size(), 25, "a prepare per chunk");
             CHECK_EQ(whole.preparedTracks, 50000, "nothing prepared twice");
             CHECK_EQ(whole.outside, 0, "reads stay in the range prepared last");
+        }
+
+        // Last: it closes the process's gate.
+        {
+            g_context = "what a job looks at, at quit";
+            DetectionTokens tokens;
+            const Cancelled wanted = tokens.cancelledFor(tokens.begin());
+            CHECK(!wanted(), "wanted");
+            hostShutdownGate().beginShutdown();
+            CHECK(wanted(), "a job still wanted stops when the host goes down");
+            const Cancelled afterQuit = tokens.cancelledFor(tokens.begin());
+            CHECK(afterQuit(), "and so does one asked for after that");
         }
     }
     TEST_MAIN_END();

@@ -4,8 +4,8 @@
 //
 //  Pure group detection: a list's groups read through a TrackSource, whole, around one track or
 //  over what an edit touched, and the fingerprint a cached layout is checked against. No SDK and
-//  no host here. Nothing in the product detects through this yet: S16 gives it a source on
-//  metadb_v2.
+//  no host here. Integration/GroupDetectionService.h gives it a source on metadb_v2, and is what
+//  the panel asks, through LayoutDetector below.
 //
 
 #pragma once
@@ -14,10 +14,14 @@
 
 #include "GroupLayout.h"
 #include "PlaylistHost.h"
+#include "ShutdownGate.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
+#include <optional>
 
 namespace simplaylist {
 
@@ -73,6 +77,11 @@ GroupLayoutPtr detectFull(TrackSource &source, const GroupSpec &spec, const Canc
 // of those makes a second, out to the caps.
 GroupLayoutPtr detectWindow(TrackSource &source, const GroupSpec &spec, size_t target, size_t before, size_t after);
 
+// The groups of the first upTo tracks in one prepare, as the sync path shows them until the whole
+// list is in: the rows past upTo still belong to the last group, whose duration counts only what's
+// read. S18's window replaces it.
+GroupLayoutPtr detectPrefix(TrackSource &source, const GroupSpec &spec, size_t upTo);
+
 // Re-detects what an edit touched in a layout applyDelta has shifted (PlaylistDelta.h), and takes
 // the rest from that layout. On any thread, like detectFull, with the same result as detectFull on
 // the list as it now is, at a cost that goes by the size of dirty and not the length of the list.
@@ -107,5 +116,55 @@ GroupLayoutPtr detectSpan(TrackSource &source, const GroupSpec &spec, const Grou
 // watched. It can miss a change between two samples above 4,096 groups, and it can't see a tag
 // edit. Those show until validation lands, which corrects them.
 uint64_t layoutFingerprint(NSArray<NSNumber *> *groupStarts, size_t itemCount, const TrackList &tracks);
+
+// Which job a panel still wants. A job takes a token when it's asked for, which cancels the one
+// before it. Its Cancelled holds the count itself, so it can outlive whoever made it, and it also
+// says yes once the host is going down.
+class DetectionTokens {
+public:
+    // Main thread.
+    uint64_t begin() { return ++(*m_latest); }
+    void cancelAll() { ++(*m_latest); }
+
+    // Any thread.
+    Cancelled cancelledFor(uint64_t token) const {
+        return [latest = m_latest, token] { return latest->load() != token || hostIsShuttingDown(); };
+    }
+
+private:
+    std::shared_ptr<std::atomic<uint64_t>> m_latest = std::make_shared<std::atomic<uint64_t>>(0);
+};
+
+// What the panel asks of detection. Main thread, and every list has to come from the same host as
+// the detector.
+class LayoutDetector {
+public:
+    // Which of the panel's paths a job belongs to, which names its worker and its timers.
+    enum class Path { Async, Continuation, Validation };
+
+    struct Job {
+        Path path = Path::Async;
+        GroupSpec spec;
+        TrackListPtr tracks;
+        // With both, only what dirty covers in base (detectSpan). Otherwise the whole list.
+        GroupLayoutPtr base;
+        std::optional<IndexRange> dirty;
+    };
+    // On main, with a full layout: durations, spec key and fingerprint. A job cancelled before it
+    // gets here doesn't call this at all.
+    using Done = std::function<void(GroupLayoutPtr result)>;
+
+    virtual ~LayoutDetector() = default;
+
+    // These read on the thread that asks, with no fan-out over the host's threads.
+    virtual GroupLayoutPtr detectPrefixNow(const TrackListPtr &tracks, const GroupSpec &spec, size_t upTo) = 0;
+    virtual GroupLayoutPtr detectWindowNow(const TrackListPtr &tracks, const GroupSpec &spec, size_t target,
+                                           size_t before, size_t after) = 0;
+    virtual GroupLayoutPtr detectSpanNow(const Job &job) = 0;
+
+    // Off main, one at a time. A new job cancels the one before it.
+    virtual void detectAsync(Job job, Done done) = 0;
+    virtual void cancelAll() = 0;
+};
 
 }  // namespace simplaylist

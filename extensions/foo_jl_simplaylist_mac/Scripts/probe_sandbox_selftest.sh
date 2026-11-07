@@ -340,6 +340,32 @@ for index, trial in enumerate(plan["trials"]):
             lines.append("# fixture\t1\tlabel=%s status=created items=%d" % (fixture["label"], fixture["items"]))
         lines.append("# trial_end\t1\tindex=%d status=ok" % index)
         continue
+    if kind == "shadow":
+        for patterns in ("panel", "wide"):
+            lines.append("# shadow\t1\tindex=%d label=%s patterns=%s compared=116 no_info=16 added_no_info=16 mismatches=0 header=0 subgroup=0 length=0 batch=0 unanswered=0 first=none"
+                         % (index, trial["label"], patterns))
+        continue
+    if kind == "inflight":
+        now += 1000000
+        lines.append("# trial_begin\t%d\tindex=%d kind=inflight label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
+                     % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
+        ev("switch_req")
+        ev("query_entered", 1, 1, 2048)
+        no_overlap = mode == "inflight_no_overlap" or (mode == "inflight_no_overlap_once" and not os.path.exists(os.path.join(fake, "inflight_seen")))
+        open(os.path.join(fake, "inflight_seen"), "w").close()
+        if no_overlap:
+            ev("query_returned", 1, 1, 2048)
+        if mode != "inflight_no_quit":
+            ev("quit_requested", 1)
+            lines.append("# trial_end\t%d\tindex=%d kind=inflight status=quit_requested elapsed_ms=1 query=1" % (now, index))
+        if mode != "inflight_no_on_quit":
+            ev("gate_closed")
+            if not no_overlap:
+                ev("query_returned", 1, 1, 2048)
+            ev("quit_wait_b")
+            lines.append("# trial\tquit\tloadavg=0 0 0")
+            ev("quit_wait_e", 0)
+        continue
     seed = trial.get("anchor_seed", -1)
     now += 1000000
     lines.append("# trial_begin\t%d\tindex=%d kind=%s label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
@@ -410,10 +436,22 @@ case "$mode" in
         printf '# spl_probe\t1\n' > "$events"
         exit 1
         ;;
+    inflight_crash|inflight_crash_once)
+        # What exit() crashing looks like: every line is there, and only the report says.
+        [ "$mode" != inflight_crash_once ] || rm -f "$SPL_FAKE/app_mode"
+        sleep 1
+        mkdir -p "$SPL_FAKE/home/Library/Logs/DiagnosticReports"
+        printf '{"pid" : %s,\n}\n' "$$" > "$SPL_FAKE/home/Library/Logs/DiagnosticReports/foobar2000-$$.ips"
+        ;;
+    inflight_other_crash)
+        sleep 1
+        mkdir -p "$SPL_FAKE/home/Library/Logs/DiagnosticReports"
+        printf '{"pid" : 1,\n}\n' > "$SPL_FAKE/home/Library/Logs/DiagnosticReports/foobar2000-other.ips"
+        ;;
 esac
 [ "$mode" != lose_mount ] || /bin/rmdir "$SPL_FAKE/mount"
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots)"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     sleep 0.2
     exit 0
@@ -1601,7 +1639,7 @@ same "it isn't one of the timing columns" "$(grep -m1 '^| Samples' "$ROOT/out/f1
 
 section "measure_open_path.sh: the return"
 expect_measure "--fixtures doesn't take it" 1 -- --fixtures --return
-output_has "says so" "--flick, --return or"
+output_has "says so" "--flick, --return,"
 expect_measure "it needs an art store that starts empty" 1 -- --matrix hit --label r0 --rows 10k-deep --return
 output_has "says so" "--return needs --no-art-store"
 expect_measure "and it isn't for a flick's label" 1 -- --matrix hit --label r0 --rows 10k-deep --no-art-store --flick --return
@@ -1628,6 +1666,104 @@ same "has none: it has no other fixture to come back from" \
     "$(python3 -I -c 'import json, sys; print([t["kind"] for t in json.load(open(sys.argv[1]))["trials"]])' "$ROOT/out/r3.cached-saved.r1.app.a1/plan.json")" \
     "['cold']"
 /bin/rm -rf "$ROOT/run"
+
+section "measure_open_path.sh: the shadow check"
+expect_measure "--fixtures doesn't take it" 1 -- --fixtures --shadow
+output_has "says so" "--shadow or --inflight"
+expect_measure "it needs a label" 1 -- --shadow
+output_has "says so" "--label is required"
+expect_measure "and no matrix" 1 -- --shadow --label s0 --matrix hit
+output_has "says so" "take a label and no matrix"
+expect_measure "and it's one or the other" 1 -- --shadow --inflight --label s0
+output_has "says so" "not both"
+expect_measure "a dry run" 0 -- --shadow --label sdry --dry-run
+output_has "a fresh copy" "probe_sandbox.sh reset"
+output_has "the report" "probe_report.py"
+same "it writes nothing" "$(launch_folders sdry)" "0"
+expect_measure "the launch" 0 -- --shadow --label s1
+same "one launch" "$(launch_folders s1)" "1"
+same "waits out the host's switch, then every target" \
+    "$(python3 -I -c 'import json, sys; print([(t["kind"], t["label"]) for t in json.load(open(sys.argv[1]))["trials"]])' "$ROOT/out/s1.shadow.r1.app.a1/plan.json")" \
+    "[('quiet', '10k'), ('shadow', '50k'), ('shadow', '10k'), ('shadow', 'p4'), ('shadow', 'p2'), ('shadow', 'cached')]"
+same "a real playlist by GUID, no name" \
+    "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"][3]; print("name" in t, t["guid"])' "$ROOT/out/s1.shadow.r1.app.a1/plan.json")" \
+    "False 11111111-0000-0000-0000-000000000004"
+if grep -q '^## Shadow check' "$ROOT/out/s1.report.md"; then ok; else bad "no shadow table in the report"; fi
+if grep -q 'S18 can read through metadb_v2' "$ROOT/out/s1.report.md"; then ok; else bad "the report doesn't say what S18 can do"; fi
+same "a row per target and patterns" "$(grep -c '^| [a-z0-9]* | [a-z]* | 116 |' "$ROOT/out/s1.report.md")" "10"
+same "and the matrix line" "$(sed -n 3p "$ROOT/out/s1.report.md" | cut -d. -f1)" "Matrix: shadow"
+expect_measure "a rerun has nothing to do" 0 -- --shadow --label s1
+output_has "says so" "Nothing to run."
+same "no second launch" "$(launch_folders s1)" "1"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: the in-flight shutdown trial"
+report_of() { cat "$ROOT/out/$1.report.md"; }
+inflight_status() { sed -n 's/^quit=//p' "$ROOT/out/$1/measure.done"; }
+expect_measure "--fixtures doesn't take it" 1 -- --fixtures --inflight
+expect_measure "it takes no rows" 1 -- --inflight --label i0 --rows 50k-none
+expect_measure "a dry run" 0 -- --inflight --label idry --dry-run
+output_has "the reset before a try" "probe_sandbox.sh reset"
+output_has "no layout file and no anchor, on the other fixture" "probe_sandbox.sh prepare-run --active"
+output_has "no anchor" "--no-anchor"
+output_has "the check of the quit" "probe_sandbox.sh quit-check idry.inflight.r1.app.a1"
+output_has "what it may take" "up to 3"
+same "it writes nothing" "$(launch_folders idry)" "0"
+
+expect_measure "an overlap on the first try" 0 -- --inflight --label i1
+same "one launch" "$(launch_folders i1)" "1"
+same "waits out the host's switch, then opens the fixture" \
+    "$(python3 -I -c 'import json, sys; print([(t["kind"], t["label"]) for t in json.load(open(sys.argv[1]))["trials"]])' "$ROOT/out/i1.inflight.r1.app.a1/plan.json")" \
+    "[('quiet', '10k'), ('inflight', '50k')]"
+same "it counts as quit clean" "$(inflight_status i1.inflight.r1.app.a1)" "clean"
+output_has "says so" "the quit overlapped a query"
+if report_of i1 | grep -q '^## In-flight shutdown'; then ok; else bad "no in-flight table in the report"; fi
+if report_of i1 | grep -q '^Pass on try 1:'; then ok; else bad "the report doesn't say it passed"; fi
+expect_measure "a rerun has nothing to do" 0 -- --inflight --label i1
+same "no second launch" "$(launch_folders i1)" "1"
+same "no second reset" "$(resets_in i1)" "1"
+
+echo inflight_no_overlap_once > "$FAKE/app_mode"
+/bin/rm -f "${FAKE:?}/inflight_seen"
+expect_measure "no overlap, then one" 0 -- --inflight --label i2
+same "two launches" "$(launch_folders i2)" "2"
+same "each on a fresh copy" "$(resets_in i2)" "2"
+output_has "the first says so" "Try 1: its query had come back"
+if report_of i2 | grep -q '^Pass on try 2:'; then ok; else bad "the report doesn't say which try passed"; fi
+
+echo inflight_no_overlap > "$FAKE/app_mode"
+expect_measure "no overlap in three tries is a failure" 2 -- --inflight --label i3
+same "three launches" "$(launch_folders i3)" "3"
+output_has "says so" "no overlap in 3 tries"
+if report_of i3 | grep -q '^FLAG: no try showed'; then ok; else bad "the report doesn't flag it"; fi
+
+echo inflight_no_quit > "$FAKE/app_mode"
+expect_measure "no quit asked for" 2 -- --inflight --label i4
+output_has "says so" "no quit_requested"
+
+echo inflight_crash > "$FAKE/app_mode"
+expect_measure "a crash report twice is a failure" 2 -- --inflight --label i5
+same "two attempts" "$(launch_folders i5)" "2"
+same "neither counts" "$(find "$ROOT/out" -path "$ROOT/out/i5.*" -name measure.done | wc -l | tr -d ' ')" "0"
+output_has "under the rule" "failed twice"
+/bin/rm -f "${FAKE_HOME:?}"/Library/Logs/DiagnosticReports/foobar2000-*
+
+echo inflight_crash_once > "$FAKE/app_mode"
+expect_measure "a crash report once gets a second go" 0 -- --inflight --label i6
+same "two attempts" "$(launch_folders i6)" "2"
+same "the second counts" "$(inflight_status i6.inflight.r1.app.a2)" "clean"
+/bin/rm -f "${FAKE_HOME:?}"/Library/Logs/DiagnosticReports/foobar2000-*
+
+echo inflight_other_crash > "$FAKE/app_mode"
+expect_measure "another process's report is no one's fault here" 0 -- --inflight --label i7
+/bin/rm -f "${FAKE_HOME:?}"/Library/Logs/DiagnosticReports/foobar2000-*
+
+echo inflight_no_on_quit > "$FAKE/app_mode"
+expect_measure "no on_quit is a failure" 2 -- --inflight --label i8
+output_has "under the rule" "failed twice"
+if grep -q 'never reached its on_quit' "$ROOT/out/i8.log"; then ok; else bad "the log doesn't say what quit-check found"; fi
+/bin/rm -f "${FAKE:?}/app_mode" "${FAKE:?}/inflight_seen"
+/bin/rm -rf "${ROOT:?}/run"
 
 section "measure_open_path.sh: a launch sampled from loadView"
 expect_measure "--fixtures doesn't take it" 1 -- --fixtures --sample-load-view

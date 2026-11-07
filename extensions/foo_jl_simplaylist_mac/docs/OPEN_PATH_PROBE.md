@@ -586,11 +586,12 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Unaccounted | First paint, minus the main thread's measured spans before it, nesting counted once. Holds the host, other panels and queue hops. Measured from `load_view_b` when cold. It ends at the first paint, so a host's switch after that isn't in it, and with no paint before the switch there is no number. `frame_cb` and the `win_` spans don't count as measured, so the row compares with every label from before them. What's inside it, when cold: the next section |
 | Host switched away, First rebuild elsewhere | Of a column's cold samples, how many of each |
 | Host's switch away | `host_switch_ms`, from `load_view_b` |
-| Handle copy | `sync_handles`, `async_handles`, `val_handles`, `dur_handles` |
+| Handle copy | `sync_handles`, `async_handles`, `val_handles`, and `dur_handles` in a label from before S16 |
 | Cache read | The `cache` span: on a hit, the file read and decode, the handle copy, the fingerprint and the apply. Split below it, and a span that returned early ends at `cache_e`. Only on opening a playlist, so a same-playlist refresh has none |
 | Sync detection, prefix | `sync_build` |
 | Restore before the first draw | `open_restore`: a hit or an ungrouped list going to its anchor or center inline, or a center once the groups are in. No trial sets a center, so in a label this is only ever an anchor, and a center's paths have no number. The sync path's is `sync_restore`. On a switch it holds the art plan too |
-| Durations | `dur_walk` |
+| Durations | `dur_walk`. Up to S16 the walk over `get_length` on main. Since then the setting of what the layout has, as the walk's in detection and off main |
+| Background detection | `cont_build`, `async_build`, `val_build`. On the sync path it's the whole list from S16 on, where it used to start at the prefix's end, and on every path it holds the lengths |
 | Cache | Hit and miss counts against the row's label, with `FLAG` on any mismatch. The label `any` is for what can go either way, and is never flagged |
 | Art store, in view | What the lane found for each key in view, against `expect_art` ("Art store"). Only where there were any |
 | Art store, read and decode, summed | `art_store`, the same reads with overscan's |
@@ -606,6 +607,9 @@ answer, and those with a cover. A group with rows in view and its art rect out o
 A label whose launches all had no volume bookmarks says `, volume cut` in its title. Any cut launch
 adds a line saying how many and what that means, and one with a fetch's time per request. A
 label that mixes the two is flagged, since its medians mean nothing.
+
+A label that shows `query_returned` adds a line saying what these rows hold since S16, for setting it against one from before. `--shadow` and
+`--inflight` have their own tables, under those headings, and none of the timing ones.
 
 Every trial counts in the medians, whatever its flags say, except a cold one whose first rebuild was
 on another playlist, which says nothing about its target. The Flags section lists each one by row,
@@ -826,6 +830,64 @@ paint, which is why an answer marks again.
 
 Scrolling through `-probeScrollBy:` isn't the same as a trackpad: no momentum, and it doesn't hold the run loop in event tracking mode.
 
+## Shadow check
+
+Whether detection's reads through `metadb_v2` (S16) give what `format_title` gives. S18 goes on only with tracks compared above 0 and 0
+mismatches on the panel's patterns, and otherwise with the plain loop: `kBatchedMetadbReads` in `GroupDetectionService.mm`, one switch, which
+makes every read a loop and changes nothing else.
+
+```bash
+M=./Scripts/measure_open_path.sh
+$M --shadow --label s16-shadow --dry-run
+$M --shadow --label s16-shadow
+```
+
+One launch on a fresh run copy, with a `quiet` first for the host's own switch, then:
+
+```json
+{"kind": "shadow", "label": "50k", "anchor": "shadow", "visit": "shadow", "expect": "any", "name": "probe 50k"}
+```
+
+- **What it runs over.** Each target in turn is made active and left to settle: `50k`, `10k`, `p4`, `p2`, `cached`. Then every track of it, with no
+  cap, as the fixtures hold what's in `p1` to `p4` and the fill. The design's 2,000 tracks would have left most of the library unread.
+- **What has no info.** 16 more handles, at paths that aren't anywhere, because a real list may have none. Only the handle is made, it's in no
+  playlist, and nothing opens the path. `no_info` counts both these and any real track whose record has no info, so 0 there is a flag.
+- **What it compares.** `runDetectionShadow`, in `GroupDetectionService.mm`: per chunk of 2,048, as detection reads, one source with
+  `queryMultiParallel` and `formatTitle_v2`, one with `queryMulti` and one with a loop over `format_title` and `get_length`. These are detection's own
+  `SdkTrackSource`, so it's the code that runs that's checked and the fallback is what it's compared with. Strings and lengths are compared with `==`.
+- **Which patterns.** `panel` is the panel's own header and subgroup. `wide` is one pattern with every kind of field, as a user can change the panel's:
+  tags, technical info, file stats, the path, and a function. A mismatch only there doesn't change the verdict on the panel's patterns, and is flagged.
+- **Off main, in the gate.** It runs in a `GateHeld`, on a worker of its own, in no trial's timed window. Timing trials don't pay for it: it's its own kind.
+- **What it writes.** `# shadow` lines, counts and the first 5 mismatches by index, so nothing from the library reaches the file. A failed run writes
+  `# trial_error`, which stops the driver. A `DEBUG` build compiles `runDetectionShadow` too, with nothing to call it, as only this trial kind does.
+
+It can run in the sandbox: a run copy has `metadb.sqlite`, which is all the reads go to, and the trial asks for nothing past what `format_title` did
+on the same second process. Not run in the app yet.
+
+## In-flight shutdown
+
+Whether a quit gets through with a worker inside `queryMultiParallel`, the part S16 adds to the crash at quit (D49). It replaces speed section 11's
+"installed and watched". S18 waits on a pass.
+
+```bash
+M=./Scripts/measure_open_path.sh
+$M --inflight --label s16-inflight --dry-run
+$M --inflight --label s16-inflight
+```
+
+A plan's `then: quit` only comes after settled, by when detection has finished. So this trial doesn't wait for settled:
+
+1. A fresh run copy, with the `10k` fixture opening and no anchor on either fixture, so `50k` has no layout file and all of its read is on the worker.
+2. A `quiet`, for the host's own switch. Then the trial waits for art loads and rechecks to come back, so that a crash can only be detection's.
+3. It opens `50k`. A `queryMultiParallel`'s first answer, on one of the host's threads, marks `query_entered` and sends main a hop.
+4. The first hop to find its query still out marks `quit_requested`, writes `# trial_end` and `# plan_done`, flushes, and calls `[NSApp terminate:nil]`. So what's in the file then isn't what's lost in a crash. A chunk's read is a few ms, and main is busy with the open as the first ones go by, which is why every query gets a hop and not only the first.
+5. `on_quit` marks `gate_closed`. The worker sees the flag at its next chunk, stops and leaves its place.
+6. `quit-check`: the process reached its `on_quit`, its wait has an end, and 5 s after it's gone no crash report has its pid. Only that report can show a crash inside `exit()`, and `wait` can't judge this launch as it goes by `# plan_done`.
+
+**Overlap** is that query not having come back when the quit was asked for: no `query_returned` with its number before `quit_requested`. So a chunk that came back before it doesn't count, nor does a query from before the trial. What's left to lose it is the moment between that look and the mark. With no overlap, the driver tries again on a fresh copy, up to 3 tries in all, each as `r1`, `r2`, `r3`. All 3 without one is a failure, exit 2. A crash, a hang or a failed `quit-check` is one under the two-attempt rule: one retry of that try, then exit 2.
+
+**Pass** is an overlap and a clean exit with no crash report on one try. The report's table says for each try how long it took from the request to the gate, how many queries came back on the way, whether the worker was in a query at the gate, and what the wait at quit took. A pass with the worker out of its query by the gate says so, as that part wasn't shown. The plan's pass doesn't ask for it, and a detection that's done before the gate closes can't show it.
+
 ## Reference shots
 
 Whether classic is unchanged, for the code the benchmark's checksum doesn't cover: `V2_PLAN.md` §4.1.
@@ -1025,14 +1087,14 @@ gap before the first draw": it makes the launch useless for timing.
 goes next to it. Trials run in order on the main queue, after `on_init`, and `then: quit` ends the
 process cleanly with `[NSApp terminate:nil]` after the last one.
 
-If that last one is `cold`, `switch`, `flick`, `return` or `shots`, the plan first waits for every art load out
+If that last one is `cold`, `switch`, `flick`, `return`, `shots` or `shadow`, the plan first waits for every art load out
 to come back, overscan's too (`planEndWaitsForLoads`, with a table test), as settled only waits for keys
 in view. `# loads_wait` says how long, and after 60 s it quits anyway and the report flags it, or
 `capture_refshots.sh` warns, as no report runs on a shot launch. Then it
 stops the rechecks: none queues from there, what's queued is cancelled and the running one gets its abort,
 as they all would at quit a moment later, and it waits for that one. `# recheck_wait` says how long, and
 after 3 s it quits anyway, flagged the same way. A worker in the host at `exit()` is the crash at quit
-(D49), and only `smoke-check` reads crash reports, so a label or shot launch that crashed there would go
+(D49), and only `smoke-check` and `quit-check` read crash reports, so a label or shot launch that crashed there would go
 unreported. The other kinds quit with whatever is running, as a smoke launch is what found that crash.
 
 Kinds:
@@ -1045,6 +1107,8 @@ Kinds:
 - `shots`: under "Reference shots". `capture_refshots.sh` writes it.
 - `flick`: under "Flick". `measure_open_path.sh --flick` writes it.
 - `return`: under "Art after a return". `measure_open_path.sh --return` writes it.
+- `shadow`: under "Shadow check". `measure_open_path.sh --shadow` writes it.
+- `inflight`: under "In-flight shutdown". `measure_open_path.sh --inflight` writes it. It ends the process itself, with `then` never reached.
 - `quiet`: waits for the first draw and then for the panel to have settled, with no trial lines of its own. `measure_open_path.sh` puts it first in a first visiting launch.
 - `cold`, `switch`, `fixtures`: under "Timing". `measure_open_path.sh` writes these. A timing trial:
 
@@ -1081,7 +1145,7 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# shots`, `# shot`,
-`# shot_error`, `# gap_watch`, `# first_draw`, `# prepared_content`, `# return_png`, `# sample`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# gap_watch`, `# first_draw`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
@@ -1089,6 +1153,8 @@ begin line:
 # trial_end    <t_ns>  index= kind= status=settled|timeout elapsed_ms= draws= rebuilds= completions= art_pending= ordered_front= active_ok= anchor_ok= anchor_index= anchor_offset=
 # trial_end    <t_ns>  index= kind=flick status=settled|timeout elapsed_ms= draws= art_pending= active_ok=
 # trial_end    <t_ns>  index= kind=return status=settled|timeout away_status=settled|timeout elapsed_ms= draws= draws_back= rects= covers= no_art= stale= unanswered= rects_at_r= held_at_r= landed= landed_no_art= no_answer= back_ok= art_pending= active_ok=
+# trial_end    <t_ns>  index= kind=inflight status=quit_requested elapsed_ms= query=
+# shadow       <t_ns>  index= label= patterns=panel|wide compared= no_info= added_no_info= mismatches= header= subgroup= length= batch= unanswered= first=<index,index>|none
 ```
 
 `anchor_index` is what the panel would open at, read before a switch and after a cold trial settles,
@@ -1144,6 +1210,6 @@ cost of one mark, timed off main at startup, about 340 ms before `loadView` in t
   function with several returns. Instants are `SPL_MARK(name, a, b, c)`. New names go in
   the lists at the top of `OpenPathTimers.h`.
 - No logic in macro arguments beyond reads: they run only in an armed probe build.
-- Code that moves keeps its macros.
+- Code that moves keeps its macros. A detection job's are in `GroupDetectionService.mm`, by the path it's on, and each path's completion ends its hop.
 - The probe reaches the controller and the view only through the `OpenPathProbe`
   categories in `SimPlaylistController.h` and `SimPlaylistView.h`.

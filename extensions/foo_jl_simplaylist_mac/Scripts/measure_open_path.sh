@@ -8,9 +8,17 @@
 #   ./Scripts/measure_open_path.sh --matrix full|hit|reduced --label <name>
 #       [--reuse-run] [--rows <row,row>] [--no-volume] [--no-art-store] [--art-fault <fault>] [--flick]
 #       [--return] [--sample-load-view] [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --shadow --label <name> [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --inflight --label <name> [--dry-run] [--no-daily-ok]
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
+#   --shadow       The shadow check, S18's gate: one launch on a fresh run copy, which makes the fixtures and
+#                  the real rows' playlists active in turn and compares detection's reads with format_title
+#                  over each. See "Shadow check" in docs/OPEN_PATH_PROBE.md.
+#   --inflight     The in-flight shutdown trial, S18's other gate: quits with a worker inside queryMultiParallel
+#                  on the 50k fixture. A try that shows no overlap runs again, up to 3. See "In-flight
+#                  shutdown" in docs/OPEN_PATH_PROBE.md.
 #   --matrix       Which rows. See docs/OPEN_PATH_PROBE.md for what each one is for.
 #                    full     10k and 50k at none, mid and deep, and three real playlists at
 #                             their saved positions. Each sample is two launches on one fresh
@@ -109,6 +117,8 @@ readonly RETURN_DELAY_MS=1000
 # What overscan from the visits before it gets to finish in before a return starts, with that delay: 4 at a
 # time, so 60 keys. A slot still taken when it starts leaves one of R's covers to be withdrawn and not to land.
 readonly RETURN_SETTLE_MS=15000
+# How many launches an in-flight trial may take to show a quit overlapping a query.
+readonly INFLIGHT_TRIES=3
 
 readonly PROFILE_REL="Library/foobar2000-v2"
 
@@ -134,6 +144,8 @@ REUSE=0
 ROWS_FILTER=""
 DRY_RUN=0
 FIXTURES=0
+SHADOW=0
+INFLIGHT=0
 NO_VOLUME=0
 NO_ART_STORE=0
 ART_FAULT=""
@@ -678,6 +690,11 @@ run_launch() {
     sandbox manifest-diff "$name"
     check=$?
     [ "$status" != 0 ] || status="$check"
+    # What wait can't judge in a launch that quits with work out: see quit-check.
+    if [ "$INFLIGHT" = 1 ] && [ "$status" = 0 ]; then
+        sandbox quit-check "$name"
+        status=$?
+    fi
 
     if [ "$DRY_RUN" = 1 ]; then
         return 0
@@ -699,6 +716,7 @@ run_launch() {
         say "prefs=$prefs"
         say "manifest=$manifest"
         say "volume_bookmarks=$bookmarks"
+        [ "$INFLIGHT" = 0 ] || say "quit=clean"
     } > "$OUTS/$name/measure.done" || fail_exit "can't write measure.done: $name"
     case "$stat_ms" in
         [0-9]*) stat_text="$stat_ms ms" ;;
@@ -896,12 +914,7 @@ run_matrix() {
         done
     done
 
-    if [ "$DRY_RUN" = 1 ]; then
-        say "  probe_report.py $OUTS --label $LABEL"
-        return 0
-    fi
-    "$REPORT" "$OUTS" --label "$LABEL" || fail_exit "the report failed. The launches are saved; rerun: $REPORT $OUTS --label $LABEL"
-    say "Report: $OUTS/$LABEL.report.md"
+    run_report
 }
 
 # ----------------------------------------------------------------------------- fixtures
@@ -941,12 +954,121 @@ run_fixtures() {
     fi
 }
 
+# ------------------------------------------------------------------------- the shadow check
+
+# The fixtures hold what's in the real rows and more, and the real rows are what the fixtures don't reach.
+build_shadow_trials() {
+    local target
+    TRIALS_JSON=""
+    TRIALS_TEXT=""
+    ART_EXPECT=any
+    # The host's own switch and what it brings land first (D46).
+    add_trial quiet 10k shadow shadow any
+    for target in 50k 10k p4 p2 cached; do
+        add_trial shadow "$target" shadow shadow any
+    done
+}
+
+shadow_attempt() {
+    sandbox reset || return $?
+    build_shadow_trials
+    run_launch "$LABEL.shadow.r1.app" shadow 1 app
+}
+
+run_report() {
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py $OUTS --label $LABEL"
+        return 0
+    fi
+    "$REPORT" "$OUTS" --label "$LABEL" || fail_exit "the report failed. The launches are saved; rerun: $REPORT $OUTS --label $LABEL"
+    say "Report: $OUTS/$LABEL.report.md"
+}
+
+run_shadow() {
+    preflight
+    LAUNCHES_LEFT=1
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    if launch_done "$LABEL.shadow.r1.app"; then
+        say "Nothing to run."
+    else
+        say "One launch, on a fresh run copy. Estimate: under a minute, not measured yet."
+        with_retry shadow_attempt
+    fi
+    run_report
+}
+
+# ------------------------------------------------------------------------ the in-flight trial
+
+build_inflight_trials() {
+    TRIALS_JSON=""
+    TRIALS_TEXT=""
+    ART_EXPECT=any
+    # The host's own switch and what it brings land first (D46), and it's the 10k fixture that opens.
+    add_trial quiet 10k inflight inflight any
+    add_trial inflight 50k none inflight miss
+}
+
+# A try starts from nothing: no layout file and no anchor on the 50k fixture, so its whole read is on the worker.
+inflight_attempt() {
+    sandbox reset || return $?
+    build_seed 10k-none
+    sandbox prepare-run "${SEED[@]}" || return $?
+    build_inflight_trials
+    run_launch "$LABEL.inflight.r$1.app" inflight "$1" app
+}
+
+# What a finished try's events show: overlap, no_overlap or no_quit.
+inflight_verdict() {
+    local dir verdict=no_quit
+    for dir in "$OUTS/$1".a*/; do
+        [ -f "${dir}measure.done" ] || continue
+        verdict="$("$REPORT" --inflight-verdict "${dir%/}")" || fail_exit "the report couldn't read $dir"
+    done
+    say "$verdict"
+}
+
+run_inflight() {
+    local try=1 tag verdict=""
+    preflight
+    LAUNCHES_LEFT="$INFLIGHT_TRIES"
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    say "Up to $INFLIGHT_TRIES launches, each on a fresh run copy. Estimate: under a minute each, not measured yet."
+    while [ "$try" -le "$INFLIGHT_TRIES" ]; do
+        tag="$LABEL.inflight.r$try.app"
+        launch_done "$tag" || with_retry inflight_attempt "$try"
+        if [ "$DRY_RUN" = 1 ]; then
+            say "  A try that shows no overlap runs again, up to $INFLIGHT_TRIES."
+            break
+        fi
+        verdict="$(inflight_verdict "$tag")"
+        case "$verdict" in
+            overlap)
+                say "Try $try: the quit overlapped a query, and it quit clean."
+                break
+                ;;
+            no_overlap) say "Try $try: its query had come back before the quit was asked for, so no overlap." ;;
+            *) fail_exit "try $try has no quit_requested in its events: $tag." ;;
+        esac
+        try=$((try + 1))
+    done
+    run_report
+    [ "$DRY_RUN" = 1 ] || [ "$verdict" = overlap ] || fail_exit "no overlap in $INFLIGHT_TRIES tries. That's a test failure, and S18 waits on a pass."
+}
+
 # --------------------------------------------------------------------------------- main
 
 main() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --fixtures) FIXTURES=1 ;;
+            --shadow) SHADOW=1 ;;
+            --inflight) INFLIGHT=1 ;;
             --matrix) [ $# -ge 2 ] || die "--matrix needs a value"; MATRIX="$2"; shift ;;
             --label) [ $# -ge 2 ] || die "--label needs a value"; LABEL="$2"; shift ;;
             --rows) [ $# -ge 2 ] || die "--rows needs a value"; ROWS_FILTER="$2"; shift ;;
@@ -966,9 +1088,25 @@ main() {
     done
 
     if [ "$FIXTURES" = 1 ]; then
-        [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
-            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return or --sample-load-view"
+        [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "$SHADOW" = 0 ] && [ "$INFLIGHT" = 0 ] ||
+            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --sample-load-view, --shadow or --inflight"
         run_fixtures
+        return
+    fi
+    if [ "$SHADOW" = 1 ] || [ "$INFLIGHT" = 1 ]; then
+        [ "$SHADOW" = 0 ] || [ "$INFLIGHT" = 0 ] || die "--shadow or --inflight, not both: give each its own label"
+        [ -z "$MATRIX$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
+            die "--shadow and --inflight take a label and no matrix, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return or --sample-load-view"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "$SHADOW" = 1 ]; then
+            MATRIX=shadow
+            run_shadow
+        else
+            MATRIX=inflight
+            run_inflight
+        fi
         return
     fi
     case "$MATRIX" in
