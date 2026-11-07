@@ -431,6 +431,46 @@ void testSweepWithNoFreeSpaceToRead() {
     CHECK(box.store->bytesOnDisk() <= limits.maxBytes / 10 * 9, "the next sweep that can read it evicts");
 }
 
+// art.trash.* is removed by name, so a symlink called that mustn't take what it points at with it. The same for
+// one that was the store's directory when a clear renamed it.
+void testTrashSymlink() {
+    g_context = "a symlink in the trash's name";
+    Box box;
+    CHECK(box.store->write(artStoreKey("mac-volume://A/l.flac", 0), imageEntry(payloadOf(64))), "written");
+
+    const std::string target = box.root + "/elsewhere";
+    mkdir(target.c_str(), 0755);
+    writeBytes(target + "/precious.art", {1, 2, 3});
+    const std::string link = box.directory + ".trash.1.2";
+    CHECK(symlink(target.c_str(), link.c_str()) == 0, "made");
+
+    box.store->sweep();
+    box.store->waitForBackgroundForTesting();
+    CHECK(exists(target + "/precious.art"), "what it points at stays");
+    CHECK(exists(target), "and its directory");
+
+    // A real one beside it still goes.
+    const std::string trash = box.directory + ".trash.1.3";
+    mkdir(trash.c_str(), 0755);
+    writeBytes(trash + "/a.art", {1});
+    const std::string inside = trash + "/link.art";
+    CHECK(symlink((target + "/precious.art").c_str(), inside.c_str()) == 0, "made");
+    box.store->sweep();
+    box.store->waitForBackgroundForTesting();
+    CHECK(!exists(trash), "a real one goes, the link in it too");
+    CHECK(exists(target + "/precious.art"), "and that link's target stays");
+
+    // The store's own directory, as a link: a clear renames the link and deletes nothing behind it.
+    Box linked;
+    const std::string elsewhere = linked.root + "/real";
+    mkdir(elsewhere.c_str(), 0755);
+    writeBytes(elsewhere + "/kept.art", {1});
+    CHECK(symlink(elsewhere.c_str(), linked.directory.c_str()) == 0, "made");
+    linked.store->clear();
+    linked.store->waitForBackgroundForTesting();
+    CHECK(exists(elsewhere + "/kept.art"), "a clear leaves what the link points at");
+}
+
 void testCapFormula() {
     g_context = "the cap";
     const ArtStore::Limits limits;
@@ -653,6 +693,7 @@ int main() {
         testSweepEntries();
         testSweepLeftovers();
         testSweepWithNoFreeSpaceToRead();
+        testTrashSymlink();
         testCapFormula();
         testFreeSpaceGuard();
         testReadOnlyDirectory();

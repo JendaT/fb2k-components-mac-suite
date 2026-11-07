@@ -121,10 +121,16 @@ std::string baseNameOf(const std::string &path) {
     return slash == std::string::npos ? path : path.substr(slash + 1);
 }
 
-// Only what's directly in it, and that's all a store has. What the gate's closing cuts short stays.
+// Only what's directly in it, and that's all a store has. What the gate's closing cuts short stays. A
+// symlink under this name is left, as this deletes by name and what it points at is somebody else's.
 void removeTree(const std::string &path, ShutdownGate &gate) {
-    DIR *directory = opendir(path.c_str());
-    if (!directory) return;
+    const int fd = open(path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return;
+    DIR *directory = fdopendir(fd);
+    if (!directory) {
+        close(fd);
+        return;
+    }
     while (struct dirent *entry = readdir(directory)) {
         if (entry->d_type == DT_DIR) continue;
         if (gate.isShuttingDown()) {
