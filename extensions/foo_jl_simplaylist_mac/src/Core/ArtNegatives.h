@@ -82,6 +82,11 @@ public:
         return retry != m_retryAfter.end() && now < retry->second;
     }
 
+    // Known to have no image, as opposed to waiting for its next try.
+    bool isConfirmed(const std::string &key) const {
+        return m_confirmed.count(key) > 0;
+    }
+
     // This track has changed, so nothing known about it holds and the next draw asks again. True if
     // anything was known.
     bool forget(const std::string &key) {

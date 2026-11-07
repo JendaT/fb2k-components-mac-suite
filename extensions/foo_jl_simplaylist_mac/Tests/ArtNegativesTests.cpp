@@ -48,6 +48,7 @@ int main() {
                   row.what);
             CHECK(negatives.hasNoImage(kKey, kNow + ArtNegatives::kRetrySeconds) == row.confirmed, row.what);
             CHECK(negatives.hasNoImage(kKey, kNow + 86400) == row.confirmed, row.what);
+            CHECK(negatives.isConfirmed(kKey) == row.confirmed, row.what);
             CHECK(!negatives.hasNoImage(kFileKey, kNow), "only its own key");
         }
     }

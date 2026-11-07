@@ -562,6 +562,11 @@ static AlbumArtCache *g_sharedCache = nil;
     return _negatives.hasNoImage(cover, artClockNow());
 }
 
+- (BOOL)hasConfirmedNoArtForCover:(const std::string &)cover {
+    dispatch_assert_queue(dispatch_get_main_queue());
+    return _negatives.isConfirmed(cover);
+}
+
 - (uint64_t)generation {
     return _generation.load(std::memory_order_acquire);
 }

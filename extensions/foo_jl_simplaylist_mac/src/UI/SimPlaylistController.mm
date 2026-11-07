@@ -2188,11 +2188,12 @@ static BOOL isRemotePath(const char *path) {
         return cached;
     }
 
-    NSImage *standIn = cached ?: [cache standInImageForCover:cover pixels:pixels];
-
-    // Check if already known to have no image
+    // Check if already known to have no image, ahead of the walk over every size, as this is per draw. For one
+    // known to have none, there's nothing to find at another size. One only waiting for its next try still shows
+    // what it has at another size.
     if ([cache hasNoImageForCover:cover]) {
-        return standIn;  // No album art for this track, or none to be had right now
+        if (cached || [cache hasConfirmedNoArtForCover:cover]) return cached;
+        return [cache standInImageForCover:cover pixels:pixels];
     }
 
     // A size that's still changing isn't owed anything yet.
@@ -2211,7 +2212,7 @@ static BOOL isRemotePath(const char *path) {
 
     // Always return placeholder while loading to prevent blink
     // (previously returned nil for first-time loads, causing flash when image appeared)
-    return standIn ?: [AlbumArtCache placeholderImage];
+    return cached ?: [cache standInImageForCover:cover pixels:pixels] ?: [AlbumArtCache placeholderImage];
 }
 
 // A plan holds until one of these changes. Most draws change none, so it's what most of them cost.
@@ -2786,8 +2787,9 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
     AlbumArtCache *cache = [AlbumArtCache sharedCache];
     const int pixels = _playlistView.artPixels;
     const std::string cover = simplaylist::art::artStoreKey(path, handle->get_subsong_index());
+    // By what a draw does: see playlistView:albumArtForGroupAtPlaylistIndex:
     *outHeld = [cache cachedImageForKey:simplaylist::art::artSizeKey(cover, pixels)] != nil ||
-               [cache standInImageForCover:cover pixels:pixels] != nil;
+               (![cache hasConfirmedNoArtForCover:cover] && [cache standInImageForCover:cover pixels:pixels] != nil);
     *outNoArt = !*outHeld && [cache hasNoImageForCover:cover];
 }
 

@@ -83,6 +83,10 @@ NS_ASSUME_NONNULL_BEGIN
 // there, or the load said nothing either way and the next try isn't due yet.
 - (BOOL)hasNoImageForCover:(const std::string &)cover;
 
+// Of those, the ones a load found none for, with nothing to wait for. One waiting for its next try can still be
+// held at another size: a fetch that failed says nothing about what was found before.
+- (BOOL)hasConfirmedNoArtForCover:(const std::string &)cover;
+
 // Moves on when what's known about missing art is forgotten or the cache is cleared. What a panel
 // worked out from before that needs working out again.
 @property (nonatomic, readonly) uint64_t generation;
