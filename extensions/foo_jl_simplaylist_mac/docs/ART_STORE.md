@@ -5,7 +5,7 @@ Covers on the local disk, so that one seen before reaches the screen with nothin
 way from a draw to the store.
 
 It's the component's second persistent store, after the layout files beside it, and it's a cache: anything wrong with a
-file is a miss, and a miss costs a fetch. 1.6.x ignores it. Nothing else reads it.
+file is a miss, and a miss costs a fetch. 1.6.x ignores it ("Going back to 1.6.x"). Nothing else reads it.
 
 ## What's where
 
@@ -50,7 +50,7 @@ pixels.
 | When | 30 s after a launch, with the orphan sweep. The walk and temp files are on the lane, and what it evicts is deleted off it. Sizes go by blocks on disk |
 
 The cap isn't checked between sweeps: a session can go over it by what it fetches, until the next launch, and never under the
-2 GiB floor. Estimated for the whole library, unmeasured: 450-700 MB, from about 7,000 covers at 64-96 KB and 17 MB of no-art rows.
+2 GiB floor. Estimated for the whole library: about 750 MB, from about 7,000 covers at the 106 KB measured ("Numbers") and 17 MB of no-art rows.
 
 **Clearing it:** Album Art Cache in preferences shows the size and has a Clear button. A clear renames the directory first and
 deletes off the lane, polling the quit flag, and a sweep finishes what a quit cuts short. Everything in memory goes too, and what's in
@@ -152,6 +152,18 @@ to look for this crash, as `smoke-check` reads crash reports.
 - **A playlist with no layout file** still waits for detection, which is local and takes 1.3-3.2 s at 50k. S16 and S18 are for that, not this.
 - **One placeholder frame** stays on a switch.
 
+## Going back to 1.6.x
+
+1.6.x doesn't know the store, so it doesn't read it and doesn't clean it up. What a rollback leaves behind:
+
+- **The directory stays at its size,** up to the 1 GiB cap, as nothing sweeps it any more.
+- **No in-app Clear.** The button is on this build's preferences page, and 1.6.x's has none.
+- **Excluded from backups,** so it costs nothing there, and a restore won't bring it back.
+
+To get the space back, quit and delete `<profile>/simplaylist_layout/art` by hand, with any `art.trash.*` beside it. The layout files in
+`simplaylist_layout/` can stay, as 1.6.x ignores them too. A later update finds whatever is left and goes on using it: its covers are
+rechecked as they're read, as in any session.
+
 ## Reusing it
 
 `ArtStore` has no SDK in it, takes its directory as a parameter and holds one size, so Grid (N4) can read it up to 512 px, in the shape the
@@ -159,11 +171,38 @@ source has. Another component would need the fetch and the key code moved to `sh
 
 ## Numbers
 
-Measured before this existed, in the sandbox over SMB: a call with an image 245 ms median, 547 ms at p90, up to 1.7 s. Calls with no image cost
-nearly as much, and are 35-39% of first-visit calls. A first visit's art 326 ms at 10k and 532 ms at 50k on a layout hit.
+Measured on this machine, on one library over SMB, in the sandbox, before the fix round (D67 at c2fef0d, and D68 for what the network costs). So they say
+what this machine and share did, and nothing about another's.
 
-Expected on a store hit, unmeasured: 50-70 ms on a first visit with a layout hit, about 175 ms from `loadView` on a restart. In the scratch
-harness over a fake host, 6 hits at 128 px took about 5 ms with the host at 3 s, under ASan. That's lane time only, with no draw.
+First-visit Visible art with the layout hitting, medians over 3 samples, in ms:
 
-The real numbers, and what `g_exists` does on a detached volume, whether the host's bytes are stable across calls, and whether a sidecar's
-replacement shows in-session, come from the sandbox gates, which haven't run on this. `docs/DEVLOG.md` gets them.
+| Store | 10k | 50k |
+|---|---|---|
+| Before the store existed | 326 | 532 |
+| Empty | 226 | 315 |
+| Hit, volume reachable | 29 | 30 |
+| Hit, fetch delayed 5 s (fault) | 55 | 36 |
+| Hit, volume cut | 35 | 31 |
+| Hit, fetch hangs (fault) | 35 | 38 |
+| Hit, fetch fails with an I/O error (fault) | 45 | 42 |
+
+The delay row is 26 ms over the plain hit at 10k, on 3 samples and 0 art requests. The store's listing was identical across the slow, cut and I/O rows, and
+rechecks found other bytes 0 times on a library nobody touched. Under the no-art fault, rows flipped only from the second launch, and images came back on a
+clean launch. Draw p99 was 7.4 ms, against 10.2. On disk, 53 rows took 4.5 MB, about 106 KB per image against the 64-96 KB estimated. 8 quit trials of 8 on a
+primed store with real rechecks were clean, at the old 300 ms wait, with no new crash report over about 200 launches.
+
+What the network costs, normal against volume cut on one commit, medians in ms:
+
+| | 10k normal | 10k cut | 50k normal | 50k cut |
+|---|---|---|---|---|
+| First paint, OS-cold | 2,032 | 2,084 | 3,394 | 3,444 |
+| First visit, no layout file | 182 | 184 | 1,365 | 1,386 |
+| Last art answer, covers at first sight | 723 | 207 | 1,859 | 1,423 |
+
+So opening a list isn't slowed by the network: that's local metadata reads. Covers are, by 0.4-0.5 s, and the store removes that for covers seen before.
+
+From before the store, in the same sandbox: a call with an image 245 ms median, 547 ms at p90, up to 1.7 s. Calls with no image cost nearly as much, and are
+35-39% of first-visit calls.
+
+Not measured: what `g_exists` does on a volume really gone, as a cut takes away its bookmark rows and ejects nothing, whether a sidecar's replacement shows
+in-session, and the store's size for the whole library. `docs/DEVLOG.md` gets them.

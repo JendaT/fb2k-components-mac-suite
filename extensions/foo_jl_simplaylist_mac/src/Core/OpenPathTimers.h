@@ -62,7 +62,8 @@
 //   dur_handles        a = handle count
 //   dur_walk           a = handle count
 //   art_plan           a = visible keys asked for, b = overscan keys asked for
-//   art_mgr            a = what the host answered:
+//   art_mgr            all of a load on its worker: the cover file, the host's manager, the encode, the
+//                      decode and, after a not-found, g_exists. a = what the host answered:
 //                      1 image, 0 not found, 2 failed, 3 aborted. A load started for a key in view
 //   art_mgr_over       a = the same. A load started for a key only near the view
 //   art_store          the lane's read and decode of a key. a = 0 miss, 1 image, 2 no art, 3 corrupt.

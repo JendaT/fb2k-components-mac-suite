@@ -115,8 +115,8 @@ TIME_ROWS = (
     ("Hop back to main", "hop_back"),
     ("Merge on main", "merge"),
     ("After the merge", "after_merge"),
-    ("Art through the manager, summed", "art_manager"),
-    ("Overscan art through the manager, summed", "art_manager_over"),
+    ("Art fetched, summed", "art_manager"),
+    ("Overscan art fetched, summed", "art_manager_over"),
     ("Art store, read and decode, summed", "art_store"),
 )
 
@@ -876,7 +876,7 @@ def volume_cut_lines(launches):
     requests = sum(t.metrics.get("art_requests", 0) for t in trials)
     spent = sum(t.metrics.get("art_manager", 0) for t in trials)
     if requests:
-        lines.append("Art through the manager in those launches: %.1f ms over %d requests, %.2f ms each. A cover "
+        lines.append("Art fetched in those launches: %.1f ms over %d requests, %.2f ms each. A cover "
                      "that takes the network costs far more: if this doesn't look like failing at once, the cut "
                      "didn't hold." % (spent, requests, spent / requests))
     return lines
@@ -888,6 +888,15 @@ def store_sweep_lines(launches):
     if not spans:
         return []
     return ["Art store sweep, on its lane: %d launches, %.1f ms median, %.1f ms longest." % (len(spans), statistics.median(spans), max(spans))]
+
+
+def art_fetch_lines(launches):
+    """What art_mgr holds, which changed at the store commit, wherever the report has a row of it."""
+    if not any(span_ms(l.events, "art_mgr", "art_mgr_over") is not None for l in launches):
+        return []
+    return ["Art fetched is all of a load on its worker: the cover file beside the track, the host's manager, the encode for "
+            "the store, the decode and, after a not-found, the check that the track is there. Before S28 (608fe26) it was "
+            "the manager and the decode alone, so a row from a label before that doesn't compare with one after."]
 
 
 def quit_wait_lines(launches):
@@ -961,6 +970,7 @@ def build_report(label, launches, left_out):
     if absent:
         lines.append("The music mount was absent before %d launches: their art rows mean nothing." % absent)
     lines.extend(volume_cut_lines(launches))
+    lines.extend(art_fetch_lines(launches))
     lines.extend(recheck_lines(launches))
     lines.extend(quit_wait_lines(launches))
     occluded = [t.metrics["occluded"] for l in launches for t in l.trials if "occluded" in t.metrics]

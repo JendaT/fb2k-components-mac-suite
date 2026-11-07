@@ -242,7 +242,9 @@ cut_lines = cut_text.split("\n")
 check("a cut label says so in the title", cut_lines[0], "# Open-path timings: cut, volume cut")
 check_true("and what it means", any(l.startswith("Volume cut: the run copy had no volume bookmarks in 2 of 2 launches")
                                     for l in cut_lines))
-check_true("with what art cost", "Art through the manager in those launches: 6.0 ms over 6 requests, 1.00 ms each." in cut_text)
+check_true("with what art cost", "Art fetched in those launches: 6.0 ms over 6 requests, 1.00 ms each." in cut_text)
+check_true("and what that holds", "Art fetched is all of a load on its worker: the cover file beside the track, the host's manager, the encode "
+           "for the store, the decode and, after a not-found, the check that the track is there." in cut_text)
 check_true("a cut label alone isn't mixed", "mixes" not in cut_text)
 
 # Art in a cut label: every load comes back empty. The redraw that asks for shows no art, so the draw
@@ -308,7 +310,8 @@ check_true("what rechecks found",
 check_true("a store label isn't a cut", "olume cut" not in store_text)
 check_true("the sweep, where a launch lasted", "Art store sweep, on its lane: 1 launches, 2.0 ms median, 2.0 ms longest." in store_text)
 check_true("and no line where none did", "Art store sweep" not in report.make_report(FIXTURES, "storecut")[0])
-check_true("no fetch, so no art through the manager", "| Art through the manager" not in store_text)
+check_true("no fetch, so no art fetched", "| Art fetched" not in store_text)
+check_true("and no word on what that holds", "Art fetched is all of a load" not in store_text)
 check_true("the wait at quit", "The wait at quit: 1 launches, 3.0 ms median, 3.0 ms longest." in store_text)
 check_true("and who it left", "2 tasks were still in the host when the wait at quit ended" in store_text)
 check_true("no such line from a build before it", "wait at quit" not in report.make_report(FIXTURES, "storecut")[0])
@@ -483,7 +486,7 @@ overscan.metrics.update({"art_requests": 2, "art_requests_over": 4, "art_aborts"
 overscan_rows = report.table_rows({"first visit": [overscan]})
 check_true("an overscan count where there is one", "| Overscan art requests | - | - | 4 | - |" in overscan_rows)
 check_true("aborts likewise", "| Art loads aborted | - | - | 1 | - |" in overscan_rows)
-check_true("overscan's time apart", "| Overscan art through the manager, summed | - | - | 30.0 / 30.0 | - |" in overscan_rows)
+check_true("overscan's time apart", "| Overscan art fetched, summed | - | - | 30.0 / 30.0 | - |" in overscan_rows)
 check_true("none where there's none, so an old label keeps its table",
            not any("verscan" in l or "aborted" in l for l in report.table_rows({"first visit": [report.Trial(1)]})))
 racing = [report.Event(0, "art_mgr_over_b", 7, 0, 0, 0), report.Event(1000000, "art_mgr_over_b", 8, 0, 0, 0),

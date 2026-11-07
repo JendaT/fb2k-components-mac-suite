@@ -566,7 +566,8 @@ the old path, sync prefix or async. Both go when S20's incremental refresh lands
 **1.6.x:** `group_cache.*` and `scroll_anchor.<name>` rows stay until 2.0, read by nothing here and
 written by nothing here. A relaunch of 1.6.x finds them as they were at the update, and ignores
 `scroll_anchor.g.*`, `schema` and the folder. A cached entry's preset hash includes hideSingle as it
-always did, so it hits or misses as it did before.
+always did, so it hits or misses as it did before. The art store, added to that folder later, stays
+behind at its size with no in-app way to clear it: `docs/ART_STORE.md`, "Going back to 1.6.x".
 
 **Orphan sweep:** once a session, 30 s after the first open, on main, with the file deletes off main.
 Only `scroll_anchor.g.*` rows whose suffix parses as a GUID, and only `<GUID>.json` files. It doesn't run
@@ -677,6 +678,7 @@ Not run in the app, so the first numbers come from the orchestrator's sandbox ga
 - **The store's copy keeps its shape, where S26's images don't.** A 2:1 cover is 512 x 256 on disk and 128 x 128 at the default size. At 512 it's 512 x 256 drawn to a square, as 1.6.x did. A stretched copy couldn't be undone if Grid wants the shape.
 - **What the JPEG round trip does, on made-up soft pictures.** Bias at most 0.33 levels on any channel in a scratch run, and a drawn image's alpha stays at 255 at the edges, so an opaque source always comes out JPEG. A hard-edged test pattern has many pixels over 4 levels off, which is why the reference gate looks by eye and doesn't go by a number.
 - **Rechecks during a trial.** They run in the window and nothing waits for them. `art_recheck` stays out of `art_mgr`, `art_manager` and what settled reads.
+- **`art_mgr` changed meaning at this commit (608fe26), which went unsaid until AF5.** It was the manager and the decode, with the cover file before it and `g_exists` after it. Now it's all of a load on its worker: the cover file, the manager, the encode for the store, the decode and, after a not-found, `g_exists`. So the row reads higher against earlier labels with nothing having got slower. The report's row is now `Art fetched`.
 - **`art_abort` and `art_aborted` are gone,** since a started load runs to its end. The report still reads them for older labels.
 - **A cover's first draw can raise.** `artForStore` draws the host's bytes first, so it needs the guard `artDecode` had: nothing above it on a worker catches, and no row gets written, so the same cover would take the host down each launch. The guard is now in both functions that draw, and the drawing state goes back too. No real file has been found that does this: 2,324 corrupted or odd files through AppKit raised nothing, so `RaisingRep` in `Tests/ArtImageTests.mm` stands in for one.
 - **"A failed write still delivers" only held for a load.** A recheck carries no image: it marks the sizes out of date and counts on the next read. With the write refused that read found the old row, and `admit` made it up to date again, for the rest of the launch and each launch after. On a no-art row, art added to the track never showed. A refused write now takes the row with it, and the miss that follows delivers. Reproduced before the fix and passing after, in a scratch harness of the real `AlbumArtCache.mm` over a fake host.

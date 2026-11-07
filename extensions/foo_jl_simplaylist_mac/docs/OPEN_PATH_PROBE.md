@@ -333,7 +333,7 @@ Why this is enough, and why the `.originalPath` rows stay: "How a mac-volume pat
 in `DEVLOG.md`. That is from reading the host, not from a run, so two things check it at run time. A
 launch with no bookmarks that had a file open on the mount exits 2: the poll is 1 Hz and saw the
 mount in 9 of 106 normal launches, so a hit shows the cut failed and no hit shows nothing. And the
-report prints the art manager's time per request for the cut launches, where a cover over the network
+report prints a fetch's time per request for the cut launches, where a cover over the network
 takes over 100 ms.
 
 The host isn't sandboxed, so a `file:///Volumes/...` path would still open. Base's playlists have
@@ -547,8 +547,8 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Grouped paint | The first positioned one with groups and `top_idx < detected_upto`. Target under 100 ms |
 | Visible art | The first grouped one, or later, after which every art rect in view shows its answer, whatever put it there: memory, the store or a fetch, one draw or several (`draw_r4`). An answer is a cover or word that there's none, and not the placeholder for a key still on its way. Target under 300 ms. In a volume cut label it also takes a cover in view, or there's no number ("Volume cut"). A label with no `draw_r4` goes by a draw of the whole view with no placeholder, and a cut one by a read from the store for a key in view. The draw can be the first after `# trial_end`, as a label from before settled waited for the redraw can end between an answer and its draw |
 | Last art answer | The trial's last `art_done`, image or not, for a key wanted in view when it came, so fetches and not store hits. It takes no draw of its own, so it means the same with and without a volume cut. After a not-found it comes after one more host call, asking whether the track exists. `(2 of 3)` here is how many samples asked for art. Against Visible art: "Volume cut" |
-| Art requests, Art through the manager | `art_req` and `art_mgr`: loads started for keys in view |
-| Overscan art requests, Overscan art through the manager | `art_req_over` and `art_mgr_over`: loads started for keys within a screen of the view, on their own lines because a trial doesn't wait for them. Only where there were any |
+| Art requests, Art fetched | `art_req` and `art_mgr`: loads started for keys in view, and what they took on their workers: the cover file beside the track, the host's manager, the encode for the store, the decode and, after a not-found, `g_exists`. Before S28 (608fe26) `art_mgr` was the manager and the decode alone, with the cover file before it and `g_exists` after it, so the row doesn't compare across that commit, and the report says so |
+| Overscan art requests, Overscan art fetched | `art_req_over` and `art_mgr_over`: the same, for loads started for keys within a screen of the view, on their own lines because a trial doesn't wait for them. Only where there were any |
 | Art loads aborted | `art_abort`, from labels before a started load ran to its end (S28). Only where there were any |
 | Full detection | `groups_complete` |
 | Anchor shift | How far the top row moved after the positioned paint, in rows and in px at the same row |
@@ -573,7 +573,7 @@ answer, and those with a cover. A group with rows in view and its art rect out o
 `draw_r3`'s placeholders. A reload of the layout starts over.
 
 A label whose launches all had no volume bookmarks says `, volume cut` in its title. Any cut launch
-adds a line saying how many and what that means, and one with the art manager's time per request. A
+adds a line saying how many and what that means, and one with a fetch's time per request. A
 label that mixes the two is flagged, since its medians mean nothing.
 
 Every trial counts in the medians, whatever its flags say, except a cold one whose first rebuild was
