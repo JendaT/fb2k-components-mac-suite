@@ -423,11 +423,14 @@ check("red: landed while away", red.metrics["return_landed"], 3)
 check("red: withdrawn", red.metrics["return_no_answer"], 2)
 check("red: none last painted with a cover", red.metrics["return_covers"], 0)
 check("red: never shows all its art", "return_art" in red.metrics, False)
+check("red: the plans at R and S aren't after the return", red.metrics["return_plans"], 0)
+check("red: so nothing asked again", "return_asked_view" in red.metrics, False)
 check("red: its flags say which", red.flags, ["3 art rects left on a placeholder with a cover in memory",
-                                              "2 art rects left on a placeholder that nothing has asked a cover for"])
+                                              "2 art rects left on a placeholder that nothing has asked a cover for",
+                                              "no plan after the return, so nothing withdrawn was asked for again"])
 red_text = report.make_report(FIXTURES, "retred")[0]
 check_true("red: the table", "## Art after a return" in red_text)
-check_true("red: its row", "| 10k | 1 | 0 | 0 | 6 | 0 | 1 | 3 | 2 | 3 | 2 | - | - | FLAG, 1 of 1 |" in red_text)
+check_true("red: its row", "| 10k | 1 | 0 | 0 | 6 | 0 | 1 | 3 | 2 | 3 | 2 | - | - | - | - | FLAG, 1 of 1 |" in red_text)
 check_true("red: in the flags too", "10k-deep r1 app, trial 5 (return 10k): 3 art rects left on a placeholder" in red_text)
 check_true("how far AppKit had painted past the view",
            "AppKit's prepared content at the first scroll: 100.0 pt above the view and 200.0 pt below it" in red_text)
@@ -439,11 +442,15 @@ check("green: none of them the whole view", green.metrics["return_full_draws"], 
 check("green: last painted with covers", green.metrics["return_covers"], 5)
 check("green: the one with no art is exempt", green.metrics["return_no_art"], 1)
 check("green: asked for what was withdrawn", green.metrics["art_requests"], 2)
+check("green: one plan after the return", green.metrics["return_plans"], 1)
+check("green: in view, what was withdrawn", green.metrics["return_asked_view"], green.metrics["return_no_answer"])
+check("green: and R's overscan", green.metrics["return_asked_over"], 8)
 check("green: from the return to all art", green.metrics["return_art"], 1020.0)
 check("green: no flags", green.flags, [])
 green_text = report.make_report(FIXTURES, "retgreen")[0]
-check_true("green: its row", "| 10k | 1 | 2 | 0 | 6 | 5 | 1 | 0 | 0 | 3 | 2 | 1020.0 / 1020.0 | 1.0 / 1.0 | all shown |" in green_text)
+check_true("green: its row", "| 10k | 1 | 2 | 0 | 6 | 5 | 1 | 0 | 0 | 3 | 2 | 2 | 8 | 1020.0 / 1020.0 | 1.0 / 1.0 | all shown |" in green_text)
 check_true("green: nothing to flag", "## Flags\n\nNone." in green_text)
+check_true("green: its covers in view were withdrawn, so no line on that", "no cover in view was withdrawn" not in green_text)
 
 # What makes a return's reading worthless, or not one at all.
 def return_fields(**changes):
@@ -487,6 +494,23 @@ check("the orphan sweep draws nothing, so it can't", swept_trial.perturbed, Fals
 check("and leaves the flags as they were", swept_trial.flags, red.flags)
 _, cut_short = edited_return([e for e in red_launch.events if e.name != "ret_back"])
 check_true("no ret_back", "no ret_b, ret_left or ret_back" in cut_short.flags)
+# A return can draw and show every cover, and still not ask for what was withdrawn.
+green_back_t = next(e for e in green_launch.events if e.name == "ret_back").t
+def is_green_return_plan(e):
+    return e.name == "art_plan_e" and e.t >= green_back_t
+_, no_plan = edited_return([e for e in green_launch.events if not is_green_return_plan(e)], **green.end_fields)
+check_true("a draw with no plan: flagged", "no plan after the return, so nothing withdrawn was asked for again" in no_plan.flags)
+check_true("and not all shown in the table", report.return_flagged(no_plan))
+_, empty_plan = edited_return([report.Event(e.t, e.name, e.thread, 0, 0, 0) if is_green_return_plan(e) else e for e in green_launch.events],
+                              **green.end_fields)
+check_true("a plan with nothing to ask for says nothing", any("had nothing to ask for" in f for f in empty_plan.flags))
+check_true("which isn't a covers problem", not report.return_flagged(empty_plan))
+# Where all R's covers in view got a slot, overscan is all that shows the asking, and the table says so.
+all_started_launch, all_started = edited_return(green_launch.events, **dict(green.end_fields, no_answer="0"))
+check_true("all started: asked again, so it's fine", not report.return_flagged(all_started))
+check_true("all started: and the table says what that leaves",
+           "In 1 of 1 samples no cover in view was withdrawn, as each got a load slot. There only overscan shows what a return asks for again."
+           in report.return_lines([all_started_launch]))
 check("no return trials, no table", report.return_lines([]), [])
 check("no note, no line", report.prepared_lines([]), [])
 

@@ -750,6 +750,9 @@ $M --matrix hit --label ret --rows 10k-deep,50k-deep --no-art-store --return
   would be withdrawn and none would land. So the driver puts a flick that goes nowhere before it: `"visit": "settle"`, one step of
   0 pt lasting 15 s, room for 60 keys at that delay. The report reads nothing from it. It's in the plan and not the probe, so the build
   archived before the fix runs the same plan.
+- **So what gets withdrawn.** With the slots free the first 4 keys in view start, and those land. What's withdrawn is all of R's overscan,
+  and a cover in view only past the 4th. The flick samples at these rows have at most 5 in view per place, so expect 0 or 1 of those. That's
+  why the report reads what's asked for again from the plan after the return, which overscan shows in any case.
 - **The steps.** `ret_b`, `-probeScrollBy:` to R, and one draw lands, with R's placeholders. It holds for `hold_ms`, 30 by default, which
   gives the store's reads time to come back and up to 4 loads time to start, and none of them time to answer. `ret_left`, and to S, 4
   screens further on, so that S's plan can't want R's covers. It waits until S has drawn and all that's out has come back and been drawn,
@@ -759,7 +762,7 @@ $M --matrix hit --label ret --rows 10k-deep,50k-deep --no-art-store --return
 - **What it reads at the end.** There may be no draw to read, so it goes by what the draws so far have painted (`ArtRectShown`, as
   `draw_r4`), against what memory has for each cover (`returnRectVerdict`, with a table). Last painted with a cover is fine. A cover with
   no art is exempt, as a placeholder and "no art" look the same, as in Visible art. A cover in memory with something else on the layer
-  is `stale`. No answer at all, so nothing has asked, is `unanswered`. Those two are the flag.
+  is `stale`. No answer at all, so nothing has asked, is `unanswered`. Those two are the flag, and so is no `art_plan_e` after `ret_back`, as then nothing withdrawn was asked for again.
 - **A picture.** The trial then writes `return-<index>.png` next to the plan: the real window, through
   `CGWindowListCreateImage` found by `dlsym`, list option 8 (`kCGWindowListOptionIncludingWindow`), image option 1
   (`kCGWindowImageBoundsIgnoreFraming`). It needs no permission for the process's own window, and it shows what's on the layer, which
@@ -767,9 +770,11 @@ $M --matrix hit --label ret --rows 10k-deep,50k-deep --no-art-store --return
 
 The report's `## Art after a return` table has, per target: draws after the return and how many of those were of the whole view, art
 rects in view, last painted with a cover, no art, the two placeholder counts, how many of R's covers landed while away and how many
-were withdrawn (no answer at the turn), the time from the return to all art by Visible art's rule, the longest draw, and `FLAG` or
-`all shown`. It flags R not being new, in memory or the store, a rebuild or a change in the window, as it redraws the whole
-view and would pass for a return's draw, a turn with loads still out, and not landing on R exactly. The orphan sweep, 30 s after the
+were withdrawn (no answer at the turn), what the first plan after the return asked for, in view and overscan, the time from the return
+to all art by Visible art's rule, the longest draw, and `FLAG` or `all shown`. A line under it says in how many samples no cover in view
+was withdrawn: a green there rests on overscan for the asking, and as R is fixed per row, a rerun reads the same. It flags R not being new, in memory or the store, a rebuild or a change in the window, as it redraws the whole
+view and would pass for a return's draw, a turn with loads still out, not landing on R exactly, and a plan after the return with nothing to
+ask for, which says nothing about what was withdrawn. The orphan sweep, 30 s after the
 first rebuild and often in this window, isn't flagged: it marks no view, and no row here is timed against a target.
 
 Once per launch, at the first scroll after a draw, the probe keeps `preparedContentRect` and the visible rect and writes them as

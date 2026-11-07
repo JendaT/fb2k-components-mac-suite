@@ -919,6 +919,17 @@ def analyse_return(launch, trial, events):
     if metrics.get("return_unanswered", 0) > 0:
         trial.flags.append("%d art rects left on a placeholder that nothing has asked a cover for" % metrics["return_unanswered"])
 
+    # A plan is what asks, so one after the return is what shows that what was withdrawn is asked for again. Its
+    # counts are keys with no answer, which takes in R's overscan, withdrawn whatever became of the covers in view.
+    plans = [e for e in events if e.t >= back.t and e.name == "art_plan_e"]
+    metrics["return_plans"] = len(plans)
+    if not plans:
+        trial.flags.append("no plan after the return, so nothing withdrawn was asked for again")
+    else:
+        metrics["return_asked_view"], metrics["return_asked_over"] = plans[0].a, plans[0].b
+        if plans[0].a + plans[0].b == 0:
+            trial.flags.append("the plan after the return had nothing to ask for, so this says nothing about what was withdrawn")
+
     records = [r for r in draw_records(events, launch.main_thread) if r["t"] >= back.t]
     metrics["return_draws"] = len(records)
     metrics["return_full_draws"] = sum(1 for r in records if r["flags"] & DRAW_FULL_VISIBLE)
@@ -1228,7 +1239,8 @@ def flick_lines(launches):
 
 
 def return_flagged(trial):
-    return trial.metrics.get("return_stale", 0) + trial.metrics.get("return_unanswered", 0) > 0
+    metrics = trial.metrics
+    return metrics.get("return_stale", 0) + metrics.get("return_unanswered", 0) > 0 or metrics.get("return_plans", 0) == 0
 
 
 def return_lines(launches):
@@ -1244,13 +1256,15 @@ def return_lines(launches):
                ("Art rects in view", "return_rects", fmt_count), ("Last painted with a cover", "return_covers", fmt_count),
                ("No art", "return_no_art", fmt_count), ("Placeholder, cover in memory", "return_stale", fmt_count),
                ("Placeholder, nothing asked", "return_unanswered", fmt_count), ("Landed while away", "return_landed", fmt_count),
-               ("Withdrawn", "return_no_answer", fmt_count), ("Return to all art", "return_art", fmt_ms),
+               ("Withdrawn", "return_no_answer", fmt_count), ("Asked again, in view", "return_asked_view", fmt_count),
+               ("Asked again, overscan", "return_asked_over", fmt_count), ("Return to all art", "return_art", fmt_ms),
                ("Longest draw", "return_draw_longest", fmt_ms))
     lines = ["## Art after a return", "",
              "The list goes to rows whose covers nothing has asked for, one draw lands, it leaves for rows more than two "
              "screens on, what's out comes back, and it scrolls back. What the art rects show is what the draws so far "
              "painted, cover by cover. Withdrawn is R's covers with no answer at the turn, Landed the ones with an "
-             "image. Counts are medians, times in ms, median / min, over the trials that have one.", "",
+             "image. Asked again is what the first plan after the return wanted, and with no such plan it's a flag. "
+             "Counts are medians, times in ms, median / min, over the trials that have one.", "",
              "| Target | Samples | " + " | ".join(c[0] for c in columns) + " | Art after a return |",
              "|---|---|" + "---|" * len(columns) + "---|"]
     for target in sorted(targets, key=lambda name: order_key(name, TARGET_ORDER)):
@@ -1260,6 +1274,11 @@ def return_lines(launches):
         verdict = "FLAG, %d of %d" % (flagged, len(trials)) if flagged else "all shown"
         lines.append("| %s | %d | %s | %s |" % (target, len(trials), " | ".join(cells), verdict))
     lines.append("")
+    samples = [t for trials in targets.values() for t in trials]
+    none_withdrawn = sum(1 for t in samples if t.metrics.get("return_no_answer") == 0)
+    if none_withdrawn:
+        lines.extend(["In %d of %d samples no cover in view was withdrawn, as each got a load slot. There only overscan "
+                      "shows what a return asks for again." % (none_withdrawn, len(samples)), ""])
     return lines
 
 
