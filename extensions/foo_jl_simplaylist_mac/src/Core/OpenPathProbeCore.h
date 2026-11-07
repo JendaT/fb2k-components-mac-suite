@@ -325,6 +325,38 @@ inline bool artRectIsShown(const ArtRectShown &shown, double top, double bottom)
     return shown.bottom > shown.top && shown.top <= top + kArtShownSlop && shown.bottom >= bottom - kArtShownSlop;
 }
 
+// What a smoke launch's drag sample set out to read, and what it read.
+struct DragSampleCounts {
+    size_t read = 0;              // tracks it got to before its deadline
+    size_t planned = 0;           // tracks on its list, the first of each volume first
+    size_t limit = 0;             // the longest that list gets
+    size_t volumes = 0;           // the volumes seen, on the way through the playlists
+    size_t longPlaylists = 0;     // playlists with more items than that way looks at
+    size_t itemsPerPlaylist = 0;  // which is this many
+};
+
+// How many volumes had their first track read. A stale mount name belongs to a volume, so that's what a sample
+// can say about one: the others' tracks weren't compared.
+inline size_t dragSampleVolumesRead(const DragSampleCounts &counts) {
+    return std::min(counts.read, std::min(counts.volumes, counts.limit));
+}
+
+// What the sample left out, in words, or nothing if it left nothing out.
+inline std::string dragSampleCut(const DragSampleCounts &counts) {
+    std::string words;
+    const auto add = [&words](const std::string &part) { words += (words.empty() ? "" : "; ") + part; };
+    if (counts.read < counts.planned) {
+        add("stopped at its deadline, " + std::to_string(counts.planned - counts.read) + " tracks not read");
+    }
+    if (counts.volumes > counts.limit) {
+        add(std::to_string(counts.volumes - counts.limit) + " volumes past its " + std::to_string(counts.limit) + " tracks");
+    }
+    if (counts.longPlaylists > 0) {
+        add(std::to_string(counts.longPlaylists) + " playlists looked at only to item " + std::to_string(counts.itemsPerPlaylist));
+    }
+    return words;
+}
+
 // Whether a plan ending on this kind of trial waits for every art load to come back before it quits, and
 // then stops its rechecks and waits for the running one.
 // These kinds wait for art, but only for keys in view, so overscan can still be out when they end.

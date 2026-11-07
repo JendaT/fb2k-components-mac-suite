@@ -14,6 +14,9 @@
 #include <vector>
 
 using spl_probe::ConfigOverlay;
+using spl_probe::DragSampleCounts;
+using spl_probe::dragSampleCut;
+using spl_probe::dragSampleVolumesRead;
 using spl_probe::interlockRefusal;
 using spl_probe::isColdSettled;
 using spl_probe::isGuidText;
@@ -636,6 +639,30 @@ void testConfigOverlay() {
     CHECK(!overlay.readString("c", &text), "off again: nothing answers");
 }
 
+void testDragSample() {
+    const struct {
+        DragSampleCounts counts;
+        size_t volumesRead;
+        const char *cut;
+        const char *what;
+    } kRows[] = {
+        {{20, 20, 20, 2, 0, 200}, 2, "", "all it set out to, on two volumes"},
+        {{0, 0, 20, 0, 0, 200}, 0, "", "nothing on a mac-volume path: nothing cut"},
+        {{1, 1, 20, 1, 0, 200}, 1, "", "one track"},
+        {{6, 20, 20, 2, 0, 200}, 2, "stopped at its deadline, 14 tracks not read", "the deadline, past both volumes' first tracks"},
+        {{1, 20, 20, 2, 0, 200}, 1, "stopped at its deadline, 19 tracks not read", "the deadline, before the second volume's"},
+        {{0, 20, 20, 2, 0, 200}, 0, "stopped at its deadline, 20 tracks not read", "the deadline, before any"},
+        {{20, 20, 20, 23, 0, 200}, 20, "3 volumes past its 20 tracks", "more volumes than the list holds"},
+        {{20, 20, 20, 20, 0, 200}, 20, "", "as many as it holds"},
+        {{20, 20, 20, 2, 5, 200}, 2, "5 playlists looked at only to item 200", "long playlists"},
+        {{6, 20, 20, 23, 5, 200}, 6, "stopped at its deadline, 14 tracks not read; 3 volumes past its 20 tracks; 5 playlists looked at only to item 200", "all three"},
+    };
+    for (const auto &row : kRows) {
+        CHECK(dragSampleVolumesRead(row.counts) == row.volumesRead, row.what);
+        CHECK(dragSampleCut(row.counts) == row.cut, row.what);
+    }
+}
+
 void testSampleCommand() {
     const std::vector<std::string> command = sampleCommand(4242, "/a/out/run.a1");
     const std::vector<std::string> expected = {"sample", "4242", "2", "1", "-mayDie", "-file", "/a/out/run.a1/sample-load-view.txt"};
@@ -657,6 +684,7 @@ int main() {
     testReturnRectVerdict();
     testArtRectShown();
     testPlanEndWaitsForLoads();
+    testDragSample();
     testSampleCommand();
     testColdSettled();
     testShotLayoutSettled();

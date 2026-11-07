@@ -203,10 +203,28 @@ $S smoke-check smoke-1
 
 `smoke-check` prints one PASS, FAIL, STOP or INFO line per check, and ends with `SMOKE:
 PASSED`, `FAILED` or `STOP`. A file lsof never showed is a FAIL, or an INFO saying the sample's too small below 3 polls,
-as a launch of about 2 s has 2 and they can miss it (`lsof-polls.txt` has one line per poll). An INFO line says how long the wait at quit took and how many workers were
-still in when it ended (`quit_wait`). Another compares what a drag start takes a `mac-volume://` path from, the host's
-text, with what its resolver says, on up to 20 tracks: with the volume there they should all be the same
-(`DragNativePath.h`). Removing panels changes the host's layout hashes, so a launch writes
+as a launch of about 2 s has 2 and they can miss it (`lsof-polls.txt` has one line per poll). An INFO line says how long the wait
+at quit took and how many workers were still in when it ended (`quit_wait`).
+
+A drag's promise, on up to 20 tracks on a `mac-volume://` path, the first of each volume first:
+
+- `promise read back: N of M equal the resolver`: what a promise gives a reader, a real item through a private pasteboard on the real
+  host, against what the resolver says. M is the tracks the resolver answered for. N below M is a FAIL, and 0 of 0 is no result. With no
+  answer, as on a volume cut, an INFO line says how many read the text path.
+- `drag paths on mac-volume, text against resolver`: what a drag start takes the path from, the host's text, against the resolver. They
+  needn't be the same with the volume there: a mount name that's out of date gives a text path that differs (D82), and the line under
+  it names the first. It's an INFO, as the promise is what makes that drag right (`DragNativePath.h`).
+- `drag sample`: how many tracks were read, and how many volumes had their first track read. Only those volumes' text was compared, so `the
+  drag sample was cut` says when something was left out: a track not reached by the 5 s after which none starts, a volume past the 20, or a
+  playlist looked at only to item 200.
+
+What a pass doesn't say: the sample reads on a worker, where the resolver has up to 10 s, and a real drag reads on main, where it has
+1 s and then the text path stands, and a drag stops asking after one slow answer. So it says that a promise asks and hands over what
+it hears, not that a real drag on a slow volume hears it in time. It reads through `dragPromise`, and no gate here reaches the writer
+`mouseDragged:` builds by hand, which is all a one-track drag has: that's a hand check. A hung share can hold the sample past its 5 s,
+as a track already going has no limit, until the launch's `wait --timeout`.
+
+Removing panels changes the host's layout hashes, so a launch writes
 `foo_ui_std-tabs-*` and splitter keys. Those should now appear as `# prefs_diverted` lines and
 not in `prefs-diff`, which should say `clean`. `--allow-added-tabs` stays for a run where they get
 past the overlay: without it an added tabs key is a stop. It shouldn't be needed.

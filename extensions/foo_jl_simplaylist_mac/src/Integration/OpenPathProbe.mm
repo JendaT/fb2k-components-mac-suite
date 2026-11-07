@@ -1264,21 +1264,37 @@ void recordWindows() {
 
 // --- Trial kind "smoke": what the smoke test reads. ---
 
-// A drag start takes a mac-volume:// path's POSIX path from the host's text, with no resolve. With the volume
-// there, that should be what the resolver says, and this is the one place that asks both. On a worker, as the
-// resolver is the way to the volume, and for 5 s at most, as it can wait on one that's away.
-// The first track of each volume first. A mount name that's out of date belongs to one of the host's
-// volume rows, so if any track looked at has a text path that differs, one like it is in the sample.
-std::vector<std::string> dragPathsToSample() {
-    static const size_t kChecks = 20;
-    static const t_size kItemsPerPlaylist = 200;
+static const size_t kDragChecks = 20;
+static const t_size kDragItemsPerPlaylist = 200;
+
+// What the sample reads, and what going through the playlists for it passed over.
+struct DragPathList {
     std::vector<std::string> paths;
+    size_t volumes = 0;
+    size_t longPlaylists = 0;
+};
+
+// A drag start takes a mac-volume:// path's POSIX path from the host's text, with no resolve. A promise asks the
+// resolver when it's read, as a mount name in that text can be out of date (D82). This is the one place that asks
+// both. On a worker, as the resolver is the way to the volume. It starts no track past 5 s, but one already going
+// has no limit: the resolver is asked twice per track and can wait 10 s each on a worker, and the read back's stat
+// on a share that has stopped answering doesn't come back. So a hung share holds this trial until the launch's own
+// wait ends it.
+// The first track of each volume first. A mount name that's out of date belongs to one of the host's volume rows,
+// so a volume whose first track gets read has a track with that text in the sample. That doesn't hold for a volume
+// past the list's limit, past the deadline, or with no track in the first items of any playlist, and smoke-check
+// says when any of those happened (dragSampleCut).
+DragPathList dragPathsToSample() {
+    DragPathList list;
+    std::vector<std::string> &paths = list.paths;
     std::vector<std::string> rest;
     std::set<std::string> volumes;
     auto manager = playlist_manager::get();
     const t_size playlists = manager->get_playlist_count();
     for (t_size p = 0; p < playlists; p++) {
-        const t_size items = pfc::min_t<t_size>(manager->playlist_get_item_count(p), kItemsPerPlaylist);
+        const t_size count = manager->playlist_get_item_count(p);
+        if (count > kDragItemsPerPlaylist) list.longPlaylists++;
+        const t_size items = pfc::min_t<t_size>(count, kDragItemsPerPlaylist);
         for (t_size i = 0; i < items; i++) {
             metadb_handle_ptr handle;
             if (!manager->playlist_get_item_handle(handle, p, i)) continue;
@@ -1288,17 +1304,19 @@ std::vector<std::string> dragPathsToSample() {
             const char *slash = strchr(guid, '/');
             if (volumes.insert(slash ? std::string(guid, (size_t)(slash - guid)) : std::string(guid)).second) {
                 paths.push_back(path);
-            } else if (rest.size() < kChecks) {
+            } else if (rest.size() < kDragChecks) {
                 rest.push_back(path);
             }
         }
     }
+    list.volumes = volumes.size();
     paths.insert(paths.end(), rest.begin(), rest.end());
-    if (paths.size() > kChecks) paths.resize(kChecks);
-    return paths;
+    if (paths.size() > kDragChecks) paths.resize(kDragChecks);
+    return list;
 }
 
 struct DragPathSample {
+    spl_probe::DragSampleCounts counts;
     int checked = 0;
     int same = 0;
     int unresolved = 0;
@@ -1317,7 +1335,9 @@ NSString *pathThroughURL(const char *path) {
 
 // What a reader gets for a drag's promise, through a pasteboard. Off main AppKit asks the writer on this
 // thread, so nothing here waits for main, and logs "synchronous promise fulfillment requested from a
-// background thread" for each read. A drag's reader is on main, and there the same code runs.
+// background thread" for each read. A drag's reader is on main, where the same code runs with less time: the
+// resolver gives up after 1 s there and up to 10 s here, and a drag can stop asking (SimPlaylistDragReads), which
+// this has none of. So an answer here that takes over 1 s isn't one a drag would get, and that drag has the text path.
 NSString *promiseReadBack(NSPasteboard *board, const std::string &hostPath, const char *textPath) {
     NSString *host = [NSString stringWithUTF8String:hostPath.c_str()];
     NSString *text = [NSString stringWithUTF8String:textPath];
@@ -1330,20 +1350,20 @@ NSString *promiseReadBack(NSPasteboard *board, const std::string &hostPath, cons
 }
 
 void noteDragPaths(dispatch_block_t next) {
-    std::vector<std::string> paths;
+    DragPathList list;
     try {
-        paths = dragPathsToSample();
+        list = dragPathsToSample();
     } catch (const std::exception &e) {
         note("smoke", "drag_paths_error=%s", e.what());
     }
-    auto held = std::make_shared<simplaylist::GateHeld<std::vector<std::string>>>(simplaylist::hostShutdownGate(), std::move(paths));
+    auto held = std::make_shared<simplaylist::GateHeld<DragPathList>>(simplaylist::hostShutdownGate(), std::move(list));
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         auto sample = std::make_shared<DragPathSample>();
         const uint64_t deadline = nowNs() + 5 * NSEC_PER_SEC;
         filesystem::ptr reuse;
         if (*held) {
             NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
-            for (const std::string &path : held->value()) {
+            for (const std::string &path : held->value().paths) {
                 if (nowNs() > deadline) break;
                 @autoreleasepool {
                     sample->checked++;
@@ -1372,9 +1392,15 @@ void noteDragPaths(dispatch_block_t next) {
             }
             [board clearContents];
             [board releaseGlobally];
+            const DragPathList &sampled = held->value();
+            sample->counts = {(size_t)sample->checked, sampled.paths.size(), kDragChecks, sampled.volumes, sampled.longPlaylists, kDragItemsPerPlaylist};
         }
         // No place in the gate on the way to main: see ShutdownGate.h.
         dispatch_async(dispatch_get_main_queue(), ^{
+            const spl_probe::DragSampleCounts &counts = sample->counts;
+            note("smoke", "drag_sample=%zu of %zu tracks read, the first track of %zu of %zu volumes", counts.read, counts.planned, spl_probe::dragSampleVolumesRead(counts), counts.volumes);
+            const std::string cut = spl_probe::dragSampleCut(counts);
+            if (!cut.empty()) note("smoke", "drag_sample_cut=%s", cut.c_str());
             note("smoke", "drag_paths=%d of %d the same, %d with no answer from the resolver", sample->same, sample->checked, sample->unresolved);
             if (!sample->firstDifference.empty()) note("smoke", "drag_path_differs=%s", sample->firstDifference.c_str());
             note("smoke", "promise_read_back=%d of %d", sample->promisesSame, sample->promises);

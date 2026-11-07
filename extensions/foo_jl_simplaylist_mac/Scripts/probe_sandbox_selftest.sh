@@ -432,6 +432,10 @@ touch "$HOME/Library/foobar2000-v2/new-file"
     printf '# smoke\t1\tdrag_paths=19 of 20 the same, 0 with no answer from the resolver\n'
     printf '# smoke\t1\tdrag_path_differs=/Volumes/a/x against /Volumes/a-1/x\n'
     if [ ! -f "$SPL_FAKE/app_no_quit_wait" ]; then
+        printf '# smoke\t1\tdrag_sample=20 of 20 tracks read, the first track of 2 of 2 volumes\n'
+        [ ! -f "$SPL_FAKE/app_drag_cut" ] || printf '# smoke\t1\tdrag_sample_cut=%s\n' "$(cat "$SPL_FAKE/app_drag_cut")"
+    fi
+    if [ ! -f "$SPL_FAKE/app_no_quit_wait" ]; then
         printf '# smoke\t1\tpromise_read_back=%s\n' "$(cat "$SPL_FAKE/app_promise_read_back" 2>/dev/null || echo '20 of 20')"
         printf '# smoke\t1\tpromise_no_answer=0 of 0 read the text path\n'
         [ ! -f "$SPL_FAKE/app_promise_read_back" ] || printf '# smoke\t1\tpromise_differs=/Volumes/a/x against /Volumes/a-1/x\n'
@@ -513,7 +517,7 @@ clear_flags() {
         "$FAKE/kill.log" "$FAKE/run_holder" "$FAKE/app_playlists" "$FAKE/app_draw" \
         "$FAKE/app_quit_left" "$FAKE/app_no_quit_wait" "$FAKE/app_promise_read_back" \
         "$FAKE/shots_status" "$FAKE/shots_no_image" "$FAKE/shots_no_image_variant2" "$FAKE/second_seen" \
-        "$FAKE/variant_shots" "$FAKE/mount_hang"
+        "$FAKE/variant_shots" "$FAKE/mount_hang" "$FAKE/app_drag_cut"
 }
 
 kill_fakes() {
@@ -964,6 +968,8 @@ output_has "smoke" "PASS  promise read back: 20 of 20 equal the resolver"
 output_has "smoke" "INFO  with no answer from the resolver: 0 of 0 read the text path"
 output_has "smoke" "INFO  drag paths on mac-volume, text against resolver: 19 of 20 the same, 0 with no answer from the resolver"
 output_has "smoke" "INFO  the first that differs: /Volumes/a/x against /Volumes/a-1/x"
+output_has "smoke" "INFO  drag sample: 20 of 20 tracks read, the first track of 2 of 2 volumes"
+if grep -q "the drag sample was cut" <<< "$OUTPUT"; then bad "a sample with nothing cut says it was"; else ok; fi
 same "the daily files are unchanged by the whole run" "$(daily_fingerprint)" "$FINGERPRINT"
 
 section "smoke-check failures"
@@ -972,6 +978,7 @@ echo 3 > "$FAKE/app_playlists"
 echo 0 > "$FAKE/app_draw"
 echo 2 > "$FAKE/app_quit_left"
 echo '19 of 20' > "$FAKE/app_promise_read_back"
+echo 'stopped at its deadline, 14 tracks not read' > "$FAKE/app_drag_cut"
 expect "launch" 0 -- launch l2
 expect "wait" 0 -- wait l2 --timeout 30
 expect "prefs-diff" 0 -- prefs-diff l2
@@ -982,6 +989,7 @@ output_has "smoke fail" "FAIL  drawRect: didn't fire"
 output_has "who the wait at quit left" "INFO  wait at quit: 2.5 ms, 2 still in"
 output_has "a promise off the resolver" "FAIL  promise read back: 19 of 20 equal the resolver"
 output_has "a promise off the resolver" "INFO  the first promise that differs: /Volumes/a/x against /Volumes/a-1/x"
+output_has "a sample that was cut" "INFO  the drag sample was cut: stopped at its deadline, 14 tracks not read. A mount name that's out of date could be in what it left out"
 clear_flags
 prepare l3
 touch "$FAKE/app_no_quit_wait"
@@ -993,6 +1001,7 @@ output_has "no diffs" "no prefs result"
 output_has "no diffs" "no manifest result"
 output_has "a build from before the wait's record" "INFO  wait at quit: no record, so a probe build from before it"
 output_has "and before the read back" "INFO  promise read back: no record, so a probe build from before it"
+output_has "and before the sample's line" "INFO  drag sample: no record, so a probe build from before it"
 clear_flags
 
 section "smoke-check: too few polls to say"

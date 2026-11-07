@@ -1393,7 +1393,9 @@ cmd_smoke_check() {
 
         # What a drag's promise gives a reader, against the resolver: a real item through a private pasteboard
         # on the real host. Off from it, a drag to Finder offers the wrong file, or one that's gone. No answer
-        # from the resolver, as on a volume cut, leaves nothing to compare, and the text path should stand.
+        # from the resolver, as on a volume cut, leaves nothing to compare, and the text path should stand. It reads
+        # on a worker, where the resolver has 10 s against a drag's 1 s on main, so a pass doesn't say a real drag
+        # gets the same answer in time, and it doesn't go through the writer a one-track drag is built with.
         value="$(smoke_value promise_read_back "$events")"
         if [ -z "$value" ]; then
             info "promise read back: no record, so a probe build from before it"
@@ -1414,6 +1416,11 @@ cmd_smoke_check() {
         info "drag paths on mac-volume, text against resolver: ${value:-no record, so a probe build from before it}"
         value="$(smoke_value drag_path_differs "$events")"
         [ -z "$value" ] || info "the first that differs: $value"
+        # A mount name that's out of date shows only for a volume whose first track was read.
+        value="$(smoke_value drag_sample "$events")"
+        info "drag sample: ${value:-no record, so a probe build from before it}"
+        value="$(smoke_value drag_sample_cut "$events")"
+        [ -z "$value" ] || info "the drag sample was cut: $value. A mount name that's out of date could be in what it left out"
 
         # 6. The part the probe can see of a modal.
         value="$(smoke_value modal "$events")"
