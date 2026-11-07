@@ -738,7 +738,29 @@ check_true("so the 25 ms a screen adds shows", "| No mark | - | 80.0 / 80.0 |" i
 check_true("what these marks cost, every time", "These marks: 17 in a launch up to its first draw, about 0.2 us at 10.0 ns a mark. "
            "The first draw's note took 8.0 us, after that draw's end. Installing the watch took 0.2 ms, before loadView." in gap_text)
 check_true("a label on two screens says so", "this label's first draws were on 2 screens" in gap_text)
-check_true("a label on one doesn't", "screens" not in report.make_report(FIXTURES, "fixture")[0])
+check_true("a label with no such line doesn't", "first draws were on" not in report.make_report(FIXTURES, "fixture")[0])
+
+# Two launches on one screen. r2 is the gap fixture's r1.app. r1 is that with a screen change at 2036, a backing change at
+# 2037, a mode's Exit from 2080 to 2083 with neither a sleep nor a pass's end after it but its own, and all from 2100 on 30 later.
+one_screen = {launch.name: launch for launch in report.load_launches(FIXTURES, "onescreen")[0]}
+for launch in one_screen.values():
+    report.analyse_launch(launch)
+changed = one_screen["onescreen.10k-deep.r1.app.a1"].trials[0]
+check("both kinds of screen change count, and an occlusion change doesn't", (changed.gap["screen_changes"], changed.gap["occlusion_changes"]), (2, 1))
+check("an Exit ends a pass as a BeforeWaiting does: 1, then 3, then 5 to the display calls", changed.gap["display_pass"], 9.0)
+check("and starts no sleep", changed.gap["asleep"], 19.0)
+check("whatever wakes after it", report.runloop_intervals([report.Event(1, "rl", 259, 128, 1, 0), report.Event(5, "rl", 259, 64, 0, 0)], 9)[1], [])
+check("so what follows it is awake", changed.gap["longest_awake"], 47.0)
+check("and it wakes nothing", changed.gap["passes"], 1)
+check("the marks, with the Exit's two and the two changes", changed.gap["marks"], 21)
+check("what no mark covers", changed.gap["no_mark"], 82.0)
+check("the parts still add up", round(sum(changed.gap[metric] for _, metric in report.GAP_ROWS), 6), 140.0)
+one_text, one_count = report.make_report(FIXTURES, "onescreen")
+check("both launches are found", one_count, 2)
+check_true("a label on one screen doesn't say so", "first draws were on" not in one_text)
+one_table = section_of(one_text, "### 1512 x 982 pt, 2x, 120 fps, built-in")
+check_true("and has its table", "| loadView to first draw | - | 125.0 / 110.0 |" in one_table)
+check_true("a nonzero count, the median of 2 and 0", "| Screen or backing changes | - | 1 |" in one_table)
 check_true("the sampled launch is flagged", "- 10k-deep r3 app: sampled from loadView on, so no timing of it is used" in gap_text)
 check("and worked out no numbers", (gap_launches["gap.10k-deep.r3.app.a1"].trials[0].metrics, gap_launches["gap.10k-deep.r3.app.a1"].trials[0].gap), ({}, None))
 check_true("so its 1010 ms is nowhere", "1010" not in gap_text)
