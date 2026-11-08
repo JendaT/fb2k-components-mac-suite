@@ -94,11 +94,12 @@ groups a refresh kept up for validation, after a sort that kept the count: `_raw
 ## Clean Entries
 
 Since S21 a hit from the store's memory is clean when it was put at the metadb epoch that's current and no item event has
-marked it since (`GroupCacheStore::Freshness`). Every item event on any playlist marks that playlist's entry, the active one's
-too, from `simplaylist_playlist_set_callback`; every `on_changed_sorted` moves the epoch (`LayoutCache.h`). A put clears the
-mark and stamps `_rawEpoch`: the epoch a full detection or validation was asked for at, or the one a clean hit was clean at,
-kept through the spans built on it, and `kNoMetadbEpoch` for anything else, a span on a file still to be validated among them.
-A file is never clean. What a clean entry skips, and what can get past that, is in DEVLOG, "Dirty marks and epoch (S21)".
+marked it since the list its put went by was taken (`GroupCacheStore::Freshness`). Every item event on any playlist marks that
+playlist, the active one too, from `simplaylist_playlist_set_callback`, with the next number of one count over all of them
+(`markSequence`); every `on_changed_sorted` moves the epoch (`LayoutCache.h`). A put clears the marks up to `_rawMarks`, the
+count when its list was taken, so one that came after its read stays (FX3), and stamps `_rawEpoch`: the epoch a full detection
+or validation was asked for at, or the one a clean hit was clean at, kept through the spans built on it, and `kNoMetadbEpoch`
+for anything else, a span on a file still to be validated among them. A file is never clean. What a clean entry skips, and what can get past that, is in DEVLOG, "Dirty marks and epoch (S21)".
 
 ## One Detection
 

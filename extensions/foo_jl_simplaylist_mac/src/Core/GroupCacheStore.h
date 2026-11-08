@@ -38,6 +38,7 @@
 #include <optional>
 #include <string>
 #include <sys/types.h>
+#include <unordered_map>
 #include <vector>
 
 namespace simplaylist {
@@ -63,10 +64,10 @@ public:
     };
 
     // How an entry stands against the epoch a lookup asks at (speed design 8.5, S21). Clean: put at that
-    // epoch, and not marked since, so a switch back to it needs no snapshot, fingerprint or validation.
-    // Otherwise, why not: read from its file this session and not put since, whatever else holds, as a file
-    // never says what it was validated at; marked by an item event since its put, which wins when the epoch
-    // has moved too; or put at another epoch.
+    // epoch, and not marked since the tracks its put went by were read, so a switch back to it needs no
+    // snapshot, fingerprint or validation. Otherwise, why not: read from its file this session and not put
+    // since, whatever else holds, as a file never says what it was validated at; marked by an item event
+    // after that read, which wins when the epoch has moved too; or put at another epoch.
     enum class Freshness : uint8_t { Clean = 1, FromFile = 2, Marked = 3, OtherEpoch = 4 };
 
     struct Hit {
@@ -91,23 +92,30 @@ public:
     // detection has run.
     std::optional<double> staleAverageGroupSize(const PlaylistRef &ref);
 
-    // A full layout, validated at this epoch, which clears a mark. Anything else is ignored. The first
-    // one for a playlist with no file known goes to disk at once, so a crash keeps a cache. After that
-    // one that differs waits for saveIfNeeded, an eviction or flush. One that doesn't differ costs no
-    // write, and only stamps the epoch.
-    void put(const PlaylistRef &ref, GroupLayoutPtr full, uint64_t validatedEpoch);
+    // A full layout, validated at this epoch. readMarks is markSequence() when the tracks it went by were
+    // read, the moment its epoch comes from: a mark from before then is cleared, and one since stays. So a
+    // job's answer that lands after the host has switched away, with an item event on the list in between,
+    // leaves it marked, as what it read is from before the event, and so does a playlist's first put. Anything
+    // but a full layout is ignored. The first one for a playlist with no file known goes to disk at once, so a
+    // crash keeps a cache. After that one that differs waits for saveIfNeeded, an eviction or flush. One that
+    // doesn't differ costs no write, and only stamps the epoch and the read.
+    void put(const PlaylistRef &ref, GroupLayoutPtr full, uint64_t validatedEpoch, uint64_t readMarks);
 
-    // An item event on the playlist: what's held may no longer be its layout. Only a put clears it.
-    // Nothing to mark if nothing's held, as what's read from a file is never clean, and the mark isn't
-    // saved: a later session reads the file, never clean either.
+    // An item event on the playlist: what's held, or put from a read before now, may not be its layout.
+    // Kept by playlist whether or not anything's held, as a job out can put the first entry with what it
+    // read before this. Not saved: a later session reads files, never clean. A sweep lets go of the marks
+    // of playlists not in its list, so there's at most one for each playlist the session has marked.
     void markDirty(const PlaylistRef &ref);
+    // How many marks there have been, for every playlist, this session: what a put's readMarks is taken from.
+    uint64_t markSequence() const { return m_markSequence; }
 
     // Writes this playlist's entry if it has changed since its last save.
     void saveIfNeeded(const PlaylistRef &ref);
 
     // Deletes the files of playlists not in live, and the oldest of the rest down to the directory
-    // cap, off main. Only files named by a GUID are ever touched. An empty list does nothing: it
-    // can only mean the host hasn't loaded its playlists, and must not cost everyone's cache.
+    // cap, off main, and lets go of their marks. Only files named by a GUID are ever touched. An empty
+    // list does nothing: it can only mean the host hasn't loaded its playlists, and must not cost
+    // everyone's cache.
     void sweep(const std::vector<PlaylistRef> &live);
 
     // For quit. Waits at most this long for what's queued, then writes what's unsaved on this
@@ -137,10 +145,12 @@ public:
     static bool builtBudgetReached(size_t folderBytes, size_t directoryBudget) { return folderBytes >= directoryBudget; }
 
     // A built layout, to its file, with no place in memory, so no entry a panel put goes for it. Dated
-    // kBuiltFileTime. Queued in order with every other write, holding a place in the gate. False, with nothing
-    // queued, if an entry is held for the playlist, the layout isn't full, or the gate is closing. On the queue
-    // it isn't written if a file is there by then, if it's over the sync decode cap, as a file over that is a miss
-    // when opened, or if the folder has reached directoryBudget (builtBudgetReached).
+    // kBuiltFileTime. No mark to clear: what's read from a file is never clean, so an item event after the
+    // builder's read is found by the first open's validation. Queued in order with every other write, holding a
+    // place in the gate. False, with nothing queued, if an entry is held for the playlist, the layout isn't full,
+    // or the gate is closing. On the queue it isn't written if a file is there by then, if it's over the sync
+    // decode cap, as a file over that is a miss when opened, or if the folder has reached directoryBudget
+    // (builtBudgetReached).
     bool writeBuilt(const PlaylistRef &ref, GroupLayoutPtr full, size_t directoryBudget);
 
     // For tests.
@@ -187,6 +197,8 @@ private:
 
     std::list<EntryPtr> m_lru;  // newest first
     size_t m_lruBytes = 0;
+    uint64_t m_markSequence = 0;
+    std::unordered_map<PlaylistRef, uint64_t, PlaylistRefHash> m_marks;  // the sequence of each playlist's last mark
     bool m_logged = false;
     std::atomic<int> m_writeErrno{0};
     std::atomic<bool> m_diskRefused{false};

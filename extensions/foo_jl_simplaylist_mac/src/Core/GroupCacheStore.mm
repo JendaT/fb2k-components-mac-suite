@@ -50,7 +50,7 @@ struct GroupCacheStore::Entry {
     GroupLayoutPtr layout;
     size_t bytes = 0;
     std::optional<uint64_t> validatedEpoch;
-    bool dirty = false;
+    uint64_t readMarks = 0;  // the mark sequence when the tracks its last put went by were read
 
     // Generations count contents. Main thread, but for what a write block reports.
     uint64_t generation = 1;
@@ -214,9 +214,10 @@ std::optional<GroupCacheStore::Hit> GroupCacheStore::lookup(const PlaylistRef &r
         if (entry->layout->specKey != specKey || entry->layout->itemCount != itemCount) return std::nullopt;
         Hit hit;
         hit.layout = entry->layout;
+        const auto mark = m_marks.find(ref);
         if (!entry->validatedEpoch) {
             hit.freshness = Freshness::FromFile;  // read this session, and not put since
-        } else if (entry->dirty) {
+        } else if (mark != m_marks.end() && mark->second > entry->readMarks) {
             hit.freshness = Freshness::Marked;
         } else {
             hit.freshness = *entry->validatedEpoch == epoch ? Freshness::Clean : Freshness::OtherEpoch;
@@ -251,7 +252,7 @@ std::optional<double> GroupCacheStore::staleAverageGroupSize(const PlaylistRef &
     return (double)layout->itemCount / (double)layout->groupStarts.count;
 }
 
-void GroupCacheStore::put(const PlaylistRef &ref, GroupLayoutPtr full, uint64_t validatedEpoch) {
+void GroupCacheStore::put(const PlaylistRef &ref, GroupLayoutPtr full, uint64_t validatedEpoch, uint64_t readMarks) {
     reportWriteFailure();
     if (!full || !full->isFull()) return;
 
@@ -269,7 +270,7 @@ void GroupCacheStore::put(const PlaylistRef &ref, GroupLayoutPtr full, uint64_t 
         entry = insert(ref, std::move(full));
     }
     entry->validatedEpoch = validatedEpoch;
-    entry->dirty = false;
+    entry->readMarks = readMarks;
 
     if (!entry->fileKnown) {
         entry->fileKnown = true;
@@ -279,7 +280,7 @@ void GroupCacheStore::put(const PlaylistRef &ref, GroupLayoutPtr full, uint64_t 
 }
 
 void GroupCacheStore::markDirty(const PlaylistRef &ref) {
-    if (const EntryPtr entry = find(ref)) entry->dirty = true;
+    m_marks[ref] = ++m_markSequence;
 }
 
 void GroupCacheStore::saveIfNeeded(const PlaylistRef &ref) {
@@ -295,6 +296,10 @@ void GroupCacheStore::sweep(const std::vector<PlaylistRef> &live) {
     SweepJob job;
     job.live.insert(live.begin(), live.end());
     for (const EntryPtr &entry : m_lru) job.inMemory.insert(entry->ref);
+    // Nothing is put for a playlist that's gone, so its mark has nothing left to do.
+    for (auto mark = m_marks.begin(); mark != m_marks.end();) {
+        mark = job.live.count(mark->first) ? std::next(mark) : m_marks.erase(mark);
+    }
     auto held = std::make_shared<GateHeld<SweepJob>>(m_gate, std::move(job));
     if (!*held) return;
     dispatch_group_async(m_group, m_queue, ^{

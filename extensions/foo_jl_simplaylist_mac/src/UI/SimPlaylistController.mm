@@ -151,10 +151,16 @@ struct ArtPlanInputs {
     // only what they touched. kNoMetadbEpoch for anything else. What a put stamps the store's entry with,
     // so an entry is clean only while no metadb change has come since its tracks were read.
     uint64_t _rawEpoch;
+    // The store's mark sequence when the list _rawLayout went by was taken: a continuation's or a validation's,
+    // a span's own, as every mark on the list on screen since its base came to it as an edit, or the sequence a
+    // clean hit was opened at. 0 for anything else. What a put carries, so a mark that came after that read,
+    // such as an item event between the host switching away and the panel hearing of it, stays.
+    uint64_t _rawMarks;
     // The list on screen as an open or a flush last took it, for what reads it next. Null when nothing has
     // needed one since the last open. Let go of at quit, as it holds the host's handles.
     simplaylist::TrackListPtr _tracks;
     uint64_t _tracksGeneration;  // moves whenever _tracks is taken again
+    uint64_t _tracksMarks;       // the store's mark sequence when it was taken, 0 with none
     PanelJob _job;
     // Counts a lookup's answer goes by: opens, jobs started, windows read, edits' refreshes.
     uint64_t _openGeneration;
@@ -518,10 +524,18 @@ struct ArtPlanInputs {
     return _job == PanelJob::None && _finds.empty() && _estimatedK == 0;
 }
 
-// Every time the list is taken again, so a lookup about the one before is asked again.
+// Every time the list is taken again, so a lookup about the one before is asked again. The store is made here if
+// it isn't yet, so every mark from this read on is kept.
 - (void)setTracks:(simplaylist::TrackListPtr)tracks {
+    _tracksMarks = tracks ? simplaylist::layoutCacheStore().markSequence() : 0;
     _tracks = std::move(tracks);
     _tracksGeneration++;
+}
+
+// The mark sequence a job or a span reading this list goes by: _tracks's, which every one of them reads, or 0, which
+// clears no mark, for any other.
+- (uint64_t)marksOfTracks:(const simplaylist::TrackListPtr &)tracks {
+    return tracks && tracks == _tracks ? _tracksMarks : 0;
 }
 
 - (void)dealloc {
@@ -582,8 +596,9 @@ struct ArtPlanInputs {
     // lookup still out was asked about.
     [self setTracks:nullptr];
     _openGeneration++;
-    // What goes up from here isn't known right at any epoch until the path it takes says so.
+    // What goes up from here isn't known right at any epoch, or past any mark, until the path it takes says so.
     _rawEpoch = simplaylist::kNoMetadbEpoch;
+    _rawMarks = 0;
     auto pm = playlist_manager::get();
     t_size activePlaylist = pm->get_active_playlist();
     const std::optional<simplaylist::PlaylistRef> activeRef = _host.refAt(activePlaylist);
@@ -998,16 +1013,18 @@ struct ArtPlanInputs {
     _job = PanelJob::Continuation;
     _jobsStarted++;
     const uint64_t epoch = simplaylist::metadbEpoch();  // as validation's
-    _detector.detectAsync(std::move(job), [weakSelf, playlistRef, itemCount, epoch](simplaylist::GroupLayoutPtr full) {
+    const uint64_t marks = [self marksOfTracks:job.tracks];
+    _detector.detectAsync(std::move(job), [weakSelf, playlistRef, itemCount, epoch, marks](simplaylist::GroupLayoutPtr full) {
         SPL_END(cont_hop);
-        [weakSelf continuationDidFinish:full ref:playlistRef itemCount:itemCount epoch:epoch];
+        [weakSelf continuationDidFinish:full ref:playlistRef itemCount:itemCount epoch:epoch marks:marks];
     });
 }
 
 - (void)continuationDidFinish:(const simplaylist::GroupLayoutPtr &)full
                           ref:(const simplaylist::PlaylistRef &)playlistRef
                     itemCount:(t_size)itemCount
-                        epoch:(uint64_t)epoch {
+                        epoch:(uint64_t)epoch
+                        marks:(uint64_t)marks {
     _job = PanelJob::None;
     SPL_BEGIN(cont_merge);
     // What's in view now, against the estimated groups: wherever the user has gone, it's the same
@@ -1016,6 +1033,7 @@ struct ArtPlanInputs {
 
     [self applyRawLayout:*full];
     _rawEpoch = epoch;
+    _rawMarks = marks;
     SPL_END(cont_merge);
     SPL_DETECTED_UPTO(itemCount);
 
@@ -1081,12 +1099,13 @@ struct ArtPlanInputs {
     [self persistPositionForRef:ref];
 }
 
-// What's up goes in the store, stamped with the epoch it's known right at, which clears the entry's mark:
-// an open takes it as clean while that's the epoch and nothing marks it again (S21). Contents the entry
-// already has are no write. Never a layout applyDelta shifted whose span is still out, nor groups a
-// refresh kept before validation's answer: what's dirty in them is from before the change.
+// What's up goes in the store, stamped with the epoch it's known right at and the mark sequence of the read it
+// went by, which clears the entry's marks from before that read: an open takes it as clean while that's the epoch
+// and nothing marks it again (S21). Contents the entry already has are no write. Never a layout applyDelta shifted
+// whose span is still out, nor groups a refresh kept before validation's answer: what's dirty in them is from
+// before the change.
 - (void)putLayoutForRef:(const simplaylist::PlaylistRef &)ref {
-    if (_host.exists(ref) && !_rawDirty) simplaylist::layoutCacheStore().put(ref, _rawLayout, _rawEpoch);
+    if (_host.exists(ref) && !_rawDirty) simplaylist::layoutCacheStore().put(ref, _rawLayout, _rawEpoch, _rawMarks);
 }
 
 - (void)storeColumnGestureForQuit {
@@ -1123,6 +1142,8 @@ struct ArtPlanInputs {
         [self applyRawLayout:*hit->layout];
         SPL_END(cache_apply);
         _rawEpoch = epoch;
+        // Clean: nothing has marked it since the read its put went by, so it's right past every mark so far.
+        _rawMarks = simplaylist::layoutCacheStore().markSequence();
         SPL_DETECTED_UPTO(itemCount);
         [self pushGroupDurations];
         _scrollRestoreRef = ref;
@@ -1175,15 +1196,17 @@ struct ArtPlanInputs {
     _job = PanelJob::Validation;
     _jobsStarted++;
     const uint64_t epoch = simplaylist::metadbEpoch();
-    _detector.detectAsync(std::move(job), [weakSelf, playlistRef, finishingSync, epoch](simplaylist::GroupLayoutPtr detected) {
-        [weakSelf validationDidFinish:detected ref:playlistRef finishingSync:finishingSync epoch:epoch];
+    const uint64_t marks = [self marksOfTracks:job.tracks];
+    _detector.detectAsync(std::move(job), [weakSelf, playlistRef, finishingSync, epoch, marks](simplaylist::GroupLayoutPtr detected) {
+        [weakSelf validationDidFinish:detected ref:playlistRef finishingSync:finishingSync epoch:epoch marks:marks];
     });
 }
 
 - (void)validationDidFinish:(const simplaylist::GroupLayoutPtr &)detected
                         ref:(const simplaylist::PlaylistRef &)playlistRef
               finishingSync:(BOOL)finishingSync
-                      epoch:(uint64_t)epoch {
+                      epoch:(uint64_t)epoch
+                      marks:(uint64_t)marks {
     _job = PanelJob::None;
     // Raw against raw. The view's arrays are filtered under hideSingle, so comparing
     // those forced a reapply and a cache rewrite on every switch-in, on any playlist
@@ -1219,15 +1242,16 @@ struct ArtPlanInputs {
         [self.playlistView setNeedsDisplay:YES];
     }
     // The whole list's answer, so nothing up is left to read, groups a refresh kept included, and it's right
-    // at the epoch it was asked for at, whatever it found.
+    // at the epoch it was asked for at, and past the marks before its list was taken, whatever it found.
     _rawDirty.reset();
     _rawEpoch = epoch;
+    _rawMarks = marks;
 
     if (groupsChanged || detailsChanged) {
         [self storeFullLayoutForRef:playlistRef];
     } else {
-        // Contents the store holds already, as a rule: the put stamps the epoch and clears a mark, and writes
-        // nothing (S21). No position is written, as before.
+        // Contents the store holds already, as a rule: the put stamps the epoch, clears the marks from before its
+        // list was taken, and writes nothing (S21). No position is written, as before.
         [self putLayoutForRef:playlistRef];
     }
     SPL_MARK(groups_complete, finishingSync ? spl_probe::complete_sync_full : spl_probe::complete_validate);
@@ -1500,6 +1524,8 @@ struct ArtPlanInputs {
             _rawDirty.reset();
             [self pushGroupDurations];
         }
+        // The base's epoch, as a span reads only what it touched, and its own read's marks.
+        _rawMarks = [self marksOfTracks:tracks];
         [self storeFullLayoutForRef:ref];
         if (validating) [self validateLayoutWithTracks:std::move(tracks) ref:ref finishingSync:NO];
         return;
@@ -1514,13 +1540,14 @@ struct ArtPlanInputs {
     __weak SimPlaylistController *weakSelf = self;
     _job = PanelJob::Span;
     _jobsStarted++;
-    _detector.detectAsync(std::move(job), [weakSelf, ref](simplaylist::GroupLayoutPtr result) {
-        [weakSelf spanDidFinish:result ref:ref];
+    const uint64_t marks = [self marksOfTracks:job.tracks];
+    _detector.detectAsync(std::move(job), [weakSelf, ref, marks](simplaylist::GroupLayoutPtr result) {
+        [weakSelf spanDidFinish:result ref:ref marks:marks];
     });
 }
 
 // An edit's span off main has landed: the layout of record, with what's in view held to the pixel.
-- (void)spanDidFinish:(const simplaylist::GroupLayoutPtr &)result ref:(const simplaylist::PlaylistRef &)ref {
+- (void)spanDidFinish:(const simplaylist::GroupLayoutPtr &)result ref:(const simplaylist::PlaylistRef &)ref marks:(uint64_t)marks {
     _job = PanelJob::None;
     NSDictionary *anchor = [self captureScrollAnchor];
     const BOOL groupsChanged = !simplaylist::equalRaw(*result, *_rawLayout);
@@ -1534,6 +1561,7 @@ struct ArtPlanInputs {
         _rawLayout = result;
         _rawDirty.reset();
     }
+    _rawMarks = marks;
     [self pushGroupDurations];
     [self storeFullLayoutForRef:ref];
     [self.playlistView reloadData];

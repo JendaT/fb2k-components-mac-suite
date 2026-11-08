@@ -687,13 +687,14 @@ static simplaylist_finder_open_policy* g_finder_open_policy = nullptr;
 // on_playlist_created fires for creation, on_playlists_removed for deletion (after the fact) and
 // on_playlists_reorder for drag-reordered tabs.
 //
-// Dirty marks (speed design 8.5): an item event on any playlist marks what the layout cache holds for
-// it, so a switch back takes that entry as clean only if nothing has changed the list since it was put.
-// The active playlist too, which the design left out: its panels put what they make of the change, and
-// that clears the mark, but a switch, a quit or a panel closing before a span or validation lands leaves
-// what's stored from before the change, and so does a flush that is also a switch (S20). The same events
-// the panels' own callback notes, with on_items_removing left out, as on_items_removed follows it.
-// on_items_modified_fromplayback isn't one: it's a stream's dynamic info, which detection doesn't read.
+// Dirty marks (speed design 8.5): an item event on any playlist marks it in the layout cache, so a switch
+// back takes its entry as clean only if nothing has changed the list since the read its put went by.
+// The active playlist too, which the design left out: its panels put what they make of the change, from a
+// read after it, and that clears the mark, but a switch, a quit or a panel closing before a span or
+// validation lands leaves what's stored from before the change, and so does a flush that is also a switch
+// (S20). The same events the panels' own callback notes, with on_items_removing left out, as
+// on_items_removed follows it. on_items_modified_fromplayback isn't one: it's a stream's dynamic info,
+// which detection doesn't read.
 class simplaylist_playlist_set_callback : public playlist_callback_impl_base {
 public:
     simplaylist_playlist_set_callback() : playlist_callback_impl_base(

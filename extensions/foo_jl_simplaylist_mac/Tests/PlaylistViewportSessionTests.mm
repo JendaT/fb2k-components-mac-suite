@@ -25,9 +25,10 @@
 //  completes it, as it does jobs.
 //
 //  Shared also stands in for the layout cache's part in S21 (speed design 8.5): GroupCacheStore's marks and
-//  stamps beside what layouts holds, simplaylist_playlist_set_callback marking every playlist's entry on
-//  its item events, and LayoutCache's metadb epoch, which every on_changed_sorted moves. A switch back to
-//  an entry that's clean takes no snapshot and starts no validation.
+//  stamps beside what layouts holds, simplaylist_playlist_set_callback marking every playlist on its item
+//  events, and LayoutCache's metadb epoch, which every on_changed_sorted moves. A switch back to an entry
+//  that's clean takes no snapshot and starts no validation. Marks are in order, and a put clears only those
+//  from before the read it went by, as the store's do.
 //
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
@@ -122,15 +123,17 @@ struct Shared {
     FakePlaylistHost host;
     FakeAnchorStore store;
     std::unordered_map<PlaylistRef, GroupLayout, PlaylistRefHash> layouts;  // what the layout cache holds
-    // GroupCacheStore's part in S21: the epoch an entry in layouts was put at, and a mark since. An entry with
-    // no stamp is one read from its file this session, cacheLayout's, never clean.
+    // GroupCacheStore's part in S21: the epoch an entry in layouts was put at, and the mark sequence when the
+    // tracks that put went by were read. An entry with no stamp is one read from its file this session,
+    // cacheLayout's, never clean.
     struct Stamp {
         uint64_t epoch = kNoMetadbEpoch;
-        bool marked = false;
+        uint64_t readMarks = 0;
     };
     std::unordered_map<PlaylistRef, Stamp, PlaylistRefHash> stamps;
+    uint64_t markSequence = 0;  // GroupCacheStore::markSequence
+    std::unordered_map<PlaylistRef, uint64_t, PlaylistRefHash> lastMarks;  // each playlist's, held or not
     uint64_t metadbEpoch = 1;  // LayoutCache.mm's, which starts at 1, so kNoMetadbEpoch is never current
-    int marks = 0;             // marks that found an entry
     std::vector<Rig *> panels;
     std::vector<std::string> log;  // what ran on main, in order: "flush", "open", and the handlers' own
     int flushes = 0;
@@ -193,28 +196,33 @@ struct Shared {
         if (change.kind == FakeItemChange::Removing) return;
         const std::optional<PlaylistRef> ref = host.refAt(change.playlist);
         if (!ref) return;
-        const auto stamp = stamps.find(*ref);
-        if (stamp != stamps.end()) {
-            stamp->second.marked = true;
-            marks++;
-        }
+        lastMarks[*ref] = ++markSequence;
+    }
+
+    // Whether the playlist has a mark from after the read its entry's put went by.
+    bool marked(const PlaylistRef &ref) const {
+        const auto stamp = stamps.find(ref);
+        const auto mark = lastMarks.find(ref);
+        return stamp != stamps.end() && mark != lastMarks.end() && mark->second > stamp->second.readMarks;
     }
 
     // GroupCacheStore::lookup's freshness, for what layouts holds for this list.
     bool clean(const PlaylistRef &ref) const {
         const auto stamp = stamps.find(ref);
-        return stamp != stamps.end() && !stamp->second.marked && stamp->second.epoch == metadbEpoch;
+        return stamp != stamps.end() && !marked(ref) && stamp->second.epoch == metadbEpoch;
     }
 
-    // GroupCacheStore::put: the layout, stamped at this epoch, with the mark cleared.
-    void put(const PlaylistRef &ref, const GroupLayout &layout, uint64_t epoch) {
+    // GroupCacheStore::put: the layout, stamped at this epoch, with the marks from before readMarks cleared.
+    void put(const PlaylistRef &ref, const GroupLayout &layout, uint64_t epoch, uint64_t readMarks) {
         layouts[ref] = layout;
-        stamps[ref] = Stamp{epoch, false};
+        stamps[ref] = Stamp{epoch, readMarks};
     }
 
     // A later session: what's in memory goes, and what layouts holds is the files, never clean.
     void relaunch() {
         stamps.clear();
+        lastMarks.clear();
+        markSequence = 0;
         metadbEpoch = 1;
     }
 
@@ -410,6 +418,7 @@ public:
     bool continuationOut() const { return m_job == Job::Continuation; }
     bool validationOut() const { return m_job == Job::Validation; }
     uint64_t shownEpoch() const { return m_epoch; }  // _rawEpoch
+    uint64_t shownMarks() const { return m_marks; }  // _rawMarks
 
 private:
     // What's out off main for the panel, one at a time, as the controller's _job.
@@ -439,8 +448,9 @@ private:
         const OpenPlan plan = session.planOpen(dragging);
         m_job = Job::None;
         setTracks(nullptr);
-        // Whatever goes up from here isn't known right at any epoch until a path below says it is.
+        // Whatever goes up from here isn't known right at any epoch, or past any mark, until a path below says so.
         m_epoch = kNoMetadbEpoch;
+        m_marks = 0;
         const bool wantsCenter = session.intent() && session.intent()->kind == RestoreIntent::Center;
         if (plan.captureViewport && !keep) {
             if (const auto viewport = probe.capture()) session.keepAnchor(*plan.outgoing, *viewport);
@@ -468,6 +478,7 @@ private:
         if (lookupHits && shared.clean(*plan.incoming)) {
             cleanOpens++;
             m_epoch = shared.metadbEpoch;
+            m_marks = shared.markSequence;  // clean: nothing has marked it since the read its put went by
             commit(cached->second);
             noteSecondRun(plan, wantsCenter);
             return;
@@ -559,9 +570,11 @@ private:
                 m_shown = result;
                 m_dirty.reset();
             }
-            // The base's stamp: a span reads only what it touched, and the rest is as the base was read.
+            // The base's stamp: a span reads only what it touched, and the rest is as the base was read. Its own
+            // read for the marks: every mark on the list on screen since the base came to it as an edit.
+            m_marks = tracks == m_tracks ? m_tracksMarks : 0;
             layoutWrites++;
-            shared.put(*session.current(), result, m_epoch);
+            shared.put(*session.current(), result, m_epoch, m_marks);
             session.persistCurrent(probe.capture());
             if (validating) startJob(Job::Validation, tracks);
         } else {
@@ -648,21 +661,23 @@ private:
         const Job finished = m_job;
         m_job = Job::None;
         // The whole list read from the epoch its job began at, which is what it's right at (S21). A span's
-        // keeps the stamp of what it was built on, as it read only what it touched.
+        // keeps the stamp of what it was built on, as it read only what it touched. Any job's marks are those
+        // of the list it read, as it was when it was taken.
         if (finished != Job::Span) m_epoch = m_jobEpoch;
+        m_marks = m_jobMarks;
         // A shifted layout has no fingerprint, so it's never the same. Groups a refresh kept are, if the
         // whole list says so, and then nothing in them is left to read. Then the put only stamps the epoch
         // and clears a mark: the same contents are no write.
         const bool same = m_shown.isFull() && equalRaw(m_shown, layout) && m_shown.fingerprint == layout.fingerprint;
         if (same) {
             m_dirty.reset();
-            shared.put(*session.current(), m_shown, m_epoch);
+            shared.put(*session.current(), m_shown, m_epoch, m_marks);
             return;
         }
         corrections++;
         commit(layout);
         layoutWrites++;
-        shared.put(*session.current(), layout, m_epoch);
+        shared.put(*session.current(), layout, m_epoch, m_marks);
         session.persistCurrent(probe.capture());
     }
 
@@ -712,6 +727,7 @@ private:
         m_job = kind;
         m_jobsStarted++;
         m_jobEpoch = shared.metadbEpoch;  // captured on main as the job's asked for
+        m_jobMarks = tracks == m_tracks ? m_tracksMarks : 0;  // as the list it reads was when it was taken
         detector.start(session.beginDetection(), std::move(tracks), std::move(base), dirty);
     }
 
@@ -722,6 +738,7 @@ private:
     }
 
     void setTracks(std::shared_ptr<const FakeTrackList> tracks) {
+        m_tracksMarks = tracks ? shared.markSequence : 0;
         m_tracks = std::move(tracks);
         m_tracksGeneration++;
     }
@@ -754,7 +771,10 @@ private:
     std::optional<IndexRange> m_dirty;
     uint64_t m_epoch = kNoMetadbEpoch;     // _rawEpoch: the metadb epoch what's up is known right at
     uint64_t m_jobEpoch = kNoMetadbEpoch;  // the epoch the job out was asked for at
+    uint64_t m_marks = 0;                  // _rawMarks: the mark sequence of the read what's up went by
+    uint64_t m_jobMarks = 0;               // the job out's, from its list
     std::shared_ptr<const FakeTrackList> m_tracks;
+    uint64_t m_tracksMarks = 0;            // _tracksMarks: the mark sequence when m_tracks was taken
     uint64_t m_tracksGeneration = 0;
     uint64_t m_openGeneration = 0;
     uint64_t m_jobsStarted = 0;
@@ -3900,6 +3920,96 @@ void tableClean() {
         CHECK_EQ(r.cleanOpens, 0, "the mark: not clean");
         r.completeEverything();
         CHECK(sameAsWholeList(r, a), "validation puts the swap up");
+    }
+
+    // A job's answer queued on main ahead of the panel's switch block: the panel is still on the list, the flush its
+    // hop takes first has nothing about it, as the callback only notes the active list, and its put is of what it read
+    // before an item event that came after the host switched away.
+    g_context = "marks: a validation's answer after a switch away, with an item event in between";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+        r.openSettled(b);
+        r.host.activate(a);
+        r.pump();
+        CHECK(r.validationOut(), "A's file up, its validation out");
+        r.resetCounts();
+        r.host.activate(b);
+        swapAcrossABoundary(r.host, a, 5);
+        r.detector.completeAll();
+        CHECK_EQ(r.applied, 1, "the answer is taken, the panel still on A");
+        CHECK(!r.shared.clean(a), "but it read A before the swap, so A stays marked");
+        CHECK(cacheMisleads(r, a), "where what's stored for A would pass its count and fingerprint");
+        r.pump();
+        r.completeEverything();
+        r.resetCounts();
+        r.host.activate(a);
+        r.pump();
+        CHECK_EQ(r.cleanOpens, 0, "so the switch back isn't clean");
+        CHECK(r.validationOut(), "and validation looks");
+        r.completeEverything();
+        CHECK_EQ(r.corrections, 1, "and finds the swap");
+        CHECK(sameAsWholeList(r, a), "the whole list's groups");
+        CHECK(r.shared.clean(a), "put from a read after the mark: clean");
+    }
+
+    g_context = "marks: a first visit's correction after a switch away, with an item event in between";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.openSettled(b);
+        r.host.activate(a);
+        r.pump();
+        CHECK(r.continuationOut(), "no file: a window, and its correction out");
+        r.host.activate(b);
+        swapAcrossABoundary(r.host, a, 5);
+        r.detector.completeAll();
+        CHECK(r.layouts.count(a) == 1, "the correction lands, and A's first entry is put");
+        CHECK(!r.shared.clean(a), "from a read before the swap: marked, though nothing was held when the swap came");
+        CHECK(cacheMisleads(r, a), "where it would pass its count and fingerprint");
+        r.pump();
+        r.completeEverything();
+        r.resetCounts();
+        r.host.activate(a);
+        r.pump();
+        CHECK_EQ(r.cleanOpens, 0, "not clean");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "validation finds the swap");
+    }
+
+    g_context = "marks: an edit's span landing after a switch away, with another edit in between";
+    {
+        Rig r;
+        std::vector<FakeTrack> tracks = fakeAlbumTracks(kTracks, kGroupSize, "A");
+        for (size_t i = 1000; i < 1600; i++) tracks[i].header = "A long album";
+        const PlaylistRef a = r.host.createPlaylist("A", tracks);
+        const PlaylistRef b = r.add("B");
+        r.openSettled(a);
+        r.openSettled(b);
+        r.host.activate(a);
+        r.pump();
+        CHECK_EQ(r.cleanOpens, 1, "A up, clean");
+        swapAcrossABoundary(r.host, a, 1600);
+        r.pump();
+        CHECK(r.spanOut(), "its span off main");
+        r.resetCounts();
+        r.host.activate(b);
+        swapAcrossABoundary(r.host, a, 5);
+        r.detector.completeAll();
+        CHECK_EQ(r.applied, 1, "the span lands, the panel still on A");
+        CHECK(!r.shared.clean(a), "it read before the second swap: A stays marked");
+        r.pump();
+        r.completeEverything();
+        r.resetCounts();
+        r.host.activate(a);
+        r.pump();
+        CHECK_EQ(r.cleanOpens, 0, "not clean");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "validation finds the second swap");
     }
 
     g_context = "marks: an edit on the list on screen leaves it clean";
