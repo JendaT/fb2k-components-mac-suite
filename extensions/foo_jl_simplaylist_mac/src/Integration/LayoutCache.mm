@@ -8,6 +8,7 @@
 #include "LayoutCache.h"
 
 #include "../fb2k_sdk.h"
+#include "BackgroundLayoutBuilder.h"
 #import "../Core/AlbumArtCache.h"
 #include "../Core/ConfigHelper.h"
 #include "../Core/OpenPathTimers.h"
@@ -89,10 +90,13 @@ void advanceMetadbEpoch() {
 }
 
 void markLayoutDirty(size_t playlist) {
-    if (!g_store) return;
+    if (!g_store) return;  // and the builder, which writes through it, hasn't started
     playlist_manager_v5::ptr manager;
     if (!playlist_manager_v5::tryGet(manager)) return;  // no GUIDs, so nothing's held by one
-    g_store->markDirty(PlaylistRef::fromGuid(manager->playlist_get_guid(playlist)));
+    const PlaylistRef ref = PlaylistRef::fromGuid(manager->playlist_get_guid(playlist));
+    g_store->markDirty(ref);
+    // A build of it reads the list as it was, so it stops, and is tried again later.
+    backgroundBuilderNoteEdited(ref);
 }
 
 art::ArtStore &artStore() {

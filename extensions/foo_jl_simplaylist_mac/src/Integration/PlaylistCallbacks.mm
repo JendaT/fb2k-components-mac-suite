@@ -9,6 +9,7 @@
 #import "../UI/SimPlaylistController.h"
 #import "../Core/AlbumArtCache.h"
 #import "../Core/ConfigHelper.h"
+#include "BackgroundLayoutBuilder.h"
 #include "LayoutCache.h"
 #include "../Core/FinderOpenDetector.h"
 #include "../Core/OpenPathTimers.h"
@@ -219,6 +220,10 @@ void SimPlaylistCallbackManager_registerController(SimPlaylistController* contro
 
 void SimPlaylistCallbackManager_unregisterController(SimPlaylistController* controller) {
     SimPlaylistCallbackManager::instance().unregisterController(controller);
+}
+
+NSArray<SimPlaylistController *> *SimPlaylistCallbackManager_controllers() {
+    return copyControllers();
 }
 
 #if SIMPLAYLIST_PROBE
@@ -814,6 +819,8 @@ void SimPlaylistCallbackManager::shutdownCallbacks() {
     gate.beginShutdown();
     SPL_MARK(gate_closed);
     [AlbumArtCache stopLoadsForHostShutdown];
+    // Its build sees the flag at its next chunk, and nothing more is looked at.
+    simplaylist::stopBackgroundBuilderForQuit();
     onShutdown();
     // Writes already queued hold places in the gate, and this waits for them first. It costs
     // its own timeout, at most, on a disk that has stopped answering.
@@ -862,10 +869,17 @@ void SimPlaylistCallbackManager::shutdownCallbacks() {
 class simplaylist_playback_callback : public play_callback_static {
 public:
     unsigned get_flags() override {
-        return flag_on_playback_new_track | flag_on_playback_stop;
+        return flag_on_playback_starting | flag_on_playback_new_track | flag_on_playback_stop;
+    }
+
+    // A playback start and a new track are when the decoder opens and fills its buffer: the background builder
+    // pauses then, and for a few seconds after (N1).
+    void on_playback_starting(play_control::t_track_command cmd, bool paused) override {
+        simplaylist::backgroundBuilderNoteActivity();
     }
 
     void on_playback_new_track(metadb_handle_ptr track) override {
+        simplaylist::backgroundBuilderNoteActivity();
         SimPlaylistCallbackManager::instance().onPlaybackNewTrack(track);
     }
 
@@ -874,7 +888,6 @@ public:
     }
 
     // Unused callbacks
-    void on_playback_starting(play_control::t_track_command cmd, bool paused) override {}
     void on_playback_seek(double time) override {}
     void on_playback_pause(bool paused) override {}
     void on_playback_edited(metadb_handle_ptr track) override {}

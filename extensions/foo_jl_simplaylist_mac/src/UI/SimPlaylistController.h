@@ -10,6 +10,7 @@
 #import <Cocoa/Cocoa.h>
 #include <memory>
 #include "../fb2k_sdk.h"
+#include "../Core/GroupLayout.h"
 
 namespace simplaylist {
 struct PlaylistChanges;
@@ -56,6 +57,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 // For on_quit, after the saves: lets go of the list it holds, and with it the host's handles.
 - (void)releaseTracksForQuit;
+
+// For the background builder (N1), on main. The spec this panel's layouts are detected under, and whether it's idle:
+// no job of its own out, no window up, no lookup of changed tracks out.
+- (simplaylist::GroupSpec)backgroundBuildSpec;
+- (BOOL)isIdleForBackgroundBuild;
 
 @end
 

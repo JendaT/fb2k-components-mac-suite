@@ -231,6 +231,7 @@ enum class BuildOutcome : int32_t {
     Budget = 6,       // the folder had reached the budget before it read anything: the pass ends
     Quit = 7,         // the host is going down
     Refused = 8,      // the store wouldn't queue it: closing, or the layout wasn't full
+    Failed = 9,       // the host threw while it was read: logged, and tried again at the end if it has tries left
 };
 
 // Why a pass ended, on bld_done's c.

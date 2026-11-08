@@ -13,6 +13,7 @@
 #include "../Core/DetectionCore.h"
 
 #include <cstddef>
+#include <memory>
 #include <vector>
 
 namespace simplaylist {
@@ -34,6 +35,28 @@ private:
     DetectionTokens m_tokens;
     dispatch_queue_t m_queue;
     dispatch_queue_t m_findQueue;  // its own, so a lookup never waits behind a detection
+};
+
+// N1's background builder: one list read whole on the calling thread with queryMulti, chunkTracks at a time, with
+// between() asked before each chunk, which may sleep, and says whether to stop. Not queryMultiParallel: that fans out
+// over the host's own threads, at whatever QoS the host gives them and on every core at once, where queryMulti stays
+// on the builder's one thread, at its QoS. Its reads mark query_called and the rest with b = 2. Made on main, where
+// its patterns are compiled as a job's are, and run once on one other thread. It holds the host's handles and objects,
+// so whatever owns it holds a place in the shutdown gate (GateHeld).
+class BackgroundDetection {
+public:
+    BackgroundDetection(TrackListPtr tracks, const GroupSpec &spec);
+    ~BackgroundDetection();
+    BackgroundDetection(const BackgroundDetection &) = delete;
+    BackgroundDetection &operator=(const BackgroundDetection &) = delete;
+
+    size_t count() const;
+    // A full layout with its fingerprint, as a job's answer has, or null if between() said stop.
+    GroupLayoutPtr run(size_t chunkTracks, const Cancelled &between);
+
+private:
+    struct State;
+    std::unique_ptr<State> m_state;
 };
 
 #if defined(DEBUG) || SIMPLAYLIST_PROBE

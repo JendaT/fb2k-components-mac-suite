@@ -69,6 +69,10 @@ NS_ASSUME_NONNULL_BEGIN
 // Whether it's on this panel's lists: waiting for its load, or in one.
 - (BOOL)isKey:(const std::string &)key wantedByPanel:(uint64_t)panel;
 
+// Whether a key in view of any panel still waits for its answer: reading, queued or running. Overscan isn't asked.
+// For the background builder's start (N1).
+- (BOOL)isWaitingForArtInView;
+
 // The cover at exactly this size, or nil. Counts as a use, for which to evict first.
 - (nullable NSImage *)cachedImageForKey:(const std::string &)key;
 

@@ -70,6 +70,9 @@ private:
 void SimPlaylistCallbackManager_registerController(SimPlaylistController* controller);
 void SimPlaylistCallbackManager_unregisterController(SimPlaylistController* controller);
 
+// The panels that exist now, as strong references, taken under the registry's lock. Main thread.
+NSArray<SimPlaylistController *> *SimPlaylistCallbackManager_controllers();
+
 #if SIMPLAYLIST_PROBE
 // The panels that exist now, for Integration/OpenPathProbe.mm. Compiled out of normal builds.
 NSArray<SimPlaylistController *> *SimPlaylistCallbackManager_probeControllers();

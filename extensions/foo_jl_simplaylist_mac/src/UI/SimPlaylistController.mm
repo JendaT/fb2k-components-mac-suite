@@ -26,6 +26,7 @@
 #include "../Core/PlaylistRef.h"
 #include "../Core/PlaylistViewportSession.h"
 #include "../Core/SimPlaylistSettings.h"
+#include "../Integration/BackgroundLayoutBuilder.h"
 #include "../Integration/ConfigAnchorStore.h"
 #include "../Integration/GroupDetectionService.h"
 #include "../Integration/LayoutCache.h"
@@ -358,6 +359,8 @@ struct ArtPlanInputs {
     NSClipView *clipView = _scrollView.contentView;
     [_headerBar setScrollOffset:clipView.bounds.origin.x];
     [_playlistView markArtColumnOutsideView];
+    // The background builder waits a few seconds after the last of these (N1).
+    simplaylist::backgroundBuilderNoteActivity();
     SPL_ON_SCROLL(_playlistView);
 }
 
@@ -507,6 +510,14 @@ struct ArtPlanInputs {
     _finds.clear();
 }
 
+- (simplaylist::GroupSpec)backgroundBuildSpec {
+    return simplaylist::groupSpec(_settings);
+}
+
+- (BOOL)isIdleForBackgroundBuild {
+    return _job == PanelJob::None && _finds.empty() && _estimatedK == 0;
+}
+
 // Every time the list is taken again, so a lookup about the one before is asked again.
 - (void)setTracks:(simplaylist::TrackListPtr)tracks {
     _tracks = std::move(tracks);
@@ -576,6 +587,9 @@ struct ArtPlanInputs {
     auto pm = playlist_manager::get();
     t_size activePlaylist = pm->get_active_playlist();
     const std::optional<simplaylist::PlaylistRef> activeRef = _host.refAt(activePlaylist);
+    // Before anything here reads the metadb: a background build pauses at its next chunk, and one of this playlist
+    // stops, as what follows saves its layout (N1).
+    simplaylist::backgroundBuilderNoteOpen(activeRef);
 
     // Detect if we're switching to a different playlist (vs. refreshing the same one). Numbers
     // can't tell: a removal can give the next playlist the same one.

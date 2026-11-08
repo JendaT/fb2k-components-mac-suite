@@ -28,7 +28,8 @@ void advanceMetadbEpoch();
 
 // An item event on the playlist with this number, from inside the host's callback, where the number is
 // good: marks what the store holds for it, by GUID at once. Every playlist, the active one too. Nothing
-// with no store yet, as an entry read from a file later is never clean. Main thread.
+// with no store yet, as an entry read from a file later is never clean. A background build of it stops
+// (N1). Main thread.
 void markLayoutDirty(size_t playlist);
 
 // Main thread, once, from the art cache, whose lane makes every call on it. Never destroyed, for the

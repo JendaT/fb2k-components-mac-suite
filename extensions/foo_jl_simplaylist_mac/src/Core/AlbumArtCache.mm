@@ -610,6 +610,11 @@ static AlbumArtCache *g_sharedCache = nil;
     return _queue.isWanted(panel, key);
 }
 
+- (BOOL)isWaitingForArtInView {
+    dispatch_assert_queue(dispatch_get_main_queue());
+    return _queue.pendingVisible() > 0;
+}
+
 - (void)setWantedVisible:(std::vector<ArtWant>)visible
                 overscan:(std::vector<ArtWant>)overscan
                 forPanel:(uint64_t)panel {

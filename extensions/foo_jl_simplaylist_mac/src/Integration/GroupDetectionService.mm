@@ -10,6 +10,7 @@
 #import "PlaylistCallbacks.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
+#include "../Core/BackgroundBuildPolicy.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/ShutdownGate.h"
 #include "../Core/TitleFormatHelper.h"
@@ -34,12 +35,19 @@ constexpr bool kBatchedMetadbReads = true;
 
 enum class Reads { Parallel, Batch, Loop };
 
-// How a source reads, and whether its marks name a queryMultiParallel. The loop that stands in for
-// one marks itself as one, for the in-flight trial and the report with the switch off. That's untested:
+// What a read's marks say it is, query_called's b: OpenPathTimers.h.
+enum QueryKind : int32_t {
+    kQueryBatch = 0,       // queryMulti, on the thread that asks
+    kQueryParallel = 1,    // queryMultiParallel
+    kQueryBackground = 2,  // the background builder's queryMulti, on its own thread (N1)
+};
+
+// How a source reads, and what its marks say it is. The loop that stands in for a queryMultiParallel
+// marks itself as one, for the in-flight trial and the report with the switch off. That's untested:
 // the switch has been on in every build so far.
 struct ReadPlan {
     Reads reads;
-    bool markedParallel;
+    int32_t markedAs;
 };
 
 // What a job reads with. Compiled once per job, on the thread that asks, and used by all of the
@@ -62,19 +70,19 @@ struct CompiledSpec {
 #if SIMPLAYLIST_PROBE
 
 // A query's call, its first answer and its return, for the in-flight trial and the report. a = the
-// query's number in this process, b = 1 for queryMultiParallel, c = tracks. The first answer is how
-// a worker knows it's inside the call: by then the host's threads are running. Until then, the call's
-// mark is what says it's in one.
+// query's number in this process, b = its QueryKind, c = tracks. The first answer is how a worker knows
+// it's inside the call: by then the host's threads are running. Until then, the call's mark is what says
+// it's in one.
 class QueryMarks {
 public:
-    QueryMarks(bool parallel, size_t tracks) : m_id(nextId()), m_parallel(parallel ? 1 : 0), m_tracks((int32_t)tracks) {
-        SPL_MARK(query_called, m_id, m_parallel, m_tracks);
+    QueryMarks(int32_t kind, size_t tracks) : m_id(nextId()), m_kind(kind), m_tracks((int32_t)tracks) {
+        SPL_MARK(query_called, m_id, m_kind, m_tracks);
     }
-    ~QueryMarks() { SPL_MARK(query_returned, m_id, m_parallel, m_tracks); }
+    ~QueryMarks() { SPL_MARK(query_returned, m_id, m_kind, m_tracks); }
 
     void entered() {
         if (!m_entered.load(std::memory_order_relaxed) && !m_entered.exchange(true, std::memory_order_relaxed)) {
-            SPL_MARK(query_entered, m_id, m_parallel, m_tracks);
+            SPL_MARK(query_entered, m_id, m_kind, m_tracks);
         }
     }
 
@@ -85,7 +93,7 @@ private:
     }
 
     const int32_t m_id;
-    const int32_t m_parallel;
+    const int32_t m_kind;
     const int32_t m_tracks;
     std::atomic<bool> m_entered{false};
 };
@@ -93,7 +101,7 @@ private:
 #else
 
 struct QueryMarks {
-    QueryMarks(bool, size_t) {}
+    QueryMarks(int32_t, size_t) {}
     void entered() {}
 };
 
@@ -166,7 +174,7 @@ private:
             Thread() { buffer.prealloc(512); }
             pfc::string8 buffer;
         };
-        QueryMarks marks(m_plan.markedParallel, tracks);
+        QueryMarks marks(m_plan.markedAs, tracks);
         const pfc::list_partial_ref_t<metadb_handle_ptr> part(m_handles, m_begin, tracks);
         m_compiled.metadb->queryMultiParallelEx_<Thread>(part, [&](size_t i, const metadb_v2::rec_t &record, Thread &thread) {
             marks.entered();
@@ -175,7 +183,7 @@ private:
     }
 
     void readBatch(size_t tracks) {
-        QueryMarks marks(m_plan.markedParallel, tracks);
+        QueryMarks marks(m_plan.markedAs, tracks);
         pfc::string8 buffer;
         const pfc::list_partial_ref_t<metadb_handle_ptr> part(m_handles, m_begin, tracks);
         m_compiled.metadb->queryMulti_(part, [&](size_t i, const metadb_v2::rec_t &record) {
@@ -186,7 +194,7 @@ private:
 
     // What every worker did before metadb_v2: the metadb asked per track, on one thread.
     void readLoop(size_t tracks) {
-        QueryMarks marks(m_plan.markedParallel, tracks);
+        QueryMarks marks(m_plan.markedAs, tracks);
         pfc::string8 buffer;
         for (size_t slot = 0; slot < tracks; slot++) {
             const metadb_handle_ptr &handle = m_handles[m_begin + slot];
@@ -217,8 +225,12 @@ private:
 #endif
 };
 
+ReadPlan readsWanted(const CompiledSpec &compiled, Reads wanted, int32_t markedAs) {
+    return {kBatchedMetadbReads && compiled.metadb.is_valid() ? wanted : Reads::Loop, markedAs};
+}
+
 ReadPlan readsWanted(const CompiledSpec &compiled, Reads wanted) {
-    return {kBatchedMetadbReads && compiled.metadb.is_valid() ? wanted : Reads::Loop, wanted == Reads::Parallel};
+    return readsWanted(compiled, wanted, wanted == Reads::Parallel ? kQueryParallel : kQueryBatch);
 }
 
 // What a full layout needs before it can be cached, from the very list it was detected on.
@@ -236,8 +248,10 @@ GroupLayoutPtr detectJob(const LayoutDetector::Job &job, const CompiledSpec &com
     return withFingerprint(detected, *job.tracks);
 }
 
-// What the block on its queue owns, in the shutdown gate from when it's queued.
+// What the block on its queue owns, in the shutdown gate from when it's queued. Counted as a job out for as long
+// as it lives, which the background builder waits for (N1).
 struct AsyncWork {
+    DetectionJobCount counted;
     LayoutDetector::Job job;
     CompiledSpec compiled;
 
@@ -409,6 +423,30 @@ void GroupDetectionService::findTracksAsync(TrackListPtr tracks, ChangedTracksPt
     });
 }
 
+struct BackgroundDetection::State {
+    TrackListPtr tracks;
+    GroupSpec spec;
+    CompiledSpec compiled;
+
+    State(TrackListPtr list, const GroupSpec &asked) : tracks(std::move(list)), spec(asked), compiled(asked) {}
+};
+
+BackgroundDetection::BackgroundDetection(TrackListPtr tracks, const GroupSpec &spec)
+    : m_state(std::make_unique<State>(std::move(tracks), spec)) {}
+
+BackgroundDetection::~BackgroundDetection() = default;
+
+size_t BackgroundDetection::count() const {
+    return m_state->tracks ? m_state->tracks->count() : 0;
+}
+
+GroupLayoutPtr BackgroundDetection::run(size_t chunkTracks, const Cancelled &between) {
+    if (!m_state->tracks) return nullptr;
+    SdkTrackSource source(handlesOf(*m_state->tracks), m_state->compiled,
+                          readsWanted(m_state->compiled, Reads::Batch, kQueryBackground));
+    return withFingerprint(detectFull(source, m_state->spec, between, chunkTracks), *m_state->tracks);
+}
+
 #if defined(DEBUG) || SIMPLAYLIST_PROBE
 
 DetectionShadow runDetectionShadow(const metadb_handle_list &tracks, const GroupSpec &spec, const Cancelled &cancelled) {
@@ -417,9 +455,9 @@ DetectionShadow runDetectionShadow(const metadb_handle_list &tracks, const Group
     if (compiled.metadb.is_empty()) return shadow;
 
     const bool hasSubgroup = compiled.subgroup.is_valid();
-    SdkTrackSource parallel(tracks, compiled, {Reads::Parallel, true});
-    SdkTrackSource batch(tracks, compiled, {Reads::Batch, false});
-    SdkTrackSource loop(tracks, compiled, {Reads::Loop, false});
+    SdkTrackSource parallel(tracks, compiled, {Reads::Parallel, kQueryParallel});
+    SdkTrackSource batch(tracks, compiled, {Reads::Batch, kQueryBatch});
+    SdkTrackSource loop(tracks, compiled, {Reads::Loop, kQueryBatch});
 
     const size_t count = tracks.get_count();
     for (size_t begin = 0; begin < count;) {

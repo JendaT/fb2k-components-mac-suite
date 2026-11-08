@@ -79,6 +79,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Editing a long playlist**: Adding, removing, moving or replacing tracks updates only the albums around the change instead of reading the whole list again, and the track at the top of the view stays put when tracks come or go above it, or gives way to the next one when it's removed; untested in the app by hand.
 - **Tag updates on a long playlist**: A tag edit or a first read of a track's tags reads only the albums around the changed tracks, and finding which tracks in the list changed no longer scans the whole list on the main thread, so updates to tracks the list hasn't got cost it nothing; untested with a real tag edit.
 - **Switching back to a playlist**: One nothing has changed since it was last shown opens without reading its tracks again in the background; after a tag change anywhere in the library the next switch back reads them once; untested in the app by hand.
+- **Playlists not opened yet**: After launch, each playlist with no saved layout gets one in the background, one at a time, pausing while you open, scroll or start playback, so its first open shows every album in place at once; lists of 512 tracks or fewer or over 100,000 wait for their first open as before; untested in the app by hand.
 
 ### [1.6.2] - 2026-11-05
 
