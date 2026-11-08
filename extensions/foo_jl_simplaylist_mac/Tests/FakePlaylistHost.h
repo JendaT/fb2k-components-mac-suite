@@ -667,6 +667,15 @@ public:
         scrollTo(m_y);
     }
 
+    // The view taking new settings, as -applySettings: does: row heights and padding move, and nothing
+    // is derived again until the next push.
+    void setPolicy(const simplaylist::DisplayPolicy &policy) {
+        m_policy = policy;
+        m_model.rowHeight = policy.rowHeight;
+        m_model.headerDisplayStyle = policy.headerStyle;
+    }
+    const simplaylist::DisplayPolicy &policy() const { return m_policy; }
+
     double y() const { return m_y; }
     bool atDocumentEnd() const { return m_y >= maxY() - 0.001; }
     size_t itemCount() const { return (size_t)m_model.itemCount; }

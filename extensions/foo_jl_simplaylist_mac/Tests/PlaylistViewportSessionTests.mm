@@ -4,10 +4,10 @@
 //
 //  The M2 sequence tables: lists of host operations, and where the viewport ends, what got
 //  persisted and how often things ran. Each table is a block below, and its rows are in the
-//  file's order. Speed design 8 names them a to x; a to n, q, r, v's first load and x are here so far,
-//  with the cases around q and r: the flush-first rule, a flush while detection is out, two panels.
-//  And S20's: an edit while a window's up, a full layout's spans, the counting budgets, and P2, P3 and
-//  P6 through the panel rather than on Core alone.
+//  file's order. Speed design 8 names them a to x; all but p are here, which is S23's knob, with the
+//  cases around q and r: the flush-first rule, a flush while detection is out, two panels. And S20's:
+//  an edit while a window's up, a full layout's spans, the counting budgets, and P2, P3 and P6 through
+//  the panel rather than on Core alone. And P5: the anchor's screen y across a window's correction.
 //
 //  Rig stands in for the controller until S22 moves the commit and the controller's state into the
 //  session. Rig does the work and the session decides, so these tables test the decisions, and
@@ -40,6 +40,7 @@
 #include "../src/Core/PlaylistChangeFlush.h"
 #include "../src/Core/PlaylistDelta.h"
 #include "../src/Core/PlaylistViewportSession.h"
+#include "../src/Core/SimPlaylistSettings.h"
 #include "FakePlaylistHost.h"
 #import "TestHarness.h"
 
@@ -387,6 +388,33 @@ public:
         applyLanding(*landingFor(*session.current()));
     }
 
+    // -applySettings:classes:, with what the controller's view takes in between, apply. The viewport's anchor is
+    // taken before anything changes, as row heights move under it. A grouping change then opens the list again,
+    // landing on it, a layout change derives again and lands on it, and so does a header bar that changed height.
+    void changeSettings(unsigned classes, const std::function<void()> &apply, bool headerResized = false) {
+        const std::optional<ScrollAnchor> anchor = probe.capture();
+        apply();
+        if (classes & kGrouping) {
+            redetectKeeping(anchor);
+            return;
+        }
+        if (classes & kLayout) probe.push(m_shown, m_estimatedK);
+        if (anchor && ((classes & kLayout) || headerResized)) probe.apply(*anchor);
+    }
+
+    // on_quit's part in a panel: -persistPositionForQuit, -cancelGroupDetection, -releaseTracksForQuit.
+    void quit() {
+        if (const std::optional<PlaylistRef> ref = session.current(); ref && host.exists(*ref)) {
+            std::optional<ScrollAnchor> anchor = session.established() ? probe.capture() : std::nullopt;
+            if (!anchor) anchor = session.anchorFor(*ref);
+            if (anchor) store.save(*ref, *anchor);
+        }
+        cancel();
+        setTracks(nullptr);
+        m_findOut.reset();
+        m_findNext.reset();
+    }
+
     void resetCounts() {
         probe.anchorsApplied = 0;
         probe.centersApplied = 0;
@@ -493,9 +521,10 @@ private:
             noteSecondRun(plan, wantsCenter);
             return;
         }
-        // Same list length with the whole list's groups up: they stay, and validation looks behind them.
-        // Until it lands they're all still to read, so nothing built on them is cached.
-        if (!plan.transition.switching && m_shown.isFull() && m_shown.itemCount == count) {
+        // Same list length and spec with the whole list's groups up: they stay, and validation looks behind
+        // them. Until it lands they're all still to read, so nothing built on them is cached.
+        if (!plan.transition.switching && m_shown.isFull() && m_shown.itemCount == count &&
+            m_shown.specKey == detector.spec.key()) {
             m_dirty = IndexRange{0, count};
             startJob(Job::Validation, tracks);
             return;
@@ -507,6 +536,13 @@ private:
         commit(*window, estimateGroupSize(staleAverage, *window), keep);
         startJob(window->isFull() ? Job::Validation : Job::Continuation, tracks);
         noteSecondRun(plan, wantsCenter);
+    }
+
+    // -redetectKeepingAnchor:. The anchor taken before the settings changed is the list's, and the open lands
+    // there: a window around it, or flat rows put back on it.
+    void redetectKeeping(const std::optional<ScrollAnchor> &anchor) {
+        if (anchor && session.current()) session.keepAnchor(*session.current(), *anchor);
+        open(anchor);
     }
 
     // -applyEdits:waitingForTracks:. What the list's deltas do to what's up, through planRefresh, with the
@@ -4554,6 +4590,351 @@ void tableClean() {
     }
 }
 
+// --- o, s, t, u, w and P5 (S22) ---
+
+void tableO() {
+    g_context = "o: the user scrolls in a window, then its correction";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+        r.probe.userScrollToTrack(1520, 4);
+        CHECK(r.probe.trackInDetectedGroup(1520), "still in what the window read");
+        r.detector.completeAll();
+        CHECK_EQ(r.corrections, 1, "the correction came");
+        CHECK_TOP(r, 1520, 4, "and the live viewport is kept, not the saved anchor");
+        CHECK_ANCHOR(landedFor(r, a), 1520, 4, "which is what's stored");
+    }
+
+    g_context = "o: the user scrolls while a hit validates, and it finds a difference";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+        r.host.retagUnseen(a, 1200, 1202, "tagged since");
+        r.host.activate(a);
+        r.pump();
+        r.probe.userScrollToTrack(1700, 11);
+        r.detector.completeAll();
+        CHECK_EQ(r.corrections, 1, "one correction");
+        CHECK_TOP(r, 1700, 11, "the live viewport");
+        CHECK_ANCHOR(landedFor(r, a), 1700, 11, "stored");
+    }
+
+    g_context = "o: the user scrolls while an edit's span is off main";
+    {
+        Rig r;
+        std::vector<FakeTrack> tracks = fakeAlbumTracks(kTracks, kGroupSize, "A");
+        for (size_t i = 1000; i < 1600; i++) tracks[i].header = "A long album";
+        const PlaylistRef a = r.host.createPlaylist("A", tracks);
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        std::vector<FakeTrack> one = fakeAlbumTracks(1, 1, "new");
+        one[0].header = "A long album";
+        r.host.insertTracks(a, 1200, one);
+        r.pump();
+        CHECK(r.spanOut(), "the span out");
+        r.probe.userScrollToTrack(300, 9);
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "it landed");
+        CHECK_TOP(r, 300, 9, "with the live viewport kept");
+        CHECK_ANCHOR(landedFor(r, a), 300, 9, "and stored");
+    }
+}
+
+void tableS() {
+    const auto taller = [](Rig &r, double rowHeight, double artSize) {
+        DisplayPolicy policy = r.probe.policy();
+        policy.rowHeight = rowHeight;
+        policy.albumArtSize = artSize;
+        r.probe.setPolicy(policy);
+    };
+
+    g_context = "s: row height changes";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        r.resetCounts();
+        const double y = r.probe.y();
+        r.changeSettings(kLayout, [&] { taller(r, 30, 154); });
+        CHECK_TOP(r, 1503, 7, "the anchor track holds");
+        CHECK(r.probe.y() != y, "though the rows above it moved");
+        CHECK_EQ(r.opens, 0, "no open");
+        CHECK_EQ(r.detector.pendingJobs(), 0, "no detection");
+        CHECK_EQ(r.detector.headerCalls, 0, "nothing read");
+        CHECK_EQ(r.probe.anchorsApplied, 1, "landed once");
+    }
+
+    g_context = "s: art size changes, so padding does";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        r.resetCounts();
+        r.changeSettings(kLayout, [&] { taller(r, kRow, 300); });
+        CHECK_TOP(r, 1503, 7, "the anchor track holds");
+        CHECK_EQ(r.detector.pendingJobs(), 0, "no detection");
+    }
+
+    g_context = "s: row height changes while a window's correction is out";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+        const size_t k = r.estimatedK();
+        r.resetCounts();
+        r.changeSettings(kLayout, [&] { taller(r, 30, 154); });
+        CHECK_TOP(r, 1503, 7, "the anchor track holds");
+        CHECK_EQ(r.estimatedK(), k, "K kept");
+        CHECK(r.continuationOut(), "and the correction carries on");
+        CHECK_EQ(r.detector.windowReads, 0, "with no window read again");
+        r.detector.completeAll();
+        CHECK_EQ(r.applied, 1, "it lands");
+        CHECK_TOP(r, 1503, 7, "through the new rows");
+        CHECK(sameAsWholeList(r, a), "the whole list's groups");
+    }
+
+    g_context = "s: the header bar changes height";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        r.resetCounts();
+        r.changeSettings(kAppearance, [&] { r.probe.resizeViewport(kViewport - 12); }, true);
+        CHECK_TOP(r, 1503, 7, "the anchor track holds");
+        CHECK_EQ(r.detector.pendingJobs(), 0, "no detection");
+    }
+}
+
+void tableT() {
+    // Tracks with a disc each, which only a subgroup pattern shows.
+    const auto withDiscs = [](Rig &r) {
+        std::vector<FakeTrack> tracks = fakeAlbumTracks(kTracks, kGroupSize, "A");
+        for (size_t i = 0; i < tracks.size(); i++) tracks[i].subgroup = (i % kGroupSize < 2) ? "1" : "2";
+        return r.host.createPlaylist("A", tracks);
+    };
+
+    g_context = "t: a preset change";
+    {
+        Rig r;
+        const PlaylistRef a = withDiscs(r);
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        const std::string oldKey = r.layouts[a].specKey;
+        r.resetCounts();
+        r.changeSettings(kGrouping, [&] { r.detector.spec.subgroupPattern = "%discnumber%"; });
+        CHECK_EQ(r.opens, 1, "the list opens again");
+        CHECK(r.detector.windowReads > 0, "the miss path: a window read on main");
+        CHECK(r.probe.trackInDetectedGroup(1503), "around the anchor");
+        CHECK_TOP(r, 1503, 7, "the intent is the anchor taken before the change");
+        CHECK(r.continuationOut(), "the rest detecting");
+        r.detector.completeAll();
+        CHECK_TOP(r, 1503, 7, "held through the correction");
+        CHECK(sameAsWholeList(r, a), "with the new spec's groups");
+        CHECK(r.layouts[a].specKey != oldKey && r.layouts[a].specKey == r.detector.spec.key(), "and the old cache overwritten");
+    }
+
+    g_context = "t: grouping turned off";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        r.resetCounts();
+        r.changeSettings(kGrouping, [&] { r.detector.spec.headerPattern = ""; });
+        CHECK_EQ(r.probe.groupCount(), 0, "flat rows");
+        CHECK_TOP(r, 1503, 7, "put back on the anchor");
+        CHECK_EQ(r.detector.pendingJobs(), 0, "nothing to detect");
+    }
+
+    g_context = "t: grouping turned on";
+    {
+        Rig r;
+        r.detector.spec.headerPattern = "";
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        CHECK_TOP(r, 1503, 7, "flat, at the anchor");
+        r.resetCounts();
+        r.changeSettings(kGrouping, [&] { r.detector.spec.headerPattern = "%album%"; });
+        CHECK(r.probe.trackInDetectedGroup(1503), "a window around it");
+        CHECK_TOP(r, 1503, 7, "landing on it");
+        r.detector.completeAll();
+        CHECK_TOP(r, 1503, 7, "and held");
+        CHECK(sameAsWholeList(r, a), "the whole list's groups");
+    }
+
+    g_context = "t: a preset change while a window's correction is out";
+    {
+        Rig r;
+        const PlaylistRef a = withDiscs(r);
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+        r.probe.userScrollToTrack(1510, 3);
+        r.changeSettings(kGrouping, [&] { r.detector.spec.subgroupPattern = "%discnumber%"; });
+        CHECK_TOP(r, 1510, 3, "the viewport's track, not the saved anchor");
+        r.detector.completeAll();
+        CHECK_EQ(r.dropped, 1, "the old spec's answer dropped");
+        CHECK_EQ(r.applied, 1, "the new one's taken");
+        CHECK_TOP(r, 1510, 3, "held");
+        CHECK(sameAsWholeList(r, a), "the new spec's groups");
+    }
+}
+
+void tableU() {
+    g_context = "u: two panels on one active playlist";
+    {
+        Rig first;
+        Rig second(first.shared);
+        const PlaylistRef a = first.add("A");
+        const PlaylistRef b = first.add("B");
+        first.store.landed[a] = {1503, 7};
+        first.cacheLayout(a);
+        first.host.activate(a);
+        first.pump();
+        first.completeEverything();
+        second.completeEverything();
+        CHECK_TOP(first, 1503, 7, "both open at the stored position");
+        CHECK_TOP(second, 1503, 7, "both");
+        second.probe.userScrollToTrack(800, 3);
+
+        first.host.retag(a, 10, 12, "tagged since");
+        first.pump();
+        first.completeEverything();
+        second.completeEverything();
+        CHECK_TOP(first, 1503, 7, "each keeps its own viewport through an edit");
+        CHECK_TOP(second, 800, 3, "the other's too");
+
+        first.host.activate(b);
+        first.pump();
+        first.completeEverything();
+        second.completeEverything();
+        first.host.activate(a);
+        first.pump();
+        CHECK_TOP(first, 1503, 7, "and each comes back to its own");
+        CHECK_TOP(second, 800, 3, "from what it holds");
+        CHECK_EQ(first.layouts.count(a), 1, "with one entry in the store for the list");
+        CHECK(sameAsWholeList(first, a) && sameAsWholeList(second, a), "both on the whole list's groups");
+    }
+}
+
+void tableW() {
+    g_context = "w: quit during a first visit's detection";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+        r.probe.userScrollToTrack(1504, 2);
+        const size_t detected = r.probe.detectedGroupCount();
+        r.quit();
+        CHECK_ANCHOR(landedFor(r, a), 1504, 2, "the anchor saved");
+        r.completeEverything();
+        CHECK_EQ(r.dropped, 1, "the result ignored");
+        CHECK_EQ(r.applied, 0, "nothing applied");
+        CHECK_EQ(r.probe.detectedGroupCount(), detected, "what's on screen untouched");
+        CHECK_EQ(r.layouts.count(a), 0, "and nothing put");
+    }
+
+    g_context = "w: quit while a hit validates";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+        r.host.retagUnseen(a, 10, 12, "tagged since");
+        r.host.activate(a);
+        r.pump();
+        r.quit();
+        r.completeEverything();
+        CHECK_EQ(r.dropped, 1, "the result ignored");
+        CHECK_EQ(r.corrections, 0, "no correction");
+        CHECK_ANCHOR(landedFor(r, a), 1503, 7, "the anchor saved");
+    }
+
+    g_context = "w: quit with a lookup out";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+        r.host.retagUnseen(a, 500, 501, "tagged since");
+        r.host.tracksChanged({pathAt(r, a, 500)});
+        r.pump();
+        CHECK_EQ(r.detector.pendingFinds(), 1, "the lookup out");
+        r.quit();
+        r.completeEverything();
+        CHECK_EQ(r.trackFilterHits, 0, "its answer finds nothing to go by");
+        CHECK_EQ(r.inlineSpans + r.asyncSpans, 0, "and reads nothing");
+    }
+}
+
+// P5: a random viewport over a window, then the correction. The track at the top keeps its screen y to 0.001 pt
+// unless the document clamps it: the correction's real groups are shorter or taller than the estimated ones above.
+void propertyP5() {
+    size_t held = 0;
+    size_t clamped = 0;
+    for (uint32_t seed = 1; seed <= 80; seed++) {
+        g_context = "P5, seed " + std::to_string(seed);
+        std::mt19937 random(seed);
+        const auto below = [&](size_t limit) { return limit == 0 ? 0 : (size_t)(random() % limit); };
+        Rig r;
+        // Groups of 1 to 24 tracks, some with discs.
+        const size_t count = 400 + below(2600);
+        std::vector<FakeTrack> tracks = fakeAlbumTracks(count, 1, "P");
+        size_t group = 0;
+        for (size_t i = 0; i < count;) {
+            const size_t length = 1 + below(24);
+            for (size_t j = i; j < std::min(count, i + length); j++) {
+                tracks[j].header = "P album " + std::to_string(group);
+                tracks[j].subgroup = (j - i) < length / 2 ? "1" : "2";
+            }
+            i += length;
+            group++;
+        }
+        if (seed % 2 == 0) r.detector.spec.subgroupPattern = "%discnumber%";
+        const PlaylistRef a = r.host.createPlaylist("P", tracks);
+        r.probe.resizeViewport(120 + (double)below(900));
+        r.staleAverage = seed % 3 == 0 ? std::optional<double>(1 + (double)below(40)) : std::nullopt;
+        r.store.landed[a] = {below(count), (double)below(60) - 30};
+        r.host.activate(a);
+        r.pump();
+        if (!r.continuationOut()) continue;  // the window was the whole list
+        // Anywhere: in the window, in what's estimated, or at either end.
+        switch (below(4)) {
+            case 0: break;
+            case 1: r.probe.scrollTo((double)below((size_t)std::max(1.0, r.probe.y() * 2 + 1))); break;
+            case 2: r.probe.userScrollToTrack(below(count), (double)below(40) - 20); break;
+            default: r.probe.scrollTo(below(2) == 0 ? 0 : 1e9); break;
+        }
+        const std::optional<ScrollAnchor> before = r.probe.capture();
+        if (!before) continue;
+        r.detector.completeAll();
+        const double moved = r.probe.screenOffset(before->index) + before->offset;
+        if (fabs(moved) <= 0.001) {
+            held++;
+        } else {
+            clamped++;
+            CHECK(r.probe.atDocumentEnd() || r.probe.y() == 0, "the anchor moved only where the document clamps it");
+        }
+        CHECK(sameAsWholeList(r, a), "with the whole list's groups up");
+    }
+    g_context = "P5: that it tried what it's for";
+    CHECK(held > 40, "most rounds held to the pixel");
+    CHECK(clamped < held, "fewer clamped");
+}
+
 }  // namespace
 
 int main(void) {
@@ -4576,6 +4957,12 @@ int main(void) {
         tableQ();
         tableR();
         tableV();
+        tableO();
+        tableS();
+        tableT();
+        tableU();
+        tableW();
+        propertyP5();
         tableFlushFirst();
         tableInFlight();
         tableX();
