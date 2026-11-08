@@ -372,7 +372,7 @@ inline std::string dragSampleCut(const DragSampleCounts &counts) {
 inline bool planEndWaitsForLoads(const std::string &lastTrialKind) {
     return lastTrialKind == "cold" || lastTrialKind == "switch" || lastTrialKind == "flick" || lastTrialKind == "return" ||
            lastTrialKind == "shots" || lastTrialKind == "shadow" || lastTrialKind == "estimated" || lastTrialKind == "edits" ||
-           lastTrialKind == "builder";
+           lastTrialKind == "builder" || lastTrialKind == "knob";
 }
 
 // --- The edits trial (docs/OPEN_PATH_PROBE.md, "Edits on a large list"). ---

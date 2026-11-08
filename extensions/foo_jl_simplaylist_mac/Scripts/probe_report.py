@@ -321,6 +321,10 @@ class Launch:
         self.estimated_straddle = {}  # of "# estimated_straddle"
         self.estimated_pngs = []      # of each "# estimated_png"
         self.builder_on = False       # the plan turned the background builder on: "# background_builder"
+        self.knob_landed = {}         # the fields of "# knob_landed"
+        self.knob_held_t = None       # when the knob trial held the knob: "# knob_held"
+        self.knob_released_t = None   # and let go of it, just before: "# knob_released"
+        self.knob_looks = {}          # each "# knob_look", by its when: held, released, settled
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -436,6 +440,15 @@ def read_events(launch):
                     trial_at(to_int(fields.get("index"), -1)).builder_at_switch = fields
                 elif tag == "background_builder":
                     launch.builder_on = True
+                elif tag == "knob_landed" and len(parts) > 2:
+                    launch.knob_landed = key_values(parts[2])
+                elif tag == "knob_held" and len(parts) > 1:
+                    launch.knob_held_t = to_int(parts[1])
+                elif tag == "knob_released" and len(parts) > 1:
+                    launch.knob_released_t = to_int(parts[1])
+                elif tag == "knob_look" and len(parts) > 2:
+                    fields = key_values(parts[2])
+                    launch.knob_looks[fields.get("when", "-")] = fields
                 elif tag == "gap_watch" and len(parts) > 2:
                     launch.gap_watch = key_values(parts[2])
                     if not parts[2].startswith("installed"):
@@ -2310,6 +2323,133 @@ def estimated_flags(launches):
             for launch in launches for what, passed, _ in estimated_checks(launch) if not passed]
 
 
+def knob_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "knob"), None)
+
+
+def knob_checks(launch):
+    """Each check of the knob trial (S23): (what, passed, what it rests on)."""
+    trial = knob_trial_of(launch)
+    if trial is None:
+        return []
+    end = trial.end_fields
+    ok = end.get("status") == "ok"
+    landed = launch.knob_landed
+    held_t, released_t = launch.knob_held_t, launch.knob_released_t
+    end_t = trial.end_t + 1 if trial.end_t is not None else None
+    held = launch.knob_looks.get("held", {})
+    released = launch.knob_looks.get("released", {})
+    settled = launch.knob_looks.get("settled", {})
+
+    def between(name, low, high):
+        if low is None:
+            return []
+        return [e for e in launch.events if e.name == name and e.t >= low and (high is None or e.t < high)]
+
+    def at_the_top(look):
+        return (look.get("top") is not None and look.get("top") == end.get("top_before")
+                and abs(to_float(look.get("offset"), 1e9) - to_float(end.get("offset_before"), 0.0)) < 0.01)
+
+    def yes(test):
+        return "yes" if test else "no"
+
+    groups = to_int(landed.get("groups"), 0)
+    first, last = to_int(landed.get("detected_first"), 0), to_int(landed.get("detected_end"), 0)
+    checks = [("The window was up with estimated groups around it when the knob was held",
+               held_t is not None and groups > 0 and (first > 0 or last < groups),
+               "groups %s to %s of %s detected, at track %s" % (landed.get("detected_first", "-"), landed.get("detected_end", "-"),
+                                                               landed.get("groups", "-"), landed.get("top", "-")))]
+
+    waits = [e for e in between("knob_wait", held_t, released_t) if e.a == 1]
+    let_go = [e for e in between("worker_released", held_t, released_t) if e.a == 1]
+    checks.append(("The correction came back while the knob was held, and waited",
+                   ok and bool(let_go) and bool(waits) and held.get("waiting") == "1",
+                   "worker let go with the knob held: %s; a job's answer waiting (knob_wait): %d; still waiting %s ms on: %s" % (
+                       yes(let_go), len(waits), end.get("waited_ms", "-"), yes(held.get("waiting") == "1"))))
+
+    completed = between("groups_complete", held_t, released_t)
+    corrected = between("anchor_drift", held_t, released_t)
+    checks.append(("Nothing committed while it was held",
+                   ok and not completed and not corrected and held.get("completions") == "0" and held.get("window_up") == "1",
+                   "%d groups_complete and %d corrections while held; the window's groups still up: %s" % (
+                       len(completed), len(corrected), yes(held.get("window_up") == "1"))))
+    checks.append(("No row moved while it was held",
+                   ok and to_int(end.get("window_tracks"), 0) > 0 and held.get("moved") == "0" and at_the_top(held),
+                   "%s of %s window tracks moved on screen; top track %s at %s px, from %s at %s" % (
+                       held.get("moved", "-"), end.get("window_tracks", "-"), held.get("top", "-"), held.get("offset", "-"),
+                       end.get("top_before", "-"), end.get("offset_before", "-"))))
+
+    completed_after = between("groups_complete", released_t, end_t)
+    corrected_after = between("anchor_drift", released_t, end_t)
+    deferred = [e for e in corrected_after if e.c == 1 and e.b == 1]
+    checks.append(("One commit at the release, the answer that waited, with the viewport captured then",
+                   ok and len(completed_after) == 1 and len(corrected_after) == 1 and len(deferred) == 1
+                   and released.get("completions") == "1" and released.get("waiting") == "0" and settled.get("completions") == "1",
+                   "%d groups_complete and %d corrections from the release to the end, %d a window's that waited; in the release's own turn: %s" % (
+                       len(completed_after), len(corrected_after), len(deferred), yes(released.get("completions") == "1"))))
+    drift = deferred[0].a if len(deferred) == 1 else None
+    checks.append(("Anchor drift at that commit is 0.00",
+                   drift == 0,
+                   "%.2f px" % (drift / 100.0) if drift is not None and drift != ANCHOR_DRIFT_NO_ROW else
+                   ("no row after it" if drift is not None else "no one drift mark to read")))
+    checks.append(("The window's rows didn't move at the release",
+                   ok and released.get("moved") == "0" and at_the_top(released) and settled.get("moved") == "0" and at_the_top(settled),
+                   "%s at the release and %s once settled, of %s tracks; top track %s at %s px" % (
+                       released.get("moved", "-"), settled.get("moved", "-"), end.get("window_tracks", "-"), settled.get("top", "-"),
+                       settled.get("offset", "-"))))
+    checks.append(("The whole list's groups are up after it",
+                   ok and settled.get("window_up") == "0" and settled.get("estimated_in_view") == "0",
+                   "an estimated group in view: %s; the window's groups only: %s" % (
+                       yes(settled.get("estimated_in_view") == "1"), yes(settled.get("window_up") == "1"))))
+    return checks
+
+
+def knob_failures(launch):
+    """What failed in a launch's knob trial: how it ended, if not ok, then each check that failed."""
+    trial = knob_trial_of(launch)
+    status = trial.end_fields.get("status") if trial is not None else None
+    failed = ["the trial ended %s" % (status or "unfinished")] if trial is not None and status != "ok" else []
+    return failed + [what for what, passed, _ in knob_checks(launch) if not passed]
+
+
+def knob_verdict(folder):
+    launch = Launch(os.path.basename(folder), "", 0, "", 0, folder)
+    read_events(launch)
+    if knob_trial_of(launch) is None:
+        return "fail: no knob trial in this launch"
+    failed = knob_failures(launch)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def knob_lines(launches):
+    """What a correction did while the knob was held, or nothing with no such launch."""
+    held = [l for l in sorted(launches, key=lambda l: l.rep) if knob_trial_of(l) is not None]
+    if not held:
+        return []
+    lines = ["## Knob held", "",
+             "The 50k fixture opens at its deep anchor with no layout file and detection's worker held, so its window stays up. "
+             "Then the knob is held, through the probe's stand-in for a scroller drag, and the worker let go, so the correction "
+             "comes back while it's held. A look at what's on screen while held, the knob let go as a live scroll's end lets go of "
+             "it, and a look again. What's tried is the session's half: a real drag of the knob isn't made. Not a timing trial.", "",
+             "| Check | Result | What it rests on |", "|---|---|---|"]
+    for launch in held:
+        status = knob_trial_of(launch).end_fields.get("status")
+        if status != "ok":
+            lines.append("| The trial ran to its end | FAIL | it ended %s |" % (status or "unfinished"))
+        for what, passed, evidence in knob_checks(launch):
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+        timeouts = to_int(knob_trial_of(launch).end_fields.get("step_timeouts"), 0)
+        if timeouts:
+            lines.extend(["", "%d steps went on at the end of the wait for their art, which these checks don't need." % timeouts])
+    lines.append("")
+    return lines
+
+
+def knob_flags(launches):
+    return ["the knob held, %s: %s" % (launch.describe(), what)
+            for launch in launches if knob_trial_of(launch) is not None for what in knob_failures(launch)]
+
+
 def prepared_lines(launches):
     """How far past the view AppKit had painted at each launch's first scroll, or nothing with no such note."""
     above, below = [], []
@@ -2495,11 +2635,12 @@ def build_report(label, all_launches, left_out):
     lines.extend(shadow_lines(launches))
     lines.extend(inflight_lines(launches))
     lines.extend(estimated_lines(launches))
+    lines.extend(knob_lines(launches))
     lines.extend(builder_lines(launches))
     lines.extend(builder_switch_lines(launches))
 
-    flags = (shadow_flags(launches) + miss_flags(launches) + estimated_flags(launches) + builder_flags(launches) +
-             builder_switch_flags(launches))
+    flags = (shadow_flags(launches) + miss_flags(launches) + estimated_flags(launches) + knob_flags(launches) +
+             builder_flags(launches) + builder_switch_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
         flags.append("this label mixes %d launches with the volume cut and %d without, so its medians mean nothing"
@@ -2556,6 +2697,7 @@ def main():
     parser.add_argument("--output", help="where to write it; default <out>/<label>.report.md")
     parser.add_argument("--inflight-verdict", metavar="FOLDER", help="prints what one in-flight launch shows: overlap, no_overlap or no_quit")
     parser.add_argument("--estimated-verdict", metavar="FOLDER", help="prints what one estimated launch's checks came to: pass, or fail and which")
+    parser.add_argument("--knob-verdict", metavar="FOLDER", help="prints what one knob launch's checks came to: pass, or fail and which")
     args = parser.parse_args()
 
     if args.inflight_verdict:
@@ -2567,6 +2709,11 @@ def main():
         if not os.path.isdir(args.estimated_verdict):
             sys.exit("no such folder: " + args.estimated_verdict)
         print(estimated_verdict(args.estimated_verdict))
+        return
+    if args.knob_verdict:
+        if not os.path.isdir(args.knob_verdict):
+            sys.exit("no such folder: " + args.knob_verdict)
+        print(knob_verdict(args.knob_verdict))
         return
     if not args.out or not args.label:
         parser.error("an out folder and --label are required")

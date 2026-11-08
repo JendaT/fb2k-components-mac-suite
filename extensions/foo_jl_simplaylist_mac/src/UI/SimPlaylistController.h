@@ -94,6 +94,11 @@ NS_ASSUME_NONNULL_BEGIN
 // A detection job of this panel's is out, a rebuild's or an edit's, or a lookup of changed tracks (S20). An edit
 // can start either with no rebuild.
 - (BOOL)probeEditWorkPending;
+// The knob trial (S23): the knob test reads held, as if the scroller's knob were held, until NO, which lets go of it
+// as NSScrollViewDidEndLiveScrollNotification does, and takes what waited. A real drag would need the window key.
+- (void)probeSetKnobHeld:(BOOL)held;
+// An answer came back while it was held, and waits for the release.
+- (BOOL)probeKnobWaiting;
 @end
 #endif
 

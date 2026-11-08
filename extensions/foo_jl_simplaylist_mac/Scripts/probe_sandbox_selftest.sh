@@ -444,6 +444,39 @@ for index, trial in enumerate(plan["trials"]):
         now += 1000000
         lines.append("# trial_end\t%d\tindex=%d kind=edits status=settled elapsed_ms=1 steps=5 timeouts=0 skipped=0 active_ok=1" % (now, index))
         continue
+    if kind == "knob":
+        now += 1000000
+        lines.append("# trial_begin\t%d\tindex=%d kind=knob label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
+                     % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
+        ev("switch_req")
+        ev("worker_held")
+        seed = trial["anchor_seed"]
+        lines.append("# knob_landed\t%d\ttop=%d offset=0.00 groups=100 detected_first=40 detected_end=60 window_tracks=254 estimated_k=3" % (now, seed))
+        now += 1000000
+        lines.append("# knob_held\t%d\ttop=%d offset=0.00" % (now, seed))
+        ev("worker_released", 1)
+        # knob_bad: the correction lands while the knob is held, as with no deferral.
+        bad = mode == "knob_bad"
+        if bad:
+            ev("groups_complete", 1)
+            ev("anchor_drift", 250, 1, 0)
+        else:
+            ev("knob_wait", 1)
+        held = "moved=12 window_up=0 waiting=0 completions=1" if bad else "moved=0 window_up=1 waiting=1 completions=0"
+        now += 1000000
+        lines.append("# knob_look\t%d\twhen=held top=%d offset=0.00 estimated_in_view=0 %s" % (now, seed, held))
+        now += 1000000
+        lines.append("# knob_released\t%d\twaited_ms=500" % now)
+        if not bad:
+            ev("groups_complete", 1)
+            ev("anchor_drift", 0, 1, 1)
+        for when in ("released", "settled"):
+            now += 1000000
+            lines.append("# knob_look\t%d\twhen=%s top=%d offset=0.00 moved=%d estimated_in_view=0 window_up=0 waiting=0 completions=1" % (now, when, seed, 12 if bad else 0))
+        now += 1000000
+        lines.append("# trial_end\t%d\tindex=%d kind=knob status=ok elapsed_ms=1 draws=9 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=%d anchor_offset=0.00 step_timeouts=0 top_before=%d offset_before=0.00 window_tracks=254 waited_ms=500"
+                     % (now, index, seed, seed))
+        continue
     if kind == "estimated":
         now += 1000000
         lines.append("# trial_begin\t%d\tindex=%d kind=estimated label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
@@ -567,7 +600,7 @@ case "$mode" in
 esac
 [ "$mode" != lose_mount ] || /bin/rmdir "$SPL_FAKE/mount"
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|builder)"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|builder)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     sleep 0.2
     exit 0
@@ -1838,7 +1871,7 @@ same "has none: it has no other fixture to come back from" \
 
 section "measure_open_path.sh: the shadow check"
 expect_measure "--fixtures doesn't take it" 1 -- --fixtures --shadow
-output_has "says so" "--shadow, --inflight, --estimated, --background-builder, --builder-switch or --builder-inflight"
+output_has "says so" "--shadow, --inflight, --estimated, --knob, --background-builder, --builder-switch or --builder-inflight"
 expect_measure "it needs a label" 1 -- --shadow
 output_has "says so" "--label is required"
 expect_measure "and no matrix" 1 -- --shadow --label s0 --matrix hit
@@ -1988,6 +2021,45 @@ echo estimated_stuck > "$FAKE/app_mode"
 expect_measure "a held worker the quit waited out is a failure" 2 -- --estimated --label e3
 output_has "says which" "Launch 2: fail: A quit with the worker held"
 /bin/rm -f "${FAKE:?}/app_mode" "${FAKE:?}/estimated_env"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: the knob held"
+expect_measure "--fixtures doesn't take it" 1 -- --fixtures --knob
+output_has "says so" "--estimated, --knob,"
+expect_measure "it takes no rows" 1 -- --knob --label k0 --rows 50k-none
+output_has "says so" "take a label and no matrix"
+expect_measure "it's one or another" 1 -- --knob --estimated --label k0
+output_has "says so" "not both"
+expect_measure "a dry run" 0 -- --knob --label kdry --dry-run
+output_has "one launch" "One launch"
+output_has "a fresh copy" "probe_sandbox.sh reset"
+output_has "the deep anchors, on the other fixture" "--anchor"
+if printf '%s\n' "$OUTPUT" | grep -q -- '--decorator'; then bad "no provider: nothing here looks at one"; else ok; fi
+if printf '%s\n' "$OUTPUT" | grep -q 'quit-check kdry'; then bad "the launch doesn't quit with work out"; else ok; fi
+same "it writes nothing" "$(launch_folders kdry)" "0"
+
+expect_measure "the launch" 0 -- --knob --label k1
+same "one" "$(launch_folders k1)" "1"
+same "on a fresh copy" "$(resets_in k1)" "1"
+same "it waits out the host's switch, then opens the other fixture at its deep anchor, with no file" \
+    "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"]; print([(x["kind"], x["label"]) for x in t], t[1]["anchor_seed"], t[1]["expect"])' "$ROOT/out/k1.knob.r1.app.a1/plan.json")" \
+    "[('quiet', '10k'), ('knob', '50k')] 40000 miss"
+same "and doesn't count as a quit" "$(inflight_status k1.knob.r1.app.a1)" ""
+output_has "it passed" "Knob held: pass"
+if report_of k1 | grep -q '^## Knob held'; then ok; else bad "no section in the report"; fi
+if report_of k1 | grep -q 'Nothing committed while it was held | pass'; then ok; else bad "the report doesn't pass the hold"; fi
+if report_of k1 | grep -q 'Anchor drift at that commit is 0.00 | pass'; then ok; else bad "the report doesn't pass the drift"; fi
+same "and the matrix line" "$(sed -n 3p "$ROOT/out/k1.report.md" | cut -d. -f1)" "Matrix: knob"
+expect_measure "a rerun has nothing to do" 0 -- --knob --label k1
+same "no second launch" "$(launch_folders k1)" "1"
+
+echo knob_bad > "$FAKE/app_mode"
+expect_measure "a check that fails is a failure" 2 -- --knob --label k2
+same "with the launch kept" "$(launch_folders k2)" "1"
+output_has "says which" "Knob held: fail: The correction came back while the knob was held, and waited"
+output_has "and where to look" "\"Knob held\""
+if report_of k2 | grep -q 'Nothing committed while it was held | FAIL'; then ok; else bad "the report doesn't fail the hold"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 
 section "measure_open_path.sh: the background builder"

@@ -11,6 +11,7 @@
 #   ./Scripts/measure_open_path.sh --shadow --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --inflight --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --estimated --label <name> [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --knob --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --background-builder --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --builder-switch --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --builder-inflight --label <name> [--dry-run] [--no-daily-ok]
@@ -27,6 +28,10 @@
 #                  so the window stays up, and what the correction holds when it lets go. Then a second launch that
 #                  quits with the worker still held. Not a timing trial. Its PNGs show the library, and stay in the first
 #                  launch's folder, out/<label>.estimated.r1.app.a<n>/. See "Estimated groups, held" in
+#                  docs/OPEN_PATH_PROBE.md.
+#   --knob         What a correction does while the scroller's knob is held (S23): one launch on a fresh run copy that holds
+#                  a window up as --estimated does, holds the knob through the probe's stand-in for a drag, lets the worker go
+#                  so the correction comes back while it's held, and lets go. Not a timing trial. See "Knob held" in
 #                  docs/OPEN_PATH_PROBE.md.
 #   --background-builder
 #                  What the background builder (N1) costs on the whole profile: two launches on one run copy with its
@@ -187,6 +192,7 @@ FIXTURES=0
 SHADOW=0
 INFLIGHT=0
 ESTIMATED=0
+KNOB=0
 BUILDER=0
 BUILDER_SWITCH=0
 BUILDER_INFLIGHT=0
@@ -1186,6 +1192,53 @@ run_estimated() {
     [ "$failed" = 0 ] || fail_exit "a check of the estimated state failed. See the report's \"Estimated groups, held\"."
 }
 
+# ------------------------------------------------------------------------------ the knob trial
+
+build_knob_trials() {
+    TRIALS_JSON=""
+    TRIALS_TEXT=""
+    ART_EXPECT=any
+    # The host's own switch and what it brings land first (D46), and it's the 10k fixture that opens.
+    add_trial quiet 10k knob knob any
+    add_trial knob 50k deep knob miss "$ANCHOR_DEEP_50K"
+}
+
+# As the estimated trial's: a fresh copy has no layout file, and this gives it the anchors, so the window lands deep.
+knob_attempt() {
+    sandbox reset || return $?
+    build_seed 10k-deep
+    sandbox prepare-run "${SEED[@]}" || return $?
+    build_knob_trials
+    QUIT_CHECK=0
+    run_launch "$LABEL.knob.r1.app" knob 1 app
+}
+
+# What a finished launch's checks came to: pass, or fail and which.
+knob_verdict() {
+    local dir
+    for dir in "$OUTS/$1".a*/; do
+        [ -f "${dir}measure.done" ] || continue
+        "$REPORT" --knob-verdict "${dir%/}" || fail_exit "the report couldn't read $dir"
+    done
+}
+
+run_knob() {
+    local verdict
+    preflight
+    LAUNCHES_LEFT=1
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    say "One launch on a fresh run copy. Estimate: under a minute, not measured yet."
+    launch_done "$LABEL.knob.r1.app" || with_retry knob_attempt
+    run_report
+    [ "$DRY_RUN" = 0 ] || return 0
+    verdict="$(knob_verdict "$LABEL.knob.r1.app")"
+    say "Knob held: $verdict"
+    [ "${verdict%%:*}" = pass ] || fail_exit "a check of the knob trial failed. See the report's \"Knob held\"."
+}
+
 # ---------------------------------------------------------------------- the background builder
 
 # Its pass, waited out after the host's own switch. Nothing is opened: the host's active playlist is what opens.
@@ -1353,6 +1406,7 @@ main() {
             --shadow) SHADOW=1 ;;
             --inflight) INFLIGHT=1; QUIT_CHECK=1 ;;
             --estimated) ESTIMATED=1 ;;
+            --knob) KNOB=1 ;;
             --background-builder) BUILDER=1 ;;
             --builder-switch) BUILDER_SWITCH=1 ;;
             --builder-inflight) BUILDER_INFLIGHT=1; QUIT_CHECK=1 ;;
@@ -1375,17 +1429,17 @@ main() {
         shift
     done
 
-    local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT))
+    local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT))
     if [ "$FIXTURES" = 1 ]; then
         [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "$own_modes" = 0 ] ||
-            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits, --sample-load-view, --shadow, --inflight, --estimated, --background-builder, --builder-switch or --builder-inflight"
+            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits, --sample-load-view, --shadow, --inflight, --estimated, --knob, --background-builder, --builder-switch or --builder-inflight"
         run_fixtures
         return
     fi
     if [ "$own_modes" -gt 0 ]; then
-        [ "$own_modes" = 1 ] || die "--shadow, --inflight, --estimated, --background-builder, --builder-switch or --builder-inflight, not both: give each its own label"
+        [ "$own_modes" = 1 ] || die "--shadow, --inflight, --estimated, --knob, --background-builder, --builder-switch or --builder-inflight, not both: give each its own label"
         [ -z "$MATRIX$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
-            die "--shadow, --inflight, --estimated and the builder's modes take a label and no matrix, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits or --sample-load-view"
+            die "--shadow, --inflight, --estimated, --knob and the builder's modes take a label and no matrix, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits or --sample-load-view"
         case "$LABEL" in
             ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
         esac
@@ -1398,6 +1452,9 @@ main() {
         elif [ "$ESTIMATED" = 1 ]; then
             MATRIX=estimated
             run_estimated
+        elif [ "$KNOB" = 1 ]; then
+            MATRIX=knob
+            run_knob
         elif [ "$BUILDER" = 1 ]; then
             MATRIX=builder
             run_background_builder

@@ -4154,18 +4154,22 @@ void estimatedNextStyle(EstimatedRunPtr run) {
     });
 }
 
-// How far below the top of the view each of the window's tracks is, whichever rows it has. Those it can't find aren't
-// compared. The view's top is the same pixel either side of the correction, or these all move.
-std::vector<double> estimatedWindowRows(const EstimatedRunPtr &run, SimPlaylistController *controller) {
+// How far below the top of the view each of these tracks is, whichever rows it has. Those it can't find aren't compared.
+// The view's top is the same pixel either side of a correction, or these all move. The knob trial's too.
+std::vector<double> windowRowsBelowTop(SimPlaylistController *controller, NSRange tracks) {
     SimPlaylistView *view = controller.playlistView;
     const double scrollY = [controller probeScrollY];
     std::vector<double> rows;
-    rows.reserve(run->windowTracks.length);
-    for (NSUInteger i = run->windowTracks.location; i < NSMaxRange(run->windowTracks); i++) {
+    rows.reserve(tracks.length);
+    for (NSUInteger i = tracks.location; i < NSMaxRange(tracks); i++) {
         const NSInteger row = [view rowForPlaylistIndex:(NSInteger)i];
         rows.push_back(row < 0 ? NAN : [view yOffsetForRow:row] - scrollY);
     }
     return rows;
+}
+
+std::vector<double> estimatedWindowRows(const EstimatedRunPtr &run, SimPlaylistController *controller) {
+    return windowRowsBelowTop(controller, run->windowTracks);
 }
 
 // The correction has landed, and the press from before it comes up.
@@ -4447,6 +4451,303 @@ void runEstimatedTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t ne
     });
 }
 
+// --- Trial kind "knob": a correction that comes back while the scroller's knob is held waits for its release (S23). ---
+//
+// docs/OPEN_PATH_PROBE.md, "Knob held". A real NSScroller drag can't be made without bringing the sandbox window to the front
+// and taking the mouse, so the controller's knob test is told the knob is held (-probeSetKnobHeld:), and let go of the way
+// NSScrollViewDidEndLiveScrollNotification lets go of it. What this tries is the session's half: what it holds back while
+// the knob is held, and what it takes at the release. As in the estimated trial, the window goes up with detection's worker
+// held; then the knob is held and the worker let go, so the correction comes back while it's held. It looks at what's on
+// screen while held, lets go, and looks again. Not a timing trial: the report judges.
+
+constexpr int64_t kKnobPollMs = 50;
+// How long it stays held once the answer waits, with a draw asked for at the start: what would land while held has had
+// its turns on main.
+constexpr int64_t kKnobHeldOnMs = 500;
+
+struct KnobRun {
+    TimedTrial trial;
+    dispatch_block_t next = nil;
+    uint64_t rebuildsAtOpen = 0;
+    uint64_t drawsAtStep = 0;
+    uint64_t stepNs = 0;
+    unsigned stepTimeouts = 0;
+    NSRange detected = NSMakeRange(0, 0);
+    NSRange windowTracks = NSMakeRange(0, 0);
+    NSInteger topBefore = -1;
+    double offsetBefore = 0;
+    std::vector<double> rowsBefore;  // of each track in the window, how far below the top of the view, as it's held
+    uint64_t completionsAtHold = 0;
+    uint64_t heldNs = 0;
+    uint64_t waitingNs = 0;  // when the answer was first seen waiting
+    bool held = false;
+    bool finished = false;
+};
+using KnobRunPtr = std::shared_ptr<KnobRun>;
+
+// What's on screen against what it was when the knob was held.
+struct KnobLook {
+    NSInteger top = -1;
+    double offset = 0;
+    unsigned moved = 0;         // of the window's tracks, those whose place below the view's top changed
+    bool estimatedInView = false;
+    bool windowUp = false;      // the groups detected are the window's still
+    bool waiting = false;       // an answer waits for the knob
+    uint64_t completions = 0;   // groups_complete since the knob was held
+};
+
+KnobLook knobLook(const KnobRunPtr &run, SimPlaylistController *controller) {
+    KnobLook look;
+    [controller probeAnchorIndex:&look.top offset:&look.offset];
+    const std::vector<double> rows = windowRowsBelowTop(controller, run->windowTracks);
+    for (size_t i = 0; i < rows.size() && i < run->rowsBefore.size(); i++) {
+        if (!(fabs(rows[i] - run->rowsBefore[i]) < kAnchorHeldPt)) look.moved++;
+    }
+    look.estimatedInView = [controller.playlistView probeEstimatedGroupInView];
+    look.windowUp = NSEqualRanges(controller.playlistView.detectedGroupRange, run->detected);
+    look.waiting = [controller probeKnobWaiting];
+    look.completions = g_completions.load(std::memory_order_relaxed) - run->completionsAtHold;
+    return look;
+}
+
+void noteKnobLook(const char *when, uint64_t t, const KnobLook &look) {
+    noteAt("knob_look", t, "when=%s top=%ld offset=%.2f moved=%u estimated_in_view=%d window_up=%d waiting=%d completions=%llu", when,
+           (long)look.top, look.offset, look.moved, look.estimatedInView ? 1 : 0, look.windowUp ? 1 : 0, look.waiting ? 1 : 0,
+           look.completions);
+}
+
+void endKnob(const KnobRunPtr &run, const char *status) {
+    if (run->finished) return;
+    run->finished = true;
+    g_detectionHold.release();
+    SimPlaylistController *controller = g_controller;
+    // Never left held for what comes next: what waits is taken, as at a live scroll's end.
+    if (run->held && controller) [controller probeSetKnobHeld:NO];
+    run->held = false;
+    const uint64_t endNs = nowNs();
+    NSInteger seed = 0;
+    const bool anchorOk = !integerField(run->trial.spec, @"anchor_seed", &seed) || seed == run->trial.anchorIndex;
+    const bool activeOk = run->trial.target == playlist_manager::get()->get_active_playlist();
+    flush(nullptr);
+    noteAt("trial_end", endNs,
+           "index=%lu kind=knob status=%s elapsed_ms=%llu draws=%llu rebuilds=%llu completions=%llu art_pending=%lu ordered_front=%d active_ok=%d anchor_ok=%d anchor_index=%ld anchor_offset=%.2f step_timeouts=%u top_before=%ld offset_before=%.2f window_tracks=%zu waited_ms=%llu",
+           (unsigned long)run->trial.index, status, (endNs - run->trial.startNs) / NSEC_PER_MSEC, g_drawCount - run->trial.drawsAtStart,
+           g_rebuildsBegun.load(std::memory_order_relaxed) - run->rebuildsAtOpen,
+           g_completions.load(std::memory_order_relaxed) - run->trial.completionsAtStart,
+           (unsigned long)[[AlbumArtCache sharedCache] probePendingLoadCount], g_orderedFront ? 1 : 0, activeOk ? 1 : 0, anchorOk ? 1 : 0,
+           (long)run->trial.anchorIndex, run->trial.anchorOffset, run->stepTimeouts, (long)run->topBefore, run->offsetBefore,
+           run->rowsBefore.size(), run->waitingNs > run->heldNs ? (run->waitingNs - run->heldNs) / NSEC_PER_MSEC : 0);
+    afterMs(kBetweenTrialsMs, run->next);
+}
+
+// As estimatedStep.
+void knobStep(const KnobRunPtr &run, NS_NOESCAPE dispatch_block_t step) {
+    if (run->finished) return;
+    try {
+        step();
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->trial.index, e.what());
+        endKnob(run, "error");
+    }
+}
+
+void knobStartStep(const KnobRunPtr &run, SimPlaylistView *view) {
+    run->drawsAtStep = g_drawCount;
+    run->stepNs = nowNs();
+    [view setNeedsDisplay:YES];
+}
+
+// As the estimated trial's, with no provider to wait for.
+void knobWaitForStep(KnobRunPtr run, dispatch_block_t done) {
+    knobStep(run, ^{
+        SimPlaylistController *controller = g_controller;
+        if (!controller) {
+            endKnob(run, "no_panel");
+            return;
+        }
+        const uint64_t now = nowNs();
+        EstimatedStepProgress progress;
+        progress.draws = g_drawCount - run->drawsAtStep;
+        progress.sinceLastDrawNs = progress.draws > 0 ? now - g_lastDrawNs : 0;
+        progress.artPending = [[AlbumArtCache sharedCache] probePendingLoadCount] + ([controller probeArtPlanStale] ? 1 : 0);
+        progress.artRedrawPending = artRedrawPending();
+        if (isEstimatedStepSettled(progress)) {
+            done();
+        } else if (now - run->stepNs >= kEstimatedStepWaitNs) {
+            run->stepTimeouts++;
+            done();
+        } else {
+            afterMs(kKnobPollMs, ^{
+                knobWaitForStep(run, done);
+            });
+        }
+    });
+}
+
+// The release has settled: one more look, and the end.
+void knobAfterRelease(KnobRunPtr run) {
+    knobStep(run, ^{
+        SimPlaylistController *controller = g_controller;
+        if (!controller) {
+            endKnob(run, "no_panel");
+            return;
+        }
+        noteKnobLook("settled", nowNs(), knobLook(run, controller));
+        endKnob(run, "ok");
+    });
+}
+
+// Held a while with the answer waiting: a look, then the knob let go, which takes the answer before it returns, and a look
+// right after, in the same turn, before any draw.
+void knobLetGo(KnobRunPtr run) {
+    knobStep(run, ^{
+        SimPlaylistController *controller = g_controller;
+        if (!controller) {
+            endKnob(run, "no_panel");
+            return;
+        }
+        noteKnobLook("held", nowNs(), knobLook(run, controller));
+        const uint64_t releaseNs = nowNs();
+        [controller probeSetKnobHeld:NO];
+        run->held = false;
+        const KnobLook released = knobLook(run, controller);
+        noteAt("knob_released", releaseNs, "waited_ms=%llu", (releaseNs - run->waitingNs) / NSEC_PER_MSEC);
+        noteKnobLook("released", nowNs(), released);
+        knobStartStep(run, controller.playlistView);
+        knobWaitForStep(run, ^{
+            knobAfterRelease(run);
+        });
+    });
+}
+
+// The worker has been let go with the knob held: its answer comes back to wait, or lands, which is the failure this is for.
+void knobWaitForAnswer(KnobRunPtr run) {
+    knobStep(run, ^{
+        SimPlaylistController *controller = g_controller;
+        if (!controller) {
+            endKnob(run, "no_panel");
+            return;
+        }
+        const bool waiting = [controller probeKnobWaiting];
+        const bool landed = g_completions.load(std::memory_order_relaxed) != run->completionsAtHold;
+        if (waiting || landed) {
+            run->waitingNs = nowNs();
+            // A draw while held, so a commit that shouldn't have happened would show in one.
+            [controller.playlistView setNeedsDisplay:YES];
+            afterMs(kKnobHeldOnMs, ^{
+                knobLetGo(run);
+            });
+        } else if (nowNs() - run->heldNs >= kTrialTimeoutNs) {
+            endKnob(run, "no_answer");
+        } else {
+            afterMs(kKnobPollMs, ^{
+                knobWaitForAnswer(run);
+            });
+        }
+    });
+}
+
+// The window is up and settled, with the worker held: what it's at, then the knob held and the worker let go.
+void knobAtWindow(KnobRunPtr run) {
+    knobStep(run, ^{
+        SimPlaylistController *controller = g_controller;
+        if (!controller) {
+            endKnob(run, "no_panel");
+            return;
+        }
+        SimPlaylistView *view = controller.playlistView;
+        [controller probeAnchorIndex:&run->topBefore offset:&run->offsetBefore];
+        run->detected = view.detectedGroupRange;
+        const NSUInteger groups = view.groupStarts.count;
+        if (run->detected.length == 0 || (run->detected.location == 0 && NSMaxRange(run->detected) >= groups)) {
+            note("trial_error", "index=%lu reason=nothing_estimated", (unsigned long)run->trial.index);
+            endKnob(run, "error");
+            return;
+        }
+        const NSRange firstReal = estimatedTracksOfGroup(view, (NSInteger)run->detected.location);
+        const NSRange lastReal = estimatedTracksOfGroup(view, (NSInteger)NSMaxRange(run->detected) - 1);
+        run->windowTracks = NSMakeRange(firstReal.location, NSMaxRange(lastReal) - firstReal.location);
+        run->rowsBefore = windowRowsBelowTop(controller, run->windowTracks);
+        note("knob_landed", "top=%ld offset=%.2f groups=%lu detected_first=%lu detected_end=%lu window_tracks=%lu estimated_k=%lu",
+             (long)run->topBefore, run->offsetBefore, (unsigned long)groups, (unsigned long)run->detected.location,
+             (unsigned long)NSMaxRange(run->detected), (unsigned long)run->windowTracks.length,
+             (unsigned long)estimatedTracksOfGroup(view, 0).length);
+        run->completionsAtHold = g_completions.load(std::memory_order_relaxed);
+        [controller probeSetKnobHeld:YES];
+        run->held = true;
+        run->heldNs = nowNs();
+        noteAt("knob_held", run->heldNs, "top=%ld offset=%.2f", (long)run->topBefore, run->offsetBefore);
+        flush(nullptr);
+        g_detectionHold.release();
+        knobWaitForAnswer(run);
+    });
+}
+
+void knobWaitForWindow(KnobRunPtr run) {
+    knobStep(run, ^{
+        const uint64_t rebuilds = g_rebuildsBegun.load(std::memory_order_relaxed) - run->rebuildsAtOpen;
+        SimPlaylistController *controller = g_controller;
+        if (rebuilds > 0 && g_detectionHold.workerIsHeld() && controller) {
+            knobStartStep(run, controller.playlistView);
+            knobWaitForStep(run, ^{
+                knobAtWindow(run);
+            });
+        } else if (nowNs() - run->trial.startNs >= kTrialTimeoutNs) {
+            note("trial_error", "index=%lu reason=no_worker_at_the_hold", (unsigned long)run->trial.index);
+            endKnob(run, "error");
+        } else {
+            afterMs(kKnobPollMs, ^{
+                knobWaitForWindow(run);
+            });
+        }
+    });
+}
+
+void startKnob(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<KnobRun>();
+    run->trial.index = index;
+    run->trial.spec = spec;
+    run->next = next;
+    run->trial.target = resolvePlaylist(spec, &run->trial.resolvedBy);
+    if (run->trial.target == SIZE_MAX || run->trial.target == playlist_manager::get()->get_active_playlist()) {
+        // Already active would open nothing, so no window.
+        note("trial_error", "index=%lu reason=%s label=%s", (unsigned long)index, run->trial.target == SIZE_MAX ? "playlist_not_found" : "already_active",
+             tokenField(spec, @"label").c_str());
+        next();
+        return;
+    }
+    readSavedAnchor(run->trial.target, &run->trial.anchorIndex, &run->trial.anchorOffset);
+    double load[3] = {};
+    getloadavg(load, 3);
+    flush(nullptr);
+    run->trial.startNs = nowNs();
+    writeTrialBegin(run->trial, run->trial.startNs, load);
+
+    g_detectionHold.arm();
+    run->rebuildsAtOpen = g_rebuildsBegun.load(std::memory_order_relaxed);
+    run->trial.completionsAtStart = g_completions.load(std::memory_order_relaxed);
+    run->trial.drawsAtStart = g_drawCount;
+    SPL_MARK(switch_req);
+    playlist_manager::get()->set_active_playlist(run->trial.target);
+    SPL_MARK(switch_ret);
+    knobWaitForWindow(run);
+}
+
+void runKnobTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        waitForLoadsBack(nowNs(), ^{
+            waitForRechecksBack(nowNs(), ^{
+                try {
+                    startKnob(index, spec, next);
+                } catch (const std::exception &e) {
+                    note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+                    next();
+                }
+            });
+        });
+    });
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -4506,6 +4807,8 @@ void runNextTrial() {
         runBuilderTrial(index, trial, next);
     } else if ([name isEqualToString:@"estimated"]) {
         runEstimatedTrial(index, trial, next);
+    } else if ([name isEqualToString:@"knob"]) {
+        runKnobTrial(index, trial, next);
     } else if ([name isEqualToString:@"fixtures"]) {
         runFixturesTrial(index, trial, next);
     } else if ([name isEqualToString:@"shots"]) {

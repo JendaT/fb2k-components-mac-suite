@@ -1103,6 +1103,55 @@ for arguments, wanted in ((["--estimated-verdict", os.path.join(FIXTURES, "estim
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
     check("the command line: " + arguments[1][-20:], (done.returncode, done.stdout.strip()), wanted)
 
+# The knob trial (S23): a correction held back while the knob is, and taken at the release. The bad launch is what no
+# deferral looks like: the correction lands while held, moving the window's rows, and nothing waits for the release.
+KNOB_CHECKS = ("The window was up with estimated groups around it when the knob was held",
+               "The correction came back while the knob was held, and waited",
+               "Nothing committed while it was held",
+               "No row moved while it was held",
+               "One commit at the release, the answer that waited, with the viewport captured then",
+               "Anchor drift at that commit is 0.00",
+               "The window's rows didn't move at the release",
+               "The whole list's groups are up after it")
+knob_launches, knob_text = label_report("knobok")
+knob_section = section_of(knob_text, "## Knob held")
+check("its notes", (sorted(knob_launches[0].knob_looks), knob_launches[0].knob_landed.get("detected_end"),
+                    knob_launches[0].knob_held_t, knob_launches[0].knob_released_t),
+      (["held", "released", "settled"], "6290", 2400100000, 2901000100))
+check_true("in no timing table", "| Samples" not in knob_text)
+for words in KNOB_CHECKS:
+    check_true("passes: " + words, "| %s | pass |" % words in knob_section)
+check_true("no check fails", "FAIL" not in knob_section)
+check_true("nothing flagged", "## Flags\n\nNone." in knob_text)
+check_true("what waiting rests on", "a job's answer waiting (knob_wait): 1; still waiting 500 ms on: yes" in knob_section)
+check_true("what the release rests on", "1 groups_complete and 1 corrections from the release to the end, 1 a window's that waited" in knob_section)
+check_true("the drift", "| Anchor drift at that commit is 0.00 | pass | 0.00 px |" in knob_section)
+check("its verdict", report.knob_verdict(os.path.join(FIXTURES, "knobok.knob.r1.app.a1")), "pass")
+check("a launch with no such trial", report.knob_verdict(os.path.join(FIXTURES, "estimatedok.estimated.r1.app.a1")), "fail: no knob trial in this launch")
+check_true("no such section elsewhere", "## Knob held" not in estimated_text and "## Knob held" not in text)
+
+knob_bad_launches, knob_bad_text = label_report("knobbad")
+knob_bad_section = section_of(knob_bad_text, "## Knob held")
+for words in KNOB_CHECKS[1:7]:
+    check_true("fails: " + words, "| %s | FAIL |" % words in knob_bad_section)
+check_true("but not what still holds", "| %s | pass |" % KNOB_CHECKS[0] in knob_bad_section and "| %s | pass |" % KNOB_CHECKS[7] in knob_bad_section)
+check_true("what a commit while held rests on", "1 groups_complete and 1 corrections while held; the window's groups still up: no" in knob_bad_section)
+check_true("rows that moved", "12 of 254 window tracks moved on screen; top track 40001 at 3.00 px, from 40000 at 0.00" in knob_bad_section)
+check_true("no drift to read at the release", "no one drift mark to read" in knob_bad_section)
+check_true("a step that went on", "2 steps went on at the end of the wait" in knob_bad_section)
+check_true("flagged", "the knob held, knob r1 app: Nothing committed while it was held" in knob_bad_text.split("## Flags")[1])
+check_true("the verdict names what failed",
+           report.knob_verdict(os.path.join(FIXTURES, "knobbad.knob.r1.app.a1")).startswith("fail: The correction came back while the knob was held, and waited; Nothing committed"))
+unfinished = report.Launch("x", "", 0, "", 0, FIXTURES)
+unfinished.trials = [report.Trial(1)]
+unfinished.trials[0].fields = {"kind": "knob"}
+unfinished.trials[0].end_fields = {"status": "no_answer"}
+check("a trial that didn't get to its end says how it ended first", report.knob_failures(unfinished)[0], "the trial ended no_answer")
+for arguments, wanted in ((["--knob-verdict", os.path.join(FIXTURES, "knobok.knob.r1.app.a1")], (0, "pass")),
+                          (["--knob-verdict", os.path.join(FIXTURES, "nothing-here")], (1, ""))):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
+    check("the command line: " + arguments[0] + " " + arguments[1][-20:], (done.returncode, done.stdout.strip()), wanted)
+
 # Where detection reads through the service, the rows about it say what they hold. A label from before has no such line.
 _, drawn_text = label_report("drawn")
 check_true("not on a label from before", "Detection reads through GroupDetectionService" not in drawn_text)

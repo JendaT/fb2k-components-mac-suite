@@ -243,9 +243,10 @@ capturing the viewport then (`liveScrollEnded`). One commit lands at the release
 - **Hide:** a panel that leaves its window stops counting as held, and what's waiting is taken at the live scroll's end, which
   AppKit is expected to post at the mouse-up wherever the panel is. Not seen: no hand can hide a panel while dragging its knob.
 
-A real knob drag isn't something the probe can make without bringing the sandbox window to the front, so the session's half is
-under table p and P5 in `Tests/PlaylistViewportSessionTests.mm`, and the hand check of a drag into the undetected region with a
-correction landing during it stays on the list.
+The session's half is under table p and P5 in `Tests/PlaylistViewportSessionTests.mm`, and in the app under `measure_open_path.sh
+--knob` (`docs/OPEN_PATH_PROBE.md`, "Knob held"), which tells the knob test it's held, as a real drag can't be made without bringing
+the sandbox window to the front. The hand check of a real drag into the undetected region with a correction landing during it stays
+on the list.
 
 ## Subgroup Detection Logic
 

@@ -507,7 +507,7 @@ void testEditStepSettled() {
 // A launch that waited for art quits with no load out. One that didn't quits as it always has, which
 // is the only exposure to a crash at quit that anything checks.
 void testPlanEndWaitsForLoads() {
-    for (const char *kind : {"cold", "switch", "flick", "return", "shots", "shadow", "estimated", "edits", "builder"}) {
+    for (const char *kind : {"cold", "switch", "flick", "return", "shots", "shadow", "estimated", "edits", "builder", "knob"}) {
         CHECK(planEndWaitsForLoads(kind), kind);
     }
     for (const char *kind : {"smoke", "probes", "fixtures", "inflight", "", "unknown"}) {

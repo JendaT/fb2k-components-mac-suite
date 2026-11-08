@@ -653,7 +653,7 @@ adds a line saying how many and what that means, and one with a fetch's time per
 label that mixes the two is flagged, since its medians mean nothing.
 
 A label that shows `query_returned` adds a line saying what these rows hold since S16, for setting it against one from before. `--shadow`,
-`--inflight` and `--estimated` have their own tables, under those headings, and none of the timing ones.
+`--inflight`, `--estimated` and `--knob` have their own tables, under those headings, and none of the timing ones.
 
 Every trial counts in the medians, whatever its flags say, except a cold one whose first rebuild was
 on another playlist, which says nothing about its target. The Flags section lists each one by row,
@@ -1002,11 +1002,59 @@ modifier. Anything failing is under Flags too, and the driver exits 2. `probe_re
 | A quit with the worker held goes through: the hold ends at the gate | Its `worker_released` with `a` = 0 from `gate_closed` on, 0 tasks at the end of the wait, `quit=clean` |
 
 **What this leaves to a hand:** a knob really dragged, and a correction during it, as this scrolls through the clip view and the mouse is only the view's own events.
+`--knob` ("Knob held") tries the session's half of that: what's held back while the knob is held and taken at its release.
 A drop across a correction, as this only has a press. A double-click whose second press is held while a correction lands: it plays the track pressed, not the one
 under the mouse at the release (FX3). A press on a track in a multi-selection, held while the list changes and that track stays at its index (tracks added below it,
 or a tag edit): the release selects it alone, where any change used to drop it; and held while a track above it is removed, so another takes its index: the release
 does nothing (FX3). `-[NSWindow sendEvent:]`, hit testing, and a click on a window that isn't key aren't exercised. And what only the
 daily profile or a real quit can show: a first visit with a deep focus, a cold start with a focus and no saved position, Focus Playing Now into a list with no file, a quit during detection, a grouping preset change on a large list.
+
+## Knob held
+
+What a correction does when it comes back while the scroller's knob is held (S23, `docs/GROUP_SUBGROUP_DETECTION.md`, "While the
+knob is held"): it waits, nothing moves, and one commit lands when the live scroll ends, with the viewport captured then. Not a
+timing trial.
+
+```bash
+M=./Scripts/measure_open_path.sh
+$M --knob --label s23-knob --dry-run
+$M --knob --label s23-knob
+```
+
+One launch on a fresh run copy, with the `10k` fixture opening and both at their deep anchors, so `50k` has no layout file and lands at
+40,000 with estimated groups each side, as for `--estimated`. A `quiet` first, for the host's own switch. Trial `knob`:
+
+1. Opens `50k` with `DetectionHold` armed, and waits for the worker at the hold and the draw settled (`isEstimatedStepSettled`, with no
+   provider to wait for). `# knob_landed`: where it landed and which groups are real.
+2. Holds the knob: `-probeSetKnobHeld:YES`, so the controller's `-isKnobHeld` reads held, as it would between
+   `NSScrollViewWillStartLiveScrollNotification` and its end with the left button down. `# knob_held`. Then lets the worker go.
+3. Waits for the answer to be waiting (`-probeKnobWaiting`), or for a `groups_complete`, which is the failure this is for, up to 60 s.
+   Stays held 500 ms more with a draw asked for, then `# knob_look when=held`: the top track and its offset, how many of the window's
+   tracks moved on screen since the knob was held (0.01 pt), whether the window's groups are still the ones up, whether an answer
+   waits, and `groups_complete` since the hold.
+4. Lets go: `-probeSetKnobHeld:NO`, which calls what `NSScrollViewDidEndLiveScrollNotification` calls, so the session takes the answer
+   before it returns. `# knob_released` is the moment before the call, and `# knob_look when=released` is right after it, in the same
+   turn. Then a settled draw and `when=settled`.
+
+**Why not a real drag.** An `NSScroller` drag is the scroller's own tracking loop on mouse events, which can't be made without bringing
+the sandbox window to the front and taking the mouse from whatever you're doing, as the estimated trial's clicks go to the view and not
+through the window for the same reason. So the knob test is told it's held, and the release goes through the same call. A real drag
+into the undetected region with a correction landing during it stays on the hand-check list: whether AppKit's live scroll and the
+button read as held, and the knob's feel at the release.
+
+**The report** has "Knob held": pass or fail per check, with what each rests on. Anything failing is under Flags too, and the driver
+exits 2. `probe_report.py --knob-verdict <folder>` is the same for one launch.
+
+| Check | Goes by |
+|---|---|
+| The window was up with estimated groups around it when the knob was held | `# knob_landed`: real groups other than all of them, and a `# knob_held` |
+| The correction came back while the knob was held, and waited | `worker_released` with `a` = 1 and `knob_wait` with `a` = 1 from `knob_held` to `knob_released`, and an answer waiting at the held look |
+| Nothing committed while it was held | No `groups_complete` or `anchor_drift` in that time, 0 completions and the window's groups up at the held look |
+| No row moved while it was held | 0 of the window's tracks moved, and the top track and offset as when it was held |
+| One commit at the release, the answer that waited, with the viewport captured then | From `knob_released` to the end, one `groups_complete` and one `anchor_drift`, a window's (`b` = 1) that waited (`c` = 1); 1 completion and nothing waiting at the released look, in the release's turn, and still 1 once settled |
+| Anchor drift at that commit is 0.00 | That `anchor_drift`'s `a` |
+| The window's rows didn't move at the release | 0 moved and the same top track and offset at the released and settled looks |
+| The whole list's groups are up after it | No estimated group in view and not the window's groups at the settled look |
 
 ## Background builder
 
@@ -1283,7 +1331,7 @@ probe. The probe logs `# background_builder on first=given|none`, and never the 
 goes next to it. Trials run in order on the main queue, after `on_init`, and `then: quit` ends the
 process cleanly with `[NSApp terminate:nil]` after the last one.
 
-If that last one is `cold`, `switch`, `flick`, `edits`, `return`, `shots` or `shadow`, the plan first waits for every art load out
+If that last one is `cold`, `switch`, `flick`, `edits`, `return`, `shots`, `shadow`, `estimated`, `builder` or `knob`, the plan first waits for every art load out
 to come back, overscan's too (`planEndWaitsForLoads`, with a table test), as settled only waits for keys
 in view. `# loads_wait` says how long, and after 60 s it quits anyway and the report flags it, or
 `capture_refshots.sh` warns, as no report runs on a shot launch. Then it
@@ -1310,6 +1358,7 @@ Kinds:
 - `builder`: under "Background builder". Waits for the background builder's pass to end. `measure_open_path.sh --background-builder`
   writes it. A `switch` with `"during_build": true` waits for a build to begin a chunk first: `--builder-switch`.
 - `estimated`: under "Estimated groups, held". `measure_open_path.sh --estimated` writes it. With `quit_held` it ends the process itself too.
+- `knob`: under "Knob held". `measure_open_path.sh --knob` writes it.
 - `quiet`: waits for the first draw and then for the panel to have settled, with no trial lines of its own. `measure_open_path.sh` puts it first in a first visiting launch.
 - `cold`, `switch`, `fixtures`: under "Timing". `measure_open_path.sh` writes these. A timing trial:
 

@@ -202,6 +202,9 @@ struct ArtPlanInputs {
 
     // Between the scroll view's will-start and did-end live scroll notifications: a gesture's or a scroller's (S23).
     BOOL _liveScrolling;
+#if SIMPLAYLIST_PROBE
+    BOOL _probeKnobHeld;  // The knob trial's stand-in for a held knob: -probeSetKnobHeld:
+#endif
 }
 @property (nonatomic, strong) SimPlaylistView *playlistView;
 @property (nonatomic, strong) SimPlaylistHeaderBar *headerBar;
@@ -399,6 +402,9 @@ struct ArtPlanInputs {
 // held too, which holds back no more than a page's scrolling. A panel out of its window holds nothing: what waits is
 // taken when the live scroll ends, which AppKit is expected to post at the mouse-up wherever the panel is.
 - (BOOL)isKnobHeld {
+#if SIMPLAYLIST_PROBE
+    if (_probeKnobHeld) return YES;
+#endif
     return _liveScrolling && (NSEvent.pressedMouseButtons & 1) != 0 && _scrollView.window != nil;
 }
 
@@ -2028,6 +2034,15 @@ void SimPlaylistPanelSide::tracksChanged(const simplaylist::TrackList &tracks,
 
 - (BOOL)probeEditWorkPending {
     return _session->workPending();
+}
+
+- (void)probeSetKnobHeld:(BOOL)held {
+    _probeKnobHeld = held;
+    if (!held) [self knobReleased];
+}
+
+- (BOOL)probeKnobWaiting {
+    return _session->knobWaiting();
 }
 
 @end
