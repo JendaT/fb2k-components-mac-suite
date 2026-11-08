@@ -1385,6 +1385,16 @@ int main() {
             plan = planRefresh(*full, IndexRange{100, 101}, {&oneTrack});
             CHECK(plan.dirty && plan.dirty->begin == 100 && plan.dirty->end == 996, "what was dirty comes in");
 
+            // Groups a refresh kept up unread, as after a sort: an edit doesn't make any of them read.
+            plan = planRefresh(*full, IndexRange{0, 2000}, {&oneTrack});
+            CHECK_EQ(plan.kind, RefreshPlan::Span, "all dirty and an edit: a span");
+            CHECK(plan.dirty && plan.dirty->begin == 0 && plan.dirty->end == 2000, "over the whole list");
+            CHECK(!plan.readsInline() && plan.reads == 2000, "read in full, off main");
+            const PlaylistDelta oneGone = accumulated({rem({{995, 996}}, 2000)});
+            plan = planRefresh(*full, IndexRange{0, 2000}, {&oneGone});
+            CHECK(plan.dirty && plan.dirty->begin == 0 && plan.dirty->end == 1999, "a removal: the whole of what's left");
+            CHECK_EQ(plan.reads, 1999, "all of it read");
+
             PlaylistChangeAccumulator changes;
             changes.noteReordered(kList, 0, 1900, 2000);
             const PlaylistDelta sorted = changes.take();

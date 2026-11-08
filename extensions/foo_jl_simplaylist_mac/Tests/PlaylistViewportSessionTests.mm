@@ -412,7 +412,9 @@ private:
             return;
         }
         // Same list length with the whole list's groups up: they stay, and validation looks behind them.
+        // Until it lands they're all still to read, so nothing built on them is cached.
         if (!plan.transition.switching && m_shown.isFull() && m_shown.itemCount == count) {
+            m_dirty = IndexRange{0, count};
             startJob(Job::Validation, tracks);
             return;
         }
@@ -545,7 +547,7 @@ private:
         }
         if (m_shown.isFull()) {
             if (!dirty) return;
-            if (!hull && m_job == Job::Span) return;  // what's dirty is on its way
+            if (!hull && (m_job == Job::Span || m_job == Job::Validation)) return;  // what's dirty is on its way
             const std::optional<ScrollAnchor> held = session.established() ? probe.capture() : std::nullopt;
             detectSpanOver(std::make_shared<const GroupLayout>(m_shown), *dirty, m_tracks, held);
             return;
@@ -574,8 +576,13 @@ private:
         }
         applied++;
         m_job = Job::None;
-        const bool same = m_shown.isFull() && !m_dirty && equalRaw(m_shown, layout) && m_shown.fingerprint == layout.fingerprint;
-        if (same) return;
+        // A shifted layout has no fingerprint, so it's never the same. Groups a refresh kept are, if the
+        // whole list says so, and then nothing in them is left to read.
+        const bool same = m_shown.isFull() && equalRaw(m_shown, layout) && m_shown.fingerprint == layout.fingerprint;
+        if (same) {
+            m_dirty.reset();
+            return;
+        }
         corrections++;
         commit(layout);
         layoutWrites++;
@@ -2947,6 +2954,18 @@ std::string pathAt(Rig &r, const PlaylistRef &ref, size_t index) {
     return r.host.fakeSnapshot(ref)->track(index).path;
 }
 
+// Whether the cache holds what an open would take for the list as it is, by its count and fingerprint,
+// though its groups aren't the whole list's.
+bool cacheMisleads(Rig &r, const PlaylistRef &ref) {
+    const auto entry = r.layouts.find(ref);
+    if (entry == r.layouts.end()) return false;
+    const auto tracks = r.host.fakeSnapshot(ref);
+    const GroupLayout &cached = entry->second;
+    const bool hit = cached.itemCount == tracks->count() &&
+                     layoutFingerprint(cached.groupStarts, cached.itemCount, *tracks) == cached.fingerprint;
+    return hit && !equalRaw(cached, r.detector.detect(*tracks));
+}
+
 void tableX() {
     // The viewport is at track 1503, 7 pt down into it. Groups of 5, so 1503 is in the group 1500 to 1504.
     const auto opened = [](Rig &r) {
@@ -3201,7 +3220,8 @@ void tableWindowEdits() {
 }
 
 // What a full layout does with edits: off main when the span is long, the shifted layout never cached, a
-// validation from a hit starting again, the lookups' answers, and an empty list filling.
+// validation from a hit starting again, the lookups' answers, an empty list filling, and what's built on the
+// groups a sort keeps up until validation.
 void tableFullEdits() {
     // Groups of 5, but 600 tracks of one album from 1000.
     const auto withLongGroup = [](Rig &r) {
@@ -3335,6 +3355,112 @@ void tableFullEdits() {
         CHECK_EQ(r.opens, 1, "an open");
         r.completeEverything();
         CHECK(sameAsWholeList(r, a), "the whole list's");
+    }
+
+    // A sort is replaceAll with the count kept: the old groups stay up until validation, all of them still
+    // to read. Nothing built on them is cached meanwhile, as its fingerprint would pass for the sorted list.
+    // 902 tracks moved, not a whole number of albums, so the group starts move.
+    g_context = "full: a sort, then an edit before its validation lands";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        r.resetCounts();
+        r.host.moveTracks(a, 0, 902, 1000);
+        r.pump();
+        CHECK_EQ(r.lastPlan, RefreshPlan::Redetect, "replaceAll: the old groups kept");
+        CHECK(r.validationOut(), "with validation behind them");
+        CHECK(r.shownDirty() && r.shownDirty()->begin == 0 && r.shownDirty()->end == kTracks, "all of them still to read");
+        r.host.removeTracks(a, 50, 51);
+        r.pump();
+        CHECK_EQ(r.inlineSpans, 0, "nothing read on main over the old groups");
+        CHECK(r.validationOut(), "validation started again on the list as it is");
+        CHECK(!cacheMisleads(r, a), "and nothing cached that a fingerprint takes for the list as it is");
+
+        r.host.activate(b);
+        r.pump();
+        r.host.activate(a);
+        r.pump();
+        CHECK(!r.shown().isFull() || sameAsWholeList(r, a), "back on it: a window, or the whole list's, never the old groups");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+        CHECK(!r.shownDirty().has_value(), "nothing left to read");
+        CHECK(equalRaw(r.layouts[a], r.shown()) && r.layouts[a].fingerprint == r.shown().fingerprint, "and that's what's cached");
+    }
+
+    g_context = "full: a sort, then validation finds the same groups";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+        // Two tracks swapped in the first album and two in the last: one reorder over a quarter of the list
+        // between them, with every album's first track where it was, so the fingerprint is the same too.
+        r.host.moveTracks(a, 1, 2, 2);
+        r.host.moveTracks(a, kTracks - 4, kTracks - 3, kTracks - 3);
+        r.pump();
+        CHECK_EQ(r.lastPlan, RefreshPlan::Redetect, "replaceAll");
+        CHECK(r.validationOut(), "validation behind the old groups");
+        r.completeEverything();
+        CHECK_EQ(r.corrections, 0, "it finds nothing to change");
+        CHECK_EQ(r.layoutWrites, 0, "and the cache already has it");
+        CHECK(!r.shownDirty().has_value(), "with nothing left to read");
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+    }
+
+    g_context = "full: a sort, then a note for a track in the list before its validation lands";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+        r.host.moveTracks(a, 0, 902, 1000);
+        r.pump();
+        r.host.retagUnseen(a, 500, 501, "tagged since");
+        r.host.tracksChanged({pathAt(r, a, 500)});
+        r.pump();
+        r.detector.completeFinds();
+        CHECK_EQ(r.trackFilterHits, 1, "the lookup finds the track");
+        CHECK_EQ(r.inlineSpans, 0, "and reads nothing on main over the old groups");
+        CHECK(r.validationOut(), "validation started again");
+        CHECK(!cacheMisleads(r, a), "nothing cached that a fingerprint takes for the list as it is");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's, the tag in it");
+    }
+
+    g_context = "full: a sort, then a note for no track in the list";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+        r.host.moveTracks(a, 0, 902, 1000);
+        r.pump();
+        r.host.tracksChanged({"file://elsewhere"});
+        r.pump();
+        r.completeEverything();
+        CHECK_EQ(r.dropped, 0, "the validation out is left to land");
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+    }
+
+    g_context = "full: a sort of a short list, then an edit before its validation lands";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A", 200);
+        r.openSettled(a);
+        r.resetCounts();
+        r.host.moveTracks(a, 0, 102, 60);
+        r.pump();
+        CHECK_EQ(r.lastPlan, RefreshPlan::Redetect, "replaceAll");
+        r.host.removeTracks(a, 10, 11);
+        r.pump();
+        CHECK_EQ(r.inlineSpans, 1, "the whole of it read on main, within kInlineSpanTracks");
+        CHECK(sameAsWholeList(r, a), "which is the whole list's");
+        CHECK(equalRaw(r.layouts[a], r.shown()) && r.layouts[a].fingerprint == r.shown().fingerprint, "and that's what's cached");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "still");
     }
 }
 

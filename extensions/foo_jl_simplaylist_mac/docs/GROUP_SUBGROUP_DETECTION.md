@@ -87,7 +87,8 @@ applyEdits:waitingForTracks:
 ```
 
 The metadb's tracks go to `findTracksAsync`, on a queue of its own, and `-changedTracksFound:request:` reads what it finds in a span,
-joined with any span an edit left, or reads a window again if they're in it. A shifted layout is never cached while `_rawDirty` is set.
+joined with any span an edit left, or reads a window again if they're in it. A shifted layout is never cached while `_rawDirty` is set. Nor are
+groups a refresh kept up for validation, after a sort that kept the count: `_rawDirty` is the whole list until validation's answer lands.
 
 ## One Detection
 

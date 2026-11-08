@@ -141,8 +141,9 @@ struct ArtPlanInputs {
     // renumber the groups a badge and a duration go by. 0 with anything else up.
     size_t _estimatedK;
     // What _rawLayout still has to read, in its positions, when it's a layout applyDelta shifted and its
-    // span is off main (S20). Such a layout is never cached: inside this its groups are what's left of the
-    // old ones. Written only by -applyRawLayout:estimatedK:dirty: and where validation takes its answer.
+    // span is off main (S20), or the whole list when a refresh kept the groups up for validation to check.
+    // Such a layout is never cached: inside this its groups are what's left of the old ones. Written by
+    // -applyRawLayout:estimatedK:dirty:, that refresh, and where a span or validation takes its answer.
     std::optional<simplaylist::IndexRange> _rawDirty;
     // The list on screen as an open or a flush last took it, for what reads it next. Null when nothing has
     // needed one since the last open. Let go of at quit, as it holds the host's handles.
@@ -704,7 +705,9 @@ struct ArtPlanInputs {
             // Same list length, same spec, with the whole list's groups up. They stay until
             // validation says otherwise, so no window and nothing detected on main. Since S20 only an
             // edit applyDelta can't build on gets here, a sort or another replaceAll that kept the count,
-            // and shows the old groups until then.
+            // and shows the old groups until then. They're all still to read meanwhile: an edit's span
+            // built on them would pass the fingerprint for the list as it is, so nothing is cached.
+            _rawDirty = simplaylist::IndexRange{0, itemCount};
             [self validateLayoutForPlaylist:activePlaylist];
         } else {
             [self openWindowForRef:*activeRef playlist:activePlaylist itemCount:itemCount];
@@ -1048,7 +1051,8 @@ struct ArtPlanInputs {
 }
 
 // Detection has finished, and the groups for the whole list are the model of record. Never a layout
-// applyDelta shifted whose span is still out: its text in that span is from before the edit.
+// applyDelta shifted whose span is still out, nor groups a refresh kept before validation's answer:
+// what's dirty in them is from before the change.
 - (void)storeFullLayoutForRef:(const simplaylist::PlaylistRef &)ref {
     if (_host.exists(ref) && !_rawDirty) simplaylist::layoutCacheStore().put(ref, _rawLayout, simplaylist::kNoMetadbEpoch);
     [self persistPositionForRef:ref];
@@ -1158,10 +1162,11 @@ struct ArtPlanInputs {
     } else if (detailsChanged) {
         // Also how a shifted layout whose span came out the same is let go of: it had no fingerprint.
         _rawLayout = detected;
-        _rawDirty.reset();
         [self pushGroupDurations];
         [self.playlistView setNeedsDisplay:YES];
     }
+    // The whole list's answer, so nothing up is left to read, groups a refresh kept included.
+    _rawDirty.reset();
 
     // When nothing changed the store already holds what was just verified.
     if (groupsChanged || detailsChanged) {
@@ -1407,7 +1412,7 @@ struct ArtPlanInputs {
 
 // The span an edit touched in a layout applyDelta shifted. Inline within kInlineSpanTracks, and what it gives
 // is cached; otherwise off main with the shifted layout up, which isn't, until -spanDidFinish:. A validation
-// it stops, a hit's look behind what's up, starts again on the list as it is.
+// it stops, a hit's or a refresh's look behind what's up, starts again on the list as it is.
 - (void)detectSpanOver:(const simplaylist::GroupLayoutPtr &)shifted
                  dirty:(simplaylist::IndexRange)dirty
                 tracks:(simplaylist::TrackListPtr)tracks
@@ -1554,8 +1559,9 @@ struct ArtPlanInputs {
 
     if (_rawLayout->isFull()) {
         if (!dirty) return;
-        // What an edit left to read is already on its way.
-        if (!found && _job == PanelJob::Span) return;
+        // What an edit or a refresh left to read is already on its way: a span, or validation, which reads
+        // the whole list and started after it.
+        if (!found && (_job == PanelJob::Span || _job == PanelJob::Validation)) return;
         NSDictionary *held = _scrollPositionEstablished ? [self captureScrollAnchor] : nil;
         [self detectSpanOver:_rawLayout dirty:*dirty tracks:_tracks holding:held];
         [_playlistView reloadData];
