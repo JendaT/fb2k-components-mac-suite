@@ -11,7 +11,8 @@
 //  While the scroller's knob is held, what detection sends back waits for the live scroll's end, and is taken
 //  then with the viewport captured then (S23, speed design 5, "While the knob is held"): a knob maps where it
 //  is to an absolute y, and a correction under it would throw the viewport. What's waiting counts as still on
-//  its way, so whatever would cancel it out cancels it waiting. An edit isn't held back: every row is read from
+//  its way, so whatever would cancel it out cancels it waiting, and the release flushes what the callbacks noted
+//  before taking it, as an answer's hop does (S19). An edit isn't held back: every row is read from
 //  the host by its index, so the rows can't lag its list (the flush-first rule, S19), and what the edit starts
 //  waits like any other answer. A switch, a settings change and Focus Playing Now are the user's, and go at once.
 //
@@ -210,6 +211,9 @@ public:
     // Changed tracks are at these positions in tracks, none empty. byTrack: no edit has dropped every
     // decoration since they changed, so only theirs need to go.
     virtual void tracksChanged(const TrackList &tracks, const std::vector<IndexRange> &positions, bool byTrack) = 0;
+    // What the host's callbacks have noted and not flushed yet goes to every panel now, this one among them
+    // (SimPlaylistCallbackManager::flushPendingNow): the flush-first rule (S19), before what waited for the knob.
+    virtual void flushNoted() = 0;
 };
 
 class PlaylistViewportSession {
@@ -272,7 +276,9 @@ public:
     // finds nothing to go by, and one waiting for the knob goes.
     void releaseForQuit();
     // The live scroll has ended (NSScrollViewDidEndLiveScrollNotification): what came back while the knob was held
-    // is taken now, in the order it came, each capturing the viewport then (S23). With nothing waiting, nothing.
+    // is taken now, in the order it came, each capturing the viewport then (S23). What the callbacks noted meanwhile
+    // is flushed first, as at every other way in an answer has, so an edit lands before anything that waited and
+    // cancels a job's answer as it would one still out. With nothing waiting, nothing.
     void liveScrollEnded();
 
     // --- What the panel reads ---

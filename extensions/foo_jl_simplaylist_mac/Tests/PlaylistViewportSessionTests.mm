@@ -428,6 +428,8 @@ public:
         trackFilterHits++;
         lastFound = positions;
     }
+    // SimPlaylistCallbackManager::flushPendingNow, as the controller's side calls it.
+    void flushNoted() override { m_shared.flushNow(); }
 
 private:
     FakeProbe &m_probe;
@@ -4838,6 +4840,38 @@ void tableP() {
         r.releaseKnob();
         CHECK_EQ(r.corrections, 1, "one at release");
         CHECK(sameAsWholeList(r, a), "the list as it is");
+        CHECK_TOP(r, 1503, 7, "held");
+    }
+
+    // The edit's flush still queued as the knob is let go: the release flushes first, as an answer's hop does (S19), so
+    // the edit lands before the correction from before it, which goes as one still out would.
+    g_context = "p: an edit not yet flushed when the knob is let go, with a window's correction waiting";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+        r.knobHeld = true;
+        r.detector.completeAll();
+        CHECK(r.session.knobWaiting(), "the correction waits");
+        const int flushes = r.shared.flushes;
+        r.host.removeTracks(a, kTracks - 5, kTracks);
+        CHECK_EQ(r.shared.flushes, flushes, "the edit's flush is still to come");
+        CHECK_EQ(r.probe.itemCount(), kTracks, "and the rows are the list before it");
+        r.releaseKnob();
+        CHECK_EQ(r.shared.flushes, flushes + 1, "the release flushed first");
+        CHECK_EQ(r.edits, 1, "so the edit landed");
+        CHECK_EQ(r.probe.itemCount(), kTracks - 5, "and the rows are the list as it is");
+        CHECK_EQ(r.corrections, 0, "the correction from before the edit was never committed over it");
+        CHECK(!r.session.knobWaiting(), "it went, as one still out would");
+        CHECK(r.continuationOut(), "and a correction is out for the list as it is");
+        CHECK_TOP(r, 1503, 7, "the top track held through the edit");
+        r.pump();
+        CHECK_EQ(r.shared.flushes, flushes + 1, "the edit's own hop finds nothing left to flush");
+        r.detector.completeAll();
+        CHECK_EQ(r.corrections, 1, "the correction for the list as it is lands");
+        CHECK(sameAsWholeList(r, a), "with the whole list's groups");
         CHECK_TOP(r, 1503, 7, "held");
     }
 

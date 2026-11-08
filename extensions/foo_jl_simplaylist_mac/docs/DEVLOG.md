@@ -1312,8 +1312,9 @@ moved the knob under the mouse and the next drag event threw the view.
   (`PlaylistViewportSession::takeOrWait`). `liveScrollEnded` takes them in the order they came, each answer's own routine
   capturing the viewport then, so one answer is one commit at the release. A waiting answer counts as still out: `workPending`,
   the background builder waits, and whatever would cancel an answer out drops it waiting (`cancelDetection`), so one from before
-  an edit or a switch never lands over it. At most a job's answer and a lookup's wait at once, as a new job starts only after the
-  one before is cancelled and a lookup goes only once the one out has answered.
+  an edit or a switch never lands over it. That held only once the release flushed first, as every other way in an answer has
+  (FX4): an edit whose flush was still queued as the knob was let go came after what waited. At most a job's answer and a lookup's
+  wait at once, as a new job starts only after the one before is cancelled and a lookup goes only once the one out has answered.
 - **What doesn't.** An edit: every row is read from the host by its index, so the rows can't lag its list (the flush-first rule,
   S19). Its commit and an inline span go at once with its held anchor, which the knob's next drag event can still move by up to the
   height the edit changed. What it starts waits. A switch, a settings change and Focus Playing Now are the user's and go at once; a
@@ -1394,3 +1395,16 @@ flush scaled with the list.
 
 By hand, unrun: an edit in a long playlist with the selection, focus and playing row on screen, and a switch away and back between
 two edits.
+
+## 2026-11-08: Fixes from detect-4's review (FX4)
+
+Not run in the app: the builds, the test suites, the probe build and the script self-test are what ran these. One commit each.
+
+- **The release flushes first (S23).** `liveScrollEnded` took what waited without flushing what the callbacks had noted, so the
+  live scroll's end was the one place an answer landed without S19's rule: an edit whose flush was still queued as the knob was
+  let go came after a correction from before it, which went up over the list as it was. It now flushes first
+  (`PanelHooks::flushNoted`, `SimPlaylistCallbackManager::flushPendingNow` in the panel), when anything waits. The edit lands,
+  cancels a job's answer waiting as it would one still out, and a lookup's finds the list taken again and is asked again. Table p
+  has an edit not yet flushed at the release with a window's correction waiting: the edit lands first, the correction is dropped
+  and started again, and lands once for the list as it is. 5 checks fail without the flush.
+

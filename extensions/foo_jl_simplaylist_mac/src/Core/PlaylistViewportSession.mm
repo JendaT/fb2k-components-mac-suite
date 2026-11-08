@@ -386,6 +386,12 @@ void PlaylistViewportSession::takeOrWait(bool job, std::function<void()> take) {
 // In the order they came. One can cancel the other: a lookup that reaches a window opens it again, which drops a job's
 // answer still waiting, as it would one still out. Each runs its own routine, which captures the viewport now.
 void PlaylistViewportSession::liveScrollEnded() {
+    if (m_waiting.empty()) return;
+    // The flush-first rule (S19), as an answer's hop has it: what waited is about the list as it was when it was asked,
+    // and an edit the host has made since may have its flush still queued. Without this the live scroll's end was the
+    // one place an answer landed ahead of it. The flush applies the edit, which cancels a job's answer waiting here,
+    // and a lookup's then finds the list taken again and is asked again.
+    m_hooks.flushNoted();
     struct Taking {
         bool &flag;
         explicit Taking(bool &f) : flag(f) { flag = true; }

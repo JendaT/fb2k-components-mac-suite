@@ -136,6 +136,7 @@ public:
     void editFinished() override;
     void tracksChanged(const simplaylist::TrackList &tracks, const std::vector<simplaylist::IndexRange> &positions,
                        bool byTrack) override;
+    void flushNoted() override;
 
 private:
     __unsafe_unretained SimPlaylistController *m_controller = nil;
@@ -383,7 +384,8 @@ struct ArtPlanInputs {
     _liveScrolling = YES;
 }
 
-// What came back while the knob was held is taken now, each with the viewport as the user left it.
+// What came back while the knob was held is taken now, each with the viewport as the user left it, after the flush of
+// what the callbacks noted meanwhile (PlaylistViewportSession::liveScrollEnded).
 - (void)liveScrollDidEnd:(NSNotification *)notification {
     _liveScrolling = NO;
     [self knobReleased];
@@ -1944,6 +1946,12 @@ void SimPlaylistPanelSide::editFinished() {
 void SimPlaylistPanelSide::tracksChanged(const simplaylist::TrackList &tracks,
                                          const std::vector<simplaylist::IndexRange> &positions, bool byTrack) {
     [m_controller tracksChanged:tracks atPositions:positions byTrack:byTrack];
+}
+
+// The flush-first rule at the live scroll's end, as an answer's hop and every handler's fan-out have it (S19): to every
+// panel, this one included, which applies it through its session before the session takes what waited.
+void SimPlaylistPanelSide::flushNoted() {
+    SimPlaylistCallbackManager::instance().flushPendingNow();
 }
 
 #if SIMPLAYLIST_PROBE
