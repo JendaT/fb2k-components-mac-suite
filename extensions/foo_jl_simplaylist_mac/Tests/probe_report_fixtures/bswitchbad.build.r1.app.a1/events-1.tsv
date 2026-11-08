@@ -1,0 +1,36 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# background_builder	1000200000000	on first=given
+# trial_begin	1010000000000	index=1 kind=switch label=50k anchor=deep-build visit=first expect=miss expect_art=any target=40 items=50000 resolved_by=name	loadavg=1.00 1.00 1.00
+# builder_at_switch	1010000900000	index=1 reading=0 chunks=0
+# trial_end	1011501000000	index=1 kind=switch status=settled elapsed_ms=1500 draws=1 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=40000 anchor_offset=0.00 focus_index=5
+t_ns	event	thread	a	b	c
+1000000000000	proc_start	259	0	0	0
+1000500000000	load_view_b	259	0	0	0
+1009951000000	bld_read_b	400	0	0	0
+1009999000000	query_called	400	77	2	256
+1010001000000	switch_req	259	0	0	0
+1010001500000	switch_ret	259	0	0	0
+1010002000000	rebuild_b	259	0	0	0
+1010002200000	cache_b	259	0	0	0
+1010002400000	cache_e	259	0	0	0
+1010002500000	sync_b	259	0	0	0
+1010002600000	sync_handles_b	259	0	0	0
+1010003000000	sync_handles_e	259	0	0	0
+1010003100000	sync_build_b	259	0	0	0
+1010003200000	query_called	259	1	0	254
+1010005000000	query_returned	400	77	2	256
+1010008200000	query_returned	259	1	0	254
+1010008300000	sync_build_e	259	0	0	0
+1010009000000	sync_e	259	40100	30	50000
+1010009500000	rebuild_e	259	0	0	0
+1010013000000	draw_b	259	0	0	0
+1010015000000	draw_e	259	0	0	0
+1010015000000	draw_r1	259	1000	1030	30
+1010015000000	draw_r2	259	40000	0	40100
+1010015000000	draw_r3	259	0	7	8192
+1010021000000	bld_yield	400	768	0	0
+1011201000000	groups_complete	259	1	0	0

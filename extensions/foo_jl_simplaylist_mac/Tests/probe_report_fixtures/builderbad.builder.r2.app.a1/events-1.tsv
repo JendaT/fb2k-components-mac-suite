@@ -1,0 +1,20 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# background_builder	1000200000000	on first=none
+# trial_begin	1005000000000	index=1 kind=builder label=10k anchor=builder visit=builder expect=any	loadavg=1.00 1.00 1.00
+# trial_end	1012603500000	index=1 kind=builder status=done elapsed_ms=7603 built=3 skipped=2
+t_ns	event	thread	a	b	c
+1000000000000	proc_start	259	0	0	0
+1000500000000	load_view_b	259	0	0	0
+1000600000000	load_view_e	259	0	0	0
+1003000000000	bld_wait	259	3	0	0
+1010600000000	bld_wait	259	7	0	0
+1012000000000	bld_pass	259	5	11500	0
+1012251000000	bld_handles_b	259	0	0	0
+1012252000000	bld_handles_e	259	2	10000	0
+1012253000000	bld_hop_b	259	0	0	0
+1012253500000	bld_hop_e	259	6	0	0
+1012503500000	bld_done	259	0	0	2

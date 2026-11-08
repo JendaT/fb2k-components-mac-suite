@@ -1200,6 +1200,79 @@ check("all clean reads 0", row_of(report.table_rows({"revisit": [clean]}), "Back
 check("no Cache entry row with no word", row_of(report.table_rows({"revisit": [revisit_launch(0, 3)]}), "Cache entry"), None)
 check_true("nor in a label from before", "| Cache entry |" not in text)
 
+# The background builder (N1): what a pass came to, an open during a build, and a quit in one of its reads.
+builder_launches, builder_text = label_report("builderok")
+first_read = report.builder_summary(next(l for l in builder_launches if l.rep == 1))
+check("a pass begins after loadView", first_read["start"], 11.5)
+check("and ends", round(first_read["length"], 1), 5.5)
+check("written, from the store's own marks", (first_read["written"], first_read["bytes"]), (2, 720000))
+check("a write a file got to first isn't written", first_read["writes"]["a file there by then"], 1)
+check("skipped, by reason", dict(first_read["skips"]), {"the active one": 1, "512 tracks or fewer": 1})
+check("builds by outcome, a cancelled one tried again", dict(first_read["outcomes"]), {"queued": 3, "cancelled": 1})
+check("tracks read, a cancelled build's part included", first_read["tracks"], 61056)
+check("reading summed", round(first_read["read"], 3), 4270.0)
+check("the builder thread's CPU summed", round(first_read["cpu"], 3), 1990.0)
+check("waits and pauses", (first_read["waits"], first_read["paused"]), (1, 3000.0))
+check("main thread: turns and answers", round(first_read["main"], 3), 11.5)
+check("the largest", (first_read["largest"]["tracks"], first_read["largest"]["read"]), (50000, 3000.0))
+check("bytes by build, matched to queued builds in order",
+      [b["bytes"] for b in first_read["builds"]], [120000, 600000, None, 0])
+check("why it ended", first_read["stop"], report.BUILD_DONE)
+check_true("its section", "## Background builder" in builder_text)
+check_true("a column per launch", "| Row | r1 os | r2 app |" in builder_text)
+check_true("per track", "| Per track, us: reading / CPU | 69.9 / 32.6 | 21.7 / 15.0 |" in builder_text)
+check_true("a row per build, largest first", "| 3 | 50000 | 3000.0 | 1500.0 | 0 | 0 | 7.00 | queued | 600000 |" in builder_text)
+check_true("a cancelled build has no write", "| 4 | 800 | 20.0 | 10.0 | 0 | 0 | 1.00 | cancelled | - |" in builder_text)
+check_true("nothing to flag", "## Flags\n\nNone." in builder_text)
+check_true("in no timing table", "| Samples" not in builder_text)
+
+bad_builder_launches, bad_builder_text = label_report("builderbad")
+check("what's flagged", report.builder_flags(bad_builder_launches), [
+    "builder r1 os: the builder trial ended timeout",
+    "builder r1 os: the builder's pass didn't end",
+    "builder r1 os: 1 builds failed, the host threw",
+    "builder r1 os: 1 built files failed to write",
+    "builder r2 app: the builder's pass ended early: the folder reached its budget"])
+check_true("listed", "- builder r2 app: the builder's pass ended early: the folder reached its budget" in bad_builder_text)
+check_true("a pass with nothing read has no largest build", "| Largest build: tracks, reading s, CPU s | 10000, 1.20, 0.45 | - |" in bad_builder_text)
+check("no pass at all", report.builder_summary(sampled_launch()), None)
+
+switch_launches, switch_text = label_report("bswitch")
+sides = report.builder_switch_trials(switch_launches)["50k"]
+check("a pair, by its anchor's label", (len(sides["build"]), len(sides["none"])), (1, 1))
+check_true("one of the builder's reads begun before the trial counts", report.builder_reads_overlap(*sides["build"][0]))
+check_true("it paused after the switch", report.builder_yielded(report.window_of(*sides["build"][0])))
+check_true("its section", "## An open during a build" in switch_text)
+check_true("a build reading", "| 50k | A build reading at the switch | 1 of 1 | - |" in switch_text)
+check_true("first paint side by side", "| 50k | First paint | 12.0 / 12.0 | 11.0 / 11.0 |" in switch_text)
+check_true("the verdict, under the tolerance", "50k: first paint 12.0 ms with a build running, 11.0 ms without, +1.0 ms." in switch_text)
+check_true("each side in its own timing table", "## 50k, anchor deep-build" in switch_text and "## 50k, anchor deep (" in switch_text)
+check("nothing flagged", report.builder_switch_flags(switch_launches), [])
+
+bad_switch_launches, bad_switch_text = label_report("bswitchbad")
+check("later by the tolerance or more, and no build reading", report.builder_switch_flags(bad_switch_launches), [
+    "an open during a build, 50k: first paint 14.0 ms with a build running, 11.0 ms without, +3.0 ms",
+    "an open during a build, 50k: 1 of 1 opens came with no build reading, so they don't show what this is for"])
+check_true("flagged in the section", "FLAG: 50k: first paint 14.0 ms with a build running" in bad_switch_text)
+
+builder_quit_launches, builder_quit_text = label_report("inflightbld")
+builder_quit = report.inflight_result(builder_quit_launches[0].events)
+check("a quit in one of the builder's reads", (builder_quit["overlap"], builder_quit["kind"]), (True, 2))
+check("judged by the builder's reads, not a detection query out beside it", builder_quit["in_query_at_gate"], True)
+check_true("its own heading", "## In-flight shutdown, the background builder" in builder_quit_text)
+check_true("and words", "one of its reads, a queryMulti on its own thread" in builder_quit_text)
+check_true("its row", "| 1 | yes | 7.0 | 0 | yes | 1.5 | 0 | clean |" in builder_quit_text)
+check_true("passed", "Pass on try 1:" in builder_quit_text)
+check("a detection try's kind, from a folder with none on the mark", overlap_try["kind"], 1)
+done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--inflight-verdict", os.path.join(FIXTURES, "inflightbld.inflight.r1.app.a1")],
+                      stdout=subprocess.PIPE, universal_newlines=True)
+check("its verdict", (done.returncode, done.stdout.strip()), (0, "overlap"))
+# A detection quit doesn't count the builder's reads either.
+mixed = report.inflight_result([report.Event(t, name, 1, a, b, 256) for t, name, a, b in (
+    (1000000, "query_called", 6, 1), (2000000, "query_entered", 6, 1), (2500000, "query_called", 9, 2),
+    (3000000, "quit_requested", 6, 1), (4000000, "query_returned", 6, 1), (5000000, "gate_closed", 0, 0))])
+check("a builder read out at the gate isn't a detection query", mixed["in_query_at_gate"], False)
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

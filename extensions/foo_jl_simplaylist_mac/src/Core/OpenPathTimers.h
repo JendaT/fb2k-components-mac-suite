@@ -56,7 +56,8 @@
 //   query_entered      that read's first answer: the worker is inside the call. The same a, b and c
 //   query_returned     that read has come back. The same a, b and c
 //   quit_requested     an in-flight trial quits now. a = the number of the query it quits in: one still out, or at
-//                      its timeout, if no hop found one out, the last hop's, which is back
+//                      its timeout, if no hop found one out, the last hop's, which is back. b = that query's kind, as
+//                      query_called's b: 1, or 2 for a trial that quits in the background builder's read. 0 before N1
 //   bld_pass           the background builder's pass begins (N1). a = playlists in it, b = ms since the first open
 //   bld_wait           a look found something to wait for, other than last time. a = BuildWait
 //   bld_skip           a playlist gets no file. a = its index, b = BuildSkip, c = its item count

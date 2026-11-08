@@ -11,6 +11,9 @@
 #   ./Scripts/measure_open_path.sh --shadow --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --inflight --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --estimated --label <name> [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --background-builder --label <name> [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --builder-switch --label <name> [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --builder-inflight --label <name> [--dry-run] [--no-daily-ok]
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
@@ -25,6 +28,20 @@
 #                  quits with the worker still held. Not a timing trial. Its PNGs show the library, and stay in the first
 #                  launch's folder, out/<label>.estimated.r1.app.a<n>/. See "Estimated groups, held" in
 #                  docs/OPEN_PATH_PROBE.md.
+#   --background-builder
+#                  What the background builder (N1) costs on the whole profile: two launches on one run copy with its
+#                  layout files taken out, the first on a fresh copy, so its reads are first reads, the second with the
+#                  OS cache warm. Each waits for the builder's pass to end, up to 15 min, and the report adds up what it
+#                  read, what that took and what it wrote. See "Background builder" in docs/OPEN_PATH_PROBE.md.
+#   --builder-switch
+#                  What an open costs while a build is running: a launch that warms the OS cache, then three pairs on
+#                  that copy, each with no layout files, the cached playlist opening and both fixtures at their deep
+#                  anchors. In one of a pair the builder builds the 10k fixture first and the 50k fixture is opened in
+#                  the middle of that build; in the other there's no builder and the same open. The report holds first
+#                  paint with the build against first paint without it.
+#   --builder-inflight
+#                  A quit while the builder is inside one of its reads: up to 3 tries, each on a fresh copy with no
+#                  layout files, judged as the in-flight trial is.
 #   --matrix       Which rows. See docs/OPEN_PATH_PROBE.md for what each one is for.
 #                    full     10k and 50k at none, mid and deep, and three real playlists at
 #                             their saved positions. Each sample is two launches on one fresh
@@ -139,6 +156,9 @@ readonly RETURN_DELAY_MS=1000
 readonly RETURN_SETTLE_MS=15000
 # How many launches an in-flight trial may take to show a quit overlapping a query.
 readonly INFLIGHT_TRIES=3
+# What a launch with a builder trial waits on top: the probe gives the builder's pass 15 min.
+readonly BUILDER_WAIT_SECONDS=900
+readonly BUILDER_SWITCH_REPS=3
 
 readonly PROFILE_REL="Library/foobar2000-v2"
 
@@ -167,6 +187,12 @@ FIXTURES=0
 SHADOW=0
 INFLIGHT=0
 ESTIMATED=0
+BUILDER=0
+BUILDER_SWITCH=0
+BUILDER_INFLIGHT=0
+# The plan's background_builder field for the next launch, empty for none: the probe keeps the builder off without it.
+BUILDER_PLAN=""
+LAUNCH_EXTRA_WAIT=0
 # A launch that quits with work out, which wait can't judge: see quit-check.
 QUIT_CHECK=0
 NO_VOLUME=0
@@ -708,12 +734,12 @@ run_launch() {
             "${MATRIX:-fixtures}" "${LABEL:-fixtures}" "$row" "$rep" "$phase" \
             "$([ "$REUSE" = 1 ] && say true || say false)" "$LAUNCH_NUMBER" \
             "$([ "$row" = prime ] || [ -z "$ART_FAULT_JSON" ] || printf '\n "art_fault": %s,' "$ART_FAULT_JSON")" \
-            "$([ "$row" = prime ] || [ "$SAMPLE_LOAD_VIEW" = 0 ] || printf '\n "sample_load_view": true,')" \
+            "$([ "$row" = prime ] || [ "$SAMPLE_LOAD_VIEW" = 0 ] || printf '\n "sample_load_view": true,')$([ -z "$BUILDER_PLAN" ] || printf '\n "background_builder": %s,' "$BUILDER_PLAN")" \
             "$TRIALS_JSON" \
             > "$OUTS/$name/plan-input.json" || fail_exit "can't write the plan: $name"
     fi
     if sandbox launch "$name" --plan-file "$OUTS/$name/plan-input.json" ${DAILY_OK[@]+"${DAILY_OK[@]}"} ${DECORATOR[@]+"${DECORATOR[@]}"}; then
-        sandbox wait "$name" --timeout "$((WAIT_SECONDS + EDITS_TRIAL * EDITS_WAIT_SECONDS))" || status=$?
+        sandbox wait "$name" --timeout "$((WAIT_SECONDS + EDITS_TRIAL * EDITS_WAIT_SECONDS + LAUNCH_EXTRA_WAIT))" || status=$?
     else
         status=$?
     fi
@@ -1160,6 +1186,164 @@ run_estimated() {
     [ "$failed" = 0 ] || fail_exit "a check of the estimated state failed. See the report's \"Estimated groups, held\"."
 }
 
+# ---------------------------------------------------------------------- the background builder
+
+# Its pass, waited out after the host's own switch. Nothing is opened: the host's active playlist is what opens.
+build_builder_trials() {
+    TRIALS_JSON=""
+    TRIALS_TEXT=""
+    ART_EXPECT=any
+    add_trial quiet 10k builder builder any
+    add_trial builder 10k builder builder any
+}
+
+# r1 on a fresh copy, r2 on the same one with the OS cache warm. Both with no layout file, so every playlist the
+# builder's rules allow is built.
+builder_attempt() {
+    local rep="$1"
+    if [ "$rep" = 1 ] || [ "$(run_owner)" != "$LABEL.builder" ]; then
+        sandbox reset || return $?
+        set_run_owner "$LABEL.builder"
+    fi
+    sandbox prepare-run --no-layouts || return $?
+    build_builder_trials
+    BUILDER_PLAN=true
+    LAUNCH_EXTRA_WAIT="$BUILDER_WAIT_SECONDS"
+    run_launch "$LABEL.builder.r$rep.$([ "$rep" = 1 ] && say os || say app)" builder "$rep" "$([ "$rep" = 1 ] && say os || say app)"
+}
+
+run_background_builder() {
+    local rep
+    preflight
+    LAUNCHES_LEFT=2
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    say "Two launches on one run copy, the first fresh. Each waits for the builder's pass, up to $((BUILDER_WAIT_SECONDS / 60)) min. Estimate: a few minutes each, not measured yet."
+    for rep in 1 2; do
+        launch_done "$LABEL.builder.r$rep.$([ "$rep" = 1 ] && say os || say app)" || with_retry builder_attempt "$rep"
+    done
+    run_report
+}
+
+# A sample of --builder-switch: the cached playlist opens, both fixtures have their deep anchors, and no layout file is
+# left, so the 50k open is a miss at 40,000. With the builder, it builds the 10k fixture first, and the open comes once a
+# chunk of that is read.
+build_builder_switch_trials() {
+    local with="$1"
+    TRIALS_JSON=""
+    TRIALS_TEXT=""
+    ART_EXPECT=any
+    add_trial quiet cached builder builder any
+    if [ "$with" = 1 ]; then
+        add_trial switch 50k deep-build first miss "$ANCHOR_DEEP_50K" ', "during_build": true'
+    else
+        add_trial switch 50k deep first miss "$ANCHOR_DEEP_50K"
+    fi
+}
+
+builder_switch_seed() {
+    build_seed 10k-deep
+    SEED=(--active "$(target_index cached)" "${SEED[@]:2}" --no-layouts)
+}
+
+builder_switch_attempt() {
+    local rep="$1" with="$2" row
+    row="$([ "$with" = 1 ] && say build || say nobuild)"
+    builder_switch_seed
+    sandbox prepare-run "${SEED[@]}" || return $?
+    build_builder_switch_trials "$with"
+    BUILDER_PLAN=""
+    [ "$with" = 0 ] || BUILDER_PLAN='{"first": "probe 10k"}'
+    LAUNCH_EXTRA_WAIT=0
+    run_launch "$LABEL.$row.r$rep.app" "$row" "$rep" app
+}
+
+# Warms the OS cache for both fixtures, as --matrix miss's first launch does, on a fresh copy.
+builder_switch_prime() {
+    [ "$(run_owner)" != "$LABEL.prime" ] || return 0
+    sandbox reset || return $?
+    builder_switch_seed
+    sandbox prepare-run "${SEED[@]}" || return $?
+    build_prime_trials cached 10k 50k
+    BUILDER_PLAN=""
+    LAUNCH_EXTRA_WAIT=0
+    run_launch "$LABEL.prime" prime 0 prime || return $?
+    set_run_owner "$LABEL.prime"
+}
+
+run_builder_switch() {
+    local rep with left=0
+    preflight
+    for rep in $(seq 1 "$BUILDER_SWITCH_REPS"); do
+        launch_done "$LABEL.build.r$rep.app" || left=$((left + 1))
+        launch_done "$LABEL.nobuild.r$rep.app" || left=$((left + 1))
+    done
+    [ "$left" = 0 ] || [ "$(run_owner)" = "$LABEL.prime" ] || left=$((left + 1))
+    LAUNCHES_LEFT="$left"
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    say "$left launches: a warming one if the copy isn't this label's, then $BUILDER_SWITCH_REPS pairs, with the builder and without. Estimate: about a minute each, not measured yet."
+    if [ "$left" -gt 0 ]; then
+        with_retry builder_switch_prime
+    fi
+    for rep in $(seq 1 "$BUILDER_SWITCH_REPS"); do
+        for with in 1 0; do
+            launch_done "$LABEL.$([ "$with" = 1 ] && say build || say nobuild).r$rep.app" || with_retry builder_switch_attempt "$rep" "$with"
+        done
+    done
+    run_report
+}
+
+# Up to three tries, as --inflight, each on a fresh copy with no layout file, and nothing opened: the first hop from the
+# builder's reads with its read still out quits.
+builder_inflight_attempt() {
+    sandbox reset || return $?
+    sandbox prepare-run --no-layouts || return $?
+    TRIALS_JSON=""
+    TRIALS_TEXT=""
+    ART_EXPECT=any
+    add_trial quiet 10k inflight inflight any
+    add_trial inflight 10k builder inflight any "" ', "reads": "builder"'
+    BUILDER_PLAN=true
+    LAUNCH_EXTRA_WAIT=0
+    run_launch "$LABEL.inflight.r$1.app" inflight "$1" app
+}
+
+run_builder_inflight() {
+    local try=1 tag verdict=""
+    preflight
+    LAUNCHES_LEFT="$INFLIGHT_TRIES"
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    say "Up to $INFLIGHT_TRIES launches, each on a fresh run copy. Estimate: under a minute each, as the builder starts some seconds after the first open, not measured yet."
+    while [ "$try" -le "$INFLIGHT_TRIES" ]; do
+        tag="$LABEL.inflight.r$try.app"
+        launch_done "$tag" || with_retry builder_inflight_attempt "$try"
+        if [ "$DRY_RUN" = 1 ]; then
+            say "  A try that shows no overlap runs again, up to $INFLIGHT_TRIES."
+            break
+        fi
+        verdict="$(inflight_verdict "$tag")"
+        case "$verdict" in
+            overlap)
+                say "Try $try: the quit overlapped one of the builder's reads, and it quit clean."
+                break
+                ;;
+            no_overlap) say "Try $try: its read had come back before the quit was asked for, so no overlap." ;;
+            *) fail_exit "try $try has no quit_requested in its events: $tag." ;;
+        esac
+        try=$((try + 1))
+    done
+    run_report
+    [ "$DRY_RUN" = 1 ] || [ "$verdict" = overlap ] || fail_exit "no overlap with the builder's reads in $INFLIGHT_TRIES tries. That's a test failure."
+}
+
 # --------------------------------------------------------------------------------- main
 
 main() {
@@ -1169,6 +1353,9 @@ main() {
             --shadow) SHADOW=1 ;;
             --inflight) INFLIGHT=1; QUIT_CHECK=1 ;;
             --estimated) ESTIMATED=1 ;;
+            --background-builder) BUILDER=1 ;;
+            --builder-switch) BUILDER_SWITCH=1 ;;
+            --builder-inflight) BUILDER_INFLIGHT=1; QUIT_CHECK=1 ;;
             --matrix) [ $# -ge 2 ] || die "--matrix needs a value"; MATRIX="$2"; shift ;;
             --label) [ $# -ge 2 ] || die "--label needs a value"; LABEL="$2"; shift ;;
             --rows) [ $# -ge 2 ] || die "--rows needs a value"; ROWS_FILTER="$2"; shift ;;
@@ -1188,16 +1375,17 @@ main() {
         shift
     done
 
+    local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT))
     if [ "$FIXTURES" = 1 ]; then
-        [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "$SHADOW" = 0 ] && [ "$INFLIGHT" = 0 ] && [ "$ESTIMATED" = 0 ] ||
-            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits, --sample-load-view, --shadow, --inflight or --estimated"
+        [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "$own_modes" = 0 ] ||
+            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits, --sample-load-view, --shadow, --inflight, --estimated, --background-builder, --builder-switch or --builder-inflight"
         run_fixtures
         return
     fi
-    if [ "$SHADOW" = 1 ] || [ "$INFLIGHT" = 1 ] || [ "$ESTIMATED" = 1 ]; then
-        [ "$((SHADOW + INFLIGHT + ESTIMATED))" = 1 ] || die "--shadow, --inflight or --estimated, not both: give each its own label"
+    if [ "$own_modes" -gt 0 ]; then
+        [ "$own_modes" = 1 ] || die "--shadow, --inflight, --estimated, --background-builder, --builder-switch or --builder-inflight, not both: give each its own label"
         [ -z "$MATRIX$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
-            die "--shadow, --inflight and --estimated take a label and no matrix, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits or --sample-load-view"
+            die "--shadow, --inflight, --estimated and the builder's modes take a label and no matrix, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits or --sample-load-view"
         case "$LABEL" in
             ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
         esac
@@ -1207,9 +1395,18 @@ main() {
         elif [ "$INFLIGHT" = 1 ]; then
             MATRIX=inflight
             run_inflight
-        else
+        elif [ "$ESTIMATED" = 1 ]; then
             MATRIX=estimated
             run_estimated
+        elif [ "$BUILDER" = 1 ]; then
+            MATRIX=builder
+            run_background_builder
+        elif [ "$BUILDER_SWITCH" = 1 ]; then
+            MATRIX=builder-switch
+            run_builder_switch
+        else
+            MATRIX=builder-inflight
+            run_builder_inflight
         fi
         return
     fi

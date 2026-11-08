@@ -1,0 +1,19 @@
+{
+ "matrix": "builder-switch",
+ "label": "bswitchbad",
+ "row": "nobuild",
+ "rep": 1,
+ "phase": "app",
+ "reuse_run": false,
+ "trials": [
+  {
+   "kind": "quiet"
+  },
+  {
+   "kind": "switch"
+  }
+ ],
+ "then": "quit",
+ "sandbox": "/Users/SENTINEL/Projects/Foobar2000-probe/run",
+ "out": "/Users/SENTINEL/Projects/Foobar2000-probe/out/bswitchbad.nobuild.r1.app.a1"
+}

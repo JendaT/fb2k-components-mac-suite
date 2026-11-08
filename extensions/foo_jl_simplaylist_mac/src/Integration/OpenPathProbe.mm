@@ -42,6 +42,7 @@
 #import "PlaylistCallbacks.h"
 #include "../Core/ConfigHelper.h"
 #include "../Core/OpenPathProbeCore.h"
+#include "BackgroundLayoutBuilder.h"
 #include "../Core/ShutdownGate.h"
 #include "../Core/SimPlaylistSettings.h"
 #include "DragNativePath.h"
@@ -104,6 +105,11 @@ constexpr uint64_t kTrialTimeoutNs = 60 * NSEC_PER_SEC;
 // open free of wakeups from the probe.
 constexpr int64_t kFirstSettledPollMs = 300;
 constexpr int64_t kSettledPollMs = 100;
+// The background builder (N1): how long a switch waits for it to be in a build, how often it looks, and how long a
+// builder trial waits for its pass. It starts some seconds after the first open, once that list has settled.
+constexpr uint64_t kBuilderWaitNs = 180 * NSEC_PER_SEC;
+constexpr int64_t kBuilderPollMs = 2;
+constexpr uint64_t kBuilderPassTimeoutNs = 900 * NSEC_PER_SEC;
 constexpr int64_t kBetweenTrialsMs = 500;
 // The longest host call measured over SMB is 1.7 s, so a recheck that has had its abort and isn't back after
 // this is held in a kernel wait, and it could be any length of time.
@@ -2028,51 +2034,119 @@ void runColdTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
 // One switch-in. Everything up to switch_req is between trials. switch_req to switch_ret holds
 // all synchronous callbacks, the host's and other panels'. The panel's rebuild comes a
 // main-queue hop later.
+void startSwitch(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    // As in waitUntilSettled: libdispatch isn't exception-transparent.
+    try {
+        auto trial = std::make_shared<TimedTrial>();
+        trial->index = index;
+        trial->spec = spec;
+        trial->target = resolvePlaylist(spec, &trial->resolvedBy);
+        if (trial->target == SIZE_MAX) {
+            note("trial_error", "index=%lu reason=playlist_not_found label=%s", (unsigned long)index,
+                 tokenField(spec, @"label").c_str());
+            next();
+            return;
+        }
+        auto manager = playlist_manager::get();
+        if (trial->target == manager->get_active_playlist()) {
+            // Nothing would happen, and nothing would ever settle. A plan may do this on
+            // purpose, so it isn't an error.
+            note("trial_skipped", "index=%lu reason=already_active label=%s", (unsigned long)index,
+                 tokenField(spec, @"label").c_str());
+            next();
+            return;
+        }
+        readSavedAnchor(trial->target, &trial->anchorIndex, &trial->anchorOffset);
+
+        double load[3] = {};
+        getloadavg(load, 3);
+        flush(nullptr);
+        trial->startNs = nowNs();
+        writeTrialBegin(*trial, trial->startNs, load);
+
+        trial->rebuildsAtStart = g_rebuildsBegun.load(std::memory_order_relaxed);
+        trial->completionsAtStart = g_completions.load(std::memory_order_relaxed);
+        trial->drawsAtStart = g_drawCount;
+        if ([spec[@"during_build"] isEqual:@YES]) {
+            const simplaylist::BackgroundBuilderProbeState builder = simplaylist::probeBackgroundBuilderState();
+            note("builder_at_switch", "index=%lu reading=%d chunks=%lu", (unsigned long)index, builder.reading ? 1 : 0,
+                 (unsigned long)builder.chunksRead);
+        }
+        trial->startNs = nowNs();
+        SPL_MARK(switch_req);
+        manager->set_active_playlist(trial->target);
+        SPL_MARK(switch_ret);
+        afterMs(kFirstSettledPollMs, ^{
+            waitUntilSettled(trial, next);
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+        next();
+    }
+}
+
+// --during_build: the switch waits for the background builder to be in the middle of a build, a chunk read and
+// the next to come, polled every few ms so it lands where the builder reads. It's off unless the plan turns it on.
+void waitForBuildInFlight(NSUInteger index, uint64_t startNs, dispatch_block_t then, dispatch_block_t next) {
+    const simplaylist::BackgroundBuilderProbeState builder = simplaylist::probeBackgroundBuilderState();
+    if (builder.reading && builder.chunksRead >= 1) {
+        then();
+        return;
+    }
+    if (!builder.enabled || builder.passOver || nowNs() - startNs >= kBuilderWaitNs) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)index,
+             !builder.enabled ? "builder_off" : builder.passOver ? "builder_done" : "no_build_in_flight");
+        next();
+        return;
+    }
+    afterMs(kBuilderPollMs, ^{
+        waitForBuildInFlight(index, startNs, then, next);
+    });
+}
+
 void runSwitchTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     waitForFirstDraw(^{
-        // As in waitUntilSettled: libdispatch isn't exception-transparent.
-        try {
-            auto trial = std::make_shared<TimedTrial>();
-            trial->index = index;
-            trial->spec = spec;
-            trial->target = resolvePlaylist(spec, &trial->resolvedBy);
-            if (trial->target == SIZE_MAX) {
-                note("trial_error", "index=%lu reason=playlist_not_found label=%s", (unsigned long)index,
-                     tokenField(spec, @"label").c_str());
-                next();
-                return;
-            }
-            auto manager = playlist_manager::get();
-            if (trial->target == manager->get_active_playlist()) {
-                // Nothing would happen, and nothing would ever settle. A plan may do this on
-                // purpose, so it isn't an error.
-                note("trial_skipped", "index=%lu reason=already_active label=%s", (unsigned long)index,
-                     tokenField(spec, @"label").c_str());
-                next();
-                return;
-            }
-            readSavedAnchor(trial->target, &trial->anchorIndex, &trial->anchorOffset);
-
-            double load[3] = {};
-            getloadavg(load, 3);
-            flush(nullptr);
-            trial->startNs = nowNs();
-            writeTrialBegin(*trial, trial->startNs, load);
-
-            trial->rebuildsAtStart = g_rebuildsBegun.load(std::memory_order_relaxed);
-            trial->completionsAtStart = g_completions.load(std::memory_order_relaxed);
-            trial->drawsAtStart = g_drawCount;
-            trial->startNs = nowNs();
-            SPL_MARK(switch_req);
-            manager->set_active_playlist(trial->target);
-            SPL_MARK(switch_ret);
-            afterMs(kFirstSettledPollMs, ^{
-                waitUntilSettled(trial, next);
-            });
-        } catch (const std::exception &e) {
-            note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
-            next();
+        if ([spec[@"during_build"] isEqual:@YES]) {
+            waitForBuildInFlight(index, nowNs(), ^{
+                startSwitch(index, spec, next);
+            }, next);
+            return;
         }
+        startSwitch(index, spec, next);
+    });
+}
+
+// --- Trial kind "builder": the background builder's pass, waited out (N1). ---
+//
+// docs/OPEN_PATH_PROBE.md, "Background builder". The plan turns the builder on, and it starts by its own rules. The
+// trial only waits for its pass to end and says what it came to: the builder's own marks are what the report reads.
+void waitForBuilderPass(NSUInteger index, uint64_t startNs, dispatch_block_t next) {
+    const simplaylist::BackgroundBuilderProbeState builder = simplaylist::probeBackgroundBuilderState();
+    const uint64_t now = nowNs();
+    const bool timedOut = now - startNs >= kBuilderPassTimeoutNs;
+    if (!builder.enabled || builder.passOver || timedOut) {
+        flush(nullptr);
+        note("trial_end", "index=%lu kind=builder status=%s elapsed_ms=%llu built=%lu skipped=%lu", (unsigned long)index,
+             !builder.enabled ? "off" : builder.passOver ? "done" : "timeout", (now - startNs) / NSEC_PER_MSEC,
+             (unsigned long)builder.built, (unsigned long)builder.skipped);
+        afterMs(kBetweenTrialsMs, next);
+        return;
+    }
+    afterMs(kSettledPollMs, ^{
+        waitForBuilderPass(index, startNs, next);
+    });
+}
+
+void runBuilderTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        double load[3] = {};
+        getloadavg(load, 3);
+        flush(nullptr);
+        const uint64_t startNs = nowNs();
+        note("trial_begin", "index=%lu kind=builder label=%s anchor=%s visit=%s expect=%s\tloadavg=%.2f %.2f %.2f",
+             (unsigned long)index, tokenField(spec, @"label").c_str(), tokenField(spec, @"anchor").c_str(),
+             tokenField(spec, @"visit").c_str(), tokenField(spec, @"expect").c_str(), load[0], load[1], load[2]);
+        waitForBuilderPass(index, startNs, next);
     });
 }
 
@@ -3458,15 +3532,20 @@ void waitForRechecksBack(uint64_t startNs, dispatch_block_t next) {
 
 // Set while the trial waits for a query it can quit in.
 std::atomic<bool> g_inflightWaiting{false};
-// The last queryMultiParallel back. One worker at a time, as a sandbox has one panel, so they come back in order.
+// Which reads it quits in, by query_called's b: 1, a detection worker's queryMultiParallel, or with "reads": "builder",
+// 2, the background builder's queryMulti (N1).
+std::atomic<int32_t> g_inflightKind{1};
+// The last of each back. One worker at a time of each, as a sandbox has one panel and the builder one thread, so they
+// come back in order.
 std::atomic<int32_t> g_queryBack{0};
+std::atomic<int32_t> g_builderQueryBack{0};
 NSUInteger g_inflightIndex = 0;
 uint64_t g_inflightStartNs = 0;
 // On main, as the hops and the timeout are.
 InflightHops g_inflightHops;
 
 void quitInQuery(int32_t query) {
-    SPL_MARK(quit_requested, query);
+    SPL_MARK(quit_requested, query, g_inflightKind.load(std::memory_order_acquire));
     note("trial_end", "index=%lu kind=inflight status=quit_requested elapsed_ms=%llu query=%d", (unsigned long)g_inflightIndex,
          (nowNs() - g_inflightStartNs) / NSEC_PER_MSEC, query);
     note("plan_done", "trials=%lu then=quit", (unsigned long)g_trials.count);
@@ -3476,13 +3555,53 @@ void quitInQuery(int32_t query) {
 
 // A chunk's read is a few ms, and main is busy with the open as the first ones go by. Each has its hop, and the first
 // that gets here with its query still out quits, which leaves the most of the list unread when the gate closes.
+int32_t lastInflightQueryBack() {
+    return g_inflightKind.load(std::memory_order_acquire) == 2 ? g_builderQueryBack.load(std::memory_order_acquire)
+                                                                : g_queryBack.load(std::memory_order_acquire);
+}
+
 void quitIfStillInQuery(int32_t query) {
-    if (!g_inflightHops.stillOut(query, g_queryBack.load(std::memory_order_acquire))) return;
+    if (!g_inflightHops.stillOut(query, lastInflightQueryBack())) return;
     if (!g_inflightWaiting.exchange(false, std::memory_order_acq_rel)) return;
     quitInQuery(query);
 }
 
+// "reads": "builder": nothing is opened. The background builder, which the plan turns on, starts by its own rules,
+// and the first hop from one of its reads with that read still out quits.
+void startInflightInBuilder(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    TimedTrial trial;
+    trial.index = index;
+    trial.spec = spec;
+    if (!simplaylist::probeBackgroundBuilderState().enabled) {
+        note("trial_error", "index=%lu reason=builder_off", (unsigned long)index);
+        next();
+        return;
+    }
+    double load[3] = {};
+    getloadavg(load, 3);
+    flush(nullptr);
+    g_inflightIndex = index;
+    g_inflightStartNs = nowNs();
+    writeTrialBegin(trial, g_inflightStartNs, load);
+    g_inflightHops = InflightHops{};
+    g_inflightKind.store(2, std::memory_order_release);
+    g_inflightWaiting.store(true, std::memory_order_release);
+    afterMs((int64_t)(kBuilderWaitNs / NSEC_PER_MSEC), ^{
+        if (!g_inflightWaiting.exchange(false, std::memory_order_acq_rel)) return;
+        if (g_inflightHops.lastBack != 0) {
+            quitInQuery(g_inflightHops.lastBack);
+            return;
+        }
+        note("trial_error", "index=%lu reason=no_query_in_flight", (unsigned long)index);
+        next();
+    });
+}
+
 void startInflight(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    if ([stringField(spec, @"reads") isEqualToString:@"builder"]) {
+        startInflightInBuilder(index, spec, next);
+        return;
+    }
     TimedTrial trial;
     trial.index = index;
     trial.spec = spec;
@@ -4367,6 +4486,8 @@ void runNextTrial() {
         runShadowTrial(index, trial, next);
     } else if ([name isEqualToString:@"inflight"]) {
         runInflightTrial(index, trial, next);
+    } else if ([name isEqualToString:@"builder"]) {
+        runBuilderTrial(index, trial, next);
     } else if ([name isEqualToString:@"estimated"]) {
         runEstimatedTrial(index, trial, next);
     } else if ([name isEqualToString:@"fixtures"]) {
@@ -4388,6 +4509,14 @@ void startPlan() {
     g_planStartNs = nowNs();
     getloadavg(g_loadAtPlanStart, 3);
     g_sampleWanted = [plan[@"sample_load_view"] isEqual:@YES];
+    // Off in an armed probe unless this says so, so no other trial or shot has it running (N1). A name, not a
+    // label, but only ever the probe's own playlist's, and the file says only whether there was one.
+    id builderField = plan[@"background_builder"];
+    if ([builderField isEqual:@YES] || [builderField isKindOfClass:[NSDictionary class]]) {
+        NSString *first = [builderField isKindOfClass:[NSDictionary class]] ? stringField(builderField, @"first") : nil;
+        simplaylist::probeEnableBackgroundBuilder(first.length > 0 ? std::string(first.UTF8String) : std::string());
+        note("background_builder", "on first=%s", first.length > 0 ? "given" : "none");
+    }
     // Before anything has asked for art. A class of its own, as the panel may not exist yet.
     id artFault = plan[@"art_fault"];
     if ([artFault isKindOfClass:[NSDictionary class]]) {
@@ -4564,8 +4693,8 @@ void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
             break;
         case query_entered:
             // On one of the host's threads, inside its queryMultiParallel, or on the worker in the loop that
-            // stands in for it, so only the hop is done here.
-            if (b == 1 && g_inflightWaiting.load(std::memory_order_acquire)) {
+            // stands in for it, or on the background builder's thread, so only the hop is done here.
+            if (b == g_inflightKind.load(std::memory_order_acquire) && g_inflightWaiting.load(std::memory_order_acquire)) {
                 const int32_t query = a;
                 dispatch_async(dispatch_get_main_queue(), ^{
                     quitIfStillInQuery(query);
@@ -4574,6 +4703,7 @@ void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
             break;
         case query_returned:
             if (b == 1) g_queryBack.store(a, std::memory_order_release);
+            if (b == 2) g_builderQueryBack.store(a, std::memory_order_release);
             break;
         case h_metadb:
         case h_modified:

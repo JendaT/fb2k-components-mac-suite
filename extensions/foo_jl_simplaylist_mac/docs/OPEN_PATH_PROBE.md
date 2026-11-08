@@ -1004,6 +1004,60 @@ modifier. Anything failing is under Flags too, and the driver exits 2. `probe_re
 A drop across a correction, as this only has a press. `-[NSWindow sendEvent:]`, hit testing, and a click on a window that isn't key aren't exercised. And what only the
 daily profile or a real quit can show: a first visit with a deep focus, a cold start with a focus and no saved position, Focus Playing Now into a list with no file, a quit during detection, a grouping preset change on a large list.
 
+## Background builder
+
+N1's builder (`Integration/BackgroundLayoutBuilder.h`) writes the layout file of each playlist that has none, after launch, one at
+a time. In an armed probe it's off unless the plan has `"background_builder"`, so no other trial or shot has it running, and a
+cold, first visit or shot launch sees what it saw before N1. With it, it starts by its own rules: some seconds after the first
+open, once that list is idle with its art in view, and in quiet. Three modes, each with its own label:
+
+```bash
+M=./Scripts/measure_open_path.sh
+$M --background-builder --label n1-bld --dry-run
+$M --background-builder --label n1-bld      # what it costs on the whole profile
+$M --builder-switch --label n1-bsw          # an open while a build is running, against the same open with none
+$M --builder-inflight --label n1-binf       # a quit inside one of its reads
+```
+
+**`--background-builder`**, two launches on one run copy with its layout files taken out (`prepare-run --no-layouts`), the art
+store kept: `r1 os` on a fresh copy, so every read is a first read, then `r2 app` on the same copy, with the OS cache warm and the
+files taken out again. The host's own active playlist opens, which the builder skips as the panels' own. A `quiet`, then a `builder`
+trial, which waits for the pass to end, up to 15 min, and writes `# trial_end ... kind=builder status=done|timeout|off elapsed_ms=
+built= skipped=`. The plan's end then waits for art loads and rechecks, as after a switch.
+
+The report's `## Background builder` has a column per launch: when the pass began after `loadView` and how long it took, the
+playlists in it, files written and their bytes (`bld_write`, from the store's queue), what was skipped and why (`bld_skip`), each
+build's outcome (`bld_hop`), tracks read, reading summed over builds (from its first chunk to its last, pauses and the sleeps
+between chunks in it), the builder thread's CPU (`bld_read`'s `c`), both per track, waits and paused time (`bld_yield`,
+`bld_resume`), main-thread time (`bld_handles`, the list taken and the patterns compiled, and `bld_hop`), the largest build, and why
+the pass ended (`bld_done`). Then a row per build, largest first, by playlist index: labels and counts only. A trial that didn't end
+`done`, a pass that didn't end or ended early, a build the host threw in and a file that failed to write are flags.
+
+**`--builder-switch`**: a launch that warms the OS cache for both fixtures, as `--matrix miss`'s does, then three pairs on that
+copy. Before each, with the process down: no layout files, the `cached` playlist active, both fixtures at their deep anchors. In
+`build.r<n>` the plan turns the builder on with `{"first": "probe 10k"}`, which puts that fixture at the front of its pass, and the
+switch has `"during_build": true`: it waits, polling every 2 ms for up to 180 s, until a build is out with a chunk read, notes `#
+builder_at_switch index= reading= chunks=`, and opens the 50k fixture at 40,000, a miss, with the anchor labelled `deep-build`. In
+`nobuild.r<n>` there's no builder and the same switch at `deep`. A switch that finds no build to land in is `# trial_error
+reason=no_build_in_flight` (or `builder_off`, `builder_done`), which stops the driver.
+
+Each side has its own timing table. `## An open during a build` sets them side by side: first, positioned and grouped paint, Sync
+detection and what it read, Unaccounted, Full detection; how many opens had a build reading at the switch; in how many one of the
+builder's reads (`query_called` with `b` = 2) was out while the window was read on main, `sync_build`; and in how many the build
+paused after the switch (`bld_yield`). First paint with a build running more than 2 ms later in the median than without is a FLAG,
+and so is an open with no build reading, which doesn't show what the mode is for. Both sides are misses held to 100 ms as well. A
+risk to the comparison: the 50k fixture holds the 10k fixture's tracks, so a chunk the builder read before the switch could be warm
+for the window. The switch lands after the first chunk of 256, and the window at 40,000 is in another source playlist's part.
+
+**`--builder-inflight`**: as `--inflight`, up to three tries, each on a fresh copy with no layout files, with `quit-check`. Nothing is
+opened: the trial has `"reads": "builder"`, and the first hop from one of the builder's reads (`query_entered` with `b` = 2) whose
+read is still out marks `quit_requested` with `b` = 2 and quits. The report's in-flight table is headed `, the background builder`,
+and judges `in a query at the gate` by the builder's reads only. Pass is an overlap and a clean exit, as for detection.
+
+**For the gate:** `--background-builder` ends `done` in both launches with the pass ended because every playlist was looked at, no
+failed build or write, and main-thread time in milliseconds, not more. `--builder-switch` has 3 of 3 with a build reading, no
+FLAG on first paint, and both sides under 100 ms. `--builder-inflight` passes on one of its tries. Not run in the app yet.
+
 ## Reference shots
 
 Whether classic is unchanged, for the code the benchmark's checksum doesn't cover: `V2_PLAN.md` §4.1.
@@ -1197,7 +1251,9 @@ unstable.txt      Failed it: the shots comparisons skip.
 ```
 
 `art_fault` is optional, and under "Art store". The probe logs it as `# art_fault`. `sample_load_view` is optional, and under "The
-gap before the first draw": it makes the launch useless for timing.
+gap before the first draw": it makes the launch useless for timing. `background_builder` is optional, `true` or `{"first": "<name>"}`
+with the name of the probe's own playlist to build first, and under "Background builder": without it the builder is off in an armed
+probe. The probe logs `# background_builder on first=given|none`, and never the name.
 
 `launch` writes it, from `--trials` or from `--plan-file`, setting `sandbox` and `out` itself. Output
 goes next to it. Trials run in order on the main queue, after `on_init`, and `then: quit` ends the
@@ -1226,6 +1282,9 @@ Kinds:
 - `return`: under "Art after a return". `measure_open_path.sh --return` writes it.
 - `shadow`: under "Shadow check". `measure_open_path.sh --shadow` writes it.
 - `inflight`: under "In-flight shutdown". `measure_open_path.sh --inflight` writes it. It ends the process itself, with `then` never reached.
+  With `"reads": "builder"` it opens nothing and quits in one of the background builder's reads: `--builder-inflight`.
+- `builder`: under "Background builder". Waits for the background builder's pass to end. `measure_open_path.sh --background-builder`
+  writes it. A `switch` with `"during_build": true` waits for a build to be out first: `--builder-switch`.
 - `estimated`: under "Estimated groups, held". `measure_open_path.sh --estimated` writes it. With `quit_held` it ends the process itself too.
 - `quiet`: waits for the first draw and then for the panel to have settled, with no trial lines of its own. `measure_open_path.sh` puts it first in a first visiting launch.
 - `cold`, `switch`, `fixtures`: under "Timing". `measure_open_path.sh` writes these. A timing trial:
@@ -1264,7 +1323,7 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# shots`, `# shot`,
-`# shot_error`, `# gap_watch`, `# first_draw`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# gap_watch`, `# first_draw`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
@@ -1276,7 +1335,9 @@ begin line:
 # trial_end    <t_ns>  index= kind=inflight status=quit_requested elapsed_ms= query=
 # trial_end    <t_ns>  index= kind=estimated status=ok|no_correction|layout_timeout|no_panel|error elapsed_ms= draws= rebuilds= completions= art_pending= ordered_front= active_ok= anchor_ok= anchor_index= anchor_offset= step_timeouts= top_before= offset_before= top_after= offset_after= window_tracks= window_moved= estimated_in_view= art_estimated= art_real= badge_estimated= badge_real= prepare_estimated= prepare_real= decorated= decorate_calls= decorate_group_calls=
 # trial_end    <t_ns>  index= kind=estimated status=quit_requested elapsed_ms= held=
+# trial_end    <t_ns>  index= kind=builder status=done|timeout|off elapsed_ms= built= skipped=
 # shadow       <t_ns>  index= label= patterns=panel|wide compared= no_info= added_no_info= mismatches= header= subgroup= length= batch= unanswered= first=<index,index>|none
+# builder_at_switch  <t_ns>  index= reading=0|1 chunks=
 ```
 
 `anchor_index` is what the panel would open at, read before a switch and after a cold trial settles,

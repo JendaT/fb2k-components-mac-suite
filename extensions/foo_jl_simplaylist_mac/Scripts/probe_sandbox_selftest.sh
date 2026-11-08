@@ -316,10 +316,60 @@ def run_shots(index, trial):
                      % (name, statuses.get(name, "ok"), no_image.get(name, "0")))
     lines.append("# trial_end\t1\tindex=%d kind=shots status=ok shots=%d written=%d failed=0" % (index, len(shots), len(shots)))
 
+if plan.get("background_builder"):
+    lines.append("# background_builder\t1\ton first=%s" % ("given" if isinstance(plan["background_builder"], dict) else "none"))
+    with open(os.path.join(fake, "builder_plans"), "a") as f:
+        f.write(json.dumps(plan["background_builder"]) + "\n")
+
 for index, trial in enumerate(plan["trials"]):
     kind = trial["kind"]
     if kind == "quiet":
         continue
+    if kind == "builder":
+        now += 1000000
+        lines.append("# trial_begin\t%d\tindex=%d kind=builder label=%s anchor=%s visit=%s expect=%s\tloadavg=1.00 1.00 1.00"
+                     % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
+        ev("load_view_b")
+        ev("bld_pass", 3, 12000)
+        ev("bld_skip", 0, 2, 300)
+        ev("bld_handles_b")
+        ev("bld_handles_e", 1, 10000)
+        ev("bld_read_b")
+        ev("query_called", 1000, 2, 256)
+        ev("query_returned", 1000, 2, 256)
+        ev("bld_read_e", 10000, 0, 400000)
+        ev("bld_hop_b")
+        ev("bld_hop_e", 1)
+        ev("bld_write", 120000, 1)
+        timeout = mode == "builder_timeout"
+        if not timeout:
+            ev("bld_done", 1, 1, 1)
+        lines.append("# trial_end\t%d\tindex=%d kind=builder status=%s elapsed_ms=1 built=1 skipped=1" % (now, index, "timeout" if timeout else "done"))
+        continue
+    if kind == "inflight" and trial.get("reads") == "builder":
+        now += 1000000
+        lines.append("# trial_begin\t%d\tindex=%d kind=inflight label=%s anchor=%s visit=%s expect=%s target=-1 items=-1 resolved_by=none\tloadavg=1.00 1.00 1.00"
+                     % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
+        ev("query_called", 5, 2, 256)
+        ev("query_entered", 5, 2, 256)
+        no_overlap = mode == "builder_no_overlap"
+        if no_overlap:
+            ev("query_returned", 5, 2, 256)
+        ev("quit_requested", 5, 2)
+        lines.append("# trial_end\t%d\tindex=%d kind=inflight status=quit_requested elapsed_ms=1 query=5" % (now, index))
+        ev("gate_closed")
+        if not no_overlap:
+            ev("query_returned", 5, 2, 256)
+        ev("quit_wait_b")
+        lines.append("# trial\tquit\tloadavg=0 0 0")
+        ev("quit_wait_e", 0)
+        continue
+    if kind == "switch" and trial.get("during_build"):
+        if mode == "builder_never":
+            lines.append("# trial_error\t%d\tindex=%d reason=no_build_in_flight" % (now, index))
+            continue
+        lines.append("# builder_at_switch\t%d\tindex=%d reading=1 chunks=2" % (now, index))
+        ev("bld_read_b")
     if kind == "shots":
         if mode == "shots_old":
             lines.append("# trial_error\t1\tindex=%d unknown_kind=shots" % index)
@@ -517,7 +567,7 @@ case "$mode" in
 esac
 [ "$mode" != lose_mount ] || /bin/rmdir "$SPL_FAKE/mount"
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated)"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|builder)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     sleep 0.2
     exit 0
@@ -1788,7 +1838,7 @@ same "has none: it has no other fixture to come back from" \
 
 section "measure_open_path.sh: the shadow check"
 expect_measure "--fixtures doesn't take it" 1 -- --fixtures --shadow
-output_has "says so" "--shadow, --inflight or --estimated"
+output_has "says so" "--shadow, --inflight, --estimated, --background-builder, --builder-switch or --builder-inflight"
 expect_measure "it needs a label" 1 -- --shadow
 output_has "says so" "--label is required"
 expect_measure "and no matrix" 1 -- --shadow --label s0 --matrix hit
@@ -1938,6 +1988,93 @@ echo estimated_stuck > "$FAKE/app_mode"
 expect_measure "a held worker the quit waited out is a failure" 2 -- --estimated --label e3
 output_has "says which" "Launch 2: fail: A quit with the worker held"
 /bin/rm -f "${FAKE:?}/app_mode" "${FAKE:?}/estimated_env"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: the background builder"
+expect_measure "--fixtures doesn't take it" 1 -- --fixtures --background-builder
+expect_measure "it needs a label" 1 -- --background-builder
+output_has "says so" "--label is required"
+expect_measure "and no matrix" 1 -- --background-builder --label b0 --matrix hit
+output_has "says so" "take a label and no matrix"
+expect_measure "one mode at a time" 1 -- --background-builder --builder-switch --label b0
+output_has "says so" "not both"
+expect_measure "a dry run" 0 -- --background-builder --label bdry --dry-run
+output_has "a fresh copy" "probe_sandbox.sh reset"
+output_has "no layout file" "probe_sandbox.sh prepare-run --no-layouts"
+output_has "two launches" "Two launches"
+output_has "the report" "probe_report.py"
+same "it writes nothing" "$(launch_folders bdry)" "0"
+/bin/rm -f "${FAKE:?}/builder_plans"
+expect_measure "the launches" 0 -- --background-builder --label b1
+same "two" "$(launch_folders b1)" "2"
+same "the second on the first's copy" "$(resets_in b1)" "1"
+exists "a first read" "$ROOT/out/b1.builder.r1.os.a1/measure.done"
+exists "then a warm one" "$ROOT/out/b1.builder.r2.app.a1/measure.done"
+same "waits out the host's switch, then the pass" \
+    "$(python3 -I -c 'import json, sys; print([t["kind"] for t in json.load(open(sys.argv[1]))["trials"]])' "$ROOT/out/b1.builder.r1.os.a1/plan.json")" \
+    "['quiet', 'builder']"
+same "each plan turns the builder on" "$(sort -u "$FAKE/builder_plans")" "true"
+if report_of b1 | grep -q '^## Background builder'; then ok; else bad "no builder section in the report"; fi
+same "and the matrix line" "$(sed -n 3p "$ROOT/out/b1.report.md" | cut -d. -f1)" "Matrix: builder"
+expect_measure "a rerun has nothing to do" 0 -- --background-builder --label b1
+same "no third launch" "$(launch_folders b1)" "2"
+echo builder_timeout > "$FAKE/app_mode"
+expect_measure "a pass that doesn't end is in the report's flags, not a failed launch" 0 -- --background-builder --label b2
+if report_of b2 | grep -q 'the builder trial ended timeout'; then ok; else bad "the report doesn't flag the timeout"; fi
+/bin/rm -f "${FAKE:?}/app_mode" "${FAKE:?}/builder_plans"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: an open during a build"
+expect_measure "--fixtures doesn't take it" 1 -- --fixtures --builder-switch
+expect_measure "it takes no rows" 1 -- --builder-switch --label bs0 --rows 50k-deep
+expect_measure "a dry run" 0 -- --builder-switch --label bsdry --dry-run
+output_has "a warming launch on a fresh copy" "probe_sandbox.sh reset"
+output_has "the cached playlist opening, no layout file" "--no-layouts"
+output_has "seven launches" "7 launches"
+same "it writes nothing" "$(launch_folders bsdry)" "0"
+/bin/rm -f "${FAKE:?}/builder_plans"
+expect_measure "the pairs" 0 -- --builder-switch --label bs1
+same "three with the builder" "$(find "$ROOT/out" -maxdepth 1 -type d -name 'bs1.build.r*' | wc -l | tr -d ' ')" "3"
+same "three without" "$(find "$ROOT/out" -maxdepth 1 -type d -name 'bs1.nobuild.r*' | wc -l | tr -d ' ')" "3"
+same "one copy for all of them" "$(resets_in bs1)" "1"
+same "with: the 50k fixture opened in a build, the 10k fixture first" \
+    "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][1]; print(t["kind"], t["label"], t["anchor"], t["anchor_seed"], t["during_build"], p["background_builder"])' "$ROOT/out/bs1.build.r1.app.a1/plan.json")" \
+    "switch 50k deep-build 40000 True {'first': 'probe 10k'}"
+same "without: the same open, no builder" \
+    "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][1]; print(t["kind"], t["label"], t["anchor"], t["anchor_seed"], "during_build" in t, "background_builder" in p)' "$ROOT/out/bs1.nobuild.r1.app.a1/plan.json")" \
+    "switch 50k deep 40000 False False"
+same "the warming launch has no builder" \
+    "$(python3 -I -c 'import json, sys; print("background_builder" in json.load(open(sys.argv[1])))' "$ROOT/out/bs1.prime.a1/plan.json")" "False"
+if report_of bs1 | grep -q '^## An open during a build'; then ok; else bad "no section for an open during a build"; fi
+if report_of bs1 | grep -q '| 50k | A build reading at the switch | 3 of 3 | - |'; then ok; else bad "the report doesn't count the builds at the switch"; fi
+expect_measure "a rerun has nothing to do" 0 -- --builder-switch --label bs1
+same "no more launches" "$(find "$ROOT/out" -maxdepth 1 -type d -name 'bs1.*' | wc -l | tr -d ' ')" "7"
+echo builder_never > "$FAKE/app_mode"
+expect_measure "no build to land in stops it" 2 -- --builder-switch --label bs2
+output_has "says which" "reason=no_build_in_flight"
+/bin/rm -f "${FAKE:?}/app_mode" "${FAKE:?}/builder_plans"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: a quit during a build"
+expect_measure "--fixtures doesn't take it" 1 -- --fixtures --builder-inflight
+expect_measure "a dry run" 0 -- --builder-inflight --label bidry --dry-run
+output_has "a fresh copy" "probe_sandbox.sh reset"
+output_has "no layout file" "probe_sandbox.sh prepare-run --no-layouts"
+output_has "the check of the quit" "probe_sandbox.sh quit-check bidry.inflight.r1.app.a1"
+same "it writes nothing" "$(launch_folders bidry)" "0"
+expect_measure "an overlap on the first try" 0 -- --builder-inflight --label bi1
+same "one launch" "$(launch_folders bi1)" "1"
+same "nothing opened: the builder's reads" \
+    "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); print([(t["kind"], t.get("reads")) for t in p["trials"]], p["background_builder"])' "$ROOT/out/bi1.inflight.r1.app.a1/plan.json")" \
+    "[('quiet', None), ('inflight', 'builder')] True"
+same "it counts as quit clean" "$(inflight_status bi1.inflight.r1.app.a1)" "clean"
+output_has "says so" "the quit overlapped one of the builder's reads"
+if report_of bi1 | grep -q '^## In-flight shutdown, the background builder'; then ok; else bad "no builder in-flight table"; fi
+echo builder_no_overlap > "$FAKE/app_mode"
+expect_measure "no overlap in three tries is a failure" 2 -- --builder-inflight --label bi2
+same "three launches" "$(launch_folders bi2)" "3"
+output_has "says so" "no overlap with the builder's reads in 3 tries"
+/bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 
 section "measure_open_path.sh: a launch sampled from loadView"

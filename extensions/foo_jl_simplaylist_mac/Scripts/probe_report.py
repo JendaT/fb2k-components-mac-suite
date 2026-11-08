@@ -79,6 +79,39 @@ DELTA_PATHS = {
     7: "flat rows",
 }
 
+# The background builder's (N1): bld_skip's b, BuildSkip in BackgroundBuildPolicy.h.
+BUILD_SKIPS = {
+    1: "gone",
+    2: "the active one",
+    3: "held by the store",
+    4: "a file there",
+    5: "512 tracks or fewer",
+    6: "over 100,000 tracks",
+    7: "tries used up",
+}
+# bld_hop's a: BuildOutcome.
+BUILD_OUTCOMES = {
+    1: "queued",
+    2: "cancelled",
+    3: "opened meanwhile",
+    4: "spec changed",
+    5: "gone",
+    6: "budget",
+    7: "quit",
+    8: "refused",
+    9: "failed",
+}
+BUILD_QUEUED = 1
+# bld_write's b: GroupCacheStore::BuiltWrite.
+BUILT_WRITES = {1: "written", 2: "a file there by then", 3: "over the budget", 4: "too big", 5: "failed"}
+BUILT_WRITTEN = 1
+# bld_done's c: BuildStop.
+BUILD_STOPS = {1: "every playlist looked at", 2: "the folder reached its budget", 3: "the disk refused a write", 4: "quit"}
+BUILD_DONE = 1
+# How much later a first paint with a build running may come than without one, in the median, before it's flagged.
+BUILDER_SWITCH_TOLERANCE_MS = 2.0
+# query_called's b for the builder's reads.
+QUERY_BUILDER = 2
 # What a flush marks once it has the panels' changes in hand.
 FLUSH_MARKS = ("h_metadb", "h_modified", "h_added", "h_removed", "h_reordered")
 
@@ -252,6 +285,7 @@ class Trial:
         self.off_target = False  # a cold trial whose first rebuild was on another playlist
         self.mark_us = []        # a flick trial's art_mark spans
         self.edit_steps = []     # an edits trial's steps: see analyse_edits
+        self.builder_at_switch = None  # a switch during a build: the fields of "# builder_at_switch"
 
 
 class Launch:
@@ -280,6 +314,7 @@ class Launch:
         self.estimated_clicks = []    # of each "# estimated_click"
         self.estimated_straddle = {}  # of "# estimated_straddle"
         self.estimated_pngs = []      # of each "# estimated_png"
+        self.builder_on = False       # the plan turned the background builder on: "# background_builder"
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -390,6 +425,11 @@ def read_events(launch):
                     launch.estimated_straddle = key_values(parts[2])
                 elif tag == "estimated_png" and len(parts) > 2:
                     launch.estimated_pngs.append(key_values(parts[2]))
+                elif tag == "builder_at_switch" and len(parts) > 2:
+                    fields = key_values(parts[2])
+                    trial_at(to_int(fields.get("index"), -1)).builder_at_switch = fields
+                elif tag == "background_builder":
+                    launch.builder_on = True
                 elif tag == "gap_watch" and len(parts) > 2:
                     launch.gap_watch = key_values(parts[2])
                     if not parts[2].startswith("installed"):
@@ -1684,14 +1724,18 @@ def inflight_result(events):
     if asked is None:
         return None
     closed = next((e for e in events if e.name == "gate_closed"), None)
-    result = {"overlap": not any(e.name == "query_returned" and e.a == asked.a and e.t < asked.t for e in events)}
+    # What it quit in: a detection worker's queryMultiParallel, or from N1 on the background builder's queryMulti. A folder
+    # from before has no kind on the mark.
+    kind = asked.b or 1
+    result = {"overlap": not any(e.name == "query_returned" and e.a == asked.a and e.t < asked.t for e in events),
+              "kind": kind}
     if closed is not None:
         between = [e for e in events if e.name == "query_returned" and asked.t <= e.t < closed.t]
         # A query's first answer comes some way into it, so it's the call that says it's in one. A folder from before
         # query_called has only the answer, and says no for the part before it.
         start = "query_called" if any(e.name == "query_called" for e in events) else "query_entered"
-        started = sum(1 for e in events if e.name == start and e.b == 1 and e.t < closed.t)
-        returned = sum(1 for e in events if e.name == "query_returned" and e.b == 1 and e.t < closed.t)
+        started = sum(1 for e in events if e.name == start and e.b == kind and e.t < closed.t)
+        returned = sum(1 for e in events if e.name == "query_returned" and e.b == kind and e.t < closed.t)
         result["to_gate"] = (closed.t - asked.t) / 1e6
         result["back_on_the_way"] = len(between)
         result["in_query_at_gate"] = started > returned
@@ -1723,10 +1767,16 @@ def inflight_lines(launches):
     def flag(value):
         return "yes" if value else "no"
 
-    lines = ["## In-flight shutdown", "",
-             "The 50k fixture opens with no layout file, and main asks to quit at the first answer from inside a "
-             "queryMultiParallel, or the plain loop with kBatchedMetadbReads off. A try overlaps if that query hasn't come back by then. A launch only counts if its on_quit "
-             "ran and no crash report has its pid.", "",
+    builder = any(t.fields.get("kind") == "inflight" and t.fields.get("anchor") == "builder" for l, _ in tries for t in l.trials)
+    if builder:
+        intro = ("The background builder (N1) runs on a run copy with no layout file, and main asks to quit at the first answer from "
+                 "inside one of its reads, a queryMulti on its own thread. A try overlaps if that read hasn't come back by then. A "
+                 "launch only counts if its on_quit ran and no crash report has its pid.")
+    else:
+        intro = ("The 50k fixture opens with no layout file, and main asks to quit at the first answer from inside a "
+                 "queryMultiParallel, or the plain loop with kBatchedMetadbReads off. A try overlaps if that query hasn't come back by then. A launch only counts if its on_quit "
+                 "ran and no crash report has its pid.")
+    lines = ["## In-flight shutdown%s" % (", the background builder" if builder else ""), "", intro, "",
              "| Try | Overlap | Request to gate, ms | Queries back on the way | In a query at the gate | Wait at quit, ms | "
              "Tasks left | Exit |",
              "|---|---|---|---|---|---|---|---|"]
@@ -1749,9 +1799,262 @@ def inflight_lines(launches):
         if not at_gate.get("in_query_at_gate"):
             lines.append("Its worker wasn't in a query when on_quit closed the gate, so that part of the quit isn't shown by this try.")
     else:
-        lines.append("FLAG: no try showed an overlap and a clean exit. That's a test failure, and S18 waits on a pass.")
+        lines.append("FLAG: no try showed an overlap and a clean exit. That's a test failure%s." %
+                     (": a quit during a build isn't shown clean" if builder else ", and S18 waits on a pass"))
     lines.append("")
     return lines
+
+
+def builder_builds(launch):
+    """Each build the background builder started in a launch, in order: from its turn on main to its answer there."""
+    events = launch.events
+    begins = [e for e in events if e.name == "bld_handles_b"]
+    builds = []
+    for position, begin in enumerate(begins):
+        limit = begins[position + 1].t if position + 1 < len(begins) else float("inf")
+        window = [e for e in events if begin.t <= e.t < limit]
+        handles = next((e for e in window if e.name == "bld_handles_e"), None)
+        hop = next((e for e in window if e.name == "bld_hop_e"), None)
+        read_begin = next((e for e in window if e.name == "bld_read_b"), None)
+        read_end = next((e for e in window if e.name == "bld_read_e"), None)
+        build = {
+            "index": handles.a if handles else -1,
+            "count": handles.b if handles else 0,
+            "main": (span_ms(window, "bld_handles") or 0.0) + (span_ms(window, "bld_hop") or 0.0),
+            "outcome": hop.a if hop else None,
+            "tracks": read_end.a if read_end else 0,
+            "waits": read_end.b if read_end else 0,
+            "cpu": read_end.c / 1000.0 if read_end else 0.0,
+            "read": (read_end.t - read_begin.t) / 1e6 if read_begin and read_end else 0.0,
+            "paused": float(sum(e.a for e in window if e.name == "bld_resume")),
+            "bytes": None,
+        }
+        builds.append(build)
+    # The store writes them in the order they were queued, each with one bld_write.
+    writes = [e for e in events if e.name == "bld_write"]
+    for build, write in zip([b for b in builds if b["outcome"] == BUILD_QUEUED], writes):
+        build["write"] = write.b
+        build["bytes"] = write.a if write.b == BUILT_WRITTEN else 0
+    return builds
+
+
+def builder_summary(launch):
+    """What one launch's pass came to, or None if the builder never began one."""
+    events = launch.events
+    started = next((e for e in events if e.name == "bld_pass"), None)
+    if started is None:
+        return None
+    done = next((e for e in events if e.name == "bld_done"), None)
+    load_view = next((e for e in events if e.name == "load_view_b"), None)
+    builds = builder_builds(launch)
+    writes = [e for e in events if e.name == "bld_write"]
+    largest = max(builds, key=lambda b: b["tracks"]) if any(b["tracks"] for b in builds) else None
+    tracks = sum(b["tracks"] for b in builds)
+    read = sum(b["read"] for b in builds)
+    cpu = sum(b["cpu"] for b in builds)
+    return {
+        "start": (started.t - load_view.t) / 1e9 if load_view else None,
+        "playlists": started.a,
+        "length": (done.t - started.t) / 1e9 if done else None,
+        "stop": done.c if done else None,
+        "builds": builds,
+        "written": sum(1 for e in writes if e.b == BUILT_WRITTEN),
+        "bytes": sum(e.a for e in writes if e.b == BUILT_WRITTEN),
+        "writes": Counter(BUILT_WRITES.get(e.b, "code %d" % e.b) for e in writes),
+        "skips": Counter(BUILD_SKIPS.get(e.b, "code %d" % e.b) for e in events if e.name == "bld_skip"),
+        "outcomes": Counter(BUILD_OUTCOMES.get(b["outcome"], "none") if b["outcome"] is not None else "no answer" for b in builds),
+        "tracks": tracks,
+        "read": read,
+        "cpu": cpu,
+        "waits": sum(b["waits"] for b in builds),
+        "paused": sum(b["paused"] for b in builds),
+        "main": sum(b["main"] for b in builds),
+        "largest": largest,
+        "per_track": (read * 1000.0 / tracks, cpu * 1000.0 / tracks) if tracks else None,
+    }
+
+
+def builder_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "builder"), None)
+
+
+def fmt_tally_or_none(counter):
+    return ", ".join("%s %d" % item for item in sorted(counter.items())) if counter else "none"
+
+
+def builder_lines(launches):
+    """N1's cost: what each launch's background builder pass read, took and wrote, or nothing with no builder trial."""
+    runs = [l for l in sorted(launches, key=lambda l: (l.rep, l.phase)) if builder_trial_of(l)]
+    if not runs:
+        return []
+    summaries = [(l, builder_summary(l)) for l in runs]
+    names = ["r%d %s" % (l.rep, l.phase) for l in runs]
+    lines = ["## Background builder", "",
+             "N1's pass over the whole profile, on a run copy with its layout files taken out, waited out to its end: the first "
+             "launch on a fresh copy, so its reads are first reads, the second with the OS cache warm. Reading is each build "
+             "from its first chunk to its last, summed, pauses and the sleeps between chunks included; CPU is the builder's own "
+             "thread. Main thread is the list taken, the patterns compiled and each answer's checks and queued write. Labels "
+             "and counts only.", "",
+             "| Row | " + " | ".join(names) + " |", "|---|" + "---|" * len(names)]
+
+    def row(title, render):
+        lines.append("| %s | %s |" % (title, " | ".join(render(s) if s else "-" for _, s in summaries)))
+
+    row("Pass began, s after loadView", lambda s: "%.1f" % s["start"] if s["start"] is not None else "-")
+    row("Pass, s", lambda s: "%.1f" % s["length"] if s["length"] is not None else "not over")
+    row("Playlists in it", lambda s: str(s["playlists"]))
+    row("Files written", lambda s: str(s["written"]))
+    row("Bytes written", lambda s: str(s["bytes"]))
+    row("Skipped", lambda s: fmt_tally_or_none(s["skips"]))
+    row("Builds, by outcome", lambda s: fmt_tally_or_none(s["outcomes"]))
+    row("Writes, by outcome", lambda s: fmt_tally_or_none(s["writes"]))
+    row("Tracks read", lambda s: str(s["tracks"]))
+    row("Reading, s", lambda s: "%.2f" % (s["read"] / 1000.0))
+    row("Builder thread CPU, s", lambda s: "%.2f" % (s["cpu"] / 1000.0))
+    row("Per track, us: reading / CPU", lambda s: "%.1f / %.1f" % s["per_track"] if s["per_track"] else "-")
+    row("Waits between chunks", lambda s: str(s["waits"]))
+    row("Paused, s", lambda s: "%.2f" % (s["paused"] / 1000.0))
+    row("Main thread, ms", lambda s: "%.1f" % s["main"])
+    row("Largest build: tracks, reading s, CPU s",
+        lambda s: "%d, %.2f, %.2f" % (s["largest"]["tracks"], s["largest"]["read"] / 1000.0, s["largest"]["cpu"] / 1000.0)
+        if s["largest"] else "-")
+    row("Ended because", lambda s: BUILD_STOPS.get(s["stop"], "code %d" % s["stop"]) if s["stop"] is not None else "not over")
+    lines.append("| Trial | %s |" % " | ".join(builder_trial_of(l).end_fields.get("status", "unfinished") for l in runs))
+    lines.append("")
+    for (launch, summary), name in zip(summaries, names):
+        if not summary or not summary["builds"]:
+            continue
+        lines.append("### Builds, %s" % name)
+        lines.append("")
+        lines.append("| Playlist | Tracks | Reading, ms | CPU, ms | Waits | Paused, ms | Main, ms | Outcome | Bytes |")
+        lines.append("|---|---|---|---|---|---|---|---|---|")
+        for build in sorted(summary["builds"], key=lambda b: -b["count"]):
+            lines.append("| %d | %d | %.1f | %.1f | %d | %.0f | %.2f | %s | %s |" % (
+                build["index"], build["count"], build["read"], build["cpu"], build["waits"], build["paused"], build["main"],
+                BUILD_OUTCOMES.get(build["outcome"], "no answer") if build["outcome"] is not None else "no answer",
+                build["bytes"] if build["bytes"] is not None else "-"))
+        lines.append("")
+    return lines
+
+
+def builder_flags(launches):
+    flags = []
+    for launch in launches:
+        trial = builder_trial_of(launch)
+        if not trial:
+            continue
+        where = launch.describe()
+        status = trial.end_fields.get("status")
+        if status != "done":
+            flags.append("%s: the builder trial ended %s" % (where, status or "unfinished"))
+        summary = builder_summary(launch)
+        if summary is None:
+            flags.append("%s: the builder never began a pass" % where)
+            continue
+        if summary["stop"] is None:
+            flags.append("%s: the builder's pass didn't end" % where)
+        elif summary["stop"] != BUILD_DONE:
+            flags.append("%s: the builder's pass ended early: %s" % (where, BUILD_STOPS.get(summary["stop"], "code %d" % summary["stop"])))
+        if summary["outcomes"].get("failed"):
+            flags.append("%s: %d builds failed, the host threw" % (where, summary["outcomes"]["failed"]))
+        if summary["writes"].get("failed"):
+            flags.append("%s: %d built files failed to write" % (where, summary["writes"]["failed"]))
+    return flags
+
+
+def builder_switch_trials(launches):
+    """--builder-switch's switches: during a build, and the same with no builder, by target."""
+    trials = defaultdict(lambda: {"build": [], "none": []})
+    for launch in launches:
+        if launch.plan.get("matrix") != "builder-switch":
+            continue
+        for trial in launch.trials:
+            if trial.fields.get("kind") != "switch":
+                continue
+            side = "build" if trial.fields.get("anchor") == "deep-build" else "none"
+            trials[trial.fields.get("label", "-")][side].append((launch, trial))
+    return trials
+
+
+def window_of(launch, trial):
+    high = trial.end_t if trial.end_t is not None else float("inf")
+    low = trial.begin_t if trial.begin_t is not None else 0
+    return [e for e in launch.events if low <= e.t <= high]
+
+
+def builder_reads_overlap(launch, trial):
+    """Whether one of the builder's reads was out while the switch's window was read on main. A read can have begun
+    before the trial did."""
+    sync = next(((b, e) for b, e in spans_of(window_of(launch, trial), "sync_build")), None)
+    if sync is None:
+        return False
+    begin, end = sync[0].t, sync[1].t
+    called = {e.a: e.t for e in launch.events if e.name == "query_called" and e.b == QUERY_BUILDER}
+    back = {e.a: e.t for e in launch.events if e.name == "query_returned" and e.b == QUERY_BUILDER}
+    return any(t < end and back.get(query, float("inf")) > begin for query, t in called.items())
+
+
+def builder_yielded(events):
+    switched = next((e for e in events if e.name == "switch_req"), None)
+    return switched is not None and any(e.name == "bld_yield" and e.t >= switched.t for e in events)
+
+
+def builder_switch_lines(launches):
+    """An open during a build against the same open with no builder, or nothing with no such launch."""
+    by_target = builder_switch_trials(launches)
+    if not by_target:
+        return []
+    metrics = (("First paint", "first_paint"), ("Positioned paint", "positioned_paint"), ("Grouped paint", "grouped_paint"),
+               ("Sync detection", "sync_build"), ("Unaccounted", "unaccounted"), ("Full detection", "detection_complete"))
+    lines = ["## An open during a build", "",
+             "A miss at the deep anchor, from switch_req, on the same warm run copy with no layout file: in one launch of a pair "
+             "the background builder is in the middle of a build of another fixture as the switch is asked for, in the other "
+             "there's no builder. The open should be no worse with the build: it pauses at its next chunk, so the open can find "
+             "at most the chunk it had begun. First paint is held to the open with no build, and flagged %.0f ms or more later in "
+             "the median. Times in ms, median / min." % BUILDER_SWITCH_TOLERANCE_MS, "",
+             "| Target | Row | During a build | No builder |", "|---|---|---|---|"]
+    verdicts = []
+    for target in sorted(by_target, key=lambda t: order_key(t, TARGET_ORDER)):
+        sides = by_target[target]
+        build = [t for _, t in sides["build"]]
+        none = [t for _, t in sides["none"]]
+        lines.append("| %s | Samples | %d | %d |" % (target, len(build), len(none)))
+        for title, metric in metrics:
+            lines.append("| %s | %s | %s | %s |" % (target, title, fmt_ms([t.metrics[metric] for t in build if metric in t.metrics]),
+                                                  fmt_ms([t.metrics[metric] for t in none if metric in t.metrics])))
+        lines.append("| %s | Sync detection: tracks read | %s | %s |" % (
+            target, fmt_count([t.metrics["sync_reads"] for t in build if "sync_reads" in t.metrics]),
+            fmt_count([t.metrics["sync_reads"] for t in none if "sync_reads" in t.metrics])))
+        reading = sum(1 for t in build if t.builder_at_switch and t.builder_at_switch.get("reading") == "1")
+        overlap = sum(1 for l, t in sides["build"] if builder_reads_overlap(l, t))
+        yielded = sum(1 for l, t in sides["build"] if builder_yielded(window_of(l, t)))
+        lines.append("| %s | A build reading at the switch | %d of %d | - |" % (target, reading, len(build)))
+        lines.append("| %s | One of its reads out during the window's read | %d of %d | - |" % (target, overlap, len(build)))
+        lines.append("| %s | It paused after the switch | %d of %d | - |" % (target, yielded, len(build)))
+        with_paint = [t.metrics["first_paint"] for t in build if "first_paint" in t.metrics]
+        without_paint = [t.metrics["first_paint"] for t in none if "first_paint" in t.metrics]
+        if with_paint and without_paint:
+            gap = statistics.median(with_paint) - statistics.median(without_paint)
+            text = "%s: first paint %.1f ms with a build running, %.1f ms without, %+.1f ms" % (
+                target, statistics.median(with_paint), statistics.median(without_paint), gap)
+            verdicts.append(("FLAG: " if gap >= BUILDER_SWITCH_TOLERANCE_MS else "") + text + ".")
+        else:
+            verdicts.append("FLAG: %s: no first paint on one side to compare." % target)
+        if reading < len(build):
+            verdicts.append("FLAG: %s: %d of %d opens came with no build reading, so they don't show what this is for." %
+                            (target, len(build) - reading, len(build)))
+    lines.append("")
+    lines.extend(verdicts)
+    lines.append("")
+    return lines
+
+
+def builder_switch_flags(launches):
+    flags = []
+    for line in builder_switch_lines(launches):
+        if line.startswith("FLAG: "):
+            flags.append("an open during a build, " + line[len("FLAG: "):].rstrip("."))
+    return flags
 
 
 def estimated_trial_of(launch):
@@ -2126,8 +2429,11 @@ def build_report(label, all_launches, left_out):
     lines.extend(shadow_lines(launches))
     lines.extend(inflight_lines(launches))
     lines.extend(estimated_lines(launches))
+    lines.extend(builder_lines(launches))
+    lines.extend(builder_switch_lines(launches))
 
-    flags = shadow_flags(launches) + miss_flags(launches) + estimated_flags(launches)
+    flags = (shadow_flags(launches) + miss_flags(launches) + estimated_flags(launches) + builder_flags(launches) +
+             builder_switch_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
         flags.append("this label mixes %d launches with the volume cut and %d without, so its medians mean nothing"
