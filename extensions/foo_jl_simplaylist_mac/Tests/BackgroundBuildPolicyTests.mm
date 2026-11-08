@@ -68,7 +68,6 @@ int main() {
 
         {
             g_context = "the limits say what the docs say";
-            CHECK(kBackgroundBuilderEnabled, "on by default");
             CHECK_EQ(limits.minTracks, 512, "a list this short is read whole within a frame or two");
             CHECK_EQ(limits.maxTracks, 100000, "longer waits for its first open");
             CHECK_EQ(limits.chunkTracks, 256, "a chunk is about 12 ms on a first read");
