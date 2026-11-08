@@ -1347,3 +1347,46 @@ moved the knob under the mouse and the next drag event threw the view.
 By hand, unrun: a real knob drag into the undetected region with a correction landing during it. The trial covers the session's
 half; what's left is whether AppKit's live scroll and the button read as held during a real drag, and how the knob feels at the
 release, when the knob jumps to the corrected height.
+
+## 2026-11-08: A one-track edit's cost on main at 50k (E1)
+
+Not run in the app: the builds, the test suites, the benchmark and the probe build are what ran this. d3-edits at 4ec0ce1 had a
+one-track add or remove at 50k cost 8.5-15 ms on main against 1.2-3.4 ms at 10k, while reading 10-29 tracks, so something in the
+flush scaled with the list.
+
+- **Where it went**, from the spans d3-edits already had (medians, 50k, add at the end / remove it / add in the middle / remove it /
+  tag update): the list taken again 3.3 / 4.4 / 2.4 / 2.7 / 3.0 ms (`delta_handles`); the inline span outside its query 3.5 / 3.9 /
+  2.4 / 2.9 / 2.1 (the query itself 0.01-0.06); the push 3.1 / 3.8 / 2.2 / 2.8 / 2.1, of it the model's caches 2.0 / 2.5 / 1.4 / 1.7 /
+  1.5; the rest of the delta 2.2 / 2.5 / 1.7 / 1.8 / 0.5. At 10k each of those was 0.2-1.2 ms.
+- **What scaled, and why.** (1) The list: `playlist_get_all_items` enumerated and counted all 50,000 handles, and letting go of the list
+  before counted them down again. (2) The arrays: `applyDelta` built every array of the shifted layout anew, through a mutable copy and
+  a copy of that, and the span's splice did the same again, so every header and duration object was retained two to four times, each
+  a cache miss on a list this long, even for an edit that moved no start. (3) The model: the subgroup rows were an `NSIndexSet` and an
+  `NSDictionary` of boxed rows, with two binary searches, a hash insert and two objects a subgroup, then copied. (4) The fingerprint:
+  the paths of up to 4,096 group starts hashed, two cache misses apiece, about 0.9 ms (`cache_valid` at 50k). (5) The store's size
+  estimate read every header's length. (6) The edit's refresh reads the host's selection mask, one enumeration of the playlist.
+- **Cut, in that order.** Sub-marks first (`delta_plan`, `delta_store`, `delta_finish`, `span_compile`, `span_print`) and the report's
+  "On main, by part" under the edits table, so the next `--edits` shows each step's split. Then: arrays an edit doesn't change are the
+  old ones, and what's new is built in one pass (`applyDelta`, `detectSpan`'s splice); the model's subgroup rows are vectors built in
+  one pass, queried with binary searches inside the row's group (benchmark checksum 4419639474, fill pass 20.7 to 18.6 ms here); an
+  edit's list is patched from the one before (`trackPatchFor`, `PlaylistHost::snapshotPatched`), moving the kept handles and reading
+  only what the edit took, unless something else holds the list or it was taken while a note waited for its flush; a clean switch back
+  takes back the list it left with if the playlist has no mark since (`kParkedLists` 4); the track list keeps the location hashes it
+  works out and a patch carries them; and a put whose headers are the same arrays keeps its size estimate.
+- **Off the app, on a synthetic 50k layout (7,189 groups, 8,265 subgroups, -O2, warm caches):** `planRefresh` for an add at the end
+  0.64 to 0.13 ms, the span 0.23 to 0.013 ms, the model's rebuild 3.6 to 0.37 ms, `deriveDisplayLayout` 0.27 to 0.21 ms. The app's
+  are colder, which is what made the copies cost there: the split in the next run is the measure.
+- **Left on main, and why.** The host's selection mask in the edit's refresh is O(tracks) and stays: shifting the view's selection
+  instead would rest on it always mirroring the host's. One changed duration rebuilds the durations array, a retain a group, as an
+  `NSArray` can't change one element. `deriveDisplayLayout` still boxes a padding and a count a group, and the model reads the starts
+  into integers again. AppKit's frame change in the push (0.3 ms at both sizes) and the pattern compile and the position's config write
+  are the same at any length. An edit copies the whole list only when none is held: after flat rows, or on a clean switch back to a
+  playlist whose list wasn't kept.
+- **Against the plan.** None: E1 is this batch's own step. The design (speed design 8.5) has the flush apply deltas to the layout but
+  says nothing of the track list, which S20 took again whole at each edit; the patch and the kept lists are new.
+- **Decision for the user.** The kept lists hold the handles of up to four playlists left, 8 bytes a track plus the handles alive while
+  a removed playlist's list is kept; they go at quit, when their playlist is gone, past the newest four, and on a switch back that
+  isn't clean. Recommended as it stands.
+
+By hand, unrun: an edit in a long playlist with the selection, focus and playing row on screen, and a switch away and back between
+two edits.
