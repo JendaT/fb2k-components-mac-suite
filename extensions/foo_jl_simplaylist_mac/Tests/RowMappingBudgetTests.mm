@@ -12,7 +12,7 @@
 //  not to flake is also loose enough to miss a regression.
 //
 //  So this measures *probes* instead. Every NSArray input the model indexes into
-//  is wrapped in a counting subclass, reads of the model's precomputed vector
+//  is wrapped in a counting subclass, reads of the model's precomputed vectors
 //  count through its test-only LAYOUT_PROBE, and each query is given a budget
 //  over both kinds on a deliberately large fixture. Because the budgets are
 //  logarithmic and the fixture is not, an O(N) regression overshoots by orders
@@ -234,7 +234,7 @@ int main(void) {
     // and vector reads together:
     //
     //   query                  before   now   budget
-    //   playlistIndexForRow:      290    18       50
+    //   playlistIndexForRow:      290    27       50
     //   rowForPlaylistIndex:       48    48      200
     //   groupIndexForRow:         270    15       50
     //   rowForGroupHeader:         18     1        8
@@ -249,6 +249,11 @@ int main(void) {
     // search over subgroupStarts. In style 3 rowAtPoint: measures 0: with no
     // header rows it is arithmetic only, and its budget still catches a group
     // search coming back.
+    //
+    // playlistIndexForRow: was 18 until E1, when the subgroup rows went from an
+    // NSIndexSet, whose own searches no counter saw, to a vector of the model's
+    // whose reads count: a search inside the row's group for a subgroup header on
+    // the row, and two for the ones above it, a few reads each.
     //
     // rowForPlaylistIndex: is unchanged by design: it runs its own search over
     // groupStarts and calls subgroupCountBeforePlaylistIndex: directly, neither

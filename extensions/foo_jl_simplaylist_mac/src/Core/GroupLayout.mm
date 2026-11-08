@@ -38,10 +38,12 @@ std::vector<NSInteger> integersOf(NSArray<NSNumber *> *numbers) {
     return values;
 }
 
+// One pass, into an immutable array, so the view's copy of it is a retain (E1).
 NSArray<NSNumber *> *boxed(const std::vector<NSInteger> &values) {
-    NSMutableArray<NSNumber *> *numbers = [NSMutableArray arrayWithCapacity:values.size()];
-    for (NSInteger value : values) [numbers addObject:@(value)];
-    return [numbers copy];
+    std::vector<NSNumber *> numbers;
+    numbers.reserve(values.size());
+    for (NSInteger value : values) numbers.push_back(@(value));
+    return [[NSArray alloc] initWithObjects:numbers.data() count:numbers.size()];
 }
 
 // One walk over both, since both are sorted.

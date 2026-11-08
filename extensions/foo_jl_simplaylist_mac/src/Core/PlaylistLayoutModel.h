@@ -41,8 +41,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSArray<NSNumber *> *subgroupStarts;                    // Playlist indices where subgroups start
 @property (nonatomic, copy) NSArray<NSString *> *subgroupHeaders;                   // Header text per subgroup
 @property (nonatomic, copy) NSArray<NSNumber *> *subgroupCountPerGroup;             // Subgroup count per group
-@property (nonatomic, copy) NSIndexSet *subgroupRowSet;                             // Subgroup row numbers (computed by rebuildSubgroupRowCache)
-@property (nonatomic, copy) NSDictionary<NSNumber *, NSNumber *> *subgroupRowToIndex; // row -> subgroup index (computed)
 @property (nonatomic, assign) NSInteger headerDisplayStyle;                         // 0 = above, 1 = art aligned, 2 = inline, 3 = under art
 // Which groups detection found. The others only say where rows go: the first track of one is
 // whichever track comes at that number, and its header has no text. No row or pixel method looks
@@ -55,7 +53,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 // --- Cache rebuilds (compute the *Cached properties from the raw arrays) ---
 - (void)rebuildPaddingCache;       // Computes totalPaddingRowsCached + cumulativePaddingCache from groupPaddingRows
-- (void)rebuildSubgroupRowCache;   // Computes subgroupRowSet + subgroupRowToIndex from subgroupStarts (run AFTER rebuildPaddingCache)
+- (void)rebuildSubgroupRowCache;   // Computes each subgroup's header row from subgroupStarts, one pass (run AFTER rebuildPaddingCache)
 
 // --- Row mapping (pure) ---
 - (NSInteger)rowCount;
