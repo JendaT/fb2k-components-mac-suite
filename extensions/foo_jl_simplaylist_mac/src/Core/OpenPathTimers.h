@@ -73,6 +73,8 @@
 //   edit_e             that step has settled, or timed out. a = EditStep, b = 1 settled, 0 timed out, c = the count
 //   worker_held        the estimated trial's hold has a detection worker, before its first query
 //   worker_released    the hold has let it go. a = 1 for the trial's release, 0 for the gate or the job's cancel
+//   knob_wait          an answer came back while the scroller's knob was held, and waits for the live scroll's end (S23).
+//                      a = 1 a detection job's, 2 a lookup of changed tracks
 //   mark_ns            a = cost of one mark in 1/100 ns, b = calls timed
 //   draw_r1            a = first row, b = last row (of the dirty rect), c = groups detected
 //   draw_r2            a = top index, b = top offset in 1/100 px, c = detected up to
@@ -95,6 +97,7 @@
     X(ret_b) X(ret_left) X(ret_back) X(ret_e)                                      \
     X(query_called) X(query_entered) X(query_returned)                             \
     X(quit_requested) X(gate_closed) X(worker_held) X(worker_released)             \
+    X(knob_wait)                                                                   \
     X(edit_b) X(edit_e)                                                            \
     X(bld_pass) X(bld_wait) X(bld_skip) X(bld_yield) X(bld_resume) X(bld_write)    \
     X(bld_done)                                                                    \

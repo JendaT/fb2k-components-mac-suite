@@ -335,12 +335,43 @@ void PlaylistViewportSession::redetectKeeping(const std::optional<ScrollAnchor> 
 void PlaylistViewportSession::cancelDetection() {
     m_detector.cancelAll();
     m_job = Job::None;
+    // A job's answer waiting for the knob goes, as one still out would.
+    m_waiting.erase(std::remove_if(m_waiting.begin(), m_waiting.end(), [](const Waiting &w) { return w.job; }), m_waiting.end());
 }
 
 void PlaylistViewportSession::releaseForQuit() {
     setTracks(nullptr);
     m_findOut.reset();
     m_findNext.reset();
+    // A lookup's answer waiting for the knob: with nothing out it has nothing to go by. A job's went with the cancel
+    // before this, as one still out would at quit (table w), so the position stored is the live viewport's.
+    m_waiting.clear();
+}
+
+// =============================================================================
+// THE KNOB (S23)
+// =============================================================================
+
+// An answer, taken now unless the knob is held. Every answer comes through here, a job's from GroupDetectionService's
+// hop and a lookup's from findTracksAsync's, after the flush that hop takes first.
+void PlaylistViewportSession::takeOrWait(bool job, std::function<void()> take) {
+    if (!m_probe.isKnobHeld()) {
+        take();
+        return;
+    }
+    m_counts.knobWaits++;
+    SPL_MARK(knob_wait, job ? 1 : 2);
+    m_waiting.push_back(Waiting{job, std::move(take)});
+}
+
+// In the order they came. One can cancel the other: a lookup that reaches a window opens it again, which drops a job's
+// answer still waiting, as it would one still out. Each runs its own routine, which captures the viewport now.
+void PlaylistViewportSession::liveScrollEnded() {
+    while (!m_waiting.empty()) {
+        const std::function<void()> take = std::move(m_waiting.front().take);
+        m_waiting.erase(m_waiting.begin());
+        take();
+    }
 }
 
 bool PlaylistViewportSession::idleForBackgroundBuild() const {
@@ -494,7 +525,9 @@ void PlaylistViewportSession::startContinuation(TrackListPtr tracks, const Playl
                                             marks](GroupLayoutPtr full) {
         SPL_END(cont_hop);
         if (alive.expired()) return;
-        continuationDidFinish(full, ref, itemCount, epoch, marks);
+        takeOrWait(true, [this, full, ref, itemCount, epoch, marks] {
+            continuationDidFinish(full, ref, itemCount, epoch, marks);
+        });
     });
 }
 
@@ -556,7 +589,9 @@ void PlaylistViewportSession::validateWith(TrackListPtr tracks, const PlaylistRe
     m_detector.detectAsync(std::move(job), [this, alive = std::weak_ptr<char>(m_alive), ref, finishingSync, epoch,
                                             marks](GroupLayoutPtr detected) {
         if (alive.expired()) return;
-        validationDidFinish(detected, ref, finishingSync, epoch, marks);
+        takeOrWait(true, [this, detected, ref, finishingSync, epoch, marks] {
+            validationDidFinish(detected, ref, finishingSync, epoch, marks);
+        });
     });
 }
 
@@ -833,7 +868,7 @@ void PlaylistViewportSession::detectSpanOver(const GroupLayoutPtr &shifted, Inde
     const uint64_t marks = marksOf(job.tracks);
     m_detector.detectAsync(std::move(job), [this, alive = std::weak_ptr<char>(m_alive), ref, marks](GroupLayoutPtr result) {
         if (alive.expired()) return;
-        spanDidFinish(result, ref, marks);
+        takeOrWait(true, [this, result, ref, marks] { spanDidFinish(result, ref, marks); });
     });
 }
 
@@ -887,7 +922,9 @@ void PlaylistViewportSession::findChangedTracks(PendingFind find) {
     m_detector.findTracksAsync(m_tracks, changed,
                                [this, alive = std::weak_ptr<char>(m_alive), request](std::vector<IndexRange> positions) {
                                    if (alive.expired()) return;
-                                   changedTracksFound(positions, request);
+                                   takeOrWait(false, [this, positions = std::move(positions), request] {
+                                       changedTracksFound(positions, request);
+                                   });
                                });
 }
 

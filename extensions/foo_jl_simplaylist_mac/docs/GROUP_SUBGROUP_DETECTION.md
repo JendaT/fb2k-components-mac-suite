@@ -196,8 +196,9 @@ What goes by row mapping needs no change. `Tests/EstimatedLayoutTests.mm` runs p
 shift across groups, a page, drop positions and where a drop inserts, and a held click and a drop across a correction. Next to that it has P4, what the art
 plan is given and a duration's number. Track decorations and their tooltips, a double-click, a right-click and anchors go by the same mapping and have no
 test over an estimated group: `--estimated` looks at a track's decoration and at clicks in the app, and a tooltip, a double-click and a right-click there are
-untested. A knob drag only moves the clip view: a correction landing during one holds the track in view and moves the knob
-under the mouse, as a merge did with a prefix, and the next drag event goes by the knob's new place. Its deferral is S23's.
+untested. A knob drag only moves the clip view, and maps where the knob is to an absolute y, so a correction landing during one
+would move the knob under the mouse and the next drag event would throw the view. From S23 what detection sends back while the
+knob is held waits for the live scroll's end, and is taken then with the viewport captured then: "While the knob is held" below.
 
 Scrolled to while they're estimated (speed design 5): rows draw as they always do, with real titles, order, selection and clicks. A header
 and its padding are a blank band, no text or art. Nothing detects on demand: the whole list replaces them all at once.
@@ -216,6 +217,35 @@ and its padding are a blank band, no text or art. Nothing detects on demand: the
   goes by itself, and past both caps it's 4,096 tracks plus the window. At the most a prefix cost a track in the s16-t1 label (about 195 us OS-cold,
   47 on a first read of warm pages, 14 at app-cold, and 6 to 30 times less on another stretch of the library) that's about 800, 200 and 60 ms on main,
   against about 50, 12 and 3.5 for an ordinary window of 250. The report's `Sync detection: tracks read` and `queries` say what a label's did.
+
+### While the knob is held
+
+S23, speed design 5 and table p. A knob drag maps where the knob is to an absolute y, so a commit that changes the document's
+height or the scroll position under it is thrown at the next drag event. So while the knob is held, what detection sends back
+waits (`PlaylistViewportSession::takeOrWait`), and the live scroll's end takes it, in the order it came, each answer's own routine
+capturing the viewport then (`liveScrollEnded`). One commit lands at the release for one answer.
+
+- **Held** (`-isKnobHeld`): between `NSScrollViewWillStartLiveScrollNotification` and `...DidEndLiveScrollNotification` for the
+  panel's scroll view, with the left button down (`NSEvent.pressedMouseButtons & 1`) and the panel in a window. A gesture or a
+  wheel is a live scroll too, but scrolls by deltas and has no button down, so its answers land at once. A click held in the slot,
+  where AppKit makes that a live scroll, reads as held: it holds back no more than a page's scrolling. `hitPart` isn't used, as it
+  stays at the last hit after tracking.
+- **What waits:** every answer: a window's correction, a validation's, an edit's span off main, and a lookup of changed tracks,
+  which is how a tag change reaches a span or a window read again. A waiting answer counts as still out (`workPending`, the
+  background builder waits), and whatever would cancel one out cancels it waiting, so an answer from before a change never goes
+  up over it: at most one job's answer and one lookup's wait.
+- **What doesn't:** an edit. Every row is read from the host by its index, so the rows can't lag its list (the flush-first rule,
+  S19). Its own commit and an inline span go at once, its held anchor with them, and the knob's next drag event can still move the
+  view by up to the height the edit added or took away. What it starts waits. A switch, a settings change and Focus Playing Now are
+  the user's and go at once; a switch drops the outgoing list's answer and stores its position from the live viewport.
+- **Quit** drops what waits, as a quit drops an answer still out (table w): the position stored is the live viewport's, and the
+  next launch reads the list again.
+- **Hide:** a panel that leaves its window stops counting as held, and what's waiting is taken at the live scroll's end, which
+  AppKit is expected to post at the mouse-up wherever the panel is. Not seen: no hand can hide a panel while dragging its knob.
+
+A real knob drag isn't something the probe can make without bringing the sandbox window to the front, so the session's half is
+under table p and P5 in `Tests/PlaylistViewportSessionTests.mm`, and the hand check of a drag into the undetected region with a
+correction landing during it stays on the list.
 
 ## Subgroup Detection Logic
 

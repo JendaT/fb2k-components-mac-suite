@@ -1459,6 +1459,9 @@ A flush on the playlist on screen applies its deltas where they are (`RefreshPla
   a note's tracks waiting for it: from FX3 a panel has at most one lookup out, and notes while it is join one set that goes when it's
   back, so a burst of flushes with notes has two `find_bg` in all where it had one or more a flush. `find_bg`'s `b` then counts every
   waiting note's tracks, each once.
+- `knob_wait` (S23): an answer came back while the scroller's knob was held, and waits for the live scroll's end. `a` is 1 for a job's,
+  2 for a lookup's. `cont_hop` and `find_hop` end as it comes; `val_main` and `span_hop` end in its routine, so for an answer that
+  waited they hold the wait. No timing trial holds a knob, so no label has one; the knob trial does ("Knob held").
 
 ## Adding or moving a timer
 

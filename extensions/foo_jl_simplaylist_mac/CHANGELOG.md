@@ -58,6 +58,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Switching back to a playlist**: One nothing has changed since it was last shown opens without reading its tracks again in the background; after a tag change anywhere in the library the next switch back reads them once; untested in the app by hand.
 - **Playlists not opened yet**: After launch, each playlist with no saved layout gets one in the background, one at a time, pausing while you open, scroll or start playback, so its first open shows every album in place at once; lists of 512 tracks or fewer or over 100,000 wait for their first open as before; untested in the app by hand.
 - **Playlist filled while open**: An ungrouped playlist that was empty when you switched to it keeps its scroll position when you leave it, instead of forgetting it; untested in the app.
+- **Dragging the scrollbar while a long list finishes opening**: The list no longer jumps under the mouse when the rest of its albums come in during the drag; they land when you let go, with the track at the top staying put; untested with a real drag.
 
 ## [1.6.2] - 2026-11-05
 

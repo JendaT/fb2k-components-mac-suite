@@ -8,6 +8,13 @@
 //  and re-anchored around each commit (speed design, step 9). Where a list lands is decided before
 //  detection starts, so the order detection finishes in can't change it (M2).
 //
+//  While the scroller's knob is held, what detection sends back waits for the live scroll's end, and is taken
+//  then with the viewport captured then (S23, speed design 5, "While the knob is held"): a knob maps where it
+//  is to an absolute y, and a correction under it would throw the viewport. What's waiting counts as still on
+//  its way, so whatever would cancel it out cancels it waiting. An edit isn't held back: every row is read from
+//  the host by its index, so the rows can't lag its list (the flush-first rule, S19), and what the edit starts
+//  waits like any other answer. A switch, a settings change and Focus Playing Now are the user's, and go at once.
+//
 //  It works through what the panel gives it: the host (PlaylistHost), detection (LayoutDetector), the
 //  stores for positions and layouts, and the controller's side, which keeps the clip view, the view and
 //  the SDK calls: ViewportProbe, LayoutSink and PanelHooks. Tests/PlaylistViewportSessionTests.mm drives
@@ -29,6 +36,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -129,6 +137,9 @@ public:
     virtual bool isDragSession() = 0;
     // The view has a window, so its frame is the host's and not the placeholder's.
     virtual bool frameIsReal() = 0;
+    // The scroller's knob is held (S23). A knob maps where it is to an absolute y, so a layout that changed under it
+    // would throw the viewport at its next drag event. A gesture or a wheel scrolls by deltas, and isn't this.
+    virtual bool isKnobHeld() = 0;
 };
 
 // The rows, through the view.
@@ -200,6 +211,7 @@ public:
         int findsDropped = 0;   // lookups answered after an open, or after the list was let go of
         int corrections = 0;    // detection answers that changed what's up
         int layoutWrites = 0;   // full layouts put in the store with their position
+        int knobWaits = 0;      // answers that came back while the knob was held, and waited for its release (S23)
         RefreshPlan::Kind lastPlan = RefreshPlan::Redetect;  // what the last grouped edit came to
     };
 
@@ -237,8 +249,11 @@ public:
     // taken after it.
     void cancelDetection();
     // For on_quit, after the saves: the list and the lookups hold the host's handles. An answer still to come
-    // finds nothing to go by.
+    // finds nothing to go by, and one waiting for the knob goes.
     void releaseForQuit();
+    // The live scroll has ended (NSScrollViewDidEndLiveScrollNotification): what came back while the knob was held
+    // is taken now, in the order it came, each capturing the viewport then (S23). With nothing waiting, nothing.
+    void liveScrollEnded();
 
     // --- What the panel reads ---
 
@@ -259,8 +274,10 @@ public:
     std::optional<ScrollAnchor> anchorFor(const PlaylistRef &ref);
     // No job out, no window up and no lookup of changed tracks out (N1).
     bool idleForBackgroundBuild() const;
-    // A job of the panel's is out, or a lookup of changed tracks.
+    // A job of the panel's is out, or a lookup of changed tracks. One whose answer waits for the knob counts.
     bool workPending() const;
+    // An answer came back while the knob was held, and waits for liveScrollEnded.
+    bool knobWaiting() const { return !m_waiting.empty(); }
     const Counts &counts() const { return m_counts; }
     void resetCounts() { m_counts = Counts(); }
 
@@ -279,6 +296,13 @@ private:
     struct PendingCenter {
         PlaylistRef ref;
         size_t index;
+    };
+    // An answer that came back while the knob was held (S23), kept as if it were still on its way: a job's keeps its
+    // job counted as out, and goes when that job would be cancelled; a lookup's keeps the lookup out, and goes
+    // through its own checks when it's taken. take is the answer's routine, with what it came with.
+    struct Waiting {
+        bool job;
+        std::function<void()> take;
     };
 
     std::optional<ScrollAnchor> heldAnchor(const PlaylistRef &ref) const;
@@ -316,6 +340,8 @@ private:
                         const std::optional<ScrollAnchor> &held);
     void spanDidFinish(const GroupLayoutPtr &result, const PlaylistRef &ref, uint64_t marks);
     void finishEdit();
+
+    void takeOrWait(bool job, std::function<void()> take);
 
     void findChangedTracks(PendingFind find);
     void changedTracksFound(const std::vector<IndexRange> &positions, uint64_t request);
@@ -379,6 +405,9 @@ private:
     std::optional<PendingFind> m_findOut;
     uint64_t m_findRequest = 0;
     std::optional<PendingFind> m_findNext;
+    // What came back while the knob was held, in the order it came: at most a job's answer, as each job starts after
+    // the one before is cancelled, and a lookup's, as the next lookup goes only once the one out has answered.
+    std::vector<Waiting> m_waiting;
 
     Counts m_counts;
     // What an answer on its way checks before it reaches this object, which a closed panel has destroyed.

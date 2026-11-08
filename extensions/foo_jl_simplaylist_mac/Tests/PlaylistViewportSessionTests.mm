@@ -4,10 +4,12 @@
 //
 //  The M2 sequence tables: lists of host operations, and where the viewport ends, what got
 //  persisted and how often things ran. Each table is a block below, and its rows are in the
-//  file's order. Speed design 8 names them a to x; all but p are here, which is S23's knob, with the
-//  cases around q and r: the flush-first rule, a flush while detection is out, two panels. And S20's:
-//  an edit while a window's up, a full layout's spans, the counting budgets, and P2, P3 and P6 through
-//  the panel rather than on Core alone. And P5: the anchor's screen y across a window's correction.
+//  file's order. Speed design 8 names them a to x, all here, with the cases around q and r: the
+//  flush-first rule, a flush while detection is out, two panels. And S20's: an edit while a window's
+//  up, a full layout's spans, the counting budgets, and P2, P3 and P6 through the panel rather than on
+//  Core alone. And P5: the anchor's screen y across a window's correction, with the knob held for it
+//  now and then (S23), and p around it: an edit, a validation, a tag change, a switch, a settings
+//  change and a quit while the knob is held.
 //
 //  Each Rig is a panel, and its session is the product's PlaylistViewportSession (S22): the open, the
 //  commit and its correction, the edits, the lookups and every capture and re-anchor are the code the
@@ -366,6 +368,7 @@ class RigViewport final : public ViewportProbe, public LayoutSink, public PanelH
 public:
     bool dragging = false;
     bool realFrame = true;  // -window of the view: false in loadView, when it has the placeholder's
+    bool knobHeld = false;  // the scroller's knob, held: a live scroll with the button down
     int trackFilterHits = 0;  // lookups that found changed tracks in the list: decorations dropped for them
     std::vector<IndexRange> lastFound;  // where the last of them found them, the positions decorations go by
     std::vector<PlaylistRef> secondRuns;
@@ -382,6 +385,7 @@ public:
     double rowHeight() override { return m_probe.rowHeight(); }
     bool isDragSession() override { return dragging; }
     bool frameIsReal() override { return realFrame; }
+    bool isKnobHeld() override { return knobHeld; }
 
     // LayoutSink
     void push(const GroupLayout &raw, size_t estimatedK, bool) override { m_probe.push(raw, estimatedK); }
@@ -441,6 +445,7 @@ public:
     // The fakes' settings and what they counted, by the names the tables use.
     bool &dragging = m_viewport.dragging;
     bool &frameIsReal = m_viewport.realFrame;
+    bool &knobHeld = m_viewport.knobHeld;
     std::optional<double> &staleAverage = m_layouts.staleAverage;  // staleAverageGroupSize: what the cache has
     const int &cleanOpens = m_layouts.cleanOpens;  // opens of a clean entry: no snapshot, fingerprint or validation
     const int &applied = m_detection.applied;      // detection results that came back and were taken
@@ -456,6 +461,7 @@ public:
     const int &findsDropped = session.counts().findsDropped;
     const int &corrections = session.counts().corrections;
     const int &layoutWrites = session.counts().layoutWrites;
+    const int &knobWaits = session.counts().knobWaits;
     const RefreshPlan::Kind &lastPlan = session.counts().lastPlan;
 
     Rig() : m_own(std::make_unique<Shared>()), shared(*m_own), host(shared.host), store(shared.store), layouts(shared.layouts) {
@@ -555,6 +561,12 @@ public:
         const std::optional<ScrollAnchor> anchor = session.beginSettingsChange();
         apply();
         session.endSettingsChange(anchor, classes, headerResized);
+    }
+
+    // -liveScrollDidEnd:, the knob let go: the flag first, then what waited for it.
+    void releaseKnob() {
+        knobHeld = false;
+        session.liveScrollEnded();
     }
 
     // on_quit's part in a panel: -persistPositionForQuit, -cancelGroupDetection, -releaseTracksForQuit.
@@ -4541,11 +4553,291 @@ void tableW() {
     }
 }
 
+// --- p (S23): the knob held while an answer comes ---
+
+void tableP() {
+    g_context = "p: knob held, correction arrives, knob released";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+        // The knob dragged into what's estimated, and held there.
+        r.knobHeld = true;
+        r.probe.userScrollToTrack(1800, 3);
+        CHECK(!r.probe.trackInDetectedGroup(1800), "where it's held is estimated");
+        const size_t detected = r.probe.detectedGroupCount();
+        const int applied = r.probe.anchorsApplied;
+        r.detector.completeAll();
+        CHECK_EQ(r.applied, 1, "the answer came");
+        CHECK_EQ(r.knobWaits, 1, "and waits");
+        CHECK(r.session.knobWaiting(), "for the knob");
+        CHECK_EQ(r.corrections, 0, "no commit while held");
+        CHECK_EQ(r.probe.detectedGroupCount(), detected, "the window's groups are still up");
+        CHECK_EQ(r.probe.anchorsApplied, applied, "and the viewport wasn't touched");
+        CHECK_TOP(r, 1800, 3, "it's where the knob put it");
+        CHECK(r.continuationOut(), "the correction counts as out");
+        CHECK(r.session.workPending(), "so the panel's work is pending");
+        CHECK(!r.session.idleForBackgroundBuild(), "and the background builder waits");
+        CHECK_EQ(r.layoutWrites, 0, "nothing written");
+        CHECK_EQ(r.store.totalSaves, 0, "and no position");
+
+        // The knob goes on moving: what's captured is where it is when it's let go.
+        r.probe.userScrollToTrack(1900, 11);
+        r.releaseKnob();
+        CHECK_EQ(r.corrections, 1, "one commit, at release");
+        CHECK_TOP(r, 1900, 11, "with the capture taken then: the track at the top at release holds");
+        CHECK_EQ(r.probe.detectedGroupCount(), kTracks / kGroupSize, "the whole list's groups");
+        CHECK_EQ(r.layoutWrites, 1, "written");
+        CHECK_ANCHOR(landedFor(r, a), 1900, 11, "with the position at release");
+        CHECK(!r.session.knobWaiting(), "nothing waits");
+        CHECK(!r.session.workPending(), "nothing out");
+
+        r.releaseKnob();
+        CHECK_EQ(r.corrections, 1, "a second end does nothing");
+    }
+
+    g_context = "p: the knob let go before the answer comes";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+        r.knobHeld = true;
+        r.probe.userScrollToTrack(1800, 3);
+        r.releaseKnob();
+        CHECK(!r.session.knobWaiting(), "nothing to wait for");
+        r.detector.completeAll();
+        CHECK_EQ(r.knobWaits, 0, "the answer didn't wait");
+        CHECK_EQ(r.corrections, 1, "it landed at once");
+        CHECK_TOP(r, 1800, 3, "holding the track");
+    }
+
+    g_context = "p: a validation's correction while the knob is held";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+        r.host.retagUnseen(a, 1200, 1202, "tagged since");
+        r.host.activate(a);
+        r.pump();
+        r.knobHeld = true;
+        r.probe.userScrollToTrack(1700, 11);
+        r.detector.completeAll();
+        CHECK_EQ(r.knobWaits, 1, "the answer waits");
+        CHECK_EQ(r.corrections, 0, "no commit while held");
+        CHECK(r.validationOut(), "the validation counts as out");
+        CHECK(!sameAsWholeList(r, a), "the file's groups are still up");
+        CHECK_TOP(r, 1700, 11, "where the knob is");
+        r.probe.userScrollToTrack(1100, 2);
+        r.releaseKnob();
+        CHECK_EQ(r.corrections, 1, "one commit at release");
+        CHECK(sameAsWholeList(r, a), "the whole list's groups");
+        CHECK_TOP(r, 1100, 2, "the track at the top at release holds, with a header above it that wasn't there");
+        CHECK_ANCHOR(landedFor(r, a), 1100, 2, "stored");
+    }
+
+    g_context = "p: an edit while the knob is held, with a window's correction waiting";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+        r.knobHeld = true;
+        r.detector.completeAll();
+        CHECK(r.session.knobWaiting(), "the correction waits");
+        r.host.removeTracks(a, kTracks - 5, kTracks);
+        r.pump();
+        CHECK_EQ(r.probe.itemCount(), kTracks - 5, "the edit goes at once: every row is read from the host by its index");
+        CHECK(!r.session.knobWaiting(), "the answer from before it is dropped, as one still out would be");
+        CHECK(r.continuationOut(), "and a correction is out for the list as it is");
+        CHECK_TOP(r, 1503, 7, "the top track held through the edit");
+        r.detector.completeAll();
+        CHECK(r.session.knobWaiting(), "its answer waits too");
+        CHECK_EQ(r.corrections, 0, "no commit while held");
+        r.releaseKnob();
+        CHECK_EQ(r.corrections, 1, "one at release");
+        CHECK(sameAsWholeList(r, a), "the list as it is");
+        CHECK_TOP(r, 1503, 7, "held");
+    }
+
+    g_context = "p: an edit while the knob is held, its span off main";
+    {
+        Rig r;
+        std::vector<FakeTrack> tracks = fakeAlbumTracks(kTracks, kGroupSize, "A");
+        for (size_t i = 1000; i < 1600; i++) tracks[i].header = "A long album";
+        const PlaylistRef a = r.host.createPlaylist("A", tracks);
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        r.knobHeld = true;
+        std::vector<FakeTrack> one = fakeAlbumTracks(1, 1, "new");
+        one[0].header = "A long album";
+        r.host.insertTracks(a, 1200, one);
+        r.pump();
+        CHECK_EQ(r.probe.itemCount(), kTracks + 1, "the edit is up");
+        CHECK(r.spanOut(), "with its span out");
+        CHECK_TOP(r, 1504, 7, "the top track moved down with the insert above it, and held");
+        r.completeEverything();
+        CHECK(r.session.knobWaiting(), "the span's answer waits");
+        CHECK(r.spanOut(), "and counts as out");
+        r.probe.userScrollToTrack(1550, 4);
+        r.releaseKnob();
+        CHECK(sameAsWholeList(r, a), "it lands at release");
+        CHECK_TOP(r, 1550, 4, "holding where the knob left it");
+    }
+
+    g_context = "p: a tag change while the knob is held";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        r.resetCounts();
+        r.knobHeld = true;
+        // Splits the group the top track is in, with a header coming in above it.
+        r.host.retagUnseen(a, 1500, 1502, "tagged since");
+        r.host.tracksChanged({pathAt(r, a, 1500), pathAt(r, a, 1501)});
+        r.pump();
+        CHECK_EQ(r.detector.pendingFinds(), 1, "the lookup out");
+        r.completeEverything();
+        CHECK(r.session.knobWaiting(), "its answer waits");
+        CHECK_EQ(r.trackFilterHits, 0, "nothing done for it while held");
+        CHECK_EQ(r.inlineSpans + r.asyncSpans, 0, "and nothing read");
+        CHECK(!sameAsWholeList(r, a), "the old groups are up");
+        r.releaseKnob();
+        CHECK_EQ(r.trackFilterHits, 1, "at release, the tracks found");
+        CHECK_EQ(r.inlineSpans, 1, "and their span read");
+        CHECK(sameAsWholeList(r, a), "the groups as they are");
+        CHECK_TOP(r, 1503, 7, "the top track held under the new header");
+    }
+
+    g_context = "p: a tag change in a window while the knob is held, and its correction";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+        r.knobHeld = true;
+        r.host.retagUnseen(a, 1490, 1492, "tagged since");
+        r.host.tracksChanged({pathAt(r, a, 1490)});
+        r.pump();
+        r.detector.completeFinds();
+        r.detector.completeAll();
+        CHECK_EQ(r.knobWaits, 2, "the lookup's answer waits, and then the correction's");
+        CHECK_EQ(r.corrections, 0, "no commit while held");
+        const int opens = r.opens;
+        r.releaseKnob();
+        CHECK_EQ(r.opens, opens + 1, "at release the lookup reaches the window, which is read again");
+        CHECK(!r.session.knobWaiting(), "and that drops the correction from before the change");
+        CHECK_EQ(r.corrections, 0, "so it never lands");
+        CHECK_TOP(r, 1503, 7, "the window read again at the top track");
+        r.detector.completeAll();
+        CHECK_EQ(r.corrections, 1, "the new correction lands with the knob free");
+        CHECK(sameAsWholeList(r, a), "with the tags as they are");
+        CHECK_TOP(r, 1503, 7, "held");
+    }
+
+    g_context = "p: a switch while the knob is held";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+        r.knobHeld = true;
+        r.probe.userScrollToTrack(1800, 3);
+        r.detector.completeAll();
+        CHECK(r.session.knobWaiting(), "A's correction waits");
+        r.host.activate(b);
+        r.pump();
+        CHECK(isCurrent(r, b), "a switch goes at once");
+        CHECK_ANCHOR(landedFor(r, a), 1800, 3, "A's position stored from the live viewport");
+        CHECK(!r.session.knobWaiting(), "A's answer dropped with the switch, as one still out is");
+        CHECK_EQ(r.corrections, 0, "never committed");
+        CHECK_EQ(r.layouts.count(a), 0, "nor written");
+        CHECK(r.continuationOut(), "B's correction is out");
+        r.detector.completeAll();
+        CHECK(r.session.knobWaiting(), "and waits");
+        r.releaseKnob();
+        CHECK_EQ(r.corrections, 1, "one commit at release, B's");
+        CHECK(sameAsWholeList(r, b), "B's groups");
+    }
+
+    g_context = "p: a settings change while the knob is held";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+        r.knobHeld = true;
+        r.detector.completeAll();
+        r.changeSettings(kLayout, [&] {
+            DisplayPolicy policy = r.probe.policy();
+            policy.rowHeight = 30;
+            r.probe.setPolicy(policy);
+        });
+        CHECK_TOP(r, 1503, 7, "the user's change goes at once, the anchor held");
+        CHECK(r.session.knobWaiting(), "and the correction still waits");
+        r.releaseKnob();
+        CHECK_EQ(r.corrections, 1, "it lands at release, through the new rows");
+        CHECK_TOP(r, 1503, 7, "held");
+        CHECK(sameAsWholeList(r, a), "the whole list's groups");
+    }
+
+    g_context = "p: quit while the knob is held";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+        r.knobHeld = true;
+        r.probe.userScrollToTrack(1800, 3);
+        r.detector.completeAll();
+        CHECK(r.session.knobWaiting(), "the correction waits");
+        r.quit();
+        CHECK_ANCHOR(landedFor(r, a), 1800, 3, "the live viewport is stored, as at a quit with the answer still out");
+        CHECK(!r.session.knobWaiting(), "what waited goes");
+        CHECK_EQ(r.layouts.count(a), 0, "nothing put");
+        r.releaseKnob();
+        CHECK_EQ(r.corrections, 0, "a live scroll ending after the quit does nothing");
+    }
+
+    g_context = "p: quit while the knob is held, with a lookup's answer waiting";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+        r.knobHeld = true;
+        r.host.retagUnseen(a, 500, 501, "tagged since");
+        r.host.tracksChanged({pathAt(r, a, 500)});
+        r.pump();
+        r.completeEverything();
+        CHECK(r.session.knobWaiting(), "the lookup's answer waits");
+        r.quit();
+        CHECK(!r.session.knobWaiting(), "it goes at quit");
+        r.releaseKnob();
+        CHECK_EQ(r.trackFilterHits, 0, "and is never taken");
+        CHECK_EQ(r.inlineSpans + r.asyncSpans, 0, "so nothing is read");
+    }
+}
+
 // P5: a random viewport over a window, then the correction. The track at the top keeps its screen y to 0.001 pt
 // unless the document clamps it: the correction's real groups are shorter or taller than the estimated ones above.
+// Now and then the knob is held as the correction comes and moved before it's let go (S23): then what holds is the top
+// track at the release.
 void propertyP5() {
     size_t held = 0;
     size_t clamped = 0;
+    size_t knobbed = 0;
     for (uint32_t seed = 1; seed <= 80; seed++) {
         g_context = "P5, seed " + std::to_string(seed);
         std::mt19937 random(seed);
@@ -4585,9 +4877,21 @@ void propertyP5() {
             const size_t at = below(count);
             r.host.retagUnseen(a, at, std::min(count, at + 1 + below(30)), "retagged");
         }
+        const bool knob = below(4) == 0;
+        if (knob) {
+            r.knobHeld = true;
+            r.detector.completeAll();
+            CHECK(r.session.knobWaiting(), "the correction waits for the knob");
+            r.probe.userScrollToTrack(below(count), (double)below(40) - 20);
+            knobbed++;
+        }
         const std::optional<ScrollAnchor> before = r.probe.capture();
         if (!before) continue;
-        r.detector.completeAll();
+        if (knob) {
+            r.releaseKnob();
+        } else {
+            r.detector.completeAll();
+        }
         const double moved = r.probe.screenOffset(before->index) + before->offset;
         if (fabs(moved) <= 0.001) {
             held++;
@@ -4600,6 +4904,7 @@ void propertyP5() {
     g_context = "P5: that it tried what it's for";
     CHECK(held > 40, "most rounds held to the pixel");
     CHECK(clamped < held, "fewer clamped");
+    CHECK(knobbed > 5, "some with the knob held");
 }
 
 }  // namespace
@@ -4629,6 +4934,7 @@ int main(void) {
         tableT();
         tableU();
         tableW();
+        tableP();
         propertyP5();
         tableFlushFirst();
         tableInFlight();

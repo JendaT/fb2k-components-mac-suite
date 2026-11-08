@@ -112,6 +112,7 @@ public:
     double rowHeight() override;
     bool isDragSession() override;
     bool frameIsReal() override;
+    bool isKnobHeld() override;
 
     // LayoutSink
     void push(const simplaylist::GroupLayout &raw, size_t estimatedK, bool groupsChanged) override;
@@ -197,6 +198,9 @@ struct ArtPlanInputs {
     BOOL _artPlanStale;   // A draw found a key neither held nor wanted, so a new plan is on its way
     BOOL _artPanelClosed;
     simplaylist::art::ArtSizeHold _artSizeHold;  // Whether the size may ask yet
+
+    // Between the scroll view's will-start and did-end live scroll notifications: a gesture's or a scroller's (S23).
+    BOOL _liveScrolling;
 }
 @property (nonatomic, strong) SimPlaylistView *playlistView;
 @property (nonatomic, strong) SimPlaylistHeaderBar *headerBar;
@@ -285,6 +289,16 @@ struct ArtPlanInputs {
                                                object:_scrollView.contentView];
     _scrollView.contentView.postsBoundsChangedNotifications = YES;
 
+    // A drag of the scroller's knob, for what detection sends back meanwhile (S23).
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(liveScrollWillStart:)
+                                                 name:NSScrollViewWillStartLiveScrollNotification
+                                               object:_scrollView];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(liveScrollDidEnd:)
+                                                 name:NSScrollViewDidEndLiveScrollNotification
+                                               object:_scrollView];
+
     // Observe frame changes for auto-resize columns
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(scrollViewFrameDidChange:)
@@ -358,6 +372,33 @@ struct ArtPlanInputs {
     // The background builder waits a few seconds after the last of these (N1).
     simplaylist::backgroundBuilderNoteActivity();
     SPL_ON_SCROLL(_playlistView);
+}
+
+// A gesture's live scroll or a scroller's tracking, knob or slot (S23).
+- (void)liveScrollWillStart:(NSNotification *)notification {
+    _liveScrolling = YES;
+}
+
+// What came back while the knob was held is taken now, each with the viewport as the user left it.
+- (void)liveScrollDidEnd:(NSNotification *)notification {
+    _liveScrolling = NO;
+    [self knobReleased];
+}
+
+- (void)knobReleased {
+    simplaylist::runGuarded("Live scroll end", ^{
+        _session->liveScrollEnded();
+    });
+}
+
+// The scroller's knob is held (S23): a live scroll with the left button down, in a window. A live scroll alone is a
+// gesture's too, which scrolls by deltas and needs nothing held back. The button is read as it is now and not from an
+// event, as the scroller's own tracking loop takes the events; the scroller's hitPart stays at its last hit once the
+// tracking has ended, so it can't say "now". A click held in the slot, where AppKit makes that a live scroll, reads as
+// held too, which holds back no more than a page's scrolling. A panel out of its window holds nothing: what waits is
+// taken when the live scroll ends, which AppKit is expected to post at the mouse-up wherever the panel is.
+- (BOOL)isKnobHeld {
+    return _liveScrolling && (NSEvent.pressedMouseButtons & 1) != 0 && _scrollView.window != nil;
 }
 
 - (void)scrollViewFrameDidChange:(NSNotification *)notification {
@@ -1803,6 +1844,10 @@ bool SimPlaylistPanelSide::isDragSession() {
 
 bool SimPlaylistPanelSide::frameIsReal() {
     return m_controller.playlistView.window != nil;
+}
+
+bool SimPlaylistPanelSide::isKnobHeld() {
+    return [m_controller isKnobHeld];
 }
 
 void SimPlaylistPanelSide::push(const simplaylist::GroupLayout &raw, size_t estimatedK, bool groupsChanged) {
