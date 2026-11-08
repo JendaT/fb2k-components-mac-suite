@@ -14,9 +14,6 @@
 
 namespace simplaylist {
 
-// No metadb epoch yet. S21 brings it, and until then nothing reads a hit's clean.
-constexpr uint64_t kNoMetadbEpoch = 0;
-
 // Main thread. Made at first use and never destroyed: a write can outlast on_quit's wait, and
 // exit() runs this image's static destructors too.
 GroupCacheStore &layoutCacheStore();

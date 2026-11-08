@@ -37,6 +37,10 @@
 
 namespace simplaylist {
 
+// An epoch no entry is ever clean at: the process's metadb epoch starts at 1 (LayoutCache.h). A put at
+// it says the layout isn't known to be right at any epoch, such as one built on a hit still to be validated.
+constexpr uint64_t kNoMetadbEpoch = 0;
+
 class GroupCacheStore {
 public:
     // Speed design 4. A profile like the one this was sized on uses about 1 MB of disk in all.
@@ -48,10 +52,17 @@ public:
         size_t dirCap = 128u << 20;      // The sweep takes the oldest files down to this.
     };
 
+    // How an entry stands against the epoch a lookup asks at (speed design 8.5, S21). Clean: put at that
+    // epoch, and not marked since, so a switch back to it needs no snapshot, fingerprint or validation.
+    // Otherwise, why not: read from its file this session and not put since, whatever else holds, as a file
+    // never says what it was validated at; marked by an item event since its put, which wins when the epoch
+    // has moved too; or put at another epoch.
+    enum class Freshness : uint8_t { Clean = 1, FromFile = 2, Marked = 3, OtherEpoch = 4 };
+
     struct Hit {
         GroupLayoutPtr layout;
-        // Nothing has changed since this was validated at this metadb epoch. Never so from a file.
-        bool clean = false;
+        Freshness freshness = Freshness::FromFile;
+        bool clean() const { return freshness == Freshness::Clean; }
     };
 
     // log gets at most one line per launch, on the main thread, when the disk refuses a write.
@@ -61,21 +72,24 @@ public:
     GroupCacheStore(const GroupCacheStore &) = delete;
     GroupCacheStore &operator=(const GroupCacheStore &) = delete;
 
-    // What's cached for this playlist, if it was made for this spec and item count. The fingerprint
-    // is the caller's to check, since it needs the track list.
+    // What's cached for this playlist, if it was made for this spec and item count, and how it stands at
+    // this epoch. The fingerprint is the caller's to check, since it needs the track list, and a clean hit
+    // has no need of it.
     std::optional<Hit> lookup(const PlaylistRef &ref, const std::string &specKey, size_t itemCount, uint64_t epoch);
 
     // Tracks per group in whatever is cached for this playlist, any spec. For estimating until
     // detection has run.
     std::optional<double> staleAverageGroupSize(const PlaylistRef &ref);
 
-    // A full layout, validated at this epoch. Anything else is ignored. The first one for a
-    // playlist with no file known goes to disk at once, so a crash keeps a cache. After that one
-    // that differs waits for saveIfNeeded, an eviction or flush. One that doesn't differ costs no
-    // write.
+    // A full layout, validated at this epoch, which clears a mark. Anything else is ignored. The first
+    // one for a playlist with no file known goes to disk at once, so a crash keeps a cache. After that
+    // one that differs waits for saveIfNeeded, an eviction or flush. One that doesn't differ costs no
+    // write, and only stamps the epoch.
     void put(const PlaylistRef &ref, GroupLayoutPtr full, uint64_t validatedEpoch);
 
-    // The playlist changed while nobody was looking.
+    // An item event on the playlist: what's held may no longer be its layout. Only a put clears it.
+    // Nothing to mark if nothing's held, as what's read from a file is never clean, and the mark isn't
+    // saved: a later session reads the file, never clean either.
     void markDirty(const PlaylistRef &ref);
 
     // Writes this playlist's entry if it has changed since its last save.

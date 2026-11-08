@@ -190,6 +190,11 @@ public:
         }
         return SIZE_MAX;
     }
+    // playlist_get_guid: the playlist the host knows by this number right now.
+    std::optional<simplaylist::PlaylistRef> refAt(size_t index) const {
+        if (index >= m_playlists.size()) return std::nullopt;
+        return m_playlists[index].ref;
+    }
     std::string nameOf(const simplaylist::PlaylistRef &ref) const {
         const Playlist *playlist = find(ref);
         return playlist ? playlist->name : std::string();

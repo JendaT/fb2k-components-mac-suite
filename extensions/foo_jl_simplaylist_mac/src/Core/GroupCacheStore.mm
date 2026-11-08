@@ -204,7 +204,13 @@ std::optional<GroupCacheStore::Hit> GroupCacheStore::lookup(const PlaylistRef &r
         if (entry->layout->specKey != specKey || entry->layout->itemCount != itemCount) return std::nullopt;
         Hit hit;
         hit.layout = entry->layout;
-        hit.clean = !entry->dirty && entry->validatedEpoch == epoch;
+        if (!entry->validatedEpoch) {
+            hit.freshness = Freshness::FromFile;  // read this session, and not put since
+        } else if (entry->dirty) {
+            hit.freshness = Freshness::Marked;
+        } else {
+            hit.freshness = *entry->validatedEpoch == epoch ? Freshness::Clean : Freshness::OtherEpoch;
+        }
         return hit;
     }
 
@@ -221,6 +227,7 @@ std::optional<GroupCacheStore::Hit> GroupCacheStore::lookup(const PlaylistRef &r
 
     Hit hit;
     hit.layout = std::move(layout);
+    hit.freshness = Freshness::FromFile;
     return hit;
 }
 

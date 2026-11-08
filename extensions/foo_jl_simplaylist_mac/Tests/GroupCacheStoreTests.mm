@@ -135,7 +135,8 @@ int main() {
             CHECK(hit.has_value(), "a later launch hits");
             if (hit) {
                 CHECK(equalRaw(*hit->layout, *layoutOf(50)), "the same layout");
-                CHECK(!hit->clean, "a file is never clean, whatever the epoch");
+                CHECK(!hit->clean(), "a file is never clean, whatever the epoch");
+                CHECK(hit->freshness == GroupCacheStore::Freshness::FromFile, "and says so");
             }
             CHECK_EQ(store->counts().fileReads, 1, "read once");
             CHECK(store->lookup(a, kSpec, 50, 7).has_value(), "and again");
@@ -311,14 +312,89 @@ int main() {
             g_context = "clean and dirty";
             Sandbox box;
             auto store = box.store();
+            using Freshness = GroupCacheStore::Freshness;
             store->put(a, layoutOf(50), 5);
-            CHECK(store->lookup(a, kSpec, 50, 5)->clean, "validated at this epoch");
-            CHECK(!store->lookup(a, kSpec, 50, 6)->clean, "another epoch");
+            CHECK(store->lookup(a, kSpec, 50, 5)->clean(), "validated at this epoch");
+            CHECK(store->lookup(a, kSpec, 50, 6)->freshness == Freshness::OtherEpoch, "another epoch");
             store->markDirty(a);
-            CHECK(!store->lookup(a, kSpec, 50, 5)->clean, "marked");
+            CHECK(store->lookup(a, kSpec, 50, 5)->freshness == Freshness::Marked, "marked");
+            CHECK(store->lookup(a, kSpec, 50, 6)->freshness == Freshness::Marked, "marked wins over another epoch");
             store->put(a, layoutOf(50), 5);
-            CHECK(store->lookup(a, kSpec, 50, 5)->clean, "validated again");
+            CHECK(store->lookup(a, kSpec, 50, 5)->clean(), "validated again: a put clears the mark");
             store->markDirty(refNumbered(40));  // not held: nothing to mark
+            CHECK(!store->lookup(refNumbered(40), kSpec, 50, 5).has_value(), "and nothing comes of it");
+            store->waitForQueueForTesting();
+            const size_t writes = store->counts().fileWrites;
+            store->markDirty(a);
+            store->put(a, layoutOf(50), 6);
+            CHECK(store->lookup(a, kSpec, 50, 6)->clean(), "the same layout at a new epoch: clean there");
+            store->saveIfNeeded(a);
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().fileWrites, writes, "with nothing written: only the stamp moved");
+        }
+
+        {
+            g_context = "an epoch no entry is clean at";
+            Sandbox box;
+            auto store = box.store();
+            store->put(a, layoutOf(50), kNoMetadbEpoch);
+            const auto hit = store->lookup(a, kSpec, 50, 1);
+            CHECK(hit.has_value(), "it's held, and hits");
+            CHECK(hit && hit->freshness == GroupCacheStore::Freshness::OtherEpoch, "but isn't clean at the first live epoch");
+        }
+
+        {
+            g_context = "a file read this session, then marked";
+            Sandbox box;
+            {
+                auto first = box.store();
+                first->put(a, layoutOf(50), 5);
+                first->waitForQueueForTesting();
+            }
+            auto store = box.store();
+            CHECK(store->lookup(a, kSpec, 50, 5)->freshness == GroupCacheStore::Freshness::FromFile, "a file");
+            store->markDirty(a);
+            CHECK(store->lookup(a, kSpec, 50, 5)->freshness == GroupCacheStore::Freshness::FromFile,
+                  "still read from its file: that wins, as it was never validated here");
+            store->put(a, layoutOf(50), 5);
+            CHECK(store->lookup(a, kSpec, 50, 5)->clean(), "until a put");
+        }
+
+        {
+            // Quit: the mark isn't saved, and what's unsaved is written whatever its mark. The next session
+            // reads the file, which is never clean, so it fingerprints and validates the layout as any file.
+            g_context = "a mark at quit";
+            Sandbox box;
+            {
+                auto store = box.store();
+                store->put(a, layoutOf(50), 5);
+                store->waitForQueueForTesting();
+                store->put(a, layoutOf(50, 2), 5);  // a change, waiting for a save point
+                store->markDirty(a);
+                store->flush(5);
+                CHECK_EQ(store->counts().fileWrites, 2, "flush wrote it, marked or not");
+            }
+            auto later = box.store();
+            const auto hit = later->lookup(a, kSpec, 50, 5);
+            CHECK(hit && hit->layout->fingerprint == 2, "the next launch has what was up");
+            CHECK(hit && hit->freshness == GroupCacheStore::Freshness::FromFile, "from its file, never clean");
+        }
+
+        {
+            g_context = "a mark on an entry let go of";
+            Sandbox box;
+            GroupCacheStore::Limits limits;
+            limits.lruEntries = 1;
+            auto store = box.store(limits);
+            store->put(a, layoutOf(50), 5);
+            store->waitForQueueForTesting();
+            store->put(b, layoutOf(60), 5);  // pushes A out
+            store->waitForQueueForTesting();
+            store->saveIfNeeded(b);
+            CHECK_EQ(store->entryCount(), 1, "A's out");
+            store->markDirty(a);  // nothing held to mark
+            const auto hit = store->lookup(a, kSpec, 50, 5);
+            CHECK(hit && hit->freshness == GroupCacheStore::Freshness::FromFile, "it comes back from its file, not clean");
         }
 
         {
