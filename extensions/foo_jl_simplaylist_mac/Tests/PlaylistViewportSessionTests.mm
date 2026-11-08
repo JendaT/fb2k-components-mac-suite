@@ -651,6 +651,18 @@ void Shared::flushNow() {
     });
 }
 
+void checkDriftAt(const Rig &rig, int count, int32_t drift, Correction kind, bool waited, const char *what,
+                  const char *file, int line) {
+    g_checks++;
+    const PlaylistViewportSession::Counts &counts = rig.session.counts();
+    if (counts.drifts != count || counts.lastDrift != drift || counts.lastDriftKind != kind ||
+        counts.lastDriftWaited != waited) {
+        FAIL_AT(file, line, "%s: %d drifts, the last %d at correction %d, waited %d; expected %d, %d at %d, waited %d", what,
+                counts.drifts, counts.lastDrift, (int)counts.lastDriftKind, counts.lastDriftWaited ? 1 : 0, count, drift,
+                (int)kind, waited ? 1 : 0);
+    }
+}
+
 void Shared::deliver(FakeEvent event) {
     switch (event) {
         case FakeEvent::ItemsAdded:
@@ -699,6 +711,13 @@ void checkAnchorAt(const std::optional<ScrollAnchor> &anchor, size_t index, doub
     }
 }
 #define CHECK_ANCHOR(anchor, index, offset, what) checkAnchorAt(anchor, index, offset, what, __FILE__, __LINE__)
+
+// D21's drift as the session worked it out for the probe's anchor_drift: how many corrections marked one, and the last
+// one's size in 1/100 px, its correction and whether it waited for the knob.
+void checkDriftAt(const Rig &rig, int count, int32_t drift, Correction kind, bool waited, const char *what,
+                  const char *file, int line);
+#define CHECK_DRIFT(rig, count, drift, kind, waited, what) \
+    checkDriftAt(rig, count, drift, kind, waited, what, __FILE__, __LINE__)
 
 std::optional<ScrollAnchor> landedFor(const Rig &rig, const PlaylistRef &ref) {
     const auto it = rig.store.landed.find(ref);
@@ -4759,6 +4778,7 @@ void tableP() {
         CHECK_EQ(r.knobWaits, 1, "and waits");
         CHECK(r.session.knobWaiting(), "for the knob");
         CHECK_EQ(r.corrections, 0, "no commit while held");
+        CHECK_EQ(r.session.counts().drifts, 0, "and no drift marked");
         CHECK_EQ(r.probe.detectedGroupCount(), detected, "the window's groups are still up");
         CHECK_EQ(r.probe.anchorsApplied, applied, "and the viewport wasn't touched");
         CHECK_TOP(r, 1800, 3, "it's where the knob put it");
@@ -4773,6 +4793,7 @@ void tableP() {
         r.releaseKnob();
         CHECK_EQ(r.corrections, 1, "one commit, at release");
         CHECK_TOP(r, 1900, 11, "with the capture taken then: the track at the top at release holds");
+        CHECK_DRIFT(r, 1, 0, Correction::Window, true, "its drift, a window's that waited, 0.00");
         CHECK_EQ(r.probe.detectedGroupCount(), kTracks / kGroupSize, "the whole list's groups");
         CHECK_EQ(r.layoutWrites, 1, "written");
         CHECK_ANCHOR(landedFor(r, a), 1900, 11, "with the position at release");
@@ -4846,6 +4867,7 @@ void tableP() {
         CHECK_EQ(r.knobWaits, 0, "the answer didn't wait");
         CHECK_EQ(r.corrections, 1, "it landed at once");
         CHECK_TOP(r, 1800, 3, "holding the track");
+        CHECK_DRIFT(r, 1, 0, Correction::Window, false, "its drift, one that didn't wait");
     }
 
     g_context = "p: a validation's correction while the knob is held";
@@ -4870,6 +4892,7 @@ void tableP() {
         CHECK_EQ(r.corrections, 1, "one commit at release");
         CHECK(sameAsWholeList(r, a), "the whole list's groups");
         CHECK_TOP(r, 1100, 2, "the track at the top at release holds, with a header above it that wasn't there");
+        CHECK_DRIFT(r, 1, 0, Correction::Validation, true, "its drift, a validation's that waited");
         CHECK_ANCHOR(landedFor(r, a), 1100, 2, "stored");
     }
 
@@ -4953,6 +4976,32 @@ void tableP() {
         r.releaseKnob();
         CHECK(sameAsWholeList(r, a), "it lands at release");
         CHECK_TOP(r, 1550, 4, "holding where the knob left it");
+        CHECK_DRIFT(r, 1, 0, Correction::Window, false,
+                    "the span found the groups it had, so no drift: the one marked is the open's correction");
+    }
+
+    g_context = "p: an edit's span off main that splits a group, its answer waiting for the knob";
+    {
+        Rig r;
+        std::vector<FakeTrack> tracks = fakeAlbumTracks(kTracks, kGroupSize, "A");
+        for (size_t i = 1000; i < 1600; i++) tracks[i].header = "A long album";
+        const PlaylistRef a = r.host.createPlaylist("A", tracks);
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        CHECK_EQ(r.session.counts().drifts, 1, "the open's correction marked one");
+        r.knobHeld = true;
+        std::vector<FakeTrack> one = fakeAlbumTracks(1, 1, "new");
+        one[0].header = "Another album";
+        r.host.insertTracks(a, 1200, one);
+        r.pump();
+        CHECK(r.spanOut(), "its span out, longer than main reads");
+        r.completeEverything();
+        CHECK(r.session.knobWaiting(), "its answer waits");
+        r.probe.userScrollToTrack(1550, 4);
+        r.releaseKnob();
+        CHECK(sameAsWholeList(r, a), "the group split at release");
+        CHECK_TOP(r, 1550, 4, "the track at the top at release holds");
+        CHECK_DRIFT(r, 2, 0, Correction::Span, true, "its drift, a span's that waited");
     }
 
     g_context = "p: a tag change while the knob is held";
@@ -4978,6 +5027,7 @@ void tableP() {
         CHECK_EQ(r.inlineSpans, 1, "and their span read");
         CHECK(sameAsWholeList(r, a), "the groups as they are");
         CHECK_TOP(r, 1503, 7, "the top track held under the new header");
+        CHECK_DRIFT(r, 1, 0, Correction::InlineSpan, true, "its drift, an inline span's that waited, marked too");
     }
 
     g_context = "p: a tag change in a window while the knob is held, and its correction";
@@ -5158,10 +5208,13 @@ void propertyP5() {
             r.detector.completeAll();
         }
         const double moved = r.probe.screenOffset(before->index) + before->offset;
+        // What the probe marks for it (D21), as the session worked it out at the correction, against how far the track
+        // moved: it's the drift the session's own capture and offsetOf gave, so a capture taken after the re-anchor, or
+        // an offset read off the wrong row, would show here.
+        CHECK_DRIFT(r, 1, (int32_t)std::lround(moved * 100), Correction::Window, knob, "the correction's drift mark");
         if (fabs(moved) <= 0.001) {
             held++;
-            // What the probe marks for it, from the same offsets the controller's ViewportProbe::offsetOf gives (D21).
-            CHECK_EQ(anchorDriftCentipixels(before->offset, -r.probe.screenOffset(before->index)), 0, "its drift mark is 0");
+            CHECK_EQ(r.session.counts().lastDrift, 0, "its drift mark is 0");
         } else {
             clamped++;
             CHECK(r.probe.atDocumentEnd() || r.probe.y() == 0, "the anchor moved only where the document clamps it");

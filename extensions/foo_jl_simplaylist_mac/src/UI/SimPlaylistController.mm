@@ -650,7 +650,7 @@ struct ArtPlanInputs {
 }
 
 // That track's offset as -captureScrollAnchor would give it if it were the first in view. The session's
-// ViewportProbe::offsetOf, which only a probe build asks for, for a correction's drift (D21).
+// ViewportProbe::offsetOf, asked once at each correction for its drift (D21).
 - (std::optional<double>)offsetOfPlaylistIndex:(size_t)index {
     if (!_scrollView || !_playlistView) return std::nullopt;
     const NSInteger row = [_playlistView rowForPlaylistIndex:(NSInteger)index];

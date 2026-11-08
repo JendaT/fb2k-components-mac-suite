@@ -687,6 +687,28 @@ check_true("a step that timed out", "tag update, no write: timed out" in old_tri
 check_true("and the trial says so", "a step timed out" in old_trial.flags)
 check_true("a skipped step", "1 steps skipped" in old_trial.flags)
 check_true("the table flags it", any("FLAG 1 of 1" in line for line in report.edits_lines([old_row])))
+# FX4: a tag update's span read on main is a correction, and marks its drift. 0.00 is what's asked; anything else is
+# flagged by step, with its correction.
+drift_events = (edit_step(1000000000, 1, 50000, "h_added", 4, 12) +
+                edit_step(5000000000, 5, 50000, "h_metadb", 6, 9) + [(5004000000, "anchor_drift", 259, 0, 4, 0)])
+_, drift_held = edits_launch(drift_events, {"status": "settled", "active_ok": "1", "skipped": "0"})
+check("a tag update's drift", drift_held.edit_steps[1].get("drift"), 0.0)
+check("from an inline span", drift_held.edit_steps[1].get("drift_kind"), 4)
+check("a step with no correction has none", "drift" in drift_held.edit_steps[0], False)
+check("0.00 isn't flagged", drift_held.flags, [])
+_, drift_moved = edits_launch(drift_events[:-1] + [(5004000000, "anchor_drift", 259, -150, 4, 0)],
+                              {"status": "settled", "active_ok": "1", "skipped": "0"})
+check("a drift is flagged by step, with its correction", drift_moved.flags,
+      ["tag update, no write: the anchor moved -1.50 px at an inline span's correction, where the exit is 0.00"])
+_, drift_gone = edits_launch(drift_events[:-1] + [(5004000000, "anchor_drift", 259, -2147483648, 3, 0)],
+                             {"status": "settled", "active_ok": "1", "skipped": "0"})
+check("and a track with no row after", drift_gone.flags,
+      ["tag update, no write: the anchor had no row after it at a span's correction, where the exit is 0.00"])
+inline_trial = report.Trial(3)
+report.note_anchor_drift(inline_trial, [report.Event(1, "anchor_drift", 259, 250, 4, 1)])
+check("a timing trial names the inline span's correction too", inline_trial.flags,
+      ["the anchor moved 2.50 px at an inline span's correction, one that waited for the knob, where the exit is 0.00"])
+
 _, no_flush = edits_launch([e for e in edits_events[:13] if e[1] != "h_added"], {"status": "settled", "active_ok": "1"})
 check_true("an edit no flush took", "add at the end: no flush took it" in no_flush.flags)
 _, unfinished = edits_launch([], {})

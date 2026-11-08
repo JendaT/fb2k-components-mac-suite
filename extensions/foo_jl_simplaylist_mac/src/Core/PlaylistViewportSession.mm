@@ -17,11 +17,13 @@
 
 namespace simplaylist {
 
-// D21: how far the anchor's track moved on screen across a correction, as the last thing the correction does, with which
-// correction it was and whether it waited for the knob. Only an armed probe build evaluates this.
-#define SPL_ANCHOR_DRIFT(anchor, correction)                                                             \
-    SPL_MARK(anchor_drift, anchorDriftCentipixels((anchor).offset, m_probe.offsetOf((anchor).index)), \
-             spl_probe::correction, m_takingWaiting ? 1 : 0)
+#if SIMPLAYLIST_PROBE
+static_assert((int32_t)Correction::Window == spl_probe::correction_window &&
+                  (int32_t)Correction::Validation == spl_probe::correction_validation &&
+                  (int32_t)Correction::Span == spl_probe::correction_span &&
+                  (int32_t)Correction::InlineSpan == spl_probe::correction_span_inline,
+              "anchor_drift's b is the session's Correction");
+#endif
 
 std::optional<RestoreIntent> restoreIntentFor(const PlaylistRef &ref, size_t count, std::optional<size_t> center,
                                               const std::optional<ScrollAnchor> &anchor, std::optional<size_t> focus) {
@@ -644,7 +646,7 @@ void PlaylistViewportSession::continuationDidFinish(const GroupLayoutPtr &full, 
     m_sink.reload();
     SPL_END(cont_reload);
     SPL_MARK(groups_complete, spl_probe::complete_sync_merge);
-    if (mergeAnchor) SPL_ANCHOR_DRIFT(*mergeAnchor, correction_window);
+    if (mergeAnchor) markDrift(*mergeAnchor, Correction::Window);
 }
 
 void PlaylistViewportSession::validate() {
@@ -699,7 +701,7 @@ void PlaylistViewportSession::validationDidFinish(const GroupLayoutPtr &detected
         if (applyAnchor) m_probe.apply(*applyAnchor);
         m_sink.pushDurations(*m_raw);
         m_sink.reload();
-        if (applyAnchor) SPL_ANCHOR_DRIFT(*applyAnchor, correction_validation);
+        if (applyAnchor) markDrift(*applyAnchor, Correction::Validation);
     } else if (detailsChanged) {
         // Also how a shifted layout whose span came out the same is let go of: it had no fingerprint.
         m_raw = detected;
@@ -908,8 +910,9 @@ size_t PlaylistViewportSession::spanReadsOver(const GroupLayout &shifted, IndexR
 
 // The span an edit touched in a layout applyDelta shifted. Inline within kInlineSpanTracks, and what it gives is
 // cached; otherwise off main with the shifted layout up, which isn't, until spanDidFinish. A validation it stops,
-// a hit's or a refresh's look behind what's up, starts again on the list as it is.
-void PlaylistViewportSession::detectSpanOver(const GroupLayoutPtr &shifted, IndexRange dirty, TrackListPtr tracks,
+// a hit's or a refresh's look behind what's up, starts again on the list as it is. True when it was read inline and
+// put up other groups, with held applied.
+bool PlaylistViewportSession::detectSpanOver(const GroupLayoutPtr &shifted, IndexRange dirty, TrackListPtr tracks,
                                              const std::optional<ScrollAnchor> &held) {
     const bool validating = m_job == Job::Validation;
     LayoutDetector::Job job;
@@ -928,7 +931,8 @@ void PlaylistViewportSession::detectSpanOver(const GroupLayoutPtr &shifted, Inde
         SPL_BEGIN(span_sync);
         const GroupLayoutPtr result = m_detector.detectSpanNow(job);
         SPL_END(span_sync, (int32_t)reads);
-        if (!equalRaw(*result, *m_raw)) {
+        const bool groupsChanged = !equalRaw(*result, *m_raw);
+        if (groupsChanged) {
             commitEditedLayout(*result, 0, std::nullopt, held);
         } else {
             // The same groups: the durations and fingerprint are what's new.
@@ -942,7 +946,7 @@ void PlaylistViewportSession::detectSpanOver(const GroupLayoutPtr &shifted, Inde
         storeFullLayout(ref);
         SPL_END(delta_store);
         if (validating) validateWith(std::move(tracks), ref, false);
-        return;
+        return groupsChanged;
     }
 
     m_counts.asyncSpans++;
@@ -950,7 +954,7 @@ void PlaylistViewportSession::detectSpanOver(const GroupLayoutPtr &shifted, Inde
     if (validating) {
         // The whole list, which takes in the span.
         validateWith(std::move(tracks), ref, false);
-        return;
+        return false;
     }
     m_job = Job::Span;
     m_jobsStarted++;
@@ -959,6 +963,7 @@ void PlaylistViewportSession::detectSpanOver(const GroupLayoutPtr &shifted, Inde
         if (alive.expired()) return;
         takeOrWait(true, [this, result, ref, marks] { spanDidFinish(result, ref, marks); });
     });
+    return false;
 }
 
 // An edit's span off main has landed: the layout of record, with what's in view held to the pixel.
@@ -979,7 +984,18 @@ void PlaylistViewportSession::spanDidFinish(const GroupLayoutPtr &result, const 
     storeFullLayout(ref);
     m_sink.reload();
     SPL_END(span_hop, groupsChanged ? 1 : 0);
-    if (groupsChanged && anchor) SPL_ANCHOR_DRIFT(*anchor, correction_span);
+    if (groupsChanged && anchor) markDrift(*anchor, Correction::Span);
+}
+
+// D21: how far the anchor's track moved on screen across a correction, as the last thing the correction does, with which
+// correction it was and whether it waited for the knob: in Counts, and as anchor_drift in an armed probe build.
+void PlaylistViewportSession::markDrift(const ScrollAnchor &anchor, Correction kind) {
+    const int32_t drift = anchorDriftCentipixels(anchor.offset, m_probe.offsetOf(anchor.index));
+    m_counts.drifts++;
+    m_counts.lastDrift = drift;
+    m_counts.lastDriftKind = kind;
+    m_counts.lastDriftWaited = m_takingWaiting;
+    SPL_MARK(anchor_drift, drift, (int32_t)kind, m_takingWaiting ? 1 : 0);
 }
 
 // What every edit's refresh does after its layout, as an open's tail does: rows may name other tracks, so what's
@@ -1086,8 +1102,11 @@ void PlaylistViewportSession::groupsChangedAt(const std::vector<IndexRange> &pos
             return;
         }
         const std::optional<ScrollAnchor> held = m_established ? m_probe.capture() : std::nullopt;
-        detectSpanOver(m_raw, *dirty, m_tracks, held);
+        const bool correctedInline = detectSpanOver(m_raw, *dirty, m_tracks, held);
         m_sink.reload();
+        // A correction like the others, re-anchored on main in answer to the lookup off it: its drift too. One off main
+        // marks its own at its answer (spanDidFinish).
+        if (correctedInline && held) markDrift(*held, Correction::InlineSpan);
         return;
     }
     if (!found) return;

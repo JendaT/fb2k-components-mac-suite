@@ -104,6 +104,14 @@ OpenTransition classifyOpen(const std::optional<PlaylistRef> &current, const std
 // against the layout before, to offsetAfter, that track's offset after it (ViewportProbe::offsetOf). In 1/100 px,
 // positive downwards: a row whose top was 5 px below the viewport's top (offset -5) and is now 7 px below it (offset -7)
 // moved 200. 0 when it held. kAnchorDriftNoRow if the track has no row after.
+//
+// Which correction it was: anchor_drift's b, OpenPathTimers.h's CorrectionKind, which has the same numbers.
+enum class Correction : int32_t {
+    Window = 1,      // the whole list corrected a window
+    Validation = 2,  // validation found other groups than those up
+    Span = 3,        // an edit's or a tag change's span, off main
+    InlineSpan = 4,  // a tag change's span read on main, in answer to its lookup
+};
 inline constexpr int32_t kAnchorDriftNoRow = INT32_MIN;
 inline int32_t anchorDriftCentipixels(double offsetBefore, std::optional<double> offsetAfter) {
     if (!offsetAfter) return kAnchorDriftNoRow;
@@ -159,7 +167,8 @@ public:
     // would throw the viewport at its next drag event. A gesture or a wheel scrolls by deltas, and isn't this.
     virtual bool isKnobHeld() = 0;
     // That track's offset as capture() would give it if it were the first in view: the pixels from the viewport's top
-    // down to its row's top. None with no row for it. Only a probe build asks, for a correction's drift (D21).
+    // down to its row's top. None with no row for it. Asked once at each correction, for its drift (D21): the probe's
+    // anchor_drift and the session's Counts.
     virtual std::optional<double> offsetOf(size_t index) = 0;
 };
 
@@ -241,6 +250,12 @@ public:
         int layoutWrites = 0;   // full layouts put in the store with their position
         int knobWaits = 0;      // answers that came back while the knob was held, and waited for its release (S23)
         RefreshPlan::Kind lastPlan = RefreshPlan::Redetect;  // what the last grouped edit came to
+        // Corrections that held the viewport to an anchor, and the last one's drift, what anchor_drift marks (D21):
+        // anchorDriftCentipixels, which correction, and whether it waited for the knob.
+        int drifts = 0;
+        int32_t lastDrift = 0;
+        Correction lastDriftKind = Correction::Window;
+        bool lastDriftWaited = false;
     };
 
     PlaylistViewportSession(PlaylistHost &host, AnchorStore &anchors, LayoutStore &layouts, LayoutDetector &detector,
@@ -382,8 +397,9 @@ private:
     void commitEditedLayout(const GroupLayout &layout, size_t estimatedK, std::optional<IndexRange> dirty,
                             const std::optional<ScrollAnchor> &held);
     size_t spanReadsOver(const GroupLayout &shifted, IndexRange dirty);
-    void detectSpanOver(const GroupLayoutPtr &shifted, IndexRange dirty, TrackListPtr tracks,
+    bool detectSpanOver(const GroupLayoutPtr &shifted, IndexRange dirty, TrackListPtr tracks,
                         const std::optional<ScrollAnchor> &held);
+    void markDrift(const ScrollAnchor &anchor, Correction kind);
     void spanDidFinish(const GroupLayoutPtr &result, const PlaylistRef &ref, uint64_t marks);
     void finishEdit();
 

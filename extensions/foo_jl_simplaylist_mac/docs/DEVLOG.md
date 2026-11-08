@@ -1331,7 +1331,7 @@ moved the knob under the mouse and the next drag event threw the view.
   when it comes: what waits is never an edit, and anything an edit changes cancels it. `isKnobDragging` is `isKnobHeld`. The design's
   `anchorDriftPx` signpost is the `anchor_drift` timer event (plan, D2).
 - **Drift (D21).** Each correction, a window's, a validation's that changed the groups and a span's off main, marks `anchor_drift`
-  as its last step: how far the anchor's track moved on screen in 1/100 px, from its captured offset to `ViewportProbe::offsetOf`
+  as its last step (and from FX4 a tag change's span read on main that changed them): how far the anchor's track moved on screen in 1/100 px, from its captured offset to `ViewportProbe::offsetOf`
   after, which correction, and whether it waited for the knob. The report's tables have "Anchor drift at a correction, px, largest
   (exit 0.00)" wherever a label has the mark, flagging anything else by trial. The exit is 0.00 on both fixtures; the miss matrix is
   where both have corrections. No label has the row yet.
@@ -1422,4 +1422,15 @@ Not run in the app: the builds, the test suites, the probe build and the script 
   button down keeps it waiting, one with it up takes it once with the capture then, and a late live scroll end takes nothing;
   a lookup's answer waiting later asks again. `Tests/WheelRouteTests.cpp` has the routes. Neither the timer nor the routing has
   run with a real gesture.
+- **Drift where it was missing, and a P5 that can fail (S23).** `anchor_drift` covered a window's correction, a validation that
+  changed the groups and a span off main, but not a tag change's span read inline, which commits other groups with a re-anchor in
+  answer to a lookup off main: it marks one now, `b` 4 (`CorrectionKind::correction_span_inline`, the report's "an inline span's").
+  An edit's own inline span isn't a correction and marks none. P5's drift check computed `anchorDriftCentipixels` in the test from
+  the probe's offsets, and the test target is built without `SIMPLAYLIST_PROBE`, so the session's mark was never compiled there:
+  it couldn't fail. The session now works the drift out at each correction in every build (`markDrift`, into `Counts`: how many,
+  the last one's size, its `Correction` and whether it waited), and the mark logs that, with its name and meaning as before. So
+  `ViewportProbe::offsetOf` is asked once a correction in normal builds too. P5 checks the session's number against how far the
+  top track moved, in every round; table p checks a window's, a validation's, a span's and an inline span's, waited or not. Reading
+  the offset off the next row fails 163 checks, and leaving out the inline span's mark fails table p. The `--edits` report flags a
+  step whose drift isn't 0.00, as the timing tables do.
 

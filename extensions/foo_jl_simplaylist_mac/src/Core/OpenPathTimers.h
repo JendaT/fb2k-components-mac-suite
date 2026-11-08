@@ -77,7 +77,8 @@
 //                      a = 1 a detection job's, 2 a lookup of changed tracks
 //   anchor_drift       a correction has held the viewport to its anchor, as its last step (D21): a = how far the anchor's
 //                      track moved on screen, in 1/100 px, positive downwards, 0 when it held, INT32_MIN if it has no row
-//                      after (kAnchorDriftNoRow); b = CorrectionKind; c = 1 if it waited for a held knob (S23)
+//                      after (kAnchorDriftNoRow); b = CorrectionKind; c = 1 if it waited for a held knob (S23). The
+//                      session works it out whether or not a probe is armed (Counts), so the tables check what's marked
 //   mark_ns            a = cost of one mark in 1/100 ns, b = calls timed
 //   draw_r1            a = first row, b = last row (of the dirty rect), c = groups detected
 //   draw_r2            a = top index, b = top offset in 1/100 px, c = detected up to
@@ -222,7 +223,8 @@ enum CompletionPath : int32_t {
 enum CorrectionKind : int32_t {
     correction_window = 1,      // the whole list corrected a window
     correction_validation = 2,  // validation found other groups than those up: a hit's, or a refresh that kept them
-    correction_span = 3         // an edit's or a tag change's span, off main
+    correction_span = 3,        // an edit's or a tag change's span, off main
+    correction_span_inline = 4  // from FX4: a tag change's span read on main, in answer to its lookup
 };
 
 // What a flush did with the list on screen, on delta's a (S20). RefreshPlan's kinds, and the flat rows of a

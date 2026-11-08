@@ -113,7 +113,7 @@ BUILDER_SWITCH_TOLERANCE_MS = 2.0
 # query_called's b for the builder's reads.
 QUERY_BUILDER = 2
 # anchor_drift's b: OpenPathTimers.h, CorrectionKind. Its a is in 1/100 px, this when the track had no row after (D21).
-CORRECTION_KINDS = {1: "a window's", 2: "a validation's", 3: "a span's"}
+CORRECTION_KINDS = {1: "a window's", 2: "a validation's", 3: "a span's", 4: "an inline span's"}
 ANCHOR_DRIFT_NO_ROW = -2147483648
 # What the design asks of a correction's drift on both fixtures, in px.
 ANCHOR_DRIFT_EXIT = 0.0
@@ -1142,6 +1142,12 @@ def analyse_edits(launch, trial, events):
         paths = [e.a for e in window if e.name == "delta_e"]
         if paths:
             step["path"] = DELTA_PATHS.get(paths[-1], "path %d" % paths[-1])
+        drifts = [e for e in window if e.name == "anchor_drift"]
+        if drifts:
+            # A tag update's span is a correction, inline or off main, and marks its drift (D21, FX4).
+            worst = max(drifts, key=lambda e: float("inf") if e.a == ANCHOR_DRIFT_NO_ROW else abs(e.a))
+            step["drift"] = None if worst.a == ANCHOR_DRIFT_NO_ROW else worst.a / 100.0
+            step["drift_kind"] = worst.b
         step["reads"] = sum(e.c for e in window if e.name == "query_called")
         step["queries"] = sum(1 for e in window if e.name == "query_called")
         step["rebuilds"] = sum(1 for e in window if e.name == "rebuild_b")
@@ -1155,6 +1161,10 @@ def analyse_edits(launch, trial, events):
             trial.flags.append("%s: no draw after its flush" % name)
         if step["whole"]:
             trial.flags.append("%s: the whole list was read (%d tracks, %d rebuilds)" % (name, step["reads"], step["rebuilds"]))
+        if "drift" in step and step["drift"] != ANCHOR_DRIFT_EXIT:
+            moved = "had no row after it" if step["drift"] is None else "moved %.2f px" % step["drift"]
+            trial.flags.append("%s: the anchor %s at %s correction, where the exit is %.2f" % (
+                name, moved, CORRECTION_KINDS.get(step["drift_kind"], "a"), ANCHOR_DRIFT_EXIT))
         trial.edit_steps.append(step)
 
 
