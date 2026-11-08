@@ -37,6 +37,13 @@ size_t estimatedBytes(const GroupLayout &layout) {
     return bytes;
 }
 
+// What estimatedBytes reads is the same in both: the same header arrays, and as many starts. A one-track edit's layout
+// keeps the headers it didn't change (E1), so its put doesn't read every header's length again, a cache miss apiece.
+bool sameEstimate(const GroupLayout &a, const GroupLayout &b) {
+    return a.groupHeaders == b.groupHeaders && a.subgroupHeaders == b.subgroupHeaders &&
+           a.groupStarts.count == b.groupStarts.count && a.subgroupStarts.count == b.subgroupStarts.count;
+}
+
 bool sameContents(const GroupLayout &a, const GroupLayout &b) {
     return a.fingerprint == b.fingerprint && a.specKey == b.specKey && equalRaw(a, b) &&
            [a.groupDurations isEqualToArray:b.groupDurations];
@@ -260,7 +267,7 @@ void GroupCacheStore::put(const PlaylistRef &ref, GroupLayoutPtr full, uint64_t 
         touch(entry);
         if (!sameContents(*entry->layout, *full)) {
             m_lruBytes -= entry->bytes;
-            entry->bytes = estimatedBytes(*full);
+            if (!sameEstimate(*entry->layout, *full)) entry->bytes = estimatedBytes(*full);
             m_lruBytes += entry->bytes;
             entry->layout = std::move(full);
             entry->generation++;
