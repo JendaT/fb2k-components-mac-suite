@@ -366,6 +366,10 @@ public:
     }
     void saveIfNeeded(const PlaylistRef &) override {}
     uint64_t markSequence() override { return m_shared.markSequence; }
+    bool markedSince(const PlaylistRef &ref, uint64_t sequence) override {
+        const auto mark = m_shared.lastMarks.find(ref);
+        return mark != m_shared.lastMarks.end() && mark->second > sequence;
+    }
     uint64_t metadbEpoch() override { return m_shared.metadbEpoch; }
 
 private:
@@ -3828,21 +3832,64 @@ void tablePatchedLists() {
         CHECK(sameAsWholeList(r, a), "and the groups are the whole list's");
     }
 
-    g_context = "patched: a clean switch back holds no list, so its first edit copies one";
+    g_context = "patched: a clean switch back takes back the list it left with";
     {
         Rig r;
         const auto [a, b] = bothSettled(r);
         r.host.activate(a);
         r.pump();
         CHECK_EQ(r.cleanOpens, 1, "a clean open");
+        CHECK_EQ(r.snapshots, 0, "no list taken from the host");
         r.resetCounts();
         r.host.insertTracks(a, 1000, fakeAlbumTracks(1, 1, "new"));
         r.settle();
-        CHECK_EQ(r.snapshots, 1, "the first edit copies the list");
-        r.host.insertTracks(a, 1500, fakeAlbumTracks(1, 1, "new"));
-        r.settle();
-        CHECK_EQ(r.patches, 1, "the next is patched from it");
+        CHECK_EQ(r.snapshots, 0, "the first edit copies no list");
+        CHECK_EQ(r.patches, 1, "it patches the one A was left with");
         CHECK(sameAsWholeList(r, a), "the whole list's groups");
+        r.host.tracksChanged({pathAt(r, a, 20)});
+        r.settle();
+        CHECK_EQ(r.snapshots, 0, "and a lookup after it takes none either");
+    }
+
+    g_context = "patched: a list marked since it was taken isn't taken back";
+    {
+        Rig r;
+        const auto [a, b] = bothSettled(r);
+        // Another track in A's place 12 while B is on screen: A is marked, and the list it was left with is stale.
+        r.host.replaceTracks(a, 12, fakeAlbumTracks(1, 1, "other"));
+        // A put after that mark, as if A's entry had been read again since: clean, with a list that isn't A's.
+        r.shared.stamps[a].readMarks = r.shared.markSequence;
+        r.host.activate(a);
+        r.pump();
+        CHECK_EQ(r.cleanOpens, 1, "a clean open");
+        r.resetCounts();
+        r.host.insertTracks(a, 1000, fakeAlbumTracks(1, 1, "new"));
+        r.settle();
+        CHECK_EQ(r.patches, 0, "the first edit doesn't patch the stale list");
+        CHECK_EQ(r.snapshots, 1, "it copies the playlist's");
+    }
+
+    g_context = "patched: what's kept for playlists left is at most kParkedLists";
+    {
+        Rig r;
+        std::vector<PlaylistRef> refs;
+        for (size_t i = 0; i < kParkedLists + 2; i++) refs.push_back(r.add("L" + std::to_string(i)));
+        for (const PlaylistRef &ref : refs) r.openSettled(ref);
+        // Back to the first, which is past what's kept: its clean open finds no list of its own.
+        r.host.activate(refs[0]);
+        r.pump();
+        CHECK_EQ(r.cleanOpens, 1, "a clean open");
+        r.resetCounts();
+        r.host.insertTracks(refs[0], 1000, fakeAlbumTracks(1, 1, "new"));
+        r.settle();
+        CHECK_EQ(r.snapshots, 1, "its first edit copies the list");
+        // The last but one, which is kept.
+        r.host.activate(refs[kParkedLists]);
+        r.pump();
+        r.resetCounts();
+        r.host.insertTracks(refs[kParkedLists], 1000, fakeAlbumTracks(1, 1, "new"));
+        r.settle();
+        CHECK_EQ(r.patches, 1, "one that's kept is patched");
     }
 }
 

@@ -91,6 +91,9 @@ void PlaylistViewportSession::open(bool captureAnchor) {
     m_hooks.openWillBegin();
     SPL_SCOPE(rebuild);
     m_counts.opens++;
+    // The list held for the playlist on screen, kept if this is a switch away from it.
+    TrackListPtr leaving = m_tracks;
+    const uint64_t leavingMarks = m_tracksMarks;
     // Whatever path follows takes the list again if it reads it, and reads the metadb after any change a
     // lookup still out was asked about.
     setTracks(nullptr);
@@ -111,7 +114,13 @@ void PlaylistViewportSession::open(bool captureAnchor) {
     const bool switching = transition.switching;
 
     // Gone for good: a restored or duplicated playlist gets a new GUID.
-    if (m_current && !currentExists) m_held.erase(*m_current);
+    if (m_current && !currentExists) {
+        m_held.erase(*m_current);
+        m_parked.erase(std::remove_if(m_parked.begin(), m_parked.end(), [&](const Parked &p) { return p.ref == *m_current; }),
+                       m_parked.end());
+    }
+    // Its list, whatever the viewport is: a clean switch back takes it again (takeParked).
+    if (switching && currentExists && leaving) park(*m_current, std::move(leaving), leavingMarks);
 
     // The outgoing anchor, for a switch and for a same-playlist refresh alike, so a refresh doesn't jump.
     //
@@ -347,6 +356,7 @@ void PlaylistViewportSession::cancelDetection() {
 
 void PlaylistViewportSession::releaseForQuit() {
     setTracks(nullptr);
+    m_parked.clear();
     m_findOut.reset();
     m_findNext.reset();
     // A lookup's answer waiting for the knob: with nothing out it has nothing to go by. A job's went with the cancel
@@ -407,6 +417,27 @@ uint64_t PlaylistViewportSession::marksOf(const TrackListPtr &tracks) const {
     return tracks && tracks == m_tracks ? m_tracksMarks : 0;
 }
 
+// The list of a playlist switched away from, kept newest first, and the oldest let go of past kParkedLists (E1).
+void PlaylistViewportSession::park(const PlaylistRef &ref, TrackListPtr tracks, uint64_t marks) {
+    m_parked.erase(std::remove_if(m_parked.begin(), m_parked.end(), [&](const Parked &p) { return p.ref == ref; }),
+                   m_parked.end());
+    m_parked.insert(m_parked.begin(), Parked{ref, std::move(tracks), marks});
+    if (m_parked.size() > kParkedLists) m_parked.pop_back();
+}
+
+// A clean switch back: the list it was left with is the playlist's still if nothing has marked it since that list was
+// taken, as every item event marks it, so it's held again, and the first edit patches it (E1). Kept or not, it goes from
+// what's parked: from here on the session holds what it reads.
+void PlaylistViewportSession::takeParked(const PlaylistRef &ref, size_t itemCount) {
+    const auto parked = std::find_if(m_parked.begin(), m_parked.end(), [&](const Parked &p) { return p.ref == ref; });
+    if (parked == m_parked.end()) return;
+    TrackListPtr tracks = std::move(parked->tracks);
+    const uint64_t marks = parked->marks;
+    m_parked.erase(parked);
+    if (!tracks || tracks->count() != itemCount || m_layouts.markedSince(ref, marks)) return;
+    setTracks(std::move(tracks));
+}
+
 // The list as it is now, for what an edit or a lookup reads.
 TrackListPtr PlaylistViewportSession::takeTracks() {
     SPL_BEGIN(delta_handles);
@@ -463,6 +494,7 @@ bool PlaylistViewportSession::openCached(const PlaylistRef &ref, size_t itemCoun
         SPL_BEGIN(cache_apply);
         applyRawLayout(*hit->layout);
         SPL_END(cache_apply);
+        takeParked(ref, itemCount);
         m_rawEpoch = epoch;
         // Clean: nothing has marked it since the read its put went by, so it's right past every mark so far.
         m_rawMarks = m_layouts.markSequence();

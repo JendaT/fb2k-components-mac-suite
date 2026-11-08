@@ -66,6 +66,10 @@ struct RestoreIntent {
 std::optional<RestoreIntent> restoreIntentFor(const PlaylistRef &ref, size_t count, std::optional<size_t> center,
                                               const std::optional<ScrollAnchor> &anchor, std::optional<size_t> focus);
 
+// Lists of playlists switched away from that a session keeps, newest first (E1): a clean switch back to one takes it again,
+// so the first edit there patches it rather than copying the whole list.
+inline constexpr size_t kParkedLists = 4;
+
 // What a window reads around the track a list lands on (DetectionCore.h). Back far enough that when the
 // target is the first of its group, the group before it comes in: its padding and art can show above.
 inline constexpr size_t kWindowTracksBefore = 64;
@@ -125,6 +129,8 @@ public:
     virtual void put(const PlaylistRef &ref, GroupLayoutPtr full, uint64_t validatedEpoch, uint64_t readMarks) = 0;
     virtual void saveIfNeeded(const PlaylistRef &ref) = 0;
     virtual uint64_t markSequence() = 0;
+    // GroupCacheStore::markedSince: an item event has changed the playlist's list since markSequence() said sequence.
+    virtual bool markedSince(const PlaylistRef &ref, uint64_t sequence) = 0;
     virtual uint64_t metadbEpoch() = 0;
 };
 
@@ -306,6 +312,12 @@ private:
         uint64_t windowsBefore = 0;     // and so does a window read since then
         uint64_t editsBefore = 0;       // an edit's refresh since then has dropped every decoration by track
     };
+    // A list kept for a playlist switched away from, with the store's mark sequence when it was taken (E1).
+    struct Parked {
+        PlaylistRef ref;
+        TrackListPtr tracks;
+        uint64_t marks = 0;
+    };
     // Focus Playing Now across a switch.
     struct PendingCenter {
         PlaylistRef ref;
@@ -329,6 +341,8 @@ private:
     void setTracks(TrackListPtr tracks);
     uint64_t marksOf(const TrackListPtr &tracks) const;
     TrackListPtr takeTracks();
+    void park(const PlaylistRef &ref, TrackListPtr tracks, uint64_t marks);
+    void takeParked(const PlaylistRef &ref, size_t itemCount);
     TrackListPtr takeTracksAfter(const std::vector<const PlaylistDelta *> &deltas);
 
     bool openCached(const PlaylistRef &ref, size_t itemCount, const GroupSpec &spec, int32_t *outFreshness);
@@ -406,6 +420,11 @@ private:
     TrackListPtr m_tracks;
     uint64_t m_tracksGeneration = 0;  // moves whenever m_tracks is taken again
     uint64_t m_tracksMarks = 0;       // the store's mark sequence when it was taken, 0 with none
+    // The lists of playlists switched away from, newest first, at most kParkedLists: each is the list as it was when the
+    // panel left it, as every edit while it was on screen took it again. A clean switch back takes its own again if
+    // nothing has marked the playlist since it was taken, which is when an item event could have changed it, so an edit
+    // there patches it (E1). They hold the host's handles, so they go at quit, and when the playlist is gone.
+    std::vector<Parked> m_parked;
     Job m_job = Job::None;
     // Counts a lookup's answer goes by: opens, jobs started, windows read, edits' refreshes.
     uint64_t m_openGeneration = 0;

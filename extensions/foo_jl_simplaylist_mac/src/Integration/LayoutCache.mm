@@ -111,6 +111,10 @@ uint64_t CacheLayoutStore::markSequence() {
     return layoutCacheStore().markSequence();
 }
 
+bool CacheLayoutStore::markedSince(const PlaylistRef &ref, uint64_t sequence) {
+    return layoutCacheStore().markedSince(ref, sequence);
+}
+
 uint64_t CacheLayoutStore::metadbEpoch() {
     return simplaylist::metadbEpoch();
 }

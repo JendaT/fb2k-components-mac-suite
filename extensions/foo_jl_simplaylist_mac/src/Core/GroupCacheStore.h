@@ -108,6 +108,12 @@ public:
     void markDirty(const PlaylistRef &ref);
     // How many marks there have been, for every playlist, this session: what a put's readMarks is taken from.
     uint64_t markSequence() const { return m_markSequence; }
+    // Whether the playlist has been marked since markSequence() said `sequence`: an item event has changed its list
+    // since, whatever's held for it. A list taken then is still the playlist's if not (E1).
+    bool markedSince(const PlaylistRef &ref, uint64_t sequence) const {
+        const auto mark = m_marks.find(ref);
+        return mark != m_marks.end() && mark->second > sequence;
+    }
 
     // Writes this playlist's entry if it has changed since its last save.
     void saveIfNeeded(const PlaylistRef &ref);

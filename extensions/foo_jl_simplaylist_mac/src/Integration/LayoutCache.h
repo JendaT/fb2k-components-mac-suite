@@ -38,6 +38,7 @@ public:
     void put(const PlaylistRef &ref, GroupLayoutPtr full, uint64_t validatedEpoch, uint64_t readMarks) override;
     void saveIfNeeded(const PlaylistRef &ref) override;
     uint64_t markSequence() override;
+    bool markedSince(const PlaylistRef &ref, uint64_t sequence) override;
     uint64_t metadbEpoch() override;
 };
 

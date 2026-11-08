@@ -1508,8 +1508,9 @@ A flush on the playlist on screen applies its deltas where they are (`RefreshPla
   waits for the same flush's lookup of changed tracks, 7 flat rows. `b` is the tracks its span may read (`spanReadBound`), `c` the count.
 - `delta_handles` is the list taken again for it. From E1 an edit's is made from the list before where it can (`TrackPatch`,
   `PlaylistHost::snapshotPatched`), with `a` 1: the kept handles moved over, only what the edits put in or changed read from the host.
-  `a` 0 is a whole copy: no list held (a clean switch back takes none), one a job or a lookup still holds, or one taken while a note
-  waited for its flush, which may already hold the edit.
+  `a` 0 is a whole copy: no list held, one a job or a lookup still holds, or one taken while a note waited for its flush, which may
+  already hold the edit. A clean switch back takes from the host no list, but takes back the one it left with if nothing has marked
+  the playlist since that was taken (`kParkedLists` of them are kept), so its first edit is patched too.
 - `delta_plan` (E1) is `planRefresh`, `applyDelta` over what's up, with `a` its `RefreshPlan::Kind`. `delta_store` is an inline span's
   layout and position put in the store, `delta_finish` the edit's refresh after its layout (`PanelHooks::editFinished`: the view's caches
   by row, the host's selection, focus and playing row).
