@@ -1132,3 +1132,21 @@ them all again. The queue's verdict never reaches the builder, as `writeBuilt` a
   was done. Open: writing that file as a panel's open would, up to the 32 MB file cap, stops the repeat but spends the budget on a file
   that's a miss when opened; leaving it costs a paced read of that playlist per launch, on the builder's thread.
 - **The report** flags built files over the decode cap and ones read and then refused for the budget, besides the stop.
+
+## 2026-11-08: An open during a build lands in a builder read (N1 review)
+
+Not run in the app. `--builder-switch` switched once a build was out with a chunk read, and the builder stores that count as the
+pacing sleep after the chunk begins, so the 2 ms poll mostly switched in the sleep. The open then noted itself and the build paused
+without reading, no read of the builder's was out during the window's, and the report flagged nothing for that: the mode could pass
+without testing whether the host's metadb lets the two reads through at once.
+
+- **The switch.** The builder now says when a chunk is being read (`chunkOut`, from the go between chunks to the next look). The
+  switch waits for a poll that sees the build between chunks, past its first, and then one that sees a chunk out, so it comes within
+  a poll of that chunk's start, while its `queryMulti` is out.
+- **The first touch.** In earlier runs a first switch spent 8 to 41 ms between `trial_begin` and `switch_req`, more for 50k than
+  10k, where the trial asks the target's item count, and a later one 0.03 ms: the host loads a list when it's first touched. That
+  came after the trigger and before the switch, longer than a chunk, so the count is now asked before the wait. Both sides still have
+  that load before `switch_req`, and nothing is timed before it.
+- **The report** shows how many opens had a chunk out at the switch, and flags an open with none of the builder's reads out during
+  the window's read (`sync_build`). From the switch to the window's read is a few ms, so a chunk shorter than that, a warm read,
+  can't overlap and leaves every open flagged: then the mode doesn't answer its question, and says so.

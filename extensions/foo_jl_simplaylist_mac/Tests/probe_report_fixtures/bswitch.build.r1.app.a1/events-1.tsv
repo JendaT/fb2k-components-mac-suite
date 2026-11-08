@@ -5,7 +5,7 @@
 # main_thread	259
 # background_builder	1000200000000	on first=given
 # trial_begin	1010000000000	index=1 kind=switch label=50k anchor=deep-build visit=first expect=miss expect_art=any target=40 items=50000 resolved_by=name	loadavg=1.00 1.00 1.00
-# builder_at_switch	1010000900000	index=1 reading=1 chunks=3
+# builder_at_switch	1010000900000	index=1 reading=1 chunks=3 chunk_out=1
 # trial_end	1011501000000	index=1 kind=switch status=settled elapsed_ms=1500 draws=1 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=40000 anchor_offset=0.00 focus_index=5
 t_ns	event	thread	a	b	c
 1000000000000	proc_start	259	0	0	0

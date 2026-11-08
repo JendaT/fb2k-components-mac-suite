@@ -43,7 +43,7 @@ struct BuildResult {
     GroupLayoutPtr layout;
 };
 
-// The process's builder. Main thread, but for chunksRead, which the worker writes.
+// The process's builder. Main thread, but for chunksRead and chunkOut, which the worker writes.
 struct Builder {
     BackgroundBuildLimits limits;
     std::optional<double> firstOpen;
@@ -63,6 +63,8 @@ struct Builder {
     std::shared_ptr<std::atomic<bool>> buildingCancel;
     std::string buildingSpecKey;
     std::atomic<size_t> chunksRead{0};
+    // A chunk is being read: from the go between chunks to the next look, or the read's end.
+    std::atomic<bool> chunkOut{false};
     dispatch_queue_t queue = nullptr;
 #if SIMPLAYLIST_PROBE
     bool probeEnabled = false;
@@ -166,11 +168,13 @@ BuildResult runBuild(BuildWork &work, const std::shared_ptr<std::atomic<bool>> &
     size_t waits = 0;
     double chunkStart = 0;
     std::atomic<size_t> &chunksRead = builder().chunksRead;
+    std::atomic<bool> &chunkOut = builder().chunkOut;
     chunksRead.store(0, std::memory_order_relaxed);
 
     SPL_BEGIN(bld_read);
     [[maybe_unused]] const uint64_t cpuStart = threadCpuMicroseconds();
     const Cancelled between = [&]() -> bool {
+        chunkOut.store(false, std::memory_order_relaxed);
         if (stop()) return true;
         if (chunks > 0) {
             chunksRead.store(chunks, std::memory_order_relaxed);
@@ -189,9 +193,11 @@ BuildResult runBuild(BuildWork &work, const std::shared_ptr<std::atomic<bool>> &
         if (stop()) return true;
         chunkStart = buildClockSeconds();
         chunks++;
+        chunkOut.store(true, std::memory_order_relaxed);
         return false;
     };
     result.layout = work.detection.run(limits.chunkTracks, between);
+    chunkOut.store(false, std::memory_order_relaxed);
     [[maybe_unused]] const size_t read = result.layout ? count : std::min(count, chunks * limits.chunkTracks);
     SPL_END(bld_read, (int32_t)read, (int32_t)waits, (int32_t)(threadCpuMicroseconds() - cpuStart));
     if (result.layout) {
@@ -405,6 +411,7 @@ BackgroundBuilderProbeState probeBackgroundBuilderState() {
     state.passOver = b.passOver;
     state.reading = b.building.has_value();
     state.chunksRead = b.chunksRead.load(std::memory_order_relaxed);
+    state.chunkOut = b.chunkOut.load(std::memory_order_relaxed);
     state.built = b.built;
     state.skipped = b.skipped;
     return state;

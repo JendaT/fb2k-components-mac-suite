@@ -2069,8 +2069,8 @@ void startSwitch(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
         trial->drawsAtStart = g_drawCount;
         if ([spec[@"during_build"] isEqual:@YES]) {
             const simplaylist::BackgroundBuilderProbeState builder = simplaylist::probeBackgroundBuilderState();
-            note("builder_at_switch", "index=%lu reading=%d chunks=%lu", (unsigned long)index, builder.reading ? 1 : 0,
-                 (unsigned long)builder.chunksRead);
+            note("builder_at_switch", "index=%lu reading=%d chunks=%lu chunk_out=%d", (unsigned long)index,
+                 builder.reading ? 1 : 0, (unsigned long)builder.chunksRead, builder.chunkOut ? 1 : 0);
         }
         trial->startNs = nowNs();
         SPL_MARK(switch_req);
@@ -2085,11 +2085,13 @@ void startSwitch(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     }
 }
 
-// --during_build: the switch waits for the background builder to be in the middle of a build, a chunk read and
-// the next to come, polled every few ms so it lands where the builder reads. It's off unless the plan turns it on.
-void waitForBuildInFlight(NSUInteger index, uint64_t startNs, dispatch_block_t then, dispatch_block_t next) {
+// --during_build: the switch waits for the background builder to begin reading a chunk, its second or later, so the
+// window's read comes while that chunk's query is out: one poll sees the build between chunks, in its pacing sleep or
+// a pause, and the next sees a chunk out, caught within a poll of its start. It's off unless the plan turns it on.
+void waitForBuildInFlight(NSUInteger index, uint64_t startNs, bool sawGap, dispatch_block_t then, dispatch_block_t next) {
     const simplaylist::BackgroundBuilderProbeState builder = simplaylist::probeBackgroundBuilderState();
-    if (builder.reading && builder.chunksRead >= 1) {
+    const bool pastFirstChunk = builder.reading && builder.chunksRead >= 1;
+    if (pastFirstChunk && builder.chunkOut && sawGap) {
         then();
         return;
     }
@@ -2099,15 +2101,29 @@ void waitForBuildInFlight(NSUInteger index, uint64_t startNs, dispatch_block_t t
         next();
         return;
     }
+    // A new build starts with chunksRead at 0, so a gap seen in the last one doesn't carry over.
+    const bool gap = pastFirstChunk && (sawGap || !builder.chunkOut);
     afterMs(kBuilderPollMs, ^{
-        waitForBuildInFlight(index, startNs, then, next);
+        waitForBuildInFlight(index, startNs, gap, then, next);
     });
 }
 
 void runSwitchTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     waitForFirstDraw(^{
         if ([spec[@"during_build"] isEqual:@YES]) {
-            waitForBuildInFlight(index, nowNs(), ^{
+            // The host loads a list at its first touch: in earlier runs a first switch spent 8 to 41 ms between
+            // trial_begin and switch_req, more for 50k than 10k, where writeTrialBegin asks the target's item count,
+            // and a later one 0.03 ms. Here that would come between the chunk's start and the switch, past the
+            // chunk's end, so the count is asked before the wait. Nothing is timed until switch_req, and the open
+            // with no builder has the same load before its switch_req.
+            try {
+                std::string resolvedBy;
+                const size_t target = resolvePlaylist(spec, &resolvedBy);
+                if (target != SIZE_MAX) playlist_manager::get()->playlist_get_item_count(target);
+            } catch (const std::exception &) {
+                // startSwitch resolves it again, and says what's wrong.
+            }
+            waitForBuildInFlight(index, nowNs(), false, ^{
                 startSwitch(index, spec, next);
             }, next);
             return;

@@ -368,7 +368,7 @@ for index, trial in enumerate(plan["trials"]):
         if mode == "builder_never":
             lines.append("# trial_error\t%d\tindex=%d reason=no_build_in_flight" % (now, index))
             continue
-        lines.append("# builder_at_switch\t%d\tindex=%d reading=1 chunks=2" % (now, index))
+        lines.append("# builder_at_switch\t%d\tindex=%d reading=1 chunks=2 chunk_out=1" % (now, index))
         ev("bld_read_b")
     if kind == "shots":
         if mode == "shots_old":

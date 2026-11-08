@@ -2014,10 +2014,11 @@ def builder_switch_lines(launches):
                ("Sync detection", "sync_build"), ("Unaccounted", "unaccounted"), ("Full detection", "detection_complete"))
     lines = ["## An open during a build", "",
              "A miss at the deep anchor, from switch_req, on the same warm run copy with no layout file: in one launch of a pair "
-             "the background builder is in the middle of a build of another fixture as the switch is asked for, in the other "
+             "the background builder has just begun reading a chunk of another fixture as the switch is asked for, in the other "
              "there's no builder. The open should be no worse with the build: it pauses at its next chunk, so the open can find "
              "at most the chunk it had begun. First paint is held to the open with no build, and flagged %.0f ms or more later in "
-             "the median. Times in ms, median / min." % BUILDER_SWITCH_TOLERANCE_MS, "",
+             "the median. An open with none of the builder's reads out during the window's read doesn't show whether the two "
+             "wait on each other, and is flagged. Times in ms, median / min." % BUILDER_SWITCH_TOLERANCE_MS, "",
              "| Target | Row | During a build | No builder |", "|---|---|---|---|"]
     verdicts = []
     for target in sorted(by_target, key=lambda t: order_key(t, TARGET_ORDER)):
@@ -2032,9 +2033,11 @@ def builder_switch_lines(launches):
             target, fmt_count([t.metrics["sync_reads"] for t in build if "sync_reads" in t.metrics]),
             fmt_count([t.metrics["sync_reads"] for t in none if "sync_reads" in t.metrics])))
         reading = sum(1 for t in build if t.builder_at_switch and t.builder_at_switch.get("reading") == "1")
+        chunk_out = sum(1 for t in build if t.builder_at_switch and t.builder_at_switch.get("chunk_out") == "1")
         overlap = sum(1 for l, t in sides["build"] if builder_reads_overlap(l, t))
         yielded = sum(1 for l, t in sides["build"] if builder_yielded(window_of(l, t)))
         lines.append("| %s | A build reading at the switch | %d of %d | - |" % (target, reading, len(build)))
+        lines.append("| %s | A chunk of it out at the switch | %d of %d | - |" % (target, chunk_out, len(build)))
         lines.append("| %s | One of its reads out during the window's read | %d of %d | - |" % (target, overlap, len(build)))
         lines.append("| %s | It paused after the switch | %d of %d | - |" % (target, yielded, len(build)))
         with_paint = [t.metrics["first_paint"] for t in build if "first_paint" in t.metrics]
@@ -2049,6 +2052,9 @@ def builder_switch_lines(launches):
         if reading < len(build):
             verdicts.append("FLAG: %s: %d of %d opens came with no build reading, so they don't show what this is for." %
                             (target, len(build) - reading, len(build)))
+        if overlap < len(build):
+            verdicts.append("FLAG: %s: %d of %d opens had none of the builder's reads out during the window's read, so they "
+                            "don't show whether the two wait on each other." % (target, len(build) - overlap, len(build)))
     lines.append("")
     lines.extend(verdicts)
     lines.append("")

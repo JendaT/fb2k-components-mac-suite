@@ -1037,16 +1037,21 @@ the pass ended (`bld_done`). Then a row per build, largest first, by playlist in
 **`--builder-switch`**: a launch that warms the OS cache for both fixtures, as `--matrix miss`'s does, then three pairs on that
 copy. Before each, with the process down: no layout files, the `cached` playlist active, both fixtures at their deep anchors. In
 `build.r<n>` the plan turns the builder on with `{"first": "probe 10k"}`, which puts that fixture at the front of its pass, and the
-switch has `"during_build": true`: it waits, polling every 2 ms for up to 180 s, until a build is out with a chunk read, notes `#
-builder_at_switch index= reading= chunks=`, and opens the 50k fixture at 40,000, a miss, with the anchor labelled `deep-build`. In
+switch has `"during_build": true`. It asks the 50k fixture's item count first, as the host loads a list at its first touch (8 to 41 ms
+on a first switch in earlier runs), which would otherwise come between the chunk's start and the switch. Then it waits, polling every
+2 ms for up to 180 s, until a build with a chunk read begins its next: one poll sees it between chunks, in its pacing sleep or a pause,
+and the next sees a chunk out, so the switch comes within a poll of that chunk's start and its query. It notes `# builder_at_switch
+index= reading= chunks= chunk_out=` and opens the 50k fixture at 40,000, a miss, with the anchor labelled `deep-build`. In
 `nobuild.r<n>` there's no builder and the same switch at `deep`. A switch that finds no build to land in is `# trial_error
 reason=no_build_in_flight` (or `builder_off`, `builder_done`), which stops the driver.
 
 Each side has its own timing table. `## An open during a build` sets them side by side: first, positioned and grouped paint, Sync
-detection and what it read, Unaccounted, Full detection; how many opens had a build reading at the switch; in how many one of the
-builder's reads (`query_called` with `b` = 2) was out while the window was read on main, `sync_build`; and in how many the build
-paused after the switch (`bld_yield`). First paint with a build running more than 2 ms later in the median than without is a FLAG,
-and so is an open with no build reading, which doesn't show what the mode is for. Both sides are misses held to 100 ms as well. A
+detection and what it read, Unaccounted, Full detection; how many opens had a build reading at the switch, and a chunk of it out;
+in how many one of the builder's reads (`query_called` with `b` = 2) was out while the window was read on main, `sync_build`; and in
+how many the build paused after the switch (`bld_yield`). First paint with a build running more than 2 ms later in the median than
+without is a FLAG, and so is an open with no build reading, or with none of the builder's reads out during the window's read: neither
+shows what the mode is for, whether the host's metadb lets the two reads through at once. A chunk shorter than the time from its
+start to the window's read, a few ms, can't overlap it, so a warm read may leave every open flagged. Both sides are misses held to 100 ms as well. A
 risk to the comparison: the 50k fixture holds the 10k fixture's tracks, so a chunk the builder read before the switch could be warm
 for the window. The switch lands after the first chunk of 256, and the window at 40,000 is in another source playlist's part.
 
@@ -1056,8 +1061,8 @@ read is still out marks `quit_requested` with `b` = 2 and quits. The report's in
 and judges `in a query at the gate` by the builder's reads only. Pass is an overlap and a clean exit, as for detection.
 
 **For the gate:** `--background-builder` ends `done` in both launches with the pass ended because every playlist was looked at, no
-failed build or write, and main-thread time in milliseconds, not more. `--builder-switch` has 3 of 3 with a build reading, no
-FLAG on first paint, and both sides under 100 ms. `--builder-inflight` passes on one of its tries. Not run in the app yet.
+failed build or write, and main-thread time in milliseconds, not more. `--builder-switch` has 3 of 3 with a build reading and one
+of its reads out during the window's read, no FLAG on first paint, and both sides under 100 ms. `--builder-inflight` passes on one of its tries. Not run in the app yet.
 
 ## Reference shots
 
@@ -1285,7 +1290,7 @@ Kinds:
 - `inflight`: under "In-flight shutdown". `measure_open_path.sh --inflight` writes it. It ends the process itself, with `then` never reached.
   With `"reads": "builder"` it opens nothing and quits in one of the background builder's reads: `--builder-inflight`.
 - `builder`: under "Background builder". Waits for the background builder's pass to end. `measure_open_path.sh --background-builder`
-  writes it. A `switch` with `"during_build": true` waits for a build to be out first: `--builder-switch`.
+  writes it. A `switch` with `"during_build": true` waits for a build to begin a chunk first: `--builder-switch`.
 - `estimated`: under "Estimated groups, held". `measure_open_path.sh --estimated` writes it. With `quit_held` it ends the process itself too.
 - `quiet`: waits for the first draw and then for the panel to have settled, with no trial lines of its own. `measure_open_path.sh` puts it first in a first visiting launch.
 - `cold`, `switch`, `fixtures`: under "Timing". `measure_open_path.sh` writes these. A timing trial:
@@ -1338,7 +1343,7 @@ begin line:
 # trial_end    <t_ns>  index= kind=estimated status=quit_requested elapsed_ms= held=
 # trial_end    <t_ns>  index= kind=builder status=done|timeout|off elapsed_ms= built= skipped=
 # shadow       <t_ns>  index= label= patterns=panel|wide compared= no_info= added_no_info= mismatches= header= subgroup= length= batch= unanswered= first=<index,index>|none
-# builder_at_switch  <t_ns>  index= reading=0|1 chunks=
+# builder_at_switch  <t_ns>  index= reading=0|1 chunks= chunk_out=0|1
 ```
 
 `anchor_index` is what the panel would open at, read before a switch and after a cold trial settles,

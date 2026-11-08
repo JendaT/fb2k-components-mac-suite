@@ -1248,15 +1248,22 @@ check_true("one of the builder's reads begun before the trial counts", report.bu
 check_true("it paused after the switch", report.builder_yielded(report.window_of(*sides["build"][0])))
 check_true("its section", "## An open during a build" in switch_text)
 check_true("a build reading", "| 50k | A build reading at the switch | 1 of 1 | - |" in switch_text)
+check_true("a chunk of it out", "| 50k | A chunk of it out at the switch | 1 of 1 | - |" in switch_text)
+check_true("a read out during the window's", "| 50k | One of its reads out during the window's read | 1 of 1 | - |" in switch_text)
 check_true("first paint side by side", "| 50k | First paint | 12.0 / 12.0 | 11.0 / 11.0 |" in switch_text)
 check_true("the verdict, under the tolerance", "50k: first paint 12.0 ms with a build running, 11.0 ms without, +1.0 ms." in switch_text)
 check_true("each side in its own timing table", "## 50k, anchor deep-build" in switch_text and "## 50k, anchor deep (" in switch_text)
 check("nothing flagged", report.builder_switch_flags(switch_launches), [])
 
 bad_switch_launches, bad_switch_text = label_report("bswitchbad")
-check("later by the tolerance or more, and no build reading", report.builder_switch_flags(bad_switch_launches), [
+check("later by the tolerance or more, no build reading, and no read out beside the window's", report.builder_switch_flags(bad_switch_launches), [
     "an open during a build, 50k: first paint 14.0 ms with a build running, 11.0 ms without, +3.0 ms",
-    "an open during a build, 50k: 1 of 1 opens came with no build reading, so they don't show what this is for"])
+    "an open during a build, 50k: 1 of 1 opens came with no build reading, so they don't show what this is for",
+    "an open during a build, 50k: 1 of 1 opens had none of the builder's reads out during the window's read, "
+    "so they don't show whether the two wait on each other"])
+check_true("a read back before the window's isn't out during it", not report.builder_reads_overlap(
+    *report.builder_switch_trials(bad_switch_launches)["50k"]["build"][0]))
+check_true("no chunk out", "| 50k | A chunk of it out at the switch | 0 of 1 | - |" in bad_switch_text)
 check_true("flagged in the section", "FLAG: 50k: first paint 14.0 ms with a build running" in bad_switch_text)
 
 builder_quit_launches, builder_quit_text = label_report("inflightbld")

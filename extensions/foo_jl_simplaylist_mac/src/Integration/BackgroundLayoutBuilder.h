@@ -54,7 +54,8 @@ struct BackgroundBuilderProbeState {
     bool enabled = false;
     bool passOver = false;
     bool reading = false;       // a build is out
-    size_t chunksRead = 0;      // of that build, so far
+    size_t chunksRead = 0;      // of that build, so far: stored as the pacing sleep after a chunk begins
+    bool chunkOut = false;      // one of its chunks is being read now, its query first
     size_t built = 0;           // files queued this pass
     size_t skipped = 0;
 };
