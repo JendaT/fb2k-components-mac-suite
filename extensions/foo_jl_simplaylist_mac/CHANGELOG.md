@@ -47,7 +47,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Album art from a damaged cover file**: A cover file cut short or unreadable gives way to the next name and then the embedded cover, and no longer records the track as having no art.
 - **Album art named after an album with dots**: A cover file named after a tag such as `...And Justice for All` is found.
 - **Album art with `%` in a folder's name**: A folder with a literal `%`, or really named with `%20`, uses its own cover file.
-- **Dragging a track from a folder that can't be read**: It stays in the drag and Finder reports it, instead of dropping out with no word.
+- **Dragging a track from a folder that can't be read**: It stays in the drag for Finder to report, instead of dropping out with no word; untested in Finder.
 - **First open of a long playlist**: Opens at once at its saved position, or on the focused track if it has none, with its albums in place around you and nothing to wait for, where it used to stall for seconds, start flat or draw at the old playlist's offset; until the rest of the list is read, albums further away have blank headers and the scrollbar is an estimate.
 - **Album art from a very large cover file**: A cover file over 128 MiB isn't read, and the console says so once; the next name or the embedded cover shows instead.
 - **Clicking or dropping while a long list finishes opening**: A click on a track in a multi-selection acts on the track that was under the mouse, or does nothing if another track has taken its place; a double-click plays the track pressed; a drop goes where the mouse is; a press no longer starts a drag when the rows move under it. Untested in the app by hand.

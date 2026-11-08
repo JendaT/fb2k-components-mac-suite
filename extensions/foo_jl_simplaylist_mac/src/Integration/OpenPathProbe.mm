@@ -2946,7 +2946,7 @@ struct ShotDrawNote {
 };
 ShotDrawNote g_shotDraw;
 __unsafe_unretained SimPlaylistView *g_shotView = nil;  // cleared before the panel goes
-unsigned g_perturbations = 0;                           // metadb and playlist-edit handlers run
+unsigned g_perturbations = 0;                           // h_metadb and the item marks: one a flush for each kind it carries
 
 // Never freed: a background save can still write while static destructors run at exit.
 ConfigOverlay &configOverlay() {

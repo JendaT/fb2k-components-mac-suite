@@ -1366,7 +1366,8 @@ The watch on the gap before the first draw, and that draw's note, with the stack
 
 A shot's line, and a `shots` trial's end. `no_image` counts groups whose art load ended with no image,
 `loading` those still on the placeholder, `art` those with art, all in the last render. `perturbed`
-counts metadb and playlist-edit handlers that ran during the shot:
+counts the `h_metadb`, `h_modified`, `h_added`, `h_removed` and `h_reordered` marks during the shot: since S19 one a flush
+for each kind of change it carries, not one a handler, so a burst of events counts as few:
 
 ```
 # shot       <t_ns>  name= status=ok|unstable|blank|layout_timeout|art_timeout|write_failed|no_playlist|no_saved_anchor|no_subgroup|bad_position|bad_select|bad_playing|bad_queue|bad_name|error written= no_image= loading= art= art_rects= art_bucket= art_px= top_index= top_offset= groups= subgroups= selected= playing= queue= perturbed= pending= elapsed_ms=
