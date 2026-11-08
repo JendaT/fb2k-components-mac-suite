@@ -20,41 +20,45 @@ SimPlaylist can display playlist items grouped by album (or other metadata), wit
 - `subgroupRowSet: NSSet<NSNumber*>` - Row numbers that are subgroup headers (O(1) lookup)
 - `subgroupRowToIndex: NSDictionary<NSNumber*,NSNumber*>` - Map row -> subgroup index (O(1) lookup)
 
-### Detection State (SimPlaylistController)
-- `_detector` - The panel's `GroupDetectionService`, behind `LayoutDetector` (`DetectionCore.h`)
-- `_estimatedK` - Tracks to an estimated group while a window's up, 0 otherwise
-- `_scrollRestoreRef` - The playlist awaiting scroll restore, if any
-- Saved scroll positions are per playlist, through `savedAnchorForRef:`
+### Detection State (PlaylistViewportSession)
+Since S22 the panel's list is `PlaylistViewportSession` (`src/Core`), one per controller, which works through what the
+controller gives it: `SdkPlaylistHost`, `GroupDetectionService` (behind `LayoutDetector`), `ConfigAnchorStore`, `CacheLayoutStore`
+(`LayoutCache.h`), and the controller's `SimPlaylistPanelSide` for the clip view, the rows and the work the panel does around
+an open or an edit (`ViewportProbe`, `LayoutSink`, `PanelHooks`).
+- `m_raw` - The groups as detection produced them, the model of record
+- `m_estimatedK` - Tracks to an estimated group while a window's up, 0 otherwise
+- `m_restoreRef` - The playlist awaiting a restore, if any (`restorePending()`, which the art plan reads)
+- `m_held` - Saved scroll positions, per playlist; the store only seeds one
 
-## Entry Point: rebuildFromPlaylist
+## Entry Point: PlaylistViewportSession::open
 
 Called when:
-- Switching to a different playlist
-- Settings change (grouping pattern, album art size, etc.)
+- Switching to a different playlist (`openIfDifferent`, from a host event or a flush), and from `-loadView`
+- A grouping settings change (`endSettingsChange`), landing on the anchor taken before it
 - Playlist content changes that the list on screen can't build on. Since S20 a flush of the host's item and metadb
-  callbacks (`-applyPlaylistChanges:changedTracks:`, from `flushPendingNow` in `PlaylistCallbacks.mm`) goes through
-  `planRefresh` in `-applyEdits:waitingForTracks:` first: see "Edits" below. Only replaceAll, edits that reach a window,
+  callbacks (`-applyPlaylistChanges:changedTracks:`, from `flushPendingNow` in `PlaylistCallbacks.mm`, into `applyChanges`)
+  goes through `planRefresh` in `applyEdits` first: see "Edits" below. Only replaceAll, edits that reach a window,
   and notes that don't follow on from the count come here.
 
 ```
-rebuildFromPlaylist
+open
     |
-    +-- [CACHE HIT] openCachedLayoutForRef:playlist:itemCount:freshness:
+    +-- [CACHE HIT] openCached
     |       |
     |       +-- CLEAN (S21): show it, restore the position. No list taken, no fingerprint, no validation
     |       +-- ELSE: the list taken, the fingerprint checked, then show it, restore, validate off main
     |
     +-- [SAME LIST, SAME SPEC, ALL GROUPS UP] Keep them, validate off main
     |
-    +-- [MISS] openWindowForRef:playlist:itemCount:
+    +-- [MISS] openWindow
             |
-            +-- landingForRef:count: where it lands: a center, the saved anchor, the focus, or the first track
+            +-- landingFor: where it lands: a center, the saved anchor, the focus, or the first track
             +-- detectWindowNow around that track, on main
-            +-- Apply it with estimated groups around it, performScrollRestore, durations
+            +-- Apply it with estimated groups around it, performRestore, durations
             +-- IF it isn't the whole list:
             |       |
             |       +-- detectAsync, Path::Continuation: the whole list off main
-            |       +-- continuationDidFinish:ref:itemCount:, on main
+            |       +-- continuationDidFinish, on main
             |               |
             |               +-- Capture what's in view, apply the layout, hold it, store it
             |
@@ -73,31 +77,31 @@ is `n/a` there. A short first draw shows as a `FLAG` on `First paint at the anch
 A flush on the list on screen (S20, speed design 8.5), decided by `planRefresh` in `PlaylistDelta.h`:
 
 ```
-applyEdits:waitingForTracks:
+applyEdits
     |
     +-- holdPositionThrough: the first track on screen, or the held anchor, through translateIndex
     |
     +-- [NO GROUPING, OR NO TRACKS] flat rows of the new count
-    +-- [REDETECT] rebuildFromPlaylistCapturingAnchor:NO, landing on the held anchor
+    +-- [REDETECT] open(false), landing on the held anchor
     +-- [SHIFT WINDOW] the window moved by applyDelta, K kept, the correction started again
-    +-- [SPAN] applyDelta's shifted layout, and detectSpanOver: over what the edits touched
+    +-- [SPAN] applyDelta's shifted layout, and detectSpanOver over what the edits touched
             |
             +-- spanReadBound within kInlineSpanTracks: detectSpanNow on main, commit, cache
-            +-- past it: the shifted layout up (_rawDirty), Path::Span off main, spanDidFinish:, cache
+            +-- past it: the shifted layout up (m_rawDirty), Path::Span off main, spanDidFinish, cache
             +-- with the metadb's tracks in the same flush: the span waits for their lookup
 ```
 
-The metadb's tracks go to `findTracksAsync`, on a queue of its own, and `-changedTracksFound:request:` reads what it finds in a span,
-joined with any span an edit left, or reads a window again if they're in it. A shifted layout is never cached while `_rawDirty` is set. Nor are
-groups a refresh kept up for validation, after a sort that kept the count: `_rawDirty` is the whole list until validation's answer lands.
+The metadb's tracks go to `findTracksAsync`, on a queue of its own, and `changedTracksFound` reads what it finds in a span,
+joined with any span an edit left, or reads a window again if they're in it. A shifted layout is never cached while `m_rawDirty` is set. Nor are
+groups a refresh kept up for validation, after a sort that kept the count: `m_rawDirty` is the whole list until validation's answer lands.
 
 ## Clean Entries
 
 Since S21 a hit from the store's memory is clean when it was put at the metadb epoch that's current and no item event has
 marked it since the list its put went by was taken (`GroupCacheStore::Freshness`). Every item event on any playlist marks that
 playlist, the active one too, from `simplaylist_playlist_set_callback`, with the next number of one count over all of them
-(`markSequence`); every `on_changed_sorted` moves the epoch (`LayoutCache.h`). A put clears the marks up to `_rawMarks`, the
-count when its list was taken, so one that came after its read stays (FX3), and stamps `_rawEpoch`: the epoch a full detection
+(`markSequence`); every `on_changed_sorted` moves the epoch (`LayoutCache.h`). A put clears the marks up to `m_rawMarks`, the
+count when its list was taken, so one that came after its read stays (FX3), and stamps `m_rawEpoch`: the epoch a full detection
 or validation was asked for at, or the one a clean hit was clean at, kept through the spans built on it, and `kNoMetadbEpoch`
 for anything else, a span on a file still to be validated among them. A file is never clean. What a clean entry skips, and what can get past that, is in DEVLOG, "Dirty marks and epoch (S21)".
 

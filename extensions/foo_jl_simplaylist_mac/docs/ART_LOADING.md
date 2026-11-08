@@ -127,8 +127,9 @@ that small and is drawn up.
 ## Rules worth knowing
 
 - **Nothing is planned until a scroll restore has run**, as the view isn't where it will be and that art
-  isn't what's wanted. So every way out of `-performScrollRestore` asks for a plan and a redraw. A new
-  place that clears `_scrollRestoreRef` has to as well. A path that has its layout restores inline, so on
+  isn't what's wanted (`PlaylistViewportSession::restorePending`). So every way out of the session's
+  `performRestore` asks for a plan and a redraw, through `PanelHooks::restoreEnded`. A new place that clears
+  `m_restoreRef` has to as well. A path that has its layout restores inline, so on
   a switch the plan is made before the first draw, at the right rows, with no second run. Only a panel with
   no window yet has one, for its real frame: it sets the marker again, and a draw in between asks for nothing
   new. So a cold start's plan comes from that second run.

@@ -11,6 +11,7 @@
 
 #include "../Core/ArtStore.h"
 #include "../Core/GroupCacheStore.h"
+#include "../Core/PlaylistViewportSession.h"
 
 namespace simplaylist {
 
@@ -26,6 +27,19 @@ GroupCacheStore &layoutCacheStore();
 // Starts at 1, so kNoMetadbEpoch is never current. Main thread.
 uint64_t metadbEpoch();
 void advanceMetadbEpoch();
+
+// The store and the epoch above, as a panel's PlaylistViewportSession asks for them. Stateless: each call goes
+// to layoutCacheStore(), which makes the store at first use. Main thread.
+class CacheLayoutStore final : public LayoutStore {
+public:
+    std::optional<GroupCacheStore::Hit> lookup(const PlaylistRef &ref, const std::string &specKey, size_t itemCount,
+                                               uint64_t epoch) override;
+    std::optional<double> staleAverageGroupSize(const PlaylistRef &ref) override;
+    void put(const PlaylistRef &ref, GroupLayoutPtr full, uint64_t validatedEpoch, uint64_t readMarks) override;
+    void saveIfNeeded(const PlaylistRef &ref) override;
+    uint64_t markSequence() override;
+    uint64_t metadbEpoch() override;
+};
 
 // An item event on the playlist with this number, from inside the host's callback, where the number is
 // good: marks it in the store, by GUID at once, held or not. Every playlist, the active one too. Nothing

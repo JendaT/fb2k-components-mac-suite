@@ -1252,3 +1252,51 @@ alone, so a shorter one may stretch too, but 3 of 3 is unlikely, and the gate wo
 - **Checks.** The bad fixture's flags have the missing chunk in place of the overlap, and its overlap line is there unflagged; the
   good fixture with the builder's read moved back before the window's flags nothing and counts 0 of 1. Four checks fail with the
   report from before.
+
+## 2026-11-08: The session owns the open (S22)
+
+Not run in the app: the builds, the test suites and the probe build are what ran this. The panel's list is
+`PlaylistViewportSession` (`src/Core`): the open (first load, switch, a set change that made another playlist active),
+the window's commit and its correction, validation, the edits with `planRefresh` and `applyDelta` applied, the lookups of
+changed tracks, every restore and the second run, the pending center, and each capture and re-anchor around a commit. It
+was ported from `SimPlaylistController.mm` as it was, with its timers. The controller went from 2,817 lines to 1,975 and
+keeps the clip view's bodies (`-captureScrollAnchor`, `-scrollToPlaylistIndex:pixelOffset:`, `-scrollPlaylistIndexToCenter:`),
+the view, the SDK calls and the wiring. `_scrollAnchors`, `_scrollRestoreRef`, `_pendingCenterRef`, `scrollPositionEstablished`,
+`pendingCenterIndex`, `-performScrollRestore` and `-scheduleDeferredScrollRestore` are gone, and so is every field that held the
+list's state: it's the session's now.
+
+- **The interfaces, against the design (step 9).** `ViewportProbe` has `capture` and `apply`, and also `center`, as today's
+  centre is the row rect's arithmetic and an anchor offset of `(rowHeight - viewportHeight) / 2` could round apart; the
+  window's reach (`viewportHeight`, `screenHeight`, `rowHeight`); `isDragSession`; and `frameIsReal` for the second run.
+  `isKnobDragging` waits for S23. `LayoutSink` has `push` (with whether the groups changed, for decorations), `pushDurations`,
+  `reload`, `redraw`, and the view's group count for `out_save`'s `a`. No `beginCommit` and `endCommit`: no commit runs in a
+  `CATransaction` today, and adding one would change what's drawn when. `AnchorStore` is as designed. Beside them:
+  `LayoutStore` (`CacheLayoutStore` in `LayoutCache.h`) for the cache's calls and the metadb epoch, the existing
+  `LayoutDetector` and `PlaylistHost` (which gains `mergeChangedTracks`), and `PanelHooks` for what the controller does
+  around an open or an edit in the order it did: caches by row, the drag source, selection, focus and playing row, the art
+  plan, the background builder, the second run's hop, and an edit's refresh. The design's `openActive`, `metadbChanged` and
+  `settingsChanged` are `open`/`openIfDifferent`, `applyChanges` and `beginSettingsChange`/`endSettingsChange`.
+- **Tables (M2).** `Tests/PlaylistViewportSessionTests.mm` drives the product's session; the Rig is only fakes: the host,
+  detection (its answer's hop flushing first, as `GroupDetectionService`'s does), the layout cache, and the controller's clip
+  view, rows and hooks on a real `PlaylistLayoutModel`. The fake host's lists read tags as they are now, as handles do. New
+  rows, written against the Rig first: o (a scroll kept through a window's, a hit's and a span's correction), s (row height,
+  art size and the header bar hold the anchor, no detection), t (a preset change takes the miss path at the captured anchor
+  and overwrites the cache; grouping off and on), u (two panels, each its own viewport, one store entry), w (quit during
+  detection stores the anchor and drops the answer), and P5 (80 random lists and viewports, the top track's screen y across a
+  window's correction to 0.001 pt unless the document clamps it). p is S23's.
+- **Where the Rig and the controller differed.** The Rig sent a tag edit's lookup after the edit had opened the window again,
+  and dropped its answer; the controller never sent it. "in flight: an edit while a window's correction detects" now checks
+  that no lookup goes out, with no third read either way. The Rig counted a fresh panel as established; the controller started
+  it at no, which nothing reads before an open, so the session starts at yes. The Rig re-took the list after a lookup to read
+  new tags, which the host's handles don't need, so the fake's lists read live tags instead.
+- **One change in behaviour, its own commit before the move (D57).** An empty list on screen counts as established, so an
+  ungrouped list filled while on screen keeps its position when it's left (table j).
+- **Timers.** None renamed, none with another meaning: the spans moved with the code into the session, and the controller
+  keeps `sel_sync` and `playing` in an open's landing, `apply` in a push and `dur_walk`. The `rebuild`, `delta` and handle-copy
+  spans now include one or two more lookups of the playlist by GUID, as the session asks the host by identity where the
+  controller used the active playlist's number; unmeasured, and a few microseconds against those spans' milliseconds.
+  Settled still waits for `probeEditWorkPending`, now the session's `workPending`. `docs/OPEN_PATH_PROBE.md` says where they
+  live.
+
+By hand, unrun: everything the shots and trials cover runs this code now, so the batch's sandbox gates are its check. An
+ungrouped playlist that's empty when opened, filled, scrolled and left: its position should come back.

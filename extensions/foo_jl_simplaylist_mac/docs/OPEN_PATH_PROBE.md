@@ -1467,5 +1467,11 @@ A flush on the playlist on screen applies its deltas where they are (`RefreshPla
   the lists at the top of `OpenPathTimers.h`.
 - No logic in macro arguments beyond reads: they run only in an armed probe build.
 - Code that moves keeps its macros. A detection job's are in `GroupDetectionService.mm`, by the path it's on, and each path's completion ends its hop.
+  Since S22 the open, its restore, the commits, the edits and the lookups time themselves in `PlaylistViewportSession.mm`
+  (`rebuild`, `out_save`, `anchor_load`, `cache*`, `val_handles`, `sync*`, `cont_*`, `open_restore`, `restore_deferred`,
+  `reload`, `delta*`, `span_sync`, the hops' ends and `groups_complete`), with the same names and the same work inside
+  each. What the controller does on the session's behalf keeps its own there: `sel_sync` and `playing` in an open's
+  landing, `apply` in a push, `dur_walk` in the durations.
 - The probe reaches the controller and the view only through the `OpenPathProbe`
-  categories in `SimPlaylistController.h` and `SimPlaylistView.h`.
+  categories in `SimPlaylistController.h` and `SimPlaylistView.h`. The session's state it reads goes through them too
+  (`probeSavedAnchorForPlaylist:`, `probeEditWorkPending`).

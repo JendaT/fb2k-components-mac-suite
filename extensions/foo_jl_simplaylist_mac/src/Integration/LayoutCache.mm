@@ -16,6 +16,7 @@
 #include "../Core/ShutdownGate.h"
 #include "SDKGuard.h"
 
+#include <utility>
 #include <vector>
 
 namespace simplaylist {
@@ -87,6 +88,31 @@ uint64_t metadbEpoch() {
 
 void advanceMetadbEpoch() {
     g_metadbEpoch++;
+}
+
+std::optional<GroupCacheStore::Hit> CacheLayoutStore::lookup(const PlaylistRef &ref, const std::string &specKey,
+                                                             size_t itemCount, uint64_t epoch) {
+    return layoutCacheStore().lookup(ref, specKey, itemCount, epoch);
+}
+
+std::optional<double> CacheLayoutStore::staleAverageGroupSize(const PlaylistRef &ref) {
+    return layoutCacheStore().staleAverageGroupSize(ref);
+}
+
+void CacheLayoutStore::put(const PlaylistRef &ref, GroupLayoutPtr full, uint64_t validatedEpoch, uint64_t readMarks) {
+    layoutCacheStore().put(ref, std::move(full), validatedEpoch, readMarks);
+}
+
+void CacheLayoutStore::saveIfNeeded(const PlaylistRef &ref) {
+    layoutCacheStore().saveIfNeeded(ref);
+}
+
+uint64_t CacheLayoutStore::markSequence() {
+    return layoutCacheStore().markSequence();
+}
+
+uint64_t CacheLayoutStore::metadbEpoch() {
+    return simplaylist::metadbEpoch();
 }
 
 void markLayoutDirty(size_t playlist) {
