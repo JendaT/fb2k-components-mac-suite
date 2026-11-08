@@ -1051,14 +1051,17 @@ reason=no_build_in_flight` (or `builder_off`, `builder_done`), which stops the d
 Each side has its own timing table. `## An open during a build` sets them side by side: first, positioned and grouped paint, Sync
 detection and what it read, Unaccounted, Full detection; how many opens had a build reading at the switch, and a chunk of it out;
 in how many one of the builder's reads (`query_called` with `b` = 2) was out while the window was read on main, `sync_build`; and in
-how many the build paused after the switch (`bld_yield`). First paint with a build running more than 2 ms later in the median than
-without is a FLAG, and so is an open with no build reading, or with none of the builder's reads out during the window's read: neither
-shows what the mode is for, whether the host's metadb lets the two reads through at once. A chunk shorter than the time from its
-start to the window's read, a few ms, can't overlap it, so a warm read may leave every open flagged. At 4ec0ce1, with 256-track
-chunks, the switch came 0.5 to 2.4 ms after the builder's query began and the window's read 1.5 to 5.0 ms after the switch; that
-query, 4 to 11 ms alone on the warm copy, took 14 to 27 ms beside the open, and overlapped 3 of 3. Since N1F a chunk is 64 tracks,
-about a quarter of that query alone: if it's back before the window reads, the opens are flagged as not showing it, and the run
-then only says the two didn't meet. Both sides are misses held to 100 ms as well. A
+how many the build paused after the switch (`bld_yield`). First paint with a build running 2 ms or more later in the median than
+without is a FLAG, and so is an open with no build reading, or no chunk of it out, at the switch: it shows no open beside a chunk,
+whose cost D115 asks to measure again. Whether one of the builder's reads was out during the window's read is counted, and since N1F
+not flagged. That was N1's question, whether the host's metadb lets the two reads through at once, answered at 4ec0ce1 with
+256-track chunks: the switch came 0.5 to 2.4 ms after the builder's query began and the window's read 1.5 to 5.0 ms after the
+switch; that query, 4 to 11 ms alone on the warm copy, took 14 to 27 ms beside the open, overlapped 3 of 3, and everything on main
+slowed while it was out: contention, not a lock held for the chunk (D114). A 64-track chunk is about a quarter of that query alone,
+so it may be back before the window reads, and fewer than 3 of 3 is no failure: such an open began beside a chunk and shows what
+that costs, not whether the two reads wait on each other. The switch's chunk can also end before `switch_req`, in the time the
+switch takes after the poll that saw it (at 4ec0ce1 at most 0.49 ms from the builder's query to `trial_begin`, the poll's lag in
+it), which the chunk-out FLAG shows. Both sides are misses held to 100 ms as well. A
 risk to the comparison: the 50k fixture holds the 10k fixture's tracks, so a chunk the builder read before the switch could be warm
 for the window. The switch lands after the first chunk, 64 tracks (256 before N1F), and the window at 40,000 is in another source
 playlist's part.
@@ -1073,8 +1076,10 @@ quit in the sleep after a chunk not in one). A folder without those marks goes b
 and a clean exit, as for detection.
 
 **For the gate:** `--background-builder` ends `done` in both launches with the pass ended because every playlist was looked at, no
-failed build or write, and main-thread time in milliseconds, not more. `--builder-switch` has 3 of 3 with a build reading and one
-of its reads out during the window's read, no FLAG on first paint, and both sides under 100 ms. `--builder-inflight` passes on one of its tries. Not run in the app yet.
+failed build or write, and main-thread time in milliseconds, not more. `--builder-switch` has 3 of 3 with a build reading and a
+chunk of it out at the switch, no FLAG in `## An open during a build`, and both sides under 100 ms; how many had one of its reads
+out during the window's read is read, not held to 3 of 3 (N1F). `--builder-inflight` passes on one of its tries. Run at 4ec0ce1
+with 256-track chunks (D114), not yet with 64.
 
 ## Reference shots
 

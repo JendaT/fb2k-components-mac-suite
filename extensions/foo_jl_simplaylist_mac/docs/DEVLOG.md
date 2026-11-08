@@ -1217,7 +1217,7 @@ runs at 4ec0ce1, read without changing them, are what this rests on. One commit 
   chunk; the 10k fixture's build has about 157 of them. Whether that chunk's query is still out when the window reads is less
   likely: at 4ec0ce1 the switch came 0.5 to 2.4 ms after the builder's query began and the window's read 1.5 to 5.0 ms after the
   switch, and the 256-track query took 4 to 11 ms alone and 14 to 27 ms beside the open. If the 64-track one is back first, the
-  report flags those opens as not showing whether the two wait on each other, as it did before.
+  report counts those opens as not showing whether the two wait on each other, and no longer flags them (N1F review, below).
 - **Tables and fixtures.** The limits table checks 64. The builder's fixtures and the driver self-test's fake events read 64-track
   chunks, though the report never read the chunk's size from them; the in-flight fixture from before keeps its 256 as an old
   folder.
@@ -1231,3 +1231,24 @@ runs at 4ec0ce1, read without changing them, are what this rests on. One commit 
 - **The cost, measured.** N1's entry ("What it cost") and `GROUP_SUBGROUP_DETECTION.md` ("What it costs") had it as not measured
   yet. They now have D114's numbers, stated as measured on the sandbox profile with 256-track chunks and to be measured again
   with 64. Nothing in them contradicts the changelogs' line, so it stands.
+
+## 2026-11-08: An open during a build, held to what a 64-track chunk can show (N1F review)
+
+Not run in the app. N1F's chunk of 64 left `--builder-switch`'s gate asking for one of the builder's reads out during the
+window's read in 3 of 3 opens, and the report flagging each that had none. At 4ec0ce1 the window's read began 1.5 to 5.0 ms after
+the switch, and a warm 64-track query is about 1 ms alone; the 256-track one took about 3 to 7 times as long beside the open as
+alone, so a shorter one may stretch too, but 3 of 3 is unlikely, and the gate would mostly fail on the very thing D115 asked for.
+
+- **The gate** asks for 3 of 3 with a build reading and a chunk of it out at the switch, no FLAG in the section, and both sides
+  under 100 ms. The overlap is counted, not flagged: it was N1's question, whether the two reads wait on each other, which the run
+  at 4ec0ce1 answered with 256-track chunks (3 of 3, everything on main slower: contention, D114). An open that began beside a chunk
+  whose read was back before the window's is the case D115 bounds, so its first paint is the number to measure again. This
+  loosens the gate: an open with no chunk out at its switch would nearly always have failed the overlap, and fails the new flag.
+- **A chunk out at the switch is flagged** when missing, which nothing did: only the read and the overlap were. The poll that
+  triggers the switch sees a chunk out by construction, but the switch then resolves the list, reads its anchor and flushes the
+  marks before it notes `builder_at_switch` and asks for the switch. At 4ec0ce1 the builder's query to `trial_begin` was 0.49 ms
+  at the least of the three opens, the poll's lag included, and `trial_begin` to `switch_req` 0.02 to 0.05 ms. A 64-track chunk,
+  about 1 ms warm, can end in that time; how often isn't known, and the run will show it.
+- **Checks.** The bad fixture's flags have the missing chunk in place of the overlap, and its overlap line is there unflagged; the
+  good fixture with the builder's read moved back before the window's flags nothing and counts 0 of 1. Four checks fail with the
+  report from before.

@@ -1256,15 +1256,33 @@ check_true("each side in its own timing table", "## 50k, anchor deep-build" in s
 check("nothing flagged", report.builder_switch_flags(switch_launches), [])
 
 bad_switch_launches, bad_switch_text = label_report("bswitchbad")
-check("later by the tolerance or more, no build reading, and no read out beside the window's", report.builder_switch_flags(bad_switch_launches), [
+check("later by the tolerance or more, no build reading, and no chunk out at the switch", report.builder_switch_flags(bad_switch_launches), [
     "an open during a build, 50k: first paint 14.0 ms with a build running, 11.0 ms without, +3.0 ms",
     "an open during a build, 50k: 1 of 1 opens came with no build reading, so they don't show what this is for",
-    "an open during a build, 50k: 1 of 1 opens had none of the builder's reads out during the window's read, "
-    "so they don't show whether the two wait on each other"])
+    "an open during a build, 50k: 1 of 1 opens came with no chunk of the build out at the switch, so they don't show "
+    "an open beside a chunk"])
 check_true("a read back before the window's isn't out during it", not report.builder_reads_overlap(
     *report.builder_switch_trials(bad_switch_launches)["50k"]["build"][0]))
 check_true("no chunk out", "| 50k | A chunk of it out at the switch | 0 of 1 | - |" in bad_switch_text)
 check_true("flagged in the section", "FLAG: 50k: first paint 14.0 ms with a build running" in bad_switch_text)
+check_true("no read out beside the window's is said, not flagged (N1F)",
+           "\n50k: 1 of 1 opens had none of the builder's reads out during the window's read, so they don't show whether the "
+           "two wait on each other.\n" in bad_switch_text)
+
+# N1F's 64-track chunk: out at the switch, its read back before the window's begins. That open began beside a chunk,
+# which is what the comparison is for, so nothing is flagged, and the count says the two reads didn't meet.
+short_launches, _ = label_report("bswitch")
+short_launch, short_trial = report.builder_switch_trials(short_launches)["50k"]["build"][0]
+window_read = next(e.t for e in report.window_of(short_launch, short_trial) if e.name == "sync_build_b")
+for event in short_launch.events:
+    if event.name == "query_returned" and event.b == report.QUERY_BUILDER:
+        event.t = window_read - 100000
+check_true("a chunk's read back before the window's isn't out during it", not report.builder_reads_overlap(short_launch, short_trial))
+check("a chunk out at the switch with its read back first flags nothing", report.builder_switch_flags(short_launches), [])
+short_text = "\n".join(report.builder_switch_lines(short_launches))
+check_true("its chunk out at the switch", "| 50k | A chunk of it out at the switch | 1 of 1 | - |" in short_text)
+check_true("and no read out during the window's", "| 50k | One of its reads out during the window's read | 0 of 1 | - |" in short_text)
+check_true("said under the table", "\n50k: 1 of 1 opens had none of the builder's reads out during the window's read" in short_text)
 
 builder_quit_launches, builder_quit_text = label_report("inflightbld")
 builder_quit = report.inflight_result(builder_quit_launches[0].events)

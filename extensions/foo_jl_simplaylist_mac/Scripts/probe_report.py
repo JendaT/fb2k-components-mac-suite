@@ -2028,8 +2028,10 @@ def builder_switch_lines(launches):
              "the background builder has just begun reading a chunk of another fixture as the switch is asked for, in the other "
              "there's no builder. The open should be no worse with the build: it pauses at its next chunk, so the open can find "
              "at most the chunk it had begun. First paint is held to the open with no build, and flagged %.0f ms or more later in "
-             "the median. An open with none of the builder's reads out during the window's read doesn't show whether the two "
-             "wait on each other, and is flagged. Times in ms, median / min." % BUILDER_SWITCH_TOLERANCE_MS, "",
+             "the median. An open with no build reading, or no chunk of it out, at the switch shows no open beside a chunk, and "
+             "is flagged. Whether one of the builder's reads was out during the window's read is counted, not flagged: a short "
+             "chunk's read can be back before the window's begins, and then the open shows what it costs to begin beside a "
+             "chunk, not whether the two reads wait on each other. Times in ms, median / min." % BUILDER_SWITCH_TOLERANCE_MS, "",
              "| Target | Row | During a build | No builder |", "|---|---|---|---|"]
     verdicts = []
     for target in sorted(by_target, key=lambda t: order_key(t, TARGET_ORDER)):
@@ -2063,8 +2065,12 @@ def builder_switch_lines(launches):
         if reading < len(build):
             verdicts.append("FLAG: %s: %d of %d opens came with no build reading, so they don't show what this is for." %
                             (target, len(build) - reading, len(build)))
+        if chunk_out < len(build):
+            verdicts.append("FLAG: %s: %d of %d opens came with no chunk of the build out at the switch, so they don't show "
+                            "an open beside a chunk." % (target, len(build) - chunk_out, len(build)))
         if overlap < len(build):
-            verdicts.append("FLAG: %s: %d of %d opens had none of the builder's reads out during the window's read, so they "
+            # Not a flag since N1F: a 64-track chunk's read may be back before the window's begins (OPEN_PATH_PROBE.md).
+            verdicts.append("%s: %d of %d opens had none of the builder's reads out during the window's read, so they "
                             "don't show whether the two wait on each other." % (target, len(build) - overlap, len(build)))
     lines.append("")
     lines.extend(verdicts)
