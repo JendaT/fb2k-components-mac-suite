@@ -52,10 +52,20 @@ struct BackgroundBuildLimits {
     // thread and twice that paced. And past about 95k groups its file would be over the 8 MB the store decodes on
     // main, which opens as a miss anyway. Such a list's first open writes its file, as it did before.
     size_t maxTracks = 100000;
-    // What a build reads between looks: one queryMulti on its own thread. At 47 us a track that's about 12 ms on
-    // a first read, which is also the most an open's window read can find it in the middle of.
-    size_t chunkTracks = 256;
-    // After a chunk, a sleep as long as the chunk took, within these: one core at most half busy.
+    // What a build reads between looks: one queryMulti on its own thread, then its tracks scanned. 64 since N1F
+    // (D115), from 256. At 4ec0ce1 a quit during a build waited 146.7 ms, nearly all of it the sleep after a 17 ms
+    // chunk (below), and an open during a chunk had its first paint 4.6 ms later in the median, as everything on main
+    // slowed while the chunk was out. A quarter of the chunk should bound both to about a quarter, for 4x the calls;
+    // to be measured again. Its queries took 89 us a track on a first read and 16 us warm, summed over the pass, so
+    // about 6 ms and 1 ms at 64, though the slowest first read was 219 ms at 256. That's also the most an open's
+    // window read can find it in the middle of.
+    size_t chunkTracks = 64;
+    // After a chunk, a sleep asked for as long as the chunk took by the steady clock, from the go after a look to the
+    // next look, its query and its scan, not its CPU time; within these. So a chunk up to paceMaxSeconds is followed by
+    // at least as long asleep: the thread is in chunks at most about half the time by the clock, and its CPU is less,
+    // as a first read mostly waits on the host. A longer chunk gets paceMaxSeconds. The sleep runs longer than asked:
+    // at 4ec0ce1, 2.3 to 3.4 times as long on a first read and 3.7 to 7.8 times warm, up to about 150 ms past it. It
+    // doesn't look at the gate's flag, so a quit can wait for all of it. DEVLOG, N1F.
     double paceMinSeconds = 0.001;
     double paceMaxSeconds = 0.1;
     // Built files stop once the folder has reached this, half of GroupCacheStore's dirCap: the builder looks before
@@ -177,7 +187,7 @@ inline bool mayReadOn(double now, std::optional<double> lastActivity, int jobsOu
     return !lastActivity || now >= *lastActivity + limits.quietSeconds;
 }
 
-// The sleep after a chunk that took this long.
+// The sleep asked for after a chunk that took this long by the steady clock.
 inline double paceFor(double chunkSeconds, const BackgroundBuildLimits &limits) {
     return std::clamp(chunkSeconds, limits.paceMinSeconds, limits.paceMaxSeconds);
 }

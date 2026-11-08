@@ -335,8 +335,8 @@ for index, trial in enumerate(plan["trials"]):
         ev("bld_handles_b")
         ev("bld_handles_e", 1, 10000)
         ev("bld_read_b")
-        ev("query_called", 1000, 2, 256)
-        ev("query_returned", 1000, 2, 256)
+        ev("query_called", 1000, 2, 64)
+        ev("query_returned", 1000, 2, 64)
         ev("bld_read_e", 10000, 0, 400000)
         ev("bld_hop_b")
         ev("bld_hop_e", 1)
@@ -350,16 +350,16 @@ for index, trial in enumerate(plan["trials"]):
         now += 1000000
         lines.append("# trial_begin\t%d\tindex=%d kind=inflight label=%s anchor=%s visit=%s expect=%s target=-1 items=-1 resolved_by=none\tloadavg=1.00 1.00 1.00"
                      % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
-        ev("query_called", 5, 2, 256)
-        ev("query_entered", 5, 2, 256)
+        ev("query_called", 5, 2, 64)
+        ev("query_entered", 5, 2, 64)
         no_overlap = mode == "builder_no_overlap"
         if no_overlap:
-            ev("query_returned", 5, 2, 256)
+            ev("query_returned", 5, 2, 64)
         ev("quit_requested", 5, 2)
         lines.append("# trial_end\t%d\tindex=%d kind=inflight status=quit_requested elapsed_ms=1 query=5" % (now, index))
         ev("gate_closed")
         if not no_overlap:
-            ev("query_returned", 5, 2, 256)
+            ev("query_returned", 5, 2, 64)
         ev("quit_wait_b")
         lines.append("# trial\tquit\tloadavg=0 0 0")
         ev("quit_wait_e", 0)

@@ -1061,8 +1061,8 @@ its own open would write over them. When per-panel bindings come (phase 7), this
 **QoS, and what `queryMultiParallel` would do to it.** The builder's queue is utility QoS, the store's own. `queryMultiParallel` fans
 a read out over the host's threads, at whatever QoS the host gives them and on every core at once, so the builder's QoS wouldn't
 hold for the reads. So it reads with `queryMulti`, on its own thread: one core at most, at its QoS, in chunks of 256 tracks (about
-12 ms at the 47 us a track a first read took elsewhere) with a sleep as long as the chunk took, so that thread is at most about half
-busy. Not background QoS: that throttles disk reads hard, and a chunk held up there inside whatever lock the host's metadb takes
+12 ms at the 47 us a track a first read took elsewhere; 64 since N1F) with a sleep asked for as long as the chunk took by the clock,
+so that thread is in chunks at most about half the time by the clock, and the sleeps run longer than asked (N1F). Not background QoS: that throttles disk reads hard, and a chunk held up there inside whatever lock the host's metadb takes
 could hold up an open's window read on main, which can't be seen into from here. The audio thread is real-time and a utility thread
 can't take its core; what touches audio is disk, and this reads the metadb only.
 
@@ -1095,7 +1095,8 @@ any change once the answer has queued the write. What's written then can have ol
 clean, the first open validates it and corrects it in place, as it would a file from another session.
 
 **Quit.** The build's block owns the list and the compiled patterns in a `GateHeld`; the worker looks at the gate's flag between chunks,
-in its pacing sleep's end and while it pauses, so the wait at quit covers at most a chunk and a sleep of 100 ms. on_quit stops any
+in its pacing sleep's end and while it pauses, so the wait at quit covers a chunk and the sleep after it, asked for at most 100 ms
+and measured longer (N1F). on_quit stops any
 further look. A throw in the host is caught and still answers main, so the builder isn't left waiting.
 
 **What an open costs during a build.** The open notes itself before it reads anything, the build pauses at its next chunk, so the open
@@ -1171,3 +1172,43 @@ Not run in the app: the builds, the test suites and the probe build are what ran
 - **The kill switch flips alone (N1).** `BackgroundBuildPolicyTests.mm` checked `kBackgroundBuilderEnabled` was true, and `build.sh` stops on a failed test, so setting it false, the documented way off, failed the build. That check is gone. Built once with it false: the 42 suites passed and both the component and the probe built, with no new warning; then put back to true.
 - **A held press keeps its track (AF13).** 38c339d held a click on a track in a multi-selection by playlist index, and `-tracksMayHaveChanged` dropped it at every rebuild and edit, so a click across any change did nothing, though the track hadn't gone. `PlaylistSelectionModel` now holds the press, any press on a track row, with what the delegate knows its track by (`-playlistView:trackAtPlaylistIndex:`, the playlist and the handle, only while the rows are the active playlist's), and a change keeps it only if that index still has an equal track: a rebuild that's a switch never does. A double-click took its row from the point the mouse came up, so one whose second press straddled a correction could play another track: it now plays the second press's track, at its row now, and nothing if that press wasn't on a track or the track went. Classic differs in one corner: a second press and release on either side of a row edge, under the 5 pt a drag needs, plays the pressed track, where it played the one under the release. Untested in the app either way; the hand checks are in `docs/OPEN_PATH_PROBE.md` with AF13's. `Tests/PlaylistSelectionModelTests.mm` has a change that kept the track, one that put another there, a press with no track, and `Tests/EstimatedLayoutTests.mm` the double-click's track across a real correction.
 - **Words put right.** S19's "without either flush they fail" is about the tables' stand-in, `Shared` and `Rig::onDetected`, not the product's two call sites, and says so. The shot line's `perturbed` counts marks, one a flush for each kind of change since S19, not handlers (`docs/OPEN_PATH_PROBE.md` and the probe's comment). N1's "a tag edit during a build isn't seen" contradicted the line before it: a tag edit through the host fires `on_items_modified`, which cancels the build, so N1's entry and `GROUP_SUBGROUP_DETECTION.md` now say what is and isn't seen. The changelogs' line on dragging a track from a folder that can't be read says untested in Finder, as its neighbour does since b6b765d. N1's oversized file read at every launch is stated as decided. S19's header comment that named unwired callers was put right in 08592e0 already, and nothing else names a caller that's wired now. The reason AF13's trial isn't R was "compiled out of normal builds", which doesn't hold, as shots are taken by the probe build: it's that the trial only runs when a plan asks for it, and no shot plan does. That was written in the orchestrator's hands-on checks, which aren't in the repo; corrected there, and the commit message stays.
+
+## 2026-11-08: The builder's chunk, its pacing as measured, the in-flight report and the cost (N1F)
+
+Not run in the app: the builds, the test suites, the report's checks, the driver's self-test, and the marks of the orchestrator's
+runs at 4ec0ce1, read without changing them, are what this rests on. One commit each.
+
+- **The chunk is 64 tracks, from 256 (D115).** At 4ec0ce1 a quit during a build waited 146.7 ms, and an open during a chunk had
+  its first paint 4.6 ms later in the median (14.2 / 9.3 ms against 9.5 / 7.0), as everything on main slowed while the chunk was
+  out: the handle copy 3.4 ms against 0.9, the window's query 5.2 against 1.2 to 2.0. A quarter of the chunk should bound both to
+  about a quarter, for 4x the calls: to be measured again. Its queries took 12.8 s for 143,551 tracks on a first read and 2.3 s
+  warm, 89 and 16 us a track, so about 6 ms and 1 ms a chunk at 64; the slowest first read was 219 ms at 256.
+- **What the pacing is.** After a chunk `paceFor` asks for a sleep as long as the chunk took by the steady clock, from the go at
+  the end of one look between chunks to the next look, so its query and its scan, within 1 and 100 ms. Not its CPU time: then
+  the gap after a chunk would be its few ms of CPU whatever its query took, and the gaps grow with the query. So up to 100 ms
+  a chunk is followed by at least as long asleep, and the thread is in chunks at most about half the time by the clock; a
+  longer chunk gets 100 ms. "One core at most half busy" said more than that: it's the thread's time by the clock, its CPU is far
+  less as a first read mostly waits on the host, and nothing picks the core. Measured over the two passes of the cost run, 549
+  gaps each: from one query's return to the next one's call, the scan and the sleep, came to 34.7 s on the first read and 18.7 s
+  warm, where the rule asks for the queries' 10.4 s and 2.4 s again plus the scan's, at most the thread's whole CPU, 3.2 s and
+  2.0 s. So the sleeps ran 2.3 to 3.4 times as long as asked on a first read and 3.7 to 7.8 times warm: a gap's median was 8.7
+  ms after a 0.5 ms query, 74 to 104 ms after one of 5 to 20 ms, 172 ms after one of 20 to 50 ms, and none more than about 150 ms
+  past what the rule asks. The reading time is mostly sleep: in queries 12.8 s of 47.6 s on the first read and 2.3 s of 21.0
+  warm, CPU 3.17 s and 2.04 s. Why the sleeps run long isn't verified; an overshoot that grows with the sleep up to a cap is what
+  the kernel's timer coalescing for a utility thread would look like. The rule is kept.
+- **What that does to a quit.** The sleep doesn't look at the gate's flag, so the wait at quit can be a chunk and then its sleep for
+  as long as the system makes it, which N1's "at most a chunk and a sleep of 100 ms" didn't allow for. In the in-flight run the
+  builder's first query, 16.6 ms, came back 3.4 ms before on_quit closed the gate, no other query was called, and the read ended
+  146.7 ms after the gate: the wait was the sleep asked for after that chunk, not the read itself as D114 took it. At 64 the
+  sleep asked is about a quarter, and if its overshoot scales as above, so is the wait. A sleep that wakes when the gate closes
+  would bound it to the query out; not done, as it's not this step's.
+- **`--builder-switch` with 64.** The trigger doesn't depend on the chunk's size: it waits for a poll that sees the build between
+  chunks and then one that sees `chunkOut`, set from the go to the next look, so the switch still comes with a chunk out, within
+  a poll of its start. With chunks out about 1 ms warm against gaps of 9 ms or more, more polls go by before one lands in a
+  chunk; the 10k fixture's build has about 157 of them. Whether that chunk's query is still out when the window reads is less
+  likely: at 4ec0ce1 the switch came 0.5 to 2.4 ms after the builder's query began and the window's read 1.5 to 5.0 ms after the
+  switch, and the 256-track query took 4 to 11 ms alone and 14 to 27 ms beside the open. If the 64-track one is back first, the
+  report flags those opens as not showing whether the two wait on each other, as it did before.
+- **Tables and fixtures.** The limits table checks 64. The builder's fixtures and the driver self-test's fake events read 64-track
+  chunks, though the report never read the chunk's size from them; the in-flight fixture from before keeps its 256 as an old
+  folder.

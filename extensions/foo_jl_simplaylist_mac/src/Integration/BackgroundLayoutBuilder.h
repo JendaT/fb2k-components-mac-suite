@@ -10,11 +10,16 @@
 //  spec every panel agrees on. A turn waits for quiet: no detection job out, and nothing for a few seconds since an
 //  open, a scroll or a playback start. A running build pauses between chunks for the same, so an open never waits for
 //  more than the chunk it found going. It reads the metadb only, on a serial queue of its own at utility QoS, with
-//  queryMulti, a chunk at a time and a sleep as long as the chunk took. Never activates or changes a playlist.
+//  queryMulti, a chunk at a time (64 tracks), and after each chunk sleeps: it asks for as long as the chunk took by the
+//  steady clock, its query and its scan, within 1 and 100 ms (paceFor). That's at least as long asleep as in a chunk up
+//  to 100 ms, so at most about half its time in chunks by the clock, not by CPU. The sleeps run longer than asked: at
+//  4ec0ce1, with 256-track chunks, it was in queries for 27% of its reading time on a first-read pass and 11% on a warm
+//  one, with its CPU at 7% and 10% of it. Never activates or changes a playlist.
 //
 //  The shutdown gate stops it: its worker holds the list and the compiled patterns in a place in the gate, and looks
-//  at the gate's flag between chunks and while it waits. kBackgroundBuilderEnabled is the switch. In an armed probe it's
-//  off unless the plan turns it on, so a timing trial or a shot never has it running.
+//  at the gate's flag between chunks and while it waits, not during a chunk or the sleep after it, so a quit can wait
+//  for both. kBackgroundBuilderEnabled is the switch. In an armed probe it's off unless the plan turns it on, so a
+//  timing trial or a shot never has it running.
 //
 //  Main thread, but for what's marked otherwise.
 //

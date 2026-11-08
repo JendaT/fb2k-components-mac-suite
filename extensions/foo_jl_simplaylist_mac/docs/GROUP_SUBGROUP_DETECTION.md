@@ -113,7 +113,7 @@ copy of the logic, and no state to hand across from one path to the next.
 | Validation | `detectAsync`, `Path::Validation` | All | The same |
 | An edit's span, short | `detectSpanNow` | From the group before the edit to a stop past it, at most `kInlineSpanTracks` | Main, `queryMulti` |
 | An edit's span, long | `detectAsync`, `Path::Span` | The same, past that | The panel's serial queue, `queryMultiParallel` |
-| A background build (N1) | `BackgroundDetection::run` | All, for a playlist that has no layout file | The builder's serial queue at utility QoS, `queryMulti` per 256, paced |
+| A background build (N1) | `BackgroundDetection::run` | All, for a playlist that has no layout file | The builder's serial queue at utility QoS, `queryMulti` per 64, paced |
 
 `kBatchedMetadbReads` in `GroupDetectionService.mm` turns the metadb reads into a plain loop over `format_title` and `get_length`.
 
@@ -129,8 +129,10 @@ runs the rules in `Core/BackgroundBuildPolicy.h`, which has the tables.
 - **What.** One pass over the playlists in the host's order, one at a time. Skipped: the active one (the panels' own detection
   saves it), one the store holds (opened this session, S21's clean ones among them), one with a file for whatever spec, 512 tracks
   or fewer, more than 100,000, and one an edit cancelled twice. Only for the spec every panel has, if it groups.
-- **How.** `BackgroundDetection`, compiled on main, read on the builder's own queue with `queryMulti`, 256 tracks a chunk and a
-  sleep as long as the chunk took. Between chunks it pauses while a turn would wait, so an open finds at most one chunk going.
+- **How.** `BackgroundDetection`, compiled on main, read on the builder's own queue with `queryMulti`, 64 tracks a chunk (256
+  before N1F), and after each a sleep asked for as long as the chunk took by the steady clock, its query and its scan, within 1
+  and 100 ms: at most about half its time in chunks by the clock, less by CPU. The sleeps run longer than asked (DEVLOG, N1F).
+  Between chunks it pauses while a turn would wait, so an open finds at most one chunk going.
 - **Writes.** `GroupCacheStore::writeBuilt`: no place in memory, so no panel's entry is let go of for it; dated
   `kBuiltFileTime`, so the sweep's cap takes built files first; written again with today's date once a panel opens one. The pass
   stops once the folder has reached 64 MB of layout files, half the store's cap, by one rule before each read and each write
@@ -140,7 +142,7 @@ runs the rules in `Core/BackgroundBuildPolicy.h`, which has the tables.
   item event on that playlist, such as a component's field refreshed with only `on_changed_sorted`, and any change once the write is
   queued. The file is never clean, so its first open validates it.
 - **Quit.** The worker holds the list and the patterns in a `GateHeld` and looks at the gate's flag between chunks and while it
-  waits. `kBackgroundBuilderEnabled` turns it off.
+  waits, not inside a chunk or the sleep after it, so a quit can wait for both. `kBackgroundBuilderEnabled` turns it off.
 
 **What it costs: not measured yet.** `measure_open_path.sh --background-builder` measures it on the whole profile, and
 `--builder-switch` an open during a build (docs/OPEN_PATH_PROBE.md, "Background builder"). Until that run, from the rates

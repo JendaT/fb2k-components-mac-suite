@@ -70,7 +70,7 @@ int main() {
             g_context = "the limits say what the docs say";
             CHECK_EQ(limits.minTracks, 512, "a list this short is read whole within a frame or two");
             CHECK_EQ(limits.maxTracks, 100000, "longer waits for its first open");
-            CHECK_EQ(limits.chunkTracks, 256, "a chunk is about 12 ms on a first read");
+            CHECK_EQ(limits.chunkTracks, 64, "a chunk's query is about 6 ms on a first read, 1 ms warm (D115)");
             CHECK_EQ(limits.directoryBudgetBytes, 64u << 20, "half of the store's dirCap");
             CHECK(limits.quietSeconds > 0 && limits.startDelaySeconds > limits.quietSeconds, "the delay is the longer wait");
         }
