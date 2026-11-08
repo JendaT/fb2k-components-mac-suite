@@ -677,6 +677,16 @@ e1_table = report.edits_lines([e1_row])
 check_true("the split's row", "| 50k | add at the end | 0.50 | 1.00 | 1 of 1 | 0.20 | 0.30 | 0.50 | 0.40 | 2.00 | 1.00 | 0.70 | 1.00 | 3.40 |"
            in e1_table)
 check_true("a copied list says so", any(line.startswith("| 50k | remove it |") and "| 0 of 1 |" in line for line in e1_table))
+check("no flag for either", e1_trial.flags, [])
+# FX4: a whole copy because the list held didn't match the playlist where the host looked (delta_handles a = 2).
+guard_row, guard_trial = edits_launch(e1_step(1000000000, 1, 50000, "h_added", 2), {"status": "settled", "active_ok": "1", "skipped": "0"})
+check("a mismatch counted", guard_trial.edit_steps[0]["mismatched"], 1)
+check("not as patched", guard_trial.edit_steps[0]["patched"], (0, 1))
+check("and flagged", guard_trial.flags,
+      ["add at the end: the list held wasn't the playlist's where it was checked, 1 of 1 times: an edit no flush brought"])
+check_true("the split's row says so",
+           any(line.startswith("| 50k | add at the end |") and "| 0 of 1, FLAG 1 mismatched |" in line
+               for line in report.edits_lines([guard_row])))
 
 # Before S20: each edit's refresh opened the list again and read all of it.
 old_events = (edit_step(1000000000, 1, 50000, "h_added", 1, 50001, rebuild=True) +

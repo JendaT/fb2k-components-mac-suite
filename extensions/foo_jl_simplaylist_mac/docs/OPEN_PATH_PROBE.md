@@ -1493,7 +1493,7 @@ $M --matrix hit --label s20-edits --rows 10k-deep,50k-deep --edits
   number out in every build (`Counts`), so the tables check it.
 - **Under it, On main by part** (E1), medians in ms, from the spans inside each step's `delta` and `find_hop`: Plan (`delta_plan`),
   List (`delta_handles`, and in how many samples its `a` says the list was patched from the one before rather than copied from the
-  host), Compile, Read and Print (an inline `span_sync`'s `span_compile`, its queries and `span_print`), Splice (the rest of that
+  host, and flagged, how many were copies because the list held didn't match the playlist, `a` 2), Compile, Read and Print (an inline `span_sync`'s `span_compile`, its queries and `span_print`), Splice (the rest of that
   `span_sync`), Push (`apply`) and of it Model (`apply_cache`), Store (`delta_store`), Finish (`delta_finish`) and Rest, what the flush
   spent outside all of those. A label from before E1 has its plan, compile, print, store and finish in Rest.
 - **Not with `--flick` or `--return`**, which start from the anchor too: give each its own label. The driver waits 300 s longer for such a
@@ -1512,7 +1512,9 @@ A flush on the playlist on screen applies its deltas where they are (`RefreshPla
 - `delta_handles` is the list taken again for it. From E1 an edit's is made from the list before where it can (`TrackPatch`,
   `PlaylistHost::snapshotPatched`), with `a` 1: the kept handles moved over, only what the edits put in or changed read from the host.
   `a` 0 is a whole copy: no list held, one a job or a lookup still holds, or one taken while a note waited for its flush, which may
-  already hold the edit. A clean switch back takes from the host no list, but takes back the one it left with if nothing has marked
+  already hold the edit. `a` 2 (FX4) is a whole copy because the list held wasn't the playlist's at a place the host checks before
+  building on it (`patchCheckPlaces`: the kept tracks next to each edit and spread over the list, at most 96): an edit no flush
+  brought. The edits report counts and flags those. A clean switch back takes from the host no list, but takes back the one it left with if nothing has marked
   the playlist since that was taken (`kParkedLists` of them are kept), so its first edit is patched too.
 - `delta_plan` (E1) is `planRefresh`, `applyDelta` over what's up, with `a` its `RefreshPlan::Kind`. `delta_store` is an inline span's
   layout and position put in the store, `delta_finish` the edit's refresh after its layout (`PanelHooks::editFinished`: the view's caches

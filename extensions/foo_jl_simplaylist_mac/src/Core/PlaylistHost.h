@@ -87,6 +87,14 @@ struct TrackPatch {
     }
 };
 
+// What snapshotPatched made the list from (E1): delta_handles's a.
+enum class PatchOutcome : int32_t {
+    Copied = 0,    // the whole list, as snapshot: nothing it could build on
+    Patched = 1,   // what the patch keeps moved over from the list before, only what it takes read from the playlist
+    Mismatch = 2,  // the whole list: the list before didn't have the playlist's tracks at a place the patch keeps them
+                   // (patchCheckPlaces, PlaylistDelta.h), so an edit came that no flush brought
+};
+
 // Main thread only. A ref whose playlist is gone isn't an error: it doesn't exist, has no items
 // or focus, and its snapshot is null.
 class PlaylistHost {
@@ -98,10 +106,11 @@ public:
     virtual TrackListPtr snapshot(const PlaylistRef &ref) = 0;
     // The list as it is now, from previous, the list as it was before the edits patch describes. When nothing else
     // holds previous and it was taken with every edit before then heard, what patch keeps is moved over and only what
-    // it takes is read from the playlist, so an edit of one track doesn't copy the whole list (E1). Otherwise, or if
-    // the counts don't agree with the playlist's, snapshot(ref). *patched says which it was.
+    // it takes is read from the playlist, so an edit of one track doesn't copy the whole list (E1). Otherwise, if the
+    // counts don't agree with the playlist's, or if previous hasn't the playlist's tracks at the places
+    // patchCheckPlaces gives, snapshot(ref). *outcome says which it was.
     virtual TrackListPtr snapshotPatched(const PlaylistRef &ref, TrackListPtr previous, const TrackPatch &patch,
-                                         bool *patched) = 0;
+                                         PatchOutcome *outcome) = 0;
     virtual std::optional<size_t> focusItem(const PlaylistRef &ref) = 0;
     // Two sets of the host's changed tracks as one, each track once, for one lookup that takes both. Either
     // may be null.

@@ -8,6 +8,7 @@
 #include "SdkPlaylistHost.h"
 
 #import "PlaylistCallbacks.h"
+#include "../Core/PlaylistDelta.h"
 
 #include <algorithm>
 #include <atomic>
@@ -194,8 +195,8 @@ TrackListPtr SdkPlaylistHost::snapshotAt(t_size index) {
 }
 
 TrackListPtr SdkPlaylistHost::snapshotPatched(const PlaylistRef &ref, TrackListPtr previous, const TrackPatch &patch,
-                                              bool *patched) {
-    *patched = false;
+                                              PatchOutcome *outcome) {
+    *outcome = PatchOutcome::Copied;
     const t_size index = indexOf(ref);
     if (index == SIZE_MAX) return nullptr;
     auto manager = playlist_manager::get();
@@ -209,6 +210,17 @@ TrackListPtr SdkPlaylistHost::snapshotPatched(const PlaylistRef &ref, TrackListP
     if (!canBuildOn) return snapshotAt(index);
 
     metadb_handle_list &old = const_cast<SdkTrackList *>(before)->handlesToMoveFrom();
+    // What the panel can't vouch for: notes come only from playlist_callback_single, the active playlist's, so an edit made
+    // while the host had switched away and back before the panel's switch block ran, with the count kept, was never
+    // noted, and the list built on here would keep it wrong, as no whole copy follows. Held to the playlist next to each
+    // edit and across the list before anything moves (patchCheckPlaces): an edit elsewhere still gets past.
+    for (const PatchCheck &check : patchCheckPlaces(patch)) {
+        metadb_handle_ptr now;
+        if (!manager->playlist_get_item_handle(now, index, check.now) || now != old[check.before]) {
+            *outcome = PatchOutcome::Mismatch;
+            return snapshotAt(index);
+        }
+    }
     const uint64_t *oldHashes = before->hashesToCopyFrom();
     metadb_handle_list handles;
     handles.set_size(patch.newCount);
@@ -256,7 +268,7 @@ TrackListPtr SdkPlaylistHost::snapshotPatched(const PlaylistRef &ref, TrackListP
         }
     }
 #endif
-    *patched = true;
+    *outcome = PatchOutcome::Patched;
     return std::make_shared<SdkTrackList>(std::move(handles), false, hashes);
 }
 

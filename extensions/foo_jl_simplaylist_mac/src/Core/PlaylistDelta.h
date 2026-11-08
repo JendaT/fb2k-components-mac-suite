@@ -142,6 +142,24 @@ size_t translateIndex(const std::vector<const PlaylistDelta *> &deltas, size_t i
 // search's selection in a shuffled list makes, costs what its ranges do, not their square: it runs on main in a flush.
 std::optional<TrackPatch> trackPatchFor(const std::vector<const PlaylistDelta *> &deltas, size_t oldCount);
 
+// A track a patch keeps, to compare before building on the list before (PlaylistHost::snapshotPatched): at `now` in the
+// list after, from `before` in the list before.
+struct PatchCheck {
+    size_t now = 0;
+    size_t before = 0;
+};
+inline constexpr size_t kPatchCheckEdges = 16;      // places the edits changed, looked at by turns across the patch
+inline constexpr size_t kPatchCheckNeighbours = 2;  // kept tracks each side of such a place
+inline constexpr size_t kPatchCheckSpread = 32;     // places across the list, the first and the last among them
+// Where a host compares the list before with the playlist before it builds on it (E1): a flush builds on it only for edits
+// it heard, and an edit it didn't hear that kept the count would be built into the list for good, as no whole copy comes
+// after. The kept tracks next to each place the edits changed, kPatchCheckNeighbours each side, at up to kPatchCheckEdges
+// of those places spread over the patch's, and the kept tracks among kPatchCheckSpread places spread over the list. In the
+// list after's order, each once: at most 2 * 2 * 16 + 32 = 96, whatever the list or the edits, and one walk over the runs.
+// It sees an edit it didn't hear at or next to those; not one elsewhere, such as a track replaced or two swapped in the
+// middle of a run, away from the spread.
+std::vector<PatchCheck> patchCheckPlaces(const TrackPatch &patch);
+
 // How many tracks a span may read on main, inline, before it goes off main with the shifted layout up
 // meanwhile. The design's 512 is lowered: at a first read's 47 us a track (the 10k fixture's first visit,
 // S16, the high end of D102 and D104) 512 is 24 ms, and at D103's 65 us 33 ms, one and a half to two

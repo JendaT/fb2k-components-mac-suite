@@ -484,16 +484,17 @@ TrackListPtr PlaylistViewportSession::takeTracks() {
 // The list as it is now, for an edit, made from the one held, which is the list as it was before these deltas (E1):
 // every flush with an edit to the list on screen takes it again here, lets go of it for flat rows, or opens the list
 // again, which lets go of it too. The host moves what's kept over and reads only what the edits put in or changed,
-// where it can. With none held, or one it can't build on, the whole list, as takeTracks.
+// where it can. With none held, one it can't build on, or one that doesn't match the playlist where the host looks,
+// the whole list, as takeTracks.
 TrackListPtr PlaylistViewportSession::takeTracksAfter(const std::vector<const PlaylistDelta *> &deltas) {
     SPL_BEGIN(delta_handles);
     TrackListPtr previous = std::move(m_tracks);
     const std::optional<TrackPatch> patch = previous ? trackPatchFor(deltas, previous->count()) : std::nullopt;
-    bool patched = false;
-    TrackListPtr now = patch ? m_host.snapshotPatched(*m_current, std::move(previous), *patch, &patched)
+    PatchOutcome outcome = PatchOutcome::Copied;
+    TrackListPtr now = patch ? m_host.snapshotPatched(*m_current, std::move(previous), *patch, &outcome)
                              : m_host.snapshot(*m_current);
     setTracks(std::move(now));
-    SPL_END(delta_handles, patched ? 1 : 0);
+    SPL_END(delta_handles, (int32_t)outcome);
     return m_tracks;
 }
 

@@ -1443,4 +1443,23 @@ Not run in the app: the builds, the test suites, the probe build and the script 
   behind lets go of its list with no list of its own held anywhere (the fake host counts what it handed out and is still held),
   and the other's clean switch back still patches. 2 checks fail without the prune. E1's decision had a kept list at 8 bytes a
   track; one that was fingerprinted also holds its location hashes, so 16.
-
+- **A patched list the panel can't vouch for (E1).** `snapshotPatched` built on the list held whenever its counts agreed, which
+  assumes every change since it was taken came as a delta. Notes come only from `playlist_callback_single`, the active playlist's,
+  so an edit made while the host had switched away and back before the panel's switch block ran, with the count kept, was never
+  noted, and E1 had removed the whole copy that used to bring the list back in line. Now, before anything moves, the host holds the
+  list's handles to the playlist's at `patchCheckPlaces` (`PlaylistDelta.h`): the two kept tracks either side of each place the
+  edits changed, at up to 16 of those spread over the patch, and the kept ones among 32 places spread over the list, at most 96
+  `playlist_get_item_handle` calls, each O(1), and one walk over the runs. Any mismatch copies the whole list
+  (`PatchOutcome::Mismatch`, `delta_handles` `a` = 2), which the `--edits` report counts and flags. Not timed in the app; off it, the
+  places for 25k scattered ranges take well under the test's 20 ms bound under the sanitizers, and 96 gets is far under 0.1 ms
+  at any plausible cost per get. What it can still miss: an edit nobody heard that changed no place it looks at, such as a track
+  replaced or two swapped in the middle of a long run, away from the heard edit and the spread; that track stays wrong in the list
+  held, so a lookup won't find it there and a span reads the old one, until the next whole read (an open, a validation, a list a
+  job still holds). Not S21's marks: every item event marks its playlist through the set callback, heard or not, and on the active
+  list a heard edit marks it too, so a mark since the list was taken can't tell one from the other. A stronger guard for the gap
+  named here would be a second mark kept per playlist for item events while it isn't active, which `playlist_callback_single`
+  can't hear: not done, as it needs the store and the callbacks changed and rests on which events the single callback hears, which
+  isn't verified. Tables: the gap, with the unheard track next to a heard insert, is caught and copied whole, and a lookup then
+  finds that track where it is; one away from every place checked gets past, which only the fake host's whole compare (the debug
+  build's) sees. The places' own tables are in `Tests/PlaylistDeltaTests.mm`, and P6's random edits check each place is a kept
+  track where the patch has it.

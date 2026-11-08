@@ -404,6 +404,34 @@ void checkRunsImpl(const TrackPatch &patch, const char *file, int line) {
 }
 #define checkRuns(patch) checkRunsImpl((patch), __FILE__, __LINE__)
 
+// That what patchCheckPlaces gives is what it says: kept tracks only, each where the patch has it, in order, each once,
+// and no more than its bound.
+void checkPlacesImpl(const TrackPatch &patch, const std::vector<PatchCheck> &checks, const std::vector<int> &before,
+                     const std::vector<int> &after, const char *file, int line) {
+    g_checks++;
+    const std::vector<int> made = patchedIds(patch, before, std::vector<int>(patch.newCount, -1));
+    if (checks.size() > 2 * kPatchCheckNeighbours * kPatchCheckEdges + kPatchCheckSpread) {
+        FAIL_AT(file, line, "%zu places, past the bound", checks.size());
+    }
+    for (size_t i = 0; i < checks.size(); i++) {
+        const PatchCheck &c = checks[i];
+        if (i > 0 && checks[i - 1].now >= c.now) FAIL_AT(file, line, "places out of order or twice at %zu", c.now);
+        if (c.now >= patch.newCount || c.before >= patch.oldCount) {
+            FAIL_AT(file, line, "a place past a list's end: %zu from %zu", c.now, c.before);
+        } else if (made[c.now] == -1 || made[c.now] != before[c.before]) {
+            FAIL_AT(file, line, "place %zu isn't the kept track %zu", c.now, c.before);
+        } else if (after[c.now] != before[c.before]) {
+            FAIL_AT(file, line, "place %zu: the list after has another track", c.now);
+        }
+    }
+}
+#define checkPlaces(patch, checks, before, after) checkPlacesImpl((patch), (checks), (before), (after), __FILE__, __LINE__)
+
+// Whether patchCheckPlaces looks at this place in the list after.
+bool looksAt(const std::vector<PatchCheck> &checks, size_t now) {
+    return std::any_of(checks.begin(), checks.end(), [now](const PatchCheck &c) { return c.now == now; });
+}
+
 // What a full scan has inside [begin, end), as a window of it would have them.
 GroupLayout sliceOf(const GroupLayout &full, size_t begin, size_t end) {
     NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
@@ -1588,6 +1616,7 @@ int main() {
                         CHECK_EQ(patch->oldCount, idsBefore.size(), "from the list before");
                         CHECK_EQ(patch->newCount, list.ids.size(), "to the list now");
                         CHECK(patchedIds(*patch, idsBefore, list.ids) == list.ids, "the list now, track for track");
+                        checkPlaces(*patch, patchCheckPlaces(*patch), idsBefore, list.ids);
                         patchesChecked++;
                     }
 
@@ -1660,6 +1689,42 @@ int main() {
                 CHECK(!trackPatchFor({&first, &second}, 1999), "none from a list of another count");
             }
 
+            g_context = "E1: where a held list is checked before it's built on";
+            {
+                std::vector<int> before(2000);
+                for (size_t i = 0; i < before.size(); i++) before[i] = (int)i;
+                // One track in at 1000: the kept tracks either side of it, and the spread.
+                const PlaylistDelta insert = accumulated({ins(1000, 1, 2000)});
+                const std::optional<TrackPatch> patch = trackPatchFor({&insert}, 2000);
+                std::vector<int> after = before;
+                after.insert(after.begin() + 1000, -1);
+                const std::vector<PatchCheck> checks = patch ? patchCheckPlaces(*patch) : std::vector<PatchCheck>();
+                if (patch) checkPlaces(*patch, checks, before, after);
+                CHECK(looksAt(checks, 998) && looksAt(checks, 999), "the two kept tracks before it");
+                CHECK(looksAt(checks, 1001) && looksAt(checks, 1002), "and the two after it");
+                CHECK(!looksAt(checks, 1000), "not the one it takes, which the playlist gives");
+                CHECK(looksAt(checks, 0) && looksAt(checks, 2000), "the first and the last");
+                CHECK(checks.size() <= 4 + kPatchCheckSpread, "and the spread, no more");
+                CHECK(!looksAt(checks, 1501), "not a track away from all of those");
+
+                // A removal at the start: the first track kept is next to it.
+                const PlaylistDelta head = accumulated({rem({{0, 5}}, 2000)});
+                const std::optional<TrackPatch> headPatch = trackPatchFor({&head}, 2000);
+                std::vector<int> headAfter(before.begin() + 5, before.end());
+                const std::vector<PatchCheck> headChecks = headPatch ? patchCheckPlaces(*headPatch) : std::vector<PatchCheck>();
+                if (headPatch) checkPlaces(*headPatch, headChecks, before, headAfter);
+                CHECK(looksAt(headChecks, 0), "the first track kept, the spread's first");
+
+                // Everything taken: nothing kept to check.
+                const PlaylistDelta all = accumulated({mod({{0, 2000}}, 2000)});
+                const std::optional<TrackPatch> allPatch = trackPatchFor({&all}, 2000);
+                CHECK(allPatch && patchCheckPlaces(*allPatch).empty(), "a patch that keeps nothing checks nothing");
+                CHECK(patchCheckPlaces(TrackPatch()).empty(), "nor does an empty one");
+                TrackPatch wrong = *patch;
+                wrong.newCount += 1;
+                CHECK(patchCheckPlaces(wrong).empty(), "nor one whose runs don't add up to its list");
+            }
+
             g_context = "E1: no patch for a delta that starts over";
             {
                 PlaylistDelta over = accumulated({ins(100, 3, 2000)});
@@ -1702,6 +1767,16 @@ int main() {
                 const std::optional<TrackPatch> modifyPatch = trackPatchFor({&modify}, fiftyK);
                 const std::optional<TrackPatch> removePatch = trackPatchFor({&remove}, fiftyK);
                 const auto took = std::chrono::steady_clock::now() - started;
+                // The places a held list is checked at before a patch builds on it: as many as for one track, from one
+                // walk over the 50k runs.
+                const auto checkStarted = std::chrono::steady_clock::now();
+                const std::vector<PatchCheck> modifyChecks = modifyPatch ? patchCheckPlaces(*modifyPatch) : std::vector<PatchCheck>();
+                const std::vector<PatchCheck> removeChecks = removePatch ? patchCheckPlaces(*removePatch) : std::vector<PatchCheck>();
+                const auto checkTook = std::chrono::steady_clock::now() - checkStarted;
+                CHECK(checkTook < std::chrono::milliseconds(20), "the places found in one walk");
+                if (modifyPatch) checkPlaces(*modifyPatch, modifyChecks, before, modified);
+                if (removePatch) checkPlaces(*removePatch, removeChecks, before, removed);
+                CHECK(!modifyChecks.empty() && !removeChecks.empty(), "some places for each");
                 // One walk over the runs an edit, not a split and a vector insert a range: that took a third of a second
                 // for each of these at -O2, on main in a flush. This is a few milliseconds under the sanitizers.
                 CHECK(took < std::chrono::milliseconds(100), "the runs walked once an edit, not once a range");

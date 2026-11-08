@@ -37,9 +37,11 @@ public:
     TrackListPtr snapshot(const PlaylistRef &ref) override;
     // Moves what patch keeps from previous, which nothing else may hold, and reads only what it takes, with one
     // enumeration of the playlist over those places. A list taken while a note waited for its flush may hold an edit
-    // patch is about, so it's never built on: snapshot instead, as for anything else that doesn't add up.
+    // patch is about, so it's never built on: snapshot instead, as for anything else that doesn't add up. Before it
+    // moves anything, previous's handles at patchCheckPlaces are held to the playlist's, one O(1) get each, at most 96:
+    // one that differs is an edit no flush brought, and the whole list is copied.
     TrackListPtr snapshotPatched(const PlaylistRef &ref, TrackListPtr previous, const TrackPatch &patch,
-                                 bool *patched) override;
+                                 PatchOutcome *outcome) override;
     std::optional<size_t> focusItem(const PlaylistRef &ref) override;
     // The free function above. Main thread, as it counts references.
     ChangedTracksPtr mergeChangedTracks(const ChangedTracksPtr &earlier, const ChangedTracksPtr &later) override {

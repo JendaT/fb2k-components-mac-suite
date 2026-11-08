@@ -6,6 +6,7 @@
 //  wrong order or kept a number stable, those tables would be proving nothing. Compiled
 //  standalone (no SDK); gating phase of Scripts/build.sh.
 //
+// TEST_DEPS: src/Core/PlaylistDelta.mm src/Core/GroupLayout.mm src/Core/DetectionCore.mm
 
 #import <Foundation/Foundation.h>
 #include "FakePlaylistHost.h"

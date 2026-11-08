@@ -112,6 +112,9 @@ BUILD_DONE = 1
 BUILDER_SWITCH_TOLERANCE_MS = 2.0
 # query_called's b for the builder's reads.
 QUERY_BUILDER = 2
+# delta_handles's a: PlaylistHost.h, PatchOutcome. 0 a whole copy.
+HANDLES_PATCHED = 1
+HANDLES_MISMATCH = 2
 # anchor_drift's b: OpenPathTimers.h, CorrectionKind. Its a is in 1/100 px, this when the track had no row after (D21).
 CORRECTION_KINDS = {1: "a window's", 2: "a validation's", 3: "a span's", 4: "an inline span's"}
 ANCHOR_DRIFT_NO_ROW = -2147483648
@@ -1138,7 +1141,9 @@ def analyse_edits(launch, trial, events):
             step["main"] = main_ms
             step["parts"] = edit_parts(window, main_ms)
             handles = [e for e in window if e.name == "delta_handles_e"]
-            step["patched"] = (sum(1 for e in handles if e.a == 1), len(handles))
+            step["patched"] = (sum(1 for e in handles if e.a == HANDLES_PATCHED), len(handles))
+            # FX4: a whole copy because the list held wasn't the playlist's where the host looked: an edit no flush brought.
+            step["mismatched"] = sum(1 for e in handles if e.a == HANDLES_MISMATCH)
         paths = [e.a for e in window if e.name == "delta_e"]
         if paths:
             step["path"] = DELTA_PATHS.get(paths[-1], "path %d" % paths[-1])
@@ -1161,6 +1166,9 @@ def analyse_edits(launch, trial, events):
             trial.flags.append("%s: no draw after its flush" % name)
         if step["whole"]:
             trial.flags.append("%s: the whole list was read (%d tracks, %d rebuilds)" % (name, step["reads"], step["rebuilds"]))
+        if step.get("mismatched"):
+            trial.flags.append("%s: the list held wasn't the playlist's where it was checked, %d of %d times: an edit no flush "
+                               "brought" % (name, step["mismatched"], step["patched"][1]))
         if "drift" in step and step["drift"] != ANCHOR_DRIFT_EXIT:
             moved = "had no row after it" if step["drift"] is None else "moved %.2f px" % step["drift"]
             trial.flags.append("%s: the anchor %s at %s correction, where the exit is %.2f" % (
@@ -1649,7 +1657,8 @@ def edit_parts_lines(rows):
     if not any("parts" in s for steps in rows.values() for s in steps):
         return []
     lines = ["On main, by part, median ms (E1). Plan: planRefresh. List: the list taken again, and in how many samples it "
-             "was patched from the one before rather than copied from the host. Compile, Read and Print: an inline span's "
+             "was patched from the one before rather than copied from the host, and how many were copied because the list "
+             "held wasn't the playlist's where it was checked, flagged. Compile, Read and Print: an inline span's "
              "patterns, its queries and its fingerprint; Splice: the rest of that span. Push: the layout to the view, and of "
              "it Model, the model's caches. Store: put in the store. Finish: the edit's refresh after its layout. Rest: the "
              "flush outside all of those. A label from before E1 has its plan, compile, print, store and finish in Rest.", "",
@@ -1665,8 +1674,9 @@ def edit_parts_lines(rows):
 
         patched = sum(s["patched"][0] for s in steps)
         taken = sum(s["patched"][1] for s in steps)
+        mismatched = sum(s.get("mismatched", 0) for s in steps)
         cells = [part(name) for name in EDIT_PARTS]
-        cells.insert(2, "%d of %d" % (patched, taken))
+        cells.insert(2, "%d of %d" % (patched, taken) + (", FLAG %d mismatched" % mismatched if mismatched else ""))
         lines.append("| %s | %s | %s |" % (target, EDIT_STEPS.get(step, "step %d" % step), " | ".join(cells)))
     lines.append("")
     return lines

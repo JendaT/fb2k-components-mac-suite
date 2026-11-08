@@ -523,6 +523,45 @@ std::optional<TrackPatch> trackPatchFor(const std::vector<const PlaylistDelta *>
     return patch;
 }
 
+std::vector<PatchCheck> patchCheckPlaces(const TrackPatch &patch) {
+    std::vector<PatchCheck> checks;
+    if (patch.runs.empty() || patch.newCount == 0) return checks;
+    // Where each run starts in the list after.
+    std::vector<size_t> starts;
+    starts.reserve(patch.runs.size());
+    size_t at = 0;
+    for (const TrackPatch::Run &run : patch.runs) {
+        starts.push_back(at);
+        at += run.count;
+    }
+    if (at != patch.newCount) return checks;  // not a patch for this list: nothing to vouch for
+    const auto add = [&](size_t run, size_t now) {
+        const TrackPatch::Run &r = patch.runs[run];
+        if (r.kept && now >= starts[run] && now < starts[run] + r.count) checks.push_back({now, r.from + (now - starts[run])});
+    };
+    // A place the edits changed is where one run meets the next: something taken, or a removal between two kept runs.
+    const size_t edges = patch.runs.size() - 1;
+    const size_t looked = std::min(edges, kPatchCheckEdges);
+    for (size_t k = 0; k < looked; k++) {
+        const size_t edge = looked == edges ? k + 1 : 1 + (looked > 1 ? k * (edges - 1) / (looked - 1) : 0);
+        for (size_t n = 1; n <= kPatchCheckNeighbours; n++) {
+            if (starts[edge] >= n) add(edge - 1, starts[edge] - n);
+            add(edge, starts[edge] + n - 1);
+        }
+    }
+    // Across the list, by its runs.
+    size_t run = 0;
+    for (size_t k = 0; k < kPatchCheckSpread; k++) {
+        const size_t now = (patch.newCount - 1) * k / (kPatchCheckSpread - 1);
+        while (run + 1 < patch.runs.size() && starts[run + 1] <= now) run++;
+        add(run, now);
+    }
+    std::sort(checks.begin(), checks.end(), [](const PatchCheck &a, const PatchCheck &b) { return a.now < b.now; });
+    checks.erase(std::unique(checks.begin(), checks.end(), [](const PatchCheck &a, const PatchCheck &b) { return a.now == b.now; }),
+                 checks.end());
+    return checks;
+}
+
 bool reaches(const IndexRange &dirty, size_t begin, size_t end) {
     if (begin >= end) return true;
     const size_t widenedBegin = dirty.begin > 0 ? dirty.begin - 1 : 0;

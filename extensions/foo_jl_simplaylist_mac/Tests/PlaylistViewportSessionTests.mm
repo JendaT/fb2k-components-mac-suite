@@ -249,7 +249,8 @@ private:
 // before (E1).
 class RigHost final : public PlaylistHost {
 public:
-    RigHost(FakePlaylistHost &host, int &snapshots, int &patches) : m_host(host), m_snapshots(snapshots), m_patches(patches) {}
+    RigHost(FakePlaylistHost &host, int &snapshots, int &patches, int &mismatches)
+        : m_host(host), m_snapshots(snapshots), m_patches(patches), m_mismatches(mismatches) {}
     std::optional<PlaylistRef> activePlaylist() override { return m_host.activePlaylist(); }
     bool exists(const PlaylistRef &ref) override { return m_host.exists(ref); }
     size_t itemCount(const PlaylistRef &ref) override { return m_host.itemCount(ref); }
@@ -258,9 +259,10 @@ public:
         return handedOut(ref, m_host.snapshot(ref));
     }
     TrackListPtr snapshotPatched(const PlaylistRef &ref, TrackListPtr previous, const TrackPatch &patch,
-                                 bool *patched) override {
-        TrackListPtr now = m_host.snapshotPatched(ref, std::move(previous), patch, patched);
-        (*patched ? m_patches : m_snapshots)++;
+                                 PatchOutcome *outcome) override {
+        TrackListPtr now = m_host.snapshotPatched(ref, std::move(previous), patch, outcome);
+        (*outcome == PatchOutcome::Patched ? m_patches : m_snapshots)++;
+        if (*outcome == PatchOutcome::Mismatch) m_mismatches++;
         return handedOut(ref, std::move(now));
     }
     std::optional<size_t> focusItem(const PlaylistRef &ref) override { return m_host.focusItem(ref); }
@@ -284,6 +286,7 @@ private:
     FakePlaylistHost &m_host;
     int &m_snapshots;
     int &m_patches;
+    int &m_mismatches;
     std::vector<std::pair<PlaylistRef, std::weak_ptr<const TrackList>>> m_lists;
 };
 
@@ -466,11 +469,12 @@ public:
     FakeDetector detector;
     int snapshots = 0;  // the list taken: handles copied on main
     int patches = 0;    // the list made from the one before and what the edits took from the playlist (E1)
+    int patchMismatches = 0;  // of the whole copies, those where the list before wasn't the playlist's where it was looked at
     std::vector<size_t> rowsSeen;  // the item count a selection, focus, playback or queue handler read
     PlaylistChangesPtr lastFlush;  // what this panel was handed last
 
 private:
-    RigHost m_host{host, snapshots, patches};
+    RigHost m_host{host, snapshots, patches, patchMismatches};
     RigDetection m_detection{detector, [this] { shared.flushNow(); }};
     RigLayouts m_layouts{shared};
     RigViewport m_viewport{probe, detector, shared};
@@ -624,6 +628,7 @@ public:
         m_layouts.cleanOpens = 0;
         snapshots = 0;
         patches = 0;
+        patchMismatches = 0;
         m_detection.finds = 0;
         m_detection.applied = 0;
         m_detection.dropped = 0;
@@ -3910,6 +3915,68 @@ void tablePatchedLists() {
         r.settle();
         CHECK_EQ(r.patches, 0, "the first edit doesn't patch the stale list");
         CHECK_EQ(r.snapshots, 1, "it copies the playlist's");
+    }
+
+    // The gap the panel can't hear (E1, FX4): the host switches away and back before the panel's switch block runs, and
+    // an edit on the list in between, which keeps its count, was noted by nobody, as the callback hears the active
+    // playlist only. The next heard edit builds on the list held, so the host holds it to the playlist first.
+    g_context = "patched: an edit nobody heard next to one that was heard is caught, and the list copied whole";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.openSettled(a);
+        r.resetCounts();
+        r.host.activate(b);
+        r.host.replaceTracks(a, 1001, fakeAlbumTracks(1, 1, "unheard"));
+        r.host.activate(a);
+        r.pump();
+        CHECK(isCurrent(r, a) && r.opens == 0, "the panel never left A, and heard nothing of the edit");
+        r.host.insertTracks(a, 1000, fakeAlbumTracks(1, 1, "heard"));
+        r.settle();
+        CHECK_EQ(r.patchMismatches, 1, "the held list didn't have the playlist's track next to the heard edit");
+        CHECK_EQ(r.patches, 0, "so it wasn't built on");
+        CHECK_EQ(r.snapshots, 1, "the whole list copied instead");
+        // The groups can still miss the unheard track, as the heard edit's span reads only around itself: that gap is
+        // S21's. But the list held is the playlist's, so a lookup finds that track where it is, and its span reads it.
+        r.host.tracksChanged({pathAt(r, a, 1002)});
+        r.settle();
+        CHECK(r.lastFound.size() == 1 && r.lastFound[0].begin == 1002 && r.lastFound[0].end == 1003,
+              "the unheard track found where it is");
+        CHECK(sameAsWholeList(r, a), "and the groups read there");
+    }
+
+    // What it can't see: an edit nobody heard away from the heard one's neighbours and the spread. The fake host's whole
+    // compare, the product's debug build's, catches it; a release build keeps that track wrong in the list held until
+    // the next whole read: an open, a validation, a list held by a job.
+    g_context = "patched: an edit nobody heard away from every place checked gets past";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.openSettled(a);
+        const PlaylistDelta heard = [] {
+            PlaylistChangeFlush flush([] {});
+            flush.noteInserted(PlaylistRef(), 1000, 1, 2000);
+            PlaylistChangesPtr taken = flush.take();
+            return taken->deltas[0];
+        }();
+        const std::optional<TrackPatch> patch = trackPatchFor({&heard}, kTracks);
+        const std::vector<PatchCheck> places = patch ? patchCheckPlaces(*patch) : std::vector<PatchCheck>();
+        CHECK(patch && !places.empty() &&
+                  std::none_of(places.begin(), places.end(), [](const PatchCheck &c) { return c.now == 1502; }),
+              "1502 after the insert isn't a place the host looks at");
+        r.resetCounts();
+        r.host.activate(b);
+        r.host.replaceTracks(a, 1501, fakeAlbumTracks(1, 1, "unheard"));
+        r.host.activate(a);
+        r.pump();
+        const int before = g_fakePatchMismatches;
+        r.host.insertTracks(a, 1000, fakeAlbumTracks(1, 1, "heard"));
+        r.settle();
+        CHECK_EQ(r.patchMismatches, 0, "the places checked all matched");
+        CHECK_EQ(g_fakePatchMismatches, before + 1, "only a whole compare sees it");
+        g_fakePatchMismatches = before;  // expected here: the final check is for every other table
     }
 
     g_context = "patched: a switch back that isn't clean lets go of the list it was left with";

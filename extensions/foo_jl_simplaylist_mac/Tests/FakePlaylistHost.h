@@ -199,12 +199,14 @@ public:
         return playlist ? playlist->tracks.size() : 0;
     }
     simplaylist::TrackListPtr snapshot(const simplaylist::PlaylistRef &ref) override { return fakeSnapshot(ref); }
-    // SdkPlaylistHost's: what the patch keeps from previous, if nothing else holds it and it was taken with nothing
-    // waiting for a flush, and what it takes from the playlist now. Checked against the playlist, as the product's
-    // debug build does: one that differs counts in g_fakePatchMismatches, and the whole list is handed out instead.
+    // SdkPlaylistHost's: what the patch keeps from previous, if nothing else holds it, it was taken with nothing waiting
+    // for a flush and its tracks at patchCheckPlaces are the playlist's, and what it takes from the playlist now. Then
+    // checked against the whole playlist, as the product's debug build does: one that differs got past the places
+    // checked, counts in g_fakePatchMismatches, and the whole list is handed out instead.
     simplaylist::TrackListPtr snapshotPatched(const simplaylist::PlaylistRef &ref, simplaylist::TrackListPtr previous,
-                                              const simplaylist::TrackPatch &patch, bool *patched) override {
-        *patched = false;
+                                              const simplaylist::TrackPatch &patch,
+                                              simplaylist::PatchOutcome *outcome) override {
+        *outcome = simplaylist::PatchOutcome::Copied;
         const Playlist *playlist = find(ref);
         if (!playlist) return nullptr;
         const bool unique = previous.use_count() == 1;
@@ -213,6 +215,14 @@ public:
         if (!before || !unique || before->notesPending() || pendingNow || before->count() != patch.oldCount ||
             playlist->tracks.size() != patch.newCount) {
             return fakeSnapshot(ref);
+        }
+        for (const simplaylist::PatchCheck &check : simplaylist::patchCheckPlaces(patch)) {
+            const FakeTrack &held = before->handles()[check.before];
+            const FakeTrack &now = playlist->tracks[check.now];
+            if (held.path != now.path || held.subsong != now.subsong) {
+                *outcome = simplaylist::PatchOutcome::Mismatch;
+                return fakeSnapshot(ref);
+            }
         }
         std::vector<FakeTrack> tracks;
         tracks.reserve(patch.newCount);
@@ -229,7 +239,7 @@ public:
             g_fakePatchMismatches++;
             return fakeSnapshot(ref);
         }
-        *patched = true;
+        *outcome = simplaylist::PatchOutcome::Patched;
         return std::make_shared<const FakeTrackList>(std::move(tracks), m_metadb);
     }
     std::optional<size_t> focusItem(const simplaylist::PlaylistRef &ref) override {
