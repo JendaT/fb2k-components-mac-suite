@@ -2,7 +2,8 @@
 
 Matrix: full. Launches used: 13. Attempts left out: 2.
 A mark costs 21.0 ns (median).
-Load average before a launch: 2.0 median, 9.0 highest.
+Load average before a launch: 2.0 median, 9.0 highest. Refresh rate: not recorded.
+Screens: not recorded in 13 launches, by a probe from before the screen notes.
 Mount stat before a launch: 3.50 ms median, 3.50 ms highest.
 The music mount was absent before 1 launches: their art rows mean nothing.
 The music mount didn't answer a stat in time before 1 launches: their art rows may have run with it not answering.

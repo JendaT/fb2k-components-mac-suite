@@ -978,16 +978,19 @@ struct FirstDrawNote {
     void *frames[kFirstDrawFrames];
     CFStringRef mode = nullptr;
     NSScreen *screen = nil;
+    NSWindowOcclusionState occlusion = 0;  // as the draw read it
+    bool screenWritten = false;            // its "# screen" line, which writeScreenNotes writes
 };
 FirstDrawNote g_firstDraw;  // main thread
 
-void takeFirstDrawNote(NSWindow *window) {
+void takeFirstDrawNote(NSWindow *window, NSWindowOcclusionState occlusion) {
     g_firstDraw.taken = true;
     g_firstDraw.t = nowNs();
     stopGapWatch();
     g_firstDraw.frameCount = backtrace(g_firstDraw.frames, kFirstDrawFrames);
     g_firstDraw.mode = CFRunLoopCopyCurrentMode(CFRunLoopGetMain());
     g_firstDraw.screen = window.screen;
+    g_firstDraw.occlusion = occlusion;
     g_firstDraw.captureNs = nowNs() - g_firstDraw.t;
 }
 
@@ -1050,6 +1053,73 @@ void writeFirstDrawNote() {
         stack += describeFrame(g_firstDraw.frames[i]);
     }
     noteAt("first_draw", g_firstDraw.t, "%s mode=%s capture_ns=%llu\t%s", screenText, mode, g_firstDraw.captureNs, stack.c_str());
+}
+
+// --- The screen, per launch (X1). ---
+//
+// A draw waits for its screen's next refresh: up to 16.7 ms on a 60 Hz screen, 8.3 on a 120 Hz one. So a first paint's
+// number depends on the screen as well as the code: an afternoon run read 15-20 ms higher than the morning's, an old build
+// with it, after a 6K screen had become the main one (D121). Each launch notes its screen twice, as "# screen":
+//
+// - when=start, at the plan's start: the screen with the menu bar, screens[0], which is where a window opens when its
+//   saved place doesn't put it elsewhere, and where the sandbox's opened in D121. There's no panel window to ask yet, as
+//   on_init comes before instantiate (D19), so window=none.
+// - when=first_draw, at the first draw with the window visible: the screen the panel's window is on, and that draw's
+//   occlusion, as draw_r3 has it.
+//
+// Only the NSScreen is kept at those moments. Its name and numbers are read, and the lines written, at the next flush,
+// between trials, as the first draw's note is. No library data: a screen's name, its display number, whether it's built
+// in, its backing scale, its top refresh rate (maximumFramesPerSecond) and its size in points.
+
+struct StartScreenNote {
+    bool taken = false;
+    bool written = false;
+    uint64_t t = 0;
+    NSScreen *screen = nil;
+    NSUInteger screens = 0;
+};
+StartScreenNote g_startScreen;  // main thread
+
+void takeStartScreenNote() {
+    NSArray<NSScreen *> *screens = NSScreen.screens;
+    g_startScreen.taken = true;
+    g_startScreen.t = nowNs();
+    g_startScreen.screen = screens.firstObject;
+    g_startScreen.screens = screens.count;
+}
+
+// A screen's fields. The name keeps its letters, UTF-8 included, with a space, '=' or a control character as '_', since a
+// line's fields split on spaces and on their first '='.
+std::string screenFields(NSScreen *screen) {
+    if (!screen) return "name=none display=0 builtin=0 scale=0.00 fps=0 w=0 h=0";
+    std::string name = screen.localizedName.UTF8String ?: "";
+    if (name.empty()) name = "unnamed";
+    for (char &c : name) {
+        if ((unsigned char)c <= ' ' || c == '=' || c == 0x7f) c = '_';
+    }
+    const CGDirectDisplayID display = [(NSNumber *)screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
+    const NSSize size = screen.frame.size;
+    char numbers[160];
+    snprintf(numbers, sizeof(numbers), " display=%u builtin=%d scale=%.2f fps=%ld w=%ld h=%ld", display,
+             CGDisplayIsBuiltin(display) ? 1 : 0, screen.backingScaleFactor, (long)screen.maximumFramesPerSecond,
+             (long)size.width, (long)size.height);
+    return "name=" + name + numbers;
+}
+
+// Each once, at the first flush that has it.
+void writeScreenNotes() {
+    if (g_startScreen.taken && !g_startScreen.written) {
+        g_startScreen.written = true;
+        noteAt("screen", g_startScreen.t, "when=start window=none %s screens=%lu", screenFields(g_startScreen.screen).c_str(),
+               (unsigned long)g_startScreen.screens);
+    }
+    if (g_firstDraw.taken && !g_firstDraw.screenWritten) {
+        g_firstDraw.screenWritten = true;
+        const NSWindowOcclusionState occlusion = g_firstDraw.occlusion;
+        noteAt("screen", g_firstDraw.t, "when=first_draw window=panel %s screens=%lu occluded=%d occlusion=%lu visible=1",
+               screenFields(g_firstDraw.screen).c_str(), (unsigned long)NSScreen.screens.count,
+               (occlusion & NSWindowOcclusionStateVisible) ? 0 : 1, (unsigned long)occlusion);
+    }
 }
 
 // --- The plan's sample_load_view: a launch perturbed on purpose. ---
@@ -4863,6 +4933,7 @@ void startPlan() {
     g_then = [then isKindOfClass:[NSString class]] ? then : nil;
     g_planStartNs = nowNs();
     getloadavg(g_loadAtPlanStart, 3);
+    takeStartScreenNote();
     g_sampleWanted = [plan[@"sample_load_view"] isEqual:@YES];
     // Off in an armed probe unless this says so, so no other trial or shot has it running (N1). A name, not a
     // label, but only ever the probe's own playlist's, and the file says only whether there was one.
@@ -5240,7 +5311,7 @@ void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
     int32_t artImages = 0;
     noteArtShown(view, dirtyRect, &artRects, &artShown, &artImages);
     mark(draw_r4, artRects, artShown, artImages);
-    if ((flags & draw_window_visible) && !g_firstDraw.taken) takeFirstDrawNote(window);
+    if ((flags & draw_window_visible) && !g_firstDraw.taken) takeFirstDrawNote(window, occlusion);
 }
 
 void onScroll(SimPlaylistView *view) {
@@ -5275,6 +5346,7 @@ void flush(const char *trialHeader) {
     }
     if (trialHeader || written > 0) fflush(g_events);
     writeFirstDrawNote();
+    writeScreenNotes();
     writePreparedNote();
     writeSampleNote();
     drainDivertedWrites(g_events);

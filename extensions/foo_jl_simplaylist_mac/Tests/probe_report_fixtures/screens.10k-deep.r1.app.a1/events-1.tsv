@@ -1,0 +1,45 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# main_thread	259
+# gap_watch	1000100000000	installed selectors=6/6 install_us=250
+# trial_begin	1001000000000	index=0 kind=cold label=10k anchor=deep visit=cold expect=hit expect_art=any target=39 items=10000 resolved_by=name	loadavg=2.50 1.00 1.00
+# screen	1000050000000	when=start window=none name=Built-in_Display display=1 builtin=1 scale=2.00 fps=120 w=1512 h=982 screens=2
+# first_draw	1002110000000	screen=1512x982 scale=2.00 fps=120 builtin=1 mode=kCFRunLoopDefaultMode capture_ns=8000	foo_jl_simplaylist SENTINEL frame | AppKit SENTINEL frame
+# screen	1002110000000	when=first_draw window=panel name=Built-in_Display display=1 builtin=1 scale=2.00 fps=120 w=1512 h=982 screens=2 occluded=0 occlusion=8194 visible=1
+# trial_end	1002500000000	index=0 kind=cold status=settled elapsed_ms=1500 draws=1 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=8000 anchor_offset=0.00 first_rebuild_ok=1 first_rebuild_on=39 switch_first=0 host_switched=0 host_switch_ms=none
+t_ns	event	thread	a	b	c
+1000000000000	proc_start	259	0	0	0
+1000100000000	comp_loaded	259	0	0	0
+1000150000000	mark_ns	259	1000	1000000	0
+1001900000000	rl	259	1	0	0
+1002000000000	load_view_b	259	0	0	0
+1002001000000	rebuild_b	259	0	0	0
+1002002000000	cache_e	259	1	0	0
+1002004000000	rebuild_e	259	0	0	0
+1002010000000	load_view_e	259	0	0	0
+1002012000000	frame_cb_b	259	0	0	0
+1002013000000	frame_cb_b	259	0	0	0
+1002014000000	frame_cb_e	259	0	0	0
+1002015000000	frame_cb_e	259	0	0	0
+1002020000000	win_order_b	259	0	0	0
+1002025000000	win_layout_b	259	0	0	0
+1002028000000	win_layout_e	259	3	7	0
+1002030000000	win_order_e	259	1	7	0
+1002035000000	win_note	259	1	7	8192
+1002040000000	rl	259	32	0	0
+1002041000000	rl	259	32	1	0
+1002060000000	rl	259	64	0	0
+1002060000000	rl	259	2	0	0
+1002060000000	rl	259	4	0	0
+1002070000000	art_plan_b	259	0	0	0
+1002072000000	art_plan_e	259	0	0	0
+1002100000000	rl	259	32	0	0
+1002105000000	win_display_b	259	0	0	0
+1002108000000	draw_b	259	0	0	0
+1002110000000	draw_e	259	0	0	0
+1002110000000	draw_r1	259	0	37	1000
+1002110000000	draw_r2	259	8000	0	8040
+1002110000000	draw_r3	259	0	3	8192
+1002112000000	win_display_e	259	6	7	0
+1002115000000	groups_complete	259	3	0	0

@@ -891,8 +891,9 @@ check_true("another screen's", "| loadView to first draw | - | 135.0 / 135.0 |" 
 check_true("so the 25 ms a screen adds shows", "| No mark | - | 80.0 / 80.0 |" in external)
 check_true("what these marks cost, every time", "These marks: 17 in a launch up to its first draw, about 0.2 us at 10.0 ns a mark. "
            "The first draw's note took 8.0 us, after that draw's end. Installing the watch took 0.2 ms, before loadView." in gap_text)
-check_true("a label on two screens says so", "this label's first draws were on 2 screens" in gap_text)
-check_true("a label with no such line doesn't", "first draws were on" not in report.make_report(FIXTURES, "fixture")[0])
+check_true("a label on two screens at two refresh rates says so", "- this label's launches were at 2 refresh rates (60 fps in 1 "
+           "launch, 120 fps in 2 launches): a draw waits for its screen's next refresh" in gap_text)
+check_true("a label with no screen recorded doesn't", "refresh rates" not in report.make_report(FIXTURES, "fixture")[0])
 
 # Two launches on one screen. r2 is the gap fixture's r1.app. r1 is that with a screen change at 2036, a backing change at
 # 2037, a mode's Exit from 2080 to 2083 with neither a sleep nor a pass's end after it but its own, and all from 2100 on 30 later.
@@ -911,7 +912,7 @@ check("what no mark covers", changed.gap["no_mark"], 82.0)
 check("the parts still add up", round(sum(changed.gap[metric] for _, metric in report.GAP_ROWS), 6), 140.0)
 one_text, one_count = report.make_report(FIXTURES, "onescreen")
 check("both launches are found", one_count, 2)
-check_true("a label on one screen doesn't say so", "first draws were on" not in one_text)
+check_true("a label on one screen doesn't say so", "refresh rates" not in one_text and "launches were on" not in one_text)
 one_table = section_of(one_text, "### 1512 x 982 pt, 2x, 120 fps, built-in")
 check_true("and has its table", "| loadView to first draw | - | 125.0 / 110.0 |" in one_table)
 check_true("a nonzero count, the median of 2 and 0", "| Screen or backing changes | - | 1 |" in one_table)
@@ -1473,6 +1474,74 @@ def builder_read_try(read_end, query_back):
 check("a read that ended before the gate", builder_read_try(4000000, 3500000)["in_query_at_gate"], False)
 check("a read on at the gate with its query back", builder_read_try(6000000, 3500000)["in_query_at_gate"], True)
 check("and one on at the gate with its query out", builder_read_try(8000000, 7000000)["in_query_at_gate"], True)
+
+# The screen per launch (X1). Three launches: two on the built-in screen at 120 fps, the second of them 15 ms later to its
+# first draw, and one on an external screen at 60 fps. Each has both "# screen" lines and N3's "# first_draw" beside them.
+screen_launches = {launch.name: launch for launch in report.load_launches(FIXTURES, "screens")[0]}
+for launch in screen_launches.values():
+    report.analyse_launch(launch)
+built_in_launch = screen_launches["screens.10k-deep.r1.app.a1"]
+check("a launch's screen, by its first draw's note", report.screen_label(built_in_launch),
+      "Built-in Display, 1512 x 982 pt, 2x, 120 fps, built-in")
+check("the note's fields", (built_in_launch.screen_notes["first_draw"]["occluded"], built_in_launch.screen_notes["start"]["window"]),
+      ("0", "none"))
+check("its refresh rate", report.screen_fps(screen_launches["screens.10k-deep.r2.app.a1"]), 60)
+check("short, for a cell", report.screen_short(screen_launches["screens.10k-deep.r2.app.a1"]), "External Display 60 fps")
+check("each trial knows its launch's", screen_launches["screens.10k-deep.r2.app.a1"].trials[0].screen, "External Display 60 fps")
+check("the later one", screen_launches["screens.10k-deep.r3.app.a1"].trials[0].metrics["first_paint"], 125.0)
+screen_text, screen_count = report.make_report(FIXTURES, "screens")
+check("all three", screen_count, 3)
+check_true("the refresh rate beside the load average",
+           "Load average before a launch: 2.0 median, 2.0 highest. Refresh rate: 60 fps in 1 launch, 120 fps in 2 launches." in screen_text)
+check_true("the screens seen, with how many launches each",
+           "Screens, at each launch's first draw: Built-in Display, 1512 x 982 pt, 2x, 120 fps, built-in in 2 launches; External "
+           "Display, 3008 x 1692 pt, 2x, 60 fps, external in 1 launch." in screen_text)
+check_true("a table row says which sample was where", "| Screen | - | Built-in Display 120 fps (2); External Display 60 fps (1) | - | - |"
+           in screen_text)
+check_true("flagged, with why", "- this label's launches were at 2 refresh rates (60 fps in 1 launch, 120 fps in 2 launches): a draw "
+           "waits for its screen's next refresh, so a 60 fps screen adds up to a frame, 16.7 ms, to every first paint" in screen_text)
+check_true("the gap's table by screen, named", "### Built-in Display, 1512 x 982 pt, 2x, 120 fps, built-in" in screen_text)
+check_true("an old label: not recorded, and no flag or row", "Refresh rate: not recorded." in text and
+           "Screens: not recorded in 13 launches" in text and "| Screen |" not in text)
+check_true("a label on one screen has no Screen row", "| Screen |" not in one_text)
+
+def screen_launch(notes=None, first_draw=None):
+    launch = report.Launch("screen.10k-deep.r1.app.a1", "10k-deep", 1, "app", 1, FIXTURES)
+    launch.screen_notes = notes or {}
+    launch.first_draw = first_draw or {}
+    return launch
+
+start_only = screen_launch({"start": {"when": "start", "window": "none", "name": "Built-in_Display", "builtin": "1",
+                                      "scale": "2.00", "fps": "120", "w": "1512", "h": "982"}})
+check("a launch with no first draw goes by the menu bar's screen at the start, and says so", report.screen_label(start_only),
+      "Built-in Display, 1512 x 982 pt, 2x, 120 fps, built-in, the menu bar's at the plan's start, with no first draw")
+check("a window on no screen at its first draw", report.screen_label(screen_launch({"first_draw": {"name": "none"}})), "No screen")
+check("and no refresh rate for it", report.screen_fps(screen_launch({"first_draw": {"name": "none"}})), None)
+check("the X1 note wins over N3's", report.screen_label(screen_launch(
+    {"first_draw": {"name": "External_Display", "builtin": "0", "scale": "1.00", "fps": "60", "w": "2560", "h": "1440"}},
+    {"screen": "1512x982", "scale": "2.00", "fps": "120", "builtin": "1"})), "External Display, 2560 x 1440 pt, 1x, 60 fps, external")
+check("a name in another language keeps its letters", report.screen_short(screen_launch(
+    {"first_draw": {"name": "Vestavěný_displej", "builtin": "1", "fps": "120"}})), "Vestavěný displej 120 fps")
+nothing = screen_launch()
+check("nothing to go by", (report.screen_label(nothing), report.screen_short(nothing), report.screen_fps(nothing)),
+      ("Screen not recorded", "not recorded", None))
+check("one recorded and one not: a flag that it isn't known", report.screen_flags([built_in_launch, nothing]),
+      ["1 of 2 launches recorded no screen, so whether this label mixed screens isn't known"])
+check("and the header says which", (report.refresh_text([built_in_launch, nothing]), report.screen_lines([built_in_launch, nothing])),
+      ("Refresh rate: 120 fps in 1 launch, not recorded in 1 launch.",
+       ["Screens, at each launch's first draw: Built-in Display, 1512 x 982 pt, 2x, 120 fps, built-in in 1 launch; not recorded in 1 launch."]))
+check("none recorded: no flag", report.screen_flags([nothing, nothing]), [])
+check("one screen: no flag, not mixed", (report.screen_flags([built_in_launch, screen_launches["screens.10k-deep.r3.app.a1"]]),
+                                          report.screens_mixed([built_in_launch, screen_launches["screens.10k-deep.r3.app.a1"]])), ([], False))
+other_name = screen_launch({"first_draw": {"name": "Other_Display", "builtin": "0", "scale": "2.00", "fps": "120", "w": "1512", "h": "982"}})
+check("two screens at one refresh rate: flagged as screens", report.screen_flags([built_in_launch, other_name]),
+      ["this label's launches were on 2 screens, and what comes before the first draw depends on the screen, so the medians mix "
+       "them. The tables' Screen row says which samples were where"])
+check("and mixed", report.screens_mixed([built_in_launch, other_name]), True)
+check("a cell's screens, most first", report.screen_cell(screen_launches["screens.10k-deep.r1.app.a1"].trials +
+                                                         screen_launches["screens.10k-deep.r2.app.a1"].trials +
+                                                         screen_launches["screens.10k-deep.r3.app.a1"].trials),
+      "Built-in Display 120 fps (2); External Display 60 fps (1)")
 
 # The command line.
 with tempfile.TemporaryDirectory() as folder:

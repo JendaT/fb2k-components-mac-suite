@@ -652,6 +652,25 @@ A label whose launches all had no volume bookmarks says `, volume cut` in its ti
 adds a line saying how many and what that means, and one with a fetch's time per request. A
 label that mixes the two is flagged, since its medians mean nothing.
 
+**The screen (X1).** A draw waits for its screen's next refresh, up to 16.7 ms at 60 fps and 8.3 at 120, so a first paint
+depends on the screen as well as the code: cold-app first paint read 15-20 ms higher in an afternoon gate than in the morning's,
+an old build with it, because a 6K screen had become the main one and the sandbox window opened there (D121). Each launch's
+`# screen` lines say where it was ("Output"), and the report goes by the one at the first draw:
+
+- The header's load average line has the refresh rate beside it, `Refresh rate: 120 fps in 54 launches.`, each rate with
+  its count, and under it `Screens, at each launch's first draw:` each screen with how many launches: its name, size in
+  points, backing scale, top refresh rate (`maximumFramesPerSecond`) and built-in or external.
+- A label whose launches were at more than one refresh rate is flagged, as a 60 fps screen adds up to a frame to every first
+  paint, and so is one on more than one screen at one rate. The timing tables then have a `Screen` row, each cell's samples by
+  screen, and so does the miss table, as a column. A label with some launches that recorded no screen is flagged too, as whether
+  it mixed them isn't known.
+- A label from before X1 goes by `# first_draw`'s screen (N3 on), which has no name. One from before N3, such as phase 1's
+  3d647e3 build that the baseline report came from, has neither: `Screens: not recorded`, `Refresh rate: not recorded.`, no flag
+  and no row. The driver doesn't look for the lines, so an old build runs with it as it did.
+- A launch with no first draw goes by the start line, the menu bar's screen, and says so.
+
+The 100 ms targets are judged with the window on the built-in screen, at 120 fps, as the baseline was.
+
 A label that shows `query_returned` adds a line saying what these rows hold since S16, for setting it against one from before. `--shadow`,
 `--inflight`, `--estimated` and `--knob` have their own tables, under those headings, and none of the timing ones.
 
@@ -747,6 +766,8 @@ from before these marks is the comparison, same screen and same minute:
 - The notifications' observers: AppKit may do something extra with someone listening, for occlusion most of all. It's read at every
   draw anyway.
 - More ring entries in a launch, up to 16,384, which is far from the 65,536 that would flag it.
+- From X1, the plan's start reads `NSScreen.screens` at `on_init`, before `loadView`, so `Launch to loadView` holds it, and the first
+  draw keeps its window's occlusion, which it read anyway. The screens' names and numbers are read at the first flush.
 
 ### What the first launches were to show
 
@@ -1405,7 +1426,7 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# shots`, `# shot`,
-`# shot_error`, `# gap_watch`, `# first_draw`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
@@ -1435,6 +1456,20 @@ The watch on the gap before the first draw, and that draw's note, with the stack
 ```
 # gap_watch   <t_ns>  installed|failed selectors=6/6 install_us= not_swizzled=<selector>
 # first_draw  <t_ns>  screen=<w>x<h>|none scale= fps= builtin=0|1 mode= capture_ns=  <image symbol | image symbol ...>
+```
+
+The screen, twice a launch (X1), each at the first flush after it with the time it was taken. `when=start` at the plan's start,
+at `on_init`: the panel doesn't exist yet (D19's order), so it's the screen with the menu bar, `NSScreen.screens[0]`, which is
+where a window opens when its saved place doesn't put it elsewhere. `when=first_draw` at the first draw with the window visible:
+the screen the panel's window is on, `screens` read at that flush, and the draw's occlusion as `draw_r3` has it, with `occluded=1`
+if `NSWindowOcclusionStateVisible` is off. `name` is `localizedName` with a space, `=` or a control character as `_`; `none`, with
+zeros, for no screen. `display` is the `CGDirectDisplayID`, which can change when a screen comes back, so the report doesn't go by
+it. `fps` is `maximumFramesPerSecond`, `w` and `h` the frame in points. Only `NSScreen` is kept at those moments, and its fields read
+at the flush, between trials:
+
+```
+# screen  <t_ns>  when=start window=none name= display= builtin=0|1 scale= fps= w= h= screens=
+# screen  <t_ns>  when=first_draw window=panel name= display= builtin=0|1 scale= fps= w= h= screens= occluded=0|1 occlusion= visible=1
 ```
 
 A shot's line, and a `shots` trial's end. `no_image` counts groups whose art load ended with no image,

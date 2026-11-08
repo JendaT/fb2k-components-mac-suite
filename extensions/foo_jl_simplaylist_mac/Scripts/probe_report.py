@@ -295,6 +295,7 @@ class Trial:
         self.mark_us = []        # a flick trial's art_mark spans
         self.edit_steps = []     # an edits trial's steps: see analyse_edits
         self.builder_at_switch = None  # a switch during a build: the fields of "# builder_at_switch"
+        self.screen = None       # its launch's screen, short: see screen_short (X1)
 
 
 class Launch:
@@ -312,6 +313,7 @@ class Launch:
         self.errors = []
         self.mark_ns = None
         self.first_draw = {}     # the fields of "# first_draw"
+        self.screen_notes = {}   # the fields of each "# screen", by its when: start, first_draw (X1)
         self.gap_watch = {}      # the fields of "# gap_watch"
         self.sample_lines = []   # the fields of each "# sample"
         self.prepared = {}       # the fields of "# prepared_content"
@@ -420,6 +422,9 @@ def read_events(launch):
                         launch.errors.append("a recheck was still out 3 s after its abort at the plan's end, so it quit with one in the host")
                 elif tag == "first_draw" and len(parts) > 2:
                     launch.first_draw = key_values(parts[2])
+                elif tag == "screen" and len(parts) > 2:
+                    fields = key_values(parts[2])
+                    launch.screen_notes[fields.get("when", "-")] = fields
                 elif tag == "sample" and len(parts) > 2:
                     launch.sample_lines.append(key_values(parts[2]))
                 elif tag == "prepared_content" and len(parts) > 2:
@@ -1294,6 +1299,8 @@ def is_settle_wait(trial):
 
 
 def analyse_launch(launch):
+    for trial in launch.trials:
+        trial.screen = screen_short(launch)
     if launch.sampled:
         return  # in no number, so nothing to work out
     trials = launch.trials
@@ -1361,8 +1368,16 @@ def fmt_tally(values):
     return ", ".join("%s %d" % item for item in sorted(Counter(values).items()))
 
 
-def table_rows(cells):
-    """cells: column name -> list of Trial. Returns the table's lines."""
+def screen_cell(trials):
+    """Which screens a cell's samples were on, with how many each (X1)."""
+    if not trials:
+        return "-"
+    tally = Counter(t.screen or "not recorded" for t in trials)
+    return "; ".join("%s (%d)" % (name, tally[name]) for name in sorted(tally, key=lambda name: (-tally[name], name)))
+
+
+def table_rows(cells, screens=False):
+    """cells: column name -> list of Trial. Returns the table's lines. screens: a Screen row, for a label that mixed them."""
 
     def by_column(render):
         return [render(cells.get(column, [])) for column in COLUMNS]
@@ -1450,6 +1465,8 @@ def table_rows(cells):
         lines.append("| %s | %s |" % (title, " | ".join(values)))
 
     add("Samples", by_column(lambda trials: str(len(trials)) if trials else "-"))
+    if screens:
+        add("Screen", by_column(screen_cell))
     if any(t.fields.get("kind") == "cold" for trials in cells.values() for t in trials):
         add("Host switched away", by_column(cold_only(lambda t: t.host_cut)))
         add("First rebuild elsewhere", by_column(cold_only(lambda t: t.off_target)))
@@ -1763,6 +1780,7 @@ def miss_lines(launches):
         return []
     columns = (("First paint", "first_paint"), ("Positioned paint", "positioned_paint"), ("Grouped paint", "grouped_paint"),
                ("Sync detection", "sync_build"), ("First draw", "first_draw"), ("Unaccounted", "unaccounted"))
+    mixed = screens_mixed(launches)
     lines = ["## A miss against its target", "",
              "App-cold, at the deep anchor: the OS cache warm from the launch before, and the run copy's layout files taken "
              "out with the process down. The target is first paint and positioned paint under %d ms, from switch_req, so a "
@@ -1770,8 +1788,9 @@ def miss_lines(launches):
              "trial counts from loadView, and has what's before the first draw that isn't ours (N3) in Unaccounted, so it's "
              "shown and not judged. Times in ms, median / min. A sample over the target can't hide in a median: the last "
              "column counts them." % MISS_TARGET_MS, "",
-             "| Target | Column | Samples | " + " | ".join(c[0] for c in columns) + " | Tracks read | Queries | Under %d |" % MISS_TARGET_MS,
-             "|---|---|---|" + "---|" * len(columns) + "---|---|---|"]
+             "| Target | Column | Samples | " + " | ".join(c[0] for c in columns) + " | Tracks read | Queries | Under %d |%s" % (
+                 MISS_TARGET_MS, " Screen |" if mixed else ""),
+             "|---|---|---|" + "---|" * len(columns) + "---|---|---|" + ("---|" if mixed else "")]
     for key in sorted(trials, key=lambda k: (order_key(k[0], TARGET_ORDER), order_key(k[1], COLUMNS))):
         cell = trials[key]
         cells = [fmt_ms([t.metrics[metric] for t in cell if metric in t.metrics]) for _, metric in columns]
@@ -1779,10 +1798,11 @@ def miss_lines(launches):
         verdict = "%d of %d" % (len(cell) - over, len(cell))
         if key[1] == "first visit" and over:
             verdict += " FLAG"
-        lines.append("| %s | %s | %d | %s | %s | %s | %s |" % (
+        lines.append("| %s | %s | %d | %s | %s | %s | %s |%s" % (
             key[0], key[1], len(cell), " | ".join(cells),
             fmt_count([t.metrics["sync_reads"] for t in cell if "sync_reads" in t.metrics]),
-            fmt_count([t.metrics["sync_queries"] for t in cell if "sync_queries" in t.metrics]), verdict))
+            fmt_count([t.metrics["sync_queries"] for t in cell if "sync_queries" in t.metrics]), verdict,
+            " %s |" % screen_cell(cell) if mixed else ""))
     lines.append("")
     return lines
 
@@ -2563,16 +2583,125 @@ def prepared_lines(launches):
             (statistics.median(above), statistics.median(below), max(above), max(below))]
 
 
+def screen_of(launch):
+    """The screen a launch's panel window was on at its first draw, as fields with a "source", or None if nothing says
+    (X1). Its "# screen" from then, with a name; else what "# first_draw" says, from N3 on, with no name; else the menu
+    bar's screen at the plan's start, from a launch with no first draw. NO_SCREEN: the window was on none."""
+    fields = launch.screen_notes.get("first_draw")
+    if fields:
+        return NO_SCREEN if fields.get("name") == "none" else dict(fields, source="first draw")
+    old = launch.first_draw.get("screen")
+    if old == "none":
+        return NO_SCREEN
+    if old and "x" in old:
+        width, height = old.split("x", 1)
+        return {"w": width, "h": height, "scale": launch.first_draw.get("scale"), "fps": launch.first_draw.get("fps"),
+                "builtin": launch.first_draw.get("builtin"), "source": "first draw"}
+    start = launch.screen_notes.get("start")
+    if start and start.get("name") != "none":
+        return dict(start, source="start")
+    return None
+
+
+NO_SCREEN = {"source": "none"}
+
+
+def screen_name(screen):
+    """A screen's name as the probe wrote it, with its spaces back, or None from a label before X1."""
+    name = screen.get("name")
+    return name.replace("_", " ") if name else None
+
+
+def screen_fps(launch):
+    """The top refresh rate of a launch's screen, a whole number of frames a second, or None if not recorded."""
+    screen = screen_of(launch)
+    if not screen or screen is NO_SCREEN:
+        return None
+    return to_int(screen.get("fps"))
+
+
 def screen_label(launch):
     """The screen a launch's first draw was on, as a heading."""
-    fields = launch.first_draw
-    screen = fields.get("screen")
-    if not screen:
+    screen = screen_of(launch)
+    if screen is None:
         return "Screen not recorded"
-    if screen == "none":
+    if screen is NO_SCREEN:
         return "No screen"
-    return "%s pt, %gx, %s fps, %s" % (screen.replace("x", " x "), to_float(fields.get("scale"), 0.0), fields.get("fps", "?"),
-                                       "built-in" if fields.get("builtin") == "1" else "external")
+    text = "%s x %s pt, %gx, %s fps, %s" % (screen.get("w", "?"), screen.get("h", "?"), to_float(screen.get("scale"), 0.0),
+                                           screen.get("fps", "?"), "built-in" if screen.get("builtin") == "1" else "external")
+    name = screen_name(screen)
+    if name:
+        text = "%s, %s" % (name, text)
+    if screen["source"] == "start":
+        text += ", the menu bar's at the plan's start, with no first draw"
+    return text
+
+
+def screen_short(launch):
+    """The same, short, for a table's cell: the screen's name, or built-in or external, and its refresh rate."""
+    screen = screen_of(launch)
+    if screen is None:
+        return "not recorded"
+    if screen is NO_SCREEN:
+        return "no screen"
+    return "%s %s fps" % (screen_name(screen) or ("built-in" if screen.get("builtin") == "1" else "external"),
+                          screen.get("fps", "?"))
+
+
+def screens_mixed(launches):
+    """Whether the launches that recorded a screen were on more than one, or at more than one refresh rate."""
+    recorded = [l for l in launches if screen_of(l) is not None]
+    return len({screen_label(l) for l in recorded}) > 1 or len({screen_fps(l) for l in recorded}) > 1
+
+
+def fmt_launches(count):
+    return "%d launch%s" % (count, "" if count == 1 else "es")
+
+
+def refresh_text(launches):
+    """The refresh rates of the launches' screens, for beside the load average (X1)."""
+    rates = Counter(screen_fps(l) for l in launches)
+    known = sorted(rate for rate in rates if rate is not None)
+    if not known:
+        return "Refresh rate: not recorded."
+    parts = ["%d fps in %s" % (rate, fmt_launches(rates[rate])) for rate in known]
+    if rates[None]:
+        parts.append("not recorded in %s" % fmt_launches(rates[None]))
+    return "Refresh rate: %s." % ", ".join(parts)
+
+
+def screen_lines(launches):
+    """The screens the label's launches were on, each with how many launches (X1)."""
+    labels = Counter(screen_label(l) for l in launches)
+    if not labels:
+        return []
+    recorded = [label for label in labels if label != "Screen not recorded"]
+    if not recorded:
+        return ["Screens: not recorded in %s, by a probe from before the screen notes." % fmt_launches(len(launches))]
+    order = sorted(labels, key=lambda label: (label == "Screen not recorded", -labels[label], label))
+    return ["Screens, at each launch's first draw: %s." % "; ".join(
+        "%s in %s" % ("not recorded" if label == "Screen not recorded" else label, fmt_launches(labels[label])) for label in order)]
+
+
+def screen_flags(launches):
+    """A label whose launches mixed screens or refresh rates, as a 60 fps screen adds up to a frame to every first paint."""
+    recorded = [l for l in launches if screen_of(l) is not None]
+    flags = []
+    rates = Counter(screen_fps(l) for l in recorded if screen_fps(l) is not None)
+    labels = Counter(screen_label(l) for l in recorded)
+    if len(rates) > 1:
+        flags.append("this label's launches were at %d refresh rates (%s): a draw waits for its screen's next refresh, so a "
+                     "60 fps screen adds up to a frame, 16.7 ms, to every first paint, and the medians mix them. The tables' "
+                     "Screen row says which samples were where" % (
+                         len(rates), ", ".join("%d fps in %s" % (rate, fmt_launches(rates[rate])) for rate in sorted(rates))))
+    elif len(labels) > 1:
+        flags.append("this label's launches were on %d screens, and what comes before the first draw depends on the screen, "
+                     "so the medians mix them. The tables' Screen row says which samples were where" % len(labels))
+    missing = len(launches) - len(recorded)
+    if recorded and missing:
+        flags.append("%d of %s recorded no screen, so whether this label mixed screens isn't known" % (
+            missing, fmt_launches(len(launches))))
+    return flags
 
 
 def gap_lines(launches):
@@ -2671,7 +2800,11 @@ def build_report(label, all_launches, left_out):
         lines.append("A mark costs %.1f ns (median)." % statistics.median(marks))
     loads = [v for v in (to_float((l.done.get("loadavg_before") or "").split(" ")[0]) for l in launches) if v is not None]
     if loads:
-        lines.append("Load average before a launch: %.1f median, %.1f highest." % (statistics.median(loads), max(loads)))
+        lines.append("Load average before a launch: %.1f median, %.1f highest. %s" % (statistics.median(loads), max(loads),
+                                                                                   refresh_text(launches)))
+    elif launches:
+        lines.append(refresh_text(launches))
+    lines.extend(screen_lines(launches))
     stats = [v for v in (to_float(l.done.get("stat_ms")) for l in launches) if v is not None]
     if stats:
         lines.append("Mount stat before a launch: %.2f ms median, %.2f ms highest." % (statistics.median(stats), max(stats)))
@@ -2708,12 +2841,13 @@ def build_report(label, all_launches, left_out):
                 groups[(trial.fields.get("label", "-"), trial.fields.get("anchor", "-"))][column].append(trial)
 
     keys = sorted(groups, key=lambda k: (order_key(k[0], TARGET_ORDER), order_key(k[1], ANCHOR_ORDER)))
+    mixed = screens_mixed(launches)
     for target, anchor in keys:
         cells = groups[(target, anchor)]
         all_trials = [t for trials in cells.values() for t in trials]
         lines.append(heading(target, anchor, all_trials))
         lines.append("")
-        lines.extend(table_rows(cells))
+        lines.extend(table_rows(cells, screens=mixed))
         lines.append("")
         note = cut_note(cells, all_cut)
         if note:
@@ -2738,10 +2872,7 @@ def build_report(label, all_launches, left_out):
     if 0 < cut_count < len(launches):
         flags.append("this label mixes %d launches with the volume cut and %d without, so its medians mean nothing"
                      % (cut_count, len(launches) - cut_count))
-    screens = {screen_label(l) for l in launches if l.first_draw}
-    if len(screens) > 1:
-        flags.append("this label's first draws were on %d screens, and the gap before the first draw depends on the screen, so "
-                     "its other tables mix them" % len(screens))
+    flags.extend(screen_flags(launches))
     for launch in all_launches:
         where = launch.describe()
         if launch.sampled:

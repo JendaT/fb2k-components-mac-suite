@@ -316,6 +316,14 @@ def run_shots(index, trial):
                      % (name, statuses.get(name, "ok"), no_image.get(name, "0")))
     lines.append("# trial_end\t1\tindex=%d kind=shots status=ok shots=%d written=%d failed=0" % (index, len(shots), len(shots)))
 
+# The screen, as the probe notes it from X1 (screen_mode: none for a probe from before, external for a 60 fps one).
+screen_mode = open(os.path.join(fake, "screen_mode")).read().strip() if os.path.exists(os.path.join(fake, "screen_mode")) else "built-in"
+if screen_mode != "none":
+    screen = ("name=External_Display display=2 builtin=0 scale=2.00 fps=60 w=3008 h=1692" if screen_mode == "external"
+              else "name=Built-in_Display display=1 builtin=1 scale=2.00 fps=120 w=1512 h=982")
+    lines.append("# screen\t1500\twhen=start window=none %s screens=1" % screen)
+    lines.append("# screen\t1600\twhen=first_draw window=panel %s screens=1 occluded=0 occlusion=8194 visible=1" % screen)
+
 if plan.get("background_builder"):
     lines.append("# background_builder\t1\ton first=%s" % ("given" if isinstance(plan["background_builder"], dict) else "none"))
     with open(os.path.join(fake, "builder_plans"), "a") as f:
@@ -1813,6 +1821,31 @@ same "and the samples do" \
 /bin/rm -rf "$ROOT/run"
 expect_measure "--reuse-run with no run copy" 1 -- --matrix hit --label t4 --rows cached-saved --reuse-run
 output_has "no copy" "with no run copy"
+
+section "measure_open_path.sh: the screen"
+# X1: each launch notes its screen, and the report says which and flags a label that mixed them.
+if grep -q '^Load average before a launch: .*\. Refresh rate: 120 fps in 6 launches\.$' "$ROOT/out/t1.report.md"; then ok; else bad "no refresh rate beside the load average"; fi
+if grep -q '^Screens, at each launch.s first draw: Built-in Display, 1512 x 982 pt, 2x, 120 fps, built-in in 6 launches\.$' "$ROOT/out/t1.report.md"; then ok; else bad "no screens line"; fi
+same "one screen: no Screen row" "$(grep -c '^| Screen |' "$ROOT/out/t1.report.md")" "0"
+# A probe from before X1 writes no screen line, and nothing in the driver asks for one.
+same "the driver doesn't look for the screen" "$(grep -c '# screen' "$MEASURE")" "0"
+echo none > "$FAKE/screen_mode"
+expect_measure "a probe that notes no screen" 0 -- --matrix full --label sc0 --rows 10k-deep
+if grep -q '^Screens: not recorded in 6 launches' "$ROOT/out/sc0.report.md" && grep -q 'Refresh rate: not recorded\.' "$ROOT/out/sc0.report.md"; then ok; else bad "an old probe's label doesn't say the screen wasn't recorded"; fi
+if grep -q 'refresh rates\|recorded no screen' "$ROOT/out/sc0.report.md"; then bad "an old probe's label is flagged for its screens"; else ok; fi
+# The last sample's app-cold launch again, on its own copy, on a 60 fps screen. Then a whole sample, on a fresh copy,
+# on the built-in one.
+rm "$ROOT/out/sc0.10k-deep.r3.app.a1/measure.done"
+echo external > "$FAKE/screen_mode"
+expect_measure "a sample again, on a 60 fps screen" 0 -- --matrix full --label sc0 --rows 10k-deep
+rm -f "$FAKE/screen_mode"
+if grep -q '^- 5 of 6 launches recorded no screen, so whether this label mixed screens isn.t known$' "$ROOT/out/sc0.report.md"; then ok; else bad "a label partly recorded isn't flagged"; fi
+if grep -q 'refresh rates' "$ROOT/out/sc0.report.md"; then bad "one screen recorded is flagged as mixed"; else ok; fi
+rm "$ROOT/out/sc0.10k-deep.r2.app.a1/measure.done"
+expect_measure "and another on the built-in one" 0 -- --matrix full --label sc0 --rows 10k-deep
+if grep -q '^- this label.s launches were at 2 refresh rates (60 fps in 1 launch, 120 fps in 2 launches): a draw waits' "$ROOT/out/sc0.report.md"; then ok; else bad "a label on two refresh rates isn't flagged"; fi
+if grep -q '^Load average before a launch: .*\. Refresh rate: 60 fps in 1 launch, 120 fps in 2 launches, not recorded in 3 launches\.$' "$ROOT/out/sc0.report.md"; then ok; else bad "the refresh rates aren't beside the load average"; fi
+if grep -m1 '^| Screen |' "$ROOT/out/sc0.report.md" | grep -q 'Built-in Display 120 fps (1); External Display 60 fps (1); not recorded (1) |'; then ok; else bad "no Screen row in a mixed label's table"; fi
 
 section "measure_open_path.sh: the flick"
 expect_measure "--fixtures doesn't take it" 1 -- --fixtures --flick
