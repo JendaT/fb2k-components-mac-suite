@@ -111,6 +111,8 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // holds, are dropped unless the delegate says its index still has the track pressed. Not for a
 // correction: that moves rows, and no track.
 - (void)tracksMayHaveChanged;
+// The press and the track it holds go: at quit, as a held track is one of the host's handles.
+- (void)dropPress;
 
 // Focus management
 - (void)setFocusIndex:(NSInteger)index;

@@ -535,10 +535,11 @@ struct ArtPlanInputs {
     _job = PanelJob::None;
 }
 
-// At quit, after the saves: the list and the lookups hold the host's handles, which mustn't be let go of
-// past on_quit. An answer still to come finds nothing to go by.
+// At quit, after the saves: the list, the lookups and a held press hold the host's handles, which mustn't be
+// let go of past on_quit. An answer still to come finds nothing to go by.
 - (void)releaseTracksForQuit {
     [self setTracks:nullptr];
+    [_playlistView dropPress];
     _findOut.reset();
     _findNext.reset();
 }

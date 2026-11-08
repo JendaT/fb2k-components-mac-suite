@@ -1504,6 +1504,10 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     }];
 }
 
+- (void)dropPress {
+    [_selection dropPress];
+}
+
 - (nullable id)trackAtPlaylistIndex:(NSInteger)playlistIndex {
     if (![_delegate respondsToSelector:@selector(playlistView:trackAtPlaylistIndex:)]) return nil;
     return [_delegate playlistView:self trackAtPlaylistIndex:playlistIndex];
@@ -2084,6 +2088,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     _dropTargetRow = -1;
     _currentDragData = nil;
     _currentDragSnapshot = nil;
+    // A drag takes the mouse-up, so the press it began with goes here, with the track it holds.
+    [_selection dropPress];
     if (_dragPromiseReads) {
         SimPlaylistDragReads *reads = _dragPromiseReads;
         _dragPromiseReads = nil;
