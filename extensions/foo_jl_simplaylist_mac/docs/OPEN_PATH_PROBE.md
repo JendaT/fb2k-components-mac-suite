@@ -1426,7 +1426,7 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# shots`, `# shot`,
-`# shot_error`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
@@ -1434,6 +1434,7 @@ begin line:
 # trial_end    <t_ns>  index= kind= status=settled|timeout elapsed_ms= draws= rebuilds= completions= art_pending= ordered_front= active_ok= anchor_ok= anchor_index= anchor_offset=
 # trial_end    <t_ns>  index= kind=flick status=settled|timeout elapsed_ms= draws= art_pending= active_ok=
 # trial_end    <t_ns>  index= kind=edits status=settled|timeout elapsed_ms= steps= timeouts= skipped= active_ok=
+# edits_put_back <t_ns> index= same=0|1 count= focus_same=0|1 top= offset= top_before= offset_before= at_start=0|1 timed=0|1
 # trial_end    <t_ns>  index= kind=return status=settled|timeout away_status=settled|timeout elapsed_ms= draws= draws_back= rects= covers= no_art= stale= unanswered= rects_at_r= held_at_r= landed= landed_no_art= no_answer= back_ok= art_pending= active_ok=
 # trial_end    <t_ns>  index= kind=inflight status=quit_requested elapsed_ms= query=
 # trial_end    <t_ns>  index= kind=estimated status=ok|no_correction|layout_timeout|no_panel|error elapsed_ms= draws= rebuilds= completions= art_pending= ordered_front= active_ok= anchor_ok= anchor_index= anchor_offset= step_timeouts= top_before= offset_before= top_after= offset_after= window_tracks= window_moved= estimated_in_view= art_estimated= art_real= badge_estimated= badge_real= prepare_estimated= prepare_real= decorated= decorate_calls= decorate_group_calls=
@@ -1526,7 +1527,23 @@ $M --matrix hit --label s20-edits --rows 10k-deep,50k-deep --edits
   `playlist_insert_items` gave it, so the list ends as it started. Then `metadb_io::dispatch_refresh` on the track at the top of the view:
   the metadb's callback fires for it as for a tag edit, and no file is opened or written, which is the plan's rule for media (R11). Whether
   the host also fires `on_items_modified` for it isn't known, and the report's path says which it was.
-- **Each step** marks `edit_b` (`a` the step, `b` the index, `c` the count) just before its call, and waits for `isEditStepSettled`: the
+- **The full replace (X1), for D11's target**, "the visible region is replaced and regrouped in under 50 ms; the whole list follows
+  without movement". Step 6 puts the other fixture's tracks in place of the whole list, named by the plan's `replace_with` (the driver
+  gives the 10k fixture's for the 50k and the other way round), and step 7 puts the list back as it was, its selection with it. Each is
+  `playlist_clear` and then `playlist_add_items` in one block on main. The host has no one call that swaps a list for other tracks;
+  its own swaps reach a panel this way, as a list emptied and filled in one turn: a Library Viewer Selection refill and every undo
+  and redo (D35, D45), and `playlist_update_content` with a set that shares nothing. So the panel takes it in one flush, as one
+  delta that was emptied, a `replaceAll`, which `planRefresh` can't build on (`Redetect`): it opens the list again where it lands,
+  and an emptied list lands at its top. The count changes, as a browser's would, so that's a window at the top and then the whole
+  list off main. Fair for D11: what a Browser or Now Playing replace does to a panel, the tags warm from the trial's own visits. Not
+  measured here: a replace that keeps the count, or a one-call reorder (reversed, shuffled, a sort), which keep the old layout up
+  until validation has read the whole list (`showsFullLayout` in `PlaylistViewportSession::open`). The grouped-draw rule can't see
+  those stale groups, as none is estimated, so such a step would read as grouped at once.
+  After step 7 settles the probe sets the focus back, waits a hop for the focus's own handler, and scrolls the view back to where step 6
+  found it (`isPutBackSettled`), then writes `# edits_put_back`: whether the list is the one from before, track for track, and the view
+  back. An error or a target no longer active on the way, after step 6, puts the list back at once, untimed, and says so with
+  `timed=0`. Nothing touches a media file.
+- **Each step** marks `edit_b` (`a` the step, `b` the index, or for steps 6 and 7 the count it puts in, `c` the count) just before its call, and waits for `isEditStepSettled`: the
   flush that takes it, nothing it set off still out (a rebuild, a job, a lookup), a draw since that has stood for 300 ms, nothing in view
   waiting for art. Then `edit_e` (`b` 1 settled, 0 timed out at 60 s) and 500 ms before the next.
 - **The report's `## Edits on a large list`**, a row per target and step: from the edit to the first draw after its flush, to the flush, the
@@ -1540,8 +1557,21 @@ $M --matrix hit --label s20-edits --rows 10k-deep,50k-deep --edits
   host, and flagged, how many were copies because the list held didn't match the playlist, `a` 2), Compile, Read and Print (an inline `span_sync`'s `span_compile`, its queries and `span_print`), Splice (the rest of that
   `span_sync`), Push (`apply`) and of it Model (`apply_cache`), Store (`delta_store`), Finish (`delta_finish`) and Rest, what the flush
   spent outside all of those. A label from before E1 has its plan, compile, print, store and finish in Rest.
-- **Not with `--flick` or `--return`**, which start from the anchor too: give each its own label. The driver waits 300 s longer for such a
-  launch. A `prime` launch has none.
+- **The full replace's own table**, under those, a row per target for step 6 and for step 7: tracks before and after; from the edit to
+  the first draw after its flush, to the first draw whose rows in view are grouped (the timing tables' rule: groups up to the top row
+  and no estimated group in view), and to the whole list's `groups_complete`; the row it landed at; how far the top row moved after
+  that grouped draw, in rows and in px at the same row, the most of the samples; the path (`delta_plan`'s kind, `delta`'s path, the
+  window it put up or the old layout kept and checked, and what finished the whole list); and how many were grouped in under 50 ms.
+  Step 6 is judged: over 50 ms, no grouped draw, a row in view that moved after it or no `groups_complete` is a `FLAG`. Step 7, from the
+  other fixture's top, is shown and not judged. Both read the whole list by design, so the main table says `as it must` there and no
+  flag. A line under it counts the put backs that left the list as it was and the view back, with a `FLAG` on any that didn't, and
+  Flags lists them, as it does a missing note or one put back untimed. The driver stops at a put back that didn't leave the list as it
+  was, as every later launch on that copy would see another list.
+- **An old build.** A probe from before S20 has no edits trial: it writes `# trial_error ... unknown_kind=edits` and the driver stops
+  with "a trial couldn't run". One from S20 to before X1 runs the first five steps and ignores `replace_with`, and the report flags each
+  such trial: "the plan asked for a full replace, and the probe has no such step: a build from before X1".
+- **Not with `--flick` or `--return`**, which start from the anchor too: give each its own label. The driver waits 480 s longer for such a
+  launch, seven steps and the put back at their 60 s timeout. A `prime` launch has none.
 
 First run in the app at 4ec0ce1 (`d3-edits`, DEVLOG 2026-11-08): every step read 10-29 tracks, and the flush's part on main was
 1.2-3.4 ms at 10k and 8.5-15 ms at 50k, which E1's split is for.

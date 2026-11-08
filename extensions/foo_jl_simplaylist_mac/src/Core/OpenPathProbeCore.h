@@ -396,6 +396,24 @@ inline bool isEditStepSettled(const EditStepProgress &p) {
            p.artPending == 0 && !p.artRedrawPending;
 }
 
+// After the full replace's put back (X1): the focus set again and the view sent back to where the replace found it, then
+// nothing of the panel's still out, a draw since the scroll if it moved the view, and the usual quiet. A scroll to where
+// the view already is draws nothing, so then there's no draw to wait for, and the quiet is since the last draw of all.
+struct PutBackProgress {
+    bool detectionOpen = false;
+    bool panelWorkOut = false;
+    bool drawWanted = false;       // the scroll moved the view
+    uint64_t draws = 0;            // since the scroll
+    uint64_t sinceLastDrawNs = 0;  // since the last draw of all
+    uint64_t artPending = 0;
+    bool artRedrawPending = false;
+};
+
+inline bool isPutBackSettled(const PutBackProgress &p) {
+    return !p.detectionOpen && !p.panelWorkOut && (!p.drawWanted || p.draws > 0) && p.sinceLastDrawNs >= kSettledQuietNs &&
+           p.artPending == 0 && !p.artRedrawPending;
+}
+
 // An in-flight trial's hops to main, one per query. The first to find its query still out quits in it. One that finds
 // it back leaves its number: a try where no hop finds one out, as main was busy for all of the read, quits in the last
 // of them at the trial's timeout, and its events then read as no overlap, that query's query_returned before

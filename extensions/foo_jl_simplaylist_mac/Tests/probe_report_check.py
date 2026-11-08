@@ -724,6 +724,117 @@ check_true("an edit no flush took", "add at the end: no flush took it" in no_flu
 _, unfinished = edits_launch([], {})
 check_true("nothing ran", "no edit_b" in unfinished.flags and "unfinished" in unfinished.flags)
 
+# The full replace (X1) and its put back, on 50,000 tracks: the other fixture's 10,000 in, then the 50,000 back. Times in
+# ms from the edit, picked to be read by hand: the flush at 1, an open with a window to track 60 at the top, a first draw
+# at 8 with an estimated group in view, the first grouped draw at 20, the whole list off main and its groups_complete at
+# 300 with a drift of 0.00, one more draw at the same place at 310, and the step settled at 700.
+def draw_top(t, top, offset=0, flags=3, detected=60, groups=5):
+    return [(t - 1000000, "draw_b", 259, 0, 0, 0), (t, "draw_e", 259, 0, 0, 0), (t, "draw_r1", 259, 0, 30, groups),
+            (t, "draw_r2", 259, top, offset, detected), (t, "draw_r3", 259, 0, flags, 8192)]
+
+def replace_step(t, step, before, after, grouped_ms=20, later_top=0, later_offset=0, complete=True, sync=True):
+    ms = 1000000
+    events = [(t, "edit_b", 259, step, after, before), (t + ms, "h_removed", 259, 1, 0, 0), (t + ms, "h_added", 259, 1, 0, 0),
+              (t + ms, "delta_b", 259, 0, 0, 0), (t + 1100000, "delta_plan_b", 259, 0, 0, 0),
+              (t + 1200000, "delta_plan_e", 259, 0, 0, 0), (t + 1300000, "rebuild_b", 259, 0, 0, 0)]
+    if sync:
+        events += [(t + 1400000, "sync_b", 259, 0, 0, 0), (t + 1500000, "query_called", 259, 8, 0, 60),
+                   (t + 3 * ms, "query_returned", 259, 8, 0, 60), (t + 3500000, "sync_e", 259, 60, 5, after)]
+    else:
+        events += [(t + 1400000, "val_handles_b", 259, 0, 0, 0), (t + 1500000, "val_handles_e", 259, 0, 0, 0)]
+    events += [(t + 4 * ms, "rebuild_e", 259, 0, 0, 0), (t + 5 * ms, "delta_e", 259, 1, 0, after)]
+    events += draw_top(t + 8 * ms, 0, flags=3 | 8)
+    events += draw_top(t + grouped_ms * ms, 0)
+    events += [(t + 30 * ms, "query_called", 300, 9, 1, after), (t + 290 * ms, "query_returned", 300, 9, 1, after)]
+    if complete:
+        events += [(t + 300 * ms, "groups_complete", 259, 1, 0, 0), (t + 300 * ms, "anchor_drift", 259, 0, 1, 0)]
+    events += draw_top(t + 310 * ms, later_top, later_offset, detected=after)
+    events += [(t + 700 * ms, "edit_e", 259, step, 1, after)]
+    return events
+
+put_back_fields = {"index": "6", "same": "1", "count": "50000", "focus_same": "1", "top": "40000", "offset": "0.00",
+                   "top_before": "40000", "offset_before": "0.00", "at_start": "1", "timed": "1"}
+
+def replace_launch(events, put_back=None, steps="7"):
+    launch, trial = edits_launch(events, {"status": "settled", "active_ok": "1", "skipped": "0", "steps": steps})
+    trial.put_back = put_back
+    trial.flags, trial.edit_steps = [], []
+    report.analyse_launch(launch)
+    return launch, trial
+
+replace_events = (edits_events + replace_step(6000000000, 6, 50000, 10000) + replace_step(8000000000, 7, 10000, 50000, grouped_ms=45))
+replace_row, replace_trial = replace_launch(replace_events, dict(put_back_fields))
+check("seven steps", len(replace_trial.edit_steps), 7)
+replaced = replace_trial.edit_steps[5]
+check("the replace's step", replaced["step"], 6)
+check("its draw after the flush, grouped or not", replaced["to_draw"], 8.0)
+check("the first grouped draw waits out the estimated group in view", replaced["to_grouped"], 20.0)
+check("the whole list's groups_complete", replaced["to_whole"], 300.0)
+check("where it landed", replaced["landed"], 0)
+check("nothing in view moved after it", (replaced["moved_rows"], replaced["moved_px"]), (0, 0.0))
+check("tracks before and after", (replaced["count"], replaced["count_after"]), (50000, 10000))
+check("its path", replaced["replace_path"], "Redetect, opened again, a window to track 60 of 10000, at row 0, then the whole list (sync merge)")
+check("the whole list read, as it must be, and nothing flagged", (replaced["whole"], replace_trial.flags), (True, []))
+replace_table = report.edits_lines([replace_row])
+check_true("the main table spares it the whole-list flag",
+           any(line.startswith("| 50k | replace the whole list | 1 | 8.0 / 8.0 |") and "| 1 of 1, as it must |" in line for line in replace_table))
+check_true("its row in the full replace table",
+           "| 50k | replace the whole list | 1 | 50000 to 10000 | 8.0 / 8.0 | 20.0 / 20.0 | 300.0 / 300.0 | 0 | 0 / 0.00 | "
+           "Redetect, opened again, a window to track 60 of 10000, at row 0, then the whole list (sync merge) | 1 of 1 |" in replace_table)
+check_true("the put back's, shown and not judged",
+           "| 50k | put it back | 1 | 10000 to 50000 | 8.0 / 8.0 | 45.0 / 45.0 | 300.0 / 300.0 | 0 | 0 / 0.00 | "
+           "Redetect, opened again, a window to track 60 of 50000, at row 0, then the whole list (sync merge) | not judged |" in replace_table)
+check_true("and the put back's own line", "Put back as it was, track for track: 1 of 1 trials. The view back where the replace found it: 1 of 1."
+           in replace_table)
+check_true("no FLAG in the section", not any("FLAG" in line for line in replace_table))
+
+_, slow = replace_launch(edits_events + replace_step(6000000000, 6, 50000, 10000, grouped_ms=50) +
+                         replace_step(8000000000, 7, 10000, 50000, grouped_ms=90), dict(put_back_fields))
+check("over 50 ms is flagged, and the put back's 90 isn't", slow.flags,
+      ["replace the whole list: the rows in view were grouped 50.0 ms after the edit, over D11's 50 ms"])
+_, moved = replace_launch(edits_events + replace_step(6000000000, 6, 50000, 10000, later_top=3) +
+                          replace_step(8000000000, 7, 10000, 50000), dict(put_back_fields))
+check("a row in view moving after the grouped draw", moved.flags,
+      ["replace the whole list: rows in view moved after the first grouped draw: 3 rows, 0.00 px"])
+_, nudged = replace_launch(edits_events + replace_step(6000000000, 6, 50000, 10000, later_offset=250) +
+                           replace_step(8000000000, 7, 10000, 50000), dict(put_back_fields))
+check("or by px at the same row", nudged.flags,
+      ["replace the whole list: rows in view moved after the first grouped draw: 0 rows, 2.50 px"])
+# Every draw with an estimated group in view, and no groups_complete.
+never_events = [(t, name, thread, a, (b | 8) if name == "draw_r3" else b, c)
+                for t, name, thread, a, b, c in replace_step(6000000000, 6, 50000, 10000, complete=False)]
+_, never = replace_launch(edits_events + never_events + replace_step(8000000000, 7, 10000, 50000), dict(put_back_fields))
+check("no grouped draw and no groups_complete", never.flags,
+      ["replace the whole list: no draw after its flush with the rows in view grouped",
+       "replace the whole list: the whole list never signalled grouped"])
+_, kept = replace_launch(edits_events + replace_step(6000000000, 6, 50000, 50000, sync=False) +
+                         replace_step(8000000000, 7, 50000, 50000), dict(put_back_fields))
+check("a replace that kept the count keeps the old layout and checks it", kept.edit_steps[5]["replace_path"],
+      "Redetect, opened again, the old layout kept and checked, then the whole list (sync merge)")
+
+check("no put back note", replace_launch(replace_events, None)[1].flags,
+      ["no word that the list was put back after the full replace"])
+check("a list not put back as it was", replace_launch(replace_events, dict(put_back_fields, same="0"))[1].flags,
+      ["the list wasn't put back as it was after the full replace"])
+check("put back on the way out", replace_launch(replace_events, dict(put_back_fields, timed="0"))[1].flags,
+      ["the list was put back on the way out, not as a step"])
+check("the view somewhere else", replace_launch(replace_events, dict(put_back_fields, at_start="0", top="0"))[1].flags,
+      ["the view wasn't back where the full replace found it: top 0 at 0.00 px, from 40000 at 0.00"])
+check("the focus not put back", replace_launch(replace_events, dict(put_back_fields, focus_same="0"))[1].flags,
+      ["the focus wasn't put back after the full replace"])
+not_back_row, _ = replace_launch(replace_events, dict(put_back_fields, same="0"))
+check_true("and the table's line flags it", any(line.startswith("Put back as it was, track for track: 0 of 1 trials FLAG.")
+                                                for line in report.edits_lines([not_back_row])))
+old_launch, old_replace = replace_launch(edits_events, None, steps="5")
+old_launch.plan = {"trials": [{}] * 6 + [{"kind": "edits", "replace_with": {"name": "probe 10k"}}]}
+old_replace.flags = []
+report.analyse_launch(old_launch)
+check("a probe from before X1, asked for a replace", old_replace.flags,
+      ["the plan asked for a full replace, and the probe has no such step: a build from before X1"])
+check("and no replace table", report.replace_lines({}, [old_launch]), [])
+_, skipped_replace = replace_launch(edits_events, None)
+check("a new probe that skipped it says so through its skips, not this", skipped_replace.flags, [])
+
 # A final screen that's already answered. The last step's draw comes before flick_e, so nothing need come after it.
 def r4(t, rects, shown, images):
     return [(t, "draw_r4", 259, rects, shown, images)]

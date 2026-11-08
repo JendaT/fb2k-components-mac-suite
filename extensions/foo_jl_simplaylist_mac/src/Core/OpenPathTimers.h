@@ -69,7 +69,7 @@
 //   bld_done           the pass is over. a = files queued, b = playlists skipped, c = BuildStop
 //   gate_closed        on_quit has closed the shutdown gate
 //   edit_b             an edits trial's step is about to make its edit on main. a = EditStep, b = the index it
-//                      edits, c = the list's count before it
+//                      edits, c = the list's count before it. A full replace and its put back: b = the count it puts in
 //   edit_e             that step has settled, or timed out. a = EditStep, b = 1 settled, 0 timed out, c = the count
 //   worker_held        the estimated trial's hold has a detection worker, before its first query
 //   worker_released    the hold has let it go. a = 1 for the trial's release, 0 for the gate or the job's cancel
@@ -247,7 +247,9 @@ enum EditStep : int32_t {
     edit_remove_end = 2,    // that one removed
     edit_add_middle = 3,    // a copy of the middle track's handle, added before it: above the view at a deep anchor
     edit_remove_middle = 4, // that one removed
-    edit_refresh = 5        // metadb_io::dispatch_refresh on the track at the top of the view: no file is written
+    edit_refresh = 5,       // metadb_io::dispatch_refresh on the track at the top of the view: no file is written
+    edit_replace_all = 6,   // from X1: the whole list for another's tracks, emptied and filled in one block on main
+    edit_put_back = 7       // the list as it was, the same way, with its selection
 };
 
 // Bits of draw_r3's b.

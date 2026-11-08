@@ -456,8 +456,38 @@ for index, trial in enumerate(plan["trials"]):
             ev("draw_r2", 50, 0, 100)
             ev("draw_r3", 0, 3, 8192)
             ev("edit_e", step, 1, 100)
+        # From X1: the whole list for the other fixture's 200 tracks, then back, each a window at the top and then the whole
+        # list. A probe from before X1 (mode edits_old) has neither, and ends at 5 steps.
+        steps = 5
+        if trial.get("replace_with") and mode != "edits_old":
+            steps = 7
+            for step, before, after in ((6, 100, 200), (7, 200, 100)):
+                ev("edit_b", step, after, before)
+                ev("h_removed", 1, 1)
+                ev("h_added", 1, 1)
+                ev("delta_b")
+                ev("delta_plan_b")
+                ev("delta_plan_e", 0)
+                ev("rebuild_b")
+                ev("sync_b")
+                ev("query_called", 2, 0, 40)
+                ev("sync_e", 40, 4, after)
+                ev("rebuild_e")
+                ev("delta_e", 1, 0, after)
+                ev("draw_b")
+                ev("draw_e")
+                ev("draw_r1", 0, 30, 4)
+                ev("draw_r2", 0, 0, 40)
+                ev("draw_r3", 0, 3, 8192)
+                ev("query_called", 3, 1, after)
+                ev("groups_complete", 1)
+                ev("anchor_drift", 0, 1, 0)
+                ev("edit_e", step, 1, after)
+            now += 1000000
+            lines.append("# edits_put_back\t%d\tindex=%d same=%d count=100 focus_same=1 top=50 offset=0.00 top_before=50 offset_before=0.00 at_start=1 timed=1"
+                         % (now, index, 0 if mode == "putback_bad" else 1))
         now += 1000000
-        lines.append("# trial_end\t%d\tindex=%d kind=edits status=settled elapsed_ms=1 steps=5 timeouts=0 skipped=0 active_ok=1" % (now, index))
+        lines.append("# trial_end\t%d\tindex=%d kind=edits status=settled elapsed_ms=1 steps=%d timeouts=0 skipped=0 active_ok=1" % (now, index, steps))
         continue
     if kind == "knob":
         now += 1000000
@@ -1875,8 +1905,25 @@ same "it follows the last revisit, on the target, at its anchor" \
 same "the first visiting launch has none" \
     "$(python3 -I -c 'import json, sys; print(sum(t["kind"] == "edits" for t in json.load(open(sys.argv[1]))["trials"]))' "$ROOT/out/ed1.prime.a1/plan.json")" "0"
 if grep -q '^## Edits on a large list' "$ROOT/out/ed1.report.md"; then ok; else bad "no edits table in the report"; fi
-same "a row per step, three samples each" "$(grep -c '^| 10k | .* | 3 | ' "$ROOT/out/ed1.report.md")" "5"
-same "none read the whole list" "$(sed -n '/^## Edits on a large list/,/^## /p' "$ROOT/out/ed1.report.md" | grep -c 'FLAG')" "0"
+same "a row per step, three samples each" "$(grep -c '^| 10k | [a-z ,]* | 3 | [0-9.]* / ' "$ROOT/out/ed1.report.md")" "7"
+same "none read the whole list but the full replace, which must" "$(sed -n '/^## Edits on a large list/,/^## /p' "$ROOT/out/ed1.report.md" | grep -c 'FLAG')" "0"
+same "the full replace asks for the other fixture's tracks" \
+    "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][-1]["replace_with"])' "$ROOT/out/ed1.10k-deep.r1.app.a1/plan.json")" \
+    "{'name': 'probe 50k'}"
+same "its row, under 50 ms, landed at the top and still" \
+    "$(grep -c '^| 10k | replace the whole list | 3 | 100 to 200 | .* | 0 | 0 / 0.00 | .* | 3 of 3 |$' "$ROOT/out/ed1.report.md")" "1"
+same "and its put back's, not judged" "$(grep -c '^| 10k | put it back | 3 | 200 to 100 | .* | not judged |$' "$ROOT/out/ed1.report.md")" "1"
+if grep -q '^Put back as it was, track for track: 3 of 3 trials\. The view back where the replace found it: 3 of 3\.$' "$ROOT/out/ed1.report.md"; then ok; else bad "no put back line"; fi
+same "the wait covers the seven steps and the put back" "$(grep -c '^EDITS_WAIT_SECONDS=480$' "$MEASURE")" "1"
+echo putback_bad > "$FAKE/app_mode"
+expect_measure "a list not put back stops the run" 2 -- --matrix hit --label ed2 --rows 10k-deep --edits
+output_has "says so" "didn't put its list back as it was after the full replace"
+echo edits_old > "$FAKE/app_mode"
+expect_measure "a probe from before X1 runs the rest" 0 -- --matrix hit --label ed3 --rows 10k-deep --edits
+rm -f "$FAKE/app_mode"
+same "five steps a sample" "$(grep -c '^| 10k | [a-z ,]* | 3 | [0-9.]* / ' "$ROOT/out/ed3.report.md")" "5"
+same "and each flagged for the replace it hasn't got" \
+    "$(grep -c 'the plan asked for a full replace, and the probe has no such step: a build from before X1' "$ROOT/out/ed3.report.md")" "3"
 same "it isn't one of the timing columns" "$(grep -m1 '^| Samples' "$ROOT/out/ed1.report.md")" "| Samples | - | 3 | - | 6 |"
 expect_measure "not with a flick" 1 -- --matrix hit --label ed0 --rows 10k-deep --edits --flick
 output_has "says so" "--edits with --flick or --return"

@@ -66,7 +66,17 @@ EDIT_STEPS = {
     3: "add in the middle",
     4: "remove it",
     5: "tag update, no write",
+    6: "replace the whole list",
+    7: "put it back",
 }
+# The full replace and its put back (X1): each reads the whole list by design, so that's never flagged for them.
+EDIT_REPLACE, EDIT_PUT_BACK = 6, 7
+FULL_REPLACE_STEPS = (EDIT_REPLACE, EDIT_PUT_BACK)
+# D11: the visible region replaced and regrouped in under this, from the edit; the whole list follows with no movement.
+REPLACE_TARGET_MS = 50
+
+# delta_plan's a: PlaylistDelta.h, RefreshPlan::Kind.
+PLAN_KINDS = {0: "Redetect", 1: "Unchanged", 2: "ShiftWindow", 3: "Span"}
 
 # delta's a: OpenPathTimers.h, DeltaPath.
 DELTA_PATHS = {
@@ -294,6 +304,7 @@ class Trial:
         self.off_target = False  # a cold trial whose first rebuild was on another playlist
         self.mark_us = []        # a flick trial's art_mark spans
         self.edit_steps = []     # an edits trial's steps: see analyse_edits
+        self.put_back = None     # an edits trial's "# edits_put_back", after its full replace (X1)
         self.builder_at_switch = None  # a switch during a build: the fields of "# builder_at_switch"
         self.screen = None       # its launch's screen, short: see screen_short (X1)
 
@@ -443,6 +454,9 @@ def read_events(launch):
                     launch.estimated_straddle = key_values(parts[2])
                 elif tag == "estimated_png" and len(parts) > 2:
                     launch.estimated_pngs.append(key_values(parts[2]))
+                elif tag == "edits_put_back" and len(parts) > 2:
+                    fields = key_values(parts[2])
+                    trial_at(to_int(fields.get("index"), -1)).put_back = fields
                 elif tag == "builder_at_switch" and len(parts) > 2:
                     fields = key_values(parts[2])
                     trial_at(to_int(fields.get("index"), -1)).builder_at_switch = fields
@@ -1164,13 +1178,19 @@ def analyse_edits(launch, trial, events):
         step["rebuilds"] = sum(1 for e in window if e.name == "rebuild_b")
         step["whole"] = step["rebuilds"] > 0 or (begin.c > 0 and step["reads"] >= begin.c)
         name = EDIT_STEPS.get(begin.a, "step %d" % begin.a)
+        if begin.a in FULL_REPLACE_STEPS:
+            step["count_after"] = end.c if end is not None else None
+            if flush is not None:
+                analyse_replace(launch, step, window, begin, flush)
+            if begin.a == EDIT_REPLACE:
+                trial.flags.extend("%s: %s" % (name, problem) for problem in replace_problems(step))
         if not step["settled"]:
             trial.flags.append("%s: %s" % (name, "timed out" if end is not None else "no edit_e"))
         if flush is None:
             trial.flags.append("%s: no flush took it" % name)
         elif "to_draw" not in step:
             trial.flags.append("%s: no draw after its flush" % name)
-        if step["whole"]:
+        if step["whole"] and begin.a not in FULL_REPLACE_STEPS:
             trial.flags.append("%s: the whole list was read (%d tracks, %d rebuilds)" % (name, step["reads"], step["rebuilds"]))
         if step.get("mismatched"):
             trial.flags.append("%s: the list held wasn't the playlist's where it was checked, %d of %d times: an edit no flush "
@@ -1180,6 +1200,96 @@ def analyse_edits(launch, trial, events):
             trial.flags.append("%s: the anchor %s at %s correction, where the exit is %.2f" % (
                 name, moved, CORRECTION_KINDS.get(step["drift_kind"], "a"), ANCHOR_DRIFT_EXIT))
         trial.edit_steps.append(step)
+    trial.flags.extend(put_back_problems(launch, trial, begins))
+
+
+def analyse_replace(launch, step, window, begin, flush):
+    """A full replace's readings (X1), from its flush on: the first draw whose rows in view are grouped, by the timing
+    tables' rule, the whole list's groups_complete, where it landed, whether a row in view moved after that draw, and the
+    path it took."""
+    records = [r for r in draw_records(window, launch.main_thread) if r["begin"] >= flush.t and r["flags"] & DRAW_WINDOW_VISIBLE]
+    grouped = first_where(records, lambda r: r["groups"] > 0 and 0 <= r["top"] < r["detected_upto"]
+                          and not r["flags"] & DRAW_ESTIMATED_IN_VIEW)
+    if grouped is not None:
+        step["to_grouped"] = (grouped["t"] - begin.t) / 1e6
+        step["landed"] = grouped["top"]
+        after = [r for r in records if r["t"] > grouped["t"]]
+        step["moved_rows"] = max((abs(r["top"] - grouped["top"]) for r in after), default=0)
+        step["moved_px"] = max((abs(r["offset"] - grouped["offset"]) for r in after if r["top"] == grouped["top"]), default=0.0)
+    complete = next((e for e in window if e.name == "groups_complete" and e.t >= flush.t), None)
+    if complete is not None:
+        step["to_whole"] = (complete.t - begin.t) / 1e6
+        step["completion"] = COMPLETION_PATHS.get(complete.a, "path %d" % complete.a)
+    step["replace_path"] = replace_path(window, flush, step)
+
+
+def replace_path(window, flush, step):
+    """What the panel did with a full replace, in words: planRefresh's kind, what the flush did, what the open that
+    followed put up, and what finished the whole list."""
+    parts = []
+    plans = [e.a for e in window if e.name == "delta_plan_e" and e.t >= flush.t]
+    if plans:
+        parts.append(PLAN_KINDS.get(plans[0], "plan %d" % plans[0]))
+    paths = [e.a for e in window if e.name == "delta_e" and e.t >= flush.t]
+    if paths:
+        parts.append(DELTA_PATHS.get(paths[0], "path %d" % paths[0]))
+    sync = next((e for e in window if e.name == "sync_e" and e.t >= flush.t), None)
+    validated = any(e.name in ("val_handles_b", "val_bg_b", "val_main_b") for e in window if e.t >= flush.t)
+    if sync is not None:
+        parts.append("a window to track %d of %d" % (sync.a, sync.c) +
+                     (", at row %d" % step["landed"] if "landed" in step else ""))
+    elif validated:
+        parts.append("the old layout kept and checked")
+    if "completion" in step:
+        parts.append("then the whole list (%s)" % step["completion"])
+    return ", ".join(parts) if parts else "-"
+
+
+def replace_problems(step):
+    """What D11's target says of a full replace: grouped in view in under 50 ms, and nothing in view moving after."""
+    problems = []
+    if "to_grouped" not in step:
+        problems.append("no draw after its flush with the rows in view grouped")
+    elif step["to_grouped"] >= REPLACE_TARGET_MS:
+        problems.append("the rows in view were grouped %.1f ms after the edit, over D11's %d ms" % (step["to_grouped"], REPLACE_TARGET_MS))
+    if step.get("moved_rows") or step.get("moved_px", 0.0) > ANCHOR_TOLERANCE_PX:
+        problems.append("rows in view moved after the first grouped draw: %d rows, %.2f px" % (step["moved_rows"], step["moved_px"]))
+    if "to_whole" not in step:
+        problems.append("the whole list never signalled grouped")
+    return problems
+
+
+def plan_trial(launch, trial):
+    """The plan's own spec for a trial, by its index, or an empty one."""
+    trials = launch.plan.get("trials") if isinstance(launch.plan, dict) else None
+    if isinstance(trials, list) and 0 <= trial.index < len(trials) and isinstance(trials[trial.index], dict):
+        return trials[trial.index]
+    return {}
+
+
+def put_back_problems(launch, trial, begins):
+    """Whether an edits trial put its list back as it was after the full replace (X1), and asked for one if its plan did."""
+    replaced = any(b.a == EDIT_REPLACE for b in begins)
+    if not replaced:
+        # A probe from X1 on counts the replace and its put back among its steps, made or skipped; one from before has 5.
+        if "replace_with" in plan_trial(launch, trial) and 0 < to_int(trial.end_fields.get("steps"), 0) <= 5:
+            return ["the plan asked for a full replace, and the probe has no such step: a build from before X1"]
+        return []
+    fields = trial.put_back
+    if fields is None:
+        return ["no word that the list was put back after the full replace"]
+    problems = []
+    if fields.get("same") != "1":
+        problems.append("the list wasn't put back as it was after the full replace%s" % (
+            ": " + fields["error"] if fields.get("error") else ""))
+    if fields.get("timed") == "0":
+        problems.append("the list was put back on the way out, not as a step")
+    if "at_start" in fields and fields.get("at_start") != "1":
+        problems.append("the view wasn't back where the full replace found it: top %s at %s px, from %s at %s" % (
+            fields.get("top", "?"), fields.get("offset", "?"), fields.get("top_before", "?"), fields.get("offset_before", "?")))
+    if "focus_same" in fields and fields.get("focus_same") != "1":
+        problems.append("the focus wasn't put back after the full replace")
+    return problems
 
 
 # The parts of a flush on main that edit_parts splits it into, in the order the split table shows them (E1).
@@ -1659,7 +1769,10 @@ def edits_lines(launches):
         reads = [s["reads"] for s in steps]
         read_cell = "%d / %d" % (statistics.median(reads), max(reads)) if reads else "-"
         whole = sum(1 for s in steps if s["whole"])
-        whole_cell = ("FLAG %d of %d" % (whole, len(steps))) if whole else "0 of %d" % len(steps)
+        if step in FULL_REPLACE_STEPS:
+            whole_cell = "%d of %d, as it must" % (whole, len(steps))
+        else:
+            whole_cell = ("FLAG %d of %d" % (whole, len(steps))) if whole else "0 of %d" % len(steps)
         paths = Counter(s["path"] for s in steps if "path" in s)
         path_cell = paths.most_common(1)[0][0] if paths else "-"
         lines.append("| %s | %s | %d | %s | %s | %s | %s | %s | %s |" % (
@@ -1667,6 +1780,56 @@ def edits_lines(launches):
             read_cell, whole_cell, path_cell))
     lines.append("")
     lines.extend(edit_parts_lines(rows))
+    lines.extend(replace_lines(rows, launches))
+    return lines
+
+
+def replace_lines(rows, launches):
+    """The full replace's table (X1), a row per target for it and for its put back, or nothing with none."""
+    keys = sorted((k for k in rows if k[1] in FULL_REPLACE_STEPS), key=lambda k: (order_key(k[0], TARGET_ORDER), k[1]))
+    if not keys:
+        return []
+    lines = ["Full replace (X1), D11's target: the visible region replaced and regrouped in under %d ms, and the whole list "
+             "following with no movement. The whole list for the other fixture's tracks, then put back as it was, each as "
+             "playlist_clear and playlist_add_items in one block on main, so one flush that empties and fills the list, as the "
+             "host's own content swaps do. From the edit, median / min in ms: the first draw after its flush, the first whose "
+             "rows in view are grouped (groups up to them and no estimated group in view, the timing tables' rule), and the "
+             "whole list's groups_complete. Landed: the top row of that grouped draw; a list emptied and filled lands at its "
+             "top. Moved: how far the top row went after it, in rows, and in px at the same row, the most of the samples. The "
+             "put back is a full replace too, from the top of the other list, and is shown, not judged." % REPLACE_TARGET_MS, "",
+             "| Target | Step | Samples | Tracks, before to after | Edit to draw | Edit to grouped draw | Edit to whole list grouped | "
+             "Landed at row | Moved after it, rows / px | Path | Grouped under %d |" % REPLACE_TARGET_MS,
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for target, step in keys:
+        steps = rows[(target, step)]
+
+        def times(metric):
+            return fmt_ms([s[metric] for s in steps if metric in s])
+
+        counts = sorted({"%s to %s" % (s.get("count"), s.get("count_after") if s.get("count_after") is not None else "?")
+                         for s in steps})
+        landed = sorted({s["landed"] for s in steps if "landed" in s})
+        moved = [s for s in steps if "moved_rows" in s]
+        moved_cell = "%d / %.2f" % (max(s["moved_rows"] for s in moved), max(s["moved_px"] for s in moved)) if moved else "-"
+        if moved and any(s["moved_rows"] or s["moved_px"] > ANCHOR_TOLERANCE_PX for s in moved) and step == EDIT_REPLACE:
+            moved_cell += " FLAG"
+        paths = Counter(s.get("replace_path", "-") for s in steps)
+        if step == EDIT_REPLACE:
+            under = sum(1 for s in steps if s.get("to_grouped", float("inf")) < REPLACE_TARGET_MS)
+            verdict = "%d of %d%s" % (under, len(steps), "" if under == len(steps) else " FLAG")
+        else:
+            verdict = "not judged"
+        lines.append("| %s | %s | %d | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            target, EDIT_STEPS[step], len(steps), ", ".join(counts), times("to_draw"), times("to_grouped"), times("to_whole"),
+            ", ".join(str(row) for row in landed) or "-", moved_cell, paths.most_common(1)[0][0], verdict))
+    trials = [t for l in launches for t in l.trials if t.fields.get("kind") == "edits" and
+              any(s["step"] == EDIT_REPLACE for s in t.edit_steps)]
+    if trials:
+        back = sum(1 for t in trials if t.put_back and t.put_back.get("same") == "1")
+        at_start = sum(1 for t in trials if t.put_back and t.put_back.get("at_start") == "1")
+        lines.extend(["", "Put back as it was, track for track: %d of %d trials%s. The view back where the replace found it: %d of %d%s." % (
+            back, len(trials), "" if back == len(trials) else " FLAG", at_start, len(trials), "" if at_start == len(trials) else " FLAG")])
+    lines.append("")
     return lines
 
 

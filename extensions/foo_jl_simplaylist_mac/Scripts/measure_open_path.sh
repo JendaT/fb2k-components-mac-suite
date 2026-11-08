@@ -86,10 +86,12 @@
 #                  docs/OPEN_PATH_PROBE.md.
 #   --edits        On an app-cold launch of a fixture row, an edits trial follows the last revisit: in the run copy
 #                  only, a track added at the end and removed, one added in the middle and removed, and a tag-style
-#                  update of the track at the top of the view through dispatch_refresh, which writes no file. The
-#                  report says what each took on main from the edit to the next draw, and whether the whole list was
-#                  read. Not with --flick or --return, which start from the anchor too. See "Edits on a large list" in
-#                  docs/OPEN_PATH_PROBE.md.
+#                  update of the track at the top of the view through dispatch_refresh, which writes no file. Then a full
+#                  replace, the whole list for the other fixture's tracks, and the list put back as it was. The report
+#                  says what each took on main from the edit to the next draw, whether the whole list was read, and for
+#                  the replace when the rows in view were grouped against D11's 50 ms. Not with --flick or --return, which
+#                  start from the anchor too. A probe from before the edits trial (S20) can't run it. See "Edits on a
+#                  large list" in docs/OPEN_PATH_PROBE.md.
 #   --sample-load-view
 #                  Perturbed on purpose: as loadView starts, a sample's process runs /usr/bin/sample on itself,
 #                  into sample-load-view.txt in its folder. The report uses none of its timings, so give it
@@ -130,9 +132,9 @@ readonly MAX_ATTEMPTS=2
 readonly MAX_HOST_FIRST=12
 # Nine waits of 60 s: five trials, and a --return's four where a --flick has one. The same again after a cold
 # trial the host switched away from, the same again for art loads at the plan's end, startup and quit. An
-# --edits trial has five steps of its own, each with its wait, which EDITS_WAIT_SECONDS adds.
+# --edits trial has seven steps of its own, each with its wait, and the put back's own, which EDITS_WAIT_SECONDS adds.
 WAIT_SECONDS=720
-EDITS_WAIT_SECONDS=300
+EDITS_WAIT_SECONDS=480
 # How long a check of the music mount waits for its answer. A stat there read 0.01 ms in every report so far, and one
 # on a mount that has stopped answering doesn't come back.
 MOUNT_STAT_SECONDS=5
@@ -152,8 +154,9 @@ readonly EST_COLD_ONLY_SECONDS=15
 readonly EST_FIVE_TRIALS_SECONDS=30
 # On top of those: first sights through the delay, the wait before it, the return's own, and a last wait for overscan.
 readonly EST_RETURN_SECONDS=60
-# Five steps of an edit, a settle and a pause each: a guess, as none has run.
-readonly EST_EDITS_SECONDS=15
+# Seven steps of an edit, a settle and a pause each, and the put back's: 5-7 s for the first five in d3-edits, and the
+# full replace's two a guess.
+readonly EST_EDITS_SECONDS=20
 # Much longer than leaving a place takes, and it's what makes a return's covers land while it's away.
 readonly RETURN_DELAY_MS=1000
 # What overscan from the visits before it gets to finish in before a return starts, with that delay: 4 at a
@@ -463,8 +466,9 @@ build_row_trials() {
     # of overscan would otherwise hold the load slots that R's covers need.
     [ "$RETURN_TRIAL" = 0 ] || add_trial flick "$target" "$anchor" settle any "" ", \"steps\": 1, \"step_ms\": $RETURN_SETTLE_MS, \"step_points\": 0"
     [ "$RETURN_TRIAL" = 0 ] || add_trial return "$target" "$anchor" return any
-    # On the target, at its anchor. Its edits put the list back as it was.
-    [ "$EDITS_TRIAL" = 0 ] || add_trial edits "$target" "$anchor" edits any
+    # On the target, at its anchor. Its edits put the list back as it was. Its full replace puts in the other fixture's
+    # tracks, and puts the list back after.
+    [ "$EDITS_TRIAL" = 0 ] || add_trial edits "$target" "$anchor" edits any "" ", \"replace_with\": {$(target_fields "$other")}"
 }
 
 # Visits the targets given and switches away again, so each one has been saved before the samples. One
@@ -695,6 +699,11 @@ check_trials() {
     fi
     if grep -q 'anchor_ok=0' "$events"; then
         fail_exit "the panel didn't get the seeded anchor: $name. The configStrings edit isn't doing what the design assumed."
+    fi
+    # A copy whose fixture isn't what it was would give every later launch on it another list.
+    if grep -Eq '^# edits_put_back.* same=0' "$events"; then
+        grep '^# edits_put_back' "$events"
+        fail_exit "the edits trial didn't put its list back as it was after the full replace: $name. The run copy's fixture is changed: a new label, or anything that resets the copy, before another launch on it."
     fi
 }
 

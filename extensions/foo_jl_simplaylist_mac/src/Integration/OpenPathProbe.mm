@@ -2484,8 +2484,17 @@ void runFlickTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) 
 // view, a tag update with nothing written: the metadb's callback fires for it, as for a tag edit, with no file
 // touched. Each step marks edit_b just before its call and edit_e once it has settled (isEditStepSettled); the
 // report reads the rest from the events between. See "Edits on a large list" in docs/OPEN_PATH_PROBE.md.
+//
+// Then, from X1, a full replace for D11's target: the whole list for the tracks of the playlist the spec's
+// replace_with names, the other fixture, and then put back as it was, each as playlist_clear and playlist_add_items in
+// one block on main. The host has no one call that swaps a list for other tracks: its own swaps, a Library Viewer
+// Selection refill, an undo and playlist_update_content with another set, reach a panel the same way, as a list emptied
+// and filled in one turn, so in one flush (D35, D45). Both are timed steps. After the put back the focus goes back, and
+// the view to where the replace found it, so what comes after sees what it saw. No media file is touched: only the
+// run copy's playlist.
 
-const EditStep kEditSteps[] = {edit_add_end, edit_remove_end, edit_add_middle, edit_remove_middle, edit_refresh};
+const EditStep kEditSteps[] = {edit_add_end, edit_remove_end, edit_add_middle, edit_remove_middle, edit_refresh,
+                               edit_replace_all, edit_put_back};
 
 struct EditsTrial {
     TimedTrial timed;
@@ -2496,6 +2505,18 @@ struct EditsTrial {
     uint64_t drawsAtStep = 0;
     unsigned timeouts = 0;
     unsigned skipped = 0;
+    // The full replace (X1): the list, its selection and focus, and the view as the replace found them.
+    metadb_handle_list before;
+    metadb_handle_list replacement;
+    pfc::bit_array_bittable selection;
+    size_t focus = SIZE_MAX;
+    NSInteger top = -1;
+    double offset = 0;
+    bool replaced = false;  // the list is the replacement's, until the put back
+    bool putBack = false;
+    uint64_t scrollNs = 0;
+    uint64_t drawsAtScroll = 0;
+    bool drawWanted = false;
 };
 
 void runEditStep(std::shared_ptr<EditsTrial> trial, dispatch_block_t next);
@@ -2509,6 +2530,116 @@ void endEdits(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
            (endNs - trial->timed.startNs) / NSEC_PER_MSEC, (unsigned long)trial->step, trial->timeouts, trial->skipped,
            activeOk ? 1 : 0);
     afterMs(kBetweenTrialsMs, next);
+}
+
+// Whether the target holds what it held before the replace, track for track.
+bool editsListIsBack(const EditsTrial &trial) {
+    auto manager = playlist_manager::get();
+    const size_t playlist = trial.timed.target;
+    if (playlist >= manager->get_playlist_count()) return false;
+    metadb_handle_list now;
+    manager->playlist_get_all_items(playlist, now);
+    if (now.get_count() != trial.before.get_count()) return false;
+    for (size_t i = 0; i < now.get_count(); i++) {
+        if (now[i] != trial.before[i]) return false;
+    }
+    return true;
+}
+
+// The put back's note: whether the list is back track for track, and the view where the replace found it.
+void notePutBack(const EditsTrial &trial, bool timed) {
+    NSInteger top = -2;
+    double offset = 0;
+    [g_controller probeAnchorIndex:&top offset:&offset];
+    auto manager = playlist_manager::get();
+    const size_t playlist = trial.timed.target;
+    const bool exists = playlist < manager->get_playlist_count();
+    const size_t focus = exists ? manager->playlist_get_focus_item(playlist) : SIZE_MAX;
+    // With no place to go back to, as the panel had no anchor when the replace came, there's nothing to miss.
+    const bool atStart = trial.top < 0 || (top == trial.top && fabs(offset - trial.offset) <= 1.0);
+    note("edits_put_back", "index=%lu same=%d count=%lu focus_same=%d top=%ld offset=%.2f top_before=%ld offset_before=%.2f at_start=%d timed=%d",
+         (unsigned long)trial.timed.index, editsListIsBack(trial) ? 1 : 0,
+         exists ? (unsigned long)manager->playlist_get_item_count(playlist) : 0UL, focus == trial.focus ? 1 : 0, (long)top,
+         offset, (long)trial.top, trial.offset, atStart ? 1 : 0, timed ? 1 : 0);
+}
+
+// The list as it was, the same way it went: emptied and filled in one block. Its selection comes with the add.
+void putListBack(EditsTrial &trial) {
+    auto manager = playlist_manager::get();
+    const size_t playlist = trial.timed.target;
+    manager->playlist_clear(playlist);
+    manager->playlist_add_items(playlist, trial.before, trial.selection);
+    trial.replaced = false;
+    trial.putBack = true;
+}
+
+// On a way out that skips the put back step: an error, the target no longer active. Untimed, and noted as such, so the
+// run copy's playlist is what it was whatever happened. Nothing to do if the replace never went in.
+void putBackIfReplaced(std::shared_ptr<EditsTrial> trial) {
+    if (!trial->replaced) return;
+    try {
+        putListBack(*trial);
+        if (trial->focus != SIZE_MAX) playlist_manager::get()->playlist_set_focus_item(trial->timed.target, trial->focus);
+        notePutBack(*trial, false);
+    } catch (const std::exception &e) {
+        note("edits_put_back", "index=%lu same=0 error=%s", (unsigned long)trial->timed.index, e.what());
+    }
+}
+
+void waitForPutBack(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
+    try {
+        const uint64_t now = nowNs();
+        PutBackProgress progress;
+        progress.detectionOpen = g_detectionOpen.load(std::memory_order_relaxed);
+        progress.panelWorkOut = [g_controller probeEditWorkPending];
+        progress.drawWanted = trial->drawWanted;
+        progress.draws = g_drawCount - trial->drawsAtScroll;
+        progress.sinceLastDrawNs = now - g_lastDrawNs;
+        if (!progress.detectionOpen && !progress.panelWorkOut && progress.sinceLastDrawNs >= kSettledQuietNs) {
+            progress.artPending = [[AlbumArtCache sharedCache] probePendingLoadCount];
+            progress.artRedrawPending = artRedrawPending();
+        }
+        const bool settled = isPutBackSettled(progress);
+        if (settled || now - trial->scrollNs >= kTrialTimeoutNs) {
+            if (!settled) trial->timeouts++;
+            notePutBack(*trial, true);
+            endEdits(trial, next);
+            return;
+        }
+        afterMs(kSettledPollMs, ^{
+            waitForPutBack(trial, next);
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)trial->timed.index, e.what());
+        next();
+    }
+}
+
+// After the put back has settled: its focus, then, a hop later so the focus's own handler has run, the view back where
+// the replace found it. A list emptied and filled lands at its top (PlaylistDelta::translateIndex).
+void finishPutBack(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
+    try {
+        if (trial->focus != SIZE_MAX) playlist_manager::get()->playlist_set_focus_item(trial->timed.target, trial->focus);
+        afterMs(kBetweenTrialsMs, ^{
+            try {
+                SimPlaylistController *controller = g_controller;
+                NSInteger top = -2;
+                double offset = 0;
+                [controller probeAnchorIndex:&top offset:&offset];
+                trial->drawWanted = trial->top >= 0 && (top != trial->top || fabs(offset - trial->offset) > 1.0);
+                trial->scrollNs = nowNs();
+                trial->drawsAtScroll = g_drawCount;
+                if (trial->drawWanted) [controller probeScrollToPlaylistIndex:trial->top offset:trial->offset];
+                waitForPutBack(trial, next);
+            } catch (const std::exception &e) {
+                note("trial_error", "index=%lu reason=%s", (unsigned long)trial->timed.index, e.what());
+                next();
+            }
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)trial->timed.index, e.what());
+        next();
+    }
 }
 
 void waitForEditStep(std::shared_ptr<EditsTrial> trial, EditStep step, dispatch_block_t next) {
@@ -2532,7 +2663,11 @@ void waitForEditStep(std::shared_ptr<EditsTrial> trial, EditStep step, dispatch_
             SPL_MARK(edit_e, (int32_t)step, settled ? 1 : 0, count);
             trial->step++;
             afterMs(kBetweenTrialsMs, ^{
-                runEditStep(trial, next);
+                if (step == edit_put_back) {
+                    finishPutBack(trial, next);
+                } else {
+                    runEditStep(trial, next);
+                }
             });
             return;
         }
@@ -2541,6 +2676,7 @@ void waitForEditStep(std::shared_ptr<EditsTrial> trial, EditStep step, dispatch_
         });
     } catch (const std::exception &e) {
         note("trial_error", "index=%lu reason=%s", (unsigned long)trial->timed.index, e.what());
+        putBackIfReplaced(trial);
         next();
     }
 }
@@ -2557,6 +2693,7 @@ void runEditStep(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
         if (manager->get_active_playlist() != playlist || playlist == SIZE_MAX) {
             note("trial_error", "index=%lu reason=target_not_active step=%lu", (unsigned long)trial->timed.index,
                  (unsigned long)trial->step);
+            putBackIfReplaced(trial);
             endEdits(trial, next);
             return;
         }
@@ -2584,6 +2721,28 @@ void runEditStep(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
                 if (at < count && manager->playlist_get_item_handle(handle, playlist, at)) index = at;
                 break;
             }
+            case edit_replace_all: {
+                // Another playlist's tracks, by the spec, and never the target's own: that would be no replace.
+                id with = trial->timed.spec[@"replace_with"];
+                std::string resolvedBy;
+                const size_t source = [with isKindOfClass:[NSDictionary class]] ? resolvePlaylist(with, &resolvedBy) : SIZE_MAX;
+                if (count > 0 && source != SIZE_MAX && source != playlist) {
+                    trial->replacement.remove_all();
+                    manager->playlist_get_all_items(source, trial->replacement);
+                }
+                if (trial->replacement.get_count() > 0) {
+                    manager->playlist_get_all_items(playlist, trial->before);
+                    trial->selection.resize(count);
+                    manager->playlist_get_selection_mask(playlist, trial->selection);
+                    trial->focus = manager->playlist_get_focus_item(playlist);
+                    if (![g_controller probeAnchorIndex:&trial->top offset:&trial->offset]) trial->top = -1;
+                    index = trial->replacement.get_count();
+                }
+                break;
+            }
+            case edit_put_back:
+                if (trial->replaced && trial->before.get_count() > 0) index = trial->before.get_count();
+                break;
         }
         if (index == SIZE_MAX) {
             trial->skipped++;
@@ -2612,10 +2771,20 @@ void runEditStep(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
                 // Callbacks only: the SDK's word for asking for a retitle. No file is opened or written.
                 metadb_io::get()->dispatch_refresh(handle);
                 break;
+            case edit_replace_all:
+                // Emptied and filled in this one block, so one flush: a replaceAll, which planRefresh can't build on.
+                trial->replaced = true;
+                manager->playlist_clear(playlist);
+                manager->playlist_add_items(playlist, trial->replacement, pfc::bit_array_false());
+                break;
+            case edit_put_back:
+                putListBack(*trial);
+                break;
         }
         waitForEditStep(trial, step, next);
     } catch (const std::exception &e) {
         note("trial_error", "index=%lu reason=%s", (unsigned long)trial->timed.index, e.what());
+        putBackIfReplaced(trial);
         next();
     }
 }

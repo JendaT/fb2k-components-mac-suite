@@ -19,11 +19,13 @@ using spl_probe::EstimatedStepProgress;
 using spl_probe::InflightHops;
 using spl_probe::DragSampleCounts;
 using spl_probe::EditStepProgress;
+using spl_probe::PutBackProgress;
 using spl_probe::dragSampleCut;
 using spl_probe::dragSampleVolumesRead;
 using spl_probe::interlockRefusal;
 using spl_probe::isColdSettled;
 using spl_probe::isEditStepSettled;
+using spl_probe::isPutBackSettled;
 using spl_probe::isEstimatedStepSettled;
 using spl_probe::isGuidText;
 using spl_probe::isFlickSettled;
@@ -504,6 +506,38 @@ void testEditStepSettled() {
     CHECK(!isEditStepSettled(waiting), "an hour of nothing");
 }
 
+// The full replace's put back (X1): each condition alone holds it back, a scroll that moved nothing has no draw to wait for,
+// and time alone never settles one that wants a draw.
+void testPutBackSettled() {
+    PutBackProgress done;
+    done.sinceLastDrawNs = kSettledQuietNs;
+    CHECK(isPutBackSettled(done), "the view was where it should be: quiet, nothing out, no draw wanted");
+    PutBackProgress p = done;
+    p.drawWanted = true;
+    CHECK(!isPutBackSettled(p), "the scroll moved it, and no draw since");
+    p.draws = 1;
+    CHECK(isPutBackSettled(p), "and then a draw that has stood");
+    p = done;
+    p.detectionOpen = true;
+    CHECK(!isPutBackSettled(p), "a rebuild that hasn't signalled");
+    p = done;
+    p.panelWorkOut = true;
+    CHECK(!isPutBackSettled(p), "a job or a lookup out");
+    p = done;
+    p.sinceLastDrawNs = kSettledQuietNs - 1;
+    CHECK(!isPutBackSettled(p), "drew too recently");
+    p = done;
+    p.artPending = 1;
+    CHECK(!isPutBackSettled(p), "art to come in view");
+    p = done;
+    p.artRedrawPending = true;
+    CHECK(!isPutBackSettled(p), "an answer not drawn yet");
+    PutBackProgress waiting;
+    waiting.drawWanted = true;
+    waiting.sinceLastDrawNs = 3600ULL * 1000000000ULL;
+    CHECK(!isPutBackSettled(waiting), "an hour with no draw after a scroll that moved it");
+}
+
 // A launch that waited for art quits with no load out. One that didn't quits as it always has, which
 // is the only exposure to a crash at quit that anything checks.
 void testPlanEndWaitsForLoads() {
@@ -856,6 +890,7 @@ int main() {
     testArtRectShown();
     testPlanEndWaitsForLoads();
     testEditStepSettled();
+    testPutBackSettled();
     testInflightHops();
     testDragSample();
     testSampleCommand();
