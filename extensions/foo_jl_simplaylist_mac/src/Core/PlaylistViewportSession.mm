@@ -17,6 +17,12 @@
 
 namespace simplaylist {
 
+// D21: how far the anchor's track moved on screen across a correction, as the last thing the correction does, with which
+// correction it was and whether it waited for the knob. Only an armed probe build evaluates this.
+#define SPL_ANCHOR_DRIFT(anchor, correction)                                                             \
+    SPL_MARK(anchor_drift, anchorDriftCentipixels((anchor).offset, m_probe.offsetOf((anchor).index)), \
+             spl_probe::correction, m_takingWaiting ? 1 : 0)
+
 std::optional<RestoreIntent> restoreIntentFor(const PlaylistRef &ref, size_t count, std::optional<size_t> center,
                                               const std::optional<ScrollAnchor> &anchor, std::optional<size_t> focus) {
     if (count == 0) return std::nullopt;
@@ -367,6 +373,11 @@ void PlaylistViewportSession::takeOrWait(bool job, std::function<void()> take) {
 // In the order they came. One can cancel the other: a lookup that reaches a window opens it again, which drops a job's
 // answer still waiting, as it would one still out. Each runs its own routine, which captures the viewport now.
 void PlaylistViewportSession::liveScrollEnded() {
+    struct Taking {
+        bool &flag;
+        explicit Taking(bool &f) : flag(f) { flag = true; }
+        ~Taking() { flag = false; }
+    } taking(m_takingWaiting);
     while (!m_waiting.empty()) {
         const std::function<void()> take = std::move(m_waiting.front().take);
         m_waiting.erase(m_waiting.begin());
@@ -561,6 +572,7 @@ void PlaylistViewportSession::continuationDidFinish(const GroupLayoutPtr &full, 
     m_sink.reload();
     SPL_END(cont_reload);
     SPL_MARK(groups_complete, spl_probe::complete_sync_merge);
+    if (mergeAnchor) SPL_ANCHOR_DRIFT(*mergeAnchor, correction_window);
 }
 
 void PlaylistViewportSession::validate() {
@@ -615,6 +627,7 @@ void PlaylistViewportSession::validationDidFinish(const GroupLayoutPtr &detected
         if (applyAnchor) m_probe.apply(*applyAnchor);
         m_sink.pushDurations(*m_raw);
         m_sink.reload();
+        if (applyAnchor) SPL_ANCHOR_DRIFT(*applyAnchor, correction_validation);
     } else if (detailsChanged) {
         // Also how a shifted layout whose span came out the same is let go of: it had no fingerprint.
         m_raw = detected;
@@ -890,6 +903,7 @@ void PlaylistViewportSession::spanDidFinish(const GroupLayoutPtr &result, const 
     storeFullLayout(ref);
     m_sink.reload();
     SPL_END(span_hop, groupsChanged ? 1 : 0);
+    if (groupsChanged && anchor) SPL_ANCHOR_DRIFT(*anchor, correction_span);
 }
 
 // What every edit's refresh does after its layout, as an open's tail does: rows may name other tracks, so what's

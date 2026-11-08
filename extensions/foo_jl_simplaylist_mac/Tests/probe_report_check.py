@@ -1149,6 +1149,24 @@ check_true("with Grouped paint later where an estimated group is in view",
 check_true("no such section on any other label", "A miss against its target" not in text)
 check("a trial with no paint counts as over", report.miss_over_target(report.Trial(0)), True)
 
+# D21: each correction's anchor drift, the largest by size in each cell, with the exit's 0.00 on both fixtures. The miss
+# label's launches again, with anchor_drift after each correction: 10k's first visit drifted 1.50 px up at a correction
+# that waited for the knob, and 50k's revisit had a correction whose track had no row after it.
+drift_launches, drift_text = label_report("drift")
+drift_10k, drift_50k = section_of(drift_text, "## 10k, anchor deep"), section_of(drift_text, "## 50k, anchor deep")
+check_true("a row on each fixture", "| Anchor drift at a correction, px, largest (exit 0.00) | - | 0.00 | -1.50 FLAG | - |" in drift_10k)
+check_true("0.00 where it held, and none with no correction", "| Anchor drift at a correction, px, largest (exit 0.00) | - | 0.00 | 0.00 | - |" in drift_50k)
+drift_flags = drift_text.split("## Flags")[1]
+check_true("a drift is flagged, with its correction and the knob",
+           "50k-deep r1 app, trial 1 (switch 10k): the anchor moved -1.50 px at a window's correction, one that waited for the knob, where the exit is 0.00" in drift_flags)
+check_true("and a track with no row after", "50k-deep r1 app, trial 2 (switch 50k): a correction's anchor track had no row after it: 1 of 1" in drift_flags)
+check_true("one that held isn't", "trial 0 (cold" not in drift_flags)
+check("the metric is signed, in px", [t.metrics.get("anchor_drift") for l in drift_launches for t in l.trials],
+      [0.0, 0.0, None, 0.0, -1.5, None])
+check_true("no row on a label from before", "Anchor drift" not in text and "Anchor drift" not in miss_text)
+check("the largest by size keeps its sign", report.fmt_drift([0.0, 2.0, -3.25]), "-3.25 FLAG")
+check("nothing is a dash", report.fmt_drift([]), "-")
+
 # S21: a clean switch back says so in Completion, and reads 0 for the list's copy and for the background read, as
 # neither ran. The cache span's word for the entry it found has a row of its own. A label from before has none
 # of it, which the whole report above already holds to.

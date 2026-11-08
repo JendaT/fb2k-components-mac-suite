@@ -112,6 +112,12 @@ BUILD_DONE = 1
 BUILDER_SWITCH_TOLERANCE_MS = 2.0
 # query_called's b for the builder's reads.
 QUERY_BUILDER = 2
+# anchor_drift's b: OpenPathTimers.h, CorrectionKind. Its a is in 1/100 px, this when the track had no row after (D21).
+CORRECTION_KINDS = {1: "a window's", 2: "a validation's", 3: "a span's"}
+ANCHOR_DRIFT_NO_ROW = -2147483648
+# What the design asks of a correction's drift on both fixtures, in px.
+ANCHOR_DRIFT_EXIT = 0.0
+
 # What a flush marks once it has the panels' changes in hand.
 FLUSH_MARKS = ("h_metadb", "h_modified", "h_added", "h_removed", "h_reordered")
 
@@ -932,6 +938,7 @@ def analyse_trial(launch, trial, window_events):
     put("apply_pad", span_ms(from_rebuild, "apply_pad"))
     put("apply_cache", span_ms(from_rebuild, "apply_cache"))
     put("rebuild_rest", span_ms(from_rebuild, "sel_sync", "playing", "reload"))
+    note_anchor_drift(trial, from_rebuild)
     trial.store = Counter(e.a for e in from_rebuild if e.name == "art_store_e" and e.b == 0)
     put("art_store", span_ms(from_rebuild, "art_store"))
     expected_art = fields.get("expect_art")
@@ -965,6 +972,33 @@ def analyse_trial(launch, trial, window_events):
     answers = [e.t for e in from_rebuild if e.name == "art_done"]
     if answers:
         metrics["art_answered"] = since_origin(max(answers))
+
+
+def note_anchor_drift(trial, events):
+    """The trial's largest anchor drift at a correction, signed, in px (D21), and a flag for anything but the exit's 0.00.
+    A label from before has no anchor_drift, and no number."""
+    drifts = [e for e in events if e.name == "anchor_drift"]
+    if not drifts:
+        return
+    measured = [e for e in drifts if e.a != ANCHOR_DRIFT_NO_ROW]
+    if len(measured) < len(drifts):
+        trial.flags.append("a correction's anchor track had no row after it: %d of %d" % (len(drifts) - len(measured), len(drifts)))
+    if not measured:
+        return
+    worst = max(measured, key=lambda e: abs(e.a))
+    trial.metrics["anchor_drift"] = worst.a / 100.0
+    if abs(worst.a / 100.0) > ANCHOR_DRIFT_EXIT:
+        trial.flags.append("the anchor moved %.2f px at %s correction%s, where the exit is %.2f" % (
+            worst.a / 100.0, CORRECTION_KINDS.get(worst.b, "a"), ", one that waited for the knob" if worst.c == 1 else "",
+            ANCHOR_DRIFT_EXIT))
+
+
+def fmt_drift(values):
+    """The largest by size, with its sign, and FLAG on anything but the exit's."""
+    if not values:
+        return "-"
+    worst = max(values, key=abs)
+    return "%.2f%s" % (worst + 0.0, "" if abs(worst) <= ANCHOR_DRIFT_EXIT else " FLAG")
 
 
 def sync_reads(events, main_thread):
@@ -1358,6 +1392,9 @@ def table_rows(cells):
         add(title, by_column(lambda trials: fmt_count(metric_values(trials, metric))))
     for title, metric in MOST_ROWS:
         add(title, by_column(lambda trials: most_cell(trials, metric)))
+    if any("anchor_drift" in t.metrics for trials in cells.values() for t in trials):
+        add("Anchor drift at a correction, px, largest (exit 0.00)",
+            by_column(lambda trials: fmt_drift(metric_values(trials, "anchor_drift"))))
     for title, metric in COUNT_ROWS_IF_ANY:
         if any(t.metrics.get(metric) for trials in cells.values() for t in trials):
             add(title, by_column(lambda trials: fmt_count(metric_values(trials, metric))))

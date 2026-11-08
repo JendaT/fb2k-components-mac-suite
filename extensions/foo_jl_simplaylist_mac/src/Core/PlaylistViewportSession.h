@@ -34,6 +34,7 @@
 #include "PlaylistRef.h"
 #include "ScrollAnchorCodec.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -94,6 +95,16 @@ struct OpenTransition {
 OpenTransition classifyOpen(const std::optional<PlaylistRef> &current, const std::optional<PlaylistRef> &active,
                             bool currentExists, bool dragSession);
 
+// How far a correction moved its anchor's track on screen (D21): from offsetBefore, the anchor's offset as captured
+// against the layout before, to offsetAfter, that track's offset after it (ViewportProbe::offsetOf). In 1/100 px,
+// positive downwards: a row whose top was 5 px below the viewport's top (offset -5) and is now 7 px below it (offset -7)
+// moved 200. 0 when it held. kAnchorDriftNoRow if the track has no row after.
+inline constexpr int32_t kAnchorDriftNoRow = INT32_MIN;
+inline int32_t anchorDriftCentipixels(double offsetBefore, std::optional<double> offsetAfter) {
+    if (!offsetAfter) return kAnchorDriftNoRow;
+    return (int32_t)std::lround((offsetBefore - *offsetAfter) * 100);
+}
+
 // Positions that outlast the session. Writes may land later than they're made, so what this
 // answers can be older than what the session holds.
 class AnchorStore {
@@ -140,6 +151,9 @@ public:
     // The scroller's knob is held (S23). A knob maps where it is to an absolute y, so a layout that changed under it
     // would throw the viewport at its next drag event. A gesture or a wheel scrolls by deltas, and isn't this.
     virtual bool isKnobHeld() = 0;
+    // That track's offset as capture() would give it if it were the first in view: the pixels from the viewport's top
+    // down to its row's top. None with no row for it. Only a probe build asks, for a correction's drift (D21).
+    virtual std::optional<double> offsetOf(size_t index) = 0;
 };
 
 // The rows, through the view.
@@ -408,6 +422,7 @@ private:
     // What came back while the knob was held, in the order it came: at most a job's answer, as each job starts after
     // the one before is cancelled, and a lookup's, as the next lookup goes only once the one out has answered.
     std::vector<Waiting> m_waiting;
+    bool m_takingWaiting = false;  // liveScrollEnded is taking them: a correction's drift says it waited
 
     Counts m_counts;
     // What an answer on its way checks before it reaches this object, which a closed panel has destroyed.

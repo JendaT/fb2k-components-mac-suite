@@ -386,6 +386,10 @@ public:
     bool isDragSession() override { return dragging; }
     bool frameIsReal() override { return realFrame; }
     bool isKnobHeld() override { return knobHeld; }
+    std::optional<double> offsetOf(size_t index) override {
+        if (index >= m_probe.itemCount()) return std::nullopt;
+        return -m_probe.screenOffset(index);
+    }
 
     // LayoutSink
     void push(const GroupLayout &raw, size_t estimatedK, bool) override { m_probe.push(raw, estimatedK); }
@@ -2280,6 +2284,17 @@ void testCenterLifetime() {
         CHECK_CENTERED(r, 900, "on the track");
         CHECK_EQ(r.opens, 0, "with no open");
     }
+}
+
+// D21's mark: a correction's drift from the anchor's offset before to its track's offset after, in 1/100 px.
+void testAnchorDrift() {
+    g_context = "anchor drift";
+    CHECK_EQ(anchorDriftCentipixels(-5, -5.0), 0, "held");
+    CHECK_EQ(anchorDriftCentipixels(-5, -7.0), 200, "a row 5 px below the top now 7 px below it moved 2 px down");
+    CHECK_EQ(anchorDriftCentipixels(3, 4.5), -150, "and one that went up is negative");
+    CHECK_EQ(anchorDriftCentipixels(0, -0.004), 0, "under half a hundredth is 0");
+    CHECK_EQ(anchorDriftCentipixels(0, -0.006), 1, "and over it a hundredth");
+    CHECK_EQ(anchorDriftCentipixels(0, std::nullopt), kAnchorDriftNoRow, "no row after");
 }
 
 void testPersisting() {
@@ -4895,6 +4910,8 @@ void propertyP5() {
         const double moved = r.probe.screenOffset(before->index) + before->offset;
         if (fabs(moved) <= 0.001) {
             held++;
+            // What the probe marks for it, from the same offsets the controller's ViewportProbe::offsetOf gives (D21).
+            CHECK_EQ(anchorDriftCentipixels(before->offset, -r.probe.screenOffset(before->index)), 0, "its drift mark is 0");
         } else {
             clamped++;
             CHECK(r.probe.atDocumentEnd() || r.probe.y() == 0, "the anchor moved only where the document clamps it");
@@ -4949,6 +4966,7 @@ int main(void) {
         testCenterLifetime();
         testLandingRules();
         testPersisting();
+        testAnchorDrift();
     }
     TEST_MAIN_END();
 }

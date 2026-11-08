@@ -113,6 +113,7 @@ public:
     bool isDragSession() override;
     bool frameIsReal() override;
     bool isKnobHeld() override;
+    std::optional<double> offsetOf(size_t index) override;
 
     // LayoutSink
     void push(const simplaylist::GroupLayout &raw, size_t estimatedK, bool groupsChanged) override;
@@ -593,6 +594,15 @@ struct ArtPlanInputs {
     }
 
     return std::nullopt;
+}
+
+// That track's offset as -captureScrollAnchor would give it if it were the first in view. The session's
+// ViewportProbe::offsetOf, which only a probe build asks for, for a correction's drift (D21).
+- (std::optional<double>)offsetOfPlaylistIndex:(size_t)index {
+    if (!_scrollView || !_playlistView) return std::nullopt;
+    const NSInteger row = [_playlistView rowForPlaylistIndex:(NSInteger)index];
+    if (row < 0) return std::nullopt;
+    return NSMinY(_scrollView.contentView.bounds) - [_playlistView yOffsetForRow:row];
 }
 
 #pragma mark - Scroll primitives
@@ -1848,6 +1858,10 @@ bool SimPlaylistPanelSide::frameIsReal() {
 
 bool SimPlaylistPanelSide::isKnobHeld() {
     return [m_controller isKnobHeld];
+}
+
+std::optional<double> SimPlaylistPanelSide::offsetOf(size_t index) {
+    return [m_controller offsetOfPlaylistIndex:index];
 }
 
 void SimPlaylistPanelSide::push(const simplaylist::GroupLayout &raw, size_t estimatedK, bool groupsChanged) {
