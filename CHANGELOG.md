@@ -82,7 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Playlists not opened yet**: After launch, each playlist with no saved layout gets one in the background, one at a time, pausing while you open, scroll or start playback, so its first open shows every album in place at once; lists of 512 tracks or fewer or over 100,000 wait for their first open as before; untested in the app by hand.
 - **Playlist filled while open**: An ungrouped playlist that was empty when you switched to it keeps its scroll position when you leave it, instead of forgetting it; untested in the app.
 - **Dragging the scrollbar while a long list finishes opening**: The list no longer jumps under the mouse when the rest of its albums come in during the drag; they land when you let go, with the track at the top staying put; untested with a real drag.
-- **One track added, removed or retagged in a long playlist**: Less work on the main thread: the track list, albums and rows are updated where the edit is instead of copied or rebuilt whole; unmeasured in the app so far.
+- **One track added, removed or retagged in a long playlist**: Less work on the main thread: the track list and albums are updated where the edit is instead of copied or rebuilt whole, and the rows, still rebuilt whole, take less to rebuild; unmeasured in the app so far.
 - **Ctrl+scroll partway through a trackpad scroll**: Pressing Ctrl during a trackpad scroll that began without it no longer turns the rest of it, momentum included, into a group column resize; one begun with Ctrl resizes as before; untested in the app.
 
 ### [1.6.2] - 2026-11-05

@@ -1273,8 +1273,12 @@ list's state: it's the session's now.
   centre is the row rect's arithmetic and an anchor offset of `(rowHeight - viewportHeight) / 2` could round apart; the
   window's reach (`viewportHeight`, `screenHeight`, `rowHeight`); `isDragSession`; and `frameIsReal` for the second run.
   `isKnobDragging` waits for S23. `LayoutSink` has `push` (with whether the groups changed, for decorations), `pushDurations`,
-  `reload`, `redraw`, and the view's group count for `out_save`'s `a`. No `beginCommit` and `endCommit`: no commit runs in a
-  `CATransaction` today, and adding one would change what's drawn when. `AnchorStore` is as designed. Beside them:
+  `reload`, `redraw`, and the view's group count for `out_save`'s `a`. No `beginCommit` and `endCommit`. The one
+  `CATransaction` around a commit is the controller's: `-applyPlaylistChanges:changedTracks:` opens one with
+  `setDisableActions:YES` around a whole flush that has a removal, outside the session, and the session doesn't need to know
+  of it. Hooks around each commit would put every other commit, an open's, a correction's, any other edit's, in a transaction
+  with actions off that it never had, which changes what's drawn when. (The first version of this said no commit ran in a transaction, as 90d9c5b's message does: wrong,
+  put right in FX4.) `AnchorStore` is as designed. Beside them:
   `LayoutStore` (`CacheLayoutStore` in `LayoutCache.h`) for the cache's calls and the metadb epoch, the existing
   `LayoutDetector` and `PlaylistHost` (which gains `mergeChangedTracks`), and `PanelHooks` for what the controller does
   around an open or an edit in the order it did: caches by row, the drag source, selection, focus and playing row, the art
@@ -1389,8 +1393,12 @@ flush scaled with the list.
   instead would rest on it always mirroring the host's. One changed duration rebuilds the durations array, a retain a group, as an
   `NSArray` can't change one element. `deriveDisplayLayout` still boxes a padding and a count a group, and the model reads the starts
   into integers again. AppKit's frame change in the push (0.3 ms at both sizes) and the pattern compile and the position's config write
-  are the same at any length. An edit copies the whole list only when none is held: after flat rows, or on a clean switch back to a
-  playlist whose list wasn't kept.
+  are the same at any length. An edit copies the whole list when none is held (after flat rows, an ungrouped open, or a clean
+  switch back with no kept list to take back: none kept, or one whose playlist was marked since it was taken), when a job or a
+  lookup still holds the one held, when that one was taken while a note waited for its flush or a note waits now, when the counts
+  don't agree with the playlist's, when the deltas aren't a patch (a replaceAll, a list emptied, ranges out of order), and from FX4
+  when the list held doesn't match the playlist where the host checks it (`delta_handles` `a` 2). The first version of this said
+  only "when none is held".
 - **Against the plan.** None: E1 is this batch's own step. The design (speed design 8.5) has the flush apply deltas to the layout but
   says nothing of the track list, which S20 took again whole at each edit; the patch and the kept lists are new.
 - **Decision for the user.** The kept lists hold the handles of up to four playlists left, 16 bytes a track for one that was
@@ -1490,4 +1498,12 @@ Not run in the app: the builds, the test suites, the probe build and the script 
   `trial_begin` before the wait, the report's Perturbed counts only from `switch_req` (or `load_view_b`) on, so an orphan sweep or a
   flush in the wait doesn't mark the open; in every other trial nothing comes between the two, and two report checks hold it. Not
   run: the probe's own loop runs only in the app.
+- **Docs that said more than is so.** S22's reason for no `beginCommit` and `endCommit`, "no commit runs in a `CATransaction`
+  today", was wrong, as `-applyPlaylistChanges:changedTracks:` opens one with `setDisableActions:YES` around a flush with a
+  removal: the true reason is that that one is the controller's, around a whole flush and outside the session, and hooks around
+  each commit would put every other commit in a transaction it never had (90d9c5b's message says the same wrong thing and stays).
+  E1's "Left on main" had an edit copy the whole list only when none is held; it lists every fallback now: none held, a list a job
+  or a lookup still holds, one taken while a note waited or with a note waiting now, counts that don't agree, deltas that aren't a
+  patch, and the guard's mismatch. The changelogs' line said the track list, albums and rows are updated where the edit is: the rows
+  are still rebuilt whole on each push, only with less to do, and the line says so.
 
