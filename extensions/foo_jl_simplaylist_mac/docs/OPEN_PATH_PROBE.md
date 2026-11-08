@@ -1116,7 +1116,9 @@ that costs, not whether the two reads wait on each other. The switch's chunk cou
 switch took after the poll that saw it: at 4ec0ce1 the builder's query to `trial_begin` was 0.49, 2.11 and 2.36 ms in the three
 opens, the poll's lag in it, the first version of this said "at most 0.49 ms", which was the shortest. Since FX4 that prework comes
 before the wait and the chunk is looked at once more just before `switch_req`, so a chunk that ends in between sends the switch back
-to wait for the next; the chunk-out FLAG still shows an open that got none. Both sides are misses held to 100 ms as well. A
+to wait for the next. So an open that switches has a chunk out at `switch_req` by construction, and 'A build reading at the
+switch' and 'A chunk of it out at the switch' read 3 of 3 whenever every open switched: their FLAGs can't fire any more. What
+can still fail is no switch at all, `no_build_in_flight` after `kBuilderSwitchTries` looks. Both sides are misses held to 100 ms as well. A
 risk to the comparison: the 50k fixture holds the 10k fixture's tracks, so a chunk the builder read before the switch could be warm
 for the window. The switch lands after the first chunk, 64 tracks (256 before N1F), and the window at 40,000 is in another source
 playlist's part.

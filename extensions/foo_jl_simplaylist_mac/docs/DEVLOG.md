@@ -1489,8 +1489,10 @@ Not run in the app: the builds, the test suites, the probe build and the script 
   sampled `builder_at_switch`, and a 64-track chunk is about 1 ms warm: an open could miss it by timing alone. That prework now
   comes before the wait, as the item count already did (`prepareSwitch`), and after the poll the switch samples the builder, notes
   it, looks at `chunkOut` once more, and goes back to waiting if the chunk has ended, up to 20 tries (`kBuilderSwitchTries`), then
-  the existing `no_build_in_flight`. Each try notes `builder_at_switch` with its `tries=`, and the report keeps the last one per
-  open. What's left between the last look and `switch_req` is the counts it starts from and a clock read. `docs/OPEN_PATH_PROBE.md`
+  the existing `no_build_in_flight`. A try notes `builder_at_switch`, with its `tries=`, only when its first look sees a chunk out, and
+  the second look that decides the switch isn't noted; the report keeps the last note per open. So the two rows that count a build
+  reading and a chunk out at the switch read 3 of 3 for every open that switched, and their FLAGs can't fire: the check is the
+  switch itself, and `no_build_in_flight` is what fails. What's left between the last look and `switch_req` is the counts it starts from and a clock read. `docs/OPEN_PATH_PROBE.md`
   had the 4ec0ce1 query to `trial_begin` "at most 0.49 ms": it was the shortest of three, 0.49, 2.11 and 2.36 ms, put right there
   and in N1F's review; N1F's bullet that said the switch still came with a chunk out now says it's the poll that does. Self-test
   rows: the fake app writes the switch in the new order, `trial_begin` before the error when no build comes, which still stops the
