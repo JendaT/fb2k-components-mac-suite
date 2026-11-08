@@ -1300,3 +1300,50 @@ list's state: it's the session's now.
 
 By hand, unrun: everything the shots and trials cover runs this code now, so the batch's sandbox gates are its check. An
 ungrouped playlist that's empty when opened, filled, scrolled and left: its position should come back.
+
+## 2026-11-08: The knob held, and a correction's drift (S23)
+
+Not run in the app: the builds, the test suites, the probe build and the script self-test are what ran this. Speed design 5,
+"While the knob is held", and C23. A knob drag maps where the knob is to an absolute y, so a correction landing during one
+moved the knob under the mouse and the next drag event threw the view.
+
+- **What waits.** Every answer the session gets while the knob is held: a window's correction, a validation's, an edit's span
+  off main, and a lookup of changed tracks, which is how a tag change reaches a span or a window read again
+  (`PlaylistViewportSession::takeOrWait`). `liveScrollEnded` takes them in the order they came, each answer's own routine
+  capturing the viewport then, so one answer is one commit at the release. A waiting answer counts as still out: `workPending`,
+  the background builder waits, and whatever would cancel an answer out drops it waiting (`cancelDetection`), so one from before
+  an edit or a switch never lands over it. At most a job's answer and a lookup's wait at once, as a new job starts only after the
+  one before is cancelled and a lookup goes only once the one out has answered.
+- **What doesn't.** An edit: every row is read from the host by its index, so the rows can't lag its list (the flush-first rule,
+  S19). Its commit and an inline span go at once with its held anchor, which the knob's next drag event can still move by up to the
+  height the edit changed. What it starts waits. A switch, a settings change and Focus Playing Now are the user's and go at once; a
+  switch drops the outgoing answer and stores the outgoing position from the live viewport. A quit stores the live viewport and drops
+  what waits, as with an answer still out (table w): the next launch reads the list again. A panel out of its window stops counting
+  as held; what's already waiting is taken at the live scroll's end, which AppKit is expected to post at the mouse-up wherever the
+  panel is. Unseen: no hand can hide a panel while it drags the knob.
+- **Held** is `-isKnobHeld`: the scroll view's live scroll, between its will-start and did-end notifications, with the left button
+  down now (`NSEvent.pressedMouseButtons & 1`) and a window. A gesture or a wheel is a live scroll with no button, scrolling by deltas,
+  so it holds nothing back. `hitPart` isn't used: it stays at the last hit after tracking. A click held in the slot reads as held if
+  AppKit makes that a live scroll, which holds back no more than a page's scrolling. None of this is seen with a real drag.
+- **Against the design.** Its commit routine kept one deferred correction with its delta (`deferred_ = {next, delta}`) and only for
+  `CommitKind::Correction`. S22 built no such routine, so here every answer's own routine waits whole, and an edit's delta is applied
+  when it comes: what waits is never an edit, and anything an edit changes cancels it. `isKnobDragging` is `isKnobHeld`. The design's
+  `anchorDriftPx` signpost is the `anchor_drift` timer event (plan, D2).
+- **Drift (D21).** Each correction, a window's, a validation's that changed the groups and a span's off main, marks `anchor_drift`
+  as its last step: how far the anchor's track moved on screen in 1/100 px, from its captured offset to `ViewportProbe::offsetOf`
+  after, which correction, and whether it waited for the knob. The report's tables have "Anchor drift at a correction, px, largest
+  (exit 0.00)" wherever a label has the mark, flagging anything else by trial. The exit is 0.00 on both fixtures; the miss matrix is
+  where both have corrections. No label has the row yet.
+- **Tables.** p in `Tests/PlaylistViewportSessionTests.mm`: a correction held and taken at the release with the capture then, the knob
+  let go before the answer, a validation's, an edit with a window up and with a span off main, a tag change on a full layout and in a
+  window, a switch, a settings change and two quits while held. P5 holds the knob in about a quarter of its rounds and moves it before
+  the release. Disabling the wait fails 62 checks; leaving a cancelled answer waiting fails 6, among them a stale correction landing
+  over an edit's shorter list.
+- **The trial.** `measure_open_path.sh --knob` (`docs/OPEN_PATH_PROBE.md`, "Knob held"): in a probe build the knob test can be told
+  it's held, as a real `NSScroller` drag can't be made without bringing the sandbox window to the front. It holds a window up on 50k,
+  holds the knob, lets the worker go, checks nothing commits and no row moves while held, lets go and checks one commit that waited,
+  drift 0.00, the window's rows unmoved and the whole list up. Not run yet.
+
+By hand, unrun: a real knob drag into the undetected region with a correction landing during it. The trial covers the session's
+half; what's left is whether AppKit's live scroll and the button read as held during a real drag, and how the knob feels at the
+release, when the knob jumps to the corrected height.
