@@ -383,6 +383,7 @@ public:
     bool dragging = false;
     bool realFrame = true;  // -window of the view: false in loadView, when it has the placeholder's
     bool knobHeld = false;  // the scroller's knob, held: a live scroll with the button down
+    int knobWatches = 0;    // the session asked the panel to watch for the knob's release (S23, FX4)
     int trackFilterHits = 0;  // lookups that found changed tracks in the list: decorations dropped for them
     std::vector<IndexRange> lastFound;  // where the last of them found them, the positions decorations go by
     std::vector<PlaylistRef> secondRuns;
@@ -430,6 +431,7 @@ public:
     }
     // SimPlaylistCallbackManager::flushPendingNow, as the controller's side calls it.
     void flushNoted() override { m_shared.flushNow(); }
+    void watchKnobRelease() override { knobWatches++; }
 
 private:
     FakeProbe &m_probe;
@@ -483,6 +485,7 @@ public:
     const int &corrections = session.counts().corrections;
     const int &layoutWrites = session.counts().layoutWrites;
     const int &knobWaits = session.counts().knobWaits;
+    const int &knobWatches = m_viewport.knobWatches;
     const RefreshPlan::Kind &lastPlan = session.counts().lastPlan;
 
     Rig() : m_own(std::make_unique<Shared>()), shared(*m_own), host(shared.host), store(shared.store), layouts(shared.layouts) {
@@ -589,6 +592,10 @@ public:
         knobHeld = false;
         session.liveScrollEnded();
     }
+
+    // The controller's watch while anything waits, firing: the knob test as it reads now, whatever the live scroll's
+    // end has done.
+    void knobWatchFires() { session.knobMayHaveBeenReleased(); }
 
     // on_quit's part in a panel: -persistPositionForQuit, -cancelGroupDetection, -releaseTracksForQuit.
     void quit() {
@@ -4774,6 +4781,54 @@ void tableP() {
 
         r.releaseKnob();
         CHECK_EQ(r.corrections, 1, "a second end does nothing");
+    }
+
+    // The live scroll's end lost: a gesture's ended or momentum event that NSScrollView never saw leaves its live scroll
+    // open, so the knob test reads held whenever the button is down. The controller's watch, asked for once something
+    // waits, finds the button up and takes what waited, once, as at the live scroll's end.
+    g_context = "p: the live scroll's end lost, the release found by the panel's watch";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+        CHECK_EQ(r.knobWatches, 0, "nothing waits, so nothing to watch for");
+        r.knobHeld = true;  // a click or a drag on a row with the flag left on reads the same
+        r.probe.userScrollToTrack(1800, 3);
+        r.detector.completeAll();
+        CHECK(r.session.knobWaiting(), "the correction waits");
+        CHECK_EQ(r.knobWatches, 1, "and the panel is asked to watch for the release");
+        r.knobWatchFires();
+        CHECK(r.session.knobWaiting(), "with the button still down it goes on waiting");
+        CHECK_EQ(r.corrections, 0, "nothing committed");
+        r.knobHeld = false;  // the button is up, and no live scroll's end comes
+        r.probe.userScrollToTrack(1900, 11);
+        r.knobWatchFires();
+        CHECK(!r.session.knobWaiting(), "the watch took it");
+        CHECK_EQ(r.corrections, 1, "one commit");
+        CHECK_TOP(r, 1900, 11, "with the capture taken then");
+        CHECK_EQ(r.probe.detectedGroupCount(), kTracks / kGroupSize, "the whole list's groups");
+        CHECK_ANCHOR(landedFor(r, a), 1900, 11, "and the position then stored");
+        r.releaseKnob();
+        r.knobWatchFires();
+        CHECK_EQ(r.corrections, 1, "a late live scroll end, or the watch again, takes nothing more");
+        CHECK_EQ(r.knobWatches, 1, "asked once");
+
+        // A lookup's answer and a job's waiting together: one watch, both taken at once.
+        r.knobHeld = true;
+        r.host.retagUnseen(a, 1490, 1492, "tagged since");
+        r.host.tracksChanged({pathAt(r, a, 1490)});
+        r.pump();
+        r.completeEverything();
+        CHECK(r.session.knobWaiting(), "the lookup's answer waits");
+        CHECK_EQ(r.knobWatches, 2, "a new watch for it");
+        r.knobHeld = false;
+        r.knobWatchFires();
+        CHECK(!r.session.knobWaiting(), "taken by the watch");
+        CHECK_EQ(r.trackFilterHits, 1, "the tracks found");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "with the tags as they are");
     }
 
     g_context = "p: the knob let go before the answer comes";

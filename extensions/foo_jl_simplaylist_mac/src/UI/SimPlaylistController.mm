@@ -137,6 +137,7 @@ public:
     void tracksChanged(const simplaylist::TrackList &tracks, const std::vector<simplaylist::IndexRange> &positions,
                        bool byTrack) override;
     void flushNoted() override;
+    void watchKnobRelease() override;
 
 private:
     __unsafe_unretained SimPlaylistController *m_controller = nil;
@@ -203,6 +204,8 @@ struct ArtPlanInputs {
 
     // Between the scroll view's will-start and did-end live scroll notifications: a gesture's or a scroller's (S23).
     BOOL _liveScrolling;
+    // While an answer waits for the knob: looks for the button up without relying on the did-end coming (FX4).
+    NSTimer *_knobWatch;
 #if SIMPLAYLIST_PROBE
     BOOL _probeKnobHeld;  // The knob trial's stand-in for a held knob: -probeSetKnobHeld:
 #endif
@@ -397,12 +400,52 @@ struct ArtPlanInputs {
     });
 }
 
+// The session has an answer waiting for the knob. The did-end can fail to come: a gesture whose ended or momentum events
+// never reached the scroll view leaves its live scroll open, and then any answer that comes with the button down, a
+// row's click or drag, would wait for some later live scroll on this panel to end. So while anything waits this looks,
+// ten times a second, whether the knob still reads held. Only in the default mode: a knob drag's tracking loop runs in
+// the event-tracking mode, and ends with the did-end, so this can't take what waited between the button going up and
+// that loop seeing it.
+- (void)watchKnobRelease {
+    if (_knobWatch) return;
+    __weak typeof(self) weakSelf = self;
+    _knobWatch = [NSTimer scheduledTimerWithTimeInterval:0.1
+                                                 repeats:YES
+                                                   block:^(NSTimer *timer) {
+                                                       typeof(self) strongSelf = weakSelf;
+                                                       if (strongSelf) {
+                                                           [strongSelf knobWatchFired];
+                                                       } else {
+                                                           [timer invalidate];
+                                                       }
+                                                   }];
+    _knobWatch.tolerance = 0.02;
+}
+
+- (void)knobWatchFired {
+    simplaylist::runGuarded("Knob watch", ^{
+        if (_session->knobWaiting() && ![self isKnobHeld]) {
+            // Its end was lost, or is late: the live scroll is over, and what waited is taken as at its end. A did-end
+            // that still comes finds nothing.
+            _liveScrolling = NO;
+            _session->knobMayHaveBeenReleased();
+        }
+    });
+    if (!_session->knobWaiting()) [self stopKnobWatch];
+}
+
+- (void)stopKnobWatch {
+    [_knobWatch invalidate];
+    _knobWatch = nil;
+}
+
 // The scroller's knob is held (S23): a live scroll with the left button down, in a window. A live scroll alone is a
 // gesture's too, which scrolls by deltas and needs nothing held back. The button is read as it is now and not from an
 // event, as the scroller's own tracking loop takes the events; the scroller's hitPart stays at its last hit once the
 // tracking has ended, so it can't say "now". A click held in the slot, where AppKit makes that a live scroll, reads as
 // held too, which holds back no more than a page's scrolling. A panel out of its window holds nothing: what waits is
-// taken when the live scroll ends, which AppKit is expected to post at the mouse-up wherever the panel is.
+// taken when the live scroll ends, which AppKit is expected to post at the mouse-up wherever the panel is, or by the
+// watch (-watchKnobRelease) once this reads NO, should that end never come.
 - (BOOL)isKnobHeld {
 #if SIMPLAYLIST_PROBE
     if (_probeKnobHeld) return YES;
@@ -518,6 +561,7 @@ struct ArtPlanInputs {
 // let go of past on_quit. An answer still to come finds nothing to go by.
 - (void)releaseTracksForQuit {
     _session->releaseForQuit();
+    [self stopKnobWatch];
     [_playlistView dropPress];
 }
 
@@ -530,6 +574,7 @@ struct ArtPlanInputs {
 }
 
 - (void)dealloc {
+    [self stopKnobWatch];
     [self cancelGroupDetection];
     [self closeArtPanel];
     // Remove notification observers
@@ -1952,6 +1997,10 @@ void SimPlaylistPanelSide::tracksChanged(const simplaylist::TrackList &tracks,
 // panel, this one included, which applies it through its session before the session takes what waited.
 void SimPlaylistPanelSide::flushNoted() {
     SimPlaylistCallbackManager::instance().flushPendingNow();
+}
+
+void SimPlaylistPanelSide::watchKnobRelease() {
+    [m_controller watchKnobRelease];
 }
 
 #if SIMPLAYLIST_PROBE

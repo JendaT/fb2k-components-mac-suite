@@ -1407,4 +1407,19 @@ Not run in the app: the builds, the test suites, the probe build and the script 
   cancels a job's answer waiting as it would one still out, and a lookup's finds the list taken again and is asked again. Table p
   has an edit not yet flushed at the release with a window's correction waiting: the edit lands first, the correction is dropped
   and started again, and lands once for the list as it is. 5 checks fail without the flush.
+- **A live scroll whose end never comes (S23).** `_liveScrolling` was cleared, and what waited taken, only by
+  `-liveScrollDidEnd:`. `-[SimPlaylistView scrollWheel:]` handled Ctrl with the group column shown itself, without `super`, so
+  a gesture the scroll view saw begin could lose its ended or momentum events to it, and the flag then stayed on: any answer
+  that came while the left button was down, a row's click or drag, waited until some later live scroll on that panel ended. Two
+  changes. The release no longer rests on the pairing: once an answer waits, the session asks the panel to watch
+  (`PanelHooks::watchKnobRelease`), and a 0.1 s timer in the default run loop mode calls `knobMayHaveBeenReleased` while anything
+  waits; once the knob test reads not held, the flag goes and what waited is taken, once, as at the live scroll's end. Default
+  mode only, as a knob drag's tracking loop runs in the event-tracking mode and ends with the did-end itself. Chosen over a
+  mouse-up monitor, which wouldn't see a mouse-up a tracking loop takes. And the Ctrl path keeps a gesture that began without
+  Ctrl the scroll view's to its end, its momentum included (`Core/WheelRoute.h`): a gesture begun with Ctrl and a wheel go as
+  before. What that changes: Ctrl pressed partway through a plain trackpad scroll no longer turns the rest of it into a resize
+  (a changelog line). Table p: an answer waiting with the knob test reading held asks for the watch once, a firing with the
+  button down keeps it waiting, one with it up takes it once with the capture then, and a late live scroll end takes nothing;
+  a lookup's answer waiting later asks again. `Tests/WheelRouteTests.cpp` has the routes. Neither the timer nor the routing has
+  run with a real gesture.
 

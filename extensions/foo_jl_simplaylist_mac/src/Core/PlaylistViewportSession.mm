@@ -380,7 +380,10 @@ void PlaylistViewportSession::takeOrWait(bool job, std::function<void()> take) {
     }
     m_counts.knobWaits++;
     SPL_MARK(knob_wait, job ? 1 : 2);
+    const bool first = m_waiting.empty();
     m_waiting.push_back(Waiting{job, std::move(take)});
+    // The release is looked for without relying on the live scroll's end coming (knobMayHaveBeenReleased).
+    if (first) m_hooks.watchKnobRelease();
 }
 
 // In the order they came. One can cancel the other: a lookup that reaches a window opens it again, which drops a job's
@@ -402,6 +405,14 @@ void PlaylistViewportSession::liveScrollEnded() {
         m_waiting.erase(m_waiting.begin());
         take();
     }
+}
+
+// A live scroll whose end never comes leaves the knob test reading held whenever the button is down: a row's click or
+// drag would then hold answers back until some later live scroll on this panel ended. The panel's watch comes here
+// while anything waits, and once the knob doesn't read held, what waited is taken, once, as at the live scroll's end.
+void PlaylistViewportSession::knobMayHaveBeenReleased() {
+    if (m_waiting.empty() || m_probe.isKnobHeld()) return;
+    liveScrollEnded();
 }
 
 bool PlaylistViewportSession::idleForBackgroundBuild() const {

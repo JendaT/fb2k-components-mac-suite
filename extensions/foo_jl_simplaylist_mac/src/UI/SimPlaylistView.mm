@@ -21,6 +21,7 @@
 #include "../Core/OpenPathTimers.h"
 #include "../Core/SimPlaylistSettings.h"
 #include "../Core/VolumeLocality.h"
+#include "../Core/WheelRoute.h"
 #include "../Integration/DragNativePath.h"
 #include "../Integration/SDKGuard.h"
 #if SIMPLAYLIST_PROBE
@@ -189,7 +190,20 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 #endif
 @end
 
-@implementation SimPlaylistView
+// NSEventPhase, one phase at a time as a scroll event has it, as WheelRoute takes it.
+static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
+    if (phase & NSEventPhaseMayBegin) return simplaylist::WheelPhase::MayBegin;
+    if (phase & NSEventPhaseBegan) return simplaylist::WheelPhase::Began;
+    if (phase & (NSEventPhaseChanged | NSEventPhaseStationary)) return simplaylist::WheelPhase::Changed;
+    if (phase & NSEventPhaseEnded) return simplaylist::WheelPhase::Ended;
+    if (phase & NSEventPhaseCancelled) return simplaylist::WheelPhase::Cancelled;
+    return simplaylist::WheelPhase::None;
+}
+
+@implementation SimPlaylistView {
+    // Whether a scroll gesture is the scroll view's to its end, or Ctrl's to resize the group column (WheelRoute.h).
+    simplaylist::WheelRoute _wheelRoute;
+}
 
 #pragma mark - Initialization
 
@@ -1883,10 +1897,14 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 }
 
 - (void)scrollWheel:(NSEvent *)event {
-    // Check for Ctrl+scroll to resize group column (album art)
-    BOOL hasCtrl = (event.modifierFlags & NSEventModifierFlagControl) != 0;
+    // Ctrl+scroll resizes the group column (album art). A gesture the scroll view saw begin stays the scroll view's to
+    // its end, Ctrl pressed partway or not, so it sees the gesture's end and its momentum's and ends its live scroll,
+    // which the controller's knob test reads (S23). A Ctrl gesture and a wheel go as before (WheelRoute.h).
+    const BOOL hasCtrl = (event.modifierFlags & NSEventModifierFlagControl) != 0;
+    const bool resizes = _wheelRoute.resizes(wheelPhaseOf(event.phase), event.momentumPhase != NSEventPhaseNone,
+                                             hasCtrl && _groupColumnWidth > 0);
 
-    if (hasCtrl && _groupColumnWidth > 0) {
+    if (resizes) {
         // Resize group column. Clamp matches the header-bar group-column
         // resize; sensitivity is tuned per input device.
         static const CGFloat kGroupColumnMinWidth = 40;

@@ -214,6 +214,10 @@ public:
     // What the host's callbacks have noted and not flushed yet goes to every panel now, this one among them
     // (SimPlaylistCallbackManager::flushPendingNow): the flush-first rule (S19), before what waited for the knob.
     virtual void flushNoted() = 0;
+    // An answer has begun waiting for the knob (S23). The live scroll's end may never come, as when a gesture's ended or
+    // momentum events don't reach the scroll view, so the panel watches for itself while anything waits and calls
+    // knobMayHaveBeenReleased. Asked again only after what waited has been taken.
+    virtual void watchKnobRelease() = 0;
 };
 
 class PlaylistViewportSession {
@@ -280,6 +284,9 @@ public:
     // is flushed first, as at every other way in an answer has, so an edit lands before anything that waited and
     // cancels a job's answer as it would one still out. With nothing waiting, nothing.
     void liveScrollEnded();
+    // The panel's watch while anything waits (watchKnobRelease): if the knob no longer reads as held, the live scroll's
+    // end was lost or is late, and what waited is taken as at that end. With the knob held, or nothing waiting, nothing.
+    void knobMayHaveBeenReleased();
 
     // --- What the panel reads ---
 
