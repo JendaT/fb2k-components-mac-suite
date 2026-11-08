@@ -39,9 +39,10 @@ Called when:
 ```
 rebuildFromPlaylist
     |
-    +-- [CACHE HIT] openCachedLayoutForRef:playlist:itemCount:
+    +-- [CACHE HIT] openCachedLayoutForRef:playlist:itemCount:freshness:
     |       |
-    |       +-- Show the stored layout, restore the position, validate off main
+    |       +-- CLEAN (S21): show it, restore the position. No list taken, no fingerprint, no validation
+    |       +-- ELSE: the list taken, the fingerprint checked, then show it, restore, validate off main
     |
     +-- [SAME LIST, SAME SPEC, ALL GROUPS UP] Keep them, validate off main
     |
@@ -89,6 +90,15 @@ applyEdits:waitingForTracks:
 The metadb's tracks go to `findTracksAsync`, on a queue of its own, and `-changedTracksFound:request:` reads what it finds in a span,
 joined with any span an edit left, or reads a window again if they're in it. A shifted layout is never cached while `_rawDirty` is set. Nor are
 groups a refresh kept up for validation, after a sort that kept the count: `_rawDirty` is the whole list until validation's answer lands.
+
+## Clean Entries
+
+Since S21 a hit from the store's memory is clean when it was put at the metadb epoch that's current and no item event has
+marked it since (`GroupCacheStore::Freshness`). Every item event on any playlist marks that playlist's entry, the active one's
+too, from `simplaylist_playlist_set_callback`; every `on_changed_sorted` moves the epoch (`LayoutCache.h`). A put clears the
+mark and stamps `_rawEpoch`: the epoch a full detection or validation was asked for at, or the one a clean hit was clean at,
+kept through the spans built on it, and `kNoMetadbEpoch` for anything else, a span on a file still to be validated among them.
+A file is never clean. What a clean entry skips, and what can get past that, is in DEVLOG, "Dirty marks and epoch (S21)".
 
 ## One Detection
 
