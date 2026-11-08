@@ -1406,6 +1406,9 @@ struct ArtPlanInputs {
 
     if (playlist >= 0 && (!spec.grouped() || count == 0)) {
         [self cancelGroupDetection];
+        // Flat rows read nothing, so the list isn't taken here. The one held is from before the edit, and a lookup
+        // would use it whenever the count is the same, as after a reorder: let go of it, for the next to take.
+        [self setTracks:nullptr];
         [self commitEditedLayout:simplaylist::flatLayout(count) estimatedK:0 dirty:std::nullopt holding:held];
         [self finishEdit];
         SPL_END(delta, spl_probe::delta_flat, 0, (int32_t)count);

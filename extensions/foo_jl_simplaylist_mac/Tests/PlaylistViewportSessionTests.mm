@@ -263,6 +263,7 @@ public:
     int corrections = 0;  // of those looked at, how many changed what's up
     int layoutWrites = 0;  // and how many went to the cache, a span's included
     int trackFilterHits = 0;  // lookups that found changed tracks in the list: decorations dropped for them
+    std::vector<IndexRange> lastFound;  // where the last lookup taken found them, the positions decorations go by
     RefreshPlan::Kind lastPlan = RefreshPlan::Redetect;  // what the last edit came to
     std::vector<size_t> rowsSeen;  // the item count a selection, focus, playback or queue handler read
     PlaylistChangesPtr lastFlush;  // what this panel was handed last
@@ -518,7 +519,7 @@ private:
         const std::optional<ScrollAnchor> held = holdThrough(deltas);
         if (!detector.spec.grouped() || count == 0) {
             cancel();
-            setTracks(nullptr);
+            setTracks(nullptr);  // flat rows read nothing, and the list held is from before the edit
             commitHeld(flatLayout(count), 0, std::nullopt, held);
             return;
         }
@@ -617,6 +618,7 @@ private:
             return;
         }
         if (!positions.empty()) trackFilterHits++;
+        lastFound = positions;
         // The same tracks, but a fake snapshot keeps the tags it was taken with, where the host's handles
         // read the metadb as it is now. So what reads from here on reads the list taken again.
         m_tracks = host.fakeSnapshot(*session.current());
@@ -3566,6 +3568,30 @@ void tableFullEdits() {
         CHECK(equalRaw(r.layouts[a], r.shown()) && r.layouts[a].fingerprint == r.shown().fingerprint, "and that's what's cached");
         r.completeEverything();
         CHECK(sameAsWholeList(r, a), "still");
+    }
+
+    // An ungrouped list's edit takes flat rows and reads nothing, so the list a lookup goes by has to be let go of:
+    // a reorder keeps the count, which is all a lookup looks at before it uses the list it has.
+    g_context = "flat: a lookup after a reorder looks in the list as it is";
+    {
+        Rig r;
+        r.detector.spec.headerPattern = "";
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        const std::string moved = pathAt(r, a, 500);
+        r.host.tracksChanged({moved});
+        r.pump();
+        r.completeEverything();
+        CHECK(r.lastFound.size() == 1 && r.lastFound[0].begin == 500, "the lookup finds the track at 500");
+        r.host.moveTracks(a, 500, 501, 100);
+        r.pump();
+        CHECK_EQ(r.probe.itemCount(), kTracks, "the same count, in flat rows");
+        r.resetCounts();
+        r.host.tracksChanged({moved});
+        r.pump();
+        r.completeEverything();
+        CHECK_EQ(r.snapshots, 1, "the list taken again for the next lookup");
+        CHECK(r.lastFound.size() == 1 && r.lastFound[0].begin == 100, "which finds the track where it went");
     }
 }
 
