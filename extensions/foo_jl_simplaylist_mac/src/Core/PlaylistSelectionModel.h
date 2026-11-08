@@ -58,14 +58,27 @@ NS_ASSUME_NONNULL_BEGIN
 // to the group's first track in all cases.
 - (void)clickGroupRange:(NSRange)range commandKey:(BOOL)hasCmd shiftKey:(BOOL)hasShift;
 
-// A plain click on a track already in a multi-selection: the mouse coming up decides, as a drag of
-// them all may start first. Held as a playlist index, as a row can be another track by then: a
-// window's correction renumbers every row with the mouse down, and no track moves.
-- (void)holdClickOnPlaylistIndex:(NSInteger)playlistIndex;
-// Forgets it: a drag began, or the index may be another track by now.
+// A press on a track, held until the mouse is done with it: what a double-click plays, and what a click
+// held for the mouse coming up selects. Held as a playlist index, as a row can be another track by then:
+// a window's correction renumbers every row with the mouse down, and no track moves. track is what the
+// owner knows the track by again, compared with isEqual:, or nil if it can't tell. It replaces any press
+// before it, and what that held.
+- (void)pressPlaylistIndex:(NSInteger)playlistIndex track:(nullable id)track;
+// The press is a plain click on a track already in a multi-selection: the mouse coming up decides, as a
+// drag of them all may start first. Nothing if nothing's pressed.
+- (void)holdClickOnPress;
+// The playlist may have changed: the press, and what it holds, stay only if trackAt gives the pressed
+// index a track equal to the one pressed. A press with no track goes. trackAt isn't called with none.
+- (void)keepPressIfTrackIsAt:(id _Nullable (^)(NSInteger playlistIndex))trackAt;
+// A drag began: the click held isn't one.
 - (void)dropHeldClick;
+// The mouse is done with the press, or a new one starts: the press and what it holds go.
+- (void)dropPress;
+// The playlist index pressed, or -1.
+@property (nonatomic, readonly) NSInteger pressedPlaylistIndex;
 // The mouse came up. Selects what's held as a single click would, and says whether it did: there may
-// be nothing held, or nothing at that index any more. Nothing's held after this either way.
+// be nothing held, or nothing at that index any more. No click's held after this either way, and the
+// press stays for a double-click.
 - (BOOL)commitHeldClick;
 
 // Keyboard navigation by `delta` display rows from the current focus,

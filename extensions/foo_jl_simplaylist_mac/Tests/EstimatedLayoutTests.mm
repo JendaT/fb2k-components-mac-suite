@@ -571,7 +571,8 @@ int main() {
             constexpr NSInteger kTrack = 805;
             constexpr CGFloat kIntoRow = 3;
             [selection addIndexesInRange:NSMakeRange(800, 10)];
-            [selection holdClickOnPlaylistIndex:kTrack];
+            [selection pressPlaylistIndex:kTrack track:@"the pressed track"];
+            [selection holdClickOnPress];
             const NSInteger rowAtPress = [model rowForPlaylistIndex:kTrack];
             const NSInteger dropRowBefore = [model dropPositionNearY:yOfTrack(model, kTrack) + kIntoRow radius:32];
             CHECK_EQ([model insertionPlaylistIndexForDropRow:dropRowBefore], kTrack, "before: a drop goes before the track");
@@ -583,6 +584,8 @@ int main() {
             CHECK([selection commitHeldClick], "the mouse comes up");
             CHECK_EQ(selection.selectedIndices.count, 1, "one track");
             CHECK([selection.selectedIndices containsIndex:kTrack], "the one that was under the mouse");
+            CHECK_EQ(selection.pressedPlaylistIndex, kTrack, "and a double-click's track is that one, not its old row's");
+            CHECK([model rowForPlaylistIndex:selection.pressedPlaylistIndex] != rowAtPress, "found at its row now");
 
             const NSInteger dropRowAfter = [model dropPositionNearY:yOfTrack(model, kTrack) + kIntoRow radius:32];
             CHECK_EQ([model insertionPlaylistIndexForDropRow:dropRowAfter], kTrack, "asked again, a drop goes where the mouse is");

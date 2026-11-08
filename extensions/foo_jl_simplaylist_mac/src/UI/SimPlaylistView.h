@@ -107,8 +107,9 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 - (void)selectAll;
 - (void)deselectAll;
 - (void)toggleSelectionAtIndex:(NSInteger)index;
-// What a playlist index names may have changed, so a click held for the mouse coming up is dropped.
-// Not for a correction: that moves rows, and no track.
+// What a playlist index names may have changed: a press held for the mouse coming up, and the click it
+// holds, are dropped unless the delegate says its index still has the track pressed. Not for a
+// correction: that moves rows, and no track.
 - (void)tracksMayHaveChanged;
 
 // Focus management
@@ -153,8 +154,13 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // Called when selection changes
 - (void)playlistView:(SimPlaylistView *)view selectionDidChange:(NSIndexSet *)selectedIndices;
 
-// Called when user double-clicks a row
+// Called when user double-clicks a row: the row the second press's track is at now, which a correction
+// with the mouse down can have moved.
 - (void)playlistView:(SimPlaylistView *)view didDoubleClickRow:(NSInteger)row;
+
+// What a press holds to know its track again after the playlist changes, compared with isEqual:. nil if
+// there's none at that index, or the rows on screen aren't the active playlist's.
+- (nullable id)playlistView:(SimPlaylistView *)view trackAtPlaylistIndex:(NSInteger)playlistIndex;
 
 // Called when user right-clicks for context menu
 - (void)playlistView:(SimPlaylistView *)view requestContextMenuForRows:(NSIndexSet *)rows atPoint:(NSPoint)point;

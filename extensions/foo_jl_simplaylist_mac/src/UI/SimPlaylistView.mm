@@ -1498,7 +1498,15 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 }
 
 - (void)tracksMayHaveChanged {
-    [_selection dropHeldClick];
+    __weak SimPlaylistView *weakSelf = self;
+    [_selection keepPressIfTrackIsAt:^id(NSInteger playlistIndex) {
+        return [weakSelf trackAtPlaylistIndex:playlistIndex];
+    }];
+}
+
+- (nullable id)trackAtPlaylistIndex:(NSInteger)playlistIndex {
+    if (![_delegate respondsToSelector:@selector(playlistView:trackAtPlaylistIndex:)]) return nil;
+    return [_delegate playlistView:self trackAtPlaylistIndex:playlistIndex];
 }
 
 - (void)toggleSelectionAtIndex:(NSInteger)index {
@@ -1594,12 +1602,17 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     // Store for potential drag
     _dragStartInWindow = event.locationInWindow;
     _isDragging = NO;
-    [_selection dropHeldClick];
+    [_selection dropPress];
 
     if (row < 0) {
         [self deselectAll];
         return;
     }
+
+    // Any track row, a group column's included: what a double-click plays when this press is its second, by the
+    // track and not the row.
+    NSInteger playlistIndex = [self playlistIndexForRow:row];
+    if (playlistIndex >= 0) [_selection pressPlaylistIndex:playlistIndex track:[self trackAtPlaylistIndex:playlistIndex]];
 
     BOOL hasCmd = (event.modifierFlags & NSEventModifierFlagCommand) != 0;
     BOOL hasShift = (event.modifierFlags & NSEventModifierFlagShift) != 0;
@@ -1624,9 +1637,6 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         }
     }
 
-    // Get playlist index for this row
-    NSInteger playlistIndex = [self playlistIndexForRow:row];
-
     if (hasCmd) {
         // Cmd+click: toggle selection
         [self toggleSelectionAtIndex:row];
@@ -1643,7 +1653,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         if (alreadySelected && _selectedIndices.count > 1) {
             // Clicked on already-selected item in multi-selection
             // Defer selection change until mouseUp (allows multi-item drag)
-            [_selection holdClickOnPlaylistIndex:playlistIndex];
+            [_selection holdClickOnPress];
         } else {
             // Not selected or single selection - select immediately
             [self selectRowAtIndex:row extendSelection:NO];
@@ -1838,14 +1848,16 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         [self setNeedsDisplay:YES];
     }
 
-    // Handle double-click
+    // Handle double-click: on the track the second press was on, at its row now, not the row under the mouse,
+    // which a correction with the mouse down renumbers. Nothing if that press wasn't on a track, or it's gone.
     if (event.clickCount == 2) {
-        NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
-        NSInteger row = [self rowAtPoint:location];
+        const NSInteger pressed = _selection.pressedPlaylistIndex;
+        const NSInteger row = pressed >= 0 ? [self rowForPlaylistIndex:pressed] : -1;
         if (row >= 0 && [_delegate respondsToSelector:@selector(playlistView:didDoubleClickRow:)]) {
             [_delegate playlistView:self didDoubleClickRow:row];
         }
     }
+    [_selection dropPress];
 }
 
 - (void)rightMouseDown:(NSEvent *)event {

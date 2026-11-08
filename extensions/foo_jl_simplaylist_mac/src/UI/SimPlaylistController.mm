@@ -77,6 +77,27 @@ static __weak SimPlaylistController *g_lastFocusPusher = nil;
 @implementation SimPlaylistDragSnapshot
 @end
 
+// A track as a press holds it, to know it again after the playlist changes: the playlist and the handle. Opaque
+// to the view, which only compares two.
+@interface SimPlaylistPressedTrack : NSObject {
+@public
+    simplaylist::PlaylistRef ref;
+    metadb_handle_ptr handle;
+}
+@end
+
+@implementation SimPlaylistPressedTrack
+- (BOOL)isEqual:(id)other {
+    if (other == self) return YES;
+    if (![other isKindOfClass:[SimPlaylistPressedTrack class]]) return NO;
+    const SimPlaylistPressedTrack *track = (SimPlaylistPressedTrack *)other;
+    return track->ref == ref && track->handle == handle;
+}
+- (NSUInteger)hash {
+    return simplaylist::PlaylistRefHash()(ref) ^ (NSUInteger)(uintptr_t)handle.get_ptr();
+}
+@end
+
 // What's out off main for a panel, one at a time: a new job cancels the one before it.
 enum class PanelJob {
     None,
@@ -1840,6 +1861,20 @@ struct ArtPlanInputs {
 
         pm->playlist_set_selection(stillActive, bit_array_true(), newState);
     });
+}
+
+// The handle at that index in the playlist on screen, only while it's the active one, as a user action's rows are
+// only that playlist's then. At a rebuild that's a switch the playlist on screen isn't active any more, so a press
+// held across it goes.
+- (id)playlistView:(SimPlaylistView *)view trackAtPlaylistIndex:(NSInteger)playlistIndex {
+    t_size playlist;
+    if (playlistIndex < 0 || ![self resolveActivePlaylist:&playlist]) return nil;
+    metadb_handle_ptr handle;
+    if (!playlist_manager::get()->playlist_get_item_handle(handle, playlist, (t_size)playlistIndex)) return nil;
+    SimPlaylistPressedTrack *track = [[SimPlaylistPressedTrack alloc] init];
+    track->ref = *_currentRef;
+    track->handle = handle;
+    return track;
 }
 
 - (void)playlistView:(SimPlaylistView *)view didDoubleClickRow:(NSInteger)row {

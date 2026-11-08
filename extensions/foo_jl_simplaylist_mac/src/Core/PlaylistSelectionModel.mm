@@ -10,7 +10,8 @@
 #import "PlaylistLayoutModel.h"
 
 @implementation PlaylistSelectionModel {
-    NSInteger _heldClickIndex;  // -1: none
+    id _pressedTrack;     // what the owner knows it by, or nil
+    BOOL _clickHeld;      // the press is a click waiting for the mouse to come up
 }
 
 - (instancetype)initWithLayout:(PlaylistLayoutModel *)layout {
@@ -20,7 +21,7 @@
         _selectedIndices = [NSMutableIndexSet indexSet];
         _focusIndex = -1;
         _anchorIndex = -1;
-        _heldClickIndex = -1;
+        _pressedPlaylistIndex = -1;
     }
     return self;
 }
@@ -92,17 +93,35 @@
     _focusIndex = range.location;
 }
 
-- (void)holdClickOnPlaylistIndex:(NSInteger)playlistIndex {
-    _heldClickIndex = playlistIndex;
+- (void)pressPlaylistIndex:(NSInteger)playlistIndex track:(id)track {
+    _pressedPlaylistIndex = playlistIndex;
+    _pressedTrack = track;
+    _clickHeld = NO;
+}
+
+- (void)holdClickOnPress {
+    _clickHeld = _pressedPlaylistIndex >= 0;
+}
+
+- (void)keepPressIfTrackIsAt:(id (^)(NSInteger))trackAt {
+    if (_pressedPlaylistIndex < 0) return;
+    if (_pressedTrack && [_pressedTrack isEqual:trackAt(_pressedPlaylistIndex)]) return;
+    [self dropPress];
 }
 
 - (void)dropHeldClick {
-    _heldClickIndex = -1;
+    _clickHeld = NO;
+}
+
+- (void)dropPress {
+    _pressedPlaylistIndex = -1;
+    _pressedTrack = nil;
+    _clickHeld = NO;
 }
 
 - (BOOL)commitHeldClick {
-    const NSInteger index = _heldClickIndex;
-    _heldClickIndex = -1;
+    const NSInteger index = _clickHeld ? _pressedPlaylistIndex : -1;
+    _clickHeld = NO;
     if (index < 0 || index >= _layout.itemCount) return NO;
     [self selectPlaylistIndex:index extendFromAnchor:NO];
     return YES;

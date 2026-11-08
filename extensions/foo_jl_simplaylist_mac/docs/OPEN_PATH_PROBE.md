@@ -1001,7 +1001,10 @@ modifier. Anything failing is under Flags too, and the driver exits 2. `probe_re
 | A quit with the worker held goes through: the hold ends at the gate | Its `worker_released` with `a` = 0 from `gate_closed` on, 0 tasks at the end of the wait, `quit=clean` |
 
 **What this leaves to a hand:** a knob really dragged, and a correction during it, as this scrolls through the clip view and the mouse is only the view's own events.
-A drop across a correction, as this only has a press. `-[NSWindow sendEvent:]`, hit testing, and a click on a window that isn't key aren't exercised. And what only the
+A drop across a correction, as this only has a press. A double-click whose second press is held while a correction lands: it plays the track pressed, not the one
+under the mouse at the release (FX3). A press on a track in a multi-selection, held while the list changes and that track stays at its index (tracks added below it,
+or a tag edit): the release selects it alone, where any change used to drop it; and held while a track above it is removed, so another takes its index: the release
+does nothing (FX3). `-[NSWindow sendEvent:]`, hit testing, and a click on a window that isn't key aren't exercised. And what only the
 daily profile or a real quit can show: a first visit with a deep focus, a cold start with a focus and no saved position, Focus Playing Now into a list with no file, a quit during detection, a grouping preset change on a large list.
 
 ## Background builder
