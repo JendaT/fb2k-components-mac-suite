@@ -255,23 +255,36 @@ public:
     size_t itemCount(const PlaylistRef &ref) override { return m_host.itemCount(ref); }
     TrackListPtr snapshot(const PlaylistRef &ref) override {
         m_snapshots++;
-        return m_host.snapshot(ref);
+        return handedOut(ref, m_host.snapshot(ref));
     }
     TrackListPtr snapshotPatched(const PlaylistRef &ref, TrackListPtr previous, const TrackPatch &patch,
                                  bool *patched) override {
         TrackListPtr now = m_host.snapshotPatched(ref, std::move(previous), patch, patched);
         (*patched ? m_patches : m_snapshots)++;
-        return now;
+        return handedOut(ref, std::move(now));
     }
     std::optional<size_t> focusItem(const PlaylistRef &ref) override { return m_host.focusItem(ref); }
     ChangedTracksPtr mergeChangedTracks(const ChangedTracksPtr &earlier, const ChangedTracksPtr &later) override {
         return m_host.mergeChangedTracks(earlier, later);
     }
 
+    // How many of the lists handed out for this playlist are still held, by anyone: the host's handles they keep.
+    size_t listsAlive(const PlaylistRef &ref) const {
+        size_t alive = 0;
+        for (const auto &[of, list] : m_lists) alive += (of == ref && !list.expired()) ? 1 : 0;
+        return alive;
+    }
+
 private:
+    TrackListPtr handedOut(const PlaylistRef &ref, TrackListPtr list) {
+        if (list) m_lists.emplace_back(ref, list);
+        return list;
+    }
+
     FakePlaylistHost &m_host;
     int &m_snapshots;
     int &m_patches;
+    std::vector<std::pair<PlaylistRef, std::weak_ptr<const TrackList>>> m_lists;
 };
 
 // GroupDetectionService on FakeDetector: a window and a span read at once, a job and a lookup held until a test
@@ -625,6 +638,8 @@ public:
 
     // What's up, as the session holds it, and what it still has to read.
     const GroupLayout &shown() const { return session.raw(); }
+    // Lists of that playlist's handed out by the host and held by anyone still.
+    size_t listsAlive(const PlaylistRef &ref) const { return m_host.listsAlive(ref); }
     const std::optional<IndexRange> &shownDirty() const { return session.rawDirty(); }
     size_t estimatedK() const { return session.estimatedK(); }
     bool spanOut() const { return session.job() == PlaylistViewportSession::Job::Span; }
@@ -3909,6 +3924,33 @@ void tablePatchedLists() {
         CHECK_EQ(r.session.parkedLists(), 1, "B's kept, A's let go of, as A's open took the list again");
         r.completeEverything();
         CHECK(sameAsWholeList(r, a), "the whole list's groups");
+    }
+
+    // A removed playlist's list goes with it, whichever playlist is on screen: by GUID, at the set-changed handler.
+    g_context = "patched: a playlist removed while another is on screen lets go of the list kept for it";
+    {
+        Rig r;
+        const auto [a, b] = bothSettled(r);
+        const PlaylistRef c = r.add("C");
+        r.openSettled(c);
+        CHECK_EQ(r.session.parkedLists(), 2, "A's and B's lists kept");
+        CHECK(r.listsAlive(a) > 0, "A's list is held");
+        r.host.movePlaylist(c, 0);
+        r.pump();
+        CHECK_EQ(r.session.parkedLists(), 2, "a reorder keeps both");
+        r.host.removePlaylist(a);
+        r.pump();
+        CHECK(isCurrent(r, c), "C still on screen");
+        CHECK_EQ(r.session.parkedLists(), 1, "A's list let go of with A");
+        CHECK_EQ(r.listsAlive(a), 0, "and no list of A's is held anywhere");
+        CHECK(r.listsAlive(b) > 0, "B's is still kept");
+        r.host.activate(b);
+        r.pump();
+        CHECK_EQ(r.cleanOpens, 1, "B's switch back is clean");
+        r.resetCounts();
+        r.host.insertTracks(b, 1000, fakeAlbumTracks(1, 1, "new"));
+        r.settle();
+        CHECK_EQ(r.patches, 1, "and patches the list it took back");
     }
 
     g_context = "patched: what's kept for playlists left is at most kParkedLists";

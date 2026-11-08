@@ -1389,8 +1389,10 @@ flush scaled with the list.
   playlist whose list wasn't kept.
 - **Against the plan.** None: E1 is this batch's own step. The design (speed design 8.5) has the flush apply deltas to the layout but
   says nothing of the track list, which S20 took again whole at each edit; the patch and the kept lists are new.
-- **Decision for the user.** The kept lists hold the handles of up to four playlists left, 8 bytes a track plus the handles alive while
-  a removed playlist's list is kept; they go at quit, when their playlist is gone, past the newest four, and on a switch back that
+- **Decision for the user.** The kept lists hold the handles of up to four playlists left, 16 bytes a track for one that was
+  fingerprinted (the handle's 8 and 356a050's location hash's 8; FX4 put the 8 right); they go at quit, when their playlist is gone
+  (from FX4 at the set change that removes it, whichever playlist is on screen: before, only an open with the removed one on screen
+  let go of it, so a list kept for one removed from behind stayed until quit), past the newest four, and on a switch back that
   isn't clean. Recommended as it stands.
 
 By hand, unrun: an edit in a long playlist with the selection, focus and playing row on screen, and a switch away and back between
@@ -1433,4 +1435,12 @@ Not run in the app: the builds, the test suites, the probe build and the script 
   top track moved, in every round; table p checks a window's, a validation's, a span's and an inline span's, waited or not. Reading
   the offset off the next row fails 163 checks, and leaving out the inline span's mark fails table p. The `--edits` report flags a
   step whose drift isn't 0.00, as the timing tables do.
+- **A removed playlist's kept list (E1).** The only prune was in `open()`, keyed on the playlist on screen, which is never one of
+  the kept lists, so a playlist removed while another was on screen kept its list, and its handles, until quit: against the
+  header's comment, f2cf1ba's message and E1's decision. `openIfDifferent`, where the set-changed handler and the switch handler
+  both come, now lets go of the kept list of any playlist that's gone, by GUID, before anything else. A removed or restored
+  playlist gets a new GUID, so it never comes back for its list. Table: three lists, a reorder keeps both kept, removing one from
+  behind lets go of its list with no list of its own held anywhere (the fake host counts what it handed out and is still held),
+  and the other's clean switch back still patches. 2 checks fail without the prune. E1's decision had a kept list at 8 bytes a
+  track; one that was fingerprinted also holds its location hashes, so 16.
 

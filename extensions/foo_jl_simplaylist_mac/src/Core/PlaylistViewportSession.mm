@@ -249,6 +249,9 @@ void PlaylistViewportSession::open(bool captureAnchor) {
 }
 
 void PlaylistViewportSession::openIfDifferent() {
+    // A set change comes here, a removal among them, whichever playlist is on screen: what's kept for one that's gone goes
+    // now, not at quit. The open below drops the one on screen's if it went.
+    dropParkedOfRemoved();
     if (m_host.activePlaylist() == m_current) return;
     open();
     m_hooks.activeOpened();
@@ -445,6 +448,13 @@ void PlaylistViewportSession::park(const PlaylistRef &ref, TrackListPtr tracks, 
                    m_parked.end());
     m_parked.insert(m_parked.begin(), Parked{ref, std::move(tracks), marks});
     if (m_parked.size() > kParkedLists) m_parked.pop_back();
+}
+
+// The lists kept for playlists that are gone, by GUID: a removed or a restored playlist has a new one, so it never comes
+// back to take its list again, and the handles it holds would otherwise stay alive until quit (E1).
+void PlaylistViewportSession::dropParkedOfRemoved() {
+    m_parked.erase(std::remove_if(m_parked.begin(), m_parked.end(), [&](const Parked &p) { return !m_host.exists(p.ref); }),
+                   m_parked.end());
 }
 
 // What's kept for this playlist, out of what's kept.

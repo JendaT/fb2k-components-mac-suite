@@ -270,7 +270,8 @@ public:
     // stopped being the user's position.
     void open(bool captureAnchor = true);
     // The active playlist, opened if it isn't the one on screen: a switch, or a set change that made another one
-    // active. Both events come here, so whichever comes first opens it and the other finds nothing to do.
+    // active. Both events come here, so whichever comes first opens it and the other finds nothing to do. Lists kept
+    // for playlists that are gone are let go of here too, whatever's on screen.
     void openIfDifferent();
     // One flush of the host's item and metadb callbacks (PlaylistCallbacks.mm). If another playlist is active by
     // now, this is that switch, so it doesn't matter whether this or the switch's own event comes first.
@@ -372,6 +373,7 @@ private:
     uint64_t marksOf(const TrackListPtr &tracks) const;
     TrackListPtr takeTracks();
     void park(const PlaylistRef &ref, TrackListPtr tracks, uint64_t marks);
+    void dropParkedOfRemoved();
     std::optional<Parked> unpark(const PlaylistRef &ref);
     void takeParked(Parked parked, size_t itemCount);
     TrackListPtr takeTracksAfter(const std::vector<const PlaylistDelta *> &deltas);
@@ -458,7 +460,9 @@ private:
     // The lists of playlists switched away from, newest first, at most kParkedLists: each is the list as it was when the
     // panel left it, as every edit while it was on screen took it again. A clean switch back takes its own again if
     // nothing has marked the playlist since it was taken, which is when an item event could have changed it, so an edit
-    // there patches it (E1). They hold the host's handles, so they go at quit, and when the playlist is gone.
+    // there patches it (E1). They hold the host's handles, so they go at quit, and when the playlist is gone: at the
+    // set change that removed it, whichever playlist is on screen (openIfDifferent). A fingerprinted one also holds its
+    // location hashes, so 16 bytes a track.
     std::vector<Parked> m_parked;
     Job m_job = Job::None;
     // Counts a lookup's answer goes by: opens, jobs started, windows read, edits' refreshes.
