@@ -1121,7 +1121,8 @@ read is still out marks `quit_requested` with `b` = 2 and quits. The report's in
 and its column is `In a read at the gate`, by the build's own marks: `bld_read_b` before `gate_closed` and its `bld_read_e` after.
 The builder holds its place in the gate from its first chunk to its end, the sleeps between chunks in it, and looks at the flag
 only between chunks, so a quit waits for it with or without a query out (N1F; until then it went by its queries, and called a
-quit in the sleep after a chunk not in one). A folder without those marks goes by the builder's queries only. Pass is an overlap
+quit in the sleep after a chunk not in one). From FX4 its pacing sleep and its pauses wake when the gate closes, so a quit in one
+waits for nothing more, and one in a chunk for the rest of that chunk. A folder without those marks goes by the builder's queries only. Pass is an overlap
 and a clean exit, as for detection.
 
 **For the gate:** `--background-builder` ends `done` in both launches with the pass ended because every playlist was looked at, no

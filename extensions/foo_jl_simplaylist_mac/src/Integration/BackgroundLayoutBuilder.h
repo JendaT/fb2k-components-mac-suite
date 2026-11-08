@@ -17,8 +17,10 @@
 //  one, with its CPU at 7% and 10% of it. Never activates or changes a playlist.
 //
 //  The shutdown gate stops it: its worker holds the list and the compiled patterns in a place in the gate, and looks
-//  at the gate's flag between chunks and while it waits, not during a chunk or the sleep after it, so a quit can wait
-//  for both. kBackgroundBuilderEnabled is the switch. In an armed probe it's off unless the plan turns it on, so a
+//  at the gate's flag between chunks, before its pacing sleep, after it and while it pauses. The sleep and the pause's
+//  polls wake when the gate closes (ShutdownGate::pauseUnlessClosing), so a quit waits for the rest of the chunk out at
+//  most, its query and its scan; before FX4 it could be the rest of the sleep instead, overshoot included, as the
+//  flag is looked at before the sleep, not in it. kBackgroundBuilderEnabled is the switch. In an armed probe it's off unless the plan turns it on, so a
 //  timing trial or a shot never has it running.
 //
 //  Main thread, but for what's marked otherwise.

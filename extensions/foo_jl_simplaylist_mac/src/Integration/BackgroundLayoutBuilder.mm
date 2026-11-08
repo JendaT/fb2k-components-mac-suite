@@ -20,8 +20,8 @@
 #include "SdkPlaylistHost.h"
 
 #include <atomic>
+#include <chrono>
 #include <memory>
-#include <thread>
 #include <time.h>
 #include <vector>
 
@@ -95,8 +95,10 @@ uint64_t threadCpuMicroseconds() {
     return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) / 1000;
 }
 
+// The pacing sleep and a pause's poll: woken when on_quit closes the gate, so a quit waits for the chunk out at most,
+// not the rest of a sleep, which the system can make run long (N1F).
 void sleepFor(double seconds) {
-    std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
+    hostShutdownGate().pauseUnlessClosing(std::chrono::duration<double>(seconds));
 }
 
 std::vector<PlaylistRef> playlistsInOrder() {

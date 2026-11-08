@@ -1095,8 +1095,9 @@ any change once the answer has queued the write. What's written then can have ol
 clean, the first open validates it and corrects it in place, as it would a file from another session.
 
 **Quit.** The build's block owns the list and the compiled patterns in a `GateHeld`; the worker looks at the gate's flag between chunks,
-in its pacing sleep's end and while it pauses, so the wait at quit covers a chunk and the sleep after it, asked for at most 100 ms
-and measured longer (N1F). on_quit stops any
+before its pacing sleep, after it and while it pauses. Before FX4 the wait at quit was the rest of the chunk or the rest of the sleep
+after it, never both, as the flag is looked at before the sleep: a sleep asked for at most 100 ms and measured longer (N1F). From FX4
+the sleep and the pause's polls wake when the gate closes, so it's the rest of the chunk out at most. on_quit stops any
 further look. A throw in the host is caught and still answers main, so the builder isn't left waiting.
 
 **What an open costs during a build.** The open notes itself before it reads anything, the build pauses at its next chunk, so the open
@@ -1205,12 +1206,14 @@ runs at 4ec0ce1, read without changing them, are what this rests on. One commit 
   past what the rule asks. The reading time is mostly sleep: in queries 12.8 s of 47.6 s on the first read and 2.3 s of 21.0
   warm, CPU 3.17 s and 2.04 s. Why the sleeps run long isn't verified; an overshoot that grows with the sleep up to a cap is what
   the kernel's timer coalescing for a utility thread would look like. The rule is kept.
-- **What that does to a quit.** The sleep doesn't look at the gate's flag, so the wait at quit can be a chunk and then its sleep for
-  as long as the system makes it, which N1's "at most a chunk and a sleep of 100 ms" didn't allow for (put right there). In the
+- **What that does to a quit.** The sleep doesn't look at the gate's flag, so the wait at quit can be the rest of a sleep for as long
+  as the system makes it, which N1's "at most a chunk and a sleep of 100 ms" didn't allow for (put right there). Not a chunk and then
+  its sleep, as this said at first: `between()` looks at the flag before it sleeps, so a quit in a chunk ends at its end, and it's
+  the rest of the chunk or the rest of the sleep (FX4, which also makes the sleep wake at the close). In the
   in-flight run the builder's first query, 16.6 ms, came back 3.4 ms before on_quit closed the gate, no other query was called,
   and the read ended 146.7 ms after the gate: the wait was the sleep after that chunk, asked for at about 17 ms, not the read
   itself as D114 took it. At 64 the sleep asked is about a quarter, and if its overshoot scales as above, so is the wait. A sleep
-  that wakes when the gate closes would bound it to the query out; not done, as it's not this step's.
+  that wakes when the gate closes would bound it to the query out; not done, as it's not this step's (done in FX4).
 - **`--builder-switch` with 64.** The trigger doesn't depend on the chunk's size: it waits for a poll that sees the build between
   chunks and then one that sees `chunkOut`, set from the go to the next look, so the switch still comes with a chunk out, within
   a poll of its start. With chunks out about 1 ms warm against gaps of 9 ms or more, more polls go by before one lands in a
@@ -1463,3 +1466,13 @@ Not run in the app: the builds, the test suites, the probe build and the script 
   finds that track where it is; one away from every place checked gets past, which only the fake host's whole compare (the debug
   build's) sees. The places' own tables are in `Tests/PlaylistDeltaTests.mm`, and P6's random edits check each place is a kept
   track where the patch has it.
+- **The builder's sleep at quit (N1F).** The pacing sleep and the pause's 50 ms polls were `sleep_for`, deaf to the gate, so a quit
+  in one waited out the rest of it, overshoot included: up to about 250 ms between chunks was seen, and d3-binf's 146.7 ms wait was
+  a sleep, not a read. Both now wait on `ShutdownGate::pauseUnlessClosing`, a condition variable that `beginShutdown` signals, so
+  the wait at quit is the rest of the chunk out at most, its query and its scan. The timer coalescing that stretches a utility
+  thread's sleeps stretches this wait the same way, but the close wakes it at once. `Tests/ShutdownGateTests.mm`: a 10 s pause ends
+  at the close and says so, one on an open gate runs its time, one on a closed gate is none; without the signal the first fails 2
+  checks. The docs that said a quit's wait "can be a chunk and then its sleep" or "covers a chunk and the sleep after it" (N1, N1F,
+  `GROUP_SUBGROUP_DETECTION.md`, `BackgroundLayoutBuilder.h`) are put right: it was the rest of the chunk or the rest of the sleep,
+  and now only the chunk. Not measured: `--builder-inflight` is the run for it.
+

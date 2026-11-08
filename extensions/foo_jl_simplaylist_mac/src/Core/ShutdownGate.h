@@ -6,8 +6,9 @@
 //
 //  A worker holds an Entry for as long as it may call the host. on_quit closes
 //  the gate, which refuses new entries and turns on the flag that running
-//  workers poll between host calls, then waits a bounded time for the holders to
-//  leave. Once the wait returns 0, no holder is left and none can come.
+//  workers poll between host calls, and wakes a worker pausing between them
+//  (pauseUnlessClosing), then waits a bounded time for the holders to leave.
+//  Once the wait returns 0, no holder is left and none can come.
 //
 //  An entry the gate refused still needs its holder to stop: test it.
 //
@@ -52,10 +53,20 @@ public:
 
     bool isShuttingDown() const { return m_closed.load(std::memory_order_acquire); }
 
-    // Holders from before the call stay counted until they leave. Repeat calls do nothing.
+    // Holders from before the call stay counted until they leave, and a pause is woken. Repeat calls do nothing.
     void beginShutdown() {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_closed.store(true, std::memory_order_release);
+        m_closing.notify_all();
+    }
+
+    // A worker's pause between host calls: up to timeout, or until the gate closes, whichever comes first. True if it's
+    // closed. So a quit waits for the call in flight, not for the rest of a pause asked for, nor for however much
+    // longer the system makes it (N1's pacing sleep ran up to about 150 ms past what it asked).
+    template <typename Rep, typename Period>
+    bool pauseUnlessClosing(std::chrono::duration<Rep, Period> timeout) {
+        std::unique_lock<std::mutex> lock(m_mutex);
+        return m_closing.wait_for(lock, timeout, [this] { return m_closed.load(std::memory_order_relaxed); });
     }
 
     // Waits up to timeout for the holders to leave, and returns how many are left.
@@ -92,6 +103,7 @@ private:
 
     std::mutex m_mutex;
     std::condition_variable m_drained;
+    std::condition_variable m_closing;  // what a pause waits on
     size_t m_holders = 0;
     std::atomic<bool> m_closed{false};
     std::atomic<bool> m_timedOut{false};

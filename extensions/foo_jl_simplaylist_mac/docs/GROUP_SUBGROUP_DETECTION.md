@@ -145,8 +145,11 @@ runs the rules in `Core/BackgroundBuildPolicy.h`, which has the tables.
   spec change does the same. A tag edit through the host is such an event, through `on_items_modified`. Not seen: a change with no
   item event on that playlist, such as a component's field refreshed with only `on_changed_sorted`, and any change once the write is
   queued. The file is never clean, so its first open validates it.
-- **Quit.** The worker holds the list and the patterns in a `GateHeld` and looks at the gate's flag between chunks and while it
-  waits, not inside a chunk or the sleep after it, so a quit can wait for both. `kBackgroundBuilderEnabled` turns it off.
+- **Quit.** The worker holds the list and the patterns in a `GateHeld` and looks at the gate's flag between chunks, before and
+  after its pacing sleep and while it pauses, not inside a chunk. The sleep and the pause's polls wake when the gate closes
+  (`ShutdownGate::pauseUnlessClosing`, FX4), so a quit waits for the rest of the chunk out at most; before, it was the rest of
+  the chunk or the rest of the sleep, never both, as the flag is looked at before the sleep. `kBackgroundBuilderEnabled` turns
+  it off.
 
 **What it costs**, measured at 4ec0ce1 on the sandbox profile with 256-track chunks, and to be measured again with 64:
 `measure_open_path.sh --background-builder`, `--builder-switch` and `--builder-inflight` (docs/OPEN_PATH_PROBE.md, "Background
@@ -162,7 +165,8 @@ builder"). Reading is each build from its first chunk to its end, the sleeps bet
 - **An open during a chunk**: first paint 4.6 ms later in the median than the same open with no builder (14.2 / 9.3 ms, median /
   min, against 9.5 / 7.0), flagged by the run's 2 ms tolerance; everything on main slowed while the chunk was out. The builder
   paused after the switch 3 of 3.
-- **A quit during a read**: clean, with a wait at quit of 146.7 ms, nearly all of it the sleep after the chunk (DEVLOG, N1F).
+- **A quit during a read**: clean, with a wait at quit of 146.7 ms, nearly all of it the sleep after the chunk (DEVLOG, N1F),
+  which since FX4 wakes at the close.
 
 How `queryMulti` on one thread compares with `queryMultiParallel` on a first read hasn't been measured anywhere.
 

@@ -136,6 +136,46 @@ void testTimeoutNeedsAClosedGate() {
     CHECK(!gate.hasTimedOut(), "nobody was left");
 }
 
+// A worker's pause between host calls (N1's pacing sleep and its pause polls) wakes when the gate closes, so the wait
+// at quit is the call in flight, not the rest of a sleep (FX4).
+void testPauseWakesAtTheClose() {
+    g_context = "a pause wakes at the close";
+    ShutdownGate gate;
+    std::atomic<bool> closed{false};
+    std::atomic<long long> slept{-1};
+    std::thread worker([&] {
+        Entry place(gate);
+        const auto start = Clock::now();
+        closed = gate.pauseUnlessClosing(kLongWait);
+        slept = elapsedMs(start);
+    });
+    std::this_thread::sleep_for(milliseconds(20));
+    const auto closing = Clock::now();
+    gate.beginShutdown();
+    CHECK_EQ(gate.waitForDrain(kLongWait), 0, "the worker left");
+    CHECK(elapsedMs(closing) < kLongWait.count() / 2, "woken by the close, not its own timeout");
+    worker.join();
+    CHECK(closed.load(), "and it says the gate closed");
+    CHECK(slept.load() >= 0 && slept.load() < kLongWait.count() / 2, "it slept only until then");
+}
+
+void testPauseRunsItsTimeOnAnOpenGate() {
+    g_context = "a pause runs its time on an open gate";
+    ShutdownGate gate;
+    const auto start = Clock::now();
+    CHECK(!gate.pauseUnlessClosing(milliseconds(30)), "an open gate");
+    CHECK(elapsedMs(start) >= 29, "slept as long as it asked");
+}
+
+void testPauseOnAClosedGateIsNone() {
+    g_context = "a pause on a closed gate is none";
+    ShutdownGate gate;
+    gate.beginShutdown();
+    const auto start = Clock::now();
+    CHECK(gate.pauseUnlessClosing(kLongWait), "closed already");
+    CHECK(elapsedMs(start) < 1000, "back at once");
+}
+
 // The property on_quit relies on: when the wait returns 0, no worker is inside and
 // none gets in afterwards, whichever way the workers and the close interleave.
 void testNoWorkerInsideAfterDrain() {
@@ -436,6 +476,9 @@ int main() {
     testWaitWithNothingOutPaysNothing();
     testWaitIsBounded();
     testTimeoutNeedsAClosedGate();
+    testPauseWakesAtTheClose();
+    testPauseRunsItsTimeOnAnOpenGate();
+    testPauseOnAClosedGateIsNone();
     testNoWorkerInsideAfterDrain();
     testHeldValueGoesBeforeThePlace();
     testHeldValueReleasedBeforeTheWaitGivesUp();
