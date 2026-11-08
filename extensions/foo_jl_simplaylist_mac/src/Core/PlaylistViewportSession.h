@@ -299,6 +299,8 @@ public:
     // An answer came back while the knob was held, and waits for liveScrollEnded.
     bool knobWaiting() const { return !m_waiting.empty(); }
     const Counts &counts() const { return m_counts; }
+    // Lists kept for playlists switched away from (E1).
+    size_t parkedLists() const { return m_parked.size(); }
     void resetCounts() { m_counts = Counts(); }
 
 private:
@@ -342,10 +344,12 @@ private:
     uint64_t marksOf(const TrackListPtr &tracks) const;
     TrackListPtr takeTracks();
     void park(const PlaylistRef &ref, TrackListPtr tracks, uint64_t marks);
-    void takeParked(const PlaylistRef &ref, size_t itemCount);
+    std::optional<Parked> unpark(const PlaylistRef &ref);
+    void takeParked(Parked parked, size_t itemCount);
     TrackListPtr takeTracksAfter(const std::vector<const PlaylistDelta *> &deltas);
 
-    bool openCached(const PlaylistRef &ref, size_t itemCount, const GroupSpec &spec, int32_t *outFreshness);
+    bool openCached(const PlaylistRef &ref, size_t itemCount, const GroupSpec &spec, int32_t *outFreshness,
+                    std::optional<Parked> &arriving);
     bool showsFullLayout(size_t itemCount, const GroupSpec &spec) const;
     void openWindow(const PlaylistRef &ref, size_t itemCount, const GroupSpec &spec);
     void startContinuation(TrackListPtr tracks, const PlaylistRef &ref, size_t itemCount);

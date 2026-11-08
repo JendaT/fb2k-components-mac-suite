@@ -172,6 +172,9 @@ void PlaylistViewportSession::open(bool captureAnchor) {
     m_current = activeRef;
     m_hooks.showing(activeRef);
     const size_t itemCount = m_host.itemCount(*activeRef);
+    // The list kept from when it was left, for a clean open to take back. Out of what's kept whatever the path, so on
+    // any other it goes as this open ends (E1).
+    std::optional<Parked> arriving = switching ? unpark(*activeRef) : std::nullopt;
 
     // Cold start or first visit this session: the anchor is seeded from its own row, which ungrouped playlists
     // have too and a deleted layout file doesn't take. What's held wins.
@@ -204,7 +207,7 @@ void PlaylistViewportSession::open(bool captureAnchor) {
         if (switching) {
             int32_t freshness = 0;
             SPL_BEGIN(cache);
-            cacheHit = openCached(*activeRef, itemCount, spec, &freshness);
+            cacheHit = openCached(*activeRef, itemCount, spec, &freshness, arriving);
             SPL_END(cache, cacheHit ? 1 : 0, freshness);
         }
 
@@ -425,17 +428,20 @@ void PlaylistViewportSession::park(const PlaylistRef &ref, TrackListPtr tracks, 
     if (m_parked.size() > kParkedLists) m_parked.pop_back();
 }
 
-// A clean switch back: the list it was left with is the playlist's still if nothing has marked it since that list was
-// taken, as every item event marks it, so it's held again, and the first edit patches it (E1). Kept or not, it goes from
-// what's parked: from here on the session holds what it reads.
-void PlaylistViewportSession::takeParked(const PlaylistRef &ref, size_t itemCount) {
+// What's kept for this playlist, out of what's kept.
+std::optional<PlaylistViewportSession::Parked> PlaylistViewportSession::unpark(const PlaylistRef &ref) {
     const auto parked = std::find_if(m_parked.begin(), m_parked.end(), [&](const Parked &p) { return p.ref == ref; });
-    if (parked == m_parked.end()) return;
-    TrackListPtr tracks = std::move(parked->tracks);
-    const uint64_t marks = parked->marks;
+    if (parked == m_parked.end()) return std::nullopt;
+    Parked taken = std::move(*parked);
     m_parked.erase(parked);
-    if (!tracks || tracks->count() != itemCount || m_layouts.markedSince(ref, marks)) return;
-    setTracks(std::move(tracks));
+    return taken;
+}
+
+// A clean switch back: the list it was left with is the playlist's still if nothing has marked it since that list was
+// taken, as every item event marks it, so it's held again, and the first edit patches it (E1).
+void PlaylistViewportSession::takeParked(Parked parked, size_t itemCount) {
+    if (!parked.tracks || parked.tracks->count() != itemCount || m_layouts.markedSince(parked.ref, parked.marks)) return;
+    setTracks(std::move(parked.tracks));
 }
 
 // The list as it is now, for what an edit or a lookup reads.
@@ -480,11 +486,12 @@ bool PlaylistViewportSession::showsFullLayout(size_t itemCount, const GroupSpec 
 
 // A hit: the file or the LRU has this spec and item count. It's up with its durations at once, with no detection
 // on main. A clean one (S21) was put at the metadb epoch now and nothing has marked it since, so it goes up as it
-// is: no list taken, no fingerprint, no validation. Any other needs the tracks at its group starts where they
-// were, and validation goes on off main for what the fingerprint can't see.
+// is: no list taken from the host, no fingerprint, no validation. It takes back the list it was left with, arriving,
+// if that's still the playlist's (E1). Any other needs the tracks at its group starts where they were, and
+// validation goes on off main for what the fingerprint can't see.
 // *outFreshness: GroupCacheStore::Freshness, for the probe, left at 0 with no entry for this spec and count.
 bool PlaylistViewportSession::openCached(const PlaylistRef &ref, size_t itemCount, const GroupSpec &spec,
-                                         int32_t *outFreshness) {
+                                         int32_t *outFreshness, std::optional<Parked> &arriving) {
     const uint64_t epoch = m_layouts.metadbEpoch();
     const std::optional<GroupCacheStore::Hit> hit = m_layouts.lookup(ref, spec.key(), itemCount, epoch);
     if (!hit) return false;
@@ -494,7 +501,7 @@ bool PlaylistViewportSession::openCached(const PlaylistRef &ref, size_t itemCoun
         SPL_BEGIN(cache_apply);
         applyRawLayout(*hit->layout);
         SPL_END(cache_apply);
-        takeParked(ref, itemCount);
+        if (arriving) takeParked(std::move(*arriving), itemCount);
         m_rawEpoch = epoch;
         // Clean: nothing has marked it since the read its put went by, so it's right past every mark so far.
         m_rawMarks = m_layouts.markSequence();

@@ -3869,6 +3869,20 @@ void tablePatchedLists() {
         CHECK_EQ(r.snapshots, 1, "it copies the playlist's");
     }
 
+    g_context = "patched: a switch back that isn't clean lets go of the list it was left with";
+    {
+        Rig r;
+        const auto [a, b] = bothSettled(r);
+        CHECK_EQ(r.session.parkedLists(), 1, "A's list kept");
+        r.shared.stamps.erase(a);  // as if read from its file: never clean
+        r.host.activate(a);
+        r.pump();
+        CHECK_EQ(r.cleanOpens, 0, "not clean");
+        CHECK_EQ(r.session.parkedLists(), 1, "B's kept, A's let go of, as A's open took the list again");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's groups");
+    }
+
     g_context = "patched: what's kept for playlists left is at most kParkedLists";
     {
         Rig r;
