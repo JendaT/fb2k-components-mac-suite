@@ -56,13 +56,24 @@ NSRange rangeBetween(NSArray<NSNumber *> *starts, size_t begin, size_t end) {
     return NSMakeRange(first, firstAtOrAfter(starts, end) - first);
 }
 
+// whole with replaced in it replaced, as an immutable array. whole itself when what replaces it is the same, object for
+// object by isEqual: a one-track edit's span gives back the headers it read again, and building the array anew retains
+// each of its objects, a cache miss apiece on a long list (E1). Otherwise one pass, into an immutable array, so the
+// copies after it are retains.
 NSArray *spliced(NSArray *whole, NSRange replaced, NSArray *replacement) {
-    NSMutableArray *result = [NSMutableArray arrayWithCapacity:whole.count - replaced.length + replacement.count];
-    [result addObjectsFromArray:[whole subarrayWithRange:NSMakeRange(0, replaced.location)]];
-    [result addObjectsFromArray:replacement];
+    if (replacement.count == replaced.length) {
+        bool same = true;
+        for (NSUInteger i = 0; same && i < replaced.length; i++) {
+            same = [whole[replaced.location + i] isEqual:replacement[i]];
+        }
+        if (same) return whole;
+    }
     const NSUInteger rest = NSMaxRange(replaced);
-    [result addObjectsFromArray:[whole subarrayWithRange:NSMakeRange(rest, whole.count - rest)]];
-    return result;
+    std::vector<__unsafe_unretained id> objects(whole.count - replaced.length + replacement.count);
+    [whole getObjects:objects.data() range:NSMakeRange(0, replaced.location)];
+    [replacement getObjects:objects.data() + replaced.location range:NSMakeRange(0, replacement.count)];
+    [whole getObjects:objects.data() + replaced.location + replacement.count range:NSMakeRange(rest, whole.count - rest)];
+    return [[NSArray alloc] initWithObjects:objects.data() count:objects.size()];
 }
 
 // One detection over ranges that follow each other, with what has to carry across them. Each is
@@ -129,7 +140,7 @@ public:
                                              spliced(shifted.groupHeaders, groups, m_groupHeaders),
                                              spliced(shifted.subgroupStarts, subgroups, m_subgroupStarts),
                                              spliced(shifted.subgroupHeaders, subgroups, m_subgroupHeaders));
-        layout.groupDurations = [spliced(shifted.groupDurations, groups, durations()) copy];
+        layout.groupDurations = spliced(shifted.groupDurations, groups, durations());
         layout.specKey = m_spec.key();
         return std::make_shared<const GroupLayout>(std::move(layout));
     }

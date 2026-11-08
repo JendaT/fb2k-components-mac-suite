@@ -1122,6 +1122,80 @@ int main() {
         }
 
         {
+            // E1's budget: what a one-track edit's layouts share with the one before, on a 50k list. An array kept is
+            // one whose objects nothing touched, and building one anew retains every object in it, a cache miss apiece
+            // on a list this long. What the edit can't keep is the durations, one of which changed, and the starts
+            // after an insert or a removal, which are numbers held in the pointer, with no object to touch.
+            const GroupSpec spec = discs;
+            const Tracks fiftyK = evenTracks(50000, 10);
+            GroupLayoutPtr layout = detected(fiftyK, spec);
+            struct Kept {
+                bool starts, headers, subgroupStarts, subgroupHeaders, durations;
+            };
+            const auto keptOf = [](const GroupLayout &now, const GroupLayout &before) {
+                return Kept{now.groupStarts == before.groupStarts, now.groupHeaders == before.groupHeaders,
+                            now.subgroupStarts == before.subgroupStarts, now.subgroupHeaders == before.subgroupHeaders,
+                            now.groupDurations == before.groupDurations};
+            };
+            // The edit at `at`, its shifted layout and its span, with the span checked against the whole list's.
+            const auto edit = [&](size_t at, int how, Kept *shiftedKept, Kept *resultKept) {
+                Tracks tracks = fiftyK;
+                PlaylistEdit note;
+                switch (how) {
+                    case 0:  // a copy of the track added after it
+                        note = ins(at + 1, 1, tracks.size());
+                        tracks.insert(tracks.begin() + (long)at + 1, tracks[at]);
+                        break;
+                    case 1:  // removed
+                        note = rem({{at, at + 1}}, tracks.size());
+                        tracks.erase(tracks.begin() + (long)at);
+                        break;
+                    default:  // its tags refreshed, nothing changed
+                        note = mod({{at, at + 1}}, tracks.size());
+                        break;
+                }
+                const AppliedDelta applied = applyDelta(*layout, accumulated({note}));
+                FakeSource source(tracks);
+                GroupLayoutPtr result = detectSpan(source, spec, *applied.shifted, *applied.dirty, nullptr);
+                checkSameLayout(*result, *detected(tracks, spec), "what the whole list gives");
+                *shiftedKept = keptOf(*applied.shifted, *layout);
+                *resultKept = keptOf(*result, *layout);
+            };
+            Kept shifted{}, result{};
+
+            g_context = "E1 budget: a copy of the last track added after it";
+            edit(49999, 0, &shifted, &result);
+            CHECK(shifted.starts && shifted.headers && shifted.subgroupStarts && shifted.subgroupHeaders && shifted.durations,
+                  "the shifted layout is the old one's arrays, every one");
+            CHECK(result.starts && result.headers && result.subgroupStarts && result.subgroupHeaders, "so are the span's");
+            CHECK(!result.durations, "but for the durations, one of which changed");
+
+            g_context = "E1 budget: the last track removed";
+            edit(49999, 1, &shifted, &result);
+            CHECK(shifted.starts && shifted.headers && shifted.subgroupStarts && shifted.subgroupHeaders && shifted.durations,
+                  "the shifted layout is the old one's arrays");
+            CHECK(result.starts && result.headers && result.subgroupStarts && result.subgroupHeaders, "and the span's");
+            CHECK(!result.durations, "but for the durations");
+
+            g_context = "E1 budget: a copy of a track in the middle added after it";
+            edit(25003, 0, &shifted, &result);
+            CHECK(!shifted.starts && !shifted.subgroupStarts, "the starts after it moved");
+            CHECK(shifted.headers && shifted.subgroupHeaders && shifted.durations, "what's parallel to them is kept");
+            CHECK(result.headers && result.subgroupHeaders, "and the span keeps the headers");
+            CHECK(!result.durations, "with new durations");
+
+            g_context = "E1 budget: a track in the middle removed";
+            edit(25003, 1, &shifted, &result);
+            CHECK(shifted.headers && shifted.subgroupHeaders && shifted.durations, "what's parallel is kept");
+            CHECK(result.headers && result.subgroupHeaders, "and the span keeps the headers");
+
+            g_context = "E1 budget: a tag refresh that changes nothing";
+            edit(25003, 2, &shifted, &result);
+            CHECK(result.starts && result.headers && result.subgroupStarts && result.subgroupHeaders && result.durations,
+                  "the span gives back the old arrays, every one");
+        }
+
+        {
             // Every list of two headers up to 5 long, over each pattern of discs, with four shapes of
             // edit, each at every place it can go: one track inserted, a contiguous run removed, one
             // track modified and two neighbours swapped. Other shapes, and more than one edit, are the

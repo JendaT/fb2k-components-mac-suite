@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <memory>
 #include <utility>
+#include <vector>
 
 namespace simplaylist {
 
@@ -185,17 +186,35 @@ IndexRange dirtyAfter(const PlaylistEdit &edit, const std::optional<IndexRange> 
     return {std::min(moved->begin, own.begin), std::max(moved->end, own.end)};
 }
 
-NSArray<NSNumber *> *boxedStarts(const std::vector<Start> &starts) {
-    NSMutableArray<NSNumber *> *boxed = [NSMutableArray arrayWithCapacity:starts.size()];
-    for (const Start &start : starts) [boxed addObject:@(start.index)];
-    return [boxed copy];
+// Whether the starts left are every one of the old ones, in their order: then what's parallel to them is as it was.
+bool keepsEvery(const std::vector<Start> &starts, NSUInteger oldCount) {
+    if (starts.size() != oldCount) return false;
+    for (size_t i = 0; i < starts.size(); i++) {
+        if (starts[i].old != i) return false;
+    }
+    return true;
 }
 
-// What's left of a parallel array.
+// The old array itself when no start moved, as an array is immutable once shared: a one-track edit at the end then
+// copies nothing (E1). Otherwise one pass, into an immutable array.
+NSArray<NSNumber *> *boxedStarts(const std::vector<Start> &starts, const std::vector<Start> &before, NSArray<NSNumber *> *old) {
+    bool moved = !keepsEvery(starts, old.count);
+    for (size_t i = 0; !moved && i < starts.size(); i++) moved = starts[i].index != before[i].index;
+    if (!moved) return old;
+    std::vector<NSNumber *> boxed;
+    boxed.reserve(starts.size());
+    for (const Start &start : starts) boxed.push_back(@(start.index));
+    return [[NSArray alloc] initWithObjects:boxed.data() count:boxed.size()];
+}
+
+// What's left of a parallel array: the old array itself if every start is, as touching each of its objects costs a
+// cache miss apiece on a long list (E1). Otherwise one pass.
 NSArray *keptFrom(NSArray *old, const std::vector<Start> &starts) {
-    NSMutableArray *kept = [NSMutableArray arrayWithCapacity:starts.size()];
-    for (const Start &start : starts) [kept addObject:old[start.old]];
-    return [kept copy];
+    if (keepsEvery(starts, old.count)) return old;
+    std::vector<__unsafe_unretained id> kept;
+    kept.reserve(starts.size());
+    for (const Start &start : starts) kept.push_back(old[start.old]);
+    return [[NSArray alloc] initWithObjects:kept.data() count:kept.size()];
 }
 
 // Where a window's end goes in an edit. Ends are only kept where no edit comes near them, so the
@@ -366,6 +385,8 @@ AppliedDelta applyDelta(const GroupLayout &old, const PlaylistDelta &delta, std:
     if (shiftsTracks) {
         std::vector<Start> groups = startsOf(old.groupStarts);
         std::vector<Start> subgroups = startsOf(old.subgroupStarts);
+        const std::vector<Start> groupsBefore = groups;
+        const std::vector<Start> subgroupsBefore = subgroups;
         for (const PlaylistEdit &edit : delta.edits) {
             if (edit.kind == PlaylistEdit::Insert) {
                 shiftForInsert(groups, edit.ranges[0], /* keepFirstAtZero */ true);
@@ -377,9 +398,9 @@ AppliedDelta applyDelta(const GroupLayout &old, const PlaylistDelta &delta, std:
         }
         if (groups.empty()) return appliedToNothing(count);
         if (!window) shifted.detectedEnd = count;
-        shifted.groupStarts = boxedStarts(groups);
+        shifted.groupStarts = boxedStarts(groups, groupsBefore, old.groupStarts);
         shifted.groupHeaders = keptFrom(old.groupHeaders, groups);
-        shifted.subgroupStarts = boxedStarts(subgroups);
+        shifted.subgroupStarts = boxedStarts(subgroups, subgroupsBefore, old.subgroupStarts);
         shifted.subgroupHeaders = keptFrom(old.subgroupHeaders, subgroups);
         shifted.groupDurations = old.groupDurations.count == groupCount ? keptFrom(old.groupDurations, groups) : @[];
     }
