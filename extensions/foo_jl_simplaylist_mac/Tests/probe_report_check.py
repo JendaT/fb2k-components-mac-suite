@@ -631,6 +631,52 @@ edits_table = report.edits_lines([edits_row])
 check("the edits table's heading", edits_table[0], "## Edits on a large list")
 check_true("a step's row", "| 50k | add at the end | 1 | 5.0 / 5.0 | 1.0 / 1.0 | 2.0 / 2.0 | 12 / 12 | 0 of 1 | span on main |" in edits_table)
 check("no edits trials, no table", report.edits_lines([]), [])
+check_true("a label from before E1 has its split, all of it in Rest with no span_sync to read",
+           "| 50k | add at the end | 0.00 | 0.00 | 0 of 0 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 2.00 |"
+           in edits_table)
+
+# E1's split of a step on main: a delta of 10 ms with every part marked inside it, times picked to be read by hand.
+def e1_step(t, step, count, flush, patched):
+    events = [(t, "edit_b", 259, step, 40000, count),
+              (t + 1000000, flush, 259, 1, 1, 0),
+              (t + 1000000, "delta_b", 259, 0, 0, 0),
+              (t + 1100000, "delta_plan_b", 259, 0, 0, 0), (t + 1600000, "delta_plan_e", 259, 3, 0, 0),
+              (t + 1600000, "delta_handles_b", 259, 0, 0, 0), (t + 2600000, "delta_handles_e", 259, patched, 0, 0),
+              (t + 2600000, "span_sync_b", 259, 0, 0, 0),
+              (t + 2600000, "span_compile_b", 259, 0, 0, 0), (t + 2800000, "span_compile_e", 259, 0, 0, 0),
+              (t + 2800000, "query_called", 259, 7, 0, 11), (t + 3100000, "query_returned", 259, 7, 0, 11),
+              (t + 3600000, "span_print_b", 259, 0, 0, 0), (t + 4000000, "span_print_e", 259, 0, 0, 0),
+              (t + 4000000, "span_sync_e", 259, 11, 0, 0),
+              (t + 4000000, "apply_b", 259, 0, 0, 0),
+              (t + 4500000, "apply_cache_b", 259, 0, 0, 0), (t + 5500000, "apply_cache_e", 259, 0, 0, 0),
+              (t + 6000000, "apply_e", 259, 6877, 0, 0),
+              (t + 6000000, "delta_store_b", 259, 0, 0, 0), (t + 6700000, "delta_store_e", 259, 0, 0, 0),
+              (t + 7000000, "delta_finish_b", 259, 0, 0, 0), (t + 8000000, "delta_finish_e", 259, 0, 0, 0),
+              (t + 11000000, "delta_e", 259, 4, 11, count)]
+    events += draw_at(t + 12000000, 0)
+    events += [(t + 400000000, "edit_e", 259, step, 1, count)]
+    return events
+
+e1_row, e1_trial = edits_launch(e1_step(1000000000, 1, 50000, "h_added", 1) + e1_step(2000000000, 2, 50001, "h_removed", 0),
+                                {"status": "settled", "active_ok": "1", "skipped": "0"})
+e1_parts = e1_trial.edit_steps[0]["parts"]
+check("plan", round(e1_parts["plan"], 3), 0.5)
+check("the list", round(e1_parts["list"], 3), 1.0)
+check("the span's compile", round(e1_parts["compile"], 3), 0.2)
+check("its read", round(e1_parts["read"], 3), 0.3)
+check("its fingerprint", round(e1_parts["print"], 3), 0.4)
+check("the rest of the span", round(e1_parts["splice"], 3), 0.5)
+check("the push", round(e1_parts["push"], 3), 2.0)
+check("of it, the model", round(e1_parts["model"], 3), 1.0)
+check("the store", round(e1_parts["store"], 3), 0.7)
+check("the edit's refresh", round(e1_parts["finish"], 3), 1.0)
+check("what none of them holds", round(e1_parts["rest"], 3), 3.4)
+check("patched", e1_trial.edit_steps[0]["patched"], (1, 1))
+check("copied", e1_trial.edit_steps[1]["patched"], (0, 1))
+e1_table = report.edits_lines([e1_row])
+check_true("the split's row", "| 50k | add at the end | 0.50 | 1.00 | 1 of 1 | 0.20 | 0.30 | 0.50 | 0.40 | 2.00 | 1.00 | 0.70 | 1.00 | 3.40 |"
+           in e1_table)
+check_true("a copied list says so", any(line.startswith("| 50k | remove it |") and "| 0 of 1 |" in line for line in e1_table))
 
 # Before S20: each edit's refresh opened the list again and read all of it.
 old_events = (edit_step(1000000000, 1, 50000, "h_added", 1, 50001, rebuild=True) +

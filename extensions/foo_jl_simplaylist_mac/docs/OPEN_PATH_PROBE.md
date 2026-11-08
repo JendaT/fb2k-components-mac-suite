@@ -1488,10 +1488,16 @@ $M --matrix hit --label s20-edits --rows 10k-deep,50k-deep --edits
 - **The report's `## Edits on a large list`**, a row per target and step: from the edit to the first draw after its flush, to the flush, the
   main thread's part (`delta`, and `find_hop` for the tag update), what its queries read, in how many samples the whole list was read (a
   `rebuild` or as many tracks as the list has: `FLAG`), and what the flush did, by `delta`'s path. Before S20 every row would flag.
+- **Under it, On main by part** (E1), medians in ms, from the spans inside each step's `delta` and `find_hop`: Plan (`delta_plan`),
+  List (`delta_handles`, and in how many samples its `a` says the list was patched from the one before rather than copied from the
+  host), Compile, Read and Print (an inline `span_sync`'s `span_compile`, its queries and `span_print`), Splice (the rest of that
+  `span_sync`), Push (`apply`) and of it Model (`apply_cache`), Store (`delta_store`), Finish (`delta_finish`) and Rest, what the flush
+  spent outside all of those. A label from before E1 has its plan, compile, print, store and finish in Rest.
 - **Not with `--flick` or `--return`**, which start from the anchor too: give each its own label. The driver waits 300 s longer for such a
   launch. A `prime` launch has none.
 
-Not run in the app yet: no launch has made an edit with the probe.
+First run in the app at 4ec0ce1 (`d3-edits`, DEVLOG 2026-11-08): every step read 10-29 tracks, and the flush's part on main was
+1.2-3.4 ms at 10k and 8.5-15 ms at 50k, which E1's split is for.
 
 ## Edits on the list on screen (S20)
 
@@ -1501,8 +1507,12 @@ A flush on the playlist on screen applies its deltas where they are (`RefreshPla
   window moved and its correction started again, 4 a span read inline, 5 a span off main with the shifted layout up, 6 a span that
   waits for the same flush's lookup of changed tracks, 7 flat rows. `b` is the tracks its span may read (`spanReadBound`), `c` the count.
 - `delta_handles` is the list taken again for it.
-- `span_sync` is an inline span's read, with its `query_called` inside. `span_bg` and `span_hop` are one off main, as `val_bg` and
-  `val_main` are a validation's. A window's correction started again has the `cont_*` spans, as on an open.
+- `delta_plan` (E1) is `planRefresh`, `applyDelta` over what's up, with `a` its `RefreshPlan::Kind`. `delta_store` is an inline span's
+  layout and position put in the store, `delta_finish` the edit's refresh after its layout (`PanelHooks::editFinished`: the view's caches
+  by row, the host's selection, focus and playing row).
+- `span_sync` is an inline span's read, with its `query_called` inside, and from E1 `span_compile` (its patterns) and `span_print` (the
+  fingerprint of what it gives). `span_bg` and `span_hop` are one off main, as `val_bg` and `val_main` are a validation's. A window's
+  correction started again has the `cont_*` spans, as on an open.
 - `find_bg` and `find_hop`: where the metadb's changed tracks are in the list, off main, and its answer on main, with the flush it
   takes first and the span it reads inside. `find_bg`'s `a` is the tracks found, `b` the changed tracks, `c` the count. Before S20 that
   was a scan of the whole list on main in each panel's flush, with no mark. A lookup out holds settled back as a job does, and so do

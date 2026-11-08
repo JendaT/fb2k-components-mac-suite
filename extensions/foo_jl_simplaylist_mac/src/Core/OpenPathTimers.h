@@ -145,8 +145,14 @@
 //                      span it read inline in it. a = DeltaPath, b = the tracks its span may read (spanReadBound),
 //                      0 with none, c = the list's count
 //   delta_handles      the list taken again for it, a handle copy on main
+//   delta_plan         what the deltas do to what's up, planRefresh: applyDelta over the layout, from E1. a = RefreshPlan::Kind
+//   delta_store        an inline span's layout and position put in the store, from E1
+//   delta_finish       what every edit's refresh does after its layout (PanelHooks::editFinished): the view's caches by
+//                      row, the host's selection, focus and playing row, from E1
 //   span_sync          an edit's span read inline on main, query_called inside it says how many tracks.
 //                      a = spanReadBound
+//   span_compile       inside span_sync, its patterns compiled, from E1
+//   span_print         inside span_sync, the fingerprint of what it gives, from E1
 //   span_bg            an edit's span off main, from queued to read: one past kInlineSpanTracks
 //   span_hop           its hop to main and its commit
 //   find_bg            where the metadb's changed tracks are in the list on screen, off main on a queue of its
@@ -181,6 +187,7 @@
     X(art_mgr) X(art_mgr_over) X(art_store) X(art_recheck) X(art_sweep)            \
     X(quit_wait)                                                                   \
     X(delta) X(delta_handles) X(span_sync) X(span_bg) X(span_hop)                  \
+    X(delta_plan) X(delta_store) X(delta_finish) X(span_compile) X(span_print)     \
     X(find_bg) X(find_hop)                                                         \
     X(frame_cb) X(win_order) X(win_layout) X(win_display)                          \
     X(bld_handles) X(bld_read) X(bld_hop)

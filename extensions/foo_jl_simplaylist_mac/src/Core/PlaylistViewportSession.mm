@@ -759,7 +759,9 @@ void PlaylistViewportSession::applyEdits(const std::vector<const PlaylistDelta *
     }
     // A layout from another spec is the open's to replace, and detectSpan would read the whole list for it.
     const bool sameSpec = m_raw->groupStarts.count == 0 || m_raw->specKey == spec.key();
+    SPL_BEGIN(delta_plan);
     const RefreshPlan plan = exists && sameSpec ? planRefresh(*m_raw, m_rawDirty, deltas) : RefreshPlan();
+    SPL_END(delta_plan, (int32_t)plan.kind);
     m_counts.lastPlan = plan.kind;
     switch (plan.kind) {
         case RefreshPlan::Redetect:
@@ -864,7 +866,9 @@ void PlaylistViewportSession::detectSpanOver(const GroupLayoutPtr &shifted, Inde
         }
         // The base's epoch, as a span reads only what it touched, and its own read's marks.
         m_rawMarks = marksOf(tracks);
+        SPL_BEGIN(delta_store);
         storeFullLayout(ref);
+        SPL_END(delta_store);
         if (validating) validateWith(std::move(tracks), ref, false);
         return;
     }
@@ -910,7 +914,9 @@ void PlaylistViewportSession::spanDidFinish(const GroupLayoutPtr &result, const 
 // kept by row or by index goes.
 void PlaylistViewportSession::finishEdit() {
     m_editRefreshes++;
+    SPL_BEGIN(delta_finish);
     m_hooks.editFinished();
+    SPL_END(delta_finish);
 }
 
 // =============================================================================

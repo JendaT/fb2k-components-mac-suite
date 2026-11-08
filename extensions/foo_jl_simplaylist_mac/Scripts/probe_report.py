@@ -1136,6 +1136,9 @@ def analyse_edits(launch, trial, events):
         main_ms = span_ms(window, "delta", "find_hop")
         if main_ms is not None:
             step["main"] = main_ms
+            step["parts"] = edit_parts(window, main_ms)
+            handles = [e for e in window if e.name == "delta_handles_e"]
+            step["patched"] = (sum(1 for e in handles if e.a == 1), len(handles))
         paths = [e.a for e in window if e.name == "delta_e"]
         if paths:
             step["path"] = DELTA_PATHS.get(paths[-1], "path %d" % paths[-1])
@@ -1153,6 +1156,46 @@ def analyse_edits(launch, trial, events):
         if step["whole"]:
             trial.flags.append("%s: the whole list was read (%d tracks, %d rebuilds)" % (name, step["reads"], step["rebuilds"]))
         trial.edit_steps.append(step)
+
+
+# The parts of a flush on main that edit_parts splits it into, in the order the split table shows them (E1).
+EDIT_PARTS = ("plan", "list", "compile", "read", "splice", "print", "push", "model", "store", "finish", "rest")
+
+
+def edit_parts(window, main_ms):
+    """What an edits step's time on main went on, in ms, from the spans inside its delta and find_hop (E1). plan is
+    planRefresh, list the list taken again, compile, read and print an inline span's patterns, its queries and its
+    fingerprint, splice the rest of that span: what it makes of what it read. push is the layout to the view, model the
+    part of it that rebuilds the model's caches, store the layout and position put in the store, finish the edit's
+    refresh after its layout. rest is the flush's time outside all of those but model, which is inside push. A label
+    from before E1 has no plan, compile, print, store or finish, so its rest holds them."""
+    outer = spans_of(window, "delta") + spans_of(window, "find_hop")
+
+    def inside(name):
+        return [(b, e) for b, e in spans_of(window, name) if any(ob.t <= b.t and e.t <= oe.t for ob, oe in outer)]
+
+    def total(pairs):
+        return sum((e.t - b.t) / 1e6 for b, e in pairs)
+
+    parts = {"plan": total(inside("delta_plan")), "list": total(inside("delta_handles")),
+             "push": total(inside("apply")), "model": total(inside("apply_cache")),
+             "store": total(inside("delta_store")), "finish": total(inside("delta_finish"))}
+    compile_ms = read_ms = print_ms = splice_ms = 0.0
+    for begin, end in inside("span_sync"):
+        within = [e for e in window if begin.t <= e.t <= end.t]
+        span_compile = total(spans_of(within, "span_compile"))
+        span_print = total(spans_of(within, "span_print"))
+        calls = [e for e in within if e.name == "query_called"]
+        span_read = sum((next((r.t for r in within if r.name == "query_returned" and r.a == c.a and r.t >= c.t), c.t) - c.t)
+                        / 1e6 for c in calls)
+        compile_ms += span_compile
+        print_ms += span_print
+        read_ms += span_read
+        splice_ms += max(0.0, (end.t - begin.t) / 1e6 - span_compile - span_print - span_read)
+    parts.update({"compile": compile_ms, "read": read_ms, "print": print_ms, "splice": splice_ms})
+    shown = sum(parts[name] for name in EDIT_PARTS if name not in ("model", "rest"))
+    parts["rest"] = max(0.0, main_ms - shown)
+    return parts
 
 
 def analyse_return(launch, trial, events):
@@ -1586,6 +1629,35 @@ def edits_lines(launches):
         lines.append("| %s | %s | %d | %s | %s | %s | %s | %s | %s |" % (
             target, EDIT_STEPS.get(step, "step %d" % step), len(steps), times("to_draw"), times("to_flush"), times("main"),
             read_cell, whole_cell, path_cell))
+    lines.append("")
+    lines.extend(edit_parts_lines(rows))
+    return lines
+
+
+def edit_parts_lines(rows):
+    """The edits table's On main, split by part (E1): edit_parts' medians, a row per target and step."""
+    if not any("parts" in s for steps in rows.values() for s in steps):
+        return []
+    lines = ["On main, by part, median ms (E1). Plan: planRefresh. List: the list taken again, and in how many samples it "
+             "was patched from the one before rather than copied from the host. Compile, Read and Print: an inline span's "
+             "patterns, its queries and its fingerprint; Splice: the rest of that span. Push: the layout to the view, and of "
+             "it Model, the model's caches. Store: put in the store. Finish: the edit's refresh after its layout. Rest: the "
+             "flush outside all of those. A label from before E1 has its plan, compile, print, store and finish in Rest.", "",
+             "| Target | Step | Plan | List | Patched | Compile | Read | Splice | Print | Push | Model | Store | Finish | Rest |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for target, step in sorted(rows, key=lambda k: (order_key(k[0], TARGET_ORDER), k[1])):
+        steps = [s for s in rows[(target, step)] if "parts" in s]
+        if not steps:
+            continue
+
+        def part(name):
+            return "%.2f" % statistics.median([s["parts"][name] for s in steps])
+
+        patched = sum(s["patched"][0] for s in steps)
+        taken = sum(s["patched"][1] for s in steps)
+        cells = [part(name) for name in EDIT_PARTS]
+        cells.insert(2, "%d of %d" % (patched, taken))
+        lines.append("| %s | %s | %s |" % (target, EDIT_STEPS.get(step, "step %d" % step), " | ".join(cells)))
     lines.append("")
     return lines
 

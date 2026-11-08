@@ -241,11 +241,17 @@ GroupLayoutPtr withFingerprint(const GroupLayoutPtr &detected, const TrackList &
     return layout;
 }
 
-GroupLayoutPtr detectJob(const LayoutDetector::Job &job, const CompiledSpec &compiled, Reads reads, const Cancelled &cancelled) {
+// onMain: the span read inline, which times its fingerprint (E1). A worker's isn't marked: its read is what span_bg and
+// val_bg are for.
+GroupLayoutPtr detectJob(const LayoutDetector::Job &job, const CompiledSpec &compiled, Reads reads, const Cancelled &cancelled,
+                         bool onMain) {
     SdkTrackSource source(handlesOf(*job.tracks), compiled, readsWanted(compiled, reads));
     GroupLayoutPtr detected = job.base && job.dirty ? detectSpan(source, job.spec, *job.base, *job.dirty, cancelled)
                                                     : detectFull(source, job.spec, cancelled);
-    return withFingerprint(detected, *job.tracks);
+    if (onMain) SPL_BEGIN(span_print);
+    GroupLayoutPtr result = withFingerprint(detected, *job.tracks);
+    if (onMain) SPL_END(span_print);
+    return result;
 }
 
 // What the block on its queue owns, in the shutdown gate from when it's queued. Counted as a job out for as long
@@ -349,8 +355,10 @@ GroupLayoutPtr GroupDetectionService::detectWindowNow(const TrackListPtr &tracks
 }
 
 GroupLayoutPtr GroupDetectionService::detectSpanNow(const Job &job) {
+    SPL_BEGIN(span_compile);
     const CompiledSpec compiled(job.spec);
-    return detectJob(job, compiled, Reads::Batch, nullptr);
+    SPL_END(span_compile);
+    return detectJob(job, compiled, Reads::Batch, nullptr, true);
 }
 
 void GroupDetectionService::detectAsync(Job job, Done done) {
@@ -374,7 +382,7 @@ void GroupDetectionService::detectAsync(Job job, Done done) {
 #endif
 
         markBuildBegin(path);
-        GroupLayoutPtr result = detectJob(work->value().job, work->value().compiled, Reads::Parallel, cancelled);
+        GroupLayoutPtr result = detectJob(work->value().job, work->value().compiled, Reads::Parallel, cancelled, false);
         if (!result) return;
         markBuildEnd(path);
         if (cancelled()) return;
