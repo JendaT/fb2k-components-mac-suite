@@ -18,6 +18,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <unistd.h>
 #include <unordered_set>
 
@@ -27,6 +28,7 @@ namespace {
 
 const char kFileSuffix[] = ".json";
 const char kTempSuffix[] = ".json.tmp";
+const size_t kGuidLength = 36;
 
 // About what it holds in memory: boxed numbers are pointers, a header is an object and its text.
 size_t estimatedBytes(const GroupLayout &layout) {
@@ -71,6 +73,12 @@ struct GroupCacheStore::WriteJob {
 struct GroupCacheStore::SweepJob {
     std::unordered_set<PlaylistRef, PlaylistRefHash> live;
     std::unordered_set<PlaylistRef, PlaylistRefHash> inMemory;
+};
+
+struct GroupCacheStore::BuiltJob {
+    PlaylistRef ref;
+    GroupLayoutPtr layout;
+    size_t directoryBudget = 0;
 };
 
 GroupCacheStore::GroupCacheStore(std::string directory, Limits limits, ShutdownGate &gate,
@@ -167,6 +175,7 @@ void GroupCacheStore::performWrite(const WriteJob &job) {
         } else {
             job.entry->failedGeneration.store(job.generation, std::memory_order_release);
             m_writeErrno.store(failure, std::memory_order_release);
+            m_diskRefused.store(true, std::memory_order_release);
         }
     }
     if (job.queued) job.entry->writesQueued.fetch_sub(1, std::memory_order_acq_rel);
@@ -179,11 +188,12 @@ void GroupCacheStore::reportWriteFailure() {
     if (m_log) m_log("layout cache isn't saving to disk: " + std::string(std::strerror(failure)));
 }
 
-GroupLayoutPtr GroupCacheStore::readFile(const PlaylistRef &ref, bool countRead) {
+GroupLayoutPtr GroupCacheStore::readFile(const PlaylistRef &ref, bool countRead, bool *built) {
     const std::string path = pathFor(ref);
     struct stat info;
     if (stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode)) return nullptr;
     if ((size_t)info.st_size > m_limits.syncDecodeCap || (size_t)info.st_size > m_limits.fileCap) return nullptr;
+    if (built) *built = info.st_mtime == kBuiltFileTime;
 
     SPL_BEGIN(cache_get);
     NSData *data = [NSData dataWithContentsOfFile:@(path.c_str())];
@@ -214,13 +224,16 @@ std::optional<GroupCacheStore::Hit> GroupCacheStore::lookup(const PlaylistRef &r
         return hit;
     }
 
-    GroupLayoutPtr layout = readFile(ref, true);
+    bool built = false;
+    GroupLayoutPtr layout = readFile(ref, true, &built);
     if (!layout) return std::nullopt;
 
     // Kept even if it doesn't fit: a window asks for its average straight after, and a second decode is
     // what that would cost. It's what the file has, so it writes nothing, and the next put replaces it.
+    // Unless the builder wrote it: then it stays unsaved, so its next save, an eviction or quit writes it
+    // again with today's date, and the sweep's cap no longer takes it first. A panel has opened it.
     const EntryPtr entry = insert(ref, layout);
-    entry->savedGeneration.store(entry->generation, std::memory_order_release);
+    entry->savedGeneration.store(built ? 0 : entry->generation, std::memory_order_release);
     entry->fileKnown = true;
     evictOverBudget();
     if (layout->specKey != specKey || layout->itemCount != itemCount) return std::nullopt;
@@ -309,11 +322,10 @@ void GroupCacheStore::performSweep(const SweepJob &job) {
             const std::string name = nameText.UTF8String;
             // <GUID> and one of two suffixes, or it isn't ours. The serial queue means no write is
             // under way, so a temp file here is a crash's.
-            const size_t guidLength = 36;
-            if (name.size() <= guidLength) continue;
-            const std::string suffix = name.substr(guidLength);
+            if (name.size() <= kGuidLength) continue;
+            const std::string suffix = name.substr(kGuidLength);
             if (suffix != kFileSuffix && suffix != kTempSuffix) continue;
-            const std::optional<PlaylistRef> ref = PlaylistRef::parse(name.substr(0, guidLength));
+            const std::optional<PlaylistRef> ref = PlaylistRef::parse(name.substr(0, kGuidLength));
             if (!ref) continue;
 
             const std::string path = m_directory + "/" + name;
@@ -366,11 +378,85 @@ void GroupCacheStore::flush(double timeoutSeconds) {
     reportWriteFailure();
 }
 
+bool GroupCacheStore::hasFile(const PlaylistRef &ref) const {
+    struct stat info;
+    return stat(pathFor(ref).c_str(), &info) == 0;
+}
+
+size_t GroupCacheStore::layoutBytes(const std::string &directory) {
+    size_t total = 0;
+    @autoreleasepool {
+        NSArray<NSString *> *names = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:@(directory.c_str()) error:nil];
+        for (NSString *nameText in names) {
+            const std::string name = nameText.UTF8String;
+            if (name.size() != kGuidLength + sizeof(kFileSuffix) - 1 || name.substr(kGuidLength) != kFileSuffix) continue;
+            if (!PlaylistRef::parse(name.substr(0, kGuidLength))) continue;
+            struct stat info;
+            if (stat((directory + "/" + name).c_str(), &info) != 0 || !S_ISREG(info.st_mode)) continue;
+            total += (size_t)info.st_size;
+        }
+    }
+    return total;
+}
+
+bool GroupCacheStore::writeBuilt(const PlaylistRef &ref, GroupLayoutPtr full, size_t directoryBudget) {
+    reportWriteFailure();
+    if (!full || !full->isFull() || find(ref)) return false;
+    BuiltJob job;
+    job.ref = ref;
+    job.layout = std::move(full);
+    job.directoryBudget = directoryBudget;
+    auto held = std::make_shared<GateHeld<BuiltJob>>(m_gate, std::move(job));
+    if (!*held) return false;
+    dispatch_group_async(m_group, m_queue, ^{
+        performBuiltWrite(held->value());
+    });
+    return true;
+}
+
+// On the queue, so no other write of the store's is under way, and what it finds in the folder is what's there.
+void GroupCacheStore::performBuiltWrite(const BuiltJob &job) {
+    @autoreleasepool {
+        if (m_beforeWrite) m_beforeWrite();
+        const std::string path = pathFor(job.ref);
+        BuiltWrite outcome = BuiltWrite::Written;
+        NSData *data = nil;
+        struct stat info;
+        if (stat(path.c_str(), &info) == 0) {
+            // A panel's save got here first, or another launch's file: either is at least as new.
+            outcome = BuiltWrite::HadFile;
+        } else {
+            data = encodeGroupCache(*job.layout);
+            if (!data || data.length > m_limits.syncDecodeCap || data.length > m_limits.fileCap) {
+                outcome = BuiltWrite::TooBig;
+            } else if (layoutBytes(m_directory) + data.length > job.directoryBudget) {
+                outcome = BuiltWrite::OverBudget;
+            } else {
+                const int failure = writeAtomically(m_directory, path, m_directory + "/" + job.ref.toString() + kTempSuffix, data);
+                if (failure != 0) {
+                    outcome = BuiltWrite::Failed;
+                    m_writeErrno.store(failure, std::memory_order_release);
+                    m_diskRefused.store(true, std::memory_order_release);
+                } else {
+                    const struct timeval times[2] = {{kBuiltFileTime, 0}, {kBuiltFileTime, 0}};
+                    utimes(path.c_str(), times);
+                    m_fileWrites.fetch_add(1, std::memory_order_relaxed);
+                    m_builtWrites.fetch_add(1, std::memory_order_relaxed);
+                }
+            }
+        }
+        if (outcome != BuiltWrite::Written) m_builtRefused.fetch_add(1, std::memory_order_relaxed);
+        SPL_MARK(bld_write, data ? (int32_t)data.length : 0, (int32_t)outcome);
+    }
+}
+
 GroupCacheStore::Counts GroupCacheStore::counts() const {
     Counts counts;
     counts.fileReads = m_fileReads.load(std::memory_order_relaxed);
     counts.fileWrites = m_fileWrites.load(std::memory_order_relaxed);
     counts.filesRemoved = m_filesRemoved.load(std::memory_order_relaxed);
+    counts.builtWrites = m_builtWrites.load(std::memory_order_relaxed);
+    counts.builtRefused = m_builtRefused.load(std::memory_order_relaxed);
     return counts;
 }
 

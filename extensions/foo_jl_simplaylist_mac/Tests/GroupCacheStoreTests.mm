@@ -69,6 +69,11 @@ bool fileExists(const std::string &path) {
     return stat(path.c_str(), &info) == 0;
 }
 
+time_t modifiedTime(const std::string &path) {
+    struct stat info;
+    return stat(path.c_str(), &info) == 0 ? info.st_mtime : -1;
+}
+
 void setModified(const std::string &path, time_t when) {
     struct timeval times[2] = {{when, 0}, {when, 0}};
     utimes(path.c_str(), times);
@@ -509,6 +514,7 @@ int main() {
             store->saveIfNeeded(a);
             store->waitForQueueForTesting();
             CHECK(readText(box.path(a)) == before, "the old file, whole");
+            CHECK(store->diskRefused(), "the builder can see the disk refused it");
             CHECK(box.logged.empty(), "said on main, later");
             const auto hit = store->lookup(a, kSpec, 50, 0);
             CHECK(hit && hit->layout->fingerprint == 2, "memory has the new one");
@@ -777,6 +783,199 @@ int main() {
             store->sweep({a});
             store->waitForQueueForTesting();
             CHECK(fileExists(box.path(b)), "a sweep doesn't start either");
+        }
+
+        {
+            g_context = "built: no place in memory, and dated the oldest";
+            Sandbox box;
+            {
+                auto store = box.store();
+                CHECK(!store->hasFile(a), "no file yet");
+                CHECK(store->writeBuilt(a, layoutOf(50), 1u << 30), "queued");
+                store->waitForQueueForTesting();
+                CHECK(fileExists(box.path(a)), "written");
+                CHECK(store->hasFile(a), "and seen");
+                CHECK_EQ(modifiedTime(box.path(a)), kBuiltFileTime, "dated as the oldest a file can be");
+                CHECK_EQ(store->entryCount(), 0, "no place in memory");
+                CHECK(!store->holds(a), "so nothing's held");
+                CHECK_EQ(store->counts().builtWrites, 1, "one built write");
+                CHECK_EQ(store->counts().fileWrites, 1, "counted with the rest");
+            }
+            auto store = box.store();
+            const auto hit = store->lookup(a, kSpec, 50, 9);
+            CHECK(hit.has_value(), "a later open hits it");
+            if (hit) {
+                CHECK(equalRaw(*hit->layout, *layoutOf(50)), "the layout it was given");
+                CHECK(hit->freshness == GroupCacheStore::Freshness::FromFile, "from its file, so validated");
+            }
+            store->put(a, layoutOf(50), 9);  // validation found the same
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().fileWrites, 0, "the same contents, so no write yet");
+            store->saveIfNeeded(a);
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().fileWrites, 1, "a panel opened it, so its next save writes it again");
+            CHECK(modifiedTime(box.path(a)) > kBuiltFileTime, "with today's date: the cap no longer takes it first");
+            store->saveIfNeeded(a);
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().fileWrites, 1, "once");
+        }
+
+        {
+            g_context = "built: a built file opened and let go of is written on its way out";
+            Sandbox box;
+            box.store()->writeBuilt(a, layoutOf(50), 1u << 30);
+            GroupCacheStore::Limits limits;
+            limits.lruEntries = 1;
+            {
+                auto store = box.store(limits);
+                CHECK(store->lookup(a, kSpec, 50, 0).has_value(), "opened");
+                store->put(b, layoutOf(60), 0);  // pushes A out of memory, which saves it first
+                store->waitForQueueForTesting();
+                store->saveIfNeeded(b);
+                store->waitForQueueForTesting();
+                CHECK(modifiedTime(box.path(a)) > kBuiltFileTime, "an eviction writes it with today's date");
+            }
+            box.store()->writeBuilt(c, layoutOf(70), 1u << 30);
+            auto store = box.store();
+            CHECK(store->lookup(c, kSpec, 70, 0).has_value(), "opened");
+            box.gate.beginShutdown();
+            store->flush(5);
+            CHECK(modifiedTime(box.path(c)) > kBuiltFileTime, "and so does quit");
+        }
+
+        {
+            g_context = "built: what's refused before the queue";
+            Sandbox box;
+            auto store = box.store();
+            store->put(a, layoutOf(50), 0);
+            store->waitForQueueForTesting();
+            const time_t written = modifiedTime(box.path(a));
+            CHECK(!store->writeBuilt(a, layoutOf(50, 2), 1u << 30), "an entry is held: a panel opened it");
+            CHECK(!store->writeBuilt(b, nullptr, 1u << 30), "no layout");
+            GroupLayout window = makeGroupLayout(10, 100, @[@0], @[@"A"], @[], @[]);
+            window.specKey = kSpec;
+            CHECK(!store->writeBuilt(b, std::make_shared<const GroupLayout>(window), 1u << 30), "a layout that isn't full");
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->counts().builtWrites, 0, "nothing built");
+            CHECK_EQ(modifiedTime(box.path(a)), written, "A's file as it was");
+            CHECK(!fileExists(box.path(b)), "no file for B");
+        }
+
+        {
+            g_context = "built: a file there by the time the queue gets to it is left";
+            Sandbox box;
+            box.store()->put(a, layoutOf(50, 1), 0);
+            setModified(box.path(a), 4000);
+            auto store = box.store();
+            CHECK(store->writeBuilt(a, layoutOf(50, 2), 1u << 30), "queued: this store holds nothing for A");
+            store->waitForQueueForTesting();
+            CHECK_EQ(modifiedTime(box.path(a)), 4000, "the file that was there");
+            CHECK(box.store()->lookup(a, kSpec, 50, 0)->layout->fingerprint == 1, "with what it had");
+            CHECK_EQ(store->counts().builtRefused, 1, "counted as not written");
+        }
+
+        {
+            g_context = "built: the directory budget and the decode cap";
+            Sandbox box;
+            auto store = box.store();
+            store->writeBuilt(a, layoutOf(50), 1u << 30);
+            store->waitForQueueForTesting();
+            const size_t aBytes = GroupCacheStore::layoutBytes(box.directory);
+            CHECK_EQ(aBytes, encodeGroupCache(*layoutOf(50)).length, "what A's file takes");
+            const size_t bBytes = encodeGroupCache(*layoutOf(60)).length;
+            store->writeBuilt(b, layoutOf(60), aBytes + bBytes - 1);
+            store->waitForQueueForTesting();
+            CHECK(!fileExists(box.path(b)), "one byte over the budget: not written");
+            store->writeBuilt(b, layoutOf(60), aBytes + bBytes);
+            store->waitForQueueForTesting();
+            CHECK(fileExists(box.path(b)), "at it: written");
+
+            GroupCacheStore::Limits limits;
+            limits.syncDecodeCap = encodeGroupCache(*layoutOf(70)).length - 1;
+            auto small = box.store(limits);
+            small->writeBuilt(c, layoutOf(70), 1u << 30);
+            small->waitForQueueForTesting();
+            CHECK(!fileExists(box.path(c)), "over the decode cap it would open as a miss: not written");
+            CHECK_EQ(small->counts().builtRefused, 1, "counted");
+        }
+
+        {
+            g_context = "built: a full memory keeps what panels put";
+            Sandbox box;
+            GroupCacheStore::Limits limits;
+            limits.lruEntries = 2;
+            auto store = box.store(limits);
+            store->put(a, layoutOf(50), 7);
+            store->put(b, layoutOf(60), 7);
+            store->waitForQueueForTesting();
+            for (int n = 10; n < 40; n++) CHECK(store->writeBuilt(refNumbered(n), layoutOf(80), 1u << 30), "queued");
+            store->waitForQueueForTesting();
+            CHECK_EQ(store->entryCount(), 2, "the entries panels put");
+            CHECK(store->holds(a) && store->holds(b), "both still held");
+            const auto hitA = store->lookup(a, kSpec, 50, 7);
+            CHECK(hitA && hitA->clean(), "and A still clean (S21): no file read");
+            CHECK_EQ(store->counts().builtWrites, 30, "thirty files built");
+        }
+
+        {
+            g_context = "built: the sweep's cap takes built files first";
+            Sandbox box;
+            box.makeDirectory();
+            const PlaylistRef d = refNumbered(4);
+            writeText(box.path(a), std::string(100, 'a'));
+            setModified(box.path(a), 1000);  // a panel's, written long ago
+            writeText(box.path(b), std::string(100, 'b'));
+            setModified(box.path(b), 2000);
+            GroupCacheStore::Limits limits;
+            const size_t cBytes = encodeGroupCache(*layoutOf(50)).length;
+            const size_t dBytes = encodeGroupCache(*layoutOf(60)).length;
+            limits.dirCap = 200 + dBytes;
+            auto store = box.store(limits);
+            store->writeBuilt(c, layoutOf(50), 1u << 30);
+            store->writeBuilt(d, layoutOf(60), 1u << 30);
+            store->waitForQueueForTesting();
+            CHECK_EQ(GroupCacheStore::layoutBytes(box.directory), 200 + cBytes + dBytes, "over the cap by C");
+
+            store->sweep({a, b, c, d});
+            store->waitForQueueForTesting();
+            CHECK(fileExists(box.path(a)), "the oldest panel's file stays");
+            CHECK(fileExists(box.path(b)), "and the other");
+            CHECK_EQ((fileExists(box.path(c)) ? 1 : 0) + (fileExists(box.path(d)) ? 1 : 0), 1, "a built one went, and only one");
+            CHECK_EQ(store->counts().filesRemoved, 1, "one removed");
+        }
+
+        {
+            g_context = "built: the gate";
+            Sandbox box;
+            auto store = box.store();
+            QueueHold hold;
+            store->setBeforeWriteForTesting(hold.hook());
+            CHECK(store->writeBuilt(a, layoutOf(50), 1u << 30), "queued");
+            hold.waitUntilEntered();
+            box.gate.beginShutdown();
+            CHECK_EQ(box.gate.waitForDrain(std::chrono::milliseconds(1)), 1, "a queued built write holds a place");
+            CHECK(!store->writeBuilt(b, layoutOf(60), 1u << 30), "closed: nothing more is queued");
+            hold.release();
+            store->waitForQueueForTesting();
+            CHECK_EQ(box.gate.waitForDrain(std::chrono::milliseconds(1000)), 0, "and gives it up");
+            store->setBeforeWriteForTesting(nullptr);
+            CHECK(fileExists(box.path(a)), "the one under way finished");
+            CHECK(!fileExists(box.path(b)), "the refused one wasn't");
+        }
+
+        {
+            g_context = "layoutBytes counts what the sweep counts";
+            Sandbox box;
+            CHECK_EQ(GroupCacheStore::layoutBytes(box.directory), 0, "no folder");
+            box.makeDirectory();
+            writeText(box.path(a), std::string(100, 'a'));
+            writeText(box.path(b), std::string(30, 'b'));
+            writeText(box.directory + "/" + c.toString() + ".json.tmp", std::string(1000, 't'));
+            writeText(box.directory + "/notes.json", std::string(1000, 'n'));
+            mkdir((box.directory + "/art").c_str(), 0755);
+            writeText(box.directory + "/art/0123456789abcdef0123456789abcdef.art", std::string(5000, 'x'));
+            mkdir(box.path(c).c_str(), 0755);
+            CHECK_EQ(GroupCacheStore::layoutBytes(box.directory), 130, "GUID files only: no temp file, no art, no folder");
         }
     }
     TEST_MAIN_END();

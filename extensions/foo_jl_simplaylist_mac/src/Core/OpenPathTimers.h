@@ -51,12 +51,21 @@
 //   ret_e              it has settled at R. a = art rects in view, b = of those, last painted with a cover,
 //                      c = of those, left with no cover though one is there or nothing has asked
 //   query_called       a metadb read is about to be made. a = the query's number in this process, b = 1 for
-//                      queryMultiParallel, 0 for queryMulti, c = tracks. With kBatchedMetadbReads off, the plain
-//                      loop that stands in for one marks as that one
+//                      queryMultiParallel, 0 for queryMulti, 2 for the background builder's queryMulti (N1), c = tracks.
+//                      With kBatchedMetadbReads off, the plain loop that stands in for one marks as that one
 //   query_entered      that read's first answer: the worker is inside the call. The same a, b and c
 //   query_returned     that read has come back. The same a, b and c
 //   quit_requested     an in-flight trial quits now. a = the number of the query it quits in: one still out, or at
 //                      its timeout, if no hop found one out, the last hop's, which is back
+//   bld_pass           the background builder's pass begins (N1). a = playlists in it, b = ms since the first open
+//   bld_wait           a look found something to wait for, other than last time. a = BuildWait
+//   bld_skip           a playlist gets no file. a = its index, b = BuildSkip, c = its item count
+//   bld_yield          a build stopped reading between chunks for an open, a scroll, a playback start or a job.
+//                      a = tracks read so far
+//   bld_resume         it reads on. a = ms it waited
+//   bld_write          the store's queue with a built layout. a = bytes encoded, 0 if it didn't get that far,
+//                      b = GroupCacheStore::BuiltWrite: 1 written, 2 a file was there, 3 over the budget, 4 too big, 5 failed
+//   bld_done           the pass is over. a = files queued, b = playlists skipped, c = BuildStop
 //   gate_closed        on_quit has closed the shutdown gate
 //   edit_b             an edits trial's step is about to make its edit on main. a = EditStep, b = the index it
 //                      edits, c = the list's count before it
@@ -86,6 +95,8 @@
     X(query_called) X(query_entered) X(query_returned)                             \
     X(quit_requested) X(gate_closed) X(worker_held) X(worker_released)             \
     X(edit_b) X(edit_e)                                                            \
+    X(bld_pass) X(bld_wait) X(bld_skip) X(bld_yield) X(bld_resume) X(bld_write)    \
+    X(bld_done)                                                                    \
     X(rl) X(win_note)
 
 // Spans: <name>_b and <name>_e. A span whose code returns early has no _e. Logged
@@ -140,6 +151,11 @@
 //                      the window visible and only the outermost. a = WindowCall, b = its windowNumber
 //   win_layout         the same for setFrame:display: and layoutIfNeeded
 //   win_display        the same for display and displayIfNeeded
+//   bld_handles        a background build's turn on main (N1): the list taken and the patterns compiled, its place in
+//                      the gate. a = the playlist's index, b = its item count
+//   bld_read           that build's reads, on the builder's thread, from its first chunk to its last or its stop.
+//                      a = tracks read, b = how often it waited, c = that thread's CPU time in us
+//   bld_hop            the build's answer on main: what's checked and the store's write queued. a = BuildOutcome
 #define SPL_PROBE_SPANS(X)                                                         \
     X(load_view)                                                                   \
     X(rebuild) X(out_save) X(anchor_load)                                          \
@@ -159,7 +175,8 @@
     X(quit_wait)                                                                   \
     X(delta) X(delta_handles) X(span_sync) X(span_bg) X(span_hop)                  \
     X(find_bg) X(find_hop)                                                         \
-    X(frame_cb) X(win_order) X(win_layout) X(win_display)
+    X(frame_cb) X(win_order) X(win_layout) X(win_display)                          \
+    X(bld_handles) X(bld_read) X(bld_hop)
 
 namespace spl_probe {
 

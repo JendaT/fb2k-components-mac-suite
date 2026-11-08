@@ -15,6 +15,10 @@
 //  that none is left running once on_quit returns, unless one has outlasted the waits, which leaves
 //  the old file in place.
 //
+//  The background builder (N1, Integration/BackgroundLayoutBuilder.h) writes files through writeBuilt, which takes
+//  no place in memory and dates them as the oldest a file can be, so it never costs a panel's entry its place, and
+//  the sweep's directory cap takes built files first.
+//
 //  No SDK here. Tested by Tests/GroupCacheStoreTests.mm with a temporary directory.
 //
 
@@ -33,6 +37,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <sys/types.h>
 #include <vector>
 
 namespace simplaylist {
@@ -40,6 +45,11 @@ namespace simplaylist {
 // An epoch no entry is ever clean at: the process's metadb epoch starts at 1 (LayoutCache.h). A put at
 // it says the layout isn't known to be right at any epoch, such as one built on a hit still to be validated.
 constexpr uint64_t kNoMetadbEpoch = 0;
+
+// The date a built file gets (N1): a second past the start of 1970, older than any file a save writes, so the sweep's
+// directory cap, which takes the oldest first, takes built files before any a panel's open wrote. A lookup that reads
+// a file with this date saves it again at its next save, with today's.
+constexpr time_t kBuiltFileTime = 1;
 
 class GroupCacheStore {
 public:
@@ -102,14 +112,38 @@ public:
 
     // For quit. Waits at most this long for what's queued, then writes what's unsaved on this
     // thread, newest first, while time is left. A write it doesn't get to leaves the old file,
-    // whose fingerprint or validation deals with it.
+    // whose fingerprint or validation deals with it. A built file still queued past the wait isn't written.
     void flush(double timeoutSeconds);
+
+    // For the background builder (N1). Whether an entry is held for this playlist: a panel opened it this session,
+    // and the store's own rules write its file.
+    bool holds(const PlaylistRef &ref) const { return find(ref) != nullptr; }
+    // Whether a file is there for it, whatever's in it. A stat, on main, as a lookup's read is.
+    bool hasFile(const PlaylistRef &ref) const;
+    // What the layout files in a folder take up: the ones named by a GUID, which the sweep counts against dirCap.
+    // Not what's under it, such as the art store. Any thread.
+    static size_t layoutBytes(const std::string &directory);
+    const std::string &directory() const { return m_directory; }
+    // Whether the disk has refused a write this launch. From then on what's new stays in memory.
+    bool diskRefused() const { return m_diskRefused.load(std::memory_order_acquire); }
+
+    // What became of a built layout on the queue, on bld_write's b.
+    enum class BuiltWrite : int32_t { Written = 1, HadFile = 2, OverBudget = 3, TooBig = 4, Failed = 5 };
+
+    // A built layout, to its file, with no place in memory, so no entry a panel put goes for it. Dated
+    // kBuiltFileTime. Queued in order with every other write, holding a place in the gate. False, with nothing
+    // queued, if an entry is held for the playlist, the layout isn't full, or the gate is closing. On the queue
+    // it isn't written if a file is there by then, if it's over the sync decode cap, as a file over that is a miss
+    // when opened, or if the folder would pass directoryBudget with it.
+    bool writeBuilt(const PlaylistRef &ref, GroupLayoutPtr full, size_t directoryBudget);
 
     // For tests.
     struct Counts {
         size_t fileReads = 0;
         size_t fileWrites = 0;
         size_t filesRemoved = 0;
+        size_t builtWrites = 0;   // of fileWrites, the builder's
+        size_t builtRefused = 0;  // built layouts the queue didn't write: a file there, too big, over budget, failed
     };
     Counts counts() const;
     size_t entryCount() const { return m_lru.size(); }
@@ -121,6 +155,7 @@ private:
     using EntryPtr = std::shared_ptr<Entry>;
     struct WriteJob;
     struct SweepJob;
+    struct BuiltJob;
 
     std::string pathFor(const PlaylistRef &ref) const;
     EntryPtr find(const PlaylistRef &ref) const;
@@ -130,7 +165,9 @@ private:
     void enqueueWrite(const EntryPtr &entry);
     void performWrite(const WriteJob &job);
     void performSweep(const SweepJob &job);
-    GroupLayoutPtr readFile(const PlaylistRef &ref, bool countRead);
+    void performBuiltWrite(const BuiltJob &job);
+    // built: whether the file has kBuiltFileTime's date.
+    GroupLayoutPtr readFile(const PlaylistRef &ref, bool countRead, bool *built = nullptr);
     void reportWriteFailure();
 
     const std::string m_directory;
@@ -146,9 +183,12 @@ private:
     size_t m_lruBytes = 0;
     bool m_logged = false;
     std::atomic<int> m_writeErrno{0};
+    std::atomic<bool> m_diskRefused{false};
     std::atomic<size_t> m_fileReads{0};
     std::atomic<size_t> m_fileWrites{0};
     std::atomic<size_t> m_filesRemoved{0};
+    std::atomic<size_t> m_builtWrites{0};
+    std::atomic<size_t> m_builtRefused{0};
 };
 
 }  // namespace simplaylist
