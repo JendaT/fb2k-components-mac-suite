@@ -1645,9 +1645,9 @@ void tableJ() {
 
     g_context = "j: empty on opening, filled while on screen, ungrouped";
     {
-        // Against the controller until S22: its early return for an empty list leaves the position
-        // unestablished, and only a detection completion or a restore sets it, so an ungrouped
-        // playlist filled while open saves no position when it's left.
+        // Until S22 the controller's early return for an empty list left the position unestablished, and
+        // only a restore set it, so an ungrouped playlist filled while open saved no position when it was
+        // left (D57).
         Rig r;
         const PlaylistRef a = r.add("A");
         const PlaylistRef e = r.add("E", 0);

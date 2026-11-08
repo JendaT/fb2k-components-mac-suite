@@ -739,6 +739,9 @@ struct ArtPlanInputs {
     }
 
     if (itemCount == 0) {
+        // Nothing to restore, so the viewport is the user's from here on. Otherwise only a restore sets this, and an
+        // ungrouped list filled while on screen never has one: it would keep no position when it's left (D57).
+        _scrollPositionEstablished = YES;
         [self applyRawLayout:simplaylist::flatLayout(0)];
         SPL_DETECTED_UPTO(0);
         SPL_MARK(groups_complete, spl_probe::complete_empty);

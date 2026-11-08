@@ -57,6 +57,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Tag updates on a long playlist**: A tag edit or a first read of a track's tags reads only the albums around the changed tracks, and finding which tracks in the list changed no longer scans the whole list on the main thread, so updates to tracks the list hasn't got cost it nothing; untested with a real tag edit.
 - **Switching back to a playlist**: One nothing has changed since it was last shown opens without reading its tracks again in the background; after a tag change anywhere in the library the next switch back reads them once; untested in the app by hand.
 - **Playlists not opened yet**: After launch, each playlist with no saved layout gets one in the background, one at a time, pausing while you open, scroll or start playback, so its first open shows every album in place at once; lists of 512 tracks or fewer or over 100,000 wait for their first open as before; untested in the app by hand.
+- **Playlist filled while open**: An ungrouped playlist that was empty when you switched to it keeps its scroll position when you leave it, instead of forgetting it; untested in the app.
 
 ## [1.6.2] - 2026-11-05
 
