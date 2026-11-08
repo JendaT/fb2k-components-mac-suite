@@ -1232,7 +1232,11 @@ check("what's flagged", report.builder_flags(bad_builder_launches), [
     "builder r1 os: the builder's pass didn't end",
     "builder r1 os: 1 builds failed, the host threw",
     "builder r1 os: 1 built files failed to write",
+    "builder r1 os: 1 built files over the decode cap, not written, so read again at every launch",
+    "builder r1 os: 1 built files read, then refused for the budget",
     "builder r2 app: the builder's pass ended early: the folder reached its budget"])
+check("a refused write's bytes aren't written bytes", [b["bytes"] for b in report.builder_summary(
+    next(l for l in bad_builder_launches if l.rep == 1))["builds"]], [0, None, 0, 0])
 check_true("listed", "- builder r2 app: the builder's pass ended early: the folder reached its budget" in bad_builder_text)
 check_true("a pass with nothing read has no largest build", "| Largest build: tracks, reading s, CPU s | 10000, 1.20, 0.45 | - |" in bad_builder_text)
 check("no pass at all", report.builder_summary(sampled_launch()), None)

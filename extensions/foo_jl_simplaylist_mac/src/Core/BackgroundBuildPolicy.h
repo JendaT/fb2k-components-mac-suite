@@ -58,8 +58,10 @@ struct BackgroundBuildLimits {
     // After a chunk, a sleep as long as the chunk took, within these: one core at most half busy.
     double paceMinSeconds = 0.001;
     double paceMaxSeconds = 0.1;
-    // Built files stop when the folder would pass this: half of GroupCacheStore's dirCap. The sweep only evicts
-    // over the cap, so what panels write has the other half before any file goes, and built files go first.
+    // Built files stop once the folder has reached this, half of GroupCacheStore's dirCap: the builder looks before
+    // each read and the store's queue before each write (GroupCacheStore::builtBudgetReached). The file that reaches
+    // it is written, so built files can pass it by one file, at most the 8 MB decode cap. The sweep only evicts over
+    // the cap, so what panels write has nearly the other half before any file goes, and built files go first.
     size_t directoryBudgetBytes = 64u << 20;
     // A build an item event on its playlist cancels goes to the end of the pass again, until it has had this many.
     size_t triesPerPlaylist = 2;

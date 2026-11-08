@@ -1036,12 +1036,14 @@ orchestrator's `--background-builder` run's to measure: nothing below is measure
   file and takes no place in memory: a store with 8 entries held keeps all 8, clean ones clean (a test does 30 built writes against 2).
 - **The size cap**, 128 MB of layout files, which the sweep, once a session, takes down oldest first. Built files would be the newest,
   so a panel's older file would go first. So a built file is dated a second past the start of 1970 (`kBuiltFileTime`), older than any
-  save writes, and the builder stops at 64 MB of layout files, half the cap: the sweep only removes anything once files panels wrote
-  push the total past 128 MB, and then built files go before any of theirs. A built file a panel opens is kept unsaved in memory, so
+  save writes, and the builder stops once the folder has reached 64 MB of layout files, half the cap (the file that reaches it is
+  written, so built files can pass it by that one, at most 8 MB): the sweep only removes anything once files panels wrote push the
+  total past 128 MB, and then built files go before any of theirs. A built file a panel opens is kept unsaved in memory, so
   its next save, its eviction or quit writes it again with today's date, and from then on it's that panel's.
 - **Far more playlists than the cap.** The entry cap doesn't come into it, as nothing is held. The 64 MB is about 790,000 groups at the
   design's 85 bytes a group, about 5.5 million tracks at 7 a group; this profile's 86,000 tracks take about 1 MB. Past it the pass ends
-  (`bld_done`, budget) and the rest open on S18's miss path, as before N1. Which ones get files first is the host's order of playlists.
+  (`bld_done`, budget) and the rest open on S18's miss path, as before N1; a later launch's pass ends at its first look, having read
+  nothing. Which ones get files first is the host's order of playlists.
 
 **When it runs.** Some seconds after the first panel's first open (10 s), once every panel is idle (no job, no window, no lookup out)
 and the first list's art in view is in, or 60 s from that open, as a share that has stopped answering can keep a key waiting for
@@ -1074,8 +1076,10 @@ validated when opened, and a spec's miss writes over it; a grouping change doesn
 the whole list off main within about 25 ms of its open at 47 us a track, so the estimated groups are gone in a frame or two); more
 than 100,000 (one turn reads every track, about 4.7 s on one thread at 47 us and twice that paced, and past about 95k groups the file
 would be over the 8 MB the store decodes on main, which opens as a miss anyway); and one whose two tries an edit cancelled. On the
-store's queue a built file isn't written if a file is there by then, if it's over the 8 MB decode cap, or if the folder would pass
-the budget with it. A disk that has refused a write this launch ends the pass. Playlists created during the session wait for their
+store's queue a built file isn't written if a file is there by then, if it's over the 8 MB decode cap, or if the folder has reached
+the budget, by the rule the builder looks at before a read (`GroupCacheStore::builtBudgetReached`). A file over the decode cap is read
+again at every launch, as only a file says a playlist was done, until a panel's open writes its own. A disk that has refused a write
+this launch ends the pass. Playlists created during the session wait for their
 first open or the next launch.
 
 **With S21.** Clean and marked entries are held, so skipped. An item event on the playlist being read (`markLayoutDirty`, which every
@@ -1110,3 +1114,21 @@ report's sections are checked on fixtures, the driver's modes in its self-test.
 By hand, unrun: a launch on the daily profile with music playing and Activity Monitor on the builder's thread, no dropouts; a playlist
 never opened opening with every album in place after the builder has passed it; a scroll and a playback start during a build, the
 build pausing; a quit during a build.
+
+## 2026-11-08: Where built files stop (N1 review)
+
+Not run in the app. Built files alone never ended the pass at the budget: the builder looked for a folder at or over 64 MB before a
+read, and the store's queue refused a file the folder couldn't take whole. So built files stopped just under 64 MB, and from there
+each playlist left whose file didn't fit was read in full and refused on the queue, the pass ended `done`, and every later launch read
+them all again. The queue's verdict never reaches the builder, as `writeBuilt` answers when the file is queued.
+
+- **One rule now.** `GroupCacheStore::builtBudgetReached`, the folder at or over the budget, is what the builder looks at before a
+  read and the queue before a write. The file that takes the folder to 64 MB is written, the next turn's look ends the pass with
+  `budget`, and a later launch ends at its first look. Built files can pass 64 MB by that one file, at most the 8 MB decode cap, which
+  leaves files panels write at least 56 MB before the sweep's 128 MB, and the sweep takes built files first either way.
+- **What can still waste a read.** A write landing between the builder's look and the queue's, a panel's save or the builder's own
+  last file still queued, gets one read refused for the budget; the next look ends the pass. A playlist of 100,000 tracks or fewer
+  whose file is over the 8 MB decode cap is read and refused at every launch until a panel opens it, as only a file says a playlist
+  was done. Open: writing that file as a panel's open would, up to the 32 MB file cap, stops the repeat but spends the budget on a file
+  that's a miss when opened; leaving it costs a paced read of that playlist per launch, on the builder's thread.
+- **The report** flags built files over the decode cap and ones read and then refused for the budget, besides the stop.

@@ -152,8 +152,10 @@ BuildResult runBuild(BuildWork &work, const std::shared_ptr<std::atomic<bool>> &
         result.outcome = hostIsShuttingDown() ? BuildOutcome::Quit : BuildOutcome::Cancelled;
         return result;
     }
-    // A stat of each file in the folder, off main. A built file is the one thing this adds there.
-    if (GroupCacheStore::layoutBytes(directory) >= limits.directoryBudgetBytes) {
+    // A stat of each file in the folder, off main. A built file is the one thing this adds there. The store's queue
+    // asks the same before it writes, so the file that reaches the budget is written and this ends the pass at the
+    // next turn. Only a write that lands between this look and the queue's can still refuse a file this has read.
+    if (GroupCacheStore::builtBudgetReached(GroupCacheStore::layoutBytes(directory), limits.directoryBudgetBytes)) {
         result.outcome = BuildOutcome::Budget;
         return result;
     }

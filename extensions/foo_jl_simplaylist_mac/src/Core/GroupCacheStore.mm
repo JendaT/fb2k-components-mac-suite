@@ -429,7 +429,7 @@ void GroupCacheStore::performBuiltWrite(const BuiltJob &job) {
             data = encodeGroupCache(*job.layout);
             if (!data || data.length > m_limits.syncDecodeCap || data.length > m_limits.fileCap) {
                 outcome = BuiltWrite::TooBig;
-            } else if (layoutBytes(m_directory) + data.length > job.directoryBudget) {
+            } else if (builtBudgetReached(layoutBytes(m_directory), job.directoryBudget)) {
                 outcome = BuiltWrite::OverBudget;
             } else {
                 const int failure = writeAtomically(m_directory, path, m_directory + "/" + job.ref.toString() + kTempSuffix, data);

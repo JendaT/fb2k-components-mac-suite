@@ -875,6 +875,15 @@ int main() {
         }
 
         {
+            g_context = "built: where built files stop";
+            const size_t budget = 64u << 20;
+            CHECK(!GroupCacheStore::builtBudgetReached(0, budget), "an empty folder");
+            CHECK(!GroupCacheStore::builtBudgetReached(budget - 1, budget), "a byte under: one more file, whatever its size");
+            CHECK(GroupCacheStore::builtBudgetReached(budget, budget), "at it");
+            CHECK(GroupCacheStore::builtBudgetReached(budget + (8u << 20), budget), "past it, by the file that reached it");
+        }
+
+        {
             g_context = "built: the directory budget and the decode cap";
             Sandbox box;
             auto store = box.store();
@@ -882,13 +891,18 @@ int main() {
             store->waitForQueueForTesting();
             const size_t aBytes = GroupCacheStore::layoutBytes(box.directory);
             CHECK_EQ(aBytes, encodeGroupCache(*layoutOf(50)).length, "what A's file takes");
-            const size_t bBytes = encodeGroupCache(*layoutOf(60)).length;
-            store->writeBuilt(b, layoutOf(60), aBytes + bBytes - 1);
+            store->writeBuilt(b, layoutOf(60), aBytes);
             store->waitForQueueForTesting();
-            CHECK(!fileExists(box.path(b)), "one byte over the budget: not written");
-            store->writeBuilt(b, layoutOf(60), aBytes + bBytes);
+            CHECK(!fileExists(box.path(b)), "the folder at the budget: not written");
+            CHECK_EQ(store->counts().builtRefused, 1, "counted as not written");
+            store->writeBuilt(b, layoutOf(60), aBytes - 1);
             store->waitForQueueForTesting();
-            CHECK(fileExists(box.path(b)), "at it: written");
+            CHECK(!fileExists(box.path(b)), "past it: not written");
+            store->writeBuilt(b, layoutOf(60), aBytes + 1);
+            store->waitForQueueForTesting();
+            CHECK(fileExists(box.path(b)), "under it: written, though it takes the folder past");
+            CHECK(GroupCacheStore::builtBudgetReached(GroupCacheStore::layoutBytes(box.directory), aBytes + 1),
+                  "so the builder's next look ends its pass, by the same rule");
 
             GroupCacheStore::Limits limits;
             limits.syncDecodeCap = encodeGroupCache(*layoutOf(70)).length - 1;

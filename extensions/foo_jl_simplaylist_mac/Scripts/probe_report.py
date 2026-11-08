@@ -1959,6 +1959,12 @@ def builder_flags(launches):
             flags.append("%s: %d builds failed, the host threw" % (where, summary["outcomes"]["failed"]))
         if summary["writes"].get("failed"):
             flags.append("%s: %d built files failed to write" % (where, summary["writes"]["failed"]))
+        # Read in full and then not written, so read again at the next launch: nothing but a file says it was done.
+        if summary["writes"].get("too big"):
+            flags.append("%s: %d built files over the decode cap, not written, so read again at every launch" %
+                         (where, summary["writes"]["too big"]))
+        if summary["writes"].get("over the budget"):
+            flags.append("%s: %d built files read, then refused for the budget" % (where, summary["writes"]["over the budget"]))
     return flags
 
 

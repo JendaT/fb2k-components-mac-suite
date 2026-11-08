@@ -132,7 +132,8 @@ runs the rules in `Core/BackgroundBuildPolicy.h`, which has the tables.
   sleep as long as the chunk took. Between chunks it pauses while a turn would wait, so an open finds at most one chunk going.
 - **Writes.** `GroupCacheStore::writeBuilt`: no place in memory, so no panel's entry is let go of for it; dated
   `kBuiltFileTime`, so the sweep's cap takes built files first; written again with today's date once a panel opens one. The pass
-  stops at 64 MB of layout files, half the store's cap, or when the disk has refused a write this launch.
+  stops once the folder has reached 64 MB of layout files, half the store's cap, by one rule before each read and each write
+  (`GroupCacheStore::builtBudgetReached`), so the file that reaches it is written; or when the disk has refused a write this launch.
 - **Edits.** An item event on the playlist being read, or an open of it, cancels the build, which goes to the end of the pass; a
   spec change does the same. A tag edit during a build isn't seen; the file is never clean, so its first open validates it.
 - **Quit.** The worker holds the list and the patterns in a `GateHeld` and looks at the gate's flag between chunks and while it

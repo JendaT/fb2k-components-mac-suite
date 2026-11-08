@@ -130,11 +130,17 @@ public:
     // What became of a built layout on the queue, on bld_write's b.
     enum class BuiltWrite : int32_t { Written = 1, HadFile = 2, OverBudget = 3, TooBig = 4, Failed = 5 };
 
+    // Whether built files stop at a folder of this many layout bytes: once it has reached the budget. The builder
+    // asks before it reads a playlist and the queue again before it writes one, so the two can't disagree: the file
+    // that takes the folder to the budget is written, the next look ends the pass, and a later launch ends at its
+    // first look, having read nothing. Built files can pass the budget by that one file, at most syncDecodeCap.
+    static bool builtBudgetReached(size_t folderBytes, size_t directoryBudget) { return folderBytes >= directoryBudget; }
+
     // A built layout, to its file, with no place in memory, so no entry a panel put goes for it. Dated
     // kBuiltFileTime. Queued in order with every other write, holding a place in the gate. False, with nothing
     // queued, if an entry is held for the playlist, the layout isn't full, or the gate is closing. On the queue
     // it isn't written if a file is there by then, if it's over the sync decode cap, as a file over that is a miss
-    // when opened, or if the folder would pass directoryBudget with it.
+    // when opened, or if the folder has reached directoryBudget (builtBudgetReached).
     bool writeBuilt(const PlaylistRef &ref, GroupLayoutPtr full, size_t directoryBudget);
 
     // For tests.

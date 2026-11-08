@@ -1031,7 +1031,8 @@ build's outcome (`bld_hop`), tracks read, reading summed over builds (from its f
 between chunks in it), the builder thread's CPU (`bld_read`'s `c`), both per track, waits and paused time (`bld_yield`,
 `bld_resume`), main-thread time (`bld_handles`, the list taken and the patterns compiled, and `bld_hop`), the largest build, and why
 the pass ended (`bld_done`). Then a row per build, largest first, by playlist index: labels and counts only. A trial that didn't end
-`done`, a pass that didn't end or ended early, a build the host threw in and a file that failed to write are flags.
+`done`, a pass that didn't end or ended early, a build the host threw in, a file that failed to write, a file over the decode cap
+(read again at every launch) and one read and then refused for the budget are flags.
 
 **`--builder-switch`**: a launch that warms the OS cache for both fixtures, as `--matrix miss`'s does, then three pairs on that
 copy. Before each, with the process down: no layout files, the `cached` playlist active, both fixtures at their deep anchors. In
