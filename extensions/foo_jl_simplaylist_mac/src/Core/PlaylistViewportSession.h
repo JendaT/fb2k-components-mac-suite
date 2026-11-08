@@ -419,8 +419,10 @@ private:
     // span's own, as every mark on the list on screen since its base came to it as an edit, or the sequence a
     // clean hit was opened at. 0 for anything else. What a put carries, so a mark after that read stays.
     uint64_t m_rawMarks = 0;
-    // The list on screen as an open or a flush last took it, for what reads it next. Null when nothing has
-    // needed one since the last open. Let go of at quit, as it holds the host's handles.
+    // The list on screen as an open or a flush last took it, for what reads it next, or as a clean open took back the
+    // one it was left with (E1). Null when nothing has needed one since the last open. An edit's flush makes the next
+    // from it (takeTracksAfter), so it's always the list as it was before the flush's deltas. Let go of at quit, as it
+    // holds the host's handles.
     TrackListPtr m_tracks;
     uint64_t m_tracksGeneration = 0;  // moves whenever m_tracks is taken again
     uint64_t m_tracksMarks = 0;       // the store's mark sequence when it was taken, 0 with none
