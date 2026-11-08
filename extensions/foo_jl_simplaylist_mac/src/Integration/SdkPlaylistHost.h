@@ -36,6 +36,10 @@ public:
     // the shutdown gate first (GateHeld, ShutdownGate.h).
     TrackListPtr snapshot(const PlaylistRef &ref) override;
     std::optional<size_t> focusItem(const PlaylistRef &ref) override;
+    // The free function above. Main thread, as it counts references.
+    ChangedTracksPtr mergeChangedTracks(const ChangedTracksPtr &earlier, const ChangedTracksPtr &later) override {
+        return simplaylist::mergeChangedTracks(earlier, later);
+    }
 
     // The same by a number just looked up. Never null: a number past the end is an empty list.
     TrackListPtr snapshotAt(t_size index);

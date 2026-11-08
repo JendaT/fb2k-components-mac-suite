@@ -9,20 +9,20 @@
 //  an edit while a window's up, a full layout's spans, the counting budgets, and P2, P3 and P6 through
 //  the panel rather than on Core alone. And P5: the anchor's screen y across a window's correction.
 //
-//  Rig stands in for the controller until S22 moves the commit and the controller's state into the
-//  session. Rig does the work and the session decides, so these tables test the decisions, and
-//  Rig's paths are the controller's: a layout the cache has, up at once with validation behind it;
-//  anything else that has no layout up, a window around where it lands and then the whole list. A
-//  window is the real detectWindow, and the target, its reach and K what the controller's come from.
-//  An open is one call here, so what it leaves on screen is what the first draw after it shows. A
-//  count of applies below is Rig's: the controller's inline restore is one too, and its second run is
-//  secondRun(), only for a panel still to get its real frame.
+//  Each Rig is a panel, and its session is the product's PlaylistViewportSession (S22): the open, the
+//  commit and its correction, the edits, the lookups and every capture and re-anchor are the code the
+//  controller runs, so a table failing means the product fails. Around it are only fakes: RigHost on the
+//  fake host, RigDetection running FakeDetector as GroupDetectionService runs jobs, its hop flushing first,
+//  RigLayouts for the layout cache, and RigViewport for the controller's clip view, rows and hooks, on
+//  FakeProbe's real PlaylistLayoutModel. A window is the real detectWindow. An open is one call here, so
+//  what it leaves on screen is what the first draw after it shows. The controller's second run is
+//  secondRun(), only for a panel still to get its real frame. The fake host's lists read tags as they are
+//  now, as the host's handles do.
 //
 //  Shared stands in for PlaylistCallbacks.mm, with the real PlaylistChangeFlush: item and metadb
 //  callbacks note into it inside the mutation, its hop is a posted block, and every other event's
-//  fan-out flushes first. A flush applies the list's deltas through planRefresh, as the controller's
-//  does from S20, and looks for the metadb's tracks off main, a lookup the detector holds until a test
-//  completes it, as it does jobs.
+//  fan-out flushes first. A flush goes to each panel's session, which looks for the metadb's tracks off
+//  main, a lookup the detector holds until a test completes it, as it does jobs.
 //
 //  Shared also stands in for the layout cache's part in S21 (speed design 8.5): GroupCacheStore's marks and
 //  stamps beside what layouts holds, simplaylist_playlist_set_callback marking every playlist on its item
@@ -238,6 +238,183 @@ private:
     std::vector<std::string> m_changedTracks;
 };
 
+// The fakes a panel's session talks to, each for one panel, over what the panels share. The session in each Rig
+// is the product's: these stand in for the controller's side of it, the host, detection and the layout cache.
+
+// SdkPlaylistHost, on the shared fake host, counting the lists it takes for this panel.
+class RigHost final : public PlaylistHost {
+public:
+    RigHost(FakePlaylistHost &host, int &snapshots) : m_host(host), m_snapshots(snapshots) {}
+    std::optional<PlaylistRef> activePlaylist() override { return m_host.activePlaylist(); }
+    bool exists(const PlaylistRef &ref) override { return m_host.exists(ref); }
+    size_t itemCount(const PlaylistRef &ref) override { return m_host.itemCount(ref); }
+    TrackListPtr snapshot(const PlaylistRef &ref) override {
+        m_snapshots++;
+        return m_host.snapshot(ref);
+    }
+    std::optional<size_t> focusItem(const PlaylistRef &ref) override { return m_host.focusItem(ref); }
+    ChangedTracksPtr mergeChangedTracks(const ChangedTracksPtr &earlier, const ChangedTracksPtr &later) override {
+        return m_host.mergeChangedTracks(earlier, later);
+    }
+
+private:
+    FakePlaylistHost &m_host;
+    int &m_snapshots;
+};
+
+// GroupDetectionService on FakeDetector: a window and a span read at once, a job and a lookup held until a test
+// completes them. A job's answer takes the flush first, as the service's hop does, and is dropped if it was
+// cancelled before or by that flush. A lookup's answer takes the flush first too.
+class RigDetection final : public LayoutDetector {
+public:
+    int applied = 0;  // job answers the session was given
+    int dropped = 0;  // and those cancelled by then, which it never sees
+    int finds = 0;    // lookups asked for
+
+    RigDetection(FakeDetector &fake, std::function<void()> flush) : m_fake(fake), m_flush(std::move(flush)) {
+        m_fake.deliver = [this](uint64_t token, const GroupLayout &layout) { answered(token, layout); };
+    }
+
+    GroupLayoutPtr detectWindowNow(const TrackListPtr &tracks, const GroupSpec &, size_t target, size_t before,
+                                   size_t after) override {
+        return m_fake.window(*fake(tracks), target, before, after);
+    }
+    GroupLayoutPtr detectSpanNow(const Job &job) override {
+        return std::make_shared<const GroupLayout>(m_fake.spanNow(*fake(job.tracks), *job.base, *job.dirty));
+    }
+    void detectAsync(Job job, Done done) override {
+        const uint64_t token = ++m_latest;
+        m_done[token] = std::move(done);
+        m_fake.start(token, fake(job.tracks), job.base, job.dirty);
+    }
+    void cancelAll() override { m_latest++; }
+    void findTracksAsync(TrackListPtr tracks, ChangedTracksPtr changed, Found found) override {
+        finds++;
+        m_fake.find(fake(tracks), std::move(changed), [this, found = std::move(found)](std::vector<IndexRange> positions) {
+            m_flush();
+            found(positions);
+        });
+    }
+
+private:
+    static std::shared_ptr<const FakeTrackList> fake(const TrackListPtr &tracks) {
+        return std::dynamic_pointer_cast<const FakeTrackList>(tracks);
+    }
+
+    void answered(uint64_t token, const GroupLayout &layout) {
+        const Done done = std::move(m_done[token]);
+        m_done.erase(token);
+        if (token == m_latest) m_flush();
+        if (token != m_latest) {
+            dropped++;
+            return;
+        }
+        applied++;
+        done(std::make_shared<const GroupLayout>(layout));
+    }
+
+    FakeDetector &m_fake;
+    std::function<void()> m_flush;
+    uint64_t m_latest = 0;
+    std::unordered_map<uint64_t, Done> m_done;
+};
+
+// The layout cache on what Shared holds: GroupCacheStore::lookup's freshness from its marks and stamps, and a put
+// that ignores anything but a full layout. The stale average is this panel's to set, none by default.
+class RigLayouts final : public LayoutStore {
+public:
+    std::optional<double> staleAverage;
+    int cleanOpens = 0;  // lookups that found an entry clean, each of which goes up as it is
+
+    explicit RigLayouts(Shared &shared) : m_shared(shared) {}
+
+    std::optional<GroupCacheStore::Hit> lookup(const PlaylistRef &ref, const std::string &specKey, size_t itemCount,
+                                               uint64_t epoch) override {
+        const auto entry = m_shared.layouts.find(ref);
+        if (entry == m_shared.layouts.end() || entry->second.specKey != specKey || entry->second.itemCount != itemCount) {
+            return std::nullopt;
+        }
+        GroupCacheStore::Hit hit;
+        hit.layout = std::make_shared<const GroupLayout>(entry->second);
+        const auto stamp = m_shared.stamps.find(ref);
+        if (stamp == m_shared.stamps.end()) {
+            hit.freshness = GroupCacheStore::Freshness::FromFile;
+        } else if (m_shared.marked(ref)) {
+            hit.freshness = GroupCacheStore::Freshness::Marked;
+        } else {
+            hit.freshness = stamp->second.epoch == epoch ? GroupCacheStore::Freshness::Clean
+                                                         : GroupCacheStore::Freshness::OtherEpoch;
+        }
+        if (hit.clean()) cleanOpens++;
+        return hit;
+    }
+    std::optional<double> staleAverageGroupSize(const PlaylistRef &) override { return staleAverage; }
+    void put(const PlaylistRef &ref, GroupLayoutPtr full, uint64_t validatedEpoch, uint64_t readMarks) override {
+        if (full && full->isFull()) m_shared.put(ref, *full, validatedEpoch, readMarks);
+    }
+    void saveIfNeeded(const PlaylistRef &) override {}
+    uint64_t markSequence() override { return m_shared.markSequence; }
+    uint64_t metadbEpoch() override { return m_shared.metadbEpoch; }
+
+private:
+    Shared &m_shared;
+};
+
+// The controller's side: the clip view on FakeProbe, a push the probe derives, and its hooks as far as anything
+// here reads them. The second run waits for Rig::secondRun, as the controller's waits for the next turn.
+class RigViewport final : public ViewportProbe, public LayoutSink, public PanelHooks {
+public:
+    bool dragging = false;
+    bool realFrame = true;  // -window of the view: false in loadView, when it has the placeholder's
+    int trackFilterHits = 0;  // lookups that found changed tracks in the list: decorations dropped for them
+    std::vector<IndexRange> lastFound;  // where the last of them found them, the positions decorations go by
+    std::vector<PlaylistRef> secondRuns;
+
+    RigViewport(FakeProbe &probe, FakeDetector &detector, Shared &shared)
+        : m_probe(probe), m_detector(detector), m_shared(shared) {}
+
+    // ViewportProbe
+    std::optional<ScrollAnchor> capture() override { return m_probe.capture(); }
+    void apply(const ScrollAnchor &anchor) override { m_probe.apply(anchor); }
+    void center(size_t index) override { m_probe.center(index); }
+    double viewportHeight() override { return m_probe.viewportHeight(); }
+    double screenHeight() override { return 0; }
+    double rowHeight() override { return m_probe.rowHeight(); }
+    bool isDragSession() override { return dragging; }
+    bool frameIsReal() override { return realFrame; }
+
+    // LayoutSink
+    void push(const GroupLayout &raw, size_t estimatedK, bool) override { m_probe.push(raw, estimatedK); }
+    void pushDurations(const GroupLayout &) override {}
+    void reload() override {}
+    void redraw() override {}
+    size_t groupCount() override { return m_probe.groupCount(); }
+
+    // PanelHooks
+    GroupSpec groupSpec() override { return m_detector.spec; }
+    void openWillBegin() override { m_shared.log.push_back("open"); }
+    void openBegan(const std::optional<PlaylistRef> &) override {}
+    void leftPlaylist() override {}
+    void rowsMayHaveMoved() override {}
+    void showing(const std::optional<PlaylistRef> &) override {}
+    void landed() override {}
+    void restoreEnded() override {}
+    void scheduleSecondRun(const PlaylistRef &target) override { secondRuns.push_back(target); }
+    void activeOpened() override {}
+    void editFinished() override { m_shared.log.push_back("edit"); }
+    void tracksChanged(const TrackList &, const std::vector<IndexRange> &positions, bool) override {
+        trackFilterHits++;
+        lastFound = positions;
+    }
+
+private:
+    FakeProbe &m_probe;
+    FakeDetector &m_detector;
+    Shared &m_shared;
+};
+
+// A panel: the product's PlaylistViewportSession over the fakes above, with PlaylistCallbacks.mm's and the
+// controller's wiring around it, which is Shared's fan-out and this class's handlers.
 class Rig {
     std::unique_ptr<Shared> m_own;
 
@@ -246,29 +423,40 @@ public:
     FakePlaylistHost &host;
     FakeAnchorStore &store;
     std::unordered_map<PlaylistRef, GroupLayout, PlaylistRefHash> &layouts;
-    PlaylistViewportSession session{host, store};
     FakeProbe probe{testPolicy(), kViewport, kHeader};
     FakeDetector detector;
-    bool dragging = false;
-    bool frameIsReal = true;  // -window of the view: false in loadView, when it has the placeholder's
-    int opens = 0;
-    int cleanOpens = 0;   // opens of a clean entry: no snapshot, no fingerprint, no validation (S21)
-    int snapshots = 0;    // the list taken: handles copied on main
-    int edits = 0;        // flushes applied to the list on screen, without opening it again (S20)
-    int inlineSpans = 0;  // spans read on main
-    int asyncSpans = 0;   // spans too long for that, read off main with the shifted layout up meanwhile
-    int finds = 0;        // lookups of where changed tracks are, asked off main
-    int findsDropped = 0;  // answered after an open, which read the list after the change anyway
-    int applied = 0;      // detection results that came back and were looked at
-    int dropped = 0;      // and those that weren't
-    int corrections = 0;  // of those looked at, how many changed what's up
-    int layoutWrites = 0;  // and how many went to the cache, a span's included
-    int trackFilterHits = 0;  // lookups that found changed tracks in the list: decorations dropped for them
-    std::vector<IndexRange> lastFound;  // where the last lookup taken found them, the positions decorations go by
-    RefreshPlan::Kind lastPlan = RefreshPlan::Redetect;  // what the last edit came to
+    int snapshots = 0;  // the list taken: handles copied on main
     std::vector<size_t> rowsSeen;  // the item count a selection, focus, playback or queue handler read
     PlaylistChangesPtr lastFlush;  // what this panel was handed last
-    std::optional<double> staleAverage;  // staleAverageGroupSize: what the cache has for this list, any spec
+
+private:
+    RigHost m_host{host, snapshots};
+    RigDetection m_detection{detector, [this] { shared.flushNow(); }};
+    RigLayouts m_layouts{shared};
+    RigViewport m_viewport{probe, detector, shared};
+
+public:
+    PlaylistViewportSession session{m_host, store, m_layouts, m_detection, m_viewport, m_viewport, m_viewport};
+
+    // The fakes' settings and what they counted, by the names the tables use.
+    bool &dragging = m_viewport.dragging;
+    bool &frameIsReal = m_viewport.realFrame;
+    std::optional<double> &staleAverage = m_layouts.staleAverage;  // staleAverageGroupSize: what the cache has
+    const int &cleanOpens = m_layouts.cleanOpens;  // opens of a clean entry: no snapshot, fingerprint or validation
+    const int &applied = m_detection.applied;      // detection results that came back and were taken
+    const int &dropped = m_detection.dropped;      // and those that weren't
+    const int &finds = m_detection.finds;          // lookups of where changed tracks are, asked off main
+    const int &trackFilterHits = m_viewport.trackFilterHits;
+    const std::vector<IndexRange> &lastFound = m_viewport.lastFound;
+    // And what the session counted.
+    const int &opens = session.counts().opens;
+    const int &edits = session.counts().edits;
+    const int &inlineSpans = session.counts().inlineSpans;
+    const int &asyncSpans = session.counts().asyncSpans;
+    const int &findsDropped = session.counts().findsDropped;
+    const int &corrections = session.counts().corrections;
+    const int &layoutWrites = session.counts().layoutWrites;
+    const RefreshPlan::Kind &lastPlan = session.counts().lastPlan;
 
     Rig() : m_own(std::make_unique<Shared>()), shared(*m_own), host(shared.host), store(shared.store), layouts(shared.layouts) {
         start();
@@ -299,9 +487,8 @@ public:
             case FakeEvent::PlaylistsRemoved:
             case FakeEvent::PlaylistsReordered:
             case FakeEvent::PlaylistSwitched:
-                // -handlePlaylistSetChanged and -handlePlaylistSwitched: only a different
-                // playlist is a switch, and whichever event comes first takes it.
-                if (host.activePlaylist() != session.current()) open();
+                // -handlePlaylistSetChanged and -handlePlaylistSwitched.
+                session.openIfDifferent();
                 break;
             case FakeEvent::SelectionChanged:
             case FakeEvent::FocusChanged:
@@ -322,34 +509,10 @@ public:
         }
     }
 
-    // -applyPlaylistChanges:changedTracks:. If another playlist is active by now, the flush is that switch.
-    // Otherwise the list's own deltas are applied where they can be (S20), and the metadb's tracks are
-    // looked for off main.
+    // -applyPlaylistChanges:changedTracks:.
     void applyChanges(const PlaylistChangesPtr &changes, const std::vector<std::string> &changedTracks) {
         lastFlush = changes;
-        if (!changes->touchesPlaylist() && changedTracks.empty()) return;
-        if (!session.current() || host.activePlaylist() != session.current()) {
-            open();
-            return;
-        }
-        // As things stood when the changes came: a lookup's answer goes by what was read after them.
-        PendingFind find;
-        find.paths = changedTracks;
-        find.openGeneration = m_openGeneration;
-        find.jobsBefore = m_jobsStarted;
-        find.windowsBefore = m_windowsRead;
-        if (changes->touchesPlaylist()) {
-            std::vector<const PlaylistDelta *> mine;
-            for (const PlaylistDelta &delta : changes->deltas) {
-                if (delta.ref == *session.current()) mine.push_back(&delta);
-            }
-            if (!mine.empty()) {
-                applyEdits(mine, !changedTracks.empty());
-            } else if (!changes->deltas.empty()) {
-                open();  // notes that name another list: as a refresh did before
-            }
-        }
-        if (!changedTracks.empty()) findChanged(find);
+        session.applyChanges(*changes, changedTracks.empty() ? nullptr : std::make_shared<const FakeChangedTracks>(changedTracks));
     }
 
     // Lookups first, as their answers can start spans, then jobs, until nothing's left.
@@ -371,7 +534,7 @@ public:
     }
 
     // -loadView's rebuild: a panel made while a playlist is active opens it.
-    void loadView() { open(); }
+    void loadView() { session.open(); }
 
     // As if a full detection had finished in an earlier session: a file, which is never clean.
     void cacheLayout(const PlaylistRef &ref) {
@@ -380,57 +543,37 @@ public:
         shared.stamps.erase(ref);
     }
 
-    // The controller's run after the inline restore, on the next turn, if the last open called for it:
-    // where it lands, once more, by the frame it has now. Not part of an open here.
+    // The controller's block on the next turn, for each open that asked for it since the last.
     void secondRun() {
-        if (!secondRunDue) return;
-        secondRunDue = false;
-        applyLanding(*landingFor(*session.current()));
+        const std::vector<PlaylistRef> runs = std::move(m_viewport.secondRuns);
+        m_viewport.secondRuns.clear();
+        for (const PlaylistRef &target : runs) session.secondRun(target);
     }
 
-    // -applySettings:classes:, with what the controller's view takes in between, apply. The viewport's anchor is
-    // taken before anything changes, as row heights move under it. A grouping change then opens the list again,
-    // landing on it, a layout change derives again and lands on it, and so does a header bar that changed height.
+    // -applySettings:classes:, with what the controller's view takes in between, apply.
     void changeSettings(unsigned classes, const std::function<void()> &apply, bool headerResized = false) {
-        const std::optional<ScrollAnchor> anchor = probe.capture();
+        const std::optional<ScrollAnchor> anchor = session.beginSettingsChange();
         apply();
-        if (classes & kGrouping) {
-            redetectKeeping(anchor);
-            return;
-        }
-        if (classes & kLayout) probe.push(m_shown, m_estimatedK);
-        if (anchor && ((classes & kLayout) || headerResized)) probe.apply(*anchor);
+        session.endSettingsChange(anchor, classes, headerResized);
     }
 
     // on_quit's part in a panel: -persistPositionForQuit, -cancelGroupDetection, -releaseTracksForQuit.
     void quit() {
-        if (const std::optional<PlaylistRef> ref = session.current(); ref && host.exists(*ref)) {
-            std::optional<ScrollAnchor> anchor = session.established() ? probe.capture() : std::nullopt;
-            if (!anchor) anchor = session.anchorFor(*ref);
-            if (anchor) store.save(*ref, *anchor);
-        }
-        cancel();
-        setTracks(nullptr);
-        m_findOut.reset();
-        m_findNext.reset();
+        session.persistForQuit();
+        session.cancelDetection();
+        session.releaseForQuit();
     }
 
     void resetCounts() {
         probe.anchorsApplied = 0;
         probe.centersApplied = 0;
-        opens = 0;
-        cleanOpens = 0;
+        session.resetCounts();
+        m_layouts.cleanOpens = 0;
         snapshots = 0;
-        edits = 0;
-        inlineSpans = 0;
-        asyncSpans = 0;
-        finds = 0;
-        findsDropped = 0;
-        applied = 0;
-        dropped = 0;
-        corrections = 0;
-        layoutWrites = 0;
-        trackFilterHits = 0;
+        m_detection.finds = 0;
+        m_detection.applied = 0;
+        m_detection.dropped = 0;
+        m_viewport.trackFilterHits = 0;
         rowsSeen.clear();
         detector.headerCalls = 0;
         detector.windowReads = 0;
@@ -439,417 +582,21 @@ public:
         shared.flushes = 0;
     }
 
-    // What's up, as the controller's _rawLayout, and what it still has to read, as _rawDirty.
-    const GroupLayout &shown() const { return m_shown; }
-    const std::optional<IndexRange> &shownDirty() const { return m_dirty; }
-    size_t estimatedK() const { return m_estimatedK; }
-    bool spanOut() const { return m_job == Job::Span; }
-    bool continuationOut() const { return m_job == Job::Continuation; }
-    bool validationOut() const { return m_job == Job::Validation; }
-    uint64_t shownEpoch() const { return m_epoch; }  // _rawEpoch
-    uint64_t shownMarks() const { return m_marks; }  // _rawMarks
+    // What's up, as the session holds it, and what it still has to read.
+    const GroupLayout &shown() const { return session.raw(); }
+    const std::optional<IndexRange> &shownDirty() const { return session.rawDirty(); }
+    size_t estimatedK() const { return session.estimatedK(); }
+    bool spanOut() const { return session.job() == PlaylistViewportSession::Job::Span; }
+    bool continuationOut() const { return session.job() == PlaylistViewportSession::Job::Continuation; }
+    bool validationOut() const { return session.job() == PlaylistViewportSession::Job::Validation; }
+    uint64_t shownEpoch() const { return session.rawEpoch(); }
+    uint64_t shownMarks() const { return session.rawMarks(); }
 
 private:
-    // What's out off main for the panel, one at a time, as the controller's _job.
-    enum class Job { None, Continuation, Validation, Span };
-
-    // A lookup asked for, as the controller keeps it: the tracks, and as things stood when they changed.
-    struct PendingFind {
-        std::vector<std::string> paths;
-        uint64_t tracksGeneration = 0;  // the list it looks in
-        uint64_t openGeneration = 0;    // an open since then read the list after the change
-        uint64_t jobsBefore = 0;        // a job started since then reads after it too
-        uint64_t windowsBefore = 0;     // and so does a window read since then
-    };
-
     void start() {
         shared.panels.push_back(this);
         detector.spec.headerPattern = "%album%";
-        detector.deliver = [this](uint64_t token, const GroupLayout &layout) { onDetected(token, layout); };
     }
-
-    // -rebuildFromPlaylistCapturingAnchor:. With keep, the position the caller took and moved through an
-    // edit: nothing's captured from the viewport, and a window lands there.
-    void open(std::optional<ScrollAnchor> keep = std::nullopt) {
-        opens++;
-        m_openGeneration++;
-        m_findNext.reset();  // the open reads the list after every note so far
-        shared.log.push_back("open");
-        const OpenPlan plan = session.planOpen(dragging);
-        m_job = Job::None;
-        setTracks(nullptr);
-        // Whatever goes up from here isn't known right at any epoch, or past any mark, until a path below says so.
-        m_epoch = kNoMetadbEpoch;
-        m_marks = 0;
-        const bool wantsCenter = session.intent() && session.intent()->kind == RestoreIntent::Center;
-        if (plan.captureViewport && !keep) {
-            if (const auto viewport = probe.capture()) session.keepAnchor(*plan.outgoing, *viewport);
-        }
-        if (plan.persistOutgoing) session.persistAnchor(*plan.outgoing);
-
-        if (!plan.incoming || host.itemCount(*plan.incoming) == 0) {
-            m_shown = flatLayout(0);
-            m_dirty.reset();
-            probe.push(m_shown);
-            return;
-        }
-        const size_t count = host.itemCount(*plan.incoming);
-        if (!detector.spec.grouped()) {
-            commit(flatLayout(count));
-            noteSecondRun(plan, wantsCenter);
-            return;
-        }
-
-        // -openCachedLayoutForRef:, and the restore after it. Only on opening a playlist: a refresh of
-        // the one on screen never goes near the cache. A clean entry goes up as it is (S21): nothing has
-        // changed it since it was put at this epoch, so there's no list to take, fingerprint or validate.
-        const auto cached = layouts.find(*plan.incoming);
-        const bool lookupHits = plan.transition.switching && cached != layouts.end() && cached->second.itemCount == count;
-        if (lookupHits && shared.clean(*plan.incoming)) {
-            cleanOpens++;
-            m_epoch = shared.metadbEpoch;
-            m_marks = shared.markSequence;  // clean: nothing has marked it since the read its put went by
-            commit(cached->second);
-            noteSecondRun(plan, wantsCenter);
-            return;
-        }
-        const auto tracks = snapshot(*plan.incoming);
-        setTracks(tracks);
-        if (lookupHits && layoutFingerprint(cached->second.groupStarts, count, *tracks) == cached->second.fingerprint) {
-            commit(cached->second);
-            startJob(Job::Validation, tracks);
-            noteSecondRun(plan, wantsCenter);
-            return;
-        }
-        // Same list length and spec with the whole list's groups up: they stay, and validation looks behind
-        // them. Until it lands they're all still to read, so nothing built on them is cached.
-        if (!plan.transition.switching && m_shown.isFull() && m_shown.itemCount == count &&
-            m_shown.specKey == detector.spec.key()) {
-            m_dirty = IndexRange{0, count};
-            startJob(Job::Validation, tracks);
-            return;
-        }
-        // -openWindowForRef:. A window has real geometry, so the intent is spent on it.
-        const RestoreIntent landing = session.intent() ? *session.intent() : *landingFor(*plan.incoming);
-        const GroupLayoutPtr window = detector.window(*tracks, landing.index, kWindowTracksBefore, kWindowAfter);
-        m_windowsRead++;
-        commit(*window, estimateGroupSize(staleAverage, *window), keep);
-        startJob(window->isFull() ? Job::Validation : Job::Continuation, tracks);
-        noteSecondRun(plan, wantsCenter);
-    }
-
-    // -redetectKeepingAnchor:. The anchor taken before the settings changed is the list's, and the open lands
-    // there: a window around it, or flat rows put back on it.
-    void redetectKeeping(const std::optional<ScrollAnchor> &anchor) {
-        if (anchor && session.current()) session.keepAnchor(*session.current(), *anchor);
-        open(anchor);
-    }
-
-    // -applyEdits:waitingForTracks:. What the list's deltas do to what's up, through planRefresh, with the
-    // position held through them. waitingForTracks: the metadb's tracks came in the same flush, and a span
-    // waits for their lookup, which reads it with whatever else it finds as one span.
-    void applyEdits(const std::vector<const PlaylistDelta *> &deltas, bool waitingForTracks) {
-        edits++;
-        shared.log.push_back("edit");
-        const PlaylistRef ref = *session.current();
-        const size_t count = host.itemCount(ref);
-        const std::optional<ScrollAnchor> held = holdThrough(deltas);
-        if (!detector.spec.grouped() || count == 0) {
-            cancel();
-            setTracks(nullptr);  // flat rows read nothing, and the list held is from before the edit
-            commitHeld(flatLayout(count), 0, std::nullopt, held);
-            return;
-        }
-        const RefreshPlan plan = planRefresh(m_shown, m_dirty, deltas);
-        lastPlan = plan.kind;
-        switch (plan.kind) {
-            case RefreshPlan::Redetect:
-                open(session.anchorFor(ref));
-                return;
-            case RefreshPlan::Unchanged:
-                return;
-            case RefreshPlan::ShiftWindow: {
-                const auto tracks = snapshot(ref);
-                setTracks(tracks);
-                cancel();
-                commitHeld(*plan.shifted, m_estimatedK, std::nullopt, held);
-                startJob(Job::Continuation, tracks);
-                return;
-            }
-            case RefreshPlan::Span: {
-                const auto tracks = snapshot(ref);
-                setTracks(tracks);
-                if (waitingForTracks) {
-                    const bool validating = m_job == Job::Validation;
-                    cancel();
-                    commitHeld(*plan.shifted, 0, plan.dirty, held);
-                    if (validating) startJob(Job::Validation, tracks);
-                    return;
-                }
-                detectSpanOver(plan.shifted, *plan.dirty, tracks, held);
-                return;
-            }
-        }
-    }
-
-    // -detectSpanOver:dirty:tracks:holding:. Inline within kInlineSpanTracks, otherwise off main with the
-    // shifted layout up. A validation it stops starts again on the tracks as they are.
-    void detectSpanOver(const GroupLayoutPtr &shifted, IndexRange dirty, const std::shared_ptr<const FakeTrackList> &tracks,
-                        const std::optional<ScrollAnchor> &held) {
-        const bool validating = m_job == Job::Validation;
-        const size_t reads = spanReadBound(*shifted, dirty);
-        cancel();
-        if (reads <= kInlineSpanTracks) {
-            inlineSpans++;
-            const GroupLayout result = detector.spanNow(*tracks, *shifted, dirty);
-            if (!equalRaw(result, m_shown)) {
-                commitHeld(result, 0, std::nullopt, held);
-            } else {
-                m_shown = result;
-                m_dirty.reset();
-            }
-            // The base's stamp: a span reads only what it touched, and the rest is as the base was read. Its own
-            // read for the marks: every mark on the list on screen since the base came to it as an edit.
-            m_marks = tracks == m_tracks ? m_tracksMarks : 0;
-            layoutWrites++;
-            shared.put(*session.current(), result, m_epoch, m_marks);
-            session.persistCurrent(probe.capture());
-            if (validating) startJob(Job::Validation, tracks);
-        } else {
-            asyncSpans++;
-            commitHeld(*shifted, 0, dirty, held);
-            if (validating) {
-                startJob(Job::Validation, tracks);
-            } else {
-                startJob(Job::Span, tracks, shifted, dirty);
-            }
-        }
-    }
-
-    // -findChangedTracks:. On the list as it is now, taken here if the panel has none. One out at a time: while one
-    // is, a note's tracks join the set that goes when it's back, which takes how things stood at the newest note.
-    void findChanged(PendingFind find) {
-        if (m_findOut) {
-            if (m_findNext) find.paths.insert(find.paths.begin(), m_findNext->paths.begin(), m_findNext->paths.end());
-            m_findNext = std::move(find);
-            return;
-        }
-        const PlaylistRef ref = *session.current();
-        if (!m_tracks || m_tracks->count() != host.itemCount(ref)) setTracks(snapshot(ref));
-        find.tracksGeneration = m_tracksGeneration;
-        const uint64_t id = ++m_nextFind;
-        m_findOut = find;
-        m_findRequest = id;
-        finds++;
-        detector.find(m_tracks, std::make_shared<const FakeChangedTracks>(find.paths),
-                      [this, id](std::vector<IndexRange> positions) { onFound(id, std::move(positions)); });
-    }
-
-    // -changedTracksFound:. The hop takes what's waiting first, as every answer's does. Then what waited goes.
-    void onFound(uint64_t id, std::vector<IndexRange> positions) {
-        shared.flushNow();
-        if (!m_findOut || id != m_findRequest) return;
-        PendingFind find = std::move(*m_findOut);
-        m_findOut.reset();
-        if (find.openGeneration != m_openGeneration) {
-            findsDropped++;
-        } else if (find.tracksGeneration != m_tracksGeneration) {
-            // Positions in a list that has changed since: asked again in the list as it is, with what waited.
-            if (m_findNext) {
-                m_findNext->paths.insert(m_findNext->paths.begin(), find.paths.begin(), find.paths.end());
-                find = std::move(*m_findNext);
-                m_findNext.reset();
-            }
-            findChanged(std::move(find));
-            return;
-        } else {
-            tracksFound(positions, find);
-        }
-        if (m_findNext) {
-            PendingFind next = std::move(*m_findNext);
-            m_findNext.reset();
-            findChanged(std::move(next));
-        }
-    }
-
-    // What a lookup taken found: decorations, then what the tracks change in the groups.
-    void tracksFound(const std::vector<IndexRange> &positions, const PendingFind &find) {
-        if (!positions.empty()) trackFilterHits++;
-        lastFound = positions;
-        // The same tracks, but a fake snapshot keeps the tags it was taken with, where the host's handles
-        // read the metadb as it is now. So what reads from here on reads the list taken again.
-        m_tracks = host.fakeSnapshot(*session.current());
-        if (!detector.spec.grouped() || m_shown.groupStarts.count == 0) return;
-
-        std::optional<IndexRange> dirty = m_dirty;
-        std::optional<IndexRange> hull;
-        if (!positions.empty()) {
-            hull = IndexRange{positions.front().begin, positions.back().end};
-            dirty = dirty ? IndexRange{std::min(dirty->begin, hull->begin), std::max(dirty->end, hull->end)} : *hull;
-        }
-        if (m_shown.isFull()) {
-            if (!dirty) return;
-            // What's dirty is on its way: a span, or a validation over groups a refresh kept, all of them dirty, or
-            // over a span too long for main. Only a span within kInlineSpanTracks is read here meanwhile.
-            const bool allDirty = m_dirty && m_dirty->begin == 0 && m_dirty->end >= m_shown.itemCount;
-            if (!hull && (m_job == Job::Span ||
-                          (m_job == Job::Validation && (allDirty || spanReadBound(m_shown, *dirty) > kInlineSpanTracks)))) {
-                return;
-            }
-            const std::optional<ScrollAnchor> held = session.established() ? probe.capture() : std::nullopt;
-            detectSpanOver(std::make_shared<const GroupLayout>(m_shown), *dirty, m_tracks, held);
-            return;
-        }
-        // A window. Read again if a change reached it and it's from before the change; a correction from
-        // before then starts again.
-        if (!hull) return;
-        if (m_windowsRead == find.windowsBefore && reaches(*hull, m_shown.detectedBegin, m_shown.detectedEnd)) {
-            open();
-            return;
-        }
-        if (m_job == Job::Continuation && m_jobsStarted == find.jobsBefore) {
-            cancel();
-            startJob(Job::Continuation, m_tracks);
-        }
-    }
-
-    // -continuationDidFinish:, -validationDidFinish: and -spanDidFinish:. What's up stays, and is written,
-    // only if it's what the whole list says. GroupDetectionService's hop takes what's waiting first: the
-    // answer is about the tracks as they were when it began, and a flush that refreshed has cancelled it.
-    void onDetected(uint64_t token, const GroupLayout &layout) {
-        if (session.detectionIsCurrent(token)) shared.flushNow();
-        if (!session.detectionIsCurrent(token)) {
-            dropped++;
-            return;
-        }
-        applied++;
-        const Job finished = m_job;
-        m_job = Job::None;
-        // The whole list read from the epoch its job began at, which is what it's right at (S21). A span's
-        // keeps the stamp of what it was built on, as it read only what it touched. Any job's marks are those
-        // of the list it read, as it was when it was taken.
-        if (finished != Job::Span) m_epoch = m_jobEpoch;
-        m_marks = m_jobMarks;
-        // A shifted layout has no fingerprint, so it's never the same. Groups a refresh kept are, if the
-        // whole list says so, and then nothing in them is left to read. Then the put only stamps the epoch
-        // and clears a mark: the same contents are no write.
-        const bool same = m_shown.isFull() && equalRaw(m_shown, layout) && m_shown.fingerprint == layout.fingerprint;
-        if (same) {
-            m_dirty.reset();
-            shared.put(*session.current(), m_shown, m_epoch, m_marks);
-            return;
-        }
-        corrections++;
-        commit(layout);
-        layoutWrites++;
-        shared.put(*session.current(), layout, m_epoch, m_marks);
-        session.persistCurrent(probe.capture());
-    }
-
-    // Speed design 3.4, as far as it applies yet. An established viewport is the truth, so it's held
-    // across the push, unless the caller has a position of its own to land on.
-    void commit(const GroupLayout &layout, size_t estimatedK = 0, std::optional<ScrollAnchor> keep = std::nullopt) {
-        std::optional<ScrollAnchor> held = keep;
-        if (!held && session.established()) held = probe.capture();
-        m_shown = layout;
-        m_estimatedK = estimatedK;
-        m_dirty.reset();
-        probe.push(layout, estimatedK);
-        if (const std::optional<RestoreIntent> intent = session.intent()) {
-            applyLanding(*intent);
-            session.intentApplied();
-        } else if (held) {
-            probe.apply(*held);
-        }
-    }
-
-    // An edit's commit: held is the position moved through it, or nothing if the viewport isn't one.
-    void commitHeld(const GroupLayout &layout, size_t estimatedK, std::optional<IndexRange> dirty,
-                    const std::optional<ScrollAnchor> &held) {
-        m_shown = layout;
-        m_estimatedK = estimatedK;
-        m_dirty = dirty;
-        probe.push(layout, estimatedK);
-        if (held) probe.apply(*held);
-    }
-
-    // -holdPositionThrough:. The viewport's first track if it's a position, or what's held for the list,
-    // moved to where that track now is (D8): an insert above leaves it on screen, a removal of it gives its
-    // next survivor. Kept as the list's anchor, and handed back only if the viewport is one to move.
-    std::optional<ScrollAnchor> holdThrough(const std::vector<const PlaylistDelta *> &deltas) {
-        const PlaylistRef ref = *session.current();
-        const bool live = session.established();
-        std::optional<ScrollAnchor> held = live ? probe.capture() : std::nullopt;
-        if (!held) held = session.anchorFor(ref);
-        if (!held) return std::nullopt;
-        held->index = translateIndex(deltas, held->index);
-        session.keepAnchor(ref, *held);
-        return live ? held : std::nullopt;
-    }
-
-    void startJob(Job kind, std::shared_ptr<const FakeTrackList> tracks, GroupLayoutPtr base = nullptr,
-                  std::optional<IndexRange> dirty = std::nullopt) {
-        m_job = kind;
-        m_jobsStarted++;
-        m_jobEpoch = shared.metadbEpoch;  // captured on main as the job's asked for
-        m_jobMarks = tracks == m_tracks ? m_tracksMarks : 0;  // as the list it reads was when it was taken
-        detector.start(session.beginDetection(), std::move(tracks), std::move(base), dirty);
-    }
-
-    // -cancelGroupDetection.
-    void cancel() {
-        session.beginDetection();
-        m_job = Job::None;
-    }
-
-    void setTracks(std::shared_ptr<const FakeTrackList> tracks) {
-        m_tracksMarks = tracks ? shared.markSequence : 0;
-        m_tracks = std::move(tracks);
-        m_tracksGeneration++;
-    }
-
-    // _host.snapshotAt: the list's handles, copied on main.
-    std::shared_ptr<const FakeTrackList> snapshot(const PlaylistRef &ref) {
-        snapshots++;
-        return host.fakeSnapshot(ref);
-    }
-
-    // -performScrollRestore.
-    void applyLanding(const RestoreIntent &landing) {
-        if (landing.kind == RestoreIntent::Anchor) {
-            probe.apply({landing.index, landing.offset});
-        } else {
-            probe.center(landing.index);
-        }
-    }
-
-    std::optional<RestoreIntent> landingFor(const PlaylistRef &ref) {
-        return restoreIntentFor(ref, host.itemCount(ref), std::nullopt, session.anchorFor(ref), host.focusItem(ref));
-    }
-
-    void noteSecondRun(const OpenPlan &plan, bool centered) {
-        secondRunDue = openNeedsSecondRun(plan.transition.switching, centered, frameIsReal);
-    }
-
-    GroupLayout m_shown;
-    size_t m_estimatedK = 0;
-    std::optional<IndexRange> m_dirty;
-    uint64_t m_epoch = kNoMetadbEpoch;     // _rawEpoch: the metadb epoch what's up is known right at
-    uint64_t m_jobEpoch = kNoMetadbEpoch;  // the epoch the job out was asked for at
-    uint64_t m_marks = 0;                  // _rawMarks: the mark sequence of the read what's up went by
-    uint64_t m_jobMarks = 0;               // the job out's, from its list
-    std::shared_ptr<const FakeTrackList> m_tracks;
-    uint64_t m_tracksMarks = 0;            // _tracksMarks: the mark sequence when m_tracks was taken
-    uint64_t m_tracksGeneration = 0;
-    uint64_t m_openGeneration = 0;
-    uint64_t m_jobsStarted = 0;
-    uint64_t m_windowsRead = 0;
-    Job m_job = Job::None;
-    std::optional<PendingFind> m_findOut;   // the one lookup out, as _findOut
-    uint64_t m_findRequest = 0;
-    std::optional<PendingFind> m_findNext;  // notes since it went, as _findNext
-    uint64_t m_nextFind = 0;
-    bool secondRunDue = false;
 };
 
 void Shared::flushNow() {
@@ -1530,14 +1277,13 @@ void tableG() {
         r.probe.userScrollToTrack(1503, 7);
         r.openSettled(b);
 
-        PlaylistViewportSession restarted{r.host, r.store};
+        // A panel made now holds nothing, as a later launch's doesn't, so it reads the store.
+        Rig restarted(r.shared);
         r.host.activate(a);
-        r.host.pump([](FakeEvent) {});
-        restarted.planOpen(false);
-        CHECK(restarted.intent().has_value(), "cold start has somewhere to go");
-        CHECK(restarted.intent()->kind == RestoreIntent::Anchor, "A's saved position");
-        CHECK_EQ(restarted.intent()->index, 1503, "that track");
-        CHECK_FLOAT_EQ(restarted.intent()->offset, 7, "that offset");
+        r.pump();
+        CHECK(isCurrent(restarted, a), "cold start has somewhere to go");
+        CHECK(restarted.session.established(), "and has landed");
+        CHECK_TOP(restarted, 1503, 7, "at A's saved position");
     }
 }
 
@@ -1700,7 +1446,7 @@ void tableJ() {
         r.pump();
         CHECK(r.session.established(), "established at once");
         CHECK_EQ(r.probe.groupCount(), 0, "flat");
-        CHECK_EQ(r.probe.anchorsApplied, 1, "anchor applied once, in Rig");
+        CHECK_EQ(r.probe.anchorsApplied, 1, "anchor applied once");
         CHECK_TOP(r, 700, 4, "at its position");
         CHECK_EQ(r.detector.pendingJobs(), 0, "no detection");
     }
@@ -1751,7 +1497,7 @@ void tableK() {
         r.pump();
         CHECK(r.session.established(), "a layout that's up is real geometry, so the session's intent is spent");
         CHECK_TOP(r, 1503, 7, "the first draw is at the anchor, not at the top");
-        CHECK_EQ(r.probe.anchorsApplied, 1, "applied once, in Rig");
+        CHECK_EQ(r.probe.anchorsApplied, 1, "applied once");
         CHECK_EQ(r.probe.groupCount(), kTracks / kGroupSize, "with all the groups");
         CHECK_EQ(r.detector.headerCalls, 0, "and no detection on main");
         CHECK_EQ(r.detector.pendingJobs(), 1, "validation is on its way");
@@ -1778,7 +1524,7 @@ void tableK() {
         CHECK(isCurrent(r, b), "B is on screen");
         CHECK(r.session.established(), "and has landed");
         CHECK_TOP(r, 300, 5, "the first draw is at B's anchor, not at A's pixel offset");
-        CHECK_EQ(r.probe.anchorsApplied, 1, "applied once, in Rig");
+        CHECK_EQ(r.probe.anchorsApplied, 1, "applied once");
         CHECK_ANCHOR(r.session.anchorFor(a), 1503, 7, "A's viewport went to A");
         CHECK_ANCHOR(landedFor(r, a), 1503, 7, "and is stored for A");
 
@@ -2216,7 +1962,7 @@ void tableV() {
 
         r.host.activate(a);
         r.pump();
-        CHECK(r.session.established(), "the session's intent is spent on the first frame, though the controller's marker comes back");
+        CHECK(r.session.established(), "landed on the first frame, though its second run is still to come");
         CHECK_TOP(r, 1503, 7, "at the anchor");
 
         r.probe.resizeViewport(kViewport);
@@ -2379,153 +2125,6 @@ void testClassifyOpen() {
     }
 }
 
-void testIntentPrecedence() {
-    g_context = "intent: a center beats an anchor beats the focus beats the top";
-    FakePlaylistHost host;
-    FakeAnchorStore store;
-    PlaylistViewportSession session{host, store};
-    const PlaylistRef a = host.createPlaylist("A", fakeAlbumTracks(100, kGroupSize));
-
-    auto open = [&](const std::optional<PlaylistRef> &ref) {
-        host.activate(ref);
-        host.pump([](FakeEvent) {});
-        return session.planOpen(false);
-    };
-
-    open(a);
-    CHECK(session.intent()->kind == RestoreIntent::FocusFallback, "nothing else: the fallback");
-    CHECK_EQ(session.intent()->index, 0, "with no focus, the first track");
-    CHECK(session.intent()->ref == a, "for this playlist");
-    CHECK(!session.established(), "not established until it's applied");
-    session.intentApplied();
-    CHECK(session.established(), "then it is");
-    CHECK(!session.intent().has_value(), "and it's spent");
-
-    open(std::nullopt);
-    host.setFocus(a, 42);
-    open(a);
-    CHECK(session.intent()->kind == RestoreIntent::FocusFallback, "the fallback again");
-    CHECK_EQ(session.intent()->index, 42, "on the focus");
-
-    open(std::nullopt);
-    store.landed[a] = {30, 1.5};
-    open(a);
-    CHECK(session.intent()->kind == RestoreIntent::Anchor, "the stored anchor beats the focus");
-    CHECK_EQ(session.intent()->index, 30, "its track");
-    CHECK_FLOAT_EQ(session.intent()->offset, 1.5, "its offset");
-
-    open(std::nullopt);
-    session.keepAnchor(a, {31, 2.5});
-    session.requestCenter(a, 70);
-    open(a);
-    CHECK(session.intent()->kind == RestoreIntent::Center, "the center beats the anchor");
-    CHECK_EQ(session.intent()->index, 70, "its track");
-
-    open(std::nullopt);
-    open(a);
-    CHECK(session.intent()->kind == RestoreIntent::Anchor, "and is used once");
-    CHECK_EQ(session.intent()->index, 31, "the held anchor, not the stored one");
-}
-
-void testIntentLifetime() {
-    g_context = "intent lifetime";
-    FakePlaylistHost host;
-    FakeAnchorStore store;
-    PlaylistViewportSession session{host, store};
-    const PlaylistRef a = host.createPlaylist("A", fakeAlbumTracks(100, kGroupSize));
-    const PlaylistRef b = host.createPlaylist("B", fakeAlbumTracks(100, kGroupSize));
-    const PlaylistRef c = host.createPlaylist("C", fakeAlbumTracks(100, kGroupSize));
-
-    auto open = [&](const PlaylistRef &ref) {
-        host.activate(ref);
-        host.pump([](FakeEvent) {});
-        return session.planOpen(false);
-    };
-
-    // A center for another playlist dies if something else opens first.
-    open(a);
-    session.requestCenter(b, 70);
-    CHECK(session.intent()->kind == RestoreIntent::FocusFallback, "it isn't this playlist's");
-    open(c);
-    CHECK(session.intent()->kind == RestoreIntent::FocusFallback, "and isn't C's");
-    open(b);
-    CHECK(session.intent()->kind == RestoreIntent::FocusFallback, "and has gone by the time B opens");
-
-    // For the current playlist it's the intent at once.
-    session.intentApplied();
-    session.requestCenter(b, 80);
-    CHECK(session.intent()->kind == RestoreIntent::Center, "at once");
-    CHECK_EQ(session.intent()->index, 80, "its track");
-    session.intentApplied();
-
-    // A refresh leaves a waiting intent alone, and an established viewport established.
-    session.requestCenter(a, 70);
-    open(a);
-    CHECK(session.intent()->kind == RestoreIntent::Center, "for A");
-    host.insertTracks(a, 0, fakeAlbumTracks(1, 1));
-    host.pump([](FakeEvent) {});
-    OpenPlan plan = session.planOpen(false);
-    CHECK(!plan.captureViewport, "a viewport with an intent waiting isn't a position");
-    CHECK_EQ(plan.transition.switching, false, "not a switch");
-    CHECK(session.intent().has_value() && session.intent()->kind == RestoreIntent::Center, "still waiting");
-    session.intentApplied();
-    plan = session.planOpen(false);
-    CHECK(session.established(), "no intent from a refresh");
-    CHECK(plan.captureViewport, "and now the viewport is a position");
-    CHECK(!plan.persistOutgoing, "a refresh writes nothing");
-
-    // An emptied list has nothing for a waiting intent to land on. The session says so itself,
-    // before anything is pushed.
-    session.requestCenter(c, 70);
-    open(c);
-    CHECK(!session.established(), "waiting");
-    host.removeTracks(c, 0, 100);
-    host.pump([](FakeEvent) {});
-    session.planOpen(false);
-    CHECK(session.established(), "gone when the tracks went");
-    open(a);
-    session.intentApplied();
-    plan = session.planOpen(false);
-
-    // A switch does.
-    host.activate(b);
-    host.pump([](FakeEvent) {});
-    plan = session.planOpen(false);
-    CHECK(plan.outgoing == std::optional<PlaylistRef>(a), "what was current");
-    CHECK(plan.incoming == std::optional<PlaylistRef>(b), "what is now");
-    CHECK(plan.persistOutgoing, "the outgoing position gets written");
-}
-
-void testClamping() {
-    g_context = "clamping";
-    FakePlaylistHost host;
-    FakeAnchorStore store;
-    PlaylistViewportSession session{host, store};
-    const PlaylistRef a = host.createPlaylist("A", fakeAlbumTracks(10, kGroupSize));
-
-    store.landed[a] = {50, 12};
-    host.activate(a);
-    session.planOpen(false);
-    CHECK(session.intent()->kind == RestoreIntent::Anchor, "still the anchor");
-    CHECK_EQ(session.intent()->index, 9, "on the last track");
-    CHECK_FLOAT_EQ(session.intent()->offset, 0, "the offset was another row's");
-
-    host.activate(std::nullopt);
-    session.planOpen(false);
-    session.requestCenter(a, 50);
-    host.activate(a);
-    session.planOpen(false);
-    CHECK(session.intent()->kind == RestoreIntent::Center, "still the center");
-    CHECK_EQ(session.intent()->index, 9, "on the last track");
-
-    store.landed.clear();
-    PlaylistViewportSession fresh{host, store};
-    host.setFocus(a, 50);
-    fresh.planOpen(false);
-    CHECK(fresh.intent()->kind == RestoreIntent::FocusFallback, "still the fallback");
-    CHECK_EQ(fresh.intent()->index, 0, "a focus past the end counts as none");
-}
-
 void testLandingRules() {
     g_context = "restoreIntentFor";
     PlaylistRef ref;
@@ -2586,57 +2185,117 @@ void testLandingRules() {
     }
 }
 
-void testDetectionTokens() {
-    g_context = "detection tokens";
-    FakePlaylistHost host;
-    FakeAnchorStore store;
-    PlaylistViewportSession session{host, store};
-    const PlaylistRef a = host.createPlaylist("A", fakeAlbumTracks(10, kGroupSize));
-    host.activate(a);
-    session.planOpen(false);
+// Ungrouped lists here, so an open lands at once and only its landing moves the viewport.
+void testLandingPrecedence() {
+    g_context = "rules: a center beats an anchor beats the focus beats the top";
+    const auto ungrouped = [](Rig &r) {
+        r.detector.spec.headerPattern = "";
+        const PlaylistRef other = r.add("Other");
+        r.openSettled(other);
+        r.probe.userScrollToTrack(900, 3);
+        return r.add("A");
+    };
+    {
+        Rig r;
+        const PlaylistRef a = ungrouped(r);
+        r.openSettled(a);
+        CHECK_DOUBLE_EQ(r.probe.y(), 0, "nothing else: the first track, at the top");
+    }
+    {
+        Rig r;
+        const PlaylistRef a = ungrouped(r);
+        r.host.setFocus(a, 600);
+        r.openSettled(a);
+        CHECK_CENTERED(r, 600, "the focus");
+    }
+    {
+        Rig r;
+        const PlaylistRef a = ungrouped(r);
+        r.host.setFocus(a, 600);
+        r.store.landed[a] = {300, 5};
+        r.openSettled(a);
+        CHECK_TOP(r, 300, 5, "the stored anchor beats the focus");
+    }
+    {
+        Rig r;
+        const PlaylistRef a = ungrouped(r);
+        r.host.setFocus(a, 600);
+        r.store.landed[a] = {300, 5};
+        CHECK(r.session.requestCenter(a, 700), "a center for a playlist not on screen waits for it");
+        r.openSettled(a);
+        CHECK_CENTERED(r, 700, "and beats the anchor");
+        const auto landed = r.probe.capture();
+        r.host.activate(r.host.refAt(0));
+        r.settle();
+        r.openSettled(a);
+        CHECK_TOP(r, landed->index, landed->offset, "used once: back where it landed");
+    }
+    {
+        Rig r;
+        const PlaylistRef a = ungrouped(r);
+        r.openSettled(a);
+        r.probe.userScrollToTrack(1200, 3);
+        r.host.activate(r.host.refAt(0));
+        r.settle();
+        r.store.landed[a] = {300, 5};
+        r.openSettled(a);
+        CHECK_TOP(r, 1200, 3, "what's held beats the store");
+    }
+}
 
-    const uint64_t first = session.beginDetection();
-    CHECK(session.detectionIsCurrent(first), "the latest is good");
-    const uint64_t second = session.beginDetection();
-    CHECK(!session.detectionIsCurrent(first), "a newer one retires it");
-    CHECK(session.detectionIsCurrent(second), "the newer is good");
-    session.planOpen(false);
-    CHECK(!session.detectionIsCurrent(second), "an open retires it too");
+void testCenterLifetime() {
+    g_context = "rules: a center for another playlist dies if something else opens first";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        const PlaylistRef c = r.add("C");
+        r.openSettled(a);
+        r.session.requestCenter(b, 900);
+        r.openSettled(c);
+        r.openSettled(b);
+        CHECK_DOUBLE_EQ(r.probe.y(), 0, "B opens at its top");
+    }
+
+    g_context = "rules: a center for the playlist on screen is at once";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+        CHECK(!r.session.requestCenter(a, 900), "nothing to activate");
+        CHECK_EQ(r.probe.centersApplied, 1, "centered");
+        CHECK_CENTERED(r, 900, "on the track");
+        CHECK_EQ(r.opens, 0, "with no open");
+    }
 }
 
 void testPersisting() {
-    g_context = "persisting";
-    FakePlaylistHost host;
-    FakeAnchorStore store;
-    PlaylistViewportSession session{host, store};
-    const PlaylistRef a = host.createPlaylist("A", fakeAlbumTracks(100, kGroupSize));
-    host.activate(a);
-
-    session.persistCurrent(ScrollAnchor{5, 1});
-    CHECK_EQ(store.totalSaves, 0, "nothing's current yet");
-
-    session.planOpen(false);
-    CHECK(!session.established(), "an intent is waiting");
-    session.persistCurrent(ScrollAnchor{5, 1});
-    CHECK_EQ(store.totalSaves, 0, "nothing held, and this viewport isn't a position");
-    CHECK(!session.anchorFor(a).has_value(), "and it wasn't kept");
-
-    session.keepAnchor(a, {7, 2});
-    session.persistCurrent(ScrollAnchor{5, 1});
-    CHECK_ANCHOR(store.landed[a], 7, 2, "what's held, not the viewport");
-
-    session.intentApplied();
-    session.persistCurrent(ScrollAnchor{5, 1});
-    CHECK_ANCHOR(store.landed[a], 5, 1, "established: the viewport");
-    CHECK_ANCHOR(session.anchorFor(a), 5, 1, "and it's held too");
-
-    session.persistCurrent(std::nullopt);
-    CHECK_ANCHOR(store.landed[a], 5, 1, "no viewport to read: what's held");
-
-    const PlaylistRef b = host.createPlaylist("B");
-    const int before = store.totalSaves;
-    session.persistAnchor(b);
-    CHECK_EQ(store.totalSaves, before, "nothing held, nothing written");
+    g_context = "rules: what quit stores";
+    {
+        Rig r;
+        r.add("A");
+        r.quit();
+        CHECK_EQ(r.store.totalSaves, 0, "nothing current: nothing");
+    }
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.probe.userScrollToTrack(1503, 7);
+        r.quit();
+        CHECK_ANCHOR(landedFor(r, a), 1503, 7, "the viewport");
+    }
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.probe.userScrollToTrack(1503, 7);
+        const int before = r.store.savesFor(a);
+        r.host.removePlaylist(a);
+        r.quit();
+        CHECK_EQ(r.store.savesFor(a), before, "a playlist that's gone: nothing");
+    }
 }
 
 
@@ -2994,7 +2653,9 @@ void tableInFlight() {
         CHECK_EQ(r.detector.pendingJobs(), 2, "and a new job");
 
         r.completeEverything();
-        CHECK_EQ(r.findsDropped, 1, "the lookup finds the window read after the change, and leaves it");
+        // Until S22 the Rig sent the tag edit's lookup and dropped it at its answer, where the controller never
+        // sent it, as the open read the list after the change.
+        CHECK_EQ(r.finds, 0, "no lookup goes out: the window was read after the change");
         CHECK_EQ(r.opens, 2, "so no third read");
         CHECK_EQ(r.dropped, 1, "the job from before the edit is dropped");
         CHECK_EQ(r.applied, 1, "the one after it taken");
@@ -4972,11 +4633,9 @@ int main(void) {
         tableWiredProperties();
         tableClean();
         testClassifyOpen();
-        testIntentPrecedence();
-        testIntentLifetime();
-        testClamping();
+        testLandingPrecedence();
+        testCenterLifetime();
         testLandingRules();
-        testDetectionTokens();
         testPersisting();
     }
     TEST_MAIN_END();

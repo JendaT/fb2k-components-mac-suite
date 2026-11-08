@@ -44,6 +44,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -57,19 +58,32 @@ struct FakeTrack {
     uint32_t subsong = 0;
 };
 
+// The metadb: each track's tags, by path, as they are now. A playlist's tracks are handles, so a list taken
+// from it keeps its tracks and their order but reads their tags here, when it's read, as the host's handles do.
+using FakeMetadb = std::unordered_map<std::string, FakeTrack>;
+
 class FakeTrackList final : public simplaylist::TrackList {
 public:
-    explicit FakeTrackList(std::vector<FakeTrack> tracks) : m_tracks(std::move(tracks)) {}
+    explicit FakeTrackList(std::vector<FakeTrack> tracks, std::shared_ptr<const FakeMetadb> metadb = nullptr)
+        : m_tracks(std::move(tracks)), m_metadb(std::move(metadb)) {}
 
     size_t count() const override { return m_tracks.size(); }
     uint64_t locationHash(size_t i) const override {
         return simplaylist::hashTrackLocation(m_tracks[i].path.c_str(), m_tracks[i].subsong);
     }
 
-    const FakeTrack &track(size_t i) const { return m_tracks[i]; }
+    // Its path, with the tags the metadb has for it now.
+    const FakeTrack &track(size_t i) const {
+        if (m_metadb) {
+            const auto now = m_metadb->find(m_tracks[i].path);
+            if (now != m_metadb->end()) return now->second;
+        }
+        return m_tracks[i];
+    }
 
 private:
     const std::vector<FakeTrack> m_tracks;
+    const std::shared_ptr<const FakeMetadb> m_metadb;
 };
 
 // on_changed_sorted's tracks, by path, as onTracksChanged names them.
@@ -78,6 +92,7 @@ public:
     explicit FakeChangedTracks(const std::vector<std::string> &paths) : m_paths(paths.begin(), paths.end()) {}
 
     size_t count() const override { return m_paths.size(); }
+    const std::set<std::string> &paths() const { return m_paths; }
     std::vector<simplaylist::IndexRange> positionsIn(const simplaylist::TrackList &tracks) const override {
         const auto &list = dynamic_cast<const FakeTrackList &>(tracks);
         std::vector<simplaylist::IndexRange> positions;
@@ -176,12 +191,23 @@ public:
         const Playlist *playlist = find(ref);
         return playlist ? playlist->focus : std::nullopt;
     }
+    simplaylist::ChangedTracksPtr mergeChangedTracks(const simplaylist::ChangedTracksPtr &earlier,
+                                                     const simplaylist::ChangedTracksPtr &later) override {
+        if (!earlier) return later;
+        if (!later) return earlier;
+        std::vector<std::string> paths;
+        for (const simplaylist::ChangedTracksPtr &part : {earlier, later}) {
+            const auto &both = dynamic_cast<const FakeChangedTracks &>(*part).paths();
+            paths.insert(paths.end(), both.begin(), both.end());
+        }
+        return std::make_shared<const FakeChangedTracks>(paths);
+    }
 
     // --- Reads the host's interface doesn't have ---
 
     std::shared_ptr<const FakeTrackList> fakeSnapshot(const simplaylist::PlaylistRef &ref) {
         const Playlist *playlist = find(ref);
-        return playlist ? std::make_shared<const FakeTrackList>(playlist->tracks) : nullptr;
+        return playlist ? std::make_shared<const FakeTrackList>(playlist->tracks, m_metadb) : nullptr;
     }
     // The number the host knows it by right now. SIZE_MAX when gone.
     size_t indexOf(const simplaylist::PlaylistRef &ref) const {
@@ -207,6 +233,7 @@ public:
     // get new ones on the real host too.
     simplaylist::PlaylistRef createPlaylist(const std::string &name, std::vector<FakeTrack> tracks = {},
                                             size_t at = kAtEnd) {
+        know(tracks);
         Playlist playlist{nextRef(), name, std::move(tracks), std::nullopt};
         const simplaylist::PlaylistRef ref = playlist.ref;
         const size_t index = std::min(at, m_playlists.size());
@@ -264,6 +291,7 @@ public:
     void insertTracks(const simplaylist::PlaylistRef &ref, size_t at, const std::vector<FakeTrack> &tracks) {
         Playlist *playlist = find(ref);
         if (!playlist) return;
+        know(tracks);
         const size_t oldCount = playlist->tracks.size();
         const size_t index = std::min(at, oldCount);
         playlist->tracks.insert(playlist->tracks.begin() + (std::ptrdiff_t)index, tracks.begin(), tracks.end());
@@ -320,6 +348,7 @@ public:
         std::vector<std::string> paths;
         for (size_t i = begin; i < end; i++) {
             playlist->tracks[i].header = header;
+            (*m_metadb)[playlist->tracks[i].path] = playlist->tracks[i];
             paths.push_back(playlist->tracks[i].path);
         }
         FakeItemChange change = changeOf(FakeItemChange::Modified, ref, playlist->tracks.size());
@@ -335,6 +364,7 @@ public:
     void replaceTracks(const simplaylist::PlaylistRef &ref, size_t at, const std::vector<FakeTrack> &tracks) {
         Playlist *playlist = find(ref);
         if (!playlist || at + tracks.size() > playlist->tracks.size()) return;
+        know(tracks);
         std::copy(tracks.begin(), tracks.end(), playlist->tracks.begin() + (std::ptrdiff_t)at);
         FakeItemChange change = changeOf(FakeItemChange::Replaced, ref, playlist->tracks.size());
         change.ranges.push_back({at, at + tracks.size()});
@@ -363,7 +393,10 @@ public:
     void retagUnseen(const simplaylist::PlaylistRef &ref, size_t begin, size_t end, const std::string &header) {
         Playlist *playlist = find(ref);
         if (!playlist) return;
-        for (size_t i = begin; i < end && i < playlist->tracks.size(); i++) playlist->tracks[i].header = header;
+        for (size_t i = begin; i < end && i < playlist->tracks.size(); i++) {
+            playlist->tracks[i].header = header;
+            (*m_metadb)[playlist->tracks[i].path] = playlist->tracks[i];
+        }
     }
 
     // --- Events ---
@@ -411,6 +444,11 @@ private:
 
     void queue(FakeEvent event) { m_events.push_back({event, nullptr}); }
 
+    // Tracks the host is given carry their tags, which are then what the metadb has for them.
+    void know(const std::vector<FakeTrack> &tracks) {
+        for (const FakeTrack &track : tracks) (*m_metadb)[track.path] = track;
+    }
+
     void itemEvent(const simplaylist::PlaylistRef &ref, FakeEvent event) {
         if (m_active == ref) queue(event);
     }
@@ -445,6 +483,7 @@ private:
     }
 
     std::vector<Playlist> m_playlists;
+    std::shared_ptr<FakeMetadb> m_metadb = std::make_shared<FakeMetadb>();
     std::optional<simplaylist::PlaylistRef> m_active;
     std::vector<Queued> m_events;
     uint64_t m_seed = 0x9E3779B97F4A7C15ULL;

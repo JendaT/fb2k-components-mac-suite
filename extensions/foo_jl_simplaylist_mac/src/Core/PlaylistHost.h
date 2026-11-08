@@ -76,6 +76,9 @@ public:
     virtual size_t itemCount(const PlaylistRef &ref) = 0;
     virtual TrackListPtr snapshot(const PlaylistRef &ref) = 0;
     virtual std::optional<size_t> focusItem(const PlaylistRef &ref) = 0;
+    // Two sets of the host's changed tracks as one, each track once, for one lookup that takes both. Either
+    // may be null.
+    virtual ChangedTracksPtr mergeChangedTracks(const ChangedTracksPtr &earlier, const ChangedTracksPtr &later) = 0;
 };
 
 }  // namespace simplaylist
