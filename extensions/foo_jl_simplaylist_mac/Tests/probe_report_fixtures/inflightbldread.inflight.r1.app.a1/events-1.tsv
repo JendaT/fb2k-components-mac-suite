@@ -1,0 +1,22 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# background_builder	1000200000000	on first=none
+# trial_begin	1012000000000	index=1 kind=inflight label=10k anchor=builder visit=inflight expect=any expect_art=any target=-1 items=-1 resolved_by=none	loadavg=1.00 1.00 1.00
+# trial_end	1015016000000	index=1 kind=inflight status=quit_requested elapsed_ms=3016 query=4
+# plan_done	1015016000000	trials=2 then=quit
+t_ns	event	thread	a	b	c
+1000000000000	proc_start	259	0	0	0
+1014998000000	bld_handles_b	259	0	0	0
+1014999000000	bld_handles_e	259	3	900	0
+1015000000000	bld_read_b	400	0	0	0
+1015000020000	query_called	400	4	2	256
+1015015980000	query_entered	400	4	2	256
+1015016000000	quit_requested	259	4	2	0
+1015016600000	query_returned	400	4	2	256
+1015020000000	gate_closed	259	0	0	0
+1015020200000	quit_wait_b	259	0	0	0
+1015166800000	bld_read_e	400	256	0	7400
+1015166900000	quit_wait_e	259	0	0	0

@@ -1209,6 +1209,13 @@ runs at 4ec0ce1, read without changing them, are what this rests on. One commit 
   likely: at 4ec0ce1 the switch came 0.5 to 2.4 ms after the builder's query began and the window's read 1.5 to 5.0 ms after the
   switch, and the 256-track query took 4 to 11 ms alone and 14 to 27 ms beside the open. If the 64-track one is back first, the
   report flags those opens as not showing whether the two wait on each other, as it did before.
+- **The in-flight report goes by the builder's read.** Its table said "In a query at the gate: no", and added that the worker
+  wasn't in a query when on_quit closed the gate, for the in-flight run above, where `bld_read_b` came before `gate_closed` and
+  `bld_read_e` after: the builder's query was back, its read and its place in the gate weren't. For the builder the column is now
+  "In a read at the gate", from `bld_read_b` and `bld_read_e` before the gate, as it holds its place for the whole read and looks
+  at the flag only between chunks; a folder without those marks goes by its queries, and detection's tries by theirs, as before.
+  A fixture has that run's shape in round numbers, with no names, and fails 6 checks with the report from before. The run's own
+  folder, put through the report again, reads yes; the detection in-flight run's section comes out as it did.
 - **Tables and fixtures.** The limits table checks 64. The builder's fixtures and the driver self-test's fake events read 64-track
   chunks, though the report never read the chunk's size from them; the in-flight fixture from before keeps its 256 as an old
   folder.

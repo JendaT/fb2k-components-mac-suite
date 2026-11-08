@@ -1271,8 +1271,9 @@ builder_quit = report.inflight_result(builder_quit_launches[0].events)
 check("a quit in one of the builder's reads", (builder_quit["overlap"], builder_quit["kind"]), (True, 2))
 check("judged by the builder's reads, not a detection query out beside it", builder_quit["in_query_at_gate"], True)
 check_true("its own heading", "## In-flight shutdown, the background builder" in builder_quit_text)
-check_true("and words", "one of its reads, a queryMulti on its own thread" in builder_quit_text)
+check_true("and words", "one of its queries, a queryMulti on its own thread" in builder_quit_text)
 check_true("its row", "| 1 | yes | 7.0 | 0 | yes | 1.5 | 0 | clean |" in builder_quit_text)
+check_true("its column, by the builder's read", "| In a read at the gate |" in builder_quit_text)
 check_true("passed", "Pass on try 1:" in builder_quit_text)
 check("a detection try's kind, from a folder with none on the mark", overlap_try["kind"], 1)
 done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--inflight-verdict", os.path.join(FIXTURES, "inflightbld.inflight.r1.app.a1")],
@@ -1283,6 +1284,26 @@ mixed = report.inflight_result([report.Event(t, name, 1, a, b, 256) for t, name,
     (1000000, "query_called", 6, 1), (2000000, "query_entered", 6, 1), (2500000, "query_called", 9, 2),
     (3000000, "quit_requested", 6, 1), (4000000, "query_returned", 6, 1), (5000000, "gate_closed", 0, 0))])
 check("a builder read out at the gate isn't a detection query", mixed["in_query_at_gate"], False)
+check_true("a detection try's column is still by its queries", "| In a query at the gate |" in inflight_text)
+# The builder's query back before the gate closed, and its read still on, in the sleep after that chunk: an in-flight
+# run's shape at 4ec0ce1, which the report called not in a query. Its own read marks say it was in a read.
+read_quit_launches, read_quit_text = label_report("inflightbldread")
+read_quit = report.inflight_result(read_quit_launches[0].events)
+check("its query back by the gate, its read not", (read_quit["overlap"], read_quit["kind"], read_quit["in_query_at_gate"]),
+      (True, 2, True))
+check_true("its row", "| 1 | yes | 4.0 | 1 | yes | 146.7 | 0 | clean |" in read_quit_text)
+check_true("passed", "Pass on try 1:" in read_quit_text)
+check_true("with no word that the gate found it out of its read", "isn't shown by this try" not in read_quit_text)
+# By its read marks alone: a read that ended before the gate isn't one at the gate, and one still on is, whatever its
+# queries are doing then.
+def builder_read_try(read_end, query_back):
+    marks = [(1000000, "bld_read_b", 0, 0, 0), (1100000, "query_called", 4, 2, 64), (2000000, "query_entered", 4, 2, 64),
+             (3000000, "quit_requested", 4, 2, 0), (query_back, "query_returned", 4, 2, 64), (read_end, "bld_read_e", 64, 0, 900),
+             (5000000, "gate_closed", 0, 0, 0)]
+    return report.inflight_result([report.Event(t, name, 400, a, b, c) for t, name, a, b, c in sorted(marks)])
+check("a read that ended before the gate", builder_read_try(4000000, 3500000)["in_query_at_gate"], False)
+check("a read on at the gate with its query back", builder_read_try(6000000, 3500000)["in_query_at_gate"], True)
+check("and one on at the gate with its query out", builder_read_try(8000000, 7000000)["in_query_at_gate"], True)
 
 # The command line.
 with tempfile.TemporaryDirectory() as folder:

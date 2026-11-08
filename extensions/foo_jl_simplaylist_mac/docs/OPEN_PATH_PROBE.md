@@ -1066,7 +1066,11 @@ playlist's part.
 **`--builder-inflight`**: as `--inflight`, up to three tries, each on a fresh copy with no layout files, with `quit-check`. Nothing is
 opened: the trial has `"reads": "builder"`, and the first hop from one of the builder's reads (`query_entered` with `b` = 2) whose
 read is still out marks `quit_requested` with `b` = 2 and quits. The report's in-flight table is headed `, the background builder`,
-and judges `in a query at the gate` by the builder's reads only. Pass is an overlap and a clean exit, as for detection.
+and its column is `In a read at the gate`, by the build's own marks: `bld_read_b` before `gate_closed` and its `bld_read_e` after.
+The builder holds its place in the gate from its first chunk to its end, the sleeps between chunks in it, and looks at the flag
+only between chunks, so a quit waits for it with or without a query out (N1F; until then it went by its queries, and called a
+quit in the sleep after a chunk not in one). A folder without those marks goes by the builder's queries only. Pass is an overlap
+and a clean exit, as for detection.
 
 **For the gate:** `--background-builder` ends `done` in both launches with the pass ended because every playlist was looked at, no
 failed build or write, and main-thread time in milliseconds, not more. `--builder-switch` has 3 of 3 with a build reading and one

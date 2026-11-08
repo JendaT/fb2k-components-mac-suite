@@ -1739,6 +1739,13 @@ def inflight_result(events):
         result["to_gate"] = (closed.t - asked.t) / 1e6
         result["back_on_the_way"] = len(between)
         result["in_query_at_gate"] = started > returned
+        # The builder holds its place in the gate for the whole of a build's read, the sleep after each chunk in it, and
+        # looks at the flag only between chunks. So for it what counts is its own read, bld_read, whether or not one of
+        # its queries is out at the gate. A folder without those marks goes by its queries, as before.
+        if kind == QUERY_BUILDER and any(e.name == "bld_read_b" for e in events):
+            begun = sum(1 for e in events if e.name == "bld_read_b" and e.t < closed.t)
+            ended = sum(1 for e in events if e.name == "bld_read_e" and e.t < closed.t)
+            result["in_query_at_gate"] = begun > ended
     wait = next((e for e in events if e.name == "quit_wait_e"), None)
     if wait is not None:
         result["left"] = wait.a
@@ -1770,15 +1777,18 @@ def inflight_lines(launches):
     builder = any(t.fields.get("kind") == "inflight" and t.fields.get("anchor") == "builder" for l, _ in tries for t in l.trials)
     if builder:
         intro = ("The background builder (N1) runs on a run copy with no layout file, and main asks to quit at the first answer from "
-                 "inside one of its reads, a queryMulti on its own thread. A try overlaps if that read hasn't come back by then. A "
-                 "launch only counts if its on_quit ran and no crash report has its pid.")
+                 "inside one of its queries, a queryMulti on its own thread. A try overlaps if that query hasn't come back by then. "
+                 "In a read at the gate goes by the build's own marks, bld_read, from its first chunk to its end with the sleeps "
+                 "between chunks in it, as it holds its place in the gate for all of that. A launch only counts if its on_quit ran "
+                 "and no crash report has its pid.")
     else:
         intro = ("The 50k fixture opens with no layout file, and main asks to quit at the first answer from inside a "
                  "queryMultiParallel, or the plain loop with kBatchedMetadbReads off. A try overlaps if that query hasn't come back by then. A launch only counts if its on_quit "
                  "ran and no crash report has its pid.")
+    at_gate = "a read" if builder else "a query"
     lines = ["## In-flight shutdown%s" % (", the background builder" if builder else ""), "", intro, "",
-             "| Try | Overlap | Request to gate, ms | Queries back on the way | In a query at the gate | Wait at quit, ms | "
-             "Tasks left | Exit |",
+             "| Try | Overlap | Request to gate, ms | Queries back on the way | In %s at the gate | Wait at quit, ms | "
+             "Tasks left | Exit |" % at_gate,
              "|---|---|---|---|---|---|---|---|"]
     for launch, result in tries:
         if result is None:
@@ -1795,9 +1805,10 @@ def inflight_lines(launches):
     passed = [launch.rep for launch, result in tries if result and result["overlap"] and launch.done.get("quit") == "clean"]
     if passed:
         lines.append("Pass on try %d: the quit overlapped a query, and it exited clean with no crash report." % passed[0])
-        at_gate = next(result for launch, result in tries if launch.rep == passed[0])
-        if not at_gate.get("in_query_at_gate"):
-            lines.append("Its worker wasn't in a query when on_quit closed the gate, so that part of the quit isn't shown by this try.")
+        passing = next(result for launch, result in tries if launch.rep == passed[0])
+        if not passing.get("in_query_at_gate"):
+            lines.append("Its worker wasn't in %s when on_quit closed the gate, so that part of the quit isn't shown by this try." %
+                         at_gate)
     else:
         lines.append("FLAG: no try showed an overlap and a clean exit. That's a test failure%s." %
                      (": a quit during a build isn't shown clean" if builder else ", and S18 waits on a pass"))
