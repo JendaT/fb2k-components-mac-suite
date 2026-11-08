@@ -1028,8 +1028,8 @@ By hand, unrun: a long list left and come back to with nothing changed, no backg
 
 Not run in the app: the builds, the test suites, the report's checks, the driver's self-test and dry runs are what ran this. After
 launch a playlist with no layout file gets one in the background, one at a time, so its first open is a hit with every album in place.
-The rules are `Core/BackgroundBuildPolicy.h`, with tables; `Integration/BackgroundLayoutBuilder.mm` runs them. The cost is the
-orchestrator's `--background-builder` run's to measure: nothing below is measured.
+The rules are `Core/BackgroundBuildPolicy.h`, with tables; `Integration/BackgroundLayoutBuilder.mm` runs them. What it cost, as the
+orchestrator's runs measured it later, is in "What it cost" below; nothing else here is measured.
 
 **The store's limits, read first.**
 
@@ -1101,7 +1101,16 @@ further look. A throw in the host is caught and still answers main, so the build
 
 **What an open costs during a build.** The open notes itself before it reads anything, the build pauses at its next chunk, so the open
 can find at most the chunk the builder had begun. What that costs depends on whether the host's metadb lets two readers through at
-once, which isn't known: `--builder-switch` measures it against the same open with no builder.
+once, which isn't known: `--builder-switch` measures it against the same open with no builder. Measured: see "What it cost".
+
+**What it cost**, measured at 4ec0ce1 on the sandbox profile with 256-track chunks (D114), and to be measured again with 64 (N1F).
+A pass over 41 playlists wrote 20 files, 757,270 bytes, and skipped 20 at 512 tracks or fewer and the active one. It read 143,551
+tracks in 53.0 s from a fresh copy, 47.6 s of it reading (each build from its first chunk to its end, the sleeps in it) with the
+builder's CPU at 3.17 s, 331 us a track reading and 22 us CPU; and in 26.4 s warm, 21.0 s reading and 2.04 s CPU, 146 and 14 us.
+Main thread 6.4 and 7.3 ms over the whole pass. The largest build, 50,000 tracks, read in 1.52 s with 0.09 s CPU. No waits or
+pauses. An open during a chunk had its first paint 4.6 ms later in the median than with no builder, and the builder paused after
+the switch 3 of 3. A quit during a read was clean, with a 146.7 ms wait at quit. N1F has what the reading was made of and what
+the wait was.
 
 **Off.** `kBackgroundBuilderEnabled` in `Core/BackgroundBuildPolicy.h`. No preference: nothing about it is the user's to choose. In an
 armed probe it's off unless the plan turns it on, so no timing trial, first visit or shot sees it.
@@ -1197,11 +1206,11 @@ runs at 4ec0ce1, read without changing them, are what this rests on. One commit 
   warm, CPU 3.17 s and 2.04 s. Why the sleeps run long isn't verified; an overshoot that grows with the sleep up to a cap is what
   the kernel's timer coalescing for a utility thread would look like. The rule is kept.
 - **What that does to a quit.** The sleep doesn't look at the gate's flag, so the wait at quit can be a chunk and then its sleep for
-  as long as the system makes it, which N1's "at most a chunk and a sleep of 100 ms" didn't allow for. In the in-flight run the
-  builder's first query, 16.6 ms, came back 3.4 ms before on_quit closed the gate, no other query was called, and the read ended
-  146.7 ms after the gate: the wait was the sleep asked for after that chunk, not the read itself as D114 took it. At 64 the
-  sleep asked is about a quarter, and if its overshoot scales as above, so is the wait. A sleep that wakes when the gate closes
-  would bound it to the query out; not done, as it's not this step's.
+  as long as the system makes it, which N1's "at most a chunk and a sleep of 100 ms" didn't allow for (put right there). In the
+  in-flight run the builder's first query, 16.6 ms, came back 3.4 ms before on_quit closed the gate, no other query was called,
+  and the read ended 146.7 ms after the gate: the wait was the sleep after that chunk, asked for at about 17 ms, not the read
+  itself as D114 took it. At 64 the sleep asked is about a quarter, and if its overshoot scales as above, so is the wait. A sleep
+  that wakes when the gate closes would bound it to the query out; not done, as it's not this step's.
 - **`--builder-switch` with 64.** The trigger doesn't depend on the chunk's size: it waits for a poll that sees the build between
   chunks and then one that sees `chunkOut`, set from the go to the next look, so the switch still comes with a chunk out, within
   a poll of its start. With chunks out about 1 ms warm against gaps of 9 ms or more, more polls go by before one lands in a
@@ -1209,6 +1218,9 @@ runs at 4ec0ce1, read without changing them, are what this rests on. One commit 
   likely: at 4ec0ce1 the switch came 0.5 to 2.4 ms after the builder's query began and the window's read 1.5 to 5.0 ms after the
   switch, and the 256-track query took 4 to 11 ms alone and 14 to 27 ms beside the open. If the 64-track one is back first, the
   report flags those opens as not showing whether the two wait on each other, as it did before.
+- **Tables and fixtures.** The limits table checks 64. The builder's fixtures and the driver self-test's fake events read 64-track
+  chunks, though the report never read the chunk's size from them; the in-flight fixture from before keeps its 256 as an old
+  folder.
 - **The in-flight report goes by the builder's read.** Its table said "In a query at the gate: no", and added that the worker
   wasn't in a query when on_quit closed the gate, for the in-flight run above, where `bld_read_b` came before `gate_closed` and
   `bld_read_e` after: the builder's query was back, its read and its place in the gate weren't. For the builder the column is now
@@ -1216,6 +1228,6 @@ runs at 4ec0ce1, read without changing them, are what this rests on. One commit 
   at the flag only between chunks; a folder without those marks goes by its queries, and detection's tries by theirs, as before.
   A fixture has that run's shape in round numbers, with no names, and fails 6 checks with the report from before. The run's own
   folder, put through the report again, reads yes; the detection in-flight run's section comes out as it did.
-- **Tables and fixtures.** The limits table checks 64. The builder's fixtures and the driver self-test's fake events read 64-track
-  chunks, though the report never read the chunk's size from them; the in-flight fixture from before keeps its 256 as an old
-  folder.
+- **The cost, measured.** N1's entry ("What it cost") and `GROUP_SUBGROUP_DETECTION.md` ("What it costs") had it as not measured
+  yet. They now have D114's numbers, stated as measured on the sandbox profile with 256-track chunks and to be measured again
+  with 64. Nothing in them contradicts the changelogs' line, so it stands.

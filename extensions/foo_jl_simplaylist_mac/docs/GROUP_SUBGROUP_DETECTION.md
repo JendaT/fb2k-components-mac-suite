@@ -144,13 +144,23 @@ runs the rules in `Core/BackgroundBuildPolicy.h`, which has the tables.
 - **Quit.** The worker holds the list and the patterns in a `GateHeld` and looks at the gate's flag between chunks and while it
   waits, not inside a chunk or the sleep after it, so a quit can wait for both. `kBackgroundBuilderEnabled` turns it off.
 
-**What it costs: not measured yet.** `measure_open_path.sh --background-builder` measures it on the whole profile, and
-`--builder-switch` an open during a build (docs/OPEN_PATH_PROBE.md, "Background builder"). Until that run, from the rates
-measured for other paths, and only estimates: a first read of a track took 47 to 65 us in the panel's reads, so 10,000 tracks are
-about 0.5 to 0.65 s of reading on one thread, about twice that with the pacing, and a warm read a fraction. One thread at most
-half busy, at utility QoS. On main, per build, a handle copy (1.3 to 4 ms at 50,000 in the baseline) and the patterns compiled,
-then the answer's checks. On disk, about 1 MB for a profile of 86,000 tracks in about 12,000 groups. How `queryMulti` on one thread
-compares with `queryMultiParallel` on a first read hasn't been measured anywhere.
+**What it costs**, measured at 4ec0ce1 on the sandbox profile with 256-track chunks, and to be measured again with 64:
+`measure_open_path.sh --background-builder`, `--builder-switch` and `--builder-inflight` (docs/OPEN_PATH_PROBE.md, "Background
+builder"). Reading is each build from its first chunk to its end, the sleeps between chunks in it.
+
+- **A pass** over 41 playlists: 20 written, 757,270 bytes; 20 skipped at 512 tracks or fewer, and the active one. 143,551 tracks
+  read in 53.0 s from a fresh copy, 47.6 s of it reading with the builder's CPU at 3.17 s (331 us a track reading, 22 us CPU),
+  and in 26.4 s warm (21.0 s reading, 2.04 s CPU, 146 / 14 us). The reading was mostly the sleeps: its queries were 12.8 s and
+  2.3 s of it (DEVLOG, N1F). No waits or pauses in either pass, as nothing else was going on.
+- **On main**, 6.4 ms and 7.3 ms over the whole pass: each list taken, the patterns compiled, each answer's checks and its write
+  queued.
+- **The largest build**, 50,000 tracks: 1.52 s reading, 0.09 s CPU.
+- **An open during a chunk**: first paint 4.6 ms later in the median than the same open with no builder (14.2 / 9.3 ms, median /
+  min, against 9.5 / 7.0), flagged by the run's 2 ms tolerance; everything on main slowed while the chunk was out. The builder
+  paused after the switch 3 of 3.
+- **A quit during a read**: clean, with a wait at quit of 146.7 ms, nearly all of it the sleep after the chunk (DEVLOG, N1F).
+
+How `queryMulti` on one thread compares with `queryMultiParallel` on a first read hasn't been measured anywhere.
 
 ## Estimated Groups
 
