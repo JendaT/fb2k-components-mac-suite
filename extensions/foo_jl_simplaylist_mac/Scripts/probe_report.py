@@ -2946,6 +2946,32 @@ def sample_problems(launch):
     return problems
 
 
+def build_name(launch):
+    """Which probe build a launch ran: an archived one by its file's name, the tree's, or None from a driver before
+    --component."""
+    name = launch.done.get("component")
+    if not name:
+        return None
+    return "the tree's build/probe" if name == "build" else "archived %s" % name
+
+
+def build_lines(launches):
+    """Which probe build the label ran, with how many launches each, from the driver's --component on."""
+    names = Counter(build_name(l) for l in launches if build_name(l))
+    if not names:
+        return []
+    return ["Probe build: %s." % "; ".join("%s in %s" % (name, fmt_launches(names[name]))
+                                          for name in sorted(names, key=lambda name: (-names[name], name)))]
+
+
+def build_flags(launches):
+    """A label that ran more than one probe build: its medians mix them."""
+    names = {build_name(l) for l in launches if build_name(l)}
+    if len(names) > 1:
+        return ["this label ran %d probe builds, so its medians mix them: rerun it under one --component, or none" % len(names)]
+    return []
+
+
 def build_report(label, all_launches, left_out):
     launches = [l for l in all_launches if not l.sampled]
     sampled = [l for l in all_launches if l.sampled]
@@ -2958,6 +2984,7 @@ def build_report(label, all_launches, left_out):
     if sampled:
         lines.append("Sampled from loadView on, so perturbed and in no number here: %d launches. Its stacks are in %s, in "
                      "each one's folder." % (len(sampled), SAMPLE_FILE))
+    lines.extend(build_lines(launches))
     marks = [l.mark_ns for l in launches if l.mark_ns is not None]
     if marks:
         lines.append("A mark costs %.1f ns (median)." % statistics.median(marks))
@@ -3036,6 +3063,7 @@ def build_report(label, all_launches, left_out):
         flags.append("this label mixes %d launches with the volume cut and %d without, so its medians mean nothing"
                      % (cut_count, len(launches) - cut_count))
     flags.extend(screen_flags(launches))
+    flags.extend(build_flags(launches))
     for launch in all_launches:
         where = launch.describe()
         if launch.sampled:

@@ -325,6 +325,34 @@ launch with no volume bookmarks had a file open on the mount, or if the probe bu
 script, because a retry would show the same. A launch the host's switch got ahead of is run again
 instead: see "Cold rows".
 
+### An old build
+
+`--component ~/Projects/Foobar2000-probe/components/<commit>.component` puts that archived probe build (`build_probe.sh
+--archive`) in every run copy the run resets, a first visiting launch's too, so an old build and the tip can be two labels
+run back to back, on one screen and at one load. Not with `--reuse-run`, which resets nothing, or `--fixtures`. Each
+launch's `measure.done` says `component=<file>` or `component=build`, the report says `Probe build:` with how many launches
+each, and a label that ran two builds is flagged. The copy's owner carries the build, so a rerun under another build, or
+with none, starts on a fresh copy rather than carrying on with a copy that holds the other one.
+
+What a build from before today's driver does with it, phase 1's 3d647e3 (the baseline report's) for one:
+
+- **Anchors.** The driver writes each fixture anchor twice: the GUID row (`scroll_anchor.g.<GUID>`, S10 on) and the row 1.6.x
+  keeps under the name (`scroll_anchor.probe_10k`), which a build from before S10 reads. From S10 on only the run-once migration
+  reads the second, for a playlist with no GUID row, and these have one, so the tip opens where it did. Without it an old
+  build would miss the seeded anchor and the driver would stop on `anchor_ok=0`.
+- **Cache labels.** `expect` follows today's layout store (S13). A build from before it keeps v1 `group_cache` rows in
+  `config.sqlite`, at most 500 groups, so the fixtures (1,011 and 6,877 groups) miss everywhere and the cached playlist hits
+  cold: a full matrix flags its revisit cells and the cached row's OS-cold one. The miss matrix's `--no-layouts` takes out files
+  such a build never had, so its rows are what it does on any open. The timing rows are what compares.
+- **Trials.** A probe from before a trial kind writes `# trial_error ... unknown_kind=` and the driver stops with "a trial
+  couldn't run": `--edits` (S20), `--estimated`, `--knob` and the builder's modes can't run on 3d647e3. The edits trial's full
+  replace is X1's: a build with the trial but not the replace runs the first five steps, and each trial is flagged for it.
+- **Notes.** No `# screen` (X1) or `# first_draw` (N3): `Screens: not recorded` and no screen flag. No `draw_r4`, estimated flag
+  or `focus_index`: each row's rule for a label from before applies, as for the baseline report.
+- **That it ran.** Every launch has its `measure.done`, so `check_trials` passed: no `trial_error`, a `kind=` on every end line,
+  `anchor_ok=1`. The report's `Probe build:` line names it in every launch, and its first paints are near the baseline's, the
+  same rows on the same matrix.
+
 ### Volume cut
 
 `--no-volume` takes the music volume out of reach of the second process, and of nothing else: the

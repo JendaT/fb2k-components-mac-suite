@@ -6,8 +6,8 @@
 # Usage:
 #   ./Scripts/measure_open_path.sh --fixtures [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --matrix full|hit|reduced|miss --label <name>
-#       [--reuse-run] [--rows <row,row>] [--no-volume] [--no-art-store] [--art-fault <fault>] [--flick]
-#       [--return] [--edits] [--sample-load-view] [--dry-run] [--no-daily-ok]
+#       [--reuse-run | --component <archived .component>] [--rows <row,row>] [--no-volume] [--no-art-store]
+#       [--art-fault <fault>] [--flick] [--return] [--edits] [--sample-load-view] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --shadow --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --inflight --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --estimated --label <name> [--dry-run] [--no-daily-ok]
@@ -64,6 +64,11 @@
 #                  missing. Letters, digits, '_' and '-'.
 #   --reuse-run    Use the run copy as it is: no reset and no first visiting launch, one launch
 #                  per sample, app-cold rows only. Refuses if there's no run copy.
+#   --component    Every reset of this run puts this archived probe build in the run copy, instead of the tree's
+#                  build/probe: a .component in components/ under the probe root, from build_probe.sh --archive. For
+#                  an old build against the tip, label against label. Not with --reuse-run, which has no reset. The
+#                  report says which build each label ran. A build from before a trial kind has no such trial: see
+#                  "An old build" in docs/OPEN_PATH_PROBE.md.
 #   --rows         Only these rows of the matrix. For a control build, or to rerun an outlier
 #                  under a new label.
 #   --no-volume    The second process can't reach the music volume: its run copy loses the host's
@@ -189,6 +194,9 @@ case "$RUN" in "$HOME/Projects/Foobar2000-probe/"*) ;; *) die "the run copy isn'
 MATRIX=""
 LABEL=""
 REUSE=0
+# --component's: what every reset of this run is given, or nothing for the tree's build.
+COMPONENT_ARGS=()
+COMPONENT_NAME=build
 ROWS_FILTER=""
 DRY_RUN=0
 FIXTURES=0
@@ -576,6 +584,11 @@ build_seed() {
         mid|deep)
             SEED+=(--anchor "$guid_10k" "$(seed_index 10k "$anchor")" 0.0)
             SEED+=(--anchor "$guid_50k" "$(seed_index 50k "$anchor")" 0.0)
+            # And the rows 1.6.x keeps under the name, which a build from before S10 reads, such as an archived one
+            # through --component. From S10 on only the migration reads them, for a playlist with no GUID row, and
+            # these two have one now, so the tip opens where it did without them.
+            SEED+=(--v1-anchor probe_10k "$(seed_index 10k "$anchor")" 0.0)
+            SEED+=(--v1-anchor probe_50k "$(seed_index 50k "$anchor")" 0.0)
             ;;
     esac
     [ "$NO_VOLUME" = 0 ] || SEED+=(--no-volume-bookmarks)
@@ -593,6 +606,11 @@ build_prime_seed() {
 }
 
 # -------------------------------------------------------------------------- one launch
+
+# A fresh run copy of base, with --component's build in it if there's one.
+reset_run() {
+    sandbox reset ${COMPONENT_ARGS[@]+"${COMPONENT_ARGS[@]}"}
+}
 
 # Exit 3 from probe_sandbox.sh ends everything, here, whatever the caller wanted to do next.
 sandbox() {
@@ -792,6 +810,7 @@ run_launch() {
         say "prefs=$prefs"
         say "manifest=$manifest"
         say "volume_bookmarks=$bookmarks"
+        say "component=$COMPONENT_NAME"
         [ "$QUIT_CHECK" = 0 ] || say "quit=clean"
     } > "$OUTS/$name/measure.done" || fail_exit "can't write measure.done: $name"
     case "$stat_ms" in
@@ -801,15 +820,26 @@ run_launch() {
     say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: ok, $elapsed s, load $load, mount stat $stat_text, prefs $prefs, manifest $manifest$([ "$bookmarks" = 0 ] && say ", volume cut")"
 }
 
+# The build a copy holds, beside its owner: none for the tree's, the archived one's name for --component's.
+owner_suffix() {
+    [ "$COMPONENT_NAME" = build ] || printf ' %s' "$COMPONENT_NAME"
+}
+
+# Whose the run copy is, if it holds this run's build: one reset for another --component, or for none, is nobody's
+# here, so a rerun under another build starts on a copy of its own. Labels and rows have no spaces.
 run_owner() {
-    cat "$RUN/.measure_owner" 2>/dev/null
+    local owner tag
+    owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
+    tag="${owner%% *}"
+    [ "${owner#"$tag"}" != "$(owner_suffix)" ] || say "$tag"
+    return 0
 }
 
 # Who a run copy is for, so a rerun can tell it may carry on with it. In the run copy itself, so
 # that any reset takes it away.
 set_run_owner() {
     [ "$DRY_RUN" = 1 ] && return 0
-    say "$1" > "$RUN/.measure_owner" || fail_exit "can't write in the run copy"
+    say "$1$(owner_suffix)" > "$RUN/.measure_owner" || fail_exit "can't write in the run copy"
 }
 
 run_row_launch() {
@@ -832,7 +862,7 @@ run_pair() {
         return 0
     fi
     if ! launch_done "$tag.os" || [ "$(run_owner)" != "$tag" ]; then
-        sandbox reset || return $?
+        reset_run || return $?
         run_row_launch "$row" "$rep" os || return $?
         set_run_owner "$tag"
     fi
@@ -849,7 +879,7 @@ run_prime() {
     local anchor anchors first=1 name target
     local -a targets
     [ "$(run_owner)" != "$LABEL.prime" ] || return 0
-    sandbox reset || return $?
+    reset_run || return $?
     anchors="$(prime_anchors)"
     # One launch per fixture anchor, or one with none if there are only real playlists.
     for anchor in ${anchors:-""}; do
@@ -999,7 +1029,7 @@ run_matrix() {
 
 fixtures_attempt() {
     local name events created
-    sandbox reset || return $?
+    reset_run || return $?
     build_fixture_trials
     name="$(next_name fixtures)"
     run_launch fixtures - 0 fixtures || return $?
@@ -1048,7 +1078,7 @@ build_shadow_trials() {
 }
 
 shadow_attempt() {
-    sandbox reset || return $?
+    reset_run || return $?
     build_shadow_trials
     run_launch "$LABEL.shadow.r1.app" shadow 1 app
 }
@@ -1092,7 +1122,7 @@ build_inflight_trials() {
 # A try starts from nothing: no layout file and no anchor on the 50k fixture. Its window is read on main, and the whole
 # list on the worker, which is the read this quits in.
 inflight_attempt() {
-    sandbox reset || return $?
+    reset_run || return $?
     build_seed 10k-none
     sandbox prepare-run "${SEED[@]}" || return $?
     build_inflight_trials
@@ -1156,7 +1186,7 @@ build_estimated_trials() {
 
 # A fresh copy has no layout file, and this gives it the anchors, so the window lands deep with estimated groups each side.
 estimated_attempt() {
-    sandbox reset || return $?
+    reset_run || return $?
     build_seed 10k-deep
     sandbox prepare-run "${SEED[@]}" || return $?
     build_estimated_trials "$1"
@@ -1214,7 +1244,7 @@ build_knob_trials() {
 
 # As the estimated trial's: a fresh copy has no layout file, and this gives it the anchors, so the window lands deep.
 knob_attempt() {
-    sandbox reset || return $?
+    reset_run || return $?
     build_seed 10k-deep
     sandbox prepare-run "${SEED[@]}" || return $?
     build_knob_trials
@@ -1264,7 +1294,7 @@ build_builder_trials() {
 builder_attempt() {
     local rep="$1"
     if [ "$rep" = 1 ] || [ "$(run_owner)" != "$LABEL.builder" ]; then
-        sandbox reset || return $?
+        reset_run || return $?
         set_run_owner "$LABEL.builder"
     fi
     sandbox prepare-run --no-layouts || return $?
@@ -1325,7 +1355,7 @@ builder_switch_attempt() {
 # Warms the OS cache for both fixtures, as --matrix miss's first launch does, on a fresh copy.
 builder_switch_prime() {
     [ "$(run_owner)" != "$LABEL.prime" ] || return 0
-    sandbox reset || return $?
+    reset_run || return $?
     builder_switch_seed
     sandbox prepare-run "${SEED[@]}" || return $?
     build_prime_trials cached 10k 50k
@@ -1363,7 +1393,7 @@ run_builder_switch() {
 # Up to three tries, as --inflight, each on a fresh copy with no layout file, and nothing opened: the first hop from the
 # builder's reads with its read still out quits.
 builder_inflight_attempt() {
-    sandbox reset || return $?
+    reset_run || return $?
     sandbox prepare-run --no-layouts || return $?
     TRIALS_JSON=""
     TRIALS_TEXT=""
@@ -1423,6 +1453,17 @@ main() {
             --label) [ $# -ge 2 ] || die "--label needs a value"; LABEL="$2"; shift ;;
             --rows) [ $# -ge 2 ] || die "--rows needs a value"; ROWS_FILTER="$2"; shift ;;
             --reuse-run) REUSE=1 ;;
+            --component)
+                [ $# -ge 2 ] || die "--component needs a path"
+                case "$2" in
+                    "$ROOT/components/"*.component) ;;
+                    *) die "--component takes an archived build, a .component in $ROOT/components: '$2'" ;;
+                esac
+                case "$2" in */../*|*/./*) die "--component: no '.' or '..' in the path: '$2'" ;; esac
+                COMPONENT_ARGS=(--component "$2")
+                COMPONENT_NAME="$(basename "$2")"
+                shift
+                ;;
             --no-volume) NO_VOLUME=1 ;;
             --no-art-store) NO_ART_STORE=1 ;;
             --art-fault) [ $# -ge 2 ] || die "--art-fault needs a value"; ART_FAULT="$2"; shift ;;
@@ -1439,6 +1480,11 @@ main() {
     done
 
     local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT))
+    if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+        [ "$FIXTURES" = 0 ] || die "--fixtures takes no --component: the fixtures come from the tree's build"
+        [ "$REUSE" = 0 ] || die "--component with --reuse-run: a reused copy keeps the build it has, so there's nothing to put in"
+        [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+    fi
     if [ "$FIXTURES" = 1 ]; then
         [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "$own_modes" = 0 ] ||
             die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits, --sample-load-view, --shadow, --inflight, --estimated, --knob, --background-builder, --builder-switch or --builder-inflight"

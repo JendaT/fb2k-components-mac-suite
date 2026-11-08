@@ -2479,6 +2479,40 @@ expect "without it, the default again" 0 -- reset
 same "the default build" \
     "$(cat "$ROOT/run/Library/foobar2000-v2/user-components/foo_jl_simplaylist/foo_jl_simplaylist.component/Contents/MacOS/foo_jl_simplaylist")" "SPL_PROBE_PLAN"
 
+section "measure_open_path.sh: an archived build"
+# --component: every reset of the run puts that build in, for an old build against the tip, label against label.
+expect_measure "--component from outside components/" 1 -- --matrix full --label ac0 --rows 10k-deep --component "$FAKE/elsewhere.component"
+output_has "says where" "a .component in"
+expect_measure "--component with --reuse-run" 1 -- --matrix hit --label ac0 --rows 10k-deep --reuse-run --component "$ROOT/components/probe.component"
+output_has "says why" "a reused copy keeps the build it has"
+expect_measure "--component that isn't there" 1 -- --matrix full --label ac0 --rows 10k-deep --component "$ROOT/components/none.component"
+output_has "says so" "no archived build at"
+expect_measure "--component with --fixtures" 1 -- --fixtures --component "$ROOT/components/probe.component"
+expect_measure "a dry run" 0 -- --matrix full --label ac0 --rows 10k-deep --component "$ROOT/components/probe.component" --dry-run
+same "every reset takes it" "$(grep -c "probe_sandbox.sh reset --component $ROOT/components/probe.component\$" <<< "$OUTPUT")" "3"
+same "and none goes without" "$(grep -c 'probe_sandbox.sh reset$' <<< "$OUTPUT")" "0"
+output_has "the v1 rows beside the GUID rows, which a build from before S10 reads" \
+    "--anchor $GUID_50K 40000 0.0 --v1-anchor probe_10k 8000 0.0 --v1-anchor probe_50k 40000 0.0"
+expect_measure "a hit row's first visiting launch takes it too" 0 -- --matrix hit --label ac0 --rows 10k-deep --component "$ROOT/components/probe.component" --dry-run
+same "its one reset" "$(grep -c "probe_sandbox.sh reset --component $ROOT/components/probe.component\$" <<< "$OUTPUT")" "1"
+expect_measure "a row on it" 0 -- --matrix full --label ac1 --rows 10k-deep --component "$ROOT/components/probe.component"
+same "it's the build in the run copy" \
+    "$(tail -1 "$ROOT/run/Library/foobar2000-v2/user-components/foo_jl_simplaylist/foo_jl_simplaylist.component/Contents/MacOS/foo_jl_simplaylist")" "variant=7"
+same "measure.done says which" "$(grep '^component=' "$ROOT/out/ac1.10k-deep.r1.os.a1/measure.done")" "component=probe.component"
+same "the copy's owner says so too" "$(cat "$ROOT/run/.measure_owner")" "ac1.10k-deep.r3 probe.component"
+same "the v1 row in the run copy" "$(config_string probe_50k)" '{"index":40000,"offset":0.0}'
+same "and the GUID row" "$(config_string "g.$GUID_50K")" '{"index":40000,"offset":0.0}'
+if grep -q '^Probe build: archived probe.component in 6 launches\.$' "$ROOT/out/ac1.report.md"; then ok; else bad "the report doesn't say which build"; fi
+# The last sample's app-cold launch again, with no --component: its copy holds the archived build, so it isn't this run's.
+rm "$ROOT/out/ac1.10k-deep.r3.app.a1/measure.done"
+expect_measure "a rerun with the tree's build" 0 -- --matrix full --label ac1 --rows 10k-deep
+output_has "a fresh copy for it, so both launches" "2 launches to run, of 6"
+same "the tree's build in the run copy" \
+    "$(cat "$ROOT/run/Library/foobar2000-v2/user-components/foo_jl_simplaylist/foo_jl_simplaylist.component/Contents/MacOS/foo_jl_simplaylist")" "SPL_PROBE_PLAN"
+same "and its owner has no build beside it" "$(cat "$ROOT/run/.measure_owner")" "ac1.10k-deep.r3"
+if grep -q '^Probe build: archived probe.component in 4 launches; the tree.s build/probe in 2 launches\.$' "$ROOT/out/ac1.report.md"; then ok; else bad "the report doesn't count each build"; fi
+if grep -q '^- this label ran 2 probe builds, so its medians mix them' "$ROOT/out/ac1.report.md"; then ok; else bad "a label with two builds isn't flagged"; fi
+
 section "compare_shots.sh"
 COMPARE_SCRIPT="$(dirname "$DRIVER")/compare_shots.sh"
 OUTPUT="$("$COMPARE_SCRIPT" --self-test "$FAKE" 2>&1)"

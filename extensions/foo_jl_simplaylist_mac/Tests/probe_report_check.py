@@ -1654,6 +1654,24 @@ check("a cell's screens, most first", report.screen_cell(screen_launches["screen
                                                          screen_launches["screens.10k-deep.r3.app.a1"].trials),
       "Built-in Display 120 fps (2); External Display 60 fps (1)")
 
+# Which probe build a label ran, from the driver's --component on (X1). A label from before has no word.
+def built_with(component):
+    launch = report.Launch("built.10k-deep.r1.app.a1", "10k-deep", 1, "app", 1, FIXTURES)
+    if component is not None:
+        launch.done = {"component": component}
+    return launch
+
+archived = built_with("3d647e3330badf41d16b835cfec653da983bd259.component")
+check("an archived build by its file's name", report.build_name(archived), "archived 3d647e3330badf41d16b835cfec653da983bd259.component")
+check("the tree's", report.build_name(built_with("build")), "the tree's build/probe")
+check("a label from before", (report.build_name(built_with(None)), report.build_lines([built_with(None)])), (None, []))
+check("the header line", report.build_lines([archived, archived]),
+      ["Probe build: archived 3d647e3330badf41d16b835cfec653da983bd259.component in 2 launches."])
+check("one build: no flag", report.build_flags([archived, archived, built_with(None)]), [])
+check("two: flagged", report.build_flags([archived, built_with("build")]),
+      ["this label ran 2 probe builds, so its medians mix them: rerun it under one --component, or none"])
+check_true("the old label says nothing of it", "Probe build" not in text)
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")
