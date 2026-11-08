@@ -226,7 +226,7 @@ enum class BuildOutcome : int32_t {
     Queued = 1,       // its file is queued with the store
     Cancelled = 2,    // an item event on it, or an open of it, while it was read: tried again later if tries are left
     Held = 3,         // the store holds it now, as a panel opened it meanwhile
-    SpecChanged = 4,  // the panels' spec isn't the one it was read for
+    SpecChanged = 4,  // the panels' spec isn't the one it was read for: tried again at the end, if it has tries left
     Gone = 5,         // the playlist went while it was read
     Budget = 6,       // the folder had reached the budget before it read anything: the pass ends
     Quit = 7,         // the host is going down

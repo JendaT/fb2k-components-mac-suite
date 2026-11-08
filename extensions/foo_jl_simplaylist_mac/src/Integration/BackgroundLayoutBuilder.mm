@@ -239,6 +239,7 @@ void buildDidFinish(const PlaylistRef &ref, const std::shared_ptr<std::atomic<bo
             endPass(BuildStop::Budget);
             return;
         case BuildOutcome::Cancelled:
+        case BuildOutcome::SpecChanged:  // read for the old spec: the new one is what's wanted now
         case BuildOutcome::Failed:
             if (b.pass) b.pass->requeue(ref, b.limits);
             break;
