@@ -1652,9 +1652,13 @@ struct ArtPlanInputs {
 
     if (_rawLayout->isFull()) {
         if (!dirty) return;
-        // What an edit or a refresh left to read is already on its way: a span, or validation, which reads
-        // the whole list and started after it.
-        if (!found && (_job == PanelJob::Span || _job == PanelJob::Validation)) return;
+        // What an edit or a refresh left to read is already on its way: a span, or validation over groups a
+        // refresh kept, all of them dirty, which reads the whole list and started after it. A shorter span left
+        // with a validation out, an edit's that waited for this lookup, is read here as any other, inline within
+        // kInlineSpanTracks, and put at the epoch what's up is known right at: none for a hit still to be
+        // validated, so that's never taken as clean.
+        const BOOL allDirty = _rawDirty && _rawDirty->begin == 0 && _rawDirty->end >= _rawLayout->itemCount;
+        if (!found && (_job == PanelJob::Span || (_job == PanelJob::Validation && allDirty))) return;
         NSDictionary *held = _scrollPositionEstablished ? [self captureScrollAnchor] : nil;
         [self detectSpanOver:_rawLayout dirty:*dirty tracks:_tracks holding:held];
         [_playlistView reloadData];

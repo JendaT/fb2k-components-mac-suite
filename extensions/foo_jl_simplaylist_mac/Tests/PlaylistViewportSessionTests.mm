@@ -632,7 +632,9 @@ private:
         }
         if (m_shown.isFull()) {
             if (!dirty) return;
-            if (!hull && (m_job == Job::Span || m_job == Job::Validation)) return;  // what's dirty is on its way
+            // What's dirty is on its way: a span, or a validation over groups a refresh kept, all of them dirty.
+            const bool allDirty = m_dirty && m_dirty->begin == 0 && m_dirty->end >= m_shown.itemCount;
+            if (!hull && (m_job == Job::Span || (m_job == Job::Validation && allDirty))) return;
             const std::optional<ScrollAnchor> held = session.established() ? probe.capture() : std::nullopt;
             detectSpanOver(std::make_shared<const GroupLayout>(m_shown), *dirty, m_tracks, held);
             return;
@@ -3580,6 +3582,60 @@ void tableFullEdits() {
         r.completeEverything();
         CHECK_EQ(r.dropped, 0, "the validation out is left to land");
         CHECK(sameAsWholeList(r, a), "the whole list's");
+    }
+
+    // An edit and a note in one flush: the edit's span waits for the lookup, which finds nothing. Over the groups a
+    // sort kept, all dirty, the validation already out reads it all, so the lookup leaves it to land.
+    g_context = "full: a sort, then an edit and a note for no track in one flush";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+        r.host.moveTracks(a, 0, 902, 1000);
+        r.pump();
+        CHECK(r.validationOut(), "the sort's validation out");
+        r.host.removeTracks(a, 50, 51);
+        r.host.tracksChanged({"file://elsewhere"});
+        r.pump();
+        CHECK(r.shownDirty() && r.shownDirty()->begin == 0 && r.shownDirty()->end == kTracks - 1, "all of it still to read");
+        CHECK(r.validationOut(), "validation started again for the edit");
+        r.detector.completeFinds();
+        CHECK_EQ(r.inlineSpans + r.asyncSpans, 0, "the lookup finds nothing, and starts no span over the old groups");
+        CHECK(!cacheMisleads(r, a), "nothing cached that a fingerprint takes for the list as it is");
+        r.completeEverything();
+        CHECK_EQ(r.dropped, 1, "only the validation the edit started again replaced");
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+    }
+
+    // The same flush on a hit still to be validated: the edit's span is a group or two, and the lookup finding nothing
+    // reads it at once, where it waited for the whole validation, about a second at 50k on a first read.
+    g_context = "full: a hit, then a one-track drop and a note for no track in one flush";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+        r.openSettled(b);
+        r.host.activate(a);
+        r.pump();
+        CHECK(r.validationOut(), "the file's validation out");
+        r.resetCounts();
+        r.host.removeTracks(a, 50, 51);
+        r.host.tracksChanged({"file://elsewhere"});
+        r.pump();
+        CHECK(r.shownDirty() && r.shownDirty()->end - r.shownDirty()->begin < kInlineSpanTracks, "a short span to read");
+        r.detector.completeFinds();
+        CHECK_EQ(r.inlineSpans, 1, "read on main once the lookup finds nothing");
+        CHECK(!r.shownDirty().has_value(), "nothing left to read");
+        CHECK_TOP(r, 1502, 7, "the track holds");
+        CHECK_EQ(r.shownEpoch(), kNoMetadbEpoch, "built on a hit still to be validated: right at no epoch");
+        CHECK(!r.shared.clean(a), "so put, but never taken as clean");
+        CHECK(r.validationOut(), "and validation goes on, on the list as it is");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+        CHECK(r.shared.clean(a), "clean once validation stamps it");
     }
 
     g_context = "full: a sort of a short list, then an edit before its validation lands";
