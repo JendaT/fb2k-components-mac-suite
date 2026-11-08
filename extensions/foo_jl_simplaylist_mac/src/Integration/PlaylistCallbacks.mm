@@ -287,6 +287,9 @@ static simplaylist_playlist_callback* g_playlist_callback = nullptr;
 class simplaylist_metadb_callback : public metadb_io_callback_dynamic_impl_base {
 public:
     void on_changed_sorted(metadb_handle_list_cref items, bool fromhook) override {
+        // Before anything, whatever the tracks and whether or not a panel exists: no layout put before this is
+        // clean after it (S21). From a display hook too, as what a title formats to is what detection reads.
+        simplaylist::advanceMetadbEpoch();
         // With fromhook the file is as it was, and only what a title formats to has changed. First, as
         // what's in memory outlives every panel.
         if (!fromhook) [AlbumArtCache tracksDidChange:items];
@@ -670,7 +673,7 @@ public:
 
 static simplaylist_finder_open_policy* g_finder_open_policy = nullptr;
 
-// Watches the *set* of playlists rather than their contents.
+// Watches the *set* of playlists, and since S21 every playlist's items.
 //
 // The controller holds its playlist by ref, so numbers shifting costs it nothing. What it needs
 // from these is the case where another playlist has become active: creating and activating, or
@@ -678,13 +681,46 @@ static simplaylist_finder_open_policy* g_finder_open_policy = nullptr;
 //
 // on_playlist_created fires for creation, on_playlists_removed for deletion (after the fact) and
 // on_playlists_reorder for drag-reordered tabs.
+//
+// Dirty marks (speed design 8.5): an item event on any playlist marks what the layout cache holds for
+// it, so a switch back takes that entry as clean only if nothing has changed the list since it was put.
+// The active playlist too, which the design left out: its panels put what they make of the change, and
+// that clears the mark, but a switch, a quit or a panel closing before a span or validation lands leaves
+// what's stored from before the change, and so does a flush that is also a switch (S20). The same events
+// the panels' own callback notes, with on_items_removing left out, as on_items_removed follows it.
+// on_items_modified_fromplayback isn't one: it's a stream's dynamic info, which detection doesn't read.
 class simplaylist_playlist_set_callback : public playlist_callback_impl_base {
 public:
     simplaylist_playlist_set_callback() : playlist_callback_impl_base(
         flag_on_playlist_created |
         flag_on_playlists_reorder |
-        flag_on_playlists_removed
+        flag_on_playlists_removed |
+        flag_on_items_added |
+        flag_on_items_reordered |
+        flag_on_items_removed |
+        flag_on_items_modified |
+        flag_on_items_replaced
     ) {}
+
+    void on_items_added(t_size p_playlist, t_size p_start, metadb_handle_list_cref p_data, const bit_array& p_selection) override {
+        simplaylist::markLayoutDirty(p_playlist);
+    }
+
+    void on_items_reordered(t_size p_playlist, const t_size* p_order, t_size p_count) override {
+        simplaylist::markLayoutDirty(p_playlist);
+    }
+
+    void on_items_removed(t_size p_playlist, const bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {
+        simplaylist::markLayoutDirty(p_playlist);
+    }
+
+    void on_items_modified(t_size p_playlist, const bit_array& p_mask) override {
+        simplaylist::markLayoutDirty(p_playlist);
+    }
+
+    void on_items_replaced(t_size p_playlist, const bit_array& p_mask, const pfc::list_base_const_t<t_on_items_replaced_entry>& p_data) override {
+        simplaylist::markLayoutDirty(p_playlist);
+    }
 
     void on_playlist_created(t_size p_index, const char* p_name, t_size p_name_len) override {
         SimPlaylistCallbackManager::instance().onPlaylistSetChanged();

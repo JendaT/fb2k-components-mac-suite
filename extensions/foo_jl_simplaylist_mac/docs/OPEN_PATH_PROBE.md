@@ -467,6 +467,12 @@ target are labelled `any`, because the host's own switch can cut a first detecti
 `full` doesn't reliably cover the hit path or the miss path in those two: the first is for `hit`, and
 the second needs the layout folder taken away from a run copy with its process down.
 
+**A clean revisit, S21:** a revisit hits the panel's memory, not the file. If no item event has touched the
+list and no metadb change has come since its detection or validation in that launch was asked for, it's
+`clean`: up as it was, with Handle copy and Background detection at 0, and nothing more to wait for. Any
+`on_changed_sorted` in between, a display hook's included, and it validates once, as it did before, which
+`Cache entry` names as `metadb moved`. Not yet seen in a run.
+
 **`hit` and `reduced`:** one fresh run copy, a first launch that visits every target and switches
 away so each is saved, then one launch per sample on that copy. In `hit`, every row is labelled
 `hit`. From S13 on those rows should hit. Before S13, the report flags the fixtures, which is right.
@@ -512,7 +518,8 @@ first rebuild and at a `cb_switch`.
 a real one. A target already active is skipped, because nothing would ever settle.
 
 **Settled** (`isSettled` in `OpenPathProbeCore.h`, with table tests, D21): a rebuild has begun since
-the trial started, the latest rebuild has signalled `groups_complete`, no job of the panel's is out
+the trial started, the latest rebuild has signalled `groups_complete` (a clean hit, from S21, signals it inside
+the rebuild, as an ungrouped list does), no job of the panel's is out
 (`-probeEditWorkPending`, from S20: an edit can start one with no rebuild, a span off main or a window's
 correction started again), no key in view is waiting for
 art, no answer is waiting for its draw (the 16 ms batch, then `art_redraw` until the next draw), the
@@ -615,17 +622,19 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Overscan art requests, Overscan art fetched | `art_req_over` and `art_mgr_over`: the same, for loads started for keys within a screen of the view, on their own lines because a trial doesn't wait for them. Only where there were any |
 | Art loads aborted | `art_abort`, from labels before a started load ran to its end (S28). Only where there were any |
 | Full detection | `groups_complete` |
+| Completion | What signalled `groups_complete` after the trial's first rebuild (`CompletionPath`): `sync merge`, a window corrected by the whole list; `sync full`, a window that was the whole list; `validate`, validation after a hit; `ungrouped`; `empty`; `async` in a label from before S18; and from S21 `clean`, a hit that went up as it was, with no list taken and nothing validated, as nothing had changed it since it was put at the metadb epoch now. A cold sample the host's switch cut is `n/a` |
+| Cache entry | From S21, what the `cache` span found for the spec and count (`b` on `cache_e`): `clean`; `file`, read from its file this session, which is never clean; `marked`, an item event since it was put; `metadb moved`, put at another metadb epoch, so a change to any track since. A revisit that isn't clean says here why. Only where a label has the field |
 | Anchor shift | How far the top row moved after the positioned paint, in rows and in px at the same row |
 | Unaccounted | First paint, minus the main thread's measured spans before it, nesting counted once. Holds the host, other panels and queue hops. Measured from `load_view_b` when cold. It ends at the first paint, so a host's switch after that isn't in it, and with no paint before the switch there is no number. `frame_cb` and the `win_` spans don't count as measured, so the row compares with every label from before them. What's inside it, when cold: the next section |
 | Host switched away, First rebuild elsewhere | Of a column's cold samples, how many of each |
 | Host's switch away | `host_switch_ms`, from `load_view_b` |
-| Handle copy | `sync_handles`, `async_handles`, `val_handles`, and `dur_handles` in a label from before S16 |
-| Cache read | The `cache` span: on a hit, the file read and decode, the handle copy, the fingerprint and the apply. Split below it, and a span that returned early ends at `cache_e`. Only on opening a playlist, so a same-playlist refresh has none |
+| Handle copy | `sync_handles`, `async_handles`, `val_handles`, and `dur_handles` in a label from before S16. A `clean` completion reads 0: there's no copy on that path, so 0 is what it cost, not a number that's missing |
+| Cache read | The `cache` span: on a hit, the file read and decode, the handle copy, the fingerprint and the apply, and on a clean one the apply alone. Split below it, and a span that returned early ends at `cache_e`. Only on opening a playlist, so a same-playlist refresh has none |
 | Sync detection | `sync_build`. From S18 on a window around where the list lands. Before it, in a label's own report, the prefix: up to 5,000 tracks from the top, and none for a list with no anchor |
 | Sync detection: tracks read, queries | The `query_called` marks on main inside `sync_build`: how many tracks that read, and in how many goes. One go unless a group ran past the 64-track margin (`detectWindow`). Only where a label has those marks, so a prefix from S16's lows on shows its 5,000 and 1 |
 | Restore before the first draw | `open_restore`: a hit or an ungrouped list going to where it lands inline, and before S18 a center once the groups were in. No trial sets a center, so in a label this is an anchor or from S18 on the focus, and a center's paths have no number. A miss's is `sync_restore`. On a switch it holds the art plan too |
 | Durations | `dur_walk`. Up to S16 the walk over `get_length` on main. Since then the setting of what the layout has, as the walk's in detection and off main |
-| Background detection | `cont_build`, `val_build`, and `async_build` in a label from before S18, where a list with no anchor had a path of its own. On a miss it's the whole list from S16 on, where it used to start at the prefix's end, and on every path it holds the lengths |
+| Background detection | `cont_build`, `val_build`, and `async_build` in a label from before S18, where a list with no anchor had a path of its own. On a miss it's the whole list from S16 on, where it used to start at the prefix's end, and on every path it holds the lengths. A `clean` completion reads 0, as nothing is detected or validated |
 | Cache | Hit and miss counts against the row's label, with `FLAG` on any mismatch. The label `any` is for what can go either way, and is never flagged |
 | Art store, in view | What the lane found for each key in view, against `expect_art` ("Art store"). Only where there were any |
 | Art store, read and decode, summed | `art_store`, the same reads with overscan's |

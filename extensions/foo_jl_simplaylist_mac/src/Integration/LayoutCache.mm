@@ -27,6 +27,7 @@ const int64_t kSweepDelaySeconds = 30;
 
 GroupCacheStore *g_store = nullptr;
 art::ArtStore *g_artStore = nullptr;
+uint64_t g_metadbEpoch = 1;  // main thread
 
 // The profile path is a file:// URL. Anything else can't be written to, which the store handles
 // by staying in memory, with one line in the console.
@@ -77,6 +78,21 @@ GroupCacheStore &layoutCacheStore() {
                                       });
     }
     return *g_store;
+}
+
+uint64_t metadbEpoch() {
+    return g_metadbEpoch;
+}
+
+void advanceMetadbEpoch() {
+    g_metadbEpoch++;
+}
+
+void markLayoutDirty(size_t playlist) {
+    if (!g_store) return;
+    playlist_manager_v5::ptr manager;
+    if (!playlist_manager_v5::tryGet(manager)) return;  // no GUIDs, so nothing's held by one
+    g_store->markDirty(PlaylistRef::fromGuid(manager->playlist_get_guid(playlist)));
 }
 
 art::ArtStore &artStore() {

@@ -145,6 +145,11 @@ struct ArtPlanInputs {
     // Such a layout is never cached: inside this its groups are what's left of the old ones. Written by
     // -applyRawLayout:estimatedK:dirty:, that refresh, and where a span or validation takes its answer.
     std::optional<simplaylist::IndexRange> _rawDirty;
+    // The metadb epoch _rawLayout is known right at (S21): the one a full detection or validation of it was
+    // asked for at, or the one a clean hit was clean at, kept through the spans built on it, as they read
+    // only what they touched. kNoMetadbEpoch for anything else. What a put stamps the store's entry with,
+    // so an entry is clean only while no metadb change has come since its tracks were read.
+    uint64_t _rawEpoch;
     // The list on screen as an open or a flush last took it, for what reads it next. Null when nothing has
     // needed one since the last open. Let go of at quit, as it holds the host's handles.
     simplaylist::TrackListPtr _tracks;
@@ -566,6 +571,8 @@ struct ArtPlanInputs {
     // lookup still out was asked about.
     [self setTracks:nullptr];
     _openGeneration++;
+    // What goes up from here isn't known right at any epoch until the path it takes says so.
+    _rawEpoch = simplaylist::kNoMetadbEpoch;
     auto pm = playlist_manager::get();
     t_size activePlaylist = pm->get_active_playlist();
     const std::optional<simplaylist::PlaylistRef> activeRef = _host.refAt(activePlaylist);
@@ -693,9 +700,10 @@ struct ArtPlanInputs {
         // pre-change layout back.
         BOOL cacheHit = NO;
         if (isSwitchingPlaylist) {
+            int32_t freshness = 0;
             SPL_BEGIN(cache);
-            cacheHit = [self openCachedLayoutForRef:*activeRef playlist:activePlaylist itemCount:itemCount];
-            SPL_END(cache, cacheHit ? 1 : 0);
+            cacheHit = [self openCachedLayoutForRef:*activeRef playlist:activePlaylist itemCount:itemCount freshness:&freshness];
+            SPL_END(cache, cacheHit ? 1 : 0, freshness);
         }
 
         if (cacheHit) {
@@ -975,15 +983,17 @@ struct ArtPlanInputs {
     __weak SimPlaylistController *weakSelf = self;
     _job = PanelJob::Continuation;
     _jobsStarted++;
-    _detector.detectAsync(std::move(job), [weakSelf, playlistRef, itemCount](simplaylist::GroupLayoutPtr full) {
+    const uint64_t epoch = simplaylist::metadbEpoch();  // as validation's
+    _detector.detectAsync(std::move(job), [weakSelf, playlistRef, itemCount, epoch](simplaylist::GroupLayoutPtr full) {
         SPL_END(cont_hop);
-        [weakSelf continuationDidFinish:full ref:playlistRef itemCount:itemCount];
+        [weakSelf continuationDidFinish:full ref:playlistRef itemCount:itemCount epoch:epoch];
     });
 }
 
 - (void)continuationDidFinish:(const simplaylist::GroupLayoutPtr &)full
                           ref:(const simplaylist::PlaylistRef &)playlistRef
-                    itemCount:(t_size)itemCount {
+                    itemCount:(t_size)itemCount
+                        epoch:(uint64_t)epoch {
     _job = PanelJob::None;
     SPL_BEGIN(cont_merge);
     // What's in view now, against the estimated groups: wherever the user has gone, it's the same
@@ -991,6 +1001,7 @@ struct ArtPlanInputs {
     NSDictionary *mergeAnchor = [self captureScrollAnchor];
 
     [self applyRawLayout:*full];
+    _rawEpoch = epoch;
     SPL_END(cont_merge);
     SPL_DETECTED_UPTO(itemCount);
 
@@ -1050,12 +1061,18 @@ struct ArtPlanInputs {
     }
 }
 
-// Detection has finished, and the groups for the whole list are the model of record. Never a layout
-// applyDelta shifted whose span is still out, nor groups a refresh kept before validation's answer:
-// what's dirty in them is from before the change.
+// Detection has finished, and the groups for the whole list are the model of record. With the position.
 - (void)storeFullLayoutForRef:(const simplaylist::PlaylistRef &)ref {
-    if (_host.exists(ref) && !_rawDirty) simplaylist::layoutCacheStore().put(ref, _rawLayout, simplaylist::kNoMetadbEpoch);
+    [self putLayoutForRef:ref];
     [self persistPositionForRef:ref];
+}
+
+// What's up goes in the store, stamped with the epoch it's known right at, which clears the entry's mark:
+// an open takes it as clean while that's the epoch and nothing marks it again (S21). Contents the entry
+// already has are no write. Never a layout applyDelta shifted whose span is still out, nor groups a
+// refresh kept before validation's answer: what's dirty in them is from before the change.
+- (void)putLayoutForRef:(const simplaylist::PlaylistRef &)ref {
+    if (_host.exists(ref) && !_rawDirty) simplaylist::layoutCacheStore().put(ref, _rawLayout, _rawEpoch);
 }
 
 - (void)storeColumnGestureForQuit {
@@ -1072,13 +1089,32 @@ struct ArtPlanInputs {
            _rawLayout->specKey == simplaylist::groupSpec(_settings).key();
 }
 
-// A hit: the file or the LRU has this spec and item count, and the tracks at its group starts are
-// where they were. It's up with its durations at once, with no detection on main, and validation
-// goes on off main for what the fingerprint can't see.
-- (BOOL)openCachedLayoutForRef:(const simplaylist::PlaylistRef &)ref playlist:(t_size)playlist itemCount:(t_size)itemCount {
+// A hit: the file or the LRU has this spec and item count. It's up with its durations at once, with no
+// detection on main. A clean one (S21) was put at the metadb epoch now and nothing has marked it since, so
+// it goes up as it is: no list taken, no fingerprint, no validation. Any other needs the tracks at its group
+// starts where they were, and validation goes on off main for what the fingerprint can't see.
+// *outFreshness: GroupCacheStore::Freshness, for the probe, left at 0 with no entry for this spec and count.
+- (BOOL)openCachedLayoutForRef:(const simplaylist::PlaylistRef &)ref
+                      playlist:(t_size)playlist
+                     itemCount:(t_size)itemCount
+                     freshness:(int32_t *)outFreshness {
+    const uint64_t epoch = simplaylist::metadbEpoch();
     const std::optional<simplaylist::GroupCacheStore::Hit> hit = simplaylist::layoutCacheStore().lookup(
-        ref, simplaylist::groupSpec(_settings).key(), itemCount, simplaylist::kNoMetadbEpoch);
+        ref, simplaylist::groupSpec(_settings).key(), itemCount, epoch);
     if (!hit) return NO;
+    *outFreshness = (int32_t)hit->freshness;
+
+    if (hit->clean()) {
+        SPL_BEGIN(cache_apply);
+        [self applyRawLayout:*hit->layout];
+        SPL_END(cache_apply);
+        _rawEpoch = epoch;
+        SPL_DETECTED_UPTO(itemCount);
+        [self pushGroupDurations];
+        _scrollRestoreRef = ref;
+        SPL_MARK(groups_complete, spl_probe::complete_clean);
+        return YES;
+    }
 
     SPL_BEGIN(val_handles);
     simplaylist::TrackListPtr tracks = _host.snapshotAt(playlist);
@@ -1119,18 +1155,21 @@ struct ArtPlanInputs {
     job.spec = simplaylist::groupSpec(_settings);
     job.tracks = std::move(tracks);
 
-    // By ref, where its completion saves: by then a number may name another playlist.
+    // By ref, where its completion saves: by then a number may name another playlist. The epoch it's asked
+    // for at, on main: what it reads is right at that one, and a metadb change since leaves its put unclean.
     __weak SimPlaylistController *weakSelf = self;
     _job = PanelJob::Validation;
     _jobsStarted++;
-    _detector.detectAsync(std::move(job), [weakSelf, playlistRef, finishingSync](simplaylist::GroupLayoutPtr detected) {
-        [weakSelf validationDidFinish:detected ref:playlistRef finishingSync:finishingSync];
+    const uint64_t epoch = simplaylist::metadbEpoch();
+    _detector.detectAsync(std::move(job), [weakSelf, playlistRef, finishingSync, epoch](simplaylist::GroupLayoutPtr detected) {
+        [weakSelf validationDidFinish:detected ref:playlistRef finishingSync:finishingSync epoch:epoch];
     });
 }
 
 - (void)validationDidFinish:(const simplaylist::GroupLayoutPtr &)detected
                         ref:(const simplaylist::PlaylistRef &)playlistRef
-              finishingSync:(BOOL)finishingSync {
+              finishingSync:(BOOL)finishingSync
+                      epoch:(uint64_t)epoch {
     _job = PanelJob::None;
     // Raw against raw. The view's arrays are filtered under hideSingle, so comparing
     // those forced a reapply and a cache rewrite on every switch-in, on any playlist
@@ -1165,12 +1204,17 @@ struct ArtPlanInputs {
         [self pushGroupDurations];
         [self.playlistView setNeedsDisplay:YES];
     }
-    // The whole list's answer, so nothing up is left to read, groups a refresh kept included.
+    // The whole list's answer, so nothing up is left to read, groups a refresh kept included, and it's right
+    // at the epoch it was asked for at, whatever it found.
     _rawDirty.reset();
+    _rawEpoch = epoch;
 
-    // When nothing changed the store already holds what was just verified.
     if (groupsChanged || detailsChanged) {
         [self storeFullLayoutForRef:playlistRef];
+    } else {
+        // Contents the store holds already, as a rule: the put stamps the epoch and clears a mark, and writes
+        // nothing (S21). No position is written, as before.
+        [self putLayoutForRef:playlistRef];
     }
     SPL_MARK(groups_complete, finishingSync ? spl_probe::complete_sync_full : spl_probe::complete_validate);
 }

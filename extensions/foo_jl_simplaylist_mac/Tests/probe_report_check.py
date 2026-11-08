@@ -1149,6 +1149,57 @@ check_true("with Grouped paint later where an estimated group is in view",
 check_true("no such section on any other label", "A miss against its target" not in text)
 check("a trial with no paint counts as over", report.miss_over_target(report.Trial(0)), True)
 
+# S21: a clean switch back says so in Completion, and reads 0 for the list's copy and for the background read, as
+# neither ran. The cache span's word for the entry it found has a row of its own. A label from before has none
+# of it, which the whole report above already holds to.
+def revisit_launch(freshness, completion, extra=None):
+    launch = report.Launch("clean.10k-deep.r1.app.a1", "10k-deep", 1, "app", 1, FIXTURES)
+    launch.main_thread = 259
+    launch.done = {"volume_bookmarks": "1"}
+    start = [(0, "switch_req", 259, 0, 0, 0), (1000000, "rebuild_b", 259, 0, 0, 0), (1100000, "cache_b", 259, 0, 0, 0),
+             (1500000, "cache_e", 259, 1, freshness, 0), (1600000, "groups_complete", 259, completion, 0, 0),
+             (1700000, "rebuild_e", 259, 0, 0, 0)]
+    launch.events = [report.Event(*e) for e in start + old_draw(10000000, 0) + (extra or [])]
+    launch.events.sort(key=lambda e: e.t)
+    trial = report.Trial(0)
+    trial.fields = {"kind": "switch", "label": "10k", "anchor": "none", "visit": "revisit", "expect": "hit"}
+    trial.begin_t, trial.end_t = 0, 5000000000
+    trial.end_fields = {"status": "settled", "active_ok": "1", "anchor_index": "-1"}
+    launch.trials = [trial]
+    report.analyse_launch(launch)
+    return trial
+
+
+def row_of(lines, title):
+    return next((line for line in lines if line.startswith("| %s |" % title)), None)
+
+
+clean = revisit_launch(1, 7)
+check("a clean hit's completion", clean.completion, "clean")
+check("its entry", clean.freshness, "clean")
+check("no list copied", clean.metrics.get("handle_copy"), 0.0)
+check("and no background read", clean.metrics.get("background_build"), 0.0)
+check("nothing flagged", clean.flags, [])
+validated_events = [(1200000, "val_handles_b", 259, 0, 0, 0), (1300000, "val_handles_e", 259, 0, 0, 0),
+                    (3000000, "val_build_b", 400, 0, 0, 0), (9000000, "val_build_e", 400, 0, 0, 0)]
+validated = revisit_launch(4, 3, validated_events)
+check("one put at another epoch validates", validated.completion, "validate")
+check("and says why", validated.freshness, "metadb moved")
+check("with its copy", validated.metrics.get("handle_copy"), 0.1)
+check("and its read", validated.metrics.get("background_build"), 6.0)
+check("a word for each", [revisit_launch(b, 3).freshness for b in (2, 3)], ["file", "marked"])
+check("and none in a label from before", revisit_launch(0, 3).freshness, None)
+check_true("zeros only where it's clean", "handle_copy" not in revisit_launch(3, 3).metrics)
+clean_rows = report.table_rows({"revisit": [clean, validated]})
+check("the Completion row", row_of(clean_rows, "Completion"), "| Completion | - | - | - | clean 1, validate 1 |")
+check("the Cache entry row", row_of(clean_rows, "Cache entry"), "| Cache entry | - | - | - | clean 1, metadb moved 1 |")
+check("Handle copy, a clean 0 in the median", row_of(clean_rows, "Handle copy"), "| Handle copy | - | - | - | 0.1 / 0.0 |")
+check("Background detection too", row_of(clean_rows, "Background detection"), "| Background detection | - | - | - | 3.0 / 0.0 |")
+check("all clean reads 0", row_of(report.table_rows({"revisit": [clean]}), "Background detection"),
+      "| Background detection | - | - | - | 0.0 / 0.0 |")
+check("no Cache entry row with no word", row_of(report.table_rows({"revisit": [revisit_launch(0, 3)]}), "Cache entry"), None)
+check_true("nor in a label from before", "| Cache entry |" not in text)
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

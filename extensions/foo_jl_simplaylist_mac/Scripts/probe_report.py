@@ -47,6 +47,16 @@ COMPLETION_PATHS = {
     4: "sync full",
     5: "ungrouped",
     6: "empty",
+    7: "clean",
+}
+
+# cache_e's b, from S21: how the store's entry for the spec and count stood. GroupCacheStore::Freshness.
+# 0, as in every label from before, is no entry, or no word.
+CACHE_FRESHNESS = {
+    1: "clean",
+    2: "file",
+    3: "marked",
+    4: "metadb moved",
 }
 
 # An edits trial's steps, edit_b's a: OpenPathTimers.h, EditStep.
@@ -234,6 +244,7 @@ class Trial:
         self.first_at_landing = None  # The same with no anchor, where the probe says where the focus is
         self.after_end = []      # from trial_end to what comes next: see past_end_draw
         self.cache = None
+        self.freshness = None   # CACHE_FRESHNESS's word for the entry the cache span found, from S21
         self.store = Counter()  # art_store outcomes for keys in view
         self.completion = None
         self.gap = None          # what's in the gap before the first draw: see gap_parts
@@ -736,6 +747,7 @@ def analyse_trial(launch, trial, window_events):
     cache_event = next((e for e in events if e.name == "cache_e" and e.t >= rebuild_t), None)
     if cache_event is not None:
         trial.cache = "hit" if cache_event.a == 1 else "miss"
+        trial.freshness = CACHE_FRESHNESS.get(cache_event.b)
     complete_event = None
     if not trial.host_cut:
         complete_event = next((e for e in events if e.name == "groups_complete" and e.t >= rebuild_t), None)
@@ -896,6 +908,11 @@ def analyse_trial(launch, trial, window_events):
     put("restore_deferred", span_ms(from_rebuild, "restore_deferred"))
     put("background_wait", span_ms(from_rebuild, "cont_wait", "async_wait"))
     put("background_build", span_ms(from_rebuild, "cont_build", "async_build", "val_build"))
+    # A clean hit (S21) takes no list and starts no validation, so both are 0 there, not no number. Only on
+    # that completion, which no label from before has.
+    if trial.completion == "clean":
+        for metric in ("handle_copy", "background_build"):
+            metrics.setdefault(metric, 0.0)
     put("hop_back", span_ms(from_rebuild, "cont_hop", "async_hop", "val_main"))
     put("merge", span_ms(from_rebuild, "cont_merge", "async_apply"))
     put("after_merge", span_ms(from_rebuild, "cont_anchor", "cont_save", "cont_dur", "cont_reload",
@@ -1238,6 +1255,9 @@ def table_rows(cells):
             return "%d of %d" % (sum(1 for t in cold if test(t)), len(cold)) if cold else "-"
         return render
 
+    def freshness_cell(trials):
+        return fmt_tally([t.freshness for t in trials if t.freshness])
+
     def cache_cell(trials):
         if not trials:
             return "-"
@@ -1285,6 +1305,8 @@ def table_rows(cells):
         add("Host switched away", by_column(cold_only(lambda t: t.host_cut)))
         add("First rebuild elsewhere", by_column(cold_only(lambda t: t.off_target)))
     add("Cache", by_column(cache_cell))
+    if any(t.freshness for trials in cells.values() for t in trials):
+        add("Cache entry", by_column(freshness_cell))
     if any(t.store for trials in cells.values() for t in trials):
         add("Art store, in view", by_column(store_cell))
     add("Completion", by_column(completion_cell))

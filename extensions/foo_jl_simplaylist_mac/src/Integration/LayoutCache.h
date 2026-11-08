@@ -18,6 +18,19 @@ namespace simplaylist {
 // exit() runs this image's static destructors too.
 GroupCacheStore &layoutCacheStore();
 
+// The process's metadb epoch (speed design 8.5, S21). It moves on every on_changed_sorted, whatever tracks
+// it names, from a display hook too, and whether or not a panel exists. An entry put at the epoch that's
+// current, and not marked since, is clean: every change the host has reported since its tracks were read
+// is an item event, which marks it, or a metadb change, which moved this. Starts at 1, so
+// kNoMetadbEpoch is never current. Main thread.
+uint64_t metadbEpoch();
+void advanceMetadbEpoch();
+
+// An item event on the playlist with this number, from inside the host's callback, where the number is
+// good: marks what the store holds for it, by GUID at once. Every playlist, the active one too. Nothing
+// with no store yet, as an entry read from a file later is never clean. Main thread.
+void markLayoutDirty(size_t playlist);
+
 // Main thread, once, from the art cache, whose lane makes every call on it. Never destroyed, for the
 // same reason.
 art::ArtStore &artStore();

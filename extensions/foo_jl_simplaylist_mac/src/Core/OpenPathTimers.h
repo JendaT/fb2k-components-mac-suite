@@ -91,7 +91,10 @@
 // Spans: <name>_b and <name>_e. A span whose code returns early has no _e. Logged
 // integers go on the _e:
 //   out_save, apply    a = group count
-//   cache              a = 1 on a hit
+//   cache              a = 1 on a hit. b = how the store's entry for this spec and count stood, from S21:
+//                      GroupCacheStore::Freshness, 1 clean, 2 read from its file, 3 marked, 4 put at another
+//                      metadb epoch, 0 with no entry and in a label from before. A fingerprint that turns an
+//                      entry down reads a = 0 with its b
 //   cache_get          a = JSON bytes
 //   val_main           a = 1 if the groups changed
 //   cont_hop, val_main from S19 hold the flush the answer's hop takes first. A flush that refreshes the
@@ -178,7 +181,8 @@ enum CompletionPath : int32_t {
     complete_validate = 3,     // validation after a cache hit finished
     complete_sync_full = 4,    // the window, or before S18 the prefix, already covered the whole list
     complete_ungrouped = 5,    // no grouping, nothing to detect
-    complete_empty = 6         // no active playlist, or no items
+    complete_empty = 6,        // no active playlist, or no items
+    complete_clean = 7         // from S21: a clean hit went up as it was, with nothing to validate
 };
 
 // What a flush did with the list on screen, on delta's a (S20). RefreshPlan's kinds, and the flat rows of a
