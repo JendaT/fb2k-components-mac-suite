@@ -18,7 +18,6 @@
 #include <cstring>
 #include <fcntl.h>
 #include <sys/stat.h>
-#include <sys/time.h>
 #include <unistd.h>
 #include <unordered_set>
 
@@ -437,14 +436,15 @@ void GroupCacheStore::performBuiltWrite(const BuiltJob &job) {
             } else if (builtBudgetReached(layoutBytes(m_directory), job.directoryBudget)) {
                 outcome = BuiltWrite::OverBudget;
             } else {
-                const int failure = writeAtomically(m_directory, path, m_directory + "/" + job.ref.toString() + kTempSuffix, data);
+                // Dated before the rename names it: a lookup on main that found it undated would take it for a panel's.
+                const int failure = writeAtomically(m_directory, path, m_directory + "/" + job.ref.toString() + kTempSuffix, data,
+                                                    kBuiltFileTime);
+                if (m_afterBuiltRename) m_afterBuiltRename(path);
                 if (failure != 0) {
                     outcome = BuiltWrite::Failed;
                     m_writeErrno.store(failure, std::memory_order_release);
                     m_diskRefused.store(true, std::memory_order_release);
                 } else {
-                    const struct timeval times[2] = {{kBuiltFileTime, 0}, {kBuiltFileTime, 0}};
-                    utimes(path.c_str(), times);
                     m_fileWrites.fetch_add(1, std::memory_order_relaxed);
                     m_builtWrites.fetch_add(1, std::memory_order_relaxed);
                 }

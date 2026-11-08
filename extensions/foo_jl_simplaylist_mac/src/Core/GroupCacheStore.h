@@ -145,7 +145,7 @@ public:
     static bool builtBudgetReached(size_t folderBytes, size_t directoryBudget) { return folderBytes >= directoryBudget; }
 
     // A built layout, to its file, with no place in memory, so no entry a panel put goes for it. Dated
-    // kBuiltFileTime. No mark to clear: what's read from a file is never clean, so an item event after the
+    // kBuiltFileTime before the rename names it, so a lookup never finds it undated. No mark to clear: what's read from a file is never clean, so an item event after the
     // builder's read is found by the first open's validation. Queued in order with every other write, holding a
     // place in the gate. False, with nothing queued, if an entry is held for the playlist, the layout isn't full,
     // or the gate is closing. On the queue it isn't written if a file is there by then, if it's over the sync
@@ -165,6 +165,8 @@ public:
     size_t entryCount() const { return m_lru.size(); }
     void waitForQueueForTesting();
     void setBeforeWriteForTesting(std::function<void()> hook) { m_beforeWrite = std::move(hook); }
+    // On the queue, as the write that names a built file returns, with its path.
+    void setAfterBuiltRenameForTesting(std::function<void(const std::string &)> hook) { m_afterBuiltRename = std::move(hook); }
 
 private:
     struct Entry;
@@ -191,6 +193,7 @@ private:
     ShutdownGate &m_gate;
     const std::function<void(const std::string &)> m_log;
     std::function<void()> m_beforeWrite;
+    std::function<void(const std::string &)> m_afterBuiltRename;
 
     dispatch_queue_t m_queue;
     dispatch_group_t m_group;

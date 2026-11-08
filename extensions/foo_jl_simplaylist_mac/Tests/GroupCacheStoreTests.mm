@@ -12,6 +12,8 @@
 #import "../src/Core/GroupCacheStore.h"
 #import "TestHarness.h"
 
+#include "../src/Core/AtomicFile.h"
+
 #include <chrono>
 #include <fstream>
 #include <set>
@@ -882,6 +884,37 @@ int main() {
             store->saveIfNeeded(a);
             store->waitForQueueForTesting();
             CHECK_EQ(store->counts().fileWrites, 1, "once");
+        }
+
+        {
+            // A lookup on main stats the file. Between the rename that names it and a date set after that, it would
+            // read as a panel's, and a panel opening it then would keep it as one, not written again.
+            g_context = "built: dated before it has its name";
+            Sandbox box;
+            auto store = box.store();
+            time_t atName = -1;
+            bool tempLeft = true;
+            const std::string temp = box.directory + "/" + a.toString() + ".json.tmp";
+            store->setAfterBuiltRenameForTesting([&](const std::string &path) {
+                atName = modifiedTime(path);
+                tempLeft = fileExists(temp);
+            });
+            CHECK(store->writeBuilt(a, layoutOf(50), 1u << 30), "queued");
+            store->waitForQueueForTesting();
+            CHECK_EQ(atName, kBuiltFileTime, "as the write that names it returns, it has the built date");
+            CHECK(!tempLeft, "and the temp file is gone");
+        }
+
+        {
+            g_context = "writeAtomically: a date, kept through the rename";
+            Sandbox box;
+            const std::string path = box.directory + "/dated.json";
+            NSData *data = [@"{}" dataUsingEncoding:NSUTF8StringEncoding];
+            CHECK_EQ(writeAtomically(box.directory, path, path + ".tmp", data, kBuiltFileTime), 0, "written");
+            CHECK_EQ(modifiedTime(path), kBuiltFileTime, "with the date it was given");
+            CHECK(!fileExists(path + ".tmp"), "under its own name only");
+            CHECK_EQ(writeAtomically(box.directory, path, path + ".tmp", data), 0, "written again with none");
+            CHECK(modifiedTime(path) > kBuiltFileTime, "today's");
         }
 
         {
