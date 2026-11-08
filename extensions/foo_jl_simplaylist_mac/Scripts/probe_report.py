@@ -820,8 +820,9 @@ def analyse_trial(launch, trial, window_events):
     if trial.cache and expected in ("hit", "miss") and trial.cache != expected:
         trial.flags.append("cache %s, label %s" % (trial.cache, expected))
 
-    # Perturbed: anything else that rebuilds or walks the list in the window.
-    reasons = Counter(e.name for e in events if e.name in PERTURBING)
+    # Perturbed: anything else that rebuilds or walks the list in the window, from the origin on. A switch during a build
+    # writes trial_begin before it waits for the builder's chunk (FX4), and what comes in that wait isn't the switch's.
+    reasons = Counter(e.name for e in events if e.name in PERTURBING and e.t >= origin)
     rebuild_count = sum(1 for e in events if e.name == "rebuild_b")
     if rebuild_count > 1:
         reasons["rebuilds"] = rebuild_count

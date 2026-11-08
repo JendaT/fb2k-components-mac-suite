@@ -1215,8 +1215,9 @@ runs at 4ec0ce1, read without changing them, are what this rests on. One commit 
   itself as D114 took it. At 64 the sleep asked is about a quarter, and if its overshoot scales as above, so is the wait. A sleep
   that wakes when the gate closes would bound it to the query out; not done, as it's not this step's (done in FX4).
 - **`--builder-switch` with 64.** The trigger doesn't depend on the chunk's size: it waits for a poll that sees the build between
-  chunks and then one that sees `chunkOut`, set from the go to the next look, so the switch still comes with a chunk out, within
-  a poll of its start. With chunks out about 1 ms warm against gaps of 9 ms or more, more polls go by before one lands in a
+  chunks and then one that sees `chunkOut`, set from the go to the next look, so the poll that triggers the switch sees a chunk
+  out, within a poll of its start. Not the switch itself, as this said at first: the switch's own prework came after that poll,
+  and a 64-track chunk can end in it (N1F review below; FX4 moved the prework and looks again). With chunks out about 1 ms warm against gaps of 9 ms or more, more polls go by before one lands in a
   chunk; the 10k fixture's build has about 157 of them. Whether that chunk's query is still out when the window reads is less
   likely: at 4ec0ce1 the switch came 0.5 to 2.4 ms after the builder's query began and the window's read 1.5 to 5.0 ms after the
   switch, and the 256-track query took 4 to 11 ms alone and 14 to 27 ms beside the open. If the 64-track one is back first, the
@@ -1249,8 +1250,8 @@ alone, so a shorter one may stretch too, but 3 of 3 is unlikely, and the gate wo
   loosens the gate: an open with no chunk out at its switch would nearly always have failed the overlap, and fails the new flag.
 - **A chunk out at the switch is flagged** when missing, which nothing did: only the read and the overlap were. The poll that
   triggers the switch sees a chunk out by construction, but the switch then resolves the list, reads its anchor and flushes the
-  marks before it notes `builder_at_switch` and asks for the switch. At 4ec0ce1 the builder's query to `trial_begin` was 0.49 ms
-  at the least of the three opens, the poll's lag included, and `trial_begin` to `switch_req` 0.02 to 0.05 ms. A 64-track chunk,
+  marks before it notes `builder_at_switch` and asks for the switch. At 4ec0ce1 the builder's query to `trial_begin` was 0.49,
+  2.11 and 2.36 ms in the three opens, the poll's lag included, and `trial_begin` to `switch_req` 0.02 to 0.05 ms. A 64-track chunk,
   about 1 ms warm, can end in that time; how often isn't known, and the run will show it.
 - **Checks.** The bad fixture's flags have the missing chunk in place of the overlap, and its overlap line is there unflagged; the
   good fixture with the builder's read moved back before the window's flags nothing and counts 0 of 1. Four checks fail with the
@@ -1475,4 +1476,18 @@ Not run in the app: the builds, the test suites, the probe build and the script 
   checks. The docs that said a quit's wait "can be a chunk and then its sleep" or "covers a chunk and the sleep after it" (N1, N1F,
   `GROUP_SUBGROUP_DETECTION.md`, `BackgroundLayoutBuilder.h`) are put right: it was the rest of the chunk or the rest of the sleep,
   and now only the chunk. Not measured: `--builder-inflight` is the run for it.
+- **`--builder-switch`'s trigger (N1F).** Its gate asks for a chunk out at the switch in 3 of 3 opens, but after the poll that saw
+  one the switch resolved the list, read its anchor, asked the load, wrote the events out and wrote `trial_begin`, all before it
+  sampled `builder_at_switch`, and a 64-track chunk is about 1 ms warm: an open could miss it by timing alone. That prework now
+  comes before the wait, as the item count already did (`prepareSwitch`), and after the poll the switch samples the builder, notes
+  it, looks at `chunkOut` once more, and goes back to waiting if the chunk has ended, up to 20 tries (`kBuilderSwitchTries`), then
+  the existing `no_build_in_flight`. Each try notes `builder_at_switch` with its `tries=`, and the report keeps the last one per
+  open. What's left between the last look and `switch_req` is the counts it starts from and a clock read. `docs/OPEN_PATH_PROBE.md`
+  had the 4ec0ce1 query to `trial_begin` "at most 0.49 ms": it was the shortest of three, 0.49, 2.11 and 2.36 ms, put right there
+  and in N1F's review; N1F's bullet that said the switch still came with a chunk out now says it's the poll that does. Self-test
+  rows: the fake app writes the switch in the new order, `trial_begin` before the error when no build comes, which still stops the
+  driver and says which, and an open that tried twice notes the builder twice and counts once (3 of 3, three samples a side). With
+  `trial_begin` before the wait, the report's Perturbed counts only from `switch_req` (or `load_view_b`) on, so an orphan sweep or a
+  flush in the wait doesn't mark the open; in every other trial nothing comes between the two, and two report checks hold it. Not
+  run: the probe's own loop runs only in the app.
 

@@ -639,7 +639,7 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Cache | Hit and miss counts against the row's label, with `FLAG` on any mismatch. The label `any` is for what can go either way, and is never flagged |
 | Art store, in view | What the lane found for each key in view, against `expect_art` ("Art store"). Only where there were any |
 | Art store, read and decode, summed | `art_store`, the same reads with overscan's |
-| Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered`, `orphan_sweep` or a second rebuild in the window, which for a cold trial ends at the host's switch. From S19 an item or metadb mark is once a flush, with the events it took in `a` (`h_metadb`: tracks in `a`, notes in `b`), where it was once an event in each panel, and a burst, a tag edit's two events among them, is one rebuild: the flag says the same, its counts are smaller. From S20 a flush on the list on screen is a `delta` span and no rebuild, unless it has to open the list again, so a perturbed trial's "rebuilds" can read 1 where it read 2: the item mark still flags it |
+| Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered`, `orphan_sweep` or a second rebuild in the window, which for a cold trial ends at the host's switch. Only from `switch_req` (or `load_view_b`) on since FX4, as a switch during a build writes `trial_begin` before it waits for the builder's chunk; in every other trial nothing comes between the two. From S19 an item or metadb mark is once a flush, with the events it took in `a` (`h_metadb`: tracks in `a`, notes in `b`), where it was once an event in each panel, and a burst, a tag edit's two events among them, is one rebuild: the flag says the same, its counts are smaller. From S20 a flush on the list on screen is a `delta` span and no rebuild, unless it has to open the list again, so a perturbed trial's "rebuilds" can read 1 where it read 2: the item mark still flags it |
 
 What's on screen (`draw_r4`, with `ArtRectShown`'s table tests) is worked out in the probe, draw by draw, as no single draw need
 show it: a cover's arrival redraws only the art column, and a scroll only the strip it brings in. For each group a draw looks up, it
@@ -1089,13 +1089,17 @@ the pass ended (`bld_done`). Then a row per build, largest first, by playlist in
 **`--builder-switch`**: a launch that warms the OS cache for both fixtures, as `--matrix miss`'s does, then three pairs on that
 copy. Before each, with the process down: no layout files, the `cached` playlist active, both fixtures at their deep anchors. In
 `build.r<n>` the plan turns the builder on with `{"first": "probe 10k"}`, which puts that fixture at the front of its pass, and the
-switch has `"during_build": true`. It asks the 50k fixture's item count first, as the host loads a list at its first touch (8 to 41 ms
-on a first switch in earlier runs), which would otherwise come between the chunk's start and the switch. Then it waits, polling every
-2 ms for up to 180 s, until a build with a chunk read begins its next: one poll sees it between chunks, in its pacing sleep or a pause,
-and the next sees a chunk out, so the switch comes within a poll of that chunk's start and its query. It notes `# builder_at_switch
-index= reading= chunks= chunk_out=` and opens the 50k fixture at 40,000, a miss, with the anchor labelled `deep-build`. In
+switch has `"during_build": true`. Everything before `switch_req` that isn't the switch comes first, before the wait (FX4): the target
+resolved, its saved anchor read, the load, the events so far written out and `trial_begin`, whose item count is the host's first touch
+of the list (8 to 41 ms on a first switch in earlier runs), which would otherwise come between the chunk's start and the switch. Then
+it waits, polling every 2 ms for up to 180 s, until a build with a chunk read begins its next: one poll sees it between chunks, in its
+pacing sleep or a pause, and the next sees a chunk out, so the switch comes within a poll of that chunk's start and its query. It notes
+`# builder_at_switch index= reading= chunks= chunk_out= tries=`, looks at the chunk once more, and if it has ended goes back to waiting
+for the next, up to 20 tries, each with its own note (the report takes the last); then it opens the 50k fixture at 40,000, a miss,
+with the anchor labelled `deep-build`. In
 `nobuild.r<n>` there's no builder and the same switch at `deep`. A switch that finds no build to land in is `# trial_error
-reason=no_build_in_flight` (or `builder_off`, `builder_done`), which stops the driver.
+reason=no_build_in_flight` (or `builder_off`, `builder_done`), after its `trial_begin` since FX4, and so is one whose chunk ended
+before `switch_req` 20 times; either stops the driver.
 
 Each side has its own timing table. `## An open during a build` sets them side by side: first, positioned and grouped paint, Sync
 detection and what it read, Unaccounted, Full detection; how many opens had a build reading at the switch, and a chunk of it out;
@@ -1108,9 +1112,11 @@ not flagged. That was N1's question, whether the host's metadb lets the two read
 switch; that query, 4 to 11 ms alone on the warm copy, took 14 to 27 ms beside the open, overlapped 3 of 3, and everything on main
 slowed while it was out: contention, not a lock held for the chunk (D114). A 64-track chunk is about a quarter of that query alone,
 so it may be back before the window reads, and fewer than 3 of 3 is no failure: such an open began beside a chunk and shows what
-that costs, not whether the two reads wait on each other. The switch's chunk can also end before `switch_req`, in the time the
-switch takes after the poll that saw it (at 4ec0ce1 at most 0.49 ms from the builder's query to `trial_begin`, the poll's lag in
-it), which the chunk-out FLAG shows. Both sides are misses held to 100 ms as well. A
+that costs, not whether the two reads wait on each other. The switch's chunk could also end before `switch_req`, in the time the
+switch took after the poll that saw it: at 4ec0ce1 the builder's query to `trial_begin` was 0.49, 2.11 and 2.36 ms in the three
+opens, the poll's lag in it, the first version of this said "at most 0.49 ms", which was the shortest. Since FX4 that prework comes
+before the wait and the chunk is looked at once more just before `switch_req`, so a chunk that ends in between sends the switch back
+to wait for the next; the chunk-out FLAG still shows an open that got none. Both sides are misses held to 100 ms as well. A
 risk to the comparison: the 50k fixture holds the 10k fixture's tracks, so a chunk the builder read before the switch could be warm
 for the window. The switch lands after the first chunk, 64 tracks (256 before N1F), and the window at 40,000 is in another source
 playlist's part.

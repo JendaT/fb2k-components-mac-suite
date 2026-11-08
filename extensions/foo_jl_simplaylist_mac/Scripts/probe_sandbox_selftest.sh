@@ -364,12 +364,19 @@ for index, trial in enumerate(plan["trials"]):
         lines.append("# trial\tquit\tloadavg=0 0 0")
         ev("quit_wait_e", 0)
         continue
+    # A switch during a build, in the probe's order since FX4: trial_begin before the wait, then the builder's state at the
+    # switch, noted again for each try whose chunk ended before switch_req.
+    at_switch = []
     if kind == "switch" and trial.get("during_build"):
         if mode == "builder_never":
-            lines.append("# trial_error\t%d\tindex=%d reason=no_build_in_flight" % (now, index))
+            now += 1000000
+            lines.append("# trial_begin\t%d\tindex=%d kind=switch label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
+                         % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
+            lines.append("# trial_error\t%d\tindex=%d reason=no_build_in_flight tries=20" % (now, index))
             continue
-        lines.append("# builder_at_switch\t%d\tindex=%d reading=1 chunks=2 chunk_out=1" % (now, index))
-        ev("bld_read_b")
+        tries = 2 if mode == "builder_retry" else 1
+        at_switch = ["# builder_at_switch\t%d\tindex=%d reading=1 chunks=%d chunk_out=1 tries=%d" % (now, index, 1 + t, t)
+                     for t in range(1, tries + 1)]
     if kind == "shots":
         if mode == "shots_old":
             lines.append("# trial_error\t1\tindex=%d unknown_kind=shots" % index)
@@ -519,6 +526,9 @@ for index, trial in enumerate(plan["trials"]):
     now += 1000000
     lines.append("# trial_begin\t%d\tindex=%d kind=%s label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
                  % (now, index, kind, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
+    if at_switch:
+        lines.extend(at_switch)
+        ev("bld_read_b")
     ev("load_view_b" if kind == "cold" else "switch_req")
     if kind == "cold" and plan.get("sample_load_view") is True:
         lines.append("# sample\t%d\tstatus=started pid=2 error=0 attached=1 attach_ms=50.0 file=sample-load-view.txt" % now)
@@ -2122,8 +2132,17 @@ if report_of bs1 | grep -q '| 50k | A build reading at the switch | 3 of 3 | - |
 expect_measure "a rerun has nothing to do" 0 -- --builder-switch --label bs1
 same "no more launches" "$(find "$ROOT/out" -maxdepth 1 -type d -name 'bs1.*' | wc -l | tr -d ' ')" "7"
 echo builder_never > "$FAKE/app_mode"
-expect_measure "no build to land in stops it" 2 -- --builder-switch --label bs2
+expect_measure "no build to land in stops it, after its trial_begin as the probe writes it now" 2 -- --builder-switch --label bs2
 output_has "says which" "reason=no_build_in_flight"
+/bin/rm -f "${FAKE:?}/app_mode" "${FAKE:?}/builder_plans"
+/bin/rm -rf "${ROOT:?}/run"
+# FX4: a switch whose chunk ended before switch_req goes back to waiting, and notes the builder again at its next try.
+echo builder_retry > "$FAKE/app_mode"
+expect_measure "a switch that tried twice" 0 -- --builder-switch --label bs3
+same "two notes for each open with the builder" \
+    "$(cat "$ROOT"/out/bs3.build.r*/events-*.tsv 2>/dev/null | grep -c '^# builder_at_switch')" "6"
+if report_of bs3 | grep -q '| 50k | A chunk of it out at the switch | 3 of 3 | - |'; then ok; else bad "a second try's note counts the open twice"; fi
+if report_of bs3 | grep -q '| 50k | Samples | 3 | 3 |'; then ok; else bad "the opens aren't three a side"; fi
 /bin/rm -f "${FAKE:?}/app_mode" "${FAKE:?}/builder_plans"
 /bin/rm -rf "${ROOT:?}/run"
 

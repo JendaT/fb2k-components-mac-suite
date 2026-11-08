@@ -109,6 +109,8 @@ constexpr int64_t kSettledPollMs = 100;
 // builder trial waits for its pass. It starts some seconds after the first open, once that list has settled.
 constexpr uint64_t kBuilderWaitNs = 180 * NSEC_PER_SEC;
 constexpr int64_t kBuilderPollMs = 2;
+// How many times a switch during a build goes back to waiting when the chunk a poll saw has ended by switch_req.
+constexpr int kBuilderSwitchTries = 20;
 constexpr uint64_t kBuilderPassTimeoutNs = 900 * NSEC_PER_SEC;
 constexpr int64_t kBetweenTrialsMs = 500;
 // The longest host call measured over SMB is 1.7 s, so a recheck that has had its abort and isn't back after
@@ -2034,7 +2036,10 @@ void runColdTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
 // One switch-in. Everything up to switch_req is between trials. switch_req to switch_ret holds
 // all synchronous callbacks, the host's and other panels'. The panel's rebuild comes a
 // main-queue hop later.
-void startSwitch(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+//
+// What comes before the switch itself: the target resolved, its saved anchor, the load, the
+// events so far written out and trial_begin. Null if the trial ended here, with next called.
+std::shared_ptr<TimedTrial> prepareSwitch(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     // As in waitUntilSettled: libdispatch isn't exception-transparent.
     try {
         auto trial = std::make_shared<TimedTrial>();
@@ -2045,16 +2050,15 @@ void startSwitch(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
             note("trial_error", "index=%lu reason=playlist_not_found label=%s", (unsigned long)index,
                  tokenField(spec, @"label").c_str());
             next();
-            return;
+            return nullptr;
         }
-        auto manager = playlist_manager::get();
-        if (trial->target == manager->get_active_playlist()) {
+        if (trial->target == playlist_manager::get()->get_active_playlist()) {
             // Nothing would happen, and nothing would ever settle. A plan may do this on
             // purpose, so it isn't an error.
             note("trial_skipped", "index=%lu reason=already_active label=%s", (unsigned long)index,
                  tokenField(spec, @"label").c_str());
             next();
-            return;
+            return nullptr;
         }
         readSavedAnchor(trial->target, &trial->anchorIndex, &trial->anchorOffset);
 
@@ -2063,26 +2067,35 @@ void startSwitch(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
         flush(nullptr);
         trial->startNs = nowNs();
         writeTrialBegin(*trial, trial->startNs, load);
+        return trial;
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+        next();
+        return nullptr;
+    }
+}
 
+// The switch, from switch_req, with nothing between the counts it starts from and that mark.
+void switchNow(std::shared_ptr<TimedTrial> trial, dispatch_block_t next) {
+    try {
         trial->rebuildsAtStart = g_rebuildsBegun.load(std::memory_order_relaxed);
         trial->completionsAtStart = g_completions.load(std::memory_order_relaxed);
         trial->drawsAtStart = g_drawCount;
-        if ([spec[@"during_build"] isEqual:@YES]) {
-            const simplaylist::BackgroundBuilderProbeState builder = simplaylist::probeBackgroundBuilderState();
-            note("builder_at_switch", "index=%lu reading=%d chunks=%lu chunk_out=%d", (unsigned long)index,
-                 builder.reading ? 1 : 0, (unsigned long)builder.chunksRead, builder.chunkOut ? 1 : 0);
-        }
         trial->startNs = nowNs();
         SPL_MARK(switch_req);
-        manager->set_active_playlist(trial->target);
+        playlist_manager::get()->set_active_playlist(trial->target);
         SPL_MARK(switch_ret);
         afterMs(kFirstSettledPollMs, ^{
             waitUntilSettled(trial, next);
         });
     } catch (const std::exception &e) {
-        note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+        note("trial_error", "index=%lu reason=%s", (unsigned long)trial->index, e.what());
         next();
     }
+}
+
+void startSwitch(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    if (std::shared_ptr<TimedTrial> trial = prepareSwitch(index, spec, next)) switchNow(trial, next);
 }
 
 // --during_build: the switch waits for the background builder to begin reading a chunk, its second or later, so the
@@ -2108,23 +2121,46 @@ void waitForBuildInFlight(NSUInteger index, uint64_t startNs, bool sawGap, dispa
     });
 }
 
+// The switch during a build, once a poll has seen a chunk out: it notes what the builder was doing, and looks at chunkOut
+// once more just before switch_req, as a 64-track chunk, about 1 ms warm, can end in between. One that has ended goes
+// back to waiting for the next, kBuilderSwitchTries times at most, and then it's no_build_in_flight, as with no build.
+void switchDuringBuild(std::shared_ptr<TimedTrial> trial, uint64_t waitStartNs, int tries, dispatch_block_t next) {
+    const simplaylist::BackgroundBuilderProbeState builder = simplaylist::probeBackgroundBuilderState();
+    bool out = builder.reading && builder.chunkOut;
+    if (out) {
+        note("builder_at_switch", "index=%lu reading=%d chunks=%lu chunk_out=%d tries=%d", (unsigned long)trial->index,
+             builder.reading ? 1 : 0, (unsigned long)builder.chunksRead, builder.chunkOut ? 1 : 0, tries);
+        // The note's write is a syscall: the chunk can end in it too.
+        out = simplaylist::probeBackgroundBuilderState().chunkOut;
+    }
+    if (out) {
+        switchNow(trial, next);
+        return;
+    }
+    if (tries >= kBuilderSwitchTries) {
+        note("trial_error", "index=%lu reason=no_build_in_flight tries=%d", (unsigned long)trial->index, tries);
+        next();
+        return;
+    }
+    // The build is between chunks now, so the next poll that sees a chunk out goes.
+    waitForBuildInFlight(trial->index, waitStartNs, true, ^{
+        switchDuringBuild(trial, waitStartNs, tries + 1, next);
+    }, next);
+}
+
 void runSwitchTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     waitForFirstDraw(^{
         if ([spec[@"during_build"] isEqual:@YES]) {
-            // The host loads a list at its first touch: in earlier runs a first switch spent 8 to 41 ms between
-            // trial_begin and switch_req, more for 50k than 10k, where writeTrialBegin asks the target's item count,
-            // and a later one 0.03 ms. Here that would come between the chunk's start and the switch, past the
-            // chunk's end, so the count is asked before the wait. Nothing is timed until switch_req, and the open
-            // with no builder has the same load before its switch_req.
-            try {
-                std::string resolvedBy;
-                const size_t target = resolvePlaylist(spec, &resolvedBy);
-                if (target != SIZE_MAX) playlist_manager::get()->playlist_get_item_count(target);
-            } catch (const std::exception &) {
-                // startSwitch resolves it again, and says what's wrong.
-            }
-            waitForBuildInFlight(index, nowNs(), false, ^{
-                startSwitch(index, spec, next);
+            // Everything before switch_req that isn't the switch comes before the wait, so none of it comes between the
+            // chunk's start and the switch: the target resolved, its anchor read, the load, the events written out and
+            // trial_begin, whose item count is the host's first touch of the list (8 to 41 ms on a first switch in
+            // earlier runs, more for 50k than 10k, 0.03 ms later). Nothing is timed until switch_req, and the open with
+            // no builder has the same before its own.
+            std::shared_ptr<TimedTrial> trial = prepareSwitch(index, spec, next);
+            if (!trial) return;
+            const uint64_t waitStartNs = nowNs();
+            waitForBuildInFlight(index, waitStartNs, false, ^{
+                switchDuringBuild(trial, waitStartNs, 1, next);
             }, next);
             return;
         }

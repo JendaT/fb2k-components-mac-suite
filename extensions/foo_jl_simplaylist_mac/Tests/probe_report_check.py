@@ -1297,7 +1297,7 @@ check("nothing is a dash", report.fmt_drift([]), "-")
 # S21: a clean switch back says so in Completion, and reads 0 for the list's copy and for the background read, as
 # neither ran. The cache span's word for the entry it found has a row of its own. A label from before has none
 # of it, which the whole report above already holds to.
-def revisit_launch(freshness, completion, extra=None):
+def revisit_launch(freshness, completion, extra=None, begin=0):
     launch = report.Launch("clean.10k-deep.r1.app.a1", "10k-deep", 1, "app", 1, FIXTURES)
     launch.main_thread = 259
     launch.done = {"volume_bookmarks": "1"}
@@ -1308,7 +1308,7 @@ def revisit_launch(freshness, completion, extra=None):
     launch.events.sort(key=lambda e: e.t)
     trial = report.Trial(0)
     trial.fields = {"kind": "switch", "label": "10k", "anchor": "none", "visit": "revisit", "expect": "hit"}
-    trial.begin_t, trial.end_t = 0, 5000000000
+    trial.begin_t, trial.end_t = begin, 5000000000
     trial.end_fields = {"status": "settled", "active_ok": "1", "anchor_index": "-1"}
     launch.trials = [trial]
     report.analyse_launch(launch)
@@ -1320,6 +1320,12 @@ def row_of(lines, title):
 
 
 clean = revisit_launch(1, 7)
+# FX4: a switch during a build writes trial_begin and then waits for the builder's chunk; what lands in that wait isn't the
+# switch's, and what lands after switch_req is.
+waited = revisit_launch(1, 7, [(-20000000, "orphan_sweep", 259, 3, 0, 1)], begin=-50000000)
+check("a sweep between trial_begin and switch_req doesn't perturb it", waited.perturbed, False)
+swept = revisit_launch(1, 7, [(2000000, "orphan_sweep", 259, 3, 0, 1)], begin=-50000000)
+check("one after switch_req does", swept.flags, ["perturbed: orphan_sweep 1"])
 check("a clean hit's completion", clean.completion, "clean")
 check("its entry", clean.freshness, "clean")
 check("no list copied", clean.metrics.get("handle_copy"), 0.0)
