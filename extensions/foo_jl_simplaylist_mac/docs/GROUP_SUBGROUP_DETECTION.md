@@ -112,8 +112,39 @@ copy of the logic, and no state to hand across from one path to the next.
 | Validation | `detectAsync`, `Path::Validation` | All | The same |
 | An edit's span, short | `detectSpanNow` | From the group before the edit to a stop past it, at most `kInlineSpanTracks` | Main, `queryMulti` |
 | An edit's span, long | `detectAsync`, `Path::Span` | The same, past that | The panel's serial queue, `queryMultiParallel` |
+| A background build (N1) | `BackgroundDetection::run` | All, for a playlist that has no layout file | The builder's serial queue at utility QoS, `queryMulti` per 256, paced |
 
 `kBatchedMetadbReads` in `GroupDetectionService.mm` turns the metadb reads into a plain loop over `format_title` and `get_length`.
+
+## Background Builder
+
+Since N1 a playlist with no layout file gets one in the background after launch, so its first open in a session is a hit,
+with every album in place, rather than S18's window with estimated groups around it. `Integration/BackgroundLayoutBuilder.mm`
+runs the rules in `Core/BackgroundBuildPolicy.h`, which has the tables.
+
+- **When.** 10 s after the first panel's first open, once every panel is idle (no job, no window, no lookup) and the first list's
+  art in view is in, or 60 s have gone. Then each turn waits for no detection job out (`DetectionJobCount`, owned by each job's
+  block) and 3 s of quiet after an open, a scroll, a playback start or new track, or a job's end, and 0.25 s after the last turn.
+- **What.** One pass over the playlists in the host's order, one at a time. Skipped: the active one (the panels' own detection
+  saves it), one the store holds (opened this session, S21's clean ones among them), one with a file for whatever spec, 512 tracks
+  or fewer, more than 100,000, and one an edit cancelled twice. Only for the spec every panel has, if it groups.
+- **How.** `BackgroundDetection`, compiled on main, read on the builder's own queue with `queryMulti`, 256 tracks a chunk and a
+  sleep as long as the chunk took. Between chunks it pauses while a turn would wait, so an open finds at most one chunk going.
+- **Writes.** `GroupCacheStore::writeBuilt`: no place in memory, so no panel's entry is let go of for it; dated
+  `kBuiltFileTime`, so the sweep's cap takes built files first; written again with today's date once a panel opens one. The pass
+  stops at 64 MB of layout files, half the store's cap, or when the disk has refused a write this launch.
+- **Edits.** An item event on the playlist being read, or an open of it, cancels the build, which goes to the end of the pass; a
+  spec change does the same. A tag edit during a build isn't seen; the file is never clean, so its first open validates it.
+- **Quit.** The worker holds the list and the patterns in a `GateHeld` and looks at the gate's flag between chunks and while it
+  waits. `kBackgroundBuilderEnabled` turns it off.
+
+**What it costs: not measured yet.** `measure_open_path.sh --background-builder` measures it on the whole profile, and
+`--builder-switch` an open during a build (docs/OPEN_PATH_PROBE.md, "Background builder"). Until that run, from the rates
+measured for other paths, and only estimates: a first read of a track took 47 to 65 us in the panel's reads, so 10,000 tracks are
+about 0.5 to 0.65 s of reading on one thread, about twice that with the pacing, and a warm read a fraction. One thread at most
+half busy, at utility QoS. On main, per build, a handle copy (1.3 to 4 ms at 50,000 in the baseline) and the patterns compiled,
+then the answer's checks. On disk, about 1 MB for a profile of 86,000 tracks in about 12,000 groups. How `queryMulti` on one thread
+compares with `queryMultiParallel` on a first read hasn't been measured anywhere.
 
 ## Estimated Groups
 

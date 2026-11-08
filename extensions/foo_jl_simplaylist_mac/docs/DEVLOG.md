@@ -1021,3 +1021,92 @@ Not run in the app: the builds, the test suites, the report's checks, the driver
 - **R.** Not by the design, and none expected: the shot driver's panel opening a list the real panel validated in that launch is now clean where it was a validated hit, with the same layout up.
 
 By hand, unrun: a long list left and come back to with nothing changed, no background read (Activity Monitor) and the same position; a list changed while another is on screen (tracks sent to it from the context menu), the change there on return; a tag edit to a list not on screen, its groups right on return; a rename while away, a clean return; a group pattern with a component's field, changed while away, its groups following only if that component refreshes; two panels.
+
+## 2026-11-08: Background layout builder (N1)
+
+Not run in the app: the builds, the test suites, the report's checks, the driver's self-test and dry runs are what ran this. After
+launch a playlist with no layout file gets one in the background, one at a time, so its first open is a hit with every album in place.
+The rules are `Core/BackgroundBuildPolicy.h`, with tables; `Integration/BackgroundLayoutBuilder.mm` runs them. The cost is the
+orchestrator's `--background-builder` run's to measure: nothing below is measured.
+
+**The store's limits, read first.**
+
+- **The entry cap**, 8 entries or about 64 MB in memory. A `put` would push the oldest out: its file stays, but S21's clean state goes
+  with it, so the next switch back to a list the user opened would read it again. So the builder never puts. `writeBuilt` writes the
+  file and takes no place in memory: a store with 8 entries held keeps all 8, clean ones clean (a test does 30 built writes against 2).
+- **The size cap**, 128 MB of layout files, which the sweep, once a session, takes down oldest first. Built files would be the newest,
+  so a panel's older file would go first. So a built file is dated a second past the start of 1970 (`kBuiltFileTime`), older than any
+  save writes, and the builder stops at 64 MB of layout files, half the cap: the sweep only removes anything once files panels wrote
+  push the total past 128 MB, and then built files go before any of theirs. A built file a panel opens is kept unsaved in memory, so
+  its next save, its eviction or quit writes it again with today's date, and from then on it's that panel's.
+- **Far more playlists than the cap.** The entry cap doesn't come into it, as nothing is held. The 64 MB is about 790,000 groups at the
+  design's 85 bytes a group, about 5.5 million tracks at 7 a group; this profile's 86,000 tracks take about 1 MB. Past it the pass ends
+  (`bld_done`, budget) and the rest open on S18's miss path, as before N1. Which ones get files first is the host's order of playlists.
+
+**When it runs.** Some seconds after the first panel's first open (10 s), once every panel is idle (no job, no window, no lookup out)
+and the first list's art in view is in, or 60 s from that open, as a share that has stopped answering can keep a key waiting for
+minutes and nothing the builder reads is on it. Then each turn waits for no detection job out, any panel's (`DetectionJobCount`,
+owned by each job's block, so it counts until the block is gone), 3 s after the latest open, scroll, playback start or new track, or
+job's end, and 0.25 s after the last turn. A running build looks at the same between chunks and pauses there, polling every 50 ms.
+
+**Which spec.** The one every panel has, if it groups. With today's one global preset two panels only differ inside one settings
+change, between one panel's notification and the next's; then nothing is built, and a build out for the old spec is dropped at its
+answer and tried again. Building for one panel's spec while another shows another would write files the other's open misses, and
+its own open would write over them. When per-panel bindings come (phase 7), this rule means no builds with two specs showing.
+
+**QoS, and what `queryMultiParallel` would do to it.** The builder's queue is utility QoS, the store's own. `queryMultiParallel` fans
+a read out over the host's threads, at whatever QoS the host gives them and on every core at once, so the builder's QoS wouldn't
+hold for the reads. So it reads with `queryMulti`, on its own thread: one core at most, at its QoS, in chunks of 256 tracks (about
+12 ms at the 47 us a track a first read took elsewhere) with a sleep as long as the chunk took, so that thread is at most about half
+busy. Not background QoS: that throttles disk reads hard, and a chunk held up there inside whatever lock the host's metadb takes
+could hold up an open's window read on main, which can't be seen into from here. The audio thread is real-time and a utility thread
+can't take its core; what touches audio is disk, and this reads the metadb only.
+
+**What it reads.** The metadb, through `formatTitle_v2` on a `queryMulti` record, as detection does: no media file, no folder, no mount.
+A track with no info in the metadb answers with empty fields, and nothing is loaded for it, so nothing waits on a share. What it
+can't speak for: a component's field in the group pattern (`metadb_display_field_provider`) runs as it does in any detection. The
+fingerprint reads the paths in the handles, as text. It writes only through the store, under `simplaylist_layout/`, in order with
+every other write on the store's queue.
+
+**What's skipped, and why.** The active playlist (the panels' own detection saves it); one the store holds (a panel opened it this
+session, and the store's own rules write it; S21's clean entries are these); one with a file, whatever spec it's for (a file is
+validated when opened, and a spec's miss writes over it; a grouping change doesn't rebuild these); 512 tracks or fewer (a miss reads
+the whole list off main within about 25 ms of its open at 47 us a track, so the estimated groups are gone in a frame or two); more
+than 100,000 (one turn reads every track, about 4.7 s on one thread at 47 us and twice that paced, and past about 95k groups the file
+would be over the 8 MB the store decodes on main, which opens as a miss anyway); and one whose two tries an edit cancelled. On the
+store's queue a built file isn't written if a file is there by then, if it's over the 8 MB decode cap, or if the folder would pass
+the budget with it. A disk that has refused a write this launch ends the pass. Playlists created during the session wait for their
+first open or the next launch.
+
+**With S21.** Clean and marked entries are held, so skipped. An item event on the playlist being read (`markLayoutDirty`, which every
+item event on every playlist reaches) cancels the build at its next chunk, and it goes to the end of the pass; an open of it does the
+same, and then it's held and skipped. An edit after the read but before the answer is seen at the answer. A tag edit during a build
+isn't seen: what's written can have old headers for the changed tracks, and since a file is never clean, the first open validates it
+and corrects it in place, as it would a file from another session.
+
+**Quit.** The build's block owns the list and the compiled patterns in a `GateHeld`; the worker looks at the gate's flag between chunks,
+in its pacing sleep's end and while it pauses, so the wait at quit covers at most a chunk and a sleep of 100 ms. on_quit stops any
+further look. A throw in the host is caught and still answers main, so the builder isn't left waiting.
+
+**What an open costs during a build.** The open notes itself before it reads anything, the build pauses at its next chunk, so the open
+can find at most the chunk the builder had begun. What that costs depends on whether the host's metadb lets two readers through at
+once, which isn't known: `--builder-switch` measures it against the same open with no builder.
+
+**Off.** `kBackgroundBuilderEnabled` in `Core/BackgroundBuildPolicy.h`. No preference: nothing about it is the user's to choose. In an
+armed probe it's off unless the plan turns it on, so no timing trial, first visit or shot sees it.
+
+**Against the plan and the design.** The plan's row says through `GroupDetectionService` and `GroupCacheStore`. It reads through the
+service's `SdkTrackSource` and compiled patterns, as `BackgroundDetection`, not `detectAsync`, which is per panel, user-initiated and
+parallel; and it writes through the store's `writeBuilt`, not `put`, for the limits above. The design has no N1.
+
+**Marks and tools (D21).** `bld_pass`, `bld_wait`, `bld_skip`, `bld_handles` (main), `bld_read` (tracks, waits, the thread's CPU),
+`bld_yield`, `bld_resume`, `bld_hop` (outcome), `bld_write` (bytes, outcome), `bld_done`; its reads mark `query_called` with `b` = 2.
+`measure_open_path.sh --background-builder` (the cost, a first read and a warm one), `--builder-switch` (an open during a build against
+none), `--builder-inflight` (a quit in one of its reads): docs/OPEN_PATH_PROBE.md, "Background builder", which says what passes. The
+report's sections are checked on fixtures, the driver's modes in its self-test.
+
+**R.** Not by the design, and none expected: it changes no view, and it's off in shot launches.
+
+By hand, unrun: a launch on the daily profile with music playing and Activity Monitor on the builder's thread, no dropouts; a playlist
+never opened opening with every album in place after the builder has passed it; a scroll and a playback start during a build, the
+build pausing; a quit during a build.
