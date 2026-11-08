@@ -1527,6 +1527,13 @@ struct ArtPlanInputs {
     [self pushGroupDurations];
 }
 
+// The tracks a span over shifted reads. detectSpan reads the whole list for a layout from another spec, which
+// mustn't be on main.
+- (size_t)spanReadsOver:(const simplaylist::GroupLayout &)shifted dirty:(simplaylist::IndexRange)dirty {
+    return shifted.specKey == simplaylist::groupSpec(_settings).key() ? simplaylist::spanReadBound(shifted, dirty)
+                                                                      : shifted.itemCount;
+}
+
 // The span an edit touched in a layout applyDelta shifted. Inline within kInlineSpanTracks, and what it gives
 // is cached; otherwise off main with the shifted layout up, which isn't, until -spanDidFinish:. A validation
 // it stops, a hit's or a refresh's look behind what's up, starts again on the list as it is.
@@ -1538,8 +1545,7 @@ struct ArtPlanInputs {
     simplaylist::LayoutDetector::Job job;
     job.path = simplaylist::LayoutDetector::Path::Span;
     job.spec = simplaylist::groupSpec(_settings);
-    // detectSpan reads the whole list for a layout from another spec, which mustn't be on main.
-    const size_t reads = shifted->specKey == job.spec.key() ? simplaylist::spanReadBound(*shifted, dirty) : shifted->itemCount;
+    const size_t reads = [self spanReadsOver:*shifted dirty:dirty];
     [self cancelGroupDetection];
 
     job.tracks = tracks;
@@ -1706,13 +1712,18 @@ struct ArtPlanInputs {
 
     if (_rawLayout->isFull()) {
         if (!dirty) return;
-        // What an edit or a refresh left to read is already on its way: a span, or validation over groups a
-        // refresh kept, all of them dirty, which reads the whole list and started after it. A shorter span left
-        // with a validation out, an edit's that waited for this lookup, is read here as any other, inline within
-        // kInlineSpanTracks, and put at the epoch what's up is known right at: none for a hit still to be
+        // What an edit or a refresh left to read is already on its way: a span, or validation, which reads the
+        // whole list and started after it, over groups a refresh kept, all of them dirty, or over a span too long
+        // for main. Starting it again here would only cancel it, at each note for tracks this list hasn't got. A
+        // span within kInlineSpanTracks left with a validation out, an edit's that waited for this lookup, is read
+        // here as any other, inline, and put at the epoch what's up is known right at: none for a hit still to be
         // validated, so that's never taken as clean.
         const BOOL allDirty = _rawDirty && _rawDirty->begin == 0 && _rawDirty->end >= _rawLayout->itemCount;
-        if (!found && (_job == PanelJob::Span || (_job == PanelJob::Validation && allDirty))) return;
+        if (!found && (_job == PanelJob::Span ||
+                       (_job == PanelJob::Validation &&
+                        (allDirty || [self spanReadsOver:*_rawLayout dirty:*dirty] > simplaylist::kInlineSpanTracks)))) {
+            return;
+        }
         NSDictionary *held = _scrollPositionEstablished ? [self captureScrollAnchor] : nil;
         [self detectSpanOver:_rawLayout dirty:*dirty tracks:_tracks holding:held];
         [_playlistView reloadData];

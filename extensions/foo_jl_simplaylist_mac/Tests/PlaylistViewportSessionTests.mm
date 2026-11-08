@@ -653,9 +653,13 @@ private:
         }
         if (m_shown.isFull()) {
             if (!dirty) return;
-            // What's dirty is on its way: a span, or a validation over groups a refresh kept, all of them dirty.
+            // What's dirty is on its way: a span, or a validation over groups a refresh kept, all of them dirty, or
+            // over a span too long for main. Only a span within kInlineSpanTracks is read here meanwhile.
             const bool allDirty = m_dirty && m_dirty->begin == 0 && m_dirty->end >= m_shown.itemCount;
-            if (!hull && (m_job == Job::Span || (m_job == Job::Validation && allDirty))) return;
+            if (!hull && (m_job == Job::Span ||
+                          (m_job == Job::Validation && (allDirty || spanReadBound(m_shown, *dirty) > kInlineSpanTracks)))) {
+                return;
+            }
             const std::optional<ScrollAnchor> held = session.established() ? probe.capture() : std::nullopt;
             detectSpanOver(std::make_shared<const GroupLayout>(m_shown), *dirty, m_tracks, held);
             return;
@@ -3456,6 +3460,45 @@ void tableFullEdits() {
         CHECK(!r.shownDirty().has_value(), "which leaves nothing to read");
         CHECK(r.shared.clean(a), "and the list is put, at the epoch it began at");
         CHECK(sameAsWholeList(r, a), "the whole list's groups");
+    }
+
+    // That span with notes for tracks in no list behind it, as a folder's tags read elsewhere give: the validation out
+    // reads the span with the rest and started after it, so each lookup that finds nothing leaves it to land. Started
+    // again at each, it never landed while they came faster than it reads, and the span kept the groups from before.
+    g_context = "full: notes for no track leave the validation reading a long span to land";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+        r.openSettled(b);
+        r.host.activate(a);
+        r.pump();
+        r.host.tracksChanged({pathAt(r, a, 100), pathAt(r, a, 900)});
+        r.pump();
+        r.detector.completeFinds();
+        CHECK_EQ(r.asyncSpans, 1, "a span from 100 to 900, too long for main");
+        CHECK(r.validationOut(), "validation started again to read it");
+        const size_t jobs = r.detector.pendingJobs();
+        const uint64_t asked = r.shared.metadbEpoch;
+        r.resetCounts();
+        for (int note = 0; note < 2; note++) {
+            r.host.tracksChanged({"file://elsewhere"});
+            r.pump();
+            r.detector.completeFinds();
+        }
+        CHECK_EQ(r.inlineSpans + r.asyncSpans, 0, "the lookups find nothing, and start no span");
+        CHECK_EQ(r.detector.pendingJobs(), jobs, "nor validation again");
+        CHECK(r.validationOut(), "the one out still is");
+        CHECK(r.shownDirty() && r.shownDirty()->begin <= 100 && r.shownDirty()->end >= 901, "with the span to read");
+        r.completeEverything();
+        CHECK_EQ(r.dropped, 1, "only the file's, from before the span");
+        CHECK(!r.shownDirty().has_value(), "the one out lands, and leaves nothing to read");
+        CHECK(sameAsWholeList(r, a), "the whole list's groups");
+        CHECK(r.shared.stamps.count(a) && r.shared.stamps.at(a).epoch == asked,
+              "put at the epoch it was asked at, from before the notes");
+        CHECK(!r.shared.clean(a), "so not taken as clean");
     }
 
     g_context = "full: a lookup answered after an open is dropped";
