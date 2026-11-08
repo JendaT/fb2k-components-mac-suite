@@ -4579,6 +4579,12 @@ void propertyP5() {
             case 2: r.probe.userScrollToTrack(below(count), (double)below(40) - 20); break;
             default: r.probe.scrollTo(below(2) == 0 ? 0 : 1e9); break;
         }
+        // Now and then tags changed under the window with no event, which only the correction reads, so it differs
+        // from the window inside it too.
+        if (below(3) == 0) {
+            const size_t at = below(count);
+            r.host.retagUnseen(a, at, std::min(count, at + 1 + below(30)), "retagged");
+        }
         const std::optional<ScrollAnchor> before = r.probe.capture();
         if (!before) continue;
         r.detector.completeAll();
