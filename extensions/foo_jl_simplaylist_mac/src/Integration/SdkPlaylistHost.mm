@@ -59,6 +59,8 @@ public:
         return positions;
     }
 
+    const std::shared_ptr<const metadb_handle_list> &handles() const { return m_handles; }
+
 private:
     const std::shared_ptr<const metadb_handle_list> m_handles;
 };
@@ -71,6 +73,21 @@ const metadb_handle_list &handlesOf(const TrackList &tracks) {
 
 ChangedTracksPtr makeChangedTracks(std::shared_ptr<const metadb_handle_list> changed) {
     return std::make_shared<const SdkChangedTracks>(std::move(changed));
+}
+
+ChangedTracksPtr mergeChangedTracks(const ChangedTracksPtr &earlier, const ChangedTracksPtr &later) {
+    if (!earlier) return later;
+    if (!later) return earlier;
+    auto merged = std::make_shared<metadb_handle_list>();
+    std::unordered_set<const metadb_handle *> seen;
+    for (const ChangedTracksPtr &part : {earlier, later}) {
+        const std::shared_ptr<const metadb_handle_list> &handles = dynamic_cast<const SdkChangedTracks &>(*part).handles();
+        if (!handles) continue;
+        for (t_size i = 0; i < handles->get_count(); i++) {
+            if (seen.insert((*handles)[i].get_ptr()).second) merged->add_item((*handles)[i]);
+        }
+    }
+    return makeChangedTracks(std::move(merged));
 }
 
 std::optional<PlaylistRef> SdkPlaylistHost::activePlaylist() {

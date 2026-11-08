@@ -167,9 +167,14 @@ struct ArtPlanInputs {
     uint64_t _jobsStarted;
     uint64_t _windowsRead;
     uint64_t _editRefreshes;
-    // Lookups out, by number. They hold the changed tracks, which the worker's answer mustn't.
-    std::unordered_map<uint64_t, PendingFind> _finds;
-    uint64_t _nextFind;
+    // The one lookup out, and its number: an answer with another is ignored. It holds the changed tracks, which the
+    // worker's answer mustn't. At most one is out per panel. Notes while it is join _findNext, one set with how
+    // things stood at the newest of them, which goes when the one out comes back, or with it if it's sent back to
+    // a list taken again. So a burst of flushes while one is out costs two lookups in all, and every note's tracks
+    // are looked for. An open lets go of _findNext, as it read the list after every note so far.
+    std::optional<PendingFind> _findOut;
+    uint64_t _findRequest;
+    std::optional<PendingFind> _findNext;
     // Stateless, and how every number below is looked up.
     simplaylist::SdkPlaylistHost _host;
     // Stateless. Where a position outlasts the session.
@@ -513,7 +518,8 @@ struct ArtPlanInputs {
 // past on_quit. An answer still to come finds nothing to go by.
 - (void)releaseTracksForQuit {
     [self setTracks:nullptr];
-    _finds.clear();
+    _findOut.reset();
+    _findNext.reset();
 }
 
 - (simplaylist::GroupSpec)backgroundBuildSpec {
@@ -521,7 +527,7 @@ struct ArtPlanInputs {
 }
 
 - (BOOL)isIdleForBackgroundBuild {
-    return _job == PanelJob::None && _finds.empty() && _estimatedK == 0;
+    return _job == PanelJob::None && !_findOut && !_findNext && _estimatedK == 0;
 }
 
 // Every time the list is taken again, so a lookup about the one before is asked again. The store is made here if
@@ -596,6 +602,7 @@ struct ArtPlanInputs {
     // lookup still out was asked about.
     [self setTracks:nullptr];
     _openGeneration++;
+    _findNext.reset();
     // What goes up from here isn't known right at any epoch, or past any mark, until the path it takes says so.
     _rawEpoch = simplaylist::kNoMetadbEpoch;
     _rawMarks = 0;
@@ -1593,17 +1600,24 @@ struct ArtPlanInputs {
 
 // Where the metadb's changed tracks are in the list on screen, off main (speed design 8.5, M11): the scan
 // that ran on main over every track for every note doesn't any more. In the list as it is now, taken here
-// if the panel has none.
+// if the panel has none. One out at a time: while one is, these tracks join what goes next (_findNext).
 - (void)findChangedTracks:(PendingFind)find {
     const NSInteger playlist = [self currentPlaylistIndex];
     if (playlist < 0 || !find.changed) return;
+    if (_findOut) {
+        // How things stood at this note, the newest, with every waiting note's tracks: an open, a job, a window
+        // or an edit since this one came after them all too.
+        if (_findNext) find.changed = simplaylist::mergeChangedTracks(_findNext->changed, find.changed);
+        _findNext = std::move(find);
+        return;
+    }
     if (!_tracks || _tracks->count() != playlist_manager::get()->playlist_get_item_count((t_size)playlist)) {
         [self takeTracksAt:(t_size)playlist];
     }
     find.tracksGeneration = _tracksGeneration;
-    const uint64_t request = ++_nextFind;
+    const uint64_t request = ++_findRequest;
     const simplaylist::ChangedTracksPtr changed = find.changed;
-    _finds[request] = std::move(find);
+    _findOut = std::move(find);
     __weak SimPlaylistController *weakSelf = self;
     _detector.findTracksAsync(_tracks, changed, [weakSelf, request](std::vector<simplaylist::IndexRange> positions) {
         [weakSelf changedTracksFound:positions request:request];
@@ -1611,19 +1625,38 @@ struct ArtPlanInputs {
 }
 
 // A lookup's answer, after the flush GroupDetectionService's hop takes first. An open since read the list
-// after the change, and a list taken again since is asked about again. Decorations go for the tracks
-// found, and only those, unless an edit's refresh has dropped them all since (M11, L10, D42). Then what
-// the tracks change in the groups.
+// after the change, and a list taken again since is asked about again, with what waited. Decorations go for
+// the tracks found, and only those, unless an edit's refresh has dropped them all since (M11, L10, D42). Then
+// what the tracks change in the groups, and then what waited goes out.
 - (void)changedTracksFound:(const std::vector<simplaylist::IndexRange> &)positions request:(uint64_t)request {
-    const auto pending = _finds.find(request);
-    if (pending == _finds.end()) return;
-    PendingFind find = std::move(pending->second);
-    _finds.erase(pending);
-    if (find.openGeneration != _openGeneration || !_tracks) return;
+    if (!_findOut || request != _findRequest) return;
+    PendingFind find = std::move(*_findOut);
+    _findOut.reset();
+    if (find.openGeneration != _openGeneration || !_tracks) {
+        [self sendWaitingFind];
+        return;
+    }
     if (find.tracksGeneration != _tracksGeneration) {
+        if (_findNext) {
+            _findNext->changed = simplaylist::mergeChangedTracks(find.changed, _findNext->changed);
+            find = std::move(*_findNext);
+            _findNext.reset();
+        }
         [self findChangedTracks:std::move(find)];
         return;
     }
+    [self tracksFoundAt:positions find:find];
+    [self sendWaitingFind];
+}
+
+- (void)sendWaitingFind {
+    if (!_findNext) return;
+    PendingFind next = std::move(*_findNext);
+    _findNext.reset();
+    [self findChangedTracks:std::move(next)];
+}
+
+- (void)tracksFoundAt:(const std::vector<simplaylist::IndexRange> &)positions find:(const PendingFind &)find {
     if (!positions.empty()) {
         if (_decorationCoordinator && find.editsBefore == _editRefreshes) {
             const metadb_handle_list &all = simplaylist::handlesOf(*_tracks);
@@ -2730,7 +2763,7 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
 }
 
 - (BOOL)probeEditWorkPending {
-    return _job != PanelJob::None || !_finds.empty();
+    return _job != PanelJob::None || _findOut || _findNext;
 }
 
 @end

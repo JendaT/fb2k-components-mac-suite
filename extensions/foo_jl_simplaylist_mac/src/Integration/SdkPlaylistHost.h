@@ -23,6 +23,10 @@ const metadb_handle_list &handlesOf(const TrackList &tracks);
 // needs its place in the shutdown gate first.
 ChangedTracksPtr makeChangedTracks(std::shared_ptr<const metadb_handle_list> changed);
 
+// Two of makeChangedTracks's sets as one, each track once, for one lookup that takes both. Either may be null.
+// Main thread, as it counts references.
+ChangedTracksPtr mergeChangedTracks(const ChangedTracksPtr &earlier, const ChangedTracksPtr &later);
+
 class SdkPlaylistHost final : public PlaylistHost {
 public:
     std::optional<PlaylistRef> activePlaylist() override;

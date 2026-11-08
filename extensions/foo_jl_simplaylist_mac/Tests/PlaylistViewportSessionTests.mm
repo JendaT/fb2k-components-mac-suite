@@ -445,6 +445,7 @@ private:
     void open(std::optional<ScrollAnchor> keep = std::nullopt) {
         opens++;
         m_openGeneration++;
+        m_findNext.reset();  // the open reads the list after every note so far
         shared.log.push_back("open");
         const OpenPlan plan = session.planOpen(dragging);
         m_job = Job::None;
@@ -589,34 +590,54 @@ private:
         }
     }
 
-    // -findChangedTracks:. On the list as it is now, taken here if the panel has none.
+    // -findChangedTracks:. On the list as it is now, taken here if the panel has none. One out at a time: while one
+    // is, a note's tracks join the set that goes when it's back, which takes how things stood at the newest note.
     void findChanged(PendingFind find) {
+        if (m_findOut) {
+            if (m_findNext) find.paths.insert(find.paths.begin(), m_findNext->paths.begin(), m_findNext->paths.end());
+            m_findNext = std::move(find);
+            return;
+        }
         const PlaylistRef ref = *session.current();
         if (!m_tracks || m_tracks->count() != host.itemCount(ref)) setTracks(snapshot(ref));
         find.tracksGeneration = m_tracksGeneration;
         const uint64_t id = ++m_nextFind;
-        m_finds[id] = find;
+        m_findOut = find;
+        m_findRequest = id;
         finds++;
         detector.find(m_tracks, std::make_shared<const FakeChangedTracks>(find.paths),
                       [this, id](std::vector<IndexRange> positions) { onFound(id, std::move(positions)); });
     }
 
-    // -changedTracksFound:. The hop takes what's waiting first, as every answer's does.
+    // -changedTracksFound:. The hop takes what's waiting first, as every answer's does. Then what waited goes.
     void onFound(uint64_t id, std::vector<IndexRange> positions) {
         shared.flushNow();
-        const auto it = m_finds.find(id);
-        if (it == m_finds.end()) return;
-        const PendingFind find = it->second;
-        m_finds.erase(it);
+        if (!m_findOut || id != m_findRequest) return;
+        PendingFind find = std::move(*m_findOut);
+        m_findOut.reset();
         if (find.openGeneration != m_openGeneration) {
             findsDropped++;
+        } else if (find.tracksGeneration != m_tracksGeneration) {
+            // Positions in a list that has changed since: asked again in the list as it is, with what waited.
+            if (m_findNext) {
+                m_findNext->paths.insert(m_findNext->paths.begin(), find.paths.begin(), find.paths.end());
+                find = std::move(*m_findNext);
+                m_findNext.reset();
+            }
+            findChanged(std::move(find));
             return;
+        } else {
+            tracksFound(positions, find);
         }
-        // Positions in a list that has changed since: asked again in the list as it is.
-        if (find.tracksGeneration != m_tracksGeneration) {
-            findChanged(find);
-            return;
+        if (m_findNext) {
+            PendingFind next = std::move(*m_findNext);
+            m_findNext.reset();
+            findChanged(std::move(next));
         }
+    }
+
+    // What a lookup taken found: decorations, then what the tracks change in the groups.
+    void tracksFound(const std::vector<IndexRange> &positions, const PendingFind &find) {
         if (!positions.empty()) trackFilterHits++;
         lastFound = positions;
         // The same tracks, but a fake snapshot keeps the tags it was taken with, where the host's handles
@@ -784,7 +805,9 @@ private:
     uint64_t m_jobsStarted = 0;
     uint64_t m_windowsRead = 0;
     Job m_job = Job::None;
-    std::unordered_map<uint64_t, PendingFind> m_finds;
+    std::optional<PendingFind> m_findOut;   // the one lookup out, as _findOut
+    uint64_t m_findRequest = 0;
+    std::optional<PendingFind> m_findNext;  // notes since it went, as _findNext
     uint64_t m_nextFind = 0;
     bool secondRunDue = false;
 };
@@ -3654,6 +3677,74 @@ void tableFullEdits() {
         CHECK(equalRaw(r.layouts[a], r.shown()) && r.layouts[a].fingerprint == r.shown().fingerprint, "and that's what's cached");
         r.completeEverything();
         CHECK(sameAsWholeList(r, a), "still");
+    }
+
+    // A folder added in batches while the host reads its tags: each flush has an edit and a note, so each edit's span
+    // waits for a lookup, and each edit takes the list again, which sends back every lookup out. One out at a time,
+    // with what comes meanwhile waiting as one set, keeps that to two lookups however long the burst.
+    g_context = "lookups: a burst of flushes with notes while one is out";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+        const int burst = 8;
+        size_t mostOut = 0;
+        for (int i = 0; i < burst; i++) {
+            const std::vector<FakeTrack> added = fakeAlbumTracks(2, 2, "batch " + std::to_string(i));
+            r.host.insertTracks(a, 500 + 2 * (size_t)i, added);
+            r.host.tracksChanged({added[0].path, added[1].path});
+            r.pump();
+            mostOut = std::max(mostOut, r.detector.pendingFinds());
+        }
+        CHECK_EQ(r.edits, burst, "each flush an edit");
+        CHECK_EQ(mostOut, 1, "with one lookup out at a time");
+        CHECK(r.shownDirty().has_value(), "the shifted layout up, its span waiting for the lookup");
+        r.detector.completeFinds();
+        CHECK(r.finds <= 2, "the first lookup, sent back once with all the rest");
+        CHECK_EQ(r.detector.pendingFinds(), 0, "and nothing left out");
+        r.completeEverything();
+        CHECK(!r.shownDirty().has_value(), "the span read at the end");
+        CHECK(r.inlineSpans + r.asyncSpans <= 1, "once");
+        CHECK(sameAsWholeList(r, a), "the whole list's, every batch in it");
+    }
+    {
+        // The same, with each lookup answered before the next flush: one at a time anyway, nothing waits.
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+        for (int i = 0; i < 3; i++) {
+            const std::vector<FakeTrack> added = fakeAlbumTracks(2, 2, "batch " + std::to_string(i));
+            r.host.insertTracks(a, 500 + 2 * (size_t)i, added);
+            r.host.tracksChanged({added[0].path, added[1].path});
+            r.pump();
+            r.completeEverything();
+            CHECK(!r.shownDirty().has_value(), "each batch read as it comes");
+        }
+        CHECK_EQ(r.finds, 3, "one lookup a flush");
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+    }
+    {
+        // An open while one's out reads the list after every note so far: what was waiting goes with it.
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.openSettled(a);
+        r.resetCounts();
+        r.host.tracksChanged({pathAt(r, a, 10)});
+        r.pump();
+        r.host.tracksChanged({pathAt(r, a, 20)});
+        r.pump();
+        CHECK_EQ(r.detector.pendingFinds(), 1, "one out, one waiting");
+        r.host.activate(b);
+        r.pump();
+        r.host.tracksChanged({pathAt(r, b, 30)});
+        r.pump();
+        r.completeEverything();
+        CHECK_EQ(r.findsDropped, 1, "the one out is dropped at its answer");
+        CHECK_EQ(r.finds, 2, "what waited from before the open isn't asked; the note since is");
+        CHECK_EQ(r.trackFilterHits, 1, "and found in B");
     }
 
     // An ungrouped list's edit takes flat rows and reads nothing, so the list a lookup goes by has to be let go of:
