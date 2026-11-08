@@ -3403,6 +3403,36 @@ void tableFullEdits() {
         CHECK_TOP(r, 1508, 7, "the track holds");
     }
 
+    // Tracks found far apart while a hit's validation is out: the span over them is past kInlineSpanTracks, so the
+    // layout up, already fingerprinted, goes up again as the shifted one with that span to read, and validation starts
+    // again to read it with the rest. Its answer finds nothing changed, and that has to end the span.
+    g_context = "full: a validation that finds nothing ends the span a lookup left with it";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+        r.openSettled(b);
+        r.host.activate(a);
+        r.pump();
+        CHECK(r.validationOut(), "the file's validation out");
+        r.resetCounts();
+        r.host.tracksChanged({pathAt(r, a, 100), pathAt(r, a, 900)});
+        r.pump();
+        r.detector.completeFinds();
+        CHECK_EQ(r.trackFilterHits, 1, "the lookup finds both");
+        CHECK_EQ(r.asyncSpans, 1, "a span from 100 to 900, too long for main");
+        CHECK(r.shownDirty() && r.shownDirty()->begin <= 100 && r.shownDirty()->end >= 901, "what's up has it to read");
+        CHECK(r.validationOut(), "and validation started again to read it");
+        CHECK(!r.shared.clean(a), "nothing put meanwhile");
+        r.completeEverything();
+        CHECK_EQ(r.corrections, 0, "it finds nothing changed");
+        CHECK(!r.shownDirty().has_value(), "which leaves nothing to read");
+        CHECK(r.shared.clean(a), "and the list is put, at the epoch it began at");
+        CHECK(sameAsWholeList(r, a), "the whole list's groups");
+    }
+
     g_context = "full: a lookup answered after an open is dropped";
     {
         Rig r;

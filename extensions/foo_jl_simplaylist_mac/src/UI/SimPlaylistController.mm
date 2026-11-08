@@ -1242,7 +1242,11 @@ struct ArtPlanInputs {
         [self.playlistView setNeedsDisplay:YES];
     }
     // The whole list's answer, so nothing up is left to read, groups a refresh kept included, and it's right
-    // at the epoch it was asked for at, and past the marks before its list was taken, whatever it found.
+    // at the epoch it was asked for at, and past the marks before its list was taken, whatever it found. Here and
+    // not in a branch above: a lookup's span too long for main, put up with validation started again to read it,
+    // often finds nothing changed, and the list is put below only once this is clear. This answer always started
+    // after the span it ends, as everything that sets _rawDirty cancels what's out first and starts any
+    // validation again after it.
     _rawDirty.reset();
     _rawEpoch = epoch;
     _rawMarks = marks;
