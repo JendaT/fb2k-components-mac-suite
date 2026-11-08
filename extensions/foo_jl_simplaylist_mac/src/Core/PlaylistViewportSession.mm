@@ -411,7 +411,23 @@ uint64_t PlaylistViewportSession::marksOf(const TrackListPtr &tracks) const {
 TrackListPtr PlaylistViewportSession::takeTracks() {
     SPL_BEGIN(delta_handles);
     setTracks(m_host.snapshot(*m_current));
-    SPL_END(delta_handles);
+    SPL_END(delta_handles, 0);
+    return m_tracks;
+}
+
+// The list as it is now, for an edit, made from the one held, which is the list as it was before these deltas (E1):
+// every flush with an edit to the list on screen takes it again here, lets go of it for flat rows, or opens the list
+// again, which lets go of it too. The host moves what's kept over and reads only what the edits put in or changed,
+// where it can. With none held, or one it can't build on, the whole list, as takeTracks.
+TrackListPtr PlaylistViewportSession::takeTracksAfter(const std::vector<const PlaylistDelta *> &deltas) {
+    SPL_BEGIN(delta_handles);
+    TrackListPtr previous = std::move(m_tracks);
+    const std::optional<TrackPatch> patch = previous ? trackPatchFor(deltas, previous->count()) : std::nullopt;
+    bool patched = false;
+    TrackListPtr now = patch ? m_host.snapshotPatched(*m_current, std::move(previous), *patch, &patched)
+                             : m_host.snapshot(*m_current);
+    setTracks(std::move(now));
+    SPL_END(delta_handles, patched ? 1 : 0);
     return m_tracks;
 }
 
@@ -773,7 +789,7 @@ void PlaylistViewportSession::applyEdits(const std::vector<const PlaylistDelta *
             SPL_END(delta, spl_probe::delta_unchanged, 0, (int32_t)count);
             return;
         case RefreshPlan::ShiftWindow: {
-            TrackListPtr tracks = takeTracks();
+            TrackListPtr tracks = takeTracksAfter(deltas);
             cancelDetection();
             commitEditedLayout(*plan.shifted, m_estimatedK, std::nullopt, held);
             startContinuation(std::move(tracks), *m_current, count);
@@ -782,7 +798,7 @@ void PlaylistViewportSession::applyEdits(const std::vector<const PlaylistDelta *
             return;
         }
         case RefreshPlan::Span: {
-            TrackListPtr tracks = takeTracks();
+            TrackListPtr tracks = takeTracksAfter(deltas);
             if (waitingForTracks) {
                 const bool validating = m_job == Job::Validation;
                 cancelDetection();

@@ -64,8 +64,10 @@ using FakeMetadb = std::unordered_map<std::string, FakeTrack>;
 
 class FakeTrackList final : public simplaylist::TrackList {
 public:
-    explicit FakeTrackList(std::vector<FakeTrack> tracks, std::shared_ptr<const FakeMetadb> metadb = nullptr)
-        : m_tracks(std::move(tracks)), m_metadb(std::move(metadb)) {}
+    // notesPending: taken while a note waited for its flush, which SdkPlaylistHost never patches.
+    explicit FakeTrackList(std::vector<FakeTrack> tracks, std::shared_ptr<const FakeMetadb> metadb = nullptr,
+                           bool notesPending = false)
+        : m_tracks(std::move(tracks)), m_metadb(std::move(metadb)), m_notesPending(notesPending) {}
 
     size_t count() const override { return m_tracks.size(); }
     uint64_t locationHash(size_t i) const override {
@@ -81,10 +83,20 @@ public:
         return m_tracks[i];
     }
 
+    // The tracks as handles: what the list was taken with, whatever the metadb says now.
+    const std::vector<FakeTrack> &handles() const { return m_tracks; }
+    const std::shared_ptr<const FakeMetadb> &metadb() const { return m_metadb; }
+    bool notesPending() const { return m_notesPending; }
+
 private:
     const std::vector<FakeTrack> m_tracks;
     const std::shared_ptr<const FakeMetadb> m_metadb;
+    const bool m_notesPending;
 };
+
+// Patched lists that didn't match the playlist they were made for, in any host in the process: a table that ends with
+// any has a flush that missed an edit, or a patch that's wrong (E1).
+inline int g_fakePatchMismatches = 0;
 
 // on_changed_sorted's tracks, by path, as onTracksChanged names them.
 class FakeChangedTracks final : public simplaylist::ChangedTracks {
@@ -187,6 +199,39 @@ public:
         return playlist ? playlist->tracks.size() : 0;
     }
     simplaylist::TrackListPtr snapshot(const simplaylist::PlaylistRef &ref) override { return fakeSnapshot(ref); }
+    // SdkPlaylistHost's: what the patch keeps from previous, if nothing else holds it and it was taken with nothing
+    // waiting for a flush, and what it takes from the playlist now. Checked against the playlist, as the product's
+    // debug build does: one that differs counts in g_fakePatchMismatches, and the whole list is handed out instead.
+    simplaylist::TrackListPtr snapshotPatched(const simplaylist::PlaylistRef &ref, simplaylist::TrackListPtr previous,
+                                              const simplaylist::TrackPatch &patch, bool *patched) override {
+        *patched = false;
+        const Playlist *playlist = find(ref);
+        if (!playlist) return nullptr;
+        const bool unique = previous.use_count() == 1;
+        const auto before = std::dynamic_pointer_cast<const FakeTrackList>(std::move(previous));
+        const bool pendingNow = notesPending && notesPending();
+        if (!before || !unique || before->notesPending() || pendingNow || before->count() != patch.oldCount ||
+            playlist->tracks.size() != patch.newCount) {
+            return fakeSnapshot(ref);
+        }
+        std::vector<FakeTrack> tracks;
+        tracks.reserve(patch.newCount);
+        for (const simplaylist::TrackPatch::Run &run : patch.runs) {
+            for (size_t i = 0; i < run.count; i++) {
+                tracks.push_back(run.kept ? before->handles()[run.from + i] : playlist->tracks[tracks.size()]);
+            }
+        }
+        bool same = tracks.size() == playlist->tracks.size();
+        for (size_t i = 0; same && i < tracks.size(); i++) {
+            same = tracks[i].path == playlist->tracks[i].path && tracks[i].subsong == playlist->tracks[i].subsong;
+        }
+        if (!same) {
+            g_fakePatchMismatches++;
+            return fakeSnapshot(ref);
+        }
+        *patched = true;
+        return std::make_shared<const FakeTrackList>(std::move(tracks), m_metadb);
+    }
     std::optional<size_t> focusItem(const simplaylist::PlaylistRef &ref) override {
         const Playlist *playlist = find(ref);
         return playlist ? playlist->focus : std::nullopt;
@@ -207,8 +252,11 @@ public:
 
     std::shared_ptr<const FakeTrackList> fakeSnapshot(const simplaylist::PlaylistRef &ref) {
         const Playlist *playlist = find(ref);
-        return playlist ? std::make_shared<const FakeTrackList>(playlist->tracks, m_metadb) : nullptr;
+        return playlist ? std::make_shared<const FakeTrackList>(playlist->tracks, m_metadb, notesPending && notesPending())
+                        : nullptr;
     }
+    // Whether something's noted for a flush that hasn't run: the test's PlaylistChangeFlush, when it has one.
+    std::function<bool()> notesPending;
     // The number the host knows it by right now. SIZE_MAX when gone.
     size_t indexOf(const simplaylist::PlaylistRef &ref) const {
         for (size_t i = 0; i < m_playlists.size(); i++) {
@@ -515,9 +563,13 @@ public:
     size_t pendingJobs() const { return m_jobs.size(); }
 
     void complete(size_t i) {
-        const Job job = m_jobs[i];
+        Job job = std::move(m_jobs[i]);
         m_jobs.erase(m_jobs.begin() + (std::ptrdiff_t)i);
-        deliver(job.token, run(*job.tracks, job.base, job.dirty));
+        const simplaylist::GroupLayout result = run(*job.tracks, job.base, job.dirty);
+        // As the service's worker lets go of its job, the list in it included, once it has the answer: the hop to main
+        // captures none of it.
+        job.tracks.reset();
+        deliver(job.token, result);
     }
     void completeAll() {
         while (!m_jobs.empty()) complete(0);

@@ -7,8 +7,12 @@
 
 #include "SdkPlaylistHost.h"
 
+#import "PlaylistCallbacks.h"
+
+#include <algorithm>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace simplaylist {
 
@@ -16,7 +20,9 @@ namespace {
 
 class SdkTrackList final : public TrackList {
 public:
-    explicit SdkTrackList(metadb_handle_list &&handles) : m_handles(std::move(handles)) {}
+    // notesPending: taken while something noted waited for its flush (SimPlaylistCallbackManager::changesPending).
+    SdkTrackList(metadb_handle_list &&handles, bool notesPending)
+        : m_handles(std::move(handles)), m_notesPending(notesPending) {}
 
     size_t count() const override { return m_handles.get_count(); }
 
@@ -27,9 +33,49 @@ public:
     }
 
     const metadb_handle_list &handles() const { return m_handles; }
+    bool notesPending() const { return m_notesPending; }
+    // For snapshotPatched, on a list nothing else holds: what it moves out it leaves empty.
+    metadb_handle_list &handlesToMoveFrom() { return m_handles; }
 
 private:
-    const metadb_handle_list m_handles;
+    // Not const, as snapshotPatched moves from a list it holds the only reference to. Every list is made non-const
+    // (std::make_shared<SdkTrackList>), so that's defined; to everyone else it's a const TrackList.
+    metadb_handle_list m_handles;
+    const bool m_notesPending;
+};
+
+// The places a patch takes from the playlist, for one playlist_enum_items over them: a bit_array that finds the next
+// one by its ranges rather than a get per track, as the host may walk the mask with find.
+class TakenPlaces final : public pfc::bit_array {
+public:
+    explicit TakenPlaces(std::vector<IndexRange> ranges) : m_ranges(std::move(ranges)) {}
+
+    bool get(t_size n) const override {
+        const auto range = firstEndingAfter(n);
+        return range != m_ranges.end() && range->begin <= n;
+    }
+
+    t_size find(bool val, t_size start, t_ssize count) const override {
+        if (count < 0) return pfc::bit_array::find(val, start, count);
+        const t_size end = start + (t_size)count;
+        const auto range = firstEndingAfter(start);
+        t_size at = start;
+        if (val) {
+            if (range == m_ranges.end()) return end;
+            at = std::max(start, range->begin);
+        } else if (range != m_ranges.end() && range->begin <= start) {
+            at = range->end;  // ranges are apart, so the one after it starts past its end
+        }
+        return std::min(at, end);
+    }
+
+private:
+    std::vector<IndexRange>::const_iterator firstEndingAfter(t_size n) const {
+        return std::upper_bound(m_ranges.begin(), m_ranges.end(), n,
+                                [](t_size value, const IndexRange &range) { return value < range.end; });
+    }
+
+    const std::vector<IndexRange> m_ranges;
 };
 
 class SdkChangedTracks final : public ChangedTracks {
@@ -112,7 +158,65 @@ TrackListPtr SdkPlaylistHost::snapshot(const PlaylistRef &ref) {
 TrackListPtr SdkPlaylistHost::snapshotAt(t_size index) {
     metadb_handle_list handles;
     playlist_manager::get()->playlist_get_all_items(index, handles);
-    return std::make_shared<const SdkTrackList>(std::move(handles));
+    return std::make_shared<SdkTrackList>(std::move(handles), SimPlaylistCallbackManager::instance().changesPending());
+}
+
+TrackListPtr SdkPlaylistHost::snapshotPatched(const PlaylistRef &ref, TrackListPtr previous, const TrackPatch &patch,
+                                              bool *patched) {
+    *patched = false;
+    const t_size index = indexOf(ref);
+    if (index == SIZE_MAX) return nullptr;
+    auto manager = playlist_manager::get();
+    const auto *before = dynamic_cast<const SdkTrackList *>(previous.get());
+    // Held by nothing else: no job, lookup or other panel reads it, so nobody sees it change, and with this the only
+    // reference no other thread can make another.
+    const bool canBuildOn = before && previous.use_count() == 1 && !before->notesPending() &&
+                            before->count() == patch.oldCount &&
+                            manager->playlist_get_item_count(index) == patch.newCount &&
+                            !SimPlaylistCallbackManager::instance().changesPending();
+    if (!canBuildOn) return snapshotAt(index);
+
+    metadb_handle_list &old = const_cast<SdkTrackList *>(before)->handlesToMoveFrom();
+    metadb_handle_list handles;
+    handles.set_size(patch.newCount);
+    std::vector<IndexRange> taken;
+    size_t at = 0;
+    for (const TrackPatch::Run &run : patch.runs) {
+        if (run.kept) {
+            // A move leaves nothing in old and counts no reference.
+            for (size_t i = 0; i < run.count; i++) handles[at + i] = std::move(old[run.from + i]);
+        } else {
+            taken.push_back({at, at + run.count});
+        }
+        at += run.count;
+    }
+    size_t read = 0;
+    if (!taken.empty()) {
+        manager->playlist_enum_items(index, [&](size_t i, const metadb_handle_ptr &handle, bool) {
+            if (i < patch.newCount) {
+                handles[i] = handle;
+                read++;
+            }
+            return true;
+        }, TakenPlaces(std::move(taken)));
+    }
+    previous.reset();
+    if (at != patch.newCount || read != patch.taken()) return snapshotAt(index);
+#if defined(DEBUG)
+    // The whole list, against what was made of it: a patch that doesn't hold is a flush that missed an edit.
+    {
+        metadb_handle_list whole;
+        manager->playlist_get_all_items(index, whole);
+        bool same = whole.get_count() == handles.get_count();
+        for (size_t i = 0; same && i < whole.get_count(); i++) same = whole[i] == handles[i];
+        if (!same) {
+            FB2K_console_formatter() << "[SimPlaylist] A patched list differs from the playlist: an edit no flush brought";
+            return std::make_shared<SdkTrackList>(std::move(whole), false);
+        }
+    }
+#endif
+    *patched = true;
+    return std::make_shared<SdkTrackList>(std::move(handles), false);
 }
 
 std::optional<size_t> SdkPlaylistHost::focusItem(const PlaylistRef &ref) {

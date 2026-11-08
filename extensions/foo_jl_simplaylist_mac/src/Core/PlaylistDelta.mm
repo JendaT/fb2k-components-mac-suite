@@ -232,6 +232,58 @@ size_t positionAfter(const PlaylistEdit &edit, size_t position) {
     return position;
 }
 
+// A list as runs of a TrackPatch, as trackPatchFor goes through the edits. Positions are the list's as it is so far.
+class PatchRuns {
+public:
+    explicit PatchRuns(size_t count) {
+        if (count > 0) m_runs.push_back({true, 0, count});
+    }
+
+    // Runs begin at position: the index of the one that does, or the count of runs if position is the end.
+    size_t splitAt(size_t position) {
+        size_t at = 0;
+        for (size_t i = 0; i < m_runs.size(); i++) {
+            if (position == at) return i;
+            TrackPatch::Run &run = m_runs[i];
+            if (position < at + run.count) {
+                const size_t head = position - at;
+                TrackPatch::Run tail{run.kept, run.kept ? run.from + head : 0, run.count - head};
+                run.count = head;
+                m_runs.insert(m_runs.begin() + (std::ptrdiff_t)i + 1, tail);
+                return i + 1;
+            }
+            at += run.count;
+        }
+        return m_runs.size();
+    }
+
+    // [begin, end) goes, and in its place come `taken` tracks from the playlist.
+    void replace(size_t begin, size_t end, size_t taken) {
+        const size_t first = splitAt(begin);
+        const size_t last = splitAt(end);
+        m_runs.erase(m_runs.begin() + (std::ptrdiff_t)first, m_runs.begin() + (std::ptrdiff_t)last);
+        if (taken > 0) m_runs.insert(m_runs.begin() + (std::ptrdiff_t)first, TrackPatch::Run{false, 0, taken});
+    }
+
+    // Runs that follow on as one are one.
+    std::vector<TrackPatch::Run> joined() const {
+        std::vector<TrackPatch::Run> runs;
+        for (const TrackPatch::Run &run : m_runs) {
+            if (run.count == 0) continue;
+            if (!runs.empty() && runs.back().kept == run.kept &&
+                (!run.kept || runs.back().from + runs.back().count == run.from)) {
+                runs.back().count += run.count;
+            } else {
+                runs.push_back(run);
+            }
+        }
+        return runs;
+    }
+
+private:
+    std::vector<TrackPatch::Run> m_runs;
+};
+
 // No groups to shift: flat, and if there are any tracks, all of them to read.
 AppliedDelta appliedToNothing(size_t count) {
     AppliedDelta applied;
@@ -406,6 +458,54 @@ AppliedDelta applyDelta(const GroupLayout &old, const PlaylistDelta &delta, std:
     }
     applied.shifted = std::make_shared<const GroupLayout>(std::move(shifted));
     return applied;
+}
+
+std::optional<TrackPatch> trackPatchFor(const std::vector<const PlaylistDelta *> &deltas, size_t oldCount) {
+    PatchRuns runs(oldCount);
+    size_t count = oldCount;
+    for (const PlaylistDelta *delta : deltas) {
+        if (delta->replaceAll || delta->emptied) return std::nullopt;
+        for (const PlaylistEdit &edit : delta->edits) {
+            if (edit.oldCount != count) return std::nullopt;
+            switch (edit.kind) {
+                case PlaylistEdit::Insert:
+                    if (edit.ranges.size() != 1 || edit.ranges[0].begin > count ||
+                        edit.newCount != count + lengthOf(edit.ranges[0])) {
+                        return std::nullopt;
+                    }
+                    runs.replace(edit.ranges[0].begin, edit.ranges[0].begin, lengthOf(edit.ranges[0]));
+                    break;
+                case PlaylistEdit::Remove: {
+                    // Last first, so the positions of the ones before it still hold.
+                    size_t removed = 0;
+                    for (auto range = edit.ranges.rbegin(); range != edit.ranges.rend(); ++range) {
+                        if (range->end > count || range->begin > range->end) return std::nullopt;
+                        runs.replace(range->begin, range->end, 0);
+                        removed += lengthOf(*range);
+                    }
+                    if (edit.newCount != count - removed) return std::nullopt;
+                    break;
+                }
+                case PlaylistEdit::Modify:
+                case PlaylistEdit::Reorder:
+                    // Other tracks in the same places, or the same ones in another order: read them again.
+                    if (edit.newCount != count) return std::nullopt;
+                    for (const IndexRange &range : edit.ranges) {
+                        if (range.end > count || range.begin > range.end) return std::nullopt;
+                        runs.replace(range.begin, range.end, lengthOf(range));
+                    }
+                    break;
+            }
+            count = edit.newCount;
+        }
+        // A delta with no edits says nothing of its count.
+        if (!delta->edits.empty() && delta->newCount != count) return std::nullopt;
+    }
+    TrackPatch patch;
+    patch.oldCount = oldCount;
+    patch.newCount = count;
+    patch.runs = runs.joined();
+    return patch;
 }
 
 bool reaches(const IndexRange &dirty, size_t begin, size_t end) {

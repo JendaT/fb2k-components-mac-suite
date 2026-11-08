@@ -329,6 +329,7 @@ private:
     void setTracks(TrackListPtr tracks);
     uint64_t marksOf(const TrackListPtr &tracks) const;
     TrackListPtr takeTracks();
+    TrackListPtr takeTracksAfter(const std::vector<const PlaylistDelta *> &deltas);
 
     bool openCached(const PlaylistRef &ref, size_t itemCount, const GroupSpec &spec, int32_t *outFreshness);
     bool showsFullLayout(size_t itemCount, const GroupSpec &spec) const;

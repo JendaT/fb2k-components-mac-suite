@@ -66,6 +66,27 @@ public:
 };
 using ChangedTracksPtr = std::shared_ptr<const ChangedTracks>;
 
+// How the list after a flush's edits is made from the list before them (PlaylistDelta.h, trackPatchFor), for a host
+// that can move what's kept from one to the other instead of copying the whole list again (E1): runs, in the new
+// list's order, each kept from the list before or taken from the playlist where it now is.
+struct TrackPatch {
+    struct Run {
+        bool kept = true;  // from the list before, at `from`; otherwise taken from the playlist, at its place in the new list
+        size_t from = 0;   // kept: its first track in the list before
+        size_t count = 0;
+    };
+    size_t oldCount = 0;
+    size_t newCount = 0;
+    std::vector<Run> runs;  // never empty ones, and no two in a row that could be one
+
+    // Tracks it takes from the playlist.
+    size_t taken() const {
+        size_t total = 0;
+        for (const Run &run : runs) total += run.kept ? 0 : run.count;
+        return total;
+    }
+};
+
 // Main thread only. A ref whose playlist is gone isn't an error: it doesn't exist, has no items
 // or focus, and its snapshot is null.
 class PlaylistHost {
@@ -75,6 +96,12 @@ public:
     virtual bool exists(const PlaylistRef &ref) = 0;
     virtual size_t itemCount(const PlaylistRef &ref) = 0;
     virtual TrackListPtr snapshot(const PlaylistRef &ref) = 0;
+    // The list as it is now, from previous, the list as it was before the edits patch describes. When nothing else
+    // holds previous and it was taken with every edit before then heard, what patch keeps is moved over and only what
+    // it takes is read from the playlist, so an edit of one track doesn't copy the whole list (E1). Otherwise, or if
+    // the counts don't agree with the playlist's, snapshot(ref). *patched says which it was.
+    virtual TrackListPtr snapshotPatched(const PlaylistRef &ref, TrackListPtr previous, const TrackPatch &patch,
+                                         bool *patched) = 0;
     virtual std::optional<size_t> focusItem(const PlaylistRef &ref) = 0;
     // Two sets of the host's changed tracks as one, each track once, for one lookup that takes both. Either
     // may be null.

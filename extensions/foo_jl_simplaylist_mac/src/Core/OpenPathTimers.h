@@ -144,7 +144,9 @@
 //   delta              a flush applied to the list on screen without opening it again (S20), on main, with the
 //                      span it read inline in it. a = DeltaPath, b = the tracks its span may read (spanReadBound),
 //                      0 with none, c = the list's count
-//   delta_handles      the list taken again for it, a handle copy on main
+//   delta_handles      the list taken again for it, a handle copy on main. From E1 an edit's is made from the list before
+//                      where it can: a = 1 for that, the kept handles moved over and only what the edits put in or
+//                      changed read from the host; 0 for a whole copy, and for a lookup's, which has no edits to go by
 //   delta_plan         what the deltas do to what's up, planRefresh: applyDelta over the layout, from E1. a = RefreshPlan::Kind
 //   delta_store        an inline span's layout and position put in the store, from E1
 //   delta_finish       what every edit's refresh does after its layout (PanelHooks::editFinished): the view's caches by

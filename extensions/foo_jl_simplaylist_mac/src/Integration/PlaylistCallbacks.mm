@@ -156,6 +156,10 @@ void SimPlaylistCallbackManager::onMetadbChanged(metadb_handle_list_cref changed
     g_changes.noteTracksChanged();
 }
 
+bool SimPlaylistCallbackManager::changesPending() const {
+    return g_changes.hasPending();
+}
+
 void SimPlaylistCallbackManager::flushPendingNow() {
     const simplaylist::PlaylistChangesPtr changes = g_changes.take();
     if (!changes) return;

@@ -134,6 +134,12 @@ bool reaches(const IndexRange &dirty, size_t begin, size_t end);
 // Where a track now is after these deltas, oldest first: PlaylistDelta::translateIndex through each.
 size_t translateIndex(const std::vector<const PlaylistDelta *> &deltas, size_t index);
 
+// How the list of oldCount tracks before these deltas, oldest first, becomes the list after them (PlaylistHost.h): what
+// each edit inserted, modified or reordered is taken from the playlist, and the rest is the list before, in order, less
+// what was removed. None for a delta that's replaceAll or was emptied, or counts that don't follow on from oldCount. Its
+// runs go by the edits, not the list: a one-track edit is three at most, and takes one track (E1).
+std::optional<TrackPatch> trackPatchFor(const std::vector<const PlaylistDelta *> &deltas, size_t oldCount);
+
 // How many tracks a span may read on main, inline, before it goes off main with the shifted layout up
 // meanwhile. The design's 512 is lowered: at a first read's 47 us a track (the 10k fixture's first visit,
 // S16, the high end of D102 and D104) 512 is 24 ms, and at D103's 65 us 33 ms, one and a half to two

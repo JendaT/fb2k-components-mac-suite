@@ -153,6 +153,8 @@ struct Shared {
     }};
 
     Shared() {
+        // SimPlaylistCallbackManager::changesPending, which a list taken while it says yes is never patched by.
+        host.notesPending = [this] { return changes.hasPending(); };
         host.onItemChange = [this](const FakeItemChange &change) {
             if (policyFirst && policy) policy(change);
             // simplaylist_playlist_set_callback (S21): every playlist, the active one too, panel or none.
@@ -243,16 +245,23 @@ private:
 // The fakes a panel's session talks to, each for one panel, over what the panels share. The session in each Rig
 // is the product's: these stand in for the controller's side of it, the host, detection and the layout cache.
 
-// SdkPlaylistHost, on the shared fake host, counting the lists it takes for this panel.
+// SdkPlaylistHost, on the shared fake host, counting the lists it takes for this panel: whole, and patched from the one
+// before (E1).
 class RigHost final : public PlaylistHost {
 public:
-    RigHost(FakePlaylistHost &host, int &snapshots) : m_host(host), m_snapshots(snapshots) {}
+    RigHost(FakePlaylistHost &host, int &snapshots, int &patches) : m_host(host), m_snapshots(snapshots), m_patches(patches) {}
     std::optional<PlaylistRef> activePlaylist() override { return m_host.activePlaylist(); }
     bool exists(const PlaylistRef &ref) override { return m_host.exists(ref); }
     size_t itemCount(const PlaylistRef &ref) override { return m_host.itemCount(ref); }
     TrackListPtr snapshot(const PlaylistRef &ref) override {
         m_snapshots++;
         return m_host.snapshot(ref);
+    }
+    TrackListPtr snapshotPatched(const PlaylistRef &ref, TrackListPtr previous, const TrackPatch &patch,
+                                 bool *patched) override {
+        TrackListPtr now = m_host.snapshotPatched(ref, std::move(previous), patch, patched);
+        (*patched ? m_patches : m_snapshots)++;
+        return now;
     }
     std::optional<size_t> focusItem(const PlaylistRef &ref) override { return m_host.focusItem(ref); }
     ChangedTracksPtr mergeChangedTracks(const ChangedTracksPtr &earlier, const ChangedTracksPtr &later) override {
@@ -262,6 +271,7 @@ public:
 private:
     FakePlaylistHost &m_host;
     int &m_snapshots;
+    int &m_patches;
 };
 
 // GroupDetectionService on FakeDetector: a window and a span read at once, a job and a lookup held until a test
@@ -434,11 +444,12 @@ public:
     FakeProbe probe{testPolicy(), kViewport, kHeader};
     FakeDetector detector;
     int snapshots = 0;  // the list taken: handles copied on main
+    int patches = 0;    // the list made from the one before and what the edits took from the playlist (E1)
     std::vector<size_t> rowsSeen;  // the item count a selection, focus, playback or queue handler read
     PlaylistChangesPtr lastFlush;  // what this panel was handed last
 
 private:
-    RigHost m_host{host, snapshots};
+    RigHost m_host{host, snapshots, patches};
     RigDetection m_detection{detector, [this] { shared.flushNow(); }};
     RigLayouts m_layouts{shared};
     RigViewport m_viewport{probe, detector, shared};
@@ -586,6 +597,7 @@ public:
         session.resetCounts();
         m_layouts.cleanOpens = 0;
         snapshots = 0;
+        patches = 0;
         m_detection.finds = 0;
         m_detection.applied = 0;
         m_detection.dropped = 0;
@@ -3746,6 +3758,94 @@ void swapAcrossABoundary(FakePlaylistHost &host, const PlaylistRef &ref, size_t 
     host.moveTracks(ref, start, start + 1, start + 1);
 }
 
+// E1: an edit's list made from the one before, with only what the edit touched taken from the host, on a 50k fake.
+// Every patched list is checked against the playlist (FakePlaylistHost::snapshotPatched, g_fakePatchMismatches).
+void tablePatchedLists() {
+    const size_t fiftyK = 50000;
+    struct Edit {
+        const char *what;
+        std::function<void(Rig &, const PlaylistRef &, size_t)> make;
+    };
+    const std::vector<Edit> edits = {
+        {"a tag edit", [](Rig &r, const PlaylistRef &a, size_t at) { r.host.retag(a, at + 2, at + 3, "tagged since"); }},
+        {"an insert", [](Rig &r, const PlaylistRef &a, size_t at) { r.host.insertTracks(a, at + 2, fakeAlbumTracks(1, 1, "new")); }},
+        {"a removal", [](Rig &r, const PlaylistRef &a, size_t at) { r.host.removeTracks(a, at + 2, at + 3); }},
+        {"a group's first track replaced", [](Rig &r, const PlaylistRef &a, size_t at) {
+             r.host.replaceTracks(a, at, fakeAlbumTracks(1, 1, "other"));
+         }},
+        {"a reorder in a group", [](Rig &r, const PlaylistRef &a, size_t at) { r.host.moveTracks(a, at + 1, at + 2, at + 3); }},
+    };
+    for (const Edit &edit : edits) {
+        g_context = std::string("patched: ") + edit.what + ", three in a row";
+        Rig r;
+        const PlaylistRef a = r.add("A", fiftyK);
+        r.store.landed[a] = {40000, 0};
+        r.cacheLayout(a);
+        r.openSettled(a);
+        r.resetCounts();
+        for (const size_t at : {(size_t)40000, (size_t)20000, (size_t)49980}) {
+            edit.make(r, a, at);
+            r.settle();
+            CHECK(sameAsWholeList(r, a), "the whole list's groups");
+        }
+        CHECK_EQ(r.opens, 0, "with no open");
+        CHECK_EQ(r.snapshots, 0, "no list copied whole");
+        CHECK_EQ(r.patches, 3, "each made from the one before");
+    }
+
+    g_context = "patched: a list a job still holds is copied whole";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A", 2000);
+        r.cacheLayout(a);
+        r.host.activate(a);
+        r.pump();
+        CHECK(r.validationOut(), "validation holds the list it was given");
+        r.resetCounts();
+        r.host.insertTracks(a, 1000, fakeAlbumTracks(1, 1, "new"));
+        r.pump();
+        CHECK_EQ(r.patches, 0, "not patched");
+        CHECK_EQ(r.snapshots, 1, "but copied");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "and it comes out as the whole list's");
+    }
+
+    g_context = "patched: a list taken while a note waits for its flush is copied whole";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A", 2000);
+        r.openSettled(a);
+        // An insert and a removal that keep the count, with their flush's hop still to come.
+        r.host.insertTracks(a, 100, fakeAlbumTracks(1, 1, "new"));
+        r.host.removeTracks(a, 500, 501);
+        // A settings change before that hop: its open takes the list with both in it already, and its validation's
+        // answer takes the flush first, with the list let go of by then.
+        r.changeSettings(kGrouping, [] {});
+        r.resetCounts();
+        r.detector.completeAll();
+        r.settle();
+        CHECK_EQ(r.patches, 0, "the flush doesn't build on it: that would make both edits twice");
+        CHECK(sameAsWholeList(r, a), "and the groups are the whole list's");
+    }
+
+    g_context = "patched: a clean switch back holds no list, so its first edit copies one";
+    {
+        Rig r;
+        const auto [a, b] = bothSettled(r);
+        r.host.activate(a);
+        r.pump();
+        CHECK_EQ(r.cleanOpens, 1, "a clean open");
+        r.resetCounts();
+        r.host.insertTracks(a, 1000, fakeAlbumTracks(1, 1, "new"));
+        r.settle();
+        CHECK_EQ(r.snapshots, 1, "the first edit copies the list");
+        r.host.insertTracks(a, 1500, fakeAlbumTracks(1, 1, "new"));
+        r.settle();
+        CHECK_EQ(r.patches, 1, "the next is patched from it");
+        CHECK(sameAsWholeList(r, a), "the whole list's groups");
+    }
+}
+
 void tableClean() {
     g_context = "clean: a switch back to a list nothing has changed";
     {
@@ -4959,6 +5059,7 @@ int main(void) {
         tableWindowEdits();
         tableFullEdits();
         tableBudgets();
+        tablePatchedLists();
         tableWiredProperties();
         tableClean();
         testClassifyOpen();
@@ -4967,6 +5068,8 @@ int main(void) {
         testLandingRules();
         testPersisting();
         testAnchorDrift();
+        g_context = "every table";
+        CHECK_EQ(g_fakePatchMismatches, 0, "every patched list was the playlist it was made for (E1)");
     }
     TEST_MAIN_END();
 }

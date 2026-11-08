@@ -39,6 +39,9 @@ public:
     // handlers call it before they run, so none of them reads rows the host has already changed.
     // Main thread.
     void flushPendingNow();
+    // Something has been noted that no flush has taken yet: a list taken now may already hold an edit the next
+    // flush will bring (SdkPlaylistHost::snapshotPatched). Main thread.
+    bool changesPending() const;
 
     // Playback event dispatch
     void onPlaybackNewTrack(metadb_handle_ptr track);

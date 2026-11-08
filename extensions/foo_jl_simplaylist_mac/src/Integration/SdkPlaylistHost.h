@@ -35,6 +35,11 @@ public:
     // Keeps its handles until the last owner lets go. A worker that owns one needs its place in
     // the shutdown gate first (GateHeld, ShutdownGate.h).
     TrackListPtr snapshot(const PlaylistRef &ref) override;
+    // Moves what patch keeps from previous, which nothing else may hold, and reads only what it takes, with one
+    // enumeration of the playlist over those places. A list taken while a note waited for its flush may hold an edit
+    // patch is about, so it's never built on: snapshot instead, as for anything else that doesn't add up.
+    TrackListPtr snapshotPatched(const PlaylistRef &ref, TrackListPtr previous, const TrackPatch &patch,
+                                 bool *patched) override;
     std::optional<size_t> focusItem(const PlaylistRef &ref) override;
     // The free function above. Main thread, as it counts references.
     ChangedTracksPtr mergeChangedTracks(const ChangedTracksPtr &earlier, const ChangedTracksPtr &later) override {

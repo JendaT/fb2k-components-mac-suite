@@ -370,6 +370,39 @@ void checkDelta(const GroupLayout &old, const PlaylistDelta &delta, const Random
     g_context = saved;
 }
 
+// The list a TrackPatch makes (E1): what it keeps from before, and what it takes from now, at its place in it. -1 for a
+// place now doesn't have.
+std::vector<int> patchedIds(const TrackPatch &patch, const std::vector<int> &before, const std::vector<int> &now) {
+    std::vector<int> ids;
+    for (const TrackPatch::Run &run : patch.runs) {
+        for (size_t i = 0; i < run.count; i++) {
+            if (run.kept) {
+                ids.push_back(run.from + i < before.size() ? before[run.from + i] : -1);
+            } else {
+                ids.push_back(ids.size() < now.size() ? now[ids.size()] : -1);
+            }
+        }
+    }
+    return ids;
+}
+
+// That a patch's runs are as TrackPatch says: none empty, none that could be one with the one before it.
+void checkRunsImpl(const TrackPatch &patch, const char *file, int line) {
+    size_t total = 0;
+    for (size_t i = 0; i < patch.runs.size(); i++) {
+        const TrackPatch::Run &run = patch.runs[i];
+        total += run.count;
+        if (run.count == 0) FAIL_AT(file, line, "an empty run");
+        if (i > 0 && patch.runs[i - 1].kept == run.kept &&
+            (!run.kept || patch.runs[i - 1].from + patch.runs[i - 1].count == run.from)) {
+            FAIL_AT(file, line, "two runs that could be one");
+        }
+    }
+    if (total != patch.newCount) FAIL_AT(file, line, "runs of %zu tracks for a list of %zu", total, patch.newCount);
+    g_checks++;
+}
+#define checkRuns(patch) checkRunsImpl((patch), __FILE__, __LINE__)
+
 // What a full scan has inside [begin, end), as a window of it would have them.
 GroupLayout sliceOf(const GroupLayout &full, size_t begin, size_t end) {
     NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
@@ -1509,6 +1542,7 @@ int main() {
             g_context = "P6, random";
             Tally tally;
             size_t pointersChecked = 0;
+            size_t patchesChecked = 0;
             for (uint32_t seed = 1; seed <= 300; seed++) {
                 ListEditor editor(seed);
                 RandomList list = editor.randomList(editor.below(4) == 0 ? editor.below(8) : 20 + editor.below(300));
@@ -1540,6 +1574,22 @@ int main() {
                     checkDelta(*old, reduced, list, spec, chunk, notes, tally);
                     checkDelta(*old, unmerged(notes), list, spec, chunk, notes, tally);
 
+                    // E1: the list after them, made from the one before and what they took from the playlist.
+                    for (const PlaylistDelta &delta : {reduced, unmerged(notes)}) {
+                        const std::optional<TrackPatch> patch = trackPatchFor({&delta}, idsBefore.size());
+                        if (delta.replaceAll || delta.emptied) {
+                            CHECK(!patch, "no patch for a delta that starts over or was emptied");
+                            continue;
+                        }
+                        CHECK(patch.has_value(), "a patch");
+                        if (!patch) continue;
+                        checkRuns(*patch);
+                        CHECK_EQ(patch->oldCount, idsBefore.size(), "from the list before");
+                        CHECK_EQ(patch->newCount, list.ids.size(), "to the list now");
+                        CHECK(patchedIds(*patch, idsBefore, list.ids) == list.ids, "the list now, track for track");
+                        patchesChecked++;
+                    }
+
                     if (!reduced.replaceAll && !reordered) {
                         const PlaylistDelta raw = unmerged(notes);
                         for (size_t i = 0; i < idsBefore.size(); i++) {
@@ -1562,6 +1612,59 @@ int main() {
             CHECK(tally.readLess * 2 > tally.deltas, "most read less than the list");
             CHECK(tally.readFewerTracksThanHalf * 4 > tally.deltas, "many much less");
             CHECK(pointersChecked > 1000, "plenty of tracks followed");
+            CHECK(patchesChecked > 1000, "plenty of lists patched");
+        }
+
+        {
+            // E1's budget for the list: a one-track edit of a 50k list takes one track from the playlist, or none for a
+            // removal, in three runs at most, the same at any depth.
+            const size_t fiftyK = 50000;
+            struct Row {
+                const char *what;
+                std::function<PlaylistEdit(size_t)> edit;
+                size_t taken;
+            };
+            const std::vector<Row> rows = {
+                {"an insert", [&](size_t at) { return ins(at, 1, fiftyK); }, 1},
+                {"an insert at the end", [&](size_t) { return ins(fiftyK, 1, fiftyK); }, 1},
+                {"a removal", [&](size_t at) { return rem({{at, at + 1}}, fiftyK); }, 0},
+                {"a modify", [&](size_t at) { return mod({{at, at + 1}}, fiftyK); }, 1},
+                {"a reorder of two", [&](size_t at) { return ord(at, at + 2, fiftyK); }, 2},
+            };
+            for (const Row &row : rows) {
+                g_context = std::string("E1 budget, the list: ") + row.what;
+                for (const size_t at : {(size_t)100, (size_t)25000, (size_t)49000}) {
+                    const PlaylistDelta delta = accumulated({row.edit(at)});
+                    const std::optional<TrackPatch> patch = trackPatchFor({&delta}, fiftyK);
+                    CHECK(patch.has_value(), "a patch");
+                    if (!patch) continue;
+                    checkRuns(*patch);
+                    CHECK_EQ(patch->taken(), row.taken, "what it takes from the playlist");
+                    CHECK(patch->runs.size() <= 3, "three runs at most");
+                }
+            }
+
+            g_context = "E1: trackPatchFor through two deltas";
+            {
+                const PlaylistDelta first = accumulated({ins(100, 3, 2000)});
+                const PlaylistDelta second = accumulated({rem({{1000, 1001}}, 2003)});
+                const std::optional<TrackPatch> patch = trackPatchFor({&first, &second}, 2000);
+                CHECK(patch && patch->newCount == 2002 && patch->taken() == 3, "the inserts taken, the removal gone");
+                std::vector<int> before(2000);
+                for (size_t i = 0; i < before.size(); i++) before[i] = (int)i;
+                std::vector<int> now = before;
+                now.insert(now.begin() + 100, {-2, -3, -4});
+                now.erase(now.begin() + 1000);
+                CHECK(patch && patchedIds(*patch, before, now) == now, "the list after both");
+                CHECK(!trackPatchFor({&first, &second}, 1999), "none from a list of another count");
+            }
+
+            g_context = "E1: no patch for a delta that starts over";
+            {
+                PlaylistDelta over = accumulated({ins(100, 3, 2000)});
+                over.replaceAll = true;
+                CHECK(!trackPatchFor({&over}, 2000), "replaceAll");
+            }
         }
     }
     TEST_MAIN_END();
