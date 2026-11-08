@@ -233,54 +233,63 @@ size_t positionAfter(const PlaylistEdit &edit, size_t position) {
 }
 
 // A list as runs of a TrackPatch, as trackPatchFor goes through the edits. Positions are the list's as it is so far.
+// The runs are always joined: none empty, and none that could be one with the one before it.
 class PatchRuns {
 public:
+    // [begin, end) goes, and in its place come `taken` tracks from the playlist.
+    struct Cut {
+        size_t begin;
+        size_t end;
+        size_t taken;
+    };
+
     explicit PatchRuns(size_t count) {
         if (count > 0) m_runs.push_back({true, 0, count});
     }
 
-    // Runs begin at position: the index of the one that does, or the count of runs if position is the end.
-    size_t splitAt(size_t position) {
-        size_t at = 0;
-        for (size_t i = 0; i < m_runs.size(); i++) {
-            if (position == at) return i;
-            TrackPatch::Run &run = m_runs[i];
-            if (position < at + run.count) {
-                const size_t head = position - at;
-                TrackPatch::Run tail{run.kept, run.kept ? run.from + head : 0, run.count - head};
-                run.count = head;
-                m_runs.insert(m_runs.begin() + (std::ptrdiff_t)i + 1, tail);
-                return i + 1;
-            }
-            at += run.count;
-        }
-        return m_runs.size();
-    }
-
-    // [begin, end) goes, and in its place come `taken` tracks from the playlist.
-    void replace(size_t begin, size_t end, size_t taken) {
-        const size_t first = splitAt(begin);
-        const size_t last = splitAt(end);
-        m_runs.erase(m_runs.begin() + (std::ptrdiff_t)first, m_runs.begin() + (std::ptrdiff_t)last);
-        if (taken > 0) m_runs.insert(m_runs.begin() + (std::ptrdiff_t)first, TrackPatch::Run{false, 0, taken});
-    }
-
-    // Runs that follow on as one are one.
-    std::vector<TrackPatch::Run> joined() const {
+    // One edit's cuts, sorted and apart, in the list's positions before any of them, none past its end. One walk over
+    // the runs and the cuts together, so an edit of thousands of scattered ranges costs what they and the runs do, not
+    // the one times the other.
+    void replace(const std::vector<Cut> &cuts) {
         std::vector<TrackPatch::Run> runs;
+        runs.reserve(m_runs.size() + 2 * cuts.size());
+        size_t next = 0;  // the first cut not done
+        size_t at = 0;    // where the run walked begins
         for (const TrackPatch::Run &run : m_runs) {
-            if (run.count == 0) continue;
-            if (!runs.empty() && runs.back().kept == run.kept &&
-                (!run.kept || runs.back().from + runs.back().count == run.from)) {
-                runs.back().count += run.count;
-            } else {
-                runs.push_back(run);
+            const size_t runEnd = at + run.count;
+            size_t position = at;
+            while (position < runEnd) {
+                if (next < cuts.size() && cuts[next].begin <= position) {
+                    // In a cut: what's here goes, and where the cut ends what it takes comes in.
+                    position = std::min(cuts[next].end, runEnd);
+                    if (position == cuts[next].end) append(runs, {false, 0, cuts[next++].taken});
+                } else {
+                    const size_t stop = next < cuts.size() ? std::min(cuts[next].begin, runEnd) : runEnd;
+                    append(runs, {run.kept, run.kept ? run.from + (position - at) : 0, stop - position});
+                    position = stop;
+                }
             }
+            at = runEnd;
         }
-        return runs;
+        // What comes in at the end.
+        for (; next < cuts.size(); next++) append(runs, {false, 0, cuts[next].taken});
+        m_runs = std::move(runs);
     }
+
+    const std::vector<TrackPatch::Run> &runs() const { return m_runs; }
 
 private:
+    // Runs that follow on as one are one.
+    static void append(std::vector<TrackPatch::Run> &runs, const TrackPatch::Run &run) {
+        if (run.count == 0) return;
+        if (!runs.empty() && runs.back().kept == run.kept &&
+            (!run.kept || runs.back().from + runs.back().count == run.from)) {
+            runs.back().count += run.count;
+        } else {
+            runs.push_back(run);
+        }
+    }
+
     std::vector<TrackPatch::Run> m_runs;
 };
 
@@ -463,25 +472,30 @@ AppliedDelta applyDelta(const GroupLayout &old, const PlaylistDelta &delta, std:
 std::optional<TrackPatch> trackPatchFor(const std::vector<const PlaylistDelta *> &deltas, size_t oldCount) {
     PatchRuns runs(oldCount);
     size_t count = oldCount;
+    std::vector<PatchRuns::Cut> cuts;
+    // In the list, and sorted and apart from the cut before it.
+    const auto fits = [&](const IndexRange &range) {
+        return range.begin <= range.end && range.end <= count && (cuts.empty() || cuts.back().end <= range.begin);
+    };
     for (const PlaylistDelta *delta : deltas) {
         if (delta->replaceAll || delta->emptied) return std::nullopt;
         for (const PlaylistEdit &edit : delta->edits) {
             if (edit.oldCount != count) return std::nullopt;
+            cuts.clear();
             switch (edit.kind) {
                 case PlaylistEdit::Insert:
                     if (edit.ranges.size() != 1 || edit.ranges[0].begin > count ||
                         edit.newCount != count + lengthOf(edit.ranges[0])) {
                         return std::nullopt;
                     }
-                    runs.replace(edit.ranges[0].begin, edit.ranges[0].begin, lengthOf(edit.ranges[0]));
+                    cuts.push_back({edit.ranges[0].begin, edit.ranges[0].begin, lengthOf(edit.ranges[0])});
                     break;
                 case PlaylistEdit::Remove: {
-                    // Last first, so the positions of the ones before it still hold.
                     size_t removed = 0;
-                    for (auto range = edit.ranges.rbegin(); range != edit.ranges.rend(); ++range) {
-                        if (range->end > count || range->begin > range->end) return std::nullopt;
-                        runs.replace(range->begin, range->end, 0);
-                        removed += lengthOf(*range);
+                    for (const IndexRange &range : edit.ranges) {
+                        if (!fits(range)) return std::nullopt;
+                        cuts.push_back({range.begin, range.end, 0});
+                        removed += lengthOf(range);
                     }
                     if (edit.newCount != count - removed) return std::nullopt;
                     break;
@@ -491,11 +505,12 @@ std::optional<TrackPatch> trackPatchFor(const std::vector<const PlaylistDelta *>
                     // Other tracks in the same places, or the same ones in another order: read them again.
                     if (edit.newCount != count) return std::nullopt;
                     for (const IndexRange &range : edit.ranges) {
-                        if (range.end > count || range.begin > range.end) return std::nullopt;
-                        runs.replace(range.begin, range.end, lengthOf(range));
+                        if (!fits(range)) return std::nullopt;
+                        cuts.push_back({range.begin, range.end, lengthOf(range)});
                     }
                     break;
             }
+            runs.replace(cuts);
             count = edit.newCount;
         }
         // A delta with no edits says nothing of its count.
@@ -504,7 +519,7 @@ std::optional<TrackPatch> trackPatchFor(const std::vector<const PlaylistDelta *>
     TrackPatch patch;
     patch.oldCount = oldCount;
     patch.newCount = count;
-    patch.runs = runs.joined();
+    patch.runs = runs.runs();
     return patch;
 }
 

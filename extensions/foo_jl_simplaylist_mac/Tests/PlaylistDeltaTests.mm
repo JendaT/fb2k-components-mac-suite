@@ -19,6 +19,7 @@
 #include "FakeTrackSource.h"
 
 #include <algorithm>
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <random>
@@ -1664,6 +1665,93 @@ int main() {
                 PlaylistDelta over = accumulated({ins(100, 3, 2000)});
                 over.replaceAll = true;
                 CHECK(!trackPatchFor({&over}, 2000), "replaceAll");
+            }
+
+            g_context = "E1: no patch for ranges that aren't sorted and apart";
+            {
+                const PlaylistDelta backwards = unmerged({mod({{10, 20}, {5, 8}}, 2000)});
+                CHECK(!trackPatchFor({&backwards}, 2000), "a modify's out of order");
+                const PlaylistDelta overlapping = unmerged({rem({{10, 20}, {15, 25}}, 2000)});
+                CHECK(!trackPatchFor({&overlapping}, 2000), "a removal's over each other");
+                const PlaylistDelta touching = unmerged({mod({{10, 20}, {20, 25}}, 2000)});
+                CHECK(trackPatchFor({&touching}, 2000).has_value(), "touching is apart enough");
+            }
+
+            g_context = "E1: an edit of many scattered ranges";
+            {
+                // A search's selection in a shuffled list, its tags edited or the tracks removed: one edit of thousands
+                // of ranges, as the host's mask gives them. Every other track of 50k is the most runs a list can have.
+                std::vector<int> before(fiftyK);
+                for (size_t i = 0; i < fiftyK; i++) before[i] = (int)i;
+                Ranges everyOther;
+                std::vector<int> modified = before;
+                std::vector<int> removed;
+                for (size_t i = 0; i < fiftyK; i++) {
+                    if (i % 2 == 0) {
+                        everyOther.push_back({i, i + 1});
+                        modified[i] = -1 - (int)i;
+                    } else {
+                        removed.push_back(before[i]);
+                    }
+                }
+                const PlaylistDelta modify = accumulated({mod(everyOther, fiftyK)});
+                const PlaylistDelta remove = accumulated({rem(everyOther, fiftyK)});
+                CHECK(modify.edits.size() == 1 && modify.edits[0].ranges.size() == fiftyK / 2, "25k ranges in one edit");
+
+                const auto started = std::chrono::steady_clock::now();
+                const std::optional<TrackPatch> modifyPatch = trackPatchFor({&modify}, fiftyK);
+                const std::optional<TrackPatch> removePatch = trackPatchFor({&remove}, fiftyK);
+                const auto took = std::chrono::steady_clock::now() - started;
+                // One walk over the runs an edit, not a split and a vector insert a range: that took a third of a second
+                // for each of these at -O2, on main in a flush. This is a few milliseconds under the sanitizers.
+                CHECK(took < std::chrono::milliseconds(100), "the runs walked once an edit, not once a range");
+
+                CHECK(modifyPatch.has_value() && removePatch.has_value(), "a patch for each");
+                if (modifyPatch && removePatch) {
+                    checkRuns(*modifyPatch);
+                    checkRuns(*removePatch);
+                    CHECK(patchedIds(*modifyPatch, before, modified) == modified, "the list with its tags edited");
+                    CHECK_EQ(modifyPatch->taken(), fiftyK / 2, "the tracks edited taken");
+                    CHECK_EQ(modifyPatch->runs.size(), fiftyK, "a run for each track, taken and kept by turns");
+                    CHECK(patchedIds(*removePatch, before, removed) == removed, "the list with them removed");
+                    CHECK_EQ(removePatch->taken(), 0, "nothing taken");
+                    CHECK_EQ(removePatch->runs.size(), fiftyK / 2, "a run for each track left");
+                }
+
+                // At random, an edit and then a removal in one flush: one delta of both, and a delta of each.
+                std::mt19937 random(7);
+                Ranges picked;
+                Ranges dropped;
+                std::vector<int> edited = before;
+                for (size_t i = 0; i < fiftyK; i++) {
+                    if (random() % 5 != 0) continue;
+                    picked.push_back({i, i + 1});
+                    edited[i] = -1 - (int)i;
+                }
+                std::vector<int> after;
+                size_t takenAfter = 0;
+                for (size_t i = 0; i < fiftyK; i++) {
+                    if (random() % 5 == 0) {
+                        dropped.push_back({i, i + 1});
+                    } else {
+                        after.push_back(edited[i]);
+                        if (edited[i] < 0) takenAfter++;
+                    }
+                }
+                const PlaylistDelta both = accumulated({mod(picked, fiftyK), rem(dropped, fiftyK)});
+                const PlaylistDelta first = accumulated({mod(picked, fiftyK)});
+                const PlaylistDelta second = accumulated({rem(dropped, fiftyK)});
+                CHECK(!both.replaceAll && both.edits.size() == 2, "two edits in one delta");
+                for (const std::vector<const PlaylistDelta *> &deltas :
+                     {std::vector<const PlaylistDelta *>{&both}, std::vector<const PlaylistDelta *>{&first, &second}}) {
+                    const std::optional<TrackPatch> patch = trackPatchFor(deltas, fiftyK);
+                    CHECK(patch.has_value(), "a patch");
+                    if (!patch) continue;
+                    checkRuns(*patch);
+                    CHECK_EQ(patch->newCount, after.size(), "to the list after both");
+                    CHECK(patchedIds(*patch, before, after) == after, "the list after both, track for track");
+                    CHECK_EQ(patch->taken(), takenAfter, "only the edited tracks left taken");
+                }
             }
         }
     }

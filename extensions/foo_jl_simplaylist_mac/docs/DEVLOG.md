@@ -1376,6 +1376,10 @@ flush scaled with the list.
 - **Off the app, on a synthetic 50k layout (7,189 groups, 8,265 subgroups, -O2, warm caches):** `planRefresh` for an add at the end
   0.64 to 0.13 ms, the span 0.23 to 0.013 ms, the model's rebuild 3.6 to 0.37 ms, `deriveDisplayLayout` 0.27 to 0.21 ms. The app's
   are colder, which is what made the copies cost there: the split in the next run is the measure.
+- **Scattered edits (E1 review).** `trackPatchFor` runs on main in every span flush, before the host decides whether it can build on
+  the patch. It first split the runs from their start and inserted into the middle of a vector for each range, quadratic in an edit's
+  ranges: a search's selection in a shuffled list, retagged or removed, is thousands. It now walks the runs once an edit: 25k ranges at
+  50k (every other track), modify / remove, 353 / 301 ms before and 0.40 / 0.26 ms now (-O2, off the app); the test bounds it.
 - **Left on main, and why.** The host's selection mask in the edit's refresh is O(tracks) and stays: shifting the view's selection
   instead would rest on it always mirroring the host's. One changed duration rebuilds the durations array, a retain a group, as an
   `NSArray` can't change one element. `deriveDisplayLayout` still boxes a padding and a count a group, and the model reads the starts
