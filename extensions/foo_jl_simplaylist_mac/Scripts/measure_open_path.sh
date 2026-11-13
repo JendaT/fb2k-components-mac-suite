@@ -5,7 +5,7 @@
 #
 # Usage:
 #   ./Scripts/measure_open_path.sh --fixtures [--dry-run] [--no-daily-ok]
-#   ./Scripts/measure_open_path.sh --matrix full|hit|reduced|miss --label <name>
+#   ./Scripts/measure_open_path.sh --matrix full|hit|reduced|miss|cold-hit --label <name>
 #       [--reuse-run | --component <archived .component>] [--rows <row,row>] [--no-volume] [--no-art-store]
 #       [--art-fault <fault>] [--flick] [--return] [--edits] [--sample-load-view] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --shadow --label <name> [--dry-run] [--no-daily-ok]
@@ -59,6 +59,14 @@
 #                             before each sample, with the process down, the run copy loses the files in
 #                             simplaylist_layout/, so its cold trial and first visit are app-cold misses at
 #                             that anchor. Its anchors, migrations and art store stay. Three per fixture.
+#                    cold-hit 10k and 50k at deep, and the cached playlist: a saved layout opened with a cold OS
+#                             cache, for N2's condition. Each sample takes a fresh run copy, a launch that visits
+#                             the target at its anchor until its layout is saved, then with the process down the
+#                             run copy replaced by a fresh clone of itself (probe_sandbox.sh reclone), so every file
+#                             in it is new to the OS cache as a fresh clone of base is. Then an OS-cold launch and
+#                             an app-cold one on that copy, each the cold trial alone, each expecting a hit. Three
+#                             launches per sample. Takes none of the options that change a sample's copy or add
+#                             trials, and no --reuse-run.
 #   --label        Names this run: its folders are out/<label>.<row>.r<n>.<phase>.a<attempt>/,
 #                  its report out/<label>.report.md. Rerun with the same label to finish what's
 #                  missing. Letters, digits, '_' and '-'.
@@ -350,6 +358,7 @@ matrix_rows() {
         hit) say "10k-deep 50k-deep cached-saved" ;;
         reduced) say "10k-deep 50k-deep 50k-none cached-saved" ;;
         miss) say "10k-deep 50k-deep" ;;
+        cold-hit) say "10k-deep 50k-deep cached-saved" ;;
     esac
 }
 
@@ -375,18 +384,19 @@ check_rows() {
     done
 }
 
-# Two launches per sample only with a fresh copy per sample. Everywhere else the run copy is
+# Two launches per sample only with a fresh copy per sample, or a fresh clone of one. Everywhere else the run copy is
 # already warm, so there is no OS-cold launch to have.
 phases() {
-    if [ "$MATRIX" = full ] && [ "$REUSE" = 0 ]; then
+    if { [ "$MATRIX" = full ] || [ "$MATRIX" = cold-hit ]; } && [ "$REUSE" = 0 ]; then
         say "os app"
     else
         say "app"
     fi
 }
 
+# One first visiting launch for the label's copy. cold-hit's are one per sample, on a copy of its own: see run_cold_hit.
 uses_prime() {
-    [ "$MATRIX" != full ] && [ "$REUSE" = 0 ]
+    [ "$MATRIX" != full ] && [ "$MATRIX" != cold-hit ] && [ "$REUSE" = 0 ]
 }
 
 # The cache outcome a trial should show (D21): the report flags any other, and "any" is neither.
@@ -453,13 +463,14 @@ add_trial() {
 }
 
 # A cold sample of the row's target. On an app-cold launch of a fixture row: a first visit of
-# the other fixture and three revisits as well, because the OS-cold launch stays clean.
+# the other fixture and three revisits as well, because the OS-cold launch stays clean. cold-hit
+# keeps both launches the cold trial alone, so the two compare part for part.
 build_row_trials() {
     local row="$1" phase="$2" target="${1%-*}" anchor="${1##*-}" other=""
     TRIALS_JSON=""
     TRIALS_TEXT=""
     add_trial cold "$target" "$anchor" cold "$(expected_cache cold "$phase")" "$(seed_index "$target" "$anchor")"
-    [ "$phase" = app ] || return 0
+    [ "$phase" = app ] && [ "$MATRIX" != cold-hit ] || return 0
     case "$target" in
         10k) other=50k ;;
         50k) other=10k ;;
@@ -893,6 +904,44 @@ run_single() {
     run_row_launch "$row" "$rep" app
 }
 
+# A cold-hit sample's copy: a fresh one, and a launch that visits the target at the row's anchor and switches away and
+# back, so its layout is saved, as the hit matrix's first visiting launch does for its rows (D46's quiet trial first).
+cold_hit_prime() {
+    local row="$1" rep="$2"
+    reset_run || return $?
+    build_seed "$row"
+    sandbox prepare-run "${SEED[@]}" || return $?
+    build_prime_trials "${row%-*}"
+    run_launch "$LABEL.prime.$row.r$rep" prime "$rep" prime || return $?
+    set_run_owner "$LABEL.$row.r$rep.primed"
+}
+
+# A primed copy, a fresh clone of it with its process down, then OS-cold and app-cold on that clone, as run_pair does on
+# a fresh clone of base. A clone is new to the OS cache whatever was cached for the copy it came from ("OS-cold hit" in
+# docs/OPEN_PATH_PROBE.md), and keeps the layout the first visit saved, so the OS-cold launch is a hit. The host's switch
+# first leaves the primed copy as it was, its target never opened, so a fresh clone of it serves again. A crash or a hang
+# may not have, so its retry starts from a fresh copy and visits again.
+run_cold_hit() {
+    local row="$1" rep="$2" tag="$LABEL.$1.r$2" status
+    if launch_done "$tag.os" && launch_done "$tag.app"; then
+        return 0
+    fi
+    if ! launch_done "$tag.os" || [ "$(run_owner)" != "$tag" ]; then
+        if [ "$(run_owner)" != "$tag.primed" ]; then
+            cold_hit_prime "$row" "$rep" || return $?
+        fi
+        sandbox reclone || return $?
+        run_row_launch "$row" "$rep" os
+        status=$?
+        if [ "$status" != 0 ]; then
+            [ "$status" = "$STATUS_HOST_FIRST" ] || set_run_owner "$tag.spent"
+            return "$status"
+        fi
+        set_run_owner "$tag"
+    fi
+    run_row_launch "$row" "$rep" app
+}
+
 run_prime() {
     local anchor anchors first=1 name target
     local -a targets
@@ -943,6 +992,20 @@ with_retry() {
     done
 }
 
+# Launches to go for a cold-hit sample, by what run_cold_hit would do: 3 with its first visit.
+cold_hit_launches_left() {
+    local tag="$LABEL.$1.r$2"
+    if launch_done "$tag.os" && launch_done "$tag.app"; then
+        say 0
+    elif launch_done "$tag.os" && [ "$(run_owner)" = "$tag" ]; then
+        say 1
+    elif [ "$(run_owner)" = "$tag.primed" ]; then
+        say 2
+    else
+        say 3
+    fi
+}
+
 # Launches to go for the sample, by what run_pair would do.
 pair_launches_left() {
     local tag="$LABEL.$1.r$2"
@@ -967,7 +1030,18 @@ print_estimate() {
         rep=1
         while [ "$rep" -le "$REPS" ]; do
             total=$((total + count_phases))
-            if [ "$count_phases" = 2 ]; then
+            if [ "$MATRIX" = cold-hit ]; then
+                local n
+                total=$((total + 1))
+                n="$(cold_hit_launches_left "$row" "$rep")"
+                left=$((left + n))
+                if [ "$n" = 3 ]; then
+                    prime=$((prime + 1))
+                    seconds=$((seconds + EST_FIVE_TRIALS_SECONDS + 2 * EST_COLD_ONLY_SECONDS))
+                else
+                    seconds=$((seconds + n * EST_COLD_ONLY_SECONDS))
+                fi
+            elif [ "$count_phases" = 2 ]; then
                 local n
                 n="$(pair_launches_left "$row" "$rep")"
                 left=$((left + n))
@@ -1012,6 +1086,9 @@ print_estimate() {
     if [ "$SAMPLE_LOAD_VIEW" = 1 ]; then
         say "Sampled: each sample runs /usr/bin/sample on itself from loadView on, so the report uses none of its timings. Each takes 2 s or more longer."
     fi
+    if [ "$MATRIX" = cold-hit ]; then
+        say "Each sample: a first visit on a fresh copy, the copy cloned with its process down, then OS-cold and app-cold on the clone. The clones aren't in the estimate: not measured."
+    fi
 }
 
 run_matrix() {
@@ -1031,7 +1108,9 @@ run_matrix() {
     for row in $(selected_rows); do
         rep=1
         while [ "$rep" -le "$REPS" ]; do
-            if [ "$(phases)" = "os app" ]; then
+            if [ "$MATRIX" = cold-hit ]; then
+                with_retry run_cold_hit "$row" "$rep"
+            elif [ "$(phases)" = "os app" ]; then
                 with_retry run_pair "$row" "$rep"
             else
                 with_retry run_single "$row" "$rep"
@@ -1541,13 +1620,18 @@ main() {
         return
     fi
     case "$MATRIX" in
-        full|hit|reduced|miss) ;;
-        "") die "--matrix is required: full, hit, reduced or miss" ;;
-        *) die "no matrix '$MATRIX': full, hit, reduced or miss" ;;
+        full|hit|reduced|miss|cold-hit) ;;
+        "") die "--matrix is required: full, hit, reduced, miss or cold-hit" ;;
+        *) die "no matrix '$MATRIX': full, hit, reduced, miss or cold-hit" ;;
     esac
     case "$LABEL" in
         ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
     esac
+    if [ "$MATRIX" = cold-hit ]; then
+        [ "$REUSE" = 0 ] || die "--matrix cold-hit with --reuse-run: each sample primes a fresh copy and clones it"
+        [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ -z "$ART_FAULT" ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
+            die "--matrix cold-hit times the cold trial alone on the copy its first visit left: no --no-volume, --no-art-store, --art-fault, --flick, --return, --edits or --sample-load-view"
+    fi
     if [ "$EDITS_TRIAL" = 1 ]; then
         [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] || die "--edits with --flick or --return: each starts from the anchor. Give each its own label."
     fi

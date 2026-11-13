@@ -185,6 +185,26 @@ ANCHOR_TOLERANCE_PX = 1.0
 # What a miss's first paint and positioned paint are held to, on a first visit (plan, "Measure miss path").
 MISS_TARGET_MS = 100
 
+# --matrix cold-hit (X2): a saved layout opened OS-cold and then app-cold, on a fresh clone of a copy whose first visit saved
+# it, for N2's condition. Its rows, OS-cold against app-cold. The three to the first paint add up to it with Unaccounted.
+COLD_HIT_MATRIX = "cold-hit"
+COLD_HIT_ROWS = (
+    ("First paint", "first_paint"),
+    ("Positioned paint", "positioned_paint"),
+    ("Grouped paint", "grouped_paint"),
+    ("Launch to loadView (p_starttime)", "launch_to_load_view"),
+    ("Unaccounted before first paint", "unaccounted"),
+    ("Rebuild, to the first paint", "pre_rebuild"),
+    ("Cache read", "cache_read"),
+    ("Cache: file read", "cache_get"),
+    ("Cache: parse", "cache_parse"),
+    ("Cache: validate", "cache_valid"),
+    ("Cache: apply", "cache_apply"),
+    ("Sync detection", "sync_build"),
+    ("Draws, to the first paint", "pre_draws"),
+    ("Other spans, to the first paint", "pre_other"),
+)
+
 # What a trial says if its art never gets to the screen.
 NEVER_ALL_ART = "never all art in view on screen"
 
@@ -922,6 +942,8 @@ def analyse_trial(launch, trial, window_events):
         window_ms = since_origin(first["t"])
         covered = main_thread_covered_ms(window_events, main_thread, origin, first["t"])
         metrics["unaccounted"] = window_ms - covered
+        if kind == "cold" and launch.plan.get("matrix") == COLD_HIT_MATRIX:
+            metrics.update(first_paint_parts(launch, window_events, origin, first["t"]))
         if kind == "cold":
             trial.gap = gap_parts(launch, window_events, origin, first)
     if positioned is not None:
@@ -1008,6 +1030,25 @@ def analyse_trial(launch, trial, window_events):
     answers = [e.t for e in from_rebuild if e.name == "art_done"]
     if answers:
         metrics["art_answered"] = since_origin(max(answers))
+
+
+def first_paint_parts(launch, events, origin, first_t):
+    """Where a cold trial's first paint went on main, from loadView to the end of its draw (X2): the rebuild, the draws
+    outside it, and the other measured spans outside both, each instant once. Unaccounted is what no measured span covers,
+    so the three and it add up to the first paint."""
+    main_thread = launch.main_thread
+
+    def on_main(names):
+        return [(begin.t, end.t) for name in names for begin, end in spans_of(events, name)
+                if begin.thread == main_thread and end.thread == main_thread]
+
+    measured = [name for name in span_names(events) if name not in GAP_SPANS]
+    left = [[origin, first_t]]
+    parts = {}
+    for metric, names in (("pre_rebuild", ["rebuild"]), ("pre_draws", ["draw"]), ("pre_other", measured)):
+        taken, left = take_intervals(left, merged_intervals(on_main(names), origin, first_t))
+        parts[metric] = taken / 1e6
+    return parts
 
 
 def note_anchor_drift(trial, events):
@@ -1478,6 +1519,17 @@ def fmt_tally(values):
     return ", ".join("%s %d" % item for item in sorted(Counter(values).items()))
 
 
+def cache_cell(trials):
+    """Hit and miss counts against the cell's labels, with FLAG on a mismatch. The label any is never flagged."""
+    if not trials:
+        return "-"
+    tally = fmt_tally([t.cache or "none" for t in trials])
+    labels = sorted({t.fields.get("expect", "-") for t in trials})
+    mismatch = any(t.cache and t.fields.get("expect") in ("hit", "miss") and t.cache != t.fields.get("expect")
+                   for t in trials)
+    return "%s (label %s)%s" % (tally, "/".join(labels), " FLAG" if mismatch else "")
+
+
 def screen_cell(trials):
     """Which screens a cell's samples were on, with how many each (X1)."""
     if not trials:
@@ -1531,15 +1583,6 @@ def table_rows(cells, screens=False):
 
     def freshness_cell(trials):
         return fmt_tally([t.freshness for t in trials if t.freshness])
-
-    def cache_cell(trials):
-        if not trials:
-            return "-"
-        tally = fmt_tally([t.cache or "none" for t in trials])
-        labels = sorted({t.fields.get("expect", "-") for t in trials})
-        mismatch = any(t.cache and t.fields.get("expect") in ("hit", "miss") and t.cache != t.fields.get("expect")
-                       for t in trials)
-        return "%s (label %s)%s" % (tally, "/".join(labels), " FLAG" if mismatch else "")
 
     def store_cell(trials):
         total = Counter()
@@ -1977,6 +2020,136 @@ def miss_flags(launches):
         if column == "first visit" and over:
             flags.append("a miss on %s, first visit: %d of %d samples at or over the %d ms target, a gap to explain"
                          % (target, over, len(cell), MISS_TARGET_MS))
+    return flags
+
+
+def cold_hit_trials(launches):
+    """--matrix cold-hit's cold trials: (target, anchor) -> column -> {sample: trial}. A sample's two launches ran on one
+    copy, one after the other, so they pair."""
+    found = defaultdict(lambda: defaultdict(dict))
+    for launch in launches:
+        if launch.plan.get("matrix") != COLD_HIT_MATRIX:
+            continue
+        for trial in launch.trials:
+            column = column_of(launch, trial)
+            if column in COLD_COLUMNS:
+                found[(trial.fields.get("label", "-"), trial.fields.get("anchor", "-"))][column][launch.rep] = trial
+    return found
+
+
+def cold_hit_under(trial):
+    """Whether its first paint came under the target and where the list lands: at the anchor, or with none where the
+    focus puts it. One with no first paint didn't."""
+    first = trial.metrics.get("first_paint")
+    return (first is not None and first < MISS_TARGET_MS and trial.first_at_anchor is not False
+            and trial.first_at_landing is not False)
+
+
+def paired_diffs(os_by_rep, app_by_rep, metric):
+    """Each sample's OS-cold value less its app-cold one, where both have it."""
+    return [os_by_rep[rep].metrics[metric] - app_by_rep[rep].metrics[metric] for rep in sorted(os_by_rep)
+            if rep in app_by_rep and metric in os_by_rep[rep].metrics and metric in app_by_rep[rep].metrics]
+
+
+def cold_hit_cell(trials, metric):
+    values = [t.metrics[metric] for t in trials if metric in t.metrics]
+    if not values:
+        return "n/a" if metric in CUT_OFF_METRICS and any(t.host_cut or t.off_target for t in trials) else "-"
+    if len(values) < len(trials):
+        return "%s (%d of %d)" % (fmt_ms(values), len(values), len(trials))
+    return fmt_ms(values)
+
+
+def cold_hit_where(target, os_by_rep, app_by_rep):
+    """The line under a target's table: where OS-cold's first paint went beyond app-cold's, and what of that N2 touches."""
+
+    def part(metric):
+        values = paired_diffs(os_by_rep, app_by_rep, metric)
+        return "%+.1f" % statistics.median(values) if values else "-"
+
+    if not paired_diffs(os_by_rep, app_by_rep, "first_paint"):
+        return "%s: no sample has a first paint in both launches, so there's nothing to set one against the other." % target
+    return ("%s, OS-cold beyond app-cold, the median of each sample's difference: first paint %s ms. Draws %s: the draw "
+            "formats the visible rows' text from the metadata database, and that read is what N2 would take out of it. "
+            "Rebuild %s, of which the cache read %s: the layout file, which N2 reads too. Unaccounted %s: the host and "
+            "other panels. Other spans %s. Before loadView, Launch to loadView %s: the host's." % (
+                target, part("first_paint"), part("pre_draws"), part("pre_rebuild"), part("cache_read"),
+                part("unaccounted"), part("pre_other"), part("launch_to_load_view")))
+
+
+def cold_hit_lines(launches):
+    """OS-cold hit, N2's condition (X2), or nothing with no cold-hit launch."""
+    groups = cold_hit_trials(launches)
+    if not groups:
+        return []
+    mixed = screens_mixed(launches)
+    lines = ["## OS-cold hit, N2's condition", "",
+             "Each sample: a fresh run copy and a launch that visits the target at its anchor until its layout is saved. "
+             "Then, with the process down, the run copy replaced by a fresh clone of itself, every file in it new to the OS "
+             "cache as in a fresh clone of base (D28), and on that clone an OS-cold launch and an app-cold one, each the "
+             "cold trial alone, expecting a hit and counted from loadView (D10). N2 (V2_PLAN.md) is built only if OS-cold "
+             "hit paint misses %d ms. Times in ms, median / min. The last column is the median of each sample's OS-cold "
+             "value less its app-cold one: were the clone not cold, the two would read alike, Launch to loadView, Cache: "
+             "file read and Draws most of all." % MISS_TARGET_MS, ""]
+    for key in sorted(groups, key=lambda k: (order_key(k[0], TARGET_ORDER), order_key(k[1], ANCHOR_ORDER))):
+        os_by_rep, app_by_rep = groups[key].get("cold OS", {}), groups[key].get("cold app", {})
+        os_trials = [os_by_rep[rep] for rep in sorted(os_by_rep)]
+        app_trials = [app_by_rep[rep] for rep in sorted(app_by_rep)]
+        lines.extend(["### Cold hit: %s, anchor %s" % key, "",
+                      "| Row | OS-cold | app-cold | OS-cold less app-cold |", "|---|---|---|---|"])
+
+        def add(title, os_cell, app_cell, diff=""):
+            lines.append("| %s | %s | %s | %s |" % (title, os_cell, app_cell, diff))
+
+        def under(trials):
+            return "%d of %d" % (sum(1 for t in trials if cold_hit_under(t)), len(trials)) if trials else "-"
+
+        def reads(trials):
+            return fmt_count([t.metrics["sync_reads"] for t in trials if "sync_reads" in t.metrics])
+
+        add("Samples", str(len(os_trials)), str(len(app_trials)),
+            "%d paired" % sum(1 for rep in os_by_rep if rep in app_by_rep))
+        if mixed:
+            add("Screen", screen_cell(os_trials), screen_cell(app_trials))
+        add("Cache", cache_cell(os_trials), cache_cell(app_trials))
+        add("First paint at the anchor, under %d" % MISS_TARGET_MS, under(os_trials), under(app_trials))
+        for title, metric in COLD_HIT_ROWS:
+            add(title, cold_hit_cell(os_trials, metric), cold_hit_cell(app_trials, metric),
+                "%+.1f" % statistics.median(paired_diffs(os_by_rep, app_by_rep, metric))
+                if paired_diffs(os_by_rep, app_by_rep, metric) else "-")
+            if metric == "sync_build":
+                add("Sync detection: tracks read", reads(os_trials), reads(app_trials))
+        lines.extend(["", cold_hit_where(key[0], os_by_rep, app_by_rep), ""])
+    hits = [(key[0], t) for key in groups for t in groups[key].get("cold OS", {}).values() if t.cache == "hit"]
+    others = sum(1 for key in groups for t in groups[key].get("cold OS", {}).values() if t.cache != "hit")
+    medians = []
+    for target in sorted({target for target, _ in hits}, key=lambda name: order_key(name, TARGET_ORDER)):
+        firsts = [t.metrics["first_paint"] for name, t in hits if name == target and "first_paint" in t.metrics]
+        if firsts:
+            medians.append("%s %.1f" % (target, statistics.median(firsts)))
+    line = ("N2's condition, OS-cold hit paint: a first paint under %d ms where the list lands in %d of %d OS-cold samples "
+            "that hit, first paint median %s." % (MISS_TARGET_MS, sum(1 for _, t in hits if cold_hit_under(t)), len(hits),
+                                                  ", ".join(medians) or "none"))
+    if others:
+        line += (" %d that didn't hit %s left out of this line and flagged: that sample's first visit left no layout to "
+                 "open, so it needs a rerun." % (others, "is" if others == 1 else "are"))
+    line += (" The plan's rule: OS-cold hit paint over %d ms means N2 is built; under it, the number is reported and N2 "
+             "skipped." % MISS_TARGET_MS)
+    lines.extend([line, ""])
+    return lines
+
+
+def cold_hit_flags(launches):
+    """An OS-cold hit with no first paint under the target where the list lands: N2's condition, for a person to judge."""
+    flags = []
+    groups = cold_hit_trials(launches)
+    for key in sorted(groups, key=lambda k: (order_key(k[0], TARGET_ORDER), order_key(k[1], ANCHOR_ORDER))):
+        hits = [t for t in groups[key].get("cold OS", {}).values() if t.cache == "hit"]
+        over = sum(1 for t in hits if not cold_hit_under(t))
+        if over:
+            flags.append("N2's condition on %s: %d of %d OS-cold hits had no first paint under %d ms where the list lands, "
+                         "and V2_PLAN.md builds N2 if OS-cold hit paint misses %d ms" % (
+                             key[0], over, len(hits), MISS_TARGET_MS, MISS_TARGET_MS))
     return flags
 
 
@@ -3048,6 +3221,7 @@ def build_report(label, all_launches, left_out):
             lines.append("")
 
     lines.extend(miss_lines(launches))
+    lines.extend(cold_hit_lines(launches))
     lines.extend(flick_lines(launches))
     lines.extend(edits_lines(launches))
     lines.extend(return_lines(launches))
@@ -3059,8 +3233,8 @@ def build_report(label, all_launches, left_out):
     lines.extend(builder_lines(launches))
     lines.extend(builder_switch_lines(launches))
 
-    flags = (shadow_flags(launches) + miss_flags(launches) + estimated_flags(launches) + knob_flags(launches) +
-             builder_flags(launches) + builder_switch_flags(launches))
+    flags = (shadow_flags(launches) + miss_flags(launches) + cold_hit_flags(launches) + estimated_flags(launches) +
+             knob_flags(launches) + builder_flags(launches) + builder_switch_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
         flags.append("this label mixes %d launches with the volume cut and %d without, so its medians mean nothing"

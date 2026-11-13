@@ -1388,6 +1388,60 @@ check_true("with Grouped paint later where an estimated group is in view",
 check_true("no such section on any other label", "A miss against its target" not in text)
 check("a trial with no paint counts as over", report.miss_over_target(report.Trial(0)), True)
 
+# OS-cold hit, N2's condition (X2): each sample's OS-cold launch on a fresh clone of a copy whose first visit saved its
+# layout, then its app-cold launch on that clone. 10k's two samples hit, their first paints 90 and 110 against 60 app-cold,
+# the layout file read in 10 ms against 2 and the draw in 30 and 50 against 10. The cached playlist's OS-cold launch
+# missed, which is flagged and kept out of N2's line.
+cold_hit_launches, cold_hit_text = label_report("coldhit")
+check("a sample's first visit is in no number", sorted(l.name for l in cold_hit_launches), [
+    "coldhit.10k-deep.r1.app.a1", "coldhit.10k-deep.r1.os.a1", "coldhit.10k-deep.r2.app.a1", "coldhit.10k-deep.r2.os.a1",
+    "coldhit.cached-saved.r1.app.a1", "coldhit.cached-saved.r1.os.a1"])
+check_true("nor an attempt left out", "Matrix: cold-hit. Launches used: 6. Attempts left out: 0." in cold_hit_text)
+cold_hit_os = next(t for l in cold_hit_launches if l.name == "coldhit.10k-deep.r1.os.a1" for t in l.trials)
+check("where a first paint went: the rebuild, draws outside it, other spans, and what no span covers",
+      tuple(cold_hit_os.metrics[m] for m in ("pre_rebuild", "pre_draws", "pre_other", "unaccounted", "first_paint")),
+      (19.0, 30.0, 3.0, 38.0, 90.0))
+for launch in cold_hit_launches:
+    for t in launch.trials:
+        check_true("the parts add up to the first paint: " + launch.name,
+                   abs(sum(t.metrics[m] for m in ("pre_rebuild", "pre_draws", "pre_other", "unaccounted"))
+                       - t.metrics["first_paint"]) < 1e-6)
+check("only a cold-hit label's trials have them", [m for l in launches for t in l.trials for m in t.metrics if m.startswith("pre_")], [])
+cold_hit_10k = section_of(cold_hit_text, "### Cold hit: 10k, anchor deep")
+cold_hit_cached = section_of(cold_hit_text, "### Cold hit: cached, anchor saved")
+check_true("the section says what it's for",
+           "N2 (V2_PLAN.md) is built only if OS-cold hit paint misses 100 ms" in section_of(cold_hit_text, "## OS-cold hit, N2's condition"))
+check_true("a sample's two launches pair", "| Samples | 2 | 2 | 2 paired |" in cold_hit_10k)
+check_true("hits, as labelled", "| Cache | hit 2 (label hit) | hit 2 (label hit) |  |" in cold_hit_10k)
+check_true("one OS-cold first paint of two under 100 at the anchor", "| First paint at the anchor, under 100 | 1 of 2 | 2 of 2 |  |" in cold_hit_10k)
+check_true("first paint, and the median of each sample's difference", "| First paint | 100.0 / 90.0 | 60.0 / 60.0 | +40.0 |" in cold_hit_10k)
+check_true("grouped paint", "| Grouped paint | 100.0 / 90.0 | 60.0 / 60.0 | +40.0 |" in cold_hit_10k)
+check_true("launch to loadView", "| Launch to loadView (p_starttime) | 410.0 / 400.0 | 300.0 / 300.0 | +110.0 |" in cold_hit_10k)
+check_true("unaccounted", "| Unaccounted before first paint | 38.0 / 38.0 | 36.0 / 36.0 | +2.0 |" in cold_hit_10k)
+check_true("the rebuild to the first paint", "| Rebuild, to the first paint | 19.0 / 19.0 | 11.0 / 11.0 | +8.0 |" in cold_hit_10k)
+check_true("the cache read", "| Cache read | 14.0 / 14.0 | 6.0 / 6.0 | +8.0 |" in cold_hit_10k)
+check_true("and its parts", "| Cache: file read | 10.0 / 10.0 | 2.0 / 2.0 | +8.0 |" in cold_hit_10k
+           and "| Cache: parse | 2.0 / 2.0 | 2.0 / 2.0 | +0.0 |" in cold_hit_10k)
+check_true("no sync read on a hit", "| Sync detection | - | - | - |" in cold_hit_10k)
+check_true("draws", "| Draws, to the first paint | 40.0 / 30.0 | 10.0 / 10.0 | +30.0 |" in cold_hit_10k)
+check_true("where OS-cold's time went beyond app-cold's, and what of it N2 touches",
+           "10k, OS-cold beyond app-cold, the median of each sample's difference: first paint +40.0 ms. Draws +30.0:" in cold_hit_10k
+           and "Rebuild +8.0, of which the cache read +8.0" in cold_hit_10k and "Unaccounted +2.0" in cold_hit_10k
+           and "Launch to loadView +110.0" in cold_hit_10k)
+check_true("a miss under the hit label is flagged", "| Cache | miss 1 (label hit) FLAG | hit 1 (label hit) |  |" in cold_hit_cached)
+check_true("with its sync read", "| Sync detection | 60.2 / 60.2 | - | - |" in cold_hit_cached
+           and "| Sync detection: tracks read | 254 | - |  |" in cold_hit_cached)
+check_true("N2's line counts the hits only",
+           "a first paint under 100 ms where the list lands in 1 of 2 OS-cold samples that hit, first paint median 10k 100.0. "
+           "1 that didn't hit is left out" in cold_hit_cached)
+cold_hit_flag_lines = cold_hit_text.split("## Flags")[1]
+check_true("an OS-cold hit over 100 is flagged, as N2's condition",
+           "N2's condition on 10k: 1 of 2 OS-cold hits had no first paint under 100 ms" in cold_hit_flag_lines)
+check_true("not for the playlist whose OS-cold launch missed", "N2's condition on cached" not in cold_hit_flag_lines)
+check_true("the miss is", "cached-saved r1 os, trial 0 (cold cached): cache miss, label hit" in cold_hit_flag_lines)
+check_true("no such section on any other label", "OS-cold hit" not in text and "OS-cold hit" not in miss_text)
+check("a trial with no paint isn't under", report.cold_hit_under(report.Trial(0)), False)
+
 # D21: each correction's anchor drift, the largest by size in each cell, with the exit's 0.00 on both fixtures. The miss
 # label's launches again, with anchor_drift after each correction: 10k's first visit drifted 1.50 px up at a correction
 # that waited for the knob, and 50k's revisit had a correction whose track had no row after it.

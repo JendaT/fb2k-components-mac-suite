@@ -1,0 +1,36 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# main_thread	259
+# screen	1000050000000	when=start window=none name=Built-in_Display display=1 builtin=1 scale=2.00 fps=120 w=1512 h=982 screens=1
+# trial_begin	1000010000000	index=0 kind=cold label=cached anchor=saved visit=cold expect=hit expect_art=hit target=35 items=1968 resolved_by=guid	loadavg=2.50 1.00 1.00
+# screen	1000590000000	when=first_draw window=panel name=Built-in_Display display=1 builtin=1 scale=2.00 fps=120 w=1512 h=982 screens=1 occluded=0 occlusion=8194 visible=1
+# trial_end	1001000000000	index=0 kind=cold status=settled elapsed_ms=1000 draws=1 rebuilds=1 completions=0 art_pending=0 ordered_front=0 active_ok=0 anchor_ok=1 anchor_index=120 anchor_offset=0.00 focus_index=5 first_rebuild_ok=1 first_rebuild_on=35 switch_first=0 host_switched=1 host_switch_ms=150.000000
+t_ns	event	thread	a	b	c
+1000000000000	proc_start	259	0	0	0
+1000100000000	comp_loaded	259	0	0	0
+1000150000000	mark_ns	259	2100	1000000	0
+1000450000000	load_view_b	259	0	0	0
+1000451000000	rebuild_b	259	0	0	0
+1000452000000	cache_b	259	0	0	0
+1000452000000	cache_get_b	259	0	0	0
+1000453000000	cache_get_e	259	0	0	0
+1000453000000	cache_e	259	0	0	0
+1000453000000	sync_b	259	0	0	0
+1000453000000	sync_handles_b	259	0	0	0
+1000454000000	sync_handles_e	259	0	0	0
+1000454000000	sync_build_b	259	0	0	0
+1000454100000	query_called	259	1	0	254
+1000514100000	query_returned	259	1	0	254
+1000514200000	sync_build_e	259	0	0	0
+1000514200000	sync_restore_b	259	0	0	0
+1000514300000	sync_restore_e	259	0	0	0
+1000515000000	sync_e	259	1968	40	1968
+1000516000000	rebuild_e	259	0	0	0
+1000517000000	load_view_e	259	0	0	0
+1000550000000	draw_b	259	0	0	0
+1000590000000	draw_e	259	0	0	0
+1000590000000	draw_r1	259	120	150	300
+1000590000000	draw_r2	259	120	0	220
+1000590000000	draw_r3	259	0	7	8192
+1000600000000	cb_switch	259	0	0	0

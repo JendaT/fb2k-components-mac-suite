@@ -33,6 +33,10 @@
 #                           --no-layouts removes the files in simplaylist_layout/ and leaves the art
 #                           store in there, so every list opens as a miss with its anchor and the
 #                           migrations as they were. Options can repeat.
+#   reclone                 Replace the run copy by a fresh clone of itself, with its process down,
+#                           keeping all that its launches saved in it: each file is then a new file
+#                           to the OS cache, as in a fresh clone of base. For an OS-cold launch of a
+#                           saved layout, measure_open_path.sh --matrix cold-hit.
 #   promote-fixtures        Move the fixture playlists from the run copy into base, once. Base
 #                           stays frozen after that, and every run copy has them.
 #   manifest-before <name>  Stat the daily files that must not change during a launch.
@@ -587,6 +591,37 @@ cmd_reset() {
     # archived file's name for --component's. In the copy, outside its profile, so the next reset replaces it.
     say "$build" > "$RUN/.probe_component" || die "can't write in the run copy"
     say "run copy: $RUN"
+}
+
+# The OS's file cache is per file, and a clone is a new file with none of its pages in it, whatever was cached for the
+# file it came from. So a clone of a copy a launch has read is as cold to the OS cache as reset's clone of base, and
+# keeps what that launch saved: "OS-cold hit" in docs/OPEN_PATH_PROBE.md. The old copy goes once the new one is whole,
+# and its cached pages with it.
+cmd_reclone() {
+    local next="$RUN.reclone" free_before free_after
+    [ $# -eq 0 ] || die "reclone takes no options: $1"
+    assert_under_root "$RUN"
+    assert_under_root "$next"
+    [ -d "$RUN/$PROFILE_REL" ] || die "no run copy; run: reset"
+    assert_run_not_held
+    ensure_root
+    assert_free_floor
+    # What a reclone that failed on the way left. A clone onto it would land inside it.
+    safe_rm_rf "$next"
+    free_before="$(free_kb)"
+    if ! clone "$RUN" "$next"; then
+        safe_rm_rf "$next"
+        die "cp -c failed: $RUN"
+    fi
+    free_after="$(free_kb)"
+    # A real copy would have read every file and left the new ones in the cache.
+    if [ $((free_before - free_after)) -gt $((MAX_CLONE_GROWTH_GIB * 1024 * 1024)) ]; then
+        safe_rm_rf "$next"
+        die "free space fell by over $MAX_CLONE_GROWTH_GIB GiB during the clone, so it may not be one"
+    fi
+    safe_rm_rf "$RUN"
+    mv "$next" "$RUN" || die "can't move the new run copy in place: $next"
+    say "run copy recloned: $RUN"
 }
 
 # Key names and numbers only reach the SQL after a check of their shape.
@@ -1607,6 +1642,7 @@ main() {
         base) cmd_base "$@" ;;
         reset) cmd_reset "$@" ;;
         prepare-run) cmd_prepare_run "$@" ;;
+        reclone) cmd_reclone "$@" ;;
         promote-fixtures) cmd_promote_fixtures "$@" ;;
         manifest-before) cmd_manifest_before "$@" ;;
         manifest-diff) cmd_manifest_diff "$@" ;;

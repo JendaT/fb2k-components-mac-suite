@@ -1,0 +1,17 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# main_thread	259
+# trial_begin	1001999000000	index=1 kind=switch label=10k anchor=prime visit=prime expect=any expect_art=any target=39 items=10000 resolved_by=name	loadavg=2.50 1.00 1.00
+# trial_end	1002900000000	index=1 kind=switch status=settled elapsed_ms=900 draws=1 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=8000 anchor_offset=0.00 focus_index=5
+t_ns	event	thread	a	b	c
+1000000000000	proc_start	259	0	0	0
+1002000000000	switch_req	259	0	0	0
+1002001000000	rebuild_b	259	0	0	0
+1002002000000	cache_e	259	0	0	0
+1002003000000	rebuild_e	259	0	0	0
+1002010000000	draw_b	259	0	0	0
+1002020000000	draw_e	259	0	0	0
+1002020000000	draw_r1	259	8000	8030	300
+1002020000000	draw_r2	259	8000	0	8100
+1002020000000	draw_r3	259	0	7	8192

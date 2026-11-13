@@ -176,6 +176,9 @@ domain during a run.
   only remove from the run copy's `simplaylist_layout/`.
 - `promote-fixtures` is the only thing that changes `base` after it's made. It refuses unless the
   run copy's `index.txt` is exactly base's lines, in order, plus the two fixtures.
+- `reclone` replaces the run copy by a clone of itself, with no process holding it: the same `cp -c` and
+  the same 1 GiB check as a capture, into `run.reclone` beside it, and the old copy goes only once the new
+  one is whole. A clone that fails leaves the run copy as it was. It touches nothing outside the run copy.
 
 Exit codes: 0 ok; 1 refused, nothing done; 2 the test failed; 3 stop launches.
 
@@ -492,6 +495,7 @@ launch, and nothing reaches `base`.
 | `hit` | `10k-deep`, `50k-deep`, `cached-saved` | 9 | 1 | 10 | 5 to 10 min | S13 |
 | `reduced` | `10k-deep`, `50k-deep`, `50k-none`, `cached-saved` | 12 | 1 | 14 | 6 to 12 min | Phases 4 and 5 |
 | `miss` | `10k-deep`, `50k-deep` | 6 | 1 | 7 | 4 to 6 min | S18, phase 3 exit |
+| `cold-hit` | `10k-deep`, `50k-deep`, `cached-saved` | 9 | 3 | 27 | about 9 min, and a clone per sample | N2's condition, phase 3 exit |
 
 The estimates assume 15 s for a launch with one trial and 30 s for one with five. A smoke launch and
 its checks took about 10 s, with 2.5 s to `loadView`. The rest is a guess at trials that haven't run:
@@ -515,7 +519,8 @@ miss is flagged. In `full`, nothing has been saved on a fresh copy, so its OS-co
 visit are misses, and a later revisit hits. The app-cold cold trial and the first revisit of the
 target are labelled `any`, because the host's own switch can cut a first detection short (D46). So
 `full` doesn't reliably cover the hit path or the miss path in those two: the first is for `hit`, and
-the second needs the layout folder taken away from a run copy with its process down.
+the second needs the layout folder taken away from a run copy with its process down. `cold-hit` labels both
+of a sample's cold trials `hit`, as its first visit saved the target's layout in that copy.
 
 **A clean revisit, S21:** a revisit hits the panel's memory, not the file. If no item event has touched the
 list and no metadb change has come since its detection or validation in that launch was asked for, it's
@@ -545,6 +550,52 @@ The report adds "A miss against its target": first paint and positioned paint ag
 first visit, flagged over it, with what it read and what it took. A cold trial is in it too, counted from `loadView`, and isn't judged,
 as about 100 ms before the first draw isn't ours (N3).
 
+**`cold-hit`, an OS-cold hit, for N2's condition (X2):** N2 (`V2_PLAN.md`) is built only if OS-cold hit paint misses 100 ms, and
+no other row opens a saved layout with a cold OS cache. `full`'s OS-cold launch runs on a fresh clone of base, where nothing has
+been saved, so it's always a miss; `hit`'s first launch saves every target, but on the copy the samples run on, so their OS
+cache is warm. Here each sample takes a fresh run copy, seeds it as its row does, and runs the hit matrix's first visiting
+launch for its target alone: `quiet` (D46), then the target, away to a fixture and back, so its full detection has finished and
+its layout is saved. With the process down, `probe_sandbox.sh reclone` replaces the run copy by a fresh clone of itself. Then
+the seed again, as before every launch, and the OS-cold launch: the cold trial alone at the row's anchor, labelled `hit`. Then
+the app-cold launch on that same copy, the same cold trial alone, so each sample gives both and they compare part for part. The
+host's switch getting ahead of the panel in the OS-cold launch leaves the first visit's copy as it was, its target never opened,
+so the launch runs again on a fresh clone of it. A crash or a hang may not have left it so, and its retry starts from a fresh
+copy and visits again. It takes none of the options that change a sample's copy or add trials, and no `--reuse-run`. Of the old
+builds only those with the `quiet` trial run it, as with `hit`.
+
+```bash
+M=./Scripts/measure_open_path.sh
+$M --matrix cold-hit --label n2 --dry-run   # 27 launches: per sample a first visit, OS-cold and app-cold
+$M --matrix cold-hit --label n2
+```
+
+Is a clone of a primed copy cold? The OS keeps a file's cached pages with the file (the unified buffer cache, per vnode), and an
+APFS clone is a new file that shares the old one's blocks on disk and none of its pages in memory. The full matrix's OS-cold
+launch rests on that (D28): its clone of base shares blocks that the run copies before it read moments earlier. A check on this
+machine on 2026-11-13, with `mincore` on a mapping of a 256 MiB file: written and read, all its pages were resident; a `cp -cRp`
+clone of its folder, none; that clone after a read of it, as a first visit leaves a copy, all; a clone of that clone, the first
+one removed, none again. So `reclone` makes a primed copy as cold as `reset` makes base. What's warm is the same in both: the
+app bundle and the system's libraries, which the daily instance holds; the pages of `config.sqlite` that the seed's edit and
+`launch`'s count of volume bookmarks read, as both come after the clone in both; and whatever the disk keeps below the OS. A
+real copy would read every file and leave the new ones cached, which is why `reclone` refuses one, as a capture does. In the
+report, the evidence is each cold-hit table's last column: were the clone not cold, Launch to loadView (the host reading its own
+files), Cache: file read (the layout file) and Draws (the metadata database) would read alike in both launches. The full
+matrix's cached row read its 254 tracks in 60.7 ms OS-cold against 3.7 app-cold (D127), and that is the same metadata database.
+
+The report adds "OS-cold hit, N2's condition": a table per target with an OS-cold column, an app-cold one, and the median of
+each sample's OS-cold value less its app-cold one. Its rows: Cache, with `FLAG` on a miss; First paint at the anchor, under 100,
+how many samples had their first paint under 100 ms where the list lands; First, Positioned and Grouped paint; Launch to
+loadView; Unaccounted; Rebuild, to the first paint; Cache read and its four parts; Sync detection and its tracks read, none on a
+hit; Draws, to the first paint; Other spans, to the first paint. Rebuild, Draws, Other spans and Unaccounted add up to the first
+paint, each instant of main from `loadView` to the end of that draw in one of them. Under each table a line says where OS-cold's
+first paint went beyond app-cold's. Draws is where the visible rows' text is formatted from the metadata database (the draw
+path's `columnValuesForPlaylistIndex`, from reading the code), and that read is what N2 would take out; the cache read is the
+layout file, which N2 reads too; Unaccounted and Launch to loadView are the host's. Then N2's line: of the OS-cold samples that
+hit, how many had a first paint under 100 ms where the list lands, and the first paint's median per target. An OS-cold hit at or
+over 100 ms is flagged as N2's condition. A sample whose OS-cold launch missed is flagged and kept out of N2's line: its first
+visit left no layout to open, and it needs a rerun under another label, as a rerun under this one counts it done. The plan's
+rule: OS-cold hit paint over 100 ms means N2 is built; under it, the number is reported and N2 skipped.
+
 **`--no-art-store`, `--art-fault`:** under "Art store". **`--flick`:** under "Flick". **`--return`:** under "Art after a return".
 
 **`--rows`:** only these rows of the matrix. The control build of `fca88b0` plus the probe commits:
@@ -553,7 +604,8 @@ in its temporary worktree, `./Scripts/build_probe.sh`, then
 build next to the script it runs, and `base` and `local.conf` are shared.
 
 Folders: `out/<label>.<row>.r<n>.<phase>.a<attempt>/`, with a first launch as `out/<label>.prime.a<n>/`,
-another for a second fixture anchor as `out/<label>.prime.<anchor>.a<n>/`, and `out/<label>.log` for what `probe_sandbox.sh` said. A launch counts once it has its `measure.done`,
+another for a second fixture anchor as `out/<label>.prime.<anchor>.a<n>/`, a cold-hit sample's as
+`out/<label>.prime.<row>.r<n>.a<attempt>/`, and `out/<label>.log` for what `probe_sandbox.sh` said. A launch counts once it has its `measure.done`,
 written after its prefs and manifest checks.
 
 ### Trials

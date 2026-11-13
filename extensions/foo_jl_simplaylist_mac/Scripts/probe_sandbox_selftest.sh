@@ -583,7 +583,7 @@ for index, trial in enumerate(plan["trials"]):
     active_ok = 0 if kind == "cold" or mode == "switch_wrong" else 1
     cold_fields = ""
     if kind == "cold":
-        host_first = mode in ("host_first", "host_first_once")
+        host_first = mode in ("host_first", "host_first_once", "host_first_cold_once")
         off_target = host_first or mode == "wrong_first_rebuild"
         if not off_target:
             ev("cb_switch")
@@ -611,12 +611,24 @@ out="$(dirname "$SPL_PROBE_PLAN")"
 mode="$(cat "$SPL_FAKE/app_mode" 2>/dev/null || echo quit)"
 echo "$$" > "$out/probe.pid"
 events="$out/events-$$.tsv"
+# Which file the run copy's config.sqlite was at each launch: a reclone makes it another.
+stat -f %i "$HOME/Library/foobar2000-v2/config.sqlite" >> "$SPL_FAKE/inodes" 2>/dev/null
 case "$mode" in
     hang) exec sleep 300 ;;
     refuse) echo "reason outside" > "$out/refused.txt"; exec sleep 300 ;;
     crash) printf '# spl_probe\t1\n' > "$events"; exit 1 ;;
     crash_once) rm -f "$SPL_FAKE/app_mode"; printf '# spl_probe\t1\n' > "$events"; exit 1 ;;
     host_first_once) rm -f "$SPL_FAKE/app_mode" ;;
+    # The same two, in the first launch with a cold trial: a cold-hit sample's first visit has none.
+    crash_cold_once|host_first_cold_once)
+        if grep -q '"kind": "cold"' "$SPL_PROBE_PLAN"; then
+            rm -f "$SPL_FAKE/app_mode"
+            if [ "$mode" = crash_cold_once ]; then
+                printf '# spl_probe\t1\n' > "$events"
+                exit 1
+            fi
+        fi
+        ;;
     leak) plutil -insert spl_leak -string x "$SPL_FAKE/prefs.plist" ;;
     touch_daily) touch "$SPL_FAKE/home/Library/foobar2000-v2/version.txt" ;;
     hang_touch_daily)
@@ -1064,6 +1076,59 @@ expect "a plain reset after it" 0 -- reset
 absent "takes what was aside too" "$ROOT/art-store.keep"
 expect "so a later one has nothing old to bring back" 1 -- reset --keep-art-store
 output_has "says so" "has no art store"
+
+section "reclone"
+# What a launch saved in the copy comes along, every file a new one: a new inode is a new file to the OS cache.
+inodes_of() { (cd "$1" && find . -type f -print0 | xargs -0 stat -f '%i' | sort); }
+sums_of() { (cd "$1" && find . -type f -print0 | xargs -0 shasum | sort -k2); }
+mkdir -p "$R/simplaylist_layout/art"
+echo layout > "$R/simplaylist_layout/AAAAAAAA-0000-0000-0000-000000000000.json"
+echo cover > "$R/simplaylist_layout/art/a.art"
+echo "t.10k-deep.r1.primed" > "$ROOT/run/.measure_owner"
+INODES="$(inodes_of "$ROOT/run")"
+SUMS="$(sums_of "$ROOT/run")"
+expect "reclone" 0 -- reclone
+output_has "says so" "run copy recloned: $ROOT/run"
+same "every file is there as it was" "$(sums_of "$ROOT/run")" "$SUMS"
+same "and none is the file it was" "$(comm -12 <(printf '%s\n' "$INODES") <(inodes_of "$ROOT/run") | wc -l | tr -d ' ')" "0"
+same "the layout a launch saved" "$(cat "$R/simplaylist_layout/AAAAAAAA-0000-0000-0000-000000000000.json")" "layout"
+same "the owner comes along" "$(cat "$ROOT/run/.measure_owner")" "t.10k-deep.r1.primed"
+same "and the note of the build" "$(cat "$ROOT/run/.probe_component")" "build"
+absent "nothing left beside it" "$ROOT/run.reclone"
+expect "takes no options" 1 -- reclone --now
+mkdir -p "$ROOT/run.reclone/junk"
+expect "what a reclone that failed on the way left goes first" 0 -- reclone
+absent "gone" "$ROOT/run.reclone"
+absent "and not cloned into" "$ROOT/run/junk"
+same "the run copy as it was" "$(sums_of "$ROOT/run")" "$SUMS"
+INODES="$(inodes_of "$ROOT/run")"
+echo 1000 > "$FAKE/df_kb"
+expect "below the free-space floor: refused" 1 -- reclone
+output_has "floor" "below the floor"
+clear_flags
+echo fail > "$FAKE/cp_mode"
+expect "a clone that fails" 1 -- reclone
+output_has "says so" "cp -c failed"
+absent "leaves nothing beside it" "$ROOT/run.reclone"
+echo drop > "$FAKE/cp_mode"
+expect "free space falling by over 1 GiB in the clone: refused" 1 -- reclone
+output_has "says why" "so it may not be one"
+absent "and that goes too" "$ROOT/run.reclone"
+clear_flags
+touch "$R/running"
+echo 12345 > "$FAKE/run_holder"
+expect "a held run copy isn't recloned" 1 -- reclone
+output_has "held" "holds the run copy's lock"
+clear_flags
+same "nothing refused touched the run copy's files" "$(inodes_of "$ROOT/run" | grep -v "^$(stat -f %i "$R/running")\$")" "$INODES"
+reset_outside
+expect "refuses a run copy outside the root" 1 "SPL_PROBE_TEST_RUN=$OUTSIDE/canary" -- reclone
+output_has "outside" "outside"
+canary_check "reclone"
+/bin/rm -rf "$ROOT/run"
+expect "no run copy" 1 -- reclone
+output_has "says so" "no run copy"
+expect "a fresh one, for what follows" 0 -- reset
 
 section "manifest"
 expect "manifest-diff needs a before" 1 -- manifest-diff m1
@@ -1718,6 +1783,28 @@ expect_measure "reusing a warm copy, dry" 0 -- --matrix miss --label dry --reuse
 output_has "with no warming launch" "6 launches to run, of 6"
 expect_measure "only fixtures' deep rows" 1 -- --matrix miss --label dry --rows cached-saved --dry-run
 output_has "says so" "no row 'cached-saved' in the miss matrix"
+expect_measure "the OS-cold hit rows, dry" 0 -- --matrix cold-hit --label dry --dry-run
+output_has "a first visit, OS-cold and app-cold per sample" "27 launches to run, of 27, 9 of them first visiting launches"
+same "a fresh copy per sample" "$(grep -c 'probe_sandbox.sh reset' <<< "$OUTPUT")" "9"
+same "and a clone of it" "$(grep -c 'probe_sandbox.sh reclone' <<< "$OUTPUT")" "9"
+same "27 launches" "$(grep -c 'probe_sandbox.sh launch ' <<< "$OUTPUT")" "27"
+same "the clone after the first visit, then OS-cold and app-cold on it" \
+    "$(awk '$1 == "probe_sandbox.sh" && ($2 == "reset" || $2 == "reclone" || $2 == "launch") { printf "%s%s ", $2, ($2 == "launch" ? ":" $3 : "") }' <<< "$OUTPUT" | cut -d' ' -f1-6)" \
+    "reset launch:dry.prime.10k-deep.r1.a1 reclone launch:dry.10k-deep.r1.os.a1 launch:dry.10k-deep.r1.app.a1 reset"
+same "a seed before each launch, the clone's too" "$(grep -c 'probe_sandbox.sh prepare-run' <<< "$OUTPUT")" "27"
+output_has "the first visit: the hit matrix's, for the row" "dry.prime.10k-deep.r1.a1: quiet 10k prime prime, switch 10k prime prime, switch 50k prime prime, switch 10k prime prime"
+output_has "and away to a fixture from the cached playlist" "dry.prime.cached-saved.r3.a1: quiet cached prime prime, switch cached prime prime, switch 10k prime prime, switch cached prime prime"
+same "OS-cold: the cold trial alone" "$(grep -c 'dry.50k-deep.r2.os.a1: cold 50k deep cold$' <<< "$OUTPUT")" "1"
+same "and app-cold the same" "$(grep -c 'dry.50k-deep.r2.app.a1: cold 50k deep cold$' <<< "$OUTPUT")" "1"
+output_has "says the clones aren't in the estimate" "The clones aren't in the estimate"
+expect_measure "a sample's copy is primed, so no --reuse-run" 1 -- --matrix cold-hit --label dry --reuse-run --dry-run
+output_has "says why" "each sample primes a fresh copy and clones it"
+expect_measure "nor a trial after the cold one" 1 -- --matrix cold-hit --label dry --edits --dry-run
+output_has "says which" "times the cold trial alone"
+expect_measure "nor a copy changed before a sample" 1 -- --matrix cold-hit --label dry --no-art-store --dry-run
+expect_measure "nor the volume cut" 1 -- --matrix cold-hit --label dry --no-volume --dry-run
+expect_measure "only its rows" 1 -- --matrix cold-hit --label dry --rows 10k-none --dry-run
+output_has "says so" "no row '10k-none' in the cold-hit matrix"
 expect_measure "a store-empty row, dry" 0 -- --matrix hit --label dry --no-art-store --dry-run
 same "on every sample" "$(grep -c 'probe_sandbox.sh prepare-run .*--no-art-store' <<< "$OUTPUT")" "9"
 expect_measure "a bad fault" 1 -- --matrix hit --label dry --art-fault answer=maybe --dry-run
@@ -1851,6 +1938,63 @@ same "and the samples do" \
 /bin/rm -rf "$ROOT/run"
 expect_measure "--reuse-run with no run copy" 1 -- --matrix hit --label t4 --rows cached-saved --reuse-run
 output_has "no copy" "with no run copy"
+
+section "measure_open_path.sh: an OS-cold hit"
+plan_trials() { python3 -I -c 'import json, sys; print([(t["kind"], t["label"], t["expect"], t["expect_art"], t.get("anchor_seed")) for t in json.load(open(sys.argv[1]))["trials"]])' "$1"; }
+reclones_in() { grep -c '^run copy recloned: ' "$ROOT/out/$1.log"; }
+rm -f "$FAKE/inodes"
+expect_measure "one row of the cold-hit matrix" 0 -- --matrix cold-hit --label ch --rows 10k-deep
+same "nine launches" "$(launch_folders ch)" "9"
+for rep in 1 2 3; do
+    exists "first visit r$rep" "$ROOT/out/ch.prime.10k-deep.r$rep.a1/measure.done"
+    exists "os r$rep" "$ROOT/out/ch.10k-deep.r$rep.os.a1/measure.done"
+    exists "app r$rep" "$ROOT/out/ch.10k-deep.r$rep.app.a1/measure.done"
+done
+same "a fresh copy per sample" "$(resets_in ch)" "3"
+same "and a clone of it" "$(reclones_in ch)" "3"
+same "the first visit waits out the host's switch, visits, goes away and comes back" \
+    "$(plan_trials "$ROOT/out/ch.prime.10k-deep.r1.a1/plan.json")" \
+    "[('quiet', '10k', 'any', 'any', None), ('switch', '10k', 'any', 'any', None), ('switch', '50k', 'any', 'any', None), ('switch', '10k', 'any', 'any', None)]"
+same "OS-cold: the cold trial alone at the anchor, expecting a hit, and the art it saved" \
+    "$(plan_trials "$ROOT/out/ch.10k-deep.r1.os.a1/plan.json")" "[('cold', '10k', 'hit', 'hit', 8000)]"
+same "app-cold: the same" "$(plan_trials "$ROOT/out/ch.10k-deep.r1.app.a1/plan.json")" "[('cold', '10k', 'hit', 'hit', 8000)]"
+same "the OS-cold launch on new files, the app-cold launch on those" \
+    "$(awk 'NR % 3 == 1 { p = $1 } NR % 3 == 2 { o = $1 } NR % 3 == 0 { printf "%s %s ", (o != p ? "new" : "same"), (o == $1 ? "same" : "new") }' "$FAKE/inodes")" \
+    "new same new same new same "
+same "the seed again on the clone" "$(config_string "g.$GUID_10K")" '{"index":8000,"offset":0.0}'
+same "the copy's owner after the sample" "$(cat "$ROOT/run/.measure_owner")" "ch.10k-deep.r3"
+same "the first visits aren't in the report" "$(grep -m1 '^Matrix' "$ROOT/out/ch.report.md")" "Matrix: cold-hit. Launches used: 6. Attempts left out: 0."
+if grep -q "^## OS-cold hit, N2's condition$" "$ROOT/out/ch.report.md"; then ok; else bad "no OS-cold hit section"; fi
+if grep -q "$FAKE" "$ROOT/out/ch.report.md"; then bad "a path in the report"; else ok; fi
+
+rm "$ROOT/out/ch.10k-deep.r3.app.a1/measure.done"
+expect_measure "only the app-cold launch missing, on the sample's copy" 0 -- --matrix cold-hit --label ch --rows 10k-deep
+output_has "one to run" "1 launches to run, of 9."
+same "no reset" "$(resets_in ch)" "3"
+same "no clone" "$(reclones_in ch)" "3"
+rm "$ROOT/out/ch.10k-deep.r1.os.a1/measure.done"
+expect_measure "an OS-cold launch missing, its copy gone on: a first visit again" 0 -- --matrix cold-hit --label ch --rows 10k-deep
+output_has "three to run" "3 launches to run, of 9, one of them the first visiting launch"
+same "a reset for it" "$(resets_in ch)" "4"
+same "and a clone" "$(reclones_in ch)" "4"
+exists "the OS-cold launch again" "$ROOT/out/ch.10k-deep.r1.os.a2/measure.done"
+exists "and app-cold on its copy" "$ROOT/out/ch.10k-deep.r1.app.a2/measure.done"
+
+echo host_first_cold_once > "$FAKE/app_mode"
+expect_measure "the host's switch first in an OS-cold launch: a fresh clone of the same first visit" 0 -- --matrix cold-hit --label ch2 --rows cached-saved
+output_has "says why" "the host's own switch came before the panel's first rebuild"
+absent "the first attempt isn't done" "$ROOT/out/ch2.cached-saved.r1.os.a1/measure.done"
+exists "the second is" "$ROOT/out/ch2.cached-saved.r1.os.a2/measure.done"
+same "no second first visit" "$(resets_in ch2)" "3"
+same "a second clone" "$(reclones_in ch2)" "4"
+clear_flags
+
+echo crash_cold_once > "$FAKE/app_mode"
+expect_measure "a crash in an OS-cold launch: its retry visits a fresh copy first" 0 -- --matrix cold-hit --label ch3 --rows cached-saved
+exists "the second attempt counts" "$ROOT/out/ch3.cached-saved.r1.os.a2/measure.done"
+same "a fresh copy for it" "$(resets_in ch3)" "4"
+exists "and a first visit again" "$ROOT/out/ch3.prime.cached-saved.r1.a2/measure.done"
+clear_flags
 
 section "measure_open_path.sh: the screen"
 # X1: each launch notes its screen, and the report says which and flags a label that mixed them.
