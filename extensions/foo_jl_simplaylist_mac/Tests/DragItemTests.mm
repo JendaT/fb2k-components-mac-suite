@@ -6,7 +6,8 @@
 //  a promise asks what its URL is only when a URL type is read, and only once, and a write or a read
 //  of the internal type doesn't ask. One drag's promises stop asking after a slow answer or none. With
 //  no answer, the text path goes only if it names the track's file, and otherwise the track has no URL.
-//  The resolver and that check are injected, so no host. Run by Scripts/build.sh.
+//  The resolver and that check are injected, so no host; the check a drag start makes is tested on a real file, past
+//  the scope of the stats it was made from. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm
 // TEST_FRAMEWORKS: AppKit
@@ -429,6 +430,49 @@ void testAReadRefreshesTheGrace() {
     CHECK(other.lastReadAt > 0, "the drag's own item counts");
 }
 
+// The check dragPromise gives a promise, made from stats whose scope ends before the read, as a drag start's local is gone
+// by a drop. A block that kept a reference to them would read a dead stack slot, which this suite's ASan stops at.
+void testTheTextCheckKeepsItsOwnStats() {
+    g_context = "the text check keeps its own stats";
+    NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSUUID UUID].UUIDString];
+    CHECK([[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil],
+          "the test's folder");
+    NSString *file = [dir stringByAppendingPathComponent:@"track.flac"];
+    const int64_t at = 1700000000;
+    const long nanoseconds = 500000000;
+    CHECK([[NSData dataWithBytes:std::string(100, 'x').data() length:100] writeToFile:file atomically:NO], "the test's file");
+    const struct timespec times[2] = {{(time_t)at, nanoseconds}, {(time_t)at, nanoseconds}};
+    CHECK_EQ(utimensat(AT_FDCWD, file.fileSystemRepresentation, times, 0), 0, "its time set");
+    const uint64_t seenAt = simplaylist::kHostTimeAtUnixEpoch + (uint64_t)at * simplaylist::kHostTimeSecond + nanoseconds / 100;
+
+    BOOL (^isTheTrack)(NSURL *) = nil;
+    BOOL (^isAnother)(NSURL *) = nil;
+    {
+        const simplaylist::HostFileStats seen{100, seenAt};
+        isTheTrack = simplaylist::textIsTheTrackByStats(seen);
+    }
+    {
+        const simplaylist::HostFileStats other{101, seenAt};
+        isAnother = simplaylist::textIsTheTrackByStats(other);
+    }
+    CHECK(isTheTrack(urlOf(file)), "the file the host saw, with the stats it was made from gone");
+    CHECK(!isAnother(urlOf(file)), "and one made from another size isn't it: each has its own");
+    CHECK(!isTheTrack(urlOf([dir stringByAppendingPathComponent:@"gone.flac"])), "nothing there isn't either");
+
+    // As a drop has it: no answer, and the text read.
+    Asks asks;
+    SimPlaylistDragItem *item = promiseAnswering(nil, &asks);
+    item.fileURL = urlOf(file);
+    item.textIsTheTrack = isTheTrack;
+    CHECK([readPath(item) isEqualToString:file], "a read with no answer has the text path");
+    SimPlaylistDragItem *other = promiseAnswering(nil, &asks);
+    other.fileURL = urlOf(file);
+    other.textIsTheTrack = isAnother;
+    CHECK([other pasteboardPropertyListForType:NSPasteboardTypeFileURL] == nil, "and with the other's, no URL");
+
+    [[NSFileManager defaultManager] removeItemAtPath:dir error:nil];
+}
+
 }  // namespace
 
 int main() {
@@ -447,6 +491,7 @@ int main() {
         testTheFirstTracksTwoWriters();
         testWhenPromisesGo();
         testAReadRefreshesTheGrace();
+        testTheTextCheckKeepsItsOwnStats();
     }
     TEST_MAIN_END();
 }

@@ -70,10 +70,8 @@ inline SimPlaylistDragItem *dragPromise(NSString *hostPath, NSURL *textURL, cons
     promise.fileURL = textURL;
     promise.promisesFileURL = YES;
     promise.pathAtRead = ^NSString * { return dragPathAtRead(hostPath); };
-    promise.textIsTheTrack = ^BOOL(NSURL *url) {
-        const char *path = url.fileSystemRepresentation;
-        return path && fileAtPathMatchesHostStats(path, stats);
-    };
+    // A copy of the stats: the caller's are a drag start's local, gone by the read.
+    promise.textIsTheTrack = textIsTheTrackByStats(stats);
     promise.reads = reads;
     return promise;
 }

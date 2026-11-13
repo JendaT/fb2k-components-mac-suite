@@ -12,6 +12,10 @@
 
 #import <Cocoa/Cocoa.h>
 
+#ifdef __cplusplus
+#include "../Core/VolumeLocality.h"
+#endif
+
 NS_ASSUME_NONNULL_BEGIN
 
 // Pasteboard type for internal drag & drop
@@ -69,5 +73,21 @@ static inline double dragPromiseRetractWait(double now, double endedAt, double l
 // Another writer of the same track on this drag, whose URL this one reads, so the track is asked about once.
 @property (nonatomic, strong, nullable) SimPlaylistDragItem *sameTrack;
 @end
+
+#ifdef __cplusplus
+namespace simplaylist {
+
+// A textIsTheTrack for a track whose file the host last saw with these stats: whether the file at the URL has them
+// (fileAtPathMatchesHostStats). The stats are taken by value, so the block has its own copy: a block keeps a reference
+// it captures as a reference, and the drag start's stats are gone long before a drop reads.
+inline BOOL (^textIsTheTrackByStats(HostFileStats stats))(NSURL *textURL) {
+    return ^BOOL(NSURL *textURL) {
+        const char *path = textURL.fileSystemRepresentation;
+        return path && fileAtPathMatchesHostStats(path, stats);
+    };
+}
+
+}  // namespace simplaylist
+#endif
 
 NS_ASSUME_NONNULL_END
