@@ -250,8 +250,10 @@ TrackListPtr SdkPlaylistHost::snapshotPatched(const PlaylistRef &ref, TrackListP
     metadb_handle_list &old = const_cast<SdkTrackList *>(before)->handlesToMoveFrom();
     // What the panel can't vouch for: notes come only from playlist_callback_single, the active playlist's, so an edit made
     // while the host had switched away and back before the panel's switch block ran, with the count kept, was never
-    // noted, and the list built on here would keep it wrong, as no whole copy follows. Held to the playlist next to each
-    // edit and across the list before anything moves (patchCheckPlaces): an edit elsewhere still gets past.
+    // noted, and the list built on here would keep it wrong, as no whole copy follows. The session's switch block opens
+    // the list again for such an edit by its mark (PlaylistViewportSession::openIfDifferent), unless a heard edit came
+    // after it, whose flush lands here first. Held to the playlist next to each edit and across the list before anything
+    // moves (patchCheckPlaces): an edit elsewhere still gets past.
     for (const PatchCheck &check : patchCheckPlaces(patch)) {
         metadb_handle_ptr now;
         if (!manager->playlist_get_item_handle(now, index, check.now) || now != old[check.before]) {

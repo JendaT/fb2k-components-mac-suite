@@ -93,6 +93,8 @@ void PlaylistViewportSession::open(bool captureAnchor) {
     m_hooks.openWillBegin();
     SPL_SCOPE(rebuild);
     m_counts.opens++;
+    // Whatever's on screen after this is read after every item event so far (openIfDifferent).
+    m_heardMarks = m_layouts.markSequence();
     // The list held for the playlist on screen, kept if this is a switch away from it.
     TrackListPtr leaving = m_tracks;
     const uint64_t leavingMarks = m_tracksMarks;
@@ -252,7 +254,16 @@ void PlaylistViewportSession::openIfDifferent() {
     // A set change comes here, a removal among them, whichever playlist is on screen: what's kept for one that's gone goes
     // now, not at quit. The open below drops the one on screen's if it went.
     dropParkedOfRemoved();
-    if (m_host.activePlaylist() == m_current) return;
+    if (m_host.activePlaylist() == m_current) {
+        // The playlist on screen, marked since the session last heard every change to it: an item event no flush brought.
+        // Every item event on the active playlist is noted as well as marked, and the handler's flush came first, so this
+        // one was made while the host had another playlist active, and it switched back before this handler ran: nothing
+        // here saw it go. The list held and the groups up are from before that event, and with the count kept nothing else
+        // would see it (FX5). So the list is opened again as a refresh, as for an edit that can't be built on: taken again
+        // and validated with the groups kept, or a window if the count moved.
+        if (m_current && m_layouts.markedSince(*m_current, m_heardMarks)) open();
+        return;
+    }
     open();
     m_hooks.activeOpened();
 }
@@ -811,6 +822,12 @@ void PlaylistViewportSession::applyChanges(const PlaylistChanges &changes, const
             open();
         }
         // With no delta at all the events changed nothing: a reorder that moved nothing, an add of none.
+        //
+        // Every item event on the playlist on screen while it was active is in this flush, so every mark on it so far
+        // has been heard. Not one made while another playlist was active, if the host switched back before this: it's
+        // marked as this flush's are, and the marks can't tell the two apart. What's left to catch that one is the host's
+        // check of a patched list (SdkPlaylistHost::snapshotPatched), which can miss it.
+        m_heardMarks = m_layouts.markSequence();
     }
     // Unless that opened the list again, which read it after the change and dropped every decoration.
     if (changedTracks && find.openGeneration == m_openGeneration) {

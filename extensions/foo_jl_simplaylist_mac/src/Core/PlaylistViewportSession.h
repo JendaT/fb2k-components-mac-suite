@@ -273,7 +273,9 @@ public:
     void open(bool captureAnchor = true);
     // The active playlist, opened if it isn't the one on screen: a switch, or a set change that made another one
     // active. Both events come here, so whichever comes first opens it and the other finds nothing to do. Lists kept
-    // for playlists that are gone are let go of here too, whatever's on screen.
+    // for playlists that are gone are let go of here too, whatever's on screen. The one on screen is opened again,
+    // as a refresh, if the store has marked it since the session last heard every change to it: the host switched
+    // away and back before this ran, with an edit to it in between that no callback noted (m_heardMarks).
     void openIfDifferent();
     // One flush of the host's item and metadb callbacks (PlaylistCallbacks.mm). If another playlist is active by
     // now, this is that switch, so it doesn't matter whether this or the switch's own event comes first.
@@ -463,6 +465,11 @@ private:
     TrackListPtr m_tracks;
     uint64_t m_tracksGeneration = 0;  // moves whenever m_tracks is taken again
     uint64_t m_tracksMarks = 0;       // the store's mark sequence when it was taken, 0 with none
+    // The store's mark sequence when the session last heard every change to the playlist on screen: at an open, which
+    // reads it after them all, and at each flush of item events it applies, as every item event on the active playlist is
+    // noted as well as marked. A mark on it since then that no flush has brought is an edit made while the host had
+    // another playlist active, which openIfDifferent opens the list again for (FX5).
+    uint64_t m_heardMarks = 0;
     // The lists of playlists switched away from, newest first, at most kParkedLists: each is the list as it was when the
     // panel left it, as every edit while it was on screen took it again. A clean switch back takes its own again if
     // nothing has marked the playlist since it was taken, which is when an item event could have changed it, so an edit

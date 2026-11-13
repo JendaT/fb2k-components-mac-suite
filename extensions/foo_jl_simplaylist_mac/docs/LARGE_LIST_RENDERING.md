@@ -227,8 +227,13 @@ fuzzed under the sanitizers.
   entry in memory, put at the current epoch, with no mark since. A file is never clean, so the first open of each list in a
   session takes the list, checks the fingerprint and validates.
 - **What a clean switch back can miss:** a title-format result that changes with no `on_changed_sorted` (a component's field that
-  doesn't call `dispatch_refresh`), and an item event while the host switched away and back within one turn. The next epoch move
-  or the next launch catches both. DEVLOG, "Dirty marks and epoch (S21)".
+  doesn't call `dispatch_refresh`). The next epoch move or the next launch catches it. DEVLOG, "Dirty marks and epoch (S21)".
+- **An edit the panel never heard** (FX5): one made to the playlist on screen while the host had another active, when it switched
+  back before the panel's switch handler ran, is noted by nobody but marked. The session keeps the mark sequence of the last time
+  it heard every change to its playlist (`m_heardMarks`: at an open, and at each flush of item events), and the switch or
+  set-change handler that finds that playlist still active opens it again as a refresh if it was marked since. With an edit the
+  panel did hear after the unheard one and before the handler, the marks can't tell them apart, and only the host's check of a
+  patched list at up to 96 places stands between that edit and the list held.
 - **Sweep:** once a session, 30 s after the first open, the files and anchor rows of playlists that no longer exist go, and not
   at all if the host lists none. `flushLayoutCacheForQuit` writes what's unsaved at quit, waiting up to 0.3 s for the queue.
 

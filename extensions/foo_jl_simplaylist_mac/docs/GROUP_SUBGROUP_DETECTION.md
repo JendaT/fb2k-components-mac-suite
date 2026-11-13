@@ -47,6 +47,9 @@ an open or an edit (`ViewportProbe`, `LayoutSink`, `PanelHooks`).
 
 Called when:
 - Switching to a different playlist (`openIfDifferent`, from a host event or a flush), and from `-loadView`
+- The playlist on screen is still active at a switch or set-change handler but the store has marked it since the session
+  last heard every change to it (`m_heardMarks`): an edit made while the host was away and back before the handler ran,
+  which no callback noted (FX5). A refresh, as for an edit that can't be built on
 - A grouping settings change (`endSettingsChange`), landing on the anchor taken before it
 - Playlist content changes that the list on screen can't build on. Since S20 a flush of the host's item and metadb
   callbacks (`-applyPlaylistChanges:changedTracks:`, from `flushPendingNow` in `PlaylistCallbacks.mm`, into `applyChanges`)

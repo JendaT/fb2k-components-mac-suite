@@ -4175,7 +4175,86 @@ void tablePatchedLists() {
 
     // The gap the panel can't hear (E1, FX4): the host switches away and back before the panel's switch block runs, and
     // an edit on the list in between, which keeps its count, was noted by nobody, as the callback hears the active
-    // playlist only. The next heard edit builds on the list held, so the host holds it to the playlist first.
+    // playlist only. The store marked it, and with no other edit since, the switch handler sees that mark and opens the
+    // list again (FX5): the list taken again and validated, with the groups up kept until validation says otherwise.
+    g_context = "patched: an edit nobody heard while the host was away and back opens the list again at the switch handler";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.openSettled(a);
+        r.probe.userScrollToTrack(1503, 7);
+        r.resetCounts();
+        r.host.activate(b);
+        r.host.replaceTracks(a, 12, fakeAlbumTracks(1, 1, "unheard"));
+        r.host.activate(a);
+        r.pump();
+        CHECK(isCurrent(r, a), "the panel never left A");
+        CHECK_EQ(r.shared.flushes, 0, "and no flush brought the edit");
+        CHECK_EQ(r.opens, 1, "but the store had marked A since the panel last heard every change to it, so it opened it again");
+        CHECK_EQ(r.snapshots, 1, "the list taken again");
+        CHECK(r.validationOut(), "and validated");
+        CHECK_EQ(r.shownDirty().has_value() ? r.shownDirty()->end : 0, kTracks, "with the groups up kept, all of them to read");
+        CHECK_TOP(r, 1503, 7, "the viewport where it was");
+        r.completeEverything();
+        CHECK_EQ(r.corrections, 1, "validation finds the unheard track's group");
+        CHECK(sameAsWholeList(r, a), "the whole list's groups");
+        CHECK_TOP(r, 1503, 7, "held through the correction");
+        r.host.activate(b);
+        r.host.activate(a);
+        r.pump();
+        CHECK_EQ(r.opens, 1, "a switch away and back with nothing marked opens nothing");
+        r.host.insertTracks(a, 1000, fakeAlbumTracks(1, 1, "heard"));
+        r.settle();
+        CHECK_EQ(r.patchMismatches, 0, "the next heard edit's list was the playlist's where the host looked");
+        CHECK_EQ(r.patches, 1, "and patched");
+        CHECK(sameAsWholeList(r, a), "the whole list's groups");
+    }
+
+    // One that changed the count is opened again as an edit whose counts don't follow on would be: a window.
+    g_context = "patched: an add nobody heard while the host was away and back opens a window";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.openSettled(a);
+        r.probe.userScrollToTrack(1503, 7);
+        r.resetCounts();
+        r.host.activate(b);
+        r.host.insertTracks(a, 1000, fakeAlbumTracks(3, 3, "unheard"));
+        r.host.activate(a);
+        r.pump();
+        CHECK_EQ(r.opens, 1, "opened again");
+        CHECK_EQ(r.shown().itemCount, kTracks + 3, "with the count as it is");
+        CHECK(r.continuationOut(), "a window, its correction off main");
+        CHECK_TOP(r, 1503, 7, "at the same index, as nothing says where the unheard tracks went");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's groups");
+    }
+
+    // A flush with only a tag change in it, ahead of the switch handler, isn't an item event: the mark still shows.
+    g_context = "patched: a tag change's flush ahead of the switch handler leaves an edit nobody heard to it";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.openSettled(a);
+        r.resetCounts();
+        r.host.activate(b);
+        r.host.replaceTracks(a, 12, fakeAlbumTracks(1, 1, "unheard"));
+        r.host.activate(a);
+        r.host.tracksChanged({pathAt(r, a, 500)});
+        r.pump();
+        CHECK_EQ(r.shared.flushes, 1, "the tag change's flush went first");
+        CHECK_EQ(r.opens, 1, "and the switch handler still opened the list again");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's groups");
+        CHECK_EQ(r.findsDropped, 1, "the lookup from before that open dropped, as the open read the list after it");
+    }
+
+    // The same with an edit heard after it, before the switch handler runs: the flush first brings that one, and the
+    // marks can't tell the two apart, so the switch handler sees nothing it hasn't heard. What's left is the host's check
+    // of a patched list: the next heard edit builds on the list held, so the host holds it to the playlist first.
     g_context = "patched: an edit nobody heard next to one that was heard is caught, and the list copied whole";
     {
         Rig r;
@@ -4186,10 +4265,9 @@ void tablePatchedLists() {
         r.host.activate(b);
         r.host.replaceTracks(a, 1001, fakeAlbumTracks(1, 1, "unheard"));
         r.host.activate(a);
-        r.pump();
-        CHECK(isCurrent(r, a) && r.opens == 0, "the panel never left A, and heard nothing of the edit");
         r.host.insertTracks(a, 1000, fakeAlbumTracks(1, 1, "heard"));
         r.settle();
+        CHECK(isCurrent(r, a) && r.opens == 0, "the panel never left A, and opened nothing for the unheard edit");
         CHECK_EQ(r.patchMismatches, 1, "the held list didn't have the playlist's track next to the heard edit");
         CHECK_EQ(r.patches, 0, "so it wasn't built on");
         CHECK_EQ(r.snapshots, 1, "the whole list copied instead");
@@ -4223,13 +4301,14 @@ void tablePatchedLists() {
                   std::none_of(places.begin(), places.end(), [](const PatchCheck &c) { return c.now == 1502; }),
               "1502 after the insert isn't a place the host looks at");
         r.resetCounts();
+        const int before = g_fakePatchMismatches;
+        // With a heard edit before the switch handler runs, as above: otherwise that handler opens the list again.
         r.host.activate(b);
         r.host.replaceTracks(a, 1501, fakeAlbumTracks(1, 1, "unheard"));
         r.host.activate(a);
-        r.pump();
-        const int before = g_fakePatchMismatches;
         r.host.insertTracks(a, 1000, fakeAlbumTracks(1, 1, "heard"));
         r.settle();
+        CHECK_EQ(r.opens, 0, "nothing opened");
         CHECK_EQ(r.patchMismatches, 0, "the places checked all matched");
         CHECK_EQ(g_fakePatchMismatches, before + 1, "only a whole compare sees it");
         g_fakePatchMismatches = before;  // expected here: the final check is for every other table
