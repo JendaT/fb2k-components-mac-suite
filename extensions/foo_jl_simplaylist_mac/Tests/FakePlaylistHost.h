@@ -98,13 +98,17 @@ private:
 // any has a flush that missed an edit, or a patch that's wrong (E1).
 inline int g_fakePatchMismatches = 0;
 
-// on_changed_sorted's tracks, by path, as onTracksChanged names them.
+// on_changed_sorted's tracks, by path, as onTracksChanged names them. merged: one FakePlaylistHost::mergeChangedTracks
+// made, which it adds to in place while nothing else holds it, as SdkPlaylistHost does.
 class FakeChangedTracks final : public simplaylist::ChangedTracks {
 public:
-    explicit FakeChangedTracks(const std::vector<std::string> &paths) : m_paths(paths.begin(), paths.end()) {}
+    explicit FakeChangedTracks(const std::vector<std::string> &paths, bool merged = false)
+        : m_paths(paths.begin(), paths.end()), m_merged(merged) {}
 
     size_t count() const override { return m_paths.size(); }
     const std::set<std::string> &paths() const { return m_paths; }
+    bool merged() const { return m_merged; }
+    void add(const std::set<std::string> &paths) { m_paths.insert(paths.begin(), paths.end()); }
     std::vector<simplaylist::IndexRange> positionsIn(const simplaylist::TrackList &tracks) const override {
         const auto &list = dynamic_cast<const FakeTrackList &>(tracks);
         std::vector<simplaylist::IndexRange> positions;
@@ -120,7 +124,8 @@ public:
     }
 
 private:
-    const std::set<std::string> m_paths;
+    std::set<std::string> m_paths;
+    const bool m_merged;
 };
 
 enum class FakeEvent {
@@ -246,16 +251,25 @@ public:
         const Playlist *playlist = find(ref);
         return playlist ? playlist->focus : std::nullopt;
     }
+    // SdkPlaylistHost's: into a set this made that only earlier holds, in place, otherwise a new one with both.
+    // mergeWalks counts the tracks the merges went through, what they cost on main: what later adds when one builds on
+    // earlier, both sets when it can't.
+    size_t mergeWalks = 0;
     simplaylist::ChangedTracksPtr mergeChangedTracks(const simplaylist::ChangedTracksPtr &earlier,
                                                      const simplaylist::ChangedTracksPtr &later) override {
         if (!earlier) return later;
         if (!later) return earlier;
-        std::vector<std::string> paths;
-        for (const simplaylist::ChangedTracksPtr &part : {earlier, later}) {
-            const auto &both = dynamic_cast<const FakeChangedTracks &>(*part).paths();
-            paths.insert(paths.end(), both.begin(), both.end());
+        const auto &first = dynamic_cast<const FakeChangedTracks &>(*earlier);
+        const auto &adding = dynamic_cast<const FakeChangedTracks &>(*later).paths();
+        if (first.merged() && earlier.use_count() == 1) {
+            mergeWalks += adding.size();
+            const_cast<FakeChangedTracks &>(first).add(adding);
+            return earlier;
         }
-        return std::make_shared<const FakeChangedTracks>(paths);
+        mergeWalks += first.paths().size() + adding.size();
+        auto merged = std::make_shared<FakeChangedTracks>(std::vector<std::string>(first.paths().begin(), first.paths().end()), true);
+        merged->add(adding);
+        return merged;
     }
 
     // --- Reads the host's interface doesn't have ---

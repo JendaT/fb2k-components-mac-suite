@@ -5196,6 +5196,38 @@ void tableP() {
         CHECK_DRIFT(r, 1, 0, Correction::InlineSpan, true, "its drift, an inline span's that waited, marked too");
     }
 
+    // A lookup's answer waits for the knob, so that lookup stays out, and every flush meanwhile joins the set waiting
+    // for the next one. That set is merged into where it is, so the merges cost what each flush brings, where each used
+    // to copy the whole set again, quadratic in the flushes (FX5).
+    g_context = "p: tag changes streaming in while a lookup's answer waits for the knob";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        r.resetCounts();
+        r.knobHeld = true;
+        r.host.tracksChanged({pathAt(r, a, 10)});
+        r.pump();
+        r.detector.completeFinds();
+        CHECK(r.session.knobWaiting(), "the first lookup's answer waits");
+        r.host.mergeWalks = 0;
+        const size_t flushes = 200;
+        for (size_t i = 0; i < flushes; i++) {
+            r.host.tracksChanged({pathAt(r, a, 100 + 5 * i)});
+            r.pump();
+        }
+        CHECK_EQ(r.finds, 1, "no other lookup while that one's out");
+        CHECK(r.host.mergeWalks <= 2 * flushes, "the merges went through what each flush brought, once");
+        r.releaseKnob();
+        CHECK_EQ(r.detector.pendingFinds(), 1, "at release the waiting set goes out, in one lookup");
+        r.detector.completeFinds();
+        CHECK_EQ(r.lastFound.size(), flushes, "which finds every flush's track");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+        CHECK_TOP(r, 1503, 7, "held");
+    }
+
     g_context = "p: a tag change in a window while the knob is held, and its correction";
     {
         Rig r;

@@ -111,38 +111,72 @@ private:
     const std::vector<IndexRange> m_ranges;
 };
 
+// Where any of changed is in tracks. Indexing the list through metadb_handle_list itself gives a reference, and get_ptr()
+// touches no count.
+std::vector<IndexRange> positionsOf(const std::unordered_set<const metadb_handle *> &changed, const TrackList &tracks) {
+    std::vector<IndexRange> positions;
+    if (changed.empty()) return positions;
+    const metadb_handle_list &list = handlesOf(tracks);
+    const t_size count = list.get_count();
+    for (t_size i = 0; i < count; i++) {
+        if (!changed.count(list[i].get_ptr())) continue;
+        if (!positions.empty() && positions.back().end == i) {
+            positions.back().end = i + 1;
+        } else {
+            positions.push_back({i, i + 1});
+        }
+    }
+    return positions;
+}
+
+// One flush's tracks, as the callbacks gathered them, shared by every panel's lookup.
 class SdkChangedTracks final : public ChangedTracks {
 public:
     explicit SdkChangedTracks(std::shared_ptr<const metadb_handle_list> handles) : m_handles(std::move(handles)) {}
 
     size_t count() const override { return m_handles ? m_handles->get_count() : 0; }
 
-    // A pointer set against one walk of the list. Indexing either list through metadb_handle_list itself
-    // gives a reference, and get_ptr() touches no count.
+    // A pointer set against one walk of the list.
     std::vector<IndexRange> positionsIn(const TrackList &tracks) const override {
-        std::vector<IndexRange> positions;
-        if (!m_handles || m_handles->get_count() == 0) return positions;
+        if (!m_handles || m_handles->get_count() == 0) return {};
         std::unordered_set<const metadb_handle *> changed;
         changed.reserve(m_handles->get_count());
         for (t_size i = 0; i < m_handles->get_count(); i++) changed.insert((*m_handles)[i].get_ptr());
-        const metadb_handle_list &list = handlesOf(tracks);
-        const t_size count = list.get_count();
-        for (t_size i = 0; i < count; i++) {
-            if (!changed.count(list[i].get_ptr())) continue;
-            if (!positions.empty() && positions.back().end == i) {
-                positions.back().end = i + 1;
-            } else {
-                positions.push_back({i, i + 1});
-            }
-        }
-        return positions;
+        return positionsOf(changed, tracks);
     }
 
-    const std::shared_ptr<const metadb_handle_list> &handles() const { return m_handles; }
+    const metadb_handle_list *handles() const { return m_handles.get(); }
 
 private:
     const std::shared_ptr<const metadb_handle_list> m_handles;
 };
+
+// What mergeChangedTracks makes: the tracks of every set merged into it, each once, with the pointer set that keeps them
+// so, which its lookup goes by as well. While only the one who asked for it holds it, a merge adds to it in place.
+class SdkMergedChangedTracks final : public ChangedTracks {
+public:
+    size_t count() const override { return m_handles.get_count(); }
+    std::vector<IndexRange> positionsIn(const TrackList &tracks) const override { return positionsOf(m_seen, tracks); }
+
+    // Those of handles not in it yet. Main thread, while nothing else holds it.
+    void add(const metadb_handle_list &handles) {
+        for (t_size i = 0; i < handles.get_count(); i++) {
+            if (m_seen.insert(handles[i].get_ptr()).second) m_handles.add_item(handles[i]);
+        }
+    }
+
+    const metadb_handle_list &handles() const { return m_handles; }
+
+private:
+    metadb_handle_list m_handles;
+    std::unordered_set<const metadb_handle *> m_seen;
+};
+
+// The tracks of either kind, null for none.
+const metadb_handle_list *changedHandles(const ChangedTracks &tracks) {
+    if (const auto *merged = dynamic_cast<const SdkMergedChangedTracks *>(&tracks)) return &merged->handles();
+    return dynamic_cast<const SdkChangedTracks &>(tracks).handles();
+}
 
 }  // namespace
 
@@ -157,16 +191,20 @@ ChangedTracksPtr makeChangedTracks(std::shared_ptr<const metadb_handle_list> cha
 ChangedTracksPtr mergeChangedTracks(const ChangedTracksPtr &earlier, const ChangedTracksPtr &later) {
     if (!earlier) return later;
     if (!later) return earlier;
-    auto merged = std::make_shared<metadb_handle_list>();
-    std::unordered_set<const metadb_handle *> seen;
-    for (const ChangedTracksPtr &part : {earlier, later}) {
-        const std::shared_ptr<const metadb_handle_list> &handles = dynamic_cast<const SdkChangedTracks &>(*part).handles();
-        if (!handles) continue;
-        for (t_size i = 0; i < handles->get_count(); i++) {
-            if (seen.insert((*handles)[i].get_ptr()).second) merged->add_item((*handles)[i]);
-        }
+    const metadb_handle_list *adding = changedHandles(*later);
+    // One made here before that only the caller holds, as the set a panel keeps waiting for its next lookup is: later's
+    // tracks go into it, so a stream of flushes while a lookup is out costs what each one adds, not the whole set again
+    // (FX5). Made non-const (std::make_shared below), so changing it is defined, and with the only reference held here no
+    // other thread can be reading it.
+    const auto *gathered = dynamic_cast<const SdkMergedChangedTracks *>(earlier.get());
+    if (gathered && earlier.use_count() == 1) {
+        if (adding) const_cast<SdkMergedChangedTracks *>(gathered)->add(*adding);
+        return earlier;
     }
-    return makeChangedTracks(std::move(merged));
+    auto merged = std::make_shared<SdkMergedChangedTracks>();
+    if (const metadb_handle_list *first = changedHandles(*earlier)) merged->add(*first);
+    if (adding) merged->add(*adding);
+    return merged;
 }
 
 std::optional<PlaylistRef> SdkPlaylistHost::activePlaylist() {

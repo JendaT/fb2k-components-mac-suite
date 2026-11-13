@@ -474,7 +474,8 @@ private:
     // The one lookup out, and its number: an answer with another is ignored. It holds the changed tracks, which
     // the worker's answer mustn't. Notes while it's out join m_findNext, one set with how things stood at the
     // newest of them, which goes when the one out comes back, or with it if it's sent back to a list taken again.
-    // So a burst of flushes while one is out costs two lookups in all. An open lets go of m_findNext, as it read
+    // So a burst of flushes while one is out costs two lookups in all. The waiting set is m_findNext's alone, so each
+    // note is merged into it in place (PlaylistHost::mergeChangedTracks). An open lets go of m_findNext, as it read
     // the list after every note so far.
     std::optional<PendingFind> m_findOut;
     uint64_t m_findRequest = 0;

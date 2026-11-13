@@ -55,7 +55,8 @@ public:
 using TrackListPtr = std::shared_ptr<const TrackList>;
 
 // Tracks the metadb says have changed, as on_changed_sorted names them, whatever list they're in.
-// Immutable, so it can go to another thread. Only the host's own lists can find them, by identity.
+// Never changed once anyone but its maker holds it (mergeChangedTracks), so it can go to another thread.
+// Only the host's own lists can find them, by identity.
 class ChangedTracks {
 public:
     virtual ~ChangedTracks() = default;
@@ -113,7 +114,9 @@ public:
                                          PatchOutcome *outcome) = 0;
     virtual std::optional<size_t> focusItem(const PlaylistRef &ref) = 0;
     // Two sets of the host's changed tracks as one, each track once, for one lookup that takes both. Either
-    // may be null.
+    // may be null. When earlier is a set this made and nothing else holds it, later's tracks not in it yet are
+    // added to it and it's given back: the set a panel keeps waiting for its next lookup grows by what each
+    // flush adds, not by the whole set again (FX5). So the caller passes the set it holds as earlier.
     virtual ChangedTracksPtr mergeChangedTracks(const ChangedTracksPtr &earlier, const ChangedTracksPtr &later) = 0;
 };
 

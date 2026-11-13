@@ -187,8 +187,9 @@ stays when tracks come or go above it, and a removed one gives its next survivor
   the host only what the edits put in or changed (`trackPatchFor`, `SdkPlaylistHost::snapshotPatched`). It's checked against the
   host at up to 96 places first (`patchCheckPlaces`), and any mismatch takes the whole list.
 - **Changed tracks** from `on_changed_sorted` are looked for off main on a queue of their own (`findTracksAsync`), so a note about
-  tracks the list hasn't got costs nothing on main and cancels nothing. One lookup out per panel. Tracks found are read in a
-  span, or a window is read again if they're in it.
+  tracks the list hasn't got costs nothing on main and cancels nothing. One lookup out per panel; what comes meanwhile waits
+  as one set, which each flush's tracks are merged into in place. Tracks found are read in a span, or a window is read again
+  if they're in it.
 - **A shifted layout is never cached** while its span is out, nor groups a same-count refresh kept up for validation.
 - **Measured** (`p3x-tip-edits`): one track added, removed or tag-updated is 1.0 to 1.6 ms on main at 10k and 2.4 to 3.9 ms at
   50k, patched in every sample, with no whole-list read. A full replace (one clear-and-add) has the visible region grouped 12.3

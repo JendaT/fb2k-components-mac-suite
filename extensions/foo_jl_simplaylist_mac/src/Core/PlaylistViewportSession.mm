@@ -1032,7 +1032,9 @@ void PlaylistViewportSession::findChangedTracks(PendingFind find) {
     if (!m_current || !m_host.exists(*m_current) || !find.changed) return;
     if (m_findOut) {
         // How things stood at this note, the newest, with every waiting note's tracks: an open, a job, a window or
-        // an edit since this one came after them all too.
+        // an edit since this one came after them all too. The waiting set goes first, held by m_findNext alone, so
+        // the host adds these to it in place: a stream of flushes while an answer waits for the knob costs what each
+        // brings, not the whole set copied again at every flush (FX5).
         if (m_findNext) find.changed = m_host.mergeChangedTracks(m_findNext->changed, find.changed);
         m_findNext = std::move(find);
         return;
@@ -1065,7 +1067,8 @@ void PlaylistViewportSession::changedTracksFound(const std::vector<IndexRange> &
     }
     if (find.tracksGeneration != m_tracksGeneration) {
         if (m_findNext) {
-            m_findNext->changed = m_host.mergeChangedTracks(find.changed, m_findNext->changed);
+            // Into the waiting set, which only m_findNext holds, as above: the one that was out has been with a worker.
+            m_findNext->changed = m_host.mergeChangedTracks(m_findNext->changed, find.changed);
             find = std::move(*m_findNext);
             m_findNext.reset();
         }
