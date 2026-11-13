@@ -2948,11 +2948,13 @@ def sample_problems(launch):
 
 
 def build_name(launch):
-    """Which probe build a launch ran: an archived one by its file's name, the tree's, or None from a driver before
-    --component."""
+    """Which probe build a launch ran: an archived one by its file's name, the tree's, one a reused copy had from a
+    reset before resets noted theirs, or None from a driver before --component."""
     name = launch.done.get("component")
     if not name:
         return None
+    if name == "unknown":
+        return "an unknown build (a reused copy whose reset noted none)"
     return "the tree's build/probe" if name == "build" else "archived %s" % name
 
 

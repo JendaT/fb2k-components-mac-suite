@@ -13,6 +13,7 @@
 #   reset [--component <path>] [--keep-art-store]
 #                           A fresh run copy of base, with the probe build in it. --component
 #                           takes an archived build from components/ under the probe root.
+#                           run/.probe_component says which: build, or the archived file's name.
 #                           --keep-art-store carries the old copy's simplaylist_layout/art over,
 #                           and nothing else, and refuses if there's none. If one fails on the
 #                           way, the store is in art-store.keep under the probe root, where the
@@ -530,7 +531,7 @@ assert_run_not_held() {
 }
 
 cmd_reset() {
-    local component="$COMPONENT" binary target keep_art=0 art="$RUN/$PROFILE_REL/simplaylist_layout/art" kept="$ROOT/art-store.keep"
+    local component="$COMPONENT" build=build binary target keep_art=0 art="$RUN/$PROFILE_REL/simplaylist_layout/art" kept="$ROOT/art-store.keep"
     while [ $# -gt 0 ]; do
         case "$1" in
             --component)
@@ -541,6 +542,7 @@ cmd_reset() {
                     *) die "an archived build is a .component in $ROOT/components: '$component'" ;;
                 esac
                 assert_under_root "$component"
+                build="$(basename "$component")"
                 shift
                 ;;
             --keep-art-store) keep_art=1 ;;
@@ -581,6 +583,9 @@ cmd_reset() {
     mkdir -p "$target" || die "can't create $target"
     clone "$component" "$target/foo_jl_simplaylist.component" || die "cp -c failed: $component"
     xattr -cr "$target" || die "can't clear the attributes of $target"
+    # Which build the copy holds, for measure_open_path.sh --reuse-run, which resets nothing: build for the tree's, the
+    # archived file's name for --component's. In the copy, outside its profile, so the next reset replaces it.
+    say "$build" > "$RUN/.probe_component" || die "can't write in the run copy"
     say "run copy: $RUN"
 }
 

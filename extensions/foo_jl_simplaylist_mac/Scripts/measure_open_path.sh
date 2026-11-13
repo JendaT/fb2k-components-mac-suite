@@ -63,7 +63,9 @@
 #                  its report out/<label>.report.md. Rerun with the same label to finish what's
 #                  missing. Letters, digits, '_' and '-'.
 #   --reuse-run    Use the run copy as it is: no reset and no first visiting launch, one launch
-#                  per sample, app-cold rows only. Refuses if there's no run copy.
+#                  per sample, app-cold rows only. Refuses if there's no run copy. Its launches record the
+#                  build the copy's last reset put in, an archived one too, or unknown from a reset before
+#                  resets noted it.
 #   --component    Every reset of this run puts this archived probe build in the run copy, instead of the tree's
 #                  build/probe: a .component in components/ under the probe root, from build_probe.sh --archive. For
 #                  an old build against the tip, label against label. Not with --reuse-run, which has no reset. The
@@ -810,7 +812,7 @@ run_launch() {
         say "prefs=$prefs"
         say "manifest=$manifest"
         say "volume_bookmarks=$bookmarks"
-        say "component=$COMPONENT_NAME"
+        say "component=$(launch_component)"
         [ "$QUIT_CHECK" = 0 ] || say "quit=clean"
     } > "$OUTS/$name/measure.done" || fail_exit "can't write measure.done: $name"
     case "$stat_ms" in
@@ -818,6 +820,22 @@ run_launch() {
         *) stat_text="$stat_ms" ;;
     esac
     say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: ok, $elapsed s, load $load, mount stat $stat_text, prefs $prefs, manifest $manifest$([ "$bookmarks" = 0 ] && say ", volume cut")"
+}
+
+# The build the launch's run copy held, as with the volume cut: what it had, not what was asked for. This run's resets
+# put --component's in, or the tree's, and a copy it carries on with has an owner with that build. A reused copy keeps
+# whatever its last reset put in, which reset notes in it, and unknown is a copy from a reset before that note.
+launch_component() {
+    local noted=""
+    if [ "$REUSE" = 0 ]; then
+        say "$COMPONENT_NAME"
+        return 0
+    fi
+    IFS= read -r noted 2>/dev/null < "$RUN/.probe_component"
+    case "$noted" in
+        build|?*.component) say "$noted" ;;
+        *) say unknown ;;
+    esac
 }
 
 # The build a copy holds, beside its owner: none for the tree's, the archived one's name for --component's.

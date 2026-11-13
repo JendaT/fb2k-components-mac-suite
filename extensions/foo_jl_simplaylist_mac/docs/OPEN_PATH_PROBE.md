@@ -332,7 +332,9 @@ instead: see "Cold rows".
 run back to back, on one screen and at one load. Not with `--reuse-run`, which resets nothing, or `--fixtures`. Each
 launch's `measure.done` says `component=<file>` or `component=build`, the report says `Probe build:` with how many launches
 each, and a label that ran two builds is flagged. The copy's owner carries the build, so a rerun under another build, or
-with none, starts on a fresh copy rather than carrying on with a copy that holds the other one.
+with none, starts on a fresh copy rather than carrying on with a copy that holds the other one. Every `reset` notes the build
+it put in, in `run/.probe_component`, and a `--reuse-run` launch records that: a copy an old build was left in, by
+`reset --component` or this loop's last label, is named as that build, and one reset before the note as `component=unknown`.
 
 Row by row, the two labels see the same screen and load whatever drifts during the sitting, and a rerun of the loop carries
 on where it stopped, as every full-matrix sample starts on a fresh copy:
@@ -528,7 +530,7 @@ away so each is saved, then one launch per sample on that copy. In `hit`, every 
 **`--reuse-run`:** no reset and no first launch, one launch per sample, app-cold rows only. It uses
 whatever is in the run copy, and refuses if there's none. It serves the hit rows when the run copy
 is already primed, and the cold rows from A9 on, because a fresh copy would pay the migrations in the
-first launch.
+first launch. The build is whichever the copy's last reset put in, and the report names it: see "An old build".
 
 **`miss`, S18:** from S13 on a first launch saves the layout, so an app-cold row in `hit` or `full` is a hit, and
 that leaves S18's path with no row. Here a launch that visits both fixtures at `deep` warms the OS cache. Then

@@ -1701,6 +1701,12 @@ check("the header line", report.build_lines([archived, archived]),
 check("one build: no flag", report.build_flags([archived, archived, built_with(None)]), [])
 check("two: flagged", report.build_flags([archived, built_with("build")]),
       ["this label ran 2 probe builds, so its medians mix them: rerun it under one --component, or none"])
+# A --reuse-run launch records what its copy's last reset noted, and unknown for a copy reset before resets noted it:
+# never the tree's by default.
+unknown = built_with("unknown")
+check("a reused copy with no note", report.build_lines([unknown]),
+      ["Probe build: an unknown build (a reused copy whose reset noted none) in 1 launch."])
+check("beside a known one: flagged", len(report.build_flags([unknown, built_with("build")])), 1)
 check_true("the old label says nothing of it", "Probe build" not in text)
 
 # The command line.

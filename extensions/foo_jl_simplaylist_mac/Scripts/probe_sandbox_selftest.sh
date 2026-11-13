@@ -2475,9 +2475,11 @@ printf 'SPL_PROBE_PLAN\nvariant=7\n' > "$ROOT/components/probe.component/Content
 expect "an archived build" 0 -- reset --component "$ROOT/components/probe.component"
 same "it is the one in the run copy" \
     "$(tail -1 "$ROOT/run/Library/foobar2000-v2/user-components/foo_jl_simplaylist/foo_jl_simplaylist.component/Contents/MacOS/foo_jl_simplaylist")" "variant=7"
+same "and the copy notes it by name" "$(cat "$ROOT/run/.probe_component")" "probe.component"
 expect "without it, the default again" 0 -- reset
 same "the default build" \
     "$(cat "$ROOT/run/Library/foobar2000-v2/user-components/foo_jl_simplaylist/foo_jl_simplaylist.component/Contents/MacOS/foo_jl_simplaylist")" "SPL_PROBE_PLAN"
+same "noted as the tree's" "$(cat "$ROOT/run/.probe_component")" "build"
 
 section "measure_open_path.sh: an archived build"
 # --component: every reset of the run puts that build in, for an old build against the tip, label against label.
@@ -2512,6 +2514,14 @@ same "the tree's build in the run copy" \
 same "and its owner has no build beside it" "$(cat "$ROOT/run/.measure_owner")" "ac1.10k-deep.r3"
 if grep -q '^Probe build: archived probe.component in 4 launches; the tree.s build/probe in 2 launches\.$' "$ROOT/out/ac1.report.md"; then ok; else bad "the report doesn't count each build"; fi
 if grep -q '^- this label ran 2 probe builds, so its medians mix them' "$ROOT/out/ac1.report.md"; then ok; else bad "a label with two builds isn't flagged"; fi
+# --reuse-run resets nothing, so its launches record the build the copy's last reset noted, an archived one too.
+expect "a copy with the archived build, from a reset of its own" 0 -- reset --component "$ROOT/components/probe.component"
+expect_measure "a reused copy with an archived build" 0 -- --matrix hit --label ac2 --rows cached-saved --reuse-run
+same "every measure.done says which" "$(cat "$ROOT"/out/ac2.*/measure.done | grep '^component=' | sort -u)" "component=probe.component"
+if grep -q '^Probe build: archived probe.component in 3 launches\.$' "$ROOT/out/ac2.report.md"; then ok; else bad "a reused copy's archived build is reported as another"; fi
+rm "$ROOT/run/.probe_component"
+expect_measure "a reused copy from a reset before the note" 0 -- --matrix hit --label ac3 --rows cached-saved --reuse-run
+same "is unknown, not the tree's" "$(cat "$ROOT"/out/ac3.*/measure.done | grep '^component=' | sort -u)" "component=unknown"
 
 section "compare_shots.sh"
 COMPARE_SCRIPT="$(dirname "$DRIVER")/compare_shots.sh"
