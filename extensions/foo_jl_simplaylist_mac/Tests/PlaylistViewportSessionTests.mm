@@ -292,15 +292,18 @@ private:
 
 // GroupDetectionService on FakeDetector: a window and a span read at once, a job and a lookup held until a test
 // completes them. A job's answer takes the flush first, as the service's hop does, and is dropped if it was
-// cancelled before or by that flush. A lookup's answer takes the flush first too.
+// cancelled before or by that flush. A lookup's answer takes the flush first too. So does a failure, a job's or a
+// lookup's whose worker threw, and a job's is dropped as its answer would be.
 class RigDetection final : public LayoutDetector {
 public:
-    int applied = 0;  // job answers the session was given
-    int dropped = 0;  // and those cancelled by then, which it never sees
-    int finds = 0;    // lookups asked for
+    int applied = 0;   // job answers the session was given
+    int dropped = 0;   // and those cancelled by then, which it never sees
+    int finds = 0;     // lookups asked for
+    int failures = 0;  // jobs and lookups whose worker threw, which the session was told of
 
     RigDetection(FakeDetector &fake, std::function<void()> flush) : m_fake(fake), m_flush(std::move(flush)) {
         m_fake.deliver = [this](uint64_t token, const GroupLayout &layout) { answered(token, layout); };
+        m_fake.failed = [this](uint64_t token) { failedJob(token); };
     }
 
     GroupLayoutPtr detectWindowNow(const TrackListPtr &tracks, const GroupSpec &, size_t target, size_t before,
@@ -310,18 +313,26 @@ public:
     GroupLayoutPtr detectSpanNow(const Job &job) override {
         return std::make_shared<const GroupLayout>(m_fake.spanNow(*fake(job.tracks), *job.base, *job.dirty));
     }
-    void detectAsync(Job job, Done done) override {
+    void detectAsync(Job job, Done done, Failed failed) override {
         const uint64_t token = ++m_latest;
         m_done[token] = std::move(done);
+        m_failed[token] = std::move(failed);
         m_fake.start(token, fake(job.tracks), job.base, job.dirty);
     }
     void cancelAll() override { m_latest++; }
-    void findTracksAsync(TrackListPtr tracks, ChangedTracksPtr changed, Found found) override {
+    void findTracksAsync(TrackListPtr tracks, ChangedTracksPtr changed, Found found, Failed failed) override {
         finds++;
-        m_fake.find(fake(tracks), std::move(changed), [this, found = std::move(found)](std::vector<IndexRange> positions) {
-            m_flush();
-            found(positions);
-        });
+        m_fake.find(
+            fake(tracks), std::move(changed),
+            [this, found = std::move(found)](std::vector<IndexRange> positions) {
+                m_flush();
+                found(positions);
+            },
+            [this, failed = std::move(failed)] {
+                m_flush();
+                failures++;
+                failed();
+            });
     }
 
 private:
@@ -332,6 +343,7 @@ private:
     void answered(uint64_t token, const GroupLayout &layout) {
         const Done done = std::move(m_done[token]);
         m_done.erase(token);
+        m_failed.erase(token);
         if (token == m_latest) m_flush();
         if (token != m_latest) {
             dropped++;
@@ -341,10 +353,25 @@ private:
         done(std::make_shared<const GroupLayout>(layout));
     }
 
+    // The service's failure hop: nothing for a job cancelled by then, the flush first, and nothing for one that cancels.
+    void failedJob(uint64_t token) {
+        const Failed failed = std::move(m_failed[token]);
+        m_failed.erase(token);
+        m_done.erase(token);
+        if (token == m_latest) m_flush();
+        if (token != m_latest) {
+            dropped++;
+            return;
+        }
+        failures++;
+        failed();
+    }
+
     FakeDetector &m_fake;
     std::function<void()> m_flush;
     uint64_t m_latest = 0;
     std::unordered_map<uint64_t, Done> m_done;
+    std::unordered_map<uint64_t, Failed> m_failed;
 };
 
 // The layout cache on what Shared holds: GroupCacheStore::lookup's freshness from its marks and stamps, and a put
@@ -491,6 +518,7 @@ public:
     const int &applied = m_detection.applied;      // detection results that came back and were taken
     const int &dropped = m_detection.dropped;      // and those that weren't
     const int &finds = m_detection.finds;          // lookups of where changed tracks are, asked off main
+    const int &failures = m_detection.failures;    // jobs and lookups whose worker threw, told to the session
     const int &trackFilterHits = m_viewport.trackFilterHits;
     const std::vector<IndexRange> &lastFound = m_viewport.lastFound;
     // And what the session counted.
@@ -632,6 +660,7 @@ public:
         m_detection.finds = 0;
         m_detection.applied = 0;
         m_detection.dropped = 0;
+        m_detection.failures = 0;
         m_viewport.trackFilterHits = 0;
         rowsSeen.clear();
         detector.headerCalls = 0;
@@ -3660,6 +3689,176 @@ void tableFullEdits() {
     }
 }
 
+// A job or a lookup whose worker throws (FX5). GroupDetectionService's guard logs and swallows it, and the service then
+// says on main that no answer is coming, flush first. The session lets go of the request, keeps what's on screen and
+// what it still has to read, and the next edit, lookup or open reads that as it would have; a failure is never taken as
+// an empty answer, and never tried again from where it failed.
+void tableFailures() {
+    g_context = "failures: a window's correction";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.pump();
+        CHECK(r.continuationOut(), "the whole list off main");
+        const size_t k = r.estimatedK();
+        r.detector.failJobs = 1;
+        r.detector.completeAll();
+        CHECK_EQ(r.failures, 1, "its worker threw, and the session was told");
+        CHECK_EQ(r.session.counts().jobsFailed, 1, "which it counted");
+        CHECK(!r.continuationOut() && !r.session.workPending(), "nothing pending");
+        CHECK_EQ(r.corrections, 0, "no correction");
+        CHECK_EQ(r.estimatedK(), k, "the window and its estimated groups stay up");
+        CHECK_TOP(r, 1503, 7, "where it landed");
+        CHECK_EQ(r.layoutWrites, 0, "and nothing's written");
+        CHECK(!r.session.idleForBackgroundBuild(), "a window's up, so the builder still waits");
+        // An edit clear of the window moves it and starts its correction again.
+        r.host.removeTracks(a, 10, 11);
+        r.pump();
+        CHECK(r.continuationOut(), "an edit starts it again");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "and it lands");
+        CHECK_TOP(r, 1502, 7, "held through both");
+        CHECK(r.session.idleForBackgroundBuild(), "idle now");
+    }
+
+    g_context = "failures: a hit's validation";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+        // What the file can't see: only validation finds it.
+        r.host.retagUnseen(a, 1500, 1502, "tagged since");
+        r.host.activate(a);
+        r.pump();
+        CHECK(r.validationOut(), "the hit is up, its validation out");
+        r.detector.failJobs = 1;
+        r.detector.completeAll();
+        CHECK_EQ(r.session.counts().jobsFailed, 1, "its worker threw");
+        CHECK(!r.validationOut() && !r.session.workPending(), "nothing pending");
+        CHECK(r.session.idleForBackgroundBuild(), "the full layout is up, so the panel's idle");
+        CHECK(!sameAsWholeList(r, a), "the file's groups stay up");
+        CHECK(!r.shared.clean(a), "and the entry isn't taken as clean: nothing was put");
+        CHECK_TOP(r, 1503, 7, "where it landed");
+        // The next open validates again.
+        const PlaylistRef b = r.add("B");
+        r.openSettled(b);
+        r.openSettled(a);
+        CHECK(sameAsWholeList(r, a), "a switch back validates, and finds it");
+    }
+
+    g_context = "failures: an edit's span off main";
+    {
+        Rig r;
+        std::vector<FakeTrack> tracks = fakeAlbumTracks(kTracks, kGroupSize, "A");
+        for (size_t i = 1000; i < 1600; i++) tracks[i].header = "A long album";
+        const PlaylistRef a = r.host.createPlaylist("A", tracks);
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        const GroupLayout cached = r.layouts[a];
+        r.resetCounts();
+        std::vector<FakeTrack> one = fakeAlbumTracks(1, 1, "new");
+        one[0].header = "A long album";
+        r.host.insertTracks(a, 1200, one);
+        r.pump();
+        CHECK(r.spanOut(), "a long span off main");
+        r.detector.failJobs = 1;
+        r.detector.completeAll();
+        CHECK_EQ(r.session.counts().jobsFailed, 1, "its worker threw");
+        CHECK(!r.spanOut() && !r.session.workPending(), "nothing pending");
+        CHECK(r.shownDirty().has_value(), "the shifted layout stays up, still to read");
+        CHECK(equalRaw(r.layouts[a], cached) && r.layouts[a].fingerprint == cached.fingerprint, "so it isn't cached");
+        CHECK_TOP(r, 1504, 7, "the track holds");
+        // A note for no track in the list reads what the edit left: the next change.
+        r.host.tracksChanged({"file://nowhere"});
+        r.pump();
+        r.detector.completeFinds();
+        CHECK(r.spanOut(), "a lookup with nothing found reads what's left to read");
+        r.completeEverything();
+        CHECK(!r.shownDirty().has_value(), "and it lands");
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+        CHECK_TOP(r, 1504, 7, "still");
+    }
+
+    g_context = "failures: a span whose failure an edit overtakes";
+    {
+        Rig r;
+        std::vector<FakeTrack> tracks = fakeAlbumTracks(kTracks, kGroupSize, "A");
+        for (size_t i = 1000; i < 1600; i++) tracks[i].header = "A long album";
+        const PlaylistRef a = r.host.createPlaylist("A", tracks);
+        r.openSettled(a);
+        r.resetCounts();
+        std::vector<FakeTrack> one = fakeAlbumTracks(1, 1, "new");
+        one[0].header = "A long album";
+        r.host.insertTracks(a, 1200, one);
+        r.pump();
+        // An edit noted while the worker reads, its flush still to come: the failure's hop takes it first.
+        r.host.removeTracks(a, 50, 55);
+        r.detector.failJobs = 1;
+        r.detector.complete(0);
+        CHECK_EQ(r.failures, 0, "the flush started a new span, so the failure was dropped with the cancel");
+        CHECK_EQ(r.dropped, 1, "as an answer would be");
+        CHECK(r.spanOut(), "the new one out");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's");
+    }
+
+    g_context = "failures: a lookup";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        r.resetCounts();
+        r.host.retagUnseen(a, 1500, 1502, "tagged since");
+        r.host.tracksChanged({pathAt(r, a, 1500), pathAt(r, a, 1501)});
+        r.pump();
+        // A second note while the first lookup is out waits for it.
+        r.host.tracksChanged({pathAt(r, a, 20)});
+        r.pump();
+        CHECK_EQ(r.detector.pendingFinds(), 1, "one out, one waiting");
+        r.detector.failFinds = 1;
+        r.detector.completeFind(0);
+        CHECK_EQ(r.session.counts().findsFailed, 1, "its worker threw, and the session was told");
+        CHECK_EQ(r.trackFilterHits, 0, "nothing done for its tracks, as if they were nowhere");
+        CHECK_EQ(r.inlineSpans + r.asyncSpans, 0, "and nothing read for them");
+        CHECK_EQ(r.detector.pendingFinds(), 1, "what waited goes out");
+        r.completeEverything();
+        CHECK_EQ(r.trackFilterHits, 1, "and is found");
+        CHECK(r.lastFound.size() == 1 && r.lastFound[0].begin == 20, "the later note's track only");
+        CHECK(!r.session.workPending(), "nothing pending");
+        CHECK(r.session.idleForBackgroundBuild(), "the panel's idle");
+        CHECK(!sameAsWholeList(r, a), "the failed lookup's tracks keep the groups up");
+        r.host.tracksChanged({pathAt(r, a, 1500)});
+        r.pump();
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "until the next note about them");
+        CHECK_TOP(r, 1503, 7, "the top track held");
+    }
+
+    g_context = "failures: a lookup with nothing waiting";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+        r.host.tracksChanged({pathAt(r, a, 20)});
+        r.pump();
+        r.detector.failFinds = 1;
+        r.completeEverything();
+        CHECK_EQ(r.session.counts().findsFailed, 1, "told");
+        CHECK_EQ(r.finds, 1, "and not asked again");
+        CHECK(!r.session.workPending(), "nothing pending");
+        r.host.tracksChanged({pathAt(r, a, 30)});
+        r.pump();
+        r.completeEverything();
+        CHECK_EQ(r.finds, 2, "the next note's lookup goes");
+        CHECK_EQ(r.trackFilterHits, 1, "and finds its track");
+    }
+}
+
 // Speed design 8.5's counting budgets, on a 50k fake through the flush: a one-track edit makes at most
 // 2 x group size + a constant header() calls, the same deep as near the top, and so does a window.
 void tableBudgets() {
@@ -5460,6 +5659,7 @@ int main(void) {
         tableWindowEdits();
         tableFullEdits();
         tableBudgets();
+        tableFailures();
         tablePatchedLists();
         tableWiredProperties();
         tableClean();

@@ -27,9 +27,9 @@ public:
     GroupLayoutPtr detectWindowNow(const TrackListPtr &tracks, const GroupSpec &spec, size_t target, size_t before,
                                    size_t after) override;
     GroupLayoutPtr detectSpanNow(const Job &job) override;
-    void detectAsync(Job job, Done done) override;
+    void detectAsync(Job job, Done done, Failed failed) override;
     void cancelAll() override;
-    void findTracksAsync(TrackListPtr tracks, ChangedTracksPtr changed, Found found) override;
+    void findTracksAsync(TrackListPtr tracks, ChangedTracksPtr changed, Found found, Failed failed) override;
 
 private:
     DetectionTokens m_tokens;

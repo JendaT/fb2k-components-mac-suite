@@ -627,7 +627,7 @@ void PlaylistViewportSession::startContinuation(TrackListPtr tracks, const Playl
         takeOrWait(true, [this, full, ref, itemCount, epoch, marks] {
             continuationDidFinish(full, ref, itemCount, epoch, marks);
         });
-    });
+    }, jobFailure());
 }
 
 void PlaylistViewportSession::continuationDidFinish(const GroupLayoutPtr &full, const PlaylistRef &ref,
@@ -692,7 +692,7 @@ void PlaylistViewportSession::validateWith(TrackListPtr tracks, const PlaylistRe
         takeOrWait(true, [this, detected, ref, finishingSync, epoch, marks] {
             validationDidFinish(detected, ref, finishingSync, epoch, marks);
         });
-    });
+    }, jobFailure());
 }
 
 void PlaylistViewportSession::validationDidFinish(const GroupLayoutPtr &detected, const PlaylistRef &ref,
@@ -977,7 +977,7 @@ bool PlaylistViewportSession::detectSpanOver(const GroupLayoutPtr &shifted, Inde
     m_detector.detectAsync(std::move(job), [this, alive = std::weak_ptr<char>(m_alive), ref, marks](GroupLayoutPtr result) {
         if (alive.expired()) return;
         takeOrWait(true, [this, result, ref, marks] { spanDidFinish(result, ref, marks); });
-    });
+    }, jobFailure());
     return false;
 }
 
@@ -1000,6 +1000,24 @@ void PlaylistViewportSession::spanDidFinish(const GroupLayoutPtr &result, const 
     m_sink.reload();
     SPL_END(span_hop, groupsChanged ? 1 : 0);
     if (groupsChanged && anchor) markDrift(*anchor, Correction::Span);
+}
+
+// What a job's worker throwing comes to, for detectAsync: jobFailed, if the panel is still there.
+LayoutDetector::Failed PlaylistViewportSession::jobFailure() {
+    return [this, alive = std::weak_ptr<char>(m_alive)] {
+        if (alive.expired()) return;
+        jobFailed();
+    };
+}
+
+// The job out has no answer coming: its worker threw (FX5). What's up stays as it is, and so does what it still has to
+// read: a window with its estimated groups, groups a refresh kept or a shifted layout with m_rawDirty set, none of it
+// cached. Only the job's own state goes, so the panel's work no longer reads as pending, and the next edit, lookup or
+// open reads that again as it would have. Nothing is tried again from here, so a failure that repeats can't loop. Not
+// taken as an answer: no correction, no put. Taken at once, knob or not, as it changes nothing on screen.
+void PlaylistViewportSession::jobFailed() {
+    m_job = Job::None;
+    m_counts.jobsFailed++;
 }
 
 // D21: how far the anchor's track moved on screen across a correction, as the last thing the correction does, with which
@@ -1050,6 +1068,10 @@ void PlaylistViewportSession::findChangedTracks(PendingFind find) {
                                    takeOrWait(false, [this, positions = std::move(positions), request] {
                                        changedTracksFound(positions, request);
                                    });
+                               },
+                               [this, alive = std::weak_ptr<char>(m_alive), request] {
+                                   if (alive.expired()) return;
+                                   changedTracksFailed(request);
                                });
 }
 
@@ -1076,6 +1098,17 @@ void PlaylistViewportSession::changedTracksFound(const std::vector<IndexRange> &
         return;
     }
     tracksFoundAt(positions, find);
+    sendWaitingFind();
+}
+
+// The lookup out has no answer coming: its worker threw (FX5). Nothing is done for its tracks, which an empty answer
+// would say are in no list: their rows keep what they have, and their groups what's up, until the next note about them,
+// an edit's refresh or an open reads them. What waited goes out, as after any answer: those are later notes. The failed
+// one isn't asked again, whatever has happened to the list since, so a failure that repeats can't loop.
+void PlaylistViewportSession::changedTracksFailed(uint64_t request) {
+    if (!m_findOut || request != m_findRequest) return;
+    m_findOut.reset();
+    m_counts.findsFailed++;
     sendWaitingFind();
 }
 

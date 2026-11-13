@@ -163,6 +163,11 @@ public:
     // On main, after what the host's callbacks have noted has gone to the panels: where the changed
     // tracks are in the list that was asked about, sorted and apart, empty if nowhere.
     using Found = std::function<void(std::vector<IndexRange> positions)>;
+    // On main, for a job or a lookup whose worker threw, which its guard has logged: there's no answer, and
+    // this says so, so what asked stops waiting for one. Not an empty answer: nothing was found or read. After
+    // what the callbacks have noted has gone to the panels, as an answer is, and never for a job cancelled by
+    // then, nor once the host is going down.
+    using Failed = std::function<void()>;
 
     virtual ~LayoutDetector() = default;
 
@@ -171,14 +176,14 @@ public:
                                            size_t before, size_t after) = 0;
     virtual GroupLayoutPtr detectSpanNow(const Job &job) = 0;
 
-    // Off main, one at a time. A new job cancels the one before it.
-    virtual void detectAsync(Job job, Done done) = 0;
+    // Off main, one at a time. A new job cancels the one before it. One still wanted ends in done or failed.
+    virtual void detectAsync(Job job, Done done, Failed failed) = 0;
     virtual void cancelAll() = 0;
 
     // Where the metadb's changed tracks are in a list, off main and on a queue of its own, so it neither
     // waits for a job nor cancels one: a note about tracks this list hasn't got must cost a correction on
-    // its way nothing. Each one asked is answered, in the order asked, unless the host is going down.
-    virtual void findTracksAsync(TrackListPtr tracks, ChangedTracksPtr changed, Found found) = 0;
+    // its way nothing. Each one asked is answered or failed, in the order asked, unless the host is going down.
+    virtual void findTracksAsync(TrackListPtr tracks, ChangedTracksPtr changed, Found found, Failed failed) = 0;
 };
 
 }  // namespace simplaylist

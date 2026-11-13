@@ -258,5 +258,8 @@ stored, over a network share (exit run). An answer redraws the art column only. 
 | The store's queue, serial, utility | Layout file writes and the sweep's deletes |
 | The builder's queue, serial, utility | Background builds, `queryMulti` on that one thread |
 
-A job's answer comes back to main on a hop that flushes first and checks its token again. At quit, `on_quit` closes the
+A job's answer comes back to main on a hop that flushes first and checks its token again. A worker that throws is logged by
+its guard, and the same hop brings a failure instead (`LayoutDetector::Failed`): the panel lets go of the job or lookup, keeps
+what's up and what it still has to read, and the next edit, lookup or open reads that; nothing is retried from the failure,
+and it's never taken as an empty answer. At quit, `on_quit` closes the
 shutdown gate; a worker looks at it between chunks and leaves, holding the host's handles in its place in the gate until then.

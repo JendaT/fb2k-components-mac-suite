@@ -43,6 +43,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -565,13 +566,19 @@ private:
 // span with detectSpan, inline or as a job, and the whole list with detectFull, chunk by chunk. Jobs
 // wait until a test completes them, in whatever order it wants, and each answer goes to deliver with
 // the token the job started with. So do the lookups of changed tracks, which have a queue of their own.
+// A job or a lookup can be made to throw, as a host read can: the service's guard swallows that, and
+// what asked hears of it through failed instead of an answer.
 // detect() is the oracle: one buildGroups over the whole list, as before S16, with no chunks.
 class FakeDetector {
 public:
     using Deliver = std::function<void(uint64_t token, const simplaylist::GroupLayout &layout)>;
     using Found = std::function<void(std::vector<simplaylist::IndexRange> positions)>;
+    using Failed = std::function<void()>;
 
     Deliver deliver;
+    std::function<void(uint64_t token)> failed;  // a job whose worker threw, by the token it started with
+    int failJobs = 0;   // the next this many jobs completed throw before they read anything
+    int failFinds = 0;  // and the next this many lookups
     simplaylist::GroupSpec spec;
     size_t chunk = simplaylist::kDetectionChunk;  // what a job reads between looks
     int headerCalls = 0;   // what detection cost, on whichever thread it would have run
@@ -589,11 +596,24 @@ public:
     void complete(size_t i) {
         Job job = std::move(m_jobs[i]);
         m_jobs.erase(m_jobs.begin() + (std::ptrdiff_t)i);
-        const simplaylist::GroupLayout result = run(*job.tracks, job.base, job.dirty);
+        // The service's worker under its guard: a throw is logged and swallowed, and the job has no answer.
+        std::optional<simplaylist::GroupLayout> result;
+        try {
+            if (failJobs > 0) {
+                failJobs--;
+                throw std::runtime_error("a read failed");
+            }
+            result = run(*job.tracks, job.base, job.dirty);
+        } catch (const std::exception &) {
+        }
         // As the service's worker lets go of its job, the list in it included, once it has the answer: the hop to main
         // captures none of it.
         job.tracks.reset();
-        deliver(job.token, result);
+        if (result) {
+            deliver(job.token, *result);
+        } else if (failed) {
+            failed(job.token);
+        }
     }
     void completeAll() {
         while (!m_jobs.empty()) complete(0);
@@ -605,14 +625,26 @@ public:
         return run(tracks, std::make_shared<const simplaylist::GroupLayout>(base), dirty);
     }
 
-    void find(std::shared_ptr<const FakeTrackList> tracks, simplaylist::ChangedTracksPtr changed, Found found) {
-        m_finds.push_back({std::move(tracks), std::move(changed), std::move(found)});
+    void find(std::shared_ptr<const FakeTrackList> tracks, simplaylist::ChangedTracksPtr changed, Found found,
+              Failed failedFind = nullptr) {
+        m_finds.push_back({std::move(tracks), std::move(changed), std::move(found), std::move(failedFind)});
     }
     size_t pendingFinds() const { return m_finds.size(); }
     void completeFind(size_t i) {
         const Find find = m_finds[i];
         m_finds.erase(m_finds.begin() + (std::ptrdiff_t)i);
-        find.found(find.changed->positionsIn(*find.tracks));
+        std::vector<simplaylist::IndexRange> positions;
+        try {
+            if (failFinds > 0) {
+                failFinds--;
+                throw std::runtime_error("a lookup failed");
+            }
+            positions = find.changed->positionsIn(*find.tracks);
+        } catch (const std::exception &) {
+            if (find.failed) find.failed();
+            return;
+        }
+        find.found(positions);
     }
     void completeFinds() {
         while (!m_finds.empty()) completeFind(0);
@@ -669,6 +701,7 @@ private:
         std::shared_ptr<const FakeTrackList> tracks;
         simplaylist::ChangedTracksPtr changed;
         Found found;
+        Failed failed;
     };
 
     class Source final : public simplaylist::TrackSource {

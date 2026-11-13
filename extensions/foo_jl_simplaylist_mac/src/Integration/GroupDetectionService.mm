@@ -361,7 +361,7 @@ GroupLayoutPtr GroupDetectionService::detectSpanNow(const Job &job) {
     return detectJob(job, compiled, Reads::Batch, nullptr, true);
 }
 
-void GroupDetectionService::detectAsync(Job job, Done done) {
+void GroupDetectionService::detectAsync(Job job, Done done, Failed failed) {
     dispatch_assert_queue(dispatch_get_main_queue());
     const Path path = job.path;
     const Cancelled cancelled = m_tokens.cancelledFor(m_tokens.begin());
@@ -371,32 +371,43 @@ void GroupDetectionService::detectAsync(Job job, Done done) {
     SPL_END(job_compile);
 
     markQueued(path);
-    dispatchAsyncGuarded(m_queue, workerName(path), ^{
-        markStarted(path);
-        if (!*work || cancelled()) return;
+    dispatch_async(m_queue, ^{
+        const bool finished = runGuarded(workerName(path), ^{
+            markStarted(path);
+            if (!*work || cancelled()) return;
 #if SIMPLAYLIST_PROBE
-        if (SPL_PROBE_ARMED()) {
-            spl_probe::holdDetectionWorker(cancelled);
-            if (cancelled()) return;
-        }
+            if (SPL_PROBE_ARMED()) {
+                spl_probe::holdDetectionWorker(cancelled);
+                if (cancelled()) return;
+            }
 #endif
 
-        markBuildBegin(path);
-        GroupLayoutPtr result = detectJob(work->value().job, work->value().compiled, Reads::Parallel, cancelled, false);
-        if (!result) return;
-        markBuildEnd(path);
-        if (cancelled()) return;
+            markBuildBegin(path);
+            GroupLayoutPtr result = detectJob(work->value().job, work->value().compiled, Reads::Parallel, cancelled, false);
+            if (!result) return;
+            markBuildEnd(path);
+            if (cancelled()) return;
 
-        // Captures no part of the job: its place in the gate would then wait for main.
-        markHopBegin(path);
+            // Captures no part of the job: its place in the gate would then wait for main.
+            markHopBegin(path);
+            dispatchAsyncGuarded(dispatch_get_main_queue(), hopName(path), ^{
+                if (cancelled()) return;
+                // The flush-first rule, for an answer: it's about the tracks as they were when the job
+                // began, and an edit noted since has its flush queued behind this. A flush that refreshes
+                // this panel cancels the job, and its new one answers instead, so a list from before
+                // the edit never goes up over it. One that changes nothing here leaves the answer to land.
+                SimPlaylistCallbackManager::instance().flushPendingNow();
+                if (!cancelled()) done(result);
+            });
+        });
+        // It threw, and the guard has logged it: no answer is coming. A job still wanted says so on main, flush first as
+        // an answer does, so an edit noted since starts its own job and this one's failure is dropped with the cancel.
+        // Captures nothing of the job, as the answer's hop doesn't.
+        if (finished || cancelled()) return;
         dispatchAsyncGuarded(dispatch_get_main_queue(), hopName(path), ^{
             if (cancelled()) return;
-            // The flush-first rule, for an answer: it's about the tracks as they were when the job
-            // began, and an edit noted since has its flush queued behind this. A flush that refreshes
-            // this panel cancels the job, and its new one answers instead, so a list from before
-            // the edit never goes up over it. One that changes nothing here leaves the answer to land.
             SimPlaylistCallbackManager::instance().flushPendingNow();
-            if (!cancelled()) done(result);
+            if (!cancelled()) failed();
         });
     });
 }
@@ -405,28 +416,37 @@ void GroupDetectionService::cancelAll() {
     m_tokens.cancelAll();
 }
 
-void GroupDetectionService::findTracksAsync(TrackListPtr tracks, ChangedTracksPtr changed, Found found) {
+void GroupDetectionService::findTracksAsync(TrackListPtr tracks, ChangedTracksPtr changed, Found found, Failed failed) {
     dispatch_assert_queue(dispatch_get_main_queue());
     auto work = std::make_shared<GateHeld<FindWork>>(hostShutdownGate(), FindWork{std::move(tracks), std::move(changed)});
-    dispatchAsyncGuarded(m_findQueue, "Changed tracks", ^{
-        if (!*work || hostIsShuttingDown()) return;
-        const FindWork &asked = work->value();
-        SPL_BEGIN(find_bg);
-        auto positions = std::make_shared<const std::vector<IndexRange>>(asked.changed->positionsIn(*asked.tracks));
+    dispatch_async(m_findQueue, ^{
+        const bool finished = runGuarded("Changed tracks", ^{
+            if (!*work || hostIsShuttingDown()) return;
+            const FindWork &asked = work->value();
+            SPL_BEGIN(find_bg);
+            auto positions = std::make_shared<const std::vector<IndexRange>>(asked.changed->positionsIn(*asked.tracks));
 #if SIMPLAYLIST_PROBE
-        size_t foundTracks = 0;
-        for (const IndexRange &range : *positions) foundTracks += range.end - range.begin;
-        SPL_END(find_bg, (int32_t)foundTracks, (int32_t)asked.changed->count(), (int32_t)asked.tracks->count());
+            size_t foundTracks = 0;
+            for (const IndexRange &range : *positions) foundTracks += range.end - range.begin;
+            SPL_END(find_bg, (int32_t)foundTracks, (int32_t)asked.changed->count(), (int32_t)asked.tracks->count());
 #endif
 
-        // Captures no part of the work, as a job's hop doesn't. An answer is about the list as it was asked
-        // for, so what the callbacks have noted since goes to the panels first.
-        dispatchAsyncGuarded(dispatch_get_main_queue(), "Changed tracks found", ^{
+            // Captures no part of the work, as a job's hop doesn't. An answer is about the list as it was asked
+            // for, so what the callbacks have noted since goes to the panels first.
+            dispatchAsyncGuarded(dispatch_get_main_queue(), "Changed tracks found", ^{
+                if (hostIsShuttingDown()) return;
+                SPL_BEGIN(find_hop);
+                SimPlaylistCallbackManager::instance().flushPendingNow();
+                found(*positions);
+                SPL_END(find_hop);
+            });
+        });
+        // It threw, and the guard has logged it: the lookup has no answer, and says so on main in its place, flush first.
+        if (finished || hostIsShuttingDown()) return;
+        dispatchAsyncGuarded(dispatch_get_main_queue(), "Changed tracks failed", ^{
             if (hostIsShuttingDown()) return;
-            SPL_BEGIN(find_hop);
             SimPlaylistCallbackManager::instance().flushPendingNow();
-            found(*positions);
-            SPL_END(find_hop);
+            failed();
         });
     });
 }

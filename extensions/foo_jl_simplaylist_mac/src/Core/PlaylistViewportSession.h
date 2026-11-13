@@ -249,6 +249,8 @@ public:
         int corrections = 0;    // detection answers that changed what's up
         int layoutWrites = 0;   // full layouts put in the store with their position
         int knobWaits = 0;      // answers that came back while the knob was held, and waited for its release (S23)
+        int jobsFailed = 0;     // jobs whose worker threw, with no answer (FX5)
+        int findsFailed = 0;    // and lookups
         RefreshPlan::Kind lastPlan = RefreshPlan::Redetect;  // what the last grouped edit came to
         // Corrections that held the viewport to an anchor, and the last one's drift, what anchor_drift marks (D21):
         // anchorDriftCentipixels, which correction, and whether it waited for the knob.
@@ -403,12 +405,15 @@ private:
                         const std::optional<ScrollAnchor> &held);
     void markDrift(const ScrollAnchor &anchor, Correction kind);
     void spanDidFinish(const GroupLayoutPtr &result, const PlaylistRef &ref, uint64_t marks);
+    LayoutDetector::Failed jobFailure();
+    void jobFailed();
     void finishEdit();
 
     void takeOrWait(bool job, std::function<void()> take);
 
     void findChangedTracks(PendingFind find);
     void changedTracksFound(const std::vector<IndexRange> &positions, uint64_t request);
+    void changedTracksFailed(uint64_t request);
     void sendWaitingFind();
     void tracksFoundAt(const std::vector<IndexRange> &positions, const PendingFind &find);
     void groupsChangedAt(const std::vector<IndexRange> &positions, const PendingFind &find);
