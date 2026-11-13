@@ -334,6 +334,17 @@ launch's `measure.done` says `component=<file>` or `component=build`, the report
 each, and a label that ran two builds is flagged. The copy's owner carries the build, so a rerun under another build, or
 with none, starts on a fresh copy rather than carrying on with a copy that holds the other one.
 
+Row by row, the two labels see the same screen and load whatever drifts during the sitting, and a rerun of the loop carries
+on where it stopped, as every full-matrix sample starts on a fresh copy:
+
+```bash
+OLD=~/Projects/Foobar2000-probe/components/3d647e3330badf41d16b835cfec653da983bd259.component
+for row in 10k-none 10k-mid 10k-deep 50k-none 50k-mid 50k-deep p4-saved p2-saved cached-saved; do
+    $M --matrix full --label tip-full --rows "$row" || break
+    $M --matrix full --label old-full --rows "$row" --component "$OLD" || break
+done
+```
+
 What a build from before today's driver does with it, phase 1's 3d647e3 (the baseline report's) for one:
 
 - **Anchors.** The driver writes each fixture anchor twice: the GUID row (`scroll_anchor.g.<GUID>`, S10 on) and the row 1.6.x
@@ -342,16 +353,25 @@ What a build from before today's driver does with it, phase 1's 3d647e3 (the bas
   build would miss the seeded anchor and the driver would stop on `anchor_ok=0`.
 - **Cache labels.** `expect` follows today's layout store (S13). A build from before it keeps v1 `group_cache` rows in
   `config.sqlite`, at most 500 groups, so the fixtures (1,011 and 6,877 groups) miss everywhere and the cached playlist hits
-  cold: a full matrix flags its revisit cells and the cached row's OS-cold one. The miss matrix's `--no-layouts` takes out files
-  such a build never had, so its rows are what it does on any open. The timing rows are what compares.
+  cold: a full matrix flags its revisit cells and the cached row's OS-cold one. The timing rows are what compares.
 - **Trials.** A probe from before a trial kind writes `# trial_error ... unknown_kind=` and the driver stops with "a trial
-  couldn't run": `--edits` (S20), `--estimated`, `--knob` and the builder's modes can't run on 3d647e3. The edits trial's full
-  replace is X1's: a build with the trial but not the replace runs the first five steps, and each trial is flagged for it.
-- **Notes.** No `# screen` (X1) or `# first_draw` (N3): `Screens: not recorded` and no screen flag. No `draw_r4`, estimated flag
-  or `focus_index`: each row's rule for a label from before applies, as for the baseline report.
+  couldn't run". 3d647e3 knows `cold`, `switch`, `smoke`, `probes`, `fixtures` and `shots`, so of the matrices only `full`
+  runs on it: the first visiting launch of `hit`, `reduced` and `miss` starts with a `quiet` trial (D46), and `--edits` (S20),
+  `--flick`, `--return`, `--shadow`, `--inflight`, `--estimated`, `--knob` and the builder's modes are later still. The edits
+  trial's full replace is X1's: a build with the trial but not the replace runs the first five steps, and each trial is
+  flagged for it.
+- **A miss, there.** With no layout store and no v1 cache row for a fixture, every open of one is a miss on such a build. So
+  its full matrix stands in for the miss matrix it can't run: at the deep anchor, its `cold app` column (the OS cache warmed by
+  the OS-cold launch before, as the miss matrix's first launch does) and its `first visit` column are what the tip's miss table
+  rows `cold app` and `first visit` compare with, first paint and positioned paint, and grouped paint where the host's switch
+  (D46) left one.
+- **Notes.** No `# screen` (X1) or `# first_draw` (N3): `Screens: not recorded` and `Refresh rate: not recorded.`, and no
+  screen flag, so the old label can't say which screen it ran on. Run it interleaved with a tip label, row by row, and the
+  tip's `Screens` line says where both were.
+  No `draw_r4`, estimated flag or `focus_index`: each row's rule for a label from before applies, as for the baseline report.
 - **That it ran.** Every launch has its `measure.done`, so `check_trials` passed: no `trial_error`, a `kind=` on every end line,
-  `anchor_ok=1`. The report's `Probe build:` line names it in every launch, and its first paints are near the baseline's, the
-  same rows on the same matrix.
+  `anchor_ok=1`. The report's `Probe build:` line names the archived build in every launch, every fixture cell's `Cache` row
+  says miss, and its first paints are near the baseline's, the same rows on the same matrix.
 
 ### Volume cut
 
@@ -1563,7 +1583,10 @@ $M --matrix hit --label s20-edits --rows 10k-deep,50k-deep --edits
   and redo (D35, D45), and `playlist_update_content` with a set that shares nothing. So the panel takes it in one flush, as one
   delta that was emptied, a `replaceAll`, which `planRefresh` can't build on (`Redetect`): it opens the list again where it lands,
   and an emptied list lands at its top. The count changes, as a browser's would, so that's a window at the top and then the whole
-  list off main. Fair for D11: what a Browser or Now Playing replace does to a panel, the tags warm from the trial's own visits. Not
+  list off main. Fair for D11: what a Browser or Now Playing replace does to a panel, the tags warm from the trial's own visits.
+  The fixtures share tracks (`p2` and the start of `p4` are in both, at other places), but the 10k starts with `p2` and the 50k with `p1`, so the rows
+  in view after the replace are the other list's top, not the deep anchor's rows from before; and as the list is emptied first,
+  the shared tracks don't make it a smaller edit, where `playlist_update_content` with the other fixture would keep them. Not
   measured here: a replace that keeps the count, or a one-call reorder (reversed, shuffled, a sort), which keep the old layout up
   until validation has read the whole list (`showsFullLayout` in `PlaylistViewportSession::open`). The grouped-draw rule can't see
   those stale groups, as none is estimated, so such a step would read as grouped at once.

@@ -1653,6 +1653,37 @@ check("a cell's screens, most first", report.screen_cell(screen_launches["screen
                                                          screen_launches["screens.10k-deep.r2.app.a1"].trials +
                                                          screen_launches["screens.10k-deep.r3.app.a1"].trials),
       "Built-in Display 120 fps (2); External Display 60 fps (1)")
+check("a launch with no first draw, on the same screen, isn't another screen",
+      (report.screens_mixed([built_in_launch, start_only]), report.screen_flags([built_in_launch, start_only])), (False, []))
+check_true("and the header still says which note it came from", "with no first draw in 1 launch" in
+           report.screen_lines([built_in_launch, start_only])[0])
+
+# The miss table has a Screen column on a label that mixed them (X1): the miss label again, its first launch on a 60 fps
+# screen and the rest on the built-in one. That launch holds 10k's first cold trial and its first visit of 50k.
+mixed_miss = report.load_launches(FIXTURES, "miss")[0]
+for launch in mixed_miss:
+    launch.screen_notes = {"first_draw": {"name": "Built-in_Display", "builtin": "1", "scale": "2.00", "fps": "120",
+                                          "w": "1512", "h": "982"}}
+mixed_miss[0].screen_notes = {"first_draw": {"name": "External_Display", "builtin": "0", "scale": "2.00", "fps": "60",
+                                             "w": "3008", "h": "1692"}}
+for launch in mixed_miss:
+    report.analyse_launch(launch)
+mixed_miss_lines = report.miss_lines(mixed_miss)
+
+
+def miss_row(lines, target, column):
+    return next((line for line in lines if line.startswith("| %s | %s |" % (target, column))), "")
+
+
+check_true("a miss table on a label that mixed screens has a Screen column",
+           any(line.startswith("| Target | Column |") and line.endswith("| Under 100 | Screen |") for line in mixed_miss_lines))
+check_true("the 60 fps launch's cold trial is in its row's cell",
+           miss_row(mixed_miss_lines, "10k", "cold app").endswith("| Built-in Display 120 fps (2); External Display 60 fps (1) |"))
+check_true("and its first visit of the other",
+           miss_row(mixed_miss_lines, "50k", "first visit").endswith("| Built-in Display 120 fps (2); External Display 60 fps (1) |"))
+check_true("a row with none of it", miss_row(mixed_miss_lines, "10k", "first visit").endswith("| 0 of 3 FLAG | Built-in Display 120 fps (3) |"))
+check_true("one screen, or none recorded: no column",
+           not any(line.endswith(" Screen |") for line in report.miss_lines(label_report("miss")[0])))
 
 # Which probe build a label ran, from the driver's --component on (X1). A label from before has no word.
 def built_with(component):

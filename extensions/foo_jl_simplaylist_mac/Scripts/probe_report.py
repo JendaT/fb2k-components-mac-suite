@@ -2783,8 +2783,9 @@ def screen_fps(launch):
     return to_int(screen.get("fps"))
 
 
-def screen_label(launch):
-    """The screen a launch's first draw was on, as a heading."""
+def screen_label(launch, source=True):
+    """The screen a launch's first draw was on, as a heading. source=False leaves out that it came from the start's
+    note, for telling one screen from another: a launch with no first draw on the same screen isn't another one."""
     screen = screen_of(launch)
     if screen is None:
         return "Screen not recorded"
@@ -2795,7 +2796,7 @@ def screen_label(launch):
     name = screen_name(screen)
     if name:
         text = "%s, %s" % (name, text)
-    if screen["source"] == "start":
+    if source and screen["source"] == "start":
         text += ", the menu bar's at the plan's start, with no first draw"
     return text
 
@@ -2814,7 +2815,7 @@ def screen_short(launch):
 def screens_mixed(launches):
     """Whether the launches that recorded a screen were on more than one, or at more than one refresh rate."""
     recorded = [l for l in launches if screen_of(l) is not None]
-    return len({screen_label(l) for l in recorded}) > 1 or len({screen_fps(l) for l in recorded}) > 1
+    return len({screen_label(l, source=False) for l in recorded}) > 1 or len({screen_fps(l) for l in recorded}) > 1
 
 
 def fmt_launches(count):
@@ -2851,7 +2852,7 @@ def screen_flags(launches):
     recorded = [l for l in launches if screen_of(l) is not None]
     flags = []
     rates = Counter(screen_fps(l) for l in recorded if screen_fps(l) is not None)
-    labels = Counter(screen_label(l) for l in recorded)
+    labels = Counter(screen_label(l, source=False) for l in recorded)
     if len(rates) > 1:
         flags.append("this label's launches were at %d refresh rates (%s): a draw waits for its screen's next refresh, so a "
                      "60 fps screen adds up to a frame, 16.7 ms, to every first paint, and the medians mix them. The tables' "
