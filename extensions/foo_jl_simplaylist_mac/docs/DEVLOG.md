@@ -1509,3 +1509,81 @@ Not run in the app: the builds, the test suites, the probe build and the script 
   patch, and the guard's mismatch. The changelogs' line said the track list, albums and rows are updated where the edit is: the rows
   are still rebuilt whole on each push, only with less to do, and the line says so.
 
+## 2026-11-13: Phase 3 before and after (S29)
+
+Phase 3's exit run (D127) and the OS-cold hit run (D129) side by side. Every number is a median in ms from a probe report, in
+the sandbox, with the fixtures and rows of "Open-path baseline" above: `10k` and `50k` are concatenated saved playlists (1,011
+and 6,877 groups), `deep` is the saved position at track 8,000 or 40,000, past the old 5,000-track prefix, `mid` is track 2,249
+and `none` no saved position.
+
+**Where each column comes from.**
+
+- **Before:** 3d647e3, phase 1's last commit, whose archived probe build the 2026-11-06 baseline also came from, run again
+  under today's driver: label `p3x-old-full`, the full matrix, 54 launches. Its probe can't run the miss, hit or edit
+  matrices, so those rows have no before.
+- **After:** the tip at 1de2281. `p3x-tip-full` is the full matrix with no layout files, so every app-cold and first-visit cell
+  is a miss; `p3x-tip-miss` the miss matrix at the deep anchor, OS cache warm and art store primed; `p3x-tip-edits` the hit
+  matrix with layout files and the art store primed, and `--edits`. OS-cold hits are from `x2-coldhit` at 277f37b, which only
+  adds probe tooling to 1de2281.
+- **One sitting:** both builds ran on 2026-11-13 from 16:52 to 17:18, rows alternating which build went first, on the built-in
+  display only (120 Hz in every tip launch; 3d647e3's probe doesn't record the screen, and the external display was
+  disconnected for the run), with the daily instance open and load medians of 6.4 (tip) and 6.9 (old). The cold-hit run was
+  18:26 to 18:31 on the same display. Every label exited 0, no crash report, no flag on the tip's full, miss or edits labels.
+- Cold columns count from `loadView`, switch columns from `switch_req` (D10). A cold trial ends at the host's own switch away
+  (D46), so full detection and art come from the first visit.
+
+| Median ms | 10k before | 10k after | 50k before | 50k after |
+|---|---|---|---|---|
+| App-cold first paint at the saved position, `deep`, no layout file | 231.2, flat | 83.4 | 528.5, flat | 88.4 |
+| The same at `mid`, grouped in both | 242.8 | 82.5 | 515.4 | 87.8 |
+| App-cold first paint, layout file hit, `deep` | none kept | 90.1 | none kept | 93.8 |
+| App-cold grouped paint, no saved position | flat at 80.1 | 89.3 | flat at 77.2 | 85.0 |
+| First visit, grouped paint, `deep`: no file / hit | 25.4 | 32.9 / 11.5 | 1,323.5 | 16.1 / 9.8 |
+| First visit, grouped paint, no saved position | 2,049.5 | 12.4 | 3,142.7 | 7.7 |
+| Revisit, grouped paint, `deep` | 31.5 | 12.2 | 54.6 | 13.7 |
+| Visible art, first visit, from the store | no store | 37.5 | no store | 35.7 |
+| Visible art, first visit, store empty (over the network share) | 4,034.8 | 2,217.5 | 2,509.8 | 1,778.7 |
+| Full detection, first visit, `deep` | 20.6 | 549.1 | 1,318.0 | 1,083.5 |
+| Full detection, revisit, `deep` | 25.4 | 1.7 | 51.3 | 3.1 |
+| On main per edit: one track added, removed or tag-updated | not measured | 1.0-1.6 | not measured | 2.4-3.9 |
+| Full replace (D11, under 50): visible region grouped / whole list | not measured | 12.3 / 34.4 | not measured | 14.1 / 24.5 |
+| OS-cold first paint at the saved position, `deep`, reported: miss / hit | 1,987.3, flat | 101.6 / 84.8 | 3,278.7, flat | 97.2 / 88.1 |
+
+- **flat:** at the saved track, with no headers on the rows there yet: past the old prefix, or, with no saved position, the
+  old async path's ungrouped rows. **none kept:** the old build kept no layout over 500 groups.
+- **Full detection.** The old 50k first visit spent 1,230.5 ms of its 1,318 walking durations on main, before its first paint
+  at 1,294.7. The tip's full detection runs off main after its first paint, and Durations reads 0.0 to 0.2 ms on main
+  everywhere, where the old walk took up to 3,289 ms OS-cold (50k `mid`).
+- **The 10k first visit** comes after a 50k cold trial in the same launch, and the 50k fixture holds every 10k track. The old
+  build's cold trial walked all 50k on main, so its 10k first visit read warm tags, as the baseline entry warned; the tip's
+  cold trial reads a window only, so its 10k first visit reads tags nothing has read: 27.3 ms on main for the window's 265
+  tracks, 549 ms off main for the rest. 50k's first visit, after a 10k cold trial, is the one to compare.
+- **Edits and the full replace** (hit matrix). Every edit patched the list, 3 of 3, with no whole-list read, 9.7 to 15.7 ms
+  from the edit to its draw. The replace swaps the list for the other fixture's tracks in one clear-and-add, so one flush: the
+  10k column replaces 10k with 50k tracks, the 50k column the reverse. 3 of 3 under 50 ms on both, anchored rows moved 0, put
+  back track for track 6 of 6.
+- **Three saved playlists** (the baseline's `p4`, `p2` and `cached`), app-cold first paint at the saved position: 140.7 (flat),
+  233.7 and 119.6 (at the top of the list, not at the saved position, D62) before; 81.5, 87.4 and 85.2 after, all misses.
+  OS-cold: 185.0, 2,072.1 and 621.6 before; 87.1, 108.1 and 142.5 after on a miss, 83.9 for `cached` on a hit.
+
+**Against V2_PLAN section 3.1, at app-cold on both fixtures:** first paint at the saved position, grouped, 82.5 to 93.8 ms on
+every row, miss or hit (81.0 to 87.4 on the saved playlists); visible art from the store 23.5 to 37.5 ms (miss and hit
+matrices); full detection off main, anchored rows moved 0 and drift 0.00 px in every switch column; D11's full replace 12.3
+and 14.1 ms. Met. OS-cold, reported: a hit is 84.8 and 88.1 on the fixtures and 83.9 on `cached`, within 3 ms of app-cold, so
+N2 was skipped (D129). Two of its 18 samples were over 100 ms (123.9 OS-cold at 10k, 103.5 app-cold at 50k), both in the
+host's part before the panel's first draw.
+
+**Still open.**
+
+- **A cover never stored** comes over the network share on a first visit: 654 to 5,672 ms over the tip's rows (old 2,510 to
+  8,808), against 300. Only covers seen before meet the target. The share's latency changes by the day (the same old build read
+  765 to 2,933 in the 2026-11-06 baseline), so art compares only within one run.
+- **No saved position:** the tip's grouped paint comes about a frame (8 to 9 ms) after the old build's ungrouped first paint,
+  89.3 against 80.1 and 85.0 against 77.2.
+- **A first open nothing has read:** the window's tags are read cold (the 10k first visit, 32.9 ms against 25.4), and until full
+  detection lands, 520 to 549 ms at 10k and 1,023 to 1,084 ms at 50k on a first visit, albums away from the view have blank
+  headers and the scrollbar is an estimate.
+- **OS-cold misses** are 101.6 to 142.5 ms on 4 of 9 rows: the window's cold read on main, 60.7 ms for 254 tracks on `cached`. A
+  hit reads nothing there, and the background builder leaves a miss to a list's first open only.
+- **A replace that keeps the count**, such as a sort, shows the old headers until validation ends. The probe's replace changes
+  the count, so there's no number for it (D125).
