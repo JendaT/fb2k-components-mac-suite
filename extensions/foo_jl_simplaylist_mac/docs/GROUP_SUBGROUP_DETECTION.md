@@ -6,19 +6,30 @@ This document describes the code flow for detecting album groups and disc subgro
 
 SimPlaylist can display playlist items grouped by album (or other metadata), with optional subgroup headers for multi-disc albums. The detection process must handle large playlists (10,000+ items) without blocking the UI.
 
+`docs/LARGE_LIST_RENDERING.md` has the other side of this: the row model and the draw, the layout files and their freshness,
+and what an open, a commit and an edit do on screen.
+
 ## Key Data Structures
 
-### Group Data (SimPlaylistView properties)
-- `groupStarts: NSArray<NSNumber*>` - Playlist indices where each group starts
-- `groupHeaders: NSArray<NSString*>` - Header text for each group (e.g., album name)
-- `groupPaddingRows: NSArray<NSNumber*>` - Padding rows per group for album art
+### The groups as detected (`GroupLayout`, `Core/GroupLayout.h`)
+What detection returns: the session's model of record (`m_raw`), what the store caches and what a layout file holds. Immutable
+once shared, and nothing in it depends on a display setting.
+- `itemCount`, and `detectedBegin` / `detectedEnd`: what detection covered. A window covers part of the list; `isFull()` is the whole list with groups found
+- `groupStarts`, `groupHeaders`: playlist index and header text per group
+- `subgroupStarts`, `subgroupHeaders`: per subgroup, single subgroups included whatever hideSingle says
+- `groupDurations`: seconds per group, cut to 0.1 s; 0 shows no time
+- `specKey` (the patterns and showFirstSubgroup, literally) and `fingerprint`: what a cached layout is checked by
 
-### Subgroup Data (SimPlaylistView properties)
-- `subgroupStarts: NSArray<NSNumber*>` - Playlist indices where subgroups start
-- `subgroupHeaders: NSArray<NSString*>` - Subgroup header text (e.g., "Disc 1")
-- `subgroupCountPerGroup: NSArray<NSNumber*>` - Count of subgroups in each group
-- `subgroupRowSet: NSSet<NSNumber*>` - Row numbers that are subgroup headers (O(1) lookup)
-- `subgroupRowToIndex: NSDictionary<NSNumber*,NSNumber*>` - Map row -> subgroup index (O(1) lookup)
+### What the view shows (`DisplayLayout`, `deriveDisplayLayout`)
+The raw layout under the display settings, with estimated groups around a window: group starts and headers, `groupPaddingRows`
+(so a short album is as tall as its art), subgroup starts and headers with single ones dropped under hideSingle,
+`subgroupCountPerGroup`, and `detectedGroups`, which of the groups are real. `-[SimPlaylistView applyDisplayLayout:]` is the only
+way the view's arrays change. A display setting derives again from the raw layout and never detects.
+
+### Row caches (`PlaylistLayoutModel`)
+Built when a layout is applied: the cumulative padding before each group, the header row of each group, and the header row of
+each subgroup with the index of each group's first subgroup (vectors since E1, where an index set and a dictionary of boxed
+rows cost about 2 ms on main per push at 50k).
 
 ### Detection State (PlaylistViewportSession)
 Since S22 the panel's list is `PlaylistViewportSession` (`src/Core`), one per controller, which works through what the
@@ -27,6 +38,8 @@ controller gives it: `SdkPlaylistHost`, `GroupDetectionService` (behind `LayoutD
 an open or an edit (`ViewportProbe`, `LayoutSink`, `PanelHooks`).
 - `m_raw` - The groups as detection produced them, the model of record
 - `m_estimatedK` - Tracks to an estimated group while a window's up, 0 otherwise
+- `m_rawDirty` - What `m_raw` still has to read, when an edit shifted it or a refresh kept it for validation: never cached while set
+- `m_rawEpoch`, `m_rawMarks` - The metadb epoch and mark sequence `m_raw` is known right at, which a put stamps (S21)
 - `m_restoreRef` - The playlist awaiting a restore, if any (`restorePending()`, which the art plan reads)
 - `m_held` - Saved scroll positions, per playlist; the store only seeds one
 
@@ -113,13 +126,48 @@ copy of the logic, and no state to hand across from one path to the next.
 | Job | Path | Tracks | Where |
 |---|---|---|---|
 | A miss's window | `detectWindowNow` | 64 before the target to `windowTracksAfter` past it, out to whole groups | Main, `queryMulti` |
-| After a window | `detectAsync`, `Path::Continuation` | All, the window's tracks again | The panel's serial queue, `queryMultiParallel` per 2,048 |
+| After a window | `detectAsync`, `Path::Continuation` | All, the window's tracks again | The panel's serial queue at user-initiated QoS, `queryMultiParallel` per 2,048 |
 | Validation | `detectAsync`, `Path::Validation` | All | The same |
 | An edit's span, short | `detectSpanNow` | From the group before the edit to a stop past it, at most `kInlineSpanTracks` | Main, `queryMulti` |
 | An edit's span, long | `detectAsync`, `Path::Span` | The same, past that | The panel's serial queue, `queryMultiParallel` |
 | A background build (N1) | `BackgroundDetection::run` | All, for a playlist that has no layout file | The builder's serial queue at utility QoS, `queryMulti` per 64, paced |
 
 `kBatchedMetadbReads` in `GroupDetectionService.mm` turns the metadb reads into a plain loop over `format_title` and `get_length`.
+
+In the phase 3 exit run (DEVLOG, "Phase 3 before and after (S29)") a window read 126 to 265 tracks in one query, 0.4 to 3.4 ms on
+main at app-cold and 27 ms on a first visit to tracks nothing had read. The whole list off main on a first visit with cold tags
+took 520 to 549 ms at 10k and 1,023 to 1,084 ms at 50k; a validation on a hit, tags warm, 8.5 and 130 ms.
+
+### Reads through metadb_v2
+
+`SdkTrackSource` in `GroupDetectionService.mm` is detection's `TrackSource`. `Scan` asks it to prepare a range and then reads
+inside it, so each range is one query: the record of each track comes back from the metadb, and the header and subgroup are
+formatted from that record with `formatTitle_v2_`, with no database access of their own, and the length is taken from the
+record's info (0 with none). Patterns are compiled once per job, on the thread that asks, and shared by the host's threads, as
+the SDK's `sort_by_format` does.
+
+- **Batch** (`queryMulti_`) for what runs on main, a window and a short span, and for the builder on its own thread: every answer
+  on the thread that asked.
+- **Parallel** (`queryMultiParallelEx_`, one `pfc::string8` per host thread) for a job off main: the answers come from the host's
+  threads at once, each track into its own slot, so they share nothing.
+- **Loop** (`format_title` and `get_length` per track) with `kBatchedMetadbReads` off or on a host without `metadb_v2`.
+
+What these calls return, what they cost, the threading and S16's shadow comparison against the loop (D102: 80,304 tracks, 0
+mismatches) are in the suite's knowledge base: `knowledge_base/12_METADATA_AND_METADB.md`, "metadb_v2 batch reads".
+
+### Durations
+
+Group durations are summed inside detection, from the same records as the headers, so nothing walks `get_length` on main. `Scan`
+keeps a running total per group in doubles, in list order, and the layout keeps each cut to 0.1 s (`keptGroupDuration`), which
+can't move the whole seconds a header shows. They're in the layout file (`gd`), so a hit has them with no read.
+
+- **A window** has the time of every group it read to both ends. A group its walk cut at `kWindowWalkCap` and every estimated
+  group have 0, which shows no time, rather than the shorter sum of what was read. The whole list's landing puts in the rest.
+- **A span** splices its groups' totals into the shifted layout's (`finishInto`), so the groups it didn't read keep theirs.
+- **The view** numbers its groups with the estimated ones in, so `displayGroupDurations` puts the layout's at the detected groups'
+  numbers and 0 elsewhere; with durations switched off the view shows none, and detection sums them anyway.
+- **On main** the report's Durations row is only the setting of the array: 0.0 to 0.2 ms in the exit run, where the walk it
+  replaced took up to 3,289 ms at 50k OS-cold.
 
 ## Background Builder
 
@@ -151,22 +199,25 @@ runs the rules in `Core/BackgroundBuildPolicy.h`, which has the tables.
   the chunk or the rest of the sleep, never both, as the flag is looked at before the sleep. `kBackgroundBuilderEnabled` turns
   it off.
 
-**What it costs**, measured at 4ec0ce1 on the sandbox profile with 256-track chunks, and to be measured again with 64:
+**What it costs**, measured at 76f5a56 on the sandbox profile with 64-track chunks (D121, labels `d4-bld`, `d4-bsw`, `d4-binf`):
 `measure_open_path.sh --background-builder`, `--builder-switch` and `--builder-inflight` (docs/OPEN_PATH_PROBE.md, "Background
 builder"). Reading is each build from its first chunk to its end, the sleeps between chunks in it.
 
 - **A pass** over 41 playlists: 20 written, 757,270 bytes; 20 skipped at 512 tracks or fewer, and the active one. 143,551 tracks
-  read in 53.0 s from a fresh copy, 47.6 s of it reading with the builder's CPU at 3.17 s (331 us a track reading, 22 us CPU),
-  and in 26.4 s warm (21.0 s reading, 2.04 s CPU, 146 / 14 us). The reading was mostly the sleeps: its queries were 12.8 s and
-  2.3 s of it (DEVLOG, N1F). No waits or pauses in either pass, as nothing else was going on.
-- **On main**, 6.4 ms and 7.3 ms over the whole pass: each list taken, the patterns compiled, each answer's checks and its write
+  read in 104.6 s from a fresh copy, 99.2 s of it reading with the builder's CPU at 4.40 s (691 us a track reading, 31 us CPU),
+  and in 36.8 s warm (31.4 s reading, 2.35 s CPU, 219 / 16 us). No waits or pauses in either pass, as nothing else was going on.
+  With 256-track chunks at 4ec0ce1 the pass was 53.0 s and 26.4 s: four times the chunks each pay the pacing sleep's overshoot,
+  and the reading is mostly sleeps (DEVLOG, N1F, where the queries were 12.8 s of 47.6 s and 2.3 s of 21.0).
+- **On main**, 6.5 ms and 6.9 ms over the whole pass: each list taken, the patterns compiled, each answer's checks and its write
   queued.
-- **The largest build**, 50,000 tracks: 1.52 s reading, 0.09 s CPU.
-- **An open during a chunk**: first paint 4.6 ms later in the median than the same open with no builder (14.2 / 9.3 ms, median /
-  min, against 9.5 / 7.0), flagged by the run's 2 ms tolerance; everything on main slowed while the chunk was out. The builder
-  paused after the switch 3 of 3.
-- **A quit during a read**: clean, with a wait at quit of 146.7 ms, nearly all of it the sleep after the chunk (DEVLOG, N1F),
-  which since FX4 wakes at the close.
+- **The largest build**, 50,000 tracks: 5.66 s reading, 0.13 s CPU.
+- **An open during a chunk**: first paint 4.2 ms later in the median than the same open with no builder (13.0 / 10.9 ms, median /
+  min, against 8.8 / 8.6), flagged by the run's 2 ms tolerance and taken as it is (D115): under the target, only in the minutes
+  after launch, and the builder paused after the switch 3 of 3. One of its reads overlapped the window's read in 1 of 3, so
+  it's everything on main running slower while the builder is awake, not one read waiting for the other. With 256-track chunks
+  it was 4.6 ms (14.2 / 9.3 against 9.5 / 7.0).
+- **A quit during a read**: clean, the quit overlapping one of its queries, with a wait at quit of 0.0 ms. With 256-track chunks
+  and before FX4 it was 146.7 ms, nearly all of it the pacing sleep after the chunk, which now wakes at the close.
 
 How `queryMulti` on one thread compares with `queryMultiParallel` on a first read hasn't been measured anywhere.
 
@@ -175,7 +226,7 @@ How `queryMulti` on one thread compares with `queryMultiParallel` on a first rea
 A window (`detectWindow`) has only the groups around one track. `deriveDisplayLayout` with an `estimatedK` shows it with a group
 every K tracks on either side, so the model's preconditions hold and row mapping is exact: real titles, real order, real selection.
 `DisplayLayout.detectedGroups`, then the model's and the view's `detectedGroupRange`, say which groups are real. K stays with the window
-(`_estimatedK`) until the whole list lands, as a new one would renumber the groups a badge and a duration go by.
+(the session's `m_estimatedK`) until the whole list lands, as a new one would renumber the groups a badge and a duration go by.
 
 K is what the cache has for this list under any spec, then the window's own average if it has 8 groups, then 8. Only the knob and the
 estimated rows' places depend on it. What's held across the correction is the track at the viewport's top, to the pixel.
@@ -190,7 +241,7 @@ a real group checks `isGroupDetected:`:
 | Art plan (`prepareArtForDraw`, `-prepareArtForGroupRange:`) | Only the detected part of what's in reach. See `docs/ART_LOADING.md` |
 | Click on a header or the art column (`mouseDown:`) | Not a group click. The normal click takes a track and ignores any other row |
 | Group decorations (`prepareDecorationsForRowRange:`) | Not asked for. A badge is only asked for by a header's draw, so that goes too |
-| Durations (`pushGroupDurations`) | `displayGroupDurations` puts the layout's at the view's numbers, 0 for an estimated one, which shows no time |
+| Durations (`pushGroupDurationsOf:`) | `displayGroupDurations` puts the layout's at the view's numbers, 0 for an estimated one, which shows no time |
 | Group column fill, style 1 (`fillGroupColumnBackgroundInRect:`) | Unchanged: it's only background |
 | Probe (`probeGroupCount`, `probeEachArtRectInView:`, `draw_estimated_in_view`) | Counts and art rects are detected groups only. A draw with an estimated group in view isn't a grouped paint |
 
@@ -341,63 +392,28 @@ The test for it is P2, every chunk size against one pass over the list (`Tests/D
 
 ## Cache Rebuild Chain
 
-After setting group/subgroup data, caches must be rebuilt **IN THE CORRECT ORDER**:
+After a commit the view's caches are rebuilt **IN THIS ORDER**, all in one place:
 
 ```
-1. deriveDisplayLayout (GroupLayout.mm)
+1. deriveDisplayLayout (GroupLayout.mm), in the panel's LayoutSink::push
    - Filters single subgroups, if set
    - Calculates how many subgroups are in each group, used for row count calculations
    - Calculates groupPaddingRows, which depend on track count per group
+   - Adds estimated groups around a window
 
-2. applyDisplayLayout:, which sets the above on the view and runs 3 and 4
+2. -[SimPlaylistView applyDisplayLayout:], which sets the above on the model and runs 3 and 4
 
-3. rebuildPaddingCache
-   - Calculates _totalPaddingRowsCached
-   - Builds _cumulativePaddingCache
-   - Enables O(1) row count calculation
+3. -[PlaylistLayoutModel rebuildPaddingCache]
+   - totalPaddingRowsCached and the cumulative padding before each group
 
-4. rebuildSubgroupRowCache (MUST BE LAST)
-   - Builds _subgroupRowSet (O(1) membership test)
-   - Builds _subgroupRowToIndex (O(1) lookup)
-   - Uses cumulativePaddingBeforeGroup() internally
-   - CRITICAL: Must be called AFTER rebuildPaddingCache!
+4. -[PlaylistLayoutModel rebuildSubgroupRowCache] (MUST BE LAST)
+   - The header row of each group, and of each subgroup with each group's first subgroup, in one pass
+   - Reads the cumulative padding: it MUST come after rebuildPaddingCache
 ```
 
-### Cache Ordering Bug (Fixed December 2025)
-
-**Symptom:** Subgroup headers appeared at wrong row positions. The bug was intermittent
-and non-deterministic - sometimes correct, sometimes off by varying amounts.
-
-**Root Cause:** `rebuildSubgroupRowCache` was being called BEFORE padding was calculated
-and `rebuildPaddingCache` was called. The subgroup row calculation uses
-`cumulativePaddingBeforeGroup()` which reads from `_cumulativePaddingCache`.
-
-When called prematurely:
-- `_cumulativePaddingCache` was empty/stale (from previous detection or init)
-- `cumulativePaddingBeforeGroup()` returned 0 or wrong values
-- Subgroup rows were calculated with incorrect offsets
-- UI displayed subgroup headers at wrong positions
-
-**Why Intermittent:**
-- On first load: padding cache empty -> rows off by full padding amount
-- On playlist switch: previous detection's padding might still exist -> rows off by delta
-- Sometimes old padding matched new -> appeared correct by accident
-
-**Fix:** In all three code paths, moved `rebuildSubgroupRowCache` to AFTER `rebuildPaddingCache`:
-
-```objc
-// WRONG (original):
-[self updateSubgroupCountPerGroup];
-[_playlistView rebuildSubgroupRowCache];  // Uses stale padding!
-// ... calculate padding ...
-[_playlistView rebuildPaddingCache];
-
-// CORRECT (fixed):
-[self updateSubgroupCountPerGroup];
-// ... calculate padding ...
-[_playlistView rebuildPaddingCache];
-[_playlistView rebuildSubgroupRowCache];  // Now has correct padding
-```
+The order once went wrong (December 2025): with the subgroup rows worked out before the padding, subgroup headers showed at the
+wrong rows, off by the old or no padding, so sometimes right by accident. The rebuilds now run only inside
+`applyDisplayLayout:`, and a setter that feeds the group header rows drops them, so they're built again on the next query.
 
 ## Cancellation
 
