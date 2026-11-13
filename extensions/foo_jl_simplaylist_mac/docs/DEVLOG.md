@@ -1624,3 +1624,16 @@ suites, the probe build and the benchmark are what ran these. One commit each, 8
   that finds the playlist still active opens it again as a refresh if the store marked it since. Not caught: the same with an
   edit the panel heard after the unheard one and before the handler, as both mark and the store keeps the last; the host's
   check of a patched list is what's left for it, as before. Tables (patched).
+
+From the second review of FX5's commits, two more (not run in the app or the sandbox either):
+
+- **The text check read a dead stack slot.** `dragPromise` took the host's stats as `const HostFileStats &`, and a block
+  captures a variable of reference type as a reference, not a copy, unlike a lambda's `[=]`. The drag start passes a
+  loop-body local, gone before the session starts, so at a read with no answer the check compared the file with whatever was
+  in that slot, and a right text path got no URL. The probe passed a vector element still alive during its synchronous read,
+  so its smoke line didn't show it. `textIsTheTrackByStats` (`SimPlaylistDragItem.h`) takes the stats by value; DragItemTests
+  calls the block past the stats' scope, and the suite's ASan stops a by-reference variant with stack-use-after-scope.
+- **What that check goes by is the host's memory.** `get_filestats` is what the host last read, so a right path whose file
+  another app changed since, or one the host has no stats for, is left out of a drop after no answer or a slow one, which
+  D131 takes. Smoke's `promise_stats` line counts, for the tracks the resolver answers, how many of the files it names have
+  the host's stats, and the first difference with no path; no run has it yet.
