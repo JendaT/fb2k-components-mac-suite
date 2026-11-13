@@ -264,6 +264,10 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // Each detected group with rows in view, and where its cover goes, in or out of view.
 - (void)probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit;
 - (BOOL)probeIsRowPadding:(NSInteger)row;
+// The decoration a draw of that track's row, or that group's header, takes now, from where the draw takes it. nil for none
+// yet. Whether decorations are on is the caller's to ask, as the draw asks it first.
+- (nullable RowDecoration *)probeRowDecorationAt:(NSInteger)playlistIndex;
+- (nullable GroupDecoration *)probeGroupDecorationAt:(NSInteger)groupIndex;
 @end
 #endif
 

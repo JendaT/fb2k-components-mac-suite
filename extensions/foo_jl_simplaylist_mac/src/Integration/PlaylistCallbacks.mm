@@ -535,6 +535,7 @@ static void applyFinderOpenOverride(const GUID &playlistGuid, int64_t behavior, 
     if (playlist >= pm->get_playlist_count() || playlist != pm->get_active_playlist() ||
         !playlistHoldsExactly(playlist, handles)) {
         FB2K_console_formatter() << "[SimPlaylist] Finder-open override: the playlist changed before the override could run, leaving it as-is";
+        SPL_MARK(finder_exit, spl_probe::finder_changed, (int32_t)behavior);
         return;
     }
 
@@ -544,24 +545,28 @@ static void applyFinderOpenOverride(const GUID &playlistGuid, int64_t behavior, 
         // Append to current: requires undo to restore previous content
         if (!undoAvailable) {
             FB2K_console_formatter() << "[SimPlaylist] Finder-open override (append): no undo available, leaving replacement as-is";
+            SPL_MARK(finder_exit, spl_probe::finder_no_undo, (int32_t)behavior);
             return;
         }
         // Respect the add lock (as every drop handler does) before mutating
         if (pm->playlist_lock_is_present(playlist) &&
             (pm->playlist_lock_get_filter_mask(playlist) & playlist_lock::filter_add)) {
             FB2K_console_formatter() << "[SimPlaylist] Finder-open override (append): playlist is locked for add, leaving replacement as-is";
+            SPL_MARK(finder_exit, spl_probe::finder_locked, (int32_t)behavior, 0);
             return;
         }
         // The replacement is still in place if this fails (for example a locked
         // playlist), so appending would leave the tracks in it twice.
         if (!pm->playlist_undo_restore(playlist)) {
             FB2K_console_formatter() << "[SimPlaylist] Finder-open override (append): undo failed, leaving replacement as-is";
+            SPL_MARK(finder_exit, spl_probe::finder_undo_failed, (int32_t)behavior);
             return;
         }
         // After undo, append captured items at the end
         t_size endPos = pm->playlist_get_item_count(playlist);
         pfc::bit_array_false selectNone;
         pm->playlist_insert_items(playlist, endPos, handles, selectNone);
+        SPL_MARK(finder_exit, spl_probe::finder_acted, (int32_t)behavior);
     } else if (behavior == 2) {
         // Send to named playlist
         // With no undo, only a clear takes the tracks out of the active playlist.
@@ -570,6 +575,7 @@ static void applyFinderOpenOverride(const GUID &playlistGuid, int64_t behavior, 
         if (!undoAvailable && pm->playlist_lock_is_present(playlist) &&
             (pm->playlist_lock_get_filter_mask(playlist) & playlist_lock::filter_remove)) {
             FB2K_console_formatter() << "[SimPlaylist] Finder-open override (send to playlist): no undo available and playlist is locked for removal, leaving replacement as-is";
+            SPL_MARK(finder_exit, spl_probe::finder_locked, (int32_t)behavior, 0);
             return;
         }
 
@@ -585,12 +591,14 @@ static void applyFinderOpenOverride(const GUID &playlistGuid, int64_t behavior, 
         t_size target = pm->find_or_create_playlist(targetName.c_str(), pfc_infinite);
         if (target == SIZE_MAX) {
             FB2K_console_formatter() << "[SimPlaylist] Finder-open override: could not find or create target playlist \"" << targetName.c_str() << "\"";
+            SPL_MARK(finder_exit, spl_probe::finder_no_target, (int32_t)behavior);
             return;
         }
         // Respect the add lock (as every drop handler does) before mutating
         if (pm->playlist_lock_is_present(target) &&
             (pm->playlist_lock_get_filter_mask(target) & playlist_lock::filter_add)) {
             FB2K_console_formatter() << "[SimPlaylist] Finder-open override: target playlist \"" << targetName.c_str() << "\" is locked for add, leaving replacement as-is";
+            SPL_MARK(finder_exit, spl_probe::finder_locked, (int32_t)behavior, 1);
             return;
         }
 
@@ -600,6 +608,7 @@ static void applyFinderOpenOverride(const GUID &playlistGuid, int64_t behavior, 
             // would leave the tracks in both playlists.
             if (!pm->playlist_undo_restore(playlist)) {
                 FB2K_console_formatter() << "[SimPlaylist] Finder-open override (send to playlist): undo failed, leaving replacement as-is";
+                SPL_MARK(finder_exit, spl_probe::finder_undo_failed, (int32_t)behavior);
                 return;
             }
         } else {
@@ -610,6 +619,7 @@ static void applyFinderOpenOverride(const GUID &playlistGuid, int64_t behavior, 
         t_size endPos = pm->playlist_get_item_count(target);
         pfc::bit_array_false selectNone;
         pm->playlist_insert_items(target, endPos, handles, selectNone);
+        SPL_MARK(finder_exit, undoAvailable ? spl_probe::finder_acted : spl_probe::finder_cleared, (int32_t)behavior);
     }
 }
 
@@ -621,8 +631,10 @@ static void runFinderOpenOverride(const GUID &playlistGuid, int64_t behavior, me
         applyFinderOpenOverride(playlistGuid, behavior, handles);
     } catch (const std::exception &e) {
         FB2K_console_formatter() << "[SimPlaylist] Finder-open override failed: " << e.what();
+        SPL_MARK(finder_exit, spl_probe::finder_failed, (int32_t)behavior);
     } catch (...) {
         FB2K_console_formatter() << "[SimPlaylist] Finder-open override failed";
+        SPL_MARK(finder_exit, spl_probe::finder_failed, (int32_t)behavior);
     }
     dispatch_async(dispatch_get_main_queue(), ^{
         g_finderOpenDetector.setSuppressed(false);
@@ -652,6 +664,7 @@ public:
     void on_items_removed(t_size p_playlist, const bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {
         if (p_new_count != 0 || p_playlist != playlist_manager::get()->get_active_playlist()) return;
         g_finderOpenDetector.noteCleared(p_playlist);
+        SPL_MARK(finder_arm, g_finderOpenDetector.isArmedFor(p_playlist) ? 1 : 0, (int32_t)p_playlist);
         // An add raised by the same host operation arrives before this block
         // runs; a later, unrelated add does not.
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -663,7 +676,9 @@ public:
         // First, as most adds have no clear before them, and in mode 0 none does.
         if (!g_finderOpenDetector.isArmedFor(p_playlist)) return;
         const bool redoAfter = playlist_manager::get()->playlist_is_redo_available(p_playlist);
-        if (!g_finderOpenDetector.noteAdded(p_playlist, p_start, p_data.get_count(), redoAfter)) return;
+        const bool detected = g_finderOpenDetector.noteAdded(p_playlist, p_start, p_data.get_count(), redoAfter);
+        SPL_MARK(finder_detect, detected ? 1 : 0, (int32_t)p_start, (int32_t)p_data.get_count());
+        if (!detected) return;
         int64_t behavior = finderOpenBehavior();
         if (behavior == 0) return;
         // Stays guid_null on a host without playlist_manager_v5 (since 2.0), which

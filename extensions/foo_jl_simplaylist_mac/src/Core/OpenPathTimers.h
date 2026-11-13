@@ -71,6 +71,13 @@
 //   edit_b             an edits trial's step is about to make its edit on main. a = EditStep, b = the index it
 //                      edits, c = the list's count before it. A full replace and its put back: b = the count it puts in
 //   edit_e             that step has settled, or timed out. a = EditStep, b = 1 settled, 0 timed out, c = the count
+//   finder_arm         a clear of the active playlist reached the Finder-open detector (PlaylistCallbacks.mm, BT1).
+//                      a = 1 if it armed: the override is on and redo was off before the clear; 0 if not (the
+//                      override off, redo on, as an undo or redo has it, or the override's own restore). b = the playlist
+//   finder_detect      an add on the playlist it armed for used the clear up. a = 1 if that's a Finder open's replace:
+//                      at base 0, redo off after too, not the override's own; 0 if not. b = the add's base, c = its count
+//   finder_exit        applyFinderOpenOverride returned, a hop after a detect. a = FinderExit, b = the mode (1 append,
+//                      2 send to a playlist), c = 1 for finder_locked when it was the target playlist's lock
 //   worker_held        the estimated trial's hold has a detection worker, before its first query
 //   worker_released    the hold has let it go. a = 1 for the trial's release, 0 for the gate or the job's cancel
 //   knob_wait          an answer came back while the scroller's knob was held, and waits for the live scroll's end (S23).
@@ -103,6 +110,7 @@
     X(quit_requested) X(gate_closed) X(worker_held) X(worker_released)             \
     X(knob_wait) X(anchor_drift)                                                   \
     X(edit_b) X(edit_e)                                                            \
+    X(finder_arm) X(finder_detect) X(finder_exit)                                  \
     X(bld_pass) X(bld_wait) X(bld_skip) X(bld_yield) X(bld_resume) X(bld_write)    \
     X(bld_done)                                                                    \
     X(rl) X(win_note)
@@ -250,6 +258,18 @@ enum EditStep : int32_t {
     edit_refresh = 5,       // metadb_io::dispatch_refresh on the track at the top of the view: no file is written
     edit_replace_all = 6,   // from X1: the whole list for another's tracks, emptied and filled in one block on main
     edit_put_back = 7       // the list as it was, the same way, with its selection
+};
+
+// Which way applyFinderOpenOverride went, on finder_exit's a (BT1). Each return is one, and so is a throw.
+enum FinderExit : int32_t {
+    finder_acted = 1,        // undone, and the tracks added at the end of the active playlist or the target
+    finder_changed = 2,      // by the hop the playlist wasn't active, was gone or held other tracks: left as it is
+    finder_no_undo = 3,      // append with no undo point: the replacement left as it is
+    finder_locked = 4,       // a lock refused it: add on the active playlist or the target, or remove with no undo point
+    finder_undo_failed = 5,  // playlist_undo_restore said no: the replacement left as it is
+    finder_no_target = 6,    // send: the target playlist couldn't be found or made
+    finder_cleared = 7,      // send with no undo point: the active playlist cleared, the tracks added to the target
+    finder_failed = 8        // it threw
 };
 
 // Bits of draw_r3's b.

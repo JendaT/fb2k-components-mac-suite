@@ -835,6 +835,49 @@ check("and no replace table", report.replace_lines({}, [old_launch]), [])
 _, skipped_replace = replace_launch(edits_events, None)
 check("a new probe that skipped it says so through its skips, not this", skipped_replace.flags, [])
 
+# BT1: the Finder-open policy's marks in a step. The clear reaches the detector and arms it, the add at the top is a Finder
+# open's replace, and the override a hop later ends by its exit. The run copy's mode is append and the trial makes no
+# undo point, so it refuses (D125), in the replace and in the put back.
+def finder_marks(t, arm=1, detect=1, exit_code=3, mode=1, lock=0):
+    marks = [(t + 100000, "finder_arm", 259, arm, 40, 0)]
+    if detect is not None:
+        marks.append((t + 200000, "finder_detect", 259, detect, 0, 10000))
+    if exit_code is not None:
+        marks.append((t + 2000000, "finder_exit", 259, exit_code, mode, lock))
+    return marks
+
+def finder_launch(replace_marks, put_back_marks):
+    events = (edits_events + replace_step(6000000000, 6, 50000, 10000) + replace_marks +
+              replace_step(8000000000, 7, 10000, 50000, grouped_ms=45) + put_back_marks)
+    return replace_launch(events, dict(put_back_fields))
+
+finder_row, finder_trial = finder_launch(finder_marks(6000000000), finder_marks(8000000000))
+check("the replace's marks in words", finder_trial.edit_steps[5].get("finder"), "armed, detected, refused: no undo point (append)")
+check("the put back's", finder_trial.edit_steps[6].get("finder"), "armed, detected, refused: no undo point (append)")
+check("a step with none has none", "finder" in finder_trial.edit_steps[0], False)
+check("a refusal isn't flagged", finder_trial.flags, [])
+finder_table = report.edits_lines([finder_row])
+check_true("the policy's row for the replace", "| 50k | replace the whole list | armed, detected, refused: no undo point (append) | 1 of 1 |" in finder_table)
+check_true("and for the put back", "| 50k | put it back | armed, detected, refused: no undo point (append) | 1 of 1 |" in finder_table)
+check_true("only steps with marks", not any(line.startswith("| 50k | add at the end | armed") for line in finder_table))
+check_true("no FLAG for a refusal", not any("FLAG" in line for line in finder_table))
+check_true("a label from before BT1 says it has none",
+           "Finder-open policy (BT1): no marks in any step, so a probe from before BT1." in report.edits_lines([replace_row]))
+check_true("no full replace, no Finder line", not any("Finder-open" in line for line in report.edits_lines([edits_row])))
+_, acted = finder_launch(finder_marks(6000000000, exit_code=1), finder_marks(8000000000))
+check("an override that acted is flagged", acted.flags, ["replace the whole list: the Finder-open override acted on the list under the trial"])
+_, cleared = finder_launch(finder_marks(6000000000, exit_code=7, mode=2), finder_marks(8000000000))
+check("so is one that cleared it", cleared.flags, ["replace the whole list: the Finder-open override acted on the list under the trial"])
+check("in words", cleared.edit_steps[5].get("finder"), "armed, detected, acted: cleared, with no undo point (send to a playlist)")
+_, target_locked = finder_launch(finder_marks(6000000000, exit_code=4, mode=2, lock=1), finder_marks(8000000000, exit_code=4, mode=1))
+check("the target's lock", target_locked.edit_steps[5].get("finder"), "armed, detected, refused: the target is locked (send to a playlist)")
+check("the active playlist's", target_locked.edit_steps[6].get("finder"), "armed, detected, refused: locked (append)")
+_, unarmed = finder_launch(finder_marks(6000000000, arm=0, detect=None, exit_code=None),
+                           finder_marks(8000000000, detect=0, exit_code=None))
+check("a clear that didn't arm it, as with the override off", unarmed.edit_steps[5].get("finder"), "not armed")
+check("an add that wasn't a Finder open's, as an undo's", unarmed.edit_steps[6].get("finder"), "armed, not a Finder open")
+check("neither flagged", unarmed.flags, [])
+
 # A final screen that's already answered. The last step's draw comes before flick_e, so nothing need come after it.
 def r4(t, rects, shown, images):
     return [(t, "draw_r4", 259, rects, shown, images)]
@@ -1251,16 +1294,18 @@ for words in ("An estimated header draws as a blank band with no text, time, bad
               "The anchor track held across the correction: shift 0 rows, 0 px",
               "The window's rows didn't move",
               "A click across the correction acts on the track that was under the mouse",
-              "A quit with the worker held goes through: the hold ends at the gate"):
+              "A quit with the worker held goes through: the hold ends at the gate",
+              "The host's selection is the view's after every click"):
     check_true("passes: " + words, "| %s | pass |" % words in estimated_section)
 check_true("no check fails", "| FAIL |" not in estimated_section)
 check_true("nothing flagged", "the estimated state" not in estimated_text.split("## Flags")[1])
 check_true("what a band rests on", "4 of 4 bands one colour, and 4 of 4 padding rows. 5 of 5 real headers aren't" in estimated_section)
 check_true("what art rests on", "8 of 8 art columns one colour, 4 of them in style 3. 0 art look-ups for an estimated group, against 30 for real ones" in estimated_section)
 check_true("what the quit rests on", "wait at quit 3.0 ms; exit clean" in estimated_section)
-check_true("a row per click and modifier", "| band | plain | 2 | 0 | 0 | 2 of 2 |" in estimated_section)
-check_true("a shift's selection", "| track | shift | 4 | 2 | 0 | 4 of 4 |" in estimated_section)
-check_true("the control's", "| control_band | plain | 1 | 12 | 1 | 1 of 1 |" in estimated_section)
+check_true("a row per click and modifier", "| band | plain | 2 | 0 | 0 | 2 of 2 | 2 of 2 |" in estimated_section)
+check_true("a shift's selection", "| track | shift | 4 | 2 | 0 | 4 of 4 | 4 of 4 |" in estimated_section)
+check_true("the control's", "| control_band | plain | 1 | 12 | 1 | 1 of 1 | 1 of 1 |" in estimated_section)
+check_true("what the host's selection rests on", "| 51 of 51 clicks, the one across the correction among them |" in estimated_section)
 check_true("where the shots are", "in estimatedok.estimated.r1.app.a1's folder" in estimated_section and "estimated-1-style3-below.png" in estimated_section)
 check("the first launch's verdict", report.estimated_verdict(os.path.join(FIXTURES, "estimatedok.estimated.r1.app.a1")), "pass")
 check("the second's", report.estimated_verdict(os.path.join(FIXTURES, "estimatedok.estimated.r2.app.a1")), "pass")
@@ -1273,6 +1318,7 @@ for words in ("An estimated header draws as a blank band with no text, time, bad
               "A click, cmd-click or shift-click on a band or an estimated group's art column selects no group",
               "A track row in an estimated group selects that track, in its art column too",
               "A click on a real group's band or art column does select it, which is what says this can see one",
+              "The host's selection is the view's after every click",
               "Track decorations on its rows still show",
               "The window stayed up: no query off main and no correction until the hold let go",
               "The anchor track held across the correction: shift 0 rows, 0 px",
@@ -1281,7 +1327,12 @@ for words in ("An estimated header draws as a blank band with no text, time, bad
               "A quit with the worker held goes through: the hold ends at the gate"):
     check_true("fails: " + words, "| %s | FAIL |" % words in bad_section)
 check_true("flagged too", "the estimated state, estimated r1 app: The window's rows didn't move" in bad_text.split("## Flags")[1])
-check_true("a row that's wrong says so", "| band | plain | 1 | 3 | 1 | 0 of 1 FLAG |" in bad_section)
+check_true("a row that's wrong says so", "| band | plain | 1 | 3 | 1 | 0 of 1 FLAG | 1 of 1 |" in bad_section)
+check_true("a host that didn't follow says so", "| control_band | plain | 1 | 0 | 0 | 0 of 1 FLAG | 0 of 1 FLAG |" in bad_section)
+check_true("the host check fails", "| The host's selection is the view's after every click | FAIL | 3 of 5 clicks, the one across the correction among them |" in bad_section)
+check_true("a label from before host_same fails it, and says why",
+           "| The host's selection is the view's after every click | FAIL | not recorded: a probe from before host_same |" in bad_section)
+check_true("and its clicks have no host cell", "| band | plain | 2 | 0 | 0 | 2 of 2 | - |" in bad_section)
 check_true("a shot that wasn't written", "FLAG: 1 couldn't be written." in bad_section)
 check_true("a step that went on at the wait's end", "3 steps went on at the end of the wait" in bad_section)
 check_true("a straddle that didn't renumber says it shows nothing", "so this didn't renumber it and shows nothing" in bad_section)

@@ -4098,16 +4098,15 @@ void estimatedStep(const EstimatedRunPtr &run, NS_NOESCAPE dispatch_block_t step
 
 bool estimatedDecorationsPending(SimPlaylistView *view) {
     if (!view.decorationsEnabled) return false;
-    id<SimPlaylistViewDelegate> delegate = view.delegate;
     NSInteger first = 0;
     NSInteger last = 0;
     [view probeRowsInRect:view.visibleRect first:&first last:&last];
     for (NSInteger row = first; row <= last; row++) {
         const NSInteger index = [view playlistIndexForRow:row];
-        if (index >= 0 && ![delegate playlistView:view rowDecorationForPlaylistIndex:index]) return true;
+        if (index >= 0 && ![view probeRowDecorationAt:index]) return true;
         if ([view isRowGroupHeader:row]) {
             const NSInteger group = [view groupIndexForRow:row];
-            if ([view isGroupDetected:group] && ![delegate playlistView:view groupDecorationForGroupIndex:group]) return true;
+            if ([view isGroupDetected:group] && ![view probeGroupDecorationAt:group]) return true;
         }
     }
     return false;
@@ -4203,7 +4202,6 @@ EstimatedLook estimatedLook(SimPlaylistView *view) {
     NSBitmapImageRep *rep = estimatedRender(view);
     const NSRect visible = view.visibleRect;
     const CGFloat column = view.groupColumnWidth;
-    id<SimPlaylistViewDelegate> delegate = view.delegate;
     NSInteger firstRow = 0;
     NSInteger lastRow = 0;
     [view probeRowsInRect:visible first:&firstRow last:&lastRow];
@@ -4219,7 +4217,7 @@ EstimatedLook estimatedLook(SimPlaylistView *view) {
             if (detected) {
                 look.realHeaders++;
                 if (!blank) look.realHeadersMarked++;
-                if (view.decorationsEnabled && [delegate playlistView:view groupDecorationForGroupIndex:group]) look.realBadges++;
+                if (view.decorationsEnabled && [view probeGroupDecorationAt:group]) look.realBadges++;
             } else {
                 look.headers++;
                 if (blank) look.headersBlank++;
@@ -4236,7 +4234,7 @@ EstimatedLook estimatedLook(SimPlaylistView *view) {
             if (!hasPixels) continue;
             look.trackRows++;
             if (!blank) look.trackRowsDrawn++;
-            if (view.decorationsEnabled && [delegate playlistView:view rowDecorationForPlaylistIndex:[view playlistIndexForRow:row]]) {
+            if (view.decorationsEnabled && [view probeRowDecorationAt:[view playlistIndexForRow:row]]) {
                 look.trackRowsDecorated++;
             }
         }
@@ -4321,17 +4319,37 @@ std::vector<EstimatedClickCase> estimatedClickCases(SimPlaylistView *view, NSInt
     return cases;
 }
 
+// Whether the host's selection on the active playlist is the view's, index for index, by its selection mask. Read once a
+// click's hops are done, when its push has been through the host and back, so 0 is a push that went missing or elsewhere.
+bool hostSelectionIsView(SimPlaylistView *view) {
+    auto manager = playlist_manager::get();
+    const size_t playlist = manager->get_active_playlist();
+    if (playlist == SIZE_MAX) return false;
+    const size_t count = manager->playlist_get_item_count(playlist);
+    NSIndexSet *selected = view.selectedIndices;
+    if (selected.count > 0 && selected.lastIndex >= count) return false;
+    pfc::bit_array_bittable mask(count);
+    manager->playlist_get_selection_mask(playlist, mask);
+    NSUInteger hostSelected = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (!mask.get(i)) continue;
+        hostSelected++;
+        if (![selected containsIndex:i]) return false;
+    }
+    return hostSelected == selected.count;
+}
+
 void estimatedNoteClick(const EstimatedRunPtr &run, SimPlaylistView *view, const EstimatedClickCase &c, const char *place, double scrollAtStart) {
     SimPlaylistController *controller = g_controller;
     NSIndexSet *selected = view.selectedIndices;
     const NSRange tracks = estimatedTracksOfGroup(view, c.group);
     const bool scrolled = controller && [controller probeScrollY] != scrollAtStart;
     note("estimated_click",
-         "style=%ld place=%s what=%s mod=%s row=%ld group=%ld detected=%d selected=%lu first=%ld last=%ld group_first=%lu group_last=%lu group_selected=%d expect_first=%ld expect_last=%ld scrolled=%d",
+         "style=%ld place=%s what=%s mod=%s row=%ld group=%ld detected=%d selected=%lu first=%ld last=%ld group_first=%lu group_last=%lu group_selected=%d expect_first=%ld expect_last=%ld scrolled=%d host_same=%d",
          run->style, place, c.what, c.mod, (long)[view rowAtPoint:c.point], (long)c.group, [view isGroupDetected:c.group] ? 1 : 0,
          (unsigned long)selected.count, selected.count ? (long)selected.firstIndex : -1L, selected.count ? (long)selected.lastIndex : -1L,
          (unsigned long)tracks.location, (unsigned long)NSMaxRange(tracks) - 1, [selected containsIndexesInRange:tracks] ? 1 : 0,
-         (long)c.expectFirst, (long)c.expectLast, scrolled ? 1 : 0);
+         (long)c.expectFirst, (long)c.expectLast, scrolled ? 1 : 0, hostSelectionIsView(view) ? 1 : 0);
 }
 
 using EstimatedCasesPtr = std::shared_ptr<std::vector<EstimatedClickCase>>;
@@ -4520,9 +4538,10 @@ void estimatedAfterCorrection(EstimatedRunPtr run) {
                 }
                 SimPlaylistView *settled = settling.playlistView;
                 NSIndexSet *selected = settled.selectedIndices;
-                note("estimated_straddle", "track=%ld row_at_press=%ld row_at_release=%ld selected=%lu first=%ld last=%ld",
+                note("estimated_straddle", "track=%ld row_at_press=%ld row_at_release=%ld selected=%lu first=%ld last=%ld host_same=%d",
                      (long)run->pressTrack, (long)run->pressRow, (long)rowAtRelease, (unsigned long)selected.count,
-                     selected.count ? (long)selected.firstIndex : -1L, selected.count ? (long)selected.lastIndex : -1L);
+                     selected.count ? (long)selected.firstIndex : -1L, selected.count ? (long)selected.lastIndex : -1L,
+                     hostSelectionIsView(settled) ? 1 : 0);
                 [settled deselectAll];
                 estimatedStartStep(run, settled);
                 estimatedWaitForStep(run, ^{
@@ -5496,6 +5515,18 @@ void noteArtShown(SimPlaylistView *view, NSRect dirtyRect, int32_t *outRects, in
     *outImages = images;
 }
 
+// The panel whose view this is, from the probe's own list of panels and not from what the view calls its delegate, which
+// phase 4 splits. The first panel to draw stays known, so a shots trial's detaching it from the list leaves its draws read
+// as before. nil for a view no panel has.
+SimPlaylistController *panelOfView(SimPlaylistView *view) {
+    SimPlaylistController *known = g_controller;
+    if (known && known.playlistView == view) return known;
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        if (controller.playlistView == view) return controller;
+    }
+    return nil;
+}
+
 void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
     g_drawCount++;
     g_artRedrawAwaitingDraw = false;
@@ -5507,9 +5538,7 @@ void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
 
     NSInteger topIndex = -1;
     double topOffset = 0;
-    id delegate = view.delegate;
-    if ([delegate isKindOfClass:[SimPlaylistController class]]) {
-        SimPlaylistController *controller = delegate;
+    if (SimPlaylistController *controller = panelOfView(view)) {
         if (!g_controller) g_controller = controller;
         [controller probeAnchorIndex:&topIndex offset:&topOffset];
     }

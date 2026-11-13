@@ -1097,11 +1097,13 @@ a held worker lets a quit go, and marks `worker_released` with `a` = 0. The wind
 5. **The clicks** are real `NSEvent`s through the view's own `mouseDown:` and `mouseUp:`, and not through the window, which would bring it to the
    front of whatever you're doing. Plain, cmd and shift, on the band, in the art column on the band and on padding, and on a track in the art column and past
    it. A shift first gets an anchor from a plain click on the group's first track. Between each, the selection clears, and it's read after a hop, which has
-   been through the host and back. Each is a `# estimated_click`, with what it selected, whether all of the group is in that, what it should have been
-   and whether the view moved.
+   been through the host and back. Each is a `# estimated_click`, with what it selected, whether all of the group is in that, what it should have been,
+   whether the view moved, and `host_same`: 1 if the host's selection mask on the active playlist is the view's `selectedIndices`, index for index,
+   read then (BT1). So a push that went missing, or into another playlist, shows.
 6. Back at the first style and where it landed, with nothing selected: `before`. It selects three tracks and presses on the second, and with the mouse
    down it lets the worker go. When `groups_complete` has come and the draw has settled the mouse comes up, as the one click here that straddles a
-   correction. Then what the anchor track did, and how far each track of the window moved on screen, `after`, and the end line.
+   correction. Then what the anchor track did, and how far each track of the window moved on screen, `after`, and the end line. Its
+   `# estimated_straddle` has `host_same` too, read a hop after the release.
 
 **The provider.** `probe_sandbox.sh launch --decorator` sets `SPL_PROBE_DECORATOR=1`, and the probe's constructor then registers its own
 `jl_row_decorator_provider`, a local static as `DebugDummyDecorator.mm` has it, so every other launch has none. It tints and marks every track and badges every group
@@ -1112,7 +1114,7 @@ in `prepareDecorationsForRowRange:` count by group. With the gutter it adds, the
 hold with no task left and no crash report.
 
 **The report** has "Estimated groups, held": pass or fail per check, in the words of the hand checks it stands for, with what each rests on, and a row per kind of click and
-modifier. Anything failing is under Flags too, and the driver exits 2. `probe_report.py --estimated-verdict <folder>` is the same for one launch.
+modifier, with in how many the host's selection was the view's. Anything failing is under Flags too, and the driver exits 2. `probe_report.py --estimated-verdict <folder>` is the same for one launch.
 
 | Check | Goes by |
 |---|---|
@@ -1122,6 +1124,7 @@ modifier. Anything failing is under Flags too, and the driver exits 2. `probe_re
 | A click, cmd-click or shift-click on a band or an estimated group's art column selects no group | Each selected nothing and moved nothing |
 | A track row in an estimated group selects that track, in its art column too | That track, or with shift from the anchor to it, and moved nothing |
 | A click on a real group's band or art column does select it | The control |
+| The host's selection is the view's after every click | `host_same=1` on every `# estimated_click` and on the `# estimated_straddle`. A label from before BT1 has none, and fails it as "not recorded" |
 | With a decorator provider: no group badge on an estimated header, and no prepareGroup for one | 0 and 0, with a real header's badge there and `prepareGroup` having run for real groups |
 | Track decorations on its rows still show | Each track row of an estimated group has its decoration, and drew something |
 | The window stayed up: no query off main and no correction until the hold let go | No `query_called` with `b` = 1 or `groups_complete` from `worker_held` to `worker_released`, which has `a` = 1, and one rebuild |
@@ -1681,6 +1684,15 @@ $M --matrix hit --label s20-edits --rows 10k-deep,50k-deep --edits
 - **An old build.** A probe from before S20 has no edits trial: it writes `# trial_error ... unknown_kind=edits` and the driver stops
   with "a trial couldn't run". One from S20 to before X1 runs the first five steps and ignores `replace_with`, and the report flags each
   such trial: "the plan asked for a full replace, and the probe has no such step: a build from before X1".
+- **The Finder-open policy's marks** (BT1). The full replace and its put back have a Finder open's shape, a clear and an add at the
+  top, so the policy in `PlaylistCallbacks.mm` sees them, and with `finder_open_behavior` 1 or 2 in the run copy
+  it acts on them a hop later. `finder_arm` at each clear of the active playlist that reaches the detector, `a` 1 if it
+  armed; `finder_detect` at the add that uses the clear up, `a` 1 for a Finder open's replace; `finder_exit` at each way out of
+  `applyFinderOpenOverride`, `a` the `FinderExit`, `b` the mode. Under the full replace's table, a row per target, step and what the
+  marks say in words, such as "armed, detected, refused: no undo point (append)": the trial makes no undo point, so append refuses
+  (D125), and the list stays the trial's. An exit that acted (`finder_acted`, or `finder_cleared` with send) changed the list under the
+  trial, and is flagged by step. With the override off a clear reads "not armed". A label from before BT1 has a line that says it has
+  no marks.
 - **Not with `--flick` or `--return`**, which start from the anchor too: give each its own label. The driver waits 480 s longer for such a
   launch, seven steps and the put back at their 60 s timeout. A `prime` launch has none.
 
@@ -1731,4 +1743,7 @@ A flush on the playlist on screen applies its deltas where they are (`RefreshPla
   landing, `apply` in a push, `dur_walk` in the durations.
 - The probe reaches the controller and the view only through the `OpenPathProbe`
   categories in `SimPlaylistController.h` and `SimPlaylistView.h`. The session's state it reads goes through them too
-  (`probeSavedAnchorForPlaylist:`, `probeEditWorkPending`).
+  (`probeSavedAnchorForPlaylist:`, `probeEditWorkPending`). Since BT1 it doesn't go by the view's `delegate`, which phase 4
+  splits: a draw finds its panel in `SimPlaylistCallbackManager_probeControllers()` by `playlistView` (the first panel to draw
+  stays known, as a shots trial takes it off that list), and the estimated trial's decoration look-ups are the view's
+  `probeRowDecorationAt:` and `probeGroupDecorationAt:`, which ask where its draw asks.

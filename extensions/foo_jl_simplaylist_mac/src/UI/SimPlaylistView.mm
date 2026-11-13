@@ -2505,6 +2505,16 @@ static NSDictionary *validatedDragData(id unarchived) {
     return [self isRowPaddingRow:row];
 }
 
+- (RowDecoration *)probeRowDecorationAt:(NSInteger)playlistIndex {
+    if (![_delegate respondsToSelector:@selector(playlistView:rowDecorationForPlaylistIndex:)]) return nil;
+    return [_delegate playlistView:self rowDecorationForPlaylistIndex:playlistIndex];
+}
+
+- (GroupDecoration *)probeGroupDecorationAt:(NSInteger)groupIndex {
+    if (![_delegate respondsToSelector:@selector(playlistView:groupDecorationForGroupIndex:)]) return nil;
+    return [_delegate playlistView:self groupDecorationForGroupIndex:groupIndex];
+}
+
 - (void)probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit {
     if (_groupColumnWidth <= 0 || _layout.groupStarts.count == 0 || [self rowCount] == 0) return;
     const NSRect visible = [self visibleRect];

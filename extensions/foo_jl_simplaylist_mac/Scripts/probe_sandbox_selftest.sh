@@ -543,12 +543,12 @@ for index, trial in enumerate(plan["trials"]):
         lines.append("# estimated_landed\t%d\ttop=%d offset=0.00 groups=100 detected_first=40 detected_end=60 window_tracks=254 estimated_k=3 column=80.0 decorated=1" % (now, trial["anchor_seed"]))
         blank = 1 if mode == "estimated_bad" else 2
         place = "in_view=1 estimated_in_view=1 first_group=39 last_group=41 column=80.0 headers=2 headers_blank=%d padding=0 padding_blank=0 art_columns=2 art_columns_blank=2 real_headers=1 real_headers_marked=1 real_art=1 real_art_marked=1 real_badges=1 track_rows=6 track_rows_drawn=6 track_rows_decorated=6" % blank
-        lines.append("# estimated_click\t%d\tstyle=0 place=landed what=control_band mod=plain row=9 group=45 detected=1 selected=12 first=500 last=511 group_first=500 group_last=511 group_selected=1 expect_first=500 expect_last=511 scrolled=0" % now)
+        lines.append("# estimated_click\t%d\tstyle=0 place=landed what=control_band mod=plain row=9 group=45 detected=1 selected=12 first=500 last=511 group_first=500 group_last=511 group_selected=1 expect_first=500 expect_last=511 scrolled=0 host_same=1" % now)
         for style in trial["styles"]:
             for where in ("above", "below"):
                 lines.append("# estimated_place\t%d\tstyle=%d place=%s group=39 %s" % (now, style, where, place))
-                lines.append("# estimated_click\t%d\tstyle=%d place=%s what=band mod=plain row=9 group=39 detected=0 selected=0 first=-1 last=-1 group_first=100 group_last=102 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0" % (now, style, where))
-                lines.append("# estimated_click\t%d\tstyle=%d place=%s what=track mod=plain row=9 group=39 detected=0 selected=1 first=101 last=101 group_first=100 group_last=102 group_selected=0 expect_first=101 expect_last=101 scrolled=0" % (now, style, where))
+                lines.append("# estimated_click\t%d\tstyle=%d place=%s what=band mod=plain row=9 group=39 detected=0 selected=0 first=-1 last=-1 group_first=100 group_last=102 group_selected=0 expect_first=-1 expect_last=-1 scrolled=0 host_same=1" % (now, style, where))
+                lines.append("# estimated_click\t%d\tstyle=%d place=%s what=track mod=plain row=9 group=39 detected=0 selected=1 first=101 last=101 group_first=100 group_last=102 group_selected=0 expect_first=101 expect_last=101 scrolled=0 host_same=1" % (now, style, where))
                 name = "estimated-%d-style%d-%s.png" % (index, style, where)
                 write_png(os.path.join(os.path.dirname(plan_path), name), 10)
                 lines.append("# estimated_png\t%d\tstatus=ok file=%s w=4 h=3" % (now, name))
@@ -556,7 +556,7 @@ for index, trial in enumerate(plan["trials"]):
         ev("query_called", 2, 1, 2048)
         ev("query_returned", 2, 1, 2048)
         ev("groups_complete", 1)
-        lines.append("# estimated_straddle\t%d\ttrack=%d row_at_press=9 row_at_release=19 selected=1 first=%d last=%d" % (now, trial["anchor_seed"] + 1, trial["anchor_seed"] + 1, trial["anchor_seed"] + 1))
+        lines.append("# estimated_straddle\t%d\ttrack=%d row_at_press=9 row_at_release=19 selected=1 first=%d last=%d host_same=1" % (now, trial["anchor_seed"] + 1, trial["anchor_seed"] + 1, trial["anchor_seed"] + 1))
         lines.append("# trial_end\t%d\tindex=%d kind=estimated status=ok elapsed_ms=1 draws=9 rebuilds=1 completions=1 art_pending=0 ordered_front=0 active_ok=1 anchor_ok=1 anchor_index=%d anchor_offset=0.00 step_timeouts=0 top_before=%d offset_before=0.00 top_after=%d offset_after=0.00 window_tracks=254 window_moved=0 estimated_in_view=0 art_estimated=0 art_real=9 badge_estimated=0 badge_real=9 prepare_estimated=0 prepare_real=9 decorated=1 decorate_calls=9 decorate_group_calls=9"
                      % (now, index, trial["anchor_seed"], trial["anchor_seed"], trial["anchor_seed"]))
         continue

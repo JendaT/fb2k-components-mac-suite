@@ -75,6 +75,23 @@ FULL_REPLACE_STEPS = (EDIT_REPLACE, EDIT_PUT_BACK)
 # D11: the visible region replaced and regrouped in under this, from the edit; the whole list follows with no movement.
 REPLACE_TARGET_MS = 50
 
+# The Finder-open policy's marks (BT1), in PlaylistCallbacks.mm. finder_exit's a: OpenPathTimers.h, FinderExit; its b the mode.
+FINDER_MARKS = ("finder_arm", "finder_detect", "finder_exit")
+FINDER_EXITS = {
+    1: "acted",
+    2: "refused: the playlist changed",
+    3: "refused: no undo point",
+    4: "refused: locked",
+    5: "refused: undo failed",
+    6: "refused: no target playlist",
+    7: "acted: cleared, with no undo point",
+    8: "failed: it threw",
+}
+FINDER_LOCKED = 4
+# Those that change a list: in a trial, under it.
+FINDER_ACTED = (1, 7)
+FINDER_MODES = {1: "append", 2: "send to a playlist"}
+
 # delta_plan's a: PlaylistDelta.h, RefreshPlan::Kind.
 PLAN_KINDS = {0: "Redetect", 1: "Unchanged", 2: "ShiftWindow", 3: "Span"}
 
@@ -1218,7 +1235,12 @@ def analyse_edits(launch, trial, events):
         step["queries"] = sum(1 for e in window if e.name == "query_called")
         step["rebuilds"] = sum(1 for e in window if e.name == "rebuild_b")
         step["whole"] = step["rebuilds"] > 0 or (begin.c > 0 and step["reads"] >= begin.c)
+        finder = [e for e in window if e.name in FINDER_MARKS]
+        if finder:
+            step["finder"] = finder_words(finder)
         name = EDIT_STEPS.get(begin.a, "step %d" % begin.a)
+        if any(e.name == "finder_exit" and e.a in FINDER_ACTED for e in finder):
+            trial.flags.append("%s: the Finder-open override acted on the list under the trial" % name)
         if begin.a in FULL_REPLACE_STEPS:
             step["count_after"] = end.c if end is not None else None
             if flush is not None:
@@ -1242,6 +1264,23 @@ def analyse_edits(launch, trial, events):
                 name, moved, CORRECTION_KINDS.get(step["drift_kind"], "a"), ANCHOR_DRIFT_EXIT))
         trial.edit_steps.append(step)
     trial.flags.extend(put_back_problems(launch, trial, begins))
+
+
+def finder_words(marks):
+    """What the Finder-open policy did, in words, from its marks in order (BT1): each clear that reached the detector, armed
+    or not, each add that used one up, a Finder open's replace or not, and how the override ended."""
+    words = []
+    for e in marks:
+        if e.name == "finder_arm":
+            words.append("armed" if e.a == 1 else "not armed")
+        elif e.name == "finder_detect":
+            words.append("detected" if e.a == 1 else "not a Finder open")
+        else:
+            exit_words = FINDER_EXITS.get(e.a, "exit %d" % e.a)
+            if e.a == FINDER_LOCKED and e.c == 1:
+                exit_words = "refused: the target is locked"
+            words.append("%s (%s)" % (exit_words, FINDER_MODES.get(e.b, "mode %d" % e.b)))
+    return ", ".join(words)
 
 
 def analyse_replace(launch, step, window, begin, flush):
@@ -1824,6 +1863,30 @@ def edits_lines(launches):
     lines.append("")
     lines.extend(edit_parts_lines(rows))
     lines.extend(replace_lines(rows, launches))
+    lines.extend(finder_lines(rows))
+    return lines
+
+
+def finder_lines(rows):
+    """The Finder-open policy's marks in each step (BT1), a row per target, step and what it did, or nothing with no full
+    replace."""
+    if not any(step in FULL_REPLACE_STEPS for _, step in rows):
+        return []
+    keys = sorted((k for k in rows if any("finder" in s for s in rows[k])), key=lambda k: (order_key(k[0], TARGET_ORDER), k[1]))
+    if not keys:
+        return ["Finder-open policy (BT1): no marks in any step, so a probe from before BT1.", ""]
+    lines = ["Finder-open policy (BT1), from its marks in each step. A clear of the active playlist reaches the detector, which "
+             "arms if the override is on and redo was off; the add that follows is a Finder open's replace if it's at the top "
+             "with redo still off; the override then ends a hop later, by the mode in the run copy. The full replace and its "
+             "put back have that shape, and the trial makes no undo point, so append refuses (D125). An override that acts "
+             "changes the list under the trial, and is flagged. Steps with no marks aren't listed.", "",
+             "| Target | Step | What the policy did | Samples |", "|---|---|---|---|"]
+    for target, step in keys:
+        steps = rows[(target, step)]
+        seen = Counter(s.get("finder", "no marks") for s in steps)
+        for words, n in sorted(seen.items(), key=lambda item: (-item[1], item[0])):
+            lines.append("| %s | %s | %s | %d of %d |" % (target, EDIT_STEPS.get(step, "step %d" % step), words, n, len(steps)))
+    lines.append("")
     return lines
 
 
@@ -2668,6 +2731,19 @@ def estimated_checks(launch):
     checks.append(("A click on a real group's band or art column does select it, which is what says this can see one",
                    len(control) > 0 and len(control_ok) == len(control), "%d of %d" % (len(control_ok), len(control))))
 
+    straddle = launch.estimated_straddle
+    pushed = clicks + ([straddle] if straddle else [])
+    recorded = [c for c in pushed if "host_same" in c]
+    host_same = sum(1 for c in recorded if c.get("host_same") == "1")
+    if not recorded:
+        host_evidence = "not recorded: a probe from before host_same"
+    else:
+        host_evidence = "%d of %d clicks%s" % (host_same, len(pushed), ", the one across the correction among them" if straddle else "")
+        if len(recorded) < len(pushed):
+            host_evidence += ", %d not recorded" % (len(pushed) - len(recorded))
+    checks.append(("The host's selection is the view's after every click",
+                   len(pushed) > 0 and host_same == len(pushed), host_evidence))
+
     decorated = end.get("decorated") == "1"
     real_badges = estimated_total(every_look, "real_badges")
     checks.append(("With a decorator provider: no group badge on an estimated header, and no prepareGroup for one",
@@ -2700,7 +2776,6 @@ def estimated_checks(launch):
     checks.append(("The window's rows didn't move", end.get("status") == "ok" and count("window_tracks") > 0 and count("window_moved") == 0,
                    "%d of %d tracks moved on screen" % (count("window_moved"), count("window_tracks"))))
 
-    straddle = launch.estimated_straddle
     track = to_int(straddle.get("track"), -1)
     renumbered = straddle.get("row_at_press") != straddle.get("row_at_release")
     checks.append(("A click across the correction acts on the track that was under the mouse",
@@ -2733,9 +2808,9 @@ def estimated_lines(launches):
     lines = ["## Estimated groups, held", "",
              "The 50k fixture opens at its deep anchor with no layout file and detection's worker held before its first query, so "
              "its window stays up with estimated groups around it. Above and below the window, in each style, a look at what a "
-             "draw puts there and real NSEvents through the view's own mouseDown: and mouseUp:. Then it lets go, and reads what "
-             "the correction held. A second launch quits with the worker still held. Pixels are from a draw of what's in view, "
-             "and a band is blank if it's all one colour. Not a timing trial.", "",
+             "draw puts there and real NSEvents through the view's own mouseDown: and mouseUp:, and after each the host's selection "
+             "against the view's. Then it lets go, and reads what the correction held. A second launch quits with the worker still "
+             "held. Pixels are from a draw of what's in view, and a band is blank if it's all one colour. Not a timing trial.", "",
              "| Check | Result | What it rests on |", "|---|---|---|"]
     for launch in held:
         for what, passed, evidence in estimated_checks(launch):
@@ -2744,8 +2819,9 @@ def estimated_lines(launches):
     for launch in held:
         if not launch.estimated_clicks:
             continue
-        lines.extend(["Each click, across the styles and places. Selected is how many tracks, and what each cell holds is what came of it.", "",
-                      "| Where | Modifier | Clicks | Selected | Group selected | As it should be |", "|---|---|---|---|---|---|"])
+        lines.extend(["Each click, across the styles and places. Selected is how many tracks, and what each cell holds is what came of it. "
+                      "Host same: in how many the host's selection was the view's once the click's hops were done.", "",
+                      "| Where | Modifier | Clicks | Selected | Group selected | As it should be | Host same |", "|---|---|---|---|---|---|---|"])
         rows = defaultdict(list)
         for click in launch.estimated_clicks:
             rows[(click.get("what", "-"), click.get("mod", "-"))].append(click)
@@ -2753,8 +2829,14 @@ def estimated_lines(launches):
             selected = sorted({to_int(c.get("selected"), -1) for c in clicks})
             group_selected = sum(1 for c in clicks if c.get("group_selected") == "1")
             right = sum(1 for c in clicks if click_selects_what_it_should(c))
-            lines.append("| %s | %s | %d | %s | %d | %d of %d%s |" % (
-                what, mod, len(clicks), ", ".join(str(n) for n in selected), group_selected, right, len(clicks), "" if right == len(clicks) else " FLAG"))
+            same = sum(1 for c in clicks if c.get("host_same") == "1")
+            if not any("host_same" in c for c in clicks):
+                same_cell = "-"
+            else:
+                same_cell = "%d of %d%s" % (same, len(clicks), "" if same == len(clicks) else " FLAG")
+            lines.append("| %s | %s | %d | %s | %d | %d of %d%s | %s |" % (
+                what, mod, len(clicks), ", ".join(str(n) for n in selected), group_selected, right, len(clicks),
+                "" if right == len(clicks) else " FLAG", same_cell))
         lines.append("")
         written = [p.get("file", "-") for p in launch.estimated_pngs if p.get("status") == "ok"]
         missed = sum(1 for p in launch.estimated_pngs if p.get("status") != "ok")
