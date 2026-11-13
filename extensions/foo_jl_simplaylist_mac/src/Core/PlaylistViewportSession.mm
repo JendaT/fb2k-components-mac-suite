@@ -501,10 +501,13 @@ TrackListPtr PlaylistViewportSession::takeTracksAfter(const std::vector<const Pl
 // The one way the groups change. What detection found becomes the model of record, and the view takes what the
 // settings make of it. Group badges go by group index, which can now mean another group.
 // dirty: the layout is one applyDelta shifted, with this still to read, and isn't to be cached.
+// A full layout has nothing to estimate, whatever K it came with: a window that read the whole list, or one an edit
+// shifted until it covers the list, has none, so m_estimatedK is 0 with every full layout up, and the paths that only
+// swap in the same groups (validation's, a span's) keep it so.
 void PlaylistViewportSession::applyRawLayout(const GroupLayout &layout, size_t estimatedK,
                                              std::optional<IndexRange> dirty) {
     m_raw = std::make_shared<const GroupLayout>(layout);
-    m_estimatedK = estimatedK;
+    m_estimatedK = layout.isFull() ? 0 : estimatedK;
     m_rawDirty = dirty;
     m_sink.push(*m_raw, m_estimatedK, true);
 }

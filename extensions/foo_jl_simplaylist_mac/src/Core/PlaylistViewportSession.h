@@ -436,7 +436,8 @@ private:
 
     GroupLayoutPtr m_raw;
     // Tracks to an estimated group while a window's up. It stays with the window, as a new K would renumber
-    // the groups a badge and a duration go by. 0 with anything else up.
+    // the groups a badge and a duration go by. 0 with anything else up, a window that read the whole list among
+    // them (applyRawLayout), which the background builder's idle test goes by.
     size_t m_estimatedK = 0;
     // What m_raw still has to read, in its positions, when it's a layout applyDelta shifted and its span is off
     // main (S20), or the whole list when a refresh kept the groups up for validation to check. Such a layout is

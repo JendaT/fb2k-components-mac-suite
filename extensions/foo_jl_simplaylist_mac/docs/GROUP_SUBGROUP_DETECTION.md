@@ -37,7 +37,7 @@ controller gives it: `SdkPlaylistHost`, `GroupDetectionService` (behind `LayoutD
 (`LayoutCache.h`), and the controller's `SimPlaylistPanelSide` for the clip view, the rows and the work the panel does around
 an open or an edit (`ViewportProbe`, `LayoutSink`, `PanelHooks`).
 - `m_raw` - The groups as detection produced them, the model of record
-- `m_estimatedK` - Tracks to an estimated group while a window's up, 0 otherwise
+- `m_estimatedK` - Tracks to an estimated group while a window's up, 0 otherwise, a window that read the whole list included
 - `m_rawDirty` - What `m_raw` still has to read, when an edit shifted it or a refresh kept it for validation: never cached while set
 - `m_rawEpoch`, `m_rawMarks` - The metadb epoch and mark sequence `m_raw` is known right at, which a put stamps (S21)
 - `m_restoreRef` - The playlist awaiting a restore, if any (`restorePending()`, which the art plan reads)

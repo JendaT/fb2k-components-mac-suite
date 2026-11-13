@@ -2010,6 +2010,29 @@ void tableMiss() {
         CHECK_EQ(r.probe.groupCount(), 1, "with the one group");
     }
 
+    // A list short enough for its window to read all of it, with no file of its own: validation finds the groups the
+    // window did, and swaps in its answer with the fingerprint. Nothing's estimated in a full layout, so once that's in
+    // the panel is idle and the background builder may start (FX5). It used to keep the window's K, with no window left
+    // to correct, and the builder waited for as long as the user stayed on the list.
+    for (const std::optional<double> stale : {std::optional<double>(), std::optional<double>(3.0)}) {
+        g_context = stale ? "miss: a window that read the whole list, a stale layout's K" : "miss: a window that read the whole list";
+        Rig r;
+        const PlaylistRef a = r.add("A", 40);
+        r.staleAverage = stale;
+        r.host.activate(a);
+        r.pump();
+        CHECK(r.shown().isFull(), "the window is the whole list");
+        CHECK_EQ(r.estimatedK(), 0, "so nothing's estimated");
+        CHECK(r.validationOut(), "validation reads it for the file");
+        CHECK(!r.session.idleForBackgroundBuild(), "and the builder waits for that");
+        r.detector.completeAll();
+        CHECK_EQ(r.applied, 1, "validation's answer");
+        CHECK(equalRaw(r.shown(), r.layouts[a]) && r.shown().fingerprint == r.layouts[a].fingerprint,
+              "the same groups, with the fingerprint, cached");
+        CHECK_EQ(r.estimatedK(), 0, "still nothing estimated");
+        CHECK(r.session.idleForBackgroundBuild(), "and the panel is idle");
+    }
+
     g_context = "miss: a refresh with the window up";
     {
         Rig r;
