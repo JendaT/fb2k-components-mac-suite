@@ -1587,3 +1587,40 @@ host's part before the panel's first draw.
   hit reads nothing there, and the background builder leaves a miss to a list's first open only.
 - **A replace that keeps the count**, such as a sort, shows the old headers until validation ends. The probe's replace changes
   the count, so there's no number for it (D125).
+
+## 2026-11-13: Fixes from the phase 3 review (FX5)
+
+From the cross-model review over b7a8728..1de2281's product files (D131). Not run in the app or the sandbox: the builds, the test
+suites, the probe build and the benchmark are what ran these. One commit each, 8303fad..cfd4227.
+
+- **A window that read the whole list kept its K.** `openWindow` gave every window an estimated K of at least 2, and a window
+  that covered the list goes to validation, whose same-groups branches swap `m_raw` in without `applyRawLayout`, so K stayed
+  and `idleForBackgroundBuild()` never said idle on that list. `applyRawLayout` now sets K to 0 for any full layout, which
+  `deriveDisplayLayout` already ignored K for. Table (miss): a 40-track list with no file is idle once validation lands.
+- **A lookup's list of another count.** `findChangedTracks` takes the list again when its count no longer matches the host's,
+  which only an unheard edit does, and `groupsChangedAt` then ran a span over groups of the old count: inline by
+  `spanReadsOver`, which went by the groups alone, and `detectSpan` fell back to `detectFull` on main, with no cancel. It now
+  opens the list again where it is; `spanReadsOver` also takes the list's count, so no caller can judge such a span short.
+  Table (full): an add no callback heard, then a tag change's lookup: a window, no span, where the commit before read 2,002
+  tracks inline.
+- **The set waiting for the next lookup** was copied whole at every flush while a lookup was out, quadratic in the flushes
+  while the knob held an answer. `SdkPlaylistHost`'s merge now grows a set it made in place when nothing else holds it
+  (`use_count() == 1`), and the session passes the waiting set first. Table (p): 200 flushes under a held answer walk at most
+  400 tracks in the fake host's mirror of that rule.
+- **A worker that throws.** `dispatchAsyncGuarded` logs and swallows it, and the job or lookup never told the session, which
+  kept `m_job` or `m_findOut` and never went idle. `LayoutDetector::Failed` is a completion on main for it, after a flush,
+  and never for a cancelled job: the session lets go of the request, keeps what's up and what it still has to read, and the
+  next edit, lookup or open reads it; nothing retries from the failure. After a failed continuation the window stays up, so
+  the builder still waits for that panel until then. Table (failures).
+- **A drag promise with no resolver answer** fell back to the display text's path, which after a remount can name another
+  disk's file, and with "Drag to Finder moves files" on a drop could move it. The drag start now takes the host's stats for
+  each track (`get_filestats`, from memory), and the text path stands only if the file there has the same size and a time
+  less than a second off; otherwise the item gives no URL. What a reader sees for that, through a private pasteboard: empty
+  data for the URL type; `readObjectsForClasses:` gives an empty, non-file `NSURL` for it, and AppKit's file name list
+  leaves it out and logs "An invalid URL was found on the pasteboard". What Finder does with it is untested. A copy that kept
+  the file's size and time matches too.
+- **An edit made while the host was away and back.** The session keeps the mark sequence of the last time it heard every
+  change to its playlist (`m_heardMarks`, at an open and at each flush of item events), and a switch or set-change handler
+  that finds the playlist still active opens it again as a refresh if the store marked it since. Not caught: the same with an
+  edit the panel heard after the unheard one and before the handler, as both mark and the store keeps the last; the host's
+  check of a patched list is what's left for it, as before. Tables (patched).
