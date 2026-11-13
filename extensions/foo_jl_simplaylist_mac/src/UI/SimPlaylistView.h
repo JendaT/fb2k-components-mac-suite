@@ -9,6 +9,8 @@
 
 #import <Cocoa/Cocoa.h>
 
+#include <vector>
+
 NS_ASSUME_NONNULL_BEGIN
 
 @class ColumnDefinition;
@@ -16,7 +18,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class GroupDecoration;
 @protocol SimPlaylistViewDelegate;
 
-namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
+namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; struct HostFileStats; }
 
 // Pasteboard type for internal drag & drop
 extern NSPasteboardType const SimPlaylistPasteboardType;
@@ -213,8 +215,11 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // Drag & drop - foobar2000 native locations (paths and subsongs are parallel arrays)
 - (void)playlistView:(SimPlaylistView *)view didReceiveDroppedLocations:(NSArray<NSString *> *)paths subsongs:(NSArray<NSNumber *> *)subsongs atRow:(NSInteger)row;
 
-// Get file paths for playlist indices (for drag data capture)
-- (nullable NSArray<NSString *> *)playlistView:(SimPlaylistView *)view filePathsForPlaylistIndices:(NSIndexSet *)indices;
+// Get file paths for playlist indices (for drag data capture). With stats, also what the host keeps in memory for each
+// one's file, its size and modification time, in the same order, for a drag's promise read with no resolver answer.
+- (nullable NSArray<NSString *> *)playlistView:(SimPlaylistView *)view
+                   filePathsForPlaylistIndices:(NSIndexSet *)indices
+                                     hostStats:(std::vector<simplaylist::HostFileStats> *_Nullable)stats;
 
 // Lazy column value formatting - called when drawing track rows with nil columnValues
 - (nullable NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForPlaylistIndex:(NSInteger)playlistIndex;

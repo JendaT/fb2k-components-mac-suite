@@ -31,7 +31,8 @@ static inline double dragPromiseRetractWait(double now, double endedAt, double l
 // What the promises of one drag share. A read asks for its own path on the thread that reads, so with a share
 // that has stopped answering a drop of 500 tracks would wait on the host per track. So once one asking in this drag
 // takes too long or has no answer, the rest aren't asked, and read their text paths. That stands for the whole drag,
-// whatever volume each is on, and a text path that's out of date goes to Finder as it is.
+// whatever volume each is on. A text path goes to Finder only where its file is the track's by the host's stats
+// (textIsTheTrack), so one that's out of date gives that track no URL.
 @interface SimPlaylistDragReads : NSObject
 // About half of what the host's resolver waits on a volume that's not answering.
 - (instancetype)init;
@@ -56,8 +57,13 @@ static inline double dragPromiseRetractWait(double now, double endedAt, double l
 // which a drag inside the app doesn't.
 @property (nonatomic, assign) BOOL promisesFileURL;
 // What a promise's URL really is, asked once, when something reads a URL type. nil leaves fileURL
-// standing. Left unset, there's nothing to ask. It runs on the thread that reads.
+// to textIsTheTrack. Left unset, there's nothing to ask. It runs on the thread that reads.
 @property (nonatomic, copy, nullable) NSString *_Nullable (^pathAtRead)(void);
+// Whether fileURL, the host's text path for the track, names the track's own file, asked once, at a read pathAtRead gave
+// no answer for or the drag had stopped asking, on the thread that reads. NO and the item gives no URL at all, so a drop
+// leaves it out rather than take a path that after a remount can name another disk's file, which a drop that moves
+// would move. Left unset, fileURL stands.
+@property (nonatomic, copy, nullable) BOOL (^textIsTheTrack)(NSURL *textURL);
 // The drag this promise is part of. With none, it goes by pathAtRead alone.
 @property (nonatomic, strong, nullable) SimPlaylistDragReads *reads;
 // Another writer of the same track on this drag, whose URL this one reads, so the track is asked about once.

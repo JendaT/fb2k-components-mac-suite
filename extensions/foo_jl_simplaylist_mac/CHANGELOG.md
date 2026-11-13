@@ -61,6 +61,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Dragging the scrollbar while a long list finishes opening**: The list no longer jumps under the mouse when the rest of its albums come in during the drag; they land when you let go, with the track at the top staying put; untested with a real drag.
 - **One track added, removed or retagged in a long playlist**: Less work on the main thread: the track list and albums are updated where the edit is instead of copied or rebuilt whole, and the rows, still rebuilt whole, take less to rebuild: about 2-4 ms on the main thread at 50,000 tracks, from 8.5-15 ms (measured in a sandbox copy of the profile).
 - **Ctrl+scroll partway through a trackpad scroll**: Pressing Ctrl during a trackpad scroll that began without it no longer turns the rest of it, momentum included, into a group column resize; one begun with Ctrl resizes as before; untested in the app.
+- **Dragging to Finder from a volume that has moved**: A track foobar2000 can't locate goes by its old path only if the file there has the track's size and date, so another disk mounted under the old name can't have its file copied or moved; otherwise that track is left out of the drop; untested in Finder.
 
 ## [1.6.2] - 2026-11-05
 

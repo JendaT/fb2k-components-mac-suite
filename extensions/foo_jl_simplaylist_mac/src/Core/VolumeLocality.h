@@ -5,7 +5,8 @@
 //  Whether a POSIX path is on a local volume, told without touching any volume, an existence
 //  check that stays on the local ones, and what a drag start does with the two answers. For code
 //  on main with a path that may be on a share that has stopped answering, where a stat doesn't
-//  come back.
+//  come back. And whether a file is the one the host last saw for a track, by its stats, for a
+//  drag's promise read with no answer from the resolver.
 //
 //  No foobar2000 SDK. Unit tested in Tests/VolumeLocalityTests.cpp.
 //
@@ -21,6 +22,7 @@
 #include <strings.h>
 #include <unistd.h>
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -141,6 +143,39 @@ inline bool isMacVolumePath(const char *hostPath) {
 // always promised, and asks the resolver when it's read.
 inline DragOffer dragOfferForTrack(const char *hostPath, const char *path, const std::vector<MountedVolume> &volumes) {
     return isMacVolumePath(hostPath) ? DragOffer::promise : dragOffer(path, volumes);
+}
+
+// What the host last saw of a track's file, as it keeps it in memory for the track (metadb_handle::get_filestats, which
+// touches no file): its size in bytes and its modification time in the host's units, 100 ns from 1601. The defaults are
+// the host's own for none (filestats_invalid).
+struct HostFileStats {
+    uint64_t size = UINT64_MAX;
+    uint64_t timestamp = 0;
+    bool known() const { return size != UINT64_MAX && timestamp != 0; }
+};
+
+// 1970 in the host's time, and one second of it.
+inline constexpr uint64_t kHostTimeAtUnixEpoch = 116444736000000000ULL;
+inline constexpr uint64_t kHostTimeSecond = 10000000ULL;
+
+// Whether a file of this size, last modified then, is the one the host last saw: the same size, and a modification time
+// less than a second from the host's either way, as the host may keep it to the second. Nothing is the file of stats the
+// host doesn't have. Equal stats don't prove it: a copy that kept the file's size and time is equal too.
+inline bool fileMatchesHostStats(uint64_t size, const struct timespec &modified, const HostFileStats &host) {
+    if (!host.known() || size != host.size) return false;
+    const __int128 now = (__int128)modified.tv_sec * kHostTimeSecond + modified.tv_nsec / 100 + kHostTimeAtUnixEpoch;
+    const __int128 seen = host.timestamp;
+    return (now > seen ? now - seen : seen - now) < kHostTimeSecond;
+}
+
+// The same for the file at a path, by one stat that follows symlinks, as AppKit's of a file URL does: on a share that
+// isn't answering it waits as that one would. No stat, or something other than a file there, is no match. With no stats
+// from the host there's nothing to look at.
+inline bool fileAtPathMatchesHostStats(const char *path, const HostFileStats &host) {
+    if (!host.known()) return false;
+    struct stat info;
+    if (stat(path, &info) != 0 || !S_ISREG(info.st_mode)) return false;
+    return fileMatchesHostStats((uint64_t)info.st_size, info.st_mtimespec, host);
 }
 
 }  // namespace simplaylist

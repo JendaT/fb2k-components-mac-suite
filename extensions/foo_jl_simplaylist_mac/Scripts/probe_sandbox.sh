@@ -1497,7 +1497,8 @@ cmd_smoke_check() {
 
         # What a drag's promise gives a reader, against the resolver: a real item through a private pasteboard
         # on the real host. Off from it, a drag to Finder offers the wrong file, or one that's gone. No answer
-        # from the resolver, as on a volume cut, leaves nothing to compare, and the text path should stand. It reads
+        # from the resolver, as on a volume cut, leaves nothing to compare: the text path stands only where the file
+        # there has the host's stats for the track, and the rest give no URL, so a cut volume's tracks read 0. It reads
         # on a worker, where the resolver has 10 s against a drag's 1 s on main, so a pass doesn't say a real drag
         # gets the same answer in time, and it doesn't go through the writer a one-track drag is built with. The sample
         # notes all of this when it ends, and a track already going has no limit on its time, so no record has two causes.

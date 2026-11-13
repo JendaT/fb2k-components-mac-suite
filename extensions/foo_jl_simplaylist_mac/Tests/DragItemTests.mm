@@ -4,8 +4,9 @@
 //
 //  What a reader gets from a track on a drag's pasteboard, directly and through a private pasteboard:
 //  a promise asks what its URL is only when a URL type is read, and only once, and a write or a read
-//  of the internal type doesn't ask. One drag's promises stop asking after a slow answer or none. The
-//  resolver is injected, so no host. Run by Scripts/build.sh.
+//  of the internal type doesn't ask. One drag's promises stop asking after a slow answer or none. With
+//  no answer, the text path goes only if it names the track's file, and otherwise the track has no URL.
+//  The resolver and that check are injected, so no host. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm
 // TEST_FRAMEWORKS: AppKit
@@ -82,6 +83,105 @@ void testNoAnswer() {
     CHECK_EQ(asks.count, 1, "asked");
     CHECK([[item pasteboardPropertyListForType:NSPasteboardTypeFileURL] isEqual:text], "the same again");
     CHECK_EQ(asks.count, 1, "and it isn't asked again");
+}
+
+// FX5: with no answer, the text path is held to the track's file (dragPromise's textIsTheTrack, on the host's stats).
+struct Checks {
+    int count = 0;
+    NSURL *lastAsked = nil;
+};
+
+SimPlaylistDragItem *promiseChecking(NSString *answer, BOOL isTheTrack, Asks *asks, Checks *checks) {
+    SimPlaylistDragItem *item = promiseAnswering(answer, asks);
+    item.textIsTheTrack = ^BOOL(NSURL *textURL) {
+        checks->count++;
+        checks->lastAsked = textURL;
+        return isTheTrack;
+    };
+    return item;
+}
+
+void testNoAnswerChecksTheText() {
+    g_context = "no answer, the text path checked";
+    Asks asks;
+    Checks checks;
+    SimPlaylistDragItem *item = promiseChecking(nil, YES, &asks, &checks);
+    NSString *text = urlOf(kTextPath).absoluteString;
+    CHECK([[item pasteboardPropertyListForType:NSPasteboardTypeFileURL] isEqual:text], "the track's file: the text path stands");
+    CHECK_EQ(checks.count, 1, "checked once");
+    CHECK([checks.lastAsked isEqual:urlOf(kTextPath)], "the text path is what's checked");
+    CHECK([[item pasteboardPropertyListForType:NSPasteboardTypeFileURL] isEqual:text], "the same again");
+    CHECK_EQ(checks.count, 1, "and not checked again");
+    CHECK_EQ(asks.count, 1, "nor asked");
+
+    g_context = "no answer, the text path names another file";
+    Asks asksOther;
+    Checks checksOther;
+    SimPlaylistDragItem *other = promiseChecking(nil, NO, &asksOther, &checksOther);
+    other.internalData = [@"rows" dataUsingEncoding:NSUTF8StringEncoding];
+    CHECK([other pasteboardPropertyListForType:NSPasteboardTypeFileURL] == nil, "no URL for the track");
+    CHECK([other pasteboardPropertyListForType:NSPasteboardTypeURL] == nil, "of any URL type");
+    CHECK_EQ(checksOther.count, 1, "checked once");
+    CHECK_EQ(asksOther.count, 1, "and asked once: no URL is remembered as an answer too");
+    CHECK([[other pasteboardPropertyListForType:SimPlaylistPasteboardType] isEqual:other.internalData],
+          "the internal type is still there, for a drop in the app");
+
+    g_context = "an answer, the text path not checked";
+    Asks asksAnswered;
+    Checks checksAnswered;
+    SimPlaylistDragItem *answered = promiseChecking(kRealPath, NO, &asksAnswered, &checksAnswered);
+    CHECK([[answered pasteboardPropertyListForType:NSPasteboardTypeFileURL] isEqual:urlOf(kRealPath).absoluteString],
+          "the resolver's path, as before");
+    CHECK_EQ(checksAnswered.count, 0, "with nothing checked");
+}
+
+void testAPasteboardLeavesOutWhatIsNotTheTrack() {
+    g_context = "through a pasteboard: a track whose text isn't its file is left out";
+    __block int asked = 0;
+    __block int checked = 0;
+    SimPlaylistDragReads *reads = [[SimPlaylistDragReads alloc] init];
+    NSString *(^resolver)(void) = ^NSString * {
+        asked++;
+        return nil;
+    };
+    // After a remount, the text of every other track names a file that isn't the track's.
+    NSMutableArray *writers = [NSMutableArray array];
+    for (int i = 0; i < 10; i++) {
+        SimPlaylistDragItem *item = [[SimPlaylistDragItem alloc] init];
+        item.fileURL = urlOf([NSString stringWithFormat:@"/Volumes/name-1/%d.flac", i]);
+        item.promisesFileURL = YES;
+        item.pathAtRead = resolver;
+        item.reads = reads;
+        const BOOL isTheTrack = i % 2 == 0;
+        item.textIsTheTrack = ^BOOL(NSURL *) {
+            checked++;
+            return isTheTrack;
+        };
+        [writers addObject:item];
+    }
+    NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+    [board clearContents];
+    CHECK([board writeObjects:writers], "ten");
+    // An item with no URL has empty data for its URL type: a reader gets an empty URL for it, which names no file. (AppKit's
+    // list of file names leaves such an item out, and logs "An invalid URL was found on the pasteboard"; what Finder does
+    // with it is untested.)
+    NSArray *read = [board readObjectsForClasses:@[[NSURL class]] options:nil];
+    CHECK_EQ((int)read.count, 10, "a reader gets an entry for each item");
+    int files = 0;
+    BOOL onlyEven = YES;
+    for (NSURL *url in read) {
+        if (!url.isFileURL || url.path.length == 0) continue;
+        files++;
+        if (url.lastPathComponent.stringByDeletingPathExtension.intValue % 2 != 0) onlyEven = NO;
+    }
+    CHECK_EQ(files, 5, "and a file for the five whose text is the track's file");
+    CHECK(onlyEven, "and none of the others");
+    NSArray<NSPasteboardItem *> *items = board.pasteboardItems;
+    CHECK(items.count == 10 && [items[1] dataForType:NSPasteboardTypeFileURL].length == 0,
+          "the second, whose text isn't the track's file, has no data for its URL");
+    CHECK_EQ(asked, 1, "the host asked once, as the drag stops asking after no answer");
+    CHECK_EQ(checked, 10, "each text checked, once");
+    [board releaseGlobally];
 }
 
 void testPlain() {
@@ -336,6 +436,8 @@ int main() {
         testTypes();
         testRead();
         testNoAnswer();
+        testNoAnswerChecksTheText();
+        testAPasteboardLeavesOutWhatIsNotTheTrack();
         testPlain();
         testThroughAPasteboard();
         testADragStopsAskingAfterNoAnswer();

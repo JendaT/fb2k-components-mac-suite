@@ -1715,11 +1715,12 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     }];
     dragData[@"indices"] = rowNumbers;
 
-    // Capture file paths for Finder and for readers of the archived payload
-    BOOL hasPathsMethod = [_delegate respondsToSelector:@selector(playlistView:filePathsForPlaylistIndices:)];
+    // Capture file paths for Finder and for readers of the archived payload, and what the host keeps for each file
+    BOOL hasPathsMethod = [_delegate respondsToSelector:@selector(playlistView:filePathsForPlaylistIndices:hostStats:)];
+    std::vector<simplaylist::HostFileStats> hostStats;
 
     if (hasPathsMethod) {
-        NSArray<NSString *> *paths = [_delegate playlistView:self filePathsForPlaylistIndices:_selectedIndices];
+        NSArray<NSString *> *paths = [_delegate playlistView:self filePathsForPlaylistIndices:_selectedIndices hostStats:&hostStats];
         if (_debugRendering) {
             FB2K_console_formatter() << "[SimPlaylist] DRAG START: sourcePlaylist=" << _sourcePlaylistIndex
                                      << ", indices=" << rowNumbers.count
@@ -1750,10 +1751,13 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     SimPlaylistDragReads *dragReads = [[SimPlaylistDragReads alloc] init];
     NSArray<NSString *> *dragPaths = dragData[@"paths"];
     if (dragPaths) {
+        // Each path's stats, by its place: none for one the delegate gave no stats for.
+        const std::vector<simplaylist::HostFileStats> *statsByPath = hostStats.size() == dragPaths.count ? &hostStats : nullptr;
         simplaylist::runGuarded("Drag path resolution", ^{
             const std::vector<simplaylist::MountedVolume> volumes = simplaylist::mountedVolumes();
             filesystem::ptr reuse;
-            for (NSString *path in dragPaths) {
+            for (NSUInteger at = 0; at < dragPaths.count; at++) {
+                NSString *path = dragPaths[at];
                 pfc::string8 nativePath;
                 if (!simplaylist::dragNativePath(path.UTF8String, nativePath, reuse)) continue;
                 const simplaylist::DragOffer offer = simplaylist::dragOfferForTrack(path.UTF8String, nativePath.c_str(), volumes);
@@ -1767,7 +1771,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
                 if (offer == simplaylist::DragOffer::url) {
                     [fileWriters addObject:url];
                 } else {
-                    [fileWriters addObject:simplaylist::dragPromise(path, url, dragReads)];
+                    const simplaylist::HostFileStats stats = statsByPath ? (*statsByPath)[at] : simplaylist::HostFileStats();
+                    [fileWriters addObject:simplaylist::dragPromise(path, url, stats, dragReads)];
                     promisesFileURLs = YES;
                 }
             }

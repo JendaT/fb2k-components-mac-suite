@@ -11,7 +11,8 @@
 //  pay that per track, takes the display path, from the text the host keeps for that volume, with no
 //  resolve. That text can be out of date if the volume has since mounted elsewhere, so such a track is
 //  always a promise, whatever the text names (dragOfferForTrack), which only uses it to start with, and
-//  asks the resolver when it's read.
+//  asks the resolver when it's read. With no answer from the resolver the text stands only if the file it
+//  names has the host's stats for the track, taken at the drag's start; otherwise that track has no URL.
 //
 
 #pragma once
@@ -55,13 +56,24 @@ inline NSString *dragPathAtRead(NSString *hostPath) {
     return answer;
 }
 
-// A file URL only promised. textURL is what dragNativePath gave for hostPath. reads is the drag's, or nil for one
-// that goes by itself.
-inline SimPlaylistDragItem *dragPromise(NSString *hostPath, NSURL *textURL, SimPlaylistDragReads *reads) {
+// A file URL only promised. textURL is what dragNativePath gave for hostPath, and stats what the host keeps for the
+// track's file, taken at the drag's start. reads is the drag's, or nil for one that goes by itself.
+//
+// A read the resolver has no answer for, or that the drag no longer asks (SimPlaylistDragReads), takes the text only if
+// the file there has those stats (fileAtPathMatchesHostStats): one stat on the thread that reads, which AppKit makes of
+// a URL anyway, so a slow share whose text path is right still gives its tracks. Otherwise the item gives no URL, and a
+// Finder drop leaves that track out: after a remount the text can name another disk's file, and with "Drag to Finder
+// moves files" on, a drop would move that file.
+inline SimPlaylistDragItem *dragPromise(NSString *hostPath, NSURL *textURL, const HostFileStats &stats,
+                                        SimPlaylistDragReads *reads) {
     SimPlaylistDragItem *promise = [[SimPlaylistDragItem alloc] init];
     promise.fileURL = textURL;
     promise.promisesFileURL = YES;
     promise.pathAtRead = ^NSString * { return dragPathAtRead(hostPath); };
+    promise.textIsTheTrack = ^BOOL(NSURL *url) {
+        const char *path = url.fileSystemRepresentation;
+        return path && fileAtPathMatchesHostStats(path, stats);
+    };
     promise.reads = reads;
     return promise;
 }

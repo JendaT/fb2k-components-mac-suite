@@ -26,6 +26,7 @@
 #include "../Core/PlaylistRef.h"
 #include "../Core/PlaylistViewportSession.h"
 #include "../Core/SimPlaylistSettings.h"
+#include "../Core/VolumeLocality.h"
 #include "../Integration/BackgroundLayoutBuilder.h"
 #include "../Integration/ConfigAnchorStore.h"
 #include "../Integration/GroupDetectionService.h"
@@ -1794,7 +1795,9 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
     }
 }
 
-- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view filePathsForPlaylistIndices:(NSIndexSet *)indices {
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view
+          filePathsForPlaylistIndices:(NSIndexSet *)indices
+                            hostStats:(std::vector<simplaylist::HostFileStats> *)stats {
     t_size activePlaylist;
     if (![self resolveActivePlaylist:&activePlaylist]) return nil;
 
@@ -1802,6 +1805,10 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
     t_size itemCount = pm->playlist_get_item_count(activePlaylist);
 
     NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithCapacity:indices.count];
+    if (stats) {
+        stats->clear();
+        stats->reserve(indices.count);
+    }
 
     [indices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
         if (idx < itemCount) {
@@ -1811,7 +1818,14 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
                 if (path) {
                     // nil on invalid UTF-8 — addObject:nil would throw at drag start
                     NSString *pathStr = [NSString stringWithUTF8String:path];
-                    if (pathStr) [paths addObject:pathStr];
+                    if (pathStr) {
+                        [paths addObject:pathStr];
+                        // What the host last saw of the file, from memory: no file access.
+                        if (stats) {
+                            const t_filestats seen = handle->get_filestats();
+                            stats->push_back({seen.m_size, seen.m_timestamp});
+                        }
+                    }
                 }
             }
         }

@@ -1370,6 +1370,7 @@ static const t_size kDragItemsPerPlaylist = 200;
 // What the sample reads, and what going through the playlists for it passed over.
 struct DragPathList {
     std::vector<std::string> paths;
+    std::vector<simplaylist::HostFileStats> stats;  // what the host keeps for each one's file, as a drag start takes it
     size_t volumes = 0;
     size_t longPlaylists = 0;
 };
@@ -1387,7 +1388,9 @@ struct DragPathList {
 DragPathList dragPathsToSample() {
     DragPathList list;
     std::vector<std::string> &paths = list.paths;
+    std::vector<simplaylist::HostFileStats> &stats = list.stats;
     std::vector<std::string> rest;
+    std::vector<simplaylist::HostFileStats> restStats;
     std::set<std::string> volumes;
     auto manager = playlist_manager::get();
     const t_size playlists = manager->get_playlist_count();
@@ -1402,16 +1405,23 @@ DragPathList dragPathsToSample() {
             if (strncmp(path, "mac-volume://", 13) != 0) continue;
             const char *guid = path + 13;
             const char *slash = strchr(guid, '/');
+            const t_filestats seen = handle->get_filestats();
             if (volumes.insert(slash ? std::string(guid, (size_t)(slash - guid)) : std::string(guid)).second) {
                 paths.push_back(path);
+                stats.push_back({seen.m_size, seen.m_timestamp});
             } else if (rest.size() < kDragChecks) {
                 rest.push_back(path);
+                restStats.push_back({seen.m_size, seen.m_timestamp});
             }
         }
     }
     list.volumes = volumes.size();
     paths.insert(paths.end(), rest.begin(), rest.end());
-    if (paths.size() > kDragChecks) paths.resize(kDragChecks);
+    stats.insert(stats.end(), restStats.begin(), restStats.end());
+    if (paths.size() > kDragChecks) {
+        paths.resize(kDragChecks);
+        stats.resize(kDragChecks);
+    }
     return list;
 }
 
@@ -1437,15 +1447,19 @@ NSString *pathThroughURL(const char *path) {
 // thread, so nothing here waits for main, and logs "synchronous promise fulfillment requested from a
 // background thread" for each read. A drag's reader is on main, where the same code runs with less time: the
 // resolver gives up after 1 s there and up to 10 s here, and a drag can stop asking (SimPlaylistDragReads), which
-// this has none of. So an answer here that takes over 1 s isn't one a drag would get, and that drag has the text path.
-NSString *promiseReadBack(NSPasteboard *board, const std::string &hostPath, const char *textPath) {
+// this has none of. So an answer here that takes over 1 s isn't one a drag would get, and that drag has the text path
+// if its file has the host's stats for the track, and no URL if not. nil for no URL.
+NSString *promiseReadBack(NSPasteboard *board, const std::string &hostPath, const char *textPath,
+                          const simplaylist::HostFileStats &stats) {
     NSString *host = [NSString stringWithUTF8String:hostPath.c_str()];
     NSString *text = [NSString stringWithUTF8String:textPath];
     if (!host || !text) return nil;
     [board clearContents];
     // With no drag's reads, as the sample's about what each track's read gives. Nothing here limits how long a read
     // takes: the sample's 5 s only stops another track starting (dragPathsToSample).
-    if (![board writeObjects:@[simplaylist::dragPromise(host, [NSURL fileURLWithPath:text isDirectory:NO], nil)]]) return nil;
+    if (![board writeObjects:@[simplaylist::dragPromise(host, [NSURL fileURLWithPath:text isDirectory:NO], stats, nil)]]) {
+        return nil;
+    }
     NSURL *read = [board readObjectsForClasses:@[[NSURL class]] options:nil].firstObject;
     return read.path;
 }
@@ -1464,15 +1478,17 @@ void noteDragPaths(dispatch_block_t next) {
         filesystem::ptr reuse;
         if (*held) {
             NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
-            for (const std::string &path : held->value().paths) {
+            const DragPathList &asked = held->value();
+            for (size_t at = 0; at < asked.paths.size(); at++) {
                 if (nowNs() > deadline) break;
+                const std::string &path = asked.paths[at];
                 @autoreleasepool {
                     sample->checked++;
                     pfc::string8 fromText;
                     pfc::string8 resolved;
                     const bool hasText = simplaylist::dragNativePath(path.c_str(), fromText, reuse);
                     // With no text a drag start leaves the track out, so there's nothing to read back.
-                    NSString *read = hasText ? promiseReadBack(board, path, fromText.c_str()) : nil;
+                    NSString *read = hasText ? promiseReadBack(board, path, fromText.c_str(), asked.stats[at]) : nil;
                     if (!filesystem::g_get_native_path(path.c_str(), resolved)) {
                         sample->unresolved++;
                         if (read && [read isEqualToString:pathThroughURL(fromText.c_str())]) sample->unresolvedReadText++;
@@ -1505,6 +1521,7 @@ void noteDragPaths(dispatch_block_t next) {
             note("smoke", "drag_paths=%d of %d the same, %d with no answer from the resolver", sample->same, sample->checked, sample->unresolved);
             if (!sample->firstDifference.empty()) note("smoke", "drag_path_differs=%s", sample->firstDifference.c_str());
             note("smoke", "promise_read_back=%d of %d", sample->promisesSame, sample->promises);
+            // The rest gave no URL: the file at the text path didn't have the host's stats for the track (FX5).
             note("smoke", "promise_no_answer=%d of %d read the text path", sample->unresolvedReadText, sample->unresolved);
             if (!sample->firstPromiseDifference.empty()) note("smoke", "promise_differs=%s", sample->firstPromiseDifference.c_str());
             next();

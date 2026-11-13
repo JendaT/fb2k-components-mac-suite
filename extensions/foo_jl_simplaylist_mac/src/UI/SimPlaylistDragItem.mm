@@ -8,8 +8,9 @@
 NSPasteboardType const SimPlaylistPasteboardType = @"com.foobar2000.simplaylist.rows";
 
 @interface SimPlaylistDragItem ()
-// Atomic: AppKit asks a writer on the thread that reads. Two at once would at worst ask twice.
-@property (atomic, strong) NSURL *urlAtRead;
+// What a read worked out: the URL, or NSNull for none. One object, so it can't be seen half set. Atomic: AppKit asks a
+// writer on the thread that reads. Two at once would at worst ask twice.
+@property (atomic, strong) id answerAtRead;
 @end
 
 @interface SimPlaylistDragReads ()
@@ -73,15 +74,21 @@ NSPasteboardType const SimPlaylistPasteboardType = @"com.foobar2000.simplaylist.
     return 0;
 }
 
-- (NSURL *)urlForReading {
+// nil for none: the text path wasn't the track's.
+- (nullable NSURL *)urlForReading {
     if (_sameTrack) return [_sameTrack urlForReading];
-    NSURL *known = self.urlAtRead;
-    if (known) return known;
+    id known = self.answerAtRead;
+    if (known) return known == [NSNull null] ? nil : known;
     NSString *path = nil;
     if (_pathAtRead) path = _reads ? [_reads pathAsking:_pathAtRead] : _pathAtRead();
-    // Without isDirectory:, NSURL stats the path to find out.
-    NSURL *url = path ? [NSURL fileURLWithPath:path isDirectory:NO] : _fileURL;
-    self.urlAtRead = url;
+    NSURL *url = nil;
+    if (path) {
+        // Without isDirectory:, NSURL stats the path to find out.
+        url = [NSURL fileURLWithPath:path isDirectory:NO];
+    } else if (_fileURL && (!_textIsTheTrack || _textIsTheTrack(_fileURL))) {
+        url = _fileURL;
+    }
+    self.answerAtRead = url ?: [NSNull null];
     return url;
 }
 

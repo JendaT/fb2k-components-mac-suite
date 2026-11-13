@@ -215,7 +215,8 @@ A drag's promise, on up to 20 tracks on a `mac-volume://` path, the first of eac
 
 - `promise read back: N of M equal the resolver`: what a promise gives a reader, a real item through a private pasteboard on the real
   host, against what the resolver says. M is the tracks the resolver answered for. N below M is a FAIL, and 0 of 0 is no result. With no
-  answer, as on a volume cut, an INFO line says how many read the text path.
+  answer, as on a volume cut, an INFO line says how many read the text path: a promise takes it only where the file there has the
+  host's stats for the track (size and time, `fileAtPathMatchesHostStats`), and gives the rest no URL, so a cut volume's read 0.
 - `drag paths on mac-volume, text against resolver`: what a drag start takes the path from, the host's text, against the resolver. They
   needn't be the same with the volume there: a mount name that's out of date gives a text path that differs (D82), and the line under
   it names the first. It's an INFO, as the promise is what makes that drag right (`DragNativePath.h`).
@@ -226,7 +227,7 @@ A drag's promise, on up to 20 tracks on a `mac-volume://` path, the first of eac
   name belongs to a volume. The lines don't say whose track had no answer, so any of them counts.
 
 What a pass doesn't say: the sample reads on a worker, where the resolver has up to 10 s, and a real drag reads on main, where it has
-1 s and then the text path stands, and a drag stops asking after one slow answer. So it says that a promise asks and hands over what
+1 s and then the text path stands if its file has the track's stats, and a drag stops asking after one slow answer. So it says that a promise asks and hands over what
 it hears, not that a real drag on a slow volume hears it in time. It reads through `dragPromise`, and no gate here reaches the writer
 `mouseDragged:` builds by hand, which is all a one-track drag has: that's a hand check. A hung share can hold the sample past its 5 s,
 as a track already going has no limit, until the launch's `wait --timeout` kills it. These lines then say `no record`, as they do for a probe

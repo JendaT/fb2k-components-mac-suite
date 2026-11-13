@@ -4,7 +4,8 @@
 //
 //  Unit tests for VolumeLocality: which paths count as local against a made-up mount table, the real
 //  table, and on a real tree with symlinks in it the existence check and what a drag start does with
-//  each path. Run by Scripts/build.sh.
+//  each path. And whether a file is the one the host last saw for a track, by its stats, as rows and
+//  on real files. Run by Scripts/build.sh.
 //
 
 #include "../src/Core/VolumeLocality.h"
@@ -20,6 +21,11 @@
 using simplaylist::DragOffer;
 using simplaylist::dragOffer;
 using simplaylist::dragOfferForTrack;
+using simplaylist::fileAtPathMatchesHostStats;
+using simplaylist::fileMatchesHostStats;
+using simplaylist::HostFileStats;
+using simplaylist::kHostTimeAtUnixEpoch;
+using simplaylist::kHostTimeSecond;
 using simplaylist::isOnLocalVolume;
 using simplaylist::LocalFile;
 using simplaylist::localFileState;
@@ -220,12 +226,93 @@ void testTrackOffer() {
     CHECK(dragOfferForTrack("mac-volumes://x", there.c_str(), local) == DragOffer::url, "only that scheme");
 }
 
+// A time in the host's units, from seconds and nanoseconds since 1970.
+uint64_t hostTime(int64_t seconds, long nanoseconds) {
+    return kHostTimeAtUnixEpoch + (uint64_t)seconds * kHostTimeSecond + (uint64_t)nanoseconds / 100;
+}
+
+void testHostStatsRule() {
+    g_context = "a file against the host's stats for the track";
+    const int64_t at = 1700000000;  // 2023
+    const HostFileStats host{4096, hostTime(at, 250000000)};
+    const struct {
+        uint64_t size;
+        int64_t seconds;
+        long nanoseconds;
+        bool match;
+        const char *what;
+    } rows[] = {
+        {4096, at, 250000000, true, "the same size and time, to 100 ns"},
+        {4096, at, 250000099, true, "under 100 ns apart is the same in the host's units"},
+        {4096, at, 0, true, "a time kept to the second on one side, a quarter second off"},
+        {4096, at, 999999999, true, "and just under a second after the host's"},
+        {4096, at + 1, 249999999, true, "just under a second either way"},
+        {4096, at + 1, 250000000, false, "a second apart is another time"},
+        {4096, at - 1, 250000000, false, "either way"},
+        {4096, at - 3600, 250000000, false, "an hour before"},
+        {4095, at, 250000000, false, "a byte shorter is another file"},
+        {8192, at, 250000000, false, "and longer"},
+        {0, at, 250000000, false, "and empty"},
+    };
+    for (const auto &row : rows) {
+        const struct timespec modified = {(time_t)row.seconds, row.nanoseconds};
+        CHECK(fileMatchesHostStats(row.size, modified, host) == row.match, row.what);
+    }
+    const struct timespec same = {(time_t)at, 250000000};
+    CHECK(!fileMatchesHostStats(4096, same, HostFileStats{}), "with no stats from the host, no file is the track's");
+    CHECK(!fileMatchesHostStats(4096, same, HostFileStats{4096, 0}), "nor with no time");
+    CHECK(!fileMatchesHostStats(UINT64_MAX, same, HostFileStats{UINT64_MAX, host.timestamp}), "nor with no size");
+    CHECK(!HostFileStats{}.known(), "the defaults are the host's none");
+}
+
+// A file of size bytes at path, last modified at seconds and nanoseconds since 1970.
+void writeFile(const std::string &path, size_t size, int64_t seconds, long nanoseconds) {
+    FILE *f = fopen(path.c_str(), "w");
+    CHECK(f != nullptr, "the test's file");
+    if (!f) return;
+    for (size_t i = 0; i < size; i++) fputc('x', f);
+    fclose(f);
+    const struct timespec times[2] = {{(time_t)seconds, nanoseconds}, {(time_t)seconds, nanoseconds}};
+    CHECK_EQ(utimensat(AT_FDCWD, path.c_str(), times, 0), 0, "its time set");
+}
+
+void testHostStatsOnFiles() {
+    g_context = "a file at a path against the host's stats";
+    const int64_t at = 1700000000;
+    writeFile(under("real/track.flac"), 100, at, 500000000);
+    const HostFileStats seen{100, hostTime(at, 500000000)};
+    CHECK(fileAtPathMatchesHostStats(under("real/track.flac").c_str(), seen), "the file the host saw");
+    CHECK(!fileAtPathMatchesHostStats(under("real/track.flac").c_str(), HostFileStats{101, seen.timestamp}),
+          "with another size, not");
+    CHECK(!fileAtPathMatchesHostStats(under("real/track.flac").c_str(), HostFileStats{100, hostTime(at - 60, 0)}),
+          "with another time, not");
+    CHECK(!fileAtPathMatchesHostStats(under("real/track.flac").c_str(), HostFileStats{}), "nor with no stats");
+
+    // Another disk's file under the old name: the same path after a remount, other contents.
+    writeFile(under("real/other.flac"), 100, at + 86400, 0);
+    CHECK(!fileAtPathMatchesHostStats(under("real/other.flac").c_str(), seen), "a file of the same size but another time");
+    writeFile(under("real/longer.flac"), 2000, at, 500000000);
+    CHECK(!fileAtPathMatchesHostStats(under("real/longer.flac").c_str(), seen), "one of the same time but another size");
+    CHECK(!fileAtPathMatchesHostStats(under("real/gone.flac").c_str(), seen), "nothing there");
+    CHECK(!fileAtPathMatchesHostStats(under("real").c_str(), HostFileStats{seen.size, seen.timestamp}), "a folder");
+
+    // A symlink is followed, as AppKit's stat of the URL follows it.
+    CHECK_EQ(symlink(under("real/track.flac").c_str(), under("tracklink").c_str()), 0, "the test's link to the file");
+    CHECK(fileAtPathMatchesHostStats(under("tracklink").c_str(), seen), "through a link, the file it leads to");
+
+    unlink(under("tracklink").c_str());
+    unlink(under("real/track.flac").c_str());
+    unlink(under("real/other.flac").c_str());
+    unlink(under("real/longer.flac").c_str());
+}
+
 }  // namespace
 
 int main() {
     testTable();
     testRealTable();
     testErrors();
+    testHostStatsRule();
 
     char temp[] = "/tmp/volume-locality.XXXXXX";
     char *made = mkdtemp(temp);
@@ -238,6 +325,7 @@ int main() {
         testExistenceCheck();
         testDragOffer();
         testTrackOffer();
+        testHostStatsOnFiles();
         unlink(under("link").c_str());
         unlink(under("dangling").c_str());
         unlink(under("filelink").c_str());
