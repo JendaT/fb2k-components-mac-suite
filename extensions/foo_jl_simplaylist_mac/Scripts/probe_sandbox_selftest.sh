@@ -489,6 +489,47 @@ for index, trial in enumerate(plan["trials"]):
         now += 1000000
         lines.append("# trial_end\t%d\tindex=%d kind=edits status=settled elapsed_ms=1 steps=%d timeouts=0 skipped=0 active_ok=1" % (now, index, steps))
         continue
+    if kind == "listops":
+        # BT3: each step's state, with no time in it, so two labels of these compare the same. listops_error: a step that
+        # never settles, which the probe ends as a trial error.
+        now += 1000000
+        lines.append("# trial_begin\t%d\tindex=%d kind=listops label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
+                     % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
+        copied = "[SimPlaylist] source changed during the drag; tracks copied, not moved"
+        steps = [("setup", 40, 20, 40, "A", None, ""), ("click", 40, 20, 40, "A", None, ""), ("cmd_click", 40, 20, 40, "A", None, ""),
+                 ("shift_click", 40, 20, 40, "A", None, ""), ("queue", 40, 20, 40, "A", None, ""), ("delete", 36, 20, 40, "A", None, ""),
+                 ("undo", 40, 20, 40, "A", None, ""), ("redo", 36, 20, 40, "A", None, ""), ("undo_again", 40, 20, 40, "A", None, ""),
+                 ("build_select", 40, 20, 40, "A", None, ""), ("drag_build", 40, 20, 40, "A", 4, ""), ("move", 40, 20, 40, "A", 4, ""),
+                 ("copy_select", 40, 20, 40, "A", None, ""), ("option_copy", 43, 20, 40, "A", 3, ""), ("edited_select", 43, 20, 40, "A", None, ""),
+                 ("edited_capture", 44, 20, 40, "A", 3, ""), ("edited_move", 47, 20, 40, "A", None, copied),
+                 ("cross_select", 47, 20, 40, "A", None, ""), ("cross_capture", 47, 20, 40, "B", 3, ""), ("cross_move", 44, 23, 40, "B", None, ""),
+                 ("cross_undo_dest", 44, 20, 40, "B", None, ""), ("cross_back", 44, 20, 40, "A", None, ""),
+                 ("cross_undo_source", 47, 20, 40, "A", None, ""), ("tabs_select", 47, 20, 40, "A", None, ""),
+                 ("tabs_capture", 47, 20, 40, "B", 3, ""), ("tabs_move", 44, 23, 40, "B", None, ""), ("removed_open", 44, 23, 40, "C", None, ""),
+                 ("removed_select", 44, 23, 40, "C", None, ""), ("removed_capture", 44, 23, None, "B", 4, ""),
+                 ("removed_move", 44, 27, None, "B", None, copied), ("locations", 44, 30, None, "B", None, "[SimPlaylist] fb2k locations drop: 3 tracks"),
+                 ("cleanup", None, None, None, "start", None, "")]
+        for number, (name, a, b, c, active, drag, said) in enumerate(steps):
+            now += 1000000
+            if mode == "listops_error" and name == "delete":
+                lines.append("# trial_error\t%d\tindex=%d reason=not_settled step=%d name=%s" % (now, index, number, name))
+                break
+            if drag is not None:
+                lines.append("# listops_drag\t%d\tindex=%d step=%d name=%s tracks=%d writers=%d urls=0 promises=%d other=0 promised=1 first=item_promise internal=indices:array<number>,sourcePlaylist:number internal_same=1 snapshot=1 source_same=1 indices_same=1 paths=%d"
+                             % (now, index, number, name, drag, drag, drag, drag))
+            parts = []
+            for prefix, count in (("a", a), ("b", b), ("c", c)):
+                parts.append("%s_count=gone" % prefix if count is None else
+                             "%s_count=%d %s_order=%016x %s_sel=cbf29ce484222325 %s_focus=-1 %s_undo=0 %s_redo=0" % (prefix, count, prefix, count, prefix, prefix, prefix, prefix))
+            lines.append("# listops_step\t%d\tindex=%d step=%d name=%s driven=1 why=- op=- active=%s %s queue=0 view_count=0 view_sel=cbf29ce484222325 view_focus=-1 console=%d"
+                         % (now, index, number, name, active, " ".join(parts), 1 if said else 0))
+            if said:
+                lines.append("# listops_console\t%d\tindex=%d step=%d line=0 text=%s" % (now, index, number, said))
+        now += 1000000
+        error = mode == "listops_error"
+        lines.append("# trial_end\t%d\tindex=%d kind=listops status=%s elapsed_ms=1 steps=%d driven=%d not_driven=0 left=0 active_ok=1"
+                     % (now, index, "error" if error else "ok", 5 if error else 32, 5 if error else 32))
+        continue
     if kind == "knob":
         now += 1000000
         lines.append("# trial_begin\t%d\tindex=%d kind=knob label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
@@ -660,7 +701,7 @@ case "$mode" in
 esac
 [ "$mode" != lose_mount ] || /bin/rmdir "$SPL_FAKE/mount"
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|builder)"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     sleep 0.2
     exit 0
@@ -2109,7 +2150,7 @@ same "has none: it has no other fixture to come back from" \
 
 section "measure_open_path.sh: the shadow check"
 expect_measure "--fixtures doesn't take it" 1 -- --fixtures --shadow
-output_has "says so" "--shadow, --inflight, --estimated, --knob, --background-builder, --builder-switch or --builder-inflight"
+output_has "says so" "--shadow, --inflight, --estimated, --knob, --listops, --background-builder, --builder-switch or --builder-inflight"
 expect_measure "it needs a label" 1 -- --shadow
 output_has "says so" "--label is required"
 expect_measure "and no matrix" 1 -- --shadow --label s0 --matrix hit
@@ -2297,6 +2338,51 @@ same "with the launch kept" "$(launch_folders k2)" "1"
 output_has "says which" "Knob held: fail: The correction came back while the knob was held, and waited"
 output_has "and where to look" "\"Knob held\""
 if report_of k2 | grep -q 'Nothing committed while it was held | FAIL'; then ok; else bad "the report doesn't fail the hold"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: list operations"
+expect_measure "--fixtures doesn't take it" 1 -- --fixtures --listops
+output_has "says so" "--knob, --listops,"
+expect_measure "it takes no rows" 1 -- --listops --label l0 --rows 50k-none
+output_has "says so" "take a label and no matrix"
+expect_measure "nor a reused copy" 1 -- --listops --label l0 --reuse-run
+output_has "says so" "--listops with --reuse-run: it always runs on a fresh copy"
+expect_measure "it's one or another" 1 -- --listops --knob --label l0
+output_has "says so" "not both"
+expect_measure "a dry run" 0 -- --listops --label ldry --dry-run
+output_has "one launch" "One launch on a fresh run copy"
+output_has "a fresh copy" "probe_sandbox.sh reset"
+output_has "the 10k fixture made active" "probe_sandbox.sh prepare-run --active"
+if printf '%s\n' "$OUTPUT" | grep -q -- '--anchor'; then bad "no anchor: nothing here opens at one"; else ok; fi
+if printf '%s\n' "$OUTPUT" | grep -q -- '--decorator'; then bad "no provider: nothing here looks at one"; else ok; fi
+output_has "the report" "probe_report.py"
+same "it writes nothing" "$(launch_folders ldry)" "0"
+
+expect_measure "the launch" 0 -- --listops --label l1
+same "one" "$(launch_folders l1)" "1"
+same "on a fresh copy" "$(resets_in l1)" "1"
+same "it waits out the host's switch, then works from the 10k fixture" \
+    "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"]; print([(x["kind"], x["label"]) for x in t], t[1]["name"])' "$ROOT/out/l1.listops.r1.app.a1/plan.json")" \
+    "[('quiet', '10k'), ('listops', '10k')] probe 10k"
+output_has "its summary" "List operations: 32 steps, 32 driven, 0 not driven; checks 5 of 5 pass; playlist_insert_items gave the first index: yes; ended ok"
+output_has "and how to hold it against another label" "--label l1 --compare <label>"
+if report_of l1 | grep -q '^## List operations'; then ok; else bad "no section in the report"; fi
+same "and the matrix line" "$(sed -n 3p "$ROOT/out/l1.report.md" | cut -d. -f1)" "Matrix: listops"
+expect_measure "a rerun has nothing to do" 0 -- --listops --label l1
+same "no second launch" "$(launch_folders l1)" "1"
+
+expect_measure "another label" 0 -- --listops --label l2
+same "on a fresh copy of its own" "$(resets_in l2)" "1"
+COMPARED="$(python3 -I -B "$(dirname "$DRIVER")/probe_report.py" "$ROOT/out" --label l2 --compare l1 2>&1)"
+same "the two compare the same, field for field: exit 0" "$?" "0"
+if grep -q 'List operations: the same as l1, field for field.' <<< "$COMPARED"; then ok; else bad "the comparison says: $COMPARED"; fi
+if report_of l2 | grep -q '^### Compared with l1'; then ok; else bad "no comparison in the report"; fi
+
+echo listops_error > "$FAKE/app_mode"
+expect_measure "a step that doesn't settle is a failure" 2 -- --listops --label l3
+output_has "says so" "a trial couldn't run"
+output_has "which" "reason=not_settled"
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 

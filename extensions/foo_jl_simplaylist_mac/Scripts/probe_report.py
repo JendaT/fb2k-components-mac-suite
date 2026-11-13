@@ -2,9 +2,11 @@
 """probe_report.py - The open-path timing table, from what the probe wrote.
 
 Usage:
-    probe_report.py <out folder> --label <label> [--output <file>]
+    probe_report.py <out folder> --label <label> [--output <file>] [--compare <label>]
     probe_report.py --inflight-verdict <a launch's folder>
     probe_report.py --estimated-verdict <a launch's folder>
+    probe_report.py --knob-verdict <a launch's folder>
+    probe_report.py --listops-summary <a launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -19,6 +21,11 @@ that leaves it without shows as n/a.
 
 With --inflight-verdict it prints what one in-flight launch shows instead, for the driver to decide
 on another try. --estimated-verdict is the same for the estimated trial's checks.
+
+The list-operations trial (BT3) records state, not time. --compare holds the label's record against
+another label's, field for field, adds what differs to the report and prints it, and exits 2 if
+anything does: 0 when every field of every step is the same. --listops-summary prints one launch's
+steps and checks in a line, for the driver.
 
 The output holds labels and counts only, never a playlist name, a GUID or a path, so it can be
 pasted into docs/DEVLOG.md. Tests/probe_report_check.py runs it on fixtures. Python 3.9: this is
@@ -378,6 +385,9 @@ class Launch:
         self.knob_held_t = None       # when the knob trial held the knob: "# knob_held"
         self.knob_released_t = None   # and let go of it, just before: "# knob_released"
         self.knob_looks = {}          # each "# knob_look", by its when: held, released, settled
+        self.listops_steps = []       # the fields of each "# listops_step", in order (BT3)
+        self.listops_drags = []       # of each "# listops_drag"
+        self.listops_console = []     # each "# listops_console" as (step, its text)
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -508,6 +518,13 @@ def read_events(launch):
                 elif tag == "knob_look" and len(parts) > 2:
                     fields = key_values(parts[2])
                     launch.knob_looks[fields.get("when", "-")] = fields
+                elif tag == "listops_step" and len(parts) > 2:
+                    launch.listops_steps.append(key_values(parts[2]))
+                elif tag == "listops_drag" and len(parts) > 2:
+                    launch.listops_drags.append(key_values(parts[2]))
+                elif tag == "listops_console" and len(parts) > 2:
+                    head, _, text = parts[2].partition(" text=")
+                    launch.listops_console.append((to_int(key_values(head).get("step"), -1), text))
                 elif tag == "gap_watch" and len(parts) > 2:
                     launch.gap_watch = key_values(parts[2])
                     if not parts[2].startswith("installed"):
@@ -2981,6 +2998,308 @@ def knob_flags(launches):
             for launch in launches if knob_trial_of(launch) is not None for what in knob_failures(launch)]
 
 
+LISTOPS_LISTS = (("a", "A"), ("b", "B"), ("c", "C"))
+# What two labels' records don't compare by: which trial of its plan it was.
+LISTOPS_NOT_COMPARED = ("index",)
+LISTOPS_DRAG_NOT_COMPARED = ("index", "step", "name")
+LISTOPS_END_COMPARED = ("status", "steps", "driven", "not_driven", "left", "active_ok")
+# SimPlaylistController.mm's words for M5's copy fallback, and for an insert it couldn't read back.
+LISTOPS_COPIED = "source changed during the drag; tracks copied, not moved"
+LISTOPS_NOT_FOUND = "not found where they were inserted"
+
+
+def listops_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "listops"), None)
+
+
+def listops_launch_of(launches):
+    """The label's launch with a list-operations trial, the last if there's more than one."""
+    found = [l for l in launches if listops_trial_of(l) is not None]
+    return found[-1] if found else None
+
+
+def listops_records(launch):
+    """Each step's record in order: its number, name, fields, what its drag start built (or None) and its console lines."""
+    drags = {to_int(d.get("step"), -1): d for d in launch.listops_drags}
+    console = defaultdict(list)
+    for step, text in launch.listops_console:
+        console[step].append(text)
+    records = []
+    for fields in launch.listops_steps:
+        step = to_int(fields.get("step"), -1)
+        records.append({"step": step, "name": fields.get("name", "-"), "fields": fields, "drag": drags.get(step),
+                        "console": console.get(step, [])})
+    return records
+
+
+def listops_by_name(records):
+    return {r["name"]: r for r in records}
+
+
+def listops_count(record, prefix):
+    """A scratch playlist's tracks at that step, or None where it's gone or there's no such step."""
+    return to_int(record["fields"].get(prefix + "_count")) if record else None
+
+
+def listops_delta(before, after, prefix):
+    counts = (listops_count(before, prefix), listops_count(after, prefix))
+    return None if None in counts else counts[1] - counts[0]
+
+
+def listops_drag_tracks(record):
+    return to_int(record["drag"].get("tracks")) if record and record.get("drag") else None
+
+
+def listops_driven(record):
+    return record is not None and record["fields"].get("driven") == "1"
+
+
+def fmt_delta(value):
+    return "-" if value is None else "%+d" % value
+
+
+def listops_said(record, words):
+    return record is not None and any(words in line for line in record["console"])
+
+
+def listops_checks(launch):
+    """What the design expects of the steps that test M5 (BT3): (what, result, what it rests on). result is pass or FAIL,
+    or for M5's open question yes or no, which no check fails on."""
+    records = listops_by_name(listops_records(launch))
+
+    def step(name):
+        return records.get(name)
+
+    def same_list(before, after, prefix):
+        if not before or not after:
+            return False
+        keys = [prefix + "_" + key for key in ("count", "order")]
+        return all(before["fields"].get(k) is not None and before["fields"].get(k) == after["fields"].get(k) for k in keys)
+
+    checks = []
+    capture, move = step("edited_capture"), step("edited_move")
+    tracks, grew = listops_drag_tracks(capture), listops_delta(capture, move, "a")
+    said = listops_said(move, LISTOPS_COPIED)
+    checks.append(("The source changed during the drag, so the Move into it copied, and said so (M5)",
+                   "pass" if listops_driven(move) and tracks is not None and grew == tracks and said else "FAIL",
+                   "%s tracks dragged; A %s; the copy line: %s" % (tracks if tracks is not None else "-", fmt_delta(grew),
+                                                                 "yes" if said else "no")))
+    capture, move = step("cross_capture"), step("cross_move")
+    tracks = listops_drag_tracks(capture)
+    a, b = listops_delta(capture, move, "a"), listops_delta(capture, move, "b")
+    checks.append(("A Move to another playlist took the tracks out of A, into B",
+                   "pass" if listops_driven(move) and tracks is not None and a == -tracks and b == tracks else "FAIL",
+                   "%s tracks dragged; A %s, B %s" % (tracks if tracks is not None else "-", fmt_delta(a), fmt_delta(b))))
+    not_found = listops_said(move, LISTOPS_NOT_FOUND)
+    checks.append(("playlist_insert_items gave the first index it inserted at (M5's open question)",
+                   "-" if not listops_driven(move) else "no" if not_found else "yes",
+                   "the read-back of the insert %s" % ("found nothing there" if not_found else "found the tracks there")
+                   if listops_driven(move) else "the cross-playlist Move wasn't driven"))
+    capture, move = step("tabs_capture"), step("tabs_move")
+    tracks = listops_drag_tracks(capture)
+    a, b = listops_delta(capture, move, "a"), listops_delta(capture, move, "b")
+    c_same = same_list(capture, move, "c")
+    checks.append(("Tabs moved mid-drag, C's tracks the same as A's: only A lost tracks",
+                   "pass" if listops_driven(move) and tracks is not None and a == -tracks and b == tracks and c_same else "FAIL",
+                   "%s tracks dragged; A %s, B %s, C %s" % (tracks if tracks is not None else "-", fmt_delta(a), fmt_delta(b),
+                                                          "the same" if c_same else "changed")))
+    capture, move = step("removed_capture"), step("removed_move")
+    tracks, b = listops_drag_tracks(capture), listops_delta(capture, move, "b")
+    said = listops_said(move, LISTOPS_COPIED)
+    c_gone = move is not None and move["fields"].get("c_count") == "gone"
+    checks.append(("The source removed mid-drag: the Move only copied",
+                   "pass" if listops_driven(move) and tracks is not None and b == tracks and said and c_gone else "FAIL",
+                   "%s tracks dragged; B %s; C gone: %s; the copy line: %s" % (tracks if tracks is not None else "-", fmt_delta(b),
+                                                                            "yes" if c_gone else "no", "yes" if said else "no")))
+    cleanup = step("cleanup")
+    fields = cleanup["fields"] if cleanup else {}
+    back = (cleanup is not None and all(fields.get(p + "_count") == "gone" for p, _ in LISTOPS_LISTS)
+            and fields.get("queue") == "0" and fields.get("active") == "start")
+    checks.append(("Back as it was: the three gone, the queue empty, the playlist from before active",
+                   "pass" if back else "FAIL",
+                   "A %s, B %s, C %s; queue %s; active %s" % (fields.get("a_count", "-"), fields.get("b_count", "-"),
+                                                            fields.get("c_count", "-"), fields.get("queue", "-"),
+                                                            fields.get("active", "-"))))
+    return checks
+
+
+def listops_failures(launch):
+    """What failed: how the trial ended, if not ok, then each check that failed."""
+    trial = listops_trial_of(launch)
+    status = trial.end_fields.get("status") if trial is not None else None
+    failed = ["the trial ended %s" % (status or "unfinished")] if trial is not None and status != "ok" else []
+    return failed + [what for what, result, _ in listops_checks(launch) if result == "FAIL"]
+
+
+def listops_not_driven(launch):
+    return ["%s: %s" % (r["name"], r["fields"].get("why", "-")) for r in listops_records(launch) if not listops_driven(r)]
+
+
+def listops_summary(folder):
+    """One launch's list operations in a line, for the driver."""
+    launch = Launch(os.path.basename(folder), "", 0, "", 0, folder)
+    read_events(launch)
+    trial = listops_trial_of(launch)
+    if trial is None:
+        return "no list-operations trial in this launch"
+    records = listops_records(launch)
+    not_driven = listops_not_driven(launch)
+    checks = listops_checks(launch)
+    passed = sum(1 for _, result, _ in checks if result == "pass")
+    judged = sum(1 for _, result, _ in checks if result in ("pass", "FAIL"))
+    answer = next((result for what, result, _ in checks if "open question" in what), "-")
+    text = "%d steps, %d driven, %d not driven%s; checks %d of %d pass; playlist_insert_items gave the first index: %s; ended %s" % (
+        len(records), len(records) - len(not_driven), len(not_driven), " (%s)" % ", ".join(not_driven) if not_driven else "",
+        passed, judged, answer, trial.end_fields.get("status") or "unfinished")
+    failed = listops_failures(launch)
+    return text if not failed else text + "; failed: " + "; ".join(failed)
+
+
+def listops_cell(fields, prefix):
+    count = fields.get(prefix + "_count")
+    if count is None:
+        return "-"
+    if count == "gone":
+        return "gone"
+    return "%s, %s, sel %s, focus %s, undo %s, redo %s" % (
+        count, fields.get(prefix + "_order", "-")[:8], fields.get(prefix + "_sel", "-")[:8], fields.get(prefix + "_focus", "-"),
+        fields.get(prefix + "_undo", "-"), fields.get(prefix + "_redo", "-"))
+
+
+def listops_lines(launches, compared=None):
+    """The list operations' steps and checks, and what differs from another label, or nothing with no such launch."""
+    launch = listops_launch_of(launches)
+    if launch is None:
+        return []
+    trial = listops_trial_of(launch)
+    records = listops_records(launch)
+    lines = ["## List operations", "",
+             "Three scratch playlists in the run copy, from the 10k fixture's first tracks: A (40), B (the 20 after them) and C "
+             "(A's tracks again). Each step goes through the panel's own entry points: clicks and keys as real events to the "
+             "view, drags begun as a drag begins them, with no session, and dropped through the view's drop methods. A host "
+             "call stands for a tab clicked or moved, an edit from elsewhere and a playlist removed. Each row is what the host "
+             "and the view held once the step had settled. Per playlist: tracks, order hash, selection hash, focus, undo and "
+             "redo; hashes cut to 8 digits here. Nothing in it is a time: --compare holds a label against another, field for "
+             "field. Not a timing trial.", ""]
+    status = trial.end_fields.get("status")
+    if status != "ok":
+        lines.extend(["The trial ended %s, after %d steps." % (status or "unfinished", len(records)), ""])
+    lines.extend(["| # | Step | Driven | Drop | Active | A | B | C | Queue | View | Console |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|"])
+    for r in records:
+        f = r["fields"]
+        driven = "yes" if listops_driven(r) else "not driven: %s" % f.get("why", "-")
+        view = "%s, sel %s, focus %s" % (f.get("view_count", "-"), f.get("view_sel", "-")[:8], f.get("view_focus", "-"))
+        lines.append("| %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            r["step"], r["name"], driven, f.get("op", "-"), f.get("active", "-"), listops_cell(f, "a"), listops_cell(f, "b"),
+            listops_cell(f, "c"), f.get("queue", "-"), view, len(r["console"])))
+    lines.append("")
+    dragged = [r for r in records if r["drag"]]
+    if dragged:
+        lines.extend(["Each drag start: what it built for the pasteboard, with no path. Promises are files only promised, "
+                      "URLs files written as they are.", "",
+                      "| # | Step | Tracks | Writers | URLs | Promises | First item | Promised | Internal data | Reads back | "
+                      "Capture | Source the playlist on screen | Indices as given | Paths |",
+                      "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"])
+        for r in dragged:
+            d = r["drag"]
+
+            def yes(key):
+                return "yes" if d.get(key) == "1" else "no"
+            lines.append("| %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                r["step"], r["name"], d.get("tracks", "-"), d.get("writers", "-"), d.get("urls", "-"), d.get("promises", "-"),
+                d.get("first", "-"), yes("promised"), d.get("internal", "-"), yes("internal_same"), yes("snapshot"),
+                yes("source_same"), yes("indices_same"), d.get("paths", "-")))
+        lines.append("")
+    said = [(r, text) for r in records for text in r["console"]]
+    if said:
+        lines.extend(["SimPlaylist's console lines, by step:", ""])
+        lines.extend("- %d %s: %s" % (r["step"], r["name"], text) for r, text in said)
+        lines.append("")
+    lines.extend(["| Check | Result | What it rests on |", "|---|---|---|"])
+    lines.extend("| %s | %s | %s |" % check for check in listops_checks(launch))
+    lines.append("")
+    if compared is not None:
+        lines.extend(["### Compared with %s" % compared["base"], ""])
+        if compared["differences"]:
+            lines.append("%d fields differ, each with this label's value first:" % len(compared["differences"]))
+            lines.append("")
+            lines.extend("- " + line for line in compared["differences"])
+        else:
+            lines.append("Every field of every step is the same as in %s: %d steps, %d drag starts, %d console lines. Times "
+                         "aren't compared." % (compared["base"], len(records), len(dragged), len(said)))
+        lines.append("")
+    return lines
+
+
+def listops_flags(launches, compared=None):
+    launch = listops_launch_of(launches)
+    if launch is None:
+        return []
+    flags = ["list operations, %s: %s" % (launch.describe(), what) for what in listops_failures(launch)]
+    flags.extend("list operations, %s: not driven: %s" % (launch.describe(), what) for what in listops_not_driven(launch))
+    if compared is not None and compared["differences"]:
+        flags.append("list operations: %d fields differ from %s, under \"Compared with %s\"" % (
+            len(compared["differences"]), compared["base"], compared["base"]))
+    return flags
+
+
+def listops_value(value):
+    return "none" if value is None else value
+
+
+def listops_compare(here, there, there_label):
+    """Every field that differs between two launches' list-operations records, one line each, this one's value first.
+    Empty when they're the same. Times aren't fields here, and aren't compared."""
+    out = []
+    mine = {r["step"]: r for r in listops_records(here)}
+    theirs = {r["step"]: r for r in listops_records(there)}
+
+    def fields_of(record, key, skip):
+        values = record[key] or {}
+        return {k: v for k, v in values.items() if k not in skip}
+
+    for step in sorted(set(mine) | set(theirs)):
+        a, b = mine.get(step), theirs.get(step)
+        where = "step %d %s" % (step, (a or b)["name"])
+        if a is None or b is None:
+            out.append("%s: %s" % (where, "only in " + there_label if a is None else "not in " + there_label))
+            continue
+        if a["name"] != b["name"]:
+            out.append("%s: %s in %s" % (where, b["name"], there_label))
+            continue
+        for key, skip, label in (("fields", LISTOPS_NOT_COMPARED, ""), ("drag", LISTOPS_DRAG_NOT_COMPARED, "drag ")):
+            fa, fb = fields_of(a, key, skip), fields_of(b, key, skip)
+            if key == "drag" and (a["drag"] is None) != (b["drag"] is None):
+                out.append("%s: %s" % (where, "a drag start only here" if b["drag"] is None else "a drag start only in " + there_label))
+                continue
+            for field in sorted(set(fa) | set(fb)):
+                if fa.get(field) != fb.get(field):
+                    out.append("%s: %s%s %s, %s in %s" % (where, label, field, listops_value(fa.get(field)),
+                                                         listops_value(fb.get(field)), there_label))
+        if a["console"] != b["console"]:
+            out.append("%s: console %s, %s in %s" % (where, " / ".join(a["console"]) or "none",
+                                                     " / ".join(b["console"]) or "none", there_label))
+    end_a = listops_trial_of(here).end_fields
+    end_b = listops_trial_of(there).end_fields
+    for field in LISTOPS_END_COMPARED:
+        if end_a.get(field) != end_b.get(field):
+            out.append("the trial's end: %s %s, %s in %s" % (field, listops_value(end_a.get(field)),
+                                                             listops_value(end_b.get(field)), there_label))
+    return out
+
+
+def listops_comparison(launches, out, base_label):
+    """What --compare needs: the base label, and the differences, or None with why there's nothing to compare."""
+    here = listops_launch_of(launches)
+    base_launches, _ = load_launches(out, base_label)
+    there = listops_launch_of(base_launches)
+    for launch, label in ((here, "this label"), (there, "the label '%s'" % base_label)):
+        if launch is None:
+            return {"base": base_label, "differences": None, "why": "no list-operations trial under %s" % label}
+    return {"base": base_label, "differences": listops_compare(here, there, base_label), "why": ""}
+
+
 def prepared_lines(launches):
     """How far past the view AppKit had painted at each launch's first scroll, or nothing with no such note."""
     above, below = [], []
@@ -3230,7 +3549,7 @@ def build_flags(launches):
     return []
 
 
-def build_report(label, all_launches, left_out):
+def build_report(label, all_launches, left_out, compared=None):
     launches = [l for l in all_launches if not l.sampled]
     sampled = [l for l in all_launches if l.sampled]
     all_cut = launches and all(l.done.get("volume_bookmarks") == "0" for l in launches)
@@ -3312,11 +3631,12 @@ def build_report(label, all_launches, left_out):
     lines.extend(inflight_lines(launches))
     lines.extend(estimated_lines(launches))
     lines.extend(knob_lines(launches))
+    lines.extend(listops_lines(launches, compared))
     lines.extend(builder_lines(launches))
     lines.extend(builder_switch_lines(launches))
 
     flags = (shadow_flags(launches) + miss_flags(launches) + cold_hit_flags(launches) + estimated_flags(launches) +
-             knob_flags(launches) + builder_flags(launches) + builder_switch_flags(launches))
+             knob_flags(launches) + listops_flags(launches, compared) + builder_flags(launches) + builder_switch_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
         flags.append("this label mixes %d launches with the volume cut and %d without, so its medians mean nothing"
@@ -3358,10 +3678,17 @@ def build_report(label, all_launches, left_out):
 
 
 def make_report(out, label):
+    report, count, _ = make_report_compared(out, label, None)
+    return report, count
+
+
+def make_report_compared(out, label, compare):
+    """The report, how many launches it used, and with a label to compare with, what listops_comparison found."""
     launches, left_out = load_launches(out, label)
     for launch in launches:
         analyse_launch(launch)
-    return build_report(label, launches, left_out), len(launches)
+    compared = listops_comparison(launches, out, compare) if compare else None
+    return build_report(label, launches, left_out, compared), len(launches), compared
 
 
 def main():
@@ -3372,6 +3699,9 @@ def main():
     parser.add_argument("--inflight-verdict", metavar="FOLDER", help="prints what one in-flight launch shows: overlap, no_overlap or no_quit")
     parser.add_argument("--estimated-verdict", metavar="FOLDER", help="prints what one estimated launch's checks came to: pass, or fail and which")
     parser.add_argument("--knob-verdict", metavar="FOLDER", help="prints what one knob launch's checks came to: pass, or fail and which")
+    parser.add_argument("--listops-summary", metavar="FOLDER", help="prints one list-operations launch's steps and checks in a line")
+    parser.add_argument("--compare", metavar="LABEL", help="holds the label's list-operations record against this label's, field for field: "
+                        "what differs goes in the report and to the output, and the exit is 2 if anything does")
     args = parser.parse_args()
 
     if args.inflight_verdict:
@@ -3389,17 +3719,32 @@ def main():
             sys.exit("no such folder: " + args.knob_verdict)
         print(knob_verdict(args.knob_verdict))
         return
+    if args.listops_summary:
+        if not os.path.isdir(args.listops_summary):
+            sys.exit("no such folder: " + args.listops_summary)
+        print(listops_summary(args.listops_summary))
+        return
     if not args.out or not args.label:
         parser.error("an out folder and --label are required")
     if not os.path.isdir(args.out):
         sys.exit("no such folder: " + args.out)
-    report, count = make_report(args.out, args.label)
+    report, count, compared = make_report_compared(args.out, args.label, args.compare)
     if count == 0:
         sys.exit("no finished launches for the label '%s'" % args.label)
+    if compared is not None and compared["differences"] is None:
+        sys.exit(compared["why"])
     target = args.output or os.path.join(args.out, args.label + ".report.md")
     with open(target, "w", encoding="utf-8") as f:
         f.write(report)
     print("%d launches, written to %s" % (count, target))
+    if compared is not None:
+        if not compared["differences"]:
+            print("List operations: the same as %s, field for field." % compared["base"])
+            return
+        print("List operations: %d fields differ from %s:" % (len(compared["differences"]), compared["base"]))
+        for line in compared["differences"]:
+            print("  " + line)
+        sys.exit(2)
 
 
 if __name__ == "__main__":

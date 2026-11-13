@@ -1271,6 +1271,125 @@ chunk of it out at the switch, no FLAG in `## An open during a build`, and both 
 out during the window's read is read, not held to 3 of 3 (N1F). `--builder-inflight` passes on one of its tries. Run at 4ec0ce1
 with 256-track chunks (D114), not yet with 64.
 
+## List operations
+
+What the panel's list operations do, step by step, as state with no time in it, so a label can be held against another field
+for field (BT3, `code-reviews/2026-11-05-v2/p4-design.md`). Phase 4 moves every one of them, and none had been measured in the app:
+the reference shots can't see a drop or an undo. Not a timing trial.
+
+```bash
+M=./Scripts/measure_open_path.sh
+R=./Scripts/probe_report.py
+$M --listops --label p4-base --dry-run
+$M --listops --label p4-base
+$M --listops --label p4-base-2
+$R ~/Projects/Foobar2000-probe/out --label p4-base-2 --compare p4-base    # exit 0: the same, field for field
+```
+
+One launch, always on a fresh run copy (`--reuse-run` is refused: each step's state rests on base's lists, queue and undo
+history), with the `10k` fixture made active. A `quiet` first, for the host's own switch. Trial `listops`:
+
+- **Setup, in the run copy only.** Three scratch playlists from the 10k fixture's first tracks' handles: `spl listops A` (40
+  tracks), `spl listops B` (the 20 after them) and `spl listops C` (A's tracks again, so identical tracks). They're found by GUID
+  from then on, as tabs move. A is made active.
+- **Each step** goes through what a hand reaches. Clicks are real NSEvents to the view's own `mouseDown:` and `mouseUp:`, on a
+  track's row past the art column, as the estimated trial clicks, not through the window. Keys are NSEvents to `keyDown:`, and
+  Cmd+Z and Cmd+Shift+Z go to `performKeyEquivalent:` after `makeFirstResponder:`, which its gate needs; the first responder before
+  is put back at the end. A drag begins as `-mouseDragged:` begins one past its threshold, with no session (`-probeBeginDrag:`,
+  BT2's `-buildDragStart:` and its install), and is dropped through the view's `draggingEntered:`, `draggingUpdated:`,
+  `prepareForDragOperation:`, `performDragOperation:` and `concludeDragOperation:` with a hand-made `NSDraggingInfo`: the view as
+  source, the target row's top edge in the window, and a pasteboard of its own holding the internal data, released after. Option
+  is held or not for each drop by `-probeSetOptionHeld:`, as the keyboard can't be, and `-probeEndDrag` does what the session's
+  end does but for the pasteboard. A host call stands for what isn't the panel's: a tab clicked (`set_active_playlist`), a tab
+  moved (`reorder`), an edit from elsewhere (`playlist_insert_items`), a playlist removed.
+- **Settled** after every step: a look on the main queue posted after the step has run, and again while it finds nothing out,
+  until three in a row find no note of the item callbacks waiting for its flush (`changesPending`) and `probeEditWorkPending`
+  NO (`ListopsSettle` in `OpenPathProbeCore.h`, with a table test). State, as D21 asks: the 5 ms poll only spaces the looks while
+  something is out. A step that hasn't settled in 60 s is a trial error, and so is the Finder-open policy acting during the
+  trial (a `finder_exit` of `finder_acted` or `finder_cleared`, BT1's marks). Either way it puts everything back and ends.
+- **Cleanup**, on every way out: the playlist active before is made active again, the three are removed, the queue is cleared.
+  No media file is opened or written, and the playback guard keeps playback off.
+
+The steps, `# listops_step`'s `name`:
+
+| # | Step | What |
+|---|---|---|
+| 0 | `setup` | A made active |
+| 1-3 | `click`, `cmd_click`, `shift_click` | A click on track 2, Cmd+click on 5, Shift+click on 8 |
+| 4 | `queue` | Q through `keyDown:` |
+| 5 | `delete` | Delete through `keyDown:` |
+| 6-8 | `undo`, `redo`, `undo_again` | Cmd+Z, Cmd+Shift+Z, Cmd+Z |
+| 9-10 | `build_select`, `drag_build` | Tracks 1, 3, 4 and 10 selected (a click, then Cmd+clicks), and a drag begun and ended: the drag-build record |
+| 11 | `move` | That selection dragged and dropped before track 20 of A as a Move: the reorder |
+| 12-13 | `copy_select`, `option_copy` | Tracks 20-22, dropped before track 0 with Option: a copy in the same playlist |
+| 14-16 | `edited_select`, `edited_capture`, `edited_move` | Tracks 5-7 dragged, B's first track put at the top of A by the host, then a Move before track 30: M5's copy fallback and its line |
+| 17-19 | `cross_select`, `cross_capture`, `cross_move` | Tracks 10-12 dragged, B made active, dropped before B's track 5 as a Move |
+| 20-22 | `cross_undo_dest`, `cross_back`, `cross_undo_source` | Cmd+Z in B, A made active, Cmd+Z in A |
+| 23-25 | `tabs_select`, `tabs_capture`, `tabs_move` | Tracks 2-4 of A dragged, C moved just ahead of A, B made active, dropped before B's track 0 as a Move: only A may lose tracks |
+| 26-29 | `removed_open`, `removed_select`, `removed_capture`, `removed_move` | C made active, tracks 0-3 dragged, B made active and C removed, dropped before B's track 1 as a Move: a copy only |
+| 30 | `locations` | A foobar2000 locations drop of the fixture's first 3 tracks before B's track 2, from no view, as the album list drops |
+| 31 | `cleanup` | The way back, above |
+
+Each selection comes a step before its drag, so the click's selection push has landed by the drag, as it has under a hand. Return,
+double-click, Space and URL imports aren't here: playback is blocked, and an import reads files. Those stay with the unit tests and
+the hands-on list.
+
+**What a step writes**, all straight to the file:
+
+```
+# listops_step     <t_ns>  index= step= name= driven=0|1 why= op=move|copy|none|- active=A|B|C|start|other|none
+                           a_count= a_order= a_sel= a_focus= a_undo= a_redo=  (and b_, c_; <x>_count=gone once it's gone)
+                           queue= view_count= view_sel= view_focus= console=
+# listops_drag     <t_ns>  index= step= name= tracks= writers= urls= promises= other= promised=0|1 first=item_promise|item_url|pasteboard_item|none
+                           internal=<key:type,...> internal_same=0|1 snapshot=0|1 source_same=0|1 indices_same=0|1 paths=
+# listops_console  <t_ns>  index= step= line= text=<the line>
+# trial_end        <t_ns>  index= kind=listops status=ok|error elapsed_ms= steps= driven= not_driven= left= active_ok=
+```
+
+- Per scratch playlist: its tracks; `order`, FNV-1a 64 over its tracks' location hashes in order (path and subsong, so identical
+  tracks hash the same, as handles compare); `sel`, the same over its selection's runs; its focus, `-1` for none; undo and redo
+  available. `queue` is the queue's count. `view_*` are the view's count, selection runs and focus. `op` is what the view's
+  `draggingUpdated:` said a drop in the step would do.
+- `driven=0` is a step the probe couldn't drive, with `why`: `no_window`, `no_row`, `not_first_responder`, `key_not_taken`,
+  `no_drag_start`, `no_drag` (its capture wasn't driven), `drop_not_taken`, `no_playlist`. Such a step does nothing. Whether
+  `makeFirstResponder:`, synthetic keys and a hand-made `NSDraggingInfo` drive the view in a background launch is what the
+  first run shows (design section 9); a step that can't stays a hands-on check.
+- `# listops_drag`, for each drag begun: its file writers, how many are written as URLs and how many only promised, the first
+  item's kind, the internal data the first item carries by key and value type and whether it reads back as the payload, whether
+  there's a capture, whether `sourcePlaylist` is the host's number for the playlist on screen and `indices` the ones given, and
+  how many paths, never the paths. URLs against promises goes by the volumes mounted, so two labels compare only with the music
+  volume in the same state.
+- `# listops_console`: each SimPlaylist line (`[SimPlaylist] ` at its start, not the probe's) printed on main during the step, from
+  a `console_receiver` the constructor puts in the chain in an armed probe only. A word with a slash or a backslash, a path or a
+  URL, is `<path>` (`listopsConsoleLine`, with a table test). Workers' lines aren't taken, so one can't land in one label's step
+  and not another's.
+
+**The report's `## List operations`**: a row per step (hashes cut to 8 digits), a row per drag start, the console lines by step, and
+checks for what the design expects of the M5 steps, each with what it rests on:
+
+| Check | Goes by |
+|---|---|
+| The source changed during the drag, so the Move into it copied, and said so (M5) | A grew by the tracks dragged from `edited_capture` to `edited_move`, and the copy line in `edited_move` |
+| A Move to another playlist took the tracks out of A, into B | From `cross_capture` to `cross_move`: A less and B more by the tracks dragged |
+| playlist_insert_items gave the first index it inserted at (M5's open question) | `yes` with no "not found where they were inserted" line in `cross_move`: the read-back of the insert found the tracks there. An answer, never a failure |
+| Tabs moved mid-drag, C's tracks the same as A's: only A lost tracks | From `tabs_capture` to `tabs_move`: A less and B more by the tracks dragged, C's count and order the same |
+| The source removed mid-drag: the Move only copied | From `removed_capture` to `removed_move`: B more by the tracks dragged, C gone, and the copy line |
+| Back as it was | `cleanup`: the three gone, the queue empty, the playlist from before active |
+
+A check that fails, a step not driven and a trial that didn't end `ok` are under Flags. The driver prints `probe_report.py
+--listops-summary` for the launch and exits 0: the checks are what the design expects, and the gate is the comparison. It exits 2 on
+a trial error (a step that didn't settle, the Finder-open policy acting), as for any trial that couldn't run.
+
+**Label against label.** `probe_report.py <out> --label <name> --compare <label>` adds `### Compared with <label>` to the report:
+every field of every step that differs, with this label's value first, the drag starts' fields, the console lines and the trial's
+end, or a line saying they're all the same. Times and load aren't compared. It prints the same and exits 2 if anything differs, 0 if
+nothing does, 1 if either label has no list-operations launch. For the batch gates: `p4-base` is recorded twice and the two must
+compare the same before anything is compared with it (design section 3); every later batch tip's `--listops` label must then
+compare the same with `p4-base`, and a difference can be run down to the commit with `--component` on each commit's archive.
+
+**An old build.** A probe from before BT3 has no list-operations trial: it writes `# trial_error ... unknown_kind=listops` and the
+driver stops with "a trial couldn't run".
+
 ## Reference shots
 
 Whether classic is unchanged, for the code the benchmark's checksum doesn't cover: `V2_PLAN.md` §4.1.
@@ -1472,7 +1591,7 @@ probe. The probe logs `# background_builder on first=given|none`, and never the 
 goes next to it. Trials run in order on the main queue, after `on_init`, and `then: quit` ends the
 process cleanly with `[NSApp terminate:nil]` after the last one.
 
-If that last one is `cold`, `switch`, `flick`, `edits`, `return`, `shots`, `shadow`, `estimated`, `builder` or `knob`, the plan first waits for every art load out
+If that last one is `cold`, `switch`, `flick`, `edits`, `return`, `shots`, `shadow`, `estimated`, `builder`, `knob` or `listops`, the plan first waits for every art load out
 to come back, overscan's too (`planEndWaitsForLoads`, with a table test), as settled only waits for keys
 in view. `# loads_wait` says how long, and after 60 s it quits anyway and the report flags it, or
 `capture_refshots.sh` warns, as no report runs on a shot launch. Then it
@@ -1500,6 +1619,8 @@ Kinds:
   writes it. A `switch` with `"during_build": true` waits for a build to begin a chunk first: `--builder-switch`.
 - `estimated`: under "Estimated groups, held". `measure_open_path.sh --estimated` writes it. With `quit_held` it ends the process itself too.
 - `knob`: under "Knob held". `measure_open_path.sh --knob` writes it.
+- `listops`: under "List operations". `measure_open_path.sh --listops` writes it. It makes three scratch playlists in the run copy,
+  edits them through the panel, and removes them.
 - `quiet`: waits for the first draw and then for the panel to have settled, with no trial lines of its own. `measure_open_path.sh` puts it first in a first visiting launch.
 - `cold`, `switch`, `fixtures`: under "Timing". `measure_open_path.sh` writes these. A timing trial:
 
@@ -1537,7 +1658,7 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# shots`, `# shot`,
-`# shot_error`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# listops_console`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
@@ -1551,6 +1672,7 @@ begin line:
 # trial_end    <t_ns>  index= kind=estimated status=ok|no_correction|layout_timeout|no_panel|error elapsed_ms= draws= rebuilds= completions= art_pending= ordered_front= active_ok= anchor_ok= anchor_index= anchor_offset= step_timeouts= top_before= offset_before= top_after= offset_after= window_tracks= window_moved= estimated_in_view= art_estimated= art_real= badge_estimated= badge_real= prepare_estimated= prepare_real= decorated= decorate_calls= decorate_group_calls=
 # trial_end    <t_ns>  index= kind=estimated status=quit_requested elapsed_ms= held=
 # trial_end    <t_ns>  index= kind=builder status=done|timeout|off elapsed_ms= built= skipped=
+# trial_end    <t_ns>  index= kind=listops status=ok|error elapsed_ms= steps= driven= not_driven= left= active_ok=
 # shadow       <t_ns>  index= label= patterns=panel|wide compared= no_info= added_no_info= mismatches= header= subgroup= length= batch= unanswered= first=<index,index>|none
 # builder_at_switch  <t_ns>  index= reading=0|1 chunks= chunk_out=0|1
 ```
@@ -1746,4 +1868,6 @@ A flush on the playlist on screen applies its deltas where they are (`RefreshPla
   (`probeSavedAnchorForPlaylist:`, `probeEditWorkPending`). Since BT1 it doesn't go by the view's `delegate`, which phase 4
   splits: a draw finds its panel in `SimPlaylistCallbackManager_probeControllers()` by `playlistView` (the first panel to draw
   stays known, as a shots trial takes it off that list), and the estimated trial's decoration look-ups are the view's
-  `probeRowDecorationAt:` and `probeGroupDecorationAt:`, which ask where its draw asks.
+  `probeRowDecorationAt:` and `probeGroupDecorationAt:`, which ask where its draw asks. The list-operations trial's drags (BT3)
+  go through the view's `probeBeginDrag:`, `probeEndDrag` and `probeSetOptionHeld:`: the first runs `-buildDragStart:` and its
+  install, so a change to how a drag start is built changes what that trial drives with it.

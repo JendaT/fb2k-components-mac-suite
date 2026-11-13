@@ -187,6 +187,7 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 @property (nonatomic, assign) uint64_t layoutGeneration;  // Moves on with every -reloadData
 #if SIMPLAYLIST_PROBE
 @property (nonatomic, assign) CGFloat probeArtScale;  // 0: the window's
+@property (nonatomic, assign) NSInteger probeOptionHeld;  // -1: the keyboard's. 0 up, 1 down
 #endif
 // What a drag of these playlist indices puts on the pasteboard and keeps, with no session and no event. Asks the
 // delegate for the paths and the capture, and resolves each path. Sets nothing on the view.
@@ -242,6 +243,9 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     _playingIndex = -1;
     _isDragging = NO;
     _dropTargetRow = -1;
+#if SIMPLAYLIST_PROBE
+    _probeOptionHeld = -1;
+#endif
 
     // SPARSE GROUP MODEL - lives on _layout (its init sets the empty defaults);
     // the view's geometry properties are pure forwarders to it. Only the
@@ -2162,6 +2166,15 @@ static BOOL isSupportedURLString(NSString *str) {
            [str hasPrefix:@"soundcloud://"] || [str hasPrefix:@"mixcloud://"];
 }
 
+// Whether Option is down now: a drop of this process's drag copies with it and moves without. The probe build's
+// list-operations trial holds it for the drops it drives (-probeSetOptionHeld:).
+- (BOOL)optionKeyHeld {
+#if SIMPLAYLIST_PROBE
+    if (_probeOptionHeld >= 0) return _probeOptionHeld == 1;
+#endif
+    return ([NSEvent modifierFlags] & NSEventModifierFlagOption) != 0;
+}
+
 // Shared operation resolution for draggingEntered/draggingUpdated.
 - (NSDragOperation)dragOperationForInfo:(id<NSDraggingInfo>)sender {
     NSPasteboard *pb = [sender draggingPasteboard];
@@ -2170,7 +2183,7 @@ static BOOL isSupportedURLString(NSString *str) {
 
     if (isSimPlaylistSource && ((SimPlaylistView *)source).currentDragSnapshot) {
         // Option key = copy, otherwise move
-        BOOL optionKeyHeld = ([NSEvent modifierFlags] & NSEventModifierFlagOption) != 0;
+        BOOL optionKeyHeld = [self optionKeyHeld];
         return optionKeyHeld ? NSDragOperationCopy : NSDragOperationMove;
     } else if (isSimPlaylistSource || [pb.types containsObject:SimPlaylistPasteboardType]) {
         // No snapshot: such a drop can only copy
@@ -2295,7 +2308,7 @@ static NSDictionary *validatedDragData(id unarchived) {
     id snapshot = sourceView.currentDragSnapshot;
     if (snapshot) {
         // Option key = copy, otherwise move (same check as draggingUpdated)
-        BOOL optionKeyHeld = ([NSEvent modifierFlags] & NSEventModifierFlagOption) != 0;
+        BOOL optionKeyHeld = [self optionKeyHeld];
         NSDragOperation operation = optionKeyHeld ? NSDragOperationCopy : NSDragOperationMove;
         if ([_delegate respondsToSelector:@selector(playlistView:didReceiveLocalDrag:atRow:operation:)]) {
             [_delegate playlistView:self didReceiveLocalDrag:snapshot atRow:_dropTargetRow operation:operation];
@@ -2535,6 +2548,41 @@ static NSDictionary *validatedDragData(id unarchived) {
 - (GroupDecoration *)probeGroupDecorationAt:(NSInteger)groupIndex {
     if (![_delegate respondsToSelector:@selector(playlistView:groupDecorationForGroupIndex:)]) return nil;
     return [_delegate playlistView:self groupDecorationForGroupIndex:groupIndex];
+}
+
+- (void)probeSetOptionHeld:(BOOL)held {
+    _probeOptionHeld = held ? 1 : 0;
+}
+
+- (SimPlaylistDragStart *)probeBeginDrag:(NSIndexSet *)indices {
+    // -mouseDragged:'s order past its threshold: dragging, the held click dropped, and no drag with nothing selected.
+    _isDragging = YES;
+    [_selection dropHeldClick];
+    if (indices.count == 0) {
+        _isDragging = NO;
+        return nil;
+    }
+    SimPlaylistDragStart *start = [self buildDragStart:indices];
+    if (!start.firstItem) {
+        _isDragging = NO;
+        _currentDragData = nil;
+        _currentDragSnapshot = nil;
+        return nil;
+    }
+    [self installDragStart:start];
+    return start;
+}
+
+- (void)probeEndDrag {
+    // -draggingSession:endedAtPoint:operation:'s state, in its order.
+    _isDragging = NO;
+    _dropTargetRow = -1;
+    _currentDragData = nil;
+    _currentDragSnapshot = nil;
+    [_selection dropPress];
+    _dragPromiseReads = nil;
+    _probeOptionHeld = -1;
+    [self setNeedsDisplay:YES];
 }
 
 - (void)probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit {

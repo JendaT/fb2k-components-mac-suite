@@ -12,6 +12,7 @@
 #   ./Scripts/measure_open_path.sh --inflight --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --estimated --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --knob --label <name> [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --listops --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --background-builder --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --builder-switch --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --builder-inflight --label <name> [--dry-run] [--no-daily-ok]
@@ -33,6 +34,13 @@
 #                  a window up as --estimated does, holds the knob through the probe's stand-in for a drag, lets the worker go
 #                  so the correction comes back while it's held, and lets go. Not a timing trial. See "Knob held" in
 #                  docs/OPEN_PATH_PROBE.md.
+#   --listops      List operations through the panel's own entry points (BT3): one launch, always on a fresh run copy, so
+#                  no --reuse-run. Three scratch playlists from the 10k fixture's first tracks, in the run copy only, then
+#                  clicks, keys, the queue, delete, undo and redo, drag starts and drops in a playlist, across playlists, with
+#                  the source edited, tabs moved or the source removed mid-drag, and a foobar2000 locations drop; then the
+#                  three removed and the queue cleared. Each step's state once settled, with no time in it. Not a timing
+#                  trial: hold a label against another with probe_report.py <out> --label <name> --compare <label>. See
+#                  "List operations" in docs/OPEN_PATH_PROBE.md.
 #   --background-builder
 #                  What the background builder (N1) costs on the whole profile: two launches on one run copy with its
 #                  layout files taken out, the first on a fresh copy, so its reads are first reads, the second with the
@@ -214,6 +222,7 @@ SHADOW=0
 INFLIGHT=0
 ESTIMATED=0
 KNOB=0
+LISTOPS=0
 BUILDER=0
 BUILDER_SWITCH=0
 BUILDER_INFLIGHT=0
@@ -1375,6 +1384,52 @@ run_knob() {
     [ "${verdict%%:*}" = pass ] || fail_exit "a check of the knob trial failed. See the report's \"Knob held\"."
 }
 
+# ----------------------------------------------------------------------------- list operations
+
+# The host's own switch and what it brings land first (D46), on the 10k fixture, whose first tracks the scratch playlists
+# are made from.
+build_listops_trials() {
+    TRIALS_JSON=""
+    TRIALS_TEXT=""
+    ART_EXPECT=any
+    add_trial quiet 10k listops listops any
+    add_trial listops 10k listops listops any
+}
+
+# Always a fresh copy, so every label starts from base's lists, queue and undo history, which each step's state rests on.
+listops_attempt() {
+    local index
+    reset_run || return $?
+    index="$(target_index 10k)"
+    sandbox prepare-run --active "${index:-0}" || return $?
+    build_listops_trials
+    QUIT_CHECK=0
+    run_launch "$LABEL.listops.r1.app" listops 1 app
+}
+
+listops_summary() {
+    local dir
+    for dir in "$OUTS/$1".a*/; do
+        [ -f "${dir}measure.done" ] || continue
+        "$REPORT" --listops-summary "${dir%/}" || fail_exit "the report couldn't read $dir"
+    done
+}
+
+run_listops() {
+    preflight
+    LAUNCHES_LEFT=1
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    say "One launch on a fresh run copy. Estimate: under a minute, not measured yet."
+    launch_done "$LABEL.listops.r1.app" || with_retry listops_attempt
+    run_report
+    [ "$DRY_RUN" = 0 ] || return 0
+    say "List operations: $(listops_summary "$LABEL.listops.r1.app")"
+    say "To hold it against another label: $REPORT $OUTS --label $LABEL --compare <label>"
+}
+
 # ---------------------------------------------------------------------- the background builder
 
 # Its pass, waited out after the host's own switch. Nothing is opened: the host's active playlist is what opens.
@@ -1543,6 +1598,7 @@ main() {
             --inflight) INFLIGHT=1; QUIT_CHECK=1 ;;
             --estimated) ESTIMATED=1 ;;
             --knob) KNOB=1 ;;
+            --listops) LISTOPS=1 ;;
             --background-builder) BUILDER=1 ;;
             --builder-switch) BUILDER_SWITCH=1 ;;
             --builder-inflight) BUILDER_INFLIGHT=1; QUIT_CHECK=1 ;;
@@ -1576,7 +1632,7 @@ main() {
         shift
     done
 
-    local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT))
+    local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT))
     if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
         [ "$FIXTURES" = 0 ] || die "--fixtures takes no --component: the fixtures come from the tree's build"
         [ "$REUSE" = 0 ] || die "--component with --reuse-run: a reused copy keeps the build it has, so there's nothing to put in"
@@ -1584,14 +1640,15 @@ main() {
     fi
     if [ "$FIXTURES" = 1 ]; then
         [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "$own_modes" = 0 ] ||
-            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits, --sample-load-view, --shadow, --inflight, --estimated, --knob, --background-builder, --builder-switch or --builder-inflight"
+            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits, --sample-load-view, --shadow, --inflight, --estimated, --knob, --listops, --background-builder, --builder-switch or --builder-inflight"
         run_fixtures
         return
     fi
     if [ "$own_modes" -gt 0 ]; then
-        [ "$own_modes" = 1 ] || die "--shadow, --inflight, --estimated, --knob, --background-builder, --builder-switch or --builder-inflight, not both: give each its own label"
+        [ "$own_modes" = 1 ] || die "--shadow, --inflight, --estimated, --knob, --listops, --background-builder, --builder-switch or --builder-inflight, not both: give each its own label"
+        [ "$LISTOPS" = 0 ] || [ "$REUSE" = 0 ] || die "--listops with --reuse-run: it always runs on a fresh copy, as each step's state rests on base's lists, queue and undo history"
         [ -z "$MATRIX$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
-            die "--shadow, --inflight, --estimated, --knob and the builder's modes take a label and no matrix, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits or --sample-load-view"
+            die "--shadow, --inflight, --estimated, --knob, --listops and the builder's modes take a label and no matrix, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits or --sample-load-view"
         case "$LABEL" in
             ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
         esac
@@ -1607,6 +1664,9 @@ main() {
         elif [ "$KNOB" = 1 ]; then
             MATRIX=knob
             run_knob
+        elif [ "$LISTOPS" = 1 ]; then
+            MATRIX=listops
+            run_listops
         elif [ "$BUILDER" = 1 ]; then
             MATRIX=builder
             run_background_builder

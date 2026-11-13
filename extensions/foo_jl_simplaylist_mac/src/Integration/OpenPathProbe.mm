@@ -19,8 +19,10 @@
 //  Once the interlock has passed, the playback guard stops any playback start, and the
 //  plan file's trials run on the main queue, one at a time. Nothing here writes to a
 //  media file. The only edits are in the sandbox's own profile: to playlists the probes
-//  and fixtures trials create, a shot's selection and queue entry, which it undoes, and
-//  the estimated trial's clicks, which select tracks in a fixture and clear them again.
+//  and fixtures trials create, a shot's selection and queue entry, which it undoes, the
+//  estimated trial's clicks, which select tracks in a fixture and clear them again, and the
+//  list-operations trial's three scratch playlists, which it removes, and its queue entries,
+//  which it clears.
 //
 //  A timing trial does no file work between its start and its settling: events stay in
 //  the ring, and flush and every note come between trials. See "Timing trials" below.
@@ -36,6 +38,7 @@
 #import "OpenPathProbe.h"
 
 #import "../UI/SimPlaylistController.h"
+#import "../UI/SimPlaylistDragItem.h"
 #import "../UI/SimPlaylistView.h"
 #import "../Core/AlbumArtCache.h"
 #import "../Core/SimPlaylistNotifications.h"
@@ -61,6 +64,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <numeric>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -146,6 +150,7 @@ std::atomic<bool> g_detectionOpen{false};
 std::atomic<uint64_t> g_drawsAtLastRebuild{0};
 std::atomic<uint64_t> g_settingsApplied{0};
 std::atomic<uint64_t> g_flushMarks{0};  // item and metadb marks: a flush has reached the panels
+std::atomic<uint64_t> g_finderActs{0};  // finder_exit marks that changed a list: finder_acted, finder_cleared
 
 // A cold trial's watch on the host's own switch (D46), from mark(). Main thread, where the load
 // view, rebuild and cb_switch marks are.
@@ -5093,6 +5098,789 @@ void runKnobTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     });
 }
 
+// --- Trial kind "listops": list operations through the panel's own entry points, compared label to label (BT3). ---
+//
+// docs/OPEN_PATH_PROBE.md, "List operations". No list operation, drag build or drop had been measured in the app, and the
+// reference shots see none of them. So three scratch playlists are made in the run copy from the 10k fixture's first
+// tracks' handles: A (40 tracks), B (the 20 after them) and C (A's tracks again), and A is made active. Each step goes
+// through what a hand reaches: clicks and keys as real NSEvents to the view's own mouseDown:, mouseUp:, keyDown: and, with
+// the view first responder, performKeyEquivalent:; drags through the drag start -mouseDragged: builds (-probeBeginDrag:),
+// with no session, dropped through the view's NSDraggingDestination methods with a hand-made NSDraggingInfo. A host call
+// stands for what isn't the panel's: a tab clicked, a tab moved, an edit from elsewhere, a playlist removed.
+//
+// Once a step has settled (ListopsSettle: looks on the main queue until no note waits for its flush and nothing of the
+// panel's is out, with no timeout), "# listops_step" says what the host and the view hold: per scratch playlist its count,
+// an order hash over its tracks' locations, a hash of its selection's runs, its focus, undo and redo; the queue's count;
+// the view's count, selection and focus. "# listops_console" is each SimPlaylist line the step printed on main, with no
+// path, and "# listops_drag" what each drag start built. Nothing in them is a time, so two labels compare field for field
+// (probe_report.py --compare). A step the probe can't drive does nothing and says driven=0 and why. A step that doesn't
+// settle in kTrialTimeoutNs, or the Finder-open policy acting, is a trial error.
+//
+// On every way out the playlist active before is made active again, the three are removed and the queue cleared. Not a
+// timing trial: its notes go straight to the file. No media file is touched, and the guard keeps playback off.
+
+constexpr size_t kListopsTracksA = 40;
+constexpr size_t kListopsTracksB = 20;
+constexpr size_t kListopsLocations = 3;
+constexpr int64_t kListopsPollMs = 5;
+const char *const kListopsNames[3] = {"spl listops A", "spl listops B", "spl listops C"};
+const char kListopsPrefixes[3] = {'a', 'b', 'c'};
+enum ListopsList : int { listopsA = 0, listopsB = 1, listopsC = 2 };
+// foobar2000's own drag type for a list of [path, subsong] pairs, as the album list writes it.
+NSString *const kListopsLocationsType = @"com.foobar2000.locations";
+
+// SimPlaylist's lines while a step runs, as the record keeps them. Only main's are taken, which is where every list
+// operation prints, so a worker's line can't land in one label's step and not another's. Main thread only past the check.
+std::atomic<bool> g_consoleTaking{false};
+std::vector<std::string> g_consoleLines;
+
+void noteConsoleLine(const char *message, size_t length) {
+    if (!g_consoleTaking.load(std::memory_order_acquire) || !pthread_main_np()) return;
+    std::string line = listopsConsoleLine(message, length);
+    if (!line.empty()) g_consoleLines.push_back(std::move(line));
+}
+
+// console::print asks every receiver at once, on the thread that prints. In the chain only in an armed probe build, from
+// the constructor, and it keeps nothing unless a step is running.
+class probe_console_receiver : public console_receiver {
+public:
+    void print(const char *message, t_size length) override { noteConsoleLine(message, length); }
+};
+
+}  // namespace
+
+// What a drop reads of a drag, for the drops the list-operations trial drives: a source, a point in the window and a
+// pasteboard of the trial's own. Nothing reads the rest.
+@interface SplListopsDraggingInfo : NSObject <NSDraggingInfo>
+@property (nonatomic) NSPoint location;
+@property (nonatomic, strong) NSPasteboard *pasteboard;
+@property (nonatomic, weak) id source;
+@property (nonatomic, weak) NSWindow *window;
+@end
+
+@implementation SplListopsDraggingInfo
+@synthesize draggingFormation = _draggingFormation;
+@synthesize animatesToDestination = _animatesToDestination;
+@synthesize numberOfValidItemsForDrop = _numberOfValidItemsForDrop;
+
+- (NSWindow *)draggingDestinationWindow {
+    return _window;
+}
+- (NSDragOperation)draggingSourceOperationMask {
+    return NSDragOperationCopy | NSDragOperationMove;
+}
+- (NSPoint)draggingLocation {
+    return _location;
+}
+- (NSPoint)draggedImageLocation {
+    return _location;
+}
+- (NSPasteboard *)draggingPasteboard {
+    return _pasteboard;
+}
+- (id)draggingSource {
+    return _source;
+}
+- (NSInteger)draggingSequenceNumber {
+    return 1;
+}
+- (void)slideDraggedImageTo:(NSPoint)screenPoint {
+}
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-implementations"
+- (NSImage *)draggedImage {
+    return nil;
+}
+- (NSArray<NSString *> *)namesOfPromisedFilesDroppedAtDestination:(NSURL *)dropDestination {
+    return nil;
+}
+#pragma clang diagnostic pop
+- (void)enumerateDraggingItemsWithOptions:(NSDraggingItemEnumerationOptions)enumOpts
+                                  forView:(NSView *)view
+                                  classes:(NSArray<Class> *)classArray
+                            searchOptions:(NSDictionary<NSPasteboardReadingOptionKey, id> *)searchOptions
+                               usingBlock:(void (^)(NSDraggingItem *, NSInteger, BOOL *))block {
+}
+- (NSSpringLoadingHighlight)springLoadingHighlight {
+    return NSSpringLoadingHighlightNone;
+}
+- (void)resetSpringLoading {
+}
+@end
+
+namespace {
+
+using namespace spl_probe;
+
+struct ListopsRun;
+
+struct ListopsStep {
+    const char *name;
+    // Empty once it has done what it does, or why it couldn't, and then it has done nothing.
+    std::function<std::string(ListopsRun &, SimPlaylistView *)> run;
+};
+
+struct ListopsRun {
+    TimedTrial trial;
+    dispatch_block_t next = nil;
+    std::vector<ListopsStep> steps;
+    size_t step = 0;
+    GUID lists[3] = {};
+    bool made[3] = {false, false, false};
+    GUID start = {};
+    bool hasStart = false;
+    metadb_handle_list tracks;  // the fixture's first kListopsTracksA + kListopsTracksB
+    NSResponder *responderBefore = nil;
+    bool responderTaken = false;
+    SimPlaylistDragStart *dragStart = nil;  // a probe drag is installed while this is set
+    NSInteger eventNumber = 0;
+    std::string why;
+    const char *op = "-";  // what the view said a drop in this step would do
+    unsigned driven = 0;
+    unsigned notDriven = 0;
+    unsigned noted = 0;
+    uint64_t stepNs = 0;
+    uint64_t finderActsAtStep = 0;
+    ListopsSettle settle;
+    bool finished = false;
+};
+using ListopsRunPtr = std::shared_ptr<ListopsRun>;
+
+// Where a scratch playlist is now, by its GUID: tabs move. SIZE_MAX once it's gone, or before it was made.
+size_t listopsIndexOf(const ListopsRun &run, int list) {
+    playlist_manager_v5::ptr manager;
+    if (!run.made[list] || !playlist_manager_v5::tryGet(manager)) return SIZE_MAX;
+    return manager->find_playlist_by_guid(run.lists[list]);
+}
+
+size_t listopsStartIndex(const ListopsRun &run) {
+    playlist_manager_v5::ptr manager;
+    if (!run.hasStart || !playlist_manager_v5::tryGet(manager)) return SIZE_MAX;
+    return manager->find_playlist_by_guid(run.start);
+}
+
+// What a tab click does: the host makes it active, and the panel hears of it.
+std::string listopsActivate(const ListopsRun &run, int list) {
+    const size_t at = listopsIndexOf(run, list);
+    if (at == SIZE_MAX) return "no_playlist";
+    playlist_manager::get()->set_active_playlist(at);
+    return "";
+}
+
+NSEvent *listopsMouseEvent(ListopsRun &run, SimPlaylistView *view, NSEventType type, NSPoint inWindow, NSEventModifierFlags flags) {
+    return [NSEvent mouseEventWithType:type
+                              location:inWindow
+                         modifierFlags:flags
+                             timestamp:NSProcessInfo.processInfo.systemUptime
+                          windowNumber:view.window.windowNumber
+                               context:nil
+                           eventNumber:++run.eventNumber
+                            clickCount:1
+                              pressure:1.0];
+}
+
+NSEvent *listopsKeyEvent(SimPlaylistView *view, NSString *characters, unsigned short keyCode, NSEventModifierFlags flags) {
+    return [NSEvent keyEventWithType:NSEventTypeKeyDown
+                            location:NSZeroPoint
+                       modifierFlags:flags
+                           timestamp:NSProcessInfo.processInfo.systemUptime
+                        windowNumber:view.window.windowNumber
+                             context:nil
+                          characters:characters
+         charactersIgnoringModifiers:characters
+                           isARepeat:NO
+                             keyCode:keyCode];
+}
+
+// A point in the window on the row of the track at this index, past the art column, as the estimated trial clicks: its
+// middle for a click, near its top edge for a drop, which then goes before it.
+std::string listopsTrackPoint(SimPlaylistView *view, NSInteger playlistIndex, bool top, NSPoint *outInWindow) {
+    if (!view.window) return "no_window";
+    if (playlistIndex < 0 || playlistIndex >= view.itemCount) return "no_row";
+    const NSInteger row = [view rowForPlaylistIndex:playlistIndex];
+    if (row < 0) return "no_row";
+    const NSRect rect = [view rectForRow:row];
+    const NSPoint point = NSMakePoint(view.groupColumnWidth + kEstimatedTrackX, top ? NSMinY(rect) + 2 : NSMidY(rect));
+    *outInWindow = [view convertPoint:point toView:nil];
+    return "";
+}
+
+// A click on a track's row, as real NSEvents through the view's own mouseDown: and mouseUp:. Not through the window,
+// which would bring it to the front.
+std::string listopsClick(ListopsRun &run, SimPlaylistView *view, NSInteger playlistIndex, NSEventModifierFlags flags) {
+    NSPoint inWindow = NSZeroPoint;
+    const std::string why = listopsTrackPoint(view, playlistIndex, false, &inWindow);
+    if (!why.empty()) return why;
+    [view mouseDown:listopsMouseEvent(run, view, NSEventTypeLeftMouseDown, inWindow, flags)];
+    [view mouseUp:listopsMouseEvent(run, view, NSEventTypeLeftMouseUp, inWindow, flags)];
+    return "";
+}
+
+// A plain click on the first and a shift-click on the last. Both rows are checked first, so it's both or neither.
+std::string listopsSelectRange(ListopsRun &run, SimPlaylistView *view, NSInteger first, NSInteger last) {
+    NSPoint unused = NSZeroPoint;
+    std::string why = listopsTrackPoint(view, first, false, &unused);
+    if (why.empty()) why = listopsTrackPoint(view, last, false, &unused);
+    if (!why.empty()) return why;
+    listopsClick(run, view, first, 0);
+    return listopsClick(run, view, last, NSEventModifierFlagShift);
+}
+
+std::string listopsSelectEach(ListopsRun &run, SimPlaylistView *view, std::initializer_list<NSInteger> indices) {
+    NSPoint unused = NSZeroPoint;
+    for (NSInteger index : indices) {
+        const std::string why = listopsTrackPoint(view, index, false, &unused);
+        if (!why.empty()) return why;
+    }
+    bool first = true;
+    for (NSInteger index : indices) {
+        listopsClick(run, view, index, first ? 0 : NSEventModifierFlagCommand);
+        first = false;
+    }
+    return "";
+}
+
+// A key through the view's own keyDown:, as the window would send it with the view first responder.
+std::string listopsKey(SimPlaylistView *view, NSString *characters, unsigned short keyCode) {
+    if (!view.window) return "no_window";
+    [view keyDown:listopsKeyEvent(view, characters, keyCode, 0)];
+    return "";
+}
+
+// Cmd+Z or Cmd+Shift+Z through performKeyEquivalent:, which takes it only from the window's first responder. Whatever
+// held that before goes back at the end.
+std::string listopsUndo(ListopsRun &run, SimPlaylistView *view, bool redo) {
+    NSWindow *window = view.window;
+    if (!window) return "no_window";
+    if (!run.responderTaken) {
+        run.responderBefore = window.firstResponder;
+        run.responderTaken = true;
+    }
+    if (window.firstResponder != view) [window makeFirstResponder:view];
+    if (window.firstResponder != view) return "not_first_responder";
+    NSEvent *event = listopsKeyEvent(view, redo ? @"Z" : @"z", 6, NSEventModifierFlagCommand | (redo ? NSEventModifierFlagShift : 0));
+    return [view performKeyEquivalent:event] ? "" : "key_not_taken";
+}
+
+// The keys of a payload, each with what it holds: number, string, array<...> of what's in it, or the class.
+const char *listopsTypeName(id value) {
+    if ([value isKindOfClass:[NSNumber class]]) return "number";
+    if ([value isKindOfClass:[NSString class]]) return "string";
+    if ([value isKindOfClass:[NSDictionary class]]) return "dictionary";
+    if ([value isKindOfClass:[NSArray class]]) return "array";
+    return "other";
+}
+
+std::string listopsKeyTypes(NSDictionary *payload) {
+    std::string out;
+    for (NSString *key in [payload.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        if (![key isKindOfClass:[NSString class]]) return "bad_key";
+        id value = payload[key];
+        std::string type = listopsTypeName(value);
+        if ([value isKindOfClass:[NSArray class]]) {
+            std::set<std::string> inside;
+            for (id item in (NSArray *)value) inside.insert(listopsTypeName(item));
+            type += "<";
+            for (const std::string &name : inside) type += (type.back() == '<' ? "" : "|") + name;
+            type += ">";
+        }
+        if (!out.empty()) out += ",";
+        out += (key.UTF8String ?: "-") + std::string(":") + type;
+    }
+    return out.empty() ? "empty" : out;
+}
+
+// The internal data a drag carries for other readers, from its one pasteboard writer: what a drop with no capture reads.
+NSData *listopsInternalData(SimPlaylistDragStart *start) {
+    id first = start.firstItem;
+    if ([first isKindOfClass:[SimPlaylistDragItem class]]) return ((SimPlaylistDragItem *)first).internalData;
+    if ([first isKindOfClass:[NSPasteboardItem class]]) return [(NSPasteboardItem *)first dataForType:SimPlaylistPasteboardType];
+    return nil;
+}
+
+// What a drag start built, with no path: its writers, the first one's kind, the internal data by key and type and whether
+// it reads back as the payload, and whether the payload names the playlist on screen by the host's number for it and the
+// indices it was given.
+void listopsNoteDrag(const ListopsRun &run, NSIndexSet *indices, SimPlaylistDragStart *start) {
+    unsigned long urls = 0, promises = 0, others = 0;
+    for (id writer in start.fileWriters) {
+        if ([writer isKindOfClass:[NSURL class]]) {
+            urls++;
+        } else if ([writer isKindOfClass:[SimPlaylistDragItem class]]) {
+            promises++;
+        } else {
+            others++;
+        }
+    }
+    id first = start.firstItem;
+    const char *firstKind = "none";
+    if ([first isKindOfClass:[SimPlaylistDragItem class]]) {
+        firstKind = ((SimPlaylistDragItem *)first).promisesFileURL ? "item_promise" : "item_url";
+    } else if ([first isKindOfClass:[NSPasteboardItem class]]) {
+        firstKind = "pasteboard_item";
+    }
+    NSData *internal = listopsInternalData(start);
+    id unarchived = internal ? [NSKeyedUnarchiver unarchivedObjectOfClasses:[NSSet setWithObjects:[NSDictionary class], [NSArray class],
+                                                                                                   [NSNumber class], [NSString class], nil]
+                                                                    fromData:internal
+                                                                       error:nil]
+                             : nil;
+    NSDictionary *payload = start.dragData;
+    const std::string types = [unarchived isKindOfClass:[NSDictionary class]] ? listopsKeyTypes(unarchived) : "none";
+    const size_t active = playlist_manager::get()->get_active_playlist();
+    id source = payload[@"sourcePlaylist"];
+    const bool sourceSame = [source isKindOfClass:[NSNumber class]] && active != SIZE_MAX && [source integerValue] == (NSInteger)active;
+    NSMutableArray<NSNumber *> *given = [NSMutableArray array];
+    [indices enumerateIndexesUsingBlock:^(NSUInteger index, BOOL *) {
+        [given addObject:@(index)];
+    }];
+    id paths = payload[@"paths"];
+    note("listops_drag",
+         "index=%lu step=%lu name=%s tracks=%lu writers=%lu urls=%lu promises=%lu other=%lu promised=%d first=%s internal=%s internal_same=%d snapshot=%d source_same=%d indices_same=%d paths=%lu",
+         (unsigned long)run.trial.index, (unsigned long)run.step, run.steps[run.step].name, (unsigned long)indices.count,
+         (unsigned long)start.fileWriters.count, urls, promises, others, start.promised ? 1 : 0, firstKind, types.c_str(),
+         [unarchived isEqual:payload] ? 1 : 0, start.snapshot ? 1 : 0, sourceSame ? 1 : 0, [payload[@"indices"] isEqual:given] ? 1 : 0,
+         [paths isKindOfClass:[NSArray class]] ? (unsigned long)[(NSArray *)paths count] : 0UL);
+}
+
+// A drag of what's selected in the view, begun as -mouseDragged: begins one, with no session.
+std::string listopsBeginDrag(ListopsRun &run, SimPlaylistView *view) {
+    if (run.dragStart) return "already_dragging";
+    NSIndexSet *indices = [view.selectedIndices copy];
+    SimPlaylistDragStart *start = [view probeBeginDrag:indices];
+    if (!start) return "no_drag_start";
+    run.dragStart = start;
+    listopsNoteDrag(run, indices, start);
+    return "";
+}
+
+void listopsEndDrag(ListopsRun &run, SimPlaylistView *view) {
+    if (!run.dragStart) return;
+    [view probeEndDrag];
+    run.dragStart = nil;
+}
+
+const char *listopsOperationName(NSDragOperation operation) {
+    if (operation == NSDragOperationMove) return "move";
+    if (operation == NSDragOperationCopy) return "copy";
+    if (operation == NSDragOperationNone) return "none";
+    return "other";
+}
+
+// A drop as AppKit makes one on the view: entered, updated, prepare, perform and conclude, with a pasteboard of its own,
+// released after.
+BOOL listopsDeliverDrop(ListopsRun &run, SimPlaylistView *view, SplListopsDraggingInfo *info) {
+    [view draggingEntered:info];
+    run.op = listopsOperationName([view draggingUpdated:info]);
+    BOOL taken = [view prepareForDragOperation:info] && [view performDragOperation:info];
+    if (taken) [view concludeDragOperation:info];
+    [info.pasteboard releaseGlobally];
+    return taken;
+}
+
+// The drag under way dropped before the track at this index of the playlist on screen, with Option held or not, and
+// the drag's end. Its pasteboard holds what a drag's does for another process: the internal data.
+std::string listopsDrop(ListopsRun &run, SimPlaylistView *view, NSInteger before, bool option) {
+    if (!run.dragStart) return "no_drag";
+    NSPoint inWindow = NSZeroPoint;
+    const std::string why = listopsTrackPoint(view, before, true, &inWindow);
+    if (!why.empty()) {
+        listopsEndDrag(run, view);
+        return why;
+    }
+    SplListopsDraggingInfo *info = [[SplListopsDraggingInfo alloc] init];
+    info.source = view;
+    info.location = inWindow;
+    info.window = view.window;
+    info.pasteboard = [NSPasteboard pasteboardWithUniqueName];
+    [info.pasteboard declareTypes:@[SimPlaylistPasteboardType] owner:nil];
+    NSData *internal = listopsInternalData(run.dragStart);
+    if (internal) [info.pasteboard setData:internal forType:SimPlaylistPasteboardType];
+    [view probeSetOptionHeld:option];
+    const BOOL taken = listopsDeliverDrop(run, view, info);
+    listopsEndDrag(run, view);
+    return taken ? "" : "drop_not_taken";
+}
+
+// What the album list drops: foobar2000 locations, here the fixture's first tracks', from no view of this process. The
+// paths are only on the trial's own pasteboard, which goes when it's done.
+std::string listopsLocationsDrop(ListopsRun &run, SimPlaylistView *view, NSInteger before) {
+    NSPoint inWindow = NSZeroPoint;
+    const std::string why = listopsTrackPoint(view, before, true, &inWindow);
+    if (!why.empty()) return why;
+    NSMutableArray *entries = [NSMutableArray array];
+    for (size_t i = 0; i < kListopsLocations && i < run.tracks.get_count(); i++) {
+        const playable_location &location = run.tracks[i]->get_location();
+        NSString *path = [NSString stringWithUTF8String:location.get_path()];
+        if (!path) return "no_path";
+        [entries addObject:@[path, @(location.get_subsong())]];
+    }
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:entries format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+    if (!data) return "no_locations";
+    SplListopsDraggingInfo *info = [[SplListopsDraggingInfo alloc] init];
+    info.location = inWindow;
+    info.window = view.window;
+    info.pasteboard = [NSPasteboard pasteboardWithUniqueName];
+    [info.pasteboard declareTypes:@[kListopsLocationsType] owner:nil];
+    [info.pasteboard setData:data forType:kListopsLocationsType];
+    return listopsDeliverDrop(run, view, info) ? "" : "drop_not_taken";
+}
+
+// The tabs as they are, with C moved to just ahead of A.
+std::string listopsMoveCAheadOfA(const ListopsRun &run) {
+    auto manager = playlist_manager::get();
+    const size_t a = listopsIndexOf(run, listopsA);
+    const size_t c = listopsIndexOf(run, listopsC);
+    const size_t count = manager->get_playlist_count();
+    if (a >= count || c >= count) return "no_playlist";
+    std::vector<size_t> order(count);
+    std::iota(order.begin(), order.end(), 0);
+    order.erase(order.begin() + (std::ptrdiff_t)c);
+    order.insert(order.begin() + (std::ptrdiff_t)(c < a ? a - 1 : a), c);
+    static_assert(sizeof(t_size) == sizeof(size_t), "the order is passed as t_size");
+    return manager->reorder(order.data(), count) ? "" : "reorder_refused";
+}
+
+// An edit from elsewhere: B's first track put at the top of A, through the host, with no undo point.
+std::string listopsEditA(const ListopsRun &run) {
+    const size_t a = listopsIndexOf(run, listopsA);
+    if (a == SIZE_MAX || run.tracks.get_count() <= kListopsTracksA) return "no_playlist";
+    playlist_manager::get()->playlist_insert_items(a, 0, pfc::list_single_ref_t<metadb_handle_ptr>(run.tracks[kListopsTracksA]),
+                                                   pfc::bit_array_false());
+    return "";
+}
+
+std::string listopsRemove(const ListopsRun &run, int list) {
+    const size_t at = listopsIndexOf(run, list);
+    if (at == SIZE_MAX) return "no_playlist";
+    return playlist_manager::get()->remove_playlist(at) ? "" : "remove_refused";
+}
+
+// A drag begun, then what's done before its drop: each part only if the one before it was.
+std::string listopsCapture(ListopsRun &run, SimPlaylistView *view, const std::function<std::string()> &then) {
+    const std::string why = listopsBeginDrag(run, view);
+    return why.empty() ? then() : why;
+}
+
+// The way back, on every way out: no drag left installed, the playlist active before active again, the three gone, the
+// queue empty, and the first responder what it was.
+std::string listopsCleanup(ListopsRun &run, SimPlaylistView *view) {
+    if (view) listopsEndDrag(run, view);
+    auto manager = playlist_manager::get();
+    const size_t start = listopsStartIndex(run);
+    if (start != SIZE_MAX) manager->set_active_playlist(start);
+    const size_t count = manager->get_playlist_count();
+    pfc::bit_array_bittable mask(count);
+    bool any = false;
+    for (int list = 0; list < 3; list++) {
+        const size_t at = listopsIndexOf(run, list);
+        if (at < count) {
+            mask.set(at, true);
+            any = true;
+        }
+    }
+    if (any) manager->remove_playlists(mask);
+    manager->queue_flush();
+    if (run.responderTaken) {
+        NSWindow *window = view.window;
+        if (window) [window makeFirstResponder:run.responderBefore];
+        run.responderTaken = false;
+        run.responderBefore = nil;
+    }
+    return "";
+}
+
+std::vector<ListopsStep> listopsSteps() {
+    using R = ListopsRun;
+    using V = SimPlaylistView;
+    const NSEventModifierFlags cmd = NSEventModifierFlagCommand;
+    const NSEventModifierFlags shift = NSEventModifierFlagShift;
+    return {
+        {"setup", [](R &r, V *) { return listopsActivate(r, listopsA); }},
+        {"click", [](R &r, V *v) { return listopsClick(r, v, 2, 0); }},
+        {"cmd_click", [cmd](R &r, V *v) { return listopsClick(r, v, 5, cmd); }},
+        {"shift_click", [shift](R &r, V *v) { return listopsClick(r, v, 8, shift); }},
+        {"queue", [](R &, V *v) { return listopsKey(v, @"q", 12); }},
+        {"delete", [](R &, V *v) { return listopsKey(v, [NSString stringWithFormat:@"%C", (unichar)NSDeleteCharacter], 51); }},
+        {"undo", [](R &r, V *v) { return listopsUndo(r, v, false); }},
+        {"redo", [](R &r, V *v) { return listopsUndo(r, v, true); }},
+        {"undo_again", [](R &r, V *v) { return listopsUndo(r, v, false); }},
+        {"build_select", [](R &r, V *v) { return listopsSelectEach(r, v, {1, 3, 4, 10}); }},
+        {"drag_build", [](R &r, V *v) {
+             const std::string why = listopsBeginDrag(r, v);
+             listopsEndDrag(r, v);
+             return why;
+         }},
+        {"move", [](R &r, V *v) { return listopsCapture(r, v, [&r, v] { return listopsDrop(r, v, 20, false); }); }},
+        {"copy_select", [](R &r, V *v) { return listopsSelectRange(r, v, 20, 22); }},
+        {"option_copy", [](R &r, V *v) { return listopsCapture(r, v, [&r, v] { return listopsDrop(r, v, 0, true); }); }},
+        {"edited_select", [](R &r, V *v) { return listopsSelectRange(r, v, 5, 7); }},
+        {"edited_capture", [](R &r, V *v) { return listopsCapture(r, v, [&r] { return listopsEditA(r); }); }},
+        {"edited_move", [](R &r, V *v) { return listopsDrop(r, v, 30, false); }},
+        {"cross_select", [](R &r, V *v) { return listopsSelectRange(r, v, 10, 12); }},
+        {"cross_capture", [](R &r, V *v) { return listopsCapture(r, v, [&r] { return listopsActivate(r, listopsB); }); }},
+        {"cross_move", [](R &r, V *v) { return listopsDrop(r, v, 5, false); }},
+        {"cross_undo_dest", [](R &r, V *v) { return listopsUndo(r, v, false); }},
+        {"cross_back", [](R &r, V *) { return listopsActivate(r, listopsA); }},
+        {"cross_undo_source", [](R &r, V *v) { return listopsUndo(r, v, false); }},
+        {"tabs_select", [](R &r, V *v) { return listopsSelectRange(r, v, 2, 4); }},
+        {"tabs_capture", [](R &r, V *v) {
+             return listopsCapture(r, v, [&r] {
+                 const std::string why = listopsMoveCAheadOfA(r);
+                 return why.empty() ? listopsActivate(r, listopsB) : why;
+             });
+         }},
+        {"tabs_move", [](R &r, V *v) { return listopsDrop(r, v, 0, false); }},
+        {"removed_open", [](R &r, V *) { return listopsActivate(r, listopsC); }},
+        {"removed_select", [](R &r, V *v) { return listopsSelectRange(r, v, 0, 3); }},
+        {"removed_capture", [](R &r, V *v) {
+             return listopsCapture(r, v, [&r] {
+                 const std::string why = listopsActivate(r, listopsB);
+                 return why.empty() ? listopsRemove(r, listopsC) : why;
+             });
+         }},
+        {"removed_move", [](R &r, V *v) { return listopsDrop(r, v, 1, false); }},
+        {"locations", [](R &r, V *v) { return listopsLocationsDrop(r, v, 2); }},
+        {"cleanup", [](R &r, V *v) { return listopsCleanup(r, v); }},
+    };
+}
+
+// One scratch playlist's part of a step's record, or that it's gone.
+std::string listopsListFields(char prefix, size_t playlist) {
+    char text[256];
+    if (playlist == SIZE_MAX) {
+        snprintf(text, sizeof(text), "%c_count=gone", prefix);
+        return text;
+    }
+    auto manager = playlist_manager::get();
+    metadb_handle_list items;
+    manager->playlist_get_all_items(playlist, items);
+    const size_t count = items.get_count();
+    std::vector<uint64_t> locations;
+    locations.reserve(count);
+    for (size_t i = 0; i < count; i++) {
+        const playable_location &location = items[i]->get_location();
+        locations.push_back(locationHash(location.get_path(), location.get_subsong()));
+    }
+    pfc::bit_array_bittable mask(count);
+    manager->playlist_get_selection_mask(playlist, mask);
+    std::vector<bool> selected(count);
+    for (size_t i = 0; i < count; i++) selected[i] = mask.get(i);
+    const size_t focus = manager->playlist_get_focus_item(playlist);
+    snprintf(text, sizeof(text), "%c_count=%lu %c_order=%016llx %c_sel=%016llx %c_focus=%ld %c_undo=%d %c_redo=%d", prefix,
+             (unsigned long)count, prefix, (unsigned long long)orderHash(locations), prefix,
+             (unsigned long long)runsHash(runsOf(selected)), prefix, focus == SIZE_MAX ? -1L : (long)focus, prefix,
+             manager->playlist_is_undo_available(playlist) ? 1 : 0, prefix, manager->playlist_is_redo_available(playlist) ? 1 : 0);
+    return text;
+}
+
+// The step's record, then its console lines.
+void listopsNoteStep(ListopsRun &run, SimPlaylistView *view) {
+    auto manager = playlist_manager::get();
+    const size_t active = manager->get_active_playlist();
+    std::string lists;
+    const char *activeName = active == SIZE_MAX ? "none" : "other";
+    for (int list = 0; list < 3; list++) {
+        const size_t at = listopsIndexOf(run, list);
+        if (at != SIZE_MAX && at == active) activeName = list == listopsA ? "A" : list == listopsB ? "B" : "C";
+        lists += " " + listopsListFields(kListopsPrefixes[list], at);
+    }
+    if (active != SIZE_MAX && active == listopsStartIndex(run)) activeName = "start";
+    __block std::vector<SelectionRun> viewRuns;
+    [view.selectedIndices enumerateRangesUsingBlock:^(NSRange range, BOOL *) {
+        viewRuns.push_back({range.location, NSMaxRange(range)});
+    }];
+    note("listops_step", "index=%lu step=%lu name=%s driven=%d why=%s op=%s active=%s%s queue=%lu view_count=%ld view_sel=%016llx view_focus=%ld console=%lu",
+         (unsigned long)run.trial.index, (unsigned long)run.step, run.steps[run.step].name, run.why.empty() ? 1 : 0,
+         run.why.empty() ? "-" : run.why.c_str(), run.op, activeName, lists.c_str(), (unsigned long)manager->queue_get_count(),
+         (long)view.itemCount, (unsigned long long)runsHash(viewRuns), (long)view.focusIndex, (unsigned long)g_consoleLines.size());
+    for (size_t i = 0; i < g_consoleLines.size(); i++) {
+        note("listops_console", "index=%lu step=%lu line=%lu text=%s", (unsigned long)run.trial.index, (unsigned long)run.step,
+             (unsigned long)i, g_consoleLines[i].c_str());
+    }
+    g_consoleLines.clear();
+    run.noted++;
+}
+
+void listopsEnd(const ListopsRunPtr &run, const char *status) {
+    if (run->finished) return;
+    run->finished = true;
+    g_consoleTaking.store(false, std::memory_order_release);
+    g_consoleLines.clear();
+    const uint64_t endNs = nowNs();
+    unsigned left = 0;
+    for (int list = 0; list < 3; list++) {
+        if (listopsIndexOf(*run, list) != SIZE_MAX) left++;
+    }
+    const size_t start = listopsStartIndex(*run);
+    const bool activeOk = start != SIZE_MAX && start == playlist_manager::get()->get_active_playlist();
+    flush(nullptr);
+    noteAt("trial_end", endNs, "index=%lu kind=listops status=%s elapsed_ms=%llu steps=%u driven=%u not_driven=%u left=%u active_ok=%d",
+           (unsigned long)run->trial.index, status, (endNs - run->trial.startNs) / NSEC_PER_MSEC, run->noted, run->driven,
+           run->notDriven, left, activeOk ? 1 : 0);
+    afterMs(kBetweenTrialsMs, run->next);
+}
+
+// A trial error, then the way back at once, unsettled, and the end.
+void listopsAbort(const ListopsRunPtr &run, const char *reason) {
+    if (run->finished) return;
+    const char *name = run->step < run->steps.size() ? run->steps[run->step].name : "-";
+    note("trial_error", "index=%lu reason=%s step=%lu name=%s", (unsigned long)run->trial.index, reason, (unsigned long)run->step, name);
+    g_consoleTaking.store(false, std::memory_order_release);
+    try {
+        SimPlaylistController *controller = g_controller;
+        listopsCleanup(*run, controller.playlistView);
+    } catch (const std::exception &) {
+        note("trial_error", "index=%lu reason=cleanup_failed", (unsigned long)run->trial.index);
+    }
+    listopsEnd(run, "error");
+}
+
+void listopsRunStep(ListopsRunPtr run);
+
+// Looks until the step has settled: a look posted after the step has run, then again on the main queue while it finds
+// nothing out, and spaced by the poll while it finds something. No time decides it; kTrialTimeoutNs only stops a step
+// that never settles, as an error.
+void listopsWaitForStep(ListopsRunPtr run) {
+    if (run->finished) return;
+    try {
+        SimPlaylistController *controller = g_controller;
+        if (!controller) {
+            listopsAbort(run, "no_panel");
+            return;
+        }
+        if (g_finderActs.load(std::memory_order_relaxed) != run->finderActsAtStep) {
+            listopsAbort(run, "finder_acted");
+            return;
+        }
+        if (run->settle.look(SimPlaylistCallbackManager::instance().changesPending(), [controller probeEditWorkPending])) {
+            g_consoleTaking.store(false, std::memory_order_release);
+            listopsNoteStep(*run, controller.playlistView);
+            run->step++;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                listopsRunStep(run);
+            });
+            return;
+        }
+        if (nowNs() - run->stepNs >= kTrialTimeoutNs) {
+            listopsAbort(run, "not_settled");
+            return;
+        }
+        if (run->settle.quietInARow > 0) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                listopsWaitForStep(run);
+            });
+        } else {
+            afterMs(kListopsPollMs, ^{
+                listopsWaitForStep(run);
+            });
+        }
+    } catch (const std::exception &) {
+        listopsAbort(run, "exception");
+    }
+}
+
+void listopsRunStep(ListopsRunPtr run) {
+    if (run->finished) return;
+    if (run->step >= run->steps.size()) {
+        listopsEnd(run, "ok");
+        return;
+    }
+    SimPlaylistController *controller = g_controller;
+    if (!controller) {
+        listopsAbort(run, "no_panel");
+        return;
+    }
+    g_consoleLines.clear();
+    g_consoleTaking.store(true, std::memory_order_release);
+    run->finderActsAtStep = g_finderActs.load(std::memory_order_relaxed);
+    run->stepNs = nowNs();
+    run->settle = ListopsSettle();
+    run->op = "-";
+    try {
+        run->why = run->steps[run->step].run(*run, controller.playlistView);
+    } catch (const std::exception &) {
+        listopsAbort(run, "exception");
+        return;
+    }
+    if (run->why.empty()) {
+        run->driven++;
+    } else {
+        run->notDriven++;
+    }
+    // The first look, posted after everything the step has posted.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        listopsWaitForStep(run);
+    });
+}
+
+// The three scratch playlists, from the fixture the spec names. Nothing is made active here: that's the first step.
+std::string listopsMake(ListopsRun &run) {
+    auto manager = playlist_manager::get();
+    playlist_manager_v5::ptr manager5;
+    if (!playlist_manager_v5::tryGet(manager5)) return "no_playlist_guids";
+    const size_t source = run.trial.target;
+    if (source == SIZE_MAX) return "no_fixture";
+    const size_t want = kListopsTracksA + kListopsTracksB;
+    if (manager->playlist_get_item_count(source) < want) return "fixture_too_short";
+    for (size_t i = 0; i < want; i++) {
+        metadb_handle_ptr handle;
+        if (!manager->playlist_get_item_handle(handle, source, i)) return "no_track";
+        run.tracks.add_item(handle);
+    }
+    const size_t active = manager->get_active_playlist();
+    if (active != SIZE_MAX) {
+        run.start = manager5->playlist_get_guid(active);
+        run.hasStart = true;
+    }
+    const size_t parts[3][2] = {{0, kListopsTracksA}, {kListopsTracksA, want}, {0, kListopsTracksA}};
+    for (int list = 0; list < 3; list++) {
+        metadb_handle_list part;
+        for (size_t i = parts[list][0]; i < parts[list][1]; i++) part.add_item(run.tracks[i]);
+        const size_t made = manager->create_playlist(kListopsNames[list], pfc_infinite, pfc_infinite);
+        if (made == SIZE_MAX) return "create_failed";
+        run.lists[list] = manager5->playlist_get_guid(made);
+        run.made[list] = true;
+        manager->playlist_add_items(made, part, pfc::bit_array_false());
+    }
+    return "";
+}
+
+void startListops(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<ListopsRun>();
+    run->trial.index = index;
+    run->trial.spec = spec;
+    run->next = next;
+    run->steps = listopsSteps();
+    try {
+        run->trial.target = resolvePlaylist(spec, &run->trial.resolvedBy);
+        double load[3] = {};
+        getloadavg(load, 3);
+        flush(nullptr);
+        run->trial.startNs = nowNs();
+        writeTrialBegin(run->trial, run->trial.startNs, load);
+        if (!g_controller) {
+            listopsAbort(run, "no_panel");
+            return;
+        }
+        const std::string why = listopsMake(*run);
+        if (!why.empty()) {
+            listopsAbort(run, why.c_str());
+            return;
+        }
+    } catch (const std::exception &) {
+        listopsAbort(run, "exception");
+        return;
+    }
+    listopsRunStep(run);
+}
+
+void runListopsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        startListops(index, spec, next);
+    });
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -5154,6 +5942,8 @@ void runNextTrial() {
         runEstimatedTrial(index, trial, next);
     } else if ([name isEqualToString:@"knob"]) {
         runKnobTrial(index, trial, next);
+    } else if ([name isEqualToString:@"listops"]) {
+        runListopsTrial(index, trial, next);
     } else if ([name isEqualToString:@"fixtures"]) {
         runFixturesTrial(index, trial, next);
     } else if ([name isEqualToString:@"shots"]) {
@@ -5308,6 +6098,8 @@ __attribute__((constructor)) void armFromEnvironment() {
     if (decorator && strcmp(decorator, "1") == 0) {
         static service_factory_single_t<probe_decorator> factory;
     }
+    // The same, armed only: the list-operations trial's console lines. It keeps nothing unless a step of that trial runs.
+    static service_factory_single_t<probe_console_receiver> consoleReceiver;
 
     const uint64_t startedAt = processStartNs();
     if (startedAt != 0) {
@@ -5377,6 +6169,9 @@ void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
         case h_reordered:
             g_perturbations++;
             g_flushMarks.fetch_add(1, std::memory_order_relaxed);
+            break;
+        case finder_exit:
+            if (a == finder_acted || a == finder_cleared) g_finderActs.fetch_add(1, std::memory_order_relaxed);
             break;
         default:
             break;

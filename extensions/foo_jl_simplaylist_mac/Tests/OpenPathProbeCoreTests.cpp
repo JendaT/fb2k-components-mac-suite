@@ -32,6 +32,16 @@ using spl_probe::isFlickSettled;
 using spl_probe::isSettled;
 using spl_probe::isShotArtSettled;
 using spl_probe::isShotLayoutSettled;
+using spl_probe::kListopsConsoleChars;
+using spl_probe::kListopsQuietLooks;
+using spl_probe::ListopsSettle;
+using spl_probe::listopsConsoleLine;
+using spl_probe::locationHash;
+using spl_probe::orderHash;
+using spl_probe::runsHash;
+using spl_probe::runsOf;
+using spl_probe::SelectionRun;
+using spl_probe::fnv1a;
 using spl_probe::kEstimatedQuietNs;
 using spl_probe::kSettledQuietNs;
 using spl_probe::nativeProfilePath;
@@ -541,7 +551,7 @@ void testPutBackSettled() {
 // A launch that waited for art quits with no load out. One that didn't quits as it always has, which
 // is the only exposure to a crash at quit that anything checks.
 void testPlanEndWaitsForLoads() {
-    for (const char *kind : {"cold", "switch", "flick", "return", "shots", "shadow", "estimated", "edits", "builder", "knob"}) {
+    for (const char *kind : {"cold", "switch", "flick", "return", "shots", "shadow", "estimated", "edits", "builder", "knob", "listops"}) {
         CHECK(planEndWaitsForLoads(kind), kind);
     }
     for (const char *kind : {"smoke", "probes", "fixtures", "inflight", "", "unknown"}) {
@@ -874,6 +884,83 @@ void testSampleCommand() {
     CHECK(command == expected, "its own pid, 2 s at 1 ms, keeping symbols, into the launch's folder, and no -wait");
 }
 
+
+// The list-operations trial (BT3): a step has settled at the third quiet look in a row, and anything out starts the count
+// again. No time comes into it.
+void testListopsSettle() {
+    ListopsSettle settle;
+    CHECK(!settle.look(false, false), "one quiet look");
+    CHECK(!settle.look(false, false), "two");
+    CHECK(settle.look(false, false), "three in a row");
+    CHECK_EQ(kListopsQuietLooks, 3, "three");
+
+    ListopsSettle noted;
+    CHECK(!noted.look(false, false), "quiet");
+    CHECK(!noted.look(false, false), "quiet again");
+    CHECK(!noted.look(true, false), "a note waiting for its flush starts again");
+    CHECK_EQ(noted.quietInARow, 0, "from nothing");
+    CHECK(!noted.look(false, false), "one after it");
+    CHECK(!noted.look(false, false), "two after it");
+    CHECK(noted.look(false, false), "three after it");
+
+    ListopsSettle working;
+    for (int i = 0; i < 100; i++) CHECK(!working.look(false, true), "a job out never settles, however many looks");
+    CHECK(!working.look(true, true), "nor both");
+}
+
+// The record's hashes: FNV-1a 64 as published, the order of a list, and a selection's runs.
+void testListopsHashes() {
+    CHECK(fnv1a("", 0) == 0xcbf29ce484222325ULL, "FNV-1a of nothing is its offset basis");
+    CHECK(fnv1a("a", 1) == 0xaf63dc4c8601ec8cULL, "FNV-1a of 'a'");
+    CHECK(fnv1a("foobar", 6) == 0x85944171f73967e8ULL, "FNV-1a of 'foobar'");
+
+    const uint64_t a = locationHash("x://one", 0);
+    CHECK(a == locationHash("x://one", 0), "the same location, the same hash: identical tracks are equal");
+    CHECK(a != locationHash("x://one", 1), "another subsong of the file is another track");
+    CHECK(a != locationHash("x://two", 0), "another path");
+    CHECK(locationHash(nullptr, 0) == locationHash("", 0), "no path is an empty one");
+
+    const uint64_t b = locationHash("x://two", 0);
+    CHECK(orderHash({a, b}) != orderHash({b, a}), "the order counts");
+    CHECK(orderHash({a, b}) == orderHash({a, b}), "and only the order");
+    CHECK(orderHash({a, a}) != orderHash({a}), "a duplicate counts");
+    CHECK(orderHash({}) == 0xcbf29ce484222325ULL, "an empty list");
+
+    const std::vector<SelectionRun> runs = runsOf({false, true, true, false, true, false, false, true, true});
+    CHECK_EQ(runs.size(), 3, "three runs");
+    CHECK(runs.size() == 3 && runs[0].begin == 1 && runs[0].end == 3 && runs[1].begin == 4 && runs[1].end == 5 &&
+              runs[2].begin == 7 && runs[2].end == 9,
+          "[1, 3), [4, 5), [7, 9): the last run ends at the end");
+    CHECK(runsOf({false, false}).empty(), "none selected");
+    CHECK(runsOf({}).empty(), "an empty list");
+    CHECK(runsHash({}) == 0xcbf29ce484222325ULL, "no selection hashes as nothing");
+    CHECK(runsHash({{1, 3}}) != runsHash({{1, 4}}), "a run's end counts");
+    CHECK(runsHash({{1, 3}, {4, 5}}) != runsHash({{1, 5}}), "two runs aren't the one that covers them");
+    CHECK(runsHash(runsOf({true, true, false})) == runsHash({{0, 2}}), "a mask's runs hash as the same runs given");
+}
+
+// A console line as the record keeps it: only SimPlaylist's, and never a path.
+void testListopsConsoleLine() {
+    const char *copied = "[SimPlaylist] source changed during the drag; tracks copied, not moved";
+    CHECK(listopsConsoleLine(copied, SIZE_MAX) == copied, "a line with no path stays as it is");
+    CHECK(listopsConsoleLine(copied, strlen(copied)) == copied, "with its length given");
+    CHECK(listopsConsoleLine("[SimPlaylist probe] Armed, events: /a/b/events-1.tsv", SIZE_MAX).empty(), "not the probe's");
+    CHECK(listopsConsoleLine("[Other] [SimPlaylist] x", SIZE_MAX).empty(), "not another component's");
+    CHECK(listopsConsoleLine("[SimPlaylist]x", SIZE_MAX).empty(), "the prefix has its space");
+    CHECK(listopsConsoleLine(nullptr, SIZE_MAX).empty(), "nothing");
+    CHECK(listopsConsoleLine("", SIZE_MAX).empty(), "an empty line");
+    CHECK(listopsConsoleLine("[SimPlaylist] Drag data archive failed: /Users/x/a b.flac\tbad\r\nline", SIZE_MAX) ==
+              "[SimPlaylist] Drag data archive failed: <path> b.flac bad line",
+          "a path goes, a word at a time, and control characters are spaces");
+    CHECK(listopsConsoleLine("[SimPlaylist] url file:///a and C:\\x\\y.mp3", SIZE_MAX) == "[SimPlaylist] url <path> and <path>",
+          "a URL and a backslash path go too");
+    CHECK(listopsConsoleLine("[SimPlaylist]   two   spaces  ", SIZE_MAX) == "[SimPlaylist] two spaces", "words joined by one space");
+    CHECK(listopsConsoleLine("[SimPlaylist] fb2k locations drop: 3 tracks/x", 36) == "[SimPlaylist] fb2k locations drop: 3",
+          "only the length given");
+    const std::string longLine = "[SimPlaylist] " + std::string(400, 'x');
+    CHECK_EQ(listopsConsoleLine(longLine.c_str(), SIZE_MAX).size(), kListopsConsoleChars, "at most this long");
+}
+
 }  // namespace
 
 int main() {
@@ -903,5 +990,8 @@ int main() {
     testViewPixelsInside();
     testPixelsAreOneColour();
     testConfigOverlay();
+    testListopsSettle();
+    testListopsHashes();
+    testListopsConsoleLine();
     TEST_MAIN_END();
 }

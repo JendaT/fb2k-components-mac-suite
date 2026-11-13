@@ -238,6 +238,8 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 @end
 
 #if SIMPLAYLIST_PROBE
+@class SimPlaylistDragStart;
+
 // What Integration/OpenPathProbe.mm reads from the view, and the only way it reads
 // it. Compiled out of normal builds. Code that moves keeps this working.
 @interface SimPlaylistView (OpenPathProbe)
@@ -268,6 +270,16 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // yet. Whether decorations are on is the caller's to ask, as the draw asks it first.
 - (nullable RowDecoration *)probeRowDecorationAt:(NSInteger)playlistIndex;
 - (nullable GroupDecoration *)probeGroupDecorationAt:(NSInteger)groupIndex;
+// The list-operations trial's drags (BT3). A drop reads the keyboard for Option, to copy rather than move: this holds it
+// down, or up, for the drops the trial drives, until -probeEndDrag gives it back to the keyboard.
+- (void)probeSetOptionHeld:(BOOL)held;
+// What -mouseDragged: does once past its threshold, with no session and no event: the view dragging, the drag start built
+// by -buildDragStart: and installed. nil, with nothing left installed, where it would begin no drag: no indices, or
+// nothing to put on a pasteboard.
+- (nullable SimPlaylistDragStart *)probeBeginDrag:(NSIndexSet *)indices;
+// What the session's end does, but for the pasteboard, which a drag with no session never wrote, and the focus ring's
+// pause, which only a draw sees.
+- (void)probeEndDrag;
 @end
 #endif
 

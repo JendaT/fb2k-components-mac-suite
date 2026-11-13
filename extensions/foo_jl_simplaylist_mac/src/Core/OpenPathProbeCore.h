@@ -4,8 +4,8 @@
 //
 //  The SDK-free parts of the open-path probe, split out so unit tests can run
 //  them: the event ring, the interlock's decision, the settled tests, the reference
-//  shots' config overlay and art rects, the estimated trial's hold and pixel checks. Only Integration/OpenPathProbe.mm includes
-//  this, and only in a probe build.
+//  shots' config overlay and art rects, the estimated trial's hold and pixel checks, the list-operations trial's settle,
+//  hashes and console lines. Only Integration/OpenPathProbe.mm includes this, and only in a probe build.
 //
 
 #pragma once
@@ -372,7 +372,7 @@ inline std::string dragSampleCut(const DragSampleCounts &counts) {
 inline bool planEndWaitsForLoads(const std::string &lastTrialKind) {
     return lastTrialKind == "cold" || lastTrialKind == "switch" || lastTrialKind == "flick" || lastTrialKind == "return" ||
            lastTrialKind == "shots" || lastTrialKind == "shadow" || lastTrialKind == "estimated" || lastTrialKind == "edits" ||
-           lastTrialKind == "builder" || lastTrialKind == "knob";
+           lastTrialKind == "builder" || lastTrialKind == "knob" || lastTrialKind == "listops";
 }
 
 // --- The edits trial (docs/OPEN_PATH_PROBE.md, "Edits on a large list"). ---
@@ -595,6 +595,122 @@ inline bool pixelsAreOneColour(const unsigned char *data, size_t rowBytes, size_
         }
     }
     return true;
+}
+
+// --- The list-operations trial (docs/OPEN_PATH_PROBE.md, "List operations", BT3). ---
+
+// When a step has settled: looks on the main queue, each posted after the one before it, that find no note of the item
+// or metadb callbacks waiting for its flush and nothing of the panel's out (a job, a lookup), kListopsQuietLooks of them
+// in a row. A hop posted by a hop the step set off runs before the next look, so three in a row drain a chain of three:
+// a click's selection push, the host's callback's fan-out, and what its handler sets off. State, as D21 asks, with no
+// time in it: the trial's poll only spaces the looks while something is out.
+inline constexpr unsigned kListopsQuietLooks = 3;
+
+struct ListopsSettle {
+    unsigned quietInARow = 0;
+
+    // One look. True once settled.
+    bool look(bool changesPending, bool panelWorkOut) {
+        if (changesPending || panelWorkOut) {
+            quietInARow = 0;
+            return false;
+        }
+        quietInARow++;
+        return quietInARow >= kListopsQuietLooks;
+    }
+};
+
+// The record's hashes: FNV-1a, 64 bits, so two labels compare field for field with no path in the file.
+inline constexpr uint64_t kFnvOffset = 0xcbf29ce484222325ULL;
+inline constexpr uint64_t kFnvPrime = 0x100000001b3ULL;
+
+inline uint64_t fnv1a(const void *data, size_t size, uint64_t hash = kFnvOffset) {
+    const unsigned char *bytes = static_cast<const unsigned char *>(data);
+    for (size_t i = 0; i < size; i++) {
+        hash ^= bytes[i];
+        hash *= kFnvPrime;
+    }
+    return hash;
+}
+
+// A number's 8 bytes, least significant first, whatever the machine's order.
+inline uint64_t fnv1aWord(uint64_t word, uint64_t hash) {
+    unsigned char bytes[8];
+    for (int i = 0; i < 8; i++) bytes[i] = (unsigned char)(word >> (8 * i));
+    return fnv1a(bytes, sizeof(bytes), hash);
+}
+
+// A track's location, its path and subsong: the same for identical tracks, as their handles are.
+inline uint64_t locationHash(const char *path, uint32_t subsong) {
+    return fnv1aWord(subsong, fnv1a(path, path ? strlen(path) : 0));
+}
+
+// A list's tracks in order, by their location hashes.
+inline uint64_t orderHash(const std::vector<uint64_t> &locations) {
+    uint64_t hash = kFnvOffset;
+    for (uint64_t location : locations) hash = fnv1aWord(location, hash);
+    return hash;
+}
+
+// A run of selected indices, [begin, end).
+struct SelectionRun {
+    uint64_t begin = 0;
+    uint64_t end = 0;
+};
+
+// The runs of a selection given one flag per index, in order.
+inline std::vector<SelectionRun> runsOf(const std::vector<bool> &selected) {
+    std::vector<SelectionRun> runs;
+    for (size_t i = 0; i < selected.size(); i++) {
+        if (!selected[i]) continue;
+        if (!runs.empty() && runs.back().end == i) {
+            runs.back().end = i + 1;
+        } else {
+            runs.push_back({i, i + 1});
+        }
+    }
+    return runs;
+}
+
+// A selection by its runs. No selection is no runs, so it hashes as nothing.
+inline uint64_t runsHash(const std::vector<SelectionRun> &runs) {
+    uint64_t hash = kFnvOffset;
+    for (const SelectionRun &run : runs) hash = fnv1aWord(run.end, fnv1aWord(run.begin, hash));
+    return hash;
+}
+
+// A console line as the trial keeps it: SimPlaylist's own, "[SimPlaylist] " at its start, which the probe's lines aren't,
+// with no path. Control characters go to spaces, and a word with a slash or a backslash in it, a path or a URL, to
+// <path>. Words are joined by one space, and it stops at kListopsConsoleChars. Empty for any other line. length may be
+// SIZE_MAX, as console::print passes it, for up to the first NUL.
+inline constexpr size_t kListopsConsoleChars = 240;
+
+inline std::string listopsConsoleLine(const char *message, size_t length) {
+    static const char kPrefix[] = "[SimPlaylist] ";
+    if (!message) return "";
+    size_t size = 0;
+    while (size < length && message[size] != '\0') size++;
+    if (size < sizeof(kPrefix) - 1 || memcmp(message, kPrefix, sizeof(kPrefix) - 1) != 0) return "";
+    std::string out;
+    size_t i = 0;
+    while (i < size) {
+        while (i < size && (unsigned char)message[i] <= ' ') i++;
+        const size_t start = i;
+        bool path = false;
+        while (i < size && (unsigned char)message[i] > ' ') {
+            if (message[i] == '/' || message[i] == '\\') path = true;
+            i++;
+        }
+        if (i == start) break;
+        if (!out.empty()) out += ' ';
+        if (path) {
+            out += "<path>";
+        } else {
+            out.append(message + start, i - start);
+        }
+    }
+    if (out.size() > kListopsConsoleChars) out.resize(kListopsConsoleChars);
+    return out;
 }
 
 // The shots' settings, and every config write while they run, held in memory. While it's on, reads
