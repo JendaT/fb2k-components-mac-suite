@@ -101,3 +101,26 @@ NSPasteboardType const SimPlaylistPasteboardType = @"com.foobar2000.simplaylist.
 }
 
 @end
+
+@implementation SimPlaylistDragStart
+
+// Held as given, not copied: the view keeps the same payload and writers the build made.
+- (instancetype)initWithFirstItem:(id<NSPasteboardWriting>)firstItem
+                      fileWriters:(NSArray<id<NSPasteboardWriting>> *)fileWriters
+                         dragData:(NSDictionary *)dragData
+                         snapshot:(id)snapshot
+                            reads:(SimPlaylistDragReads *)reads
+                         promised:(BOOL)promised {
+    self = [super init];
+    if (self) {
+        _firstItem = firstItem;
+        _fileWriters = fileWriters;
+        _dragData = dragData;
+        _snapshot = snapshot;
+        _reads = reads;
+        _promised = promised;
+    }
+    return self;
+}
+
+@end

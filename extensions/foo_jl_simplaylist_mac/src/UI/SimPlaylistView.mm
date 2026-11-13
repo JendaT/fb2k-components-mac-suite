@@ -188,6 +188,11 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 #if SIMPLAYLIST_PROBE
 @property (nonatomic, assign) CGFloat probeArtScale;  // 0: the window's
 #endif
+// What a drag of these playlist indices puts on the pasteboard and keeps, with no session and no event. Asks the
+// delegate for the paths and the capture, and resolves each path. Sets nothing on the view.
+- (SimPlaylistDragStart *)buildDragStart:(NSIndexSet *)indices;
+// The drag state a drop and the session's end read: the payload, the capture, and the reads if anything is promised.
+- (void)installDragStart:(SimPlaylistDragStart *)start;
 @end
 
 // NSEventPhase, one phase at a time as a scroll event has it, as WheelRoute takes it.
@@ -1702,6 +1707,58 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         return;
     }
 
+    SimPlaylistDragStart *start = [self buildDragStart:_selectedIndices];
+    // Nothing to put on the pasteboard: no file goes and the internal data didn't archive (setData:
+    // requires nonnull), so abort the drag. As before, it leaves no drag data behind.
+    if (!start.firstItem) {
+        _isDragging = NO;
+        _currentDragData = nil;
+        _currentDragSnapshot = nil;
+        return;
+    }
+
+    // Create a simple drag image
+    NSImage *dragImage = [NSImage imageWithSize:NSMakeSize(200, 30) flipped:YES drawingHandler:^BOOL(NSRect dstRect) {
+        [[NSColor colorWithWhite:0.3 alpha:0.7] setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:dstRect xRadius:5 yRadius:5] fill];
+
+        NSString *dragText = [NSString stringWithFormat:@"%lu items", (unsigned long)self->_selectedIndices.count];
+        NSDictionary *attrs = @{
+            NSFontAttributeName: [NSFont systemFontOfSize:12],
+            NSForegroundColorAttributeName: [NSColor whiteColor]
+        };
+        NSSize textSize = [dragText sizeWithAttributes:attrs];
+        [dragText drawAtPoint:NSMakePoint((dstRect.size.width - textSize.width) / 2,
+                                           (dstRect.size.height - textSize.height) / 2)
+               withAttributes:attrs];
+        return YES;
+    }];
+
+    NSRect dragFrame = NSMakeRect(location.x - 100, location.y - 15, 200, 30);
+    NSArray<NSDraggingImageComponent *> *(^imageProvider)(void) = ^{
+        NSDraggingImageComponent *component = [[NSDraggingImageComponent alloc]
+                                               initWithKey:NSDraggingImageComponentIconKey];
+        component.contents = dragImage;
+        component.frame = NSMakeRect(0, 0, 200, 30);
+        return @[component];
+    };
+
+    // Always use a SINGLE NSDraggingItem — multiple items cause macOS to stack them
+    // with per-item Y offsets, shifting the drag image far from the cursor.
+    NSDraggingItem *dragItem = [[NSDraggingItem alloc] initWithPasteboardWriter:start.firstItem];
+    dragItem.draggingFrame = dragFrame;
+    dragItem.imageComponentsProvider = imageProvider;
+    [self installDragStart:start];
+
+    NSDraggingSession *session = [self beginDraggingSessionWithItems:@[dragItem] event:event source:self];
+
+    // For multi-file Finder drops, write all file URLs to the session pasteboard
+    if (start.fileWriters.count > 1) {
+        [session.draggingPasteboard writeObjects:start.fileWriters];
+    }
+}
+
+- (SimPlaylistDragStart *)buildDragStart:(NSIndexSet *)indices {
     // Create dragging item with selected row indices, source playlist, AND file paths.
     // This is the archived payload that Playlist Organizer and Queue Manager read.
     NSMutableDictionary *dragData = [NSMutableDictionary dictionary];
@@ -1710,7 +1767,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     if (_sourcePlaylistRef) dragData[@"sourceRef"] = _sourcePlaylistRef;
 
     NSMutableArray<NSNumber *> *rowNumbers = [NSMutableArray array];
-    [_selectedIndices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
+    [indices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
         [rowNumbers addObject:@(idx)];
     }];
     dragData[@"indices"] = rowNumbers;
@@ -1720,7 +1777,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     std::vector<simplaylist::HostFileStats> hostStats;
 
     if (hasPathsMethod) {
-        NSArray<NSString *> *paths = [_delegate playlistView:self filePathsForPlaylistIndices:_selectedIndices hostStats:&hostStats];
+        NSArray<NSString *> *paths = [_delegate playlistView:self filePathsForPlaylistIndices:indices hostStats:&hostStats];
         if (_debugRendering) {
             FB2K_console_formatter() << "[SimPlaylist] DRAG START: sourcePlaylist=" << _sourcePlaylistIndex
                                      << ", indices=" << rowNumbers.count
@@ -1731,14 +1788,10 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         }
     }
 
-    // Store internal drag data on the view — retrieved via draggingSource in performDragOperation
-    // This avoids putting custom pasteboard types alongside file URLs, which breaks Finder drops
-    _currentDragData = dragData;
-
     // What a drop in this process acts on. Must be taken now: by the drop, the
     // indices may name other tracks, or another playlist.
-    _currentDragSnapshot = [_delegate respondsToSelector:@selector(playlistView:dragSnapshotForPlaylistIndices:)]
-        ? [_delegate playlistView:self dragSnapshotForPlaylistIndices:_selectedIndices]
+    id snapshot = [_delegate respondsToSelector:@selector(playlistView:dragSnapshotForPlaylistIndices:)]
+        ? [_delegate playlistView:self dragSnapshotForPlaylistIndices:indices]
         : nil;
 
     // Build file URLs for Finder compatibility. This loop walks the entire selection on the main
@@ -1779,32 +1832,6 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         });
     }
 
-    // Create a simple drag image
-    NSImage *dragImage = [NSImage imageWithSize:NSMakeSize(200, 30) flipped:YES drawingHandler:^BOOL(NSRect dstRect) {
-        [[NSColor colorWithWhite:0.3 alpha:0.7] setFill];
-        [[NSBezierPath bezierPathWithRoundedRect:dstRect xRadius:5 yRadius:5] fill];
-
-        NSString *dragText = [NSString stringWithFormat:@"%lu items", (unsigned long)self->_selectedIndices.count];
-        NSDictionary *attrs = @{
-            NSFontAttributeName: [NSFont systemFontOfSize:12],
-            NSForegroundColorAttributeName: [NSColor whiteColor]
-        };
-        NSSize textSize = [dragText sizeWithAttributes:attrs];
-        [dragText drawAtPoint:NSMakePoint((dstRect.size.width - textSize.width) / 2,
-                                           (dstRect.size.height - textSize.height) / 2)
-               withAttributes:attrs];
-        return YES;
-    }];
-
-    NSRect dragFrame = NSMakeRect(location.x - 100, location.y - 15, 200, 30);
-    NSArray<NSDraggingImageComponent *> *(^imageProvider)(void) = ^{
-        NSDraggingImageComponent *component = [[NSDraggingImageComponent alloc]
-                                               initWithKey:NSDraggingImageComponentIconKey];
-        component.contents = dragImage;
-        component.frame = NSMakeRect(0, 0, 200, 30);
-        return @[component];
-    };
-
     // Archive internal data for pasteboard (plist types only, so secure
     // coding is safe; the unarchive side is already class-restricted)
     NSError *archiveError = nil;
@@ -1816,11 +1843,9 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
                                  << (archiveError.localizedDescription.UTF8String ?: "unknown");
     }
 
-    // Always use a SINGLE NSDraggingItem — multiple items cause macOS to stack them
-    // with per-item Y offsets, shifting the drag image far from the cursor.
-    // Internal drag data is carried via _currentDragData (retrieved via draggingSource),
-    // so the pasteboard writer only needs to handle Finder compatibility.
-    NSDraggingItem *dragItem;
+    // The single NSDraggingItem's writer. Internal drag data is carried via _currentDragData (retrieved via
+    // draggingSource), so the pasteboard writer only needs to handle Finder compatibility.
+    id<NSPasteboardWriting> firstItem = nil;
 
     if (fileWriters.count > 0) {
         // Use SimPlaylistDragItem with first URL for Finder single-file drop
@@ -1835,32 +1860,29 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
             writer.fileURL = (NSURL *)first;
         }
         writer.internalData = internalData;
-        dragItem = [[NSDraggingItem alloc] initWithPasteboardWriter:writer];
-    } else {
-        // No file URLs (cloud/non-local tracks) — internal type only. If the
-        // archive failed there is nothing to put on the pasteboard (setData:
-        // requires nonnull), so abort the drag.
-        if (!internalData) {
-            _isDragging = NO;
-            _currentDragData = nil;
-            _currentDragSnapshot = nil;
-            return;
-        }
+        firstItem = writer;
+    } else if (internalData) {
+        // No file URLs (cloud/non-local tracks): internal type only. If the archive failed
+        // there is nothing to put on the pasteboard, and no first item.
         NSPasteboardItem *pbItem = [[NSPasteboardItem alloc] init];
         [pbItem setData:internalData forType:SimPlaylistPasteboardType];
-        dragItem = [[NSDraggingItem alloc] initWithPasteboardWriter:pbItem];
+        firstItem = pbItem;
     }
 
-    dragItem.draggingFrame = dragFrame;
-    dragItem.imageComponentsProvider = imageProvider;
-    _dragPromiseReads = promisesFileURLs ? dragReads : nil;
+    return [[SimPlaylistDragStart alloc] initWithFirstItem:firstItem
+                                               fileWriters:fileWriters
+                                                  dragData:dragData
+                                                  snapshot:snapshot
+                                                     reads:dragReads
+                                                  promised:promisesFileURLs];
+}
 
-    NSDraggingSession *session = [self beginDraggingSessionWithItems:@[dragItem] event:event source:self];
-
-    // For multi-file Finder drops, write all file URLs to the session pasteboard
-    if (fileWriters.count > 1) {
-        [session.draggingPasteboard writeObjects:fileWriters];
-    }
+- (void)installDragStart:(SimPlaylistDragStart *)start {
+    // Store internal drag data on the view — retrieved via draggingSource in performDragOperation
+    // This avoids putting custom pasteboard types alongside file URLs, which breaks Finder drops
+    _currentDragData = start.dragData;
+    _currentDragSnapshot = start.snapshot;
+    _dragPromiseReads = start.promised ? start.reads : nil;
 }
 
 - (void)mouseUp:(NSEvent *)event {

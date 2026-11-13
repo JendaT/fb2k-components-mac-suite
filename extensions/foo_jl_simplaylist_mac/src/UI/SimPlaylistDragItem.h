@@ -2,7 +2,8 @@
 //  SimPlaylistDragItem.h
 //  foo_simplaylist_mac
 //
-//  One track on a drag's pasteboard, what a reader gets for it, and what a drag's promises share.
+//  One track on a drag's pasteboard, what a reader gets for it, what a drag's promises share, and what a
+//  drag start builds.
 //
 //  No foobar2000 SDK: Integration/DragNativePath.h has what asks the host.
 //  Unit tested in Tests/DragItemTests.mm.
@@ -72,6 +73,31 @@ static inline double dragPromiseRetractWait(double now, double endedAt, double l
 @property (nonatomic, strong, nullable) SimPlaylistDragReads *reads;
 // Another writer of the same track on this drag, whose URL this one reads, so the track is asked about once.
 @property (nonatomic, strong, nullable) SimPlaylistDragItem *sameTrack;
+@end
+
+// What a drag start builds before it has a session or an event: the writers for the pasteboard, and what the view keeps
+// for the drag, installed whole. -[SimPlaylistView buildDragStart:] is the one place that builds it.
+@interface SimPlaylistDragStart : NSObject
+- (instancetype)initWithFirstItem:(nullable id<NSPasteboardWriting>)firstItem
+                      fileWriters:(NSArray<id<NSPasteboardWriting>> *)fileWriters
+                         dragData:(NSDictionary *)dragData
+                         snapshot:(nullable id)snapshot
+                            reads:(SimPlaylistDragReads *)reads
+                         promised:(BOOL)promised NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+// The writer of the drag's one item: a SimPlaylistDragItem for the first file, with the internal data, or the internal
+// data alone when no file goes. nil if neither can go, as the internal data didn't archive: then there's no drag.
+@property (nonatomic, readonly, strong, nullable) id<NSPasteboardWriting> firstItem;
+// Each file's writer, a URL or a promise, in the selection's order. All of them go on the pasteboard when there's more than one.
+@property (nonatomic, readonly, strong) NSArray<id<NSPasteboardWriting>> *fileWriters;
+// The payload: kept on the view for a drop in this process, and archived as the internal data for other readers.
+@property (nonatomic, readonly, strong) NSDictionary *dragData;
+// The delegate's capture, opaque, for a drop in this process. nil if it gave none.
+@property (nonatomic, readonly, strong, nullable) id snapshot;
+// What this drag's promises share.
+@property (nonatomic, readonly, strong) SimPlaylistDragReads *reads;
+// Whether any file is only promised.
+@property (nonatomic, readonly, assign) BOOL promised;
 @end
 
 #ifdef __cplusplus
