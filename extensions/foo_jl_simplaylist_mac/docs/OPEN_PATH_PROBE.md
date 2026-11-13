@@ -217,6 +217,11 @@ A drag's promise, on up to 20 tracks on a `mac-volume://` path, the first of eac
   host, against what the resolver says. M is the tracks the resolver answered for. N below M is a FAIL, and 0 of 0 is no result. With no
   answer, as on a volume cut, an INFO line says how many read the text path: a promise takes it only where the file there has the
   host's stats for the track (size and time, `fileAtPathMatchesHostStats`), and gives the rest no URL, so a cut volume's read 0.
+- `the host's stats on the resolver's file: N of M`: the same check on the file the resolver names, for the M tracks it answered for,
+  where that file is known to be the track's, and how many of them the host has no stats for. Below M, those tracks would be left out
+  of a drop after no answer or a slow one though their text path is right. It's an INFO, as it measures the profile's files: the
+  host keeps the stats it last read, so a file another app changed since doesn't match. `the first file without them` gives its size
+  against the host's and its time from the host's, with no path: a time off by the same amount on every file would be the units.
 - `drag paths on mac-volume, text against resolver`: what a drag start takes the path from, the host's text, against the resolver. They
   needn't be the same with the volume there: a mount name that's out of date gives a text path that differs (D82), and the line under
   it names the first. It's an INFO, as the promise is what makes that drag right (`DragNativePath.h`).

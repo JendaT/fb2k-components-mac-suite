@@ -686,6 +686,8 @@ touch "$HOME/Library/foobar2000-v2/new-file"
         printf '# smoke\t1\tpromise_read_back=%s\n' "$(cat "$SPL_FAKE/app_promise_read_back" 2>/dev/null || echo '20 of 20')"
         printf '# smoke\t1\tpromise_no_answer=0 of 0 read the text path\n'
         [ ! -f "$SPL_FAKE/app_promise_read_back" ] || printf '# smoke\t1\tpromise_differs=/Volumes/a/x against /Volumes/a-1/x\n'
+        printf "# smoke\t1\tpromise_stats=19 of 20 the resolver answered for have the host's stats, 0 with none from the host\n"
+        printf "# smoke\t1\tpromise_stats_differ=size 100 against the host's 100, time +3600.000 s from the host's\n"
     fi
     printf '# window\t1\tfoobar2000-main\t5 6 7 8 0 0 9 9 \n'
     printf '# split\t1\tsplit-a\t0.000000, 0.000000, 11.000000, 21.000000;\n'
@@ -1266,6 +1268,8 @@ output_has "smoke" "on_init"
 output_has "smoke" "INFO  wait at quit: 2.5 ms, 0 still in"
 output_has "smoke" "PASS  promise read back: 20 of 20 equal the resolver"
 output_has "smoke" "INFO  with no answer from the resolver: 0 of 0 read the text path"
+output_has "smoke" "INFO  the host's stats on the resolver's file: 19 of 20 the resolver answered for have the host's stats, 0 with none from the host"
+output_has "smoke" "INFO  the first file without them: size 100 against the host's 100, time +3600.000 s from the host's"
 output_has "smoke" "INFO  drag paths on mac-volume, text against resolver: 19 of 20 the same, 0 with no answer from the resolver"
 output_has "smoke" "INFO  the first that differs: /Volumes/a/x against /Volumes/a-1/x"
 output_has "smoke" "INFO  drag sample: 20 of 20 tracks read, the first track of 2 of 2 volumes"

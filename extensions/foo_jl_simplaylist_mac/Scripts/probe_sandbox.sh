@@ -1517,6 +1517,14 @@ cmd_smoke_check() {
         [ -z "$value" ] || info "the first promise that differs: $value"
         value="$(smoke_value promise_no_answer "$events")"
         [ -z "$value" ] || info "with no answer from the resolver: $value"
+        # What that text check goes by, the host's stats, against the file the resolver names, where it's known to be the
+        # track's. Below all, those tracks would be left out of a drop after no answer or a slow one, though their text
+        # path is right: stats the host has none of, or a file changed since it read it. INFO, as the profile's files are
+        # what it measures; a time off by the same amount on every file would be the units.
+        value="$(smoke_value promise_stats "$events")"
+        [ -z "$value" ] || info "the host's stats on the resolver's file: $value"
+        value="$(smoke_value promise_stats_differ "$events")"
+        [ -z "$value" ] || info "the first file without them: $value"
 
         # What a drag starts with, the host's text. Where it differs, the line above is what makes the drag right.
         text_paths="$(smoke_value drag_paths "$events")"

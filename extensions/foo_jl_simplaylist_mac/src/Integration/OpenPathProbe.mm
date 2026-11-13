@@ -1433,9 +1433,29 @@ struct DragPathSample {
     int unresolvedReadText = 0;
     int promises = 0;
     int promisesSame = 0;
+    // Of the tracks the resolver answered for, whether the file it names has the host's stats for the track: what a
+    // read with no answer would go by, here where the right file is known. None from the host is no match.
+    int statsMatch = 0;
+    int statsNone = 0;
     std::string firstDifference;
     std::string firstPromiseDifference;
+    std::string firstStatsDifference;
 };
+
+// How the file at a path differs from the host's stats, with no path in it: its size against the host's, and its time
+// from the host's. A clock that's off by a constant says the units are wrong; a few files off, that they changed since.
+std::string statsDifference(const char *path, const simplaylist::HostFileStats &seen) {
+    struct stat info;
+    if (stat(path, &info) != 0) return std::string("no stat: ") + strerror(errno);
+    if (!S_ISREG(info.st_mode)) return "not a file";
+    const __int128 fileTime = (__int128)info.st_mtimespec.tv_sec * simplaylist::kHostTimeSecond +
+                              info.st_mtimespec.tv_nsec / 100 + simplaylist::kHostTimeAtUnixEpoch;
+    const double seconds = (double)(fileTime - (__int128)seen.timestamp) / (double)simplaylist::kHostTimeSecond;
+    char text[160];
+    snprintf(text, sizeof(text), "size %llu against the host's %llu, time %+.3f s from the host's",
+             (unsigned long long)info.st_size, (unsigned long long)seen.size, seconds);
+    return text;
+}
 
 // As a reader has it: NSURL can change a name's Unicode form on the way in.
 NSString *pathThroughURL(const char *path) {
@@ -1505,6 +1525,15 @@ void noteDragPaths(dispatch_block_t next) {
                     } else if (sample->firstPromiseDifference.empty()) {
                         sample->firstPromiseDifference = std::string(read ? read.UTF8String : "(none)") + " against " + resolved.c_str();
                     }
+                    // The read back has had AppKit stat this file already, so this waits on nothing new.
+                    const simplaylist::HostFileStats &seen = asked.stats[at];
+                    if (!seen.known()) {
+                        sample->statsNone++;
+                    } else if (simplaylist::fileAtPathMatchesHostStats(resolved.c_str(), seen)) {
+                        sample->statsMatch++;
+                    } else if (sample->firstStatsDifference.empty()) {
+                        sample->firstStatsDifference = statsDifference(resolved.c_str(), seen);
+                    }
                 }
             }
             [board clearContents];
@@ -1524,6 +1553,11 @@ void noteDragPaths(dispatch_block_t next) {
             // The rest gave no URL: the file at the text path didn't have the host's stats for the track (FX5).
             note("smoke", "promise_no_answer=%d of %d read the text path", sample->unresolvedReadText, sample->unresolved);
             if (!sample->firstPromiseDifference.empty()) note("smoke", "promise_differs=%s", sample->firstPromiseDifference.c_str());
+            // Whether that check would pass on the right file. Below all, a drag after no answer or a slow one leaves the
+            // rest out of a Finder drop though their text path is right.
+            note("smoke", "promise_stats=%d of %d the resolver answered for have the host's stats, %d with none from the host",
+                 sample->statsMatch, sample->promises, sample->statsNone);
+            if (!sample->firstStatsDifference.empty()) note("smoke", "promise_stats_differ=%s", sample->firstStatsDifference.c_str());
             next();
         });
     });

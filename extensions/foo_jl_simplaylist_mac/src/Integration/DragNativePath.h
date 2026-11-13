@@ -61,9 +61,11 @@ inline NSString *dragPathAtRead(NSString *hostPath) {
 //
 // A read the resolver has no answer for, or that the drag no longer asks (SimPlaylistDragReads), takes the text only if
 // the file there has those stats (fileAtPathMatchesHostStats): one stat on the thread that reads, which AppKit makes of
-// a URL anyway, so a slow share whose text path is right still gives its tracks. Otherwise the item gives no URL, and a
-// Finder drop leaves that track out: after a remount the text can name another disk's file, and with "Drag to Finder
-// moves files" on, a drop would move that file.
+// a URL anyway, so a slow share whose text path is right still gives its tracks, where the host's stats are still the
+// file's. Otherwise the item gives no URL, and a Finder drop leaves that track out: after a remount the text can name
+// another disk's file, and with "Drag to Finder moves files" on, a drop would move that file. That includes a right path
+// the host has no stats for, or whose file changed since the host read it (D131 takes that; the probe's smoke line
+// promise_stats measures how often on a real profile).
 inline SimPlaylistDragItem *dragPromise(NSString *hostPath, NSURL *textURL, const HostFileStats &stats,
                                         SimPlaylistDragReads *reads) {
     SimPlaylistDragItem *promise = [[SimPlaylistDragItem alloc] init];
