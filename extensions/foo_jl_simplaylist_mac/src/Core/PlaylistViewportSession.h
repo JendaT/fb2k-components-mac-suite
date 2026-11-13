@@ -398,7 +398,7 @@ private:
     std::optional<ScrollAnchor> holdPositionThrough(const std::vector<const PlaylistDelta *> &deltas);
     void commitEditedLayout(const GroupLayout &layout, size_t estimatedK, std::optional<IndexRange> dirty,
                             const std::optional<ScrollAnchor> &held);
-    size_t spanReadsOver(const GroupLayout &shifted, IndexRange dirty);
+    size_t spanReadsOver(const GroupLayout &shifted, IndexRange dirty, size_t count);
     bool detectSpanOver(const GroupLayoutPtr &shifted, IndexRange dirty, TrackListPtr tracks,
                         const std::optional<ScrollAnchor> &held);
     void markDrift(const ScrollAnchor &anchor, Correction kind);

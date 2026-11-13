@@ -916,10 +916,11 @@ void PlaylistViewportSession::commitEditedLayout(const GroupLayout &layout, size
     m_sink.pushDurations(*m_raw);
 }
 
-// The tracks a span over shifted reads. detectSpan reads the whole list for a layout from another spec, which
-// mustn't be on main.
-size_t PlaylistViewportSession::spanReadsOver(const GroupLayout &shifted, IndexRange dirty) {
-    return shifted.specKey == m_hooks.groupSpec().key() ? spanReadBound(shifted, dirty) : shifted.itemCount;
+// The tracks a span over shifted reads in a list of count tracks. detectSpan reads the whole list for a layout from
+// another spec or of another count, which mustn't be on main.
+size_t PlaylistViewportSession::spanReadsOver(const GroupLayout &shifted, IndexRange dirty, size_t count) {
+    if (shifted.specKey != m_hooks.groupSpec().key() || shifted.itemCount != count) return count;
+    return spanReadBound(shifted, dirty);
 }
 
 // The span an edit touched in a layout applyDelta shifted. Inline within kInlineSpanTracks, and what it gives is
@@ -932,7 +933,7 @@ bool PlaylistViewportSession::detectSpanOver(const GroupLayoutPtr &shifted, Inde
     LayoutDetector::Job job;
     job.path = LayoutDetector::Path::Span;
     job.spec = m_hooks.groupSpec();
-    const size_t reads = spanReadsOver(*shifted, dirty);
+    const size_t reads = spanReadsOver(*shifted, dirty, tracks ? tracks->count() : shifted->itemCount);
     cancelDetection();
 
     job.tracks = tracks;
@@ -1094,6 +1095,15 @@ void PlaylistViewportSession::tracksFoundAt(const std::vector<IndexRange> &posit
 // starts again.
 void PlaylistViewportSession::groupsChangedAt(const std::vector<IndexRange> &positions, const PendingFind &find) {
     if (!m_hooks.groupSpec().grouped() || m_raw->groupStarts.count == 0 || !m_current) return;
+    // The list the lookup went by has another count than the groups up: it's the playlist's as it is now, taken because
+    // the count had moved (findChangedTracks), so an edit no flush brought changed it, as in the host's switch away and
+    // back before the panel's switch block runs. Nothing can be built on those groups: detectSpan would read the whole
+    // list for them, and on main that has no cancel. So the list is opened again where it is, as for an edit whose counts
+    // don't follow on: a window read on main, and its correction off main.
+    if (m_tracks->count() != m_raw->itemCount) {
+        open();
+        return;
+    }
     std::optional<IndexRange> found;
     if (!positions.empty()) found = IndexRange{positions.front().begin, positions.back().end};
     std::optional<IndexRange> dirty = m_rawDirty;
@@ -1112,7 +1122,7 @@ void PlaylistViewportSession::groupsChangedAt(const std::vector<IndexRange> &pos
         const bool allDirty = m_rawDirty && m_rawDirty->begin == 0 && m_rawDirty->end >= m_raw->itemCount;
         if (!found && (m_job == Job::Span ||
                        (m_job == Job::Validation &&
-                        (allDirty || spanReadsOver(*m_raw, *dirty) > kInlineSpanTracks)))) {
+                        (allDirty || spanReadsOver(*m_raw, *dirty, m_tracks->count()) > kInlineSpanTracks)))) {
             return;
         }
         const std::optional<ScrollAnchor> held = m_established ? m_probe.capture() : std::nullopt;

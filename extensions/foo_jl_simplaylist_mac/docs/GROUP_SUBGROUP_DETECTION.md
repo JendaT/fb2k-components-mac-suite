@@ -105,7 +105,9 @@ applyEdits
 ```
 
 The metadb's tracks go to `findTracksAsync`, on a queue of its own, and `changedTracksFound` reads what it finds in a span,
-joined with any span an edit left, or reads a window again if they're in it. A shifted layout is never cached while `m_rawDirty` is set. Nor are
+joined with any span an edit left, or reads a window again if they're in it. A lookup takes the list again if its count has
+moved; if that leaves it with another count than the groups up, an edit no flush brought changed the list, and it's opened
+again where it is (`groupsChangedAt`), as `detectSpan` would read every track for groups of another count. A shifted layout is never cached while `m_rawDirty` is set. Nor are
 groups a refresh kept up for validation, after a sort that kept the count: `m_rawDirty` is the whole list until validation's answer lands.
 
 ## Clean Entries

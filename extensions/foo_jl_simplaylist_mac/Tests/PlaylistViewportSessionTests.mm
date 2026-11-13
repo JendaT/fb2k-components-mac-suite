@@ -3359,6 +3359,40 @@ void tableFullEdits() {
         CHECK(sameAsWholeList(r, a), "the whole list's");
     }
 
+    // An edit the panel never heard, which changed the count: the groups up have the old one, and the lookup of a tag
+    // change takes the list as it is, with the new one. A span can't build on groups of another count, and detectSpan
+    // would read every track for them, on main with no cancel, so the list is opened again where it is (FX5). Here no
+    // callback heard the add at all, neither the item callback nor the set callback's mark, so this doesn't rest on the
+    // switch handler's check of the marks either.
+    g_context = "full: a tag change's lookup over groups of another count opens the list again";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.probe.userScrollToTrack(1503, 7);
+        std::function<void(const FakeItemChange &)> callbacks = std::move(r.host.onItemChange);
+        r.host.onItemChange = nullptr;
+        r.host.insertTracks(a, 1000, fakeAlbumTracks(2, 2, "unheard"));
+        r.host.onItemChange = std::move(callbacks);
+        r.pump();
+        CHECK_EQ(r.shown().itemCount, kTracks, "nothing heard: the old count is up");
+        r.resetCounts();
+        r.host.retagUnseen(a, 20, 21, "tagged since");
+        r.host.tracksChanged({pathAt(r, a, 20)});
+        r.pump();
+        CHECK_EQ(r.snapshots, 1, "the lookup takes the list again, as its count moved");
+        r.detector.completeFinds();
+        CHECK_EQ(r.inlineSpans, 0, "no span on main");
+        CHECK_EQ(r.detector.spanReads, (size_t)0, "and nothing read for one");
+        CHECK_EQ(r.opens, 1, "the list opened again");
+        CHECK(r.detector.windowReads <= kWindowTracksBefore + 1 + kWindowAfter + 2 * 64, "a window read on main");
+        CHECK_EQ(r.shown().itemCount, kTracks + 2, "of the list as it is");
+        CHECK_TOP(r, 1503, 7, "at the same place, as the panel can't know where the unheard tracks went");
+        CHECK(r.continuationOut(), "its correction off main");
+        r.completeEverything();
+        CHECK(sameAsWholeList(r, a), "the whole list's, the add and the tag change in it");
+    }
+
     g_context = "full: an empty list filled";
     {
         Rig r;
