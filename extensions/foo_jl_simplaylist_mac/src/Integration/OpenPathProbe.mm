@@ -6397,7 +6397,7 @@ bool configOverlayWriteString(const char *key, const char *value) {
 }
 
 // Takes what this draw looked up into what each cover's rect shows, then says how that leaves the view.
-// By the rects the draw really painted: the dirty rect passed in is a union, and a full redraw widens it.
+// By the rects the draw really painted: the dirty rect passed in is a union.
 void noteArtShown(SimPlaylistView *view, NSRect dirtyRect, int32_t *outRects, int32_t *outShown, int32_t *outImages) {
     const uint64_t generation = [view probeLayoutGeneration];
     if (view != g_artShownView || generation != g_artShownGeneration) {

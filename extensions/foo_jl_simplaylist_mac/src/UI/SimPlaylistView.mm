@@ -130,7 +130,6 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 // Row where items would be dropped, for the indicator. -1 once a layout push has renumbered the rows,
 // until the next -draggingUpdated:. -performDragOperation: asks again for itself.
 @property (nonatomic, assign) NSInteger dropTargetRow;
-@property (nonatomic, assign) BOOL needsFullRedraw;  // Force full visible rect redraw after group data changes
 @property (nonatomic, assign) BOOL debugRendering;   // Show diagnostic text on rendering anomalies
 @property (nonatomic, assign) BOOL dragToFinderMove;  // A drag to Finder moves files by default, instead of copying
 @property (nonatomic, strong) NSDictionary *currentDragData;  // Internal drag data, passed via draggingSource
@@ -391,9 +390,6 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 - (void)reloadData {
     _layoutGeneration++;
     [self sizeFrameToContent];
-    // Force full visible rect redraw on next drawRect: to prevent stale
-    // copy-on-scroll pixels when group data has changed
-    _needsFullRedraw = YES;
     [self setNeedsDisplay:YES];
 }
 
@@ -546,14 +542,6 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     SPL_CONSOLE_ASIDE();
     SPL_BEGIN(draw);
     [super drawRect:dirtyRect];
-
-    // After group data changes, NSScrollView's copy-on-scroll may have copied stale
-    // pixels from before the change. Expand dirtyRect to full visible rect to ensure
-    // all visible rows are redrawn with current data.
-    if (_needsFullRedraw) {
-        _needsFullRedraw = NO;
-        dirtyRect = [self visibleRect];
-    }
 
     // Background - skip for glass mode to let underlying effect show through
     if (!_glassBackground) {
