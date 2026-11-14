@@ -7,14 +7,31 @@
 
 #import "PlaylistCommands.h"
 
+#include "PlaylistActionPlan.h"
+
 #include <algorithm>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 using simplaylist::FocusEchoAction;
 using simplaylist::IndexRange;
 using simplaylist::PlaylistRef;
+using simplaylist::QueueSnapshotPtr;
 using simplaylist::TrackListPtr;
+
+// An index set's indices below itemCount, as runs: from its ranges, O(ranges). Indices past the end are left out.
+static std::vector<IndexRange> runsWithin(NSIndexSet *indices, size_t itemCount) {
+    __block std::vector<IndexRange> runs;
+    [indices enumerateRangesUsingBlock:^(NSRange range, BOOL *stop) {
+        if (range.location >= itemCount) {
+            *stop = YES;
+            return;
+        }
+        runs.push_back({range.location, std::min<size_t>(NSMaxRange(range), itemCount)});
+    }];
+    return runs;
+}
 
 // The focus index a panel last pushed to the host, and the panel's commands that pushed it, for telling the echo
 // apart in -focusEchoFor:. Set at the push, cleared by the first focus change that differs. One value and no count
@@ -107,14 +124,7 @@ static __weak PlaylistCommands *g_lastFocusPusher = nil;
 
         // The new selection as runs, from the index set's ranges: O(ranges).
         // Indices past the end are left out.
-        __block std::vector<IndexRange> runs;
-        [indicesCopy enumerateRangesUsingBlock:^(NSRange range, BOOL *stop) {
-            if (range.location >= itemCount) {
-                *stop = YES;
-                return;
-            }
-            runs.push_back({range.location, std::min<size_t>(NSMaxRange(range), itemCount)});
-        }];
+        const std::vector<IndexRange> runs = runsWithin(indicesCopy, itemCount);
 
         // Push focus with the selection, or the next rebuild reads the host's
         // old focus back over the view's. Read after the hop, not before it:
@@ -180,6 +190,108 @@ static __weak PlaylistCommands *g_lastFocusPusher = nil;
     if (!active) return -1;
     const std::optional<size_t> focus = _host->focusItem(*active);
     return focus ? (NSInteger)*focus : -1;
+}
+
+#pragma mark - Play, queue and remove
+
+- (void)log:(NSString *)line {
+    if (_log) _log(line);
+}
+
+- (void)activateIndex:(NSInteger)playlistIndex preserveQueue:(BOOL)preserveQueue {
+    const std::optional<PlaylistRef> gated = [self gatedPlaylist];
+    if (!gated) return;
+    if (playlistIndex < 0) return;  // Header row or invalid
+    const PlaylistRef ref = *gated;
+
+    if (preserveQueue && _host->queueCount() > 0) {
+        // Save queue, play track (flushes queue), restore queue next run loop
+        const QueueSnapshotPtr savedQueue = _host->saveQueue();
+
+        _host->executeDefaultAction(ref, (size_t)playlistIndex);
+
+        // Restore after default action's async flush completes. Playlists can
+        // change in between: the snapshot checks each saved place again. It
+        // needs no panel, so the hop holds only it.
+        _hop(^{
+            savedQueue->replay();
+        });
+    } else {
+        _host->executeDefaultAction(ref, (size_t)playlistIndex);
+    }
+}
+
+- (void)queueIndices:(NSIndexSet *)indices {
+    if (indices.count == 0) return;
+    const std::optional<PlaylistRef> gated = [self gatedPlaylist];
+    if (!gated) return;
+    const PlaylistRef ref = *gated;
+    // The view selection can be stale relative to the playlist - skip
+    // out-of-range indices, matching the other selection consumers.
+    const size_t itemCount = _host->itemCount(ref);
+    [indices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
+        if (idx < itemCount) {
+            self->_host->queueItem(ref, (size_t)idx);
+        }
+    }];
+}
+
+// Removal is performed directly against the playlist (reliable across UI ports); the view's selection is also
+// committed to the host first so foobar2000's own "Edit / Selection / Remove" command and its shortcut operate on
+// exactly the same tracks when invoked.
+- (void)removeIndices:(nullable NSIndexSet *)indices {
+    // Empty selection: nothing to remove, so no selection push and no undo point.
+    if (indices.count == 0) return;
+
+    // The indices are row numbers in the playlist on screen. If the active
+    // playlist has moved on and the panel has not caught up yet, removing them
+    // from the active one would delete unrelated tracks from another playlist.
+    const std::optional<PlaylistRef> committing = [self gatedPlaylist];
+    if (!committing) return;
+
+    // Keep the host's active-playlist selection in sync with what's highlighted
+    // (the view normally syncs one hop later) so the native
+    // "Edit / Selection / Remove" command targets the same tracks.
+    _host->setSelection(*committing, runsWithin(indices, _host->itemCount(*committing)));
+
+    // Gated again, as the removal always was after that commit.
+    const std::optional<PlaylistRef> gated = [self gatedPlaylist];
+    if (!gated) return;
+    const PlaylistRef ref = *gated;
+
+    // Check if playlist is locked
+    if (!simplaylist::lockAllows(_host->lockMask(ref), simplaylist::LockFilter::Remove)) {
+        [self log:@"[SimPlaylist] Cannot remove items - playlist is locked"];
+        return;
+    }
+
+    // Create undo point
+    _host->undoBackup(ref);
+
+    // What goes and where focus lands, planned from the selected playlist indices
+    // (not row indices) by Core/PlaylistActionPlan (pure, unit-tested). The view
+    // selection can be stale relative to the playlist: out-of-range entries are
+    // not removed, and every count comes from what is in range.
+    const size_t itemCount = _host->itemCount(ref);
+    static_assert(std::is_same<NSUInteger, size_t>::value, "an index set's indices go into a size_t vector");
+    std::vector<size_t> selected(indices.count);
+    [indices getIndexes:selected.data() maxCount:selected.size() inIndexRange:nil];
+    const simplaylist::RemovalPlan plan = simplaylist::planRemoval(itemCount, selected);
+    if (plan.removed == 0) return;
+
+    // The focus set below can equal the last pushed index, and it has to read as
+    // external so the list scrolls to it.
+    [PlaylistCommands forgetPushedFocus];
+
+    // Remove items
+    _host->removeItems(ref, plan.runs);
+
+    // Set focus to the planned position (also selects it); none if nothing is left
+    if (plan.focus) {
+        _host->setFocusItem(ref, *plan.focus);
+        // Select only the focused item
+        _host->setSelection(ref, {{*plan.focus, *plan.focus + 1}});
+    }
 }
 
 @end

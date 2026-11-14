@@ -5,8 +5,10 @@
 //  PlaylistCommands against Tests/FakePlaylistHost.h: the selection push (one hop later, checked again by ref and
 //  count, out-of-range indices dropped, focus read after the hop and pushed first), the focus echo shared by every
 //  panel with a weak pusher, the press's token compared by track identity, the host's selection and focus read for
-//  the view, the gate, and commands gone before their hop. Each case is today's behaviour, moved from the
-//  controller, quirks included. Compiled standalone (no SDK); gating phase of Scripts/build.sh.
+//  the view, the gate, and commands gone before their hop; the double click (the queue saved and replayed one hop
+//  later, with moved and removed entries, and after the commands have gone), the queue, and the remove, each held to
+//  the order of its host calls. Each case is today's behaviour, moved from the controller, quirks included.
+//  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/PlaylistDelta.mm src/Core/GroupLayout.mm src/Core/DetectionCore.mm
 // TEST_DEPS: src/Core/PlaylistActionPlan.cpp
@@ -454,6 +456,274 @@ int main(void) {
         CHECK([rig.commands hostSelection] == nil, "nothing active: nil, and the view keeps its selection");
         CHECK_EQ([rig.commands hostFocus], -1, "nothing active: -1");
         CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "activate";
+        Rig rig;
+        rig.host->logLockReads = true;
+        [rig.commands activateIndex:4 preserveQueue:YES];
+        CHECK_STR(rig.host->callLog(), "executeDefaultAction A 4", "an empty queue: nothing saved; no lock read");
+        CHECK(rig.host->defaultActions.size() == 1 && rig.host->defaultActions[0].first == rig.a &&
+                  rig.host->defaultActions[0].second == 4,
+              "the default action on the track at that index");
+
+        rig.host->queueItem(rig.a, 1);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [rig.commands activateIndex:2 preserveQueue:NO];
+        CHECK_STR(rig.host->callLog(), "executeDefaultAction A 2", "the setting off: nothing saved");
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "executeDefaultAction A 2", "nothing replayed");
+        CHECK_EQ(rig.host->queueCount(), 0, "the default action's flush empties the queue");
+
+        rig.host->calls.clear();
+        [rig.commands activateIndex:-1 preserveQueue:YES];
+        CHECK_STR(rig.host->callLog(), "", "a negative index: nothing");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "activate: the call-log order with the queue kept";
+        Rig rig;
+        rig.host->logLockReads = true;
+        rig.host->queueItem(rig.a, 1);
+        rig.host->queueItem(rig.b, 0);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [rig.commands activateIndex:5 preserveQueue:YES];
+        CHECK_STR(rig.host->callLog(), "saveQueue n=2; executeDefaultAction A 5", "saved, then played, each once");
+        CHECK_EQ(rig.host->queueCount(), 2, "the host's flush comes after the call");
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "saveQueue n=2; executeDefaultAction A 5; queueItem A 1; queueItem B 0",
+                  "replayed one hop later, after the flush, each entry once at its saved place");
+        CHECK_EQ(rig.host->queueCount(), 2, "the queue as it was");
+        CHECK_EQ(rig.host->defaultActions.size(), 1, "played once");
+    }
+
+    {
+        g_context = "activate: a replay with moved and removed items";
+        Rig rig;
+        rig.host->queueItem(rig.a, 1);
+        rig.host->queueItem(rig.a, 3);
+        rig.host->queueItem(rig.b, 0);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [rig.commands activateIndex:5 preserveQueue:YES];
+        // In the hop: a0 a1 go after a2, so a0 is at 1 now and a3 stays at 3; B goes.
+        rig.host->moveTracks(rig.a, 0, 2, 1);
+        rig.host->removePlaylist(rig.b);
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(),
+                  "saveQueue n=3; executeDefaultAction A 5; queueTrack file://a1; queueItem A 3; queueTrack file://b0",
+                  "a moved track and a gone playlist's go back as tracks; a place that still holds its track, there");
+        const std::vector<FakeQueueEntry> &entries = rig.host->queueEntries();
+        CHECK(entries.size() == 3, "three entries, in order");
+        CHECK(entries.size() == 3 && entries[0].playlist == SIZE_MAX && entries[0].track.path == "file://a1",
+              "a1 alone");
+        CHECK(entries.size() == 3 && entries[1].playlist == 0 && entries[1].item == 3 &&
+                  entries[1].track.path == "file://a3",
+              "a3 at A's 3");
+        CHECK(entries.size() == 3 && entries[2].playlist == SIZE_MAX && entries[2].track.path == "file://b0",
+              "b0 alone");
+    }
+
+    {
+        g_context = "activate: the replay after the commands have gone";
+        Rig rig;
+        rig.host->queueItem(rig.a, 7);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        __weak PlaylistCommands *weakCommands = nil;
+        @autoreleasepool {
+            PlaylistCommands *commands = makeCommands(rig.host, rig.state);
+            weakCommands = commands;
+            [commands activateIndex:0 preserveQueue:YES];
+            commands = nil;
+        }
+        CHECK(weakCommands == nil, "released");
+        CHECK(rig.host->hasPendingEvents(), "the replay is still queued");
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "saveQueue n=1; executeDefaultAction A 0; queueItem A 7",
+                  "the saved queue still goes back: it needs no panel");
+    }
+
+    {
+        g_context = "activate: a stale ref does nothing";
+        Rig rig;
+        rig.host->queueItem(rig.a, 1);
+        rig.host->activate(rig.b);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [rig.commands activateIndex:2 preserveQueue:YES];
+        CHECK(!rig.host->hasPendingEvents(), "no hop");
+        CHECK_STR(rig.host->callLog(), "", "the panel trails the active playlist: no host call");
+        CHECK(rig.host->defaultActions.empty(), "nothing played");
+        CHECK_EQ(rig.host->queueCount(), 1, "the queue as it was");
+    }
+
+    {
+        g_context = "queue";
+        Rig rig;
+        rig.host->logLockReads = true;
+        NSMutableIndexSet *picked = [indicesOf({2, 5, 12}) mutableCopy];
+        [picked addIndexesInRange:NSMakeRange(8, 4)];
+        [rig.commands queueIndices:picked];
+        CHECK_STR(rig.host->callLog(), "queueItem A 2; queueItem A 5; queueItem A 8; queueItem A 9",
+                  "ascending, each once, past the end left out; no lock read");
+        CHECK_EQ(rig.host->queueCount(), 4, "four queued");
+        CHECK(rig.host->queueEntries().size() == 4 && rig.host->queueEntries()[1].playlist == 0 &&
+                  rig.host->queueEntries()[1].item == 5,
+              "at their places");
+
+        rig.host->calls.clear();
+        [rig.commands queueIndices:[NSIndexSet indexSet]];
+        CHECK_STR(rig.host->callLog(), "", "none: nothing");
+
+        rig.host->activate(rig.b);
+        pumped(*rig.host);
+        [rig.commands queueIndices:indicesOf({0})];
+        CHECK_STR(rig.host->callLog(), "", "a stale ref: nothing");
+        CHECK(!rig.host->hasPendingEvents(), "no hop");
+        CHECK_EQ(rig.host->queueCount(), 4, "the queue unchanged");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "remove: the call-log order";
+        Rig rig;
+        rig.host->logLockReads = true;
+        [rig.commands removeIndices:indicesOf({2, 3})];
+        CHECK_STR(rig.host->callLog(),
+                  "setSelection A [2,4); lockMask A -> 0; undoBackup A; removeItems A [2,4); setFocusItem A 2; "
+                  "setSelection A [2,3)",
+                  "the selection committed, the lock read, the undo point, the removal, then focus and selection, "
+                  "each once");
+        CHECK_EQ(rig.host->itemCount(rig.a), 8, "two gone");
+        CHECK(rig.host->focusItem(rig.a) == std::optional<size_t>(2), "focus on the track after them");
+        CHECK_STR(fakeRunsText(rig.host->selection(rig.a)), "[2,3)", "the only one selected");
+        CHECK_EQ(rig.host->undoDepth(rig.a), 1, "one undo point");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "remove then undo";
+        Rig rig;
+        const TrackListPtr before = rig.host->snapshot(rig.a);
+        [rig.commands removeIndices:indicesOf({0, 4, 5, 9})];
+        CHECK_EQ(rig.host->itemCount(rig.a), 6, "four gone");
+        CHECK(rig.host->undoRestore(rig.a), "an undo point to go back to");
+        const TrackListPtr after = rig.host->snapshot(rig.a);
+        bool same = after->count() == before->count();
+        for (size_t i = 0; same && i < after->count(); i++) same = after->identity(i) == before->identity(i);
+        CHECK(same, "the tracks back, in their order");
+        CHECK_STR(fakeRunsText(rig.host->selection(rig.a)), "[0,1) [4,6) [9,10)",
+                  "with the selection the remove committed before its undo point");
+    }
+
+    {
+        g_context = "remove: locked";
+        Rig rig;
+        rig.host->logLockReads = true;
+        rig.host->setLockMask(rig.a, (uint32_t)LockFilter::Remove);
+        [rig.commands removeIndices:indicesOf({1})];
+        CHECK_STR(rig.host->callLog(), "setSelection A [1,2); lockMask A -> 2", "committed, the lock read, no more");
+        CHECK(rig.state->logged.size() == 1 &&
+                  rig.state->logged[0] == "[SimPlaylist] Cannot remove items - playlist is locked",
+              "the console line, as written");
+        CHECK_EQ(rig.host->itemCount(rig.a), 10, "nothing removed");
+        CHECK_EQ(rig.host->undoDepth(rig.a), 0, "no undo point");
+
+        rig.host->calls.clear();
+        rig.state->logged.clear();
+        rig.host->setLockMask(rig.a, (uint32_t)LockFilter::Add | (uint32_t)LockFilter::Reorder);
+        [rig.commands removeIndices:indicesOf({1})];
+        CHECK_EQ(rig.host->itemCount(rig.a), 9, "a lock that lets removing through: removed");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "remove: a stale ref does nothing";
+        Rig rig;
+        rig.host->logLockReads = true;
+        rig.host->activate(rig.b);
+        pumped(*rig.host);
+        [rig.commands removeIndices:indicesOf({0, 1})];
+        CHECK_STR(rig.host->callLog(), "", "the panel trails the active playlist: no host call, not even the commit");
+        CHECK_EQ(rig.host->itemCount(rig.b), 6, "nothing removed from the active one");
+        CHECK_EQ(rig.host->itemCount(rig.a), 10, "nor from the one on screen");
+        CHECK_EQ(rig.host->undoDepth(rig.b), 0, "no undo point");
+        rig.state->showing = std::nullopt;
+        [rig.commands removeIndices:indicesOf({0})];
+        CHECK_STR(rig.host->callLog(), "", "nothing on screen: nothing");
+    }
+
+    {
+        g_context = "remove: nothing selected";
+        Rig rig;
+        rig.host->logLockReads = true;
+        [rig.commands removeIndices:[NSIndexSet indexSet]];
+        [rig.commands removeIndices:nil];
+        CHECK_STR(rig.host->callLog(), "", "no commit, no lock read, no undo point");
+    }
+
+    {
+        // BACKLOG.md, "Found in the phase 4 design read": the undo point comes before the empty check, so a remove
+        // that does nothing drops redo. Pinned as today.
+        g_context = "remove: nothing in range (quirk)";
+        Rig rig;
+        rig.host->undoBackup(rig.a);
+        rig.host->removeItems(rig.a, {{0, 1}});
+        rig.host->undoRestore(rig.a);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        rig.host->logLockReads = true;
+        CHECK_EQ(rig.host->redoDepth(rig.a), 1, "a redo to lose");
+        [rig.commands removeIndices:indicesOf({10, 11})];
+        CHECK_STR(rig.host->callLog(), "setSelection A none; lockMask A -> 0; undoBackup A",
+                  "committed, the lock read, the undo point, then nothing to remove");
+        CHECK_EQ(rig.host->itemCount(rig.a), 10, "nothing removed");
+        CHECK_EQ(rig.host->redoDepth(rig.a), 0, "but redo is gone");
+    }
+
+    {
+        // BACKLOG.md, "Found in the phase 4 design read": planRemoval focuses by a stale-last clamp when the selection
+        // holds out-of-range entries. Pinned as today.
+        g_context = "remove: an out-of-range entry (quirk)";
+        Rig rig;
+        [rig.commands removeIndices:indicesOf({2, 50})];
+        CHECK_STR(rig.host->callLog(),
+                  "setSelection A [2,3); undoBackup A; removeItems A [2,3); setFocusItem A 1; setSelection A [1,2)",
+                  "2 goes, and focus lands on 1, not 2");
+    }
+
+    {
+        g_context = "remove: everything";
+        Rig rig;
+        [rig.commands removeIndices:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, 10)]];
+        CHECK_STR(rig.host->callLog(), "setSelection A [0,10); undoBackup A; removeItems A [0,10)",
+                  "no focus set: nothing is left");
+        CHECK_EQ(rig.host->itemCount(rig.a), 0, "empty");
+    }
+
+    {
+        g_context = "remove: the pushed focus forgotten";
+        [PlaylistCommands forgetPushedFocus];
+        Rig rig;
+        rig.state->viewFocus = 2;
+        [rig.commands pushSelection:indicesOf({2}) focusAfterHop:focusOf(rig.state)];
+        pumped(*rig.host);
+        CHECK_STR(actionName([rig.commands focusEchoFor:2]), "ignore", "its own push, before the remove");
+        // Removing 2 focuses the track after it, which is at 2 then.
+        [rig.commands removeIndices:indicesOf({2})];
+        CHECK(rig.host->focusItem(rig.a) == std::optional<size_t>(2), "focus at 2 again");
+        CHECK_STR(actionName([rig.commands focusEchoFor:2]), "scroll", "read as external, so the list scrolls to it");
+
+        rig.state->viewFocus = 4;
+        [rig.commands pushSelection:indicesOf({4}) focusAfterHop:focusOf(rig.state)];
+        pumped(*rig.host);
+        [rig.commands removeIndices:indicesOf({30})];
+        CHECK_STR(actionName([rig.commands focusEchoFor:4]), "ignore", "a remove that takes nothing out forgets nothing");
     }
 
     {

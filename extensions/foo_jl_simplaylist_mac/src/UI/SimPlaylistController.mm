@@ -49,7 +49,6 @@
 #include <set>
 #include <unordered_map>
 #include <tuple>
-#include <type_traits>
 #include <vector>
 
 // What a drag from a SimPlaylist view picked up, captured at drag start: at the
@@ -167,8 +166,9 @@ struct ArtPlanInputs {
     // The list on screen: which playlist, its groups, the work out for it and where its viewport lands. Made in
     // -init, never null after.
     std::unique_ptr<simplaylist::PlaylistViewportSession> _session;
-    // What the user's actions do to the host's playlist: the selection push, the focus echo, the press's track and
-    // the host's selection and focus read for the view. Made in -init, after the session it asks for the playlist.
+    // What the user's actions do to the host's playlist: the selection push, the focus echo, the press's track, the
+    // host's selection and focus read for the view, and the double click's play, the queue and the remove. Made in
+    // -init, after the session it asks for the playlist.
     PlaylistCommands *_commands;
 
     // What this panel has told the art cache it wants, and what that was worked out from. 0 until it
@@ -964,12 +964,9 @@ struct ArtPlanInputs {
     return [_commands pressedTrackAt:playlistIndex];
 }
 
+// Played through the commands, in the playlist on screen while it's the active one, the queue saved and replayed one
+// hop later when the setting asks (PlaylistCommands).
 - (void)playlistView:(SimPlaylistView *)view didDoubleClickRow:(NSInteger)row {
-    t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return;
-
-    auto pm = playlist_manager::get();
-
     // Get playlist index using the view's row mapping
     NSInteger playlistIndex = [view playlistIndexForRow:row];
     if (playlistIndex < 0) return;  // Header row or invalid
@@ -978,40 +975,7 @@ struct ArtPlanInputs {
         simplaylist_config::kDoubleClickPreservesQueue,
         simplaylist_config::kDefaultDoubleClickPreservesQueue);
 
-    if (preserveQueue && pm->queue_get_count() > 0) {
-        // Save queue, play track (flushes queue), restore queue next run loop
-        pfc::list_t<t_playback_queue_item> savedQueue;
-        pm->queue_get_contents(savedQueue);
-
-        pm->playlist_execute_default_action(activePlaylist, playlistIndex);
-
-        // Restore after default action's async flush completes
-        dispatch_async(dispatch_get_main_queue(), ^{
-            auto pm2 = playlist_manager::get();
-            for (t_size i = 0; i < savedQueue.get_count(); i++) {
-                const auto& item = savedQueue[i];
-                // Playlists can mutate between capture and this turn; re-validate
-                // the saved location (and that it still holds the same track)
-                // before replaying it, else fall back to the handle. Each read is
-                // made only if the one before it passed.
-                const bool playlistValid = item.m_playlist != pfc_infinite &&
-                                           item.m_playlist < pm2->get_playlist_count();
-                const bool itemValid = playlistValid &&
-                                       item.m_item < pm2->playlist_get_item_count(item.m_playlist);
-                metadb_handle_ptr current;
-                const bool sameTrack = itemValid &&
-                                       pm2->playlist_get_item_handle(current, item.m_playlist, item.m_item) &&
-                                       current == item.m_handle;
-                if (simplaylist::decideQueueReplay(playlistValid, itemValid, sameTrack) ==
-                    simplaylist::QueueReplay::AtSavedPlace)
-                    pm2->queue_add_item_playlist(item.m_playlist, item.m_item);
-                else
-                    pm2->queue_add_item(item.m_handle);
-            }
-        });
-    } else {
-        pm->playlist_execute_default_action(activePlaylist, playlistIndex);
-    }
+    [_commands activateIndex:playlistIndex preserveQueue:preserveQueue];
 }
 
 - (void)playlistView:(SimPlaylistView *)view requestContextMenuForRows:(NSIndexSet *)playlistIndices atPoint:(NSPoint)point {
@@ -1044,83 +1008,9 @@ struct ArtPlanInputs {
     [_contextMenu showForHandles:handles atPoint:point inView:view];
 }
 
+// The Delete key: the view's selection removed through the commands, as the context menu's Remove does.
 - (void)playlistViewDidRequestRemoveSelection:(SimPlaylistView *)view {
-    [self removeSelectedTracks];
-}
-
-// Remove the currently selected tracks from the active playlist. Shared by the
-// context-menu "Remove" item and the Delete key. Removal is performed directly
-// against the playlist (reliable across UI ports); we also commit the view
-// selection to the core first so foobar2000's own "Edit / Selection / Remove"
-// command and its shortcut operate on exactly the same tracks when invoked.
-- (void)removeSelectedTracks {
-    SimPlaylistView *view = _playlistView;
-    // Empty selection: nothing to remove, so no selection push and no undo point.
-    if (!view || view.selectedIndices.count == 0) return;
-
-    // selectedIndices are row numbers in the playlist on screen. If the active
-    // playlist has moved on and the panel has not caught up yet, removing them
-    // from the active one would delete unrelated tracks from another playlist.
-    t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return;
-    auto pm = playlist_manager::get();
-
-    // Keep the core's active-playlist selection in sync with what's highlighted
-    // here (the view normally syncs asynchronously) so the native
-    // "Edit / Selection / Remove" command targets the same tracks.
-    t_size itemCount = pm->playlist_get_item_count(activePlaylist);
-    __block bit_array_bittable selMask(itemCount);
-    [view.selectedIndices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
-        if (idx < itemCount) selMask.set((t_size)idx, true);
-    }];
-    pm->playlist_set_selection(activePlaylist, pfc::bit_array_true(), selMask);
-
-    [self removeSelectedTracksFromView:view];
-}
-
-- (void)removeSelectedTracksFromView:(SimPlaylistView *)view {
-    t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return;
-    auto pm = playlist_manager::get();
-
-    // Check if playlist is locked
-    if (!simplaylist::lockAllows(simplaylist::lockMaskAt(activePlaylist), simplaylist::LockFilter::Remove)) {
-        console::info("[SimPlaylist] Cannot remove items - playlist is locked");
-        return;
-    }
-
-    // Create undo point
-    pm->playlist_undo_backup(activePlaylist);
-
-    // What goes and where focus lands, planned from the selected playlist indices
-    // (not row indices) by Core/PlaylistActionPlan (pure, unit-tested). The view
-    // selection can be stale relative to the playlist: out-of-range entries are
-    // not removed, and every count comes from what is in range.
-    t_size itemCount = pm->playlist_get_item_count(activePlaylist);
-    NSIndexSet *selection = view.selectedIndices;
-    static_assert(std::is_same<NSUInteger, size_t>::value, "an index set's indices go into a size_t vector");
-    std::vector<size_t> selected(selection.count);
-    [selection getIndexes:selected.data() maxCount:selected.size() inIndexRange:nil];
-    const simplaylist::RemovalPlan plan = simplaylist::planRemoval(itemCount, selected);
-    if (plan.removed == 0) return;
-
-    // The focus set below can equal the last pushed index, and it has to read as
-    // external so the list scrolls to it.
-    [PlaylistCommands forgetPushedFocus];
-
-    // Remove items
-    pfc::bit_array_bittable mask(itemCount);
-    for (const simplaylist::IndexRange &run : plan.runs) {
-        for (size_t i = run.begin; i < run.end; i++) mask.set(i, true);
-    }
-    pm->playlist_remove_items(activePlaylist, mask);
-
-    // Set focus to the planned position (also selects it); none if nothing is left
-    if (plan.focus) {
-        pm->playlist_set_focus_item(activePlaylist, *plan.focus);
-        // Select only the focused item
-        pm->playlist_set_selection(activePlaylist, pfc::bit_array_true(), pfc::bit_array_one(*plan.focus));
-    }
+    [_commands removeIndices:_playlistView.selectedIndices];
 }
 
 #pragma mark - SimPlaylistContextMenuHost
@@ -1129,8 +1019,9 @@ struct ArtPlanInputs {
     return [self resolveActivePlaylist:outPlaylist];
 }
 
+// The view's selection at the click, removed through the commands, as the Delete key does.
 - (void)contextMenuRemoveSelection {
-    [self removeSelectedTracks];
+    [_commands removeIndices:_playlistView.selectedIndices];
 }
 
 - (void)contextMenuCenterPlaylistIndex:(NSInteger)index inPlaylist:(t_size)playlist {
@@ -1351,19 +1242,10 @@ static BOOL isRemotePath(const char *path) {
     if (NSIsEmptyRect(column)) [_playlistView markArtColumnOutsideView];
 }
 
+// Queued through the commands, in the playlist on screen while it's the active one; indices past the end are left
+// out (PlaylistCommands).
 - (void)playlistView:(SimPlaylistView *)view didRequestQueueTracks:(NSIndexSet *)playlistIndices {
-    if (playlistIndices.count == 0) return;
-    t_size playlist;
-    if (![self resolveActivePlaylist:&playlist]) return;
-    auto pm = playlist_manager::get();
-    // The view selection can be stale relative to the playlist - skip
-    // out-of-range indices, matching the other selection consumers.
-    t_size itemCount = pm->playlist_get_item_count(playlist);
-    [playlistIndices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
-        if (idx < itemCount) {
-            pm->queue_add_item_playlist(playlist, (t_size)idx);
-        }
-    }];
+    [_commands queueIndices:playlistIndices];
 }
 
 - (void)playlistView:(SimPlaylistView *)view didChangeGroupColumnWidth:(CGFloat)newWidth {

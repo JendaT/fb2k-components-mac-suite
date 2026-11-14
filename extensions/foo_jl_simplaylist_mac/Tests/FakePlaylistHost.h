@@ -23,7 +23,8 @@
 //  play/pause and imports waiting to be completed. A lock refuses the writes its mask names. Every
 //  PlaylistEditHost write goes into calls, in order, with its playlist, arguments and outcome, and so
 //  do saveQueue, the queue adds a replay makes and where a completed import's writes start, so a test
-//  can hold a command to the order of its host calls. The other reads aren't logged, nor are the test's
+//  can hold a command to the order of its host calls. The other reads aren't logged (a lock read is, when
+//  logLockReads is set), nor are the test's
 //  own edits through the mutators below, as another component's would be. Selection moves with the tracks,
 //  as the host's per-track flag does. Focus stays a number across edits and goes when it's past the end,
 //  as the mutators below have always kept it: the host's own rule there isn't measured. An undo or a redo
@@ -348,9 +349,13 @@ public:
 
     // --- PlaylistEditHost: reads, not logged ---
 
+    // Unless logLockReads is set: then a lock read goes into calls too, with the mask it gave, for a test that holds
+    // a command to where its lock check comes among its writes.
     uint32_t lockMask(const simplaylist::PlaylistRef &ref) override {
         const Playlist *playlist = find(ref);
-        return playlist ? playlist->lockMask : 0;
+        const uint32_t mask = playlist ? playlist->lockMask : 0;
+        if (logLockReads) logCall("lockMask", ref, "-> " + std::to_string(mask));
+        return mask;
     }
     std::vector<simplaylist::IndexRange> selection(const simplaylist::PlaylistRef &ref) override {
         const Playlist *playlist = find(ref);
@@ -552,6 +557,7 @@ public:
     // --- The edit host's record, and what a test sets ---
 
     std::vector<FakeCall> calls;
+    bool logLockReads = false;  // lockMask goes into calls too
     std::vector<std::pair<simplaylist::PlaylistRef, size_t>> defaultActions;
     int playPauseToggles = 0;
     std::vector<FakeImport> pendingImports;

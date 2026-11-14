@@ -3,11 +3,11 @@
 //  foo_simplaylist_mac
 //
 //  What a panel does to the host's playlist when the user acts on the list on screen, through
-//  PlaylistEditHost: the selection push and its focus echo, the press's track, and the host's
-//  selection and focus read for the view. Each was the controller's, and moved verbatim: the same
-//  checks, the same host calls in the same order, quirks kept (BACKLOG.md, "Found in the phase 4
-//  design read"). Foundation only, no SDK and no view, so Tests/PlaylistCommandsTests.mm drives it
-//  against Tests/FakePlaylistHost.h.
+//  PlaylistEditHost: the selection push and its focus echo, the press's track, the host's
+//  selection and focus read for the view, and the double click's play, the queue and the remove.
+//  Each was the controller's, and moved verbatim: the same checks, the same host calls in the same
+//  order, quirks kept (BACKLOG.md, "Found in the phase 4 design read"). Foundation only, no SDK and
+//  no view, so Tests/PlaylistCommandsTests.mm drives it against Tests/FakePlaylistHost.h.
 //
 //  Main thread only. One a panel, owned by its controller.
 //
@@ -30,8 +30,9 @@ NS_ASSUME_NONNULL_BEGIN
 // host: held for as long as these commands are, and by every hop they have out.
 // playlist: the playlist on screen, which the panel's session holds: asked each time, so no second copy has to be
 // kept in step. nullopt when there's none.
-// hop: runs a block on main one turn later. nil: dispatch_async to the main queue. A hop block holds these commands
-// weakly, so once they've gone it does nothing.
+// hop: runs a block on main one turn later. nil: dispatch_async to the main queue. The selection push's hop block
+// holds these commands weakly, so once they've gone it does nothing. A queue replay's holds only the saved queue, so
+// it runs even then.
 // log: a line for the console, as written. nil: nothing is logged.
 - (instancetype)initWithHost:(std::shared_ptr<simplaylist::PlaylistEditHost>)host
                     playlist:(std::optional<simplaylist::PlaylistRef> (^)(void))playlist
@@ -70,6 +71,26 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable NSMutableIndexSet *)hostSelection;
 // The active playlist's focus, -1 when it has none or no playlist is active.
 - (NSInteger)hostFocus;
+
+// The double click: the host's default action on the track at that index. Nothing when the gate fails or the index
+// is negative. preserveQueue is the setting, which the controller reads: with it on and a queue that isn't empty,
+// the queue is saved first and replayed one hop later, as the default action flushes it after the call. The replay
+// needs no panel, so it runs even if these commands have gone by then; an entry goes back at its saved place only
+// while that still holds the same track, and otherwise as the track alone (QueueSnapshot).
+- (void)activateIndex:(NSInteger)playlistIndex preserveQueue:(BOOL)preserveQueue;
+
+// The tracks at these indices added to the queue, in ascending order. Nothing when the gate fails. Indices past the
+// end are left out: the view's selection can be stale against the playlist.
+- (void)queueIndices:(NSIndexSet *)indices;
+
+// The Delete key and the context menu's Remove: the tracks at these indices, the view's selection at the time,
+// removed. In order: nothing for nil or no indices (no push, no undo point); the gate; the indices committed to the
+// host as its selection first, so the host's own Edit / Selection / Remove targets the same tracks; the gate again;
+// a remove lock logs and stops; an undo point, before it's known whether anything goes (a quirk, kept: a remove that
+// does nothing drops redo); planRemoval (PlaylistActionPlan.h), whose stale-last clamp is kept, and nothing more
+// when it takes nothing out; the pushed focus forgotten, so the focus set next reads as external and scrolls; the
+// removal; then focus at the planned place, which is then the only track selected.
+- (void)removeIndices:(nullable NSIndexSet *)indices;
 
 @end
 

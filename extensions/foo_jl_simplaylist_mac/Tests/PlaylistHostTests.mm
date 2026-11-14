@@ -428,6 +428,16 @@ int main(void) {
         CHECK(host.tracksAt(a, {0}) == nullptr, "gone: no tracks");
         CHECK_EQ(host.queueCount(), 0, "an empty queue");
         CHECK(host.calls.empty(), "reads aren't logged");
+
+        host.logLockReads = true;
+        CHECK_EQ(host.lockMask(b), 0, "asked to log lock reads: the same answer");
+        host.setLockMask(b, maskOf(LockFilter::Remove));
+        CHECK_EQ(host.lockMask(b), 2, "and the mask");
+        CHECK_STR(host.callLog(), "lockMask B -> 0; lockMask B -> 2", "each lock read logged, with its mask");
+        host.logLockReads = false;
+        host.calls.clear();
+        host.lockMask(b);
+        CHECK(host.calls.empty(), "and not once that's off");
     }
 
     {
