@@ -595,6 +595,95 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     return [_layout pixelHeightForGroup:groupIndex];
 }
 
+#pragma mark - The viewport, by playlist index
+
+// The controller's viewport session reaches the clip through these (its ViewportProbe, SimPlaylistPanelSide in
+// SimPlaylistController.mm), as the probe does through the controller's forwards. The clip is the enclosing scroll
+// view's: with none, they do nothing and read nothing.
+
+// The session's ViewportProbe::viewportHeight.
+- (CGFloat)viewportHeight {
+    return self.enclosingScrollView.contentView.bounds.size.height;
+}
+
+// Capture the current viewport position as a pixel-exact anchor: the first
+// visible track's playlist index plus the pixel delta between the viewport top
+// and that row's top. NO, with neither out-parameter written, when there is
+// nothing to anchor to. The session's ViewportProbe::capture.
+- (BOOL)anchorIndex:(NSInteger *)outIndex offset:(double *)outOffset {
+    NSScrollView *scrollView = self.enclosingScrollView;
+    if (!scrollView) return NO;
+    if (self.itemCount == 0) return NO;
+
+    NSRect visibleRect = scrollView.contentView.bounds;
+    if (visibleRect.size.height <= 0) return NO;
+
+    NSInteger firstRow = [self rowAtPoint:NSMakePoint(0, NSMinY(visibleRect))];
+    if (firstRow < 0) firstRow = 0;
+
+    NSInteger totalRows = [self rowCount];
+    if (totalRows == 0) return NO;
+
+    // Find the first row that corresponds to an actual playlist item. The
+    // offset is negative when header/padding rows sit between the viewport top
+    // and that track, so the restore reveals the same header block above it.
+    // Bounded scan: header + subgroup + padding blocks between the viewport top
+    // and the first real track never approach this many consecutive rows.
+    static const NSInteger kAnchorScanRowLimit = 50;
+    for (NSInteger row = firstRow; row < totalRows && row < firstRow + kAnchorScanRowLimit; row++) {
+        NSInteger playlistIndex = [self playlistIndexForRow:row];
+        if (playlistIndex >= 0) {
+            CGFloat offset = NSMinY(visibleRect) - [self yOffsetForRow:row];
+            *outIndex = playlistIndex;
+            *outOffset = offset;
+            return YES;
+        }
+    }
+
+    return NO;
+}
+
+// That track's offset as -anchorIndex:offset: would give it if it were the first in view. The session's
+// ViewportProbe::offsetOf, asked once at each correction for its drift (D21).
+- (BOOL)offsetOfPlaylistIndex:(NSInteger)playlistIndex offset:(double *)outOffset {
+    NSScrollView *scrollView = self.enclosingScrollView;
+    if (!scrollView) return NO;
+    const NSInteger row = [self rowForPlaylistIndex:playlistIndex];
+    if (row < 0) return NO;
+    *outOffset = NSMinY(scrollView.contentView.bounds) - [self yOffsetForRow:row];
+    return YES;
+}
+
+// Scroll so the given track's row top sits `offset` pixels below the viewport
+// top (offset may be negative to reveal its group header above it). The
+// session's ViewportProbe::apply.
+- (void)scrollToPlaylistIndex:(NSInteger)playlistIndex pixelOffset:(CGFloat)offset {
+    NSInteger row = [self rowForPlaylistIndex:playlistIndex];
+    if (row < 0) return;
+    [self scrollViewportToY:[self yOffsetForRow:row] + offset];
+}
+
+// Scroll so the given track's row is vertically centered in the viewport. The session's ViewportProbe::center.
+- (void)scrollPlaylistIndexToCenter:(NSInteger)playlistIndex {
+    NSInteger row = [self rowForPlaylistIndex:playlistIndex];
+    if (row < 0) return;
+    NSRect rowRect = [self rectForRow:row];
+    CGFloat viewportHeight = self.enclosingScrollView.contentView.bounds.size.height;
+    [self scrollViewportToY:NSMidY(rowRect) - viewportHeight / 2.0];
+}
+
+// Absolute, clamped vertical scroll. Unlike scrollRectToVisible (minimal
+// scrolling, which lets a restored anchor land at the bottom edge), this
+// positions the viewport top exactly.
+- (void)scrollViewportToY:(CGFloat)y {
+    NSScrollView *scrollView = self.enclosingScrollView;
+    NSClipView *clipView = scrollView.contentView;
+    CGFloat maxY = MAX(0.0, self.frame.size.height - clipView.bounds.size.height);
+    CGFloat clampedY = MAX(0.0, MIN(y, maxY));
+    [clipView scrollToPoint:NSMakePoint(clipView.bounds.origin.x, clampedY)];
+    [scrollView reflectScrolledClipView:clipView];
+}
+
 #pragma mark - Drawing (Virtual Scrolling - SPARSE MODEL)
 
 - (void)drawRect:(NSRect)dirtyRect {

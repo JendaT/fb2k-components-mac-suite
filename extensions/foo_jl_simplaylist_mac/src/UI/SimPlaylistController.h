@@ -69,7 +69,7 @@ NS_ASSUME_NONNULL_BEGIN
 // What Integration/OpenPathProbe.mm reads from the controller, and the only way it
 // reads it. Compiled out of normal builds. Code that moves keeps this working.
 @interface SimPlaylistController (OpenPathProbe)
-// The viewport's position, from -captureScrollAnchor. NO when there is none.
+// The viewport's position, from -[SimPlaylistView anchorIndex:offset:]. NO when there is none.
 - (BOOL)probeAnchorIndex:(NSInteger *)outIndex offset:(double *)outOffset;
 // The position this playlist would open at: the one held in memory, else its persisted
 // one. NO when it has neither.

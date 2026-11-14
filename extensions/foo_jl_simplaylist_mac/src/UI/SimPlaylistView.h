@@ -144,6 +144,27 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 - (NSInteger)rowForPlaylistIndex:(NSInteger)playlistIndex;  // Convert playlist index to row
 - (NSInteger)insertionPlaylistIndexForDropRow:(NSInteger)row;  // Index a drop at this row inserts before; -1 = append
 
+// The viewport, by playlist index: how the controller's viewport session reads and places the clip, and how the
+// probe scrolls. While the view is no scroll view's document the scrolls do nothing, the reads answer NO and the
+// height is 0. A read that answers NO leaves its out-parameters as they were.
+// What the clip shows of the document, in height.
+@property (nonatomic, readonly) CGFloat viewportHeight;
+// The viewport's position, pixel-exact: the track whose row is at the viewport's top, or else the first below it
+// within 50 rows, and the viewport's top less that track's row top, negative when header, subgroup or padding rows
+// above it are in view. NO when there are no tracks, the clip has no height, or no track is within those 50 rows.
+- (BOOL)anchorIndex:(NSInteger *)outIndex offset:(double *)outOffset;
+// That track's offset as -anchorIndex:offset: would give it if it were the first in view, wherever it is. NO if the
+// track has no row.
+- (BOOL)offsetOfPlaylistIndex:(NSInteger)playlistIndex offset:(double *)outOffset;
+// Scrolls the track's row top to offset points below the viewport's top, negative to show the header above it,
+// clamped as -scrollViewportToY: clamps. Nothing if the track has no row.
+- (void)scrollToPlaylistIndex:(NSInteger)playlistIndex pixelOffset:(CGFloat)offset;
+// Scrolls the track's row to the viewport's middle, clamped the same way. Nothing if the track has no row.
+- (void)scrollPlaylistIndexToCenter:(NSInteger)playlistIndex;
+// Scrolls the viewport's top to y exactly, clamped to the document. Unlike -scrollRectToVisible:, which scrolls as
+// little as it can and so lets a restored anchor land at the bottom edge.
+- (void)scrollViewportToY:(CGFloat)y;
+
 // Clear cached data (call when playlist changes)
 - (void)clearFormattedValuesCache;
 

@@ -8,7 +8,10 @@
 //  view is the only writer of its frame (B1a, M14): a clip change in height alone sizes the document, as the width
 //  setters do, a size change alone asks for a redraw, and a new clip width goes to the delegate once, before the
 //  document is sized, never for a height alone. No controller is here: in the app the delegate's answer to a new width
-//  is the columns' fit. Run by Scripts/build.sh.
+//  is the columns' fit. The viewport by playlist index (B1b), what the controller's viewport session places and reads
+//  the clip through: the scrolls clamp at both ends, a track centres, a negative offset shows the header above it, an
+//  anchor read, scrolled away from and applied comes back the same, and with no track near the top, no clip height or
+//  no scroll view there's none. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
@@ -39,6 +42,33 @@ const CGFloat kHeader = 28;
                     (double)chk_a.height, (double)(expectedWidth), (double)(expectedHeight));         \
         }                                                                                             \
     } while (0)
+
+// What -anchorIndex:offset: reads now. When it finds none, index and offset keep these sentinels.
+struct Anchor {
+    BOOL found = NO;
+    NSInteger index = -7;
+    double offset = 0.25;
+};
+
+Anchor anchorOf(SimPlaylistView *view) {
+    Anchor anchor;
+    anchor.found = [view anchorIndex:&anchor.index offset:&anchor.offset];
+    return anchor;
+}
+
+#define CHECK_ANCHOR(view, expectedIndex, expectedOffset, what)     \
+    do {                                                            \
+        const Anchor chk_anchor = anchorOf(view);                   \
+        CHECK(chk_anchor.found, what);                              \
+        CHECK_EQ(chk_anchor.index, (expectedIndex), what);          \
+        CHECK_DOUBLE_EQ(chk_anchor.offset, (expectedOffset), what); \
+    } while (0)
+
+// Where track i's row starts in groupedLayout(n, 10): group g's header at g x 248, its track k 28 + 22k below that.
+// Track 50, group 5's first, is at 1,268, under its header at 1,240.
+CGFloat groupedTrackY(NSInteger index) {
+    return (CGFloat)(index / 10) * (kHeader + 10 * kRow) + kHeader + (CGFloat)(index % 10) * kRow;
+}
 
 NSArray<ColumnDefinition *> *wideColumns() {
     return @[[ColumnDefinition columnWithName:@"A" pattern:@"%artist%" width:200 alignment:ColumnAlignmentLeft],
@@ -281,6 +311,188 @@ void testWatchFollowsTheClip() {
     CHECK_EQ(host.delegate.visibleWidthChanges, 1, "the old clip still doesn't reach it");
 }
 
+// The scrolls clamp to the document (B1b): never above its top, never past where its end meets the clip's bottom. A
+// list shorter than the clip, its document floored at the clip's height, doesn't scroll at all.
+void testScrollClampsAtTheEnds() {
+    g_context = "scroll clamps at the bottom";
+    HostedView host = hostedView(kVisible);
+    [host.view applyDisplayLayout:flatLayout(100)];
+    const CGFloat maxY = 100 * kRow - kVisible.height;  // 1,900
+    [host.view scrollViewportToY:5000];
+    CHECK_DOUBLE_EQ(clipOriginY(host), maxY, "a y past the end: the end at the clip's bottom");
+    [host.view scrollViewportToY:-50];
+    CHECK_DOUBLE_EQ(clipOriginY(host), 0, "a y above the top: the top");
+    [host.view scrollToPlaylistIndex:95 pixelOffset:0];
+    CHECK_DOUBLE_EQ(clipOriginY(host), maxY, "a track near the end can't come to the top");
+    CHECK_ANCHOR(host.view, 86, maxY - 86 * kRow, "the anchor reads where it stopped: track 86, 8 points in");
+    [host.view scrollToPlaylistIndex:3 pixelOffset:-500];
+    CHECK_DOUBLE_EQ(clipOriginY(host), 0, "an offset above the top: the top");
+    [host.view scrollToPlaylistIndex:99 pixelOffset:500];
+    CHECK_DOUBLE_EQ(clipOriginY(host), maxY, "an offset past the end: the end");
+    [host.view scrollPlaylistIndexToCenter:99];
+    CHECK_DOUBLE_EQ(clipOriginY(host), maxY, "the last track centred: the end at the clip's bottom");
+
+    g_context = "scroll in a list shorter than the clip";
+    [host.view applyDisplayLayout:flatLayout(3)];
+    CHECK_DOUBLE_EQ(clipOriginY(host), 0, "the shorter document took the clip to the top");
+    [host.view scrollViewportToY:100];
+    CHECK_DOUBLE_EQ(clipOriginY(host), 0, "the document is the clip's height: nowhere to go");
+    [host.view scrollToPlaylistIndex:2 pixelOffset:0];
+    CHECK_DOUBLE_EQ(clipOriginY(host), 0, "nor for a track");
+}
+
+// A centred track's row has its middle at the clip's middle, for the clip's height as it is now, clamped as every
+// scroll is. A track with no row moves nothing.
+void testScrollCentresTrack() {
+    g_context = "centring";
+    HostedView host = hostedView(kVisible);
+    [host.view applyDisplayLayout:groupedLayout(100, 10)];
+    CHECK_DOUBLE_EQ(host.view.viewportHeight, kVisible.height, "the viewport is the clip's height");
+    [host.view scrollPlaylistIndexToCenter:50];
+    CHECK_DOUBLE_EQ(clipOriginY(host), groupedTrackY(50) + kRow / 2 - kVisible.height / 2,
+                    "track 50's row's middle at the clip's middle");
+    double offset = 0;
+    CHECK([host.view offsetOfPlaylistIndex:50 offset:&offset], "track 50 has a row");
+    CHECK_DOUBLE_EQ(offset, kRow / 2 - kVisible.height / 2, "139 points below the top");
+    [host.view scrollPlaylistIndexToCenter:0];
+    CHECK_DOUBLE_EQ(clipOriginY(host), 0, "the first track centred: clamped at the top");
+
+    g_context = "centring in a shorter clip";
+    [host.scrollView setFrameSize:NSMakeSize(kVisible.width, 200)];
+    CHECK_DOUBLE_EQ(host.view.viewportHeight, 200, "the viewport follows the clip");
+    [host.view scrollPlaylistIndexToCenter:50];
+    CHECK_DOUBLE_EQ(clipOriginY(host), groupedTrackY(50) + kRow / 2 - 100, "centred in 200 points");
+
+    g_context = "a track with no row";
+    const CGFloat before = clipOriginY(host);
+    [host.view scrollPlaylistIndexToCenter:100];
+    [host.view scrollPlaylistIndexToCenter:-1];
+    [host.view scrollToPlaylistIndex:100 pixelOffset:0];
+    [host.view scrollToPlaylistIndex:-1 pixelOffset:0];
+    CHECK_DOUBLE_EQ(clipOriginY(host), before, "past the end or below 0: nothing moves");
+    offset = 0.25;
+    CHECK(![host.view offsetOfPlaylistIndex:100 offset:&offset], "no offset past the end");
+    CHECK_DOUBLE_EQ(offset, 0.25, "and it's left as it was");
+}
+
+// A negative offset puts the track's row that far below the clip's top: a header's height shows the track's group
+// header above it, and the anchor reads it back as that track and that offset. A positive one is into the row.
+void testNegativeOffsetShowsHeader() {
+    g_context = "a negative offset shows the header";
+    HostedView host = hostedView(kVisible);
+    [host.view applyDisplayLayout:groupedLayout(100, 10)];
+    [host.view scrollToPlaylistIndex:50 pixelOffset:-kHeader];
+    CHECK_DOUBLE_EQ(clipOriginY(host), groupedTrackY(50) - kHeader, "the clip's top a header above track 50");
+    const NSInteger topRow = [host.view rowAtPoint:NSMakePoint(0, clipOriginY(host))];
+    CHECK([host.view isRowGroupHeader:topRow], "the row at the top is a group header");
+    CHECK_EQ([host.view groupIndexForRow:topRow], 5, "track 50's group's");
+    CHECK_ANCHOR(host.view, 50, -kHeader, "the anchor reads track 50, a header's height below the top");
+
+    g_context = "a positive offset";
+    [host.view scrollToPlaylistIndex:50 pixelOffset:10];
+    CHECK_DOUBLE_EQ(clipOriginY(host), groupedTrackY(50) + 10, "10 points into track 50's row");
+    CHECK_ANCHOR(host.view, 50, 10, "the anchor reads it back");
+}
+
+// The session's round trip: the anchor read at a place, the clip scrolled elsewhere, the anchor applied, and the clip
+// is at the same place, read back as the same track and offset. offsetOfPlaylistIndex: gives that track the anchor's
+// offset.
+void testAnchorRoundTrip() {
+    HostedView host = hostedView(kVisible);
+    [host.view applyDisplayLayout:groupedLayout(100, 10)];
+    struct Place {
+        const char *what;
+        CGFloat y;
+        NSInteger index;
+        double offset;
+    };
+    const Place places[] = {
+        {"inside group 5's header", 1250, 50, 1250 - groupedTrackY(50)},
+        {"part way into a track's row", 1300.5, 51, 1300.5 - groupedTrackY(51)},
+        {"at the top, on group 0's header", 0, 0, -kHeader},
+        {"at the end", 100 * kRow + 10 * kHeader - kVisible.height, 87,
+         100 * kRow + 10 * kHeader - kVisible.height - groupedTrackY(87)},
+    };
+    for (const Place &place : places) {
+        g_context = std::string("anchor round trip, ") + place.what;
+        scrollTo(host, place.y);
+        CHECK_DOUBLE_EQ(clipOriginY(host), place.y, "the clip is at the place");
+        const Anchor read = anchorOf(host.view);
+        CHECK(read.found, "an anchor is read");
+        CHECK_EQ(read.index, place.index, "its track");
+        CHECK_DOUBLE_EQ(read.offset, place.offset, "its offset");
+        double offset = 0;
+        CHECK([host.view offsetOfPlaylistIndex:read.index offset:&offset], "the track has an offset");
+        CHECK_DOUBLE_EQ(offset, read.offset, "the anchor's");
+
+        [host.view scrollViewportToY:place.y < 1000 ? 1500 : 200];
+        CHECK(anchorOf(host.view).index != read.index, "scrolled elsewhere");
+
+        [host.view scrollToPlaylistIndex:read.index pixelOffset:read.offset];
+        CHECK_DOUBLE_EQ(clipOriginY(host), place.y, "applied: the clip is back at the place");
+        CHECK_ANCHOR(host.view, read.index, read.offset, "and reads the same anchor");
+    }
+}
+
+// No anchor: no tracks, no track within 50 rows of the viewport's top, a clip with no height, or no scroll view at all.
+// Each leaves what it was given. With no scroll view the scrolls do nothing.
+void testNoAnchor() {
+    g_context = "no anchor: no tracks";
+    HostedView host = hostedView(kVisible);
+    [host.view applyDisplayLayout:flatLayout(0)];
+    Anchor none = anchorOf(host.view);
+    CHECK(!none.found, "an empty list has none");
+    CHECK(none.index == -7 && none.offset == 0.25, "and leaves what it was given");
+
+    // Group 0: one track and 60 padding rows. Group 1: the other 19. Track 1's row is row 63, at
+    // 28 + 22 + 60 x 22 + 28.
+    g_context = "no anchor: no track within 50 rows";
+    simplaylist::DisplayLayout padded;
+    padded.itemCount = 20;
+    padded.groupStarts = @[@0, @1];
+    padded.groupHeaders = @[@"Album 0", @"Album 1"];
+    padded.groupPaddingRows = @[@60, @0];
+    padded.subgroupCountPerGroup = @[@0, @0];
+    padded.detectedGroups = NSMakeRange(0, 2);
+    [host.view applyDisplayLayout:padded];
+    const CGFloat track1Y = kHeader + kRow + 60 * kRow + kHeader;
+    CHECK_DOUBLE_EQ([host.view yOffsetForRow:63], track1Y, "track 1's row");
+    CHECK_EQ([host.view playlistIndexForRow:63], 1, "is track 1");
+    scrollTo(host, kHeader + kRow + 11 * kRow);  // Row 13, a padding row: rows 13 to 62 hold no track
+    none = anchorOf(host.view);
+    CHECK(!none.found, "track 1 is the 51st row from the top: none");
+    CHECK(none.index == -7 && none.offset == 0.25, "and it leaves what it was given");
+    double offset = 0;
+    CHECK([host.view offsetOfPlaylistIndex:1 offset:&offset], "offsetOfPlaylistIndex: goes by no such limit");
+    CHECK_DOUBLE_EQ(offset, kHeader + kRow + 11 * kRow - track1Y, "track 1, far below the top");
+    scrollTo(host, kHeader + kRow + 12 * kRow);  // Row 14: track 1's row is the 50th
+    CHECK_ANCHOR(host.view, 1, kHeader + kRow + 12 * kRow - track1Y, "the 50th row from the top: track 1");
+
+    g_context = "no anchor: no clip height";
+    [host.view applyDisplayLayout:flatLayout(100)];
+    [host.scrollView setFrameSize:NSMakeSize(kVisible.width, 0)];
+    CHECK_DOUBLE_EQ(host.view.viewportHeight, 0, "the clip has no height");
+    CHECK(!anchorOf(host.view).found, "none");
+
+    g_context = "no anchor: no scroll view";
+    [host.scrollView setFrameSize:kVisible];
+    scrollTo(host, 500);
+    CHECK(anchorOf(host.view).found, "in the scroll view there is one");
+    [host.view removeFromSuperview];
+    [host.view resetCounts];
+    const NSRect frame = host.view.frame;
+    CHECK_DOUBLE_EQ(host.view.viewportHeight, 0, "out of it, no viewport");
+    CHECK(!anchorOf(host.view).found, "and no anchor");
+    offset = 0.25;
+    CHECK(![host.view offsetOfPlaylistIndex:3 offset:&offset], "no offset");
+    CHECK_DOUBLE_EQ(offset, 0.25, "and it's left as it was");
+    [host.view scrollViewportToY:500];
+    [host.view scrollToPlaylistIndex:10 pixelOffset:0];
+    [host.view scrollPlaylistIndexToCenter:10];
+    CHECK(NSEqualRects(host.view.frame, frame), "the scrolls leave the view's frame");
+    CHECK_EQ(host.view.frameSizes.count, 0, "and size nothing");
+}
+
 }  // namespace
 
 int main() {
@@ -294,6 +506,11 @@ int main() {
         testWidthSettersSizeDocument();
         testVisibleWidthDidChangeOncePerWidthChange();
         testWatchFollowsTheClip();
+        testScrollClampsAtTheEnds();
+        testScrollCentresTrack();
+        testNegativeOffsetShowsHeader();
+        testAnchorRoundTrip();
+        testNoAnchor();
     }
     TEST_MAIN_END();
 }

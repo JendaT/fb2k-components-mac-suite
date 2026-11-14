@@ -1356,7 +1356,7 @@ private:
 };
 
 // The scroll view and the view's geometry: the real model, and a viewport that clamps as a clip
-// view does. capture, apply and center are the bodies of the controller's -captureScrollAnchor,
+// view does. capture, apply and center are the bodies of the view's -anchorIndex:offset:,
 // -scrollToPlaylistIndex:pixelOffset: and -scrollPlaylistIndexToCenter:.
 class FakeProbe {
 public:

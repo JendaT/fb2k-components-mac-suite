@@ -58,7 +58,7 @@ class SimPlaylistPanelSide final : public simplaylist::ViewportProbe,
 public:
     void bind(SimPlaylistController *controller) { m_controller = controller; }
 
-    // ViewportProbe: the clip-view bodies stay the controller's.
+    // ViewportProbe: the clip-view bodies are the view's (SimPlaylistView.h, the viewport by playlist index).
     std::optional<simplaylist::ScrollAnchor> capture() override;
     void apply(const simplaylist::ScrollAnchor &anchor) override;
     void center(size_t index) override;
@@ -532,80 +532,6 @@ private:
     _session->open();
 }
 
-// Capture the current viewport position as a pixel-exact anchor: the first
-// visible track's playlist index plus the pixel delta between the viewport top
-// and that row's top. None when there is nothing to anchor to. The session's
-// ViewportProbe::capture.
-- (std::optional<simplaylist::ScrollAnchor>)captureScrollAnchor {
-    if (!_scrollView || !_playlistView) return std::nullopt;
-    if (_playlistView.itemCount == 0) return std::nullopt;
-
-    NSRect visibleRect = _scrollView.contentView.bounds;
-    if (visibleRect.size.height <= 0) return std::nullopt;
-
-    NSInteger firstRow = [_playlistView rowAtPoint:NSMakePoint(0, NSMinY(visibleRect))];
-    if (firstRow < 0) firstRow = 0;
-
-    NSInteger totalRows = [_playlistView rowCount];
-    if (totalRows == 0) return std::nullopt;
-
-    // Find the first row that corresponds to an actual playlist item. The
-    // offset is negative when header/padding rows sit between the viewport top
-    // and that track, so the restore reveals the same header block above it.
-    // Bounded scan: header + subgroup + padding blocks between the viewport top
-    // and the first real track never approach this many consecutive rows.
-    static const NSInteger kAnchorScanRowLimit = 50;
-    for (NSInteger row = firstRow; row < totalRows && row < firstRow + kAnchorScanRowLimit; row++) {
-        NSInteger playlistIndex = [_playlistView playlistIndexForRow:row];
-        if (playlistIndex >= 0) {
-            CGFloat offset = NSMinY(visibleRect) - [_playlistView yOffsetForRow:row];
-            return simplaylist::ScrollAnchor{(size_t)playlistIndex, offset};
-        }
-    }
-
-    return std::nullopt;
-}
-
-// That track's offset as -captureScrollAnchor would give it if it were the first in view. The session's
-// ViewportProbe::offsetOf, asked once at each correction for its drift (D21).
-- (std::optional<double>)offsetOfPlaylistIndex:(size_t)index {
-    if (!_scrollView || !_playlistView) return std::nullopt;
-    const NSInteger row = [_playlistView rowForPlaylistIndex:(NSInteger)index];
-    if (row < 0) return std::nullopt;
-    return NSMinY(_scrollView.contentView.bounds) - [_playlistView yOffsetForRow:row];
-}
-
-#pragma mark - Scroll primitives
-
-// Scroll so the given track's row top sits `offset` pixels below the viewport
-// top (offset may be negative to reveal its group header above it). The
-// session's ViewportProbe::apply.
-- (void)scrollToPlaylistIndex:(NSInteger)playlistIndex pixelOffset:(CGFloat)offset {
-    NSInteger row = [_playlistView rowForPlaylistIndex:playlistIndex];
-    if (row < 0) return;
-    [self scrollViewportToY:[_playlistView yOffsetForRow:row] + offset];
-}
-
-// Scroll so the given track's row is vertically centered in the viewport.
-- (void)scrollPlaylistIndexToCenter:(NSInteger)playlistIndex {
-    NSInteger row = [_playlistView rowForPlaylistIndex:playlistIndex];
-    if (row < 0) return;
-    NSRect rowRect = [_playlistView rectForRow:row];
-    CGFloat viewportHeight = _scrollView.contentView.bounds.size.height;
-    [self scrollViewportToY:NSMidY(rowRect) - viewportHeight / 2.0];
-}
-
-// Absolute, clamped vertical scroll. Unlike scrollRectToVisible (minimal
-// scrolling, which lets a restored anchor land at the bottom edge), this
-// positions the viewport top exactly.
-- (void)scrollViewportToY:(CGFloat)y {
-    NSClipView *clipView = _scrollView.contentView;
-    CGFloat maxY = MAX(0.0, _playlistView.frame.size.height - clipView.bounds.size.height);
-    CGFloat clampedY = MAX(0.0, MIN(y, maxY));
-    [clipView scrollToPoint:NSMakePoint(clipView.bounds.origin.x, clampedY)];
-    [_scrollView reflectScrolledClipView:clipView];
-}
-
 // The one way the rows change, with new groups or new settings. Once, and the frame is right
 // when this returns. The prepared range counts rows, so it goes with them, here and only here.
 - (void)pushDisplayLayoutOf:(const simplaylist::GroupLayout &)raw estimatedK:(size_t)estimatedK {
@@ -1031,19 +957,22 @@ private:
 // =============================================================================
 
 std::optional<simplaylist::ScrollAnchor> SimPlaylistPanelSide::capture() {
-    return [m_controller captureScrollAnchor];
+    NSInteger index = 0;
+    double offset = 0;
+    if (![m_controller.playlistView anchorIndex:&index offset:&offset]) return std::nullopt;
+    return simplaylist::ScrollAnchor{(size_t)index, offset};
 }
 
 void SimPlaylistPanelSide::apply(const simplaylist::ScrollAnchor &anchor) {
-    [m_controller scrollToPlaylistIndex:(NSInteger)anchor.index pixelOffset:anchor.offset];
+    [m_controller.playlistView scrollToPlaylistIndex:(NSInteger)anchor.index pixelOffset:anchor.offset];
 }
 
 void SimPlaylistPanelSide::center(size_t index) {
-    [m_controller scrollPlaylistIndexToCenter:(NSInteger)index];
+    [m_controller.playlistView scrollPlaylistIndexToCenter:(NSInteger)index];
 }
 
 double SimPlaylistPanelSide::viewportHeight() {
-    return m_controller.scrollView.contentView.bounds.size.height;
+    return m_controller.playlistView.viewportHeight;
 }
 
 double SimPlaylistPanelSide::screenHeight() {
@@ -1067,7 +996,9 @@ bool SimPlaylistPanelSide::isKnobHeld() {
 }
 
 std::optional<double> SimPlaylistPanelSide::offsetOf(size_t index) {
-    return [m_controller offsetOfPlaylistIndex:index];
+    double offset = 0;
+    if (![m_controller.playlistView offsetOfPlaylistIndex:(NSInteger)index offset:&offset]) return std::nullopt;
+    return offset;
 }
 
 void SimPlaylistPanelSide::push(const simplaylist::GroupLayout &raw, size_t estimatedK, bool groupsChanged) {
@@ -1160,11 +1091,7 @@ void SimPlaylistPanelSide::watchKnobRelease() {
 @implementation SimPlaylistController (OpenPathProbe)
 
 - (BOOL)probeAnchorIndex:(NSInteger *)outIndex offset:(double *)outOffset {
-    const std::optional<simplaylist::ScrollAnchor> anchor = [self captureScrollAnchor];
-    if (!anchor) return NO;
-    *outIndex = (NSInteger)anchor->index;
-    *outOffset = anchor->offset;
-    return YES;
+    return [_playlistView anchorIndex:outIndex offset:outOffset];
 }
 
 - (BOOL)probeSavedAnchorForPlaylist:(NSUInteger)playlist index:(NSInteger *)outIndex offset:(double *)outOffset {
@@ -1186,7 +1113,7 @@ void SimPlaylistPanelSide::watchKnobRelease() {
 }
 
 - (void)probeScrollBy:(double)points {
-    [self scrollViewportToY:_scrollView.contentView.bounds.origin.y + points];
+    [_playlistView scrollViewportToY:_scrollView.contentView.bounds.origin.y + points];
 }
 
 - (double)probeScrollY {
@@ -1203,11 +1130,11 @@ void SimPlaylistPanelSide::watchKnobRelease() {
 }
 
 - (void)probeScrollToPlaylistIndex:(NSInteger)index offset:(double)offset {
-    [self scrollToPlaylistIndex:index pixelOffset:offset];
+    [_playlistView scrollToPlaylistIndex:index pixelOffset:offset];
 }
 
 - (void)probeScrollToTop {
-    [self scrollViewportToY:0];
+    [_playlistView scrollViewportToY:0];
 }
 
 - (BOOL)probeArtPlanStale {
