@@ -13,10 +13,10 @@
 #import "../Core/GroupPresetStore.h"
 #import "../Core/ColumnDefinition.h"
 #import "../Core/TitleFormatHelper.h"
-#import "../Integration/PlaylistCallbacks.h"
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Integration/ComponentInfo.h"
+#include "../Integration/LibrarySelectionSort.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
 
 // What artDragBaseColumnWidth holds between drags. No width is below 0.
@@ -953,7 +953,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
         [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveLibrarySortPattern) object:nil];
         [self saveLibrarySortPattern];
         // Sort only once editing ends, not on every pause while typing.
-        SimPlaylistCallbackManager::instance().sortLibrarySelection();
+        simplaylist::sortLibrarySelection();
         return;
     }
     // Cancel the debounced save first: otherwise tabbing out of a field saves
@@ -1181,7 +1181,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     bool enabled = (_sortLibrarySelectionCheckbox.state == NSControlStateValueOn);
     simplaylist_config::setConfigBool(simplaylist_config::kSortLibrarySelection, enabled);
     _librarySortPatternField.enabled = enabled;
-    SimPlaylistCallbackManager::instance().sortLibrarySelection();
+    simplaylist::sortLibrarySelection();
 }
 
 // An empty field deletes the key (the config store's idiom), which brings back

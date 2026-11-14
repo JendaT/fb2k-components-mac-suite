@@ -1,7 +1,8 @@
 # Playing-Playlist Guard (ReFacets playback hijack)
 
-Added 2026-07-07 (post-1.5.0). Implementation: `src/Integration/PlaylistCallbacks.mm`
-(`simplaylist_playing_playlist_guard` + `runPlayingPlaylistGuardCheck`), config key
+Added 2026-07-07 (post-1.5.0). Implementation: `src/Integration/PlayingPlaylistGuard.mm`
+(`simplaylist_playing_playlist_guard` + `runPlayingPlaylistGuardCheck`), its decision in
+`src/Core/PlayingGuardDecision.h` (table test `Tests/PlayingGuardDecisionTests.cpp`), config key
 `keep_playing_playlist` (default on), checkbox in preferences Behavior box.
 
 ## The problem
@@ -61,12 +62,14 @@ empty.
   schedules a coalesced check on the main queue (deferred → allowed to mutate
   state).
 - Check logic: if playing, and `get_playing_item_location` succeeds, and
-  `get_playing_playlist()` differs from the item's playlist → restore with
-  `set_playing_playlist(itemPlaylist)` and log to console. Config is read only
-  after a mismatch is found, keeping the common path free of configStore hits.
+  `get_playing_playlist()` differs from the item's playlist, and the item's
+  playlist is in range → restore with `set_playing_playlist(itemPlaylist)` and
+  log to console. Config is read first, so a disabled guard touches no
+  playback or playlist state.
 - A 2s `NSTimer` backstops redirects that don't touch playlist contents
-  (e.g. re-clicking the same ReFacets row). Cost is a few in-process virtual
-  calls per tick; the not-playing early-out is first.
+  (e.g. re-clicking the same ReFacets row). Cost is a config read and three
+  in-process virtual calls per tick (item location, playing playlist, playlist
+  count).
 - The guard repairs **any** mismatch, not just a name-matched "Library Viewer
   Selection" thief — the mirror's name is not guaranteed, and no legitimate
   Mac UI action produces a mismatch without starting playback (starting

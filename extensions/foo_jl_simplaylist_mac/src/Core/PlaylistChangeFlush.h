@@ -102,7 +102,8 @@ public:
     }
 
 private:
-    // The pattern PlaylistCallbacks.mm's other deferred checks use: one test-and-set, so two notes
+    // The pattern the playing-playlist guard's and the library sort's deferred checks use
+    // (Integration/PlayingPlaylistGuard.mm, LibrarySelectionSort.mm): one test-and-set, so two notes
     // can't both see it unarmed and schedule two hops.
     void noted() {
         m_pending = true;

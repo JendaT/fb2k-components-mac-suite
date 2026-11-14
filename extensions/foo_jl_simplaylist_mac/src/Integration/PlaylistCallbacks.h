@@ -54,10 +54,6 @@ public:
     // beside the item events, so a tag edit's note and its playlist's modify are one refresh.
     void onMetadbChanged(metadb_handle_list_cref changed);
 
-    // Re-sort the library viewer's selection playlist now, if the option is on.
-    // Main thread, outside playlist callbacks (the preferences page).
-    void sortLibrarySelection();
-
     // Lifecycle - call from initquit
     void initCallbacks();
     void shutdownCallbacks();

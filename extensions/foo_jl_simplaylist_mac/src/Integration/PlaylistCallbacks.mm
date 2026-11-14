@@ -8,19 +8,19 @@
 #import "PlaylistCallbacks.h"
 #import "../UI/SimPlaylistController.h"
 #import "../Core/AlbumArtCache.h"
-#import "../Core/ConfigHelper.h"
 #include "BackgroundLayoutBuilder.h"
 #include "FinderOpenPolicy.h"
 #include "LayoutCache.h"
+#include "LibrarySelectionSort.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/PlaylistChangeFlush.h"
 #include "../Core/ShutdownGate.h"
+#include "PlayingPlaylistGuard.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
 #if SIMPLAYLIST_PROBE
 #import "OpenPathProbe.h"
 #endif
-#import <atomic>
 #import <chrono>
 #import <mutex>
 #include <vector>
@@ -308,183 +308,6 @@ public:
 };
 static simplaylist_metadb_callback* g_metadb_callback = nullptr;
 
-// Playing-playlist guard
-//
-// foobar2000 tracks the "active playlist" (shown in the UI) and the "playing
-// playlist" (where the next track comes from when the current one ends)
-// independently. On the Mac, browsing a library viewer (ReFacets) mirrors the
-// selection into a hidden playlist and redirects the playing playlist to it,
-// so finishing a track jumps playback to the browsed selection. There is no
-// SDK callback for playing-playlist changes, but the redirect is detectable:
-// get_playing_item_location() still reports the playlist the current track is
-// actually playing from. When it disagrees with get_playing_playlist(), point
-// continuation back. See docs/playing-playlist-guard.md.
-//
-// set_playing_playlist must not be called from inside a playlist callback
-// (callbacks may only read playlist state), so checks are deferred to the
-// main queue. A low-frequency timer backstops redirects that don't touch
-// playlist contents (e.g. re-clicking the same ReFacets selection).
-
-static std::atomic<bool> g_playingGuardActive{false};
-static std::atomic<bool> g_playingGuardCheckPending{false};
-static NSTimer* g_playingGuardTimer = nil;
-
-static void runPlayingPlaylistGuardCheck() {
-    if (!g_playingGuardActive) return;
-    // From its timer, or a hop after any playlist's edit: what it says is the playing playlist redirected, which no
-    // list operation does (SPL_CONSOLE_ASIDE).
-    SPL_CONSOLE_ASIDE();
-    // Cheap config check first — this runs from a 2 s repeating timer, so do
-    // not touch the playback/playlist SDK state when the feature is disabled.
-    if (!simplaylist_config::getConfigBool(simplaylist_config::kKeepPlayingPlaylist,
-                                           simplaylist_config::kDefaultKeepPlayingPlaylist)) return;
-    // Reached from an NSTimer block and from a main-queue block, neither of
-    // which is exception-transparent: an escaping SDK exception would terminate
-    // the host instead of skipping one check.
-    try {
-        auto pm = playlist_manager::get();
-        t_size itemPlaylist = SIZE_MAX, itemIndex = SIZE_MAX;
-        if (!pm->get_playing_item_location(&itemPlaylist, &itemIndex)) return;
-        t_size playingPlaylist = pm->get_playing_playlist();
-        if (playingPlaylist == itemPlaylist) return;
-        if (itemPlaylist >= pm->get_playlist_count()) return;
-
-        pfc::string8 thief = "<none>";
-        if (playingPlaylist < pm->get_playlist_count()) {
-            pm->playlist_get_name(playingPlaylist, thief);
-        }
-        pm->set_playing_playlist(itemPlaylist);
-        pfc::string8 restored;
-        pm->playlist_get_name(itemPlaylist, restored);
-        FB2K_console_formatter() << "[SimPlaylist] Kept playback in \"" << restored
-                                 << "\" (playing playlist was redirected to \"" << thief << "\")";
-    } catch (const std::exception &e) {
-        FB2K_console_formatter() << "[SimPlaylist] Playing-playlist guard check failed: " << e.what();
-    } catch (...) {
-        FB2K_console_formatter() << "[SimPlaylist] Playing-playlist guard check failed";
-    }
-}
-
-static void schedulePlayingPlaylistGuardCheck() {
-    // Single test-and-set: a separate load + store lets two callbacks both see
-    // false and schedule the check twice.
-    bool expected = false;
-    if (!g_playingGuardCheckPending.compare_exchange_strong(expected, true)) return;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        g_playingGuardCheckPending = false;
-        runPlayingPlaylistGuardCheck();
-    });
-}
-
-// Watches all playlists (unlike simplaylist_playlist_callback above, which is
-// active-playlist only) so the check fires when the hidden selection-mirror
-// playlist is rewritten during library browsing.
-class simplaylist_playing_playlist_guard : public playlist_callback_impl_base {
-public:
-    simplaylist_playing_playlist_guard() : playlist_callback_impl_base(
-        flag_on_items_added |
-        flag_on_items_removed |
-        flag_on_items_replaced
-    ) {}
-
-    void on_items_added(t_size p_playlist, t_size p_start, metadb_handle_list_cref p_data, const bit_array& p_selection) override {
-        schedulePlayingPlaylistGuardCheck();
-    }
-
-    void on_items_removed(t_size p_playlist, const bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {
-        schedulePlayingPlaylistGuardCheck();
-    }
-
-    void on_items_replaced(t_size p_playlist, const bit_array& p_mask, const pfc::list_base_const_t<t_on_items_replaced_entry>& p_data) override {
-        schedulePlayingPlaylistGuardCheck();
-    }
-};
-
-static simplaylist_playing_playlist_guard* g_playing_playlist_guard = nullptr;
-
-// Library selection sort
-//
-// ReFacets refills its hidden selection playlist in its own order (albums A-Z)
-// on every click, so a sort made from the Sort menu lasts only until the next
-// selection. With the option on, the playlist is re-sorted by the user's
-// pattern each time its contents change. The SDK has no API that names the
-// library viewer's playlist; the name below is the one the Mac host uses.
-//
-// The sort is deferred to the main queue (callbacks may only read playlist
-// state) and coalesced, so a clear-then-add refill sorts once. It reorders
-// items only, and on_items_reordered is not watched, so it cannot re-trigger
-// itself.
-
-static const char* const kLibrarySelectionPlaylistName = "Library Viewer Selection";
-static std::atomic<bool> g_librarySortActive{false};
-static std::atomic<bool> g_librarySortPending{false};
-
-static bool isLibrarySelectionPlaylist(t_size playlist) {
-    pfc::string8 name;
-    if (!playlist_manager::get()->playlist_get_name(playlist, name)) return false;
-    return stricmp_utf8(name, kLibrarySelectionPlaylistName) == 0;
-}
-
-static void runLibrarySelectionSort() {
-    if (!g_librarySortActive) return;  // a block queued just before shutdown
-    // A library viewer's refill brings it, never a list operation (SPL_CONSOLE_ASIDE).
-    SPL_CONSOLE_ASIDE();
-    if (!simplaylist_config::getConfigBool(simplaylist_config::kSortLibrarySelection,
-                                           simplaylist_config::kDefaultSortLibrarySelection)) return;
-    // Runs in a main-queue block, which is not exception-transparent.
-    try {
-        auto pm = playlist_manager::get();
-        t_size playlist = pm->find_playlist(kLibrarySelectionPlaylistName);
-        if (playlist == SIZE_MAX || pm->playlist_get_item_count(playlist) < 2) return;
-        std::string pattern = simplaylist_config::getConfigString(
-            simplaylist_config::kLibrarySelectionSortPattern,
-            simplaylist_config::kDefaultLibrarySelectionSortPattern);
-        if (pattern.empty()) return;
-        pm->playlist_sort_by_format(playlist, pattern.c_str(), false);
-    } catch (const std::exception &e) {
-        FB2K_console_formatter() << "[SimPlaylist] Library selection sort failed: " << e.what();
-    } catch (...) {
-        FB2K_console_formatter() << "[SimPlaylist] Library selection sort failed";
-    }
-}
-
-static void scheduleLibrarySelectionSort(t_size playlist) {
-    if (!isLibrarySelectionPlaylist(playlist)) return;
-    bool expected = false;
-    if (!g_librarySortPending.compare_exchange_strong(expected, true)) return;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        g_librarySortPending = false;
-        runLibrarySelectionSort();
-    });
-}
-
-class simplaylist_library_selection_sorter : public playlist_callback_impl_base {
-public:
-    simplaylist_library_selection_sorter() : playlist_callback_impl_base(
-        flag_on_items_added |
-        flag_on_items_removed |
-        flag_on_items_replaced
-    ) {}
-
-    void on_items_added(t_size p_playlist, t_size p_start, metadb_handle_list_cref p_data, const bit_array& p_selection) override {
-        scheduleLibrarySelectionSort(p_playlist);
-    }
-
-    void on_items_removed(t_size p_playlist, const bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {
-        scheduleLibrarySelectionSort(p_playlist);
-    }
-
-    void on_items_replaced(t_size p_playlist, const bit_array& p_mask, const pfc::list_base_const_t<t_on_items_replaced_entry>& p_data) override {
-        scheduleLibrarySelectionSort(p_playlist);
-    }
-};
-
-static simplaylist_library_selection_sorter* g_library_selection_sorter = nullptr;
-
-void SimPlaylistCallbackManager::sortLibrarySelection() {
-    runLibrarySelectionSort();
-}
-
 // Watches the *set* of playlists, and since S21 every playlist's items.
 //
 // The controller holds its playlist by ref, so numbers shifting costs it nothing. What it needs
@@ -563,28 +386,12 @@ void SimPlaylistCallbackManager::initCallbacks() {
     if (!g_metadb_callback) {
         g_metadb_callback = new simplaylist_metadb_callback();
     }
-    if (!g_playing_playlist_guard) {
-        g_playing_playlist_guard = new simplaylist_playing_playlist_guard();
-    }
+    simplaylist::startPlayingPlaylistGuard();
     if (!g_playlist_set_callback) {
         g_playlist_set_callback = new simplaylist_playlist_set_callback();
     }
-    if (!g_library_selection_sorter) {
-        g_library_selection_sorter = new simplaylist_library_selection_sorter();
-    }
+    simplaylist::startLibrarySelectionSort();
     simplaylist::startFinderOpenPolicy();
-    g_librarySortActive = true;
-    g_playingGuardActive = true;
-    if (!g_playingGuardTimer) {
-        g_playingGuardTimer = [NSTimer scheduledTimerWithTimeInterval:2.0
-                                                              repeats:YES
-                                                                block:^(NSTimer* timer) {
-            runPlayingPlaylistGuardCheck();
-        }];
-        // The check tolerates jitter (get_playing_item_location early-out when
-        // idle); let the system coalesce wakeups.
-        g_playingGuardTimer.tolerance = 0.5;
-    }
 }
 
 void SimPlaylistCallbackManager::onShutdown() {
@@ -630,16 +437,10 @@ void SimPlaylistCallbackManager::shutdownCallbacks() {
     // Writes already queued hold places in the gate, and this waits for them first. It costs
     // its own timeout, at most, on a disk that has stopped answering.
     simplaylist::flushLayoutCacheForQuit();
-    g_librarySortActive = false;
-    g_playingGuardActive = false;
-    [g_playingGuardTimer invalidate];
-    g_playingGuardTimer = nil;
-    delete g_playing_playlist_guard;
-    g_playing_playlist_guard = nullptr;
+    simplaylist::stopPlayingPlaylistGuard();
     delete g_playlist_set_callback;
     g_playlist_set_callback = nullptr;
-    delete g_library_selection_sorter;
-    g_library_selection_sorter = nullptr;
+    simplaylist::stopLibrarySelectionSort();
     simplaylist::stopFinderOpenPolicy();
     delete g_playlist_callback;
     g_playlist_callback = nullptr;
