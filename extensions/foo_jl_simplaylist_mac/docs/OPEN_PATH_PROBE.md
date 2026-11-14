@@ -1354,8 +1354,9 @@ the hands-on list.
   available. `queue` is the queue's count. `view_*` are the view's count, selection runs and focus. `op` is what the view's
   `draggingUpdated:` said a drop in the step would do. `readback_found` and `readback_missing` count the step's `move_readback`
   marks (BT3f): a Move to another playlist reads its insert back from the index `playlist_insert_items` gave before it takes
-  anything out of the source (`removeMovedItems` in `SimPlaylistController.mm`), and the mark says whether the tracks were there,
-  `a` 1 or 0, with the tracks in `b` and that index in `c`. `cross_move`, `tabs_move` and `removed_move` are the steps that make one.
+  anything out of the source (`PlaylistCommands.mm`'s local drop since B4a, `removeMovedItems` in `SimPlaylistController.mm`
+  before), and the mark says whether the tracks were there, `a` 1 or 0, with the tracks in `b` and that index in `c`.
+  `cross_move`, `tabs_move` and `removed_move` are the steps that make one.
 - `driven=0` is a step the probe couldn't drive, with `why`: `no_window`, `no_row`, `not_first_responder`, `key_not_taken`,
   `no_drag_start`, `no_drag` (its capture wasn't driven), `drop_not_taken`, `no_playlist`. Such a step does nothing. Whether
   `makeFirstResponder:`, synthetic keys and a hand-made `NSDraggingInfo` drive the view in a background launch is what the

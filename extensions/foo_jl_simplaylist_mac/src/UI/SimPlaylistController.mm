@@ -15,8 +15,6 @@
 #import "../Core/SimPlaylistNotifications.h"
 #import "../Core/AlbumArtCache.h"
 #include "../Core/ArtStore.h"
-#import "../Core/ReorderPlanner.h"
-#include "../Core/DragSourceCheck.h"
 #include "../Core/FocusEcho.h"
 #import "../Core/GroupLayout.h"
 #import "../Core/DecorationStore.h"
@@ -44,28 +42,11 @@
 #endif
 #import "../../../../shared/UIStyles.h"
 
-#include <numeric>
 #include <optional>
 #include <set>
 #include <unordered_map>
 #include <tuple>
 #include <vector>
-
-// What a drag from a SimPlaylist view picked up, captured at drag start: at the
-// drop there is nothing else to verify against, since the archived paths aren't
-// 1:1 with the indices and carry no subsong. handles[k] was at indices[k]
-// (ascending) in the playlist source names. Opaque to the view, which keeps it
-// for the length of the drag and never archives it.
-@interface SimPlaylistDragSnapshot : NSObject {
-@public
-    metadb_handle_list handles;
-    std::vector<size_t> indices;
-    std::optional<simplaylist::PlaylistRef> source;
-}
-@end
-
-@implementation SimPlaylistDragSnapshot
-@end
 
 // The controller's side of its PlaylistViewportSession: the clip view, the rows, and what the panel does around
 // an open or an edit. Each call goes to the controller, which holds this and the session, so it outlives both.
@@ -167,8 +148,9 @@ struct ArtPlanInputs {
     // -init, never null after.
     std::unique_ptr<simplaylist::PlaylistViewportSession> _session;
     // What the user's actions do to the host's playlist: the selection push, the focus echo, the press's track, the
-    // host's selection and focus read for the view, the double click's play, the queue and the remove, and the
-    // context menu's sort, reverse and randomize. Made in -init, after the session it asks for the playlist.
+    // host's selection and focus read for the view, the double click's play, the queue and the remove, the context
+    // menu's sort, reverse and randomize, and a drag's capture and its drop in this process. Made in -init, after the
+    // session it asks for the playlist.
     PlaylistCommands *_commands;
 
     // What this panel has told the art cache it wants, and what that was worked out from. 0 until it
@@ -1334,149 +1316,15 @@ static BOOL isRemotePath(const char *path) {
 
 #pragma mark - Drag & Drop
 
-// The playlist a drag's tracks came from, by identity: by the drop its raw index
-// may name another playlist. SIZE_MAX if it is gone.
-static t_size resolveDragSource(SimPlaylistDragSnapshot *snapshot) {
-    return snapshot->source ? simplaylist::SdkPlaylistHost().indexOf(*snapshot->source) : SIZE_MAX;
-}
-
-// True if the playlist holds handles[k] at positions[k], for every k.
-static bool handlesInPlace(t_size playlist, const std::vector<size_t> &positions, metadb_handle_list_cref handles) {
-    if (positions.size() != handles.get_count()) return false;
-    auto pm = playlist_manager::get();
-    return simplaylist::allStillInPlace(positions, pm->playlist_get_item_count(playlist),
-                                        [&](size_t k, size_t position) {
-        metadb_handle_ptr item;
-        return pm->playlist_get_item_handle(item, playlist, position) && item == handles[k];
-    });
-}
-
-// Moves the items at sources (ascending, all in range) to before dropIndex, or
-// to the end if it is out of range: permutation planned by Core/ReorderPlanner
-// (pure, unit-tested).
-static void reorderItems(t_size playlist, const std::vector<size_t> &sources, NSInteger dropIndex) {
-    auto pm = playlist_manager::get();
-    t_size itemCount = pm->playlist_get_item_count(playlist);
-    size_t destIndex = (dropIndex >= 0 && (t_size)dropIndex < itemCount) ? (size_t)dropIndex : itemCount;
-
-    std::vector<size_t> order = simplaylist::planReorder(itemCount, sources, destIndex);
-    size_t adjustedDest = simplaylist::adjustedReorderDestination(sources, destIndex);
-
-    pm->playlist_undo_backup(playlist);
-    static_assert(sizeof(t_size) == sizeof(size_t), "reorder array assumes t_size == size_t");
-    if (!pm->playlist_reorder_items(playlist, order.data(), itemCount)) {
-        FB2K_console_formatter() << "[SimPlaylist] Reordering " << sources.size() << " dropped tracks failed";
-        return;
-    }
-
-    // Set focus and selection to the moved items at their new position
-    pm->playlist_set_focus_item(playlist, adjustedDest);
-    pfc::bit_array_bittable selMask(itemCount);
-    for (size_t i = 0; i < sources.size(); i++) {
-        selMask.set(adjustedDest + i, true);
-    }
-    pm->playlist_set_selection(playlist, pfc::bit_array_true(), selMask);
-}
-
-// Inserts the captured handles before dropIndex, or at the end if it is out of
-// range, and selects them. No re-import, so order and subsongs stay exact.
-// Returns the first inserted index, or SIZE_MAX if nothing went in.
-static t_size insertCapturedHandles(t_size playlist, NSInteger dropIndex, metadb_handle_list_cref handles) {
-    auto pm = playlist_manager::get();
-    if (!simplaylist::lockAllows(simplaylist::lockMaskAt(playlist), simplaylist::LockFilter::Add)) {
-        FB2K_console_formatter() << "[SimPlaylist] Playlist drop: destination is locked";
-        return SIZE_MAX;
-    }
-
-    t_size itemCount = pm->playlist_get_item_count(playlist);
-    t_size insertAt = (dropIndex >= 0 && (t_size)dropIndex < itemCount) ? (t_size)dropIndex : itemCount;
-
-    pm->playlist_undo_backup(playlist);
-    pm->playlist_set_selection(playlist, pfc::bit_array_true(), pfc::bit_array_false());
-    t_size first = pm->playlist_insert_items(playlist, insertAt, handles, pfc::bit_array_val(true));
-    if (first == SIZE_MAX) {
-        FB2K_console_formatter() << "[SimPlaylist] Inserting " << handles.get_count() << " dropped tracks failed";
-        return SIZE_MAX;
-    }
-    pm->playlist_set_focus_item(playlist, first);
-    return first;
-}
-
-// The last step of a cross-playlist Move, and the only removal a drop can make.
-// The tracks are in the destination by then, so every way out of here but the
-// last leaves them in both playlists: duplicates, not a wrong removal.
-static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_size firstInserted) {
-    auto pm = playlist_manager::get();
-
-    // The insert reported success. Read it back before taking anything away.
-    std::vector<size_t> inserted(snapshot->handles.get_count());
-    std::iota(inserted.begin(), inserted.end(), (size_t)firstInserted);
-    const bool readBack = handlesInPlace(dest, inserted, snapshot->handles);
-    SPL_MARK(move_readback, readBack ? 1 : 0, (int32_t)snapshot->handles.get_count(), (int32_t)firstInserted);
-    if (!readBack) {
-        FB2K_console_formatter() << "[SimPlaylist] dropped tracks not found where they were inserted; tracks copied, not moved";
-        return;
-    }
-
-    // Resolved again: the insert's callbacks run other components' code.
-    t_size source = resolveDragSource(snapshot);
-    if (source == SIZE_MAX || source == dest ||
-        !handlesInPlace(source, snapshot->indices, snapshot->handles)) {
-        FB2K_console_formatter() << "[SimPlaylist] source changed during the drag; tracks copied, not moved";
-        return;
-    }
-    if (!simplaylist::lockAllows(simplaylist::lockMaskAt(source), simplaylist::LockFilter::Remove)) {
-        FB2K_console_formatter() << "[SimPlaylist] source is locked for removal; tracks copied, not moved";
-        return;
-    }
-
-    pfc::bit_array_bittable removeMask(pm->playlist_get_item_count(source));
-    for (size_t index : snapshot->indices) {
-        removeMask.set(index, true);
-    }
-    pm->playlist_undo_backup(source);
-    if (!pm->playlist_remove_items(source, removeMask)) {
-        FB2K_console_formatter() << "[SimPlaylist] removing from the source failed; tracks copied, not moved";
-    }
-}
-
+// A drop whose drag began in a view of this process: the capture its drag start took, dropped through the commands,
+// which work out from it whether to reorder, copy or move, whichever playlist is showing by now (PlaylistCommands).
 - (void)playlistView:(SimPlaylistView *)view didReceiveLocalDrag:(id)snapshot atRow:(NSInteger)row operation:(NSDragOperation)operation {
-    if (![snapshot isKindOfClass:[SimPlaylistDragSnapshot class]]) return;
+    if (![snapshot isKindOfClass:[SimPlaylistDragCapture class]]) return;
     // Removal is the last step, so an exception anywhere leaves the source intact.
     simplaylist::runGuarded("Playlist drop", ^{
-        [self applyLocalDrag:snapshot inView:view atRow:row operation:operation];
+        const NSInteger dropIndex = [view insertionPlaylistIndexForDropRow:row];
+        [self->_commands receiveCapture:snapshot atInsertionIndex:dropIndex move:operation == NSDragOperationMove];
     });
-}
-
-- (void)applyLocalDrag:(SimPlaylistDragSnapshot *)snapshot inView:(SimPlaylistView *)view
-                 atRow:(NSInteger)row operation:(NSDragOperation)operation {
-    if (snapshot->handles.get_count() == 0) return;
-
-    t_size dest;
-    if (![self resolveActivePlaylist:&dest]) return;
-
-    const BOOL isMove = (operation == NSDragOperationMove);
-    const BOOL samePlaylist = (resolveDragSource(snapshot) == dest);
-    const NSInteger dropIndex = [view insertionPlaylistIndexForDropRow:row];
-
-    if (isMove && samePlaylist) {
-        if (!simplaylist::lockAllows(simplaylist::lockMaskAt(dest), simplaylist::LockFilter::Reorder)) {
-            return;
-        }
-        if (handlesInPlace(dest, snapshot->indices, snapshot->handles)) {
-            reorderItems(dest, snapshot->indices, dropIndex);
-            return;
-        }
-        // The indices would now move other tracks. Copy what was dragged instead.
-        FB2K_console_formatter() << "[SimPlaylist] source changed during the drag; tracks copied, not moved";
-    }
-
-    t_size first = insertCapturedHandles(dest, dropIndex, snapshot->handles);
-    if (first == SIZE_MAX) return;  // Nothing went in, so nothing may come out.
-
-    if (isMove && !samePlaylist) {
-        removeMovedItems(snapshot, dest, first);
-    }
 }
 
 - (void)playlistView:(SimPlaylistView *)view didReceiveDroppedURLs:(NSArray<NSURL *> *)urls atRow:(NSInteger)row {
@@ -1577,29 +1425,14 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
     return paths;
 }
 
+// What a drop in this process acts on, taken at drag start through the commands: the tracks, their indices and the
+// playlist on screen, while it's the active one (PlaylistCommands). Opaque to the view.
 - (nullable id)playlistView:(SimPlaylistView *)view dragSnapshotForPlaylistIndices:(NSIndexSet *)indices {
-    __block SimPlaylistDragSnapshot *snapshot = nil;
+    __block SimPlaylistDragCapture *capture = nil;
     simplaylist::runGuarded("Drag snapshot", ^{
-        t_size playlist;
-        if (![self resolveActivePlaylist:&playlist]) return;
-
-        auto pm = playlist_manager::get();
-        t_size itemCount = pm->playlist_get_item_count(playlist);
-
-        SimPlaylistDragSnapshot *captured = [[SimPlaylistDragSnapshot alloc] init];
-        captured->source = _session->current();
-        captured->handles.prealloc(indices.count);
-        captured->indices.reserve(indices.count);
-        for (NSUInteger idx = indices.firstIndex; idx != NSNotFound; idx = [indices indexGreaterThanIndex:idx]) {
-            metadb_handle_ptr handle;
-            if (idx < itemCount && pm->playlist_get_item_handle(handle, playlist, idx)) {
-                captured->handles.add_item(handle);
-                captured->indices.push_back(idx);
-            }
-        }
-        if (captured->handles.get_count() > 0) snapshot = captured;
+        capture = [self->_commands captureIndices:indices];
     });
-    return snapshot;
+    return capture;
 }
 
 // A payload with no snapshot. Copy only: its indices name another process's

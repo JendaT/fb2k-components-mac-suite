@@ -653,6 +653,36 @@ int main(void) {
     }
 
     {
+        g_context = "insert: a failure, and code in its callbacks";
+        FakePlaylistHost host;
+        const PlaylistRef a = host.createPlaylist("A", fakeAlbumTracks(3, 1, "t"));
+        const PlaylistRef b = host.createPlaylist("B", fakeAlbumTracks(3, 1, "u"));
+        const TrackListPtr one = host.tracksAt(b, {1});
+        host.failInserts = true;
+        CHECK(!host.insertTracks(a, 0, *one, true).has_value(), "failInserts: nullopt");
+        CHECK_STR(listed(host, a), "t0 t1 t2", "nothing went in");
+        CHECK_STR(host.callLog(), "insertTracks A at=0 n=1 select=1 -> failed", "logged as failed, not refused");
+        host.failInserts = false;
+
+        host.calls.clear();
+        std::string seen;
+        int runs = 0;
+        host.duringInsert = [&] {
+            runs++;
+            seen = listed(host, a) + " | " + host.callLog();
+            host.removePlaylist(b);
+        };
+        CHECK(host.insertTracks(a, 1, *one, false) == std::optional<size_t>(1), "inserted");
+        CHECK_EQ(runs, 1, "duringInsert ran once");
+        CHECK_STR(seen, "t0 u1 t1 t2 | insertTracks A at=1 n=1 select=0 -> 1", "with the tracks in and the insert logged");
+        CHECK(!host.exists(b), "and what it did stands");
+
+        host.setLockMask(a, (uint32_t)LockFilter::Add);
+        CHECK(!host.insertTracks(a, 0, *one, false).has_value(), "refused by the lock");
+        CHECK_EQ(runs, 1, "not run when nothing went in");
+    }
+
+    {
         g_context = "undo and redo";
         FakePlaylistHost host;
         const PlaylistRef a = host.createPlaylist("A", fakeAlbumTracks(5, 1, "t"));

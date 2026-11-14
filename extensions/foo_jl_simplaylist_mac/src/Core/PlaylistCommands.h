@@ -4,11 +4,12 @@
 //
 //  What a panel does to the host's playlist when the user acts on the list on screen, through
 //  PlaylistEditHost: the selection push and its focus echo, the press's track, the host's
-//  selection and focus read for the view, the double click's play, the queue and the remove, and
-//  the context menu's sort, reverse and randomize. Each was the controller's or the menu's, and
-//  moved verbatim: the same checks, the same host calls in the same order, quirks kept (BACKLOG.md,
-//  "Found in the phase 4 design read"). Foundation only, no SDK and no view, so
-//  Tests/PlaylistCommandsTests.mm drives it against Tests/FakePlaylistHost.h.
+//  selection and focus read for the view, the double click's play, the queue and the remove, the
+//  context menu's sort, reverse and randomize, and a drag's capture and its drop in this process.
+//  Each was the controller's or the menu's, and moved verbatim: the same checks, the same host
+//  calls in the same order, quirks kept (BACKLOG.md, "Found in the phase 4 design read").
+//  Foundation only, no SDK and no view, so Tests/PlaylistCommandsTests.mm drives it against
+//  Tests/FakePlaylistHost.h.
 //
 //  Main thread only. One a panel, owned by its controller.
 //
@@ -23,8 +24,30 @@
 
 #include <memory>
 #include <optional>
+#include <vector>
+
+namespace simplaylist {
+
+// What a drag from a panel picked up, at drag start (M5, D18): at the drop there's nothing else to check against,
+// since the paths the drag archives aren't one a track and carry no subsong. tracks's k-th track was at indices[k] in
+// source when the drag began.
+struct DragCapture {
+    TrackListPtr tracks;                // one of the host's own lists, so it can be inserted as it is
+    std::vector<size_t> indices;        // ascending, one a track
+    std::optional<PlaylistRef> source;  // the playlist they came from, found again by ref at the drop
+};
+
+}  // namespace simplaylist
 
 NS_ASSUME_NONNULL_BEGIN
+
+// A DragCapture as a view keeps it: opaque to the view, held for the length of the drag and never archived. Made by
+// -captureIndices:, taken by -receiveCapture:atInsertionIndex:move:, whichever panel's commands the drop lands in.
+@interface SimPlaylistDragCapture : NSObject
+- (instancetype)initWithCapture:(simplaylist::DragCapture)capture NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+- (const simplaylist::DragCapture &)capture;
+@end
 
 // What the context menu's Sort submenu shows, read as the menu is built.
 typedef NS_ENUM(NSInteger, PlaylistSortMenu) {
@@ -114,6 +137,28 @@ typedef NS_ENUM(NSInteger, PlaylistSortMenu) {
 // The tracks reversed among their own places (planReverse, ReorderPlanner.h): every track, or with selectionOnly the
 // selected ones, the first swapping with the last and so on inward, the others where they are.
 - (void)reverseSelectionOnly:(BOOL)selectionOnly;
+
+// A drag start: the tracks at these indices in the playlist on screen, while it's the active one, with their indices
+// and the playlist, taken now, as by the drop the indices may name other tracks or another playlist. Indices past the
+// end are left out. nil when the gate fails or nothing is left. No host write.
+- (nullable SimPlaylistDragCapture *)captureIndices:(NSIndexSet *)indices;
+
+// A drop of a capture from a panel in this process, before the track at insertionIndex, or at the end when it's
+// negative or past the end. move: the drag's operation is Move, not copy. In order: nothing for a capture with no
+// tracks; the gate; planLocalDrop (PlaylistActionPlan.h) on the destination's lock, the source compared by ref.
+// - Nothing: a Move inside a playlist whose lock forbids reordering does nothing (D36).
+// - Reorder: a Move inside the playlist reorders the captured tracks, if they're still at their captured places by
+//   identity: an undo point, the permutation (ReorderPlanner.h), then the moved tracks focused and the only ones
+//   selected. If they aren't, the indices would move other tracks: that's logged and the tracks are copied instead.
+// - Insert, and before the rest of a Move from another playlist: an add lock on the destination logs and stops; an
+//   undo point there, its selection cleared, the captured tracks inserted, selected, and the first focused. An insert
+//   that fails logs and stops: nothing went in, so nothing may come out.
+// - Then, for that Move: the inserted tracks read back by identity where the insert said it put them (the
+//   move_readback mark), and the source found by ref again, as the insert's callbacks run other components' code. It
+//   must be another playlist that still holds the tracks at their captured places, and its lock must allow removal.
+//   Then an undo point on the source and the removal. Every way out before that logs and leaves the tracks in both
+//   playlists: duplicates, never a wrong removal.
+- (void)receiveCapture:(SimPlaylistDragCapture *)capture atInsertionIndex:(NSInteger)insertionIndex move:(BOOL)move;
 
 @end
 

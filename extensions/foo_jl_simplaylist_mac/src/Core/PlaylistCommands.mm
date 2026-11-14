@@ -7,18 +7,27 @@
 
 #import "PlaylistCommands.h"
 
+#include "DragSourceCheck.h"
+#include "OpenPathTimers.h"
 #include "PlaylistActionPlan.h"
 #include "ReorderPlanner.h"
 
 #include <algorithm>
+#include <numeric>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
+using simplaylist::DragCapture;
 using simplaylist::FocusEchoAction;
 using simplaylist::IndexRange;
+using simplaylist::InsertionPoint;
+using simplaylist::LocalDropAction;
+using simplaylist::LockFilter;
+using simplaylist::PlaylistEditHost;
 using simplaylist::PlaylistRef;
 using simplaylist::QueueSnapshotPtr;
+using simplaylist::TrackList;
 using simplaylist::TrackListPtr;
 
 // An index set's indices below itemCount, as runs: from its ranges, O(ranges). Indices past the end are left out.
@@ -33,6 +42,47 @@ static std::vector<IndexRange> runsWithin(NSIndexSet *indices, size_t itemCount)
     }];
     return runs;
 }
+
+// Ascending indices, one a track, as runs.
+static std::vector<IndexRange> runsOfSorted(const std::vector<size_t> &indices) {
+    std::vector<IndexRange> runs;
+    for (size_t index : indices) {
+        if (!runs.empty() && runs.back().end == index) {
+            runs.back().end = index + 1;
+        } else {
+            runs.push_back({index, index + 1});
+        }
+    }
+    return runs;
+}
+
+// True if the playlist holds tracks's k-th track at positions[k], for every k, by identity (allStillInPlace,
+// DragSourceCheck.h). One read of every place, which is null when the playlist is gone or a place is past its end.
+static bool tracksInPlace(PlaylistEditHost &host, const PlaylistRef &ref, const std::vector<size_t> &positions,
+                          const TrackList &tracks) {
+    if (positions.size() != tracks.count()) return false;
+    const TrackListPtr now = host.tracksAt(ref, positions);
+    if (!now) return false;
+    return simplaylist::allStillInPlace(positions, host.itemCount(ref), [&](size_t k, size_t) {
+        return now->identity(k) == tracks.identity(k);
+    });
+}
+
+@implementation SimPlaylistDragCapture {
+    DragCapture _capture;
+}
+
+- (instancetype)initWithCapture:(DragCapture)capture {
+    self = [super init];
+    if (self) _capture = std::move(capture);
+    return self;
+}
+
+- (const DragCapture &)capture {
+    return _capture;
+}
+
+@end
 
 // The focus index a panel last pushed to the host, and the panel's commands that pushed it, for telling the echo
 // apart in -focusEchoFor:. Set at the push, cleared by the first focus change that differs. One value and no count
@@ -341,6 +391,130 @@ static __weak PlaylistCommands *g_lastFocusPusher = nil;
     }
     const std::vector<size_t> order = simplaylist::planReverse(count, positions);
     _host->reorderItems(ref, order);
+}
+
+#pragma mark - Local drags
+
+- (SimPlaylistDragCapture *)captureIndices:(NSIndexSet *)indices {
+    const std::optional<PlaylistRef> gated = [self gatedPlaylist];
+    if (!gated) return nil;
+    const size_t itemCount = _host->itemCount(*gated);
+
+    DragCapture capture;
+    capture.source = gated;
+    capture.indices.reserve(indices.count);
+    for (NSUInteger idx = indices.firstIndex; idx != NSNotFound; idx = [indices indexGreaterThanIndex:idx]) {
+        if (idx < itemCount) capture.indices.push_back(idx);
+    }
+    if (capture.indices.empty()) return nil;
+    capture.tracks = _host->tracksAt(*gated, capture.indices);
+    if (!capture.tracks || capture.tracks->count() == 0) return nil;
+    return [[SimPlaylistDragCapture alloc] initWithCapture:std::move(capture)];
+}
+
+- (void)receiveCapture:(SimPlaylistDragCapture *)box atInsertionIndex:(NSInteger)insertionIndex move:(BOOL)move {
+    const DragCapture &capture = box.capture;
+    if (!capture.tracks || capture.tracks->count() == 0) return;
+
+    const std::optional<PlaylistRef> gated = [self gatedPlaylist];
+    if (!gated) return;
+    const PlaylistRef dest = *gated;
+
+    // The playlist the tracks came from, by identity: by the drop a number may name another playlist.
+    const bool samePlaylist = (capture.source == dest);
+    const InsertionPoint at = insertionIndex >= 0 ? InsertionPoint((size_t)insertionIndex) : std::nullopt;
+
+    const LocalDropAction action = simplaylist::planLocalDrop(move, samePlaylist, _host->lockMask(dest));
+    if (action == LocalDropAction::Nothing) return;  // A Move a reorder lock refuses (D36)
+    if (action == LocalDropAction::Reorder) {
+        if (tracksInPlace(*_host, dest, capture.indices, *capture.tracks)) {
+            [self reorderIndices:capture.indices inPlaylist:dest at:at];
+            return;
+        }
+        // The indices would now move other tracks. Copy what was dragged instead.
+        [self log:@"[SimPlaylist] source changed during the drag; tracks copied, not moved"];
+    }
+
+    const std::optional<size_t> first = [self insertTracks:*capture.tracks intoPlaylist:dest at:at];
+    if (!first) return;  // Nothing went in, so nothing may come out.
+
+    if (action == LocalDropAction::InsertThenRemove) {
+        [self removeMoved:capture insertedInto:dest at:*first];
+    }
+}
+
+// Moves the tracks at sources (ascending, all in range) to before at, or to the end: the permutation planned by
+// Core/ReorderPlanner (pure, unit-tested).
+- (void)reorderIndices:(const std::vector<size_t> &)sources inPlaylist:(const PlaylistRef &)ref at:(InsertionPoint)at {
+    const size_t itemCount = _host->itemCount(ref);
+    const size_t destIndex = simplaylist::resolveInsertion(at, itemCount);
+
+    const std::vector<size_t> order = simplaylist::planReorder(itemCount, sources, destIndex);
+    const size_t adjustedDest = simplaylist::adjustedReorderDestination(sources, destIndex);
+
+    _host->undoBackup(ref);
+    if (!_host->reorderItems(ref, order)) {
+        [self log:[NSString stringWithFormat:@"[SimPlaylist] Reordering %zu dropped tracks failed", sources.size()]];
+        return;
+    }
+
+    // Set focus and selection to the moved items at their new position
+    _host->setFocusItem(ref, adjustedDest);
+    _host->setSelection(ref, {{adjustedDest, adjustedDest + sources.size()}});
+}
+
+// Inserts the captured tracks before at, or at the end, and selects them. No re-import, so order and subsongs stay
+// exact. The first inserted index, or nullopt if nothing went in.
+- (std::optional<size_t>)insertTracks:(const TrackList &)tracks intoPlaylist:(const PlaylistRef &)ref at:(InsertionPoint)at {
+    if (!simplaylist::lockAllows(_host->lockMask(ref), LockFilter::Add)) {
+        [self log:@"[SimPlaylist] Playlist drop: destination is locked"];
+        return std::nullopt;
+    }
+
+    const size_t insertAt = simplaylist::resolveInsertion(at, _host->itemCount(ref));
+
+    _host->undoBackup(ref);
+    _host->setSelection(ref, {});
+    const std::optional<size_t> first = _host->insertTracks(ref, insertAt, tracks, true);
+    if (!first) {
+        [self log:[NSString stringWithFormat:@"[SimPlaylist] Inserting %zu dropped tracks failed", tracks.count()]];
+        return std::nullopt;
+    }
+    _host->setFocusItem(ref, *first);
+    return first;
+}
+
+// The last step of a cross-playlist Move, and the only removal a drop can make. The tracks are in the destination by
+// then, so every way out of here but the last leaves them in both playlists: duplicates, not a wrong removal.
+- (void)removeMoved:(const DragCapture &)capture insertedInto:(const PlaylistRef &)dest at:(size_t)firstInserted {
+    // The insert reported success. Read it back before taking anything away.
+    const size_t count = capture.tracks->count();
+    std::vector<size_t> inserted(count);
+    std::iota(inserted.begin(), inserted.end(), firstInserted);
+    const bool readBack = tracksInPlace(*_host, dest, inserted, *capture.tracks);
+    SPL_MARK(move_readback, readBack ? 1 : 0, (int32_t)count, (int32_t)firstInserted);
+    if (!readBack) {
+        [self log:@"[SimPlaylist] dropped tracks not found where they were inserted; tracks copied, not moved"];
+        return;
+    }
+
+    // Resolved again: the insert's callbacks run other components' code. A gone playlist holds nothing in place.
+    if (!capture.source || *capture.source == dest ||
+        !tracksInPlace(*_host, *capture.source, capture.indices, *capture.tracks)) {
+        [self log:@"[SimPlaylist] source changed during the drag; tracks copied, not moved"];
+        return;
+    }
+    const PlaylistRef source = *capture.source;
+    if (!simplaylist::lockAllows(_host->lockMask(source), LockFilter::Remove)) {
+        [self log:@"[SimPlaylist] source is locked for removal; tracks copied, not moved"];
+        return;
+    }
+
+    const std::vector<IndexRange> runs = runsOfSorted(capture.indices);
+    _host->undoBackup(source);
+    if (!_host->removeItems(source, runs)) {
+        [self log:@"[SimPlaylist] removing from the source failed; tracks copied, not moved"];
+    }
 }
 
 @end

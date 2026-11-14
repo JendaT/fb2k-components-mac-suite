@@ -14,17 +14,19 @@
 //    selections), quirks kept. Asked by PlaylistCommands' -removeIndices: (the
 //    Delete key and the context menu's Remove).
 //  - lockAllows: the mask test each lock check wrote out by hand, the same
-//    expression. Asked by all 11: the controller's drops and imports,
-//    PlaylistCommands' remove and Sort submenu, and the Finder-open policy
+//    expression. Asked by all 11: the controller's path, location and URL
+//    drops, PlaylistCommands' remove, Sort submenu and local drop (its
+//    reorder check through planLocalDrop), and the Finder-open policy
 //    (PlaylistCallbacks.mm).
 //  - decideQueueReplay: the double click's replay condition, verbatim. Asked
 //    by SdkPlaylistHost's queue snapshot, which PlaylistCommands'
 //    -activateIndex:preserveQueue: replays.
-//  - planLocalDrop: the choice the controller's -applyLocalDrag: makes today
-//    before any write. Asked by nothing yet (B4a).
-//  - resolveInsertion: the local drop insert's clamp (insertCapturedHandles),
-//    with nullopt for its negative row. Asked only by
-//    SdkPlaylistHost::insertTracks, which no command calls yet (B4a, B4b).
+//  - planLocalDrop: the choice the controller's local drop made before any
+//    write. Asked by PlaylistCommands' -receiveCapture:atInsertionIndex:move:
+//    (a drop of a drag from this process).
+//  - resolveInsertion: the local drop's clamp, for its reorder and its insert,
+//    with nullopt for the view's negative row. Asked by that drop and by
+//    SdkPlaylistHost::insertTracks.
 //  - planImportInsert: a new rule, B4c's, not today's: PlaylistImport.mm's
 //    completion checks no lock again, doesn't clamp, and focuses the raw
 //    place, so an appended import clears focus (D57). Asked by nothing yet

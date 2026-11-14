@@ -8,8 +8,11 @@
 //  the view, the gate, and commands gone before their hop; the double click (the queue saved and replayed one hop
 //  later, with moved and removed entries, and after the commands have gone), the queue, and the remove, each held to
 //  the order of its host calls; the context menu's Sort submenu state, and its sort, randomize and reverse under each
-//  lock mode, each with exactly one undo point when it runs. Each case is today's behaviour, moved from the controller
-//  or the menu, quirks included. Compiled standalone (no SDK); gating phase of Scripts/build.sh.
+//  lock mode, each with exactly one undo point when it runs; a drag's capture and its drop in this process, through
+//  M5's rows (identical tracks with the tabs reordered, the source deleted or edited during the drag or inside the
+//  insert's callbacks, a lock on either side, an insert that fails, a read-back that misses), each held to the order
+//  of its host calls. Each case is today's behaviour, moved from the controller or the menu, quirks included.
+//  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/PlaylistDelta.mm src/Core/GroupLayout.mm src/Core/DetectionCore.mm
 // TEST_DEPS: src/Core/PlaylistActionPlan.cpp src/Core/ReorderPlanner.cpp
@@ -22,6 +25,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -161,6 +165,22 @@ void titlesBackwards(FakePlaylistHost &host) {
     };
 }
 
+// A drag's capture: its playlist, its indices and its tracks by name, "A at 2 3: a2 a3", or "nil".
+std::string captureText(FakePlaylistHost &host, SimPlaylistDragCapture *capture) {
+    if (!capture) return "nil";
+    const DragCapture &taken = capture.capture;
+    std::string out = taken.source ? host.nameOf(*taken.source) : std::string("none");
+    out += " at";
+    for (size_t index : taken.indices) out += " " + std::to_string(index);
+    out += ":";
+    if (taken.tracks) {
+        for (const FakeTrack &track : dynamic_cast<const FakeTrackList &>(*taken.tracks).handles()) {
+            out += " " + (track.path.rfind("file://", 0) == 0 ? track.path.substr(7) : track.path);
+        }
+    }
+    return out;
+}
+
 const char *actionName(FocusEchoAction action) {
     switch (action) {
         case FocusEchoAction::Ignore: return "ignore";
@@ -188,6 +208,15 @@ struct Rig {
         host->calls.clear();
     }
 };
+
+// The panel on screen moves to this playlist, made active, its events delivered and the call log emptied: where a
+// drop that crosses playlists lands.
+void showActive(Rig &rig, const PlaylistRef &ref) {
+    rig.host->activate(ref);
+    pumped(*rig.host);
+    rig.state->showing = ref;
+    rig.host->calls.clear();
+}
 
 }  // namespace
 
@@ -994,6 +1023,388 @@ int main(void) {
         rig.state->showing = none;
         CHECK([rig.commands sortMenu] == PlaylistSortMenuHidden, "no tracks: hidden");
         CHECK_STR(rig.host->callLog(), "", "no lock read when there's nothing to order");
+    }
+
+    {
+        g_context = "capture";
+        Rig rig;
+        SimPlaylistDragCapture *capture = [rig.commands captureIndices:indicesOf({2, 3, 7, 12})];
+        CHECK_STR(captureText(*rig.host, capture), "A at 2 3 7: a2 a3 a7", "the tracks at the indices in range, with them");
+        CHECK_STR(rig.host->callLog(), "", "no host write");
+        CHECK_STR(captureText(*rig.host, [rig.commands captureIndices:indicesOf({10, 11})]), "nil", "nothing in range: nil");
+        CHECK_STR(captureText(*rig.host, [rig.commands captureIndices:[NSIndexSet indexSet]]), "nil", "no indices: nil");
+        rig.host->activate(rig.b);
+        pumped(*rig.host);
+        CHECK_STR(captureText(*rig.host, [rig.commands captureIndices:indicesOf({1})]), "nil",
+                  "the panel trails the active playlist: nil");
+        CHECK_STR(captureText(*rig.host, capture), "A at 2 3 7: a2 a3 a7", "a capture keeps what it took");
+    }
+
+    {
+        g_context = "local drop: a Move inside the playlist reorders";
+        Rig rig;
+        rig.host->logLockReads = true;
+        SimPlaylistDragCapture *capture = [rig.commands captureIndices:indicesOf({1, 2})];
+        [rig.commands receiveCapture:capture atInsertionIndex:5 move:YES];
+        CHECK_STR(rig.host->callLog(),
+                  "lockMask A -> 0; undoBackup A; reorderItems A 0 3 4 1 2 5 6 7 8 9; setFocusItem A 3; setSelection A [3,5)",
+                  "the lock, an undo point, the permutation, then the moved tracks focused and selected");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a3 a4 a1 a2 a5 a6 a7 a8 a9", "moved before a5");
+        CHECK_STR(fakeRunsText(rig.host->selection(rig.a)), "[3,5)", "the moved tracks selected");
+        CHECK(rig.host->focusItem(rig.a) == std::optional<size_t>(3), "and the first focused");
+        CHECK_EQ(rig.host->undoDepth(rig.a), 1, "one undo point");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "local drop: a Move inside the playlist to the end";
+        Rig rig;
+        [rig.commands receiveCapture:[rig.commands captureIndices:indicesOf({1, 2})] atInsertionIndex:-1 move:YES];
+        CHECK_STR(rig.host->callLog(), "undoBackup A; reorderItems A 0 3 4 5 6 7 8 9 1 2; setFocusItem A 8; setSelection A [8,10)",
+                  "a negative index: the end");
+        Rig past;
+        [past.commands receiveCapture:[past.commands captureIndices:indicesOf({1, 2})] atInsertionIndex:99 move:YES];
+        CHECK_STR(listed(*past.host, past.a), "a0 a3 a4 a5 a6 a7 a8 a9 a1 a2", "past the end: the end");
+    }
+
+    {
+        g_context = "local drop: a Move inside the playlist after a tab move";
+        Rig rig;
+        SimPlaylistDragCapture *capture = [rig.commands captureIndices:indicesOf({1, 2})];
+        rig.host->movePlaylist(rig.a, 1);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [rig.commands receiveCapture:capture atInsertionIndex:5 move:YES];
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a3 a4 a1 a2 a5 a6 a7 a8 a9", "the playlist found by ref: reordered");
+        CHECK_STR(listed(*rig.host, rig.b), "b0 b1 b2 b3 b4 b5", "the one at its old number untouched");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "local drop: a reorder lock (D36)";
+        Rig rig;
+        rig.host->setLockMask(rig.a, (uint32_t)LockFilter::Reorder);
+        rig.host->logLockReads = true;
+        SimPlaylistDragCapture *capture = [rig.commands captureIndices:indicesOf({1, 2})];
+        [rig.commands receiveCapture:capture atInsertionIndex:5 move:YES];
+        CHECK_STR(rig.host->callLog(), "lockMask A -> 4", "a Move does nothing: the lock read, and no write");
+        CHECK(rig.state->logged.empty(), "and logs nothing");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "unchanged");
+
+        rig.host->calls.clear();
+        [rig.commands receiveCapture:capture atInsertionIndex:5 move:NO];
+        CHECK_STR(rig.host->callLog(),
+                  "lockMask A -> 4; lockMask A -> 4; undoBackup A; setSelection A none; insertTracks A at=5 n=2 select=1 -> 5; "
+                  "setFocusItem A 5",
+                  "Option-copy asks only the add lock: copied");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a1 a2 a5 a6 a7 a8 a9", "the copies before a5");
+    }
+
+    {
+        g_context = "local drop: Option-copy inside the playlist";
+        Rig rig;
+        rig.host->setSelection(rig.a, {{8, 10}});
+        rig.host->calls.clear();
+        SimPlaylistDragCapture *capture = [rig.commands captureIndices:indicesOf({0, 1})];
+        [rig.commands receiveCapture:capture atInsertionIndex:5 move:NO];
+        CHECK_STR(rig.host->callLog(), "undoBackup A; setSelection A none; insertTracks A at=5 n=2 select=1 -> 5; setFocusItem A 5",
+                  "an undo point, the selection cleared, the tracks inserted and selected, the first focused");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a0 a1 a5 a6 a7 a8 a9", "copies before a5, the originals kept");
+        CHECK_STR(fakeRunsText(rig.host->selection(rig.a)), "[5,7)", "only the copies selected");
+        CHECK(rig.host->focusItem(rig.a) == std::optional<size_t>(5), "the first copy focused");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "local drop: the source edited during the drag, inside the playlist";
+        Rig rig;
+        SimPlaylistDragCapture *capture = [rig.commands captureIndices:indicesOf({2, 3})];
+        rig.host->insertTracks(rig.a, 0, fakeAlbumTracks(1, 1, "x"));
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [rig.commands receiveCapture:capture atInsertionIndex:8 move:YES];
+        CHECK_EQ(rig.state->logged.size(), 1, "one line");
+        if (rig.state->logged.size() == 1) {
+            CHECK_STR(rig.state->logged[0], "[SimPlaylist] source changed during the drag; tracks copied, not moved",
+                      "the indices name other tracks now: logged");
+        }
+        CHECK_STR(rig.host->callLog(), "undoBackup A; setSelection A none; insertTracks A at=8 n=2 select=1 -> 8; setFocusItem A 8",
+                  "and copied instead, with no reorder");
+        CHECK_STR(listed(*rig.host, rig.a), "x0 a0 a1 a2 a3 a4 a5 a6 a2 a3 a7 a8 a9", "what was dragged, copied");
+
+        Rig removed;
+        capture = [removed.commands captureIndices:indicesOf({2, 3})];
+        removed.host->removeTracks(removed.a, 0, 1);
+        pumped(*removed.host);
+        [removed.commands receiveCapture:capture atInsertionIndex:0 move:YES];
+        CHECK_STR(listed(*removed.host, removed.a), "a2 a3 a1 a2 a3 a4 a5 a6 a7 a8 a9", "a track removed above them: copied");
+    }
+
+    {
+        g_context = "local drop: a Move to another playlist";
+        Rig rig;
+        SimPlaylistDragCapture *capture = [rig.commands captureIndices:indicesOf({2, 3, 4})];
+        showActive(rig, rig.b);
+        rig.host->logLockReads = true;
+        [rig.commands receiveCapture:capture atInsertionIndex:2 move:YES];
+        CHECK_STR(rig.host->callLog(),
+                  "lockMask B -> 0; lockMask B -> 0; undoBackup B; setSelection B none; insertTracks B at=2 n=3 select=1 -> 2; "
+                  "setFocusItem B 2; lockMask A -> 0; undoBackup A; removeItems A [2,5)",
+                  "the plan's lock read, the insert with its add lock, then the source's remove lock, undo point and removal");
+        CHECK_STR(listed(*rig.host, rig.b), "b0 b1 a2 a3 a4 b2 b3 b4 b5", "in the destination");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a5 a6 a7 a8 a9", "out of the source");
+        CHECK_STR(fakeRunsText(rig.host->selection(rig.b)), "[2,5)", "selected in the destination");
+        CHECK(rig.host->focusItem(rig.b) == std::optional<size_t>(2), "the first focused");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+
+        CHECK(rig.host->undoRestore(rig.b), "an undo point on the destination");
+        CHECK_STR(listed(*rig.host, rig.b), "b0 b1 b2 b3 b4 b5", "which takes the insert back");
+        CHECK(rig.host->undoRestore(rig.a), "and one on the source");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "which puts the tracks back");
+    }
+
+    {
+        g_context = "local drop: a Move between two panels";
+        Rig rig;
+        SimPlaylistDragCapture *capture = [rig.commands captureIndices:indicesOf({0, 9})];
+        const auto other = std::make_shared<PanelState>();
+        other->showing = rig.b;
+        PlaylistCommands *otherCommands = makeCommands(rig.host, other);
+        rig.host->activate(rig.b);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [otherCommands receiveCapture:capture atInsertionIndex:-1 move:YES];
+        CHECK_STR(rig.host->callLog(),
+                  "undoBackup B; setSelection B none; insertTracks B at=6 n=2 select=1 -> 6; setFocusItem B 6; "
+                  "undoBackup A; removeItems A [0,1) [9,10)",
+                  "one panel's capture, dropped through the other's commands: appended, and the source's two runs removed");
+        CHECK_STR(listed(*rig.host, rig.b), "b0 b1 b2 b3 b4 b5 a0 a9", "at the end of the destination");
+        CHECK_STR(listed(*rig.host, rig.a), "a1 a2 a3 a4 a5 a6 a7 a8", "out of the source");
+    }
+
+    {
+        g_context = "local drop: identical tracks, tabs reordered (D18)";
+        Rig rig;
+        const PlaylistRef c = rig.host->createPlaylist("C", fakeAlbumTracks(10, 5, "a"));
+        pumped(*rig.host);
+        SimPlaylistDragCapture *capture = [rig.commands captureIndices:indicesOf({2, 3, 4})];
+        rig.host->movePlaylist(c, 0);
+        showActive(rig, rig.b);
+        [rig.commands receiveCapture:capture atInsertionIndex:0 move:YES];
+        CHECK_STR(rig.host->callLog(),
+                  "undoBackup B; setSelection B none; insertTracks B at=0 n=3 select=1 -> 0; setFocusItem B 0; "
+                  "undoBackup A; removeItems A [2,5)",
+                  "removed from the playlist they came from, found by ref");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a5 a6 a7 a8 a9", "out of A");
+        CHECK_STR(listed(*rig.host, c), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "C, with the same tracks at A's old number, untouched");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+
+        Rig onto;
+        const PlaylistRef same = onto.host->createPlaylist("C", fakeAlbumTracks(10, 5, "a"));
+        pumped(*onto.host);
+        capture = [onto.commands captureIndices:indicesOf({2, 3, 4})];
+        showActive(onto, same);
+        [onto.commands receiveCapture:capture atInsertionIndex:0 move:YES];
+        CHECK_STR(onto.host->callLog(),
+                  "undoBackup C; setSelection C none; insertTracks C at=0 n=3 select=1 -> 0; setFocusItem C 0; "
+                  "undoBackup A; removeItems A [2,5)",
+                  "dropped on C, which holds the same tracks at the same places: still a Move from A, not a reorder of C");
+        CHECK_STR(listed(*onto.host, same), "a2 a3 a4 a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "inserted into C");
+        CHECK_STR(listed(*onto.host, onto.a), "a0 a1 a5 a6 a7 a8 a9", "out of A");
+    }
+
+    {
+        g_context = "local drop: the source deleted during the drag";
+        Rig rig;
+        SimPlaylistDragCapture *capture = [rig.commands captureIndices:indicesOf({0, 1, 2})];
+        rig.host->activate(rig.b);
+        rig.host->removePlaylist(rig.a);
+        showActive(rig, rig.b);
+        [rig.commands receiveCapture:capture atInsertionIndex:1 move:YES];
+        CHECK_STR(rig.host->callLog(), "undoBackup B; setSelection B none; insertTracks B at=1 n=3 select=1 -> 1; setFocusItem B 1",
+                  "inserted, and nothing removed");
+        CHECK_STR(listed(*rig.host, rig.b), "b0 a0 a1 a2 b1 b2 b3 b4 b5", "the tracks copied");
+        CHECK_EQ(rig.state->logged.size(), 1, "one line");
+        if (rig.state->logged.size() == 1) {
+            CHECK_STR(rig.state->logged[0], "[SimPlaylist] source changed during the drag; tracks copied, not moved", "logged");
+        }
+    }
+
+    {
+        g_context = "local drop: the source edited during the drag, another playlist";
+        Rig rig;
+        SimPlaylistDragCapture *capture = [rig.commands captureIndices:indicesOf({4, 5})];
+        showActive(rig, rig.b);
+        rig.host->removeTracks(rig.a, 0, 1);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [rig.commands receiveCapture:capture atInsertionIndex:-1 move:YES];
+        CHECK_STR(rig.host->callLog(), "undoBackup B; setSelection B none; insertTracks B at=6 n=2 select=1 -> 6; setFocusItem B 6",
+                  "appended at the count then, and nothing removed");
+        CHECK_STR(listed(*rig.host, rig.a), "a1 a2 a3 a4 a5 a6 a7 a8 a9", "the source as the edit left it");
+        CHECK_EQ(rig.state->logged.size(), 1, "one line");
+        if (rig.state->logged.size() == 1) {
+            CHECK_STR(rig.state->logged[0], "[SimPlaylist] source changed during the drag; tracks copied, not moved", "logged");
+        }
+    }
+
+    {
+        g_context = "local drop: the source changed inside the insert's callbacks";
+        struct Change {
+            const char *name;
+            std::function<void(Rig &)> make;
+            const char *line;
+        };
+        const std::vector<Change> changes = {
+            {"edited", [](Rig &r) { r.host->removeTracks(r.a, 0, 1); },
+             "[SimPlaylist] source changed during the drag; tracks copied, not moved"},
+            {"removed", [](Rig &r) { r.host->removePlaylist(r.a); },
+             "[SimPlaylist] source changed during the drag; tracks copied, not moved"},
+            {"locked", [](Rig &r) { r.host->setLockMask(r.a, (uint32_t)LockFilter::Remove); },
+             "[SimPlaylist] source is locked for removal; tracks copied, not moved"},
+        };
+        for (const Change &change : changes) {
+            g_context = std::string("local drop: the source ") + change.name + " inside the insert's callbacks";
+            Rig rig;
+            SimPlaylistDragCapture *capture = [rig.commands captureIndices:indicesOf({2, 3})];
+            showActive(rig, rig.b);
+            Rig *at = &rig;
+            const std::function<void(Rig &)> make = change.make;
+            rig.host->duringInsert = [at, make] { make(*at); };
+            [rig.commands receiveCapture:capture atInsertionIndex:0 move:YES];
+            rig.host->duringInsert = nullptr;
+            CHECK_STR(rig.host->callLog(),
+                      "undoBackup B; setSelection B none; insertTracks B at=0 n=2 select=1 -> 0; setFocusItem B 0",
+                      "inserted, and nothing removed");
+            CHECK_STR(listed(*rig.host, rig.b), "a2 a3 b0 b1 b2 b3 b4 b5", "the tracks copied");
+            CHECK_EQ(rig.state->logged.size(), 1, "one line");
+            if (rig.state->logged.size() == 1) CHECK_STR(rig.state->logged[0], change.line, "logged");
+        }
+    }
+
+    {
+        g_context = "local drop: the read-back misses";
+        Rig rig;
+        SimPlaylistDragCapture *capture = [rig.commands captureIndices:indicesOf({2, 3})];
+        showActive(rig, rig.b);
+        Rig *at = &rig;
+        rig.host->duringInsert = [at] { at->host->removeTracks(at->b, 0, 1); };
+        [rig.commands receiveCapture:capture atInsertionIndex:0 move:YES];
+        rig.host->duringInsert = nullptr;
+        CHECK_STR(rig.host->callLog(), "undoBackup B; setSelection B none; insertTracks B at=0 n=2 select=1 -> 0; setFocusItem B 0",
+                  "nothing removed");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "the source untouched");
+        CHECK_EQ(rig.state->logged.size(), 1, "one line");
+        if (rig.state->logged.size() == 1) {
+            CHECK_STR(rig.state->logged[0],
+                      "[SimPlaylist] dropped tracks not found where they were inserted; tracks copied, not moved",
+                      "the inserted tracks aren't where the insert said: logged, and the source isn't read");
+        }
+    }
+
+    {
+        g_context = "local drop: a lock on the destination";
+        Rig rig;
+        SimPlaylistDragCapture *capture = [rig.commands captureIndices:indicesOf({2, 3})];
+        showActive(rig, rig.b);
+        rig.host->setLockMask(rig.b, (uint32_t)LockFilter::Add);
+        rig.host->logLockReads = true;
+        [rig.commands receiveCapture:capture atInsertionIndex:0 move:YES];
+        CHECK_STR(rig.host->callLog(), "lockMask B -> 1; lockMask B -> 1", "the lock read, and no write");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "nothing went in, so nothing came out");
+        CHECK_EQ(rig.state->logged.size(), 1, "one line");
+        if (rig.state->logged.size() == 1) {
+            CHECK_STR(rig.state->logged[0], "[SimPlaylist] Playlist drop: destination is locked", "logged");
+        }
+
+        Rig same;
+        same.host->setLockMask(same.a, (uint32_t)LockFilter::Add);
+        capture = [same.commands captureIndices:indicesOf({2, 3})];
+        same.host->insertTracks(same.a, 0, fakeAlbumTracks(1, 1, "x"));
+        pumped(*same.host);
+        same.host->calls.clear();
+        [same.commands receiveCapture:capture atInsertionIndex:0 move:YES];
+        CHECK_STR(same.host->callLog(), "", "a Move inside the playlist whose tracks moved, under an add lock: no write");
+        CHECK_EQ(same.state->logged.size(), 2, "two lines");
+        if (same.state->logged.size() == 2) {
+            CHECK_STR(same.state->logged[0], "[SimPlaylist] source changed during the drag; tracks copied, not moved",
+                      "first the fallback to the copy");
+            CHECK_STR(same.state->logged[1], "[SimPlaylist] Playlist drop: destination is locked", "then its lock");
+        }
+    }
+
+    {
+        g_context = "local drop: a lock on the source";
+        Rig rig;
+        rig.host->setLockMask(rig.a, (uint32_t)LockFilter::Remove);
+        SimPlaylistDragCapture *capture = [rig.commands captureIndices:indicesOf({2, 3})];
+        CHECK_STR(captureText(*rig.host, capture), "A at 2 3: a2 a3", "a capture asks no lock");
+        showActive(rig, rig.b);
+        rig.host->logLockReads = true;
+        [rig.commands receiveCapture:capture atInsertionIndex:0 move:YES];
+        CHECK_STR(rig.host->callLog(),
+                  "lockMask B -> 0; lockMask B -> 0; undoBackup B; setSelection B none; insertTracks B at=0 n=2 select=1 -> 0; "
+                  "setFocusItem B 0; lockMask A -> 2",
+                  "inserted, then the source's lock read, and no undo point or removal there");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "the source untouched");
+        CHECK_EQ(rig.host->undoDepth(rig.a), 0, "no undo point on the source");
+        CHECK_EQ(rig.state->logged.size(), 1, "one line");
+        if (rig.state->logged.size() == 1) {
+            CHECK_STR(rig.state->logged[0], "[SimPlaylist] source is locked for removal; tracks copied, not moved", "logged");
+        }
+    }
+
+    {
+        g_context = "local drop: an insert that fails";
+        Rig rig;
+        SimPlaylistDragCapture *capture = [rig.commands captureIndices:indicesOf({2, 3})];
+        showActive(rig, rig.b);
+        rig.host->failInserts = true;
+        [rig.commands receiveCapture:capture atInsertionIndex:0 move:YES];
+        CHECK_STR(rig.host->callLog(), "undoBackup B; setSelection B none; insertTracks B at=0 n=2 select=1 -> failed",
+                  "no focus set, and nothing read back or removed");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "nothing went in, so nothing came out");
+        CHECK_EQ(rig.state->logged.size(), 1, "one line");
+        if (rig.state->logged.size() == 1) {
+            CHECK_STR(rig.state->logged[0], "[SimPlaylist] Inserting 2 dropped tracks failed", "logged with the count");
+        }
+    }
+
+    {
+        g_context = "local drop: the gate";
+        Rig rig;
+        SimPlaylistDragCapture *capture = [rig.commands captureIndices:indicesOf({2, 3})];
+        rig.host->activate(rig.b);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        rig.host->logLockReads = true;
+        [rig.commands receiveCapture:capture atInsertionIndex:0 move:YES];
+        CHECK_STR(rig.host->callLog(), "", "the panel trails the active playlist: nothing, not even a lock read");
+        rig.state->showing = std::nullopt;
+        [rig.commands receiveCapture:capture atInsertionIndex:0 move:NO];
+        CHECK_STR(rig.host->callLog(), "", "nothing on screen: nothing");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "local drop: a capture with no tracks, or no source";
+        Rig rig;
+        rig.host->logLockReads = true;
+        [rig.commands receiveCapture:[[SimPlaylistDragCapture alloc] initWithCapture:DragCapture()] atInsertionIndex:0 move:YES];
+        CHECK_STR(rig.host->callLog(), "", "no tracks: nothing");
+
+        DragCapture sourceless;
+        sourceless.tracks = rig.host->tracksAt(rig.a, {2, 3});
+        sourceless.indices = {2, 3};
+        rig.host->logLockReads = false;
+        [rig.commands receiveCapture:[[SimPlaylistDragCapture alloc] initWithCapture:sourceless] atInsertionIndex:0 move:YES];
+        CHECK_STR(rig.host->callLog(), "undoBackup A; setSelection A none; insertTracks A at=0 n=2 select=1 -> 0; setFocusItem A 0",
+                  "no source: not the same playlist, so inserted, and nothing removed");
+        CHECK_STR(listed(*rig.host, rig.a), "a2 a3 a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "copied");
+        CHECK_EQ(rig.state->logged.size(), 1, "one line");
+        if (rig.state->logged.size() == 1) {
+            CHECK_STR(rig.state->logged[0], "[SimPlaylist] source changed during the drag; tracks copied, not moved", "logged");
+        }
     }
 
     {

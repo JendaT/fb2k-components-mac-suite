@@ -3,10 +3,9 @@
 //  foo_simplaylist_mac
 //
 //  See PlaylistActionPlan.h, whose top says where each rule comes from and
-//  what asks it so far. planRemoval, lockAllows and decideQueueReplay are
-//  today's rules and wired; planLocalDrop and resolveInsertion are today's
-//  rules with no command asking them yet; planImportInsert is B4c's new rule,
-//  not wired yet.
+//  what asks it so far. planRemoval, lockAllows, decideQueueReplay,
+//  planLocalDrop and resolveInsertion are today's rules and wired;
+//  planImportInsert is B4c's new rule, not wired yet.
 //
 
 #include "PlaylistActionPlan.h"

@@ -472,19 +472,20 @@ public:
         return allowed;
     }
     // The tracks as the list was taken, which another host's list isn't: std::bad_cast, as SdkPlaylistHost's
-    // handlesOf throws.
+    // handlesOf throws. With failInserts set, nothing goes in. duringInsert runs once the tracks are in.
     std::optional<size_t> insertTracks(const simplaylist::PlaylistRef &ref, std::optional<size_t> at,
                                        const simplaylist::TrackList &tracks, bool select) override {
         const auto &list = dynamic_cast<const FakeTrackList &>(tracks);
         Playlist *playlist = find(ref);
         std::optional<size_t> first;
-        if (playlist && simplaylist::lockAllows(playlist->lockMask, simplaylist::LockFilter::Add)) {
+        if (playlist && !failInserts && simplaylist::lockAllows(playlist->lockMask, simplaylist::LockFilter::Add)) {
             first = simplaylist::resolveInsertion(at, playlist->tracks.size());
             addTracks(*playlist, ref, *first, list.handles(), select);
         }
         logCall("insertTracks", ref,
                 "at=" + fakeAtText(at) + " n=" + std::to_string(list.count()) + " select=" + (select ? "1" : "0") +
-                    " -> " + (first ? std::to_string(*first) : "refused"));
+                    " -> " + (first ? std::to_string(*first) : failInserts ? "failed" : "refused"));
+        if (first && duringInsert) duringInsert();
         return first;
     }
     // By sortKey, stably; a null pattern shuffles from the host's own seed, the same on every run.
@@ -569,6 +570,12 @@ public:
     size_t importDropped = 0;  // tracks an import read for a playlist gone by then
     // sortByFormat's key for a track, with its tags as the metadb has them now. Unset: its path.
     std::function<std::string(const FakeTrack &track, const std::string &pattern)> sortKey;
+    // insertTracks fails as playlist_insert_items can when something other than the lock a command read refuses
+    // (its SIZE_MAX): nothing goes in, nullopt comes back, and the call log says "-> failed".
+    bool failInserts = false;
+    // Other components' code run by an insert's callbacks, which can edit: called once the tracks are in and the
+    // insert is logged, before insertTracks returns. Unset, nothing runs.
+    std::function<void()> duringInsert;
 
     // "op playlist args; ...", in order.
     std::string callLog() const {

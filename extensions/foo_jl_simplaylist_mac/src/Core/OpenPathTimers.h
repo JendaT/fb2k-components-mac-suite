@@ -79,9 +79,9 @@
 //   finder_exit        applyFinderOpenOverride returned, a hop after a detect. a = FinderExit, b = the mode (1 append,
 //                      2 send to a playlist), c = 1 for finder_locked when it was the target playlist's lock
 //   move_readback      a Move to another playlist read its insert back, before anything is taken out of the source
-//                      (removeMovedItems, SimPlaylistController.mm, BT3f). a = 1 if the tracks were where
-//                      playlist_insert_items said it put them, 0 if not (then they're copied, not moved); b = the tracks;
-//                      c = the first index the insert gave
+//                      (PlaylistCommands.mm's local drop, from B4a; removeMovedItems in SimPlaylistController.mm
+//                      at BT3f). a = 1 if the tracks were where playlist_insert_items said it put them, 0 if not
+//                      (then they're copied, not moved); b = the tracks; c = the first index the insert gave
 //   worker_held        the estimated trial's hold has a detection worker, before its first query
 //   worker_released    the hold has let it go. a = 1 for the trial's release, 0 for the gate or the job's cancel
 //   knob_wait          an answer came back while the scroller's knob was held, and waits for the live scroll's end (S23).

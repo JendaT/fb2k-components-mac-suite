@@ -156,9 +156,9 @@ static void checkReverseImpl(size_t n, const std::vector<size_t> &positions, con
 // --- allStillInPlace, and the drop logic it guards ---
 //
 // allStillInPlace and planReorder below are the real code. The model around them
-// is not: the drop branches live in SimPlaylistController, bound to the SDK, and
-// these are copies of their logic. They show the reasoning holds, but can't catch
-// the controller drifting from it.
+// is not: the drop branches live in PlaylistCommands, and these are copies of
+// their logic. They show the reasoning holds; Tests/PlaylistCommandsTests.mm
+// holds the real branches to it against the fake host.
 
 // Position -> track identity. The real sameAt compares metadb handles. Indexing
 // is unchecked on purpose: a sameAt call with an out-of-range position trips ASan.
