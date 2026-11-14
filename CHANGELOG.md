@@ -87,6 +87,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Dragging to Finder from a volume that has moved**: A track foobar2000 can't locate goes by its old path only if the file there has the track's size and date, so another disk mounted under the old name can't have its file copied or moved; otherwise that track is left out of the drop; untested in Finder.
 - **Edits during a quick switch away and back**: A playlist changed while another was briefly active is read again when it's back on screen, instead of showing it as it was before the change; untested in the app.
 - **Dropped files and URLs**: They go in where the list is when the import finishes, at the end if the drop place is past it by then, and the first added track gets focus, also when appended, instead of focus being cleared; if the playlist is locked against adding by then, nothing goes in and the console says so; untested in the app.
+- **Horizontal scrollbar going away**: With scroll bars always shown, a list shorter than the panel now grows into the room the horizontal scrollbar leaves when it hides, instead of keeping a strip at the bottom that took no clicks or drops until the next edit or panel resize; untested in the app.
 
 ### [1.6.2] - 2026-11-05
 

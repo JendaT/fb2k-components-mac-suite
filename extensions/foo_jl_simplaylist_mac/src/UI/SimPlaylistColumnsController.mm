@@ -123,8 +123,8 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
         [_headerBar setNeedsDisplay:YES];
     } else {
         // No redraw due, but the document follows: left wider than a narrower clip view, it
-        // gets a horizontal scrollbar with that little to scroll.
-        [_playlistView sizeFrameToContent];
+        // gets a horizontal scrollbar with that little to scroll. It redraws itself if its size changed.
+        [_playlistView updateDocumentSize];
     }
 }
 

@@ -174,6 +174,9 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     // The selection model's set, which never changes identity: what selectedIndices returns, and what the draw, the
     // drag and the key handlers read.
     NSMutableIndexSet *_selectedIndices;
+    // The clip's width as the watch on its frame last saw it, from the time the view became its document: a change from
+    // this goes to the delegate (-clipFrameDidChange:).
+    CGFloat _clipWidth;
 }
 
 #pragma mark - Initialization
@@ -339,6 +342,24 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     [self updateTrackingAreas];  // (Un)register the decorator tooltip rect
 }
 
+// The width inputs size the document at once. None of them changes its height, so none can move the clip's vertical
+// scroll offset. The height inputs don't: they change only inside -applyDisplayLayout:, which sizes once with
+// everything in, and -applySettings:, which a layout follows.
+- (void)setColumns:(NSArray<ColumnDefinition *> *)columns {
+    _columns = columns;
+    [self updateDocumentSize];
+}
+
+- (void)setGroupColumnWidth:(CGFloat)groupColumnWidth {
+    _groupColumnWidth = groupColumnWidth;
+    [self updateDocumentSize];
+}
+
+- (void)setDecorationGutterWidth:(CGFloat)decorationGutterWidth {
+    _decorationGutterWidth = decorationGutterWidth;
+    [self updateDocumentSize];
+}
+
 // The hover NSTrackingArea was removed with _hoveredRow; this override now
 // only manages the decorator tooltip rect (NSToolTipOwner, no tracking area).
 - (void)updateTrackingAreas {
@@ -368,7 +389,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 
 #pragma mark - Data Management
 
-- (void)sizeFrameToContent {
+- (void)updateDocumentSize {
     // Update frame size to match content for proper scrolling
     NSSize contentSize = [self calculatedContentSize];
 
@@ -381,17 +402,56 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
         contentSize.width = MAX(contentSize.width, visibleSize.width);
     }
 
-    // Only trigger layout if frame size actually changed
+    // Only when the size changed. The layer redraws only when asked (NSViewLayerContentsRedrawOnSetNeedsDisplay), so a
+    // new size alone would leave what it drew stretched over the new bounds.
     if (!NSEqualSizes(self.frame.size, contentSize)) {
         [self setFrameSize:contentSize];
-        [self invalidateIntrinsicContentSize];
+        [self setNeedsDisplay:YES];
     }
 }
 
 - (void)reloadData {
     _layoutGeneration++;
-    [self sizeFrameToContent];
+    [self updateDocumentSize];
     [self setNeedsDisplay:YES];
+}
+
+#pragma mark - The clip's frame
+
+// The view watches its clip's frame while it's a scroll view's document: the one place a resize, a scroller showing or
+// hiding, or anything else that changes what the clip shows reaches the document (M14).
+- (void)viewWillMoveToSuperview:(NSView *)newSuperview {
+    [super viewWillMoveToSuperview:newSuperview];
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:NSViewFrameDidChangeNotification object:nil];
+}
+
+- (void)viewDidMoveToSuperview {
+    [super viewDidMoveToSuperview];
+    if (![self.superview isKindOfClass:[NSClipView class]]) return;
+    NSClipView *clip = (NSClipView *)self.superview;
+    _clipWidth = NSWidth(clip.bounds);
+    clip.postsFrameChangedNotifications = YES;
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(clipFrameDidChange:)
+                                                 name:NSViewFrameDidChangeNotification
+                                               object:clip];
+}
+
+// A new width goes to the delegate first, which fits the columns to it, so a content width from before can't show a
+// horizontal scroller for a moment; then the document takes its size, a change in height alone included; then the art
+// column outside the new visible rect is marked. A scroller that shows or hides on the way changes the clip again, and
+// that change comes back here inside this one, from the width as it is by then.
+- (void)clipFrameDidChange:(NSNotification *)notification {
+    SPL_SCOPE(frame_cb);
+    NSClipView *clip = notification.object;
+    const CGFloat width = NSWidth(clip.bounds);
+    if (width != _clipWidth) {
+        _clipWidth = width;
+        [_delegate playlistView:self visibleWidthDidChange:width];
+    }
+    [self updateDocumentSize];
+    // A bounds notification doesn't come for a size the frame brought, and what's in view has changed all the same.
+    [self markArtColumnOutsideView];
 }
 
 // The order is load-bearing. The padding cache has to exist before the subgroup row cache,
@@ -1794,7 +1854,6 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
             [_delegate playlistView:self didChangeGroupColumnWidth:newWidth];
 
             // Update layout
-            [self invalidateIntrinsicContentSize];
             [self setNeedsDisplay:YES];
         }
     } else {

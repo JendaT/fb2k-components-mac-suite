@@ -2,12 +2,13 @@
 //  SimPlaylistViewFrameTests.mm
 //  foo_simplaylist_mac
 //
-//  The view's frame as it behaves today, in a borderless NSScrollView with no window (Tests/ViewFixtures.h): a reload
-//  sizes the document to its content, floored at the visible size; a layout applied in one call sizes it once, so a
-//  layout that would shrink on the way and ends taller keeps the clip where it was; the document never ends a sizing
-//  below the visible size. Two cases pin what's wrong today, and B1a (M14) flips them: a clip change in height alone
-//  leaves the document as it is, and the width setters don't size the view. No controller is here: in the app, its
-//  scroll-view observer and the columns controller size the document after most such changes. Run by Scripts/build.sh.
+//  The view's frame, in a borderless NSScrollView with no window (Tests/ViewFixtures.h): a reload sizes the document to
+//  its content, floored at the visible size; a layout applied in one call sizes it once, so a layout that would shrink on
+//  the way and ends taller keeps the clip where it was; the document never ends a sizing below the visible size. The
+//  view is the only writer of its frame (B1a, M14): a clip change in height alone sizes the document, as the width
+//  setters do, a size change alone asks for a redraw, and a new clip width goes to the delegate once, before the
+//  document is sized, never for a height alone. No controller is here: in the app the delegate's answer to a new width
+//  is the columns' fit. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
@@ -125,46 +126,159 @@ void testDocumentNeverBelowVisibleSize() {
         CHECK_SIZE(size, kVisible.width, step.height, step.what);
     }
 
-    g_context = "the floor follows the clip at the next sizing";
+    g_context = "the floor follows the clip";
     [host.scrollView setFrameSize:NSMakeSize(kVisible.width, 200)];
     CHECK_SIZE(host.scrollView.contentView.frame.size, kVisible.width, 200, "the clip is 200 high");
+    CHECK_SIZE(host.view.frame.size, kVisible.width, 200, "one group of 1: the clip's change sizes the document at once");
     [host.view applyDisplayLayout:flatLayout(3)];
     CHECK_SIZE(host.view.frame.size, kVisible.width, 200, "3 tracks: the document is the new visible size");
 }
 
-// PIN, today's behaviour, which B1a flips: the view doesn't watch its clip, so a clip that grows taller leaves the
-// document as it was, shorter than the clip. In the app the controller's scroll-view observer sizes it when the scroll
-// view's frame brought the change; its clip observer acts on a width change only, so a clip that changes in height
-// alone, a legacy scroller showing or hiding, is sized by nothing.
-void testPinClipHeightChangeLeavesDocument() {
-    g_context = "pin: a clip change in height only";
+// The view watches its clip (B1a, M14): a clip that changes in height alone, as a legacy horizontal scroller showing or
+// hiding makes it, sizes the document at once. Before, nothing did: a short list's document stayed as tall as the clip
+// had been, and the strip below it took no clicks or drops until the next reload or panel resize. A list taller than
+// the clip either way keeps its height.
+void testClipHeightChangeSizesDocument() {
+    g_context = "a clip change in height only, short list";
     HostedView host = hostedView(kVisible);
     [host.view applyDisplayLayout:flatLayout(3)];
     CHECK_SIZE(host.view.frame.size, kVisible.width, kVisible.height, "a short list fills the clip");
     [host.view resetCounts];
     [host.scrollView setFrameSize:NSMakeSize(kVisible.width, 450)];
     CHECK_SIZE(host.scrollView.contentView.frame.size, kVisible.width, 450, "the clip is 450 high");
-    CHECK_EQ(host.view.frameSizes.count, 0, "pinned: the view gives itself no frame");
-    CHECK_SIZE(host.view.frame.size, kVisible.width, kVisible.height, "pinned: the document stays 300 high");
+    CHECK_EQ(host.view.frameSizes.count, 1, "one frame change");
+    CHECK_SIZE(host.view.frame.size, kVisible.width, 450, "the document grows with the clip");
+    [host.scrollView setFrameSize:NSMakeSize(kVisible.width, 280)];
+    CHECK_SIZE(host.view.frame.size, kVisible.width, 280, "and shrinks with it");
+    CHECK_EQ(host.delegate.visibleWidthChanges, 0, "no width change went to the delegate");
+
+    g_context = "a clip change in height only, long list";
+    [host.view applyDisplayLayout:flatLayout(100)];
+    scrollTo(host, 1000);
+    [host.view resetCounts];
+    [host.scrollView setFrameSize:NSMakeSize(kVisible.width, 350)];
+    CHECK_EQ(host.view.frameSizes.count, 0, "no frame change");
+    CHECK_SIZE(host.view.frame.size, kVisible.width, 100 * kRow, "the document keeps its content's height");
+    CHECK(clipOriginY(host) == 1000, "the clip stays where it was");
 }
 
-// PIN, today's behaviour, which B1a flips: setting columns, the group column width or the decoration gutter doesn't size
-// the view. The next reload or -sizeFrameToContent does.
-void testPinWidthSettersDontSize() {
-    g_context = "pin: the width setters";
+// A new size alone asks for a redraw: the layer redraws only when asked, and would otherwise stretch what it drew over
+// the new bounds. No groups here, so nothing else in a clip change asks for one. A clip change that leaves the
+// document's size asks for none, and neither does -updateDocumentSize with nothing to change, as the columns
+// controller's no-fit branch calls it.
+void testSizeChangeAloneAsksForRedraw() {
+    g_context = "a size change alone asks for a redraw";
     HostedView host = hostedView(kVisible);
+    [host.view applyDisplayLayout:flatLayout(3)];
+    [host.view resetCounts];
+    [host.scrollView setFrameSize:NSMakeSize(kVisible.width, 450)];
+    CHECK_SIZE(host.view.frame.size, kVisible.width, 450, "the clip's change sized the document");
+    CHECK(host.view.redrawRequests >= 1, "a redraw was asked for");
+    CHECK(NSContainsRect(host.view.lastRedrawRect, NSMakeRect(0, kVisible.height, kVisible.width, 450 - kVisible.height)),
+          "the redraw covers the strip the clip gained");
+
+    g_context = "the same size asks for none";
+    [host.view resetCounts];
+    [host.view updateDocumentSize];
+    CHECK_EQ(host.view.frameSizes.count, 0, "no frame change");
+    CHECK_EQ(host.view.redrawRequests, 0, "no redraw");
     [host.view applyDisplayLayout:flatLayout(100)];
     [host.view resetCounts];
-    host.view.columns = wideColumns();
-    CHECK_SIZE(host.view.frame.size, kVisible.width, 100 * kRow, "pinned: columns 600 wide leave the width");
-    host.view.groupColumnWidth = 150;
-    CHECK_SIZE(host.view.frame.size, kVisible.width, 100 * kRow, "pinned: a wider group column leaves it");
-    host.view.decorationGutterWidth = 20;
-    CHECK_SIZE(host.view.frame.size, kVisible.width, 100 * kRow, "pinned: a decoration gutter leaves it");
-    CHECK_EQ(host.view.frameSizes.count, 0, "pinned: no frame change from any of them");
+    [host.scrollView setFrameSize:NSMakeSize(kVisible.width, 350)];
+    CHECK_EQ(host.view.frameSizes.count, 0, "a long list's clip change leaves the size");
+    CHECK_EQ(host.view.redrawRequests, 0, "and asks for no redraw");
 
-    [host.view sizeFrameToContent];
-    CHECK_SIZE(host.view.frame.size, 150 + 600 + 20, 100 * kRow, "-sizeFrameToContent then takes the content's width");
+    g_context = "-updateDocumentSize after a frame from elsewhere";
+    [host.view setFrameSize:NSMakeSize(kVisible.width, 10)];
+    [host.view resetCounts];
+    [host.view updateDocumentSize];
+    CHECK_SIZE(host.view.frame.size, kVisible.width, 100 * kRow, "it takes the content's size back");
+    CHECK(host.view.redrawRequests >= 1, "and asks for a redraw");
+}
+
+// Columns, the group column width and the decoration gutter size the document as they're set (B1a, M14). They change
+// its width only, so the clip's vertical offset stays. Before, the next reload did.
+void testWidthSettersSizeDocument() {
+    g_context = "the width setters";
+    HostedView host = hostedView(kVisible);
+    [host.view applyDisplayLayout:flatLayout(100)];
+    scrollTo(host, 1000);
+    [host.view resetCounts];
+    host.view.columns = wideColumns();
+    CHECK_SIZE(host.view.frame.size, 80 + 600, 100 * kRow, "columns 600 wide take the document past the clip");
+    CHECK(clipOriginY(host) == 1000, "the clip stays after the columns");
+    host.view.groupColumnWidth = 150;
+    CHECK_SIZE(host.view.frame.size, 150 + 600, 100 * kRow, "a wider group column widens it");
+    CHECK(clipOriginY(host) == 1000, "the clip stays after the group column");
+    host.view.decorationGutterWidth = 20;
+    CHECK_SIZE(host.view.frame.size, 150 + 600 + 20, 100 * kRow, "a decoration gutter widens it");
+    CHECK(clipOriginY(host) == 1000, "the clip stays after the gutter");
+    CHECK_EQ(host.view.frameSizes.count, 3, "one frame change for each");
+    CHECK(host.view.redrawRequests >= 3, "each asked for a redraw");
+
+    g_context = "the width setters, back under the clip";
+    host.view.columns = columns();
+    CHECK_SIZE(host.view.frame.size, kVisible.width, 100 * kRow, "150 + 210 + 20 is under 400: the visible width");
+    [host.view resetCounts];
+    host.view.groupColumnWidth = 150;
+    CHECK_EQ(host.view.frameSizes.count, 0, "the same width again changes nothing");
+}
+
+// The clip's width goes to the delegate once per change, never for a height alone, and before the document is sized to
+// it, so the columns can be fitted to the new width first.
+void testVisibleWidthDidChangeOncePerWidthChange() {
+    g_context = "a new visible width";
+    HostedView host = hostedView(kVisible);
+    [host.view applyDisplayLayout:flatLayout(3)];
+    CHECK_EQ(host.delegate.visibleWidthChanges, 0, "nothing at the start");
+
+    [host.scrollView setFrameSize:NSMakeSize(500, kVisible.height)];
+    CHECK_EQ(host.delegate.visibleWidthChanges, 1, "a wider clip: once");
+    CHECK(host.delegate.lastVisibleWidth == 500, "with the clip's new width");
+    CHECK_SIZE(host.delegate.documentSizeAtVisibleWidthChange, kVisible.width, kVisible.height,
+               "the document wasn't sized yet when it came");
+    CHECK_SIZE(host.view.frame.size, 500, kVisible.height, "and is after it");
+
+    [host.scrollView setFrameSize:NSMakeSize(500, 450)];
+    CHECK_EQ(host.delegate.visibleWidthChanges, 1, "a height alone: not again");
+    [host.scrollView setFrameSize:NSMakeSize(500, 450)];
+    CHECK_EQ(host.delegate.visibleWidthChanges, 1, "the same frame: not again");
+
+    [host.scrollView setFrameSize:NSMakeSize(450, 350)];
+    CHECK_EQ(host.delegate.visibleWidthChanges, 2, "width and height together: once");
+    CHECK(host.delegate.lastVisibleWidth == 450, "with the new width");
+    [host.scrollView setFrameSize:NSMakeSize(300, 350)];
+    CHECK_EQ(host.delegate.visibleWidthChanges, 3, "a narrower clip: once");
+    CHECK(host.delegate.lastVisibleWidth == 300, "with the new width");
+    CHECK_SIZE(host.view.frame.size, 300, 350, "the document: the clip's size, as 3 tracks 290 wide are under it");
+}
+
+// The watch is on the clip the view is the document of: taken off when it leaves, put on the next one's.
+void testWatchFollowsTheClip() {
+    g_context = "the watch leaves with the view";
+    HostedView host = hostedView(kVisible);
+    [host.view applyDisplayLayout:flatLayout(3)];
+    [host.view removeFromSuperview];
+    [host.view resetCounts];
+    [host.scrollView setFrameSize:NSMakeSize(500, 450)];
+    CHECK_EQ(host.delegate.visibleWidthChanges, 0, "the old clip's new width doesn't reach the delegate");
+    CHECK_EQ(host.view.frameSizes.count, 0, "and doesn't size the view");
+
+    g_context = "the watch comes with the next clip";
+    NSScrollView *next = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 350, 250)];
+    next.borderType = NSNoBorder;
+    next.hasVerticalScroller = NO;
+    next.hasHorizontalScroller = NO;
+    next.documentView = host.view;
+    [next setFrameSize:NSMakeSize(360, 250)];
+    CHECK_EQ(host.delegate.visibleWidthChanges, 1, "the new clip's new width reaches it, once");
+    CHECK(host.delegate.lastVisibleWidth == 360, "with that width");
+    [next setFrameSize:NSMakeSize(360, 420)];
+    CHECK_SIZE(host.view.frame.size, 360, 420, "and its height sizes the view");
+    CHECK_EQ(host.delegate.visibleWidthChanges, 1, "with no width change");
+    // The old scroll view once more, now that the view has a new one.
+    [host.scrollView setFrameSize:NSMakeSize(600, 600)];
+    CHECK_EQ(host.delegate.visibleWidthChanges, 1, "the old clip still doesn't reach it");
 }
 
 }  // namespace
@@ -175,8 +289,11 @@ int main() {
         testReloadFloorsAtVisibleSize();
         testApplyThatShrinksThenGrowsKeepsClipOrigin();
         testDocumentNeverBelowVisibleSize();
-        testPinClipHeightChangeLeavesDocument();
-        testPinWidthSettersDontSize();
+        testClipHeightChangeSizesDocument();
+        testSizeChangeAloneAsksForRedraw();
+        testWidthSettersSizeDocument();
+        testVisibleWidthDidChangeOncePerWidthChange();
+        testWatchFollowsTheClip();
     }
     TEST_MAIN_END();
 }

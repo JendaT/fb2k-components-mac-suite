@@ -821,7 +821,8 @@ in the ring, with no file work:
   `layoutIfNeeded`, `display` and `displayIfNeeded` on `NSWindow`, wrapped, the outermost of each span only. All six were
   `NSWindow`'s own on Darwin 27. `# gap_watch` says how many it found and how long installing took, and the report flags one
   that didn't install whole.
-- `frame_cb`, around the controller's two frame callbacks, for the whole launch. They can nest.
+- `frame_cb`, around the view's one frame callback, its watch on the clip, for the whole launch. It can nest. Until B1a
+  it was around the controller's two, the scroll view's and the clip's, so a resize gave two spans where it now gives one.
 - `win_note`, for occlusion, screen and backing changes, for the whole launch.
 
 At that first draw the observers go away and each wrapper is down to one relaxed load, so a later trial has none of

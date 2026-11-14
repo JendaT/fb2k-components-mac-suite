@@ -33,7 +33,8 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // the key equivalents it would take to super.
 @property (nonatomic, weak, nullable) id<SimPlaylistViewDelegate> delegate;
 
-// Column definitions
+// Column definitions. Setting them sizes the document (-updateDocumentSize), as setting groupColumnWidth or
+// decorationGutterWidth does: each changes its width only.
 @property (nonatomic, strong) NSArray<ColumnDefinition *> *columns;
 
 // SPARSE GROUP MODEL - O(G) storage for G groups instead of O(N) for N tracks. What the view
@@ -100,8 +101,10 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 
 // Reload data and redraw
 - (void)reloadData;
-// The frame part of that alone, with no redraw. Costs a width sum and a compare.
-- (void)sizeFrameToContent;
+// The frame part of that alone: the document sized to its content, and no smaller than what the clip shows, and redrawn
+// only if that changed its size. The view is the only writer of its frame (M14): this runs from -reloadData, the width
+// setters and every change to the clip's frame, a change in height alone included. Costs a width sum and a compare.
+- (void)updateDocumentSize;
 
 // Everything about the rows at once, then the caches over them, then the frame, once. The
 // frame is right when this returns, so a scroll can follow at once.
@@ -240,6 +243,11 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // Cmd+F, while the view is its window's first responder. NO when nothing took it: the menu bar then gets its turn. With
 // no delegate the key goes to the rest of the view tree and the menu bar.
 - (BOOL)playlistViewRequestsSearch:(SimPlaylistView *)view;
+
+// The clip shows a width it didn't before, from a resize or a scroller showing or hiding: once per change, never for a
+// change in height alone. Sent from the view's watch on its clip, before the view sizes its document to it, so a fit of
+// the columns to the new width comes first.
+- (void)playlistView:(SimPlaylistView *)view visibleWidthDidChange:(CGFloat)width;
 
 @end
 

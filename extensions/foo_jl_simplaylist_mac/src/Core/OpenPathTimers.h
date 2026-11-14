@@ -175,8 +175,9 @@
 //   find_bg            where the metadb's changed tracks are in the list on screen, off main on a queue of its
 //                      own. a = tracks found, b = changed tracks, c = the list's count
 //   find_hop           its answer on main: the flush it takes first, the decorations and what it reads
-//   frame_cb           the controller's frame-change callbacks, with the refit in them. One can set off
-//                      the other, so they nest: the report takes the outermost
+//   frame_cb           the view's watch on its clip's frame (-[SimPlaylistView clipFrameDidChange:]), with the
+//                      refit in it through the delegate. A refit can change the clip again, so they nest: the report
+//                      takes the outermost. Until B1a the controller had two, the scroll view's and the clip's
 //   win_order          -[NSWindow makeKeyAndOrderFront:] and orderWindow:relativeTo:, until the first draw with
 //                      the window visible and only the outermost. a = WindowCall, b = its windowNumber
 //   win_layout         the same for setFrame:display: and layoutIfNeeded

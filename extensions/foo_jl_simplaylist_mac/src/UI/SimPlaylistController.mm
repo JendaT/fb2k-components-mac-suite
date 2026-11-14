@@ -253,18 +253,6 @@ private:
                                                  name:NSScrollViewDidEndLiveScrollNotification
                                                object:_scrollView];
 
-    // Observe frame changes for auto-resize columns
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(scrollViewFrameDidChange:)
-                                                 name:NSViewFrameDidChangeNotification
-                                               object:_scrollView];
-    _scrollView.postsFrameChangedNotifications = YES;
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(clipViewFrameDidChange:)
-                                                 name:NSViewFrameDidChangeNotification
-                                               object:_scrollView.contentView];
-    _scrollView.contentView.postsFrameChangedNotifications = YES;
-
     // Observe settings changes from preferences. The controller is the sole
     // observer for the whole panel: it drives [_playlistView applySettings:]
     // explicitly rather than letting the view register alongside it and relying
@@ -392,18 +380,6 @@ private:
     if (_probeKnobHeld) return YES;
 #endif
     return _liveScrolling && (NSEvent.pressedMouseButtons & 1) != 0 && _scrollView.window != nil;
-}
-
-- (void)scrollViewFrameDidChange:(NSNotification *)notification {
-    SPL_SCOPE(frame_cb);
-    [_columnsController refit];
-}
-
-- (void)clipViewFrameDidChange:(NSNotification *)notification {
-    SPL_SCOPE(frame_cb);
-    [_columnsController refitIfClipWidthChanged];
-    // A bounds notification doesn't come for a size the frame brought, and what's in view has changed all the same.
-    [_playlistView markArtColumnOutsideView];
 }
 
 // Add or remove the blur layer behind the header and scroll view.
@@ -947,6 +923,12 @@ private:
     NSMenuItem *item = simplaylist::firstSearchMenuItem([NSApp mainMenu]);
     if (!item) return NO;
     return [NSApp sendAction:item.action to:item.target from:item];
+}
+
+// The clip's width changed (the view's watch on its clip, inside its frame_cb): the columns fit to it, unless they
+// already have. The view sizes its document after this.
+- (void)playlistView:(SimPlaylistView *)view visibleWidthDidChange:(CGFloat)width {
+    [_columnsController refitIfClipWidthChanged];
 }
 
 #pragma mark - SimPlaylistContextMenuHost

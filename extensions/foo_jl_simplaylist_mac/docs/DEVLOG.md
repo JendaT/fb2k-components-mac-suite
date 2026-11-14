@@ -1637,3 +1637,29 @@ From the second review of FX5's commits, two more (not run in the app or the san
   another app changed since, or one the host has no stats for, is left out of a drop after no answer or a slow one, which
   D131 takes. Smoke's `promise_stats` line counts, for the tracks the resolver answers, how many of the files it names have
   the host's stats, and the first difference with no path; no run has it yet.
+
+## 2026-11-14: The view sizes its own document (B1a, M14)
+
+Not run in the app or the sandbox: the builds, the view suites and the probe build are what ran this.
+
+- **One writer.** `-updateDocumentSize` (was `-sizeFrameToContent`) runs from `-reloadData`, from the setters of the three
+  width inputs (columns, group column width, decoration gutter), from the columns controller's no-fit branch, and from the
+  view's own watch on its clip's frame, put on in `viewDidMoveToSuperview` and taken off in `viewWillMoveToSuperview:`.
+  It asks for a redraw when it changes the size. The watch replaced the controller's two frame observers: the scroll
+  view's, which refit on every frame change, and the clip's, which refit on a new width and marked the art column. A
+  change of the clip's height alone, a legacy horizontal scroller showing or hiding with the scroll view's frame as it
+  was, sized nothing before (B9's pin), so a short list's document stayed as tall as the clip had been.
+- **A resize gives one `frame_cb` span, not two.** That isn't a saving. Between them the two spans did one fit and one
+  sizing that changed anything (the other observer's fit found nothing to do), and the one span does the same, so "Our
+  frame callbacks" should read about the same; only the count of `frame_cb_b`/`_e` pairs in an events file drops. The one span can still nest, when a
+  refit shows or hides a scroller. The watch is on from the moment the view becomes the document, earlier in `-loadView`
+  than the controller's observers were, so a scroller settling there is a `frame_cb` inside `load_view`, which the gap
+  table counts as loadView's.
+- **The refit goes by width only.** The handler sends a new clip width to the delegate (`visibleWidthDidChange:`, the
+  columns' `refitIfClipWidthChanged`) before it sizes, so a stale content width can't show a horizontal scroller in
+  between. A height-only change no longer refits, so a stretch fit left stale by a column drag waits for the next width
+  change instead of the next resize of any kind.
+- **Tests.** SimPlaylistViewFrameTests' two pins are flipped and renamed (`testClipHeightChangeSizesDocument`,
+  `testWidthSettersSizeDocument`), with three cases more: a size change alone asks for a redraw and the same size doesn't;
+  the new width reaches the delegate once per change, never for a height alone, before the sizing; the watch leaves with
+  the view and comes with the next clip. Eleven scratch mutants of the view each fail at least one of them.

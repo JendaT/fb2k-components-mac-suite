@@ -172,7 +172,7 @@ ENDS_AT_CACHE_E = ("cache_get", "cache_parse", "cache_valid", "cache_apply")
 # span runs one at a time, and may end on another thread than it began on.
 PER_THREAD_SPANS = ("art_mgr", "art_mgr_over")
 
-# One frame callback can set off the other, so these pair by depth, and the outermost is the span.
+# A frame callback's refit can set off another, so these pair by depth, and the outermost is the span.
 NESTING_SPANS = ("frame_cb",)
 
 # What the gap before the first draw adds (N3). They wrap the host's and AppKit's work, or in frame_cb's

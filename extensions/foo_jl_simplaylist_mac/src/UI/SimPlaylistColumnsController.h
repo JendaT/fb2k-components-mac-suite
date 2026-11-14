@@ -41,13 +41,14 @@ NS_ASSUME_NONNULL_BEGIN
 // What the panel shows. The stored layout may also hold hidden columns.
 @property (nonatomic, readonly) NSArray<ColumnDefinition *> *columns;
 
-// Fit stretch columns to the panel. Call when the scroll view's frame changes.
+// Fit stretch columns to the panel. The panel calls it once, at the end of -loadView.
 - (void)refit;
 
 // The same, only if the clip view's width has changed since the last fit. Call when
-// the clip view's frame changes: a legacy scroller appearing or going changes the room
-// the columns have with no change to the scroll view's frame, and a height change
-// alone, such as a horizontal scroller during a column drag, is no reason to refit.
+// the view's clip shows a new width (playlistView:visibleWidthDidChange:): a legacy
+// scroller appearing or going changes the room the columns have with no change to the
+// scroll view's frame, and a height change alone, such as a horizontal scroller during
+// a column drag, is no reason to refit. The view sizes its document after it.
 - (void)refitIfClipWidthChanged;
 
 // One row's column values, nil if the index is out of range. May throw from the SDK:
