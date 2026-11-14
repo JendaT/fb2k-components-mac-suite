@@ -42,6 +42,7 @@
 #import "../UI/SimPlaylistMenuSearch.h"
 #import "../UI/SimPlaylistView.h"
 #import "../Core/AlbumArtCache.h"
+#import "../Core/PlaylistCommands.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "PlaylistCallbacks.h"
 #include "../Core/ConfigHelper.h"
@@ -50,8 +51,10 @@
 #include "../Core/ShutdownGate.h"
 #include "../Core/SimPlaylistSettings.h"
 #include "DragNativePath.h"
+#include "DragSourceBuilder.h"
 #include "GroupDetectionService.h"
 #include "SDKGuard.h"
+#include "SdkPlaylistHost.h"
 #include "SimPlaylistSettingsLoader.h"
 #import "../../../../shared/jl_decorator_api.h"
 
@@ -1379,7 +1382,11 @@ static const t_size kDragItemsPerPlaylist = 200;
 // What the sample reads, and what going through the playlists for it passed over.
 struct DragPathList {
     std::vector<std::string> paths;
+    std::vector<uint32_t> subsongs;                 // each one's, for the drag source's capture
     std::vector<simplaylist::HostFileStats> stats;  // what the host keeps for each one's file, as a drag start takes it
+    // What the drag source built for these tracks, as one drag of them in this order (dragSourceWriters): each file's
+    // writer, a URL or a promise. Empty for none.
+    NSArray<id<NSPasteboardWriting>> *sourceWriters = @[];
     size_t volumes = 0;
     size_t longPlaylists = 0;
 };
@@ -1397,8 +1404,10 @@ struct DragPathList {
 DragPathList dragPathsToSample() {
     DragPathList list;
     std::vector<std::string> &paths = list.paths;
+    std::vector<uint32_t> &subsongs = list.subsongs;
     std::vector<simplaylist::HostFileStats> &stats = list.stats;
     std::vector<std::string> rest;
+    std::vector<uint32_t> restSubsongs;
     std::vector<simplaylist::HostFileStats> restStats;
     std::set<std::string> volumes;
     auto manager = playlist_manager::get();
@@ -1417,21 +1426,46 @@ DragPathList dragPathsToSample() {
             const t_filestats seen = handle->get_filestats();
             if (volumes.insert(slash ? std::string(guid, (size_t)(slash - guid)) : std::string(guid)).second) {
                 paths.push_back(path);
+                subsongs.push_back(handle->get_subsong_index());
                 stats.push_back({seen.m_size, seen.m_timestamp});
             } else if (rest.size() < kDragChecks) {
                 rest.push_back(path);
+                restSubsongs.push_back(handle->get_subsong_index());
                 restStats.push_back({seen.m_size, seen.m_timestamp});
             }
         }
     }
     list.volumes = volumes.size();
     paths.insert(paths.end(), rest.begin(), rest.end());
+    subsongs.insert(subsongs.end(), restSubsongs.begin(), restSubsongs.end());
     stats.insert(stats.end(), restStats.begin(), restStats.end());
     if (paths.size() > kDragChecks) {
         paths.resize(kDragChecks);
+        subsongs.resize(kDragChecks);
         stats.resize(kDragChecks);
     }
     return list;
+}
+
+// What the drag source the app builds a drag with (DragSourceBuilder.h) builds for the sampled tracks, as one drag of
+// them in the sample's order: the writers a drag start puts on its pasteboard. So the read back takes the promises the
+// app makes, with the path and stats the builder pairs for each track, not a pairing of the sample's own. The capture
+// holds the playlists' own handles, made again from the tracks' locations, as the metadb keeps one a location: a
+// panel's commands capture only from the playlist on screen while it's the active one, and the sample takes tracks
+// from every playlist. On main, as a drag start: nothing here reads a file, as a mac-volume path is always promised.
+// The capture's handles go with the source, on main.
+NSArray<id<NSPasteboardWriting>> *dragSourceWriters(const DragPathList &list) {
+    if (list.paths.empty()) return @[];
+    simplaylist::SdkPlaylistHost host;
+    simplaylist::DragCapture capture;
+    capture.tracks = host.tracksFromLocations(list.paths, list.subsongs);
+    if (!capture.tracks || capture.tracks->count() == 0) return @[];
+    const size_t count = capture.tracks->count();
+    for (size_t i = 0; i < count; i++) capture.indices.push_back(i);
+    SimPlaylistDragCapture *box = [[SimPlaylistDragCapture alloc] initWithCapture:std::move(capture)];
+    // No playlist and no ref: the payload's, which the sample doesn't read. No console line.
+    return simplaylist::buildDragSource([NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, count)], box, -1, nil,
+                                        false).fileWriters;
 }
 
 struct DragPathSample {
@@ -1442,10 +1476,16 @@ struct DragPathSample {
     int unresolvedReadText = 0;
     int promises = 0;
     int promisesSame = 0;
-    // Of the tracks the resolver answered for, whether the file it names has the host's stats for the track: what a
-    // read with no answer would go by, here where the right file is known. None from the host is no match.
+    // Of the tracks the resolver answered for, whether the file it names has the stats the drag source's promise for the
+    // track carries: what a read with no answer would go by, here where the right file is known. None from the host is
+    // no match.
     int statsMatch = 0;
     int statsNone = 0;
+    // Of the tracks with a text path, which the drag source has to promise, how many it did. And of the tracks the
+    // resolver answered for whose file has the host's stats for the track, how many promises carry other stats.
+    int sourceDue = 0;
+    int sourcePromised = 0;
+    int sourceStatsOff = 0;
     std::string firstDifference;
     std::string firstPromiseDifference;
     std::string firstStatsDifference;
@@ -1472,31 +1512,125 @@ NSString *pathThroughURL(const char *path) {
     return string ? [NSURL fileURLWithPath:string isDirectory:NO].path : nil;
 }
 
+// The drag source's promise for the track with this host path and text path, from writers at next on, which it moves
+// past what it takes. The writers are in the tracks' order, one at most a track, and a track whose paths have no UTF-8
+// form has none (DragSourceBuilder.mm), so a writer for another file is left for a later track. A writer for this file
+// that isn't a promise is taken and gives none: a mac-volume path is always promised (dragOfferForTrack).
+SimPlaylistDragItem *takeSourcePromise(NSArray<id<NSPasteboardWriting>> *writers, NSUInteger &next,
+                                       const std::string &hostPath, const char *textPath, DragPathSample &sample) {
+    NSString *host = [NSString stringWithUTF8String:hostPath.c_str()];
+    NSString *text = [NSString stringWithUTF8String:textPath];
+    if (!host || !text) return nil;
+    sample.sourceDue++;
+    if (next >= writers.count) return nil;
+    id<NSPasteboardWriting> writer = writers[next];
+    SimPlaylistDragItem *item = [(id)writer isKindOfClass:[SimPlaylistDragItem class]] ? (SimPlaylistDragItem *)writer : nil;
+    NSURL *url = item ? item.fileURL : [(id)writer isKindOfClass:[NSURL class]] ? (NSURL *)writer : nil;
+    if (![url.path isEqualToString:[NSURL fileURLWithPath:text isDirectory:NO].path]) return nil;
+    next++;
+    if (!item.promisesFileURL) return nil;
+    sample.sourcePromised++;
+    return item;
+}
+
 // What a reader gets for a drag's promise, through a pasteboard. Off main AppKit asks the writer on this
 // thread, so nothing here waits for main, and logs "synchronous promise fulfillment requested from a
 // background thread" for each read. A drag's reader is on main, where the same code runs with less time: the
 // resolver gives up after 1 s there and up to 10 s here, and a drag can stop asking (SimPlaylistDragReads), which
 // this has none of. So an answer here that takes over 1 s isn't one a drag would get, and that drag has the text path
 // if its file has the host's stats for the track, and no URL if not. nil for no URL.
-NSString *promiseReadBack(NSPasteboard *board, const std::string &hostPath, const char *textPath,
-                          const simplaylist::HostFileStats &stats) {
-    NSString *host = [NSString stringWithUTF8String:hostPath.c_str()];
-    NSString *text = [NSString stringWithUTF8String:textPath];
-    if (!host || !text) return nil;
+NSString *promiseReadBack(NSPasteboard *board, SimPlaylistDragItem *promise) {
     [board clearContents];
-    // With no drag's reads, as the sample's about what each track's read gives. Nothing here limits how long a read
-    // takes: the sample's 5 s only stops another track starting (dragPathsToSample).
-    if (![board writeObjects:@[simplaylist::dragPromise(host, [NSURL fileURLWithPath:text isDirectory:NO], stats, nil)]]) {
-        return nil;
-    }
+    // With no drag's reads, as the sample's about what each track's read gives: with the drag's, one track with no
+    // answer would stop the rest asking. Nothing here limits how long a read takes: the sample's 5 s only stops another
+    // track starting (dragPathsToSample).
+    promise.reads = nil;
+    if (![board writeObjects:@[promise]]) return nil;
     NSURL *read = [board readObjectsForClasses:@[[NSURL class]] options:nil].firstObject;
     return read.path;
+}
+
+// Whether the file at path has these stats, through a URL as a promise's read has the text path: textIsTheTrack's
+// check (SimPlaylistDragItem.h). A promise's own block goes by the stats it carries.
+bool fileHasStats(BOOL (^textIsTheTrack)(NSURL *), const char *path) {
+    NSString *string = [NSString stringWithUTF8String:path];
+    return string && textIsTheTrack && textIsTheTrack([NSURL fileURLWithPath:string isDirectory:NO]);
+}
+
+// One track of the sample, on the worker: its text path against the resolver, and what the drag source's promise for it
+// gives a reader. seen is what the host keeps for its file, as the sample took it; writers and next as for
+// takeSourcePromise.
+void sampleDragTrack(DragPathSample &sample, const std::string &path, const simplaylist::HostFileStats &seen,
+                     NSArray<id<NSPasteboardWriting>> *writers, NSUInteger &next, NSPasteboard *board,
+                     filesystem::ptr &reuse) {
+    sample.checked++;
+    pfc::string8 fromText;
+    pfc::string8 resolved;
+    const bool hasText = simplaylist::dragNativePath(path.c_str(), fromText, reuse);
+    // With no text a drag start leaves the track out, so there's nothing to read back.
+    SimPlaylistDragItem *promise = hasText ? takeSourcePromise(writers, next, path, fromText.c_str(), sample) : nil;
+    NSString *read = promise ? promiseReadBack(board, promise) : nil;
+    if (!filesystem::g_get_native_path(path.c_str(), resolved)) {
+        sample.unresolved++;
+        if (read && [read isEqualToString:pathThroughURL(fromText.c_str())]) sample.unresolvedReadText++;
+        return;
+    }
+    if (hasText && strcmp(fromText.c_str(), resolved.c_str()) == 0) {
+        sample.same++;
+    } else if (sample.firstDifference.empty()) {
+        sample.firstDifference = std::string(hasText ? fromText.c_str() : "(none)") + " against " + resolved.c_str();
+    }
+    sample.promises++;
+    if (read && [read isEqualToString:pathThroughURL(resolved.c_str())]) {
+        sample.promisesSame++;
+    } else if (sample.firstPromiseDifference.empty()) {
+        sample.firstPromiseDifference = std::string(read ? read.UTF8String : "(none)") + " against " + resolved.c_str();
+    }
+    // The read back has had AppKit stat this file already, so this waits on nothing new.
+    if (!seen.known()) {
+        sample.statsNone++;
+    } else if (promise && fileHasStats(promise.textIsTheTrack, resolved.c_str())) {
+        sample.statsMatch++;
+    } else {
+        // The same check with the host's own stats for the track: the file having them and the promise's check not says
+        // the drag source paired the track's path with other stats.
+        const bool fileHasTheTracks = fileHasStats(simplaylist::textIsTheTrackByStats(seen), resolved.c_str());
+        if (promise && fileHasTheTracks) sample.sourceStatsOff++;
+        if (sample.firstStatsDifference.empty()) {
+            sample.firstStatsDifference = !promise           ? "no promise from the drag source"
+                                          : fileHasTheTracks ? "the drag source's stats aren't the host's for the track"
+                                                             : statsDifference(resolved.c_str(), seen);
+        }
+    }
+}
+
+// The sample's lines, on main.
+void noteDragSample(const DragPathSample &sample) {
+    const spl_probe::DragSampleCounts &counts = sample.counts;
+    note("smoke", "drag_sample=%zu of %zu tracks read, the first track of %zu of %zu volumes", counts.read, counts.planned, spl_probe::dragSampleVolumesRead(counts), counts.volumes);
+    const std::string cut = spl_probe::dragSampleCut(counts);
+    if (!cut.empty()) note("smoke", "drag_sample_cut=%s", cut.c_str());
+    note("smoke", "drag_paths=%d of %d the same, %d with no answer from the resolver", sample.same, sample.checked, sample.unresolved);
+    if (!sample.firstDifference.empty()) note("smoke", "drag_path_differs=%s", sample.firstDifference.c_str());
+    // The promises read back are the drag source's (dragSourceWriters).
+    note("smoke", "promise_source=%d of %d tracks with a text path have one from the drag source, %d with stats that aren't the track's",
+         sample.sourcePromised, sample.sourceDue, sample.sourceStatsOff);
+    note("smoke", "promise_read_back=%d of %d", sample.promisesSame, sample.promises);
+    // The rest gave no URL: the file at the text path didn't have the host's stats for the track (FX5).
+    note("smoke", "promise_no_answer=%d of %d read the text path", sample.unresolvedReadText, sample.unresolved);
+    if (!sample.firstPromiseDifference.empty()) note("smoke", "promise_differs=%s", sample.firstPromiseDifference.c_str());
+    // Whether that check would pass on the right file. Below all, a drag after no answer or a slow one leaves the
+    // rest out of a Finder drop though their text path is right.
+    note("smoke", "promise_stats=%d of %d the resolver answered for have the host's stats, %d with none from the host",
+         sample.statsMatch, sample.promises, sample.statsNone);
+    if (!sample.firstStatsDifference.empty()) note("smoke", "promise_stats_differ=%s", sample.firstStatsDifference.c_str());
 }
 
 void noteDragPaths(dispatch_block_t next) {
     DragPathList list;
     try {
         list = dragPathsToSample();
+        list.sourceWriters = dragSourceWriters(list);
     } catch (const std::exception &e) {
         note("smoke", "drag_paths_error=%s", e.what());
     }
@@ -1508,41 +1642,11 @@ void noteDragPaths(dispatch_block_t next) {
         if (*held) {
             NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
             const DragPathList &asked = held->value();
+            NSUInteger nextWriter = 0;
             for (size_t at = 0; at < asked.paths.size(); at++) {
                 if (nowNs() > deadline) break;
-                const std::string &path = asked.paths[at];
                 @autoreleasepool {
-                    sample->checked++;
-                    pfc::string8 fromText;
-                    pfc::string8 resolved;
-                    const bool hasText = simplaylist::dragNativePath(path.c_str(), fromText, reuse);
-                    // With no text a drag start leaves the track out, so there's nothing to read back.
-                    NSString *read = hasText ? promiseReadBack(board, path, fromText.c_str(), asked.stats[at]) : nil;
-                    if (!filesystem::g_get_native_path(path.c_str(), resolved)) {
-                        sample->unresolved++;
-                        if (read && [read isEqualToString:pathThroughURL(fromText.c_str())]) sample->unresolvedReadText++;
-                        continue;
-                    }
-                    if (hasText && strcmp(fromText.c_str(), resolved.c_str()) == 0) {
-                        sample->same++;
-                    } else if (sample->firstDifference.empty()) {
-                        sample->firstDifference = std::string(hasText ? fromText.c_str() : "(none)") + " against " + resolved.c_str();
-                    }
-                    sample->promises++;
-                    if (read && [read isEqualToString:pathThroughURL(resolved.c_str())]) {
-                        sample->promisesSame++;
-                    } else if (sample->firstPromiseDifference.empty()) {
-                        sample->firstPromiseDifference = std::string(read ? read.UTF8String : "(none)") + " against " + resolved.c_str();
-                    }
-                    // The read back has had AppKit stat this file already, so this waits on nothing new.
-                    const simplaylist::HostFileStats &seen = asked.stats[at];
-                    if (!seen.known()) {
-                        sample->statsNone++;
-                    } else if (simplaylist::fileAtPathMatchesHostStats(resolved.c_str(), seen)) {
-                        sample->statsMatch++;
-                    } else if (sample->firstStatsDifference.empty()) {
-                        sample->firstStatsDifference = statsDifference(resolved.c_str(), seen);
-                    }
+                    sampleDragTrack(*sample, asked.paths[at], asked.stats[at], asked.sourceWriters, nextWriter, board, reuse);
                 }
             }
             [board clearContents];
@@ -1552,21 +1656,7 @@ void noteDragPaths(dispatch_block_t next) {
         }
         // No place in the gate on the way to main: see ShutdownGate.h.
         dispatch_async(dispatch_get_main_queue(), ^{
-            const spl_probe::DragSampleCounts &counts = sample->counts;
-            note("smoke", "drag_sample=%zu of %zu tracks read, the first track of %zu of %zu volumes", counts.read, counts.planned, spl_probe::dragSampleVolumesRead(counts), counts.volumes);
-            const std::string cut = spl_probe::dragSampleCut(counts);
-            if (!cut.empty()) note("smoke", "drag_sample_cut=%s", cut.c_str());
-            note("smoke", "drag_paths=%d of %d the same, %d with no answer from the resolver", sample->same, sample->checked, sample->unresolved);
-            if (!sample->firstDifference.empty()) note("smoke", "drag_path_differs=%s", sample->firstDifference.c_str());
-            note("smoke", "promise_read_back=%d of %d", sample->promisesSame, sample->promises);
-            // The rest gave no URL: the file at the text path didn't have the host's stats for the track (FX5).
-            note("smoke", "promise_no_answer=%d of %d read the text path", sample->unresolvedReadText, sample->unresolved);
-            if (!sample->firstPromiseDifference.empty()) note("smoke", "promise_differs=%s", sample->firstPromiseDifference.c_str());
-            // Whether that check would pass on the right file. Below all, a drag after no answer or a slow one leaves the
-            // rest out of a Finder drop though their text path is right.
-            note("smoke", "promise_stats=%d of %d the resolver answered for have the host's stats, %d with none from the host",
-                 sample->statsMatch, sample->promises, sample->statsNone);
-            if (!sample->firstStatsDifference.empty()) note("smoke", "promise_stats_differ=%s", sample->firstStatsDifference.c_str());
+            noteDragSample(*sample);
             next();
         });
     });
@@ -1718,12 +1808,13 @@ void restoreStep(const ProbesState &state, const char *label, bool undo) {
 }
 
 // M8: the title walk Cmd+F does (SimPlaylistMenuSearch.h, the same walk), up to the
-// point of running anything. Every match, because the walk takes the first enabled one, so
-// a stale state can make it skip to another item. All as-is states are read before any
-// update changes them. The context is logged because menu validation follows the
-// responder chain, and a sandbox launched in the background has no key window. The key
-// equivalent is logged because if the walk finds nothing it returns NO, and AppKit goes on
-// to the menu bar, which validates for itself and takes the item if Cmd+F is its key.
+// point of running anything. Every match: Cmd+F sends the first one's action, enabled or
+// not (D45), so the enabled states are what the menu bar would go by, not the walk. All
+// as-is states are read before any update changes them. The context is logged because menu
+// validation follows the responder chain, and a sandbox launched in the background has no
+// key window. The key equivalent is logged because if the walk finds nothing, or nothing
+// takes the action, Cmd+F returns NO, and AppKit goes on to the menu bar, which validates
+// for itself and takes the item if Cmd+F is its key.
 void searchMenuWalkStep() {
     NSMutableArray<NSMenuItem *> *matches = [NSMutableArray array];
     NSMutableArray<NSNumber *> *enabledAsIs = [NSMutableArray array];

@@ -211,17 +211,28 @@ as a launch of about 2 s has 2 and 3 can miss it too (`lsof-polls.txt` has one l
 `launch` makes lands about 0.1 s before `wait`'s first, so it adds no line). An INFO line says how long the wait
 at quit took and how many workers were still in when it ended (`quit_wait`).
 
-A drag's promise, on up to 20 tracks on a `mac-volume://` path, the first of each volume first:
+A drag's promise, on up to 20 tracks on a `mac-volume://` path, the first of each volume first. The promises are the ones the app's
+drag source builds (`DragSourceBuilder.h`), for the sampled tracks as one drag, on main, so each carries the path and stats the builder
+pairs for its track. Its capture holds the playlists' own handles, made again from the tracks' locations: a panel's commands capture only
+from the playlist on screen while it's the active one, and the sample takes tracks from every playlist. Each is read without the drag's
+shared reads, so one track with no answer doesn't stop the rest asking:
 
+- `the drag source's promises: N of M tracks with a text path have one from the drag source, K with stats that aren't the track's`: M is
+  the tracks with a text path, which the source has to promise, and N those it did. K counts, of the tracks the resolver answered for whose
+  file has the host's stats for the track, the promises whose own check of that file (`textIsTheTrack`, through the same URL) fails: the
+  source paired the track's path with another's stats. N below M or K above 0 is a FAIL, 0 of 0 is no result, and a probe build from
+  before BL4 has no record.
 - `promise read back: N of M equal the resolver`: what a promise gives a reader, a real item through a private pasteboard on the real
   host, against what the resolver says. M is the tracks the resolver answered for. N below M is a FAIL, and 0 of 0 is no result. With no
   answer, as on a volume cut, an INFO line says how many read the text path: a promise takes it only where the file there has the
   host's stats for the track (size and time, `fileAtPathMatchesHostStats`), and gives the rest no URL, so a cut volume's read 0.
-- `the host's stats on the resolver's file: N of M`: the same check on the file the resolver names, for the M tracks it answered for,
-  where that file is known to be the track's, and how many of them the host has no stats for. Below M, those tracks would be left out
-  of a drop after no answer or a slow one though their text path is right. It's an INFO, as it measures the profile's files: the
-  host keeps the stats it last read, so a file another app changed since doesn't match. `the first file without them` gives its size
-  against the host's and its time from the host's, with no path: a time off by the same amount on every file would be the units.
+- `the host's stats on the resolver's file: N of M`: the same check on the file the resolver names, by each promise's own stats, for the M
+  tracks it answered for, where that file is known to be the track's, and how many of them the host has no stats for. Below M, those
+  tracks would be left out of a drop after no answer or a slow one though their text path is right. It's an INFO, as it measures the
+  profile's files: the host keeps the stats it last read, so a file another app changed since doesn't match. `the first file without
+  them` gives its size against the host's and its time from the host's, with no path: a time off by the same amount on every file would
+  be the units. It says `no promise from the drag source` or `the drag source's stats aren't the host's for the track` instead where
+  the promise is what fails, which the line above counts.
 - `drag paths on mac-volume, text against resolver`: what a drag start takes the path from, the host's text, against the resolver. They
   needn't be the same with the volume there: a mount name that's out of date gives a text path that differs (D82), and the line under
   it names the first. It's an INFO, as the promise is what makes that drag right (`DragNativePath.h`).
@@ -233,7 +244,8 @@ A drag's promise, on up to 20 tracks on a `mac-volume://` path, the first of eac
 
 What a pass doesn't say: the sample reads on a worker, where the resolver has up to 10 s, and a real drag reads on main, where it has
 1 s and then the text path stands if its file has the track's stats, and a drag stops asking after one slow answer. So it says that a promise asks and hands over what
-it hears, not that a real drag on a slow volume hears it in time. It reads through `dragPromise`, and no gate here reaches the drag's one
+it hears, not that a real drag on a slow volume hears it in time. It reads the drag source's writers, which `dragPromise` makes, not the
+capture a panel's commands take at a drag start (`--listops`' drag steps go through that, and record counts), and no gate here reaches the drag's one
 item, which is all a one-track drag has: `+[SimPlaylistDragItem firstItemForWriters:internalData:reads:]` wraps it, under
 `Tests/DragItemTests.mm` with no host since B6a, and a real one-track drop is a hand check. A hung share can hold the sample past its 5 s,
 as a track already going has no limit, until the launch's `wait --timeout` kills it. These lines then say `no record`, as they do for a probe
@@ -270,7 +282,7 @@ It creates one playlist in the run copy, and writes to no media file.
 | `m4 step=... event=...` | The event order of a clear-then-add, of the undo and redo after it, and of the undo after a plain remove |
 | `redo_before`, `redo_after`, `after_backup redo`, `after_clear redo` on the `m4` lines | Does redo availability tell undo and redo from a replacement? On `event=removing` and `event=added` they are the values the Finder-open detector gets. `clear_add_on_redo` and `plain_clear_add_on_redo` show whether a backup or a clear resets redo |
 | `m8 resolved shown disabled ran windows_opened` | Does `main_playlist_search` resolve, is it enabled, and does running it open a window? |
-| `m8 walk` | What the Cmd+F title walk finds, without running it: each item, `enabled` as it stands and `enabled_after_update` after `[menu update]`. The walk takes the first `enabled` one; with none it returns NO, and the menu bar takes Cmd+F if `key` and `mods` say the item has it. `app_active` and `key_window` say whether the states can stand for a real Cmd+F: menu validation follows the responder chain, and a background launch has no key window |
+| `m8 walk` | What the Cmd+F title walk finds, without running it: each item, `enabled` as it stands and `enabled_after_update` after `[menu update]`. The walk takes the first one, enabled or not (D45): every item it lists has an action, and Cmd+F sends it. With none, or when nothing takes the action, it returns NO, and the menu bar takes Cmd+F if `key` and `mods` say the item has it, by its own validation, where `enabled` counts. `app_active` and `key_window` say whether the states can stand for a real Cmd+F: menu validation follows the responder chain, and a background launch has no key window |
 
 The `on_init` order is in every events file: `comp_loaded`, `init_stage`, `on_init`,
 `instantiate`, `load_view_b`.

@@ -1416,7 +1416,7 @@ cmd_smoke_check() {
     set_out "${1:-}"
     assert_under_root "$RUN"
     assert_under_root "$BASE"
-    local run_profile="$RUN/$PROFILE_REL" pid events poll="$OUT/lsof-poll.tsv" name value expected holder recorded polls="" sample no_sample text_paths
+    local run_profile="$RUN/$PROFILE_REL" pid events poll="$OUT/lsof-poll.tsv" name value expected holder recorded polls="" sample no_sample text_paths source_due source_off
 
     [ -f "$OUT/launch.pid" ] || die "no launch in $OUT"
     pid="$(cat "$OUT/launch.pid")"
@@ -1495,14 +1495,34 @@ cmd_smoke_check() {
         value="$(quit_wait_text "$events")"
         info "wait at quit: ${value:-no record: a probe build from before it, or a hung share got the launch killed before its quit}"
 
-        # What a drag's promise gives a reader, against the resolver: a real item through a private pasteboard
-        # on the real host. Off from it, a drag to Finder offers the wrong file, or one that's gone. No answer
-        # from the resolver, as on a volume cut, leaves nothing to compare: the text path stands only where the file
-        # there has the host's stats for the track, and the rest give no URL, so a cut volume's tracks read 0. It reads
-        # on a worker, where the resolver has 10 s against a drag's 1 s on main, so a pass doesn't say a real drag
-        # gets the same answer in time, and it doesn't go through the writer a one-track drag is built with. The sample
-        # notes all of this when it ends, and a track already going has no limit on its time, so no record has two causes.
+        # What a drag's promise gives a reader, against the resolver: the item the app's drag source built for the
+        # track (DragSourceBuilder.h), through a private pasteboard on the real host. Off from it, a drag to Finder
+        # offers the wrong file, or one that's gone. No answer from the resolver, as on a volume cut, leaves nothing to
+        # compare: the text path stands only where the file there has the host's stats for the track, and the rest give
+        # no URL, so a cut volume's tracks read 0. It reads on a worker, where the resolver has 10 s against a drag's 1 s
+        # on main, so a pass doesn't say a real drag gets the same answer in time, and it doesn't go through the writer a
+        # one-track drag is built with. The sample notes all of this when it ends, and a track already going has no
+        # limit on its time, so no record has two causes.
         no_sample="no record: a probe build from before it, or a hung share held the sample until the launch's wait ended it"
+        # Those promises are the drag source's, built for the sampled tracks as one drag. Each track with a text path has
+        # to have one, and each has to carry the host's stats for its own track: where the file the resolver names has
+        # them and the promise's check fails, the source paired that track's path with another's stats.
+        value="$(smoke_value promise_source "$events")"
+        if [ -z "$value" ]; then
+            info "the drag source's promises: $no_sample"
+        else
+            source_due="${value#* of }"
+            source_due="${source_due%% *}"
+            source_off="${value##*, }"
+            source_off="${source_off%% *}"
+            if [ "$source_due" = 0 ]; then
+                info "the drag source's promises: $value, so no result"
+            elif [ "${value%% of *}" = "$source_due" ] && [ "$source_off" = 0 ]; then
+                pass "the drag source's promises: $value"
+            else
+                fail "the drag source's promises: $value"
+            fi
+        fi
         value="$(smoke_value promise_read_back "$events")"
         if [ -z "$value" ]; then
             info "promise read back: $no_sample"

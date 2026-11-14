@@ -726,6 +726,7 @@ touch "$HOME/Library/foobar2000-v2/new-file"
         [ ! -f "$SPL_FAKE/app_drag_cut" ] || printf '# smoke\t1\tdrag_sample_cut=%s\n' "$(cat "$SPL_FAKE/app_drag_cut")"
     fi
     if [ ! -f "$SPL_FAKE/app_no_quit_wait" ]; then
+        printf "# smoke\t1\tpromise_source=20 of 20 tracks with a text path have one from the drag source, 0 with stats that aren't the track's\n"
         printf '# smoke\t1\tpromise_read_back=%s\n' "$(cat "$SPL_FAKE/app_promise_read_back" 2>/dev/null || echo '20 of 20')"
         printf '# smoke\t1\tpromise_no_answer=0 of 0 read the text path\n'
         [ ! -f "$SPL_FAKE/app_promise_read_back" ] || printf '# smoke\t1\tpromise_differs=/Volumes/a/x against /Volumes/a-1/x\n'
@@ -1309,6 +1310,7 @@ output_has "smoke" "PASS  playlist count 2"
 output_has "smoke" "PASS  drawRect: fired"
 output_has "smoke" "on_init"
 output_has "smoke" "INFO  wait at quit: 2.5 ms, 0 still in"
+output_has "smoke" "PASS  the drag source's promises: 20 of 20 tracks with a text path have one from the drag source, 0 with stats that aren't the track's"
 output_has "smoke" "PASS  promise read back: 20 of 20 equal the resolver"
 output_has "smoke" "INFO  with no answer from the resolver: 0 of 0 read the text path"
 output_has "smoke" "INFO  the host's stats on the resolver's file: 19 of 20 the resolver answered for have the host's stats, 0 with none from the host"
@@ -1351,6 +1353,7 @@ output_has "a build from before the wait's record, or a launch killed before its
 # Which is also what a hung share leaves, with the launch's wait ending the sample.
 NO_SAMPLE="no record: a probe build from before it, or a hung share held the sample until the launch's wait ended it"
 output_has "and before the read back" "INFO  promise read back: $NO_SAMPLE"
+output_has "and before the drag source's line" "INFO  the drag source's promises: $NO_SAMPLE"
 output_has "and before the text's line" "INFO  drag paths on mac-volume, text against resolver: $NO_SAMPLE"
 output_has "and before the sample's line" "INFO  drag sample: $NO_SAMPLE"
 clear_flags
@@ -1414,6 +1417,23 @@ output_has "and that with the deadline" "; 5 playlists looked at only to item 20
 smoke_with_sample "6 of 20 tracks read, the first track of 2 of 2 volumes" "stopped at its deadline, 14 tracks not read" "4 of 6 the same, 2 with no answer from the resolver"
 output_has "a first track read with no answer wasn't compared" "INFO  the drag sample was cut: stopped at its deadline, 14 tracks not read. $STALE_NAME"
 same "the words the driver goes by are the probe's" "$(grep -c 'the first track of %zu of %zu volumes' "$(dirname "$DRIVER")/../src/Integration/OpenPathProbe.mm") $(grep -c ' playlists looked at only to item ' "$(dirname "$DRIVER")/../src/Core/OpenPathProbeCore.h") $(grep -c 'drag_paths=%d of %d the same, %d with no answer from the resolver' "$(dirname "$DRIVER")/../src/Integration/OpenPathProbe.mm")" "1 1 1"
+
+section "smoke-check: the drag source's promises"
+# On l3c's launch, each case adding its line, as the last one counts.
+smoke_with_source() {
+    printf '# smoke\t1\tpromise_source=%s\n' "$2" >> "$ROOT/out/l3c/events-$(cat "$ROOT/out/l3c/launch.pid").tsv"
+    expect "smoke-check" "$1" -- smoke-check l3c
+}
+SOURCE_LINE="tracks with a text path have one from the drag source"
+smoke_with_source 0 "20 of 20 $SOURCE_LINE, 0 with stats that aren't the track's"
+output_has "every track promised with its own stats" "PASS  the drag source's promises: 20 of 20 $SOURCE_LINE, 0 with stats that aren't the track's"
+smoke_with_source 2 "19 of 20 $SOURCE_LINE, 0 with stats that aren't the track's"
+output_has "a track with a text path and no promise" "FAIL  the drag source's promises: 19 of 20 $SOURCE_LINE, 0 with stats that aren't the track's"
+smoke_with_source 2 "20 of 20 $SOURCE_LINE, 3 with stats that aren't the track's"
+output_has "promises with another track's stats" "FAIL  the drag source's promises: 20 of 20 $SOURCE_LINE, 3 with stats that aren't the track's"
+smoke_with_source 0 "0 of 0 $SOURCE_LINE, 0 with stats that aren't the track's"
+output_has "no track with a text path" "INFO  the drag source's promises: 0 of 0 $SOURCE_LINE, 0 with stats that aren't the track's, so no result"
+same "the drag source's words are the probe's" "$(grep -c "promise_source=%d of %d $SOURCE_LINE, %d with stats that aren't the track's" "$(dirname "$DRIVER")/../src/Integration/OpenPathProbe.mm")" "1"
 
 section "hang: timeout, then kill by checked pid"
 prepare l4
