@@ -6,11 +6,11 @@
 //  art), a borderless NSScrollView host, and -drawRect: straight into a bitmap inside performAsCurrentDrawingAppearance
 //  (Tests/ViewFixtures.h). Pixel probes, not an image compare, so fonts and antialiasing may differ between OS
 //  versions: the group column, a selected row and the playing row in light and dark, each header style and one with
-//  glass, the drop indicator set through -draggingUpdated:, how many rows the data source is asked for, and the same
-//  bytes twice. A host-side selection write (-applySelection:) tells the delegate nothing. Written before B8b split the
-//  view's one protocol into a data source and a delegate: each now has its own fake, and the assertions are as they
-//  were. No focus ring: it needs the view to be its window's first responder. Art is at scale 1, as a view with no
-//  window has it. Run by Scripts/build.sh.
+//  glass, an empty playlist's text with no fill, the drop indicator set through -draggingUpdated:, how many rows the
+//  data source is asked for, and the same bytes twice. A host-side selection write (-applySelection:) tells the
+//  delegate nothing. Written before B8b split the view's one protocol into a data source and a delegate: each now has
+//  its own fake, and the assertions are as they were. No focus ring: it needs the view to be its window's first
+//  responder. Art is at scale 1, as a view with no window has it. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
@@ -20,6 +20,7 @@
 #import "ViewFixtures.h"
 #import "TestHarness.h"
 
+#include <algorithm>
 #include <set>
 #include <string>
 
@@ -172,6 +173,28 @@ void testHeaderStyles() {
     }
 }
 
+// An empty playlist with no fill (glass) draws "Playlist is empty" over nothing, in the middle of what's visible, so
+// its most opaque pixel is the text colour's alpha: secondaryLabelColor's, about 140 in dark against labelColor's 217.
+void testEmptyPlaylistNoFill() {
+    for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        g_context = std::string("empty playlist, no fill, ") + appearanceLabel(appearance);
+        HostedView host = hostedView(kVisible, settings(0, true));
+        [host.view applyDisplayLayout:flatLayout(0)];
+        CHECK_EQ(host.view.rowCount, 0, "no rows");
+        const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+
+        CHECK(opaqueCount(bitmap, 120, 130, 280, 170) > 100, "the empty state's text draws in the middle");
+        CHECK(opaqueCount(bitmap, 0, 0, kVisible.width, 130) == 0, "with nothing above it");
+        CHECK(opaqueCount(bitmap, 0, 170, kVisible.width, kVisible.height) == 0, "or below it");
+        int most = 0;
+        for (CGFloat y = 130; y < 170; y++) {
+            for (CGFloat x = 120; x < 280; x++) most = std::max(most, bitmap.at(x, y).a);
+        }
+        const int textAlpha = resolved([NSColor secondaryLabelColor], appearance).a;
+        CHECK(std::abs(most - textAlpha) <= 20, "and its ink is secondaryLabelColor's");
+    }
+}
+
 // -draggingUpdated: with a drag's information made by hand sets the drop indicator, which the next draw puts at the
 // drop position's y, right of the group column. -draggingExited: takes it away.
 void testDropIndicator() {
@@ -298,6 +321,7 @@ int main() {
         startAppKitWithNoWindow();
         testGroupColumnSelectionAndPlaying();
         testHeaderStyles();
+        testEmptyPlaylistNoFill();
         testDropIndicator();
         testRowsAskedForFitTheRect();
         testSameSliceTwiceSameBytes();

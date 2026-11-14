@@ -250,15 +250,19 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
 
 - **`check_sdk_free`** (`Scripts/check_sdk_free.sh`), a suite `run_tests.sh` runs, so every `build.sh` and `build_probe.sh`. It
   compiles `SimPlaylistView.mm`, `SimPlaylistDropPayload.mm`, `SimPlaylistDragItem.mm`, `AlbumArtPlaceholder.mm`,
-  `PlaylistCommands.mm` and a one-line file importing `SimPlaylistController.h`, `-fsyntax-only` with no `-I` and no prefix
-  header, plain and with `-DSIMPLAYLIST_PROBE=1`: 12 compiles. First, in both variants, a negative control including
-  `src/fb2k_sdk.h` must fail, or the SDK is reachable some other way and the check fails. `run_tests.sh` prints
-  `PASS check_sdk_free`.
+  `SimPlaylistHeaderBar.mm`, `PlaylistCommands.mm` and a one-line file importing `SimPlaylistController.h`, `-fsyntax-only`
+  with no `-I` and no prefix header, plain and with `-DSIMPLAYLIST_PROBE=1`: 14 compiles. First, in both variants, a negative
+  control including `src/fb2k_sdk.h` must fail, or the SDK is reachable some other way and the check fails. `run_tests.sh`
+  prints `PASS check_sdk_free`.
 - **`SimPlaylistViewLinkTests`**, the link half: the view and what it draws and drops with, linked with nothing from
   `src/Integration`.
 - **`SimPlaylistViewDrawTests`**: a model slice drawn into a bitmap with the fake data source and no window: the group column, a
-  selected row and the playing row in light and dark, each header style and glass, the drop indicator, how many rows the data
-  source is asked for, the same bytes twice.
+  selected row and the playing row in light and dark, each header style and glass, an empty playlist's text with no fill, the
+  drop indicator, how many rows the data source is asked for, the same bytes twice.
+- **`SimPlaylistHeaderBarTests`**: the column header bar drawn the same way, in light and dark, glass off and on: a cell's
+  interior, the dividers, the bottom border, the first cell's text and a hovered cell; and a table of `-resizeHandleAtX:`.
+- **`SimPlaylistColourRolesTests`**: each `shared/UIStyles.h` colour role SimPlaylist draws with is today's catalog colour, by
+  `isEqual:`.
 - **`SimPlaylistViewFrameTests`**: the frame above (sizing, the clip watch, the redraw on a size change, the width to the delegate
   before the sizing and never for height alone) and the viewport API.
 - **`SimPlaylistViewKeyTests`**: Space with and without a delegate, and the key equivalents stopping at the first-responder gate. A

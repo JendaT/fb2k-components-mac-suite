@@ -1,7 +1,7 @@
 #!/bin/bash
 #
-# check_sdk_free.sh - The view, and what it draws and drops with, compile with no foobar2000 SDK, and so does the
-# controller's header.
+# check_sdk_free.sh - The view, and what it draws and drops with, compile with no foobar2000 SDK, and so do the column
+# header bar and the controller's header.
 #
 # Each file below is compiled -fsyntax-only with no -I and no prefix header, so an include that reaches
 # src/fb2k_sdk.h or the SDK fails it. Twice per file: plain, and with -DSIMPLAYLIST_PROBE=1, because the probe
@@ -40,6 +40,7 @@ FILES=(
     src/UI/SimPlaylistDropPayload.mm
     src/UI/SimPlaylistDragItem.mm
     src/UI/AlbumArtPlaceholder.mm
+    src/UI/SimPlaylistHeaderBar.mm
     src/Core/PlaylistCommands.mm
     "$CONTROLLER_HEADER"
 )

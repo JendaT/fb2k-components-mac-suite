@@ -1850,3 +1850,23 @@ tree are what ran it.
   reads them: 0 and the root's height.
 - **Three refusals self-tested.** `prepare-run --add-component` with an Info.plist that has no version, or names no
   binary (each takes the copy out again), and with the daily component folder a symlink.
+
+## 2026-11-14: Colour roles and the header bar pinned (FH)
+
+Tests only, from `p5-design.md`'s FH, before F2a and F2b move SimPlaylist's colours onto `shared/UIStyles.h` roles. As
+measured on this machine (macOS 27.2.1, Reduce transparency off).
+
+- **`SimPlaylistColourRolesTests`**: each role SimPlaylist draws with `isEqual:` today's catalog colour, and
+  `headerBackgroundColorForGlass(None)` is nil. Identity is the only thing that sees some swaps: `textBackgroundColor` and
+  `windowBackgroundColor` resolve to `controlBackgroundColor`'s bytes here (255 light, 30 dark), so no pixel probe can
+  tell them apart.
+- **`SimPlaylistHeaderBarTests`**: NSRectFill copies, so a divider and the bottom border leave `separatorColor` alone in
+  the bitmap, opaque bar or not: (0,0,0,26) light, (31,31,31,31) dark, premultiplied. The hovered cell is alpha 15, and
+  can't tell `labelColor` from `secondaryLabelColor`: same RGB, alpha replaced. Over nothing, a title's most opaque pixel
+  is its colour's alpha exactly: 127 light, 140 dark (`labelColor` 216).
+- **Resolving a derived colour.** `[[NSColor labelColor] colorWithAlphaComponent:0.06]` resolved to sRGB inside
+  `performAsCurrentDrawingAppearance` for Aqua gives white, while drawing it there gives black. The suites resolve the
+  catalog colour and set the alpha themselves.
+- **Empty playlist, no fill**: "Playlist is empty" peaks at alpha 127 light and 140 dark, `secondaryLabelColor`'s.
+- **Baseline builds** at this tree, before F2b touches `shared/`: `build.sh --regenerate` in cloud_streamer,
+  queue_manager, spectrum, tidal, vectorscope and album_art all printed BUILD SUCCEEDED.
