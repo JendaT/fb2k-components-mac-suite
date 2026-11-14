@@ -415,6 +415,24 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     // Otherwise the menu enables every item that has a target and an action, whatever it's told.
     menu.autoenablesItems = NO;
 
+    // Stretch "<name>" to Fill, for the column under the pointer. The header's index is into the fitter's display
+    // list, which has the stored list's order and count: with forceFill NO (classic) it is _columns itself, and with
+    // forced fill only the fill entry is a copy. So the same index in _columns is the stored object, whose flag is the
+    // one saved. Shown in shell panels too: it is the user's saved flag either way.
+    if (columnIndex >= 0 && columnIndex < (NSInteger)_columns.count) {
+        ColumnDefinition *column = _columns[(NSUInteger)columnIndex];
+        NSString *title = [NSString stringWithFormat:@"Stretch “%@” to Fill", column.name];
+        NSMenuItem *stretchItem = [[NSMenuItem alloc] initWithTitle:title
+                                                             action:@selector(stretchMenuItemClicked:)
+                                                      keyEquivalent:@""];
+        stretchItem.target = self;
+        stretchItem.representedObject = column;
+        stretchItem.state = column.autoResize ? NSControlStateValueOn : NSControlStateValueOff;
+        stretchItem.enabled = YES;
+        [menu addItem:stretchItem];
+        [menu addItem:[NSMenuItem separatorItem]];
+    }
+
     // Get available column templates (basic columns)
     NSArray<ColumnDefinition *> *templates = [ColumnDefinition availableColumnTemplates];
 
@@ -511,6 +529,24 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     }
 
     [self applyColumns:newLayout reason:"panel column layout" persist:YES];
+    [self notifyPanels];
+}
+
+// Toggles the stored column's autoResize, the flag the layout saves as auto_resize (1.6.x's key, written only when
+// YES). The set and the order stay, so no -applyColumns: and no array swap: the header keeps the list it has. Unticking
+// keeps the width the last fit gave the column.
+- (void)stretchMenuItemClicked:(NSMenuItem *)sender {
+    ColumnDefinition *column = sender.representedObject;
+    // The panel's columns can have changed since the menu opened, as -columnMenuItemClicked: checks.
+    if (!column || [_columns indexOfObjectIdenticalTo:column] == NSNotFound) return;
+
+    column.autoResize = !column.autoResize;
+    [self fitColumns];
+    // Unconditional: a fit that moves the widths by 1 pt or less asks for no redraw.
+    [_playlistView reloadData];
+    [_headerBar setNeedsDisplay:YES];
+
+    [self persistLayoutWithReason:"panel column layout"];
     [self notifyPanels];
 }
 

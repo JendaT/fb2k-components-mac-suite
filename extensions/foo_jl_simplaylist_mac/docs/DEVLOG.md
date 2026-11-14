@@ -1955,3 +1955,20 @@ what ran this.
   first and calls it with the resize still marked, so `setColumns:` would pop a second time.
 - **Panels trial**: `fill_index` is the fitter's fill index and `stored_fill_w` that entry's stored width; both stay -1
   while forceFill is NO, so in every panel until F4c.
+
+## 2026-11-15: Stretch to Fill in the column menu (F4b)
+
+From `p5-design.md`'s F4b. Not run in the app or the sandbox: the build, the suites and the probe build are what ran
+this. No unit test: the menu is in the columns controller, an SDK file; the codec and the stretch fit are tested already.
+
+- **The item.** Right-clicking a column header puts "Stretch “<name>” to Fill" first, then a separator, ticked from the
+  stored column's `autoResize`, enabled explicitly (`autoenablesItems` is NO). None on the group column or past the
+  last column. Shown in shell panels too: it is the user's saved flag either way.
+- **Display index = stored index.** The header's index is into the fitter's display list, which has the stored list's
+  order and count; with forceFill NO it is `_columns` itself, and with forced fill only the fill entry is a copy. The
+  item's `representedObject` is `_columns[index]`, the stored object, and the action checks it is still in `_columns`
+  by identity, as the chooser does.
+- **The action** toggles `autoResize`, fits, redraws unconditionally, saves and posts. No `applyColumns:`, so no array
+  swap. Unticking keeps the width the last fit gave the column. The `auto_resize` key is 1.6.x's, written only when YES.
+- **Known limit kept (D148).** A later drag of another column leaves a band until the next change of the clip's width,
+  so the changelog line doesn't promise the fill holds for good.
