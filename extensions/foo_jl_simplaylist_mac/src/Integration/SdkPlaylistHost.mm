@@ -273,6 +273,11 @@ ChangedTracksPtr mergeChangedTracks(const ChangedTracksPtr &earlier, const Chang
     return merged;
 }
 
+uint32_t lockMaskAt(t_size index) {
+    auto pm = playlist_manager::get();
+    return pm->playlist_lock_is_present(index) ? pm->playlist_lock_get_filter_mask(index) : 0;
+}
+
 std::optional<PlaylistRef> SdkPlaylistHost::activePlaylist() {
     return refAt(playlist_manager::get()->get_active_playlist());
 }
@@ -391,8 +396,7 @@ std::optional<size_t> SdkPlaylistHost::focusItem(const PlaylistRef &ref) {
 uint32_t SdkPlaylistHost::lockMask(const PlaylistRef &ref) {
     const t_size index = indexOf(ref);
     if (index == SIZE_MAX) return 0;
-    auto pm = playlist_manager::get();
-    return pm->playlist_lock_is_present(index) ? pm->playlist_lock_get_filter_mask(index) : 0;
+    return lockMaskAt(index);
 }
 
 std::vector<IndexRange> SdkPlaylistHost::selection(const PlaylistRef &ref) {

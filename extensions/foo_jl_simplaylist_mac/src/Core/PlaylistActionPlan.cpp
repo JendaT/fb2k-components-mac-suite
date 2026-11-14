@@ -4,7 +4,8 @@
 //
 //  See PlaylistActionPlan.h. planRemoval is the controller's removal focus
 //  math copied verbatim; the others are the conditions the controller, the
-//  context menu and the Finder-open policy write out by hand.
+//  context menu and the Finder-open policy wrote out by hand, which they now
+//  ask these for.
 //
 
 #include "PlaylistActionPlan.h"

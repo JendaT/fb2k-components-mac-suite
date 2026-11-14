@@ -30,6 +30,11 @@ ChangedTracksPtr makeChangedTracks(std::shared_ptr<const metadb_handle_list> cha
 // by what later adds (PlaylistHost::mergeChangedTracks). Main thread, as it counts references.
 ChangedTracksPtr mergeChangedTracks(const ChangedTracksPtr &earlier, const ChangedTracksPtr &later);
 
+// The lock filter mask of the playlist at this number, for lockAllows (PlaylistActionPlan.h):
+// playlist_lock_get_filter_mask while playlist_lock_is_present, else 0, the two calls the lock
+// checks make. SdkPlaylistHost::lockMask is this by ref. Main thread.
+uint32_t lockMaskAt(t_size index);
+
 class SdkPlaylistHost final : public PlaylistHost, public PlaylistEditHost {
 public:
     // Both bases': one override each.

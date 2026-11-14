@@ -21,6 +21,7 @@
 #import "../Core/GroupLayout.h"
 #import "../Core/DecorationStore.h"
 #include "../Core/OpenPathTimers.h"
+#include "../Core/PlaylistActionPlan.h"
 #include "../Core/PlaylistChangeFlush.h"
 #include "../Core/PlaylistDelta.h"
 #include "../Core/PlaylistRef.h"
@@ -47,6 +48,7 @@
 #include <set>
 #include <unordered_map>
 #include <tuple>
+#include <type_traits>
 #include <vector>
 
 // The focus index a panel last pushed to the host, and the panel that pushed it,
@@ -1075,16 +1077,18 @@ struct ArtPlanInputs {
                 const auto& item = savedQueue[i];
                 // Playlists can mutate between capture and this turn; re-validate
                 // the saved location (and that it still holds the same track)
-                // before replaying it, else fall back to the handle.
-                bool locationValid = false;
-                if (item.m_playlist != pfc_infinite &&
-                    item.m_playlist < pm2->get_playlist_count() &&
-                    item.m_item < pm2->playlist_get_item_count(item.m_playlist)) {
-                    metadb_handle_ptr current;
-                    locationValid = pm2->playlist_get_item_handle(current, item.m_playlist, item.m_item)
-                        && current == item.m_handle;
-                }
-                if (locationValid)
+                // before replaying it, else fall back to the handle. Each read is
+                // made only if the one before it passed.
+                const bool playlistValid = item.m_playlist != pfc_infinite &&
+                                           item.m_playlist < pm2->get_playlist_count();
+                const bool itemValid = playlistValid &&
+                                       item.m_item < pm2->playlist_get_item_count(item.m_playlist);
+                metadb_handle_ptr current;
+                const bool sameTrack = itemValid &&
+                                       pm2->playlist_get_item_handle(current, item.m_playlist, item.m_item) &&
+                                       current == item.m_handle;
+                if (simplaylist::decideQueueReplay(playlistValid, itemValid, sameTrack) ==
+                    simplaylist::QueueReplay::AtSavedPlace)
                     pm2->queue_add_item_playlist(item.m_playlist, item.m_item);
                 else
                     pm2->queue_add_item(item.m_handle);
@@ -1136,9 +1140,7 @@ struct ArtPlanInputs {
 // command and its shortcut operate on exactly the same tracks when invoked.
 - (void)removeSelectedTracks {
     SimPlaylistView *view = _playlistView;
-    // Empty selection: nothing to remove. Without this guard, lastIndex in
-    // removeSelectedTracksFromView: returns NSNotFound and the focus-recalculation
-    // loop runs ~2^63 times, freezing the app.
+    // Empty selection: nothing to remove, so no selection push and no undo point.
     if (!view || view.selectedIndices.count == 0) return;
 
     // selectedIndices are row numbers in the playlist on screen. If the active
@@ -1167,84 +1169,42 @@ struct ArtPlanInputs {
     auto pm = playlist_manager::get();
 
     // Check if playlist is locked
-    if (pm->playlist_lock_is_present(activePlaylist)) {
-        t_uint32 lockMask = pm->playlist_lock_get_filter_mask(activePlaylist);
-        if (lockMask & playlist_lock::filter_remove) {
-            console::info("[SimPlaylist] Cannot remove items - playlist is locked");
-            return;
-        }
+    if (!simplaylist::lockAllows(simplaylist::lockMaskAt(activePlaylist), simplaylist::LockFilter::Remove)) {
+        console::info("[SimPlaylist] Cannot remove items - playlist is locked");
+        return;
     }
 
     // Create undo point
     pm->playlist_undo_backup(activePlaylist);
 
-    // Build removal mask from selected playlist indices
-    // Note: selectedIndices contains playlist indices directly (not row indices)
+    // What goes and where focus lands, planned from the selected playlist indices
+    // (not row indices) by Core/PlaylistActionPlan (pure, unit-tested). The view
+    // selection can be stale relative to the playlist: out-of-range entries are
+    // not removed, and every count comes from what is in range.
     t_size itemCount = pm->playlist_get_item_count(activePlaylist);
-    __block bit_array_bittable mask(itemCount);
-    __block t_size removedCount = 0;
-
-    [view.selectedIndices enumerateIndexesUsingBlock:^(NSUInteger playlistIndex, BOOL *stop) {
-        if (playlistIndex < itemCount) {
-            mask.set((t_size)playlistIndex, true);
-            removedCount++;
-        }
-    }];
-
-    // The view selection can be stale relative to the playlist - out-of-range
-    // indices are dropped above, so derive all counts from what actually goes
-    // into the mask (itemCount - selectedIndices.count could wrap otherwise).
-    if (removedCount == 0) return;
+    NSIndexSet *selection = view.selectedIndices;
+    static_assert(std::is_same<NSUInteger, size_t>::value, "an index set's indices go into a size_t vector");
+    std::vector<size_t> selected(selection.count);
+    [selection getIndexes:selected.data() maxCount:selected.size() inIndexRange:nil];
+    const simplaylist::RemovalPlan plan = simplaylist::planRemoval(itemCount, selected);
+    if (plan.removed == 0) return;
 
     // The focus set below can equal the last pushed index, and it has to read as
     // external so the list scrolls to it.
     g_lastPushedFocus = simplaylist::kNoPushedFocus;
 
-    // Calculate new focus position BEFORE removal
-    // Focus should move to the next item after the last selected, or previous if at end
-    NSInteger lastSelectedIndex = (NSInteger)[view.selectedIndices lastIndex];
-    NSInteger firstSelectedIndex = (NSInteger)[view.selectedIndices firstIndex];
-    if ((t_size)lastSelectedIndex >= itemCount) lastSelectedIndex = (NSInteger)itemCount - 1;
-    t_size newItemCount = itemCount - removedCount;
-
-    t_size newFocusIndex = SIZE_MAX;
-    if (newItemCount > 0) {
-        // Try to focus the item that will be at the position after the last selected item
-        // After removal, items shift down, so next item after lastSelected becomes lastSelected - (items removed before it)
-        t_size itemsRemovedBeforeLast = 0;
-        for (t_size i = 0; i < (t_size)lastSelectedIndex; i++) {
-            if (mask.get(i)) itemsRemovedBeforeLast++;
-        }
-        // The item after lastSelectedIndex (if it exists) will be at position: lastSelectedIndex - itemsRemovedBeforeLast
-        // But we need to check if there IS an item after lastSelectedIndex
-        if ((t_size)(lastSelectedIndex + 1) < itemCount) {
-            // There's an item after - it will move to this position
-            newFocusIndex = (t_size)lastSelectedIndex - itemsRemovedBeforeLast;
-        } else {
-            // No item after - focus the item before first selected (which is firstSelectedIndex - 1)
-            // After removal, that item's position is: (firstSelectedIndex - 1) - (items removed before it) = firstSelectedIndex - 1
-            // Since nothing is removed before firstSelectedIndex, the position stays the same
-            if (firstSelectedIndex > 0) {
-                newFocusIndex = (t_size)(firstSelectedIndex - 1);
-            } else {
-                // Everything was at the start, focus first remaining item
-                newFocusIndex = 0;
-            }
-        }
-        // Clamp to valid range
-        if (newFocusIndex >= newItemCount) {
-            newFocusIndex = newItemCount - 1;
-        }
-    }
-
     // Remove items
+    pfc::bit_array_bittable mask(itemCount);
+    for (const simplaylist::IndexRange &run : plan.runs) {
+        for (size_t i = run.begin; i < run.end; i++) mask.set(i, true);
+    }
     pm->playlist_remove_items(activePlaylist, mask);
 
-    // Set focus to calculated position (also selects it)
-    if (newFocusIndex != SIZE_MAX && newItemCount > 0) {
-        pm->playlist_set_focus_item(activePlaylist, newFocusIndex);
+    // Set focus to the planned position (also selects it); none if nothing is left
+    if (plan.focus) {
+        pm->playlist_set_focus_item(activePlaylist, *plan.focus);
         // Select only the focused item
-        pm->playlist_set_selection(activePlaylist, pfc::bit_array_true(), pfc::bit_array_one(newFocusIndex));
+        pm->playlist_set_selection(activePlaylist, pfc::bit_array_true(), pfc::bit_array_one(*plan.focus));
     }
 }
 
@@ -1630,8 +1590,7 @@ static void reorderItems(t_size playlist, const std::vector<size_t> &sources, NS
 // Returns the first inserted index, or SIZE_MAX if nothing went in.
 static t_size insertCapturedHandles(t_size playlist, NSInteger dropIndex, metadb_handle_list_cref handles) {
     auto pm = playlist_manager::get();
-    if (pm->playlist_lock_is_present(playlist) &&
-        (pm->playlist_lock_get_filter_mask(playlist) & playlist_lock::filter_add)) {
+    if (!simplaylist::lockAllows(simplaylist::lockMaskAt(playlist), simplaylist::LockFilter::Add)) {
         FB2K_console_formatter() << "[SimPlaylist] Playlist drop: destination is locked";
         return SIZE_MAX;
     }
@@ -1673,8 +1632,7 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
         FB2K_console_formatter() << "[SimPlaylist] source changed during the drag; tracks copied, not moved";
         return;
     }
-    if (pm->playlist_lock_is_present(source) &&
-        (pm->playlist_lock_get_filter_mask(source) & playlist_lock::filter_remove)) {
+    if (!simplaylist::lockAllows(simplaylist::lockMaskAt(source), simplaylist::LockFilter::Remove)) {
         FB2K_console_formatter() << "[SimPlaylist] source is locked for removal; tracks copied, not moved";
         return;
     }
@@ -1704,14 +1662,12 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
     t_size dest;
     if (![self resolveActivePlaylist:&dest]) return;
 
-    auto pm = playlist_manager::get();
     const BOOL isMove = (operation == NSDragOperationMove);
     const BOOL samePlaylist = (resolveDragSource(snapshot) == dest);
     const NSInteger dropIndex = [view insertionPlaylistIndexForDropRow:row];
 
     if (isMove && samePlaylist) {
-        if (pm->playlist_lock_is_present(dest) &&
-            (pm->playlist_lock_get_filter_mask(dest) & playlist_lock::filter_reorder)) {
+        if (!simplaylist::lockAllows(simplaylist::lockMaskAt(dest), simplaylist::LockFilter::Reorder)) {
             return;
         }
         if (handlesInPlace(dest, snapshot->indices, snapshot->handles)) {
@@ -1744,14 +1700,9 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
     t_size activePlaylist;
     if (![self resolveActivePlaylist:&activePlaylist]) return;
 
-    auto pm = playlist_manager::get();
-
     // Check if playlist is locked
-    if (pm->playlist_lock_is_present(activePlaylist)) {
-        t_uint32 lockMask = pm->playlist_lock_get_filter_mask(activePlaylist);
-        if (lockMask & playlist_lock::filter_add) {
-            return;
-        }
+    if (!simplaylist::lockAllows(simplaylist::lockMaskAt(activePlaylist), simplaylist::LockFilter::Add)) {
+        return;
     }
 
     // Convert row index to playlist index for insertion point
@@ -1769,11 +1720,8 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
     if (![self resolveActivePlaylist:&activePlaylist]) return;
     auto pm = playlist_manager::get();
 
-    if (pm->playlist_lock_is_present(activePlaylist)) {
-        t_uint32 lockMask = pm->playlist_lock_get_filter_mask(activePlaylist);
-        if (lockMask & playlist_lock::filter_add) {
-            return;
-        }
+    if (!simplaylist::lockAllows(simplaylist::lockMaskAt(activePlaylist), simplaylist::LockFilter::Add)) {
+        return;
     }
 
     NSInteger dropIdx = [view insertionPlaylistIndexForDropRow:row];
@@ -1868,15 +1816,10 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
     t_size destPlaylist;
     if (![self resolveActivePlaylist:&destPlaylist]) return;
 
-    auto pm = playlist_manager::get();
-
     // Check if destination playlist is locked for add
-    if (pm->playlist_lock_is_present(destPlaylist)) {
-        t_uint32 lockMask = pm->playlist_lock_get_filter_mask(destPlaylist);
-        if (lockMask & playlist_lock::filter_add) {
-            FB2K_console_formatter() << "[SimPlaylist] Cross-playlist drop: destination is locked";
-            return;
-        }
+    if (!simplaylist::lockAllows(simplaylist::lockMaskAt(destPlaylist), simplaylist::LockFilter::Add)) {
+        FB2K_console_formatter() << "[SimPlaylist] Cross-playlist drop: destination is locked";
+        return;
     }
 
     // Convert row index to playlist index for insertion point

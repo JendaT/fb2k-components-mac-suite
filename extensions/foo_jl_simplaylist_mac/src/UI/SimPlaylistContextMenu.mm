@@ -7,9 +7,11 @@
 
 #import "SimPlaylistContextMenu.h"
 #import "../Core/ConfigHelper.h"
+#include "../Core/PlaylistActionPlan.h"
 #import "../Core/ReorderPlanner.h"
 #import "../Integration/DecorationCoordinator.h"
 #include "../Integration/SDKGuard.h"
+#include "../Integration/SdkPlaylistHost.h"
 
 #include <SDK/menu_helpers.h>
 #include <algorithm>
@@ -209,8 +211,7 @@ static const NSInteger kSortSelectionOnlyFlag = 1 << 16;
     const BOOL selectionOnly = (selectedCount > 1);
     // A lock that forbids reordering (for example an autoplaylist) makes every
     // entry a no-op, so show them disabled rather than fail silently.
-    const BOOL enabled = !(pm->playlist_lock_is_present(playlist) &&
-                           (pm->playlist_lock_get_filter_mask(playlist) & playlist_lock::filter_reorder));
+    const BOOL enabled = simplaylist::lockAllows(simplaylist::lockMaskAt(playlist), simplaylist::LockFilter::Reorder);
 
     NSMenu *submenu = [[NSMenu alloc] initWithTitle:@"Sort"];
     [submenu setAutoenablesItems:NO];

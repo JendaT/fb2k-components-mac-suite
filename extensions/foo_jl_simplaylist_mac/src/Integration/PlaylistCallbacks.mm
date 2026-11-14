@@ -13,6 +13,7 @@
 #include "LayoutCache.h"
 #include "../Core/FinderOpenDetector.h"
 #include "../Core/OpenPathTimers.h"
+#include "../Core/PlaylistActionPlan.h"
 #include "../Core/PlaylistChangeFlush.h"
 #include "../Core/ShutdownGate.h"
 #include "SDKGuard.h"
@@ -554,8 +555,7 @@ static void applyFinderOpenOverride(const GUID &playlistGuid, int64_t behavior, 
             return;
         }
         // Respect the add lock (as every drop handler does) before mutating
-        if (pm->playlist_lock_is_present(playlist) &&
-            (pm->playlist_lock_get_filter_mask(playlist) & playlist_lock::filter_add)) {
+        if (!simplaylist::lockAllows(simplaylist::lockMaskAt(playlist), simplaylist::LockFilter::Add)) {
             FB2K_console_formatter() << "[SimPlaylist] Finder-open override (append): playlist is locked for add, leaving replacement as-is";
             SPL_MARK(finder_exit, spl_probe::finder_locked, (int32_t)behavior, 0);
             return;
@@ -577,8 +577,8 @@ static void applyFinderOpenOverride(const GUID &playlistGuid, int64_t behavior, 
         // With no undo, only a clear takes the tracks out of the active playlist.
         // If its lock refuses that, adding to the target would leave them in both.
         // Checked before the target is looked up, which may create it.
-        if (!undoAvailable && pm->playlist_lock_is_present(playlist) &&
-            (pm->playlist_lock_get_filter_mask(playlist) & playlist_lock::filter_remove)) {
+        if (!undoAvailable &&
+            !simplaylist::lockAllows(simplaylist::lockMaskAt(playlist), simplaylist::LockFilter::Remove)) {
             FB2K_console_formatter() << "[SimPlaylist] Finder-open override (send to playlist): no undo available and playlist is locked for removal, leaving replacement as-is";
             SPL_MARK(finder_exit, spl_probe::finder_locked, (int32_t)behavior, 0);
             return;
@@ -600,8 +600,7 @@ static void applyFinderOpenOverride(const GUID &playlistGuid, int64_t behavior, 
             return;
         }
         // Respect the add lock (as every drop handler does) before mutating
-        if (pm->playlist_lock_is_present(target) &&
-            (pm->playlist_lock_get_filter_mask(target) & playlist_lock::filter_add)) {
+        if (!simplaylist::lockAllows(simplaylist::lockMaskAt(target), simplaylist::LockFilter::Add)) {
             FB2K_console_formatter() << "[SimPlaylist] Finder-open override: target playlist \"" << targetName.c_str() << "\" is locked for add, leaving replacement as-is";
             SPL_MARK(finder_exit, spl_probe::finder_locked, (int32_t)behavior, 1);
             return;
