@@ -1783,3 +1783,22 @@ first-responder gate are out of a window-less suite's reach; the `--listops` tri
 Cmd+Shift+Z through them. These are on the design's hands-on list (section 5), with the rest of what needs a
 hand. `AlbumArtCache.mm` in `src/Core` now includes `UI/AlbumArtPlaceholder.h`, the first Core to UI include, left for the phase
 review (D146).
+
+## 2026-11-14: Layout params (F1)
+
+Phase 5's first step, from `code-reviews/2026-11-05-v2/p5-design.md` (D153). Not run in the app or the sandbox: the builds,
+the suites and the probe build are what ran this.
+
+- **Parsed, not read.** `instantiate` unwraps the host's parameters as album art does (`unwrapNSObject`, a dictionary or
+  nil) and makes the controller with `-initWithParameters:`, now its designated initializer; `-init` passes nil. The parse
+  (`Core/PanelHostParams`, no SDK) runs first, then `-init`'s old body as it was, in its order. Nothing reads
+  `_hostParams` yet: F5 and F6 read `shell` and `chrome`, phase 7 `bind`.
+- **The rules.** Anything but a dictionary gives the defaults; a key or value that isn't a string is skipped before any
+  `UTF8String`; keys match exactly, keyword values in any ASCII case; `guid:` has to be `guid:{8-4-4-4-12}` or the bind
+  is Unknown; any other value is the key's default. `jl_slot` and `jl_bind` are kept verbatim.
+- **Shell sets.** `capture_refshots.sh --params jl_host=shell,jl_slot=main` puts `panel_params` in the shots trial, and
+  the probe hands them to the shot panel's `-initWithParameters:` and notes what it parsed. The default identity is the
+  hash of the shots alone, as before, so no classic set's name moves; `--identity` prints it. `OPEN_PATH_PROBE.md`,
+  "Shell sets".
+- **The glass shot's limit, corrected.** Offscreen, the effect view paints opaque grey, not nothing (design correction
+  9), so alpha 0 in a shot means nothing filled that pixel. F5 can be gated on it offscreen.

@@ -2876,6 +2876,41 @@ absent "and no set" "$SETS_DIR/dry"
 expect_capture "the gate, dry" 0 -- --label dry --stability --dry-run
 same "two launches" "$(grep -c 'probe_sandbox.sh launch ' <<< "$OUTPUT")" "2"
 
+# Layout params (F1): a shell set is the classic shots with panel_params in the trial.
+SHELL_PARAMS=jl_host=shell,jl_slot=main
+expect_capture "a dry run with params" 0 -- --label dryp --dry-run --params "$SHELL_PARAMS" --only "$ONE_SHOT,cached-saved-queue"
+output_has "the plan carries panel_params" 'panel_params: {"jl_host":"shell","jl_slot":"main"}'
+output_has "the classic shots' names" "cached-saved-queue"
+absent "and writes nothing" "$SETS_DIR/dryp"
+expect_capture "a dry run without" 0 -- --label dry --dry-run --only "$ONE_SHOT"
+if grep -q panel_params <<< "$OUTPUT"; then bad "panel_params with no --params: $OUTPUT"; else ok; fi
+for malformed in "" "jl_host" "jl_host=" "=shell" "host=shell" "jl_Host=shell" "jl_1=shell" "jl_host=sh ell" \
+    "jl_host=shell;x" 'jl_host=$(x)' "jl_host=a/b" "jl_host=*" "jl_host='x'" "jl_host=shell," ",jl_host=shell" \
+    "jl_host=shell,,jl_slot=main" "jl_host=shell,jl_host=shell" "jl_host=shell"$'\n'"jl_slot=main"; do
+    expect_capture "malformed params are refused: '$malformed'" 1 -- --label badp --params "$malformed" --only "$ONE_SHOT"
+    output_has "says so" "REFUSED: --params"
+done
+expect_capture "--params with no value" 1 -- --label badp --params
+absent "a refusal stores nothing" "$SETS_DIR/badp"
+
+expect_capture "the identity" 0 -- --identity
+DEFAULT_ID="$OUTPUT"
+same "is a 12-digit hash" "$(grep -cE '^[0-9a-f]{12}$' <<< "$DEFAULT_ID")" "1"
+expect_capture "the identity with params" 0 -- --identity --params "$SHELL_PARAMS"
+PARAMS_ID="$OUTPUT"
+same "is a hash too" "$(grep -cE '^[0-9a-f]{12}$' <<< "$PARAMS_ID")" "1"
+if [ "$PARAMS_ID" != "$DEFAULT_ID" ]; then ok; else bad "the identity with params is the one without: $PARAMS_ID"; fi
+expect_capture "the same params in another order" 0 -- --identity --params jl_slot=main,jl_host=shell
+same "are the same identity" "$OUTPUT" "$PARAMS_ID"
+expect_capture "other params" 0 -- --identity --params jl_host=shell,jl_slot=page
+if [ "$OUTPUT" != "$PARAMS_ID" ]; then ok; else bad "other params, the same identity: $OUTPUT"; fi
+expect_capture "the identity of two shots" 0 -- --identity --only "$ONE_SHOT,cached-saved-queue"
+TWO_ID="$OUTPUT"
+expect_capture "in the other order" 0 -- --identity --only "cached-saved-queue,$ONE_SHOT"
+same "is the same" "$OUTPUT" "$TWO_ID"
+expect_capture "--identity refuses malformed params" 1 -- --identity --params "jl_host=a b"
+expect_capture "--identity takes nothing else" 1 -- --identity --label x
+
 section "capture_refshots.sh: a set"
 expect_capture "a capture" 0 -- --label s1
 same "29 PNGs" "$(find "$SETS_DIR/s1" -name '*.png' | wc -l | tr -d ' ')" "29"
@@ -2888,9 +2923,23 @@ same "the shots have moved out of the run's folder" "$(find "$ROOT/out/shots.s1.
 expect_capture "a set isn't overwritten" 1 -- --label s1
 output_has "overwritten" "sets aren't overwritten"
 same "no second launch" "$(shot_launches s1)" "1"
+same "a classic plan has no panel_params" "$(python3 -I -c 'import json, sys; print("panel_params" in json.load(open(sys.argv[1]))["trials"][0])' "$ROOT/out/shots.s1.a1/plan.json")" "False"
+same "nor its provenance params" "$(grep -c '^params ' "$SETS_DIR/s1/provenance.txt")" "0"
+expect_capture "the default identity" 0 -- --identity
+same "is unchanged: the hash of the 29 shots alone, as it was" "$OUTPUT" \
+    "$(python3 -I -c 'import hashlib, json, sys; shots = json.load(open(sys.argv[1]))["trials"][0]["shots"]; print(len(shots), hashlib.sha256(json.dumps(shots, sort_keys=True).encode("utf-8")).hexdigest()[:12])' "$ROOT/out/shots.s1.a1/plan.json" | sed -n 's/^29 //p')"
+same "and the one the refusals section saw" "$OUTPUT" "$DEFAULT_ID"
 
 expect_capture "--only" 0 -- --label s2 --only "$ONE_SHOT,cached-saved-queue"
 same "two shots" "$(find "$SETS_DIR/s2" -name '*.png' | wc -l | tr -d ' ')" "2"
+
+expect_capture "a capture with params" 0 -- --label sp1 --params "$SHELL_PARAMS" --only "$ONE_SHOT,cached-saved-queue"
+same "the classic shots' names" "$(cut -f1 "$SETS_DIR/sp1/manifest.tsv" | tail -n +2 | sort | tr '\n' ' ')" "cached-saved-queue $ONE_SHOT "
+same "the plan carries them" "$(python3 -I -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))["trials"][0]["panel_params"], sort_keys=True))' "$ROOT/out/shots.sp1.a1/plan.json")" '{"jl_host": "shell", "jl_slot": "main"}'
+same "the shots are the classic set's" "$(python3 -I -c 'import json, sys; a, b = (json.load(open(p))["trials"][0]["shots"] for p in sys.argv[1:3]); print(a == b)' "$ROOT/out/shots.s2.a1/plan.json" "$ROOT/out/shots.sp1.a1/plan.json")" "True"
+same "provenance records them" "$(sed -n 's/^params //p' "$SETS_DIR/sp1/provenance.txt")" "$SHELL_PARAMS"
+OUTPUT="$("$COMPARE_SCRIPT" "$SETS_DIR/s2" "$SETS_DIR/sp1" "$FAKE/sp1diff" --subset 2>&1)"
+same "compare_shots.sh --subset takes it against the classic set" "$?" "0"
 
 printf '%s\nguid_subgroups=11111111-0000-0000-0000-000000000002\n' "$(cat "$ROOT/local.conf")" > "$ROOT/local.conf.new"
 mv "$ROOT/local.conf.new" "$ROOT/local.conf"
@@ -3092,6 +3141,26 @@ same "two captures" "$(find "$ROOT/out" -maxdepth 1 -type d -name 'shots.bisect-
 expect_capture "again: the sets are reused" 0 -- bisect --ref bref --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT"
 output_has "reused" "already captured"
 same "no new captures" "$(find "$ROOT/out" -maxdepth 1 -type d -name 'shots.bisect-*' | wc -l | tr -d ' ')" "2"
+
+# A shell set's bisect captures with the set's own params, and names its sets by them.
+expect_capture "bisect takes no --params" 1 -- bisect --ref bref --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT" --params "$SHELL_PARAMS"
+output_has "says where they come from" "from --ref's provenance.txt"
+expect_capture "a shell reference" 0 -- --label brefp --params "$SHELL_PARAMS" --only "$ONE_SHOT"
+expect_capture "bisect of it" 0 -- bisect --ref brefp --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT"
+output_has "takes its params" "Layout params from brefp's provenance: $SHELL_PARAMS"
+output_has "the commit" "first archived commit that differs: ${COMMITS[2]}"
+expect_capture "the identity of that shot with those params" 0 -- --identity --only "$ONE_SHOT" --params "$SHELL_PARAMS"
+SHELL_ONE_ID="$OUTPUT"
+same "names its two sets" "$(find "$SETS_DIR" -maxdepth 1 -type d -name "bisect-brefp-*-$SHELL_ONE_ID" | wc -l | tr -d ' ')" "2"
+BISECT_PLAN="$(find "$ROOT/out" -maxdepth 2 -path "*/shots.bisect-brefp-*/plan.json" | head -1)"
+same "its captures carry them" "$(python3 -I -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))["trials"][0]["panel_params"], sort_keys=True))' "$BISECT_PLAN")" '{"jl_host": "shell", "jl_slot": "main"}'
+same "and record them" "$(cat "$SETS_DIR"/bisect-brefp-*/provenance.txt | grep -c "^params $SHELL_PARAMS\$")" "2"
+mkdir -p "$SETS_DIR/brefq"
+cp "$SETS_DIR/brefp/"* "$SETS_DIR/brefq/"
+sed 's/^params .*/params jl_host=a b/' "$SETS_DIR/brefp/provenance.txt" > "$SETS_DIR/brefq/provenance.txt"
+expect_capture "a provenance params line --params wouldn't take" 1 -- bisect --ref brefq --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT"
+output_has "is refused" "brefq's provenance.txt: layout params are"
+same "and captures nothing" "$(find "$SETS_DIR" -maxdepth 1 -type d -name 'bisect-brefq-*' | wc -l | tr -d ' ')" "0"
 
 # Now a commit changes only the other shot, so one's set says "same" about every commit, and that's right
 # for it. Reused for the other, it would say the same, and name the wrong commit.

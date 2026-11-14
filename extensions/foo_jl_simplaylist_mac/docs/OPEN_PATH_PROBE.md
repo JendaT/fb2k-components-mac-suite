@@ -1503,7 +1503,35 @@ opened with, read once, before anything has switched.
 | `selection`: 5 tracks, through the host. `playing`: a fake playing index, since the guard allows no playback. `queue`: an entry, through the host, with the queue column in the shot's columns. All style 0, on `cached` at `saved` | 3 |
 | `hidesingleoff`: single subgroups shown, at `subgroup`, the first subgroup in the list, on `guid_subgroups` | 1 |
 
-A shell-mode variant comes with F1. `capture_refshots.sh` holds the list.
+`capture_refshots.sh` holds the list. The same shots with layout parameters are a shell set (below).
+
+### Shell sets
+
+The classic shots, with the layout parameters a layout line (`simplaylist jl_host=shell jl_slot=main`) or the shell
+would hand the panel at instantiate. The phase 5 batch tips capture them as:
+
+```bash
+SHELL_SHOTS=cached-saved-style0,cached-saved-style1,cached-saved-style2,cached-saved-style3,p4-saved-defaults,cached-saved-aqua-style0,cached-saved-glass-style2,cached-saved-selection,cached-saved-playing,cached-saved-queue
+$C --label p5-1-shell --stability --params jl_host=shell,jl_slot=main --only $SHELL_SHOTS
+./Scripts/compare_shots.sh $R/<classic label> $R/p5-1-shell $R/p5-1-shell/diff --subset
+$C --identity --params jl_host=shell,jl_slot=main --only $SHELL_SHOTS   # what bisect names its sets by
+```
+
+- **`--params k=v[,k=v]`.** Keys are `jl_` and lowercase letters, values letters, digits and `_:{}.-`, each key
+  once. Anything else is refused before anything starts. They go into the shots trial as `panel_params`, and into the
+  set's `provenance.txt` as `params <k=v,...>`.
+- **In the probe.** `startShots` hands `panel_params` to `-initWithParameters:` (anything that isn't a dictionary is
+  nil, as a classic panel gets), the path `instantiate` takes in `Main.mm`. `# shots host_params=<describe>` says
+  what the controller made of them, in `PanelHostParams.h`'s form: `host_params=shell=1 slot=main chrome=full
+  bind=active`. A classic set's line says `shell=0 slot=- chrome=full bind=active`.
+- **Names.** A shell set keeps the classic names, so `compare_shots.sh --subset` compares it with a classic set and
+  later with earlier shell sets. Until a commit changes what the shell looks like on purpose, every shot is `same`.
+  At F1 nothing reads the params.
+- **Identity.** Without `--params` it is the hash of the shots alone, exactly as before `--params` existed, so the
+  classic sets' names, bisect's reuse and the manifests don't change. With them it is the hash of
+  `{"panel_params": ..., "shots": ...}`, so a shell set's bisect never reuses a classic capture, or the other way.
+- **Bisect** takes the params from the ref set's `provenance.txt`, checked as `--params` would check them, and takes
+  no `--params` of its own.
 
 ### What a shot does
 
@@ -1601,8 +1629,11 @@ unstable.txt      Failed it: the shots comparisons skip.
 
 ### Limits
 
-- No vibrancy: `NSVisualEffectView` doesn't render offscreen, so the glass shot checks content over a
-  transparent background only.
+- No vibrancy: `NSVisualEffectView` doesn't blur offscreen. It paints an opaque grey there instead: in
+  `p4-6-tip`'s `cached-saved-glass-style2`, (46,46,46,255) behind the rows, 99.8% of the pixels opaque, none at
+  alpha 0, where `cached-saved-style2` has (23,23,23,255) [measured, phase 5 design maps]. So the glass shot checks
+  content over that grey, not over a transparent background. The bitmap starts cleared, so offscreen alpha 0 means
+  nothing filled that pixel, and a panel that draws no background and no blur of its own (F5) can be gated offscreen.
 - No window-server compositing, so copy-on-scroll stale pixels won't show. An installed, on-screen
   screenshot stays the rule for UI changes at milestones.
 - An OS or foobar2000 update can change text rendering. Re-baseline by capturing from the pre-change
@@ -1757,12 +1788,16 @@ at the flush, between trials:
 # screen  <t_ns>  when=first_draw window=panel name= display= builtin=0|1 scale= fps= w= h= screens= occluded=0|1 occlusion= visible=1
 ```
 
-A shot's line, and a `shots` trial's end. `no_image` counts groups whose art load ended with no image,
+A `shots` trial's start, a shot's line, and the trial's end. The first `# shots` line counts the real panels it
+detached, the second says what the shot panel made of the plan's `panel_params` (under "Shell sets"); the slot is
+`-` when there is none, with a space or control character in it as `_`. `no_image` counts groups whose art load ended with no image,
 `loading` those still on the placeholder, `art` those with art, all in the last render. `perturbed`
 counts the `h_metadb`, `h_modified`, `h_added`, `h_removed` and `h_reordered` marks during the shot: since S19 one a flush
 for each kind of change it carries, not one a handler, so a burst of events counts as few:
 
 ```
+# shots      <t_ns>  detached_panels=
+# shots      <t_ns>  host_params=shell=0|1 slot=<jl_slot>|- chrome=full|minimal|none bind=active|browser|nowplaying|guid|unknown
 # shot       <t_ns>  name= status=ok|unstable|blank|layout_timeout|art_timeout|write_failed|no_playlist|no_saved_anchor|no_subgroup|bad_position|bad_select|bad_playing|bad_queue|bad_name|error written= no_image= loading= art= art_rects= art_bucket= art_px= top_index= top_offset= groups= subgroups= selected= playing= queue= perturbed= pending= elapsed_ms=
 # trial_end  <t_ns>  index= kind=shots status=ok|failed shots= written= failed=
 ```

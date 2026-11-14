@@ -1,0 +1,51 @@
+//
+//  PanelHostParams.h
+//  foo_simplaylist_mac
+//
+//  The layout parameters a host hands the panel at instantiate: the words after the element's name on a layout line
+//  (`simplaylist jl_host=shell jl_slot=main`), or what the shell passes. foobar2000 wraps them as an NSDictionary of
+//  strings; Main.mm unwraps it and SimPlaylistController's -initWithParameters: parses it here, once.
+//
+//  The keys (knowledge_base/15_SHELL_READINESS.md):
+//    jl_host   shell                                              hosted by the shell; absent is the layout editor
+//    jl_slot   any text, kept verbatim                            where in the shell; nothing reads it yet
+//    jl_chrome none, minimal, full                                the panel's own header and borders
+//    jl_bind   active, role:browser, role:nowplaying, guid:{...}  which playlist; phase 7 acts on it
+//
+//  Parsing:
+//  - Anything that isn't an NSDictionary gives the defaults.
+//  - Keys match exactly. A key or value that isn't an NSString is skipped, checked before any UTF8String is sent.
+//  - Keyword values compare ASCII case-insensitively.
+//  - guid: has to be guid:{8-4-4-4-12 hex}, braces included, or the bind is Unknown.
+//  - Any other value gives the key's default. Unknown keys are ignored.
+//
+//  No SDK here: the parse is under __OBJC__ and needs only Foundation. Tested by Tests/PanelHostParamsTests.mm.
+//
+
+#pragma once
+
+#include <string>
+
+namespace simplaylist {
+
+enum class PanelChrome { Full, Minimal, None };
+enum class PanelBindKind { Active, Browser, NowPlaying, Guid, Unknown };
+
+struct PanelHostParams {
+    bool shell = false;                          // jl_host=shell
+    std::string slot;                            // jl_slot verbatim; nothing reads it yet
+    PanelChrome chrome = PanelChrome::Full;      // jl_chrome
+    PanelBindKind bind = PanelBindKind::Active;  // jl_bind; phase 7 acts on it
+    std::string bindText;                        // jl_bind verbatim
+};
+
+// One line for the probe's notes: "shell=1 slot=main chrome=full bind=active". The slot is '-' when empty, and a
+// space, tab or other control character in it becomes '_', so the line stays one token per field. bind is active,
+// browser, nowplaying, guid or unknown.
+std::string describe(const PanelHostParams &params);
+
+#ifdef __OBJC__
+PanelHostParams parsePanelHostParams(id _Nullable params);
+#endif
+
+}  // namespace simplaylist

@@ -5,9 +5,10 @@
 #
 # Usage:
 #   ./Scripts/capture_refshots.sh --label <name> [--stability] [--prime] [--component <commit>]
-#       [--only <shot,shot>] [--dry-run] [--no-daily-ok]
+#       [--only <shot,shot>] [--params <k=v,k=v>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/capture_refshots.sh bisect --ref <label> --good <commit> --bad <commit>
 #       [--only <shot,shot>] [--dry-run] [--no-daily-ok]
+#   ./Scripts/capture_refshots.sh --identity [--only <shot,shot>] [--params <k=v,k=v>]
 #   ./Scripts/capture_refshots.sh --list
 #
 #   --label        Names the set. Letters, digits, '_' and '-'. A set is never overwritten.
@@ -21,14 +22,22 @@
 #                  saved positions, and the second would open somewhere else.
 #   --component    A build archived by build_probe.sh --archive, instead of the one in build/probe.
 #   --only         Just these shots. Each shot says its whole state, so any subset runs alone.
+#   --params       Layout parameters for the shot panel, as a layout line or the shell would hand them
+#                  over: jl_host=shell,jl_slot=main. Keys are jl_ and lowercase letters, values letters,
+#                  digits and _:{}.- only, each key once; anything else is refused. They go into the shots
+#                  trial as panel_params, into the set's provenance.txt, and into its identity. A shell
+#                  set keeps the classic shots' names, so compare_shots.sh --subset compares it with them.
 #   --dry-run      Print the shots and the commands. Starts nothing, writes nothing.
 #   --no-daily-ok  Passed to launch: no daily instance needs to be running.
 #   --list         Print the shots' names.
+#   --identity     Print the hash that names these shots, with these params, in bisect's sets. Without
+#                  --params it is the hash of the shots alone, as it was before --params existed.
 #
 #   bisect         D20: after a batch's tip differs from --ref, find the commit. It takes the commits
 #                  after --good up to --bad, keeps those with an archived build, and captures from
 #                  them, halving, against the same base. --bad isn't captured: comparing it is what
 #                  brought you here. A set it has made of the same shots is reused if you run it again.
+#                  The params are --ref's, from its provenance.txt: bisect takes no --params.
 #
 # Before the launch it checks local.conf and the music mount, and after it the prefs and the daily
 # files, as measure_open_path.sh does. A crash or hang gets one retry, then exits 2 (the two-attempt
@@ -90,6 +99,8 @@ DAILY_OK=()
 LOG=/dev/null
 BAD_SHOTS=0
 SHOTS_ID=""
+PARAMS=""
+IDENTITY=0
 
 usage() {
     sed -n '3,/^# Personal mapping/p' "${BASH_SOURCE[0]}" | sed -e '$d' -e 's/^# \{0,1\}//'
@@ -100,6 +111,28 @@ check_label() {
     case "$1" in
         ""|*[!A-Za-z0-9_-]*) die "a label is letters, digits, '_' and '-': '$1'" ;;
     esac
+}
+
+# Layout params as --params takes them, or refuses naming $2: k=v pairs, comma-separated, keys jl_ and lowercase
+# letters, values letters, digits and _:{}.- (so no space, quote, slash, comma or '='), and each key once.
+check_params() {
+    local pattern='^jl_[a-z]+=[A-Za-z0-9_:{}.-]+(,jl_[a-z]+=[A-Za-z0-9_:{}.-]+)*$' pair key seen=","
+    local -a pairs=()
+    [[ "$1" =~ $pattern ]] || die "$2: layout params are k=v[,k=v], keys jl_[a-z]+, values [A-Za-z0-9_:{}.-]+: '$1'"
+    IFS=, read -r -a pairs <<< "$1"
+    for pair in "${pairs[@]}"; do
+        key="${pair%%=*}"
+        case "$seen" in
+            *",$key,"*) die "$2: $key is there twice: '$1'" ;;
+        esac
+        seen="$seen$key,"
+    done
+}
+
+# The params as the shots trial's panel_params: one JSON object, keys sorted. Nothing for none.
+params_json() {
+    [ -n "$PARAMS" ] || return 0
+    python3 -I -c 'import json, sys; print(json.dumps(dict(pair.split("=", 1) for pair in sys.argv[1].split(",")), sort_keys=True, separators=(",", ":")))' "$PARAMS"
 }
 
 # ------------------------------------------------------------------------- the personal mapping
@@ -190,10 +223,12 @@ write_plan() {
     python3 -I - "$1" "$ONLY" \
         "$(conf_value guid_cached)" "$(guid_index "$(conf_value guid_cached)")" \
         "$(conf_value guid_p4)" "$(guid_index "$(conf_value guid_p4)")" \
-        "$subgroups_label" "$subgroups_guid" "$(guid_index "$subgroups_guid")" <<'PY'
+        "$subgroups_label" "$subgroups_guid" "$(guid_index "$subgroups_guid")" "$(params_json)" <<'PY'
 import hashlib, json, sys
 
 target, only, cached_guid, cached_index, p4_guid, p4_index, sub_label, sub_guid, sub_index = sys.argv[1:10]
+# --params, or None. Without them nothing below differs from before they existed.
+params = json.loads(sys.argv[10]) if sys.argv[10] else None
 
 def where(guid, index):
     return {"guid": guid, "index": int(index) if index else -1}
@@ -262,12 +297,18 @@ if only:
     shots = [s for s in shots if s["name"] in wanted]
 
 if target == "--identity":
-    print(hashlib.sha256(json.dumps(shots, sort_keys=True).encode("utf-8")).hexdigest()[:12])
+    # The shots alone without params, so the classic sets' names stay what they were.
+    named = shots if params is None else {"panel_params": params, "shots": shots}
+    print(hashlib.sha256(json.dumps(named, sort_keys=True).encode("utf-8")).hexdigest()[:12])
     sys.exit(0)
 
 if target != "-":
     # Glass off unless a shot says so: behind glass a shot would show nothing the window doesn't.
-    plan = {"trials": [{"kind": "shots", "base_settings": {"glass_background": 0}, "shots": shots}], "then": "quit"}
+    trial = {"kind": "shots", "base_settings": {"glass_background": 0}}
+    if params is not None:
+        trial["panel_params"] = params
+    trial["shots"] = shots
+    plan = {"trials": [trial], "then": "quit"}
     with open(target, "w", encoding="utf-8") as f:
         json.dump(plan, f, indent=1)
         f.write("\n")
@@ -357,6 +398,7 @@ write_provenance() {
         say "binary_sha256 $(shasum -a 256 "$binary" | awk '{ print $1 }')"
         say "os $(sw_vers -productVersion) $(sw_vers -buildVersion)"
         say "scale 2x, 1280 x 800 pt"
+        [ -z "$PARAMS" ] || say "params $PARAMS"
     } > "$folder/provenance.txt"
 }
 
@@ -474,6 +516,7 @@ print_plan_summary() {
     names="$(write_plan -)" || die "the plan: see above"
     count="$(grep -c . <<< "$names")"
     say "$count shots, one launch. Estimate: a few minutes; art over the network decides it. Not measured yet."
+    [ -z "$PARAMS" ] || say "panel_params: $(params_json)"
     say "Load now: $(load_now)."
     if [ "$DRY_RUN" = 1 ]; then
         sed 's/^/  /' <<< "$names"
@@ -614,6 +657,7 @@ run_bisect() {
             --good) [ $# -ge 2 ] || die "--good needs a value"; good="$2"; shift ;;
             --bad) [ $# -ge 2 ] || die "--bad needs a value"; bad="$2"; shift ;;
             --only) [ $# -ge 2 ] || die "--only needs a value"; ONLY="$2"; shift ;;
+            --params) die "bisect takes the params from --ref's provenance.txt" ;;
             --dry-run) DRY_RUN=1 ;;
             --no-daily-ok) DAILY_OK=(--no-daily-ok) ;;
             *) die "unknown option: $1" ;;
@@ -623,6 +667,15 @@ run_bisect() {
     [ -n "$ref" ] && [ -n "$good" ] && [ -n "$bad" ] || die "bisect needs --ref, --good and --bad"
     check_label "$ref"
     [ "$DRY_RUN" = 1 ] || [ -d "$SETS/$ref" ] || die "no such set: $SETS/$ref"
+    # A shell set's commits are captured as it was. Checked as --params would be: provenance.txt is a file anyone
+    # could have edited.
+    if [ -f "$SETS/$ref/provenance.txt" ]; then
+        PARAMS="$(sed -n 's/^params //p' "$SETS/$ref/provenance.txt" | head -1)"
+    fi
+    if [ -n "$PARAMS" ]; then
+        check_params "$PARAMS" "$ref's provenance.txt"
+        say "Layout params from $ref's provenance: $PARAMS"
+    fi
     good_full="$(git -C "$SCRIPT_DIR" rev-parse --verify --quiet "$good^{commit}")" || die "no such commit: $good"
     bad_full="$(git -C "$SCRIPT_DIR" rev-parse --verify --quiet "$bad^{commit}")" || die "no such commit: $bad"
     git -C "$SCRIPT_DIR" merge-base --is-ancestor "$good_full" "$bad_full" || die "--good isn't an ancestor of --bad"
@@ -673,12 +726,20 @@ main() {
             --prime) PRIME=1 ;;
             --component) [ $# -ge 2 ] || die "--component needs a commit"; COMPONENT_COMMIT="$2"; shift ;;
             --only) [ $# -ge 2 ] || die "--only needs a value"; ONLY="$2"; shift ;;
+            --params) [ $# -ge 2 ] || die "--params needs k=v[,k=v]"; check_params "$2" --params; PARAMS="$2"; shift ;;
+            --identity) IDENTITY=1 ;;
             --dry-run) DRY_RUN=1 ;;
             --no-daily-ok) DAILY_OK=(--no-daily-ok) ;;
             *) die "unknown option: $1" ;;
         esac
         shift
     done
+    if [ "$IDENTITY" = 1 ]; then
+        [ -z "$LABEL" ] && [ "$STABILITY$PRIME$DRY_RUN" = 000 ] && [ -z "$COMPONENT_COMMIT" ] && [ "${#DAILY_OK[@]}" = 0 ] \
+            || die "--identity takes only --only and --params"
+        write_plan --identity || die "the plan: see above"
+        return
+    fi
     run_capture
 }
 

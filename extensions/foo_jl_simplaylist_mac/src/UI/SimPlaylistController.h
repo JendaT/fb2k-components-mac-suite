@@ -21,6 +21,15 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface SimPlaylistController : NSViewController
 
+// params: the layout parameters the host wrapped for instantiate, or nil. Anything else that isn't a dictionary of
+// strings gives the defaults (Core/PanelHostParams.h). -init is -initWithParameters:nil.
+- (instancetype)initWithParameters:(nullable NSDictionary *)params NS_DESIGNATED_INITIALIZER;
+
+// The controller is always made with layout parameters; there is no nib or archive to load it from.
+- (instancetype)initWithNibName:(nullable NSNibName)nibNameOrNil
+                         bundle:(nullable NSBundle *)nibBundleOrNil NS_UNAVAILABLE;
+- (instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
+
 @property (nonatomic, readonly) SimPlaylistView *playlistView;
 
 // Playlist event handlers (called from PlaylistCallbacks)
@@ -68,6 +77,9 @@ NS_ASSUME_NONNULL_BEGIN
 // What Integration/OpenPathProbe.mm reads from the controller, and the only way it
 // reads it. Compiled out of normal builds. Code that moves keeps this working.
 @interface SimPlaylistController (OpenPathProbe)
+// The layout parameters as parsed at init, in PanelHostParams.h's describe form:
+// "shell=1 slot=main chrome=full bind=active".
+- (NSString *)probeHostParams;
 // The viewport's position, from -[SimPlaylistView anchorIndex:offset:]. NO when there is none.
 - (BOOL)probeAnchorIndex:(NSInteger *)outIndex offset:(double *)outOffset;
 // The position this playlist would open at: the one held in memory, else its persisted

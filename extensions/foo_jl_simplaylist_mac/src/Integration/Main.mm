@@ -50,7 +50,16 @@ namespace {
         service_ptr instantiate(service_ptr arg) override {
             SPL_MARK(instantiate);
             @autoreleasepool {
-                SimPlaylistController* controller = [[SimPlaylistController alloc] init];
+                // The layout parameters, as album art unwraps them. The controller parses them (PanelHostParams.h).
+                NSDictionary* params = nil;
+                if (arg.is_valid()) {
+                    id obj = fb2k::unwrapNSObject(arg);
+                    if ([obj isKindOfClass:[NSDictionary class]]) {
+                        params = (NSDictionary*)obj;
+                    }
+                }
+
+                SimPlaylistController* controller = [[SimPlaylistController alloc] initWithParameters:params];
                 return fb2k::wrapNSObject(controller);
             }
         }

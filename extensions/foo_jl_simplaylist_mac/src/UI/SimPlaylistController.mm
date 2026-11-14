@@ -21,6 +21,7 @@
 #include "../Core/FocusEcho.h"
 #import "../Core/GroupLayout.h"
 #include "../Core/OpenPathTimers.h"
+#include "../Core/PanelHostParams.h"
 #import "../Core/PlaylistCommands.h"
 #include "../Core/PlaylistChangeFlush.h"
 #include "../Core/PlaylistRef.h"
@@ -95,7 +96,7 @@ private:
 
 @interface SimPlaylistController () <SimPlaylistViewDelegate, SimPlaylistContextMenuHost, SimPlaylistColumnsHost> {
     // Held for the panel's lifetime: menu items target it, and execute_by_id needs its
-    // stored manager after the menu has closed. Made in -init, after the commands its Sort goes through.
+    // stored manager after the menu has closed. Made in -initWithParameters:, after the commands its Sort goes through.
     SimPlaylistContextMenu *_contextMenu;
     // The column list, the header bar's delegate, and row formatting.
     SimPlaylistColumnsController *_columnsController;
@@ -111,7 +112,7 @@ private:
     // Per panel: there can be several at once, and one's rebuild mustn't cancel another's
     // detection. What it's running doesn't keep this controller alive.
     simplaylist::GroupDetectionService _detector;
-    // Stateless, and how every number below is looked up. Shared with the commands. Made in -init,
+    // Stateless, and how every number below is looked up. Shared with the commands. Made in -initWithParameters:,
     // never null after.
     std::shared_ptr<simplaylist::SdkPlaylistHost> _host;
     // Stateless. Where a position outlasts the session.
@@ -121,13 +122,15 @@ private:
     // What the session reaches the clip view, the rows and the panel's own work through.
     SimPlaylistPanelSide _panel;
     // The list on screen: which playlist, its groups, the work out for it and where its viewport lands. Made in
-    // -init, never null after.
+    // -initWithParameters:, never null after.
     std::unique_ptr<simplaylist::PlaylistViewportSession> _session;
     // What the user's actions do to the host's playlist: the selection push, the focus echo, the press's track, the
     // host's selection and focus read for the view, undo and redo, the double click's play, the queue and the remove,
     // the context menu's sort, reverse and randomize, and a drag's capture and its drop in this process. Made in
-    // -init, after the session it asks for the playlist.
+    // -initWithParameters:, after the session it asks for the playlist.
     PlaylistCommands *_commands;
+    // The layout parameters, parsed once in -initWithParameters:. Nothing reads them yet.
+    simplaylist::PanelHostParams _hostParams;
 
     // Between the scroll view's will-start and did-end live scroll notifications: a gesture's or a scroller's (S23).
     BOOL _liveScrolling;
@@ -155,8 +158,13 @@ private:
 #pragma mark - Lifecycle
 
 - (instancetype)init {
+    return [self initWithParameters:nil];
+}
+
+- (instancetype)initWithParameters:(NSDictionary *)params {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
+        _hostParams = simplaylist::parsePanelHostParams(params);
         _columnsController = [[SimPlaylistColumnsController alloc] initWithHost:self];
         _panel.bind(self);
         _host = std::make_shared<simplaylist::SdkPlaylistHost>();
@@ -1084,6 +1092,10 @@ void SimPlaylistPanelSide::watchKnobRelease() {
 
 #if SIMPLAYLIST_PROBE
 @implementation SimPlaylistController (OpenPathProbe)
+
+- (NSString *)probeHostParams {
+    return @(simplaylist::describe(_hostParams).c_str());
+}
 
 - (BOOL)probeAnchorIndex:(NSInteger *)outIndex offset:(double *)outOffset {
     return [_playlistView anchorIndex:outIndex offset:outOffset];

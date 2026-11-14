@@ -3879,8 +3879,14 @@ void startShots(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     configOverlay().setOn(true);
     writeShotSettings(@{}, run->settings);
 
+    // A shell set's layout parameters, as instantiate would hand them over (capture_refshots.sh --params). The
+    // controller parses them; what it made of them is noted, so a set shows which panel took its shots.
+    id panelParams = spec[@"panel_params"];
+    NSDictionary *params = [panelParams isKindOfClass:[NSDictionary class]] ? (NSDictionary *)panelParams : nil;
+
     const LayoutMark mark = markLayoutStart();
-    run->controller = [[SimPlaylistController alloc] init];
+    run->controller = [[SimPlaylistController alloc] initWithParameters:params];
+    note("shots", "host_params=%s", [run->controller probeHostParams].UTF8String);
     readShotAnchors(run);
     createShotPanel(run);
     waitForShotLayout(mark, [run](bool settled) {
