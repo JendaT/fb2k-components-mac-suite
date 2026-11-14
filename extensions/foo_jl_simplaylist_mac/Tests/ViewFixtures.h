@@ -1,0 +1,310 @@
+//
+//  ViewFixtures.h
+//  foo_simplaylist_mac
+//
+//  What the window-less view suites share: a fake data source on today's one view protocol, a view subclass that
+//  counts what a view with no window can't show, an NSScrollView host, display layouts and settings made by hand, and
+//  a draw of one slice into a bitmap. No window anywhere: the B9s spike (D135) showed a layer-backed view draws,
+//  scrolls and takes drags without one, under ASan and UBSan. Header-only; each suite is one .mm, so the classes here
+//  are defined once per binary.
+//
+
+#pragma once
+
+#import <Cocoa/Cocoa.h>
+
+#import "../src/UI/SimPlaylistView.h"
+#import "../src/Core/ColumnDefinition.h"
+#import "../src/Core/GroupLayout.h"
+#include "../src/Core/SimPlaylistSettings.h"
+
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <vector>
+
+// AppKit's shared application, once at the top of main. A layer-backed view makes it anyway (D135): this says so.
+inline void startAppKitWithNoWindow() {
+    [NSApplication sharedApplication];
+}
+
+#pragma mark - The fake data source
+
+// The view's data source and delegate, both on today's one protocol (SimPlaylistViewDelegate): T<i> in every column for
+// playlist index i, no art, and a log of what it's asked. The four key requests are counted; search says it took the key.
+@interface FakeViewDataSource : NSObject <SimPlaylistViewDelegate>
+@property (nonatomic) NSUInteger columnCount;
+@property (nonatomic, readonly) NSMutableArray<NSNumber *> *valuesAsked;  // Playlist indices, in the order asked
+@property (nonatomic, readonly) NSMutableArray<NSNumber *> *artAsked;     // Each group's first playlist index, in order
+@property (nonatomic) NSInteger selectionChanges;
+@property (nonatomic) NSInteger playPauseRequests;
+@property (nonatomic) NSInteger undoRequests;
+@property (nonatomic) NSInteger redoRequests;
+@property (nonatomic) NSInteger searchRequests;
+@end
+
+@implementation FakeViewDataSource
+
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _valuesAsked = [NSMutableArray array];
+        _artAsked = [NSMutableArray array];
+    }
+    return self;
+}
+
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForPlaylistIndex:(NSInteger)playlistIndex {
+    [_valuesAsked addObject:@(playlistIndex)];
+    NSString *value = [NSString stringWithFormat:@"T%ld", (long)playlistIndex];
+    NSMutableArray<NSString *> *values = [NSMutableArray arrayWithCapacity:_columnCount];
+    for (NSUInteger i = 0; i < _columnCount; i++) [values addObject:value];
+    return values;
+}
+
+- (NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtPlaylistIndex:(NSInteger)playlistIndex {
+    [_artAsked addObject:@(playlistIndex)];
+    return nil;
+}
+
+- (void)playlistView:(SimPlaylistView *)view selectionDidChange:(NSIndexSet *)selectedIndices {
+    _selectionChanges++;
+}
+
+- (void)playlistViewRequestsPlayPause:(SimPlaylistView *)view {
+    _playPauseRequests++;
+}
+
+- (void)playlistViewRequestsUndo:(SimPlaylistView *)view {
+    _undoRequests++;
+}
+
+- (void)playlistViewRequestsRedo:(SimPlaylistView *)view {
+    _redoRequests++;
+}
+
+- (BOOL)playlistViewRequestsSearch:(SimPlaylistView *)view {
+    _searchRequests++;
+    return YES;
+}
+
+@end
+
+#pragma mark - The counting view
+
+// With no window, needsDisplay never reads YES (D135), so a redraw is counted where it's asked for. Every frame size the
+// view is given is kept, in order, so a test can see what happened on the way and not only where it ended.
+@interface CountingPlaylistView : SimPlaylistView
+@property (nonatomic) NSInteger redrawRequests;
+@property (nonatomic) NSRect lastRedrawRect;
+@property (nonatomic, readonly) NSMutableArray<NSValue *> *frameSizes;
+- (void)resetCounts;
+@end
+
+@implementation CountingPlaylistView
+
+- (void)setNeedsDisplayInRect:(NSRect)rect {
+    _redrawRequests++;
+    _lastRedrawRect = rect;
+    [super setNeedsDisplayInRect:rect];
+}
+
+- (void)setFrameSize:(NSSize)size {
+    if (!_frameSizes) _frameSizes = [NSMutableArray array];
+    [_frameSizes addObject:[NSValue valueWithSize:size]];
+    [super setFrameSize:size];
+}
+
+- (void)resetCounts {
+    _redrawRequests = 0;
+    _lastRedrawRect = NSZeroRect;
+    [_frameSizes removeAllObjects];
+}
+
+@end
+
+#pragma mark - Settings, columns, layouts
+
+namespace fixtures {
+
+// The defaults, with this header style and glass, and the header height the settings loader works out for them.
+inline simplaylist::SimPlaylistSettings settings(long headerStyle = 0, bool glass = false) {
+    simplaylist::SimPlaylistSettings s;
+    s.headerStyle = headerStyle;
+    s.headerHeight = simplaylist::groupHeaderHeight(s.rowHeight, headerStyle, s.groupHeaderSpacing);
+    s.glass = glass;
+    return s;
+}
+
+// 150 and 60 points: with the default 80-point group column, 290 in all.
+inline NSArray<ColumnDefinition *> *columns() {
+    return @[[ColumnDefinition columnWithName:@"Title" pattern:@"%title%" width:150 alignment:ColumnAlignmentLeft],
+             [ColumnDefinition columnWithName:@"Time" pattern:@"%length%" width:60 alignment:ColumnAlignmentRight]];
+}
+
+// Groups of groupSize tracks from index 0, headed "Album <g>", no padding and no subgroups, every one detected: what
+// deriveDisplayLayout gives for a full detection with nothing to pad.
+inline simplaylist::DisplayLayout groupedLayout(NSInteger items, NSInteger groupSize) {
+    simplaylist::DisplayLayout layout;
+    layout.itemCount = (size_t)items;
+    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
+    NSMutableArray<NSString *> *headers = [NSMutableArray array];
+    NSMutableArray<NSNumber *> *zeros = [NSMutableArray array];
+    for (NSInteger start = 0; start < items; start += groupSize) {
+        [headers addObject:[NSString stringWithFormat:@"Album %lu", (unsigned long)starts.count]];
+        [starts addObject:@(start)];
+        [zeros addObject:@0];
+    }
+    layout.groupStarts = [starts copy];
+    layout.groupHeaders = [headers copy];
+    layout.groupPaddingRows = [zeros copy];
+    layout.subgroupCountPerGroup = [zeros copy];
+    layout.detectedGroups = NSMakeRange(0, starts.count);
+    return layout;
+}
+
+// No groups: every row a track.
+inline simplaylist::DisplayLayout flatLayout(NSInteger items) {
+    simplaylist::DisplayLayout layout;
+    layout.itemCount = (size_t)items;
+    return layout;
+}
+
+#pragma mark - The host
+
+struct HostedView {
+    NSScrollView *scrollView = nil;
+    CountingPlaylistView *view = nil;
+    FakeViewDataSource *source = nil;
+};
+
+// As the controller builds it, minus the window and the scrollers: data source, columns and settings set, then the
+// document view of a borderless NSScrollView of that size. With no scrollers the clip is the whole scroll view whatever
+// the system's scroller setting (a legacy scroller took 17 points off it, D135).
+inline HostedView hostedView(NSSize visible, const simplaylist::SimPlaylistSettings &viewSettings = settings()) {
+    HostedView host;
+    host.source = [[FakeViewDataSource alloc] init];
+    host.view = [[CountingPlaylistView alloc] initWithFrame:NSMakeRect(0, 0, visible.width, visible.height)];
+    host.view.delegate = host.source;
+    host.view.columns = columns();
+    host.source.columnCount = host.view.columns.count;
+    [host.view applySettings:viewSettings];
+    host.scrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, visible.width, visible.height)];
+    host.scrollView.borderType = NSNoBorder;
+    host.scrollView.hasVerticalScroller = NO;
+    host.scrollView.hasHorizontalScroller = NO;
+    host.scrollView.documentView = host.view;
+    return host;
+}
+
+// Where the clip shows the document from, as a scroll there leaves it.
+inline void scrollTo(const HostedView &host, CGFloat y) {
+    NSClipView *clip = host.scrollView.contentView;
+    [clip scrollToPoint:NSMakePoint(0, y)];
+    [host.scrollView reflectScrolledClipView:clip];
+}
+
+inline CGFloat clipOriginY(const HostedView &host) {
+    return host.scrollView.contentView.bounds.origin.y;
+}
+
+#pragma mark - Drawing a slice
+
+struct RGBA {
+    int r = 0, g = 0, b = 0, a = 0;
+};
+
+// Premultiplied 8-bit RGBA in sRGB, row 0 at the slice's top.
+struct Bitmap {
+    NSRect slice = NSZeroRect;
+    int width = 0;
+    int height = 0;
+    std::vector<uint8_t> bytes;
+
+    // At a point in the view's own coordinates, inside the slice.
+    RGBA at(CGFloat viewX, CGFloat viewY) const {
+        const int x = (int)std::floor(viewX - NSMinX(slice));
+        const int y = (int)std::floor(viewY - NSMinY(slice));
+        RGBA p;
+        if (x < 0 || y < 0 || x >= width || y >= height) return p;
+        const uint8_t *px = &bytes[((size_t)y * (size_t)width + (size_t)x) * 4];
+        p.r = px[0];
+        p.g = px[1];
+        p.b = px[2];
+        p.a = px[3];
+        return p;
+    }
+};
+
+// The view's rect drawn into a transparent bitmap at scale 1, inside performAsCurrentDrawingAppearance for that
+// appearance: what -drawRect: gives a layer, with no window or layer. Flipped, as the view is.
+inline Bitmap drawSlice(NSView *view, NSRect slice, NSAppearanceName appearanceName) {
+    Bitmap bitmap;
+    bitmap.slice = slice;
+    bitmap.width = (int)NSWidth(slice);
+    bitmap.height = (int)NSHeight(slice);
+    bitmap.bytes.assign((size_t)bitmap.width * (size_t)bitmap.height * 4, 0);
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef context = CGBitmapContextCreate(bitmap.bytes.data(), (size_t)bitmap.width, (size_t)bitmap.height, 8,
+                                                 (size_t)bitmap.width * 4, space,
+                                                 (uint32_t)kCGImageAlphaPremultipliedLast |
+                                                     (uint32_t)kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);
+    // y grows downward from the bitmap's top row, and the slice's origin lands on (0, 0).
+    CGContextTranslateCTM(context, 0, bitmap.height);
+    CGContextScaleCTM(context, 1, -1);
+    CGContextTranslateCTM(context, -NSMinX(slice), -NSMinY(slice));
+
+    NSGraphicsContext *graphics = [NSGraphicsContext graphicsContextWithCGContext:context flipped:YES];
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = graphics;
+    [[NSAppearance appearanceNamed:appearanceName] performAsCurrentDrawingAppearance:^{
+        [view drawRect:slice];
+    }];
+    [graphics flushGraphics];
+    [NSGraphicsContext restoreGraphicsState];
+    CGContextRelease(context);
+    return bitmap;
+}
+
+// A colour as a draw under that appearance resolves it, in sRGB bytes, alpha included.
+inline RGBA resolved(NSColor *color, NSAppearanceName appearanceName) {
+    __block RGBA p;
+    [[NSAppearance appearanceNamed:appearanceName] performAsCurrentDrawingAppearance:^{
+        NSColor *srgb = [color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+        p.r = (int)std::lround(srgb.redComponent * 255);
+        p.g = (int)std::lround(srgb.greenComponent * 255);
+        p.b = (int)std::lround(srgb.blueComponent * 255);
+        p.a = (int)std::lround(srgb.alphaComponent * 255);
+    }];
+    return p;
+}
+
+inline bool sameRGB(RGBA a, RGBA b, int tolerance) {
+    return std::abs(a.r - b.r) <= tolerance && std::abs(a.g - b.g) <= tolerance && std::abs(a.b - b.b) <= tolerance;
+}
+
+// Pixels in [x0, x1) x [y0, y1), view coordinates, whose colour is more than tolerance from background in any channel.
+inline int inkCount(const Bitmap &bitmap, CGFloat x0, CGFloat y0, CGFloat x1, CGFloat y1, RGBA background,
+                    int tolerance) {
+    int count = 0;
+    for (CGFloat y = y0; y < y1; y++) {
+        for (CGFloat x = x0; x < x1; x++) {
+            if (!sameRGB(bitmap.at(x, y), background, tolerance)) count++;
+        }
+    }
+    return count;
+}
+
+// Pixels in the same box with any alpha at all, for a glass draw over nothing.
+inline int opaqueCount(const Bitmap &bitmap, CGFloat x0, CGFloat y0, CGFloat x1, CGFloat y1) {
+    int count = 0;
+    for (CGFloat y = y0; y < y1; y++) {
+        for (CGFloat x = x0; x < x1; x++) {
+            if (bitmap.at(x, y).a != 0) count++;
+        }
+    }
+    return count;
+}
+
+}  // namespace fixtures

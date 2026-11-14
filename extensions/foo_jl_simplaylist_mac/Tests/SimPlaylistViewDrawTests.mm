@@ -1,0 +1,306 @@
+//
+//  SimPlaylistViewDrawTests.mm
+//  foo_simplaylist_mac
+//
+//  The view draws a model slice with no window, no SDK and no controller: a fake data source (T<i> in every column, no
+//  art), a borderless NSScrollView host, and -drawRect: straight into a bitmap inside performAsCurrentDrawingAppearance
+//  (Tests/ViewFixtures.h). Pixel probes, not an image compare, so fonts and antialiasing may differ between OS
+//  versions: the group column, a selected row and the playing row in light and dark, each header style and one with
+//  glass, the drop indicator set through -draggingUpdated:, how many rows the data source is asked for, and the same
+//  bytes twice. A host-side selection write tells the delegate nothing. Written against today's one protocol, so it
+//  guards the split that follows (B8b). No focus ring: it needs the view to be its window's first responder. Art is at
+//  scale 1, as a view with no window has it. Run by Scripts/build.sh.
+//
+// TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
+// TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
+// TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm
+// TEST_FRAMEWORKS: AppKit QuartzCore
+
+#import "ViewFixtures.h"
+#import "TestHarness.h"
+
+#include <set>
+#include <string>
+
+using namespace fixtures;
+
+// A drag's information as AppKit hands it to a destination, made by hand. The location is in the root view's
+// coordinates, which with no window is the scroll view's, unflipped (D135).
+@interface FakeDraggingInfo : NSObject <NSDraggingInfo>
+@property (nonatomic) NSPoint location;
+@property (nonatomic, strong) NSPasteboard *pasteboard;
+@end
+
+@implementation FakeDraggingInfo
+@synthesize draggingFormation = _draggingFormation;
+@synthesize animatesToDestination = _animatesToDestination;
+@synthesize numberOfValidItemsForDrop = _numberOfValidItemsForDrop;
+
+- (NSWindow *)draggingDestinationWindow { return nil; }
+- (NSDragOperation)draggingSourceOperationMask { return NSDragOperationCopy | NSDragOperationMove; }
+- (NSPoint)draggingLocation { return _location; }
+- (NSPoint)draggedImageLocation { return _location; }
+- (NSImage *)draggedImage { return nil; }
+- (NSPasteboard *)draggingPasteboard { return _pasteboard; }
+- (id)draggingSource { return nil; }
+- (NSInteger)draggingSequenceNumber { return 1; }
+- (void)slideDraggedImageTo:(NSPoint)screenPoint {}
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-implementations"
+- (NSArray<NSString *> *)namesOfPromisedFilesDroppedAtDestination:(NSURL *)dropDestination { return nil; }
+#pragma clang diagnostic pop
+- (void)enumerateDraggingItemsWithOptions:(NSDraggingItemEnumerationOptions)enumOpts
+                                  forView:(NSView *)view
+                                  classes:(NSArray<Class> *)classArray
+                            searchOptions:(NSDictionary<NSPasteboardReadingOptionKey, id> *)searchOptions
+                               usingBlock:(void (^)(NSDraggingItem *, NSInteger, BOOL *))block {}
+- (NSSpringLoadingHighlight)springLoadingHighlight { return NSSpringLoadingHighlightNone; }
+- (void)resetSpringLoading {}
+@end
+
+namespace {
+
+// The fixture's geometry, as the defaults give it: 22-point rows, 28-point headers in styles 0 and 1 (22 in style 2),
+// an 80-point group column, columns ending at 290, and a 64-point cover 8 points in.
+const NSSize kVisible = NSMakeSize(400, 300);
+const NSRect kSlice = NSMakeRect(0, 0, 400, 300);
+const CGFloat kGroupColumn = 80;
+const CGFloat kRow = 22;
+const CGFloat kHeader = 28;
+// Right of every column and inside the content area: a track row has nothing drawn here but its background.
+const CGFloat kEmptyX = 395;
+
+// Style 0, groups of 8: group 0's header is y 0-28 and track i's row is y 28 + 22i, so track 2 is y 72-94 and track 4
+// is y 116-138. Group 1's header starts at 204.
+CGFloat trackMidY(NSInteger track) {
+    return kHeader + kRow * (CGFloat)track + kRow / 2;
+}
+
+const char *appearanceLabel(NSAppearanceName name) {
+    return [name isEqualToString:NSAppearanceNameDarkAqua] ? "dark" : "light";
+}
+
+// The group column's background, a selected row's content area with its group column left unselected, and the playing
+// row's tint, in light and dark. The selection and the playing track are written as the host writes them.
+void testGroupColumnSelectionAndPlaying() {
+    for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        g_context = std::string("rows, ") + appearanceLabel(appearance);
+        HostedView host = hostedView(kVisible);
+        [host.view applyDisplayLayout:groupedLayout(40, 8)];
+        host.view.selectedIndices = [NSMutableIndexSet indexSetWithIndex:2];
+        host.view.playingIndex = 4;
+        const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+
+        const RGBA background = resolved([NSColor controlBackgroundColor], appearance);
+        const RGBA selection = resolved([NSColor selectedContentBackgroundColor], appearance);
+        CHECK(sameRGB(bitmap.at(kEmptyX, trackMidY(5)), background, 1), "an unselected track row is the background");
+        CHECK(bitmap.at(kEmptyX, trackMidY(5)).a == 255, "and opaque");
+        // Below the cover (y 34-98) and left of it: nothing but the column's fill.
+        CHECK(sameRGB(bitmap.at(2, 150), background, 1), "the group column is filled with the background");
+        CHECK(sameRGB(bitmap.at(kEmptyX, trackMidY(2)), selection, 1),
+              "the selected track's content area is in selectedBackgroundColor()");
+        CHECK(sameRGB(bitmap.at(2, trackMidY(2)), background, 1), "and its group column is left unselected");
+
+        // NSRectFill copies, so the content area holds the tint alone: 15% yellow, premultiplied, and none of the
+        // background under it. What's behind the layer shows through.
+        const RGBA yellow = resolved([NSColor systemYellowColor], appearance);
+        const RGBA playing = bitmap.at(kEmptyX, trackMidY(4));
+        const RGBA tint = {(int)std::lround(yellow.r * 0.15), (int)std::lround(yellow.g * 0.15),
+                           (int)std::lround(yellow.b * 0.15), (int)std::lround(255 * 0.15)};
+        CHECK(sameRGB(playing, tint, 2) && std::abs(playing.a - tint.a) <= 2,
+              "the playing track's content area carries the yellow tint");
+        CHECK(sameRGB(bitmap.at(2, trackMidY(4)), background, 1), "and its group column doesn't");
+    }
+}
+
+// Each header style draws its header where it says, and glass leaves what's empty empty.
+void testHeaderStyles() {
+    const NSAppearanceName appearance = NSAppearanceNameAqua;
+    const RGBA background = resolved([NSColor controlBackgroundColor], appearance);
+
+    {
+        g_context = "header style 0, above the tracks";
+        HostedView host = hostedView(kVisible, settings(0));
+        [host.view applyDisplayLayout:groupedLayout(40, 8)];
+        const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+        CHECK(inkCount(bitmap, kGroupColumn + 8, 0, 200, kHeader, background, 24) > 20,
+              "the header's text is in the content area of its row");
+        CHECK(inkCount(bitmap, 0, 0, kGroupColumn, kHeader, background, 4) == 0,
+              "the group column beside the header row is empty: the cover starts below it");
+        CHECK(inkCount(bitmap, 370, 10, 390, 18, background, 4) > 0, "a line runs after the text");
+    }
+    {
+        g_context = "header style 1, aligned with the cover";
+        HostedView host = hostedView(kVisible, settings(1));
+        [host.view applyDisplayLayout:groupedLayout(40, 8)];
+        const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+        CHECK(inkCount(bitmap, 0, 0, kGroupColumn, kHeader, background, 24) > 20,
+              "the header's text starts in the group column, at the cover's left edge");
+    }
+    {
+        g_context = "header style 2, inline";
+        HostedView host = hostedView(kVisible, settings(2));
+        [host.view applyDisplayLayout:groupedLayout(40, 8)];
+        const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+        CHECK(inkCount(bitmap, kGroupColumn + 8, 0, 200, kRow, background, 24) > 20,
+              "the header's text is in the content area of a row-high header");
+        CHECK(inkCount(bitmap, 370, 4, 390, 18, background, 4) == 0, "no line after it");
+        // Style 2's cover is sized to whole rows and starts 3 points into the header row: 60 points, at x 10, y 3.
+        CHECK(inkCount(bitmap, 12, 4, 68, kRow, background, 24) > 500, "the cover starts beside the header row");
+    }
+    {
+        g_context = "header style 3, under the cover";
+        HostedView host = hostedView(kVisible, settings(3));
+        [host.view applyDisplayLayout:groupedLayout(40, 8)];
+        const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+        CHECK_EQ(host.view.rowCount, 40, "no header rows: every row is a track");
+        CHECK(inkCount(bitmap, kGroupColumn + 4, 0, 200, kRow, background, 24) > 10,
+              "the first row is the first track's");
+        // The cover is y 6-70, and the text starts 4 points under it, in the group column.
+        CHECK(inkCount(bitmap, 4, 74, kGroupColumn - 4, 100, background, 24) > 20,
+              "the header's text is under the cover, in the group column");
+    }
+    {
+        g_context = "header style 0 with glass";
+        HostedView host = hostedView(kVisible, settings(0, true));
+        [host.view applyDisplayLayout:groupedLayout(40, 8)];
+        const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+        CHECK(opaqueCount(bitmap, 300, 140, 400, 160) == 0, "an empty part of a track row is left transparent");
+        CHECK(opaqueCount(bitmap, 0, 100, kGroupColumn, 200) == 0, "the group column under the cover is left transparent");
+        CHECK(opaqueCount(bitmap, kGroupColumn + 8, 0, 200, kHeader) > 20, "and the header's text still draws");
+    }
+}
+
+// -draggingUpdated: with a drag's information made by hand sets the drop indicator, which the next draw puts at the
+// drop position's y, right of the group column. -draggingExited: takes it away.
+void testDropIndicator() {
+    g_context = "drop indicator";
+    const NSAppearanceName appearance = NSAppearanceNameAqua;
+    HostedView host = hostedView(kVisible);
+    [host.view applyDisplayLayout:groupedLayout(40, 8)];
+    const RGBA background = resolved([NSColor controlBackgroundColor], appearance);
+    const RGBA blue = resolved([NSColor systemBlueColor], appearance);
+    // Before track 3, at y 94, where track 2's row ends.
+    const CGFloat dropY = kHeader + 3 * kRow;
+
+    const Bitmap before = drawSlice(host.view, kSlice, appearance);
+    CHECK(sameRGB(before.at(kEmptyX, dropY), background, 1), "before the drag, nothing at the drop position");
+
+    NSPasteboard *pasteboard = [NSPasteboard pasteboardWithUniqueName];
+    [pasteboard clearContents];
+    [pasteboard setString:@"file:///tmp/drop-test.flac" forType:NSPasteboardTypeFileURL];
+    FakeDraggingInfo *info = [[FakeDraggingInfo alloc] init];
+    info.pasteboard = pasteboard;
+    // One point under the boundary, in the scroll view's unflipped coordinates.
+    info.location = NSMakePoint(10, kVisible.height - (dropY + 1));
+
+    CHECK_EQ([host.view draggingEntered:info], NSDragOperationCopy, "a file URL is taken as a copy on entering");
+    [host.view resetCounts];
+    CHECK_EQ([host.view draggingUpdated:info], NSDragOperationCopy, "and on moving");
+    CHECK_EQ(host.view.redrawRequests, 1, "the indicator's strip is asked to redraw, once");
+    CHECK(NSEqualRects(host.view.lastRedrawRect, NSMakeRect(0, dropY - 2, kVisible.width, 5)),
+          "the strip around the drop position");
+
+    const Bitmap during = drawSlice(host.view, kSlice, appearance);
+    CHECK(sameRGB(during.at(kEmptyX, dropY), blue, 2), "the indicator is drawn at the drop position, in system blue");
+    CHECK(sameRGB(during.at(kEmptyX, dropY - 2), background, 1), "and not above it");
+    CHECK(sameRGB(during.at(kEmptyX, dropY + 2), background, 1), "or below it");
+    CHECK(sameRGB(during.at(2, dropY), background, 1), "nor in the group column");
+
+    [host.view draggingExited:info];
+    const Bitmap after = drawSlice(host.view, kSlice, appearance);
+    CHECK(sameRGB(after.at(kEmptyX, dropY), background, 1), "once the drag leaves, the indicator is gone");
+    [pasteboard releaseGlobally];
+}
+
+// The draw asks the data source only for the tracks whose rows meet the rect, wherever the rect is: the draw path's
+// work grows with the rect, not with the list.
+void testRowsAskedForFitTheRect() {
+    // A 300-point rect meets at most ceil(300 / 22) + 1 rows: 15.
+    const NSInteger rowsTheRectHolds = (NSInteger)std::ceil(kVisible.height / kRow) + 1;
+    HostedView host = hostedView(kVisible);
+    [host.view applyDisplayLayout:flatLayout(100000)];
+
+    for (CGFloat top : {(CGFloat)0, (CGFloat)10000, (CGFloat)(100000 * 22 - 300)}) {
+        g_context = "rows asked, from y " + std::to_string((long)top);
+        scrollTo(host, top);
+        CHECK(clipOriginY(host) == top, "scrolled there");
+        [host.view clearFormattedValuesCache];
+        [host.source.valuesAsked removeAllObjects];
+        drawSlice(host.view, NSMakeRect(0, top, kVisible.width, kVisible.height), NSAppearanceNameAqua);
+
+        NSArray<NSNumber *> *asked = host.source.valuesAsked;
+        CHECK(asked.count > 0, "the rows in the rect are asked for");
+        CHECK(asked.count <= (NSUInteger)rowsTheRectHolds, "no more rows than the rect holds");
+        const NSInteger first = (NSInteger)std::floor(top / kRow);
+        std::set<NSInteger> seen;
+        bool inRect = true;
+        for (NSNumber *index in asked) {
+            const NSInteger i = index.integerValue;
+            if (i < first || i >= first + rowsTheRectHolds) inRect = false;
+            seen.insert(i);
+        }
+        CHECK(inRect, "every one of them meets the rect");
+        CHECK(seen.size() == asked.count, "and none twice");
+    }
+
+    g_context = "art asked";
+    HostedView grouped = hostedView(kVisible);
+    [grouped.view applyDisplayLayout:groupedLayout(4000, 8)];
+    [grouped.source.artAsked removeAllObjects];
+    drawSlice(grouped.view, kSlice, NSAppearanceNameAqua);
+    // Groups are 204 points tall: 300 points meet groups 0 and 1.
+    checkArray(grouped.source.artAsked, (@[ @0, @8 ]), "art only for the groups the rect meets");
+}
+
+// The same slice twice gives the same bytes, in light and dark, and the two appearances differ.
+void testSameSliceTwiceSameBytes() {
+    g_context = "same bytes";
+    HostedView host = hostedView(kVisible);
+    [host.view applyDisplayLayout:groupedLayout(40, 8)];
+    host.view.selectedIndices = [NSMutableIndexSet indexSetWithIndexesInRange:NSMakeRange(1, 2)];
+    host.view.playingIndex = 5;
+    const Bitmap lightA = drawSlice(host.view, kSlice, NSAppearanceNameAqua);
+    const Bitmap lightB = drawSlice(host.view, kSlice, NSAppearanceNameAqua);
+    const Bitmap darkA = drawSlice(host.view, kSlice, NSAppearanceNameDarkAqua);
+    const Bitmap darkB = drawSlice(host.view, kSlice, NSAppearanceNameDarkAqua);
+    CHECK(lightA.bytes == lightB.bytes, "light: two draws of the slice give identical bytes");
+    CHECK(darkA.bytes == darkB.bytes, "dark: two draws of the slice give identical bytes");
+    CHECK(lightA.bytes != darkA.bytes, "and the two appearances draw differently");
+}
+
+// What the host writes into the view (the selection after a sync, the focus, the playing track) goes back to no one:
+// selectionDidChange: is for what the user does in the view.
+void testHostSelectionWriteSendsNothing() {
+    g_context = "host-side selection write";
+    const NSAppearanceName appearance = NSAppearanceNameAqua;
+    HostedView host = hostedView(kVisible);
+    [host.view applyDisplayLayout:groupedLayout(40, 8)];
+    host.view.selectedIndices = [NSMutableIndexSet indexSetWithIndexesInRange:NSMakeRange(1, 3)];
+    host.view.focusIndex = 2;
+    host.view.playingIndex = 6;
+    CHECK_EQ(host.source.selectionChanges, 0, "a host-side write sends no selectionDidChange:");
+    const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+    CHECK(sameRGB(bitmap.at(kEmptyX, trackMidY(1)), resolved([NSColor selectedContentBackgroundColor], appearance), 1),
+          "and the write took: the tracks draw selected");
+
+    // Track 5 is row 6, under the group's header row.
+    [host.view selectRowAtIndex:6];
+    CHECK_EQ(host.source.selectionChanges, 1, "a selection made in the view does send one");
+    CHECK([host.view.selectedIndices isEqualToIndexSet:[NSIndexSet indexSetWithIndex:5]], "for the track clicked");
+}
+
+}  // namespace
+
+int main() {
+    @autoreleasepool {
+        startAppKitWithNoWindow();
+        testGroupColumnSelectionAndPlaying();
+        testHeaderStyles();
+        testDropIndicator();
+        testRowsAskedForFitTheRect();
+        testSameSliceTwiceSameBytes();
+        testHostSelectionWriteSendsNothing();
+    }
+    TEST_MAIN_END();
+}
