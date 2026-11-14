@@ -6,7 +6,7 @@
 //
 //  No foobar2000 SDK dependency (size_t instead of t_size) so it can be
 //  unit-tested standalone. Used by SimPlaylistController for a same-playlist
-//  Move drop and for Sort > Reverse.
+//  Move drop and by SimPlaylistContextMenu for Sort > Reverse.
 //
 
 #pragma once
