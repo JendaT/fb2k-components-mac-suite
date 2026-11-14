@@ -107,7 +107,7 @@ inline NSColor* alternateRowColor() {
 
 // Header colors (accent and glass aware)
 inline NSColor* headerBackgroundColor(AccentMode accent = AccentMode::None) {
-    NSColor *base = [NSColor controlBackgroundColor];
+    NSColor *base = backgroundColor();
     if (accent == AccentMode::Tinted) {
         return blendColors(base, [NSColor controlAccentColor], 0.2);
     }
@@ -154,6 +154,16 @@ inline NSColor* selectedBackgroundColor() {
     return [NSColor selectedContentBackgroundColor];
 }
 
+// Now playing row fill. A new colour on each call, so it resolves with the appearance current where it is called.
+inline NSColor* nowPlayingBackgroundColor() {
+    return [[NSColor systemYellowColor] colorWithAlphaComponent:0.15];
+}
+
+// System accent color, for accented text such as a queue position
+inline NSColor* accentColor() {
+    return [NSColor controlAccentColor];
+}
+
 // Text colors
 inline NSColor* textColor() {
     return [NSColor labelColor];
@@ -177,7 +187,7 @@ inline NSColor* separatorColor() {
 }
 
 inline NSColor* dropIndicatorColor() {
-    return [NSColor controlAccentColor];
+    return [NSColor systemBlueColor];
 }
 
 inline NSColor* focusRingColor() {
@@ -199,7 +209,7 @@ inline void configureScrollViewForGlass(NSScrollView *scrollView, BOOL glass) {
         scrollView.backgroundColor = [NSColor clearColor];
     } else {
         scrollView.drawsBackground = YES;
-        scrollView.backgroundColor = [NSColor controlBackgroundColor];
+        scrollView.backgroundColor = backgroundColor();
     }
 }
 

@@ -856,7 +856,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
         if (isSelected) {
             [fb2k_ui::selectedBackgroundColor() setFill];
         } else {
-            [[[NSColor systemYellowColor] colorWithAlphaComponent:0.15] setFill];
+            [fb2k_ui::nowPlayingBackgroundColor() setFill];
         }
         NSRectFill(contentRect);
     }
@@ -1255,7 +1255,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         BOOL isQueueAccent = (_queueDisplayStyle == 1 &&
                               col.kind == ColumnKindQueuePosition &&
                               value.length > 0);
-        NSColor *cellColor = isQueueAccent ? [NSColor controlAccentColor] : textColor;
+        NSColor *cellColor = isQueueAccent ? fb2k_ui::accentColor() : textColor;
 
         if (_dimParentheses && !isQueueAccent) {
             // Draw with dimmed parentheses
@@ -1524,7 +1524,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     }
 
     // Draw a thick blue line
-    [[NSColor systemBlueColor] setFill];
+    [fb2k_ui::dropIndicatorColor() setFill];
     NSRect indicatorRect = NSMakeRect(_groupColumnWidth, y - 1, self.bounds.size.width - _groupColumnWidth, 3);
     NSRectFill(indicatorRect);
 }

@@ -1892,3 +1892,25 @@ and each role is that same colour by `SimPlaylistColourRolesTests`' `isEqual:` c
 The title and subgroup attribute dictionaries stay static (C2): they hold dynamic system colours, resolved at draw time.
 They go per view with `jl_theme`. Still literals: the decorator's sRGB colours, the debug text, the drag image,
 AlbumArtPlaceholder and Preferences. The playing fill, the queue accent and the drop band move in F2b.
+
+## 2026-11-14: Playing, accent and drop-indicator roles in shared UIStyles (F2b)
+
+From `p5-design.md`'s F2b, the only phase 5 commit that touches `shared/`. Nothing draws differently.
+- **`shared/UIStyles.h`**: new `nowPlayingBackgroundColor()` (`systemYellowColor` at alpha 0.15) and `accentColor()`
+  (`controlAccentColor`). `dropIndicatorColor()` is now `systemBlueColor`, the colour SimPlaylist's drop band always drew;
+  nothing called it on any ref. `headerBackgroundColor`'s base and `configureScrollViewForGlass`'s opaque branch call
+  `backgroundColor()`, the same catalog colour; SimPlaylist is their only caller. Untouched: `alternateRowColor`, the
+  tinted header's two `controlAccentColor` reads, `blendColors`, `isDarkMode`.
+- **View sites**: the playing fill, the queue column's accent style and the drop band call those roles, still `NSRectFill`.
+- **Tests first**: `SimPlaylistColourRolesTests` pins the drop band and the accent by `isEqual:`, and the playing fill by
+  what it resolves to in light and dark, ±1/255. Against the old header the suite didn't compile (the two roles were
+  missing); with only the two roles added, the drop band row failed. An alpha of 0.2, system orange and a colour made once
+  and kept each fail it (scratch copies of the header).
+- **A derived colour takes the appearance current when it is made.** `[[NSColor systemYellowColor]
+  colorWithAlphaComponent:0.15]` made outside `performAsCurrentDrawingAppearance` resolves with NSApp's appearance even
+  when converted or drawn under Aqua: green 214, dark's (NSApp is dark here), where Aqua's is 204. Made inside, as the view
+  makes it in `-drawRect:`, it resolves with the block's. So the role returns a new colour on each call, and the suite
+  calls it inside the block.
+- **Builds**: simplaylist, then `build.sh --regenerate` in cloud_streamer, queue_manager, spectrum, tidal, vectorscope and
+  album_art, one at a time: all printed BUILD SUCCEEDED, each recompiling its files that include `UIStyles.h`, with no
+  warning from it. Spectrogram, on main only, is built at merge time.
