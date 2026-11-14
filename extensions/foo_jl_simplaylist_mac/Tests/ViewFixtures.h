@@ -2,14 +2,17 @@
 //  ViewFixtures.h
 //  foo_simplaylist_mac
 //
-//  What the window-less view suites share: a fake data source on today's one view protocol, a view subclass that
-//  counts what a view with no window can't show, an NSScrollView host, display layouts and settings made by hand, and
-//  a draw of one slice into a bitmap. No window anywhere: the B9s spike (D135) showed a layer-backed view draws,
-//  scrolls and takes drags without one, under ASan and UBSan. Header-only; each suite is one .mm, so the classes here
-//  are defined once per binary.
+//  What the window-less view suites share: a fake data source and a fake delegate, one on each of the view's two
+//  protocols, a view subclass that counts what a view with no window can't show, an NSScrollView host, display
+//  layouts and settings made by hand, and a draw of one slice into a bitmap. No window anywhere: the B9s spike (D135)
+//  showed a layer-backed view draws, scrolls and takes drags without one, under ASan and UBSan. Header-only; each
+//  suite is one .mm, so the classes here are defined once per binary.
 //
 
 #pragma once
+
+// Both protocols are all @required: a fake missing a method fails the build, as the controller and the row provider do.
+#pragma clang diagnostic error "-Wprotocol"
 
 #import <Cocoa/Cocoa.h>
 
@@ -28,19 +31,14 @@ inline void startAppKitWithNoWindow() {
     [NSApplication sharedApplication];
 }
 
-#pragma mark - The fake data source
+#pragma mark - The fake data source and delegate
 
-// The view's data source and delegate, both on today's one protocol (SimPlaylistViewDelegate): T<i> in every column for
-// playlist index i, no art, and a log of what it's asked. The four key requests are counted; search says it took the key.
-@interface FakeViewDataSource : NSObject <SimPlaylistViewDelegate>
+// The view's data source (SimPlaylistViewDataSource): T<i> in every column for playlist index i, no art, no
+// decorations, and a log of what it's asked.
+@interface FakeViewDataSource : NSObject <SimPlaylistViewDataSource>
 @property (nonatomic) NSUInteger columnCount;
 @property (nonatomic, readonly) NSMutableArray<NSNumber *> *valuesAsked;  // Playlist indices, in the order asked
 @property (nonatomic, readonly) NSMutableArray<NSNumber *> *artAsked;     // Each group's first playlist index, in order
-@property (nonatomic) NSInteger selectionChanges;
-@property (nonatomic) NSInteger playPauseRequests;
-@property (nonatomic) NSInteger undoRequests;
-@property (nonatomic) NSInteger redoRequests;
-@property (nonatomic) NSInteger searchRequests;
 @end
 
 @implementation FakeViewDataSource
@@ -54,7 +52,7 @@ inline void startAppKitWithNoWindow() {
     return self;
 }
 
-- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForPlaylistIndex:(NSInteger)playlistIndex {
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForIndex:(NSInteger)playlistIndex {
     [_valuesAsked addObject:@(playlistIndex)];
     NSString *value = [NSString stringWithFormat:@"T%ld", (long)playlistIndex];
     NSMutableArray<NSString *> *values = [NSMutableArray arrayWithCapacity:_columnCount];
@@ -62,13 +60,70 @@ inline void startAppKitWithNoWindow() {
     return values;
 }
 
-- (NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtPlaylistIndex:(NSInteger)playlistIndex {
+- (NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtIndex:(NSInteger)playlistIndex {
     [_artAsked addObject:@(playlistIndex)];
     return nil;
 }
 
+- (void)playlistView:(SimPlaylistView *)view
+    prepareArtForGroupRange:(NSRange)groups
+          visibleGroupRange:(NSRange)visibleGroups
+           layoutGeneration:(uint64_t)layoutGeneration {
+}
+
+- (RowDecoration *)playlistView:(SimPlaylistView *)view rowDecorationForIndex:(NSInteger)playlistIndex {
+    return nil;
+}
+
+- (GroupDecoration *)playlistView:(SimPlaylistView *)view groupDecorationForGroup:(NSInteger)groupIndex {
+    return nil;
+}
+
+- (void)playlistView:(SimPlaylistView *)view prepareDecorationsForRowRange:(NSRange)rowRange {
+}
+
+@end
+
+// The view's delegate (SimPlaylistViewDelegate): the selection changes and the four key requests counted, search
+// saying it took the key; the rest does nothing, and gives no pressed track and no drag.
+@interface FakeViewDelegate : NSObject <SimPlaylistViewDelegate>
+@property (nonatomic) NSInteger selectionChanges;
+@property (nonatomic) NSInteger playPauseRequests;
+@property (nonatomic) NSInteger undoRequests;
+@property (nonatomic) NSInteger redoRequests;
+@property (nonatomic) NSInteger searchRequests;
+@end
+
+@implementation FakeViewDelegate
+
 - (void)playlistView:(SimPlaylistView *)view selectionDidChange:(NSIndexSet *)selectedIndices {
     _selectionChanges++;
+}
+
+- (void)playlistView:(SimPlaylistView *)view activateIndex:(NSInteger)playlistIndex {
+}
+
+- (id)playlistView:(SimPlaylistView *)view pressedTrackAtIndex:(NSInteger)playlistIndex {
+    return nil;
+}
+
+- (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)indices atPoint:(NSPoint)point {
+}
+
+- (void)playlistView:(SimPlaylistView *)view removeIndices:(NSIndexSet *)indices {
+}
+
+- (void)playlistView:(SimPlaylistView *)view queueIndices:(NSIndexSet *)indices {
+}
+
+- (void)playlistView:(SimPlaylistView *)view didReceiveDrop:(SimPlaylistDropPayload *)drop atInsertionIndex:(NSInteger)insertionIndex {
+}
+
+- (SimPlaylistDragSource *)playlistView:(SimPlaylistView *)view dragSourceForIndices:(NSIndexSet *)indices {
+    return nil;
+}
+
+- (void)playlistView:(SimPlaylistView *)view didChangeGroupColumnWidth:(CGFloat)newWidth {
 }
 
 - (void)playlistViewRequestsPlayPause:(SimPlaylistView *)view {
@@ -176,19 +231,22 @@ struct HostedView {
     NSScrollView *scrollView = nil;
     CountingPlaylistView *view = nil;
     FakeViewDataSource *source = nil;
+    FakeViewDelegate *delegate = nil;
 };
 
-// As the controller builds it, minus the window and the scrollers: data source, columns and settings set, then the
-// document view of a borderless NSScrollView of that size. With no scrollers the clip is the whole scroll view whatever
-// the system's scroller setting (a legacy scroller took 17 points off it, D135).
+// As the controller builds it, minus the window and the scrollers: delegate, columns, settings and data source set,
+// then the document view of a borderless NSScrollView of that size. With no scrollers the clip is the whole scroll
+// view whatever the system's scroller setting (a legacy scroller took 17 points off it, D135).
 inline HostedView hostedView(NSSize visible, const simplaylist::SimPlaylistSettings &viewSettings = settings()) {
     HostedView host;
     host.source = [[FakeViewDataSource alloc] init];
+    host.delegate = [[FakeViewDelegate alloc] init];
     host.view = [[CountingPlaylistView alloc] initWithFrame:NSMakeRect(0, 0, visible.width, visible.height)];
-    host.view.delegate = host.source;
+    host.view.delegate = host.delegate;
     host.view.columns = columns();
     host.source.columnCount = host.view.columns.count;
     [host.view applySettings:viewSettings];
+    host.view.dataSource = host.source;
     host.scrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, visible.width, visible.height)];
     host.scrollView.borderType = NSNoBorder;
     host.scrollView.hasVerticalScroller = NO;

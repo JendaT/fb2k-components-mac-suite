@@ -2,13 +2,14 @@
 //  SimPlaylistViewKeyTests.mm
 //  foo_simplaylist_mac
 //
-//  Where the view sends Space, Cmd+Z, Cmd+Shift+Z, Cmd+F and Cmd+Option+Z, with no window, against the fake data
-//  source's request counts (Tests/ViewFixtures.h). Space with a delegate is one play/pause request a press and nothing
-//  for a key repeat; with no delegate it goes up the responder chain, repeats too, which a recording next responder
-//  sees (and so no NSBeep). A view with no window is never its window's first responder, so every key equivalent stops
-//  at the first-responder gate: it goes to super, whose walk of the subviews a recording subview sees, the answer is
-//  NO and the delegate hears nothing. The modifier rules behind the gate need a first responder, and so a window: not
-//  reached here. The cases B6b couldn't add while the view reached the SDK. Run by Scripts/build.sh.
+//  Where the view sends Space, Cmd+Z, Cmd+Shift+Z, Cmd+F and Cmd+Option+Z, with no window, against the fake
+//  delegate's request counts (Tests/ViewFixtures.h). Space with a delegate is one play/pause request a press and
+//  nothing for a key repeat; with no delegate it goes up the responder chain, repeats too, which a recording next
+//  responder sees (and so no NSBeep). A view with no window is never its window's first responder, so every key
+//  equivalent stops at the first-responder gate: it goes to super, whose walk of the subviews a recording subview
+//  sees, the answer is NO and the delegate hears nothing. The modifier rules behind the gate need a first responder,
+//  and so a window: not reached here. The cases B6b couldn't add while the view reached the SDK. Run by
+//  Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
@@ -85,13 +86,13 @@ void testSpaceWithDelegate() {
     g_context = "Space with a delegate";
     KeyView keys = keyView();
     [keys.host.view keyDown:space(NO)];
-    CHECK_EQ(keys.host.source.playPauseRequests, 1, "a press is exactly one play/pause request");
+    CHECK_EQ(keys.host.delegate.playPauseRequests, 1, "a press is exactly one play/pause request");
     CHECK_EQ(keys.next.keyDowns, 0, "and the key goes no further");
 
     g_context = "Space repeat with a delegate";
     [keys.host.view keyDown:space(YES)];
     [keys.host.view keyDown:space(YES)];
-    CHECK_EQ(keys.host.source.playPauseRequests, 1, "a key repeat makes no request");
+    CHECK_EQ(keys.host.delegate.playPauseRequests, 1, "a key repeat makes no request");
     CHECK_EQ(keys.next.keyDowns, 0, "and doesn't go up the chain either");
 }
 
@@ -103,7 +104,7 @@ void testSpaceWithNoDelegate() {
     CHECK_EQ(keys.next.keyDowns, 1, "the press goes to super, and up the responder chain");
     [keys.host.view keyDown:space(YES)];
     CHECK_EQ(keys.next.keyDowns, 2, "so does a key repeat");
-    CHECK_EQ(keys.host.source.playPauseRequests, 0, "and the fake, no longer the delegate, hears nothing");
+    CHECK_EQ(keys.host.delegate.playPauseRequests, 0, "and the fake, no longer the delegate, hears nothing");
 }
 
 void testKeyEquivalentsWithNoWindow() {
@@ -128,9 +129,9 @@ void testKeyEquivalentsWithNoWindow() {
         CHECK(![keys.host.view performKeyEquivalent:c.event], "refused: NO");
         offered++;
         CHECK_EQ(subview.offered, offered, "it went to super, which offered it to the subviews");
-        CHECK_EQ(keys.host.source.undoRequests, 0, "no undo request");
-        CHECK_EQ(keys.host.source.redoRequests, 0, "no redo request");
-        CHECK_EQ(keys.host.source.searchRequests, 0, "no search request");
+        CHECK_EQ(keys.host.delegate.undoRequests, 0, "no undo request");
+        CHECK_EQ(keys.host.delegate.redoRequests, 0, "no redo request");
+        CHECK_EQ(keys.host.delegate.searchRequests, 0, "no search request");
     }
 }
 

@@ -136,6 +136,8 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 @property (nonatomic, strong) NSDictionary *currentDragData;  // Internal drag data, passed via draggingSource
 @property (nonatomic, strong) id currentDragSnapshot;  // Delegate's capture at drag start, read via draggingSource. Never archived.
 @property (nonatomic, strong) SimPlaylistDragReads *dragPromiseReads;  // This session's pasteboard has URLs a stat hasn't seen, if set
+// Formatted column values (lazily populated during draw, auto-evicts under memory pressure)
+@property (nonatomic, strong) NSCache<NSNumber *, NSArray<NSString *> *> *formattedValuesCache;
 // Pure geometry/index model — owns the row-mapping arithmetic. The view mirrors
 // its geometry ivars into this model (see the custom setters below) and forwards
 // all mapping queries to it. Extracted for unit-testing without an NSView/host.
@@ -143,11 +145,6 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 // Pure selection state machine — owns selectedIndices/focus/anchor and the
 // multi-select math. The view's _selectedIndices ivar aliases its set.
 @property (nonatomic, strong) PlaylistSelectionModel *selection;
-// Optional-method availability of the delegate, resolved once in setDelegate:.
-// Both are queried per row / per group on every frame.
-@property (nonatomic, assign) BOOL delegateHasColumnValues;
-@property (nonatomic, assign) BOOL delegateHasAlbumArt;
-@property (nonatomic, assign) BOOL delegateHasPrepareArt;
 @property (nonatomic, assign) uint64_t layoutGeneration;  // Moves on with every -reloadData
 #if SIMPLAYLIST_PROBE
 @property (nonatomic, assign) CGFloat probeArtScale;  // 0: the window's
@@ -174,6 +171,9 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 @implementation SimPlaylistView {
     // Whether a scroll gesture is the scroll view's to its end, or Ctrl's to resize the group column (WheelRoute.h).
     simplaylist::WheelRoute _wheelRoute;
+    // The selection model's set, which never changes identity: what selectedIndices returns, and what the draw, the
+    // drag and the key handlers read.
+    NSMutableIndexSet *_selectedIndices;
 }
 
 #pragma mark - Initialization
@@ -202,8 +202,8 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     // config, enumerate SDK column providers and potentially WRITE config, all
     // for a value discarded a moment later.
     _columns = @[];
-    // Alias the selection model's stable set: drawing code, drag handlers and
-    // the controller all read/mutate this instance directly.
+    // Alias the selection model's stable set: drawing code, drag and key handlers
+    // read it directly, selectedIndices hands it out, -applySelection: writes into it.
     _selectedIndices = _selection.selectedIndices;
     _playingIndex = -1;
     _isDragging = NO;
@@ -259,19 +259,6 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     // The controller owns this view and is its only constructor, so it now
     // calls -applySettings: explicitly. The ordering is a program statement
     // rather than a delivery-order accident.
-}
-
-// The draw path queries two optional delegate methods per row / per group, so
-// resolve their availability once here instead of sending respondsToSelector:
-// on every frame.
-- (void)setDelegate:(id<SimPlaylistViewDelegate>)delegate {
-    _delegate = delegate;
-    _delegateHasColumnValues =
-        [delegate respondsToSelector:@selector(playlistView:columnValuesForPlaylistIndex:)];
-    _delegateHasAlbumArt =
-        [delegate respondsToSelector:@selector(playlistView:albumArtForGroupAtPlaylistIndex:)];
-    _delegateHasPrepareArt =
-        [delegate respondsToSelector:@selector(playlistView:prepareArtForGroupRange:visibleGroupRange:layoutGeneration:)];
 }
 
 #pragma mark - Geometry properties (pure forwarders to the layout model)
@@ -368,15 +355,14 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 
 // NSToolTipOwner: resolve the decoration tooltip for the row under the cursor.
 - (NSString *)view:(NSView *)view stringForToolTip:(NSToolTipTag)tag point:(NSPoint)point userData:(void *)data {
-    if (!_decorationsEnabled ||
-        ![_delegate respondsToSelector:@selector(playlistView:rowDecorationForPlaylistIndex:)]) {
+    if (!_decorationsEnabled) {
         return nil;
     }
     NSInteger row = [self rowAtPoint:point];
     if (row < 0) return nil;
     NSInteger playlistIndex = [self playlistIndexForRow:row];
     if (playlistIndex < 0) return nil;
-    RowDecoration *decoration = [_delegate playlistView:self rowDecorationForPlaylistIndex:playlistIndex];
+    RowDecoration *decoration = [_dataSource playlistView:self rowDecorationForIndex:playlistIndex];
     return decoration.tooltip.length > 0 ? decoration.tooltip : nil;
 }
 
@@ -605,16 +591,15 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     if (firstRow < 0) firstRow = 0;
     if (lastRow < 0 || lastRow >= totalRows) lastRow = totalRows - 1;
 
-    // Decorator providers: let the delegate batch-resolve decorations for the
+    // Decorator providers: let the data source batch-resolve decorations for the
     // visible range + overscan (off-main; results land via invalidation).
     // Zero providers registered => decorationsEnabled is NO and this whole
     // block is a single branch.
-    if (_decorationsEnabled &&
-        [_delegate respondsToSelector:@selector(playlistView:prepareDecorationsForRowRange:)]) {
+    if (_decorationsEnabled) {
         const NSInteger overscan = 32;
         NSInteger prepFirst = MAX((NSInteger)0, firstRow - overscan);
         NSInteger prepLast = MIN(totalRows - 1, lastRow + overscan);
-        [_delegate playlistView:self
+        [_dataSource playlistView:self
             prepareDecorationsForRowRange:NSMakeRange(prepFirst, prepLast - prepFirst + 1)];
     }
 
@@ -713,9 +698,8 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     // Row decoration (decorator providers): cache-only lookup, tint drawn
     // UNDER the selection/playing background.
     RowDecoration *decoration = nil;
-    if (_decorationsEnabled && playlistIndex >= 0 &&
-        [_delegate respondsToSelector:@selector(playlistView:rowDecorationForPlaylistIndex:)]) {
-        decoration = [_delegate playlistView:self rowDecorationForPlaylistIndex:playlistIndex];
+    if (_decorationsEnabled && playlistIndex >= 0) {
+        decoration = [_dataSource playlistView:self rowDecorationForIndex:playlistIndex];
         NSColor *tint = colorFromRGBA(decoration.tintRGBA);
         if (tint) {
             [tint setFill];
@@ -885,11 +869,10 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 - (void)appendGroupBadgeForGroup:(NSInteger)groupIndex
                               to:(NSMutableAttributedString *)header
                       titleAttrs:(NSDictionary *)titleAttrs {
-    if (!_decorationsEnabled ||
-        ![_delegate respondsToSelector:@selector(playlistView:groupDecorationForGroupIndex:)]) {
+    if (!_decorationsEnabled) {
         return;
     }
-    GroupDecoration *gd = [_delegate playlistView:self groupDecorationForGroupIndex:groupIndex];
+    GroupDecoration *gd = [_dataSource playlistView:self groupDecorationForGroup:groupIndex];
     if (gd.badgeText.length == 0) return;
 
     NSFont *titleFont = titleAttrs[NSFontAttributeName] ?: [NSFont systemFontOfSize:12];
@@ -1056,11 +1039,11 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
                 decoration:(RowDecoration *)decoration {
     if (playlistIndex < 0) return;
 
-    // Get cached column values or request from delegate
+    // Get cached column values or request from the data source
     NSNumber *indexKey = @(playlistIndex);
     NSArray<NSString *> *columnValues = [_formattedValuesCache objectForKey:indexKey];
-    if (!columnValues && _delegate && _delegateHasColumnValues) {
-        columnValues = [_delegate playlistView:self columnValuesForPlaylistIndex:playlistIndex];
+    if (!columnValues && _dataSource) {
+        columnValues = [_dataSource playlistView:self columnValuesForIndex:playlistIndex];
         if (columnValues) {
             [_formattedValuesCache setObject:columnValues forKey:indexKey];
         }
@@ -1230,7 +1213,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 // The visible rect and not the dirty rect, which on a scroll is only the newly exposed strip, and on a return
 // to rows already drawn only the column there.
 - (void)prepareArtForDraw {
-    if (!_delegateHasPrepareArt) return;
+    if (!_dataSource) return;
     NSRange groups = NSMakeRange(0, 0);
     NSRange visibleGroups = NSMakeRange(0, 0);
     if (_groupColumnWidth > 0 && _layout.groupStarts.count > 0 && [self rowCount] > 0) {
@@ -1241,7 +1224,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         visibleGroups = [_layout detectedPartOfGroupRange:[self groupRangeFromY:NSMinY(visible) toY:NSMaxY(visible)]];
         groups = [_layout detectedPartOfGroupRange:[self groupRangeFromY:NSMinY(visible) - screen toY:NSMaxY(visible) + screen]];
     }
-    [_delegate playlistView:self
+    [_dataSource playlistView:self
         prepareArtForGroupRange:groups
               visibleGroupRange:visibleGroups
                layoutGeneration:_layoutGeneration];
@@ -1365,10 +1348,10 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         const GroupArtPlace place = [self artPlaceForGroup:g];
         const NSRect artRect = place.rect;
 
-        // Get album art from cache or delegate
+        // Get album art from the data source
         NSImage *albumArt = nil;
-        if (_delegate && _delegateHasAlbumArt) {
-            albumArt = [_delegate playlistView:self albumArtForGroupAtPlaylistIndex:groupStart];
+        if (_dataSource) {
+            albumArt = [_dataSource playlistView:self albumArtForGroupAtIndex:groupStart];
         }
         SPL_NOTE_ART(albumArt);
         SPL_NOTE_ART_RECT(self, g, artRect, albumArt);
@@ -1500,8 +1483,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 }
 
 - (nullable id)trackAtPlaylistIndex:(NSInteger)playlistIndex {
-    if (![_delegate respondsToSelector:@selector(playlistView:trackAtPlaylistIndex:)]) return nil;
-    return [_delegate playlistView:self trackAtPlaylistIndex:playlistIndex];
+    return [_delegate playlistView:self pressedTrackAtIndex:playlistIndex];
 }
 
 - (void)toggleSelectionAtIndex:(NSInteger)index {
@@ -1531,26 +1513,29 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     [self setNeedsDisplay:YES];
 }
 
-// sourcePlaylistRef changes exactly when the panel switches playlists, which its number
+// playlistToken changes exactly when the panel switches playlists, which its number
 // doesn't: a tab moving changes that with no switch, and removing the active playlist can
 // switch with no change. The shift-selection anchor belongs to the playlist it was set in:
 // carried across a switch it makes the next shift-click extend from an index in the previous
 // playlist (and a following Delete remove that whole range).
-- (void)setSourcePlaylistRef:(NSString *)ref {
-    if (_sourcePlaylistRef != ref && ![_sourcePlaylistRef isEqualToString:ref]) {
+- (void)setPlaylistToken:(NSString *)token {
+    if (_playlistToken != token && ![_playlistToken isEqualToString:token]) {
         _selection.anchorIndex = -1;
     }
-    _sourcePlaylistRef = [ref copy];
+    _playlistToken = [token copy];
 }
 
-// selectedIndices: the getter is synthesized and returns the ivar, which
-// aliases the selection model's stable NSMutableIndexSet (assigned in
-// commonInit). A property-setter write must not replace that shared instance,
-// so it funnels the contents instead.
-- (void)setSelectedIndices:(NSMutableIndexSet *)selectedIndices {
+// The ivar aliases the selection model's stable NSMutableIndexSet (assigned in commonInit), handed out as it is: the
+// draw path reads it, so no copy.
+- (NSIndexSet *)selectedIndices {
+    return _selectedIndices;
+}
+
+// Must not replace that shared instance, so it funnels the contents instead.
+- (void)applySelection:(NSIndexSet *)selection {
     [_selectedIndices removeAllIndexes];
-    if (selectedIndices) {
-        [_selectedIndices addIndexes:selectedIndices];
+    if (selection) {
+        [_selectedIndices addIndexes:selection];
     }
 }
 
@@ -1571,9 +1556,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 }
 
 - (void)notifySelectionChanged {
-    if ([_delegate respondsToSelector:@selector(playlistView:selectionDidChange:)]) {
-        [_delegate playlistView:self selectionDidChange:[_selectedIndices copy]];
-    }
+    [_delegate playlistView:self selectionDidChange:[_selectedIndices copy]];
 }
 
 - (void)setPlayingIndex:(NSInteger)index {
@@ -1734,9 +1717,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 - (SimPlaylistDragStart *)buildDragStart:(NSIndexSet *)indices {
     // What the drag carries, from the delegate: the payload and its archive, each file's writer and the capture
     // (Integration/DragSourceBuilder.h).
-    SimPlaylistDragSource *source = [_delegate respondsToSelector:@selector(playlistView:dragSourceForIndices:)]
-        ? [_delegate playlistView:self dragSourceForIndices:indices]
-        : nil;
+    SimPlaylistDragSource *source = [_delegate playlistView:self dragSourceForIndices:indices];
     if (!source) return nil;
 
     id<NSPasteboardWriting> firstItem = [SimPlaylistDragItem firstItemForWriters:source.fileWriters
@@ -1772,8 +1753,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     if (event.clickCount == 2) {
         const NSInteger pressed = _selection.pressedPlaylistIndex;
         const NSInteger row = pressed >= 0 ? [self rowForPlaylistIndex:pressed] : -1;
-        if (row >= 0 && [_delegate respondsToSelector:@selector(playlistView:didDoubleClickRow:)]) {
-            [_delegate playlistView:self didDoubleClickRow:row];
+        if (row >= 0) {
+            [_delegate playlistView:self activateIndex:pressed];
         }
     }
     [_selection dropPress];
@@ -1792,9 +1773,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         }
     }
 
-    if ([_delegate respondsToSelector:@selector(playlistView:requestContextMenuForRows:atPoint:)]) {
-        [_delegate playlistView:self requestContextMenuForRows:[_selectedIndices copy] atPoint:location];
-    }
+    [_delegate playlistView:self contextMenuForIndices:[_selectedIndices copy] atPoint:location];
 }
 
 - (void)scrollWheel:(NSEvent *)event {
@@ -1823,9 +1802,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         if (newWidth != _groupColumnWidth) {
             // Only asks: the width comes back through the columns controller, with the
             // header bar's and the fit.
-            if ([_delegate respondsToSelector:@selector(playlistView:didChangeGroupColumnWidth:)]) {
-                [_delegate playlistView:self didChangeGroupColumnWidth:newWidth];
-            }
+            [_delegate playlistView:self didChangeGroupColumnWidth:newWidth];
 
             // Update layout
             [self invalidateIntrinsicContentSize];
@@ -1859,11 +1836,10 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         if (!cmdShift && !onlyCmd) {
             return [super performKeyEquivalent:event];
         }
+        if (!_delegate) return [super performKeyEquivalent:event];
         if (cmdShift) {
-            if (![_delegate respondsToSelector:@selector(playlistViewRequestsRedo:)]) return [super performKeyEquivalent:event];
             [_delegate playlistViewRequestsRedo:self];
         } else {
-            if (![_delegate respondsToSelector:@selector(playlistViewRequestsUndo:)]) return [super performKeyEquivalent:event];
             [_delegate playlistViewRequestsUndo:self];
         }
         return YES;
@@ -1871,7 +1847,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
     if (onlyCmd && (key == 'f' || key == 'F')) {
         // Cmd+F: foobar2000's search command, which the delegate finds and runs. With none, the key isn't the view's.
-        if (![_delegate respondsToSelector:@selector(playlistViewRequestsSearch:)]) return [super performKeyEquivalent:event];
+        if (!_delegate) return [super performKeyEquivalent:event];
         // NO if nothing took it, and then the menu bar gets its turn.
         return [_delegate playlistViewRequestsSearch:self];
     }
@@ -1923,8 +1899,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
         case ' ':  // Space - toggle play/pause (consistent with foobar2000 convention), the delegate's to do
         {
-            // With no delegate for it, the key isn't the view's, repeats included.
-            if (![_delegate respondsToSelector:@selector(playlistViewRequestsPlayPause:)]) {
+            // With no delegate, the key isn't the view's, repeats included.
+            if (!_delegate) {
                 [super keyDown:event];
                 break;
             }
@@ -1936,11 +1912,10 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         case '\r':  // Return - execute default action on focused track
         case NSEnterCharacter:  // Keypad Enter
             if (event.isARepeat) break;  // Holding the key must not restart the track
-            if (_selection.focusIndex >= 0 &&
-                [_delegate respondsToSelector:@selector(playlistView:didDoubleClickRow:)]) {
+            if (_selection.focusIndex >= 0) {
                 NSInteger row = [self rowForPlaylistIndex:_selection.focusIndex];
                 if (row >= 0) {
-                    [_delegate playlistView:self didDoubleClickRow:row];
+                    [_delegate playlistView:self activateIndex:_selection.focusIndex];
                 }
             }
             break;
@@ -1948,9 +1923,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         case NSDeleteCharacter:
         case NSBackspaceCharacter:
         case NSDeleteFunctionKey:  // Forward delete
-            if ([_delegate respondsToSelector:@selector(playlistViewDidRequestRemoveSelection:)]) {
-                [_delegate playlistViewDidRequestRemoveSelection:self];
-            }
+            [_delegate playlistView:self removeIndices:_selectedIndices];
             break;
 
         default:
@@ -1959,9 +1932,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
             } else if (!hasCmd && (key == 'q' || key == 'Q')) {
                 // Q: queue all selected tracks, once per press. A repeat stops
                 // here instead of going up the responder chain.
-                if (!event.isARepeat && _selectedIndices.count > 0 &&
-                    [_delegate respondsToSelector:@selector(playlistView:didRequestQueueTracks:)]) {
-                    [_delegate playlistView:self didRequestQueueTracks:[_selectedIndices copy]];
+                if (!event.isARepeat && _selectedIndices.count > 0) {
+                    [_delegate playlistView:self queueIndices:[_selectedIndices copy]];
                 }
             } else {
                 [super keyDown:event];
@@ -2119,7 +2091,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
                                                                     localCapture:snapshot
                                                                    localDragData:sourceView.currentDragData
                                                                       optionHeld:snapshot ? [self optionKeyHeld] : NO];
-    if (drop && [_delegate respondsToSelector:@selector(playlistView:didReceiveDrop:atInsertionIndex:)]) {
+    if (drop) {
         [_delegate playlistView:self didReceiveDrop:drop atInsertionIndex:[self insertionPlaylistIndexForDropRow:_dropTargetRow]];
     }
 
@@ -2193,13 +2165,11 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 }
 
 - (RowDecoration *)probeRowDecorationAt:(NSInteger)playlistIndex {
-    if (![_delegate respondsToSelector:@selector(playlistView:rowDecorationForPlaylistIndex:)]) return nil;
-    return [_delegate playlistView:self rowDecorationForPlaylistIndex:playlistIndex];
+    return [_dataSource playlistView:self rowDecorationForIndex:playlistIndex];
 }
 
 - (GroupDecoration *)probeGroupDecorationAt:(NSInteger)groupIndex {
-    if (![_delegate respondsToSelector:@selector(playlistView:groupDecorationForGroupIndex:)]) return nil;
-    return [_delegate playlistView:self groupDecorationForGroupIndex:groupIndex];
+    return [_dataSource playlistView:self groupDecorationForGroup:groupIndex];
 }
 
 - (void)probeSetOptionHeld:(BOOL)held {

@@ -608,7 +608,7 @@ loadView; Unaccounted; Rebuild, to the first paint; Cache read and its four part
 hit; Draws, to the first paint; Other spans, to the first paint. Rebuild, Draws, Other spans and Unaccounted add up to the first
 paint, each instant of main from `loadView` to the end of that draw in one of them. Under each table a line says where OS-cold's
 first paint went beyond app-cold's. Draws is where the visible rows' text is formatted from the metadata database (the draw
-path's `columnValuesForPlaylistIndex`, from reading the code), and that read is what N2 would take out; the cache read is the
+path's `playlistView:columnValuesForIndex:`, from reading the code), and that read is what N2 would take out; the cache read is the
 layout file, which N2 reads too; Unaccounted and Launch to loadView are the host's. Then N2's line: of the OS-cold samples that
 hit, how many had a first paint under 100 ms where the list lands, and the first paint's median per target. An OS-cold hit at or
 over 100 ms is flagged as N2's condition. A sample whose OS-cold launch missed is flagged and kept out of N2's line: its first
@@ -1120,7 +1120,7 @@ a held worker lets a quit go, and marks `worker_released` with `a` = 0. The wind
 
 **The provider.** `probe_sandbox.sh launch --decorator` sets `SPL_PROBE_DECORATOR=1`, and the probe's constructor then registers its own
 `jl_row_decorator_provider`, a local static as `DebugDummyDecorator.mm` has it, so every other launch has none. It tints and marks every track and badges every group
-it's asked about, so anything asked of it shows. `noteGroupBadgeAsked` in `playlistView:groupDecorationForGroupIndex:` and `noteGroupPrepared` just inside the guard
+it's asked about, so anything asked of it shows. `noteGroupBadgeAsked` in `playlistView:groupDecorationForGroup:` and `noteGroupPrepared` just inside the guard
 in `prepareDecorationsForRowRange:` count by group. With the gutter it adds, these launches' columns start 16 pt further on, which is why they aren't timed or compared.
 
 **The second launch** (`r2`), with `quit_held`: opens the same way, and with the worker at the hold it quits, `quit-check` judges the quit, and the gate has to end the

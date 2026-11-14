@@ -19,13 +19,18 @@ NS_ASSUME_NONNULL_BEGIN
 @class RowDecoration;
 @class GroupDecoration;
 @class SimPlaylistDragSource;
+@protocol SimPlaylistViewDataSource;
 @protocol SimPlaylistViewDelegate;
 
 namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 
 @interface SimPlaylistView : NSView <NSDraggingSource, NSDraggingDestination>
 
-// Delegate for view events
+// What the rows show that the view doesn't hold, asked while drawing. With none, rows draw with no text, covers as
+// the placeholder, and no decorations.
+@property (nonatomic, weak, nullable) id<SimPlaylistViewDataSource> dataSource;
+// What the user does in the view. With none, it still selects, focuses and scrolls, starts no drag, and passes Space and
+// the key equivalents it would take to super.
 @property (nonatomic, weak, nullable) id<SimPlaylistViewDelegate> delegate;
 
 // Column definitions
@@ -50,9 +55,6 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 @property (nonatomic, readonly) NSArray<NSString *> *subgroupHeaders;  // Header text per subgroup
 @property (nonatomic, readonly) NSArray<NSNumber *> *subgroupCountPerGroup;  // Pre-computed subgroup count per group
 
-// Formatted column values cache (lazily populated during draw, auto-evicts under memory pressure)
-@property (nonatomic, strong) NSCache<NSNumber *, NSArray<NSString *> *> *formattedValuesCache;
-
 // Layout metrics. These and the appearance settings below change only through -applySettings:.
 @property (nonatomic, readonly) CGFloat rowHeight;
 @property (nonatomic, readonly) CGFloat headerHeight;
@@ -70,10 +72,13 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 @property (nonatomic, assign) CGFloat groupColumnWidth;
 
 // State
-@property (nonatomic, strong) NSMutableIndexSet *selectedIndices;
+// The selected playlist indices: the selection model's own set, not a copy, so it changes as the selection does.
+// Copy it to keep it.
+@property (nonatomic, readonly) NSIndexSet *selectedIndices;
 @property (nonatomic, assign) NSInteger focusIndex;
 @property (nonatomic, assign) NSInteger playingIndex;  // -1 if not playing
-@property (nonatomic, copy, nullable) NSString *sourcePlaylistRef;  // GUID text. Changes only on a switch
+// Names the playlist the rows are from, opaque to the view. Changes only on a switch.
+@property (nonatomic, copy, nullable) NSString *playlistToken;
 @property (nonatomic, readonly) BOOL isDragging;  // True during active drag operation
 
 // Appearance settings
@@ -88,7 +93,7 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 
 // Row decorator providers (intake doc 04 Part A). Set once by the controller
 // at panel init. When NO (zero providers registered — the common case) the
-// draw path takes the pre-decorator code path: no delegate calls, no cache
+// draw path takes the pre-decorator code path: no data-source calls, no cache
 // work, gutter width 0.
 @property (nonatomic, assign) BOOL decorationsEnabled;
 @property (nonatomic, assign) CGFloat decorationGutterWidth;  // 0 unless a provider exists
@@ -108,6 +113,8 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 - (void)selectAll;
 - (void)deselectAll;
 - (void)toggleSelectionAtIndex:(NSInteger)index;
+// The host's selection, written into the view's set: tells the delegate nothing, and doesn't redraw.
+- (void)applySelection:(NSIndexSet *)selection;
 // What a playlist index names may have changed: a press held for the mouse coming up, and the click it
 // holds, are dropped unless the delegate says its index still has the track pressed. Not for a
 // correction: that moves rows, and no track.
@@ -151,80 +158,87 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 
 @end
 
-@protocol SimPlaylistViewDelegate <NSObject>
+// Called while drawing, so each answer comes from memory. Every index is a playlist index unless it says otherwise.
+@protocol SimPlaylistViewDataSource <NSObject>
 
-@optional
-// Called when selection changes
-- (void)playlistView:(SimPlaylistView *)view selectionDidChange:(NSIndexSet *)selectedIndices;
+// The track's text, one string a column, formatted when a draw first needs it: the view keeps it until
+// -clearFormattedValuesCache. nil draws the row with no text and asks again at the next draw.
+- (nullable NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForIndex:(NSInteger)playlistIndex;
 
-// Called when user double-clicks a row: the row the second press's track is at now, which a correction
-// with the mouse down can have moved.
-- (void)playlistView:(SimPlaylistView *)view didDoubleClickRow:(NSInteger)row;
-
-// What a press holds to know its track again after the playlist changes, compared with isEqual:. nil if
-// there's none at that index, or the rows on screen aren't the active playlist's.
-- (nullable id)playlistView:(SimPlaylistView *)view trackAtPlaylistIndex:(NSInteger)playlistIndex;
-
-// Called when user right-clicks for context menu
-- (void)playlistView:(SimPlaylistView *)view requestContextMenuForRows:(NSIndexSet *)rows atPoint:(NSPoint)point;
-
-// Called when user presses delete key
-- (void)playlistViewDidRequestRemoveSelection:(SimPlaylistView *)view;
-
-// Called when user presses Q to queue selected tracks
-- (void)playlistView:(SimPlaylistView *)view didRequestQueueTracks:(NSIndexSet *)playlistIndices;
-
-// Cmd+Z and Cmd+Shift+Z, while the view is its window's first responder: the view has taken the key. A delegate that
-// doesn't implement one leaves that key to the rest of the view tree and the menu bar.
-- (void)playlistViewRequestsUndo:(SimPlaylistView *)view;
-- (void)playlistViewRequestsRedo:(SimPlaylistView *)view;
-
-// Space, once a press: a key repeat doesn't come here. A delegate that doesn't implement it leaves every Space, repeats
-// included, to the responder chain.
-- (void)playlistViewRequestsPlayPause:(SimPlaylistView *)view;
-
-// Cmd+F, while the view is its window's first responder. NO when nothing took it: the menu bar then gets its turn. A
-// delegate that doesn't implement it leaves the key to the rest of the view tree and the menu bar.
-- (BOOL)playlistViewRequestsSearch:(SimPlaylistView *)view;
-
-// Album art for a group, from memory: the image, the placeholder while it's coming, or nil if there's none.
-- (nullable NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtPlaylistIndex:(NSInteger)playlistIndex;
+// Album art for the group whose first track is at playlistIndex, from memory: the image, the placeholder while it's
+// coming, or nil if there's none.
+- (nullable NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtIndex:(NSInteger)playlistIndex;
 
 // Which groups' art this view needs. Called in every draw before any art is looked up, so the same
 // numbers come round often. groups is what's in view plus a screen each way, visibleGroups the part in
-// view, both empty if it draws no art. Detected groups only, so visibleGroups may be empty with groups not.
-// It's always inside groups. layoutGeneration moves on with every reload of the layout.
+// view, both empty if it draws no art. Group indices, detected groups only, so visibleGroups may be empty with groups
+// not. It's always inside groups. layoutGeneration moves on with every reload of the layout.
 - (void)playlistView:(SimPlaylistView *)view
     prepareArtForGroupRange:(NSRange)groups
           visibleGroupRange:(NSRange)visibleGroups
            layoutGeneration:(uint64_t)layoutGeneration;
 
-// Called when group column width changes (Ctrl+scroll resize)
-- (void)playlistView:(SimPlaylistView *)view didChangeGroupColumnWidth:(CGFloat)newWidth;
+// Row decorator providers: these three only while decorationsEnabled is YES.
+// Synchronous cache-only lookup for a visible track's row; nil = no decoration.
+- (nullable RowDecoration *)playlistView:(SimPlaylistView *)view rowDecorationForIndex:(NSInteger)playlistIndex;
 
-// Drag & drop - what a drag of these playlist indices carries, built at drag start with no session or event
-// (SimPlaylistDragItem.h): the payload and its archive, each file's writer for Finder, what its promises share, and the
-// capture, opaque to the view, which keeps it for the length of the drag and never archives it. nil: no drag.
-- (nullable SimPlaylistDragSource *)playlistView:(SimPlaylistView *)view dragSourceForIndices:(NSIndexSet *)indices;
+// Synchronous cache-only lookup for a group header's badge, by group index; nil = none.
+- (nullable GroupDecoration *)playlistView:(SimPlaylistView *)view groupDecorationForGroup:(NSInteger)groupIndex;
+
+// Called once per draw with the rows in view plus an overscan, as display rows, so the data source
+// can batch-query providers off-main for uncached items and invalidate later.
+- (void)playlistView:(SimPlaylistView *)view prepareDecorationsForRowRange:(NSRange)rowRange;
+
+@end
+
+// What the user does in the view. Every index is a playlist index.
+@protocol SimPlaylistViewDelegate <NSObject>
+
+// The user changed the selection in the view: not sent for -applySelection:.
+- (void)playlistView:(SimPlaylistView *)view selectionDidChange:(NSIndexSet *)selectedIndices;
+
+// A double-click, on the track the second press was on, wherever a correction with the mouse down has moved its row,
+// and Return or keypad Enter on the focused track. Not sent if that press wasn't on a track, or for a key repeat.
+- (void)playlistView:(SimPlaylistView *)view activateIndex:(NSInteger)playlistIndex;
+
+// What a press holds to know its track again after the playlist changes, compared with isEqual:. nil if
+// there's none at that index, or the rows on screen aren't the active playlist's.
+- (nullable id)playlistView:(SimPlaylistView *)view pressedTrackAtIndex:(NSInteger)playlistIndex;
+
+// A right-click or Ctrl+click, after the row under it is selected if it wasn't: the selection, and where in the view.
+- (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)indices atPoint:(NSPoint)point;
+
+// Delete, Backspace or forward delete: the selection, the view's own set as -selectedIndices returns it.
+- (void)playlistView:(SimPlaylistView *)view removeIndices:(NSIndexSet *)indices;
+
+// Q, once a press, with something selected: the selection.
+- (void)playlistView:(SimPlaylistView *)view queueIndices:(NSIndexSet *)indices;
 
 // Drag & drop - a drop, as SimPlaylistDropPayload read it: a capture this process's drag start took, the paths of a
 // payload with none, TIDAL's ordered URLs, other URLs, foobar2000 locations, or nothing to do. insertionIndex is where it
 // goes in the playlist on screen, -1 for the end. The delegate prints the payload's notes, in order, before it acts.
 - (void)playlistView:(SimPlaylistView *)view didReceiveDrop:(SimPlaylistDropPayload *)drop atInsertionIndex:(NSInteger)insertionIndex;
 
-// Lazy column value formatting - called when drawing track rows with nil columnValues
-- (nullable NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForPlaylistIndex:(NSInteger)playlistIndex;
+// Drag & drop - what a drag of these playlist indices carries, built at drag start with no session or event
+// (SimPlaylistDragItem.h): the payload and its archive, each file's writer for Finder, what its promises share, and the
+// capture, opaque to the view, which keeps it for the length of the drag and never archives it. nil: no drag.
+- (nullable SimPlaylistDragSource *)playlistView:(SimPlaylistView *)view dragSourceForIndices:(NSIndexSet *)indices;
 
-// Row decorator providers (only called when decorationsEnabled is YES).
-// Synchronous cache-only lookup for a visible row; nil = no decoration.
-- (nullable RowDecoration *)playlistView:(SimPlaylistView *)view rowDecorationForPlaylistIndex:(NSInteger)playlistIndex;
+// Ctrl+scroll asks for this group column width. It only asks: the width comes back through groupColumnWidth.
+- (void)playlistView:(SimPlaylistView *)view didChangeGroupColumnWidth:(CGFloat)newWidth;
 
-// Synchronous cache-only lookup for a group header badge; nil = none.
-- (nullable GroupDecoration *)playlistView:(SimPlaylistView *)view groupDecorationForGroupIndex:(NSInteger)groupIndex;
+// Cmd+Z and Cmd+Shift+Z, while the view is its window's first responder: the view has taken the key. With no delegate
+// the key goes to the rest of the view tree and the menu bar.
+- (void)playlistViewRequestsUndo:(SimPlaylistView *)view;
+- (void)playlistViewRequestsRedo:(SimPlaylistView *)view;
 
-// Called once per draw with the visible row range + overscan so the delegate
-// can batch-query providers off-main for uncached items and invalidate later.
-- (void)playlistView:(SimPlaylistView *)view prepareDecorationsForRowRange:(NSRange)rowRange;
+// Space, once a press: a key repeat doesn't come here. With no delegate every Space, repeats included, goes up the
+// responder chain.
+- (void)playlistViewRequestsPlayPause:(SimPlaylistView *)view;
+
+// Cmd+F, while the view is its window's first responder. NO when nothing took it: the menu bar then gets its turn. With
+// no delegate the key goes to the rest of the view tree and the menu bar.
+- (BOOL)playlistViewRequestsSearch:(SimPlaylistView *)view;
 
 @end
 

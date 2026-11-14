@@ -6,6 +6,9 @@
 //  column values, and the decorator coordinator's setup from -loadView.
 //
 
+// The view's data source: every method of SimPlaylistViewDataSource is @required, and one missing fails the build.
+#pragma clang diagnostic error "-Wprotocol"
+
 #import "SimPlaylistRowProvider.h"
 
 #import "SimPlaylistColumnsController.h"
@@ -200,7 +203,7 @@ static BOOL isRemotePath(const char *path) {
 //
 // The cover at another size stands in for one at the right size, so a change of size doesn't blink. One
 // from before its track changed stands in for its own new image in the same way.
-- (NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtPlaylistIndex:(NSInteger)playlistIndex {
+- (NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtIndex:(NSInteger)playlistIndex {
     if (playlistIndex < 0) return nil;
     t_size activePlaylist;
     if (![self resolveActivePlaylist:&activePlaylist]) return nil;
@@ -381,7 +384,7 @@ static BOOL isRemotePath(const char *path) {
 
 #pragma mark - Column values
 
-- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForPlaylistIndex:(NSInteger)playlistIndex {
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForIndex:(NSInteger)playlistIndex {
     // Runs per row in the draw path, so a plain try rather than a block per row. An
     // NSException lands in catch (...) too. The view caches the empty result, so a
     // throwing row isn't formatted and thrown again on every frame.
@@ -409,11 +412,11 @@ static BOOL isRemotePath(const char *path) {
 // pass; unresolved rows render undecorated and repaint on invalidation.
 // These are only reached when a decorator provider exists (view guard).
 
-- (RowDecoration *)playlistView:(SimPlaylistView *)view rowDecorationForPlaylistIndex:(NSInteger)playlistIndex {
+- (RowDecoration *)playlistView:(SimPlaylistView *)view rowDecorationForIndex:(NSInteger)playlistIndex {
     return [_decorationCoordinator.store decorationForIndex:playlistIndex];
 }
 
-- (GroupDecoration *)playlistView:(SimPlaylistView *)view groupDecorationForGroupIndex:(NSInteger)groupIndex {
+- (GroupDecoration *)playlistView:(SimPlaylistView *)view groupDecorationForGroup:(NSInteger)groupIndex {
     SPL_NOTE_GROUP_BADGE(view, groupIndex);
     return [_decorationCoordinator.store groupDecorationForGroupIndex:groupIndex];
 }
@@ -492,7 +495,7 @@ static BOOL isRemotePath(const char *path) {
     AlbumArtCache *cache = [AlbumArtCache sharedCache];
     const int pixels = _view.artPixels;
     const std::string cover = simplaylist::art::artStoreKey(path, handle->get_subsong_index());
-    // By what a draw does: see playlistView:albumArtForGroupAtPlaylistIndex:
+    // By what a draw does: see playlistView:albumArtForGroupAtIndex:
     *outHeld = [cache cachedImageForKey:simplaylist::art::artSizeKey(cover, pixels)] != nil ||
                (![cache hasConfirmedNoArtForCover:cover] && [cache standInImageForCover:cover pixels:pixels] != nil);
     *outNoArt = !*outHeld && [cache hasNoImageForCover:cover];

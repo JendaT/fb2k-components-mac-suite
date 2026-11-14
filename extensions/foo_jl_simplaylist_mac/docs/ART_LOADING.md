@@ -202,7 +202,7 @@ on_quit's wait covers it. A lane block returns at once on the flag, which gives 
 ## Estimated groups
 
 An estimated group (`GroupLayout.h`, S17) has no real first track, so a plan skips it, as it would otherwise load art for
-whichever track happens to be at that number. The view gives its delegate only the detected part of what's in reach
+whichever track happens to be at that number. The view gives its data source only the detected part of what's in reach
 (`-detectedPartOfGroupRange:`). That part is empty at the nearest detected end, not at `NSIntersectionRange`'s `{0, 0}`, as
 the plan's walk goes from the end of what's in view to the end of the overscan. A draw skips such a group in the art loop,
 so no look-up and no placeholder. `artPlaceForGroup` isn't asked. `ArtColumnMarks` reads no groups: what's marked is the

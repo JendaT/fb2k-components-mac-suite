@@ -5,8 +5,8 @@
 //  What a panel's rows show that the view doesn't hold: each group's cover from memory and the panel's plan for the art
 //  cache (docs/ART_LOADING.md), the decorator providers' row and group decorations (DecorationCoordinator, which this
 //  owns), and each row's column values (SimPlaylistColumnsController). Moved from SimPlaylistController.mm verbatim
-//  (B10r): the same reads in the same order, the same timers and console lines. Until the view's data source is split
-//  from its delegate (B8b), the controller forwards the view's six draw-time calls here under the same selectors.
+//  (B10r): the same reads in the same order, the same timers and console lines. The view's data source
+//  (SimPlaylistViewDataSource): its controller sets it on the view.
 //
 //  SDK. Main thread only. One a panel, owned by its controller, whose dealloc calls -detach first.
 //
@@ -14,6 +14,7 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
+#import "SimPlaylistView.h"
 #include "../fb2k_sdk.h"
 #include "../Core/PlaylistHost.h"
 
@@ -28,12 +29,9 @@ class SdkPlaylistHost;
 NS_ASSUME_NONNULL_BEGIN
 
 @class DecorationCoordinator;
-@class GroupDecoration;
-@class RowDecoration;
 @class SimPlaylistColumnsController;
-@class SimPlaylistView;
 
-@interface SimPlaylistRowProvider : NSObject
+@interface SimPlaylistRowProvider : NSObject <SimPlaylistViewDataSource>
 
 // view and columns: the panel's, held weakly. host: the panel's, for the number of the playlist on screen. session: the
 // panel's, which its controller owns: read for the playlist on screen and whether a restore is pending, never written.
@@ -55,17 +53,6 @@ NS_ASSUME_NONNULL_BEGIN
 // Row decorator providers (intake doc 04 Part A). nil when zero providers are registered: the guard for the whole
 // decoration path, and then the panel leaves the view's decorationsEnabled NO.
 @property (nonatomic, readonly, nullable) DecorationCoordinator *decorationCoordinator;
-
-// The view's draw-time calls (SimPlaylistViewDelegate), forwarded by the controller until B8b.
-- (nullable NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForPlaylistIndex:(NSInteger)playlistIndex;
-- (nullable NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtPlaylistIndex:(NSInteger)playlistIndex;
-- (void)playlistView:(SimPlaylistView *)view
-    prepareArtForGroupRange:(NSRange)groups
-          visibleGroupRange:(NSRange)visibleGroups
-           layoutGeneration:(uint64_t)layoutGeneration;
-- (nullable RowDecoration *)playlistView:(SimPlaylistView *)view rowDecorationForPlaylistIndex:(NSInteger)playlistIndex;
-- (nullable GroupDecoration *)playlistView:(SimPlaylistView *)view groupDecorationForGroupIndex:(NSInteger)groupIndex;
-- (void)playlistView:(SimPlaylistView *)view prepareDecorationsForRowRange:(NSRange)rowRange;
 
 // What the panel's session tells it, through the controller.
 

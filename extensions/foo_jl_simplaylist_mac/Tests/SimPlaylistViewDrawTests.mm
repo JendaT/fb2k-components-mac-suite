@@ -7,9 +7,10 @@
 //  (Tests/ViewFixtures.h). Pixel probes, not an image compare, so fonts and antialiasing may differ between OS
 //  versions: the group column, a selected row and the playing row in light and dark, each header style and one with
 //  glass, the drop indicator set through -draggingUpdated:, how many rows the data source is asked for, and the same
-//  bytes twice. A host-side selection write tells the delegate nothing. Written against today's one protocol, so it
-//  guards the split that follows (B8b). No focus ring: it needs the view to be its window's first responder. Art is at
-//  scale 1, as a view with no window has it. Run by Scripts/build.sh.
+//  bytes twice. A host-side selection write (-applySelection:) tells the delegate nothing. Written before B8b split the
+//  view's one protocol into a data source and a delegate: each now has its own fake, and the assertions are as they
+//  were. No focus ring: it needs the view to be its window's first responder. Art is at scale 1, as a view with no
+//  window has it. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
@@ -87,7 +88,7 @@ void testGroupColumnSelectionAndPlaying() {
         g_context = std::string("rows, ") + appearanceLabel(appearance);
         HostedView host = hostedView(kVisible);
         [host.view applyDisplayLayout:groupedLayout(40, 8)];
-        host.view.selectedIndices = [NSMutableIndexSet indexSetWithIndex:2];
+        [host.view applySelection:[NSIndexSet indexSetWithIndex:2]];
         host.view.playingIndex = 4;
         const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
 
@@ -258,7 +259,7 @@ void testSameSliceTwiceSameBytes() {
     g_context = "same bytes";
     HostedView host = hostedView(kVisible);
     [host.view applyDisplayLayout:groupedLayout(40, 8)];
-    host.view.selectedIndices = [NSMutableIndexSet indexSetWithIndexesInRange:NSMakeRange(1, 2)];
+    [host.view applySelection:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(1, 2)]];
     host.view.playingIndex = 5;
     const Bitmap lightA = drawSlice(host.view, kSlice, NSAppearanceNameAqua);
     const Bitmap lightB = drawSlice(host.view, kSlice, NSAppearanceNameAqua);
@@ -276,17 +277,17 @@ void testHostSelectionWriteSendsNothing() {
     const NSAppearanceName appearance = NSAppearanceNameAqua;
     HostedView host = hostedView(kVisible);
     [host.view applyDisplayLayout:groupedLayout(40, 8)];
-    host.view.selectedIndices = [NSMutableIndexSet indexSetWithIndexesInRange:NSMakeRange(1, 3)];
+    [host.view applySelection:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(1, 3)]];
     host.view.focusIndex = 2;
     host.view.playingIndex = 6;
-    CHECK_EQ(host.source.selectionChanges, 0, "a host-side write sends no selectionDidChange:");
+    CHECK_EQ(host.delegate.selectionChanges, 0, "a host-side write sends no selectionDidChange:");
     const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
     CHECK(sameRGB(bitmap.at(kEmptyX, trackMidY(1)), resolved([NSColor selectedContentBackgroundColor], appearance), 1),
           "and the write took: the tracks draw selected");
 
     // Track 5 is row 6, under the group's header row.
     [host.view selectRowAtIndex:6];
-    CHECK_EQ(host.source.selectionChanges, 1, "a selection made in the view does send one");
+    CHECK_EQ(host.delegate.selectionChanges, 1, "a selection made in the view does send one");
     CHECK([host.view.selectedIndices isEqualToIndexSet:[NSIndexSet indexSetWithIndex:5]], "for the track clicked");
 }
 

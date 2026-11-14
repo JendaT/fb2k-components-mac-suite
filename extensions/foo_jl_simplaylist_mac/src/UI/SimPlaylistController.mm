@@ -5,6 +5,9 @@
 //  View controller for SimPlaylist UI element
 //
 
+// The view's delegate: every method of SimPlaylistViewDelegate is @required, and one missing fails the build.
+#pragma clang diagnostic error "-Wprotocol"
+
 #import "SimPlaylistController.h"
 #import "SimPlaylistView.h"
 #import "SimPlaylistHeaderBar.h"
@@ -142,7 +145,8 @@ private:
 @property (nonatomic, strong) SimPlaylistView *playlistView;
 @property (nonatomic, strong) SimPlaylistHeaderBar *headerBar;
 @property (nonatomic, strong) NSScrollView *scrollView;
-// The rows' art, decorations and column values, and the decorator coordinator. Made in -loadView, with the view.
+// The rows' art, decorations and column values, and the decorator coordinator: the view's data source. Made in
+// -loadView, with the view.
 @property (nonatomic, readonly) SimPlaylistRowProvider *rows;
 
 - (void)pushGroupDurationsOf:(const simplaylist::GroupLayout &)raw;
@@ -275,8 +279,8 @@ private:
                                                  name:SimPlaylistRedrawNeededNotification
                                                object:nil];
 
-    // The rows' art, decorations and column values (SimPlaylistRowProvider): it hears the art cache's answers from
-    // here, and makes the decorator coordinator, nil with zero providers.
+    // The rows' art, decorations and column values (SimPlaylistRowProvider), and the view's data source: it hears
+    // the art cache's answers from here, and makes the decorator coordinator, nil with zero providers.
     __weak typeof(self) weakSelf = self;
     _rows = [[SimPlaylistRowProvider alloc] initWithView:_playlistView
                                                  columns:_columnsController
@@ -286,6 +290,7 @@ private:
                                               typeof(self) strongSelf = weakSelf;
                                               return strongSelf ? [strongSelf resolveActivePlaylist:outPlaylist] : NO;
                                           }];
+    _playlistView.dataSource = _rows;
     if (_rows.decorationCoordinator) {
         // View and header bar must agree or columns misalign against headers
         const CGFloat gutterWidth = 16;
@@ -651,13 +656,13 @@ private:
 
 #pragma mark - The session's hooks
 
-// The view's shift-selection anchor belongs to the playlist it was set in (-[SimPlaylistView setSourcePlaylistRef:]).
+// The view's shift-selection anchor belongs to the playlist it was set in (-[SimPlaylistView setPlaylistToken:]).
 - (void)showPlaylist:(const std::optional<simplaylist::PlaylistRef> &)ref {
     if (!ref) {
-        _playlistView.sourcePlaylistRef = nil;
+        _playlistView.playlistToken = nil;
         return;
     }
-    _playlistView.sourcePlaylistRef = @(ref->toString().c_str());
+    _playlistView.playlistToken = @(ref->toString().c_str());
 }
 
 // An open has its rows and has landed: the host's selection, focus and playing row.
@@ -709,7 +714,7 @@ private:
 - (void)syncSelectionFromPlaylist {
     NSMutableIndexSet *selection = [_commands hostSelection];
     if (!selection) return;
-    _playlistView.selectedIndices = selection;
+    [_playlistView applySelection:selection];
 }
 
 - (void)updatePlayingIndicator {
@@ -866,17 +871,13 @@ private:
 
 // The track at that index in the playlist on screen, only while it's the active one (PlaylistCommands). At a rebuild
 // that's a switch the playlist on screen isn't active any more, so a press held across it goes.
-- (id)playlistView:(SimPlaylistView *)view trackAtPlaylistIndex:(NSInteger)playlistIndex {
+- (id)playlistView:(SimPlaylistView *)view pressedTrackAtIndex:(NSInteger)playlistIndex {
     return [_commands pressedTrackAt:playlistIndex];
 }
 
 // Played through the commands, in the playlist on screen while it's the active one, the queue saved and replayed one
 // hop later when the setting asks (PlaylistCommands).
-- (void)playlistView:(SimPlaylistView *)view didDoubleClickRow:(NSInteger)row {
-    // Get playlist index using the view's row mapping
-    NSInteger playlistIndex = [view playlistIndexForRow:row];
-    if (playlistIndex < 0) return;  // Header row or invalid
-
+- (void)playlistView:(SimPlaylistView *)view activateIndex:(NSInteger)playlistIndex {
     bool preserveQueue = simplaylist_config::getConfigBool(
         simplaylist_config::kDoubleClickPreservesQueue,
         simplaylist_config::kDefaultDoubleClickPreservesQueue);
@@ -884,7 +885,7 @@ private:
     [_commands activateIndex:playlistIndex preserveQueue:preserveQueue];
 }
 
-- (void)playlistView:(SimPlaylistView *)view requestContextMenuForRows:(NSIndexSet *)playlistIndices atPoint:(NSPoint)point {
+- (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)playlistIndices atPoint:(NSPoint)point {
     t_size activePlaylist;
     if (![self resolveActivePlaylist:&activePlaylist]) return;
 
@@ -915,8 +916,8 @@ private:
 }
 
 // The Delete key: the view's selection removed through the commands, as the context menu's Remove does.
-- (void)playlistViewDidRequestRemoveSelection:(SimPlaylistView *)view {
-    [_commands removeIndices:_playlistView.selectedIndices];
+- (void)playlistView:(SimPlaylistView *)view removeIndices:(NSIndexSet *)indices {
+    [_commands removeIndices:indices];
 }
 
 // Cmd+Z and Cmd+Shift+Z: the active playlist's undo and redo through the commands, with no gate, whatever is on screen
@@ -980,41 +981,12 @@ private:
 
 // Queued through the commands, in the playlist on screen while it's the active one; indices past the end are left
 // out (PlaylistCommands).
-- (void)playlistView:(SimPlaylistView *)view didRequestQueueTracks:(NSIndexSet *)playlistIndices {
+- (void)playlistView:(SimPlaylistView *)view queueIndices:(NSIndexSet *)playlistIndices {
     [_commands queueIndices:playlistIndices];
 }
 
 - (void)playlistView:(SimPlaylistView *)view didChangeGroupColumnWidth:(CGFloat)newWidth {
     [_columnsController viewDidChangeGroupColumnWidth:newWidth];
-}
-
-#pragma mark - The rows' draw-time calls (SimPlaylistRowProvider, forwarded until B8b)
-
-- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForPlaylistIndex:(NSInteger)playlistIndex {
-    return [_rows playlistView:view columnValuesForPlaylistIndex:playlistIndex];
-}
-
-- (NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtPlaylistIndex:(NSInteger)playlistIndex {
-    return [_rows playlistView:view albumArtForGroupAtPlaylistIndex:playlistIndex];
-}
-
-- (void)playlistView:(SimPlaylistView *)view
-    prepareArtForGroupRange:(NSRange)groups
-          visibleGroupRange:(NSRange)visibleGroups
-           layoutGeneration:(uint64_t)layoutGeneration {
-    [_rows playlistView:view prepareArtForGroupRange:groups visibleGroupRange:visibleGroups layoutGeneration:layoutGeneration];
-}
-
-- (RowDecoration *)playlistView:(SimPlaylistView *)view rowDecorationForPlaylistIndex:(NSInteger)playlistIndex {
-    return [_rows playlistView:view rowDecorationForPlaylistIndex:playlistIndex];
-}
-
-- (GroupDecoration *)playlistView:(SimPlaylistView *)view groupDecorationForGroupIndex:(NSInteger)groupIndex {
-    return [_rows playlistView:view groupDecorationForGroupIndex:groupIndex];
-}
-
-- (void)playlistView:(SimPlaylistView *)view prepareDecorationsForRowRange:(NSRange)rowRange {
-    [_rows playlistView:view prepareDecorationsForRowRange:rowRange];
 }
 
 #pragma mark - Drag & Drop
