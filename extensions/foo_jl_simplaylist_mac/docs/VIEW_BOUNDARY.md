@@ -82,6 +82,8 @@ method left out of any of them, or added to a protocol without them, fails the b
 `playingIndex`, `playlistToken` (the playlist's ref as text, opaque to the view, changed only on a switch), `decorationsEnabled`
 and `decorationGutterWidth`, and `-tracksMayHaveChanged` and `-dropPress` for the press it holds.
 
+**The view's `glass` means no fill of its own** (`settingsForView`, `Core/PanelHostParams.h`): glass on in classic, or the shell.
+
 ## PlaylistCommands and its gate
 
 `PlaylistCommands` (`Core/PlaylistCommands.h`) is one a panel, owned by its controller, main thread only, Foundation and no SDK.

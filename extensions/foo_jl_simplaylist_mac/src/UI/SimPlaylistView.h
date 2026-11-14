@@ -89,7 +89,7 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 @property (nonatomic, readonly) BOOL showGroupDuration;  // Show total duration in group headers
 @property (nonatomic, readonly) NSInteger queueDisplayStyle;  // 0 = brackets [1], 1 = accent color
 @property (nonatomic, readonly) NSInteger displaySize;  // 0 = compact, 1 = normal, 2 = large
-@property (nonatomic, readonly) BOOL glassBackground;  // Transparent mode for glass effect
+@property (nonatomic, readonly) BOOL glassBackground;  // No fill of its own: glass mode, or hosted by the shell
 @property (nonatomic, readonly) NSInteger inlineAlbumSpacing;  // Inline style: empty rows between albums (0-2)
 
 // Row decorator providers (intake doc 04 Part A). Set once by the controller

@@ -102,10 +102,11 @@ private:
     // The column list, the header bar's delegate, and row formatting.
     SimPlaylistColumnsController *_columnsController;
     // The settings as last loaded, in -loadView and -handleSettingsChanged:. A detection job
-    // gets what it needs from it by value, so no worker reads config.
+    // gets what it needs from it by value, so no worker reads config. glass is the stored
+    // preference, read only by -applyBackground: the view gets settingsForView's copy.
     simplaylist::SimPlaylistSettings _settings;
-    // Blur layer behind the header and scroll view while glass mode is on.
-    // A subview of the controller's permanent root view — see
+    // Blur layer behind the header and scroll view while glass mode is on and the shell
+    // isn't the host (-applyBackground). A subview of the controller's permanent root view — see
     // -updateGlassEffectView: for why the root is never replaced.
     NSVisualEffectView *_glassEffectView;
     // Selection holder — drives Selection Properties (sections=metadata) panel
@@ -130,7 +131,8 @@ private:
     // the context menu's sort, reverse and randomize, and a drag's capture and its drop in this process. Made in
     // -initWithParameters:, after the session it asks for the playlist.
     PlaylistCommands *_commands;
-    // The layout parameters, parsed once in -initWithParameters:. Nothing reads them yet.
+    // The layout parameters, parsed once in -initWithParameters:. jl_host decides the background (-applyBackground,
+    // settingsForView).
     simplaylist::PanelHostParams _hostParams;
 
     // Between the scroll view's will-start and did-end live scroll notifications: a gesture's or a scroller's (S23).
@@ -190,7 +192,6 @@ private:
 - (void)loadView {
     SPL_BEGIN(load_view);
     _settings = simplaylist::loadSettings();
-    const BOOL glassBackground = _settings.glass;
     fb2k_ui::SizeVariant headerSize = static_cast<fb2k_ui::SizeVariant>(_settings.headerBarSize);
     fb2k_ui::AccentMode accentMode = static_cast<fb2k_ui::AccentMode>(_settings.accentMode);
 
@@ -210,7 +211,6 @@ private:
     _headerBar.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
     _headerBar.headerSize = headerSize;
     _headerBar.accentMode = accentMode;
-    _headerBar.glassBackground = glassBackground;
     [container addSubview:_headerBar];
 
     // Create scroll view BELOW header (from y=0 to y=containerHeight-headerHeight)
@@ -232,13 +232,13 @@ private:
     // Row height, header style and spacing come from the settings here, the same
     // as after a settings change. commonInit has only plain defaults, so without
     // this Compact and Large users would get 22 pt rows after every launch.
-    [_playlistView applySettings:_settings];
+    [_playlistView applySettings:simplaylist::settingsForView(_settings, _hostParams)];
 
     // Configure scroll view and set document view
     _scrollView.documentView = _playlistView;
-    fb2k_ui::configureScrollViewForGlass(_scrollView, glassBackground);
     [container addSubview:_scrollView];
-    [self updateGlassEffectView:glassBackground];
+    // With both subviews in: the blur layer, when there is one, goes beneath them.
+    [self applyBackground];
 
     // Observe scroll changes to sync header
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -386,6 +386,16 @@ private:
     return _liveScrolling && (NSEvent.pressedMouseButtons & 1) != 0 && _scrollView.window != nil;
 }
 
+// The background, from the stored Glass background preference and the host (Core/PanelHostParams.h). Classic fills
+// it, or with glass on adds its own blur beneath a header and list with no fill; hosted by the shell it does neither,
+// so the shell shows through. The view's own fill comes with its settings: settingsForView.
+- (void)applyBackground {
+    const simplaylist::PanelBackground background = simplaylist::panelBackground(_settings.glass, _hostParams);
+    [self updateGlassEffectView:background.ownBlur];
+    _headerBar.glassBackground = !background.fill;
+    fb2k_ui::configureScrollViewForGlass(_scrollView, !background.fill);
+}
+
 // Add or remove the blur layer behind the header and scroll view.
 //
 // This used to build a new NSVisualEffectView or NSView, move the header and
@@ -434,7 +444,7 @@ private:
 
     const simplaylist::SimPlaylistSettings previous = _settings;
     _settings = next;
-    [_playlistView applySettings:_settings];
+    [_playlistView applySettings:simplaylist::settingsForView(_settings, _hostParams)];
 
     if (classes & simplaylist::kAppearance) {
         [self applyAppearanceChangedFrom:previous];
@@ -458,9 +468,7 @@ private:
     }
 
     // Handle glass background toggle without requiring restart
-    [self updateGlassEffectView:_settings.glass];
-    _headerBar.glassBackground = _settings.glass;
-    fb2k_ui::configureScrollViewForGlass(_scrollView, _settings.glass);
+    [self applyBackground];
 
     if (previous.showGroupDuration != _settings.showGroupDuration) {
         [self pushGroupDurationsOf:_session->raw()];

@@ -108,6 +108,19 @@ std::string describe(const PanelHostParams &params) {
     return text;
 }
 
+PanelBackground panelBackground(bool glassPreference, const PanelHostParams &host) {
+    PanelBackground background;
+    background.fill = !(glassPreference || host.shell);
+    background.ownBlur = glassPreference && !host.shell;
+    return background;
+}
+
+SimPlaylistSettings settingsForView(const SimPlaylistSettings &settings, const PanelHostParams &host) {
+    SimPlaylistSettings forView = settings;
+    forView.glass = !panelBackground(settings.glass, host).fill;
+    return forView;
+}
+
 PanelHostParams parsePanelHostParams(id _Nullable params) {
     PanelHostParams parsed;
     if (![params isKindOfClass:[NSDictionary class]]) return parsed;

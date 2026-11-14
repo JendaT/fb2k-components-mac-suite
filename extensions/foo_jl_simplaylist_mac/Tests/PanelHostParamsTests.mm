@@ -5,9 +5,10 @@
 //  The layout parameters' parse (PanelHostParams.h): what isn't a dictionary, keys and values that aren't strings
 //  (a typed-in layout can't make one, but the parse mustn't send UTF8String to a number), each form of jl_host,
 //  jl_chrome and jl_bind in any case, unknown values and keys, malformed guid: binds, jl_slot kept verbatim, and the
-//  probe's describe line.
+//  probe's describe line. Then what jl_host does: panelBackground's table and the view's settings, settingsForView.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
+// TEST_DEPS: src/Core/SimPlaylistSettings.mm
 
 #import <Foundation/Foundation.h>
 #include "../src/Core/PanelHostParams.h"
@@ -38,6 +39,22 @@ bool isDefault(const PanelHostParams &params) {
 
 PanelHostParams parseOne(NSString *key, NSString *value) {
     return parsePanelHostParams(@{key : value});
+}
+
+// Not the defaults, so a copy that dropped a field would show in diffSettings.
+SimPlaylistSettings someSettings(bool glass) {
+    SimPlaylistSettings s;
+    s.headerPattern = "%album artist% - %album%";
+    s.subgroupPattern = "Disc %discnumber%";
+    s.rowHeight = 28;
+    s.albumArtSize = 96;
+    s.headerStyle = 1;
+    s.queueStyle = 1;
+    s.displaySize = 2;
+    s.accentMode = 1;
+    s.showGroupDuration = true;
+    s.glass = glass;
+    return s;
 }
 
 }  // namespace
@@ -222,6 +239,53 @@ int main() {
             CHECK_STR(describe(spaced), "shell=0 slot=a_b chrome=full bind=active", "so does DEL");
             spaced.slot = "tab:\xC3\xBC";
             CHECK_STR(describe(spaced), "shell=0 slot=tab:\xC3\xBC chrome=full bind=active", "UTF-8 stays");
+        }
+
+        {
+            g_context = "panelBackground";
+            PanelHostParams classic;
+            PanelHostParams shell;
+            shell.shell = true;
+            struct Row {
+                bool glass;
+                const PanelHostParams *host;
+                bool fill;
+                bool ownBlur;
+                const char *what;
+            };
+            const Row rows[] = {
+                {false, &classic, true, false, "classic, glass off: its own fill, no blur"},
+                {true, &classic, false, true, "classic, glass on: no fill, its own blur"},
+                {false, &shell, false, false, "shell, glass off: no fill, no blur"},
+                {true, &shell, false, false, "shell, glass on: no fill, no blur"},
+            };
+            for (const Row &row : rows) {
+                const PanelBackground background = panelBackground(row.glass, *row.host);
+                CHECK(background.fill == row.fill, row.what);
+                CHECK(background.ownBlur == row.ownBlur, row.what);
+            }
+        }
+
+        {
+            g_context = "settingsForView";
+            PanelHostParams classic;
+            PanelHostParams shell;
+            shell.shell = true;
+            for (bool glass : {false, true}) {
+                const SimPlaylistSettings stored = someSettings(glass);
+                CHECK(diffSettings(settingsForView(stored, classic), stored) == 0,
+                      glass ? "classic, glass on: the same settings" : "classic, glass off: the same settings");
+            }
+
+            const SimPlaylistSettings opaque = someSettings(false);
+            SimPlaylistSettings forView = settingsForView(opaque, shell);
+            CHECK(forView.glass, "shell, glass off: the view gets no fill of its own");
+            CHECK(diffSettings(forView, opaque) == kAppearance, "shell, glass off: an appearance difference");
+            forView.glass = opaque.glass;
+            CHECK(diffSettings(forView, opaque) == 0, "shell, glass off: glass is the only field that differs");
+
+            const SimPlaylistSettings glassOn = someSettings(true);
+            CHECK(diffSettings(settingsForView(glassOn, shell), glassOn) == 0, "shell, glass on: the same settings");
         }
     }
     TEST_MAIN_END();

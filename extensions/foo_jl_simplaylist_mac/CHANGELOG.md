@@ -4,6 +4,9 @@ All notable changes to SimPlaylist will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **JL Shell**: Hosted by JL Shell, or with `jl_host=shell` on its layout line, the list and column header draw no background of their own and Glass background adds no blur, so the shell shows through; untested in the shell.
+
 ### Changed
 - **Panel resize after a column drag**: A resize that leaves the list's visible width as it was no longer refits the stretch columns; they refit on the next change of that width; untested in the app.
 

@@ -19,10 +19,15 @@
 //  - guid: has to be guid:{8-4-4-4-12 hex}, braces included, or the bind is Unknown.
 //  - Any other value gives the key's default. Unknown keys are ignored.
 //
-//  No SDK here: the parse is under __OBJC__ and needs only Foundation. Tested by Tests/PanelHostParamsTests.mm.
+//  What the panel does with them: panelBackground and settingsForView below (jl_host).
+//
+//  No SDK here: the parse is under __OBJC__ and needs only Foundation, and SimPlaylistSettings.h is SDK-free too.
+//  Tested by Tests/PanelHostParamsTests.mm.
 //
 
 #pragma once
+
+#include "SimPlaylistSettings.h"
 
 #include <string>
 
@@ -43,6 +48,24 @@ struct PanelHostParams {
 // space, tab or other control character in it becomes '_', so the line stays one token per field. bind is active,
 // browser, nowplaying, guid or unknown.
 std::string describe(const PanelHostParams &params);
+
+// The panel's background, from the stored Glass background preference and the host. In classic the list, the column
+// header and the scroll view fill it, or with glass on they don't and the panel adds a blur of its own beneath them.
+// Hosted by the shell they do neither, glass or not, so the shell shows through.
+//   glass  shell  fill  ownBlur
+//   off    no     yes   no
+//   on     no     no    yes
+//   off    yes    no    no
+//   on     yes    no    no
+struct PanelBackground {
+    bool fill = true;      // the list, the column header and the scroll view draw a background of their own
+    bool ownBlur = false;  // the panel adds its own blur layer beneath them
+};
+PanelBackground panelBackground(bool glassPreference, const PanelHostParams &host);
+
+// The settings the view is handed: a copy whose glass means "no fill of its own", !panelBackground(...).fill. The
+// controller keeps the stored preference for its diffs and its own blur. With a classic host it equals settings.
+SimPlaylistSettings settingsForView(const SimPlaylistSettings &settings, const PanelHostParams &host);
 
 #ifdef __OBJC__
 PanelHostParams parsePanelHostParams(id _Nullable params);
