@@ -251,7 +251,7 @@ static const NSInteger kGroupColumn = -2;
 
 - (void)drawHeaderCell:(NSString *)title inRect:(NSRect)rect highlighted:(BOOL)highlighted {
     if (highlighted) {
-        [[[NSColor labelColor] colorWithAlphaComponent:0.06] setFill];
+        [[fb2k_ui::textColor() colorWithAlphaComponent:0.06] setFill];
         NSRectFill(rect);
     }
 

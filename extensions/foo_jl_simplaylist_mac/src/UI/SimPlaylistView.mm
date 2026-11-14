@@ -885,13 +885,13 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 
     // Text attributes: bold, primary color. Fixed contents, so one allocation
     // for the process lifetime instead of one per header row per frame
-    // (labelColor stays dynamic — the appearance is resolved at draw time).
-    static NSDictionary *attrs;
+    // (textColor()'s labelColor stays dynamic — the appearance is resolved at draw time).
+    static NSDictionary *attrs;  // dynamic system colours; per view when jl_theme lands
     static dispatch_once_t headerAttrsOnce;
     dispatch_once(&headerAttrsOnce, ^{
         attrs = @{
             NSFontAttributeName: [NSFont boldSystemFontOfSize:12],
-            NSForegroundColorAttributeName: [NSColor labelColor]
+            NSForegroundColorAttributeName: fb2k_ui::textColor()
         };
     });
 
@@ -935,7 +935,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 
     // Draw horizontal line after text (not for style 2 - inline mode)
     if (_layout.headerDisplayStyle != 2 && lineStartX < lineEndX) {
-        [[NSColor separatorColor] setStroke];
+        [fb2k_ui::separatorColor() setStroke];
         NSBezierPath *line = [NSBezierPath bezierPath];
         [line moveToPoint:NSMakePoint(lineStartX, lineY)];
         [line lineToPoint:NSMakePoint(lineEndX, lineY)];
@@ -965,7 +965,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 
     NSDictionary *titleAttrs = @{
         NSFontAttributeName: [NSFont systemFontOfSize:10 weight:NSFontWeightSemibold],
-        NSForegroundColorAttributeName: [NSColor secondaryLabelColor],
+        NSForegroundColorAttributeName: fb2k_ui::secondaryTextColor(),
         NSParagraphStyleAttributeName: style
     };
 
@@ -988,7 +988,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
         NSFont *titleFont = titleAttrs[NSFontAttributeName] ?: [NSFont systemFontOfSize:12];
         NSDictionary *durAttrs = @{
             NSFontAttributeName: [NSFont systemFontOfSize:titleFont.pointSize],
-            NSForegroundColorAttributeName: [NSColor secondaryLabelColor]
+            NSForegroundColorAttributeName: fb2k_ui::secondaryTextColor()
         };
         if (titleAttrs[NSParagraphStyleAttributeName]) {
             NSMutableDictionary *m = [durAttrs mutableCopy];
@@ -1015,7 +1015,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     if (gd.badgeText.length == 0) return;
 
     NSFont *titleFont = titleAttrs[NSFontAttributeName] ?: [NSFont systemFontOfSize:12];
-    NSColor *badgeColor = colorFromRGBA(gd.badgeRGBA) ?: [NSColor secondaryLabelColor];
+    NSColor *badgeColor = colorFromRGBA(gd.badgeRGBA) ?: fb2k_ui::secondaryTextColor();
     NSMutableDictionary *badgeAttrs = [@{
         NSFontAttributeName: [NSFont systemFontOfSize:titleFont.pointSize],
         NSForegroundColorAttributeName: badgeColor
@@ -1037,12 +1037,12 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 
     // Subgroup text attributes - smaller and secondary color. Fixed contents,
     // so allocated once rather than per subgroup row per frame.
-    static NSDictionary *attrs;
+    static NSDictionary *attrs;  // dynamic system colours; per view when jl_theme lands
     static dispatch_once_t subgroupAttrsOnce;
     dispatch_once(&subgroupAttrsOnce, ^{
         attrs = @{
             NSFontAttributeName: [NSFont systemFontOfSize:11 weight:NSFontWeightMedium],
-            NSForegroundColorAttributeName: [NSColor secondaryLabelColor]
+            NSForegroundColorAttributeName: fb2k_ui::secondaryTextColor()
         };
     });
 
@@ -1060,7 +1060,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     CGFloat lineEndX = rect.size.width - 8;
 
     if (lineStartX < lineEndX) {
-        [[NSColor separatorColor] setStroke];  // Same color as main header line
+        [fb2k_ui::separatorColor() setStroke];  // Same color as main header line
         NSBezierPath *line = [NSBezierPath bezierPath];
         [line moveToPoint:NSMakePoint(lineStartX, lineY)];
         [line lineToPoint:NSMakePoint(lineEndX, lineY)];
@@ -1533,7 +1533,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     NSString *text = @"Playlist is empty";
     NSDictionary *attrs = @{
         NSFontAttributeName: [NSFont systemFontOfSize:14],
-        NSForegroundColorAttributeName: [NSColor secondaryLabelColor]
+        NSForegroundColorAttributeName: fb2k_ui::secondaryTextColor()
     };
     NSSize textSize = [text sizeWithAttributes:attrs];
     // Center within the visible rect, not the dirty rect (partial redraws

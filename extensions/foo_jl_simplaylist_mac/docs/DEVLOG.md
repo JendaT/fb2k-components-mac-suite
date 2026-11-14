@@ -1879,3 +1879,16 @@ elastic overscroll, since the document view is never shorter than the clip, so n
 `clearColor`, and opaque again after glass. A new `NSScrollView` already draws `controlBackgroundColor`, so the opaque
 case starts from a stray state, or a branch that sets nothing would pass. Swapping in `windowBackgroundColor` or
 `textBackgroundColor`, or emptying either branch, fails it (scratch copies of `UIStyles.h`).
+
+## 2026-11-14: Colours through existing UIStyles roles (F2a)
+
+From `p5-design.md`'s F2a. Nine view and header bar sites call a `shared/UIStyles.h` role in place of the catalog colour,
+and each role is that same colour by `SimPlaylistColourRolesTests`' `isEqual:` check, so nothing draws differently:
+- `fb2k_ui::textColor()` (`labelColor`): the group header title and the header bar's hovered cell (alpha 0.06 as before).
+- `fb2k_ui::separatorColor()` (`separatorColor`): the group header line and the subgroup line.
+- `fb2k_ui::secondaryTextColor()` (`secondaryLabelColor`): style 3's text, the duration, the badge fallback, the subgroup
+  text and "Playlist is empty".
+
+The title and subgroup attribute dictionaries stay static (C2): they hold dynamic system colours, resolved at draw time.
+They go per view with `jl_theme`. Still literals: the decorator's sRGB colours, the debug text, the drag image,
+AlbumArtPlaceholder and Preferences. The playing fill, the queue accent and the drop band move in F2b.
