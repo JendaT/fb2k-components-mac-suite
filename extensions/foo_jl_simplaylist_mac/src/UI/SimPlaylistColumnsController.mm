@@ -521,5 +521,27 @@ static const GUID guid_simplaylist_custom_columns =
                                                   object:nil];
 }
 
+// -1 until F4a's ColumnFitter picks a column to fill the width: nothing does yet.
+- (NSInteger)probeFillIndex {
+    return -1;
+}
+
+// From the stored document itself, through the config overlay when it's on, as a panel's next load would read it. Its
+// entries are the layout's, hidden ones among them, in order, so the shown column's place in the layout is its entry.
+- (double)probeStoredWidthAt:(NSInteger)index {
+    if (index < 0 || index >= (NSInteger)_columns.count) return -1;
+    const NSUInteger place = [_layout indexOfObjectIdenticalTo:_columns[index]];
+    if (place == NSNotFound) return -1;
+    std::string json;
+    if (simplaylist_config::readConfigString(simplaylist_config::kColumns, json) != simplaylist_config::ConfigRead::Value) {
+        return -1;
+    }
+    NSString *text = [NSString stringWithUTF8String:json.c_str()];
+    NSUInteger skipped = 0;
+    NSArray<ColumnDefinition *> *stored = text ? [ColumnDefinition parseColumnsJSON:text skippedEntries:&skipped] : nil;
+    if (!stored || skipped != 0 || stored.count != _layout.count) return -1;
+    return stored[place].width;
+}
+
 @end
 #endif  // SIMPLAYLIST_PROBE

@@ -7,6 +7,7 @@ Usage:
     probe_report.py --estimated-verdict <a launch's folder>
     probe_report.py --knob-verdict <a launch's folder>
     probe_report.py --listops-summary <a launch's folder>
+    probe_report.py --panels-summary <a launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -26,6 +27,10 @@ The list-operations trial (BT3) records state, not time. --compare holds the lab
 another label's, field for field, adds what differs to the report and prints it, and exits 2 if
 anything does: 0 when every field of every step is the same. --listops-summary prints one launch's
 steps and checks in a line, for the driver.
+
+The panels trial (measure_open_path.sh --panels) records each panel at each of its steps, as a table with
+no verdict: what the numbers have to be is the phase's to say. --panels-summary prints one launch's in a
+line, for the driver.
 
 The output holds labels and counts only, never a playlist name, a GUID or a path, so it can be
 pasted into docs/DEVLOG.md. Tests/probe_report_check.py runs it on fixtures. Python 3.9: this is
@@ -388,6 +393,11 @@ class Launch:
         self.listops_steps = []       # the fields of each "# listops_step", in order (BT3)
         self.listops_drags = []       # of each "# listops_drag"
         self.listops_console = []     # each "# listops_console" as (step, its text)
+        self.panel_lines = []         # the fields of each "# panel", in order
+        self.panels_steps = []        # of each "# panels_step"
+        self.panels_resize = {}       # of "# panels_resize"
+        self.panels_pngs = []         # each "# panels_png" as (the step it came after, its fields)
+        self.panels_hold = {}         # the fields of "# panels_hold"
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -525,6 +535,17 @@ def read_events(launch):
                 elif tag == "listops_console" and len(parts) > 2:
                     head, _, text = parts[2].partition(" text=")
                     launch.listops_console.append((to_int(key_values(head).get("step"), -1), text))
+                elif tag == "panel" and len(parts) > 2:
+                    launch.panel_lines.append(key_values(parts[2]))
+                elif tag == "panels_step" and len(parts) > 2:
+                    launch.panels_steps.append(key_values(parts[2]))
+                elif tag == "panels_resize" and len(parts) > 2:
+                    launch.panels_resize = key_values(parts[2])
+                elif tag == "panels_png" and len(parts) > 2:
+                    step = launch.panels_steps[-1].get("step", "-") if launch.panels_steps else "-"
+                    launch.panels_pngs.append((step, key_values(parts[2])))
+                elif tag == "panels_hold" and len(parts) > 2:
+                    launch.panels_hold = key_values(parts[2])
                 elif tag == "gap_watch" and len(parts) > 2:
                     launch.gap_watch = key_values(parts[2])
                     if not parts[2].startswith("installed"):
@@ -2998,6 +3019,127 @@ def knob_flags(launches):
             for launch in launches if knob_trial_of(launch) is not None for what in knob_failures(launch)]
 
 
+# The panels trial's steps, in order (OpenPathProbe.mm, kPanelsSteps), and its record's fields, as the table's columns.
+PANELS_STEPS = ("glass0", "glass1", "header", "resize")
+PANELS_COLUMNS = ("step", "i", "host", "slot", "chrome", "bind", "hidden", "frame_px", "fill", "blur", "header_hidden",
+                  "header_accent", "clip_w", "content_w", "band_pt", "fill_index", "stored_fill_w", "alpha0_pct", "bg_rgb",
+                  "art_in_view", "art_held", "art_noart", "art_unanswered", "art_held_placeholder", "draws")
+
+
+def panels_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "panels"), None)
+
+
+def panels_step_order(fields):
+    step = fields.get("step")
+    return (PANELS_STEPS.index(step) if step in PANELS_STEPS else len(PANELS_STEPS), to_int(fields.get("i"), 0))
+
+
+def panels_settle_text(launch):
+    """How each step ended: settled, after how long, or not."""
+    parts = []
+    for step in launch.panels_steps:
+        waited = "{:,}".format(to_int(step.get("waited_ms"), 0))
+        if step.get("settle") == "ok":
+            parts.append("%s settled in %s ms" % (step.get("step", "-"), waited))
+        else:
+            parts.append("%s didn't settle, %s ms" % (step.get("step", "-"), waited))
+    return ", ".join(parts)
+
+
+def panels_resize_text(launch):
+    resize = launch.panels_resize
+    if not resize:
+        return None
+    if to_int(resize.get("column"), -1) < 0:
+        return "panel %s had no column to drag" % resize.get("i", "-")
+    before, after = to_float(resize.get("stored_before")), to_float(resize.get("stored_after"))
+    moved = " (%+.2f)" % (after - before) if before is not None and after is not None and before >= 0 and after >= 0 else ""
+    return "panel %s, column %s, shown %s to %s pt, stored %s to %s%s" % (
+        resize.get("i", "-"), resize.get("column", "-"), resize.get("width_before", "-"), resize.get("width_after", "-"),
+        resize.get("stored_before", "-"), resize.get("stored_after", "-"), moved)
+
+
+def panels_failures(launch):
+    """What went wrong in a launch's panels trial: how it ended, steps that didn't settle or have no lines, captures."""
+    trial = panels_trial_of(launch)
+    if trial is None:
+        return []
+    failed = []
+    status = trial.end_fields.get("status")
+    if status not in ("ok", "timeout"):
+        failed.append("the trial ended %s" % (status or "unfinished"))
+    seen = [step.get("step") for step in launch.panels_steps]
+    for name in PANELS_STEPS:
+        if name not in seen:
+            failed.append("no step %s" % name)
+    for step in launch.panels_steps:
+        if step.get("settle") != "ok":
+            failed.append("step %s didn't settle in 30 s" % step.get("step", "-"))
+        if not any(line.get("step") == step.get("step") for line in launch.panel_lines):
+            failed.append("step %s has no panel lines" % step.get("step", "-"))
+    for step, fields in launch.panels_pngs:
+        if fields.get("status") != "ok":
+            failed.append("the window capture at step %s failed: %s" % (step, fields.get("reason", "-")))
+    return failed
+
+
+def panels_summary(folder):
+    """One launch's panels trial in a line, for the driver."""
+    launch = Launch(os.path.basename(folder), "", 0, "", 0, folder)
+    read_events(launch)
+    trial = panels_trial_of(launch)
+    if trial is None:
+        return "no panels trial in this launch"
+    panels = sorted({to_int(line.get("i"), -1) for line in launch.panel_lines})
+    hosts = ", ".join("%d host=%s" % (i, next(line.get("host", "-") for line in launch.panel_lines if to_int(line.get("i"), -1) == i))
+                      for i in panels)
+    settled = sum(1 for step in launch.panels_steps if step.get("settle") == "ok")
+    captured = sum(1 for _, fields in launch.panels_pngs if fields.get("status") == "ok")
+    text = "%d panels (%s); %d of %d steps settled; %d window captures; resize: %s; ended %s" % (
+        len(panels), hosts or "none", settled, len(PANELS_STEPS), captured, panels_resize_text(launch) or "none",
+        trial.end_fields.get("status") or "unfinished")
+    failed = panels_failures(launch)
+    return text if not failed else text + "; failed: " + "; ".join(failed)
+
+
+def panels_lines(launches):
+    """Each panel at each step of a panels trial, or nothing with no such launch."""
+    runs = [l for l in sorted(launches, key=lambda l: l.rep) if panels_trial_of(l) is not None]
+    if not runs:
+        return []
+    lines = ["## Panels", "",
+             "Every panel in the real window, from the layout the run copy was given, through four steps: glass0, glass1 and "
+             "header set settings through the probe's config overlay, and resize drags a column of the first visible panel "
+             "the shell's parameters reached, else the first visible one, 40 pt in 4 ticks. A line per panel once its step "
+             "has settled: its settings applied in every panel, every cover in view answered and drawn, then a second with "
+             "no draw, or 30 s. band_pt is clip_w less content_w. alpha0_pct is from a render of the panel offscreen, bg_rgb "
+             "from the window capture under what that render has most of. Not a timing trial, and no verdict here.", ""]
+    for launch in runs:
+        if len(runs) > 1:
+            lines.extend(["### %s" % launch.describe(), ""])
+        lines.append("Steps: %s." % (panels_settle_text(launch) or "none"))
+        resize = panels_resize_text(launch)
+        if resize:
+            lines.append("Resize: %s." % resize)
+        captured = [fields.get("file") for _, fields in launch.panels_pngs if fields.get("status") == "ok"]
+        lines.append("Window captures: %d of %d steps, %s in the launch's folder: they show the library." % (
+            len(captured), len(launch.panels_steps), ", ".join(captured) if captured else "none"))
+        if launch.panels_hold:
+            lines.append("Held %s s after the last step, window %s." % (launch.panels_hold.get("s", "-"),
+                                                                       launch.panels_hold.get("window", "-")))
+        lines.extend(["", "| %s |" % " | ".join(PANELS_COLUMNS), "|%s" % ("---|" * len(PANELS_COLUMNS))])
+        for record in sorted(launch.panel_lines, key=panels_step_order):
+            lines.append("| %s |" % " | ".join(record.get(column, "-") for column in PANELS_COLUMNS))
+        lines.append("")
+    return lines
+
+
+def panels_flags(launches):
+    return ["the panels trial, %s: %s" % (launch.describe(), what)
+            for launch in launches if panels_trial_of(launch) is not None for what in panels_failures(launch)]
+
+
 LISTOPS_LISTS = (("a", "A"), ("b", "B"), ("c", "C"))
 # What two labels' records don't compare by: which trial of its plan it was.
 LISTOPS_NOT_COMPARED = ("index",)
@@ -3660,11 +3802,13 @@ def build_report(label, all_launches, left_out, compared=None):
     lines.extend(estimated_lines(launches))
     lines.extend(knob_lines(launches))
     lines.extend(listops_lines(launches, compared))
+    lines.extend(panels_lines(launches))
     lines.extend(builder_lines(launches))
     lines.extend(builder_switch_lines(launches))
 
     flags = (shadow_flags(launches) + miss_flags(launches) + cold_hit_flags(launches) + estimated_flags(launches) +
-             knob_flags(launches) + listops_flags(launches, compared) + builder_flags(launches) + builder_switch_flags(launches))
+             knob_flags(launches) + listops_flags(launches, compared) + panels_flags(launches) + builder_flags(launches) +
+             builder_switch_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
         flags.append("this label mixes %d launches with the volume cut and %d without, so its medians mean nothing"
@@ -3685,7 +3829,8 @@ def build_report(label, all_launches, left_out, compared=None):
         if launch.guard_stops:
             flags.append("%s: the playback guard stopped playback %d times" % (where, launch.guard_stops))
         panels = sum(1 for e in launch.events if e.name == "instantiate")
-        if panels > 1:
+        # The panels trial is about more than one, and reads each on its own.
+        if panels > 1 and panels_trial_of(launch) is None:
             flags.append("%s: %d panels, and draw records assume one" % (where, panels))
         if launch.done.get("prefs") not in (None, "clean"):
             flags.append("%s: prefs %s" % (where, launch.done.get("prefs")))
@@ -3728,6 +3873,7 @@ def main():
     parser.add_argument("--estimated-verdict", metavar="FOLDER", help="prints what one estimated launch's checks came to: pass, or fail and which")
     parser.add_argument("--knob-verdict", metavar="FOLDER", help="prints what one knob launch's checks came to: pass, or fail and which")
     parser.add_argument("--listops-summary", metavar="FOLDER", help="prints one list-operations launch's steps and checks in a line")
+    parser.add_argument("--panels-summary", metavar="FOLDER", help="prints one panels launch's panels, steps and captures in a line")
     parser.add_argument("--compare", metavar="LABEL", help="holds the label's list-operations record against this label's, field for field: "
                         "what differs goes in the report and to the output, and the exit is 2 if anything does")
     args = parser.parse_args()
@@ -3751,6 +3897,11 @@ def main():
         if not os.path.isdir(args.listops_summary):
             sys.exit("no such folder: " + args.listops_summary)
         print(listops_summary(args.listops_summary))
+        return
+    if args.panels_summary:
+        if not os.path.isdir(args.panels_summary):
+            sys.exit("no such folder: " + args.panels_summary)
+        print(panels_summary(args.panels_summary))
         return
     if not args.out or not args.label:
         parser.error("an out folder and --label are required")

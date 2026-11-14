@@ -246,6 +246,8 @@ build on `NSHomeDirectory`, land there.
 Frames ...`), taken as D24 says: diverted by the overlay, or logged and put back by `prefs-diff --restore`. Pass
 `--allow-added-tabs` only if `foo_ui_std-tabs-*` keys appear; the templates have no `tabs` container.
 
+`measure_open_path.sh --panels` builds the copy and runs the launch in one: see "Panels".
+
 ### Smoke test
 
 One launch. From the component directory, with nothing else building:
@@ -1499,6 +1501,110 @@ exit are recorded in decisions.md after the batch.
 **An old build.** A probe from before BT3 has no list-operations trial: it writes `# trial_error ... unknown_kind=listops` and the
 driver stops with "a trial couldn't run".
 
+## Panels
+
+What each panel of a layout shows in the real host window, for phase 5's shell work: every panel the host made, where the layout
+put it, its fills, blur, header, how much of its width the columns leave, what its covers show, and the window as the window server
+has it, at four steps. One launch on a fresh run copy built by "Shell run copy" above. Not a timing trial, and no timing matrix runs
+on these layouts.
+
+```bash
+M=./Scripts/measure_open_path.sh
+L=./Scripts/layouts
+A=~/Projects/Foobar2000-probe/components/<commit>.component
+$M --panels --layout $L/shell-tabs.txt --add-component foo_jl_shell --no-art-store --label <name> --component $A --dry-run
+$M --panels --layout $L/shell-tabs.txt --add-component foo_jl_shell --no-art-store --label <name> --component $A
+$M --panels --layout $L/shell-typed.txt --no-art-store --label <name> --component $A
+$M --panels --layout $L/shell-chrome.txt --label <name> --component $A
+$M --panels --layout $L/shell-tabs.txt --add-component foo_jl_shell --no-art-store --hold 15 --label <name> --component $A
+```
+
+**The launch.** `reset` (with `--component`'s build), `prepare-run --layout <file> [--add-component <name>] [--no-art-store]`,
+then as every launch: `manifest-before`, `prefs-before`, `launch`, `wait`, `prefs-diff --restore`, `manifest-diff`, and
+`quit-check`. No `--active` and no anchors: what opens is what base opens. A crash or hang gets one retry on a fresh copy.
+The run copy is then marked as the label's (`.measure_owner`, `<label>.panels`), and `--reuse-run` refuses a copy so marked; any
+run without it resets first. `--hold <s>` (at most 600) keeps the window up that long after the last step, for a capture from
+outside; the wait's limit grows by as much. A rerun with the same label does nothing once its launch has passed.
+
+**The plan** is `{"kind": "panels", "hold_s": 0}`, alone. The trial waits for the first draw and the panels' quiet
+(`waitForPanelQuiet`), turns the config overlay on for the rest of the process, so no write of any panel's reaches
+`config.sqlite`, and runs four steps in turn:
+
+| Step | What it does |
+|---|---|
+| `glass0` | `glass_background` 0 |
+| `glass1` | `glass_background` 1 |
+| `header` | `glass_background` 0, `column_header_size` 2, `header_accent_color` 1 |
+| `resize` | On the first visible panel the shell's parameters reached (`host=1`), else the first visible one: `-probeResizeColumnBy:steps:` drives the columns controller's header delegate, 40 pt in 4 calls of `headerBar:didResizeColumn:toWidth:` on the first column that is neither locked nor the fill column, then `headerBar:didFinishResizingColumn:`, which stores the layout (in the overlay) and tells the other panels |
+
+A settings step writes its keys to the overlay as ints and posts `SimPlaylistSettingsChangedNotification`, as the shots do; each
+panel marks `settings_applied` whatever differs. **Settled** (`isPanelsStepSettled`, with a table test): every panel has marked
+`settings_applied` since the step began (settings steps only), then every visible panel has an answer in memory for each cover in
+view (`art_unanswered` 0) and none waiting to be drawn (`-probeArtRedrawScheduled`, and no `art_redraw` without a draw since),
+then a second with no draw anywhere, from when those held. A step that hasn't settled in 30 s goes on, and its line says
+`settle=timeout`.
+
+**What each panel's covers show** comes from its own draws, from its first: a plan with this trial says so at `on_init`, which
+comes before any panel (D19), and from then each draw folds what it looked up into a map of that view's own, by group, as Visible
+art does for one panel (`ArtRectShown`). The fold runs after `draw_e`, outside the draw's own span.
+
+**After each step**, in this order: `# panels_step`, the window's image is taken (CGWindowListCreateImage of the first visible
+panel's window, which needs no permission for the process's own window, D83), a `# panel` line per panel in
+`SimPlaylistCallbackManager_probeControllers()`'s order, then the image as `panels-<step>.png` next to the plan, which shows the
+library and stays in the launch's folder (`# panels_png`). After the last step, with `hold_s` above 0, `# panels_hold
+window=<number> s=<n>`, then the wait. Then `trial_end`.
+
+```
+# trial_begin    <t_ns>  index= kind=panels label=- hold_s= panels=
+# panels_resize  <t_ns>  step=resize i= column= width_before= width_after= stored_before= stored_after= ticks=4 points=40
+# panels_step    <t_ns>  step=glass0|glass1|header|resize settle=ok|timeout waited_ms= panels=
+# panel          <t_ns>  step= i= host= slot= chrome= bind= hidden= frame_px= fill= blur= header_hidden= header_accent= clip_w=
+                         content_w= band_pt= fill_index= stored_fill_w= alpha0_pct= bg_rgb= art_in_view= art_held= art_noart=
+                         art_unanswered= art_held_placeholder= draws=
+# panels_png     <t_ns>  status=ok file=panels-<step>.png w= h= | status=failed reason=no_window|no_function|no_image|no_file
+# panels_hold    <t_ns>  window= s=
+# trial_end      <t_ns>  index= kind=panels status=ok|timeout elapsed_ms= steps= timeouts= panels=
+```
+
+| Field | What |
+|---|---|
+| `step`, `i` | The step, and the panel's place in the probe's list |
+| `host slot chrome bind` | The layout parameters as the panel parsed them (`Core/PanelHostParams.h`, `describe`, with its `shell` named `host`) |
+| `hidden` | The panel's root view is hidden, under a hidden view, or in no window |
+| `frame_px` | The root's frame in the window's pixels, `x,y,w,h` from the window's top left, as in the image; `-` in no window |
+| `fill` | 1 if the scroll view draws its background, 0 if not; `mixed` if the header's or the view's `glassBackground` disagrees with it |
+| `blur` | 1 if an `NSVisualEffectView` is a subview of the root |
+| `header_hidden`, `header_accent` | The header bar's `hidden` and `accentMode` |
+| `clip_w`, `content_w`, `band_pt` | The clip view's width; the group column, the gutter and the widths of the view's columns; `band_pt` is the first less the second |
+| `fill_index`, `stored_fill_w` | The column that fills the width, and its width in the stored layout; -1 for none. -1 until F4a's `ColumnFitter` |
+| `alpha0_pct` | The share of alpha-0 pixels in the scroll view's rect, from a render of the panel's root offscreen at the window's scale into a cleared bitmap (`cacheDisplayInRect:`, as a shot). Glass's blur draws an opaque grey there (Reference shots, "Limits"), so a pixel at alpha 0 is one nothing filled; `-` for a hidden panel |
+| `bg_rgb` | The median RGB, in sRGB, of the window's image over the scroll view's pixels where that render holds its most common value: what shows under the list. Reported, judged by no check; `-` where the image isn't of the panel's window or its scale differs |
+| `art_in_view`, `art_held`, `art_noart`, `art_unanswered` | Covers in view, by what memory has for each (`-probeArtForGroup:held:noArt:`) |
+| `art_held_placeholder` | Covers in view that are held, were drawn in this layout, and aren't shown as that cover all the way down their rect in view: the placeholder, in whole or in part. A cover not drawn since the layout's last reload isn't counted |
+| `draws` | The panel's draws since the step began, the trial's own renders left out |
+
+The render offscreen draws what memory has, so it folds nothing and counts as no draw; the art fields are read before it.
+
+**Probe methods**, Foundation signatures only and compiled out of a normal build: `-probePanelSummary` and
+`-probeResizeColumnBy:steps:` on the controller, `-probeFillIndex` and `-probeStoredWidthAt:` on the columns controller.
+`-probeStoredWidthAt:` reads the stored layout document itself (`kColumns`, through the overlay while it's on) and takes the shown
+column's entry by its place in the layout, hidden columns included; -1 if it can't be read whole.
+
+**The report** has "Panels": how each step ended, the drag, the images, the hold, and a table, a row per step and panel with
+every field above in order. No verdict: what the numbers must be is the phase's to say. Under Flags: a step that didn't settle or
+has no lines, a capture that failed, a trial that didn't end. A launch with this trial isn't flagged for having more than one
+panel. `probe_report.py --panels-summary <folder>` is one launch in a line, which the driver prints. A step that ran out of time is
+a fact for the record, so the driver still exits 0; a trial error stops it, as anywhere.
+
+**How long.** About 2 minutes a launch, not measured yet: the reset and prepare-run, startup and the first quiet, four steps of a
+second or more each, the plan's end waiting for art loads (up to 60 s), the quit, and the quit check's 5 s.
+
+**Untested in the host.** What tabs mode passes, the layouts' syntax, the prefs keys they add, whether the shell's page is visible
+at launch (`hidden` says), and whether the render offscreen of a panel in the real window gives what the shots do.
+
+**An old build.** A probe from before this trial writes `# trial_error ... unknown_kind=panels`, and the driver stops with "a
+trial couldn't run".
+
 ## Reference shots
 
 Whether classic is unchanged, for the code the benchmark's checksum doesn't cover: `V2_PLAN.md` §4.1.
@@ -1733,7 +1839,7 @@ probe. The probe logs `# background_builder on first=given|none`, and never the 
 goes next to it. Trials run in order on the main queue, after `on_init`, and `then: quit` ends the
 process cleanly with `[NSApp terminate:nil]` after the last one.
 
-If that last one is `cold`, `switch`, `flick`, `edits`, `return`, `shots`, `shadow`, `estimated`, `builder`, `knob` or `listops`, the plan first waits for every art load out
+If that last one is `cold`, `switch`, `flick`, `edits`, `return`, `shots`, `shadow`, `estimated`, `builder`, `knob`, `listops` or `panels`, the plan first waits for every art load out
 to come back, overscan's too (`planEndWaitsForLoads`, with a table test), as settled only waits for keys
 in view. `# loads_wait` says how long, and after 60 s it quits anyway and the report flags it, or
 `capture_refshots.sh` warns, as no report runs on a shot launch. Then it
@@ -1763,6 +1869,8 @@ Kinds:
 - `knob`: under "Knob held". `measure_open_path.sh --knob` writes it.
 - `listops`: under "List operations". `measure_open_path.sh --listops` writes it. It makes three scratch playlists in the run copy,
   edits them through the panel, and removes them.
+- `panels`: under "Panels". `measure_open_path.sh --panels` writes it, with `hold_s`. It sets settings in the config overlay and
+  drags a column of one panel, whose layout goes to the overlay too.
 - `quiet`: waits for the first draw and then for the panel to have settled, with no trial lines of its own. `measure_open_path.sh` puts it first in a first visiting launch.
 - `cold`, `switch`, `fixtures`: under "Timing". `measure_open_path.sh` writes these. A timing trial:
 
@@ -1791,6 +1899,7 @@ All next to the plan file:
 | `sample-load-view.txt` | What `sample` wrote, in a launch with `sample_load_view` in its plan. It holds paths, so it stays in that folder |
 | `return-<index>.png` | The real window at a `return` trial's end. It shows the library, so it stays in that folder |
 | `estimated-<index>-*.png` | The real window at each place of an `estimated` trial, and before and after its release. The same goes for these |
+| `panels-<step>.png` | The real window after each step of a `panels` trial. The same goes for these |
 
 Columns: `t_ns` (`CLOCK_UPTIME_RAW`), `event`, `thread` (mach port; `# main_thread` names
 the main one), `a`, `b`, `c`. `OpenPathTimers.h` lists every event and what its integers
@@ -1800,7 +1909,7 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# shots`, `# shot`,
-`# shot_error`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# listops_console`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
@@ -1815,6 +1924,7 @@ begin line:
 # trial_end    <t_ns>  index= kind=estimated status=quit_requested elapsed_ms= held=
 # trial_end    <t_ns>  index= kind=builder status=done|timeout|off elapsed_ms= built= skipped=
 # trial_end    <t_ns>  index= kind=listops status=ok|error elapsed_ms= steps= driven= not_driven= left= active_ok=
+# trial_end    <t_ns>  index= kind=panels status=ok|timeout elapsed_ms= steps= timeouts= panels=
 # shadow       <t_ns>  index= label= patterns=panel|wide compared= no_info= added_no_info= mismatches= header= subgroup= length= batch= unanswered= first=<index,index>|none
 # builder_at_switch  <t_ns>  index= reading=0|1 chunks= chunk_out=0|1
 ```

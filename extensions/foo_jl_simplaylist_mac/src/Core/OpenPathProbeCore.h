@@ -5,7 +5,8 @@
 //  The SDK-free parts of the open-path probe, split out so unit tests can run
 //  them: the event ring, the interlock's decision, the settled tests, the reference
 //  shots' config overlay and art rects, the estimated trial's hold and pixel checks, the list-operations trial's settle,
-//  hashes and console lines. Only Integration/OpenPathProbe.mm includes this, and only in a probe build.
+//  hashes and console lines, and the panels trial's settle and pixel counts. Only Integration/OpenPathProbe.mm includes
+//  this, and only in a probe build.
 //
 
 #pragma once
@@ -372,7 +373,7 @@ inline std::string dragSampleCut(const DragSampleCounts &counts) {
 inline bool planEndWaitsForLoads(const std::string &lastTrialKind) {
     return lastTrialKind == "cold" || lastTrialKind == "switch" || lastTrialKind == "flick" || lastTrialKind == "return" ||
            lastTrialKind == "shots" || lastTrialKind == "shadow" || lastTrialKind == "estimated" || lastTrialKind == "edits" ||
-           lastTrialKind == "builder" || lastTrialKind == "knob" || lastTrialKind == "listops";
+           lastTrialKind == "builder" || lastTrialKind == "knob" || lastTrialKind == "listops" || lastTrialKind == "panels";
 }
 
 // --- The edits trial (docs/OPEN_PATH_PROBE.md, "Edits on a large list"). ---
@@ -594,6 +595,134 @@ inline bool pixelsAreOneColour(const unsigned char *data, size_t rowBytes, size_
             if (memcmp(row + (size_t)x * pixelBytes, first, pixelBytes) != 0) return false;
         }
     }
+    return true;
+}
+
+// --- The panels trial (docs/OPEN_PATH_PROBE.md, "Panels"). ---
+
+// What a step of it waits for, in this order: every panel has applied the step's settings (a settings step: one
+// settings_applied each), then every visible panel has an answer in memory for each cover in view and none waiting to be
+// drawn, then kPanelsQuietNs with no draw anywhere, counted from when those two came to hold. kPanelsStepCapNs ends a
+// step that doesn't settle, and the step says so.
+constexpr uint64_t kPanelsQuietNs = 1000000000ULL;
+constexpr uint64_t kPanelsStepCapNs = 30ULL * 1000000000ULL;
+
+struct PanelsStepProgress {
+    bool settingsStep = false;
+    uint64_t settingsApplied = 0;   // settings_applied marks since the step began
+    uint64_t panels = 0;            // the panels the settings went to: a mark each
+    uint64_t unanswered = 0;        // covers in view of the visible panels with no answer in memory
+    bool artRedrawPending = false;  // an answer has come that a visible panel hasn't drawn yet
+};
+
+inline bool isPanelsStepReady(const PanelsStepProgress &p) {
+    return (!p.settingsStep || p.settingsApplied >= p.panels) && p.unanswered == 0 && !p.artRedrawPending;
+}
+
+// readyForNs: how long isPanelsStepReady has held, with no break.
+inline bool isPanelsStepSettled(bool ready, uint64_t readyForNs, uint64_t sinceLastDrawNs) {
+    return ready && readyForNs >= kPanelsQuietNs && sinceLastDrawNs >= kPanelsQuietNs;
+}
+
+// Its pixels. Every image here is 8-bit RGBA, 4 bytes a pixel with alpha last, and its first row at the top.
+
+// The share of a rect's pixels whose alpha is 0, in percent. 0 for an empty rect.
+inline double alphaZeroPercent(const unsigned char *data, size_t rowBytes, const PixelRect &rect) {
+    if (rect.w <= 0 || rect.h <= 0) return 0;
+    size_t clear = 0;
+    for (int y = 0; y < rect.h; y++) {
+        const unsigned char *row = data + (size_t)(rect.y + y) * rowBytes + (size_t)rect.x * 4;
+        for (int x = 0; x < rect.w; x++) {
+            if (row[(size_t)x * 4 + 3] == 0) clear++;
+        }
+    }
+    return 100.0 * (double)clear / ((double)rect.w * (double)rect.h);
+}
+
+// A pixel's 4 bytes, in memory order, as one value.
+inline uint32_t pixelValue(const unsigned char *pixel) {
+    uint32_t value;
+    memcpy(&value, pixel, sizeof(value));
+    return value;
+}
+
+// The most common pixel in a rect, as pixelValue gives it. The first one found wins a tie, row by row. false for an empty
+// rect. By runs, as a background is a long one.
+inline bool mostCommonPixel(const unsigned char *data, size_t rowBytes, const PixelRect &rect, uint32_t *out) {
+    if (rect.w <= 0 || rect.h <= 0) return false;
+    std::map<uint32_t, size_t> counts;
+    std::vector<uint32_t> order;  // first seen first, for the tie
+    for (int y = 0; y < rect.h; y++) {
+        const unsigned char *row = data + (size_t)(rect.y + y) * rowBytes + (size_t)rect.x * 4;
+        int x = 0;
+        while (x < rect.w) {
+            const uint32_t value = pixelValue(row + (size_t)x * 4);
+            int end = x + 1;
+            while (end < rect.w && pixelValue(row + (size_t)end * 4) == value) end++;
+            auto found = counts.find(value);
+            if (found == counts.end()) {
+                counts.emplace(value, (size_t)(end - x));
+                order.push_back(value);
+            } else {
+                found->second += (size_t)(end - x);
+            }
+            x = end;
+        }
+    }
+    uint32_t best = order.front();
+    size_t bestCount = 0;
+    for (uint32_t value : order) {
+        if (counts[value] > bestCount) {
+            best = value;
+            bestCount = counts[value];
+        }
+    }
+    *out = best;
+    return true;
+}
+
+struct Rgb {
+    int r = 0;
+    int g = 0;
+    int b = 0;
+};
+
+// The median of each of R, G and B, over another image's pixels where this one, in rect, holds value. This one's (x, y)
+// is the other's (x + dx, y + dy), and a pixel that falls outside the other is left out. Of an even count, the lower of
+// the middle two. false if no pixel is left.
+inline bool medianRgbWhere(const unsigned char *mask, size_t maskRowBytes, const PixelRect &rect, uint32_t value,
+                           const unsigned char *image, size_t imageRowBytes, int imageWidth, int imageHeight, int dx, int dy,
+                           Rgb *out) {
+    if (rect.w <= 0 || rect.h <= 0) return false;
+    size_t histogram[3][256] = {};
+    size_t count = 0;
+    for (int y = 0; y < rect.h; y++) {
+        const int iy = rect.y + y + dy;
+        if (iy < 0 || iy >= imageHeight) continue;
+        const unsigned char *maskRow = mask + (size_t)(rect.y + y) * maskRowBytes + (size_t)rect.x * 4;
+        const unsigned char *imageRow = image + (size_t)iy * imageRowBytes;
+        for (int x = 0; x < rect.w; x++) {
+            const int ix = rect.x + x + dx;
+            if (ix < 0 || ix >= imageWidth || pixelValue(maskRow + (size_t)x * 4) != value) continue;
+            const unsigned char *pixel = imageRow + (size_t)ix * 4;
+            for (int channel = 0; channel < 3; channel++) histogram[channel][pixel[channel]]++;
+            count++;
+        }
+    }
+    if (count == 0) return false;
+    const size_t middle = (count + 1) / 2;
+    int medians[3] = {};
+    for (int channel = 0; channel < 3; channel++) {
+        size_t seen = 0;
+        for (int level = 0; level < 256; level++) {
+            seen += histogram[channel][level];
+            if (seen >= middle) {
+                medians[channel] = level;
+                break;
+            }
+        }
+    }
+    *out = Rgb{medians[0], medians[1], medians[2]};
     return true;
 }
 

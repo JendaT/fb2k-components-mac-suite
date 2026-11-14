@@ -3042,25 +3042,26 @@ ReturnTally tallyReturnRects(SimPlaylistController *controller) {
 // What's really on the layer, which cacheDisplayInRect: can't show as it draws again. The function is gone from
 // the SDK headers, so by name. It needs no permission for this process's own window. Next to the plan, as
 // it shows the library, and outside any timing: the trial has ended, or isn't timed.
-void writeWindowPng(SimPlaylistController *controller, const char *name, const char *tag) {
+// The window's image, or null with why under tag. The caller releases it.
+CGImageRef captureWindowImage(NSWindow *window, const char *tag) {
     typedef CGImageRef (*WindowListCreateImage)(CGRect, uint32_t, uint32_t, uint32_t);
     constexpr uint32_t kListIncludingWindow = 8;
     constexpr uint32_t kImageBoundsIgnoreFraming = 1;
     const auto capture = (WindowListCreateImage)dlsym(RTLD_DEFAULT, "CGWindowListCreateImage");
-    NSWindow *window = controller.playlistView.window;
     if (!capture || !window) {
         note(tag, "status=failed reason=%s", capture ? "no_window" : "no_function");
-        return;
+        return nullptr;
     }
     CGImageRef image = capture(CGRectNull, kListIncludingWindow, (uint32_t)window.windowNumber, kImageBoundsIgnoreFraming);
-    if (!image) {
-        note(tag, "status=failed reason=no_image");
-        return;
-    }
+    if (!image) note(tag, "status=failed reason=no_image");
+    return image;
+}
+
+// The image as a PNG next to the plan, and its line under tag.
+void writeImagePng(CGImageRef image, const char *name, const char *tag) {
     NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:image];
     const size_t width = CGImageGetWidth(image);
     const size_t height = CGImageGetHeight(image);
-    CGImageRelease(image);
     const std::string path = directoryOf(g_planPath) + "/" + name;
     NSData *data = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
     if (!data || ![data writeToFile:@(path.c_str()) atomically:YES]) {
@@ -3068,6 +3069,13 @@ void writeWindowPng(SimPlaylistController *controller, const char *name, const c
         return;
     }
     note(tag, "status=ok file=%s w=%zu h=%zu", name, width, height);
+}
+
+void writeWindowPng(SimPlaylistController *controller, const char *name, const char *tag) {
+    CGImageRef image = captureWindowImage(controller.playlistView.window, tag);
+    if (!image) return;
+    writeImagePng(image, name, tag);
+    CGImageRelease(image);
 }
 
 void writeReturnWindowPng(SimPlaylistController *controller, NSUInteger index) {
@@ -3911,6 +3919,471 @@ void runShotsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) 
         waitForPanelQuiet(nowNs(), ^{
             try {
                 startShots(index, spec, next);
+            } catch (const std::exception &e) {
+                note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+                next();
+            }
+        });
+    });
+}
+
+// --- Trial kind "panels": per-panel facts, art and the real window. ---
+//
+// Every panel the host made, where the layout put it, through four steps in turn. glass0, glass1 and header set settings
+// through the config overlay, as the shots do, and the overlay stays on to the end, so no write of any panel's reaches
+// config.sqlite from then on. resize drags a column of one panel through its header's delegate. Once a step has settled
+// (isPanelsStepSettled), or after kPanelsStepCapNs, a "# panel" line per panel, then the window as the window server has
+// it, panels-<step>.png, which shows the library and stays in the launch's folder. See docs/OPEN_PATH_PROBE.md, "Panels".
+// Not a timing trial: its notes, renders and captures come between its steps.
+//
+// What each panel's covers show is folded from that panel's own draws (PanelViewState), from its first: a plan with this
+// trial says so at on_init, which comes before any panel (D19). The trial's render of a panel offscreen, for what it
+// leaves clear, folds nothing and counts as no draw: it draws what memory has, which isn't what's on the layer.
+//
+// As in the shots, a function that makes a block takes the run by value.
+
+struct PanelViewState {
+    uint64_t draws = 0;       // its draws, the trial's own renders left out
+    uint64_t generation = 0;  // the layout its art is for
+    std::unordered_map<NSInteger, ArtRectShown> art;  // by group
+};
+// By the view's address, which nothing follows. A panel keeps its view, and these launches keep their panels.
+std::unordered_map<const void *, PanelViewState> g_panelViews;  // main thread
+bool g_panelsWatch = false;      // the plan has a panels trial
+bool g_panelsOffscreen = false;  // the trial's own render is under way
+
+constexpr const char *kPanelsSteps[] = {"glass0", "glass1", "header", "resize"};
+constexpr size_t kPanelsStepCount = sizeof(kPanelsSteps) / sizeof(kPanelsSteps[0]);
+constexpr size_t kPanelsResizeStep = 3;
+constexpr int64_t kPanelsPollMs = 100;
+constexpr double kPanelsResizePoints = 40;
+constexpr NSInteger kPanelsResizeTicks = 4;
+constexpr NSInteger kPanelsHoldMaxS = 600;
+
+// What a draw looked up (g_drawnArt) into what each cover's rect shows, by the rects the draw really painted: the dirty
+// rect passed in is a union. Clears nothing.
+void foldDrawnArt(SimPlaylistView *view, NSRect dirtyRect, std::unordered_map<NSInteger, ArtRectShown> &shownByGroup) {
+    const NSRect visible = view.visibleRect;
+    const NSRect *painted = nullptr;
+    NSInteger paintedCount = 0;
+    [view getRectsBeingDrawn:&painted count:&paintedCount];
+    if (paintedCount == 0) {
+        painted = &dirtyRect;
+        paintedCount = 1;
+    }
+    for (const DrawnArt &art : g_drawnArt) {
+        ArtRectShown &shown = shownByGroup[art.group];
+        const NSRect inView = NSIntersectionRect(art.rect, visible);
+        for (NSInteger i = 0; i < paintedCount; i++) {
+            const NSRect part = NSIntersectionRect(art.rect, painted[i]);
+            if (NSIsEmptyRect(part)) continue;
+            if (art.loading) {
+                artRectLoading(shown, NSMinY(part), NSMaxY(part));
+            } else if (NSMinX(part) <= NSMinX(inView) + kArtShownSlop && NSMaxX(part) >= NSMaxX(inView) - kArtShownSlop) {
+                artRectAnswered(shown, NSMinY(part), NSMaxY(part), art.image);
+            }
+        }
+    }
+}
+
+// From onDraw, before the draw's art is cleared.
+void notePanelDraw(SimPlaylistView *view, NSRect dirtyRect) {
+    if (!g_panelsWatch || g_panelsOffscreen) return;
+    PanelViewState &state = g_panelViews[(__bridge const void *)view];
+    state.draws++;
+    const uint64_t generation = [view probeLayoutGeneration];
+    if (generation != state.generation) {
+        state.art.clear();
+        state.generation = generation;
+    }
+    foldDrawnArt(view, dirtyRect, state.art);
+}
+
+uint64_t panelDraws(SimPlaylistView *view) {
+    const auto found = g_panelViews.find((__bridge const void *)view);
+    return found == g_panelViews.end() ? 0 : found->second.draws;
+}
+
+// Hidden, under a hidden view, or in no window: a tab not chosen may be any of these.
+bool panelHidden(SimPlaylistController *controller) {
+    NSView *root = controller.view;  // a panel on the list has had its loadView
+    return root.isHiddenOrHasHiddenAncestor || root.window == nil;
+}
+
+struct PanelArt {
+    int inView = 0;
+    int held = 0;
+    int noArt = 0;
+    int unanswered = 0;
+    int heldPlaceholder = 0;  // held, drawn in this layout, and not shown as that cover all the way down its rect in view
+};
+
+// Each cover in view, by what memory has for it, and for one that's held, whether the panel's draws left it on screen.
+PanelArt panelArtOf(SimPlaylistController *controller) {
+    SimPlaylistView *view = controller.playlistView;
+    const NSRect visible = view.visibleRect;
+    const auto found = g_panelViews.find((__bridge const void *)view);
+    const PanelViewState *state =
+        found != g_panelViews.end() && found->second.generation == [view probeLayoutGeneration] ? &found->second : nullptr;
+    __block PanelArt art;
+    [view probeEachArtRectInView:^(NSInteger group, NSRect rect) {
+        const NSRect inView = NSIntersectionRect(rect, visible);
+        if (NSIsEmptyRect(inView)) return;
+        art.inView++;
+        BOOL held = NO;
+        BOOL noArt = NO;
+        [controller probeArtForGroup:group held:&held noArt:&noArt];
+        if (!held) {
+            if (noArt) {
+                art.noArt++;
+            } else {
+                art.unanswered++;
+            }
+            return;
+        }
+        art.held++;
+        if (!state) return;
+        const auto drawn = state->art.find(group);
+        if (drawn == state->art.end()) return;  // not drawn in this layout, so nothing to say of it
+        if (!artRectIsShown(drawn->second, NSMinY(inView), NSMaxY(inView)) || !drawn->second.image) art.heldPlaceholder++;
+    }];
+    return art;
+}
+
+// An image as 8-bit RGBA in sRGB, first row at the top, for what its pixels are.
+struct RgbaImage {
+    std::vector<unsigned char> data;
+    int width = 0;
+    int height = 0;
+    size_t rowBytes = 0;
+};
+
+RgbaImage rgbaOf(CGImageRef image) {
+    RgbaImage out;
+    const int width = (int)CGImageGetWidth(image);
+    const int height = (int)CGImageGetHeight(image);
+    if (width <= 0 || height <= 0) return out;
+    out.data.assign((size_t)width * 4 * (size_t)height, 0);
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef context = CGBitmapContextCreate(out.data.data(), (size_t)width, (size_t)height, 8, (size_t)width * 4, space,
+                                                 (uint32_t)kCGImageAlphaPremultipliedLast | (uint32_t)kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(space);
+    if (!context) {
+        out.data.clear();
+        return out;
+    }
+    CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
+    CGContextRelease(context);
+    out.width = width;
+    out.height = height;
+    out.rowBytes = (size_t)width * 4;
+    return out;
+}
+
+// The panel's root drawn offscreen at scale into a cleared bitmap, as a shot is, so what it leaves clear is alpha 0.
+NSBitmapImageRep *renderPanelOffscreen(NSView *root, CGFloat scale) {
+    const NSSize size = root.bounds.size;
+    const NSInteger wide = (NSInteger)llround(size.width * scale);
+    const NSInteger high = (NSInteger)llround(size.height * scale);
+    if (wide <= 0 || high <= 0) return nil;
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+                                                                    pixelsWide:wide
+                                                                    pixelsHigh:high
+                                                                 bitsPerSample:8
+                                                               samplesPerPixel:4
+                                                                      hasAlpha:YES
+                                                                      isPlanar:NO
+                                                                colorSpaceName:NSCalibratedRGBColorSpace
+                                                                   bytesPerRow:0
+                                                                  bitsPerPixel:32];
+    if (!rep) return nil;
+    rep.size = size;
+    memset(rep.bitmapData, 0, (size_t)rep.bytesPerRow * (size_t)rep.pixelsHigh);
+    g_panelsOffscreen = true;
+    [root.effectiveAppearance performAsCurrentDrawingAppearance:^{
+        [root cacheDisplayInRect:root.bounds toBitmapImageRep:rep];
+    }];
+    g_panelsOffscreen = false;
+    return rep;
+}
+
+struct PanelsRun {
+    NSUInteger index = 0;
+    NSInteger holdS = 0;
+    size_t step = 0;
+    uint64_t startNs = 0;
+    uint64_t stepStartNs = 0;
+    uint64_t settingsAppliedAtStart = 0;
+    uint64_t readySinceNs = 0;  // 0 while the step isn't ready
+    std::unordered_map<const void *, uint64_t> drawsAtStart;  // by view
+    unsigned timeouts = 0;
+    NSUInteger panels = 0;    // the most seen at a step
+    NSInteger windowNumber = 0;  // the window last captured
+    dispatch_block_t next = nil;
+};
+using PanelsRunPtr = std::shared_ptr<PanelsRun>;
+
+void panelsStartStep(PanelsRunPtr run);
+
+std::string formatted(const char *format, ...) __attribute__((format(printf, 1, 2)));
+std::string formatted(const char *format, ...) {
+    char text[64];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(text, sizeof(text), format, args);
+    va_end(args);
+    return text;
+}
+
+// A width that may be -1 for none, which stays -1.
+std::string widthText(double width) {
+    return width < 0 ? std::string("-1") : formatted("%.2f", width);
+}
+
+// One panel's line, once its step has settled. window and capture are what was captured, empty if nothing was.
+void notePanel(const PanelsRun &run, NSUInteger i, SimPlaylistController *controller, NSWindow *window,
+               const RgbaImage &capture) {
+    NSDictionary<NSString *, id> *summary = [controller probePanelSummary];
+    // Before the render below, which draws the same covers from memory.
+    const PanelArt art = panelArtOf(controller);
+    NSView *root = controller.view;
+    const bool hidden = panelHidden(controller);
+    const double clipWidth = [summary[@"clip_w"] doubleValue];
+    const double contentWidth = [summary[@"content_w"] doubleValue];
+    const bool scrollFill = [summary[@"scroll_draws_background"] boolValue];
+    const bool headerFill = ![summary[@"header_glass"] boolValue];
+    const bool viewFill = ![summary[@"view_glass"] boolValue];
+    const char *fill = scrollFill == headerFill && scrollFill == viewFill ? (scrollFill ? "1" : "0") : "mixed";
+
+    // In the window's pixels from its top left, as in the capture.
+    std::string framePx = "-";
+    long frameX = 0;
+    long frameY = 0;
+    NSWindow *own = root.window;
+    const CGFloat scale = own.backingScaleFactor > 0 ? own.backingScaleFactor : 2;
+    if (own) {
+        const NSRect inWindow = [root convertRect:root.bounds toView:nil];
+        frameX = lround(NSMinX(inWindow) * scale);
+        frameY = lround((NSHeight(own.frame) - NSMaxY(inWindow)) * scale);
+        framePx = formatted("%ld,%ld,%ld,%ld", frameX, frameY, lround(NSWidth(inWindow) * scale),
+                            lround(NSHeight(inWindow) * scale));
+    }
+
+    std::string alpha0 = "-";
+    std::string background = "-";
+    NSBitmapImageRep *render = hidden ? nil : renderPanelOffscreen(root, scale);
+    if (render) {
+        const PixelRect scroll = viewPixelsInside([summary[@"scroll_x"] doubleValue], [summary[@"scroll_top"] doubleValue],
+                                                  [summary[@"scroll_w"] doubleValue], [summary[@"scroll_h"] doubleValue], 0,
+                                                  0, scale, (int)render.pixelsWide, (int)render.pixelsHigh);
+        alpha0 = formatted("%.1f", alphaZeroPercent(render.bitmapData, (size_t)render.bytesPerRow, scroll));
+        // The capture's pixels under where the render has its most common one: what's under the list, as shown.
+        const bool sameScale = window && capture.width > 0 &&
+                               fabs((double)capture.width / NSWidth(window.frame) - (double)scale) < 0.01;
+        uint32_t common = 0;
+        Rgb rgb;
+        if (own == window && sameScale &&
+            mostCommonPixel(render.bitmapData, (size_t)render.bytesPerRow, scroll, &common) &&
+            medianRgbWhere(render.bitmapData, (size_t)render.bytesPerRow, scroll, common, capture.data.data(),
+                           capture.rowBytes, capture.width, capture.height, (int)frameX, (int)frameY, &rgb)) {
+            background = formatted("%d,%d,%d", rgb.r, rgb.g, rgb.b);
+        }
+    }
+
+    SimPlaylistView *view = controller.playlistView;
+    const auto atStart = run.drawsAtStart.find((__bridge const void *)view);
+    const uint64_t draws = panelDraws(view) - (atStart == run.drawsAtStart.end() ? 0 : atStart->second);
+    note("panel",
+         "step=%s i=%lu %s hidden=%d frame_px=%s fill=%s blur=%d header_hidden=%d header_accent=%ld clip_w=%.2f content_w=%.2f band_pt=%.2f fill_index=%ld stored_fill_w=%s alpha0_pct=%s bg_rgb=%s art_in_view=%d art_held=%d art_noart=%d art_unanswered=%d art_held_placeholder=%d draws=%llu",
+         kPanelsSteps[run.step], (unsigned long)i, [summary[@"params"] UTF8String] ?: "-", hidden ? 1 : 0, framePx.c_str(),
+         fill, [summary[@"blur"] boolValue] ? 1 : 0, [summary[@"header_hidden"] boolValue] ? 1 : 0,
+         (long)[summary[@"header_accent"] integerValue], clipWidth, contentWidth, clipWidth - contentWidth,
+         (long)[summary[@"fill_index"] integerValue], widthText([summary[@"stored_fill_w"] doubleValue]).c_str(),
+         alpha0.c_str(), background.c_str(), art.inView, art.held, art.noArt, art.unanswered, art.heldPlaceholder,
+         (unsigned long long)draws);
+}
+
+void panelsEnd(const PanelsRunPtr &run) {
+    note("trial_end", "index=%lu kind=panels status=%s elapsed_ms=%llu steps=%zu timeouts=%u panels=%lu",
+         (unsigned long)run->index, run->timeouts == 0 ? "ok" : "timeout", (nowNs() - run->startNs) / NSEC_PER_MSEC,
+         run->step, run->timeouts, (unsigned long)run->panels);
+    flush(nullptr);
+    afterMs(kBetweenTrialsMs, run->next);
+}
+
+// The records of a step, once it has settled or run out of time, and the next step, or the end.
+void panelsRecordStep(PanelsRunPtr run, const char *settle) {
+    NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+    run->panels = MAX(run->panels, panels.count);
+    const char *step = kPanelsSteps[run->step];
+    note("panels_step", "step=%s settle=%s waited_ms=%llu panels=%lu", step, settle,
+         (nowNs() - run->stepStartNs) / NSEC_PER_MSEC, (unsigned long)panels.count);
+    // The first visible panel's window, or failing that the first panel's that has one.
+    NSWindow *window = nil;
+    for (SimPlaylistController *controller in panels) {
+        if (!panelHidden(controller)) {
+            window = controller.view.window;
+            break;
+        }
+    }
+    for (SimPlaylistController *controller in panels) {
+        if (window) break;
+        window = controller.view.window;
+    }
+    CGImageRef image = captureWindowImage(window, "panels_png");
+    const RgbaImage capture = image ? rgbaOf(image) : RgbaImage();
+    if (window) run->windowNumber = window.windowNumber;
+    for (NSUInteger i = 0; i < panels.count; i++) notePanel(*run, i, panels[i], image ? window : nil, capture);
+    if (image) {
+        const std::string name = std::string("panels-") + step + ".png";
+        writeImagePng(image, name.c_str(), "panels_png");
+        CGImageRelease(image);
+    }
+    flush(nullptr);
+    run->step++;
+    if (run->step < kPanelsStepCount) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            panelsStartStep(run);
+        });
+        return;
+    }
+    if (run->holdS > 0) {
+        // For a capture from outside, with the window as the last step left it.
+        note("panels_hold", "window=%ld s=%ld", (long)run->windowNumber, (long)run->holdS);
+        afterMs(run->holdS * 1000, ^{
+            panelsEnd(run);
+        });
+        return;
+    }
+    panelsEnd(run);
+}
+
+void panelsWaitForStep(PanelsRunPtr run) {
+    try {
+        NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+        PanelsStepProgress progress;
+        progress.settingsStep = run->step != kPanelsResizeStep;
+        progress.settingsApplied = g_settingsApplied.load(std::memory_order_relaxed) - run->settingsAppliedAtStart;
+        progress.panels = panels.count;
+        progress.artRedrawPending = g_artRedrawAwaitingDraw;
+        for (SimPlaylistController *controller in panels) {
+            if (panelHidden(controller)) continue;
+            if ([controller probeArtRedrawScheduled]) progress.artRedrawPending = true;
+            progress.unanswered += (uint64_t)panelArtOf(controller).unanswered;
+        }
+        const uint64_t now = nowNs();
+        const bool ready = isPanelsStepReady(progress);
+        if (!ready) {
+            run->readySinceNs = 0;
+        } else if (run->readySinceNs == 0) {
+            run->readySinceNs = now;
+        }
+        if (isPanelsStepSettled(ready, ready ? now - run->readySinceNs : 0, now - g_lastDrawNs)) {
+            panelsRecordStep(run, "ok");
+            return;
+        }
+        if (now - run->stepStartNs >= kPanelsStepCapNs) {
+            run->timeouts++;
+            panelsRecordStep(run, "timeout");
+            return;
+        }
+        afterMs(kPanelsPollMs, ^{
+            panelsWaitForStep(run);
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        run->next();
+    }
+}
+
+// The resize step's panel: the first visible one the shell's parameters reached, else the first visible one, else the
+// first.
+NSUInteger panelsResizeTarget(NSArray<SimPlaylistController *> *panels) {
+    for (NSUInteger i = 0; i < panels.count; i++) {
+        if (!panelHidden(panels[i]) && [[panels[i] probeHostParams] hasPrefix:@"shell=1 "]) return i;
+    }
+    for (NSUInteger i = 0; i < panels.count; i++) {
+        if (!panelHidden(panels[i])) return i;
+    }
+    return 0;
+}
+
+void panelsStartStep(PanelsRunPtr run) {
+    try {
+        NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+        run->stepStartNs = nowNs();
+        run->settingsAppliedAtStart = g_settingsApplied.load(std::memory_order_relaxed);
+        run->readySinceNs = 0;
+        run->drawsAtStart.clear();
+        for (SimPlaylistController *controller in panels) {
+            run->drawsAtStart[(__bridge const void *)controller.playlistView] = panelDraws(controller.playlistView);
+        }
+        if (run->step == kPanelsResizeStep) {
+            if (panels.count > 0) {
+                const NSUInteger target = panelsResizeTarget(panels);
+                NSDictionary<NSString *, NSNumber *> *drag = [panels[target] probeResizeColumnBy:kPanelsResizePoints
+                                                                                           steps:kPanelsResizeTicks];
+                note("panels_resize",
+                     "step=%s i=%lu column=%ld width_before=%s width_after=%s stored_before=%s stored_after=%s ticks=%ld points=%.0f",
+                     kPanelsSteps[run->step], (unsigned long)target, (long)[drag[@"column"] integerValue],
+                     widthText(drag[@"width_before"] ? [drag[@"width_before"] doubleValue] : -1).c_str(),
+                     widthText(drag[@"width_after"] ? [drag[@"width_after"] doubleValue] : -1).c_str(),
+                     widthText(drag[@"stored_before"] ? [drag[@"stored_before"] doubleValue] : -1).c_str(),
+                     widthText(drag[@"stored_after"] ? [drag[@"stored_after"] doubleValue] : -1).c_str(),
+                     (long)kPanelsResizeTicks, kPanelsResizePoints);
+            }
+        } else {
+            // Ints in the store, so here too. Each panel hears it and marks settings_applied, whatever differs.
+            NSDictionary<NSString *, NSNumber *> *settings;
+            if (run->step == 0) {
+                settings = @{@(simplaylist_config::kGlassBackground): @0};
+            } else if (run->step == 1) {
+                settings = @{@(simplaylist_config::kGlassBackground): @1};
+            } else {
+                settings = @{
+                    @(simplaylist_config::kGlassBackground): @0,
+                    @(simplaylist_config::kColumnHeaderSize): @2,
+                    @(simplaylist_config::kHeaderAccentColor): @1,
+                };
+            }
+            for (NSString *key in settings) configOverlay().writeInt(key.UTF8String, settings[key].longLongValue);
+            [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+        }
+        afterMs(kPanelsPollMs, ^{
+            panelsWaitForStep(run);
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        run->next();
+    }
+}
+
+void startPanels(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+    if (panels.count == 0) {
+        note("trial_error", "index=%lu reason=no_panels", (unsigned long)index);
+        next();
+        return;
+    }
+    auto run = std::make_shared<PanelsRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    NSInteger hold = 0;
+    if (integerField(spec, @"hold_s", &hold)) run->holdS = MAX((NSInteger)0, MIN(hold, kPanelsHoldMaxS));
+    note("trial_begin", "index=%lu kind=panels label=- hold_s=%ld panels=%lu", (unsigned long)index, (long)run->holdS,
+         (unsigned long)panels.count);
+    // On before the first step's settings, and on to the end of the process.
+    configOverlay().setOn(true);
+    panelsStartStep(run);
+}
+
+void runPanelsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        // What the panels' first rebuilds set off ends first, and the host's own switch (D46).
+        waitForPanelQuiet(nowNs(), ^{
+            try {
+                startPanels(index, spec, next);
             } catch (const std::exception &e) {
                 note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
                 next();
@@ -6086,6 +6559,8 @@ void runNextTrial() {
         runFixturesTrial(index, trial, next);
     } else if ([name isEqualToString:@"shots"]) {
         runShotsTrial(index, trial, next);
+    } else if ([name isEqualToString:@"panels"]) {
+        runPanelsTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();
@@ -6126,6 +6601,13 @@ void startPlan() {
         if ([trial isKindOfClass:[NSDictionary class]] &&
             [stringField(trial, @"kind") isEqualToString:@"probes"]) {
             g_playlistWatch = new probe_playlist_watch();
+            break;
+        }
+    }
+    // Each panel's draws, from its first: on_init comes before any panel (D19). Only for the trial that reads them.
+    for (id trial in g_trials) {
+        if ([trial isKindOfClass:[NSDictionary class]] && [stringField(trial, @"kind") isEqualToString:@"panels"]) {
+            g_panelsWatch = true;
             break;
         }
     }
@@ -6412,26 +6894,7 @@ void noteArtShown(SimPlaylistView *view, NSRect dirtyRect, int32_t *outRects, in
         g_artShownGeneration = generation;
     }
     const NSRect visible = view.visibleRect;
-    const NSRect *painted = nullptr;
-    NSInteger paintedCount = 0;
-    [view getRectsBeingDrawn:&painted count:&paintedCount];
-    if (paintedCount == 0) {
-        painted = &dirtyRect;
-        paintedCount = 1;
-    }
-    for (const DrawnArt &art : g_drawnArt) {
-        ArtRectShown &shown = g_artShown[art.group];
-        const NSRect inView = NSIntersectionRect(art.rect, visible);
-        for (NSInteger i = 0; i < paintedCount; i++) {
-            const NSRect part = NSIntersectionRect(art.rect, painted[i]);
-            if (NSIsEmptyRect(part)) continue;
-            if (art.loading) {
-                artRectLoading(shown, NSMinY(part), NSMaxY(part));
-            } else if (NSMinX(part) <= NSMinX(inView) + kArtShownSlop && NSMaxX(part) >= NSMaxX(inView) - kArtShownSlop) {
-                artRectAnswered(shown, NSMinY(part), NSMaxY(part), art.image);
-            }
-        }
-    }
+    foldDrawnArt(view, dirtyRect, g_artShown);
     g_drawnArt.clear();
 
     __block int32_t rects = 0;
@@ -6491,6 +6954,7 @@ void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
     mark(draw_r2, (int32_t)topIndex, (int32_t)lround(topOffset * 100.0), g_detectedUpTo);
     mark(draw_r3, g_placeholders, flags, (int32_t)occlusion);
     g_placeholders = 0;
+    notePanelDraw(view, dirtyRect);
     int32_t artRects = 0;
     int32_t artShown = 0;
     int32_t artImages = 0;

@@ -76,6 +76,10 @@ NS_ASSUME_NONNULL_BEGIN
 @interface SimPlaylistColumnsController (OpenPathProbe)
 // Stops hearing column changes, for good.
 - (void)probeDetachFromHost;
+// The shown column that fills the panel's width, -1 for none.
+- (NSInteger)probeFillIndex;
+// The width the stored layout has for a shown column, -1 if it has no entry for it or can't be read whole.
+- (double)probeStoredWidthAt:(NSInteger)index;
 @end
 #endif
 

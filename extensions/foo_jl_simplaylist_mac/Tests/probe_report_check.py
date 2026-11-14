@@ -1975,6 +1975,66 @@ check("a reused copy with no note", report.build_lines([unknown]),
 check("beside a known one: flagged", len(report.build_flags([unknown, built_with("build")])), 1)
 check_true("the old label says nothing of it", "Probe build" not in text)
 
+# The panels trial: two panels stacked, a classic one and one with the shell's parameters typed, through its four steps.
+# Every step settled; the drag of the shell panel's first column took its stored width 40 pt on, and the classic panel
+# took the stored change too, so both bands are 40 pt less.
+panels_launches, panels_text = label_report("panelsok")
+panels_section = section_of(panels_text, "## Panels")
+check("its lines", (len(panels_launches[0].panel_lines), [s.get("step") for s in panels_launches[0].panels_steps],
+                    panels_launches[0].panels_resize.get("stored_after"), len(panels_launches[0].panels_pngs)),
+      (8, ["glass0", "glass1", "header", "resize"], "160.00", 4))
+check("a capture goes with the step before it", panels_launches[0].panels_pngs[1], ("glass1", {"status": "ok", "file": "panels-glass1.png", "w": "4112", "h": "2600"}))
+check_true("in no timing table", "| Samples" not in panels_text)
+check_true("the matrix", "Matrix: panels." in panels_text)
+check_true("the columns, in the record's order",
+           "| step | i | host | slot | chrome | bind | hidden | frame_px | fill | blur | header_hidden | header_accent | clip_w | content_w | band_pt | fill_index | stored_fill_w | alpha0_pct | bg_rgb | art_in_view | art_held | art_noart | art_unanswered | art_held_placeholder | draws |" in panels_section)
+check_true("a row: the shell panel after the drag",
+           "| resize | 1 | 1 | main | full | active | 0 | 0,1324,4112,1276 | 1 | 0 | 0 | 1 | 2056.00 | 2008.00 | 48.00 | -1 | -1 | 0.0 | 30,30,30 | 4 | 4 | 0 | 0 | 0 | 2 |" in panels_section)
+check_true("the classic panel's own blur at glass1",
+           "| glass1 | 0 | 0 | - | full | active | 0 | 0,56,4112,1260 | 0 | 1 |" in panels_section)
+rows = [line for line in panels_section.splitlines() if line.startswith("| ") and not line.startswith("| step ")]
+check("rows by step, then panel", [tuple(row.split(" | ")[0:2]) for row in rows],
+      [("| glass0", "0"), ("| glass0", "1"), ("| glass1", "0"), ("| glass1", "1"), ("| header", "0"), ("| header", "1"),
+       ("| resize", "0"), ("| resize", "1")])
+check_true("how each step ended",
+           "Steps: glass0 settled in 1,300 ms, glass1 settled in 1,450 ms, header settled in 1,720 ms, resize settled in 1,210 ms." in panels_section)
+check_true("the drag", "Resize: panel 1, column 0, shown 120.00 to 160.00 pt, stored 120.00 to 160.00 (+40.00)." in panels_section)
+check_true("the captures", "Window captures: 4 of 4 steps, panels-glass0.png, panels-glass1.png, panels-header.png, panels-resize.png" in panels_section)
+check_true("no hold", "Held" not in panels_section)
+check_true("nothing flagged, two panels included", "## Flags\n\nNone." in panels_text)
+check("its summary", report.panels_summary(os.path.join(FIXTURES, "panelsok.panels.r1.app.a1")),
+      "2 panels (0 host=0, 1 host=1); 4 of 4 steps settled; 4 window captures; resize: panel 1, column 0, shown 120.00 to "
+      "160.00 pt, stored 120.00 to 160.00 (+40.00); ended ok")
+check("a launch with no such trial", report.panels_summary(os.path.join(FIXTURES, "knobok.knob.r1.app.a1")),
+      "no panels trial in this launch")
+check_true("no such section elsewhere", "## Panels" not in knob_text and "## Panels" not in text)
+two = report.Launch("two.10k-deep.r1.app.a1", "10k-deep", 1, "app", 1, FIXTURES)
+two.events = [report.Event(1, "instantiate", 1, 0, 0, 0), report.Event(2, "instantiate", 1, 0, 0, 0)]
+check_true("two panels outside the panels trial", "10k-deep r1 app: 2 panels, and draw records assume one" in report.build_report("x", [two], 0))
+
+# What it flags: a step that ran out of time, a step with no lines, a capture that failed, and an end that isn't one.
+bad = panels_launches[0]
+bad.panels_steps[2] = dict(bad.panels_steps[2], settle="timeout", waited_ms="30000")
+bad.panel_lines = [line for line in bad.panel_lines if line.get("step") != "glass1"]
+bad.panels_pngs[3] = ("resize", {"status": "failed", "reason": "no_image"})
+bad.panels_hold = {"window": "77", "s": "15"}
+check("each failure", report.panels_failures(bad),
+      ["step glass1 has no panel lines", "step header didn't settle in 30 s",
+       "the window capture at step resize failed: no_image"])
+bad_text = report.build_report("panelsok", [bad], 0)
+check_true("flagged", "the panels trial, panels r1 app: step header didn't settle in 30 s" in bad_text.split("## Flags")[1])
+check_true("and said in the steps", "header didn't settle, 30,000 ms" in bad_text)
+check_true("the hold", "Held 15 s after the last step, window 77." in bad_text)
+check_true("the captures left", "Window captures: 3 of 4 steps" in bad_text)
+bad.panels_steps = bad.panels_steps[:3]
+panels_trial_of_bad = report.panels_trial_of(bad)
+panels_trial_of_bad.end_fields = {}
+check("a step missing and no end", report.panels_failures(bad)[:2], ["the trial ended unfinished", "no step resize"])
+for arguments, wanted in ((["--panels-summary", os.path.join(FIXTURES, "panelsok.panels.r1.app.a1")], 0),
+                          (["--panels-summary", os.path.join(FIXTURES, "nothing-here")], 1)):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
+    check("the command line: " + arguments[0] + " " + arguments[1][-20:], (done.returncode, done.stdout.startswith("2 panels")), (wanted, wanted == 0))
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

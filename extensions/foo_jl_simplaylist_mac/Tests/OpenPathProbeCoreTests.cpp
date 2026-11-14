@@ -13,6 +13,7 @@
 #include <thread>
 #include <vector>
 
+using spl_probe::alphaZeroPercent;
 using spl_probe::ConfigOverlay;
 using spl_probe::DetectionHold;
 using spl_probe::EstimatedStepProgress;
@@ -32,6 +33,14 @@ using spl_probe::isFlickSettled;
 using spl_probe::isSettled;
 using spl_probe::isShotArtSettled;
 using spl_probe::isShotLayoutSettled;
+using spl_probe::isPanelsStepReady;
+using spl_probe::isPanelsStepSettled;
+using spl_probe::kPanelsQuietNs;
+using spl_probe::medianRgbWhere;
+using spl_probe::mostCommonPixel;
+using spl_probe::PanelsStepProgress;
+using spl_probe::pixelValue;
+using spl_probe::Rgb;
 using spl_probe::kListopsConsoleChars;
 using spl_probe::kListopsQuietLooks;
 using spl_probe::ListopsSettle;
@@ -551,7 +560,8 @@ void testPutBackSettled() {
 // A launch that waited for art quits with no load out. One that didn't quits as it always has, which
 // is the only exposure to a crash at quit that anything checks.
 void testPlanEndWaitsForLoads() {
-    for (const char *kind : {"cold", "switch", "flick", "return", "shots", "shadow", "estimated", "edits", "builder", "knob", "listops"}) {
+    for (const char *kind : {"cold", "switch", "flick", "return", "shots", "shadow", "estimated", "edits", "builder", "knob", "listops",
+                             "panels"}) {
         CHECK(planEndWaitsForLoads(kind), kind);
     }
     for (const char *kind : {"smoke", "probes", "fixtures", "inflight", "", "unknown"}) {
@@ -820,6 +830,107 @@ void testPixelsAreOneColour() {
     CHECK(pixelsAreOneColour(image.data(), kRowBytes, kBytes, PixelRect{}), "nothing is one colour");
 }
 
+// A step of the panels trial: the settings in every panel, then every cover in view answered and drawn, then a quiet
+// second from when both held.
+void testPanelsStepSettled() {
+    g_context = "panels step";
+    PanelsStepProgress p;
+    p.settingsStep = true;
+    p.panels = 2;
+    p.settingsApplied = 1;
+    CHECK(!isPanelsStepReady(p), "one panel of two has applied the settings");
+    p.settingsApplied = 2;
+    CHECK(isPanelsStepReady(p), "both have");
+    p.settingsApplied = 3;
+    CHECK(isPanelsStepReady(p), "a mark more is still all of them");
+    p.unanswered = 1;
+    CHECK(!isPanelsStepReady(p), "a cover in view with no answer");
+    p.unanswered = 0;
+    p.artRedrawPending = true;
+    CHECK(!isPanelsStepReady(p), "an answer not drawn yet");
+    PanelsStepProgress drag;
+    drag.panels = 2;
+    CHECK(isPanelsStepReady(drag), "not a settings step: no mark to wait for");
+    CHECK(!isPanelsStepSettled(false, kPanelsQuietNs, kPanelsQuietNs), "not ready is never settled");
+    CHECK(!isPanelsStepSettled(true, kPanelsQuietNs - 1, kPanelsQuietNs), "ready, not for a second yet");
+    CHECK(!isPanelsStepSettled(true, kPanelsQuietNs, kPanelsQuietNs - 1), "a draw in the last second");
+    CHECK(isPanelsStepSettled(true, kPanelsQuietNs, kPanelsQuietNs), "a second of both");
+    CHECK(isPanelsStepSettled(true, 60 * kPanelsQuietNs, 3600 * kPanelsQuietNs), "an hour with no draw at all");
+}
+
+// Its pixel counts, on 4-byte RGBA images with rows past their width.
+void testPanelsPixels() {
+    g_context = "panels pixels";
+    constexpr size_t kRowBytes = 24;  // 6 pixels a row, 4 of them the image's
+    std::vector<unsigned char> render(kRowBytes * 3, 0);
+    auto put = [](std::vector<unsigned char> &image, int x, int y, unsigned char r, unsigned char g, unsigned char b,
+                  unsigned char a) {
+        unsigned char *pixel = image.data() + (size_t)y * kRowBytes + (size_t)x * 4;
+        pixel[0] = r;
+        pixel[1] = g;
+        pixel[2] = b;
+        pixel[3] = a;
+    };
+    const PixelRect whole{0, 0, 4, 3};
+    CHECK(alphaZeroPercent(render.data(), kRowBytes, whole) == 100.0, "a cleared render is all alpha 0");
+    for (int y = 0; y < 3; y++) {
+        for (int x = 0; x < 3; x++) put(render, x, y, 30, 30, 30, 255);
+    }
+    CHECK(alphaZeroPercent(render.data(), kRowBytes, whole) == 25.0, "the last column of 4 left clear");
+    CHECK(alphaZeroPercent(render.data(), kRowBytes, PixelRect{0, 0, 3, 3}) == 0.0, "none in a rect that leaves it out");
+    CHECK(alphaZeroPercent(render.data(), kRowBytes, PixelRect{}) == 0.0, "an empty rect");
+    put(render, 4, 0, 1, 1, 1, 255);
+    CHECK(alphaZeroPercent(render.data(), kRowBytes, whole) == 25.0, "what's past the width isn't in it");
+
+    uint32_t common = 0;
+    CHECK(mostCommonPixel(render.data(), kRowBytes, whole, &common), "a rect has a most common pixel");
+    const unsigned char grey[4] = {30, 30, 30, 255};
+    CHECK(common == pixelValue(grey), "the 9 grey ones, against 3 clear");
+    CHECK(!mostCommonPixel(render.data(), kRowBytes, PixelRect{}, &common), "an empty rect has none");
+    std::vector<unsigned char> tie(kRowBytes, 0);
+    put(tie, 0, 0, 9, 9, 9, 255);
+    put(tie, 1, 0, 9, 9, 9, 255);
+    const unsigned char clear[4] = {0, 0, 0, 0};
+    CHECK(mostCommonPixel(tie.data(), kRowBytes, PixelRect{0, 0, 4, 1}, &common) && common == pixelValue(tie.data()),
+          "a tie goes to the first seen");
+    CHECK(mostCommonPixel(tie.data(), kRowBytes, PixelRect{1, 0, 3, 1}, &common) && common == pixelValue(clear),
+          "from where the rect starts");
+
+    // The window capture: 6 by 4, its pixel (x + 1, y + 1) under the render's (x, y).
+    constexpr size_t kCaptureRowBytes = 6 * 4;
+    std::vector<unsigned char> capture(kCaptureRowBytes * 4, 0);
+    auto putCapture = [&](int x, int y, unsigned char r, unsigned char g, unsigned char b) {
+        unsigned char *pixel = capture.data() + (size_t)y * kCaptureRowBytes + (size_t)x * 4;
+        pixel[0] = r;
+        pixel[1] = g;
+        pixel[2] = b;
+        pixel[3] = 255;
+    };
+    const unsigned char levels[9] = {10, 20, 30, 40, 50, 60, 70, 80, 200};
+    for (int i = 0; i < 9; i++) putCapture(1 + i % 3, 1 + i / 3, levels[i], (unsigned char)(255 - levels[i]), 7);
+    putCapture(4, 1, 255, 255, 255);  // under a clear pixel of the render: left out
+    Rgb median;
+    CHECK(medianRgbWhere(render.data(), kRowBytes, whole, pixelValue(grey), capture.data(), kCaptureRowBytes, 6, 4, 1, 1,
+                         &median),
+          "nine pixels under the grey");
+    CHECK(median.r == 50 && median.g == 205 && median.b == 7, "each channel's median of the nine");
+    CHECK(medianRgbWhere(render.data(), kRowBytes, PixelRect{0, 0, 2, 1}, pixelValue(grey), capture.data(), kCaptureRowBytes,
+                         6, 4, 1, 1, &median) &&
+              median.r == 10,
+          "of two, the lower");
+    CHECK(medianRgbWhere(render.data(), kRowBytes, whole, pixelValue(grey), capture.data(), kCaptureRowBytes, 6, 4, 4, 2,
+                         &median),
+          "moved so that some fall outside the capture");
+    CHECK(median.r == 0, "the four left are where the capture is blank");
+    CHECK(!medianRgbWhere(render.data(), kRowBytes, whole, pixelValue(grey), capture.data(), kCaptureRowBytes, 6, 4, 9, 9,
+                          &median),
+          "all of it outside");
+    const unsigned char nowhere[4] = {1, 2, 3, 4};
+    CHECK(!medianRgbWhere(render.data(), kRowBytes, whole, pixelValue(nowhere), capture.data(), kCaptureRowBytes, 6, 4, 1, 1,
+                          &median),
+          "a value the render hasn't got");
+}
+
 void testConfigOverlay() {
     g_context = "config overlay";
     ConfigOverlay overlay;
@@ -1014,6 +1125,8 @@ int main() {
     testViewPixelsInside();
     testPixelsAreOneColour();
     testConfigOverlay();
+    testPanelsStepSettled();
+    testPanelsPixels();
     testListopsSettle();
     testListopsHashes();
     testListopsConsoleLine();

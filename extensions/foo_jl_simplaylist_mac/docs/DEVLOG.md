@@ -1816,3 +1816,24 @@ Tooling only, from `p5-design.md`'s FTa. Not run against the real profile: the s
 - **Stacked templates.** `shell-tabs`, `shell-typed` and `shell-chrome` each put two panels under one
   `splitter horizontal`, so both get the full width. That this splitter stacks is read from base's nesting, not seen:
   the first panels launch should show both panels at x = 0. `OPEN_PATH_PROBE.md`, "Shell run copy".
+
+## 2026-11-14: The panels trial (FTb)
+
+Tooling only, from `p5-design.md`'s FTb. Nothing here was launched: the unit tests, the report's fixtures and the
+self-test's fake tree are what ran it. `OPEN_PATH_PROBE.md`, "Panels".
+
+- **Trial kind `panels`.** Every panel the host made, in the real window, through `glass0`, `glass1`, `header` (settings
+  through the config overlay, as the shots set them) and `resize` (a 40 pt drag of a column of the first visible shell
+  panel, through the columns controller's header delegate). Each step settles on its settings applied in every panel,
+  every cover in view of a visible panel answered and drawn, then a second with no draw, or 30 s. Then a `# panel` line
+  per panel and the window's image, `panels-<step>.png`.
+- **What a panel's covers show** is folded from its own draws from its first, as Visible art is for one panel, so
+  `art_held_placeholder` can show a second panel's cover left on the placeholder (F7). The fold runs after `draw_e`, and
+  only in a plan with this trial.
+- **`fill_index` and `stored_fill_w` are -1** until F4a's `ColumnFitter`: no column fills the width yet.
+- **`alpha0_pct`** comes from rendering each panel's root offscreen at the window's scale, which draws what memory has,
+  so it's taken after the art fields and folds nothing. `bg_rgb` is the window's image under that render's most
+  common pixel, reported only.
+- **`measure_open_path.sh --panels`**: one launch on a fresh run copy, with `--layout`, `--add-component`,
+  `--no-art-store`, `--hold` and `--component`, every per-launch check and `quit-check`. The copy is marked as the
+  label's, and `--reuse-run` refuses it, so no timing runs on these layouts.

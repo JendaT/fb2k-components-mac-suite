@@ -559,6 +559,35 @@ for index, trial in enumerate(plan["trials"]):
         lines.append("# trial_end\t%d\tindex=%d kind=listops status=%s elapsed_ms=1 steps=%d driven=%d not_driven=0 left=0 active_ok=1"
                      % (now, index, "error" if error else "ok", 5 if error else 33, 5 if error else 33))
         continue
+    if kind == "panels":
+        # Two panels, a classic one and one the shell's parameters reached, through the four steps. panels_timeout: the
+        # header step runs out of time.
+        now += 1000000
+        lines.append("# trial_begin\t%d\tindex=%d kind=panels label=- hold_s=%d panels=2" % (now, index, trial["hold_s"]))
+        timeout = mode == "panels_timeout"
+        for number, step in enumerate(("glass0", "glass1", "header", "resize")):
+            if step == "resize":
+                now += 1000000
+                lines.append("# panels_resize\t%d\tstep=resize i=1 column=0 width_before=120.00 width_after=160.00 stored_before=120.00 stored_after=160.00 ticks=4 points=40" % now)
+            now += 1000000
+            settle = "timeout" if timeout and step == "header" else "ok"
+            lines.append("# panels_step\t%d\tstep=%s settle=%s waited_ms=%d panels=2" % (now, step, settle, 30000 if settle == "timeout" else 1200))
+            for i, host in enumerate(("host=0 slot=- chrome=full bind=active", "host=1 slot=main chrome=full bind=active")):
+                lines.append("# panel\t%d\tstep=%s i=%d %s hidden=0 frame_px=0,%d,8,4 fill=1 blur=0 header_hidden=0 header_accent=0 clip_w=2056.00 content_w=1968.00 band_pt=88.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=4 art_held=4 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=1"
+                             % (now, step, i, host, i * 4))
+            name = "panels-%s.png" % step
+            write_png(os.path.join(os.path.dirname(plan_path), name), 10 + number)
+            lines.append("# panels_png\t%d\tstatus=ok file=%s w=4 h=3" % (now, name))
+        if trial["hold_s"] > 0:
+            lines.append("# panels_hold\t%d\twindow=77 s=%d" % (now, trial["hold_s"]))
+        now += 1000000
+        lines.append("# trial_end\t%d\tindex=%d kind=panels status=%s elapsed_ms=1 steps=4 timeouts=%d panels=2"
+                     % (now, index, "timeout" if timeout else "ok", 1 if timeout else 0))
+        # Its launch's quit is checked.
+        ev("quit_wait_b")
+        lines.append("# trial\tquit\tloadavg=0 0 0")
+        ev("quit_wait_e", 0)
+        continue
     if kind == "knob":
         now += 1000000
         lines.append("# trial_begin\t%d\tindex=%d kind=knob label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
@@ -730,7 +759,7 @@ case "$mode" in
 esac
 [ "$mode" != lose_mount ] || /bin/rmdir "$SPL_FAKE/mount"
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder)"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     sleep 0.2
     exit 0
@@ -2354,7 +2383,7 @@ same "has none: it has no other fixture to come back from" \
 
 section "measure_open_path.sh: the shadow check"
 expect_measure "--fixtures doesn't take it" 1 -- --fixtures --shadow
-output_has "says so" "--shadow, --inflight, --estimated, --knob, --listops, --background-builder, --builder-switch or --builder-inflight"
+output_has "says so" "--shadow, --inflight, --estimated, --knob, --listops, --background-builder, --builder-switch, --builder-inflight or --panels"
 expect_measure "it needs a label" 1 -- --shadow
 output_has "says so" "--label is required"
 expect_measure "and no matrix" 1 -- --shadow --label s0 --matrix hit
@@ -2587,6 +2616,71 @@ echo listops_error > "$FAKE/app_mode"
 expect_measure "a step that doesn't settle is a failure" 2 -- --listops --label l3
 output_has "says so" "a trial couldn't run"
 output_has "which" "reason=not_settled"
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: the panels"
+PL="$(dirname "$DRIVER")/layouts"
+expect_measure "--fixtures doesn't take it" 1 -- --fixtures --panels
+output_has "says so" "--builder-inflight or --panels"
+expect_measure "it needs a layout" 1 -- --panels --label p0
+output_has "says so" "--panels needs --layout"
+expect_measure "a layout with no --panels" 1 -- --matrix hit --label p0 --layout "$PL/shell-typed.txt"
+output_has "says so" "go with --panels"
+expect_measure "nor a hold" 1 -- --knob --label p0 --hold 5
+expect_measure "nor a component" 1 -- --listops --label p0 --add-component foo_jl_shell
+expect_measure "a hold that isn't seconds" 1 -- --panels --label p0 --layout "$PL/shell-typed.txt" --hold soon
+output_has "says so" "--hold takes whole seconds"
+expect_measure "a hold past the limit" 1 -- --panels --label p0 --layout "$PL/shell-typed.txt" --hold 601
+output_has "says so" "at most 600 s"
+expect_measure "it takes no rows" 1 -- --panels --label p0 --layout "$PL/shell-typed.txt" --rows 10k-deep
+output_has "says so" "--panels takes a label"
+expect_measure "nor a reused copy" 1 -- --panels --label p0 --layout "$PL/shell-typed.txt" --reuse-run
+expect_measure "nor the volume cut" 1 -- --panels --label p0 --layout "$PL/shell-typed.txt" --no-volume
+expect_measure "it's one or another" 1 -- --panels --knob --label p0 --layout "$PL/shell-typed.txt"
+output_has "says so" "not both"
+expect_measure "one component" 1 -- --panels --label p0 --layout "$PL/shell-tabs.txt" --add-component foo_jl_shell --add-component foo_jl_shell
+output_has "says so" "one --add-component"
+expect_measure "a dry run" 0 -- --panels --label pdry --layout "$PL/shell-tabs.txt" --add-component foo_jl_shell --no-art-store --hold 15 --dry-run
+output_has "one launch" "One launch on a fresh run copy with the layout shell-tabs.txt and foo_jl_shell"
+output_has "a fresh copy" "probe_sandbox.sh reset"
+output_has "the copy's layout, component and store" "probe_sandbox.sh prepare-run --layout $PL/shell-tabs.txt --add-component foo_jl_shell --no-art-store"
+output_has "the launch" "pdry.panels.r1.app.a1: panels, held 15 s"
+output_has "D24" "prefs-diff pdry.panels.r1.app.a1 --restore"
+output_has "the daily files" "manifest-diff pdry.panels.r1.app.a1"
+output_has "its quit checked" "probe_sandbox.sh quit-check pdry.panels.r1.app.a1"
+output_has "where the images land" "pdry.panels.r1.app.a<n>/panels-<step>.png"
+if printf '%s\n' "$OUTPUT" | grep -q -- '--decorator'; then bad "no provider: nothing here looks at one"; else ok; fi
+if printf '%s\n' "$OUTPUT" | grep -q -- '--anchor'; then bad "no anchor: it opens what base opens"; else ok; fi
+same "it writes nothing" "$(launch_folders pdry)" "0"
+
+expect_measure "the launch" 0 -- --panels --label p1 --layout "$PL/shell-tabs.txt" --add-component foo_jl_shell --no-art-store --hold 3
+same "one" "$(launch_folders p1)" "1"
+same "on a fresh copy" "$(resets_in p1)" "1"
+same "the plan: the panels trial alone, with its hold" \
+    "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); print([(x["kind"], x["hold_s"]) for x in p["trials"]], p["matrix"])' "$ROOT/out/p1.panels.r1.app.a1/plan.json")" \
+    "[('panels', 3)] panels"
+same "its quit checked" "$(inflight_status p1.panels.r1.app.a1)" "clean"
+if /usr/bin/cmp -s "$PL/shell-tabs.txt" "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt"; then ok; else bad "the run copy's layout isn't the template"; fi
+exists "the shell in the run copy" "$ROOT/run/Library/foobar2000-v2/user-components/foo_jl_shell/foo_jl_shell.component/Contents/MacOS/foo_jl_shell"
+exists "the window's images" "$ROOT/out/p1.panels.r1.app.a1/panels-resize.png"
+output_has "its summary" "Panels: 2 panels (0 host=0, 1 host=1); 4 of 4 steps settled; 4 window captures; resize: panel 1, column 0"
+output_has "where the images are" "p1.panels.r1.app.a1/panels-*.png"
+if report_of p1 | grep -q '^## Panels'; then ok; else bad "no section in the report"; fi
+if report_of p1 | grep -q '^Held 3 s after the last step, window 77.$'; then ok; else bad "the report doesn't say the hold"; fi
+same "and the matrix line" "$(sed -n 3p "$ROOT/out/p1.report.md" | cut -d. -f1)" "Matrix: panels"
+same "the copy is the label's" "$(cat "$ROOT/run/.measure_owner")" "p1.panels"
+expect_measure "a rerun has nothing to do" 0 -- --panels --label p1 --layout "$PL/shell-tabs.txt" --add-component foo_jl_shell
+same "no second launch" "$(launch_folders p1)" "1"
+expect_measure "no timing on that copy" 1 -- --matrix hit --label p1x --reuse-run
+output_has "says so" "a run copy a --panels launch had"
+expect_measure "a dry run says so too" 0 -- --matrix hit --label p1x --reuse-run --dry-run
+output_has "and goes on with blanks" "a run copy a --panels launch had"
+
+echo panels_timeout > "$FAKE/app_mode"
+expect_measure "a step that ran out of time is in the record, not a failed launch" 0 -- --panels --label p2 --layout "$PL/shell-typed.txt"
+output_has "the summary says it" "failed: step header didn't settle in 30 s"
+if report_of p2 | grep -q "the panels trial, panels r1 app: step header didn't settle in 30 s"; then ok; else bad "the report doesn't flag it"; fi
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 

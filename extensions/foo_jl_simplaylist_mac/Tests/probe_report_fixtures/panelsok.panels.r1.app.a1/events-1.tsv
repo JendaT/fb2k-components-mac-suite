@@ -1,0 +1,35 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+t_ns	event	thread	a	b	c
+1000000000	instantiate	259	0	0	0
+1000100000	load_view_b	259	0	0	0
+1000200000	load_view_e	259	0	0	0
+1001000000	instantiate	259	0	0	0
+1001100000	load_view_b	259	0	0	0
+1001200000	load_view_e	259	0	0	0
+# trial	index=0 kind=panels	loadavg=1.00 1.00 1.00
+# trial_begin	2000000000	index=0 kind=panels label=- hold_s=0 panels=2
+# panels_step	3300000000	step=glass0 settle=ok waited_ms=1300 panels=2
+# panel	3301000000	step=glass0 i=0 host=0 slot=- chrome=full bind=active hidden=0 frame_px=0,56,4112,1260 fill=1 blur=0 header_hidden=0 header_accent=0 clip_w=2056.00 content_w=1968.00 band_pt=88.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=4 art_held=4 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=0
+# panel	3302000000	step=glass0 i=1 host=1 slot=main chrome=full bind=active hidden=0 frame_px=0,1324,4112,1276 fill=1 blur=0 header_hidden=0 header_accent=0 clip_w=2056.00 content_w=1968.00 band_pt=88.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=4 art_held=4 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=0
+# panels_png	3302000000	status=ok file=panels-glass0.png w=4112 h=2600
+# panels_step	4752000000	step=glass1 settle=ok waited_ms=1450 panels=2
+# panel	4753000000	step=glass1 i=0 host=0 slot=- chrome=full bind=active hidden=0 frame_px=0,56,4112,1260 fill=0 blur=1 header_hidden=0 header_accent=0 clip_w=2056.00 content_w=1968.00 band_pt=88.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=46,46,46 art_in_view=4 art_held=4 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=2
+# panel	4754000000	step=glass1 i=1 host=1 slot=main chrome=full bind=active hidden=0 frame_px=0,1324,4112,1276 fill=0 blur=1 header_hidden=0 header_accent=0 clip_w=2056.00 content_w=1968.00 band_pt=88.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=46,46,46 art_in_view=4 art_held=4 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=2
+# panels_png	4754000000	status=ok file=panels-glass1.png w=4112 h=2600
+# panels_step	6474000000	step=header settle=ok waited_ms=1720 panels=2
+# panel	6475000000	step=header i=0 host=0 slot=- chrome=full bind=active hidden=0 frame_px=0,56,4112,1260 fill=1 blur=0 header_hidden=0 header_accent=1 clip_w=2056.00 content_w=1968.00 band_pt=88.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=4 art_held=4 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=3
+# panel	6476000000	step=header i=1 host=1 slot=main chrome=full bind=active hidden=0 frame_px=0,1324,4112,1276 fill=1 blur=0 header_hidden=0 header_accent=1 clip_w=2056.00 content_w=1968.00 band_pt=88.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=4 art_held=4 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=3
+# panels_png	6476000000	status=ok file=panels-header.png w=4112 h=2600
+# panels_resize	6477000000	step=resize i=1 column=0 width_before=120.00 width_after=160.00 stored_before=120.00 stored_after=160.00 ticks=4 points=40
+# panels_step	7687000000	step=resize settle=ok waited_ms=1210 panels=2
+# panel	7688000000	step=resize i=0 host=0 slot=- chrome=full bind=active hidden=0 frame_px=0,56,4112,1260 fill=1 blur=0 header_hidden=0 header_accent=1 clip_w=2056.00 content_w=2008.00 band_pt=48.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=4 art_held=4 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=2
+# panel	7689000000	step=resize i=1 host=1 slot=main chrome=full bind=active hidden=0 frame_px=0,1324,4112,1276 fill=1 blur=0 header_hidden=0 header_accent=1 clip_w=2056.00 content_w=2008.00 band_pt=48.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=4 art_held=4 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=2
+# panels_png	7689000000	status=ok file=panels-resize.png w=4112 h=2600
+# trial_end	7690000000	index=0 kind=panels status=ok elapsed_ms=5700 steps=4 timeouts=0 panels=2
+# loads_wait	7690000000	status=back out=0 waited_ms=1
+# recheck_wait	7690000000	status=back out=0 waited_ms=1
+# plan_done	7690000000	trials=1 then=quit

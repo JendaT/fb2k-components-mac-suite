@@ -38,6 +38,7 @@
 #include "../Integration/SdkPlaylistHost.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
 #if SIMPLAYLIST_PROBE
+#import "../Core/ColumnDefinition.h"
 #import "../Integration/OpenPathProbe.h"
 #endif
 #import "../../../../shared/UIStyles.h"
@@ -1167,6 +1168,70 @@ void SimPlaylistPanelSide::watchKnobRelease() {
 
 - (BOOL)probeKnobWaiting {
     return _session->knobWaiting();
+}
+
+- (NSDictionary<NSString *, id> *)probePanelSummary {
+    // describe's fields, with its shell= named host= as the panels trial's records name it.
+    const std::string described = simplaylist::describe(_hostParams);
+    const size_t firstSpace = described.find(' ');
+    const std::string params = std::string("host=") + (_hostParams.shell ? "1" : "0") +
+                               (firstSpace == std::string::npos ? std::string() : described.substr(firstSpace));
+    NSView *root = self.view;
+    BOOL blur = NO;
+    for (NSView *subview in root.subviews) {
+        if ([subview isKindOfClass:[NSVisualEffectView class]]) blur = YES;
+    }
+    CGFloat contentWidth = _playlistView.groupColumnWidth + _playlistView.decorationGutterWidth;
+    for (ColumnDefinition *column in _playlistView.columns) contentWidth += column.width;
+    const NSInteger fillIndex = [_columnsController probeFillIndex];
+    const double storedFillWidth = fillIndex >= 0 ? [_columnsController probeStoredWidthAt:fillIndex] : -1;
+    // The scroll view is the root's own subview, so its frame is in the root's coordinates.
+    const NSRect scroll = _scrollView.frame;
+    const CGFloat scrollTop = root.isFlipped ? NSMinY(scroll) : NSHeight(root.bounds) - NSMaxY(scroll);
+    return @{
+        @"params": @(params.c_str()),
+        @"scroll_draws_background": @(_scrollView.drawsBackground),
+        @"header_glass": @(_headerBar.glassBackground),
+        @"view_glass": @(_playlistView.glassBackground),
+        @"blur": @(blur),
+        @"header_hidden": @(_headerBar.hidden),
+        @"header_accent": @((NSInteger)_headerBar.accentMode),
+        @"clip_w": @(_scrollView.contentView.bounds.size.width),
+        @"content_w": @(contentWidth),
+        @"fill_index": @(fillIndex),
+        @"stored_fill_w": @(storedFillWidth),
+        @"scroll_x": @(NSMinX(scroll)),
+        @"scroll_top": @(scrollTop),
+        @"scroll_w": @(NSWidth(scroll)),
+        @"scroll_h": @(NSHeight(scroll)),
+    };
+}
+
+- (NSDictionary<NSString *, NSNumber *> *)probeResizeColumnBy:(double)points steps:(NSInteger)steps {
+    // F4a's lock is the fill column, so the one skip covers both.
+    NSArray<ColumnDefinition *> *columns = _columnsController.columns;
+    const NSInteger fillIndex = [_columnsController probeFillIndex];
+    NSInteger column = -1;
+    for (NSInteger i = 0; i < (NSInteger)columns.count; i++) {
+        if (i != fillIndex) {
+            column = i;
+            break;
+        }
+    }
+    if (column < 0 || steps <= 0) return @{@"column": @(-1)};
+    const double storedBefore = [_columnsController probeStoredWidthAt:column];
+    const CGFloat widthBefore = columns[column].width;
+    for (NSInteger tick = 1; tick <= steps; tick++) {
+        [_columnsController headerBar:_headerBar didResizeColumn:column toWidth:widthBefore + points * (double)tick / (double)steps];
+    }
+    [_columnsController headerBar:_headerBar didFinishResizingColumn:column];
+    return @{
+        @"column": @(column),
+        @"width_before": @(widthBefore),
+        @"width_after": @(_columnsController.columns[column].width),
+        @"stored_before": @(storedBefore),
+        @"stored_after": @([_columnsController probeStoredWidthAt:column]),
+    };
 }
 
 @end

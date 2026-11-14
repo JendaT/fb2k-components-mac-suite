@@ -16,6 +16,8 @@
 #   ./Scripts/measure_open_path.sh --background-builder --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --builder-switch --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --builder-inflight --label <name> [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --panels --layout <file> --label <name> [--add-component <name>] [--no-art-store]
+#       [--hold <seconds>] [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
@@ -55,6 +57,18 @@
 #   --builder-inflight
 #                  A quit while the builder is inside one of its reads: up to 3 tries, each on a fresh copy with no
 #                  layout files, judged as the in-flight trial is.
+#   --panels       Every panel of a layout in the real window, with what each shows at four steps: one launch on a
+#                  fresh run copy that prepare-run gave --layout, and --add-component's component and --no-art-store if
+#                  given, then the panels trial. glass0, glass1 and header set settings through the probe's config
+#                  overlay, resize drags a column of the first visible shell panel 40 pt, and after each a line per panel
+#                  and the window's image, panels-<step>.png, in the launch's folder: it shows the library. Every check of
+#                  a launch applies, and its quit is checked. Not a timing trial: the run copy is marked as this label's,
+#                  and no --reuse-run runs on it. See "Panels" in docs/OPEN_PATH_PROBE.md.
+#   --layout       --panels: the run copy's UI-Layout.txt, one of Scripts/layouts/. prepare-run checks it.
+#   --add-component
+#                  --panels: a component prepare-run clones from the daily profile into the run copy only, foo_jl_shell.
+#   --hold         --panels: seconds, up to 600, the window stays up after the last step, for a capture from outside.
+#                  The probe notes "# panels_hold window=<number> s=<seconds>" as it starts. Default 0.
 #   --matrix       Which rows. See docs/OPEN_PATH_PROBE.md for what each one is for.
 #                    full     10k and 50k at none, mid and deep, and three real playlists at
 #                             their saved positions. Each sample is two launches on one fresh
@@ -94,7 +108,7 @@
 #                  difference is the remote share. Give it its own label. The real mount and the
 #                  daily profile stay as they are. See "Volume cut" in docs/OPEN_PATH_PROBE.md.
 #   --no-art-store The run copy loses simplaylist_layout/art before every sample, so the rows are the
-#                  store-empty ones, with layouts still hitting. Give it its own label.
+#                  store-empty ones, with layouts still hitting. Give it its own label. With --panels, before its launch.
 #   --art-fault    What a fetch does in the samples, not in a first visiting launch. A comma list of
 #                  delay_ms=<n>, answer=io|noart|hang and recheck=false. See "Art store" in
 #                  docs/OPEN_PATH_PROBE.md.
@@ -189,6 +203,8 @@ readonly RETURN_SETTLE_MS=15000
 readonly INFLIGHT_TRIES=3
 # What a launch with a builder trial waits on top: the probe gives the builder's pass 15 min.
 readonly BUILDER_WAIT_SECONDS=900
+# The longest --hold, as the probe takes it (kPanelsHoldMaxS).
+readonly PANELS_HOLD_MAX=600
 readonly BUILDER_SWITCH_REPS=3
 
 readonly PROFILE_REL="Library/foobar2000-v2"
@@ -226,6 +242,10 @@ LISTOPS=0
 BUILDER=0
 BUILDER_SWITCH=0
 BUILDER_INFLIGHT=0
+PANELS=0
+PANELS_LAYOUT=""
+PANELS_ADD=()
+PANELS_HOLD=""
 # The plan's background_builder field for the next launch, empty for none: the probe keeps the builder off without it.
 BUILDER_PLAN=""
 LAUNCH_EXTRA_WAIT=0
@@ -349,6 +369,10 @@ preflight() {
     fi
     if [ "$REUSE" = 1 ] && [ ! -d "$RUN/$PROFILE_REL" ]; then
         say "--reuse-run with no run copy"
+        problems=1
+    fi
+    if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
+        say "--reuse-run on a run copy a --panels launch had: no timing runs on its layout. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -878,6 +902,16 @@ run_owner() {
 set_run_owner() {
     [ "$DRY_RUN" = 1 ] && return 0
     say "$1$(owner_suffix)" > "$RUN/.measure_owner" || fail_exit "can't write in the run copy"
+}
+
+# A copy a --panels launch had holds that layout, and maybe the shell, till a reset.
+run_holds_panels_layout() {
+    local owner
+    owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
+    case "${owner%% *}" in
+        *.panels) return 0 ;;
+    esac
+    return 1
 }
 
 run_row_launch() {
@@ -1588,6 +1622,55 @@ run_builder_inflight() {
     [ "$DRY_RUN" = 1 ] || [ "$verdict" = overlap ] || fail_exit "no overlap with the builder's reads in $INFLIGHT_TRIES tries. That's a test failure."
 }
 
+# ---------------------------------------------------------------------------------- the panels
+
+# A fresh copy given the layout, and the component if asked, then the panels trial: no quiet first, as the trial waits for
+# the first draw and the panels' quiet itself. Owned at once: the copy holds the layout from here, whatever the launch does.
+panels_attempt() {
+    local -a prepare=(--layout "$PANELS_LAYOUT")
+    reset_run || return $?
+    prepare+=(${PANELS_ADD[@]+"${PANELS_ADD[@]}"})
+    [ "$NO_ART_STORE" = 0 ] || prepare+=(--no-art-store)
+    sandbox prepare-run "${prepare[@]}" || return $?
+    set_run_owner "$LABEL.panels"
+    TRIALS_JSON="{\"kind\": \"panels\", \"hold_s\": $PANELS_HOLD}"
+    TRIALS_TEXT="panels, held $PANELS_HOLD s"
+    ART_EXPECT=any
+    QUIT_CHECK=1
+    LAUNCH_EXTRA_WAIT="$PANELS_HOLD"
+    run_launch "$LABEL.panels.r1.app" panels 1 app
+}
+
+panels_summary() {
+    local dir
+    for dir in "$OUTS/$1".a*/; do
+        [ -f "${dir}measure.done" ] || continue
+        "$REPORT" --panels-summary "${dir%/}" || fail_exit "the report couldn't read $dir"
+    done
+}
+
+run_panels() {
+    preflight
+    LAUNCHES_LEFT=1
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    if launch_done "$LABEL.panels.r1.app"; then
+        say "Nothing to run."
+    else
+        say "One launch on a fresh run copy with the layout $(basename "$PANELS_LAYOUT")$([ "${#PANELS_ADD[@]}" = 0 ] || printf ' and %s' "${PANELS_ADD[1]}"). Estimate: about 2 min$([ "$PANELS_HOLD" = 0 ] || printf ' and the %s s hold' "$PANELS_HOLD"), not measured yet."
+        with_retry panels_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  The window's images land in $OUTS/$LABEL.panels.r1.app.a<n>/panels-<step>.png"
+        return 0
+    fi
+    say "Panels: $(panels_summary "$LABEL.panels.r1.app")"
+    say "The window's images: $(ls -d "$OUTS/$LABEL".panels.r1.app.a*/ | tail -1)panels-*.png"
+}
+
 # --------------------------------------------------------------------------------- main
 
 main() {
@@ -1602,6 +1685,15 @@ main() {
             --background-builder) BUILDER=1 ;;
             --builder-switch) BUILDER_SWITCH=1 ;;
             --builder-inflight) BUILDER_INFLIGHT=1; QUIT_CHECK=1 ;;
+            --panels) PANELS=1 ;;
+            --layout) [ $# -ge 2 ] || die "--layout needs a file"; PANELS_LAYOUT="$2"; shift ;;
+            --add-component)
+                [ $# -ge 2 ] || die "--add-component needs a name"
+                [ "${#PANELS_ADD[@]}" = 0 ] || die "one --add-component"
+                PANELS_ADD=(--add-component "$2")
+                shift
+                ;;
+            --hold) [ $# -ge 2 ] || die "--hold needs seconds"; PANELS_HOLD="$2"; shift ;;
             --matrix) [ $# -ge 2 ] || die "--matrix needs a value"; MATRIX="$2"; shift ;;
             --label) [ $# -ge 2 ] || die "--label needs a value"; LABEL="$2"; shift ;;
             --rows) [ $# -ge 2 ] || die "--rows needs a value"; ROWS_FILTER="$2"; shift ;;
@@ -1632,7 +1724,10 @@ main() {
         shift
     done
 
-    local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT))
+    local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT + PANELS))
+    if [ "$PANELS" = 0 ]; then
+        [ -z "$PANELS_LAYOUT$PANELS_HOLD" ] && [ "${#PANELS_ADD[@]}" = 0 ] || die "--layout, --add-component and --hold go with --panels"
+    fi
     if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
         [ "$FIXTURES" = 0 ] || die "--fixtures takes no --component: the fixtures come from the tree's build"
         [ "$REUSE" = 0 ] || die "--component with --reuse-run: a reused copy keeps the build it has, so there's nothing to put in"
@@ -1640,19 +1735,33 @@ main() {
     fi
     if [ "$FIXTURES" = 1 ]; then
         [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "$own_modes" = 0 ] ||
-            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits, --sample-load-view, --shadow, --inflight, --estimated, --knob, --listops, --background-builder, --builder-switch or --builder-inflight"
+            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits, --sample-load-view, --shadow, --inflight, --estimated, --knob, --listops, --background-builder, --builder-switch, --builder-inflight or --panels"
         run_fixtures
         return
     fi
     if [ "$own_modes" -gt 0 ]; then
-        [ "$own_modes" = 1 ] || die "--shadow, --inflight, --estimated, --knob, --listops, --background-builder, --builder-switch or --builder-inflight, not both: give each its own label"
+        [ "$own_modes" = 1 ] || die "--shadow, --inflight, --estimated, --knob, --listops, --background-builder, --builder-switch, --builder-inflight or --panels, not both: give each its own label"
         [ "$LISTOPS" = 0 ] || [ "$REUSE" = 0 ] || die "--listops with --reuse-run: it always runs on a fresh copy, as each step's state rests on base's lists, queue and undo history"
-        [ -z "$MATRIX$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
-            die "--shadow, --inflight, --estimated, --knob, --listops and the builder's modes take a label and no matrix, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits or --sample-load-view"
+        if [ "$PANELS" = 1 ]; then
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
+                die "--panels takes a label, --layout, --add-component, --no-art-store and --hold, and no matrix, rows, --reuse-run, --no-volume, --art-fault, --flick, --return, --edits or --sample-load-view"
+            [ -n "$PANELS_LAYOUT" ] || die "--panels needs --layout <file>: one of Scripts/layouts/"
+            case "${PANELS_HOLD:-0}" in
+                *[!0-9]*) die "--hold takes whole seconds: '$PANELS_HOLD'" ;;
+            esac
+            PANELS_HOLD=$((10#${PANELS_HOLD:-0}))
+            [ "$PANELS_HOLD" -le "$PANELS_HOLD_MAX" ] || die "--hold is at most $PANELS_HOLD_MAX s: '$PANELS_HOLD'"
+        else
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
+                die "--shadow, --inflight, --estimated, --knob, --listops and the builder's modes take a label and no matrix, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits or --sample-load-view"
+        fi
         case "$LABEL" in
             ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
         esac
-        if [ "$SHADOW" = 1 ]; then
+        if [ "$PANELS" = 1 ]; then
+            MATRIX=panels
+            run_panels
+        elif [ "$SHADOW" = 1 ]; then
             MATRIX=shadow
             run_shadow
         elif [ "$INFLIGHT" = 1 ]; then
