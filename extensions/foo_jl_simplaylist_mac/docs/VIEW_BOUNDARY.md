@@ -262,7 +262,7 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
 - **`SimPlaylistHeaderBarTests`**: the column header bar drawn the same way, in light and dark, glass off and on: a cell's
   interior, the dividers, the bottom border, the first cell's text and a hovered cell; and a table of `-resizeHandleAtX:`.
 - **`SimPlaylistColourRolesTests`**: each `shared/UIStyles.h` colour role SimPlaylist draws with is today's catalog colour, by
-  `isEqual:`.
+  `isEqual:`, and so is the scroll view background `configureScrollViewForGlass` sets, glass off and on.
 - **`SimPlaylistViewFrameTests`**: the frame above (sizing, the clip watch, the redraw on a size change, the width to the delegate
   before the sizing and never for height alone) and the viewport API.
 - **`SimPlaylistViewKeyTests`**: Space with and without a delegate, and the key equivalents stopping at the first-responder gate. A

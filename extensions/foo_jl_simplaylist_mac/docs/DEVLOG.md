@@ -1870,3 +1870,12 @@ measured on this machine (macOS 27.2.1, Reduce transparency off).
 - **Empty playlist, no fill**: "Playlist is empty" peaks at alpha 127 light and 140 dark, `secondaryLabelColor`'s.
 - **Baseline builds** at this tree, before F2b touches `shared/`: `build.sh --regenerate` in cloud_streamer,
   queue_manager, spectrum, tidal, vectorscope and album_art all printed BUILD SUCCEEDED.
+
+## 2026-11-14: The scroll view's background pinned (FH fix)
+
+FH left `fb2k_ui::configureScrollViewForGlass` out, though F2b rewrites its opaque branch. Its colour shows only in
+elastic overscroll, since the document view is never shorter than the clip, so no shot sees it.
+`SimPlaylistColourRolesTests` now checks it by `isEqual:`: `drawsBackground` YES with `controlBackgroundColor`, NO with
+`clearColor`, and opaque again after glass. A new `NSScrollView` already draws `controlBackgroundColor`, so the opaque
+case starts from a stray state, or a branch that sets nothing would pass. Swapping in `windowBackgroundColor` or
+`textBackgroundColor`, or emptying either branch, fails it (scratch copies of `UIStyles.h`).
