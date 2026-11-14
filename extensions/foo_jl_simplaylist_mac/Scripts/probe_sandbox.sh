@@ -21,6 +21,7 @@
 #   prepare-run [--active <index>] [--anchor <guid> <index> <offset>] [--no-anchor <guid>]
 #               [--v1-anchor <key> <index> <offset>] [--no-v1-anchor <key>]
 #               [--no-volume-bookmarks] [--no-art-store] [--no-layouts]
+#               [--add-component <name>] [--layout <file>]
 #                           Edit the run copy's config.sqlite, with its process down: which
 #                           playlist opens, and the saved scroll position by playlist GUID. The
 #                           v1 options do the row 1.6.x has under a sanitized name, which a run
@@ -32,7 +33,16 @@
 #                           simplaylist_layout/art from the copy, so its covers are fetched again.
 #                           --no-layouts removes the files in simplaylist_layout/ and leaves the art
 #                           store in there, so every list opens as a miss with its anchor and the
-#                           migrations as they were. Options can repeat.
+#                           migrations as they were. --add-component clones a component on
+#                           RUN_ONLY_COMPONENTS from the daily profile's user-components into the copy,
+#                           and only the copy, refused if a file of it changes on the way, and writes its
+#                           version and binary sha256 to run/.extra_components; a reset drops both.
+#                           --layout writes the file as the copy's UI-Layout.txt in one write and reads
+#                           it back: a plain file of at most 64 KiB, with none of the panels base takes
+#                           out, and naming jl_shell only with foo_jl_shell in the copy. Both are
+#                           checked before anything changes ("Shell run copy" in
+#                           docs/OPEN_PATH_PROBE.md). Other options can repeat; --layout and each
+#                           component come once.
 #   reclone                 Replace the run copy by a fresh clone of itself, with its process down,
 #                           keeping all that its launches saved in it: each file is then a new file
 #                           to the OS cache, as in a fresh clone of base. For an OS-cold launch of a
@@ -103,6 +113,11 @@ CRASH_REPORT_WAIT_SECONDS=5
 readonly ALLOWED_COMPONENTS=" foo_jl_album_art foo_jl_effects_dsp foo_jl_playback_controls foo_jl_queue_manager foo_jl_spectrum foo_jl_vectorscope foo_jl_wave_seekbar foo_input_gme foo_openmpt54 "
 readonly EXCLUDED_COMPONENTS=" foo_jl_plorg foo_jl_tidal foo_jl_scrobble foo_jl_cloud_streamer foo_jl_biography foo_jl_bpm foo_jl_shell "
 readonly EXCLUDED_PANELS="foo_plorg|artist_biography|lastfm_scrobbler|cloud_browser|tidal-browser"
+# What a run copy can get and base never does: each stays on EXCLUDED_COMPONENTS, so base doesn't clone it, and only
+# prepare-run --add-component clones it, into the run copy, which the next reset discards.
+readonly RUN_ONLY_COMPONENTS=" foo_jl_shell "
+# prepare-run --layout's limit. A layout is a few lines of text.
+readonly MAX_LAYOUT_BYTES=65536
 # The playlists the probe owns. Created by the fixtures trial; see promote-fixtures.
 readonly FIXTURE_NAMES="probe 10k:probe 50k"
 # The rows the host resolves a mac-volume:// path through, one per volume. Its .originalPath rows
@@ -663,10 +678,122 @@ count_volume_bookmarks() {
     esac
 }
 
+# --- Run copy: a component of its own, and a layout ---
+
+# "<mtime> <size> <mode> <path relative to the tree>[ -> <link target>]" per file and link, sorted. Stat only.
+component_stats() {
+    local tree="$1"
+    find "$tree" \( -type f -o -type l \) -print0 | xargs -0 stat -f '%Fm %z %Sp %N%SY' |
+        awk -v prefix="$tree/" '{ i = index($0, prefix); print substr($0, 1, i - 1) substr($0, i + length(prefix)) }' |
+        sort
+}
+
+# Before anything changes. The daily side is only listed and stat'ed here: what the bundle says is read from the copy.
+check_extra_component() {
+    local name="$1" src
+    case "$RUN_ONLY_COMPONENTS" in
+        *" $name "*) ;;
+        *) die "--add-component takes only:$RUN_ONLY_COMPONENTS: '$name'" ;;
+    esac
+    src="$DAILY/user-components/$name"
+    [ ! -L "$src" ] && [ -d "$src" ] || die "not installed in the daily profile, or not a plain folder: $src"
+    [ ! -L "$src/$name.component" ] && [ -f "$src/$name.component/Contents/Info.plist" ] ||
+        die "no $name.component with an Info.plist in $src"
+    [ ! -e "$RUN/$PROFILE_REL/user-components/$name" ] && [ ! -L "$RUN/$PROFILE_REL/user-components/$name" ] ||
+        die "$name is in the run copy already; a reset takes it out"
+    assert_no_links_out "$src"
+}
+
+# Clones a checked component into the run copy, and records which build it is. A file of it that changes on the way,
+# a copy that doesn't match, or a bundle that names no binary takes the copy out again and refuses.
+add_extra_component() {
+    local name="$1" src="$DAILY/user-components/$1" dst="$RUN/$PROFILE_REL/user-components/$1" record="$RUN/.extra_components"
+    local before after copied plist version executable binary sha bytes
+    assert_under_root "$dst"
+    assert_under_root "$record"
+    before="$(component_stats "$src")" || die "can't stat $src"
+    [ -n "$before" ] || die "no files in $src"
+    if ! clone "$src" "$dst"; then
+        safe_rm_rf "$dst"
+        die "cp -c failed: $src"
+    fi
+    after="$(component_stats "$src")" || { safe_rm_rf "$dst"; die "can't stat $src after the copy"; }
+    if [ "$before" != "$after" ]; then
+        safe_rm_rf "$dst"
+        die "a file of $name changed during the copy, so the copy is gone. Try again once it has settled."
+    fi
+    copied="$(component_stats "$dst")"
+    if [ "$before" != "$copied" ]; then
+        safe_rm_rf "$dst"
+        die "the copy of $name doesn't match the daily files, so it is gone"
+    fi
+    xattr -cr "$dst" || { safe_rm_rf "$dst"; die "can't clear the attributes of $dst"; }
+    plist="$dst/$name.component/Contents/Info.plist"
+    version="$(plutil -extract CFBundleShortVersionString raw -o - "$plist" 2>/dev/null)"
+    executable="$(plutil -extract CFBundleExecutable raw -o - "$plist" 2>/dev/null)"
+    binary="$dst/$name.component/Contents/MacOS/$executable"
+    case "$version" in ""|*[!A-Za-z0-9._-]*) safe_rm_rf "$dst"; die "$name's Info.plist has no version: '$version'" ;; esac
+    case "$executable" in ""|.*|*[!A-Za-z0-9._-]*) safe_rm_rf "$dst"; die "$name's Info.plist names no binary: '$executable'" ;; esac
+    [ ! -L "$binary" ] && [ -f "$binary" ] || { safe_rm_rf "$dst"; die "$name has no binary: Contents/MacOS/$executable"; }
+    sha="$(shasum -a 256 "$binary" | awk '{ print $1 }')"
+    bytes="$(stat -f %z "$binary")"
+    case "$sha" in ""|*[!0-9a-f]*) safe_rm_rf "$dst"; die "can't hash $binary" ;; esac
+    say "$name version=$version sha256=$sha bytes=$bytes" >> "$record" || fail_exit "can't write $record"
+    say "component added: $name version=$version sha256=$sha bytes=$bytes"
+}
+
+# Before anything changes. shell_coming is 1 when this call adds foo_jl_shell.
+check_layout() {
+    local file="$1" shell_coming="$2" size
+    [ ! -L "$file" ] && [ -f "$file" ] && [ -r "$file" ] || die "--layout takes a plain file: '$file'"
+    size="$(stat -f %z "$file")" || die "can't stat the layout: $file"
+    [ "$size" -gt 0 ] || die "the layout is empty: $file"
+    [ "$size" -le "$MAX_LAYOUT_BYTES" ] || die "the layout is $size bytes, over $MAX_LAYOUT_BYTES: $file"
+    if grep -Eq -- "$EXCLUDED_PANELS" "$file"; then
+        die "the layout names a panel base takes out ($EXCLUDED_PANELS): $file"
+    fi
+    if grep -Eq -- '(^|[^A-Za-z0-9_])jl_shell([^A-Za-z0-9_]|$)' "$file" && [ "$shell_coming" != 1 ] &&
+        [ ! -d "$RUN/$PROFILE_REL/user-components/foo_jl_shell" ]; then
+        die "the layout names jl_shell, and the run copy has no foo_jl_shell: add it with --add-component foo_jl_shell"
+    fi
+}
+
+# The layout in one write(2), to a new file that then replaces the run copy's.
+write_in_one() {
+    python3 -I - "$1" "$2" "$MAX_LAYOUT_BYTES" <<'PY'
+import os, sys
+
+source, target, limit = sys.argv[1], sys.argv[2], int(sys.argv[3])
+with open(source, "rb") as f:
+    data = f.read(limit + 1)
+if not data or len(data) > limit:
+    sys.exit("the layout is %d bytes now" % len(data))
+fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+try:
+    written = os.write(fd, data)
+finally:
+    os.close(fd)
+if written != len(data):
+    sys.exit("one write took %d of %d bytes" % (written, len(data)))
+PY
+}
+
+write_layout() {
+    local file="$1" target="$RUN/$PROFILE_REL/UI-Layout.txt" message
+    assert_under_root "$target"
+    assert_under_root "$target.new"
+    safe_rm_rf "$target.new"
+    message="$(write_in_one "$file" "$target.new" 2>&1)" || { safe_rm_rf "$target.new"; fail_exit "can't write the layout: $message"; }
+    mv "$target.new" "$target" || fail_exit "can't move the layout in place"
+    cmp -s "$file" "$target" || fail_exit "the run copy's UI-Layout.txt doesn't read back as $file"
+    say "layout written: $(basename "$file"), $(stat -f %z "$target") bytes, read back"
+}
+
 # With the process down. Whole or not at all, read back after. A failure means what the design
-# took for the host's tables isn't so, and no launch should follow it.
+# took for the host's tables isn't so, and no launch should follow it. Every refusal comes before the first change.
 cmd_prepare_run() {
     local db="$RUN/$PROFILE_REL/config.sqlite" sql="" active="" count=0 key index offset cut=0 taken=0 no_art=0 no_layouts=0 layout layouts_gone=0
+    local layout_file="" adds=" " name shell_coming=0
     local -a checks=()
     assert_under_root "$RUN"
     assert_under_root "$db"
@@ -718,12 +845,29 @@ cmd_prepare_run() {
                 ;;
             --no-art-store) no_art=1 ;;
             --no-layouts) no_layouts=1 ;;
+            --add-component)
+                [ $# -ge 2 ] || die "--add-component needs a component name"
+                case "$adds" in *" $2 "*) die "--add-component $2 twice" ;; esac
+                check_extra_component "$2"
+                adds="$adds$2 "
+                shift
+                ;;
+            --layout)
+                [ $# -ge 2 ] || die "--layout needs a file"
+                [ -z "$layout_file" ] || die "one --layout"
+                layout_file="$2"
+                shift
+                ;;
             *) die "unknown option: $1" ;;
         esac
         count=$((count + 1))
         shift
     done
     [ "$count" -gt 0 ] || die "nothing to do"
+    if [ -n "$layout_file" ]; then
+        case "$adds" in *" foo_jl_shell "*) shell_coming=1 ;; esac
+        check_layout "$layout_file" "$shell_coming"
+    fi
 
     if [ "$cut" = 1 ]; then
         # A second launch on a copy has none left, so it's base that says there was something to
@@ -736,6 +880,11 @@ cmd_prepare_run() {
         taken="$BOOKMARK_COUNT"
     fi
 
+    # The first changes. A refusal on the way takes its own copy out, so it still leaves nothing done.
+    for name in $adds; do
+        add_extra_component "$name"
+    done
+    [ -z "$layout_file" ] || write_layout "$layout_file"
     if [ "$no_art" = 1 ]; then
         safe_rm_rf "$RUN/$PROFILE_REL/simplaylist_layout/art"
     fi

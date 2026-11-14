@@ -1802,3 +1802,17 @@ the suites and the probe build are what ran this.
   "Shell sets".
 - **The glass shot's limit, corrected.** Offscreen, the effect view paints opaque grey, not nothing (design correction
   9), so alpha 0 in a shot means nothing filled that pixel. F5 can be gated on it offscreen.
+
+## 2026-11-14: A shell run copy (FTa)
+
+Tooling only, from `p5-design.md`'s FTa. Not run against the real profile: the self-test's fake tree is what ran it.
+
+- **`prepare-run --add-component foo_jl_shell`** clones the installed shell from the daily `user-components` into the run
+  copy only, refused if a file of it changes during the clone or the copy doesn't match, and records its version and
+  binary sha256 in `run/.extra_components`. It stays on `EXCLUDED_COMPONENTS`, so base never holds it, and the next
+  reset drops it.
+- **`prepare-run --layout <file>`** writes one of the tracked templates in `Scripts/layouts/` as the run copy's
+  `UI-Layout.txt` and reads it back. A layout naming `jl_shell` is refused without the shell in the copy.
+- **Stacked templates.** `shell-tabs`, `shell-typed` and `shell-chrome` each put two panels under one
+  `splitter horizontal`, so both get the full width. That this splitter stacks is read from base's nesting, not seen:
+  the first panels launch should show both panels at x = 0. `OPEN_PATH_PROBE.md`, "Shell run copy".

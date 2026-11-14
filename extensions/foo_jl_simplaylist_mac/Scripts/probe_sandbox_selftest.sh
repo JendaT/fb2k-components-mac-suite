@@ -153,8 +153,26 @@ case "$(cat "$SPL_FAKE/cp_mode" 2>/dev/null)" in
         touch "$SPL_FAKE/home/Library/foobar2000-v2/config.sqlite"
         ;;
     drop) echo 1000 > "$SPL_FAKE/df_kb" ;;
+    touch_shell)
+        rm -f "$SPL_FAKE/cp_mode"
+        touch "$SPL_FAKE/home/Library/foobar2000-v2/user-components/foo_jl_shell/foo_jl_shell.component/Contents/MacOS/foo_jl_shell"
+        ;;
+    alter_copy)
+        rm -f "$SPL_FAKE/cp_mode"
+        /bin/cp "$@" || exit 1
+        for last; do :; done
+        echo altered >> "$last/foo_jl_shell.component/Contents/MacOS/foo_jl_shell"
+        exit 0
+        ;;
 esac
 exec /bin/cp "$@"
+EOF
+
+    # Real cmp, unless cmp_fail says a read-back should differ.
+    cat > "$STUBS/cmp" <<'EOF'
+#!/bin/bash
+[ ! -f "$SPL_FAKE/cmp_fail" ] || exit 1
+exec /usr/bin/cmp "$@"
 EOF
 
     # Real stat, unless the daily side should look like another volume.
@@ -231,6 +249,15 @@ EOF
         mkdir -p "$DAILY/user-components/$name/$name.component"
         echo binary > "$DAILY/user-components/$name/$name.component/binary"
     done
+    # The shell as an install leaves it, for prepare-run --add-component: a bundle with its Info.plist and binary, and a
+    # link inside it.
+    local shell="$DAILY/user-components/foo_jl_shell/foo_jl_shell.component/Contents"
+    mkdir -p "$shell/MacOS" "$shell/Resources"
+    plutil -create xml1 "$shell/Info.plist"
+    plutil -insert CFBundleExecutable -string foo_jl_shell "$shell/Info.plist"
+    plutil -insert CFBundleShortVersionString -string 0.1.3 "$shell/Info.plist"
+    echo "shell binary" > "$shell/MacOS/foo_jl_shell"
+    ln -s ../MacOS "$shell/Resources/current"
 
     mkdir -p "$COMPONENT/Contents/MacOS"
     echo "SPL_PROBE_PLAN" > "$COMPONENT/Contents/MacOS/foo_jl_simplaylist"
@@ -810,7 +837,8 @@ clear_flags() {
         "$FAKE/kill.log" "$FAKE/run_holder" "$FAKE/app_playlists" "$FAKE/app_draw" \
         "$FAKE/app_quit_left" "$FAKE/app_no_quit_wait" "$FAKE/app_promise_read_back" \
         "$FAKE/shots_status" "$FAKE/shots_no_image" "$FAKE/shots_no_image_variant2" "$FAKE/second_seen" \
-        "$FAKE/variant_shots" "$FAKE/mount_hang" "$FAKE/app_drag_cut" "$FAKE/app_drag_sample" "$FAKE/app_lifetime"
+        "$FAKE/variant_shots" "$FAKE/mount_hang" "$FAKE/app_drag_cut" "$FAKE/app_drag_sample" "$FAKE/app_lifetime" \
+        "$FAKE/cmp_fail"
 }
 
 kill_fakes() {
@@ -840,6 +868,7 @@ same "kill only through KILL_BIN" "$(grep -cE '(^[[:space:]]*|[;&|][[:space:]]*)
 section "help"
 expect "--help" 0 -- --help
 output_has "--help" "Usage:"
+output_has "--help" "[--add-component <name>] [--layout <file>]"
 
 section "mode guards"
 OUTPUT="$(env HOME="$FAKE_HOME" PATH="$STUBS:$REAL_PATH" "$DRIVER" status 2>&1)"; STATUS=$?
@@ -1659,6 +1688,159 @@ expect "refuses a run copy outside the root" 1 "SPL_PROBE_TEST_RUN=$OUTSIDE/cana
 output_has "outside" "outside"
 expect "refuses a cut of a run copy outside the root" 1 "SPL_PROBE_TEST_RUN=$OUTSIDE/canary" -- prepare-run --no-volume-bookmarks
 canary_check "prepare-run"
+
+section "prepare-run: a shell run copy"
+LAYOUTS="$(dirname "$DRIVER")/layouts"
+RP="$ROOT/run/Library/foobar2000-v2"
+SHELL_SRC="$DAILY/user-components/foo_jl_shell"
+SHELL_BIN="$SHELL_SRC/foo_jl_shell.component/Contents/MacOS/foo_jl_shell"
+SHELL_RUN="$RP/user-components/foo_jl_shell"
+EXTRA="$ROOT/run/.extra_components"
+BASE_LAYOUT="$ROOT/base/Library/foobar2000-v2/UI-Layout.txt"
+BASE_LAYOUT_SUM="$(shasum < "$BASE_LAYOUT")"
+SHELL_LINE="foo_jl_shell version=0.1.3 sha256=$(shasum -a 256 "$SHELL_BIN" | awk '{ print $1 }') bytes=$(stat -f %z "$SHELL_BIN")"
+same_file() { if /usr/bin/cmp -s "$2" "$3"; then ok; else bad "$1: $3 isn't $2"; fi; }
+quarantined() { xattr "$1" 2>/dev/null | grep -c '^com.apple.quarantine$'; }
+
+for name in shell-tabs shell-typed shell-chrome; do
+    exists "the template $name" "$LAYOUTS/$name.txt"
+done
+same "only the tabs template names the shell" "$(grep -l jl_shell "$LAYOUTS"/*.txt | xargs -n1 basename)" "shell-tabs.txt"
+same "each is stacked: one splitter, two panels" \
+    "$(for f in "$LAYOUTS"/*.txt; do printf '%s %s\n' "$(grep -c '^splitter horizontal' "$f")" "$(grep -c '^ [^ ]' "$f")"; done | sort -u)" "1 2"
+
+expect "reset" 0 -- reset
+absent "a fresh run copy has no shell" "$SHELL_RUN"
+absent "nor a record of one" "$EXTRA"
+expect "shell-tabs with no shell in the run copy" 1 -- prepare-run --layout "$LAYOUTS/shell-tabs.txt"
+output_has "says what to add" "add it with --add-component foo_jl_shell"
+same_file "and the layout is base's" "$BASE_LAYOUT" "$RP/UI-Layout.txt"
+
+# What the orchestrator runs (p5-design.md section 4), on the fake tree. The install's own attribute stays on the daily
+# file, and the copy goes without it.
+xattr -w com.apple.quarantine "0081;00000000;selftest;" "$SHELL_BIN"
+expect "the shell and shell-tabs" 0 -- prepare-run --add-component foo_jl_shell --layout "$LAYOUTS/shell-tabs.txt" --no-art-store
+output_has "prints the build" "component added: $SHELL_LINE"
+output_has "and the layout" "layout written: shell-tabs.txt"
+same "records the build" "$(cat "$EXTRA")" "$SHELL_LINE"
+exists "the shell is in the run copy" "$SHELL_RUN/foo_jl_shell.component/Contents/MacOS/foo_jl_shell"
+same "its link came as a link" "$(readlink "$SHELL_RUN/foo_jl_shell.component/Contents/Resources/current")" "../MacOS"
+same "the copy has no quarantine" "$(quarantined "$SHELL_RUN/foo_jl_shell.component/Contents/MacOS/foo_jl_shell")" "0"
+same "the daily file keeps its own" "$(quarantined "$SHELL_BIN")" "1"
+same_file "the layout is the template" "$LAYOUTS/shell-tabs.txt" "$RP/UI-Layout.txt"
+absent "nothing left beside it" "$RP/UI-Layout.txt.new"
+same "base keeps its layout" "$(shasum < "$BASE_LAYOUT")" "$BASE_LAYOUT_SUM"
+absent "base never gets the shell" "$ROOT/base/Library/foobar2000-v2/user-components/foo_jl_shell"
+same "the daily files are unchanged" "$(daily_fingerprint)" "$FINGERPRINT"
+
+expect "with the shell there, a layout naming it alone" 0 -- prepare-run --layout "$LAYOUTS/shell-tabs.txt"
+expect "the shell again" 1 -- prepare-run --add-component foo_jl_shell
+output_has "says so" "in the run copy already"
+same "one record still" "$(cat "$EXTRA")" "$SHELL_LINE"
+expect "reclone keeps both" 0 -- reclone
+exists "the shell" "$SHELL_RUN/foo_jl_shell.component/Contents/MacOS/foo_jl_shell"
+same "and its record" "$(cat "$EXTRA")" "$SHELL_LINE"
+expect "a plain reset drops both" 0 -- reset
+absent "the shell" "$SHELL_RUN"
+absent "its record" "$EXTRA"
+same_file "and the layout is base's again" "$BASE_LAYOUT" "$RP/UI-Layout.txt"
+expect "the shell alone" 0 -- prepare-run --add-component foo_jl_shell
+same "records it" "$(cat "$EXTRA")" "$SHELL_LINE"
+expect "reset" 0 -- reset
+for name in shell-typed shell-chrome; do
+    expect "$name, no shell needed" 0 -- prepare-run --layout "$LAYOUTS/$name.txt"
+    same_file "$name is the run copy's layout" "$LAYOUTS/$name.txt" "$RP/UI-Layout.txt"
+done
+absent "and no shell came with them" "$SHELL_RUN"
+LIMIT="$FAKE/layout-limit.txt"
+{ printf 'splitter horizontal style=thin\n simplaylist\n'; head -c $((65536 - 44)) /dev/zero | tr '\0' ' '; } > "$LIMIT"
+same "a layout at the limit" "$(stat -f %z "$LIMIT")" "65536"
+expect "is written" 0 -- prepare-run --layout "$LIMIT"
+same_file "whole" "$LIMIT" "$RP/UI-Layout.txt"
+
+# Refused, and nothing changes.
+RUN_SUMS="$(sums_of "$ROOT/run")"
+/bin/cp "$LIMIT" "$FAKE/layout-over.txt"
+printf ' ' >> "$FAKE/layout-over.txt"
+expect "a layout over 64 KiB" 1 -- prepare-run --layout "$FAKE/layout-over.txt"
+output_has "says by how much" "65537 bytes, over 65536"
+: > "$FAKE/layout-empty.txt"
+expect "an empty layout" 1 -- prepare-run --layout "$FAKE/layout-empty.txt"
+expect "no file" 1 -- prepare-run --layout "$FAKE/nowhere.txt"
+expect "a folder" 1 -- prepare-run --layout "$LAYOUTS"
+ln -s "$LAYOUTS/shell-typed.txt" "$FAKE/layout-link.txt"
+expect "a symlink to a layout" 1 -- prepare-run --layout "$FAKE/layout-link.txt"
+expect "--layout with nothing after it" 1 -- prepare-run --layout
+expect "two layouts" 1 -- prepare-run --layout "$LAYOUTS/shell-typed.txt" --layout "$LAYOUTS/shell-chrome.txt"
+output_has "says so" "one --layout"
+printf 'splitter horizontal style=thin\n simplaylist\n foo_plorg\n' > "$FAKE/layout-excluded.txt"
+expect "a panel base takes out" 1 -- prepare-run --layout "$FAKE/layout-excluded.txt"
+output_has "says so" "names a panel base takes out"
+printf 'splitter horizontal style=thin\n simplaylist\n jl_shell mode=tabs pages=simplaylist,tidal-browser\n' > "$FAKE/layout-excluded-page.txt"
+expect "one as a shell's page, with the shell coming" 1 -- prepare-run --add-component foo_jl_shell --layout "$FAKE/layout-excluded-page.txt"
+expect "shell-tabs with no shell" 1 -- prepare-run --layout "$LAYOUTS/shell-tabs.txt"
+expect "--add-component with nothing after it" 1 -- prepare-run --add-component
+expect "a component not on the list" 1 -- prepare-run --add-component foo_jl_plorg
+output_has "says which" "takes only: foo_jl_shell"
+expect "one base has" 1 -- prepare-run --add-component foo_jl_album_art
+expect "a path" 1 -- prepare-run --add-component ../foo_jl_shell
+expect "the shell twice in one call" 1 -- prepare-run --add-component foo_jl_shell --add-component foo_jl_shell
+output_has "says so" "foo_jl_shell twice"
+: > "$RP/running"
+echo "$$" > "$FAKE/run_holder"
+expect "the run copy in use, for the shell" 1 -- prepare-run --add-component foo_jl_shell
+output_has "held" "holds the run copy's lock"
+expect "the run copy in use, for a layout" 1 -- prepare-run --layout "$LAYOUTS/shell-typed.txt"
+clear_flags
+rm -f "$RP/running"
+
+mv "$SHELL_SRC" "$FAKE/shell-aside"
+expect "the shell not installed" 1 -- prepare-run --add-component foo_jl_shell
+output_has "says so" "not installed in the daily profile"
+mv "$FAKE/shell-aside" "$SHELL_SRC"
+mv "$SHELL_SRC/foo_jl_shell.component/Contents/Info.plist" "$FAKE/Info.plist.aside"
+expect "a bundle with no Info.plist" 1 -- prepare-run --add-component foo_jl_shell
+output_has "says so" "no foo_jl_shell.component with an Info.plist"
+mv "$FAKE/Info.plist.aside" "$SHELL_SRC/foo_jl_shell.component/Contents/Info.plist"
+ln -s "$OUTSIDE" "$SHELL_SRC/foo_jl_shell.component/Contents/out"
+expect "a link out of the component" 1 -- prepare-run --add-component foo_jl_shell
+output_has "says so" "absolute symlink"
+rm "$SHELL_SRC/foo_jl_shell.component/Contents/out"
+mv "$SHELL_BIN" "$FAKE/shell-bin.aside"
+expect "no binary: the copy goes again" 1 -- prepare-run --add-component foo_jl_shell
+output_has "says so" "foo_jl_shell has no binary"
+absent "the copy is gone" "$SHELL_RUN"
+mv "$FAKE/shell-bin.aside" "$SHELL_BIN"
+/bin/cp -p "$SHELL_BIN" "$FAKE/shell-bin.ref"
+echo touch_shell > "$FAKE/cp_mode"
+expect "a file of it changing during the copy" 1 -- prepare-run --add-component foo_jl_shell
+output_has "says so" "changed during the copy"
+absent "the copy is gone" "$SHELL_RUN"
+touch -r "$FAKE/shell-bin.ref" "$SHELL_BIN"
+echo alter_copy > "$FAKE/cp_mode"
+expect "a copy that doesn't match" 1 -- prepare-run --add-component foo_jl_shell
+output_has "says so" "doesn't match the daily files"
+absent "the copy is gone" "$SHELL_RUN"
+echo fail > "$FAKE/cp_mode"
+expect "cp -c failing" 1 -- prepare-run --add-component foo_jl_shell --layout "$LAYOUTS/shell-tabs.txt"
+output_has "says so" "cp -c failed"
+absent "nothing of it is left" "$SHELL_RUN"
+clear_flags
+same "the refused ones changed nothing in the run copy" "$(sums_of "$ROOT/run")" "$RUN_SUMS"
+absent "and recorded nothing" "$EXTRA"
+same "the daily files are unchanged" "$(daily_fingerprint)" "$FINGERPRINT"
+xattr -d com.apple.quarantine "$SHELL_BIN"
+
+touch "$FAKE/cmp_fail"
+expect "a layout that doesn't read back" 2 -- prepare-run --layout "$LAYOUTS/shell-typed.txt"
+output_has "says so" "doesn't read back"
+clear_flags
+
+reset_outside
+expect "a run copy outside the root, for the shell" 1 "SPL_PROBE_TEST_RUN=$OUTSIDE/canary" -- prepare-run --add-component foo_jl_shell
+output_has "outside" "outside"
+expect "and for a layout" 1 "SPL_PROBE_TEST_RUN=$OUTSIDE/canary" -- prepare-run --layout "$LAYOUTS/shell-typed.txt"
+canary_check "prepare-run, a shell run copy"
 
 section "launch --plan-file"
 expect "reset" 0 -- reset

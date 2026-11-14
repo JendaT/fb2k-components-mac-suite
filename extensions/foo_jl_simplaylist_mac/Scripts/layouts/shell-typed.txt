@@ -1,0 +1,3 @@
+splitter horizontal style=thin
+ simplaylist
+ simplaylist jl_host=shell jl_slot=main

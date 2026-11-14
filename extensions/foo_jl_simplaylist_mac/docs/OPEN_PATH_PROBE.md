@@ -85,7 +85,8 @@ local.conf   Untracked key=value lines, for what doesn't belong in a public scri
 `local.conf` keys are under "Timing". A launch logs whether `music_mount` is there, or `no answer in 5 s`.
 
 Excluded from `base`: plorg, tidal, scrobble, cloud_streamer, biography, bpm, shell. A
-component on neither of the script's two lists isn't cloned either, and the script says so.
+component on neither of the script's two lists isn't cloned either, and the script says so. The shell
+comes into a run copy only, by `prepare-run --add-component` ("Shell run copy").
 
 ### Prefs overlay
 
@@ -173,7 +174,8 @@ domain during a run.
   in one transaction, and reads it back. Keys and numbers are checked before they reach the SQL.
   `--no-volume-bookmarks` takes the host's volume rows out of the run copy only, and exits 2 if
   base has none, because a cut would then change nothing ("Volume cut"). `--no-art-store` and `--no-layouts`
-  only remove from the run copy's `simplaylist_layout/`.
+  only remove from the run copy's `simplaylist_layout/`. `--add-component` and `--layout` write only into the run
+  copy, and refuse before anything changes ("Shell run copy").
 - `promote-fixtures` is the only thing that changes `base` after it's made. It refuses unless the
   run copy's `index.txt` is exactly base's lines, in order, plus the two fixtures.
 - `reclone` replaces the run copy by a clone of itself, with no process holding it: the same `cp -c` and
@@ -185,6 +187,64 @@ Exit codes: 0 ok; 1 refused, nothing done; 2 the test failed; 3 stop launches.
 `./Scripts/probe_sandbox.sh --self-test [dir]` checks the guards against a fake tree, under a
 fake `HOME` with stubs for everything that reaches the real world. It touches no real profile
 or prefs, and starts no foobar2000. The tests are in `Scripts/probe_sandbox_selftest.sh`.
+
+### Shell run copy
+
+For phase 5's panels runs: SimPlaylist inside the installed shell, or with the shell's parameters typed on a layout
+line, in the real host. Two `prepare-run` options build it on a fresh run copy, one layout per reset:
+
+```bash
+P=./Scripts/probe_sandbox.sh
+L=./Scripts/layouts
+$P reset --component <archive>
+$P prepare-run --add-component foo_jl_shell --layout $L/shell-tabs.txt --no-art-store
+# or, each after its own reset:
+$P prepare-run --layout $L/shell-typed.txt --no-art-store
+$P prepare-run --layout $L/shell-chrome.txt
+```
+
+- **`--add-component <name>`**, for a name on `RUN_ONLY_COMPONENTS` (only `foo_jl_shell`). It clones
+  `user-components/<name>` from the daily profile into the run copy's, with the script's one `cp -c`, then
+  `xattr -cr`. Every file and link of the source is stat'ed (mtime, size, mode, link target) before and after the clone,
+  and the copy is compared with it: a change, or a copy that doesn't match, takes the copy out again and refuses. The
+  daily side is only listed, stat'ed and read as the clone's source; the bundle's `Info.plist` is read from the copy. Its
+  `CFBundleShortVersionString` and its binary's sha256 and size go into `run/.extra_components`, one line
+  `<name> version=<v> sha256=<hex> bytes=<n>`, and are printed. Also refused: not installed, no
+  `<name>.component/Contents/Info.plist`, no binary, already in the run copy, a link out of its folder.
+- **Why the run copy only.** foo_jl_shell stays on `EXCLUDED_COMPONENTS`, so base never holds it, and every other run
+  copy (shots, timing matrices) is as it was. A plain `reset` drops the component and its record; `reclone` keeps both,
+  like all else in the copy. The shell's worktree is never read: the copy is the build the daily instance has
+  installed, and the record says which.
+- **`--layout <file>`**: a plain file, not a symlink, of 1 byte to 64 KiB, with no line matching `EXCLUDED_PANELS`
+  anywhere on it (a shell's page included), and naming `jl_shell` only when the run copy has foo_jl_shell or the same
+  call adds it. It goes into a new file beside the run copy's `UI-Layout.txt` in one `write(2)`, is moved over it, and is
+  read back with `cmp`, which exits 2 if it differs. Once per call.
+- Both run with no process holding the run copy, under the root check, and refuse (exit 1) before anything changes.
+
+Templates in `Scripts/layouts/`, generic and tracked:
+
+| File | Panels, top to bottom | For |
+|---|---|---|
+| `shell-tabs.txt` | `simplaylist`; `jl_shell mode=tabs pages=simplaylist,albumlist` | the shell's tabs page, with a classic twin in the same window. Needs `--add-component foo_jl_shell` |
+| `shell-typed.txt` | `simplaylist`; `simplaylist jl_host=shell jl_slot=main` | SimPlaylist's side of the shell's parameters in the real host, without the shell |
+| `shell-chrome.txt` | `simplaylist jl_host=shell jl_slot=main jl_chrome=none`; the same with `jl_chrome=minimal` | `jl_chrome` in the real host |
+
+- **Stacked, not side by side**, so each panel gets the window's full width. Half of a window of about 2,056 pt is
+  narrower than the 1,192 pt of stored columns and group column, and no classic band would show.
+- **Syntax**, from the form of base's own layout and none of its content: one space of indent per level; containers
+  `splitter horizontal|vertical style=...` and `tabs`; leaves by element name, with `key=value` parameters.
+  `splitter horizontal` stacks its children top to bottom and `splitter vertical` sets them side by side, read from
+  which panels base nests where. Untested until the first panels launch, which should show 2 panels per layout, both at
+  x = 0 and full width.
+
+**Per launch.** Every check of a launch applies as it is: the manifest (the daily `user-components`, the shell's files
+among them, must not change), prefs (D24), lsof (a daily-profile file, or a write outside the sandbox, is a stop), the
+playback guard and quit-check. The launch points `HOME` at the run copy, so the shell's log and census paths, which
+build on `NSHomeDirectory`, land there.
+
+**Prefs.** A new layout changes the host's layout hashes, so expect splitter frame keys (`NSSplitView Subview
+Frames ...`), taken as D24 says: diverted by the overlay, or logged and put back by `prefs-diff --restore`. Pass
+`--allow-added-tabs` only if `foo_ui_std-tabs-*` keys appear; the templates have no `tabs` container.
 
 ### Smoke test
 
