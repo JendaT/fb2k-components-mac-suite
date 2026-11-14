@@ -15,10 +15,13 @@
 // TEST_DEPS: src/Core/PlaylistActionPlan.cpp src/Core/ReorderPlanner.cpp
 
 #import <Foundation/Foundation.h>
+#import <objc/runtime.h>
 #import "../src/Core/PlaylistCommands.h"
 #include "FakePlaylistHost.h"
 #import "TestHarness.h"
 
+#include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <string>
@@ -27,7 +30,33 @@
 using namespace simplaylist;
 using namespace simplaylist_test;
 
+// objc_constructInstance and objc_destructInstance under other names: the runtime's own functions, which ARC won't let
+// a call name.
+extern "C" void *splConstructInstance(Class cls, void *bytes) __asm__("_objc_constructInstance");
+extern "C" void *splDestructInstance(void *object) __asm__("_objc_destructInstance");
+
+// Commands whose memory outlives them, so the next can be built at a released one's address: a freed address isn't
+// handed back within a test, as ASan's quarantine holds it. Released, one is torn down as NSObject's dealloc tears an
+// object down, its ivars and the weak references to it, but its memory isn't freed (reusableClass).
+@interface ReusableCommands : PlaylistCommands
+@end
+
+@implementation ReusableCommands
+@end
+
 namespace {
+
+void reusableDealloc(__unsafe_unretained id object, SEL) {
+    splDestructInstance((__bridge void *)object);
+}
+
+// ReusableCommands, with its dealloc.
+Class reusableClass() {
+    static const bool added = class_addMethod([ReusableCommands class], sel_registerName("dealloc"),
+                                              (IMP)reusableDealloc, "v@:");
+    (void)added;
+    return [ReusableCommands class];
+}
 
 #define CHECK_STR(actual, expected, what)                                        \
     do {                                                                         \
@@ -48,9 +77,10 @@ struct PanelState {
     std::vector<std::string> logged;
 };
 
-// Commands over the host, hopping through its post(), as dispatch_async to main.
-PlaylistCommands *makeCommands(const std::shared_ptr<FakePlaylistHost> &host, const std::shared_ptr<PanelState> &state) {
-    return [[PlaylistCommands alloc] initWithHost:host
+// Commands over the host, hopping through its post(), as dispatch_async to main, from what an alloc gave.
+PlaylistCommands *commandsFrom(PlaylistCommands *allocated, const std::shared_ptr<FakePlaylistHost> &host,
+                               const std::shared_ptr<PanelState> &state) {
+    return [allocated initWithHost:host
         playlist:^std::optional<PlaylistRef> {
             return state->showing;
         }
@@ -60,6 +90,18 @@ PlaylistCommands *makeCommands(const std::shared_ptr<FakePlaylistHost> &host, co
         log:^(NSString *line) {
             state->logged.push_back(line.UTF8String);
         }];
+}
+
+PlaylistCommands *makeCommands(const std::shared_ptr<FakePlaylistHost> &host, const std::shared_ptr<PanelState> &state) {
+    return commandsFrom([PlaylistCommands alloc], host, state);
+}
+
+// ReusableCommands built in the memory a released one left at bytes: zero-filled first, as objc_constructInstance asks.
+PlaylistCommands *commandsAt(void *bytes, const std::shared_ptr<FakePlaylistHost> &host,
+                             const std::shared_ptr<PanelState> &state) {
+    const Class cls = reusableClass();
+    memset(bytes, 0, class_getInstanceSize(cls));
+    return commandsFrom((__bridge_transfer PlaylistCommands *)splConstructInstance(cls, bytes), host, state);
 }
 
 // The view's focus, as the controller's block reads it after the hop.
@@ -388,15 +430,20 @@ int main(void) {
     }
 
     {
+        // The push holds its pusher weakly, so a panel built where a closed pusher was isn't taken for it. The address
+        // is reused on purpose: held __unsafe_unretained, the push would still name it, and the new panel would ignore
+        // the echo as its own.
         g_context = "focus echo: a weak pusher";
         [PlaylistCommands forgetPushedFocus];
         Rig rig;
+        const auto pusherState = std::make_shared<PanelState>();
+        pusherState->showing = rig.a;
+        pusherState->viewFocus = 3;
+        void *address = nullptr;
         __weak PlaylistCommands *weakPusher = nil;
         @autoreleasepool {
-            const auto pusherState = std::make_shared<PanelState>();
-            pusherState->showing = rig.a;
-            pusherState->viewFocus = 3;
-            PlaylistCommands *pusher = makeCommands(rig.host, pusherState);
+            PlaylistCommands *pusher = commandsFrom([reusableClass() alloc], rig.host, pusherState);
+            address = (__bridge void *)pusher;
             weakPusher = pusher;
             [pusher pushSelection:indicesOf({3}) focusAfterHop:focusOf(pusherState)];
             pumped(*rig.host);
@@ -404,8 +451,18 @@ int main(void) {
             pusher = nil;
         }
         CHECK(weakPusher == nil, "the pusher's panel closed");
-        CHECK_STR(actionName([rig.commands focusEchoFor:3]), "set",
-                  "a later panel isn't taken for the pusher: it takes the echo, no scroll");
+
+        @autoreleasepool {
+            const auto laterState = std::make_shared<PanelState>();
+            laterState->showing = rig.a;
+            PlaylistCommands *later = commandsAt(address, rig.host, laterState);
+            CHECK((__bridge void *)later == address, "a later panel at the closed pusher's address");
+            CHECK_STR(actionName([later focusEchoFor:3]), "set",
+                      "isn't taken for the pusher: it takes the echo, no scroll");
+            later = nil;
+        }
+        free(address);
+        CHECK_STR(actionName([rig.commands focusEchoFor:3]), "set", "nor is any other panel");
     }
 
     {
@@ -437,7 +494,9 @@ int main(void) {
         rig.host->activate(same);
         rig.state->showing = same;
         const id first = [rig.commands pressedTrackAt:0];
-        CHECK([first isEqual:[rig.commands pressedTrackAt:3]], "the same file at two places is one track, as one handle");
+        const id twin = [rig.commands pressedTrackAt:3];
+        const id other = [rig.commands pressedTrackAt:1];
+        CHECK([first isEqual:twin], "the same file at two places is one track, as one handle");
 
         // The same tracks in another playlist: another playlist's press.
         const PlaylistRef copy = rig.host->createPlaylist("C", tracks);
@@ -445,9 +504,13 @@ int main(void) {
         rig.state->showing = copy;
         CHECK(![first isEqual:[rig.commands pressedTrackAt:0]], "the same track in another playlist: not equal");
 
-        // The token holds its track: it still compares once the playlist has gone.
+        // The token holds its track: two tokens still compare by their tracks once the playlist has gone, with
+        // nothing of the playlist left to read.
         rig.host->removePlaylist(same);
-        CHECK([first isEqual:first] && [first hash] == [first hash], "still whole");
+        CHECK(first != twin && [first isEqual:twin] && [twin isEqual:first],
+              "the playlist gone: two tokens for one track, still equal");
+        CHECK([first hash] == [twin hash], "with one hash");
+        CHECK(![first isEqual:other] && ![other isEqual:first], "and a token for another track, still not equal");
         rig.state->showing = same;
         CHECK([rig.commands pressedTrackAt:0] == nil, "a gone playlist on screen: none");
     }

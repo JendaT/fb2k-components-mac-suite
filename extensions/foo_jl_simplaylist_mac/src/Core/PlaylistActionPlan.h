@@ -6,8 +6,29 @@
 //  removal takes out and where focus goes, whether a lock allows it, what a
 //  local drop does, how a saved queue entry is replayed, and where an insert
 //  lands. Pure C++, no foobar2000 SDK, unit tested in
-//  Tests/PlaylistActionPlanTests.cpp. Each rule is copied verbatim from the
-//  code that takes it today, quirks kept.
+//  Tests/PlaylistActionPlanTests.cpp.
+//
+//  Where each rule comes from, and what asks it so far:
+//  - planRemoval: the controller's removal focus math, verbatim but for
+//    reading its input as a set (D140: the old code's plan over 40,955
+//    selections), quirks kept. Asked by PlaylistCommands' -removeIndices: (the
+//    Delete key and the context menu's Remove).
+//  - lockAllows: the mask test each lock check wrote out by hand, the same
+//    expression. Asked by all 11: the controller's drops and imports,
+//    PlaylistCommands' remove and Sort submenu, and the Finder-open policy
+//    (PlaylistCallbacks.mm).
+//  - decideQueueReplay: the double click's replay condition, verbatim. Asked
+//    by SdkPlaylistHost's queue snapshot, which PlaylistCommands'
+//    -activateIndex:preserveQueue: replays.
+//  - planLocalDrop: the choice the controller's -applyLocalDrag: makes today
+//    before any write. Asked by nothing yet (B4a).
+//  - resolveInsertion: the local drop insert's clamp (insertCapturedHandles),
+//    with nullopt for its negative row. Asked only by
+//    SdkPlaylistHost::insertTracks, which no command calls yet (B4a, B4b).
+//  - planImportInsert: a new rule, B4c's, not today's: PlaylistImport.mm's
+//    completion checks no lock again, doesn't clamp, and focuses the raw
+//    place, so an appended import clears focus (D57). Asked by nothing yet
+//    (B4c).
 //
 
 #pragma once
@@ -87,7 +108,8 @@ using InsertionPoint = std::optional<size_t>;
 size_t resolveInsertion(InsertionPoint at, size_t countNow);
 
 // Where an import that has finished reading inserts: nullopt if the lock now
-// refuses adds, otherwise resolveInsertion(at, countNow).
+// refuses adds, otherwise resolveInsertion(at, countNow). New with B4c, which
+// wires it; today's completion does neither (see the top of this file).
 std::optional<size_t> planImportInsert(InsertionPoint at, size_t countNow, uint32_t lockMask);
 
 }  // namespace simplaylist

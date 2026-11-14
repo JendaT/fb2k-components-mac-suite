@@ -26,9 +26,14 @@
 //  can hold a command to the order of its host calls. The other reads aren't logged (a lock read is, when
 //  logLockReads is set), nor are the test's
 //  own edits through the mutators below, as another component's would be. Selection moves with the tracks,
-//  as the host's per-track flag does. Focus stays a number across edits and goes when it's past the end,
-//  as the mutators below have always kept it: the host's own rule there isn't measured. An undo or a redo
-//  puts back the selection and focus its point was made with, as the host's were read back.
+//  as the host's per-track flag does. Focus moves with its track on an insert or a removal, and when its
+//  own track goes it lands on the first track after it that stays, as p4-base's --listops read the host's
+//  back (focusAfterInsert and focusAfterRemoval cite the steps and label what the record doesn't have). On
+//  a reorder it stays a number: unmeasured, as every reorder in the record sets focus after it. None of
+//  these moves queues a focus event: none was heard for the measured insert, and for the Delete key's
+//  removal of the focused track (step 5, the active playlist) the panel heard focus go to none, then to the
+//  place the controller writes next, which the fake doesn't model. An undo or a redo puts back the
+//  selection and focus its point was made with, as the host's were read back.
 //
 //  FakeDetector and FakeProbe stand in for detection and the scroll view. A window is the real
 //  detectWindow, a job the real detectFull or detectSpan, as GroupDetectionService runs them, and the
@@ -726,6 +731,7 @@ public:
         const size_t index = std::min(at, oldCount);
         playlist->tracks.insert(playlist->tracks.begin() + (std::ptrdiff_t)index, tracks.begin(), tracks.end());
         playlist->selected.insert(playlist->selected.begin() + (std::ptrdiff_t)index, tracks.size(), false);
+        playlist->focus = focusAfterInsert(playlist->focus, index, tracks.size());
         FakeItemChange change = changeOf(FakeItemChange::Added, ref, oldCount);
         change.ranges.push_back({index, index + tracks.size()});
         tell(change);
@@ -746,7 +752,7 @@ public:
                                playlist->tracks.begin() + (std::ptrdiff_t)end);
         playlist->selected.erase(playlist->selected.begin() + (std::ptrdiff_t)begin,
                                  playlist->selected.begin() + (std::ptrdiff_t)end);
-        if (playlist->focus && *playlist->focus >= playlist->tracks.size()) playlist->focus = std::nullopt;
+        playlist->focus = focusAfterRemoval(playlist->focus, {{begin, end}}, playlist->tracks.size());
         change.kind = FakeItemChange::Removed;
         tell(change);
         itemEvent(ref, FakeEvent::ItemsRemoved);
@@ -959,6 +965,34 @@ private:
         calls.push_back(std::move(call));
     }
 
+    // The host's focus after count tracks went in before index: it moves with its track. Measured in p4-base's
+    // --listops, step 15 (edited_capture): one track put at 0 of the active A by an edit from elsewhere took A's focus
+    // 7 -> 8, and the selection [5,8) -> [6,9) with it, with no controller write to A and no focus change heard. Not in
+    // the record: an insert at the focused track's own place, which moves it too here, as it's the track pushed down.
+    static std::optional<size_t> focusAfterInsert(std::optional<size_t> focus, size_t index, size_t count) {
+        if (!focus || *focus < index) return focus;
+        return *focus + count;
+    }
+
+    // The host's focus after runs (ascending and apart, as clipped gives them) went from a list now newCount long:
+    // down by the tracks that went before it, so it stays on its track, and if its own track went, it lands on the
+    // first track after it that stayed. Measured in p4-base's --listops for the focused track going as the last of its
+    // run, from A while B was active, with no controller write to A's focus: step 19 (cross_move) took [10,13) out of
+    // 47 and A's focus 12 -> 10; step 26 (tabs_move) took [2,5) out of 47 and 4 -> 2. Not in the record: tracks going
+    // only before a focus that stays (the same count, inferred), and the focused track going with none after it staying
+    // (no focus here, as one past the end always went).
+    static std::optional<size_t> focusAfterRemoval(std::optional<size_t> focus,
+                                                   const std::vector<simplaylist::IndexRange> &runs, size_t newCount) {
+        if (!focus) return focus;
+        size_t before = 0;
+        for (const simplaylist::IndexRange &run : runs) {
+            if (run.begin >= *focus) break;
+            before += std::min(run.end, *focus) - run.begin;
+        }
+        const size_t moved = *focus - before;
+        return moved < newCount ? std::optional<size_t>(moved) : std::nullopt;
+    }
+
     // Before index, with their flags, heard as one add. Nothing for no tracks.
     void addTracks(Playlist &playlist, const simplaylist::PlaylistRef &ref, size_t index,
                    const std::vector<FakeTrack> &tracks, bool select) {
@@ -966,6 +1000,7 @@ private:
         const size_t oldCount = playlist.tracks.size();
         playlist.tracks.insert(playlist.tracks.begin() + (std::ptrdiff_t)index, tracks.begin(), tracks.end());
         playlist.selected.insert(playlist.selected.begin() + (std::ptrdiff_t)index, tracks.size(), select);
+        playlist.focus = focusAfterInsert(playlist.focus, index, tracks.size());
         FakeItemChange change = changeOf(FakeItemChange::Added, ref, oldCount);
         change.ranges.push_back({index, index + tracks.size()});
         tell(change);
@@ -989,7 +1024,7 @@ private:
             playlist.selected.erase(playlist.selected.begin() + (std::ptrdiff_t)run->begin,
                                     playlist.selected.begin() + (std::ptrdiff_t)run->end);
         }
-        if (playlist.focus && *playlist.focus >= playlist.tracks.size()) playlist.focus = std::nullopt;
+        playlist.focus = focusAfterRemoval(playlist.focus, runs, playlist.tracks.size());
         change.kind = FakeItemChange::Removed;
         tell(change);
         itemEvent(ref, FakeEvent::ItemsRemoved);

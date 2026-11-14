@@ -175,7 +175,63 @@ int main(void) {
         host.setFocus(a, 3);
         CHECK(host.focusItem(a) == std::optional<size_t>(3), "set");
         host.removeTracks(a, 0, 2);
-        CHECK(!host.focusItem(a).has_value(), "past the end is gone");
+        CHECK(host.focusItem(a) == std::optional<size_t>(1), "two before it gone: with its track, to 1");
+        host.removeTracks(a, 1, 2);
+        CHECK(!host.focusItem(a).has_value(), "its own track gone with none after it: none (not in the record)");
+    }
+
+    {
+        // p4-base's --listops read the host's focus back after edits that made no focus write of their own: it moves
+        // with its track, and when its own track goes it lands on the first track after it that stayed.
+        g_context = "focus as p4-base measured";
+        FakePlaylistHost host;
+        const PlaylistRef a = host.createPlaylist("A", fakeAlbumTracks(20, 5, "a"));
+        host.activate(a);
+        host.setSelection(a, {{5, 8}});
+        host.setFocusItem(a, 7);
+        pumped(host);
+
+        // Step 15, edited_capture: a track at 0 from elsewhere.
+        host.insertTracks(a, 0, {FakeTrack{"file://edit"}});
+        CHECK(host.focusItem(a) == std::optional<size_t>(8), "an insert before it: 7 -> 8, with its track");
+        CHECK_STR(fakeRunsText(host.selection(a)), "[6,9)", "the selection with it");
+        CHECK_STR(pumped(host), "items_added", "no focus event, as none was heard");
+
+        // Step 19, cross_move: [10,13) out, focus on the last of them.
+        host.setFocusItem(a, 12);
+        pumped(host);
+        CHECK(host.removeItems(a, {{10, 13}}), "removed");
+        CHECK(host.focusItem(a) == std::optional<size_t>(10), "its own track gone: 12 -> 10, the first after it that stayed");
+        CHECK_STR(pumped(host), "items_removed", "no focus event");
+
+        // Step 26, tabs_move: [2,5) out, focus on 4, through the mutator another component's edit uses.
+        host.setFocusItem(a, 4);
+        pumped(host);
+        host.removeTracks(a, 2, 5);
+        CHECK(host.focusItem(a) == std::optional<size_t>(2), "4 -> 2");
+
+        // Not in the record, the same count: tracks going only before it, scattered.
+        host.setFocusItem(a, 10);
+        const std::string focused = host.fakeSnapshot(a)->handles()[10].path;
+        CHECK(host.removeItems(a, {{0, 1}, {3, 5}, {12, 14}}), "removed");
+        CHECK(host.focusItem(a) == std::optional<size_t>(7), "three before it gone, two after: 10 -> 7");
+        CHECK_STR(host.fakeSnapshot(a)->handles()[7].path, focused, "the same track");
+
+        // Not in the record: an insert at its own place pushes its track down, and focus with it.
+        host.insertTracks(a, 7, {FakeTrack{"file://pushed"}, FakeTrack{"file://pushed2"}});
+        CHECK(host.focusItem(a) == std::optional<size_t>(9), "an insert at its place: 7 -> 9");
+        CHECK(host.insertTracks(a, std::optional<size_t>(10), FakeTrackList({FakeTrack{"file://after"}}), false) ==
+                  std::optional<size_t>(10),
+              "the edit host's insert");
+        CHECK(host.focusItem(a) == std::optional<size_t>(9), "an insert after it: stays");
+        CHECK(host.insertTracks(a, std::optional<size_t>(0), FakeTrackList({FakeTrack{"file://top"}}), false) ==
+                  std::optional<size_t>(0),
+              "the edit host's insert at the top");
+        CHECK(host.focusItem(a) == std::optional<size_t>(10), "an insert before it: 9 -> 10");
+
+        // A reorder keeps focus a number (unmeasured: every reorder in the record sets focus after it).
+        host.moveTracks(a, 0, 1, 5);
+        CHECK(host.focusItem(a) == std::optional<size_t>(10), "a reorder: the number stays");
     }
 
     {
@@ -544,7 +600,7 @@ int main(void) {
         CHECK_EQ(countsThen[1], 3, "removed: gone");
         CHECK_EQ(heard[1].newCount, 3, "to 3");
         CHECK_STR(fakeRunsText(host.selection(a)), "[0,2)", "the selection went with the tracks");
-        CHECK(!host.focusItem(a).has_value(), "focus past the new end went");
+        CHECK(host.focusItem(a) == std::optional<size_t>(2), "focus with its track, t6, now at 2");
         CHECK_STR(pumped(host), "items_removed", "one event");
 
         heard.clear();
