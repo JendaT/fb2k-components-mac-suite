@@ -407,7 +407,7 @@ std::vector<IndexRange> SdkPlaylistHost::selection(const PlaylistRef &ref) {
     const t_size count = pm->playlist_get_item_count(index);
     pfc::bit_array_bittable mask(count);
     pm->playlist_get_selection_mask(index, mask);
-    // One run a stretch of set bits, as syncSelectionFromPlaylist walks them.
+    // One run a stretch of set bits, so the view takes select-all as one range (PlaylistCommands, hostSelection).
     t_size i = mask.find_first(true, 0, count);
     while (i < count) {
         const t_size runEnd = mask.find_first(false, i + 1, count);

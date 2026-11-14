@@ -1,0 +1,483 @@
+//
+//  PlaylistCommandsTests.mm
+//  foo_simplaylist_mac
+//
+//  PlaylistCommands against Tests/FakePlaylistHost.h: the selection push (one hop later, checked again by ref and
+//  count, out-of-range indices dropped, focus read after the hop and pushed first), the focus echo shared by every
+//  panel with a weak pusher, the press's token compared by track identity, the host's selection and focus read for
+//  the view, the gate, and commands gone before their hop. Each case is today's behaviour, moved from the
+//  controller, quirks included. Compiled standalone (no SDK); gating phase of Scripts/build.sh.
+//
+// TEST_DEPS: src/Core/PlaylistDelta.mm src/Core/GroupLayout.mm src/Core/DetectionCore.mm
+// TEST_DEPS: src/Core/PlaylistActionPlan.cpp
+
+#import <Foundation/Foundation.h>
+#import "../src/Core/PlaylistCommands.h"
+#include "FakePlaylistHost.h"
+#import "TestHarness.h"
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+using namespace simplaylist;
+using namespace simplaylist_test;
+
+namespace {
+
+#define CHECK_STR(actual, expected, what)                                        \
+    do {                                                                         \
+        g_checks++;                                                              \
+        const std::string chk_a = (actual), chk_e = (expected);                  \
+        if (chk_a != chk_e) {                                                    \
+            FAIL_AT(__FILE__, __LINE__, "%s: got \"%s\", expected \"%s\"", what, \
+                    chk_a.c_str(), chk_e.c_str());                               \
+        }                                                                        \
+    } while (0)
+
+// What a panel's controller would give its commands: the playlist its session shows, and the view's focus, which the
+// push reads after its hop.
+struct PanelState {
+    std::optional<PlaylistRef> showing;
+    NSInteger viewFocus = -1;
+    int focusReads = 0;
+    std::vector<std::string> logged;
+};
+
+// Commands over the host, hopping through its post(), as dispatch_async to main.
+PlaylistCommands *makeCommands(const std::shared_ptr<FakePlaylistHost> &host, const std::shared_ptr<PanelState> &state) {
+    return [[PlaylistCommands alloc] initWithHost:host
+        playlist:^std::optional<PlaylistRef> {
+            return state->showing;
+        }
+        hop:^(dispatch_block_t block) {
+            host->post([block] { block(); });
+        }
+        log:^(NSString *line) {
+            state->logged.push_back(line.UTF8String);
+        }];
+}
+
+// The view's focus, as the controller's block reads it after the hop.
+NSInteger (^focusOf(const std::shared_ptr<PanelState> &state))(void) {
+    return ^NSInteger {
+        state->focusReads++;
+        return state->viewFocus;
+    };
+}
+
+// Delivers what's queued and runs what's posted. The events' names, in order.
+std::string pumped(FakePlaylistHost &host) {
+    std::string out;
+    host.pump([&](FakeEvent event) {
+        if (!out.empty()) out += " ";
+        out += fakeEventName(event);
+    });
+    return out;
+}
+
+NSIndexSet *indicesOf(std::initializer_list<NSUInteger> indices) {
+    NSMutableIndexSet *set = [NSMutableIndexSet indexSet];
+    for (NSUInteger index : indices) [set addIndex:index];
+    return set;
+}
+
+std::string runsOf(NSIndexSet *set) {
+    if (!set) return "nil";
+    __block std::vector<IndexRange> runs;
+    [set enumerateRangesUsingBlock:^(NSRange range, BOOL *) {
+        runs.push_back({range.location, NSMaxRange(range)});
+    }];
+    return fakeRunsText(runs);
+}
+
+const char *actionName(FocusEchoAction action) {
+    switch (action) {
+        case FocusEchoAction::Ignore: return "ignore";
+        case FocusEchoAction::Set: return "set";
+        case FocusEchoAction::SetAndScroll: return "scroll";
+    }
+    return "?";
+}
+
+// A host with playlists A (10 tracks) and B (6), A active and shown, its events delivered and its call log empty.
+struct Rig {
+    std::shared_ptr<FakePlaylistHost> host = std::make_shared<FakePlaylistHost>();
+    std::shared_ptr<PanelState> state = std::make_shared<PanelState>();
+    PlaylistRef a;
+    PlaylistRef b;
+    PlaylistCommands *commands = nil;
+
+    Rig() {
+        a = host->createPlaylist("A", fakeAlbumTracks(10, 5, "a"));
+        b = host->createPlaylist("B", fakeAlbumTracks(6, 3, "b"));
+        host->activate(a);
+        pumped(*host);
+        state->showing = a;
+        commands = makeCommands(host, state);
+        host->calls.clear();
+    }
+};
+
+}  // namespace
+
+int main(void) {
+    @autoreleasepool {
+
+    {
+        g_context = "gate";
+        Rig rig;
+        CHECK([rig.commands gatedPlaylist] == std::optional<PlaylistRef>(rig.a), "the playlist on screen, while active");
+        rig.host->activate(rig.b);
+        CHECK(![rig.commands gatedPlaylist], "the panel trails the active playlist: none");
+        rig.state->showing = rig.b;
+        CHECK([rig.commands gatedPlaylist] == std::optional<PlaylistRef>(rig.b), "caught up");
+        rig.state->showing = std::nullopt;
+        CHECK(![rig.commands gatedPlaylist], "nothing on screen: none");
+        rig.state->showing = rig.b;
+        rig.host->activate(std::nullopt);
+        CHECK(![rig.commands gatedPlaylist], "nothing active: none");
+    }
+
+    {
+        g_context = "push lands one hop later";
+        Rig rig;
+        [rig.commands pushSelection:indicesOf({2, 3, 4, 7}) focusAfterHop:focusOf(rig.state)];
+        CHECK_STR(rig.host->callLog(), "", "nothing before the hop");
+        CHECK_EQ(rig.state->focusReads, 0, "focus not read yet");
+        CHECK(rig.host->hasPendingEvents(), "the hop is queued");
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "setSelection A [2,5) [7,8)", "the whole mask, as runs, after the hop");
+        CHECK_STR(fakeRunsText(rig.host->selection(rig.a)), "[2,5) [7,8)", "the host's selection");
+        CHECK_EQ(rig.state->focusReads, 1, "focus read once, after the hop");
+        CHECK(!rig.host->focusItem(rig.a).has_value(), "no focus in the view: none pushed");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "push copies its indices";
+        Rig rig;
+        NSMutableIndexSet *live = [indicesOf({1, 2}) mutableCopy];
+        [rig.commands pushSelection:live focusAfterHop:focusOf(rig.state)];
+        [live addIndex:8];
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "setSelection A [1,3)", "what was given at the push");
+    }
+
+    {
+        g_context = "push with focus";
+        Rig rig;
+        rig.state->viewFocus = 3;
+        [rig.commands pushSelection:indicesOf({3}) focusAfterHop:focusOf(rig.state)];
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "setFocusItem A 3; setSelection A [3,4)", "focus first, then the selection");
+        CHECK(rig.host->focusItem(rig.a) == std::optional<size_t>(3), "the host's focus");
+
+        rig.host->calls.clear();
+        [rig.commands pushSelection:indicesOf({3, 4}) focusAfterHop:focusOf(rig.state)];
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "setSelection A [3,5)", "the host's focus already: not pushed again");
+
+        rig.host->calls.clear();
+        rig.state->viewFocus = 10;
+        [rig.commands pushSelection:indicesOf({9}) focusAfterHop:focusOf(rig.state)];
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "setSelection A [9,10)", "a focus past the end: not pushed");
+        CHECK(rig.host->focusItem(rig.a) == std::optional<size_t>(3), "the host's focus stays");
+    }
+
+    {
+        g_context = "focus read after the hop";
+        Rig rig;
+        rig.state->viewFocus = 2;
+        [rig.commands pushSelection:indicesOf({2}) focusAfterHop:focusOf(rig.state)];
+        // Cmd+click notifies, then sets focus.
+        rig.state->viewFocus = 6;
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "setFocusItem A 6; setSelection A [2,3)", "the focus the view has by the hop");
+    }
+
+    {
+        g_context = "a switch in between: no push";
+        Rig rig;
+        [rig.commands pushSelection:indicesOf({1}) focusAfterHop:focusOf(rig.state)];
+        rig.host->activate(rig.b);
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "", "the panel trails the active playlist by the hop");
+        CHECK_EQ(rig.state->focusReads, 0, "focus not read");
+
+        // The panel caught up by the hop: another playlist on screen than the one the indices were for.
+        rig.host->activate(rig.a);
+        pumped(*rig.host);
+        [rig.commands pushSelection:indicesOf({1}) focusAfterHop:focusOf(rig.state)];
+        rig.host->activate(rig.b);
+        rig.state->showing = rig.b;
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "", "another playlist on screen by the hop");
+    }
+
+    {
+        g_context = "a count change in between: no push";
+        Rig rig;
+        [rig.commands pushSelection:indicesOf({1}) focusAfterHop:focusOf(rig.state)];
+        rig.host->removeTracks(rig.a, 0, 1);
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "", "a track removed");
+
+        [rig.commands pushSelection:indicesOf({1}) focusAfterHop:focusOf(rig.state)];
+        rig.host->insertTracks(rig.a, 0, fakeAlbumTracks(1, 1, "new"));
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "", "a track added");
+
+        [rig.commands pushSelection:indicesOf({1}) focusAfterHop:focusOf(rig.state)];
+        rig.host->removePlaylist(rig.a);
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "", "the playlist removed");
+    }
+
+    {
+        g_context = "a tab move in between: pushed";
+        Rig rig;
+        [rig.commands pushSelection:indicesOf({4}) focusAfterHop:focusOf(rig.state)];
+        rig.host->movePlaylist(rig.a, 1);
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "setSelection A [4,5)", "found again by ref");
+    }
+
+    {
+        // BACKLOG.md, "Found in the phase 4 design read": checked again by count only, so a same-count edit in the
+        // hop selects other tracks. Pinned as today.
+        g_context = "a same-count edit in between: pushed (quirk)";
+        Rig rig;
+        const TrackListPtr before = rig.host->snapshot(rig.a);
+        [rig.commands pushSelection:indicesOf({0, 1}) focusAfterHop:focusOf(rig.state)];
+        rig.host->moveTracks(rig.a, 0, 2, 5);
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "setSelection A [0,2)", "the same indices");
+        const TrackListPtr after = rig.host->snapshot(rig.a);
+        CHECK(after->identity(0) != before->identity(0) && after->identity(1) != before->identity(1),
+              "which name other tracks now");
+    }
+
+    {
+        g_context = "out-of-range indices dropped";
+        Rig rig;
+        NSMutableIndexSet *picked = [indicesOf({1, 20}) mutableCopy];
+        [picked addIndexesInRange:NSMakeRange(8, 5)];
+        [rig.commands pushSelection:picked focusAfterHop:focusOf(rig.state)];
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "setSelection A [1,2) [8,10)", "cut at the end, the rest left out");
+
+        rig.host->calls.clear();
+        [rig.commands pushSelection:indicesOf({10, 11}) focusAfterHop:focusOf(rig.state)];
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "setSelection A none", "all past the end: the selection is cleared");
+        CHECK(rig.host->selection(rig.a).empty(), "nothing selected");
+    }
+
+    {
+        g_context = "an empty playlist: no push";
+        Rig rig;
+        const PlaylistRef empty = rig.host->createPlaylist("E");
+        rig.host->activate(empty);
+        rig.state->showing = empty;
+        pumped(*rig.host);
+        [rig.commands pushSelection:indicesOf({0}) focusAfterHop:focusOf(rig.state)];
+        CHECK(!rig.host->hasPendingEvents(), "no hop");
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "", "no host call");
+    }
+
+    {
+        g_context = "a panel trailing the active playlist does nothing";
+        Rig rig;
+        rig.host->activate(rig.b);
+        pumped(*rig.host);
+        [rig.commands pushSelection:indicesOf({0}) focusAfterHop:focusOf(rig.state)];
+        CHECK(!rig.host->hasPendingEvents(), "no hop");
+        CHECK([rig.commands pressedTrackAt:0] == nil, "no press token");
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "", "no host call");
+        CHECK_EQ(rig.state->focusReads, 0, "focus not read");
+    }
+
+    {
+        g_context = "commands gone before the hop";
+        Rig rig;
+        __weak PlaylistCommands *weakCommands = nil;
+        @autoreleasepool {
+            PlaylistCommands *commands = makeCommands(rig.host, rig.state);
+            weakCommands = commands;
+            rig.state->viewFocus = 2;
+            [commands pushSelection:indicesOf({2}) focusAfterHop:focusOf(rig.state)];
+            commands = nil;
+        }
+        CHECK(weakCommands == nil, "released");
+        CHECK(rig.host->hasPendingEvents(), "the hop is still queued");
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "", "no host call");
+        CHECK_EQ(rig.state->focusReads, 0, "focus not read");
+    }
+
+    {
+        g_context = "focus echo";
+        [PlaylistCommands forgetPushedFocus];
+        Rig rig;
+        const auto otherState = std::make_shared<PanelState>();
+        otherState->showing = rig.a;
+        PlaylistCommands *other = makeCommands(rig.host, otherState);
+
+        CHECK_STR(actionName([rig.commands focusEchoFor:-1]), "scroll", "nothing pushed: -1 is a change from outside");
+
+        rig.state->viewFocus = 4;
+        [rig.commands pushSelection:indicesOf({4}) focusAfterHop:focusOf(rig.state)];
+        // The host's focus callback, heard by every panel in turn.
+        std::string echoes;
+        rig.host->pump([&](FakeEvent event) {
+            if (event != FakeEvent::FocusChanged) return;
+            const NSInteger to = (NSInteger)rig.host->focusItem(rig.a).value_or(SIZE_MAX);
+            echoes += std::string(actionName([rig.commands focusEchoFor:to])) + " " + actionName([other focusEchoFor:to]);
+        });
+        CHECK_STR(echoes, "ignore set", "the pusher ignores its own; the other panel takes it, no scroll");
+        CHECK_STR(actionName([rig.commands focusEchoFor:4]), "ignore", "and again: an echo doesn't forget the push");
+
+        CHECK_STR(actionName([rig.commands focusEchoFor:7]), "scroll", "another value: from outside, scrolls");
+        CHECK_STR(actionName([other focusEchoFor:7]), "scroll", "for the panels after it too");
+        CHECK_STR(actionName([rig.commands focusEchoFor:4]), "scroll", "the push is forgotten");
+
+        rig.host->calls.clear();
+        rig.state->viewFocus = 5;
+        [rig.commands pushSelection:indicesOf({5}) focusAfterHop:focusOf(rig.state)];
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "setFocusItem A 5; setSelection A [5,6)", "pushed");
+        [PlaylistCommands forgetPushedFocus];
+        CHECK_STR(actionName([rig.commands focusEchoFor:5]), "scroll", "forgotten: its own push reads as external");
+
+        // The host has 5 already: nothing is pushed, so nothing is remembered.
+        [rig.commands pushSelection:indicesOf({5}) focusAfterHop:focusOf(rig.state)];
+        pumped(*rig.host);
+        CHECK_STR(actionName([other focusEchoFor:5]), "scroll", "no push made: not an echo");
+    }
+
+    {
+        g_context = "focus echo: a weak pusher";
+        [PlaylistCommands forgetPushedFocus];
+        Rig rig;
+        __weak PlaylistCommands *weakPusher = nil;
+        @autoreleasepool {
+            const auto pusherState = std::make_shared<PanelState>();
+            pusherState->showing = rig.a;
+            pusherState->viewFocus = 3;
+            PlaylistCommands *pusher = makeCommands(rig.host, pusherState);
+            weakPusher = pusher;
+            [pusher pushSelection:indicesOf({3}) focusAfterHop:focusOf(pusherState)];
+            pumped(*rig.host);
+            CHECK_STR(actionName([pusher focusEchoFor:3]), "ignore", "its own echo, while it's there");
+            pusher = nil;
+        }
+        CHECK(weakPusher == nil, "the pusher's panel closed");
+        CHECK_STR(actionName([rig.commands focusEchoFor:3]), "set",
+                  "a later panel isn't taken for the pusher: it takes the echo, no scroll");
+    }
+
+    {
+        g_context = "press";
+        Rig rig;
+        const id pressed = [rig.commands pressedTrackAt:2];
+        CHECK(pressed != nil, "a token for a track");
+        const id again = [rig.commands pressedTrackAt:2];
+        CHECK([pressed isEqual:again] && [again isEqual:pressed], "the same track there: equal");
+        CHECK([pressed hash] == [again hash], "and the same hash");
+        CHECK(![pressed isEqual:[rig.commands pressedTrackAt:3]], "another track: not equal");
+        CHECK(![pressed isEqual:nil] && ![pressed isEqual:@"track"], "nor anything else");
+
+        CHECK([rig.commands pressedTrackAt:-1] == nil, "a negative index: none");
+        CHECK([rig.commands pressedTrackAt:10] == nil, "past the end: none");
+
+        // a0 a1 a2 a3 a4 -> a3 a4 a0 a1 a2: the pressed track a2 is at 4 now.
+        rig.host->moveTracks(rig.a, 0, 3, 2);
+        CHECK(![pressed isEqual:[rig.commands pressedTrackAt:2]], "another track at the index now: not equal");
+        CHECK([pressed isEqual:[rig.commands pressedTrackAt:4]], "the track where it went: equal, by identity");
+    }
+
+    {
+        g_context = "press: identity";
+        Rig rig;
+        std::vector<FakeTrack> tracks = fakeAlbumTracks(4, 4, "s");
+        tracks[3] = tracks[0];
+        const PlaylistRef same = rig.host->createPlaylist("S", tracks);
+        rig.host->activate(same);
+        rig.state->showing = same;
+        const id first = [rig.commands pressedTrackAt:0];
+        CHECK([first isEqual:[rig.commands pressedTrackAt:3]], "the same file at two places is one track, as one handle");
+
+        // The same tracks in another playlist: another playlist's press.
+        const PlaylistRef copy = rig.host->createPlaylist("C", tracks);
+        rig.host->activate(copy);
+        rig.state->showing = copy;
+        CHECK(![first isEqual:[rig.commands pressedTrackAt:0]], "the same track in another playlist: not equal");
+
+        // The token holds its track: it still compares once the playlist has gone.
+        rig.host->removePlaylist(same);
+        CHECK([first isEqual:first] && [first hash] == [first hash], "still whole");
+        rig.state->showing = same;
+        CHECK([rig.commands pressedTrackAt:0] == nil, "a gone playlist on screen: none");
+    }
+
+    {
+        g_context = "host selection and focus";
+        Rig rig;
+        rig.host->setSelection(rig.a, {{1, 3}, {5, 6}});
+        rig.host->setFocusItem(rig.a, 5);
+        rig.host->setSelection(rig.b, {{0, 1}});
+        CHECK_STR(runsOf([rig.commands hostSelection]), "[1,3) [5,6)", "the active playlist's, as runs");
+        CHECK_EQ([rig.commands hostFocus], 5, "its focus");
+
+        rig.state->showing = rig.b;
+        CHECK_STR(runsOf([rig.commands hostSelection]), "[1,3) [5,6)", "the active playlist's, whatever is on screen");
+
+        rig.host->activate(rig.b);
+        rig.state->showing = rig.a;
+        CHECK_STR(runsOf([rig.commands hostSelection]), "[0,1)", "a panel trailing it reads the active one, as today");
+        CHECK_EQ([rig.commands hostFocus], -1, "no focus there: -1");
+
+        rig.host->setSelection(rig.b, {});
+        NSMutableIndexSet *none = [rig.commands hostSelection];
+        CHECK(none != nil && none.count == 0, "nothing selected: an empty set, not nil");
+
+        NSMutableIndexSet *mine = [rig.commands hostSelection];
+        [mine addIndex:2];
+        CHECK([rig.commands hostSelection].count == 0, "a new set each time, the caller's to keep");
+
+        rig.host->activate(std::nullopt);
+        CHECK([rig.commands hostSelection] == nil, "nothing active: nil, and the view keeps its selection");
+        CHECK_EQ([rig.commands hostFocus], -1, "nothing active: -1");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "the hop defaults to the main queue";
+        const auto host = std::make_shared<FakePlaylistHost>();
+        const PlaylistRef a = host->createPlaylist("A", fakeAlbumTracks(4, 4, "m"));
+        host->activate(a);
+        pumped(*host);
+        const auto state = std::make_shared<PanelState>();
+        state->showing = a;
+        PlaylistCommands *commands = [[PlaylistCommands alloc] initWithHost:host
+            playlist:^std::optional<PlaylistRef> {
+                return state->showing;
+            }
+            hop:nil
+            log:nil];
+        [commands pushSelection:indicesOf({1}) focusAfterHop:focusOf(state)];
+        CHECK_STR(host->callLog(), "", "nothing before the hop");
+        for (int turn = 0; turn < 100 && host->calls.empty(); turn++) {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, true);
+        }
+        CHECK_STR(host->callLog(), "setSelection A [1,2)", "pushed from the main queue");
+    }
+
+    }
+    TEST_MAIN_END();
+}

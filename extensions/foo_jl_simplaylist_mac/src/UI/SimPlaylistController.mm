@@ -22,6 +22,7 @@
 #import "../Core/DecorationStore.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/PlaylistActionPlan.h"
+#import "../Core/PlaylistCommands.h"
 #include "../Core/PlaylistChangeFlush.h"
 #include "../Core/PlaylistDelta.h"
 #include "../Core/PlaylistRef.h"
@@ -51,15 +52,6 @@
 #include <type_traits>
 #include <vector>
 
-// The focus index a panel last pushed to the host, and the panel that pushed it,
-// for telling the echo apart in -handleFocusChanged:to:. Set at the push, cleared
-// by the first focus change that differs. One value and no count of pending
-// echoes: a count stays pending when a push fires no callback, and then swallows
-// the next external change. __weak so a closed panel can't match a new panel
-// allocated at the same address. Main thread only.
-static NSInteger g_lastPushedFocus = simplaylist::kNoPushedFocus;
-static __weak SimPlaylistController *g_lastFocusPusher = nil;
-
 // What a drag from a SimPlaylist view picked up, captured at drag start: at the
 // drop there is nothing else to verify against, since the archived paths aren't
 // 1:1 with the indices and carry no subsong. handles[k] was at indices[k]
@@ -74,27 +66,6 @@ static __weak SimPlaylistController *g_lastFocusPusher = nil;
 @end
 
 @implementation SimPlaylistDragSnapshot
-@end
-
-// A track as a press holds it, to know it again after the playlist changes: the playlist and the handle. Opaque
-// to the view, which only compares two.
-@interface SimPlaylistPressedTrack : NSObject {
-@public
-    simplaylist::PlaylistRef ref;
-    metadb_handle_ptr handle;
-}
-@end
-
-@implementation SimPlaylistPressedTrack
-- (BOOL)isEqual:(id)other {
-    if (other == self) return YES;
-    if (![other isKindOfClass:[SimPlaylistPressedTrack class]]) return NO;
-    const SimPlaylistPressedTrack *track = (SimPlaylistPressedTrack *)other;
-    return track->ref == ref && track->handle == handle;
-}
-- (NSUInteger)hash {
-    return simplaylist::PlaylistRefHash()(ref) ^ (NSUInteger)(uintptr_t)handle.get_ptr();
-}
 @end
 
 // The controller's side of its PlaylistViewportSession: the clip view, the rows, and what the panel does around
@@ -184,8 +155,9 @@ struct ArtPlanInputs {
     // Per panel: there can be several at once, and one's rebuild mustn't cancel another's
     // detection. What it's running doesn't keep this controller alive.
     simplaylist::GroupDetectionService _detector;
-    // Stateless, and how every number below is looked up.
-    simplaylist::SdkPlaylistHost _host;
+    // Stateless, and how every number below is looked up. Shared with the commands and their hops. Made in -init,
+    // never null after.
+    std::shared_ptr<simplaylist::SdkPlaylistHost> _host;
     // Stateless. Where a position outlasts the session.
     simplaylist::ConfigAnchorStore _anchorStore;
     // Stateless. The process's layout cache and its metadb epoch.
@@ -195,6 +167,9 @@ struct ArtPlanInputs {
     // The list on screen: which playlist, its groups, the work out for it and where its viewport lands. Made in
     // -init, never null after.
     std::unique_ptr<simplaylist::PlaylistViewportSession> _session;
+    // What the user's actions do to the host's playlist: the selection push, the focus echo, the press's track and
+    // the host's selection and focus read for the view. Made in -init, after the session it asks for the playlist.
+    PlaylistCommands *_commands;
 
     // What this panel has told the art cache it wants, and what that was worked out from. 0 until it
     // first asks. See docs/ART_LOADING.md.
@@ -234,8 +209,20 @@ struct ArtPlanInputs {
         _columnsController = [[SimPlaylistColumnsController alloc] initWithHost:self];
         _contextMenu = [[SimPlaylistContextMenu alloc] initWithHost:self];
         _panel.bind(self);
-        _session = std::make_unique<simplaylist::PlaylistViewportSession>(_host, _anchorStore, _layoutStore, _detector,
+        _host = std::make_shared<simplaylist::SdkPlaylistHost>();
+        _session = std::make_unique<simplaylist::PlaylistViewportSession>(*_host, _anchorStore, _layoutStore, _detector,
                                                                           _panel, _panel, _panel);
+        __weak SimPlaylistController *weakSelf = self;
+        _commands = [[PlaylistCommands alloc] initWithHost:_host
+            playlist:^std::optional<simplaylist::PlaylistRef> {
+                SimPlaylistController *strongSelf = weakSelf;
+                if (!strongSelf) return std::nullopt;
+                return strongSelf->_session->current();
+            }
+            hop:nil
+            log:^(NSString *line) {
+                console::info(line.UTF8String);
+            }];
     }
     return self;
 }
@@ -594,7 +581,7 @@ struct ArtPlanInputs {
 - (NSInteger)currentPlaylistIndex {
     const std::optional<simplaylist::PlaylistRef> &current = _session->current();
     if (!current) return -1;
-    const t_size index = _host.indexOf(*current);
+    const t_size index = _host->indexOf(*current);
     return index == SIZE_MAX ? -1 : (NSInteger)index;
 }
 
@@ -744,9 +731,7 @@ struct ArtPlanInputs {
     [self syncSelectionFromPlaylist];
     SPL_END(sel_sync);
 
-    auto pm = playlist_manager::get();
-    t_size focusItem = pm->playlist_get_focus_item(pm->get_active_playlist());
-    _playlistView.focusIndex = (focusItem != SIZE_MAX) ? (NSInteger)focusItem : -1;
+    _playlistView.focusIndex = [_commands hostFocus];
 
     SPL_BEGIN(playing);
     [self updatePlayingIndicator];
@@ -776,7 +761,7 @@ struct ArtPlanInputs {
 // Another playlist has opened from a host event or a flush. A pushed index means nothing in it, and selection
 // tracking follows the active playlist.
 - (void)activePlaylistOpened {
-    g_lastPushedFocus = simplaylist::kNoPushedFocus;
+    [PlaylistCommands forgetPushedFocus];
     [self refreshSelectionTracking];
 }
 
@@ -789,8 +774,7 @@ struct ArtPlanInputs {
     [_decorationCoordinator noteIndexMappingChanged];
     _decorPreparedRange = NSMakeRange(NSNotFound, 0);
     [self syncSelectionFromPlaylist];
-    const t_size focusItem = playlist_manager::get()->activeplaylist_get_focus_item();
-    _playlistView.focusIndex = (focusItem != SIZE_MAX) ? (NSInteger)focusItem : -1;
+    _playlistView.focusIndex = [_commands hostFocus];
     [self updatePlayingIndicator];
     [_playlistView reloadData];
 }
@@ -813,27 +797,12 @@ struct ArtPlanInputs {
     [_playlistView setNeedsDisplay:YES];
 }
 
+// The active playlist's selection, in the view: one batch mask read, as runs. Nothing changes when no playlist is
+// active.
 - (void)syncSelectionFromPlaylist {
-    auto pm = playlist_manager::get();
-    t_size activePlaylist = pm->get_active_playlist();
-    if (activePlaylist == SIZE_MAX) return;
-
-    t_size itemCount = pm->playlist_get_item_count(activePlaylist);
-    [_playlistView.selectedIndices removeAllIndexes];
-
-    // Use batch selection query - ONE SDK call instead of N
-    pfc::bit_array_bittable selectionMask(itemCount);
-    pm->playlist_get_selection_mask(activePlaylist, selectionMask);
-
-    // Iterate set bits as contiguous runs - one addIndexesInRange: per run
-    // instead of one message per selected index (select-all on a large
-    // playlist would otherwise send N messages).
-    t_size i = selectionMask.find_first(true, 0, itemCount);
-    while (i < itemCount) {
-        t_size runEnd = selectionMask.find_first(false, i + 1, itemCount);
-        [_playlistView.selectedIndices addIndexesInRange:NSMakeRange((NSUInteger)i, (NSUInteger)(runEnd - i))];
-        i = selectionMask.find_first(true, runEnd, itemCount);
-    }
+    NSMutableIndexSet *selection = [_commands hostSelection];
+    if (!selection) return;
+    _playlistView.selectedIndices = selection;
 }
 
 - (void)updatePlayingIndicator {
@@ -882,7 +851,7 @@ struct ArtPlanInputs {
     const std::optional<simplaylist::PlaylistRef> &current = _session->current();
     if (!current) return NO;
     t_size active = playlist_manager::get()->get_active_playlist();
-    if (_host.refAt(active) != current) return NO;
+    if (_host->refAt(active) != current) return NO;
     if (outPlaylist) *outPlaylist = active;
     return YES;
 }
@@ -922,14 +891,13 @@ struct ArtPlanInputs {
     // track, which can be far above the click. Other panels take the focus and
     // stay put. Any other index came from outside (another component, Delete, a
     // drop), so forget the push and reveal it; panels later in this fan-out then
-    // see nothing pushed, which they treat the same way.
-    simplaylist::FocusEchoAction action =
-        simplaylist::focusEchoAction(g_lastPushedFocus, g_lastFocusPusher == self, toPlaylistIndex);
+    // see nothing pushed, which they treat the same way. The commands keep the push
+    // and forget it for an index from outside.
+    const simplaylist::FocusEchoAction action = [_commands focusEchoFor:toPlaylistIndex];
     if (action == simplaylist::FocusEchoAction::Ignore) return;
 
     _playlistView.focusIndex = toPlaylistIndex;
     if (action == simplaylist::FocusEchoAction::SetAndScroll) {
-        g_lastPushedFocus = simplaylist::kNoPushedFocus;
         if (toPlaylistIndex >= 0) {
             NSInteger row = [_playlistView rowForPlaylistIndex:toPlaylistIndex];
             if (row >= 0) {
@@ -980,73 +948,20 @@ struct ArtPlanInputs {
 
 #pragma mark - SimPlaylistViewDelegate
 
+// Sync selection back to the host one hop later, with the view's focus read then (PlaylistCommands). The block
+// holds this panel weakly: a closed panel's commands have gone too, and push nothing.
 - (void)playlistView:(SimPlaylistView *)view selectionDidChange:(NSIndexSet *)selectedPlaylistIndices {
-    // Sync selection back to playlist_manager
-    // SDK calls must be on main thread - callbacks trigger UI updates in fb2k core
-
-    // Copy indices and capture current playlist for the async block
-    NSIndexSet *indicesCopy = [selectedPlaylistIndices copy];
-    // The indices belong to the playlist on screen, which can trail the active
-    // one; pushing them into a different playlist would select arbitrary rows
-    // there.
-    t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return;
-    auto pm = playlist_manager::get();
-
-    t_size itemCount = pm->playlist_get_item_count(activePlaylist);
-    if (itemCount == 0) return;
-    const simplaylist::PlaylistRef selectedIn = *_session->current();
-
-    // Deferred one runloop turn (SDK calls must be on the main thread)
     __weak SimPlaylistController *weakSelf = self;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        // Re-validate after the hop: a switch or an add/remove in between means
-        // the captured indices no longer name the same tracks. A tab moving doesn't
-        // change that, so the playlist's number is looked up again.
+    [_commands pushSelection:selectedPlaylistIndices focusAfterHop:^NSInteger {
         SimPlaylistController *strongSelf = weakSelf;
-        t_size stillActive;
-        if (!strongSelf || ![strongSelf resolveActivePlaylist:&stillActive] ||
-            strongSelf->_session->current() != selectedIn || pm->playlist_get_item_count(stillActive) != itemCount) {
-            return;
-        }
-
-        // Build new state bit array directly from NSIndexSet - O(selection count)
-        __block bit_array_bittable newState(itemCount);
-
-        // Mark new selections
-        [indicesCopy enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
-            if (idx < itemCount) {
-                newState.set((t_size)idx, true);
-            }
-        }];
-
-        // Push focus with the selection, or the next rebuild reads the host's
-        // old focus back over the view's. Read after the hop, not before it:
-        // Cmd+click sets focus only after notifying.
-        NSInteger focus = strongSelf.playlistView.focusIndex;
-        if (focus >= 0 && (t_size)focus < itemCount &&
-            pm->playlist_get_focus_item(stillActive) != (t_size)focus) {
-            g_lastPushedFocus = focus;
-            g_lastFocusPusher = strongSelf;
-            pm->playlist_set_focus_item(stillActive, (t_size)focus);
-        }
-
-        pm->playlist_set_selection(stillActive, bit_array_true(), newState);
-    });
+        return strongSelf ? strongSelf.playlistView.focusIndex : -1;
+    }];
 }
 
-// The handle at that index in the playlist on screen, only while it's the active one, as a user action's rows are
-// only that playlist's then. At a rebuild that's a switch the playlist on screen isn't active any more, so a press
-// held across it goes.
+// The track at that index in the playlist on screen, only while it's the active one (PlaylistCommands). At a rebuild
+// that's a switch the playlist on screen isn't active any more, so a press held across it goes.
 - (id)playlistView:(SimPlaylistView *)view trackAtPlaylistIndex:(NSInteger)playlistIndex {
-    t_size playlist;
-    if (playlistIndex < 0 || ![self resolveActivePlaylist:&playlist]) return nil;
-    metadb_handle_ptr handle;
-    if (!playlist_manager::get()->playlist_get_item_handle(handle, playlist, (t_size)playlistIndex)) return nil;
-    SimPlaylistPressedTrack *track = [[SimPlaylistPressedTrack alloc] init];
-    track->ref = *_session->current();
-    track->handle = handle;
-    return track;
+    return [_commands pressedTrackAt:playlistIndex];
 }
 
 - (void)playlistView:(SimPlaylistView *)view didDoubleClickRow:(NSInteger)row {
@@ -1191,7 +1106,7 @@ struct ArtPlanInputs {
 
     // The focus set below can equal the last pushed index, and it has to read as
     // external so the list scrolls to it.
-    g_lastPushedFocus = simplaylist::kNoPushedFocus;
+    [PlaylistCommands forgetPushedFocus];
 
     // Remove items
     pfc::bit_array_bittable mask(itemCount);
@@ -1219,7 +1134,7 @@ struct ArtPlanInputs {
 }
 
 - (void)contextMenuCenterPlaylistIndex:(NSInteger)index inPlaylist:(t_size)playlist {
-    const std::optional<simplaylist::PlaylistRef> target = _host.refAt(playlist);
+    const std::optional<simplaylist::PlaylistRef> target = _host->refAt(playlist);
     if (!target) return;
     // Centred at once if it's on screen, otherwise once the target playlist has opened, ahead of its saved anchor.
     // The index is the playing item's, which the menu has checked is in the list.
@@ -1974,7 +1889,7 @@ void SimPlaylistPanelSide::watchKnobRelease() {
 }
 
 - (BOOL)probeSavedAnchorForPlaylist:(NSUInteger)playlist index:(NSInteger *)outIndex offset:(double *)outOffset {
-    const std::optional<simplaylist::PlaylistRef> ref = _host.refAt(playlist);
+    const std::optional<simplaylist::PlaylistRef> ref = _host->refAt(playlist);
     const std::optional<simplaylist::ScrollAnchor> anchor = ref ? _session->anchorFor(*ref) : std::nullopt;
     if (!anchor) return NO;
     *outIndex = (NSInteger)anchor->index;
