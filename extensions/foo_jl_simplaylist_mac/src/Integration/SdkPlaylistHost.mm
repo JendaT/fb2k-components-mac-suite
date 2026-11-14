@@ -8,6 +8,8 @@
 #include "SdkPlaylistHost.h"
 
 #import "PlaylistCallbacks.h"
+#import "PlaylistImport.h"
+#include "../Core/PlaylistActionPlan.h"
 #include "../Core/PlaylistDelta.h"
 
 #include <algorithm>
@@ -19,6 +21,14 @@
 #include <vector>
 
 namespace simplaylist {
+
+// A lock mask goes to lockAllows as playlist_lock_get_filter_mask gives it.
+static_assert((uint32_t)LockFilter::Add == (uint32_t)playlist_lock::filter_add, "LockFilter::Add is filter_add");
+static_assert((uint32_t)LockFilter::Remove == (uint32_t)playlist_lock::filter_remove, "LockFilter::Remove is filter_remove");
+static_assert((uint32_t)LockFilter::Reorder == (uint32_t)playlist_lock::filter_reorder,
+              "LockFilter::Reorder is filter_reorder");
+// reorderItems hands its vector to playlist_reorder_items as it is.
+static_assert(sizeof(t_size) == sizeof(size_t), "reorder array assumes t_size == size_t");
 
 namespace {
 
@@ -182,6 +192,58 @@ const metadb_handle_list *changedHandles(const ChangedTracks &tracks) {
     return dynamic_cast<const SdkChangedTracks &>(tracks).handles();
 }
 
+// saveQueue's: the queue as queue_get_contents gave it, with the numbers and tracks it had then. It needs no panel, so
+// it can be replayed after the one that saved it has closed. Main thread, as its handles and the replay are.
+class SdkQueueSnapshot final : public QueueSnapshot {
+public:
+    SdkQueueSnapshot() { playlist_manager::get()->queue_get_contents(m_items); }
+
+    // The double click's replay, moved: playlists can change between the save and now, so a saved place is queued
+    // again only while it still holds the same track, and the track goes back alone otherwise.
+    void replay() const override {
+        auto pm = playlist_manager::get();
+        for (t_size i = 0; i < m_items.get_count(); i++) {
+            const t_playback_queue_item &item = m_items[i];
+            const bool playlistValid = item.m_playlist != pfc_infinite && item.m_playlist < pm->get_playlist_count();
+            const bool itemValid = playlistValid && item.m_item < pm->playlist_get_item_count(item.m_playlist);
+            metadb_handle_ptr current;
+            const bool sameTrack = itemValid && pm->playlist_get_item_handle(current, item.m_playlist, item.m_item) &&
+                                   current == item.m_handle;
+            if (decideQueueReplay(playlistValid, itemValid, sameTrack) == QueueReplay::AtSavedPlace) {
+                pm->queue_add_item_playlist(item.m_playlist, item.m_item);
+            } else {
+                pm->queue_add_item(item.m_handle);
+            }
+        }
+    }
+
+private:
+    pfc::list_t<t_playback_queue_item> m_items;
+};
+
+// runs as a mask over a playlist of count tracks, cut at its end: the bit table the controller builds for its masks.
+void markRuns(pfc::bit_array_bittable &mask, const std::vector<IndexRange> &runs, t_size count) {
+    for (const IndexRange &run : runs) {
+        for (size_t i = run.begin; i < run.end && i < count; i++) mask.set(i, true);
+    }
+}
+
+// order[i] names each of count tracks once.
+bool isPermutation(const std::vector<size_t> &order, t_size count) {
+    if (order.size() != count) return false;
+    std::vector<bool> seen(count, false);
+    for (size_t from : order) {
+        if (from >= count || seen[from]) return false;
+        seen[from] = true;
+    }
+    return true;
+}
+
+// A string that isn't UTF-8 is nil.
+NSString *stringFrom(const std::string &text) {
+    return [[NSString alloc] initWithBytes:text.data() length:text.size() encoding:NSUTF8StringEncoding];
+}
+
 }  // namespace
 
 const metadb_handle_list &handlesOf(const TrackList &tracks) {
@@ -322,6 +384,186 @@ std::optional<size_t> SdkPlaylistHost::focusItem(const PlaylistRef &ref) {
     const t_size focus = playlist_manager::get()->playlist_get_focus_item(index);
     if (focus == SIZE_MAX) return std::nullopt;
     return (size_t)focus;
+}
+
+// --- PlaylistEditHost ---
+
+uint32_t SdkPlaylistHost::lockMask(const PlaylistRef &ref) {
+    const t_size index = indexOf(ref);
+    if (index == SIZE_MAX) return 0;
+    auto pm = playlist_manager::get();
+    return pm->playlist_lock_is_present(index) ? pm->playlist_lock_get_filter_mask(index) : 0;
+}
+
+std::vector<IndexRange> SdkPlaylistHost::selection(const PlaylistRef &ref) {
+    std::vector<IndexRange> runs;
+    const t_size index = indexOf(ref);
+    if (index == SIZE_MAX) return runs;
+    auto pm = playlist_manager::get();
+    const t_size count = pm->playlist_get_item_count(index);
+    pfc::bit_array_bittable mask(count);
+    pm->playlist_get_selection_mask(index, mask);
+    // One run a stretch of set bits, as syncSelectionFromPlaylist walks them.
+    t_size i = mask.find_first(true, 0, count);
+    while (i < count) {
+        const t_size runEnd = mask.find_first(false, i + 1, count);
+        runs.push_back({i, runEnd});
+        i = mask.find_first(true, runEnd, count);
+    }
+    return runs;
+}
+
+std::optional<size_t> SdkPlaylistHost::playingItem(const PlaylistRef &ref) {
+    const t_size index = indexOf(ref);
+    if (index == SIZE_MAX) return std::nullopt;
+    t_size playingPlaylist, playingIndex;
+    if (!playlist_manager::get()->get_playing_item_location(&playingPlaylist, &playingIndex) ||
+        playingPlaylist != index) {
+        return std::nullopt;
+    }
+    return (size_t)playingIndex;
+}
+
+TrackListPtr SdkPlaylistHost::tracksAt(const PlaylistRef &ref, const std::vector<size_t> &positions) {
+    const t_size index = indexOf(ref);
+    if (index == SIZE_MAX) return nullptr;
+    auto pm = playlist_manager::get();
+    const t_size count = pm->playlist_get_item_count(index);
+    metadb_handle_list handles;
+    handles.prealloc(positions.size());
+    for (size_t position : positions) {
+        metadb_handle_ptr handle;
+        if (position >= count || !pm->playlist_get_item_handle(handle, index, position)) return nullptr;
+        handles.add_item(handle);
+    }
+    return std::make_shared<SdkTrackList>(std::move(handles), SimPlaylistCallbackManager::instance().changesPending());
+}
+
+void SdkPlaylistHost::undoBackup(const PlaylistRef &ref) {
+    const t_size index = indexOf(ref);
+    if (index != SIZE_MAX) playlist_manager::get()->playlist_undo_backup(index);
+}
+
+bool SdkPlaylistHost::undoRestore(const PlaylistRef &ref) {
+    const t_size index = indexOf(ref);
+    return index != SIZE_MAX && playlist_manager::get()->playlist_undo_restore(index);
+}
+
+bool SdkPlaylistHost::redoRestore(const PlaylistRef &ref) {
+    const t_size index = indexOf(ref);
+    return index != SIZE_MAX && playlist_manager::get()->playlist_redo_restore(index);
+}
+
+void SdkPlaylistHost::setSelection(const PlaylistRef &ref, const std::vector<IndexRange> &runs) {
+    const t_size index = indexOf(ref);
+    if (index == SIZE_MAX) return;
+    auto pm = playlist_manager::get();
+    const t_size count = pm->playlist_get_item_count(index);
+    pfc::bit_array_bittable mask(count);
+    markRuns(mask, runs, count);
+    pm->playlist_set_selection(index, pfc::bit_array_true(), mask);
+}
+
+void SdkPlaylistHost::setFocusItem(const PlaylistRef &ref, size_t item) {
+    const t_size index = indexOf(ref);
+    if (index != SIZE_MAX) playlist_manager::get()->playlist_set_focus_item(index, item);
+}
+
+bool SdkPlaylistHost::removeItems(const PlaylistRef &ref, const std::vector<IndexRange> &runs) {
+    const t_size index = indexOf(ref);
+    if (index == SIZE_MAX) return false;
+    auto pm = playlist_manager::get();
+    const t_size count = pm->playlist_get_item_count(index);
+    pfc::bit_array_bittable mask(count);
+    markRuns(mask, runs, count);
+    return pm->playlist_remove_items(index, mask);
+}
+
+bool SdkPlaylistHost::reorderItems(const PlaylistRef &ref, const std::vector<size_t> &order) {
+    const t_size index = indexOf(ref);
+    if (index == SIZE_MAX) return false;
+    auto pm = playlist_manager::get();
+    if (!isPermutation(order, pm->playlist_get_item_count(index))) return false;
+    return pm->playlist_reorder_items(index, order.data(), order.size());
+}
+
+std::optional<size_t> SdkPlaylistHost::insertTracks(const PlaylistRef &ref, std::optional<size_t> at,
+                                                    const TrackList &tracks, bool select) {
+    const metadb_handle_list &handles = handlesOf(tracks);
+    const t_size index = indexOf(ref);
+    if (index == SIZE_MAX) return std::nullopt;
+    auto pm = playlist_manager::get();
+    const t_size position = resolveInsertion(at, pm->playlist_get_item_count(index));
+    const t_size first = pm->playlist_insert_items(index, position, handles, pfc::bit_array_val(select));
+    if (first == SIZE_MAX) return std::nullopt;
+    return (size_t)first;
+}
+
+bool SdkPlaylistHost::sortByFormat(const PlaylistRef &ref, const char *patternOrNull, bool selectionOnly) {
+    const t_size index = indexOf(ref);
+    return index != SIZE_MAX && playlist_manager::get()->playlist_sort_by_format(index, patternOrNull, selectionOnly);
+}
+
+TrackListPtr SdkPlaylistHost::tracksFromLocations(const std::vector<std::string> &paths,
+                                                  const std::vector<uint32_t> &subsongs) {
+    if (paths.size() != subsongs.size()) return nullptr;
+    // Direct handles keep the order given and exact subsongs; process_locations would expand cue sheets.
+    auto db = metadb::get();
+    metadb_handle_list handles;
+    handles.prealloc(paths.size());
+    for (size_t i = 0; i < paths.size(); i++) handles.add_item(db->handle_create(paths[i].c_str(), subsongs[i]));
+    // Not taken from a playlist, so no note can be waiting on what it holds.
+    return std::make_shared<SdkTrackList>(std::move(handles), false);
+}
+
+void SdkPlaylistHost::importURLs(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> urls,
+                                 bool keepOrder) {
+    NSMutableArray<NSURL *> *list = [NSMutableArray arrayWithCapacity:urls.size()];
+    for (const std::string &url : urls) {
+        NSString *text = stringFrom(url);
+        NSURL *parsed = text ? [NSURL URLWithString:text] : nil;
+        if (parsed) [list addObject:parsed];
+    }
+    importURLsAsync(ref, at ? (t_size)*at : SIZE_MAX, list, keepOrder);
+}
+
+void SdkPlaylistHost::importPaths(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> paths) {
+    NSMutableArray<NSString *> *list = [NSMutableArray arrayWithCapacity:paths.size()];
+    for (const std::string &path : paths) {
+        if (NSString *text = stringFrom(path)) [list addObject:text];
+    }
+    importFb2kPathsAsync(ref, at ? (t_size)*at : SIZE_MAX, list);
+}
+
+void SdkPlaylistHost::executeDefaultAction(const PlaylistRef &ref, size_t item) {
+    const t_size index = indexOf(ref);
+    if (index == SIZE_MAX) return;
+    auto pm = playlist_manager::get();
+    if (item < pm->playlist_get_item_count(index)) pm->playlist_execute_default_action(index, item);
+}
+
+size_t SdkPlaylistHost::queueCount() {
+    return playlist_manager::get()->queue_get_count();
+}
+
+QueueSnapshotPtr SdkPlaylistHost::saveQueue() {
+    return std::make_shared<const SdkQueueSnapshot>();
+}
+
+void SdkPlaylistHost::queueItem(const PlaylistRef &ref, size_t item) {
+    const t_size index = indexOf(ref);
+    if (index == SIZE_MAX) return;
+    auto pm = playlist_manager::get();
+    if (item < pm->playlist_get_item_count(index)) pm->queue_add_item_playlist(index, item);
+}
+
+void SdkPlaylistHost::togglePlayPause() {
+    auto pc = playback_control::get();
+    if (pc->is_playing() || pc->is_paused()) {
+        pc->toggle_pause();
+    } else {
+        pc->play_or_unpause();
+    }
 }
 
 t_size SdkPlaylistHost::indexOf(const PlaylistRef &ref) {

@@ -2,14 +2,16 @@
 //  SdkPlaylistHost.h
 //  foo_simplaylist_mac
 //
-//  PlaylistHost on playlist_manager. The GUID calls are playlist_manager_v5 (since 2.0). Without
-//  it no playlist has a ref, so nothing exists and nothing is active.
+//  PlaylistHost and PlaylistEditHost on playlist_manager (and playback_control for play/pause).
+//  The GUID calls are playlist_manager_v5 (since 2.0). Without it no playlist has a ref, so
+//  nothing exists and nothing is active.
 //
 
 #pragma once
 
 #include "../fb2k_sdk.h"
 #include "../Core/DetectionCore.h"
+#include "../Core/PlaylistEditHost.h"
 #include "../Core/PlaylistHost.h"
 
 namespace simplaylist {
@@ -28,11 +30,16 @@ ChangedTracksPtr makeChangedTracks(std::shared_ptr<const metadb_handle_list> cha
 // by what later adds (PlaylistHost::mergeChangedTracks). Main thread, as it counts references.
 ChangedTracksPtr mergeChangedTracks(const ChangedTracksPtr &earlier, const ChangedTracksPtr &later);
 
-class SdkPlaylistHost final : public PlaylistHost {
+class SdkPlaylistHost final : public PlaylistHost, public PlaylistEditHost {
 public:
+    // Both bases': one override each.
     std::optional<PlaylistRef> activePlaylist() override;
-    bool exists(const PlaylistRef &ref) override;
     size_t itemCount(const PlaylistRef &ref) override;
+    std::optional<size_t> focusItem(const PlaylistRef &ref) override;
+
+    // --- PlaylistHost ---
+
+    bool exists(const PlaylistRef &ref) override;
     // Keeps its handles until the last owner lets go. A worker that owns one needs its place in
     // the shutdown gate first (GateHeld, ShutdownGate.h).
     TrackListPtr snapshot(const PlaylistRef &ref) override;
@@ -43,11 +50,59 @@ public:
     // one that differs is an edit no flush brought, and the whole list is copied.
     TrackListPtr snapshotPatched(const PlaylistRef &ref, TrackListPtr previous, const TrackPatch &patch,
                                  PatchOutcome *outcome) override;
-    std::optional<size_t> focusItem(const PlaylistRef &ref) override;
     // The free function above. Main thread, as it counts references.
     ChangedTracksPtr mergeChangedTracks(const ChangedTracksPtr &earlier, const ChangedTracksPtr &later) override {
         return simplaylist::mergeChangedTracks(earlier, later);
     }
+
+    // --- PlaylistEditHost: each call looks the playlist up by ref, then makes the SDK call the controller makes
+    // today, with the mask, position or check it builds. Main thread. ---
+
+    // playlist_lock_get_filter_mask while playlist_lock_is_present, else 0. LockFilter's bits are the SDK's.
+    uint32_t lockMask(const PlaylistRef &ref) override;
+    // One playlist_get_selection_mask, read as runs.
+    std::vector<IndexRange> selection(const PlaylistRef &ref) override;
+    // get_playing_item_location, when it names this playlist.
+    std::optional<size_t> playingItem(const PlaylistRef &ref) override;
+    // One playlist_get_item_handle a place. The list is one of this host's, so identity and handlesOf work on it.
+    TrackListPtr tracksAt(const PlaylistRef &ref, const std::vector<size_t> &positions) override;
+
+    void undoBackup(const PlaylistRef &ref) override;
+    bool undoRestore(const PlaylistRef &ref) override;
+    bool redoRestore(const PlaylistRef &ref) override;
+    void setSelection(const PlaylistRef &ref, const std::vector<IndexRange> &runs) override;
+    // As given: SIZE_MAX, or a place past the end, goes to the host as it is.
+    void setFocusItem(const PlaylistRef &ref, size_t item) override;
+    // The lock's answer is playlist_remove_items's: false when it refuses.
+    bool removeItems(const PlaylistRef &ref, const std::vector<IndexRange> &runs) override;
+    // order is checked to be a permutation of the playlist's tracks before playlist_reorder_items gets it.
+    bool reorderItems(const PlaylistRef &ref, const std::vector<size_t> &order) override;
+    // tracks from anywhere but this host throws std::bad_cast (handlesOf), before anything is read or written.
+    // playlist_insert_items at resolveInsertion's place; its SIZE_MAX (the lock refused) is nullopt.
+    std::optional<size_t> insertTracks(const PlaylistRef &ref, std::optional<size_t> at, const TrackList &tracks,
+                                       bool select) override;
+    bool sortByFormat(const PlaylistRef &ref, const char *patternOrNull, bool selectionOnly) override;
+
+    // metadb handle_create for each, as the locations drop does today.
+    TrackListPtr tracksFromLocations(const std::vector<std::string> &paths,
+                                     const std::vector<uint32_t> &subsongs) override;
+    // importURLsAsync and importFb2kPathsAsync (PlaylistImport.h), unchanged, with nullopt as their SIZE_MAX. Each
+    // of urls is a URL as NSURL's absoluteString writes it, made an NSURL again with URLWithString:; one that isn't
+    // a URL, and a string that isn't UTF-8, is left out.
+    void importURLs(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> urls,
+                    bool keepOrder) override;
+    void importPaths(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> paths) override;
+
+    // Nothing for a place past the end, as for a gone playlist.
+    void executeDefaultAction(const PlaylistRef &ref, size_t item) override;
+    size_t queueCount() override;
+    // queue_get_contents. Its replay is the double click's, one entry at a time: queue_add_item_playlist at the
+    // saved numbers when decideQueueReplay keeps them, queue_add_item with the saved track otherwise.
+    QueueSnapshotPtr saveQueue() override;
+    // queue_add_item_playlist. Nothing for a place past the end.
+    void queueItem(const PlaylistRef &ref, size_t item) override;
+    // toggle_pause while playing or paused, play_or_unpause otherwise: the Space key's.
+    void togglePlayPause() override;
 
     // The same by a number just looked up. Never null: a number past the end is an empty list.
     TrackListPtr snapshotAt(t_size index);
