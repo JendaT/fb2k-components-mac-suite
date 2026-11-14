@@ -88,12 +88,12 @@ public:
                                        bool select) override;
     bool sortByFormat(const PlaylistRef &ref, const char *patternOrNull, bool selectionOnly) override;
 
-    // metadb handle_create for each, as the locations drop does today.
+    // metadb handle_create for each, as the locations drop always has.
     TrackListPtr tracksFromLocations(const std::vector<std::string> &paths,
                                      const std::vector<uint32_t> &subsongs) override;
     // importURLsAsync and importFb2kPathsAsync (PlaylistImport.h), unchanged, with nullopt as their SIZE_MAX. Each
-    // of urls is a URL as NSURL's absoluteString writes it, made an NSURL again with URLWithString:; one that isn't
-    // a URL, and a string that isn't UTF-8, is left out.
+    // of urls is a URL as importURLString writes it, made an NSURL again with importURLFromString (ImportURLString.h);
+    // one that isn't a URL, and a string that isn't UTF-8, is left out.
     void importURLs(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> urls,
                     bool keepOrder) override;
     void importPaths(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> paths) override;

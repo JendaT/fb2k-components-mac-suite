@@ -33,7 +33,6 @@
 #include "../Integration/LayoutCache.h"
 #import "../Integration/DecorationCoordinator.h"
 #import "../Integration/PlaylistCallbacks.h"
-#import "../Integration/PlaylistImport.h"
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SdkPlaylistHost.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
@@ -1327,63 +1326,19 @@ static BOOL isRemotePath(const char *path) {
     });
 }
 
+// Files, folders and web URLs: imported through the commands, which read the gate and the add lock as they land.
 - (void)playlistView:(SimPlaylistView *)view didReceiveDroppedURLs:(NSArray<NSURL *> *)urls atRow:(NSInteger)row {
-    [self importDroppedURLs:urls fromView:view atRow:row keepOrder:NO];
+    [_commands importURLs:urls atInsertionIndex:[view insertionPlaylistIndexForDropRow:row] keepOrder:NO];
 }
 
+// The TIDAL browser's URLs, in the order it chose.
 - (void)playlistView:(SimPlaylistView *)view didReceiveOrderedURLs:(NSArray<NSURL *> *)urls atRow:(NSInteger)row {
-    [self importDroppedURLs:urls fromView:view atRow:row keepOrder:YES];
+    [_commands importURLs:urls atInsertionIndex:[view insertionPlaylistIndexForDropRow:row] keepOrder:YES];
 }
 
-- (void)importDroppedURLs:(NSArray<NSURL *> *)urls fromView:(SimPlaylistView *)view
-                    atRow:(NSInteger)row keepOrder:(BOOL)keepOrder {
-    if (urls.count == 0) return;
-    t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return;
-
-    // Check if playlist is locked
-    if (!simplaylist::lockAllows(simplaylist::lockMaskAt(activePlaylist), simplaylist::LockFilter::Add)) {
-        return;
-    }
-
-    // Convert row index to playlist index for insertion point
-    NSInteger dropIdx = [view insertionPlaylistIndexForDropRow:row];
-    t_size insertAt = (dropIdx >= 0) ? (t_size)dropIdx : SIZE_MAX;  // SIZE_MAX: append at end
-
-    // Use async import to avoid crash from synchronous process_location
-    simplaylist::importURLsAsync(*_session->current(), insertAt, urls, keepOrder);
-}
-
+// foobar2000 locations (the album list's drag): inserted as they are through the commands.
 - (void)playlistView:(SimPlaylistView *)view didReceiveDroppedLocations:(NSArray<NSString *> *)paths subsongs:(NSArray<NSNumber *> *)subsongs atRow:(NSInteger)row {
-    if (paths.count == 0 || paths.count != subsongs.count) return;
-
-    t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return;
-    auto pm = playlist_manager::get();
-
-    if (!simplaylist::lockAllows(simplaylist::lockMaskAt(activePlaylist), simplaylist::LockFilter::Add)) {
-        return;
-    }
-
-    NSInteger dropIdx = [view insertionPlaylistIndexForDropRow:row];
-    t_size insertAt = (dropIdx >= 0) ? (t_size)dropIdx : SIZE_MAX;  // SIZE_MAX: append at end
-
-    // Direct handles keep source order and exact subsongs; process_locations would expand cue sheets.
-    auto db = metadb::get();
-    metadb_handle_list handles;
-    handles.prealloc(paths.count);
-    for (NSUInteger i = 0; i < paths.count; i++) {
-        handles.add_item(db->handle_create(paths[i].UTF8String, subsongs[i].unsignedIntValue));
-    }
-
-    pm->playlist_undo_backup(activePlaylist);
-    pm->playlist_set_selection(activePlaylist, pfc::bit_array_true(), pfc::bit_array_false());
-    t_size first = pm->playlist_insert_items(activePlaylist, insertAt, handles, pfc::bit_array_val(true));
-    if (first != SIZE_MAX) {
-        pm->playlist_set_focus_item(activePlaylist, first);
-    } else {
-        FB2K_console_formatter() << "[SimPlaylist] Inserting " << handles.get_count() << " dropped tracks failed";
-    }
+    [_commands insertLocations:paths subsongs:subsongs atInsertionIndex:[view insertionPlaylistIndexForDropRow:row]];
 }
 
 - (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view
@@ -1438,22 +1393,7 @@ static BOOL isRemotePath(const char *path) {
 // A payload with no snapshot. Copy only: its indices name another process's
 // playlists, and paths can't say which of a file's subsongs was dragged.
 - (void)playlistView:(SimPlaylistView *)view didReceiveDroppedPaths:(NSArray<NSString *> *)paths atRow:(NSInteger)row {
-    if (paths.count == 0) return;
-    t_size destPlaylist;
-    if (![self resolveActivePlaylist:&destPlaylist]) return;
-
-    // Check if destination playlist is locked for add
-    if (!simplaylist::lockAllows(simplaylist::lockMaskAt(destPlaylist), simplaylist::LockFilter::Add)) {
-        FB2K_console_formatter() << "[SimPlaylist] Cross-playlist drop: destination is locked";
-        return;
-    }
-
-    // Convert row index to playlist index for insertion point
-    NSInteger dropIdx = [view insertionPlaylistIndexForDropRow:row];
-    t_size insertAt = (dropIdx >= 0) ? (t_size)dropIdx : SIZE_MAX;  // SIZE_MAX: append at end
-
-    // Insert into destination playlist using foobar2000 native paths
-    simplaylist::importFb2kPathsAsync(*_session->current(), insertAt, paths);
+    [_commands insertPaths:paths atInsertionIndex:[view insertionPlaylistIndexForDropRow:row]];
 }
 
 @end

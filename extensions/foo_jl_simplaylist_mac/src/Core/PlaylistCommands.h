@@ -5,7 +5,8 @@
 //  What a panel does to the host's playlist when the user acts on the list on screen, through
 //  PlaylistEditHost: the selection push and its focus echo, the press's track, the host's
 //  selection and focus read for the view, the double click's play, the queue and the remove, the
-//  context menu's sort, reverse and randomize, and a drag's capture and its drop in this process.
+//  context menu's sort, reverse and randomize, a drag's capture and its drop in this process, and
+//  the drops from elsewhere: foobar2000 paths, locations and URLs.
 //  Each was the controller's or the menu's, and moved verbatim: the same checks, the same host
 //  calls in the same order, quirks kept (BACKLOG.md, "Found in the phase 4 design read").
 //  Foundation only, no SDK and no view, so Tests/PlaylistCommandsTests.mm drives it against
@@ -159,6 +160,31 @@ typedef NS_ENUM(NSInteger, PlaylistSortMenu) {
 //   Then an undo point on the source and the removal. Every way out before that logs and leaves the tracks in both
 //   playlists: duplicates, never a wrong removal.
 - (void)receiveCapture:(SimPlaylistDragCapture *)capture atInsertionIndex:(NSInteger)insertionIndex move:(BOOL)move;
+
+// The drops from elsewhere, each before the track at insertionIndex, or at the end when it's negative (nullopt to the
+// host). Each reads the gate and the add lock when it lands, and does nothing more when either refuses. A path or
+// location with no UTF-8 form is left out, and a URL with no absoluteString.
+
+// A drag payload with no capture: foobar2000 paths from a panel in another process, whose indices name its
+// playlists. Copy only, since paths can't say which of a file's subsongs was dragged. In order: nothing for no paths;
+// the gate; an add lock logs and stops; then importPaths, which reads them in the background and inserts them into
+// this playlist, found by ref when the read is done, in the order an import sorts them (ImportSorter.h).
+- (void)insertPaths:(NSArray<NSString *> *)paths atInsertionIndex:(NSInteger)insertionIndex;
+
+// foobar2000 locations, each a path and a subsong (the album list's drag). In order: nothing for no paths or counts
+// that differ; the gate; an add lock stops, with nothing logged; the tracks at those locations, as they are, so the
+// order and the subsongs stay exact and no cue sheet is expanded (tracksFromLocations); then, as a local drop's insert
+// does, an undo point, the selection cleared, the tracks inserted and selected, and the first focused. An insert that
+// fails logs.
+- (void)insertLocations:(NSArray<NSString *> *)paths
+               subsongs:(NSArray<NSNumber *> *)subsongs
+       atInsertionIndex:(NSInteger)insertionIndex;
+
+// Files, folders and web URLs (Finder, the cloud browser, a URL string, the TIDAL browser). In order: nothing for no
+// URLs; the gate; an add lock stops, with nothing logged; then importURLs with each URL as importURLString writes it
+// (ImportURLString.h), which reads them in the background and inserts them into this playlist, found by ref when the
+// read is done. keepOrder: the source chose the order (the TIDAL browser), so they go in as given, not sorted.
+- (void)importURLs:(NSArray<NSURL *> *)urls atInsertionIndex:(NSInteger)insertionIndex keepOrder:(BOOL)keepOrder;
 
 @end
 

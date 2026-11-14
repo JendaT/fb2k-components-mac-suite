@@ -9,6 +9,7 @@
 
 #import "PlaylistCallbacks.h"
 #import "PlaylistImport.h"
+#import "../Core/ImportURLString.h"
 #include "../Core/PlaylistActionPlan.h"
 #include "../Core/PlaylistDelta.h"
 
@@ -524,9 +525,7 @@ void SdkPlaylistHost::importURLs(const PlaylistRef &ref, std::optional<size_t> a
                                  bool keepOrder) {
     NSMutableArray<NSURL *> *list = [NSMutableArray arrayWithCapacity:urls.size()];
     for (const std::string &url : urls) {
-        NSString *text = stringFrom(url);
-        NSURL *parsed = text ? [NSURL URLWithString:text] : nil;
-        if (parsed) [list addObject:parsed];
+        if (NSURL *parsed = importURLFromString(url)) [list addObject:parsed];
     }
     importURLsAsync(ref, at ? (t_size)*at : SIZE_MAX, list, keepOrder);
 }

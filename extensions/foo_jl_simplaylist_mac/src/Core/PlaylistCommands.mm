@@ -8,12 +8,15 @@
 #import "PlaylistCommands.h"
 
 #include "DragSourceCheck.h"
+#import "ImportURLString.h"
 #include "OpenPathTimers.h"
 #include "PlaylistActionPlan.h"
 #include "ReorderPlanner.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <numeric>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -54,6 +57,11 @@ static std::vector<IndexRange> runsOfSorted(const std::vector<size_t> &indices) 
         }
     }
     return runs;
+}
+
+// A drop's index as the host takes it: before the track there, or at the end (nullopt) when it's negative.
+static InsertionPoint insertionPoint(NSInteger insertionIndex) {
+    return insertionIndex >= 0 ? InsertionPoint((size_t)insertionIndex) : std::nullopt;
 }
 
 // True if the playlist holds tracks's k-th track at positions[k], for every k, by identity (allStillInPlace,
@@ -422,7 +430,7 @@ static __weak PlaylistCommands *g_lastFocusPusher = nil;
 
     // The playlist the tracks came from, by identity: by the drop a number may name another playlist.
     const bool samePlaylist = (capture.source == dest);
-    const InsertionPoint at = insertionIndex >= 0 ? InsertionPoint((size_t)insertionIndex) : std::nullopt;
+    const InsertionPoint at = insertionPoint(insertionIndex);
 
     const LocalDropAction action = simplaylist::planLocalDrop(move, samePlaylist, _host->lockMask(dest));
     if (action == LocalDropAction::Nothing) return;  // A Move a reorder lock refuses (D36)
@@ -470,7 +478,13 @@ static __weak PlaylistCommands *g_lastFocusPusher = nil;
         [self log:@"[SimPlaylist] Playlist drop: destination is locked"];
         return std::nullopt;
     }
+    return [self addTracks:tracks toPlaylist:ref at:at];
+}
 
+// The insert, once its lock check has passed: an undo point, the selection cleared, the tracks inserted before at, or
+// at the end, and selected, and the first focused. The first inserted index, or nullopt if nothing went in, which is
+// logged.
+- (std::optional<size_t>)addTracks:(const TrackList &)tracks toPlaylist:(const PlaylistRef &)ref at:(InsertionPoint)at {
     const size_t insertAt = simplaylist::resolveInsertion(at, _host->itemCount(ref));
 
     _host->undoBackup(ref);
@@ -515,6 +529,77 @@ static __weak PlaylistCommands *g_lastFocusPusher = nil;
     if (!_host->removeItems(source, runs)) {
         [self log:@"[SimPlaylist] removing from the source failed; tracks copied, not moved"];
     }
+}
+
+#pragma mark - Drops from elsewhere
+
+- (void)insertPaths:(NSArray<NSString *> *)paths atInsertionIndex:(NSInteger)insertionIndex {
+    if (paths.count == 0) return;
+    const std::optional<PlaylistRef> gated = [self gatedPlaylist];
+    if (!gated) return;
+    const PlaylistRef ref = *gated;
+
+    // Check if destination playlist is locked for add
+    if (!simplaylist::lockAllows(_host->lockMask(ref), LockFilter::Add)) {
+        [self log:@"[SimPlaylist] Cross-playlist drop: destination is locked"];
+        return;
+    }
+
+    // Insert into destination playlist using foobar2000 native paths
+    std::vector<std::string> strings;
+    strings.reserve(paths.count);
+    for (NSString *path in paths) {
+        if (const char *utf8 = path.UTF8String) strings.emplace_back(utf8);
+    }
+    _host->importPaths(ref, insertionPoint(insertionIndex), std::move(strings));
+}
+
+- (void)insertLocations:(NSArray<NSString *> *)paths
+               subsongs:(NSArray<NSNumber *> *)subsongs
+       atInsertionIndex:(NSInteger)insertionIndex {
+    if (paths.count == 0 || paths.count != subsongs.count) return;
+    const std::optional<PlaylistRef> gated = [self gatedPlaylist];
+    if (!gated) return;
+    const PlaylistRef ref = *gated;
+
+    if (!simplaylist::lockAllows(_host->lockMask(ref), LockFilter::Add)) return;
+
+    // Direct handles keep source order and exact subsongs; process_locations would expand cue sheets.
+    std::vector<std::string> locations;
+    std::vector<uint32_t> subsongValues;
+    locations.reserve(paths.count);
+    subsongValues.reserve(paths.count);
+    for (NSUInteger i = 0; i < paths.count; i++) {
+        const char *utf8 = paths[i].UTF8String;
+        if (!utf8) continue;
+        locations.emplace_back(utf8);
+        subsongValues.push_back(subsongs[i].unsignedIntValue);
+    }
+    if (locations.empty()) return;
+    const TrackListPtr tracks = _host->tracksFromLocations(locations, subsongValues);
+    if (!tracks) return;
+
+    [self addTracks:*tracks toPlaylist:ref at:insertionPoint(insertionIndex)];
+}
+
+- (void)importURLs:(NSArray<NSURL *> *)urls atInsertionIndex:(NSInteger)insertionIndex keepOrder:(BOOL)keepOrder {
+    if (urls.count == 0) return;
+    const std::optional<PlaylistRef> gated = [self gatedPlaylist];
+    if (!gated) return;
+    const PlaylistRef ref = *gated;
+
+    // Check if playlist is locked
+    if (!simplaylist::lockAllows(_host->lockMask(ref), LockFilter::Add)) return;
+
+    // Read in the background, as a synchronous process_location could crash. Each URL crosses as its absoluteString,
+    // which the host makes a URL again (ImportURLString.h).
+    std::vector<std::string> strings;
+    strings.reserve(urls.count);
+    for (NSURL *url in urls) {
+        std::string text = simplaylist::importURLString(url);
+        if (!text.empty()) strings.push_back(std::move(text));
+    }
+    _host->importURLs(ref, insertionPoint(insertionIndex), std::move(strings), keepOrder);
 }
 
 @end

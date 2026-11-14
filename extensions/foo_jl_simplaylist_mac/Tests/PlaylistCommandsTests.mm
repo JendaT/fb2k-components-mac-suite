@@ -11,7 +11,10 @@
 //  lock mode, each with exactly one undo point when it runs; a drag's capture and its drop in this process, through
 //  M5's rows (identical tracks with the tabs reordered, the source deleted or edited during the drag or inside the
 //  insert's callbacks, a lock on either side, an insert that fails, a read-back that misses), each held to the order
-//  of its host calls. Each case is today's behaviour, moved from the controller or the menu, quirks included.
+//  of its host calls; and the drops from elsewhere (foobar2000 paths, locations and URLs): the gate and the add lock
+//  read when the drop lands, a negative index as the end (nullopt), keepOrder passed through, the URLs as their
+//  absoluteString, the locations inserted as they are. Each case is today's behaviour, moved from the controller or the
+//  menu, quirks included.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/PlaylistDelta.mm src/Core/GroupLayout.mm src/Core/DetectionCore.mm
@@ -163,6 +166,27 @@ void titlesBackwards(FakePlaylistHost &host) {
         }
         return key;
     };
+}
+
+// A playlist's tracks with their subsongs, from first on, count of them: "x0#0 x1#2 ...".
+std::string listedWithSubsongs(FakePlaylistHost &host, const PlaylistRef &ref, size_t first, size_t count) {
+    std::string out;
+    const auto list = host.fakeSnapshot(ref);
+    for (size_t i = first; list && i < first + count && i < list->count(); i++) {
+        if (!out.empty()) out += " ";
+        out += list->handles()[i].path + "#" + std::to_string(list->handles()[i].subsong);
+    }
+    return out;
+}
+
+// What a waiting import was given, in order: "a | b | c".
+std::string importItems(const FakeImport &import) {
+    std::string out;
+    for (const std::string &item : import.items) {
+        if (!out.empty()) out += " | ";
+        out += item;
+    }
+    return out;
 }
 
 // A drag's capture: its playlist, its indices and its tracks by name, "A at 2 3: a2 a3", or "nil".
@@ -1404,6 +1428,226 @@ int main(void) {
         CHECK_EQ(rig.state->logged.size(), 1, "one line");
         if (rig.state->logged.size() == 1) {
             CHECK_STR(rig.state->logged[0], "[SimPlaylist] source changed during the drag; tracks copied, not moved", "logged");
+        }
+    }
+
+    {
+        g_context = "paths drop";
+        Rig rig;
+        rig.host->logLockReads = true;
+        [rig.commands insertPaths:@[@"file:///m/b/02.flac", @"file:///m/a/01.flac", @"mac-volume://v/m/03.flac"]
+                 atInsertionIndex:2];
+        CHECK_STR(rig.host->callLog(), "lockMask A -> 0; importPaths A at=2 n=3",
+                  "the add lock read as it lands, then the import, at the drop's index");
+        CHECK_EQ(rig.host->pendingImports.size(), 1, "one import waits");
+        if (rig.host->pendingImports.size() == 1) {
+            const FakeImport &import = rig.host->pendingImports[0];
+            CHECK(!import.urls, "as paths");
+            CHECK(import.ref == rig.a, "for the playlist on screen, by ref");
+            CHECK_STR(importItems(import), "file:///m/b/02.flac | file:///m/a/01.flac | mac-volume://v/m/03.flac",
+                      "the paths as given: the host's import sorts them");
+            CHECK(!import.keepOrder, "sorted");
+        }
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "nothing yet: the read runs in the background");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "paths drop: a negative index is the end";
+        Rig rig;
+        [rig.commands insertPaths:@[@"file:///m/a/01.flac"] atInsertionIndex:-1];
+        CHECK_STR(rig.host->callLog(), "importPaths A at=end n=1", "nullopt, not a place");
+        CHECK(rig.host->pendingImports.size() == 1 && !rig.host->pendingImports[0].at, "appended");
+    }
+
+    {
+        g_context = "paths drop: the add lock, read when the drop lands";
+        Rig rig;
+        rig.host->logLockReads = true;
+        rig.host->setLockMask(rig.a, (uint32_t)LockFilter::Add);
+        [rig.commands insertPaths:@[@"file:///m/a/01.flac"] atInsertionIndex:2];
+        CHECK_STR(rig.host->callLog(), "lockMask A -> 1", "the lock read, and no import");
+        CHECK(rig.host->pendingImports.empty(), "nothing waits");
+        CHECK_EQ(rig.state->logged.size(), 1, "one line");
+        if (rig.state->logged.size() == 1) {
+            CHECK_STR(rig.state->logged[0], "[SimPlaylist] Cross-playlist drop: destination is locked", "logged");
+        }
+
+        rig.host->calls.clear();
+        rig.host->setLockMask(rig.a, (uint32_t)LockFilter::Remove | (uint32_t)LockFilter::Reorder);
+        [rig.commands insertPaths:@[@"file:///m/a/01.flac"] atInsertionIndex:2];
+        CHECK_STR(rig.host->callLog(), "lockMask A -> 6; importPaths A at=2 n=1",
+                  "the lock lifted for adds since: read again, so the next drop imports");
+    }
+
+    {
+        g_context = "paths drop: the gate, and nothing to drop";
+        Rig rig;
+        rig.host->logLockReads = true;
+        [rig.commands insertPaths:@[] atInsertionIndex:2];
+        CHECK_STR(rig.host->callLog(), "", "no paths: nothing, not even a lock read");
+        rig.host->activate(rig.b);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [rig.commands insertPaths:@[@"file:///m/a/01.flac"] atInsertionIndex:2];
+        CHECK_STR(rig.host->callLog(), "", "the panel trails the active playlist: nothing, not even a lock read");
+        rig.state->showing = std::nullopt;
+        [rig.commands insertPaths:@[@"file:///m/a/01.flac"] atInsertionIndex:2];
+        CHECK_STR(rig.host->callLog(), "", "nothing on screen: nothing");
+        CHECK(rig.host->pendingImports.empty(), "nothing waits");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "URL drop";
+        Rig rig;
+        rig.host->logLockReads = true;
+        NSArray<NSURL *> *urls = @[
+            [NSURL fileURLWithPath:@"/Music/An Album/02 Two.flac"],
+            [NSURL URLWithString:@"/Music/An%20Album/01%20One.flac"],
+            [NSURL URLWithString:@"https://example.com/a.mp3?sig=a%2Fb"],
+        ];
+        [rig.commands importURLs:urls atInsertionIndex:2 keepOrder:NO];
+        CHECK_STR(rig.host->callLog(), "lockMask A -> 0; importURLs A at=2 n=3 keepOrder=0",
+                  "the add lock read as it lands, then the import, at the drop's index");
+        CHECK_EQ(rig.host->pendingImports.size(), 1, "one import waits");
+        if (rig.host->pendingImports.size() == 1) {
+            const FakeImport &import = rig.host->pendingImports[0];
+            CHECK(import.urls, "as URLs");
+            CHECK(import.ref == rig.a, "for the playlist on screen, by ref");
+            CHECK_STR(importItems(import),
+                      "file:///Music/An%20Album/02%20Two.flac | /Music/An%20Album/01%20One.flac | "
+                      "https://example.com/a.mp3?sig=a%2Fb",
+                      "each URL as its absoluteString, in the order given: the host's import sorts them");
+            CHECK(!import.keepOrder, "sorted");
+        }
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "URL drop: keepOrder passes through";
+        Rig rig;
+        NSArray<NSURL *> *urls = @[[NSURL URLWithString:@"tidal://track/2"], [NSURL URLWithString:@"tidal://track/1"]];
+        [rig.commands importURLs:urls atInsertionIndex:4 keepOrder:YES];
+        CHECK_STR(rig.host->callLog(), "importURLs A at=4 n=2 keepOrder=1", "kept in order");
+        CHECK(rig.host->pendingImports.size() == 1 && rig.host->pendingImports[0].keepOrder, "the import keeps the order");
+        if (rig.host->pendingImports.size() == 1) {
+            CHECK_STR(importItems(rig.host->pendingImports[0]), "tidal://track/2 | tidal://track/1", "as given");
+        }
+    }
+
+    {
+        g_context = "URL drop: a negative index is the end";
+        Rig rig;
+        [rig.commands importURLs:@[[NSURL fileURLWithPath:@"/Music/x.flac"]] atInsertionIndex:-1 keepOrder:NO];
+        CHECK_STR(rig.host->callLog(), "importURLs A at=end n=1 keepOrder=0", "nullopt, not a place");
+        CHECK(rig.host->pendingImports.size() == 1 && !rig.host->pendingImports[0].at, "appended");
+    }
+
+    {
+        g_context = "URL drop: the add lock, read when the drop lands";
+        Rig rig;
+        rig.host->logLockReads = true;
+        rig.host->setLockMask(rig.a, (uint32_t)LockFilter::Add);
+        [rig.commands importURLs:@[[NSURL fileURLWithPath:@"/Music/x.flac"]] atInsertionIndex:2 keepOrder:YES];
+        CHECK_STR(rig.host->callLog(), "lockMask A -> 1", "the lock read, and no import");
+        CHECK(rig.host->pendingImports.empty(), "nothing waits");
+        CHECK(rig.state->logged.empty(), "nothing logged, as before");
+
+        rig.host->calls.clear();
+        rig.host->setLockMask(rig.a, 0);
+        [rig.commands importURLs:@[[NSURL fileURLWithPath:@"/Music/x.flac"]] atInsertionIndex:2 keepOrder:YES];
+        CHECK_STR(rig.host->callLog(), "lockMask A -> 0; importURLs A at=2 n=1 keepOrder=1",
+                  "the lock gone since: read again, so the next drop imports");
+    }
+
+    {
+        g_context = "URL drop: the gate, and nothing to drop";
+        Rig rig;
+        rig.host->logLockReads = true;
+        [rig.commands importURLs:@[] atInsertionIndex:2 keepOrder:NO];
+        CHECK_STR(rig.host->callLog(), "", "no URLs: nothing, not even a lock read");
+        rig.host->activate(rig.b);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [rig.commands importURLs:@[[NSURL fileURLWithPath:@"/Music/x.flac"]] atInsertionIndex:2 keepOrder:NO];
+        CHECK_STR(rig.host->callLog(), "", "the panel trails the active playlist: nothing, not even a lock read");
+        CHECK(rig.host->pendingImports.empty(), "nothing waits");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "locations drop";
+        Rig rig;
+        rig.host->logLockReads = true;
+        [rig.commands insertLocations:@[@"file://x0", @"file://x1", @"file://x0"] subsongs:@[@0, @2, @1] atInsertionIndex:2];
+        CHECK_STR(rig.host->callLog(),
+                  "lockMask A -> 0; undoBackup A; setSelection A none; insertTracks A at=2 n=3 select=1 -> 2; "
+                  "setFocusItem A 2",
+                  "the add lock read as it lands, then an undo point, the selection cleared, the insert, the first focused");
+        CHECK_STR(listedWithSubsongs(*rig.host, rig.a, 2, 3), "file://x0#0 file://x1#2 file://x0#1",
+                  "as they are: the order and each subsong exact, one file twice");
+        CHECK_STR(listed(*rig.host, rig.a).substr(0, 5), "a0 a1", "before the track at the index");
+        CHECK_STR(runsOf([rig.commands hostSelection]), "[2,5)", "only what went in is selected");
+        CHECK_EQ([rig.commands hostFocus], 2, "the first focused");
+        CHECK_EQ(rig.host->undoDepth(rig.a), 1, "one undo point");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "locations drop: a negative index is the end";
+        Rig rig;
+        [rig.commands insertLocations:@[@"file://x0"] subsongs:@[@0] atInsertionIndex:-1];
+        CHECK_STR(rig.host->callLog(), "undoBackup A; setSelection A none; insertTracks A at=10 n=1 select=1 -> 10; "
+                                       "setFocusItem A 10",
+                  "appended: the end worked out before the undo point, as the local drop's insert does");
+        CHECK_STR(listedWithSubsongs(*rig.host, rig.a, 10, 1), "file://x0#0", "at the end");
+    }
+
+    {
+        g_context = "locations drop: the add lock, read when the drop lands";
+        Rig rig;
+        rig.host->logLockReads = true;
+        rig.host->setLockMask(rig.a, (uint32_t)LockFilter::Add | (uint32_t)LockFilter::Remove);
+        [rig.commands insertLocations:@[@"file://x0"] subsongs:@[@0] atInsertionIndex:2];
+        CHECK_STR(rig.host->callLog(), "lockMask A -> 3", "the lock read, and no write: no undo point either");
+        CHECK(rig.state->logged.empty(), "nothing logged, as before");
+        CHECK_EQ(rig.host->undoDepth(rig.a), 0, "no undo point");
+
+        rig.host->calls.clear();
+        rig.host->setLockMask(rig.a, (uint32_t)LockFilter::Remove);
+        [rig.commands insertLocations:@[@"file://x0"] subsongs:@[@0] atInsertionIndex:2];
+        CHECK_STR(rig.host->callLog(), "lockMask A -> 2; undoBackup A; setSelection A none; "
+                                       "insertTracks A at=2 n=1 select=1 -> 2; setFocusItem A 2",
+                  "adds allowed since: read again, so the next drop inserts");
+    }
+
+    {
+        g_context = "locations drop: the gate, and what doesn't pair";
+        Rig rig;
+        rig.host->logLockReads = true;
+        [rig.commands insertLocations:@[] subsongs:@[] atInsertionIndex:2];
+        CHECK_STR(rig.host->callLog(), "", "no locations: nothing, not even a lock read");
+        [rig.commands insertLocations:@[@"file://x0", @"file://x1"] subsongs:@[@0] atInsertionIndex:2];
+        CHECK_STR(rig.host->callLog(), "", "more paths than subsongs: nothing");
+        rig.host->activate(rig.b);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [rig.commands insertLocations:@[@"file://x0"] subsongs:@[@0] atInsertionIndex:2];
+        CHECK_STR(rig.host->callLog(), "", "the panel trails the active playlist: nothing, not even a lock read");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "locations drop: an insert that fails";
+        Rig rig;
+        rig.host->failInserts = true;
+        [rig.commands insertLocations:@[@"file://x0", @"file://x1"] subsongs:@[@0, @0] atInsertionIndex:2];
+        CHECK_STR(rig.host->callLog(), "undoBackup A; setSelection A none; insertTracks A at=2 n=2 select=1 -> failed",
+                  "no focus set");
+        CHECK_EQ(rig.state->logged.size(), 1, "one line");
+        if (rig.state->logged.size() == 1) {
+            CHECK_STR(rig.state->logged[0], "[SimPlaylist] Inserting 2 dropped tracks failed", "logged with the count");
         }
     }
 
