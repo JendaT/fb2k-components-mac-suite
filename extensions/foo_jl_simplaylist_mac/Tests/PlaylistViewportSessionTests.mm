@@ -431,6 +431,8 @@ public:
     int trackFilterHits = 0;  // lookups that found changed tracks in the list: decorations dropped for them
     std::vector<IndexRange> lastFound;  // where the last of them found them, the positions decorations go by
     std::vector<PlaylistRef> secondRuns;
+    int landings = 0;       // opens that landed: where the controller reads the host's selection, focus and playing row
+    size_t landedRows = 0;  // the rows up when the last of them landed, which those reads go by
 
     RigViewport(FakeProbe &probe, FakeDetector &detector, Shared &shared)
         : m_probe(probe), m_detector(detector), m_shared(shared) {}
@@ -464,7 +466,10 @@ public:
     void leftPlaylist() override {}
     void rowsMayHaveMoved() override {}
     void showing(const std::optional<PlaylistRef> &) override {}
-    void landed() override {}
+    void landed() override {
+        landings++;
+        landedRows = m_probe.itemCount();
+    }
     void restoreEnded() override {}
     void scheduleSecondRun(const PlaylistRef &target) override { secondRuns.push_back(target); }
     void activeOpened() override {}
@@ -522,6 +527,8 @@ public:
     const int &failures = m_detection.failures;    // jobs and lookups whose worker threw, told to the session
     const int &trackFilterHits = m_viewport.trackFilterHits;
     const std::vector<IndexRange> &lastFound = m_viewport.lastFound;
+    const int &landings = m_viewport.landings;
+    const size_t &landedRows = m_viewport.landedRows;
     // And what the session counted.
     const int &opens = session.counts().opens;
     const int &edits = session.counts().edits;
@@ -663,6 +670,8 @@ public:
         m_detection.dropped = 0;
         m_detection.failures = 0;
         m_viewport.trackFilterHits = 0;
+        m_viewport.landings = 0;
+        m_viewport.landedRows = 0;
         rowsSeen.clear();
         detector.headerCalls = 0;
         detector.windowReads = 0;
@@ -2216,6 +2225,121 @@ void tableV() {
 
         r.probe.resizeViewport(kViewport);
         CHECK_TOP(r, 1503, 7, "and the real frame keeps it there");
+    }
+}
+
+// An open lands before it returns: landed() is where the controller reads the host's selection, focus and playing row,
+// so a panel made mid-playback shows them from its first draw (C7). On an active playlist with tracks every open calls
+// it once, with the rows up, whichever way it goes; with nothing active or an empty playlist it isn't called. A panel
+// is made here as -loadView makes it, on the placeholder's frame, so its second run is still to come.
+void tableLanded() {
+    g_context = "landed: a panel made on a cached layout";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.cacheLayout(a);
+        r.host.activate(a);
+        r.frameIsReal = false;
+        r.loadView();
+        CHECK_EQ(r.probe.groupCount(), kTracks / kGroupSize, "a hit, with all the groups up");
+        CHECK(r.validationOut(), "and validation on its way");
+        CHECK_EQ(r.landings, 1, "landed once before the open returned");
+        CHECK_EQ(r.landedRows, kTracks, "with the playlist's rows up");
+        r.secondRun();
+        r.settle();
+        CHECK_EQ(r.opens, 1, "no other open");
+        CHECK_EQ(r.landings, 1, "and no other landing: not the second run, the switch event or validation");
+    }
+
+    g_context = "landed: a panel made with no layout file";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.host.activate(a);
+        r.frameIsReal = false;
+        r.loadView();
+        CHECK(r.probe.detectedGroupCount() < kTracks / kGroupSize, "a window");
+        CHECK(r.continuationOut(), "with the rest on its way");
+        CHECK_EQ(r.landings, 1, "landed once before the open returned");
+        CHECK_EQ(r.landedRows, kTracks, "with the playlist's rows up, estimated beyond the window");
+        r.secondRun();
+        r.settle();
+        CHECK_EQ(r.opens, 1, "no other open");
+        CHECK_EQ(r.landings, 1, "and no other landing: not the second run, the switch event or the correction");
+    }
+
+    g_context = "landed: a panel made on an ungrouped playlist";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.detector.spec.headerPattern = "";
+        r.host.activate(a);
+        r.frameIsReal = false;
+        r.loadView();
+        CHECK_EQ(r.probe.groupCount(), 0, "flat");
+        CHECK_EQ(r.detector.pendingJobs(), 0, "with no detection");
+        CHECK_EQ(r.landings, 1, "landed once before the open returned");
+        CHECK_EQ(r.landedRows, kTracks, "with the playlist's rows up");
+        r.secondRun();
+        r.settle();
+        CHECK_EQ(r.opens, 1, "no other open");
+        CHECK_EQ(r.landings, 1, "and no other landing");
+    }
+
+    g_context = "landed: a refresh of the one on screen, its groups kept";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+        r.session.open();
+        CHECK(r.validationOut(), "validated, with the groups kept");
+        CHECK_EQ(r.landings, 1, "landed once before the open returned");
+        CHECK_EQ(r.landedRows, kTracks, "with the playlist's rows up");
+    }
+
+    g_context = "landed: nothing active";
+    {
+        Rig r;
+        r.add("A");
+        r.loadView();
+        CHECK_EQ(r.opens, 1, "an open, to nothing");
+        CHECK_EQ(r.landings, 0, "with nothing to land on");
+    }
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.openSettled(a);
+        r.resetCounts();
+        r.host.activate(std::nullopt);
+        r.settle();
+        CHECK_EQ(r.opens, 1, "a switch to nothing");
+        CHECK_EQ(r.landings, 0, "doesn't land");
+    }
+
+    g_context = "landed: an empty playlist";
+    {
+        Rig r;
+        const PlaylistRef e = r.add("E", 0);
+        r.host.setFocus(e, 3);
+        r.host.activate(e);
+        r.loadView();
+        CHECK_EQ(r.opens, 1, "an open of it");
+        CHECK_EQ(r.landings, 0, "with no rows to land on");
+    }
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef e = r.add("E", 0);
+        r.openSettled(a);
+        r.resetCounts();
+        r.host.activate(e);
+        r.settle();
+        CHECK_EQ(r.opens, 1, "a switch to it");
+        CHECK_EQ(r.landings, 0, "doesn't land");
     }
 }
 
@@ -5726,6 +5850,7 @@ int main(void) {
         tableQ();
         tableR();
         tableV();
+        tableLanded();
         tableO();
         tableS();
         tableT();
