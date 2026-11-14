@@ -4,11 +4,11 @@
 //
 //  What a panel does to the host's playlist when the user acts on the list on screen, through
 //  PlaylistEditHost: the selection push and its focus echo, the press's track, the host's
-//  selection and focus read for the view, the double click's play, the queue and the remove, the
-//  context menu's sort, reverse and randomize, a drag's capture and its drop in this process, and
-//  the drops from elsewhere: foobar2000 paths, locations and URLs.
-//  Each was the controller's or the menu's, and moved verbatim: the same checks, the same host
-//  calls in the same order, quirks kept (BACKLOG.md, "Found in the phase 4 design read").
+//  selection and focus read for the view, undo and redo, the double click's play, the queue and
+//  the remove, the context menu's sort, reverse and randomize, a drag's capture and its drop in
+//  this process, and the drops from elsewhere: foobar2000 paths, locations and URLs.
+//  Each was the controller's, the menu's or the view's, and moved verbatim: the same checks, the
+//  same host calls in the same order, quirks kept (BACKLOG.md, "Found in the phase 4 design read").
 //  Foundation only, no SDK and no view, so Tests/PlaylistCommandsTests.mm drives it against
 //  Tests/FakePlaylistHost.h.
 //
@@ -103,6 +103,11 @@ typedef NS_ENUM(NSInteger, PlaylistSortMenu) {
 - (nullable NSMutableIndexSet *)hostSelection;
 // The active playlist's focus, -1 when it has none or no playlist is active.
 - (NSInteger)hostFocus;
+
+// Cmd+Z and Cmd+Shift+Z: the host's undo or redo on the active playlist, with no gate, whatever is on screen (a quirk,
+// kept: M8, D45). Nothing when no playlist is active, or when it has nothing to undo or redo.
+- (void)undoActivePlaylist;
+- (void)redoActivePlaylist;
 
 // The double click: the host's default action on the track at that index. Nothing when the gate fails or the index
 // is negative. preserveQueue is the setting, which the controller reads: with it on and a queue that isn't empty,

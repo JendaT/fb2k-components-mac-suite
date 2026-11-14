@@ -10,6 +10,7 @@
 #import "SimPlaylistHeaderBar.h"
 #import "SimPlaylistColumnsController.h"
 #import "SimPlaylistContextMenu.h"
+#import "SimPlaylistMenuSearch.h"
 #import "../Core/TitleFormatHelper.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/SimPlaylistNotifications.h"
@@ -147,9 +148,9 @@ struct ArtPlanInputs {
     // -init, never null after.
     std::unique_ptr<simplaylist::PlaylistViewportSession> _session;
     // What the user's actions do to the host's playlist: the selection push, the focus echo, the press's track, the
-    // host's selection and focus read for the view, the double click's play, the queue and the remove, the context
-    // menu's sort, reverse and randomize, and a drag's capture and its drop in this process. Made in -init, after the
-    // session it asks for the playlist.
+    // host's selection and focus read for the view, undo and redo, the double click's play, the queue and the remove,
+    // the context menu's sort, reverse and randomize, and a drag's capture and its drop in this process. Made in
+    // -init, after the session it asks for the playlist.
     PlaylistCommands *_commands;
 
     // What this panel has told the art cache it wants, and what that was worked out from. 0 until it
@@ -988,6 +989,35 @@ struct ArtPlanInputs {
 // The Delete key: the view's selection removed through the commands, as the context menu's Remove does.
 - (void)playlistViewDidRequestRemoveSelection:(SimPlaylistView *)view {
     [_commands removeIndices:_playlistView.selectedIndices];
+}
+
+// Cmd+Z and Cmd+Shift+Z: the active playlist's undo and redo through the commands, with no gate, whatever is on screen
+// (PlaylistCommands).
+- (void)playlistViewRequestsUndo:(SimPlaylistView *)view {
+    simplaylist::runGuarded("Undo/redo", ^{
+        [self->_commands undoActivePlaylist];
+    });
+}
+
+- (void)playlistViewRequestsRedo:(SimPlaylistView *)view {
+    simplaylist::runGuarded("Undo/redo", ^{
+        [self->_commands redoActivePlaylist];
+    });
+}
+
+// Space: pause or resume while playing or paused, otherwise play (SdkPlaylistHost::togglePlayPause).
+- (void)playlistViewRequestsPlayPause:(SimPlaylistView *)view {
+    simplaylist::runGuarded("Play/pause", ^{
+        self->_host->togglePlayPause();
+    });
+}
+
+// Cmd+F: the first search item in foobar2000's main menu, its action sent (SimPlaylistMenuSearch.h). NO if there's none
+// or nothing took the action, and then the menu bar gets its turn.
+- (BOOL)playlistViewRequestsSearch:(SimPlaylistView *)view {
+    NSMenuItem *item = simplaylist::firstSearchMenuItem([NSApp mainMenu]);
+    if (!item) return NO;
+    return [NSApp sendAction:item.action to:item.target from:item];
 }
 
 #pragma mark - SimPlaylistContextMenuHost

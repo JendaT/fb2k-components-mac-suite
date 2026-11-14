@@ -251,6 +251,17 @@ static __weak PlaylistCommands *g_lastFocusPusher = nil;
     return focus ? (NSInteger)*focus : -1;
 }
 
+#pragma mark - Undo and redo
+
+// The active playlist, as the SDK's activeplaylist_undo_restore and activeplaylist_redo_restore take it.
+- (void)undoActivePlaylist {
+    if (const std::optional<PlaylistRef> active = _host->activePlaylist()) _host->undoRestore(*active);
+}
+
+- (void)redoActivePlaylist {
+    if (const std::optional<PlaylistRef> active = _host->activePlaylist()) _host->redoRestore(*active);
+}
+
 #pragma mark - Play, queue and remove
 
 - (void)log:(NSString *)line {

@@ -39,6 +39,7 @@
 
 #import "../UI/SimPlaylistController.h"
 #import "../UI/SimPlaylistDragItem.h"
+#import "../UI/SimPlaylistMenuSearch.h"
 #import "../UI/SimPlaylistView.h"
 #import "../Core/AlbumArtCache.h"
 #import "../Core/SimPlaylistNotifications.h"
@@ -1716,7 +1717,7 @@ void restoreStep(const ProbesState &state, const char *label, bool undo) {
          manager->playlist_get_item_count(state.playlist), redoAvailable(state.playlist));
 }
 
-// M8: the title walk Cmd+F does in SimPlaylistView's performKeyEquivalent:, up to the
+// M8: the title walk Cmd+F does (SimPlaylistMenuSearch.h, the same walk), up to the
 // point of running anything. Every match, because the walk takes the first enabled one, so
 // a stale state can make it skip to another item. All as-is states are read before any
 // update changes them. The context is logged because menu validation follows the
@@ -1726,16 +1727,10 @@ void restoreStep(const ProbesState &state, const char *label, bool undo) {
 void searchMenuWalkStep() {
     NSMutableArray<NSMenuItem *> *matches = [NSMutableArray array];
     NSMutableArray<NSNumber *> *enabledAsIs = [NSMutableArray array];
-    for (NSMenuItem *topItem in NSApp.mainMenu.itemArray) {
-        NSMenu *submenu = topItem.submenu;
-        if (!submenu) continue;
-        for (NSMenuItem *item in submenu.itemArray) {
-            if ([item.title localizedCaseInsensitiveContainsString:@"search"] && item.action) {
-                [matches addObject:item];
-                [enabledAsIs addObject:@(item.isEnabled)];
-            }
-        }
-    }
+    simplaylist::eachSearchMenuItem(NSApp.mainMenu, ^(NSMenuItem *item, BOOL *) {
+        [matches addObject:item];
+        [enabledAsIs addObject:@(item.isEnabled)];
+    });
     NSResponder *responder = NSApp.keyWindow.firstResponder;
     note("probe", "m8 walk matches=%lu app_active=%d key_window=%d first_responder=%s",
          (unsigned long)matches.count, NSApp.isActive ? 1 : 0, NSApp.keyWindow ? 1 : 0,

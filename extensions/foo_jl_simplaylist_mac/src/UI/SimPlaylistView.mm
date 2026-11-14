@@ -1856,35 +1856,25 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     BOOL cmdShift = (modifiers == (NSEventModifierFlagCommand | NSEventModifierFlagShift));
 
     if (cmd && (key == 'z' || key == 'Z')) {
-        // Cmd+Z: undo, Cmd+Shift+Z: redo
+        // Cmd+Z: undo, Cmd+Shift+Z: redo, the delegate's to do. With none, the key isn't the view's.
         if (!cmdShift && !onlyCmd) {
             return [super performKeyEquivalent:event];
         }
-        simplaylist::runGuarded("Undo/redo", ^{
-            auto pm = playlist_manager::get();
-            if (cmdShift) {
-                pm->activeplaylist_redo_restore();
-            } else {
-                pm->activeplaylist_undo_restore();
-            }
-        });
+        if (cmdShift) {
+            if (![_delegate respondsToSelector:@selector(playlistViewRequestsRedo:)]) return [super performKeyEquivalent:event];
+            [_delegate playlistViewRequestsRedo:self];
+        } else {
+            if (![_delegate respondsToSelector:@selector(playlistViewRequestsUndo:)]) return [super performKeyEquivalent:event];
+            [_delegate playlistViewRequestsUndo:self];
+        }
         return YES;
     }
 
     if (onlyCmd && (key == 'f' || key == 'F')) {
-        // Cmd+F: find and invoke the Search menu item in foobar2000's Edit menu
-        NSMenu *mainMenu = [NSApp mainMenu];
-        for (NSMenuItem *topItem in mainMenu.itemArray) {
-            NSMenu *submenu = topItem.submenu;
-            if (!submenu) continue;
-            for (NSMenuItem *item in submenu.itemArray) {
-                if ([item.title localizedCaseInsensitiveContainsString:@"search"] && item.action) {
-                    // NO if nothing took the action, and then the menu bar gets its turn.
-                    return [NSApp sendAction:item.action to:item.target from:item];
-                }
-            }
-        }
-        return NO;
+        // Cmd+F: foobar2000's search command, which the delegate finds and runs. With none, the key isn't the view's.
+        if (![_delegate respondsToSelector:@selector(playlistViewRequestsSearch:)]) return [super performKeyEquivalent:event];
+        // NO if nothing took it, and then the menu bar gets its turn.
+        return [_delegate playlistViewRequestsSearch:self];
     }
     return [super performKeyEquivalent:event];
 }
@@ -1932,17 +1922,15 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
             [self moveFocusBy:[self rowCount] extendSelection:hasShift];
             break;
 
-        case ' ':  // Space - toggle play/pause (consistent with foobar2000 convention)
+        case ' ':  // Space - toggle play/pause (consistent with foobar2000 convention), the delegate's to do
         {
+            // With no delegate for it, the key isn't the view's, repeats included.
+            if (![_delegate respondsToSelector:@selector(playlistViewRequestsPlayPause:)]) {
+                [super keyDown:event];
+                break;
+            }
             if (event.isARepeat) break;  // Holding the key must not flip it back and forth
-            simplaylist::runGuarded("Play/pause", ^{
-                auto pc = playback_control::get();
-                if (pc->is_playing() || pc->is_paused()) {
-                    pc->toggle_pause();
-                } else {
-                    pc->play_or_unpause();
-                }
-            });
+            [_delegate playlistViewRequestsPlayPause:self];
             break;
         }
 

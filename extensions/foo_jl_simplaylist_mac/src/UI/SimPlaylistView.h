@@ -171,6 +171,19 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // Called when user presses Q to queue selected tracks
 - (void)playlistView:(SimPlaylistView *)view didRequestQueueTracks:(NSIndexSet *)playlistIndices;
 
+// Cmd+Z and Cmd+Shift+Z, while the view is its window's first responder: the view has taken the key. A delegate that
+// doesn't implement one leaves that key to the rest of the view tree and the menu bar.
+- (void)playlistViewRequestsUndo:(SimPlaylistView *)view;
+- (void)playlistViewRequestsRedo:(SimPlaylistView *)view;
+
+// Space, once a press: a key repeat doesn't come here. A delegate that doesn't implement it leaves every Space, repeats
+// included, to the responder chain.
+- (void)playlistViewRequestsPlayPause:(SimPlaylistView *)view;
+
+// Cmd+F, while the view is its window's first responder. NO when nothing took it: the menu bar then gets its turn. A
+// delegate that doesn't implement it leaves the key to the rest of the view tree and the menu bar.
+- (BOOL)playlistViewRequestsSearch:(SimPlaylistView *)view;
+
 // Album art for a group, from memory: the image, the placeholder while it's coming, or nil if there's none.
 - (nullable NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtPlaylistIndex:(NSInteger)playlistIndex;
 

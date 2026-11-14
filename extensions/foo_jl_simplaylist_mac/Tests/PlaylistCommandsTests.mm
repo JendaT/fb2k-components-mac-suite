@@ -4,17 +4,17 @@
 //
 //  PlaylistCommands against Tests/FakePlaylistHost.h: the selection push (one hop later, checked again by ref and
 //  count, out-of-range indices dropped, focus read after the hop and pushed first), the focus echo shared by every
-//  panel with a weak pusher, the press's token compared by track identity, the host's selection and focus read for
-//  the view, the gate, and commands gone before their hop; the double click (the queue saved and replayed one hop
-//  later, with moved and removed entries, and after the commands have gone), the queue, and the remove, each held to
-//  the order of its host calls; the context menu's Sort submenu state, and its sort, randomize and reverse under each
-//  lock mode, each with exactly one undo point when it runs; a drag's capture and its drop in this process, through
-//  M5's rows (identical tracks with the tabs reordered, the source deleted or edited during the drag or inside the
-//  insert's callbacks, a lock on either side, an insert that fails, a read-back that misses), each held to the order
-//  of its host calls; and the drops from elsewhere (foobar2000 paths, locations and URLs): the gate and the add lock
-//  read when the drop lands, a negative index as the end (nullopt), keepOrder passed through, the URLs as their
-//  absoluteString, the locations inserted as they are. Each case is today's behaviour, moved from the controller or the
-//  menu, quirks included.
+//  panel with a weak pusher, the press's token compared by track identity, the host's selection and focus read for the
+//  view, the gate, and commands gone before their hop; undo and redo on the active playlist with no gate, as the view's
+//  Cmd+Z did; the double click (the queue saved and replayed one hop later, with moved and removed entries, and after
+//  the commands have gone), the queue, and the remove, each held to the order of its host calls; the context menu's
+//  Sort submenu state, and its sort, randomize and reverse under each lock mode, each with exactly one undo point when
+//  it runs; a drag's capture and its drop in this process, through M5's rows (identical tracks with the tabs reordered,
+//  the source deleted or edited during the drag or inside the insert's callbacks, a lock on either side, an insert that
+//  fails, a read-back that misses), each held to the order of its host calls; and the drops from elsewhere (foobar2000
+//  paths, locations and URLs): the gate and the add lock read when the drop lands, a negative index as the end
+//  (nullopt), keepOrder passed through, the URLs as their absoluteString, the locations inserted as they are. Each case
+//  is today's behaviour, moved from the controller, the menu or the view, quirks included.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/PlaylistDelta.mm src/Core/GroupLayout.mm src/Core/DetectionCore.mm
@@ -596,6 +596,62 @@ int main(void) {
         rig.host->activate(std::nullopt);
         CHECK([rig.commands hostSelection] == nil, "nothing active: nil, and the view keeps its selection");
         CHECK_EQ([rig.commands hostFocus], -1, "nothing active: -1");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "undo and redo";
+        Rig rig;
+        rig.host->undoBackup(rig.a);
+        rig.host->removeItems(rig.a, {{0, 2}});
+        rig.host->calls.clear();
+        [rig.commands undoActivePlaylist];
+        CHECK_STR(rig.host->callLog(), "undoRestore A", "the active playlist's undo, the one host call");
+        CHECK_EQ(rig.host->itemCount(rig.a), 10, "the two back");
+        CHECK_EQ(rig.host->redoDepth(rig.a), 1, "and redo there");
+        rig.host->calls.clear();
+        [rig.commands redoActivePlaylist];
+        CHECK_STR(rig.host->callLog(), "redoRestore A", "the active playlist's redo, the one host call");
+        CHECK_EQ(rig.host->itemCount(rig.a), 8, "the two gone again");
+        CHECK_EQ(rig.host->undoDepth(rig.a), 1, "with the undo point back");
+
+        rig.host->calls.clear();
+        [rig.commands redoActivePlaylist];
+        CHECK_STR(rig.host->callLog(), "redoRestore A -> none", "nothing to redo: asked, and nothing changes");
+        CHECK_EQ(rig.host->itemCount(rig.a), 8, "as it was");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "undo and redo: no gate (quirk)";
+        Rig rig;
+        rig.host->undoBackup(rig.b);
+        rig.host->removeItems(rig.b, {{0, 1}});
+        rig.host->undoBackup(rig.a);
+        rig.host->removeItems(rig.a, {{0, 1}});
+        rig.host->activate(rig.b);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        CHECK(![rig.commands gatedPlaylist], "the panel trails the active playlist: the gate fails");
+        [rig.commands undoActivePlaylist];
+        CHECK_STR(rig.host->callLog(), "undoRestore B", "the active playlist's undo all the same, not the one on screen");
+        CHECK_EQ(rig.host->itemCount(rig.b), 6, "B's track back");
+        CHECK_EQ(rig.host->itemCount(rig.a), 9, "A as it was");
+        rig.host->calls.clear();
+        [rig.commands redoActivePlaylist];
+        CHECK_STR(rig.host->callLog(), "redoRestore B", "and its redo");
+        CHECK_EQ(rig.host->itemCount(rig.b), 5, "B's track gone again");
+
+        rig.state->showing = std::nullopt;
+        rig.host->calls.clear();
+        [rig.commands undoActivePlaylist];
+        CHECK_STR(rig.host->callLog(), "undoRestore B", "nothing on screen: the active playlist's undo all the same");
+
+        rig.host->activate(std::nullopt);
+        rig.host->calls.clear();
+        [rig.commands undoActivePlaylist];
+        [rig.commands redoActivePlaylist];
+        CHECK_STR(rig.host->callLog(), "", "nothing active: no host call");
         CHECK(rig.state->logged.empty(), "nothing logged");
     }
 
