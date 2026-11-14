@@ -4,6 +4,9 @@
 //
 //  Main playlist view with virtual scrolling
 //
+//  No foobar2000 SDK, here or in the .mm: Scripts/check_sdk_free.sh compiles the view without one on every build, and
+//  Tests/SimPlaylistViewLinkTests.mm links it with none of src/Integration.
+//
 
 #pragma once
 

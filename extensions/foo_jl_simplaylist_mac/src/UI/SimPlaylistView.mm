@@ -6,13 +6,13 @@
 //
 
 #import "SimPlaylistView.h"
+#import <QuartzCore/QuartzCore.h>
 #import "SimPlaylistDragItem.h"
-#import "../Core/AlbumArtCache.h"
+#import "AlbumArtPlaceholder.h"
 #include "../Core/ArtColumnMarks.h"
 #include "../Core/ArtSize.h"
 #import "../Core/ColumnDefinition.h"
 #include "../Core/GroupPadding.h"
-#import "../Core/SimPlaylistNotifications.h"
 #import "../Core/GroupLayout.h"
 #import "../Core/PlaylistLayoutModel.h"
 #import "../Core/PlaylistSelectionModel.h"
@@ -20,7 +20,6 @@
 #include "../Core/OpenPathTimers.h"
 #include "../Core/SimPlaylistSettings.h"
 #include "../Core/WheelRoute.h"
-#include "../Integration/SDKGuard.h"
 #if SIMPLAYLIST_PROBE
 #import "../Integration/OpenPathProbe.h"
 #endif
@@ -1440,15 +1439,15 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 #pragma mark - Group Column (Album Art)
 
 - (void)drawAlbumArtPlaceholderInRect:(NSRect)rect {
-    // Pre-rendered once by AlbumArtCache. Building the font, the attributes
+    // Pre-rendered once by AlbumArtPlaceholder. Building the font, the attributes
     // dictionary and laying out the glyph here ran a full Core Text pass per
     // artless group per frame.
-    [[AlbumArtCache placeholderImage] drawInRect:rect
-                                        fromRect:NSZeroRect
-                                       operation:NSCompositingOperationSourceOver
-                                        fraction:1.0
-                                  respectFlipped:YES
-                                           hints:nil];
+    [[AlbumArtPlaceholder placeholderImage] drawInRect:rect
+                                              fromRect:NSZeroRect
+                                             operation:NSCompositingOperationSourceOver
+                                              fraction:1.0
+                                        respectFlipped:YES
+                                                 hints:nil];
 }
 
 #pragma mark - Selection Management (state math in PlaylistSelectionModel)

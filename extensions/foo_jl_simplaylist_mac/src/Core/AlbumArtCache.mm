@@ -23,6 +23,7 @@
 #include "ShutdownGate.h"
 #import "SimPlaylistNotifications.h"
 #include "../Integration/LayoutCache.h"
+#import "../UI/AlbumArtPlaceholder.h"
 
 using simplaylist::art::ArtAnswer;
 using simplaylist::art::ArtDecision;
@@ -458,7 +459,6 @@ ArtAsked askHostForArt(const metadb_handle_ptr &handle, abort_callback &abort, s
     std::weak_ptr<ArtTicket> _recheckRunning;
 }
 
-static NSImage *_placeholderImage = nil;
 static AlbumArtCache *g_sharedCache = nil;
 
 + (instancetype)sharedCache {
@@ -534,29 +534,8 @@ static AlbumArtCache *g_sharedCache = nil;
 }
 
 + (NSImage *)placeholderImage {
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        // Create a simple placeholder with music note icon
-        NSSize size = NSMakeSize(128, 128);
-        _placeholderImage = [NSImage imageWithSize:size flipped:NO drawingHandler:^BOOL(NSRect dstRect) {
-            // Background
-            [[NSColor colorWithWhite:0.2 alpha:1.0] setFill];
-            NSRectFill(dstRect);
-
-            // Draw music note symbol
-            NSString *musicNote = @"\u266B";
-            NSDictionary *attrs = @{
-                NSFontAttributeName: [NSFont systemFontOfSize:48 weight:NSFontWeightLight],
-                NSForegroundColorAttributeName: [NSColor colorWithWhite:0.5 alpha:1.0]
-            };
-            NSSize textSize = [musicNote sizeWithAttributes:attrs];
-            NSPoint point = NSMakePoint((dstRect.size.width - textSize.width) / 2,
-                                        (dstRect.size.height - textSize.height) / 2);
-            [musicNote drawAtPoint:point withAttributes:attrs];
-            return YES;
-        }];
-    });
-    return _placeholderImage;
+    // The view's own instance, so the probe can count placeholders by identity.
+    return [AlbumArtPlaceholder placeholderImage];
 }
 
 - (nullable NSImage *)cachedImageForKey:(const std::string &)key {

@@ -109,7 +109,7 @@ NS_ASSUME_NONNULL_BEGIN
 // Once a session, from the orphan sweep: what's over the store's budget goes, oldest first. On the lane.
 + (void)sweepArtStore;
 
-// Get placeholder image for missing art
+// Get placeholder image for missing art: AlbumArtPlaceholder's, the same instance.
 + (NSImage *)placeholderImage;
 
 @end

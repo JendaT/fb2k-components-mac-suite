@@ -29,6 +29,10 @@
 # Tests/probe_report_check.py checks Scripts/probe_report.py the same way: python3 comes
 # with the Command Line Tools, like clang.
 #
+# Scripts/check_sdk_free.sh is a suite too, check_sdk_free: the view and what it draws
+# and drops with compile with no SDK, plain and as the probe build, after a negative
+# control that shows the SDK can't be reached.
+#
 # Usage: run_tests.sh [--coverage]
 #   --coverage  Recompile with llvm source coverage instead of sanitizers and
 #               print a per-Core-file line coverage report after the run, then
@@ -178,6 +182,14 @@ if python3 -I -B "$PROJECT_DIR/Tests/probe_report_check.py"; then
     echo "PASS probe_report_check"
 else
     fail_suite probe_report_check
+fi
+
+echo "==> Checking the view compiles with no SDK..."
+SUITE_COUNT=$((SUITE_COUNT + 1))
+if "$SCRIPT_DIR/check_sdk_free.sh"; then
+    echo "PASS check_sdk_free"
+else
+    fail_suite check_sdk_free
 fi
 
 if [ "$COVERAGE" = "1" ] && [ "${#BINARIES[@]}" -gt 0 ]; then
