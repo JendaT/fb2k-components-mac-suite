@@ -124,8 +124,10 @@ void startPlayingPlaylistGuard() {
                                                                 block:^(NSTimer* timer) {
             runPlayingPlaylistGuardCheck();
         }];
-        // The check tolerates jitter (get_playing_item_location early-out when
-        // idle); let the system coalesce wakeups.
+        // The check tolerates jitter: a tick with nothing to restore reads the
+        // playing location, the playing playlist and the playlist count, and
+        // playingGuardTarget finds no target, so it writes nothing (none of it
+        // when the option is off); let the system coalesce wakeups.
         g_playingGuardTimer.tolerance = 0.5;
     }
 }

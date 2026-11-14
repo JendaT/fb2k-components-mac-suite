@@ -182,8 +182,32 @@ int main(void) {
 
     {
         // p4-base's --listops read the host's focus back after edits that made no focus write of their own: it moves
-        // with its track, and when its own track goes it lands on the first track after it that stayed.
+        // with its track, and when its own track goes it lands on the first track after it that stayed. The panel
+        // hears focus events for the active playlist only, so of these steps only 5 and 15, both on the active A, say
+        // what is heard.
         g_context = "focus as p4-base measured";
+        {
+            // Step 5, delete: the Delete key on the active A of 40, [2,9) selected and focus on 8, the last of them,
+            // through -removeIndices:'s writes in the order PlaylistCommandsTests' "remove: the call-log order" pins.
+            FakePlaylistHost deleting;
+            const PlaylistRef a = deleting.createPlaylist("A", fakeAlbumTracks(40, 5, "a"));
+            deleting.activate(a);
+            deleting.setSelection(a, {{2, 9}});
+            deleting.setFocusItem(a, 8);
+            pumped(deleting);
+            deleting.setSelection(a, {{2, 9}});
+            deleting.undoBackup(a);
+            CHECK(deleting.removeItems(a, {{2, 9}}), "removed");
+            CHECK(deleting.focusItem(a) == std::optional<size_t>(2), "its own track gone: 8 -> 2, the first after it");
+            CHECK_STR(pumped(deleting), "items_removed focus",
+                      "the removal, then a focus change (the record: to none, then to 2; one event here, as the fake's "
+                      "carry no index)");
+            deleting.setFocusItem(a, 2);
+            CHECK_STR(pumped(deleting), "", "the write of 2 after it: no change, so no event");
+            deleting.setSelection(a, {{2, 3}});
+            CHECK_EQ(deleting.itemCount(a), 33, "33 left, as read back");
+            CHECK_STR(fakeRunsText(deleting.selection(a)), "[2,3)", "the one selected, as read back");
+        }
         FakePlaylistHost host;
         const PlaylistRef a = host.createPlaylist("A", fakeAlbumTracks(20, 5, "a"));
         host.activate(a);
@@ -197,25 +221,31 @@ int main(void) {
         CHECK_STR(fakeRunsText(host.selection(a)), "[6,9)", "the selection with it");
         CHECK_STR(pumped(host), "items_added", "no focus event, as none was heard");
 
-        // Step 19, cross_move: [10,13) out, focus on the last of them.
+        // Step 19, cross_move: [10,13) out, focus on the last of them. Step 19's A wasn't active, so the record heard
+        // nothing of it: the event here is step 5's rule on an active playlist, inferred.
         host.setFocusItem(a, 12);
         pumped(host);
         CHECK(host.removeItems(a, {{10, 13}}), "removed");
         CHECK(host.focusItem(a) == std::optional<size_t>(10), "its own track gone: 12 -> 10, the first after it that stayed");
-        CHECK_STR(pumped(host), "items_removed", "no focus event");
+        CHECK_STR(pumped(host), "items_removed focus",
+                  "inferred, not measured: active here, the removal of the focused track is heard as at step 5");
 
-        // Step 26, tabs_move: [2,5) out, focus on 4, through the mutator another component's edit uses.
+        // Step 26, tabs_move: [2,5) out, focus on 4, through the mutator another component's edit uses. Its A wasn't
+        // active either.
         host.setFocusItem(a, 4);
         pumped(host);
         host.removeTracks(a, 2, 5);
         CHECK(host.focusItem(a) == std::optional<size_t>(2), "4 -> 2");
+        CHECK_STR(pumped(host), "items_removed focus", "inferred: another component's removal is heard the same");
 
         // Not in the record, the same count: tracks going only before it, scattered.
         host.setFocusItem(a, 10);
+        pumped(host);
         const std::string focused = host.fakeSnapshot(a)->handles()[10].path;
         CHECK(host.removeItems(a, {{0, 1}, {3, 5}, {12, 14}}), "removed");
         CHECK(host.focusItem(a) == std::optional<size_t>(7), "three before it gone, two after: 10 -> 7");
         CHECK_STR(host.fakeSnapshot(a)->handles()[7].path, focused, "the same track");
+        CHECK_STR(pumped(host), "items_removed", "no focus event: its track stayed (inferred, as for step 15's insert)");
 
         // Not in the record: an insert at its own place pushes its track down, and focus with it.
         host.insertTracks(a, 7, {FakeTrack{"file://pushed"}, FakeTrack{"file://pushed2"}});
@@ -228,6 +258,8 @@ int main(void) {
                   std::optional<size_t>(0),
               "the edit host's insert at the top");
         CHECK(host.focusItem(a) == std::optional<size_t>(10), "an insert before it: 9 -> 10");
+        CHECK_STR(pumped(host), "items_added items_added items_added",
+                  "no focus event for an insert at, after or above it, the edit host's too (step 15 measured above)");
 
         // A reorder keeps focus a number (unmeasured: every reorder in the record sets focus after it).
         host.moveTracks(a, 0, 1, 5);
@@ -873,6 +905,9 @@ int main(void) {
     }
 
     {
+        // completeImport is the fake's copy of the sequence PlaylistImport.mm's on_completion runs, kept to it by hand
+        // (FakePlaylistHost.h says why it isn't shared): these checks hold that copy to the rule, with the product's
+        // own planImportInsert inside it. on_completion itself runs in no suite.
         g_context = "imports";
         FakePlaylistHost host;
         const PlaylistRef a = host.createPlaylist("A", fakeAlbumTracks(3, 1, "t"));
@@ -898,7 +933,7 @@ int main(void) {
         CHECK_STR(host.callLog(),
                   "importDone A n=1; lockMask A -> 0; undoBackup A; setSelection A none; "
                   "insertTracks A at=1 n=1 select=1 -> 1; setFocusItem A 1",
-                  "as PlaylistImport.mm's completion does: the lock read before any write");
+                  "the fake's copy of PlaylistImport.mm's completion: the lock read before any write");
 
         host.calls.clear();
         host.completeImport(0, fakeAlbumTracks(2, 1, "x"));

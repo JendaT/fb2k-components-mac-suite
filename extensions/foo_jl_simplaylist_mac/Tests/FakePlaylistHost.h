@@ -29,11 +29,16 @@
 //  as the host's per-track flag does. Focus moves with its track on an insert or a removal, and when its
 //  own track goes it lands on the first track after it that stays, as p4-base's --listops read the host's
 //  back (focusAfterInsert and focusAfterRemoval cite the steps and label what the record doesn't have). On
-//  a reorder it stays a number: unmeasured, as every reorder in the record sets focus after it. None of
-//  these moves queues a focus event: none was heard for the measured insert, and for the Delete key's
-//  removal of the focused track (step 5, the active playlist) the panel heard focus go to none, then to the
-//  place the controller writes next, which the fake doesn't model. An undo or a redo puts back the
-//  selection and focus its point was made with, as the host's were read back.
+//  a reorder it stays a number: unmeasured, as every reorder in the record sets focus after it. An insert
+//  queues no focus event: none was heard at the measured one (step 15). A removal that takes the focused
+//  track queues one FocusChanged after its ItemsRemoved, on the active playlist only, as item events are:
+//  at step 5 (the Delete key on the active A, focus on the last of the run) the panel heard the removal,
+//  then focus go to none, then to 2, and -removeIndices: writes no focus before its removal, so at least
+//  the change to none was the host's. The fake's events carry no index, so one event is what it can
+//  express; with focus already on the first track after the run, the write of that place that follows
+//  changes nothing and queues none (the record doesn't tell whether its change to 2 was the host's or that
+//  write's). A removal only above the focus queues none (inferred: its track stays, as for an insert). An
+//  undo or a redo puts back the selection and focus its point was made with, as the host's were read back.
 //
 //  FakeDetector and FakeProbe stand in for detection and the scroll view. A window is the real
 //  detectWindow, a job the real detectFull or detectSpan, as GroupDetectionService runs them, and the
@@ -606,11 +611,18 @@ public:
     const std::vector<FakeQueueEntry> &queueEntries() const { return m_queue; }
 
     // The read of pendingImports[i] is done and found these tracks, in the order to insert them: the sort an import
-    // makes is ImportSorter's, tested on its own. Then as PlaylistImport.mm's on_completion does: the playlist found
-    // by ref; planImportInsert on its lock and count now, which refuses with nothing written when the lock refuses
-    // adds (counted in importRefused, where the product logs) and otherwise gives at, or the end if at is nullopt or
-    // past it; then through the logged writes an undo point, the selection cleared, the tracks inserted there and
-    // selected, and focus on the first index the insert returns, none if it failed.
+    // makes is ImportSorter's, tested on its own. Then the fake's copy of the sequence PlaylistImport.mm's
+    // on_completion runs, written to match it by hand: the playlist found by ref; planImportInsert (the product's own
+    // function) on its count and lock now, which refuses with nothing written when the lock refuses adds (counted in
+    // importRefused, where the product logs) and otherwise gives at, or the end if at is nullopt or past it; then
+    // through the logged writes an undo point, the selection cleared, the tracks inserted there and selected, and
+    // focus on the first index the insert returns, none if it failed. A test that calls this tests this copy, not
+    // on_completion, which no suite runs and no --listops step drives. It isn't shared through PlaylistEditHost
+    // because on_completion finds the playlist's number once and makes each SDK call by it, and through
+    // SdkPlaylistHost every call would look the playlist up by ref again (a playlist moved inside a write's callbacks
+    // would be followed, not written at its old number), the selection clear would read the count and pass a mask
+    // in place of bit_array_false, the insert would read the count and place it again, and the interface can't tell
+    // a gone playlist (its console line) from an empty one.
     void completeImport(size_t i, const std::vector<FakeTrack> &found) {
         const FakeImport import = pendingImports[i];
         pendingImports.erase(pendingImports.begin() + (std::ptrdiff_t)i);
@@ -768,10 +780,12 @@ public:
                                playlist->tracks.begin() + (std::ptrdiff_t)end);
         playlist->selected.erase(playlist->selected.begin() + (std::ptrdiff_t)begin,
                                  playlist->selected.begin() + (std::ptrdiff_t)end);
+        const bool focusTaken = takesFocus(playlist->focus, {{begin, end}});
         playlist->focus = focusAfterRemoval(playlist->focus, {{begin, end}}, playlist->tracks.size());
         change.kind = FakeItemChange::Removed;
         tell(change);
         itemEvent(ref, FakeEvent::ItemsRemoved);
+        if (focusTaken) itemEvent(ref, FakeEvent::FocusChanged);
     }
 
     // Moves [begin, end) to before position to, counted after they've been taken out.
@@ -994,9 +1008,10 @@ private:
     // down by the tracks that went before it, so it stays on its track, and if its own track went, it lands on the
     // first track after it that stayed. Measured in p4-base's --listops for the focused track going as the last of its
     // run, from A while B was active, with no controller write to A's focus: step 19 (cross_move) took [10,13) out of
-    // 47 and A's focus 12 -> 10; step 26 (tabs_move) took [2,5) out of 47 and 4 -> 2. Not in the record: tracks going
-    // only before a focus that stays (the same count, inferred), and the focused track going with none after it staying
-    // (no focus here, as one past the end always went).
+    // 47 and A's focus 12 -> 10; step 26 (tabs_move) took [2,5) out of 47 and 4 -> 2. Step 5 (the Delete key on the
+    // active A, [2,9) out of 40, focus 8) read back 2 as well, but the controller writes 2 after its removal, so it
+    // doesn't tell. Not in the record: tracks going only before a focus that stays (the same count, inferred), and the
+    // focused track going with none after it staying (no focus here, as one past the end always went).
     static std::optional<size_t> focusAfterRemoval(std::optional<size_t> focus,
                                                    const std::vector<simplaylist::IndexRange> &runs, size_t newCount) {
         if (!focus) return focus;
@@ -1007,6 +1022,17 @@ private:
         }
         const size_t moved = *focus - before;
         return moved < newCount ? std::optional<size_t>(moved) : std::nullopt;
+    }
+
+    // Whether runs (ascending and apart, as clipped gives them) take the focused track, which the removal then
+    // follows with a focus event on the active playlist: step 5 heard one after the Delete key's removal of the
+    // focused track (see the top of this file). Not one that only moves it down.
+    static bool takesFocus(std::optional<size_t> focus, const std::vector<simplaylist::IndexRange> &runs) {
+        if (!focus) return false;
+        for (const simplaylist::IndexRange &run : runs) {
+            if (*focus >= run.begin && *focus < run.end) return true;
+        }
+        return false;
     }
 
     // Before index, with their flags, heard as one add. Nothing for no tracks.
@@ -1040,10 +1066,12 @@ private:
             playlist.selected.erase(playlist.selected.begin() + (std::ptrdiff_t)run->begin,
                                     playlist.selected.begin() + (std::ptrdiff_t)run->end);
         }
+        const bool focusTaken = takesFocus(playlist.focus, runs);
         playlist.focus = focusAfterRemoval(playlist.focus, runs, playlist.tracks.size());
         change.kind = FakeItemChange::Removed;
         tell(change);
         itemEvent(ref, FakeEvent::ItemsRemoved);
+        if (focusTaken) itemEvent(ref, FakeEvent::FocusChanged);
     }
 
     // order as isPermutation takes it, heard as one reorder.

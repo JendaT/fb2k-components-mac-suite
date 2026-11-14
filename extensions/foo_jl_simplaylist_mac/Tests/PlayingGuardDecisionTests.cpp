@@ -12,6 +12,8 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <optional>
+#include <string>
 
 using simplaylist::playingGuardTarget;
 using simplaylist::PlayingGuardInput;
@@ -21,11 +23,11 @@ namespace {
 // What the host reports as "none" for a playlist number.
 constexpr size_t kNone = SIZE_MAX;
 // The row expects no target.
-constexpr long kNoTarget = -1;
+constexpr std::nullopt_t kNoTarget = std::nullopt;
 
 struct Row {
     PlayingGuardInput input;
-    long expected;  // the target playlist, or kNoTarget
+    std::optional<size_t> expected;  // the target playlist, or kNoTarget
     const char *what;
 };
 
@@ -46,6 +48,7 @@ const Row kRows[] = {
     {{true, 5, 1, 5},         kNoTarget, "the track's playlist is one past the end"},
     {{true, 9, 1, 5},         kNoTarget, "the track's playlist is out of range"},
     {{true, 0, 1, 0},         kNoTarget, "no playlists"},
+    // The two rows whose wrong target would be SIZE_MAX, which only has_value() tells from none.
     {{true, kNone, 1, 5},     kNoTarget, "a location of none is out of range"},
     {{true, kNone, kNone, 5}, kNoTarget, "none and none are equal"},
 };
@@ -56,7 +59,9 @@ int main() {
     g_context = "decision table";
     for (const Row &row : kRows) {
         const std::optional<size_t> target = playingGuardTarget(row.input);
-        CHECK_EQ(target ? (long)*target : kNoTarget, row.expected, row.what);
+        // Whether there is a target, then which: as one number, a SIZE_MAX target and none would look the same.
+        CHECK_EQ(target.has_value(), row.expected.has_value(), (std::string(row.what) + ": a target or none").c_str());
+        if (target && row.expected) CHECK(*target == *row.expected, (std::string(row.what) + ": the target").c_str());
     }
 
     TEST_MAIN_END();
