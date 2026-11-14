@@ -26,7 +26,8 @@
 //  can hold a command to the order of its host calls. The other reads aren't logged, nor are the test's
 //  own edits through the mutators below, as another component's would be. Selection moves with the tracks,
 //  as the host's per-track flag does. Focus stays a number across edits and goes when it's past the end,
-//  as the mutators below have always kept it: the host's own rule there isn't measured.
+//  as the mutators below have always kept it: the host's own rule there isn't measured. An undo or a redo
+//  puts back the selection and focus its point was made with, as the host's were read back.
 //
 //  FakeDetector and FakeProbe stand in for detection and the scroll view. A window is the real
 //  detectWindow, a job the real detectFull or detectSpan, as GroupDetectionService runs them, and the
@@ -387,7 +388,7 @@ public:
 
     void undoBackup(const simplaylist::PlaylistRef &ref) override {
         if (Playlist *playlist = find(ref)) {
-            playlist->undo.push_back({playlist->tracks, playlist->selected});
+            playlist->undo.push_back({playlist->tracks, playlist->selected, playlist->focus});
             playlist->redo.clear();
         }
         logCall("undoBackup", ref, "");
@@ -400,7 +401,7 @@ public:
         if (restored) {
             const UndoPoint point = std::move(playlist->undo.back());
             playlist->undo.pop_back();
-            playlist->redo.push_back({playlist->tracks, playlist->selected});
+            playlist->redo.push_back({playlist->tracks, playlist->selected, playlist->focus});
             replaceAll(*playlist, ref, point);
         }
         logCall("undoRestore", ref, restored ? "" : "-> none");
@@ -411,7 +412,7 @@ public:
         const bool restored = playlist && !playlist->redo.empty();
         if (restored) {
             const UndoPoint point = playlist->redo.back();
-            playlist->undo.push_back({playlist->tracks, playlist->selected});
+            playlist->undo.push_back({playlist->tracks, playlist->selected, playlist->focus});
             replaceAll(*playlist, ref, point);
             playlist->redo.pop_back();
         }
@@ -850,10 +851,13 @@ public:
     }
 
 private:
-    // What undoBackup keeps. Tags aren't part of it: they're the metadb's, now, as for any track.
+    // What undoBackup keeps: the tracks, their selection and the focus, which an undo or a redo puts back, as p4-base's
+    // --listops read the host's back (steps 6-8, 20 and 22). Tags aren't part of it: they're the metadb's, now, as for
+    // any track.
     struct UndoPoint {
         std::vector<FakeTrack> tracks;
         std::vector<bool> selected;
+        std::optional<size_t> focus;
     };
 
     struct Playlist {
@@ -1002,7 +1006,8 @@ private:
         itemEvent(ref, FakeEvent::ItemsReordered);
     }
 
-    // An undo or a redo: every track removed, focus with them, then the point's tracks added at 0.
+    // An undo or a redo: every track removed, focus with them, then the point's tracks added at 0, with its selection
+    // and focus. Whether the host fires selection and focus events for those isn't measured: none are queued.
     void replaceAll(Playlist &playlist, const simplaylist::PlaylistRef &ref, const UndoPoint &point) {
         const size_t oldCount = playlist.tracks.size();
         FakeItemChange removal = changeOf(FakeItemChange::Removing, ref, oldCount);
@@ -1017,6 +1022,7 @@ private:
         itemEvent(ref, FakeEvent::ItemsRemoved);
         playlist.tracks = point.tracks;
         playlist.selected = point.selected;
+        playlist.focus = point.focus;
         FakeItemChange added = changeOf(FakeItemChange::Added, ref, 0);
         added.ranges.push_back({0, point.tracks.size()});
         tell(added);

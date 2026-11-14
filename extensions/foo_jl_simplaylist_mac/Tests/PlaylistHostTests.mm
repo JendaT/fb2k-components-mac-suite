@@ -595,9 +595,12 @@ int main(void) {
         CHECK(!host.undoRestore(a), "nothing to undo");
         CHECK(!host.redoRestore(a), "nothing to redo");
 
+        // As p4-base's --listops steps 3-8, on fewer tracks: the backup made at focus 2, the edit leaving focus 0.
         host.setSelection(a, {{1, 3}});
+        host.setFocusItem(a, 2);
         host.undoBackup(a);
         host.removeItems(a, {{1, 3}});
+        host.setFocusItem(a, 0);
         CHECK_STR(listed(host, a), "t0 t3 t4", "the edit");
         pumped(host);
         std::vector<FakeItemChange> heard;
@@ -610,6 +613,7 @@ int main(void) {
         CHECK(host.undoRestore(a), "undone");
         CHECK_STR(listed(host, a), "t0 t1 t2 t3 t4", "the tracks back");
         CHECK_STR(fakeRunsText(host.selection(a)), "[1,3)", "with their selection");
+        CHECK(host.focusItem(a) == std::optional<size_t>(2), "and the focus the backup was made with (step 6)");
         CHECK_EQ(heard.size(), 3, "a replacement, as M4 measured");
         CHECK(heard[0].kind == FakeItemChange::Removing && heard[0].oldCount == 3 && heard[0].newCount == 0,
               "everything removing, to 0");
@@ -626,6 +630,7 @@ int main(void) {
         redoThen.clear();
         CHECK(host.redoRestore(a), "redone");
         CHECK_STR(listed(host, a), "t0 t3 t4", "the edit back");
+        CHECK(host.focusItem(a) == std::optional<size_t>(0), "with the focus the undo made its redo point at (step 7)");
         CHECK_EQ(heard.size(), 3, "the same three events");
         CHECK(redoThen == std::vector<size_t>({1, 1, 1}), "redo still there inside a redo's events");
         CHECK_EQ(host.redoDepth(a), 0, "used up once it returns");
@@ -633,12 +638,20 @@ int main(void) {
         host.onItemChange = nullptr;
 
         host.undoRestore(a);
+        CHECK(host.focusItem(a) == std::optional<size_t>(2), "undone again: the backup's focus again (step 8)");
         host.removeItems(a, {{0, 1}});
         CHECK_EQ(host.redoDepth(a), 1, "an edit with no backup keeps redo");
         host.undoBackup(a);
         CHECK_EQ(host.redoDepth(a), 0, "a backup drops it");
         CHECK(!host.redoRestore(a), "nothing to redo");
         CHECK_STR(host.calls.back().args, "-> none", "logged as such");
+
+        // As step 20: B had no focus at its backup, and the move into it left one.
+        const PlaylistRef b = host.createPlaylist("B", fakeAlbumTracks(3, 1, "u"));
+        host.undoBackup(b);
+        host.setFocusItem(b, 1);
+        CHECK(host.undoRestore(b), "undone in B");
+        CHECK(!host.focusItem(b), "a point made with no focus puts none back");
     }
 
     {
