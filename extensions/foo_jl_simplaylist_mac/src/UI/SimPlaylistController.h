@@ -21,8 +21,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface SimPlaylistController : NSViewController
 
-// params: the layout parameters the host wrapped for instantiate, or nil. Anything else that isn't a dictionary of
-// strings gives the defaults (Core/PanelHostParams.h). -init is -initWithParameters:nil.
+// params: the layout parameters the host wrapped for instantiate, or nil. Anything that isn't a dictionary gives the
+// defaults; inside a dictionary, any key or value that isn't a string is skipped (Core/PanelHostParams.h). -init is
+// -initWithParameters:nil.
 - (instancetype)initWithParameters:(nullable NSDictionary *)params NS_DESIGNATED_INITIALIZER;
 
 // The controller is always made with layout parameters; there is no nib or archive to load it from.
@@ -118,9 +119,10 @@ NS_ASSUME_NONNULL_BEGIN
 // scroll_top, scroll_w, scroll_h: the scroll view's rect in the root, in points from the root's top left.
 - (NSDictionary<NSString *, id> *)probePanelSummary;
 // Drives the columns controller's header delegate as a drag of a column's divider would: the first column that is neither
-// locked nor the fill column, to its width plus points over steps calls, then the drag's end, which stores the layout and
-// tells the other panels. column: which, -1 for none (nothing else then); width_before, width_after: what it shows;
-// stored_before, stored_after: its width in the stored layout, -1 for none.
+// locked nor the fill column, to its width plus points over steps calls, the header bar marked for display after each as
+// its mouseDragged: does, then the drag's end, which stores the layout and tells the other panels. column: which, -1 for
+// none (nothing else then); width_before, width_after: what it shows; stored_before, stored_after: its width in the
+// stored layout, -1 for none.
 - (NSDictionary<NSString *, NSNumber *> *)probeResizeColumnBy:(double)points steps:(NSInteger)steps;
 @end
 #endif

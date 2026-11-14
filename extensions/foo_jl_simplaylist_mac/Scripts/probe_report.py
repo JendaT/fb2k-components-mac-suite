@@ -3022,8 +3022,9 @@ def knob_flags(launches):
 # The panels trial's steps, in order (OpenPathProbe.mm, kPanelsSteps), and its record's fields, as the table's columns.
 PANELS_STEPS = ("glass0", "glass1", "header", "resize")
 PANELS_COLUMNS = ("step", "i", "host", "slot", "chrome", "bind", "hidden", "frame_px", "fill", "blur", "header_hidden",
-                  "header_accent", "clip_w", "content_w", "band_pt", "fill_index", "stored_fill_w", "alpha0_pct", "bg_rgb",
-                  "art_in_view", "art_held", "art_noart", "art_unanswered", "art_held_placeholder", "draws")
+                  "header_accent", "scroll_top", "scroll_h", "clip_w", "content_w", "band_pt", "fill_index", "stored_fill_w",
+                  "alpha0_pct", "bg_rgb", "art_in_view", "art_held", "art_noart", "art_unanswered", "art_held_placeholder",
+                  "draws")
 
 
 def panels_trial_of(launch):
@@ -3113,7 +3114,8 @@ def panels_lines(launches):
              "header set settings through the probe's config overlay, and resize drags a column of the first visible panel "
              "the shell's parameters reached, else the first visible one, 40 pt in 4 ticks. A line per panel once its step "
              "has settled: its settings applied in every panel, every cover in view answered and drawn, then a second with "
-             "no draw, or 30 s. band_pt is clip_w less content_w. alpha0_pct is from a render of the panel offscreen, bg_rgb "
+             "no draw, or 30 s. scroll_top and scroll_h are the scroll view's top and height, in points from the panel's "
+             "top. band_pt is clip_w less content_w. alpha0_pct is from a render of the panel offscreen, bg_rgb "
              "from the window capture under what that render has most of. Not a timing trial, and no verdict here.", ""]
     for launch in runs:
         if len(runs) > 1:

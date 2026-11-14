@@ -4194,10 +4194,11 @@ void notePanel(const PanelsRun &run, NSUInteger i, SimPlaylistController *contro
     const auto atStart = run.drawsAtStart.find((__bridge const void *)view);
     const uint64_t draws = panelDraws(view) - (atStart == run.drawsAtStart.end() ? 0 : atStart->second);
     note("panel",
-         "step=%s i=%lu %s hidden=%d frame_px=%s fill=%s blur=%d header_hidden=%d header_accent=%ld clip_w=%.2f content_w=%.2f band_pt=%.2f fill_index=%ld stored_fill_w=%s alpha0_pct=%s bg_rgb=%s art_in_view=%d art_held=%d art_noart=%d art_unanswered=%d art_held_placeholder=%d draws=%llu",
+         "step=%s i=%lu %s hidden=%d frame_px=%s fill=%s blur=%d header_hidden=%d header_accent=%ld scroll_top=%.2f scroll_h=%.2f clip_w=%.2f content_w=%.2f band_pt=%.2f fill_index=%ld stored_fill_w=%s alpha0_pct=%s bg_rgb=%s art_in_view=%d art_held=%d art_noart=%d art_unanswered=%d art_held_placeholder=%d draws=%llu",
          kPanelsSteps[run.step], (unsigned long)i, [summary[@"params"] UTF8String] ?: "-", hidden ? 1 : 0, framePx.c_str(),
          fill, [summary[@"blur"] boolValue] ? 1 : 0, [summary[@"header_hidden"] boolValue] ? 1 : 0,
-         (long)[summary[@"header_accent"] integerValue], clipWidth, contentWidth, clipWidth - contentWidth,
+         (long)[summary[@"header_accent"] integerValue], [summary[@"scroll_top"] doubleValue],
+         [summary[@"scroll_h"] doubleValue], clipWidth, contentWidth, clipWidth - contentWidth,
          (long)[summary[@"fill_index"] integerValue], widthText([summary[@"stored_fill_w"] doubleValue]).c_str(),
          alpha0.c_str(), background.c_str(), art.inView, art.held, art.noArt, art.unanswered, art.heldPlaceholder,
          (unsigned long long)draws);

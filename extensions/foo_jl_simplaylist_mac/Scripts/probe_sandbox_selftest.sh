@@ -573,7 +573,7 @@ for index, trial in enumerate(plan["trials"]):
             settle = "timeout" if timeout and step == "header" else "ok"
             lines.append("# panels_step\t%d\tstep=%s settle=%s waited_ms=%d panels=2" % (now, step, settle, 30000 if settle == "timeout" else 1200))
             for i, host in enumerate(("host=0 slot=- chrome=full bind=active", "host=1 slot=main chrome=full bind=active")):
-                lines.append("# panel\t%d\tstep=%s i=%d %s hidden=0 frame_px=0,%d,8,4 fill=1 blur=0 header_hidden=0 header_accent=0 clip_w=2056.00 content_w=1968.00 band_pt=88.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=4 art_held=4 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=1"
+                lines.append("# panel\t%d\tstep=%s i=%d %s hidden=0 frame_px=0,%d,8,4 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=28.00 scroll_h=602.00 clip_w=2056.00 content_w=1968.00 band_pt=88.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=4 art_held=4 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=1"
                              % (now, step, i, host, i * 4))
             name = "panels-%s.png" % step
             write_png(os.path.join(os.path.dirname(plan_path), name), 10 + number)
@@ -1827,6 +1827,13 @@ mv "$SHELL_SRC" "$FAKE/shell-aside"
 expect "the shell not installed" 1 -- prepare-run --add-component foo_jl_shell
 output_has "says so" "not installed in the daily profile"
 mv "$FAKE/shell-aside" "$SHELL_SRC"
+mv "$SHELL_SRC" "$FAKE/shell-aside"
+ln -s "$FAKE/shell-aside" "$SHELL_SRC"
+expect "the daily shell folder a symlink" 1 -- prepare-run --add-component foo_jl_shell
+output_has "says so" "not installed in the daily profile, or not a plain folder"
+absent "nothing came of it" "$SHELL_RUN"
+rm "$SHELL_SRC"
+mv "$FAKE/shell-aside" "$SHELL_SRC"
 mv "$SHELL_SRC/foo_jl_shell.component/Contents/Info.plist" "$FAKE/Info.plist.aside"
 expect "a bundle with no Info.plist" 1 -- prepare-run --add-component foo_jl_shell
 output_has "says so" "no foo_jl_shell.component with an Info.plist"
@@ -1840,6 +1847,21 @@ expect "no binary: the copy goes again" 1 -- prepare-run --add-component foo_jl_
 output_has "says so" "foo_jl_shell has no binary"
 absent "the copy is gone" "$SHELL_RUN"
 mv "$FAKE/shell-bin.aside" "$SHELL_BIN"
+# The bundle's Info.plist read from the copy, each refusal taking the copy out again. The daily file goes aside and comes
+# back as it was, its time included.
+SHELL_PLIST="$SHELL_SRC/foo_jl_shell.component/Contents/Info.plist"
+mv "$SHELL_PLIST" "$FAKE/Info.plist.aside"
+/bin/cp "$FAKE/Info.plist.aside" "$SHELL_PLIST"
+plutil -remove CFBundleShortVersionString "$SHELL_PLIST"
+expect "an Info.plist with no version: the copy goes again" 1 -- prepare-run --add-component foo_jl_shell
+output_has "says so" "foo_jl_shell's Info.plist has no version"
+absent "the copy is gone" "$SHELL_RUN"
+/bin/cp "$FAKE/Info.plist.aside" "$SHELL_PLIST"
+plutil -remove CFBundleExecutable "$SHELL_PLIST"
+expect "an Info.plist naming no binary: the copy goes again" 1 -- prepare-run --add-component foo_jl_shell
+output_has "says so" "foo_jl_shell's Info.plist names no binary"
+absent "the copy is gone" "$SHELL_RUN"
+mv "$FAKE/Info.plist.aside" "$SHELL_PLIST"
 /bin/cp -p "$SHELL_BIN" "$FAKE/shell-bin.ref"
 echo touch_shell > "$FAKE/cp_mode"
 expect "a file of it changing during the copy" 1 -- prepare-run --add-component foo_jl_shell

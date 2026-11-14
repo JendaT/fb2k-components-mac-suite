@@ -1223,6 +1223,9 @@ void SimPlaylistPanelSide::watchKnobRelease() {
     const CGFloat widthBefore = columns[column].width;
     for (NSInteger tick = 1; tick <= steps; tick++) {
         [_columnsController headerBar:_headerBar didResizeColumn:column toWidth:widthBefore + points * (double)tick / (double)steps];
+        // As the header's mouseDragged: does after each move, so the window shows the divider where it went. Its
+        // mouseUp: marks nothing after the drag's end, so neither does this.
+        [_headerBar setNeedsDisplay:YES];
     }
     [_columnsController headerBar:_headerBar didFinishResizingColumn:column];
     return @{

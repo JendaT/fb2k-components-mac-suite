@@ -1535,7 +1535,7 @@ outside; the wait's limit grows by as much. A rerun with the same label does not
 | `glass0` | `glass_background` 0 |
 | `glass1` | `glass_background` 1 |
 | `header` | `glass_background` 0, `column_header_size` 2, `header_accent_color` 1 |
-| `resize` | On the first visible panel the shell's parameters reached (`host=1`), else the first visible one: `-probeResizeColumnBy:steps:` drives the columns controller's header delegate, 40 pt in 4 calls of `headerBar:didResizeColumn:toWidth:` on the first column that is neither locked nor the fill column, then `headerBar:didFinishResizingColumn:`, which stores the layout (in the overlay) and tells the other panels |
+| `resize` | On the first visible panel the shell's parameters reached (`host=1`), else the first visible one: `-probeResizeColumnBy:steps:` drives the columns controller's header delegate, 40 pt in 4 calls of `headerBar:didResizeColumn:toWidth:` on the first column that is neither locked nor the fill column, each followed by marking the header bar for display as its `mouseDragged:` does, then `headerBar:didFinishResizingColumn:`, which stores the layout (in the overlay) and tells the other panels |
 
 A settings step writes its keys to the overlay as ints and posts `SimPlaylistSettingsChangedNotification`, as the shots do; each
 panel marks `settings_applied` whatever differs. **Settled** (`isPanelsStepSettled`, with a table test): every panel has marked
@@ -1558,9 +1558,9 @@ window=<number> s=<n>`, then the wait. Then `trial_end`.
 # trial_begin    <t_ns>  index= kind=panels label=- hold_s= panels=
 # panels_resize  <t_ns>  step=resize i= column= width_before= width_after= stored_before= stored_after= ticks=4 points=40
 # panels_step    <t_ns>  step=glass0|glass1|header|resize settle=ok|timeout waited_ms= panels=
-# panel          <t_ns>  step= i= host= slot= chrome= bind= hidden= frame_px= fill= blur= header_hidden= header_accent= clip_w=
-                         content_w= band_pt= fill_index= stored_fill_w= alpha0_pct= bg_rgb= art_in_view= art_held= art_noart=
-                         art_unanswered= art_held_placeholder= draws=
+# panel          <t_ns>  step= i= host= slot= chrome= bind= hidden= frame_px= fill= blur= header_hidden= header_accent=
+                         scroll_top= scroll_h= clip_w= content_w= band_pt= fill_index= stored_fill_w= alpha0_pct= bg_rgb=
+                         art_in_view= art_held= art_noart= art_unanswered= art_held_placeholder= draws=
 # panels_png     <t_ns>  status=ok file=panels-<step>.png w= h= | status=failed reason=no_window|no_function|no_image|no_file
 # panels_hold    <t_ns>  window= s=
 # trial_end      <t_ns>  index= kind=panels status=ok|timeout elapsed_ms= steps= timeouts= panels=
@@ -1575,6 +1575,7 @@ window=<number> s=<n>`, then the wait. Then `trial_end`.
 | `fill` | 1 if the scroll view draws its background, 0 if not; `mixed` if the header's or the view's `glassBackground` disagrees with it |
 | `blur` | 1 if an `NSVisualEffectView` is a subview of the root |
 | `header_hidden`, `header_accent` | The header bar's `hidden` and `accentMode` |
+| `scroll_top`, `scroll_h` | The scroll view's top and height in the root, in points from the root's top. At the panel's full height they are 0 and the root's height, which is `frame_px`'s h over the window's scale |
 | `clip_w`, `content_w`, `band_pt` | The clip view's width; the group column, the gutter and the widths of the view's columns; `band_pt` is the first less the second |
 | `fill_index`, `stored_fill_w` | The column that fills the width, and its width in the stored layout; -1 for none. -1 until F4a's `ColumnFitter` |
 | `alpha0_pct` | The share of alpha-0 pixels in the scroll view's rect, from a render of the panel's root offscreen at the window's scale into a cleared bitmap (`cacheDisplayInRect:`, as a shot). Glass's blur draws an opaque grey there (Reference shots, "Limits"), so a pixel at alpha 0 is one nothing filled; `-` for a hidden panel |

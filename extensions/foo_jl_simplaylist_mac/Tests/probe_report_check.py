@@ -1987,9 +1987,12 @@ check("a capture goes with the step before it", panels_launches[0].panels_pngs[1
 check_true("in no timing table", "| Samples" not in panels_text)
 check_true("the matrix", "Matrix: panels." in panels_text)
 check_true("the columns, in the record's order",
-           "| step | i | host | slot | chrome | bind | hidden | frame_px | fill | blur | header_hidden | header_accent | clip_w | content_w | band_pt | fill_index | stored_fill_w | alpha0_pct | bg_rgb | art_in_view | art_held | art_noart | art_unanswered | art_held_placeholder | draws |" in panels_section)
+           "| step | i | host | slot | chrome | bind | hidden | frame_px | fill | blur | header_hidden | header_accent | scroll_top | scroll_h | clip_w | content_w | band_pt | fill_index | stored_fill_w | alpha0_pct | bg_rgb | art_in_view | art_held | art_noart | art_unanswered | art_held_placeholder | draws |" in panels_section)
 check_true("a row: the shell panel after the drag",
-           "| resize | 1 | 1 | main | full | active | 0 | 0,1324,4112,1276 | 1 | 0 | 0 | 1 | 2056.00 | 2008.00 | 48.00 | -1 | -1 | 0.0 | 30,30,30 | 4 | 4 | 0 | 0 | 0 | 2 |" in panels_section)
+           "| resize | 1 | 1 | main | full | active | 0 | 0,1324,4112,1276 | 1 | 0 | 0 | 1 | 34.00 | 604.00 | 2056.00 | 2008.00 | 48.00 | -1 | -1 | 0.0 | 30,30,30 | 4 | 4 | 0 | 0 | 0 | 2 |" in panels_section)
+# The scroll view under the header: the default header at glass0, the large one from the header step on.
+check_true("the scroll view's top and height before the header step",
+           "| glass0 | 0 | 0 | - | full | active | 0 | 0,56,4112,1260 | 1 | 0 | 0 | 0 | 28.00 | 602.00 | 2056.00 |" in panels_section)
 check_true("the classic panel's own blur at glass1",
            "| glass1 | 0 | 0 | - | full | active | 0 | 0,56,4112,1260 | 0 | 1 |" in panels_section)
 rows = [line for line in panels_section.splitlines() if line.startswith("| ") and not line.startswith("| step ")]

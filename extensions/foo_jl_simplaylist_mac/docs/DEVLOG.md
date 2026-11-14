@@ -1837,3 +1837,16 @@ self-test's fake tree are what ran it. `OPEN_PATH_PROBE.md`, "Panels".
 - **`measure_open_path.sh --panels`**: one launch on a fresh run copy, with `--layout`, `--add-component`,
   `--no-art-store`, `--hold` and `--component`, every per-launch check and `quit-check`. The copy is marked as the
   label's, and `--reuse-run` refuses it, so no timing runs on these layouts.
+
+## 2026-11-14: Panels trial fixes (FTc)
+
+Probe tooling only, from P5-1's review (D155). Nothing here was launched: the report's fixture and the self-test's fake
+tree are what ran it.
+
+- **The resize step's header.** `-probeResizeColumnBy:steps:` marks the header bar for display after each
+  `didResizeColumn:` call, as the header's `mouseDragged:` does, so `panels-resize.png` shows the divider where it went.
+- **The scroll view's rect.** The `# panel` line gains `scroll_top` and `scroll_h` (points, from the panel's top), after
+  `header_accent`, and the report's Panels table with it. The exit's shell-chrome row, "scroll view at full panel height",
+  reads them: 0 and the root's height.
+- **Three refusals self-tested.** `prepare-run --add-component` with an Info.plist that has no version, or names no
+  binary (each takes the copy out again), and with the daily component folder a symlink.
