@@ -8,9 +8,8 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
-#include <memory>
-#include "../fb2k_sdk.h"
 #include "../Core/GroupLayout.h"
+#include "../Core/PlaylistHost.h"
 
 namespace simplaylist {
 struct PlaylistChanges;
@@ -27,9 +26,9 @@ NS_ASSUME_NONNULL_BEGIN
 // Playlist event handlers (called from PlaylistCallbacks)
 - (void)handlePlaylistSwitched;
 // What the active playlist's item callbacks and the metadb's said since the last flush, the same for
-// every panel. changedTracks is null when no metadb note came.
+// every panel. changedTracks is null when no metadb note came; the flush builds it once for all of them.
 - (void)applyPlaylistChanges:(const std::shared_ptr<const simplaylist::PlaylistChanges> &)changes
-               changedTracks:(const std::shared_ptr<const metadb_handle_list> &)changedTracks;
+               changedTracks:(const simplaylist::ChangedTracksPtr &)changedTracks;
 // A playlist was created, removed or the tab order rearranged. Numbers have moved, and the active
 // playlist may be another one by now.
 - (void)handlePlaylistSetChanged;
@@ -37,7 +36,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)handleFocusChanged:(NSInteger)from to:(NSInteger)to;
 
 // Playback event handlers
-- (void)handlePlaybackNewTrack:(metadb_handle_ptr)track;
+- (void)handlePlaybackNewTrack;
 - (void)handlePlaybackStopped;
 
 // Queue event handlers

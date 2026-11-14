@@ -9,22 +9,20 @@
 #pragma clang diagnostic error "-Wprotocol"
 
 #import "SimPlaylistController.h"
+#include "../fb2k_sdk.h"
 #import "SimPlaylistView.h"
 #import "SimPlaylistHeaderBar.h"
 #import "SimPlaylistColumnsController.h"
 #import "SimPlaylistContextMenu.h"
 #import "SimPlaylistMenuSearch.h"
 #import "SimPlaylistRowProvider.h"
-#import "../Core/TitleFormatHelper.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "../Core/FocusEcho.h"
 #import "../Core/GroupLayout.h"
 #include "../Core/OpenPathTimers.h"
-#include "../Core/PlaylistActionPlan.h"
 #import "../Core/PlaylistCommands.h"
 #include "../Core/PlaylistChangeFlush.h"
-#include "../Core/PlaylistDelta.h"
 #include "../Core/PlaylistRef.h"
 #include "../Core/PlaylistViewportSession.h"
 #include "../Core/SimPlaylistSettings.h"
@@ -44,9 +42,6 @@
 #import "../../../../shared/UIStyles.h"
 
 #include <optional>
-#include <set>
-#include <unordered_map>
-#include <tuple>
 #include <vector>
 
 // The controller's side of its PlaylistViewportSession: the clip view, the rows, and what the panel does around
@@ -673,14 +668,14 @@ private:
 // removes, reorders, modifies, replacements and tag updates in one go, which the session applies
 // (PlaylistViewportSession::applyChanges).
 - (void)applyPlaylistChanges:(const simplaylist::PlaylistChangesPtr &)changes
-               changedTracks:(const std::shared_ptr<const metadb_handle_list> &)changedTracks {
+               changedTracks:(const simplaylist::ChangedTracksPtr &)changedTracks {
     // A removal refreshed with implicit animations off, and still does. Anything else never did.
     const BOOL removed = changes->removals > 0;
     if (removed) {
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
     }
-    _session->applyChanges(*changes, changedTracks ? simplaylist::makeChangedTracks(changedTracks) : nullptr);
+    _session->applyChanges(*changes, changedTracks);
     if (removed) [CATransaction commit];
 }
 
@@ -723,7 +718,7 @@ private:
 
 #pragma mark - Playback Event Handlers
 
-- (void)handlePlaybackNewTrack:(metadb_handle_ptr)track {
+- (void)handlePlaybackNewTrack {
     // Clear cached column values so %isplaying%-based columns (e.g. ">" in the Playing
     // column) are re-evaluated for the new track rather than showing stale results.
     [_playlistView clearFormattedValuesCache];

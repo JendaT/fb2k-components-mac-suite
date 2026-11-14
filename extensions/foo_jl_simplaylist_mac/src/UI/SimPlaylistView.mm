@@ -220,7 +220,8 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     // header text below stays as a view ivar (the model has no use for it).
     _groupHeaders = @[];
     _formattedValuesCache = [[NSCache alloc] init];
-    _formattedValuesCache.countLimit = 1000;  // Cache ~1000 visible row values, auto-evicts oldest
+    // About 1000 rows' values. The limit isn't strict: past it NSCache evicts some, in no order it promises.
+    _formattedValuesCache.countLimit = 1000;
 
     // Plain defaults: the controller applies the real settings before the view is shown.
     const simplaylist::SimPlaylistSettings defaults;

@@ -1,6 +1,7 @@
 #!/bin/bash
 #
-# check_sdk_free.sh - The view, and what it draws and drops with, compile with no foobar2000 SDK.
+# check_sdk_free.sh - The view, and what it draws and drops with, compile with no foobar2000 SDK, and so does the
+# controller's header.
 #
 # Each file below is compiled -fsyntax-only with no -I and no prefix header, so an include that reaches
 # src/fb2k_sdk.h or the SDK fails it. Twice per file: plain, and with -DSIMPLAYLIST_PROBE=1, because the probe
@@ -31,13 +32,16 @@ if [ $# -gt 0 ]; then
     exit 1
 fi
 
-# Project-relative. SimPlaylistView.mm covers SimPlaylistView.h.
+# Project-relative. SimPlaylistView.mm covers SimPlaylistView.h. The controller's .mm is the SDK side, so its header is
+# checked alone, through CONTROLLER_HEADER: one line, written below as the control is.
+CONTROLLER_HEADER=build/tests/check_sdk_free_controller_header.mm
 FILES=(
     src/UI/SimPlaylistView.mm
     src/UI/SimPlaylistDropPayload.mm
     src/UI/SimPlaylistDragItem.mm
     src/UI/AlbumArtPlaceholder.mm
     src/Core/PlaylistCommands.mm
+    "$CONTROLLER_HEADER"
 )
 
 FLAGS=(-x objective-c++ -std=gnu++20 -mmacosx-version-min=12.0 -fobjc-arc -fsyntax-only -Wall)
@@ -49,6 +53,7 @@ VARIANT_DEFINES=("" -DSIMPLAYLIST_PROBE=1)
 mkdir -p "$TEST_BUILD_DIR"
 CONTROL="$TEST_BUILD_DIR/check_sdk_free_control.mm"
 printf '#include "../../src/fb2k_sdk.h"\n' > "$CONTROL"
+printf '#import "../../src/UI/SimPlaylistController.h"\n' > "$PROJECT_DIR/$CONTROLLER_HEADER"
 
 failures=0
 compiles=0

@@ -177,10 +177,14 @@ void SimPlaylistCallbackManager::flushPendingNow() {
     if (changes->reorders > 0) SPL_MARK(h_reordered, (int32_t)changes->reorders);
     if (changes->modifications > 0) SPL_MARK(h_modified, (int32_t)changes->modifications);
     if (changedTracks) SPL_MARK(h_metadb, (int32_t)changedTracks->get_count(), (int32_t)changes->trackChanges);
+    // The metadb's tracks as Core sees them, made once for every panel: never changed once made, so they can share it
+    // (only the sets mergeChangedTracks makes grow in place).
+    const simplaylist::ChangedTracksPtr changed =
+        changedTracks ? simplaylist::makeChangedTracks(changedTracks) : nullptr;
     for (SimPlaylistController *c in panels) {
         // The same changes for every panel, and one failing panel doesn't stop the others.
         simplaylist::runGuarded("Callback handler", ^{
-            [c applyPlaylistChanges:changes changedTracks:changedTracks];
+            [c applyPlaylistChanges:changes changedTracks:changed];
         });
     }
 }
@@ -201,7 +205,7 @@ void SimPlaylistCallbackManager::onFocusChanged(t_size from, t_size to) {
 
 void SimPlaylistCallbackManager::onPlaybackNewTrack(metadb_handle_ptr track) {
     dispatchToControllers(^(SimPlaylistController *c) {
-        [c handlePlaybackNewTrack:track];
+        [c handlePlaybackNewTrack];
     });
 }
 
