@@ -269,7 +269,8 @@ DisplayPolicy policyOf(long style, bool hideSingle, double art, double rowHeight
     return p;
 }
 
-// The controller's three loops over what the view gives its art plan (playlistView:prepareArtForGroupRange:).
+// The row provider's three loops over what the view gives its art plan (SimPlaylistRowProvider.mm,
+// playlistView:prepareArtForGroupRange:).
 std::vector<NSUInteger> artPlanAsks(NSRange groups, NSRange visible) {
     std::vector<NSUInteger> asks;
     for (NSUInteger g = visible.location; g < NSMaxRange(visible); g++) asks.push_back(g);

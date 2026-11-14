@@ -2,7 +2,8 @@
 
 How a cover gets from the track to the screen. Code: `Core/AlbumArtCache.mm`, `Core/ArtRequestQueue.h`,
 `Core/ArtBudget.h`, `Core/ArtSize.h`, `Core/ArtNegatives.h`, and the Album Art part of
-`UI/SimPlaylistController.mm`. The local store has `docs/ART_STORE.md`.
+`UI/SimPlaylistRowProvider.mm`, the panel's side, which was the controller's until phase 4. The local store has
+`docs/ART_STORE.md`.
 
 ## The flow
 

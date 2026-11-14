@@ -1888,7 +1888,9 @@ A flush on the playlist on screen applies its deltas where they are (`RefreshPla
   (`rebuild`, `out_save`, `anchor_load`, `cache*`, `val_handles`, `sync*`, `cont_*`, `open_restore`, `restore_deferred`,
   `reload`, `delta*`, `span_sync`, the hops' ends and `groups_complete`), with the same names and the same work inside
   each. What the controller does on the session's behalf keeps its own there: `sel_sync` and `playing` in an open's
-  landing, `apply` in a push, `dur_walk` in the durations.
+  landing, `apply` in a push, `dur_walk` in the durations. Since B10r the art plan's `art_plan`, the 16 ms batch's
+  `art_redraw` and the decoration notes (`SPL_NOTE_GROUP_BADGE`, `SPL_NOTE_GROUP_PREPARE`) are in `SimPlaylistRowProvider.mm`,
+  in the same methods; the controller's art probe methods forward to that class's `OpenPathProbe` category.
 - The probe reaches the controller and the view only through the `OpenPathProbe`
   categories in `SimPlaylistController.h` and `SimPlaylistView.h`. The session's state it reads goes through them too
   (`probeSavedAnchorForPlaylist:`, `probeEditWorkPending`). Since BT1 it doesn't go by the view's `delegate`, which phase 4

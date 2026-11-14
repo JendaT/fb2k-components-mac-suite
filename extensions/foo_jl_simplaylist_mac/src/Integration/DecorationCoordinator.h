@@ -5,7 +5,7 @@
 //  SDK-aware bridge between jl_row_decorator_provider services (shared suite
 //  API, intake doc 04 Part A) and the pure DecorationStore the view reads.
 //
-//  Owned by SimPlaylistController, one per panel instance. Created ONLY when
+//  Owned by SimPlaylistRowProvider, one per panel instance. Created ONLY when
 //  at least one provider service is registered (zero-provider guard: the
 //  factory returns nil and nothing else in the panel touches decorations).
 //
@@ -67,7 +67,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)appendContextActionsToMenu:(NSMenu *)menu
                         forHandles:(metadb_handle_list_cref)handles;
 
-// Unregister provider callbacks. Call from the owning controller's dealloc.
+// Unregister provider callbacks. Called from the owner's -detach, the first call in its panel's dealloc.
 - (void)shutdown;
 
 @end

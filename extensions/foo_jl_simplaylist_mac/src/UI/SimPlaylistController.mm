@@ -11,14 +11,12 @@
 #import "SimPlaylistColumnsController.h"
 #import "SimPlaylistContextMenu.h"
 #import "SimPlaylistMenuSearch.h"
+#import "SimPlaylistRowProvider.h"
 #import "../Core/TitleFormatHelper.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/SimPlaylistNotifications.h"
-#import "../Core/AlbumArtCache.h"
-#include "../Core/ArtStore.h"
 #include "../Core/FocusEcho.h"
 #import "../Core/GroupLayout.h"
-#import "../Core/DecorationStore.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/PlaylistActionPlan.h"
 #import "../Core/PlaylistCommands.h"
@@ -97,20 +95,6 @@ private:
     __unsafe_unretained SimPlaylistController *m_controller = nil;
 };
 
-// What a panel's plan for its art was worked out from.
-struct ArtPlanInputs {
-    std::optional<simplaylist::PlaylistRef> playlist;
-    uint64_t layoutGeneration;
-    uint64_t cacheGeneration;
-    int pixels;
-    NSUInteger groupsFirst;
-    NSUInteger groupsLength;
-    NSUInteger visibleFirst;
-    NSUInteger visibleLength;
-
-    bool operator==(const ArtPlanInputs &) const = default;
-};
-
 @interface SimPlaylistController () <SimPlaylistViewDelegate, SimPlaylistContextMenuHost, SimPlaylistColumnsHost> {
     // Held for the panel's lifetime: menu items target it, and execute_by_id needs its
     // stored manager after the menu has closed. Made in -init, after the commands its Sort goes through.
@@ -126,12 +110,6 @@ struct ArtPlanInputs {
     NSVisualEffectView *_glassEffectView;
     // Selection holder — drives Selection Properties (sections=metadata) panel
     ui_selection_holder::ptr _selectionHolder;
-    // Row decorator providers (intake doc 04 Part A). nil when zero providers
-    // are registered — the guard for the whole decoration path.
-    DecorationCoordinator *_decorationCoordinator;
-    // Last row range handed to the coordinator; only newly entered rows are
-    // index-mapped each draw. Reset on invalidation/mapping changes.
-    NSRange _decorPreparedRange;
     // Per panel: there can be several at once, and one's rebuild mustn't cancel another's
     // detection. What it's running doesn't keep this controller alive.
     simplaylist::GroupDetectionService _detector;
@@ -153,15 +131,6 @@ struct ArtPlanInputs {
     // -init, after the session it asks for the playlist.
     PlaylistCommands *_commands;
 
-    // What this panel has told the art cache it wants, and what that was worked out from. 0 until it
-    // first asks. See docs/ART_LOADING.md.
-    uint64_t _artPanel;
-    std::optional<ArtPlanInputs> _artPlan;
-    NSSet<NSString *> *_artVisibleCovers;  // In view at that plan, whether they needed a load or not
-    BOOL _artPlanStale;   // A draw found a key neither held nor wanted, so a new plan is on its way
-    BOOL _artPanelClosed;
-    simplaylist::art::ArtSizeHold _artSizeHold;  // Whether the size may ask yet
-
     // Between the scroll view's will-start and did-end live scroll notifications: a gesture's or a scroller's (S23).
     BOOL _liveScrolling;
     // While an answer waits for the knob: looks for the button up without relying on the did-end coming (FX4).
@@ -173,7 +142,8 @@ struct ArtPlanInputs {
 @property (nonatomic, strong) SimPlaylistView *playlistView;
 @property (nonatomic, strong) SimPlaylistHeaderBar *headerBar;
 @property (nonatomic, strong) NSScrollView *scrollView;
-@property (nonatomic, assign) BOOL artRedrawScheduled;  // Album-art redraw batching flag (16 ms window)
+// The rows' art, decorations and column values, and the decorator coordinator. Made in -loadView, with the view.
+@property (nonatomic, readonly) SimPlaylistRowProvider *rows;
 
 - (void)pushGroupDurationsOf:(const simplaylist::GroupLayout &)raw;
 - (void)pushDisplayLayoutOf:(const simplaylist::GroupLayout &)raw estimatedK:(size_t)estimatedK;
@@ -304,25 +274,19 @@ struct ArtPlanInputs {
                                              selector:@selector(handleSettingsChanged:)
                                                  name:SimPlaylistRedrawNeededNotification
                                                object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(artDidChange:)
-                                                 name:SimPlaylistArtChangedNotification
-                                               object:nil];
 
-    // Row decorator providers (intake doc 04 Part A): enumerate once at panel
-    // init. With zero providers the coordinator is nil, decorationsEnabled
-    // stays NO and the draw path is untouched.
+    // The rows' art, decorations and column values (SimPlaylistRowProvider): it hears the art cache's answers from
+    // here, and makes the decorator coordinator, nil with zero providers.
     __weak typeof(self) weakSelf = self;
-    _decorPreparedRange = NSMakeRange(NSNotFound, 0);
-    _decorationCoordinator = [DecorationCoordinator coordinatorWithInvalidationHandler:^{
-        typeof(self) strongSelf = weakSelf;
-        if (!strongSelf) return;
-        strongSelf->_decorPreparedRange = NSMakeRange(NSNotFound, 0);
-        // All of it: a provider's change is everywhere, a layer keeps what it drew, and a hidden panel has no
-        // visible rect. What's out of view draws when it comes back, and nothing draws before that.
-        [strongSelf.playlistView setNeedsDisplay:YES];
-    }];
-    if (_decorationCoordinator) {
+    _rows = [[SimPlaylistRowProvider alloc] initWithView:_playlistView
+                                                 columns:_columnsController
+                                                    host:_host
+                                                 session:_session.get()
+                                          activePlaylist:^BOOL(t_size *outPlaylist) {
+                                              typeof(self) strongSelf = weakSelf;
+                                              return strongSelf ? [strongSelf resolveActivePlaylist:outPlaylist] : NO;
+                                          }];
+    if (_rows.decorationCoordinator) {
         // View and header bar must agree or columns misalign against headers
         const CGFloat gutterWidth = 16;
         _playlistView.decorationGutterWidth = gutterWidth;
@@ -546,15 +510,15 @@ struct ArtPlanInputs {
 }
 
 - (void)dealloc {
+    // First: the rows' delayed redraws are cancelled and their pointers to this panel go, the art cache forgets its
+    // plan and the decorator providers' callbacks go (-[SimPlaylistRowProvider detach]).
+    [_rows detach];
     [self stopKnobWatch];
     [self cancelGroupDetection];
-    [self closeArtPanel];
     // Remove notification observers
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     // Unregister from callbacks
     SimPlaylistCallbackManager_unregisterController(self);
-    // Unregister decorator provider callbacks
-    [_decorationCoordinator shutdown];
 }
 
 #pragma mark - Playlist Identity
@@ -666,14 +630,14 @@ struct ArtPlanInputs {
 - (void)pushDisplayLayoutOf:(const simplaylist::GroupLayout &)raw estimatedK:(size_t)estimatedK {
     SPL_BEGIN(apply);
     [_playlistView applyDisplayLayout:simplaylist::deriveDisplayLayout(raw, simplaylist::displayPolicy(_settings), estimatedK)];
-    _decorPreparedRange = NSMakeRange(NSNotFound, 0);
+    [_rows rowsReplaced];
     SPL_END(apply, (int32_t)raw.groupStarts.count);
 }
 
 // The session's push. Other groups, not the same ones under new settings: group badges go by group index, which
 // can now mean another group, and answers still in flight are dropped.
 - (void)pushLayout:(const simplaylist::GroupLayout &)raw estimatedK:(size_t)estimatedK groupsChanged:(BOOL)groupsChanged {
-    if (groupsChanged) [_decorationCoordinator noteGroupsChanged];
+    if (groupsChanged) [_rows groupsChanged];
     [self pushDisplayLayoutOf:raw estimatedK:estimatedK];
 }
 
@@ -686,14 +650,6 @@ struct ArtPlanInputs {
 }
 
 #pragma mark - The session's hooks
-
-// An open's caches by row: queue positions go by track number, so any open can move them, not only a switch, and
-// decoration bindings go by playlist position. Incremental invalidation of the formatted values is in BACKLOG.md.
-- (void)rowsMayHaveMoved {
-    [_playlistView clearFormattedValuesCache];
-    [_columnsController invalidateQueueMap];
-    [_decorationCoordinator noteIndexMappingChanged];
-}
 
 // The view's shift-selection anchor belongs to the playlist it was set in (-[SimPlaylistView setSourcePlaylistRef:]).
 - (void)showPlaylist:(const std::optional<simplaylist::PlaylistRef> &)ref {
@@ -715,13 +671,6 @@ struct ArtPlanInputs {
     SPL_BEGIN(playing);
     [self updatePlayingIndicator];
     SPL_END(playing);
-}
-
-// The view now shows what art should be asked for, and no draw has asked while the position wasn't
-// final. A draw can't be counted on to ask soon enough, or at all if nothing moved.
-- (void)restoreDidEnd {
-    [_playlistView prepareArt];
-    [_playlistView setNeedsDisplay:YES];
 }
 
 - (void)scheduleSecondRunFor:(const simplaylist::PlaylistRef &)target {
@@ -748,32 +697,11 @@ struct ArtPlanInputs {
 // kept by row or by index goes.
 - (void)editFinished {
     [_playlistView tracksMayHaveChanged];
-    [_playlistView clearFormattedValuesCache];
-    [_columnsController invalidateQueueMap];
-    [_decorationCoordinator noteIndexMappingChanged];
-    _decorPreparedRange = NSMakeRange(NSNotFound, 0);
+    [_rows editFinished];
     [self syncSelectionFromPlaylist];
     _playlistView.focusIndex = [_commands hostFocus];
     [self updatePlayingIndicator];
     [_playlistView reloadData];
-}
-
-// The metadb's changed tracks found in the list on screen (speed design 8.5, M11). Decorations go for those
-// tracks, and only those, unless an edit's refresh has dropped them all since (L10, D42).
-- (void)tracksChanged:(const simplaylist::TrackList &)tracks
-          atPositions:(const std::vector<simplaylist::IndexRange> &)positions
-              byTrack:(BOOL)byTrack {
-    if (_decorationCoordinator && byTrack) {
-        const metadb_handle_list &all = simplaylist::handlesOf(tracks);
-        metadb_handle_list found;
-        for (const simplaylist::IndexRange &range : positions) {
-            for (size_t i = range.begin; i < range.end; i++) found.add_item(all[i]);
-        }
-        [_decorationCoordinator handleMetadbChanged:found];
-        _decorPreparedRange = NSMakeRange(NSNotFound, 0);
-    }
-    [_playlistView clearFormattedValuesCache];
-    [_playlistView setNeedsDisplay:YES];
 }
 
 // The active playlist's selection, in the view: one batch mask read, as runs. Nothing changes when no playlist is
@@ -1036,7 +964,7 @@ struct ArtPlanInputs {
 }
 
 - (DecorationCoordinator *)contextMenuDecorationCoordinator {
-    return _decorationCoordinator;
+    return _rows.decorationCoordinator;
 }
 
 #pragma mark - SimPlaylistColumnsHost
@@ -1050,201 +978,6 @@ struct ArtPlanInputs {
     return [self currentPlaylistIndex];
 }
 
-#pragma mark - Album Art
-
-// No art is asked for on these: each group in view would go out to a server or spin up a disc.
-static BOOL isRemotePath(const char *path) {
-    if (!path) return NO;
-    return (strncmp(path, "http://", 7) == 0 ||
-            strncmp(path, "https://", 8) == 0 ||
-            strncmp(path, "ftp://", 6) == 0 ||
-            strncmp(path, "cdda://", 7) == 0 ||
-            strncmp(path, "mms://", 6) == 0 ||
-            strncmp(path, "rtsp://", 7) == 0);
-}
-
-// Memory only, on the draw path. What needs loading was asked for in -prepareArtForGroupRange:, which
-// comes first in the same draw. A key that isn't wanted here anyway is one that has lapsed since, such
-// as a retry that's due or an image that's been evicted, or a track swapped under the same number. It
-// gets a new plan after this draw, with nothing for that to draw, so this can't loop.
-//
-// The cover at another size stands in for one at the right size, so a change of size doesn't blink. One
-// from before its track changed stands in for its own new image in the same way.
-- (NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtPlaylistIndex:(NSInteger)playlistIndex {
-    if (playlistIndex < 0) return nil;
-    t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return nil;
-
-    auto pm = playlist_manager::get();
-
-    metadb_handle_ptr handle;
-    if (!pm->playlist_get_item_handle(handle, activePlaylist, (t_size)playlistIndex)) {
-        return nil;
-    }
-
-    const char *path = handle->get_path();
-
-    if (isRemotePath(path)) {
-        return nil;  // Just show placeholder for remote files
-    }
-
-    // nil on invalid UTF-8. No plan asks for these, as an answer couldn't be announced.
-    if (![NSString stringWithUTF8String:path]) return nil;
-    AlbumArtCache *cache = [AlbumArtCache sharedCache];
-    const int pixels = view.artPixels;
-    const std::string cover = simplaylist::art::artStoreKey(path, handle->get_subsong_index());
-    const std::string cacheKey = simplaylist::art::artSizeKey(cover, pixels);
-    NSImage *cached = [cache cachedImageForKey:cacheKey];
-    if (cached && ![cache isKeyOutOfDate:cacheKey]) {
-        return cached;
-    }
-
-    // Check if already known to have no image, ahead of the walk over every size, as this is per draw. For one
-    // known to have none, there's nothing to find at another size. One only waiting for its next try still shows
-    // what it has at another size.
-    if ([cache hasNoImageForCover:cover]) {
-        if (cached || [cache hasConfirmedNoArtForCover:cover]) return cached;
-        return [cache standInImageForCover:cover pixels:pixels];
-    }
-
-    // A size that's still changing isn't owed anything yet.
-    if (!_artPlanStale && !_artPanelClosed && !_artSizeHold.holding() && !simplaylist::hostIsShuttingDown() &&
-        ![cache isKey:cacheKey wantedByPanel:_artPanel]) {
-        _artPlanStale = YES;
-        // A restore pending asks when it ends.
-        if (!_session->restorePending()) {
-            __weak SimPlaylistController *weakSelf = self;
-            dispatch_async(dispatch_get_main_queue(), ^{
-                SimPlaylistController *strongSelf = weakSelf;
-                [strongSelf.playlistView prepareArt];
-            });
-        }
-    }
-
-    // Always return placeholder while loading to prevent blink
-    // (previously returned nil for first-time loads, causing flash when image appeared)
-    return cached ?: [cache standInImageForCover:cover pixels:pixels] ?: [AlbumArtCache placeholderImage];
-}
-
-// A plan holds until one of these changes. Most draws change none, so it's what most of them cost.
-- (void)playlistView:(SimPlaylistView *)view
-    prepareArtForGroupRange:(NSRange)groups
-          visibleGroupRange:(NSRange)visibleGroups
-           layoutGeneration:(uint64_t)layoutGeneration {
-    if (_artPanelClosed || simplaylist::hostIsShuttingDown()) return;
-
-    const int pixels = view.artPixels;
-    if ([self artSizeIsHoldingAt:pixels]) return;
-
-    // Until a restore has run, this is the wrong place in the list, and its art isn't what's wanted.
-    if (_session->restorePending()) return;
-
-    AlbumArtCache *cache = [AlbumArtCache sharedCache];
-    const ArtPlanInputs inputs{_session->current(), layoutGeneration, cache.generation, pixels,
-                               groups.location, groups.length, visibleGroups.location, visibleGroups.length};
-    if (!_artPlanStale && _artPlan == inputs) return;
-
-    // Nothing to work from until the rebuild that's on its way.
-    t_size activePlaylist = 0;
-    if (groups.length > 0 && ![self resolveActivePlaylist:&activePlaylist]) return;
-
-    SPL_BEGIN(art_plan);
-    auto pm = playlist_manager::get();
-    NSArray<NSNumber *> *starts = _playlistView.groupStarts;
-    std::vector<ArtWant> visible;
-    std::vector<ArtWant> overscan;
-    NSMutableSet<NSString *> *visibleCovers = [NSMutableSet setWithCapacity:visibleGroups.length];
-
-    const auto ask = [&](NSUInteger group, std::vector<ArtWant> &list, bool inView) {
-        if (group >= starts.count) return;
-        metadb_handle_ptr handle;
-        if (!pm->playlist_get_item_handle(handle, activePlaylist, (t_size)starts[group].integerValue)) return;
-        const char *path = handle->get_path();
-        if (isRemotePath(path)) return;
-        const std::string cover = simplaylist::art::artStoreKey(path, handle->get_subsong_index());
-        NSString *announced = [NSString stringWithUTF8String:cover.c_str()];
-        if (!announced) return;
-        if (inView) [visibleCovers addObject:announced];
-        std::string key = simplaylist::art::artSizeKey(cover, pixels);
-        const bool held = [cache cachedImageForKey:key] && ![cache isKeyOutOfDate:key];
-        if (held || [cache hasNoImageForCover:cover]) return;
-        list.push_back(ArtWant{std::move(key), handle});
-    };
-
-    for (NSUInteger g = visibleGroups.location; g < NSMaxRange(visibleGroups); g++) ask(g, visible, true);
-    // Below first, as that's the way a list is read. Then above, nearest first.
-    for (NSUInteger g = NSMaxRange(visibleGroups); g < NSMaxRange(groups); g++) ask(g, overscan, false);
-    for (NSUInteger g = visibleGroups.location; g > groups.location; g--) ask(g - 1, overscan, false);
-
-    [[maybe_unused]] const int32_t visibleCount = (int32_t)visible.size();
-    [[maybe_unused]] const int32_t overscanCount = (int32_t)overscan.size();
-    if (_artPanel == 0) _artPanel = [cache newPanel];
-    [cache setWantedVisible:std::move(visible) overscan:std::move(overscan) forPanel:_artPanel];
-    _artPlan = inputs;
-    _artVisibleCovers = visibleCovers;
-    _artPlanStale = NO;
-    SPL_END(art_plan, visibleCount, overscanCount);
-}
-
-// Every draw comes through here first, so this is where a change of size is seen. While it's holding the panel
-// asks for nothing, and draws what any other size has. Once it has held, one redraw makes the plan: it's what
-// brings a draw after the last step of a slider, as nothing else would.
-- (BOOL)artSizeIsHoldingAt:(int)pixels {
-    const double left = _artSizeHold.draw(pixels, [NSProcessInfo processInfo].systemUptime);
-    if (left <= 0) return NO;
-    if (_artPlan) [self withdrawArtPlan];
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(artSizeHeld) object:nil];
-    // In common modes, as a slider's drag runs in the tracking mode.
-    [self performSelector:@selector(artSizeHeld) withObject:nil afterDelay:left inModes:@[NSRunLoopCommonModes]];
-    return YES;
-}
-
-- (void)artSizeHeld {
-    [_playlistView setNeedsDisplay:YES];
-}
-
-// Asks for nothing until the next plan. What hadn't started for this panel is gone, and what has runs on.
-- (void)withdrawArtPlan {
-    _artPlan.reset();
-    _artVisibleCovers = nil;
-    _artPlanStale = NO;
-    if (_artPanel != 0) [[AlbumArtCache sharedCache] setWantedVisible:std::vector<ArtWant>() overscan:std::vector<ArtWant>() forPanel:_artPanel];
-}
-
-- (void)closeArtPanel {
-    _artPanelClosed = YES;
-    if (_artPanel != 0) [AlbumArtCache removePanel:_artPanel];
-    _artPanel = 0;
-}
-
-// A cover not in view draws nothing now. It may be on rows that were painted past the view, which have used
-// up their mark, so what's outside the view is marked again and it shows when they come back. One this panel
-// is showing may stand in for another size. With no path, there's a new plan to work out, which takes a draw,
-// and any draw of the column looks up all it has in view.
-- (void)artDidChange:(NSNotification *)notification {
-    [_playlistView markArtColumnOutsideView];
-    NSString *cover = notification.userInfo[SimPlaylistArtChangedKey];
-    if (cover && ![_artVisibleCovers containsObject:cover]) return;
-    if (_artRedrawScheduled) return;
-    _artRedrawScheduled = YES;
-    // Batches what lands together. In common modes, so covers appear while the scroll knob is held.
-    [self performSelector:@selector(performDelayedRedraw)
-               withObject:nil
-               afterDelay:0.016
-                  inModes:@[NSRunLoopCommonModes]];
-}
-
-- (void)performDelayedRedraw {
-    _artRedrawScheduled = NO;
-    const NSRect column = _playlistView.artColumnRectInView;
-    SPL_MARK(art_redraw, NSIsEmptyRect(column) ? 0 : 1);
-    [_playlistView setNeedsDisplayInRect:column];
-    // A hidden view has no visible rect, so that marked nothing, and coming back brings no draw of its own. All of
-    // its column is outside the view, so -artDidChange: has it marked, and it draws once when the panel's back. Not
-    // for a panel hidden since that answer, whose part in view wasn't outside it then, so that's marked here.
-    if (NSIsEmptyRect(column)) [_playlistView markArtColumnOutsideView];
-}
-
 // Queued through the commands, in the playlist on screen while it's the active one; indices past the end are left
 // out (PlaylistCommands).
 - (void)playlistView:(SimPlaylistView *)view didRequestQueueTracks:(NSIndexSet *)playlistIndices {
@@ -1255,88 +988,33 @@ static BOOL isRemotePath(const char *path) {
     [_columnsController viewDidChangeGroupColumnWidth:newWidth];
 }
 
-- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForPlaylistIndex:(NSInteger)playlistIndex {
-    // Runs per row in the draw path, so a plain try rather than a block per row. An
-    // NSException lands in catch (...) too. The view caches the empty result, so a
-    // throwing row isn't formatted and thrown again on every frame.
-    try {
-        // Lazy load column values for a track - only called when drawing visible rows
-        t_size activePlaylist = playlist_manager::get()->get_active_playlist();
-        if (activePlaylist == SIZE_MAX) return nil;
+#pragma mark - The rows' draw-time calls (SimPlaylistRowProvider, forwarded until B8b)
 
-        // The view caches this setting (refreshed on settings-changed notification);
-        // avoid a configStore round-trip per formatted row.
-        return [_columnsController valuesForIndex:playlistIndex
-                                       inPlaylist:activePlaylist
-                                       queueStyle:_playlistView.queueDisplayStyle];
-    } catch (const std::exception &e) {
-        FB2K_console_formatter() << "[SimPlaylist] Column formatting failed: " << e.what();
-    } catch (...) {
-        FB2K_console_formatter() << "[SimPlaylist] Column formatting failed: unknown exception";
-    }
-    return @[];
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForPlaylistIndex:(NSInteger)playlistIndex {
+    return [_rows playlistView:view columnValuesForPlaylistIndex:playlistIndex];
 }
 
-#pragma mark - Row decorations (SimPlaylistViewDelegate)
+- (NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtPlaylistIndex:(NSInteger)playlistIndex {
+    return [_rows playlistView:view albumArtForGroupAtPlaylistIndex:playlistIndex];
+}
 
-// Cache-only lookups: the store is populated asynchronously by the prepare
-// pass; unresolved rows render undecorated and repaint on invalidation.
-// These are only reached when a decorator provider exists (view guard).
+- (void)playlistView:(SimPlaylistView *)view
+    prepareArtForGroupRange:(NSRange)groups
+          visibleGroupRange:(NSRange)visibleGroups
+           layoutGeneration:(uint64_t)layoutGeneration {
+    [_rows playlistView:view prepareArtForGroupRange:groups visibleGroupRange:visibleGroups layoutGeneration:layoutGeneration];
+}
 
 - (RowDecoration *)playlistView:(SimPlaylistView *)view rowDecorationForPlaylistIndex:(NSInteger)playlistIndex {
-    return [_decorationCoordinator.store decorationForIndex:playlistIndex];
+    return [_rows playlistView:view rowDecorationForPlaylistIndex:playlistIndex];
 }
 
 - (GroupDecoration *)playlistView:(SimPlaylistView *)view groupDecorationForGroupIndex:(NSInteger)groupIndex {
-    SPL_NOTE_GROUP_BADGE(view, groupIndex);
-    return [_decorationCoordinator.store groupDecorationForGroupIndex:groupIndex];
+    return [_rows playlistView:view groupDecorationForGroupIndex:groupIndex];
 }
 
 - (void)playlistView:(SimPlaylistView *)view prepareDecorationsForRowRange:(NSRange)rowRange {
-    if (!_decorationCoordinator) return;
-    if (NSEqualRanges(rowRange, _decorPreparedRange)) return;  // Steady state: no scroll
-    const NSInteger current = [self currentPlaylistIndex];
-    if (current < 0) return;
-
-    NSArray<NSNumber *> *groupStarts = view.groupStarts;
-    NSArray<NSString *> *groupHeaders = view.groupHeaders;
-    NSInteger itemCount = view.itemCount;
-    NSMutableIndexSet *trackIndices = [NSMutableIndexSet indexSet];
-
-    // Only rows that newly entered the range need index mapping; rows kept
-    // from the previous range are already bound (bindings reset together
-    // with _decorPreparedRange on any invalidation).
-    for (NSInteger row = (NSInteger)rowRange.location; row < (NSInteger)NSMaxRange(rowRange); row++) {
-        if (NSLocationInRange((NSUInteger)row, _decorPreparedRange)) continue;
-
-        if ([view isRowGroupHeader:row]) {
-            // An estimated group has no members to ask a provider about, and no badge to show.
-            NSInteger groupIndex = [view groupIndexForRow:row];
-            if ([view isGroupDetected:groupIndex] && groupIndex < (NSInteger)groupStarts.count) {
-                NSInteger start = [groupStarts[groupIndex] integerValue];
-                NSInteger end = (groupIndex + 1 < (NSInteger)groupStarts.count)
-                    ? [groupStarts[groupIndex + 1] integerValue] : itemCount;
-                NSString *header = (groupIndex < (NSInteger)groupHeaders.count)
-                    ? groupHeaders[groupIndex] : @"";
-                SPL_NOTE_GROUP_PREPARE(view, groupIndex);
-                [_decorationCoordinator prepareGroup:groupIndex
-                                              header:header
-                                          indexRange:NSMakeRange(start, end - start)
-                                          inPlaylist:(t_size)current];
-            }
-        } else {
-            NSInteger playlistIndex = [view playlistIndexForRow:row];
-            if (playlistIndex >= 0) {
-                [trackIndices addIndex:(NSUInteger)playlistIndex];
-            }
-        }
-    }
-
-    _decorPreparedRange = rowRange;
-    if (trackIndices.count > 0) {
-        [_decorationCoordinator prepareTrackIndices:trackIndices
-                                         inPlaylist:(t_size)current];
-    }
+    [_rows playlistView:view prepareDecorationsForRowRange:rowRange];
 }
 
 #pragma mark - Drag & Drop
@@ -1478,11 +1156,11 @@ void SimPlaylistPanelSide::openBegan(const std::optional<simplaylist::PlaylistRe
 
 // The outgoing playlist's art is no use now, and a restore can hold off the next plan.
 void SimPlaylistPanelSide::leftPlaylist() {
-    [m_controller withdrawArtPlan];
+    [m_controller.rows leftPlaylist];
 }
 
 void SimPlaylistPanelSide::rowsMayHaveMoved() {
-    [m_controller rowsMayHaveMoved];
+    [m_controller.rows rowsMayHaveMoved];
 }
 
 void SimPlaylistPanelSide::showing(const std::optional<simplaylist::PlaylistRef> &ref) {
@@ -1494,7 +1172,7 @@ void SimPlaylistPanelSide::landed() {
 }
 
 void SimPlaylistPanelSide::restoreEnded() {
-    [m_controller restoreDidEnd];
+    [m_controller.rows restoreDidEnd];
 }
 
 void SimPlaylistPanelSide::scheduleSecondRun(const simplaylist::PlaylistRef &target) {
@@ -1511,7 +1189,7 @@ void SimPlaylistPanelSide::editFinished() {
 
 void SimPlaylistPanelSide::tracksChanged(const simplaylist::TrackList &tracks,
                                          const std::vector<simplaylist::IndexRange> &positions, bool byTrack) {
-    [m_controller tracksChanged:tracks atPositions:positions byTrack:byTrack];
+    [m_controller.rows tracksChanged:tracks atPositions:positions byTrack:byTrack];
 }
 
 // The flush-first rule at the live scroll's end, as an answer's hop and every handler's fan-out have it (S19): to every
@@ -1549,8 +1227,7 @@ void SimPlaylistPanelSide::watchKnobRelease() {
     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
     [center removeObserver:self name:SimPlaylistSettingsChangedNotification object:nil];
     [center removeObserver:self name:SimPlaylistRedrawNeededNotification object:nil];
-    [center removeObserver:self name:SimPlaylistArtChangedNotification object:nil];
-    [self closeArtPanel];
+    [_rows probeDetachFromHost];
     [_columnsController probeDetachFromHost];
 }
 
@@ -1563,26 +1240,7 @@ void SimPlaylistPanelSide::watchKnobRelease() {
 }
 
 - (void)probeArtForGroup:(NSInteger)group held:(BOOL *)outHeld noArt:(BOOL *)outNoArt {
-    *outHeld = NO;
-    *outNoArt = NO;
-    NSArray<NSNumber *> *starts = _playlistView.groupStarts;
-    t_size playlist = 0;
-    if (group < 0 || group >= (NSInteger)starts.count || ![self resolveActivePlaylist:&playlist]) return;
-    metadb_handle_ptr handle;
-    if (!playlist_manager::get()->playlist_get_item_handle(handle, playlist, (t_size)starts[group].integerValue)) return;
-    const char *path = handle->get_path();
-    // No plan asks for these, and a draw has nothing else for them.
-    if (isRemotePath(path) || ![NSString stringWithUTF8String:path]) {
-        *outNoArt = YES;
-        return;
-    }
-    AlbumArtCache *cache = [AlbumArtCache sharedCache];
-    const int pixels = _playlistView.artPixels;
-    const std::string cover = simplaylist::art::artStoreKey(path, handle->get_subsong_index());
-    // By what a draw does: see playlistView:albumArtForGroupAtPlaylistIndex:
-    *outHeld = [cache cachedImageForKey:simplaylist::art::artSizeKey(cover, pixels)] != nil ||
-               (![cache hasConfirmedNoArtForCover:cover] && [cache standInImageForCover:cover pixels:pixels] != nil);
-    *outNoArt = !*outHeld && [cache hasNoImageForCover:cover];
+    [_rows probeArtForGroup:group held:outHeld noArt:outNoArt];
 }
 
 - (void)probeRemoveScrollers {
@@ -1599,15 +1257,15 @@ void SimPlaylistPanelSide::watchKnobRelease() {
 }
 
 - (BOOL)probeArtPlanStale {
-    return _artPlanStale;
+    return [_rows probeArtPlanStale];
 }
 
 - (BOOL)probeArtSizeHolding {
-    return _artSizeHold.holding();
+    return [_rows probeArtSizeHolding];
 }
 
 - (BOOL)probeArtRedrawScheduled {
-    return _artRedrawScheduled;
+    return [_rows probeArtRedrawScheduled];
 }
 
 - (BOOL)probeEditWorkPending {

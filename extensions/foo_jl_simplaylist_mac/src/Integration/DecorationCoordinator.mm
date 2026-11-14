@@ -154,9 +154,9 @@ struct DecorationCaptures {
 }
 
 - (void)dealloc {
-    // Belt-and-braces: if the owning controller never called shutdown, the
+    // Belt-and-braces: if the owner never called shutdown, the
     // providers would keep a dangling adapter pointer past this dealloc.
-    // shutdown is idempotent, so the normal controller-driven call is a no-op
+    // shutdown is idempotent, so the owner's normal call is a no-op
     // by the time this runs.
     [self shutdown];
 }

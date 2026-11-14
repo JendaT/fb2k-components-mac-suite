@@ -20,7 +20,8 @@ Elsewhere:
 | `Core/GroupLayout.{h,mm}` | `GroupLayout`, the groups as detection found them, which is what's compared and cached; `DisplayLayout`, what the view shows of it under the current settings, estimated groups added |
 | `Core/PlaylistLayoutModel.{h,mm}` | Row and pixel arithmetic over the sparse model |
 | `UI/SimPlaylistView.mm` | The drawing, over a `PlaylistLayoutModel` |
-| `UI/SimPlaylistController.mm` | The panel. Owns the session; `SimPlaylistPanelSide` is its `ViewportProbe`, `LayoutSink` and `PanelHooks` (clip view, rows, selection, art plan) |
+| `UI/SimPlaylistController.mm` | The panel. Owns the session; `SimPlaylistPanelSide` is its `ViewportProbe`, `LayoutSink` and `PanelHooks` (clip view, rows, selection) |
+| `UI/SimPlaylistRowProvider.{h,mm}` | What the rows show that the view doesn't hold: covers and the art plan, decorations, column values. Until the data source is split from the delegate, the view's draw-time calls reach it through the controller |
 | `Core/DetectionCore.{h,mm}`, `Integration/GroupDetectionService.{h,mm}` | Detection, as `LayoutDetector`, reading through `metadb_v2` |
 | `Core/GroupCacheStore.{h,mm}`, `Core/GroupCacheCodec.{h,mm}`, `Integration/LayoutCache.{h,mm}` | Layout files, the in-memory LRU over them, the metadb epoch and the dirty marks |
 | `Core/PlaylistChangeFlush.h`, `Core/PlaylistDelta.{h,mm}`, `Integration/PlaylistCallbacks.mm` | The host's callbacks, coalesced into one flush a turn, and what a flush does to a layout |
