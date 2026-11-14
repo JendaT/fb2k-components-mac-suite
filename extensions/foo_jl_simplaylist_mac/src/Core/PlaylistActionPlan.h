@@ -16,7 +16,7 @@
 //  - lockAllows: the mask test each lock check wrote out by hand, the same
 //    expression. Asked by all 11: PlaylistCommands' path, location and URL
 //    drops, remove, Sort submenu and local drop (its reorder check through
-//    planLocalDrop), and the Finder-open policy (PlaylistCallbacks.mm); and
+//    planLocalDrop), and the Finder-open policy (FinderOpenPolicy.mm); and
 //    through planImportInsert, the import's completion.
 //  - decideQueueReplay: the double click's replay condition, verbatim. Asked
 //    by SdkPlaylistHost's queue snapshot, which PlaylistCommands'

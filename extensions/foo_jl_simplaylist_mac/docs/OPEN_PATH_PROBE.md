@@ -1832,7 +1832,7 @@ $M --matrix hit --label s20-edits --rows 10k-deep,50k-deep --edits
   with "a trial couldn't run". One from S20 to before X1 runs the first five steps and ignores `replace_with`, and the report flags each
   such trial: "the plan asked for a full replace, and the probe has no such step: a build from before X1".
 - **The Finder-open policy's marks** (BT1). The full replace and its put back have a Finder open's shape, a clear and an add at the
-  top, so the policy in `PlaylistCallbacks.mm` sees them, and with `finder_open_behavior` 1 or 2 in the run copy
+  top, so the policy in `FinderOpenPolicy.mm` sees them, and with `finder_open_behavior` 1 or 2 in the run copy
   it acts on them a hop later. `finder_arm` at each clear of the active playlist that reaches the detector, `a` 1 if it
   armed; `finder_detect` at the add that uses the clear up, `a` 1 for a Finder open's replace; `finder_exit` at each way out of
   `applyFinderOpenOverride`, `a` the `FinderExit`, `b` the mode. Under the full replace's table, a row per target, step and what the

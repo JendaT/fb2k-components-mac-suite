@@ -71,7 +71,7 @@
 //   edit_b             an edits trial's step is about to make its edit on main. a = EditStep, b = the index it
 //                      edits, c = the list's count before it. A full replace and its put back: b = the count it puts in
 //   edit_e             that step has settled, or timed out. a = EditStep, b = 1 settled, 0 timed out, c = the count
-//   finder_arm         a clear of the active playlist reached the Finder-open detector (PlaylistCallbacks.mm, BT1).
+//   finder_arm         a clear of the active playlist reached the Finder-open detector (FinderOpenPolicy.mm, BT1).
 //                      a = 1 if it armed: the override is on and redo was off before the clear; 0 if not (the
 //                      override off, redo on, as an undo or redo has it, or the override's own restore). b = the playlist
 //   finder_detect      an add on the playlist it armed for used the clear up. a = 1 if that's a Finder open's replace:

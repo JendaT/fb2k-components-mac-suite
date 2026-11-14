@@ -82,7 +82,7 @@ FULL_REPLACE_STEPS = (EDIT_REPLACE, EDIT_PUT_BACK)
 # D11: the visible region replaced and regrouped in under this, from the edit; the whole list follows with no movement.
 REPLACE_TARGET_MS = 50
 
-# The Finder-open policy's marks (BT1), in PlaylistCallbacks.mm. finder_exit's a: OpenPathTimers.h, FinderExit; its b the mode.
+# The Finder-open policy's marks (BT1), in FinderOpenPolicy.mm. finder_exit's a: OpenPathTimers.h, FinderExit; its b the mode.
 FINDER_MARKS = ("finder_arm", "finder_detect", "finder_exit")
 FINDER_EXITS = {
     1: "acted",
