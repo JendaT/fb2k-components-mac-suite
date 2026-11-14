@@ -135,7 +135,8 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 @property (nonatomic, strong) NSDictionary *currentDragData;  // Internal drag data, passed via draggingSource
 @property (nonatomic, strong) id currentDragSnapshot;  // Delegate's capture at drag start, read via draggingSource. Never archived.
 @property (nonatomic, strong) SimPlaylistDragReads *dragPromiseReads;  // This session's pasteboard has URLs a stat hasn't seen, if set
-// Formatted column values (lazily populated during draw, auto-evicts under memory pressure)
+// Formatted column values, filled lazily during draw. An NSCache, so it drops rows past its count limit or under memory
+// pressure, and the data source may be asked again for a row at any time; -clearFormattedValuesCache drops every row.
 @property (nonatomic, strong) NSCache<NSNumber *, NSArray<NSString *> *> *formattedValuesCache;
 // Pure geometry/index model — owns the row-mapping arithmetic. The view mirrors
 // its geometry ivars into this model (see the custom setters below) and forwards
@@ -1815,7 +1816,6 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     unichar key = [chars characterAtIndex:0];
 
     BOOL cmd = (modifiers & NSEventModifierFlagCommand) != 0;
-    BOOL shift = (modifiers & NSEventModifierFlagShift) != 0;
     BOOL onlyCmd = (modifiers == NSEventModifierFlagCommand);
     BOOL cmdShift = (modifiers == (NSEventModifierFlagCommand | NSEventModifierFlagShift));
 

@@ -161,8 +161,9 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // Called while drawing, so each answer comes from memory. Every index is a playlist index unless it says otherwise.
 @protocol SimPlaylistViewDataSource <NSObject>
 
-// The track's text, one string a column, formatted when a draw first needs it: the view keeps it until
-// -clearFormattedValuesCache. nil draws the row with no text and asks again at the next draw.
+// The track's text, one string a column, formatted when a draw first needs it. The view caches it but may drop it and
+// ask again for the row at any time (an NSCache, which evicts past its count limit or under memory pressure);
+// -clearFormattedValuesCache makes it ask again for every row. nil draws the row with no text and asks again at the next draw.
 - (nullable NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForIndex:(NSInteger)playlistIndex;
 
 // Album art for the group whose first track is at playlistIndex, from memory: the image, the placeholder while it's

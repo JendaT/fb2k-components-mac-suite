@@ -232,7 +232,10 @@ shared reads, so one track with no answer doesn't stop the rest asking:
   profile's files: the host keeps the stats it last read, so a file another app changed since doesn't match. `the first file without
   them` gives its size against the host's and its time from the host's, with no path: a time off by the same amount on every file would
   be the units. It says `no promise from the drag source` or `the drag source's stats aren't the host's for the track` instead where
-  the promise is what fails, which the line above counts.
+  the promise is what fails. `the drag source's promises` counts both, but only for a track with a text path. A track with none that
+  the resolver answers for has no promise, as a drag start leaves it out, so it counts against N here and can be the first file, named
+  `no promise from the drag source`, though `the drag source's promises` leaves it out of its M: `promise read back` counts it instead,
+  below M with no URL, and so does `drag paths`.
 - `drag paths on mac-volume, text against resolver`: what a drag start takes the path from, the host's text, against the resolver. They
   needn't be the same with the volume there: a mount name that's out of date gives a text path that differs (D82), and the line under
   it names the first. It's an INFO, as the promise is what makes that drag right (`DragNativePath.h`).
