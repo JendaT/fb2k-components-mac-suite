@@ -19,9 +19,7 @@
 #import "../Core/DecorationStore.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/SimPlaylistSettings.h"
-#include "../Core/VolumeLocality.h"
 #include "../Core/WheelRoute.h"
-#include "../Integration/DragNativePath.h"
 #include "../Integration/SDKGuard.h"
 #if SIMPLAYLIST_PROBE
 #import "../Integration/OpenPathProbe.h"
@@ -156,9 +154,10 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 @property (nonatomic, assign) CGFloat probeArtScale;  // 0: the window's
 @property (nonatomic, assign) NSInteger probeOptionHeld;  // -1: the keyboard's. 0 up, 1 down
 #endif
-// What a drag of these playlist indices puts on the pasteboard and keeps, with no session and no event. Asks the
-// delegate for the paths and the capture, and resolves each path. Sets nothing on the view.
-- (SimPlaylistDragStart *)buildDragStart:(NSIndexSet *)indices;
+// What a drag of these playlist indices puts on the pasteboard and keeps, with no session and no event: what the delegate
+// says it carries (playlistView:dragSourceForIndices:), and its one item's writer. nil if the delegate gives none. Sets
+// nothing on the view.
+- (nullable SimPlaylistDragStart *)buildDragStart:(NSIndexSet *)indices;
 // The drag state a drop and the session's end read: the payload, the capture, and the reads if anything is promised.
 - (void)installDragStart:(SimPlaylistDragStart *)start;
 @end
@@ -1683,7 +1682,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
     SimPlaylistDragStart *start = [self buildDragStart:_selectedIndices];
     // Nothing to put on the pasteboard: no file goes and the internal data didn't archive (setData:
-    // requires nonnull), so abort the drag. As before, it leaves no drag data behind.
+    // requires nonnull), or the delegate gave nothing to drag, so abort the drag. As before, it leaves
+    // no drag data behind.
     if (!start.firstItem) {
         _isDragging = NO;
         _currentDragData = nil;
@@ -1733,110 +1733,23 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 }
 
 - (SimPlaylistDragStart *)buildDragStart:(NSIndexSet *)indices {
-    // Capture file paths for Finder and for readers of the archived payload, and what the host keeps for each file
-    BOOL hasPathsMethod = [_delegate respondsToSelector:@selector(playlistView:filePathsForPlaylistIndices:hostStats:)];
-    std::vector<simplaylist::HostFileStats> hostStats;
-    NSArray<NSString *> *paths = nil;
-
-    if (hasPathsMethod) {
-        paths = [_delegate playlistView:self filePathsForPlaylistIndices:indices hostStats:&hostStats];
-        if (_debugRendering) {
-            FB2K_console_formatter() << "[SimPlaylist] DRAG START: sourcePlaylist=" << _sourcePlaylistIndex
-                                     << ", indices=" << indices.count
-                                     << ", paths=" << (paths ? paths.count : 0);
-        }
-    }
-
-    // The selected row indices, the source playlist, AND the file paths (SimPlaylistDropPayload).
-    NSDictionary *dragData = [SimPlaylistDropPayload dragDataWithSourcePlaylist:_sourcePlaylistIndex
-                                                                      sourceRef:_sourcePlaylistRef
-                                                                        indices:indices
-                                                                          paths:paths];
-
-    // What a drop in this process acts on. Must be taken now: by the drop, the
-    // indices may name other tracks, or another playlist.
-    id snapshot = [_delegate respondsToSelector:@selector(playlistView:dragSnapshotForPlaylistIndices:)]
-        ? [_delegate playlistView:self dragSnapshotForPlaylistIndices:indices]
+    // What the drag carries, from the delegate: the payload and its archive, each file's writer and the capture
+    // (Integration/DragSourceBuilder.h).
+    SimPlaylistDragSource *source = [_delegate respondsToSelector:@selector(playlistView:dragSourceForIndices:)]
+        ? [_delegate playlistView:self dragSourceForIndices:indices]
         : nil;
+    if (!source) return nil;
 
-    // Build file URLs for Finder compatibility. This loop walks the entire selection on the main
-    // thread, and a share that isn't answering doesn't let a stat come back, so nothing here touches
-    // a volume that isn't local, or follows a symlink that may lead to one: Finder reports a file
-    // that's gone. dragNativePath says why it's not g_get_native_path here, and docs/DEVLOG.md what
-    // else was found to stat a file.
-    NSMutableArray<id<NSPasteboardWriting>> *fileWriters = [NSMutableArray array];
-    __block BOOL promisesFileURLs = NO;
-    SimPlaylistDragReads *dragReads = [[SimPlaylistDragReads alloc] init];
-    NSArray<NSString *> *dragPaths = dragData[@"paths"];
-    if (dragPaths) {
-        // Each path's stats, by its place: none for one the delegate gave no stats for.
-        const std::vector<simplaylist::HostFileStats> *statsByPath = hostStats.size() == dragPaths.count ? &hostStats : nullptr;
-        simplaylist::runGuarded("Drag path resolution", ^{
-            const std::vector<simplaylist::MountedVolume> volumes = simplaylist::mountedVolumes();
-            filesystem::ptr reuse;
-            for (NSUInteger at = 0; at < dragPaths.count; at++) {
-                NSString *path = dragPaths[at];
-                pfc::string8 nativePath;
-                if (!simplaylist::dragNativePath(path.UTF8String, nativePath, reuse)) continue;
-                const simplaylist::DragOffer offer = simplaylist::dragOfferForTrack(path.UTF8String, nativePath.c_str(), volumes);
-                // Missing entries cost no NSString or NSURL.
-                if (offer == simplaylist::DragOffer::leaveOut) continue;
-                NSString *posix = [NSString stringWithUTF8String:nativePath.c_str()];
-                if (!posix) continue;
-                // Without isDirectory:, NSURL stats the path to find out.
-                NSURL *url = [NSURL fileURLWithPath:posix isDirectory:NO];
-                if (!url) continue;
-                if (offer == simplaylist::DragOffer::url) {
-                    [fileWriters addObject:url];
-                } else {
-                    const simplaylist::HostFileStats stats = statsByPath ? (*statsByPath)[at] : simplaylist::HostFileStats();
-                    [fileWriters addObject:simplaylist::dragPromise(path, url, stats, dragReads)];
-                    promisesFileURLs = YES;
-                }
-            }
-        });
-    }
-
-    // Archive internal data for pasteboard
-    NSError *archiveError = nil;
-    NSData *internalData = [SimPlaylistDropPayload internalDataForDragData:dragData error:&archiveError];
-    if (!internalData) {
-        FB2K_console_formatter() << "[SimPlaylist] Drag data archive failed: "
-                                 << (archiveError.localizedDescription.UTF8String ?: "unknown");
-    }
-
-    // The single NSDraggingItem's writer. Internal drag data is carried via _currentDragData (retrieved via
-    // draggingSource), so the pasteboard writer only needs to handle Finder compatibility.
-    id<NSPasteboardWriting> firstItem = nil;
-
-    if (fileWriters.count > 0) {
-        // Use SimPlaylistDragItem with first URL for Finder single-file drop
-        SimPlaylistDragItem *writer = [[SimPlaylistDragItem alloc] init];
-        NSObject<NSPasteboardWriting> *first = (NSObject<NSPasteboardWriting> *)fileWriters.firstObject;
-        if ([first isKindOfClass:[SimPlaylistDragItem class]]) {
-            writer.fileURL = ((SimPlaylistDragItem *)first).fileURL;
-            writer.promisesFileURL = YES;
-            writer.sameTrack = (SimPlaylistDragItem *)first;
-            writer.reads = dragReads;
-        } else {
-            writer.fileURL = (NSURL *)first;
-        }
-        writer.internalData = internalData;
-        firstItem = writer;
-    } else if (internalData) {
-        // No file URLs (cloud/non-local tracks): internal type only. If the archive failed
-        // there is nothing to put on the pasteboard, and no first item.
-        NSPasteboardItem *pbItem = [[NSPasteboardItem alloc] init];
-        [pbItem setData:internalData forType:SimPlaylistPasteboardType];
-        firstItem = pbItem;
-    }
+    id<NSPasteboardWriting> firstItem = [SimPlaylistDragItem firstItemForWriters:source.fileWriters
+                                                                    internalData:source.internalData
+                                                                           reads:source.reads];
 
     return [[SimPlaylistDragStart alloc] initWithFirstItem:firstItem
-                                               fileWriters:fileWriters
-                                                  dragData:dragData
-                                                  snapshot:snapshot
-                                                     reads:dragReads
-                                                  promised:promisesFileURLs];
+                                               fileWriters:source.fileWriters
+                                                  dragData:source.dragData
+                                                  snapshot:source.capture
+                                                     reads:source.reads
+                                                  promised:source.promised];
 }
 
 - (void)installDragStart:(SimPlaylistDragStart *)start {

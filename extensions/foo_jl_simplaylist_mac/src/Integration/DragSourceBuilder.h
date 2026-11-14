@@ -1,0 +1,35 @@
+//
+//  DragSourceBuilder.h
+//  foo_simplaylist_mac
+//
+//  What a drag from a panel carries, built on the delegate's side at drag start, with no session or event: the payload
+//  through SimPlaylistDropPayload's encoder and its archive, each file's writer for Finder, a URL or a promise
+//  (DragNativePath.h), and the capture. The view wraps it (-[SimPlaylistView buildDragStart:]). Moved from that method
+//  and the controller's paths for a drag, with the drag's two console lines (B6a).
+//
+//  SDK. Main thread.
+//
+
+#pragma once
+
+#import <Foundation/Foundation.h>
+
+@class SimPlaylistDragCapture;
+@class SimPlaylistDragSource;
+
+NS_ASSUME_NONNULL_BEGIN
+
+namespace simplaylist {
+
+// What a drag of these playlist indices carries. capture is what the panel's commands took for them
+// (-[PlaylistCommands captureIndices:]): nil when the gate failed or nothing was left, and the drag then still carries
+// the source playlist, its ref and the indices, with no paths and no capture. The payload: sourcePlaylist, the host's
+// number for the playlist on screen, or -1; sourceRef, its ref as text, or nil; indices, as given, unfiltered; paths,
+// the capture's tracks' that are valid UTF-8, with what the host keeps for each one's file in the same order, for a
+// promise read with no resolver answer. debugRendering prints the drag's start.
+SimPlaylistDragSource *buildDragSource(NSIndexSet *indices, SimPlaylistDragCapture *_Nullable capture,
+                                       NSInteger sourcePlaylist, NSString *_Nullable sourceRef, bool debugRendering);
+
+}  // namespace simplaylist
+
+NS_ASSUME_NONNULL_END

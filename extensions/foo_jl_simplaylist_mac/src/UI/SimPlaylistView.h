@@ -10,16 +10,15 @@
 #import <Cocoa/Cocoa.h>
 #import "SimPlaylistDropPayload.h"
 
-#include <vector>
-
 NS_ASSUME_NONNULL_BEGIN
 
 @class ColumnDefinition;
 @class RowDecoration;
 @class GroupDecoration;
+@class SimPlaylistDragSource;
 @protocol SimPlaylistViewDelegate;
 
-namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; struct HostFileStats; }
+namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 
 @interface SimPlaylistView : NSView <NSDraggingSource, NSDraggingDestination>
 
@@ -71,7 +70,6 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; struct
 @property (nonatomic, strong) NSMutableIndexSet *selectedIndices;
 @property (nonatomic, assign) NSInteger focusIndex;
 @property (nonatomic, assign) NSInteger playingIndex;  // -1 if not playing
-@property (nonatomic, assign) NSInteger sourcePlaylistIndex;  // For the drag payload. Changes when tabs move
 @property (nonatomic, copy, nullable) NSString *sourcePlaylistRef;  // GUID text. Changes only on a switch
 @property (nonatomic, readonly) BOOL isDragging;  // True during active drag operation
 
@@ -188,21 +186,15 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; struct
 // Called when group column width changes (Ctrl+scroll resize)
 - (void)playlistView:(SimPlaylistView *)view didChangeGroupColumnWidth:(CGFloat)newWidth;
 
-// Drag & drop - capture what a drag carries, at drag start. Opaque to the view,
-// which keeps it for the length of the drag and never archives it. nil is
-// allowed: the drag then behaves like a payload from another process.
-- (nullable id)playlistView:(SimPlaylistView *)view dragSnapshotForPlaylistIndices:(NSIndexSet *)indices;
+// Drag & drop - what a drag of these playlist indices carries, built at drag start with no session or event
+// (SimPlaylistDragItem.h): the payload and its archive, each file's writer for Finder, what its promises share, and the
+// capture, opaque to the view, which keeps it for the length of the drag and never archives it. nil: no drag.
+- (nullable SimPlaylistDragSource *)playlistView:(SimPlaylistView *)view dragSourceForIndices:(NSIndexSet *)indices;
 
 // Drag & drop - a drop, as SimPlaylistDropPayload read it: a capture this process's drag start took, the paths of a
 // payload with none, TIDAL's ordered URLs, other URLs, foobar2000 locations, or nothing to do. insertionIndex is where it
 // goes in the playlist on screen, -1 for the end. The delegate prints the payload's notes, in order, before it acts.
 - (void)playlistView:(SimPlaylistView *)view didReceiveDrop:(SimPlaylistDropPayload *)drop atInsertionIndex:(NSInteger)insertionIndex;
-
-// Get file paths for playlist indices (for drag data capture). With stats, also what the host keeps in memory for each
-// one's file, its size and modification time, in the same order, for a drag's promise read with no resolver answer.
-- (nullable NSArray<NSString *> *)playlistView:(SimPlaylistView *)view
-                   filePathsForPlaylistIndices:(NSIndexSet *)indices
-                                     hostStats:(std::vector<simplaylist::HostFileStats> *_Nullable)stats;
 
 // Lazy column value formatting - called when drawing track rows with nil columnValues
 - (nullable NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForPlaylistIndex:(NSInteger)playlistIndex;

@@ -26,9 +26,9 @@
 #include "../Core/PlaylistRef.h"
 #include "../Core/PlaylistViewportSession.h"
 #include "../Core/SimPlaylistSettings.h"
-#include "../Core/VolumeLocality.h"
 #include "../Integration/BackgroundLayoutBuilder.h"
 #include "../Integration/ConfigAnchorStore.h"
+#import "../Integration/DragSourceBuilder.h"
 #include "../Integration/GroupDetectionService.h"
 #include "../Integration/LayoutCache.h"
 #import "../Integration/DecorationCoordinator.h"
@@ -694,15 +694,12 @@ struct ArtPlanInputs {
     [_decorationCoordinator noteIndexMappingChanged];
 }
 
-// For drag validation.
+// The view's shift-selection anchor belongs to the playlist it was set in (-[SimPlaylistView setSourcePlaylistRef:]).
 - (void)showPlaylist:(const std::optional<simplaylist::PlaylistRef> &)ref {
     if (!ref) {
-        _playlistView.sourcePlaylistIndex = -1;
         _playlistView.sourcePlaylistRef = nil;
         return;
     }
-    // The session shows the active playlist.
-    _playlistView.sourcePlaylistIndex = (NSInteger)playlist_manager::get()->get_active_playlist();
     _playlistView.sourcePlaylistRef = @(ref->toString().c_str());
 }
 
@@ -817,7 +814,6 @@ struct ArtPlanInputs {
 // before the switch: by now both have happened. Both events open it through the session, so
 // whichever comes first opens the playlist and the other finds nothing to do.
 - (void)handlePlaylistSetChanged {
-    if (_session->current()) _playlistView.sourcePlaylistIndex = [self currentPlaylistIndex];  // drag validation
     _session->openIfDifferent();
 }
 
@@ -1352,53 +1348,18 @@ static BOOL isRemotePath(const char *path) {
     }
 }
 
-- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view
-          filePathsForPlaylistIndices:(NSIndexSet *)indices
-                            hostStats:(std::vector<simplaylist::HostFileStats> *)stats {
-    t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return nil;
-
-    auto pm = playlist_manager::get();
-    t_size itemCount = pm->playlist_get_item_count(activePlaylist);
-
-    NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithCapacity:indices.count];
-    if (stats) {
-        stats->clear();
-        stats->reserve(indices.count);
-    }
-
-    [indices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
-        if (idx < itemCount) {
-            metadb_handle_ptr handle;
-            if (pm->playlist_get_item_handle(handle, activePlaylist, idx)) {
-                const char* path = handle->get_path();
-                if (path) {
-                    // nil on invalid UTF-8 — addObject:nil would throw at drag start
-                    NSString *pathStr = [NSString stringWithUTF8String:path];
-                    if (pathStr) {
-                        [paths addObject:pathStr];
-                        // What the host last saw of the file, from memory: no file access.
-                        if (stats) {
-                            const t_filestats seen = handle->get_filestats();
-                            stats->push_back({seen.m_size, seen.m_timestamp});
-                        }
-                    }
-                }
-            }
-        }
-    }];
-
-    return paths;
-}
-
-// What a drop in this process acts on, taken at drag start through the commands: the tracks, their indices and the
-// playlist on screen, while it's the active one (PlaylistCommands). Opaque to the view.
-- (nullable id)playlistView:(SimPlaylistView *)view dragSnapshotForPlaylistIndices:(NSIndexSet *)indices {
+// What a drag of these indices carries (DragSourceBuilder.h): the capture, taken at drag start through the commands, the
+// tracks, their indices and the playlist on screen, while it's the active one (PlaylistCommands), as by the drop the
+// indices may name other tracks or another playlist; the paths and stats are those tracks'. The payload names the
+// playlist on screen by the host's number for it now and by its ref.
+- (nullable SimPlaylistDragSource *)playlistView:(SimPlaylistView *)view dragSourceForIndices:(NSIndexSet *)indices {
     __block SimPlaylistDragCapture *capture = nil;
     simplaylist::runGuarded("Drag snapshot", ^{
         capture = [self->_commands captureIndices:indices];
     });
-    return capture;
+    const std::optional<simplaylist::PlaylistRef> &current = _session->current();
+    NSString *sourceRef = current ? @(current->toString().c_str()) : nil;
+    return simplaylist::buildDragSource(indices, capture, [self currentPlaylistIndex], sourceRef, _settings.debugRendering);
 }
 
 @end

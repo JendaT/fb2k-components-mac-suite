@@ -98,6 +98,62 @@
     return [[self urlForReading] pasteboardPropertyListForType:type];
 }
 
+// The single NSDraggingItem's writer. Internal drag data is carried via the view's _currentDragData (retrieved via
+// draggingSource), so the pasteboard writer only needs to handle Finder compatibility. Moved from
+// -[SimPlaylistView buildDragStart:] (B6a).
++ (id<NSPasteboardWriting>)firstItemForWriters:(NSArray<id<NSPasteboardWriting>> *)fileWriters
+                                  internalData:(NSData *)internalData
+                                         reads:(SimPlaylistDragReads *)dragReads {
+    id<NSPasteboardWriting> firstItem = nil;
+
+    if (fileWriters.count > 0) {
+        // Use SimPlaylistDragItem with first URL for Finder single-file drop
+        SimPlaylistDragItem *writer = [[SimPlaylistDragItem alloc] init];
+        NSObject<NSPasteboardWriting> *first = (NSObject<NSPasteboardWriting> *)fileWriters.firstObject;
+        if ([first isKindOfClass:[SimPlaylistDragItem class]]) {
+            writer.fileURL = ((SimPlaylistDragItem *)first).fileURL;
+            writer.promisesFileURL = YES;
+            writer.sameTrack = (SimPlaylistDragItem *)first;
+            writer.reads = dragReads;
+        } else {
+            writer.fileURL = (NSURL *)first;
+        }
+        writer.internalData = internalData;
+        firstItem = writer;
+    } else if (internalData) {
+        // No file URLs (cloud/non-local tracks): internal type only. If the archive failed
+        // there is nothing to put on the pasteboard, and no first item.
+        NSPasteboardItem *pbItem = [[NSPasteboardItem alloc] init];
+        [pbItem setData:internalData forType:SimPlaylistPasteboardType];
+        firstItem = pbItem;
+    }
+
+    return firstItem;
+}
+
+@end
+
+@implementation SimPlaylistDragSource
+
+// Held as given, not copied: the view keeps the same payload and writers the delegate built.
+- (instancetype)initWithDragData:(NSDictionary *)dragData
+                    internalData:(NSData *)internalData
+                     fileWriters:(NSArray<id<NSPasteboardWriting>> *)fileWriters
+                           reads:(SimPlaylistDragReads *)reads
+                        promised:(BOOL)promised
+                         capture:(id)capture {
+    self = [super init];
+    if (self) {
+        _dragData = dragData;
+        _internalData = internalData;
+        _fileWriters = fileWriters;
+        _reads = reads;
+        _promised = promised;
+        _capture = capture;
+    }
+    return self;
+}
+
 @end
 
 @implementation SimPlaylistDragStart

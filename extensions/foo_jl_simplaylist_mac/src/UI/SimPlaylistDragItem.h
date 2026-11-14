@@ -2,8 +2,8 @@
 //  SimPlaylistDragItem.h
 //  foo_simplaylist_mac
 //
-//  One track on a drag's pasteboard, what a reader gets for it, what a drag's promises share, and what a
-//  drag start builds.
+//  One track on a drag's pasteboard, what a reader gets for it, what a drag's promises share, what the delegate gives a
+//  drag start, and what a drag start builds from it.
 //
 //  No foobar2000 SDK: Integration/DragNativePath.h has what asks the host.
 //  Unit tested in Tests/DragItemTests.mm.
@@ -71,10 +71,45 @@ static inline double dragPromiseRetractWait(double now, double endedAt, double l
 @property (nonatomic, strong, nullable) SimPlaylistDragReads *reads;
 // Another writer of the same track on this drag, whose URL this one reads, so the track is asked about once.
 @property (nonatomic, strong, nullable) SimPlaylistDragItem *sameTrack;
+
+// The writer of a drag's one item, from each file's writer in the selection's order, the archived payload and what the
+// drag's promises share: a SimPlaylistDragItem for the first file, with the internal data, which for a promise reads the
+// promise's URL (sameTrack) and shares its reads; or the internal data alone when no file goes. nil if neither can go, as
+// the internal data didn't archive: then there's no drag.
++ (nullable id<NSPasteboardWriting>)firstItemForWriters:(NSArray<id<NSPasteboardWriting>> *)writers
+                                           internalData:(nullable NSData *)internalData
+                                                  reads:(SimPlaylistDragReads *)reads;
 @end
 
-// What a drag start builds before it has a session or an event: the writers for the pasteboard, and what the view keeps
-// for the drag, installed whole. -[SimPlaylistView buildDragStart:] is the one place that builds it.
+// What a drag of a panel's playlist indices carries, built on the delegate's side with no session or event
+// (Integration/DragSourceBuilder.h), for -[SimPlaylistView buildDragStart:] to wrap: the payload and its archive, each
+// file's writer, what the promises share, and the capture.
+@interface SimPlaylistDragSource : NSObject
+- (instancetype)initWithDragData:(NSDictionary *)dragData
+                    internalData:(nullable NSData *)internalData
+                     fileWriters:(NSArray<id<NSPasteboardWriting>> *)fileWriters
+                           reads:(SimPlaylistDragReads *)reads
+                        promised:(BOOL)promised
+                         capture:(nullable id)capture NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+// The payload (SimPlaylistDropPayload): kept on the view for a drop in this process.
+@property (nonatomic, readonly, strong) NSDictionary *dragData;
+// The payload archived for other readers, under SimPlaylistPasteboardType. nil if it didn't archive.
+@property (nonatomic, readonly, strong, nullable) NSData *internalData;
+// Each file's writer, a URL or a promise, in the selection's order.
+@property (nonatomic, readonly, strong) NSArray<id<NSPasteboardWriting>> *fileWriters;
+// What this drag's promises share, the one instance each of them has.
+@property (nonatomic, readonly, strong) SimPlaylistDragReads *reads;
+// Whether any file is only promised.
+@property (nonatomic, readonly, assign) BOOL promised;
+// What a drop in this process acts on, opaque to the view, which keeps it for the length of the drag and never archives
+// it. nil if there's none: the drag then behaves like a payload from another process.
+@property (nonatomic, readonly, strong, nullable) id capture;
+@end
+
+// What a drag start builds before it has a session or an event, from the delegate's SimPlaylistDragSource: the writers for
+// the pasteboard, and what the view keeps for the drag, installed whole. -[SimPlaylistView buildDragStart:] is the one
+// place that builds it.
 @interface SimPlaylistDragStart : NSObject
 - (instancetype)initWithFirstItem:(nullable id<NSPasteboardWriting>)firstItem
                       fileWriters:(NSArray<id<NSPasteboardWriting>> *)fileWriters

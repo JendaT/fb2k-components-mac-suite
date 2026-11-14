@@ -233,8 +233,9 @@ A drag's promise, on up to 20 tracks on a `mac-volume://` path, the first of eac
 
 What a pass doesn't say: the sample reads on a worker, where the resolver has up to 10 s, and a real drag reads on main, where it has
 1 s and then the text path stands if its file has the track's stats, and a drag stops asking after one slow answer. So it says that a promise asks and hands over what
-it hears, not that a real drag on a slow volume hears it in time. It reads through `dragPromise`, and no gate here reaches the writer
-`-buildDragStart:` builds by hand, which is all a one-track drag has: that's a hand check. A hung share can hold the sample past its 5 s,
+it hears, not that a real drag on a slow volume hears it in time. It reads through `dragPromise`, and no gate here reaches the drag's one
+item, which is all a one-track drag has: `+[SimPlaylistDragItem firstItemForWriters:internalData:reads:]` wraps it, under
+`Tests/DragItemTests.mm` with no host since B6a, and a real one-track drop is a hand check. A hung share can hold the sample past its 5 s,
 as a track already going has no limit, until the launch's `wait --timeout` kills it. These lines then say `no record`, as they do for a probe
 build from before them, and so does the wait at quit's, as the launch never got to its quit. `the plan didn't finish` is what tells the two apart.
 
