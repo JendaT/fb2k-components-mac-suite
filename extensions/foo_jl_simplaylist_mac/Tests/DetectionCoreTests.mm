@@ -54,6 +54,8 @@ public:
         reads.push_back(i);
         return hashTrackLocation(m_paths[i].c_str(), (uint32_t)(subsongOfAll));
     }
+    // The location, as the fake host's lists have it. Not a read of locationHash, so it isn't counted.
+    uint64_t identity(size_t i) const override { return hashTrackLocation(m_paths[i].c_str(), (uint32_t)(subsongOfAll)); }
     mutable std::vector<size_t> reads;
     uint32_t subsongOfAll = 0;
     std::vector<std::string> &paths() { return m_paths; }

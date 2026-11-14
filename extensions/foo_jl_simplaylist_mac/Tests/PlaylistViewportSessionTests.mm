@@ -35,6 +35,7 @@
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/DetectionCore.mm src/Core/GroupLayout.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistDelta.mm
+// TEST_DEPS: src/Core/PlaylistActionPlan.cpp
 
 #import <Foundation/Foundation.h>
 #include "../src/Core/FinderOpenDetector.h"

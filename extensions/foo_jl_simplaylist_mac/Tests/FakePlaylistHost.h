@@ -18,6 +18,16 @@
 //  as playlist_callback hears them. Blocks a callback posts join the same queue as the events, in
 //  the order they were posted, as dispatch_async to main does.
 //
+//  It is a PlaylistEditHost too, for the list operations' commands. Each playlist keeps a selection,
+//  a focus, a lock mask and undo and redo stacks; there is a queue, and a record of default actions,
+//  play/pause and imports waiting to be completed. A lock refuses the writes its mask names. Every
+//  PlaylistEditHost write goes into calls, in order, with its playlist, arguments and outcome, and so
+//  do saveQueue, the queue adds a replay makes and where a completed import's writes start, so a test
+//  can hold a command to the order of its host calls. The other reads aren't logged, nor are the test's
+//  own edits through the mutators below, as another component's would be. Selection moves with the tracks,
+//  as the host's per-track flag does. Focus stays a number across edits and goes when it's past the end,
+//  as the mutators below have always kept it: the host's own rule there isn't measured.
+//
 //  FakeDetector and FakeProbe stand in for detection and the scroll view. A window is the real
 //  detectWindow, a job the real detectFull or detectSpan, as GroupDetectionService runs them, and the
 //  probe's geometry the real PlaylistLayoutModel, so a test that uses them links DetectionCore.mm,
@@ -34,6 +44,8 @@
 #include "../src/Core/GroupBuilder.h"
 #include "../src/Core/GroupLayout.h"
 #import "../src/Core/PlaylistLayoutModel.h"
+#include "../src/Core/PlaylistActionPlan.h"
+#include "../src/Core/PlaylistEditHost.h"
 #include "../src/Core/PlaylistHost.h"
 #include "../src/Core/PlaylistViewportSession.h"
 
@@ -41,6 +53,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -74,6 +87,8 @@ public:
     uint64_t locationHash(size_t i) const override {
         return simplaylist::hashTrackLocation(m_tracks[i].path.c_str(), m_tracks[i].subsong);
     }
+    // The location: the same path and subsong is the same track, wherever it is, as one handle is.
+    uint64_t identity(size_t i) const override { return locationHash(i); }
 
     // Its path, with the tags the metadb has for it now.
     const FakeTrack &track(size_t i) const {
@@ -139,7 +154,8 @@ enum class FakeEvent {
     ItemsRemoved,
     ItemsReordered,
     ItemsModified,
-    // Change no state here: hostEvent queues them, for a handler to read the rows by.
+    // Change no state of their own: hostEvent queues them, for a handler to read the rows by, and so do the
+    // PlaylistEditHost writes that change a selection, a focus or the queue, as the host fires them.
     SelectionChanged,
     FocusChanged,
     PlaybackNewTrack,
@@ -187,7 +203,62 @@ inline const char *fakeEventName(FakeEvent event) {
     return "?";
 }
 
-class FakePlaylistHost final : public simplaylist::PlaylistHost {
+// One entry of the playback queue, as t_playback_queue_item has it: the playlist and item numbers it was queued at,
+// or SIZE_MAX for a track queued alone, and the track. Numbers, not refs, as the host's are: an entry isn't moved
+// when playlists or tracks move.
+struct FakeQueueEntry {
+    size_t playlist = SIZE_MAX;
+    size_t item = SIZE_MAX;
+    FakeTrack track;
+};
+
+class FakePlaylistHost;
+
+// saveQueue's snapshot. Its host has to outlive it.
+class FakeQueueSnapshot final : public simplaylist::QueueSnapshot {
+public:
+    FakeQueueSnapshot(FakePlaylistHost &host, std::vector<FakeQueueEntry> entries)
+        : m_host(host), m_entries(std::move(entries)) {}
+    void replay() const override;  // after FakePlaylistHost
+    const std::vector<FakeQueueEntry> &entries() const { return m_entries; }
+
+private:
+    FakePlaylistHost &m_host;
+    const std::vector<FakeQueueEntry> m_entries;
+};
+
+// One PlaylistEditHost call: what it was, the playlist it named (by its name then, "?" if it was gone), its
+// arguments and what came of it.
+struct FakeCall {
+    std::string op;
+    std::optional<simplaylist::PlaylistRef> ref;
+    std::string playlist;
+    std::string args;
+};
+
+// An import waiting for its read: what importURLs or importPaths was given.
+struct FakeImport {
+    bool urls = false;  // importURLs; otherwise importPaths
+    simplaylist::PlaylistRef ref;
+    std::optional<size_t> at;
+    std::vector<std::string> items;
+    bool keepOrder = false;
+};
+
+// "[2,4) [7,8)", or "none".
+inline std::string fakeRunsText(const std::vector<simplaylist::IndexRange> &runs) {
+    if (runs.empty()) return "none";
+    std::string text;
+    for (const simplaylist::IndexRange &run : runs) {
+        if (!text.empty()) text += " ";
+        text += "[" + std::to_string(run.begin) + "," + std::to_string(run.end) + ")";
+    }
+    return text;
+}
+
+inline std::string fakeAtText(std::optional<size_t> at) { return at ? std::to_string(*at) : "end"; }
+
+class FakePlaylistHost final : public simplaylist::PlaylistHost, public simplaylist::PlaylistEditHost {
 public:
     static constexpr size_t kAtEnd = SIZE_MAX;
 
@@ -197,6 +268,7 @@ public:
     std::function<void(const std::vector<std::string> &paths)> onTracksChanged;
 
     // --- PlaylistHost ---
+    // activePlaylist, itemCount and focusItem are PlaylistEditHost's too: one override serves both.
 
     std::optional<simplaylist::PlaylistRef> activePlaylist() override { return m_active; }
     bool exists(const simplaylist::PlaylistRef &ref) override { return find(ref) != nullptr; }
@@ -273,6 +345,283 @@ public:
         return merged;
     }
 
+    // --- PlaylistEditHost: reads, not logged ---
+
+    uint32_t lockMask(const simplaylist::PlaylistRef &ref) override {
+        const Playlist *playlist = find(ref);
+        return playlist ? playlist->lockMask : 0;
+    }
+    std::vector<simplaylist::IndexRange> selection(const simplaylist::PlaylistRef &ref) override {
+        const Playlist *playlist = find(ref);
+        return playlist ? runsOf(playlist->selected) : std::vector<simplaylist::IndexRange>();
+    }
+    std::optional<size_t> playingItem(const simplaylist::PlaylistRef &ref) override {
+        if (!m_playing || m_playing->first != ref || !find(ref)) return std::nullopt;
+        return m_playing->second;
+    }
+    simplaylist::TrackListPtr tracksAt(const simplaylist::PlaylistRef &ref, const std::vector<size_t> &positions) override {
+        const Playlist *playlist = find(ref);
+        if (!playlist) return nullptr;
+        std::vector<FakeTrack> tracks;
+        tracks.reserve(positions.size());
+        for (size_t position : positions) {
+            if (position >= playlist->tracks.size()) return nullptr;
+            tracks.push_back(playlist->tracks[position]);
+        }
+        return std::make_shared<const FakeTrackList>(std::move(tracks), m_metadb);
+    }
+    // Tracks by location, read from the metadb when they're read, as handles are.
+    simplaylist::TrackListPtr tracksFromLocations(const std::vector<std::string> &paths,
+                                                  const std::vector<uint32_t> &subsongs) override {
+        if (paths.size() != subsongs.size()) return nullptr;
+        std::vector<FakeTrack> tracks(paths.size());
+        for (size_t i = 0; i < paths.size(); i++) {
+            tracks[i].path = paths[i];
+            tracks[i].subsong = subsongs[i];
+        }
+        return std::make_shared<const FakeTrackList>(std::move(tracks), m_metadb);
+    }
+    size_t queueCount() override { return m_queue.size(); }
+
+    // --- PlaylistEditHost: writes, logged ---
+
+    void undoBackup(const simplaylist::PlaylistRef &ref) override {
+        if (Playlist *playlist = find(ref)) {
+            playlist->undo.push_back({playlist->tracks, playlist->selected});
+            playlist->redo.clear();
+        }
+        logCall("undoBackup", ref, "");
+    }
+    // As M4 measured (DEVLOG): every track removed, then the point's added at 0, whatever the edit undone was. The
+    // redo point is made before those events, and a redo's is used up after them, so redo has one inside both.
+    bool undoRestore(const simplaylist::PlaylistRef &ref) override {
+        Playlist *playlist = find(ref);
+        const bool restored = playlist && !playlist->undo.empty();
+        if (restored) {
+            const UndoPoint point = std::move(playlist->undo.back());
+            playlist->undo.pop_back();
+            playlist->redo.push_back({playlist->tracks, playlist->selected});
+            replaceAll(*playlist, ref, point);
+        }
+        logCall("undoRestore", ref, restored ? "" : "-> none");
+        return restored;
+    }
+    bool redoRestore(const simplaylist::PlaylistRef &ref) override {
+        Playlist *playlist = find(ref);
+        const bool restored = playlist && !playlist->redo.empty();
+        if (restored) {
+            const UndoPoint point = playlist->redo.back();
+            playlist->undo.push_back({playlist->tracks, playlist->selected});
+            replaceAll(*playlist, ref, point);
+            playlist->redo.pop_back();
+        }
+        logCall("redoRestore", ref, restored ? "" : "-> none");
+        return restored;
+    }
+    void setSelection(const simplaylist::PlaylistRef &ref, const std::vector<simplaylist::IndexRange> &runs) override {
+        if (Playlist *playlist = find(ref)) {
+            std::vector<bool> selected(playlist->tracks.size(), false);
+            for (const simplaylist::IndexRange &run : clipped(runs, selected.size())) {
+                std::fill(selected.begin() + (std::ptrdiff_t)run.begin, selected.begin() + (std::ptrdiff_t)run.end, true);
+            }
+            if (selected != playlist->selected) {
+                playlist->selected = std::move(selected);
+                itemEvent(ref, FakeEvent::SelectionChanged);
+            }
+        }
+        logCall("setSelection", ref, fakeRunsText(runs));
+    }
+    // Past the end, no focus: an appended import's SIZE_MAX clears it on the host (D57).
+    void setFocusItem(const simplaylist::PlaylistRef &ref, size_t item) override {
+        if (Playlist *playlist = find(ref)) {
+            const std::optional<size_t> focus = item < playlist->tracks.size() ? std::optional<size_t>(item) : std::nullopt;
+            if (focus != playlist->focus) {
+                playlist->focus = focus;
+                itemEvent(ref, FakeEvent::FocusChanged);
+            }
+        }
+        logCall("setFocusItem", ref, item == SIZE_MAX ? "none" : std::to_string(item));
+    }
+    // One removing and one removed for all the runs, as one mask is on the host.
+    bool removeItems(const simplaylist::PlaylistRef &ref, const std::vector<simplaylist::IndexRange> &runs) override {
+        Playlist *playlist = find(ref);
+        const bool allowed = playlist && simplaylist::lockAllows(playlist->lockMask, simplaylist::LockFilter::Remove);
+        if (allowed) removeRuns(*playlist, ref, clipped(runs, playlist->tracks.size()));
+        logCall("removeItems", ref, fakeRunsText(runs) + (allowed ? "" : " -> refused"));
+        return allowed;
+    }
+    bool reorderItems(const simplaylist::PlaylistRef &ref, const std::vector<size_t> &order) override {
+        Playlist *playlist = find(ref);
+        const bool allowed = playlist && simplaylist::lockAllows(playlist->lockMask, simplaylist::LockFilter::Reorder) &&
+                             isPermutation(order, playlist->tracks.size());
+        if (allowed) applyOrder(*playlist, ref, order);
+        std::string args;
+        for (size_t i = 0; i < order.size(); i++) args += (i ? " " : "") + std::to_string(order[i]);
+        logCall("reorderItems", ref, args + (allowed ? "" : " -> refused"));
+        return allowed;
+    }
+    // The tracks as the list was taken, which another host's list isn't: std::bad_cast, as SdkPlaylistHost's
+    // handlesOf throws.
+    std::optional<size_t> insertTracks(const simplaylist::PlaylistRef &ref, std::optional<size_t> at,
+                                       const simplaylist::TrackList &tracks, bool select) override {
+        const auto &list = dynamic_cast<const FakeTrackList &>(tracks);
+        Playlist *playlist = find(ref);
+        std::optional<size_t> first;
+        if (playlist && simplaylist::lockAllows(playlist->lockMask, simplaylist::LockFilter::Add)) {
+            first = simplaylist::resolveInsertion(at, playlist->tracks.size());
+            addTracks(*playlist, ref, *first, list.handles(), select);
+        }
+        logCall("insertTracks", ref,
+                "at=" + fakeAtText(at) + " n=" + std::to_string(list.count()) + " select=" + (select ? "1" : "0") +
+                    " -> " + (first ? std::to_string(*first) : "refused"));
+        return first;
+    }
+    // By sortKey, stably; a null pattern shuffles from the host's own seed, the same on every run.
+    bool sortByFormat(const simplaylist::PlaylistRef &ref, const char *patternOrNull, bool selectionOnly) override {
+        Playlist *playlist = find(ref);
+        const bool allowed = playlist && simplaylist::lockAllows(playlist->lockMask, simplaylist::LockFilter::Reorder);
+        if (allowed) {
+            std::vector<size_t> places;
+            for (size_t i = 0; i < playlist->tracks.size(); i++) {
+                if (!selectionOnly || playlist->selected[i]) places.push_back(i);
+            }
+            std::vector<size_t> moved = places;
+            if (patternOrNull) {
+                const std::string pattern = patternOrNull;
+                std::stable_sort(moved.begin(), moved.end(), [&](size_t a, size_t b) {
+                    return keyOf(playlist->tracks[a], pattern) < keyOf(playlist->tracks[b], pattern);
+                });
+            } else {
+                for (size_t i = moved.size(); i > 1; i--) std::swap(moved[i - 1], moved[nextShuffle() % i]);
+            }
+            std::vector<size_t> order(playlist->tracks.size());
+            std::iota(order.begin(), order.end(), (size_t)0);
+            for (size_t k = 0; k < places.size(); k++) order[places[k]] = moved[k];
+            applyOrder(*playlist, ref, order);
+        }
+        logCall("sortByFormat", ref,
+                std::string("pattern=") + (patternOrNull ? patternOrNull : "null") +
+                    " selection=" + (selectionOnly ? "1" : "0") + (allowed ? "" : " -> refused"));
+        return allowed;
+    }
+    // Wait in pendingImports for completeImport. As importURLsAsync and importFb2kPathsAsync do, nothing waits when
+    // there's nothing to read or the playlist is gone.
+    void importURLs(const simplaylist::PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> urls,
+                    bool keepOrder) override {
+        logCall("importURLs", ref,
+                "at=" + fakeAtText(at) + " n=" + std::to_string(urls.size()) + " keepOrder=" + (keepOrder ? "1" : "0"));
+        if (!urls.empty() && find(ref)) pendingImports.push_back({true, ref, at, std::move(urls), keepOrder});
+    }
+    void importPaths(const simplaylist::PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> paths) override {
+        logCall("importPaths", ref, "at=" + fakeAtText(at) + " n=" + std::to_string(paths.size()));
+        if (!paths.empty() && find(ref)) pendingImports.push_back({false, ref, at, std::move(paths), false});
+    }
+    // Recorded in defaultActions. The queue is flushed one hop later, posted: the controller's double click
+    // replays a saved queue after the hop because the host's flush comes after the call (its comment; not measured).
+    void executeDefaultAction(const simplaylist::PlaylistRef &ref, size_t item) override {
+        if (find(ref) && item < itemCount(ref)) {
+            defaultActions.emplace_back(ref, item);
+            post([this] {
+                if (m_queue.empty()) return;
+                m_queue.clear();
+                queue(FakeEvent::QueueChanged);
+            });
+        }
+        logCall("executeDefaultAction", ref, std::to_string(item));
+    }
+    // A read, but logged: where it comes among the writes is what a replay gets back.
+    simplaylist::QueueSnapshotPtr saveQueue() override {
+        logCall("saveQueue", std::nullopt, "n=" + std::to_string(m_queue.size()));
+        return std::make_shared<const FakeQueueSnapshot>(*this, m_queue);
+    }
+    // queue_add_item_playlist: nothing if there's no such item.
+    void queueItem(const simplaylist::PlaylistRef &ref, size_t item) override {
+        const Playlist *playlist = find(ref);
+        if (playlist && item < playlist->tracks.size()) {
+            m_queue.push_back({indexOf(ref), item, playlist->tracks[item]});
+            queue(FakeEvent::QueueChanged);
+        }
+        logCall("queueItem", ref, std::to_string(item));
+    }
+    void togglePlayPause() override {
+        playPauseToggles++;
+        logCall("togglePlayPause", std::nullopt, "");
+    }
+
+    // --- The edit host's record, and what a test sets ---
+
+    std::vector<FakeCall> calls;
+    std::vector<std::pair<simplaylist::PlaylistRef, size_t>> defaultActions;
+    int playPauseToggles = 0;
+    std::vector<FakeImport> pendingImports;
+    size_t importDropped = 0;  // tracks an import read for a playlist gone by then
+    // sortByFormat's key for a track, with its tags as the metadb has them now. Unset: its path.
+    std::function<std::string(const FakeTrack &track, const std::string &pattern)> sortKey;
+
+    // "op playlist args; ...", in order.
+    std::string callLog() const {
+        std::string text;
+        for (const FakeCall &call : calls) {
+            if (!text.empty()) text += "; ";
+            text += call.op;
+            if (!call.playlist.empty()) text += " " + call.playlist;
+            if (!call.args.empty()) text += " " + call.args;
+        }
+        return text;
+    }
+
+    void setLockMask(const simplaylist::PlaylistRef &ref, uint32_t mask) {
+        if (Playlist *playlist = find(ref)) playlist->lockMask = mask;
+    }
+    void setPlaying(const simplaylist::PlaylistRef &ref, size_t item) { m_playing = std::make_pair(ref, item); }
+    void stopPlaying() { m_playing.reset(); }
+    size_t undoDepth(const simplaylist::PlaylistRef &ref) const {
+        const Playlist *playlist = find(ref);
+        return playlist ? playlist->undo.size() : 0;
+    }
+    size_t redoDepth(const simplaylist::PlaylistRef &ref) const {
+        const Playlist *playlist = find(ref);
+        return playlist ? playlist->redo.size() : 0;
+    }
+    const std::vector<FakeQueueEntry> &queueEntries() const { return m_queue; }
+
+    // The read of pendingImports[i] is done and found these tracks, in the order to insert them: the sort an import
+    // makes is ImportSorter's, tested on its own. Then as PlaylistImport.mm's on_completion does today, through the
+    // logged writes: the playlist found by ref, an undo point, the selection cleared, the tracks inserted at the
+    // import's at and selected, and focus set to at itself, so an appended import clears it (D57's open item).
+    void completeImport(size_t i, const std::vector<FakeTrack> &found) {
+        const FakeImport import = pendingImports[i];
+        pendingImports.erase(pendingImports.begin() + (std::ptrdiff_t)i);
+        if (found.empty()) return;
+        logCall("importDone", import.ref, "n=" + std::to_string(found.size()));
+        if (!find(import.ref)) {
+            importDropped += found.size();
+            return;
+        }
+        know(found);
+        undoBackup(import.ref);
+        setSelection(import.ref, {});
+        insertTracks(import.ref, import.at, FakeTrackList(found, m_metadb), true);
+        setFocusItem(import.ref, import.at.value_or(SIZE_MAX));
+    }
+
+    // FakeQueueSnapshot::replay, one entry: decideQueueReplay with the checks the controller's replay makes, then
+    // queue_add_item_playlist by the saved numbers, or queue_add_item with the track. The saved number is looked up
+    // as it is now, so a tab reorder that puts the same track at the same place in another playlist is taken for
+    // the saved place (a quirk, kept).
+    void replayQueueEntry(const FakeQueueEntry &entry) {
+        const bool playlistValid = entry.playlist != SIZE_MAX && entry.playlist < m_playlists.size();
+        const bool itemValid = playlistValid && entry.item < m_playlists[entry.playlist].tracks.size();
+        const bool sameTrack = itemValid && sameLocation(m_playlists[entry.playlist].tracks[entry.item], entry.track);
+        if (simplaylist::decideQueueReplay(playlistValid, itemValid, sameTrack) == simplaylist::QueueReplay::AtSavedPlace) {
+            queueItem(m_playlists[entry.playlist].ref, entry.item);
+            return;
+        }
+        m_queue.push_back({SIZE_MAX, SIZE_MAX, entry.track});
+        queue(FakeEvent::QueueChanged);
+        logCall("queueTrack", std::nullopt, entry.track.path);
+    }
+
     // --- Reads the host's interface doesn't have ---
 
     std::shared_ptr<const FakeTrackList> fakeSnapshot(const simplaylist::PlaylistRef &ref) {
@@ -308,6 +657,7 @@ public:
                                             size_t at = kAtEnd) {
         know(tracks);
         Playlist playlist{nextRef(), name, std::move(tracks), std::nullopt};
+        playlist.selected.assign(playlist.tracks.size(), false);
         const simplaylist::PlaylistRef ref = playlist.ref;
         const size_t index = std::min(at, m_playlists.size());
         m_playlists.insert(m_playlists.begin() + (std::ptrdiff_t)index, std::move(playlist));
@@ -368,6 +718,7 @@ public:
         const size_t oldCount = playlist->tracks.size();
         const size_t index = std::min(at, oldCount);
         playlist->tracks.insert(playlist->tracks.begin() + (std::ptrdiff_t)index, tracks.begin(), tracks.end());
+        playlist->selected.insert(playlist->selected.begin() + (std::ptrdiff_t)index, tracks.size(), false);
         FakeItemChange change = changeOf(FakeItemChange::Added, ref, oldCount);
         change.ranges.push_back({index, index + tracks.size()});
         tell(change);
@@ -386,6 +737,8 @@ public:
         tell(change);
         playlist->tracks.erase(playlist->tracks.begin() + (std::ptrdiff_t)begin,
                                playlist->tracks.begin() + (std::ptrdiff_t)end);
+        playlist->selected.erase(playlist->selected.begin() + (std::ptrdiff_t)begin,
+                                 playlist->selected.begin() + (std::ptrdiff_t)end);
         if (playlist->focus && *playlist->focus >= playlist->tracks.size()) playlist->focus = std::nullopt;
         change.kind = FakeItemChange::Removed;
         tell(change);
@@ -407,6 +760,9 @@ public:
         std::vector<size_t> taken(change.order.begin() + (std::ptrdiff_t)begin, change.order.begin() + (std::ptrdiff_t)end);
         change.order.erase(change.order.begin() + (std::ptrdiff_t)begin, change.order.begin() + (std::ptrdiff_t)end);
         change.order.insert(change.order.begin() + (std::ptrdiff_t)to, taken.begin(), taken.end());
+        std::vector<bool> selected(playlist->selected.size());
+        for (size_t i = 0; i < selected.size(); i++) selected[i] = playlist->selected[change.order[i]];
+        playlist->selected = std::move(selected);
         tell(change);
         itemEvent(ref, FakeEvent::ItemsReordered);
     }
@@ -494,11 +850,21 @@ public:
     }
 
 private:
+    // What undoBackup keeps. Tags aren't part of it: they're the metadb's, now, as for any track.
+    struct UndoPoint {
+        std::vector<FakeTrack> tracks;
+        std::vector<bool> selected;
+    };
+
     struct Playlist {
         simplaylist::PlaylistRef ref;
         std::string name;
         std::vector<FakeTrack> tracks;
         std::optional<size_t> focus;
+        std::vector<bool> selected;  // one a track, moved with it
+        uint32_t lockMask = 0;
+        std::vector<UndoPoint> undo;
+        std::vector<UndoPoint> redo;
     };
 
     const Playlist *find(const simplaylist::PlaylistRef &ref) const {
@@ -508,6 +874,153 @@ private:
     Playlist *find(const simplaylist::PlaylistRef &ref) {
         const size_t index = indexOf(ref);
         return index == SIZE_MAX ? nullptr : &m_playlists[index];
+    }
+
+    // --- The edit host's own ---
+
+    // The set flags as runs, ascending and apart.
+    static std::vector<simplaylist::IndexRange> runsOf(const std::vector<bool> &flags) {
+        std::vector<simplaylist::IndexRange> runs;
+        for (size_t i = 0; i < flags.size(); i++) {
+            if (!flags[i]) continue;
+            if (!runs.empty() && runs.back().end == i) {
+                runs.back().end = i + 1;
+            } else {
+                runs.push_back({i, i + 1});
+            }
+        }
+        return runs;
+    }
+
+    // Cut at count, in order, and joined where they meet or overlap.
+    static std::vector<simplaylist::IndexRange> clipped(std::vector<simplaylist::IndexRange> runs, size_t count) {
+        std::sort(runs.begin(), runs.end(),
+                  [](const simplaylist::IndexRange &a, const simplaylist::IndexRange &b) { return a.begin < b.begin; });
+        std::vector<simplaylist::IndexRange> out;
+        for (simplaylist::IndexRange run : runs) {
+            run.end = std::min(run.end, count);
+            if (run.begin >= run.end) continue;
+            if (!out.empty() && run.begin <= out.back().end) {
+                out.back().end = std::max(out.back().end, run.end);
+            } else {
+                out.push_back(run);
+            }
+        }
+        return out;
+    }
+
+    static bool isPermutation(const std::vector<size_t> &order, size_t count) {
+        if (order.size() != count) return false;
+        std::vector<bool> seen(count, false);
+        for (size_t from : order) {
+            if (from >= count || seen[from]) return false;
+            seen[from] = true;
+        }
+        return true;
+    }
+
+    static bool sameLocation(const FakeTrack &a, const FakeTrack &b) { return a.path == b.path && a.subsong == b.subsong; }
+
+    std::string keyOf(const FakeTrack &track, const std::string &pattern) const {
+        if (!sortKey) return track.path;
+        const auto now = m_metadb->find(track.path);
+        FakeTrack tagged = now != m_metadb->end() ? now->second : track;
+        tagged.path = track.path;
+        tagged.subsong = track.subsong;
+        return sortKey(tagged, pattern);
+    }
+
+    uint64_t nextShuffle() {
+        m_shuffleSeed ^= m_shuffleSeed << 13;
+        m_shuffleSeed ^= m_shuffleSeed >> 7;
+        m_shuffleSeed ^= m_shuffleSeed << 17;
+        return m_shuffleSeed;
+    }
+
+    void logCall(const char *op, const std::optional<simplaylist::PlaylistRef> &ref, std::string args) {
+        FakeCall call;
+        call.op = op;
+        call.ref = ref;
+        if (ref) {
+            const Playlist *playlist = find(*ref);
+            call.playlist = playlist ? playlist->name : "?";
+        }
+        call.args = std::move(args);
+        calls.push_back(std::move(call));
+    }
+
+    // Before index, with their flags, heard as one add. Nothing for no tracks.
+    void addTracks(Playlist &playlist, const simplaylist::PlaylistRef &ref, size_t index,
+                   const std::vector<FakeTrack> &tracks, bool select) {
+        if (tracks.empty()) return;
+        const size_t oldCount = playlist.tracks.size();
+        playlist.tracks.insert(playlist.tracks.begin() + (std::ptrdiff_t)index, tracks.begin(), tracks.end());
+        playlist.selected.insert(playlist.selected.begin() + (std::ptrdiff_t)index, tracks.size(), select);
+        FakeItemChange change = changeOf(FakeItemChange::Added, ref, oldCount);
+        change.ranges.push_back({index, index + tracks.size()});
+        tell(change);
+        itemEvent(ref, FakeEvent::ItemsAdded);
+    }
+
+    // runs as clipped gives them, heard as one removing and one removed. Nothing for none.
+    void removeRuns(Playlist &playlist, const simplaylist::PlaylistRef &ref,
+                    const std::vector<simplaylist::IndexRange> &runs) {
+        if (runs.empty()) return;
+        size_t removed = 0;
+        for (const simplaylist::IndexRange &run : runs) removed += run.end - run.begin;
+        const size_t oldCount = playlist.tracks.size();
+        FakeItemChange change = changeOf(FakeItemChange::Removing, ref, oldCount);
+        change.newCount = oldCount - removed;
+        change.ranges = runs;
+        tell(change);
+        for (auto run = runs.rbegin(); run != runs.rend(); ++run) {
+            playlist.tracks.erase(playlist.tracks.begin() + (std::ptrdiff_t)run->begin,
+                                  playlist.tracks.begin() + (std::ptrdiff_t)run->end);
+            playlist.selected.erase(playlist.selected.begin() + (std::ptrdiff_t)run->begin,
+                                    playlist.selected.begin() + (std::ptrdiff_t)run->end);
+        }
+        if (playlist.focus && *playlist.focus >= playlist.tracks.size()) playlist.focus = std::nullopt;
+        change.kind = FakeItemChange::Removed;
+        tell(change);
+        itemEvent(ref, FakeEvent::ItemsRemoved);
+    }
+
+    // order as isPermutation takes it, heard as one reorder.
+    void applyOrder(Playlist &playlist, const simplaylist::PlaylistRef &ref, const std::vector<size_t> &order) {
+        std::vector<FakeTrack> tracks;
+        tracks.reserve(order.size());
+        std::vector<bool> selected(order.size());
+        for (size_t i = 0; i < order.size(); i++) {
+            tracks.push_back(playlist.tracks[order[i]]);
+            selected[i] = playlist.selected[order[i]];
+        }
+        playlist.tracks = std::move(tracks);
+        playlist.selected = std::move(selected);
+        FakeItemChange change = changeOf(FakeItemChange::Reordered, ref, playlist.tracks.size());
+        change.order = order;
+        tell(change);
+        itemEvent(ref, FakeEvent::ItemsReordered);
+    }
+
+    // An undo or a redo: every track removed, focus with them, then the point's tracks added at 0.
+    void replaceAll(Playlist &playlist, const simplaylist::PlaylistRef &ref, const UndoPoint &point) {
+        const size_t oldCount = playlist.tracks.size();
+        FakeItemChange removal = changeOf(FakeItemChange::Removing, ref, oldCount);
+        removal.newCount = 0;
+        removal.ranges.push_back({0, oldCount});
+        tell(removal);
+        playlist.tracks.clear();
+        playlist.selected.clear();
+        playlist.focus = std::nullopt;
+        removal.kind = FakeItemChange::Removed;
+        tell(removal);
+        itemEvent(ref, FakeEvent::ItemsRemoved);
+        playlist.tracks = point.tracks;
+        playlist.selected = point.selected;
+        FakeItemChange added = changeOf(FakeItemChange::Added, ref, 0);
+        added.ranges.push_back({0, point.tracks.size()});
+        tell(added);
+        itemEvent(ref, FakeEvent::ItemsAdded);
     }
 
     struct Queued {
@@ -560,7 +1073,14 @@ private:
     std::optional<simplaylist::PlaylistRef> m_active;
     std::vector<Queued> m_events;
     uint64_t m_seed = 0x9E3779B97F4A7C15ULL;
+    std::optional<std::pair<simplaylist::PlaylistRef, size_t>> m_playing;
+    std::vector<FakeQueueEntry> m_queue;
+    uint64_t m_shuffleSeed = 0x2545F4914F6CDD1DULL;  // apart from m_seed, so a shuffle moves no ref
 };
+
+inline void FakeQueueSnapshot::replay() const {
+    for (const FakeQueueEntry &entry : m_entries) m_host.replayQueueEntry(entry);
+}
 
 // Runs detection over a snapshot as GroupDetectionService does: a window on main with detectWindow, a
 // span with detectSpan, inline or as a job, and the whole list with detectFull, chunk by chunk. Jobs

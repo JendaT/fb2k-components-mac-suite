@@ -51,6 +51,10 @@ public:
         return hash;
     }
 
+    // The handle: the metadb keeps one a location, so two tracks are the same exactly when their handles are. Any
+    // thread, as get_ptr() touches no count.
+    uint64_t identity(size_t i) const override { return (uint64_t)(uintptr_t)m_handles[i].get_ptr(); }
+
     const metadb_handle_list &handles() const { return m_handles; }
     bool notesPending() const { return m_notesPending; }
     // For snapshotPatched, on a list nothing else holds: what it moves out it leaves empty.

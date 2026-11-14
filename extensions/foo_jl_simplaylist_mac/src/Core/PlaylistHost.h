@@ -5,7 +5,7 @@
 //  What the viewport and the layout cache ask the host about a playlist, by identity. A slice
 //  of playlist_manager, not a wrapper for it: it grows when something needs more. No SDK here,
 //  so tests can run against Tests/FakePlaylistHost.h. Integration/SdkPlaylistHost.h is the
-//  real one.
+//  real one. What list operations ask and do is its sibling, PlaylistEditHost.h.
 //
 
 #pragma once
@@ -51,6 +51,10 @@ public:
     virtual ~TrackList() = default;
     virtual size_t count() const = 0;
     virtual uint64_t locationHash(size_t i) const = 0;  // hashTrackLocation of track i
+    // Equal for two tracks, in this list or another from the same host, exactly when they are the same host track:
+    // the handle in SdkPlaylistHost, the location in the fake. The same file at two places is one track, as it is one
+    // handle. Any thread.
+    virtual uint64_t identity(size_t i) const = 0;
 };
 using TrackListPtr = std::shared_ptr<const TrackList>;
 

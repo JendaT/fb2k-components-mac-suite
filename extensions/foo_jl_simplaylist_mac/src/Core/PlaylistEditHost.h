@@ -1,0 +1,110 @@
+//
+//  PlaylistEditHost.h
+//  foo_simplaylist_mac
+//
+//  What the panel's list operations ask of the host and do to it, by identity: selection, focus,
+//  locks, undo, edits, imports, playback and the queue. A sibling of PlaylistHost.h, not more of
+//  it, so what only reads a playlist (the viewport session and its test rig) needn't carry the
+//  rest. activePlaylist, itemCount and focusItem are the same on both, so a host that is both has
+//  one of each. No SDK here, so the commands can be tested against Tests/FakePlaylistHost.h.
+//
+//  Main thread only. A ref whose playlist is gone isn't an error: reads say it has nothing, and
+//  writes to it do nothing and say so where they return something.
+//
+
+#pragma once
+
+#include "PlaylistHost.h"
+#include "PlaylistRef.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace simplaylist {
+
+// The playback queue at one moment, to put back after something flushes it. It needs no panel,
+// so it can be replayed after the one that saved it has closed.
+class QueueSnapshot {
+public:
+    virtual ~QueueSnapshot() = default;
+    // Queues each saved entry again, in order. An entry goes back at its saved place only when
+    // decideQueueReplay (PlaylistActionPlan.h) keeps it there: the saved playlist number still
+    // names a playlist, the item number is inside it, and the track there is the saved one.
+    // Otherwise the track goes back alone. Main thread.
+    virtual void replay() const = 0;
+};
+using QueueSnapshotPtr = std::shared_ptr<const QueueSnapshot>;
+
+class PlaylistEditHost {
+public:
+    virtual ~PlaylistEditHost() = default;
+
+    // --- Reads ---
+
+    virtual std::optional<PlaylistRef> activePlaylist() = 0;
+    virtual size_t itemCount(const PlaylistRef &ref) = 0;
+    // The playlist lock's filter bits (LockFilter, PlaylistActionPlan.h). 0 when it has no lock or
+    // is gone.
+    virtual uint32_t lockMask(const PlaylistRef &ref) = 0;
+    // The selected tracks: runs, ascending and apart. Empty when none are, or the playlist is gone.
+    virtual std::vector<IndexRange> selection(const PlaylistRef &ref) = 0;
+    virtual std::optional<size_t> focusItem(const PlaylistRef &ref) = 0;
+    // The playing track's place, when it's in this playlist.
+    virtual std::optional<size_t> playingItem(const PlaylistRef &ref) = 0;
+    // The tracks at these places, in the order given, held for as long as the list lasts. Null if
+    // the playlist is gone or any place is past its end.
+    virtual TrackListPtr tracksAt(const PlaylistRef &ref, const std::vector<size_t> &positions) = 0;
+
+    // --- Writes ---
+
+    // An undo point: the playlist as it is now. It also drops whatever redo had.
+    virtual void undoBackup(const PlaylistRef &ref) = 0;
+    // False when there was nothing to undo or redo.
+    virtual bool undoRestore(const PlaylistRef &ref) = 0;
+    virtual bool redoRestore(const PlaylistRef &ref) = 0;
+    // The whole mask: the tracks in runs selected and every other one not. Runs past the end are
+    // cut there.
+    virtual void setSelection(const PlaylistRef &ref, const std::vector<IndexRange> &runs) = 0;
+    virtual void setFocusItem(const PlaylistRef &ref, size_t item) = 0;
+    // False when the playlist is gone or its lock refuses.
+    virtual bool removeItems(const PlaylistRef &ref, const std::vector<IndexRange> &runs) = 0;
+    // order[i] is where the track that goes to i is now, one entry a track (ReorderPlanner.h).
+    // False when the playlist is gone, its lock refuses, or order isn't such a list.
+    virtual bool reorderItems(const PlaylistRef &ref, const std::vector<size_t> &order) = 0;
+    // Before at, or at the end when at is nullopt or past it, worked out when the write happens
+    // (InsertionPoint, PlaylistActionPlan.h). tracks is a list this host made. select: the
+    // inserted tracks are selected; the others keep theirs. The first inserted place, or nullopt
+    // when the playlist is gone or its lock refuses.
+    virtual std::optional<size_t> insertTracks(const PlaylistRef &ref, std::optional<size_t> at,
+                                               const TrackList &tracks, bool select) = 0;
+    // By a title-formatting pattern; a null one shuffles. selectionOnly: only the selected tracks
+    // move, among their own places. False when the playlist is gone or its lock refuses.
+    virtual bool sortByFormat(const PlaylistRef &ref, const char *patternOrNull, bool selectionOnly) = 0;
+
+    // --- Tracks and imports ---
+
+    // The tracks at these locations, as they are: no folder expanded, no cue sheet read. Null when
+    // the two lists' lengths differ.
+    virtual TrackListPtr tracksFromLocations(const std::vector<std::string> &paths,
+                                             const std::vector<uint32_t> &subsongs) = 0;
+    // Read in the background, then inserted into the playlist, found by ref once the read is done,
+    // and dropped if it's gone by then. keepOrder: in the order given, not sorted.
+    virtual void importURLs(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> urls,
+                            bool keepOrder) = 0;
+    virtual void importPaths(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> paths) = 0;
+
+    // --- Playback and queue ---
+
+    virtual void executeDefaultAction(const PlaylistRef &ref, size_t item) = 0;
+    virtual size_t queueCount() = 0;
+    // Never null: an empty queue saves as one with nothing to replay.
+    virtual QueueSnapshotPtr saveQueue() = 0;
+    virtual void queueItem(const PlaylistRef &ref, size_t item) = 0;
+    virtual void togglePlayPause() = 0;
+};
+
+}  // namespace simplaylist
