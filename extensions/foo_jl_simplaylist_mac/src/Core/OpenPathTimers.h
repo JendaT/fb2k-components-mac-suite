@@ -78,6 +78,10 @@
 //                      at base 0, redo off after too, not the override's own; 0 if not. b = the add's base, c = its count
 //   finder_exit        applyFinderOpenOverride returned, a hop after a detect. a = FinderExit, b = the mode (1 append,
 //                      2 send to a playlist), c = 1 for finder_locked when it was the target playlist's lock
+//   move_readback      a Move to another playlist read its insert back, before anything is taken out of the source
+//                      (removeMovedItems, SimPlaylistController.mm, BT3f). a = 1 if the tracks were where
+//                      playlist_insert_items said it put them, 0 if not (then they're copied, not moved); b = the tracks;
+//                      c = the first index the insert gave
 //   worker_held        the estimated trial's hold has a detection worker, before its first query
 //   worker_released    the hold has let it go. a = 1 for the trial's release, 0 for the gate or the job's cancel
 //   knob_wait          an answer came back while the scroller's knob was held, and waits for the live scroll's end (S23).
@@ -110,7 +114,7 @@
     X(quit_requested) X(gate_closed) X(worker_held) X(worker_released)             \
     X(knob_wait) X(anchor_drift)                                                   \
     X(edit_b) X(edit_e)                                                            \
-    X(finder_arm) X(finder_detect) X(finder_exit)                                  \
+    X(finder_arm) X(finder_detect) X(finder_exit) X(move_readback)                 \
     X(bld_pass) X(bld_wait) X(bld_skip) X(bld_yield) X(bld_resume) X(bld_write)    \
     X(bld_done)                                                                    \
     X(rl) X(win_note)
@@ -313,6 +317,19 @@ void mark(uint16_t ev, int32_t a = 0, int32_t b = 0, int32_t c = 0);
 // How far group detection has got, for draw_r2. A global, so one panel per process.
 void setDetectedUpTo(int32_t n);
 
+// What prints on main without a list-operations step's cause (BT3f): a timer, the background builder, a background
+// write's failure, a notification from outside, the display pass. While SPL_CONSOLE_ASIDE()'s scope is open on main,
+// that trial keeps no console line (OpenPathProbe.mm). Off main it counts nothing, as the trial takes only main's lines.
+void consoleAsideEnter();
+void consoleAsideLeave();
+
+struct ConsoleAside {
+    ConsoleAside() { consoleAsideEnter(); }
+    ~ConsoleAside() { consoleAsideLeave(); }
+    ConsoleAside(const ConsoleAside &) = delete;
+    ConsoleAside &operator=(const ConsoleAside &) = delete;
+};
+
 // For functions with several returns.
 struct Scope {
     uint16_t e;
@@ -332,6 +349,9 @@ struct Scope {
 #define SPL_BEGIN(ev)              SPL_MARK(ev##_b)
 #define SPL_END(ev, ...)           SPL_MARK(ev##_e, ##__VA_ARGS__)
 #define SPL_SCOPE(ev)              spl_probe::Scope _splScope(spl_probe::ev##_b, spl_probe::ev##_e)
+// Around code whose console lines no list-operations step causes, to the end of the enclosing scope. Around a
+// runGuarded, not inside its block, so its catch's line is held too.
+#define SPL_CONSOLE_ASIDE()        spl_probe::ConsoleAside _splConsoleAside
 #define SPL_DETECTED_UPTO(n)       do { if (SPL_PROBE_ARMED()) spl_probe::setDetectedUpTo((int32_t)(n)); } while (0)
 // Need Integration/OpenPathProbe.h at the call site.
 #define SPL_ON_DRAW(view, rect)    do { if (SPL_PROBE_ARMED()) spl_probe::onDraw((view), (rect)); } while (0)
@@ -348,6 +368,7 @@ struct Scope {
 #define SPL_BEGIN(ev)              ((void)0)
 #define SPL_END(ev, ...)           ((void)0)
 #define SPL_SCOPE(ev)              ((void)0)
+#define SPL_CONSOLE_ASIDE()        ((void)0)
 #define SPL_DETECTED_UPTO(n)       ((void)0)
 #define SPL_ON_DRAW(view, rect)    ((void)0)
 #define SPL_NOTE_ART(image)        ((void)0)

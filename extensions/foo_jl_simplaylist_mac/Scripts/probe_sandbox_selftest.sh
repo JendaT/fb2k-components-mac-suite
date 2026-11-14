@@ -491,7 +491,8 @@ for index, trial in enumerate(plan["trials"]):
         continue
     if kind == "listops":
         # BT3: each step's state, with no time in it, so two labels of these compare the same. listops_error: a step that
-        # never settles, which the probe ends as a trial error.
+        # never settles, which the probe ends as a trial error. From BT3f C is filled from A at tabs_same, and the three
+        # cross-playlist Moves each read their insert back.
         now += 1000000
         lines.append("# trial_begin\t%d\tindex=%d kind=listops label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
                      % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
@@ -504,9 +505,9 @@ for index, trial in enumerate(plan["trials"]):
                  ("edited_capture", 44, 20, 40, "A", 3, ""), ("edited_move", 47, 20, 40, "A", None, copied),
                  ("cross_select", 47, 20, 40, "A", None, ""), ("cross_capture", 47, 20, 40, "B", 3, ""), ("cross_move", 44, 23, 40, "B", None, ""),
                  ("cross_undo_dest", 44, 20, 40, "B", None, ""), ("cross_back", 44, 20, 40, "A", None, ""),
-                 ("cross_undo_source", 47, 20, 40, "A", None, ""), ("tabs_select", 47, 20, 40, "A", None, ""),
-                 ("tabs_capture", 47, 20, 40, "B", 3, ""), ("tabs_move", 44, 23, 40, "B", None, ""), ("removed_open", 44, 23, 40, "C", None, ""),
-                 ("removed_select", 44, 23, 40, "C", None, ""), ("removed_capture", 44, 23, None, "B", 4, ""),
+                 ("cross_undo_source", 47, 20, 40, "A", None, ""), ("tabs_same", 47, 20, 47, "A", None, ""),
+                 ("tabs_select", 47, 20, 47, "A", None, ""), ("tabs_capture", 47, 20, 47, "B", 3, ""), ("tabs_move", 44, 23, 47, "B", None, ""),
+                 ("removed_open", 44, 23, 47, "C", None, ""), ("removed_select", 44, 23, 47, "C", None, ""), ("removed_capture", 44, 23, None, "B", 4, ""),
                  ("removed_move", 44, 27, None, "B", None, copied), ("locations", 44, 30, None, "B", None, "[SimPlaylist] fb2k locations drop: 3 tracks"),
                  ("cleanup", None, None, None, "start", None, "")]
         for number, (name, a, b, c, active, drag, said) in enumerate(steps):
@@ -521,14 +522,15 @@ for index, trial in enumerate(plan["trials"]):
             for prefix, count in (("a", a), ("b", b), ("c", c)):
                 parts.append("%s_count=gone" % prefix if count is None else
                              "%s_count=%d %s_order=%016x %s_sel=cbf29ce484222325 %s_focus=-1 %s_undo=0 %s_redo=0" % (prefix, count, prefix, count, prefix, prefix, prefix, prefix))
-            lines.append("# listops_step\t%d\tindex=%d step=%d name=%s driven=1 why=- op=- active=%s %s queue=0 view_count=0 view_sel=cbf29ce484222325 view_focus=-1 console=%d"
-                         % (now, index, number, name, active, " ".join(parts), 1 if said else 0))
+            readback = 1 if name in ("cross_move", "tabs_move", "removed_move") else 0
+            lines.append("# listops_step\t%d\tindex=%d step=%d name=%s driven=1 why=- op=- readback_found=%d readback_missing=0 active=%s %s queue=0 view_count=0 view_sel=cbf29ce484222325 view_focus=-1 console=%d"
+                         % (now, index, number, name, readback, active, " ".join(parts), 1 if said else 0))
             if said:
                 lines.append("# listops_console\t%d\tindex=%d step=%d line=0 text=%s" % (now, index, number, said))
         now += 1000000
         error = mode == "listops_error"
         lines.append("# trial_end\t%d\tindex=%d kind=listops status=%s elapsed_ms=1 steps=%d driven=%d not_driven=0 left=0 active_ok=1"
-                     % (now, index, "error" if error else "ok", 5 if error else 32, 5 if error else 32))
+                     % (now, index, "error" if error else "ok", 5 if error else 33, 5 if error else 33))
         continue
     if kind == "knob":
         now += 1000000
@@ -2365,7 +2367,7 @@ same "on a fresh copy" "$(resets_in l1)" "1"
 same "it waits out the host's switch, then works from the 10k fixture" \
     "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"]; print([(x["kind"], x["label"]) for x in t], t[1]["name"])' "$ROOT/out/l1.listops.r1.app.a1/plan.json")" \
     "[('quiet', '10k'), ('listops', '10k')] probe 10k"
-output_has "its summary" "List operations: 32 steps, 32 driven, 0 not driven; checks 5 of 5 pass; playlist_insert_items gave the first index: yes; ended ok"
+output_has "its summary" "List operations: 33 steps, 33 driven, 0 not driven; checks 5 of 5 pass; playlist_insert_items gave the first index: yes; ended ok"
 output_has "and how to hold it against another label" "--label l1 --compare <label>"
 if report_of l1 | grep -q '^## List operations'; then ok; else bad "no section in the report"; fi
 same "and the matrix line" "$(sed -n 3p "$ROOT/out/l1.report.md" | cut -d. -f1)" "Matrix: listops"

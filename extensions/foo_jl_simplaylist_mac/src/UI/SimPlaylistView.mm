@@ -590,6 +590,9 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 #pragma mark - Drawing (Virtual Scrolling - SPARSE MODEL)
 
 - (void)drawRect:(NSRect)dirtyRect {
+    // The display pass comes when the runloop gets to it, and in a background launch not at all while the window is
+    // covered, so a line from a draw (a column's formatting failed) is in no list operation's (SPL_CONSOLE_ASIDE).
+    SPL_CONSOLE_ASIDE();
     SPL_BEGIN(draw);
     [super drawRect:dirtyRect];
 

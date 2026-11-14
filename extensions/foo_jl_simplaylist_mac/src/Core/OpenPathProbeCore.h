@@ -681,9 +681,15 @@ inline uint64_t runsHash(const std::vector<SelectionRun> &runs) {
 
 // A console line as the trial keeps it: SimPlaylist's own, "[SimPlaylist] " at its start, which the probe's lines aren't,
 // with no path. Control characters go to spaces, and a word with a slash or a backslash in it, a path or a URL, to
-// <path>. Words are joined by one space, and it stops at kListopsConsoleChars. Empty for any other line. length may be
-// SIZE_MAX, as console::print passes it, for up to the first NUL.
+// <path>. Words are joined by one space, and it stops at kListopsConsoleChars. Empty for any other line, and for one of
+// kListopsAsideLines. length may be SIZE_MAX, as console::print passes it, for up to the first NUL.
 inline constexpr size_t kListopsConsoleChars = 240;
+
+// SimPlaylist's lines that no list operation causes and no scope can hold apart (BT3f): the guards of a lookup of changed
+// tracks' two hops on main (GroupDetectionService.mm), which answer the host's metadb notes. Each hop first runs the
+// flush of what the callbacks noted, which can be the step's own edit, so an SPL_CONSOLE_ASIDE() around one would hide
+// that flush's lines too. What follows "[SimPlaylist] ", up to its colon.
+inline constexpr const char *kListopsAsideLines[] = {"Changed tracks found failed:", "Changed tracks failed failed:"};
 
 inline std::string listopsConsoleLine(const char *message, size_t length) {
     static const char kPrefix[] = "[SimPlaylist] ";
@@ -691,6 +697,10 @@ inline std::string listopsConsoleLine(const char *message, size_t length) {
     size_t size = 0;
     while (size < length && message[size] != '\0') size++;
     if (size < sizeof(kPrefix) - 1 || memcmp(message, kPrefix, sizeof(kPrefix) - 1) != 0) return "";
+    for (const char *aside : kListopsAsideLines) {
+        const size_t asideSize = strlen(aside);
+        if (size >= sizeof(kPrefix) - 1 + asideSize && memcmp(message + sizeof(kPrefix) - 1, aside, asideSize) == 0) return "";
+    }
     std::string out;
     size_t i = 0;
     while (i < size) {

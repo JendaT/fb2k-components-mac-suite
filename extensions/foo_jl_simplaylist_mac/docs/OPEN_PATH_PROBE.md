@@ -1291,7 +1291,8 @@ history), with the `10k` fixture made active. A `quiet` first, for the host's ow
 
 - **Setup, in the run copy only.** Three scratch playlists from the 10k fixture's first tracks' handles: `spl listops A` (40
   tracks), `spl listops B` (the 20 after them) and `spl listops C` (A's tracks again, so identical tracks). They're found by GUID
-  from then on, as tabs move. A is made active.
+  from then on, as tabs move. A is made active. A has been edited by the tabs step, so `tabs_same` fills C again from A as it is
+  then, through the host as at setup (BT3f): when that step captures, C holds A's tracks at the indices it drags.
 - **Each step** goes through what a hand reaches. Clicks are real NSEvents to the view's own `mouseDown:` and `mouseUp:`, on a
   track's row past the art column, as the estimated trial clicks, not through the window. Keys are NSEvents to `keyDown:`, and
   Cmd+Z and Cmd+Shift+Z go to `performKeyEquivalent:` after `makeFirstResponder:`, which its gate needs; the first responder before
@@ -1325,10 +1326,11 @@ The steps, `# listops_step`'s `name`:
 | 14-16 | `edited_select`, `edited_capture`, `edited_move` | Tracks 5-7 dragged, B's first track put at the top of A by the host, then a Move before track 30: M5's copy fallback and its line |
 | 17-19 | `cross_select`, `cross_capture`, `cross_move` | Tracks 10-12 dragged, B made active, dropped before B's track 5 as a Move |
 | 20-22 | `cross_undo_dest`, `cross_back`, `cross_undo_source` | Cmd+Z in B, A made active, Cmd+Z in A |
-| 23-25 | `tabs_select`, `tabs_capture`, `tabs_move` | Tracks 2-4 of A dragged, C moved just ahead of A, B made active, dropped before B's track 0 as a Move: only A may lose tracks |
-| 26-29 | `removed_open`, `removed_select`, `removed_capture`, `removed_move` | C made active, tracks 0-3 dragged, B made active and C removed, dropped before B's track 1 as a Move: a copy only |
-| 30 | `locations` | A foobar2000 locations drop of the fixture's first 3 tracks before B's track 2, from no view, as the album list drops |
-| 31 | `cleanup` | The way back, above |
+| 23 | `tabs_same` | C emptied and filled with A's tracks as they are now, in order, by the host (`playlist_clear`, `playlist_add_items`): no undo point, nothing selected, A untouched and on screen |
+| 24-26 | `tabs_select`, `tabs_capture`, `tabs_move` | Tracks 2-4 of A dragged, C moved just ahead of A, B made active, dropped before B's track 0 as a Move: only A may lose tracks, though C, at A's old number, holds the same tracks at those indices |
+| 27-30 | `removed_open`, `removed_select`, `removed_capture`, `removed_move` | C made active, tracks 0-3 dragged, B made active and C removed, dropped before B's track 1 as a Move: a copy only |
+| 31 | `locations` | A foobar2000 locations drop of the fixture's first 3 tracks before B's track 2, from no view, as the album list drops |
+| 32 | `cleanup` | The way back, above |
 
 Each selection comes a step before its drag, so the click's selection push has landed by the drag, as it has under a hand. Return,
 double-click, Space and URL imports aren't here: playback is blocked, and an import reads files. Those stay with the unit tests and
@@ -1337,7 +1339,8 @@ the hands-on list.
 **What a step writes**, all straight to the file:
 
 ```
-# listops_step     <t_ns>  index= step= name= driven=0|1 why= op=move|copy|none|- active=A|B|C|start|other|none
+# listops_step     <t_ns>  index= step= name= driven=0|1 why= op=move|copy|none|- readback_found= readback_missing=
+                           active=A|B|C|start|other|none
                            a_count= a_order= a_sel= a_focus= a_undo= a_redo=  (and b_, c_; <x>_count=gone once it's gone)
                            queue= view_count= view_sel= view_focus= console=
 # listops_drag     <t_ns>  index= step= name= tracks= writers= urls= promises= other= promised=0|1 first=item_promise|item_url|pasteboard_item|none
@@ -1349,7 +1352,10 @@ the hands-on list.
 - Per scratch playlist: its tracks; `order`, FNV-1a 64 over its tracks' location hashes in order (path and subsong, so identical
   tracks hash the same, as handles compare); `sel`, the same over its selection's runs; its focus, `-1` for none; undo and redo
   available. `queue` is the queue's count. `view_*` are the view's count, selection runs and focus. `op` is what the view's
-  `draggingUpdated:` said a drop in the step would do.
+  `draggingUpdated:` said a drop in the step would do. `readback_found` and `readback_missing` count the step's `move_readback`
+  marks (BT3f): a Move to another playlist reads its insert back from the index `playlist_insert_items` gave before it takes
+  anything out of the source (`removeMovedItems` in `SimPlaylistController.mm`), and the mark says whether the tracks were there,
+  `a` 1 or 0, with the tracks in `b` and that index in `c`. `cross_move`, `tabs_move` and `removed_move` are the steps that make one.
 - `driven=0` is a step the probe couldn't drive, with `why`: `no_window`, `no_row`, `not_first_responder`, `key_not_taken`,
   `no_drag_start`, `no_drag` (its capture wasn't driven), `drop_not_taken`, `no_playlist`. Such a step does nothing. Whether
   `makeFirstResponder:`, synthetic keys and a hand-made `NSDraggingInfo` drive the view in a background launch is what the
@@ -1362,7 +1368,25 @@ the hands-on list.
 - `# listops_console`: each SimPlaylist line (`[SimPlaylist] ` at its start, not the probe's) printed on main during the step, from
   a `console_receiver` the constructor puts in the chain in an armed probe only. A word with a slash or a backslash, a path or a
   URL, is `<path>` (`listopsConsoleLine`, with a table test). Workers' lines aren't taken, so one can't land in one label's step
-  and not another's.
+  and not another's. Nor is a line on main that no step causes, which comes when it comes (BT3f):
+  - inside `SPL_CONSOLE_ASIDE()` (`OpenPathTimers.h`, nothing in a normal build), a scope on main the trial takes nothing in:
+    the orphan sweep 30 s after the first panel ("Removed N saved position(s) of playlists that no longer exist", its guard's
+    "Orphan sweep failed", a config error from its reads); the layout store's "layout cache isn't saving to disk", which a
+    write on its queue sets off and the next call on main says; the playing-playlist guard, a 2 s timer and a hop after any
+    playlist's edit ("Kept playback in ...", "Playing-playlist guard check failed"); the library viewer's re-sort ("Library
+    selection sort failed"); the background builder's looks and its answers' hops ("Background layout builder failed",
+    "Background layout build done failed", a store line from its write); a volume mounting ("A volume mounted: cleared N
+    missing art key(s)"); and every draw ("Column formatting failed", asked only by a draw, whose time is the runloop's and
+    which a covered window in a background launch doesn't make);
+  - by text, in `listopsConsoleLine` (`kListopsAsideLines`): the guards of a lookup of changed tracks' hops ("Changed tracks
+    found failed", "Changed tracks failed failed"), which answer the host's metadb notes. Each hop runs the flush of what the
+    callbacks noted first, which can be the step's own edit, so a scope there would hide the flush's lines too.
+
+  The callback flush and the panel's handlers aren't held out: the step's edits and switches are what put them there, and the
+  settle waits for them. A metadb note from elsewhere can share a flush with the step's, and that flush's "Callback handler
+  failed", were it to throw, would land with the step. Art loads, detection and decorator providers print off main. The
+  preferences pages, a column change from another panel, the knob watch, the end of a live scroll and an import need a hand,
+  and the trial makes none.
 
 **The report's `## List operations`**: a row per step (hashes cut to 8 digits), a row per drag start, the console lines by step, and
 checks for what the design expects of the M5 steps, each with what it rests on:
@@ -1371,8 +1395,8 @@ checks for what the design expects of the M5 steps, each with what it rests on:
 |---|---|
 | The source changed during the drag, so the Move into it copied, and said so (M5) | A grew by the tracks dragged from `edited_capture` to `edited_move`, and the copy line in `edited_move` |
 | A Move to another playlist took the tracks out of A, into B | From `cross_capture` to `cross_move`: A less and B more by the tracks dragged |
-| playlist_insert_items gave the first index it inserted at (M5's open question) | `yes` with no "not found where they were inserted" line in `cross_move`: the read-back of the insert found the tracks there. An answer, never a failure |
-| Tabs moved mid-drag, C's tracks the same as A's: only A lost tracks | From `tabs_capture` to `tabs_move`: A less and B more by the tracks dragged, C's count and order the same |
+| playlist_insert_items gave the first index it inserted at (M5's open question) | `cross_move`'s `readback_found` and `readback_missing`, the read-back's own mark: `yes` if it found the tracks where the insert said, `no` if it didn't, `not shown` with neither (a Move not driven, no read-back, or a build from before BT3f). The Move counting as driven isn't enough, as `performDragOperation:` takes any drop with a capture whatever the controller does with it. An answer, never a failure |
+| Tabs moved mid-drag with C holding A's tracks: only A lost tracks | The case first: at `tabs_select`, what the drag captured from, and at `tabs_capture`, after the tab move, C's count and order are A's. Then from `tabs_capture` to `tabs_move`: A less and B more by the tracks dragged, C's count and order the same. Without the case it fails |
 | The source removed mid-drag: the Move only copied | From `removed_capture` to `removed_move`: B more by the tracks dragged, C gone, and the copy line |
 | Back as it was | `cleanup`: the three gone, the queue empty, the playlist from before active |
 
@@ -1871,3 +1895,6 @@ A flush on the playlist on screen applies its deltas where they are (`RefreshPla
   `probeRowDecorationAt:` and `probeGroupDecorationAt:`, which ask where its draw asks. The list-operations trial's drags (BT3)
   go through the view's `probeBeginDrag:`, `probeEndDrag` and `probeSetOptionHeld:`: the first runs `-buildDragStart:` and its
   install, so a change to how a drag start is built changes what that trial drives with it.
+- Code on main that can print a SimPlaylist line no list operation causes (a timer, a hop of background work, a notification
+  from outside, a draw) opens `SPL_CONSOLE_ASIDE()` first, around a `runGuarded` and not inside its block, so the guard's
+  line is held too, and never around a flush of the callbacks, which may be a step's. Code that moves keeps it (BT3f).

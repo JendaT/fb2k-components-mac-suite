@@ -133,6 +133,8 @@ void scheduleLook(double seconds) {
     const uint64_t generation = ++b.lookGeneration;
     b.lookPending = true;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        // Paced by time, so its lines are in no list operation's (SPL_CONSOLE_ASIDE).
+        SPL_CONSOLE_ASIDE();
         runGuarded("Background layout builder", ^{
             look(generation);
         });
@@ -289,9 +291,14 @@ void startBuild(const PlaylistRef &ref, t_size index, size_t count, const GroupS
         runGuarded("Background layout build", ^{
             result = runBuild(work->value(), cancel, directory, limits);
         });
-        // Captures no part of the work: its place in the gate would then wait for main.
-        dispatchAsyncGuarded(dispatch_get_main_queue(), "Background layout build done", ^{
-            buildDidFinish(built, cancel, result);
+        // Captures no part of the work: its place in the gate would then wait for main. dispatchAsyncGuarded written
+        // out, so the scope holds its guard's line too: a build's answer comes when the read is done, in no list
+        // operation's (SPL_CONSOLE_ASIDE).
+        dispatch_async(dispatch_get_main_queue(), ^{
+            SPL_CONSOLE_ASIDE();
+            runGuarded("Background layout build done", ^{
+                buildDidFinish(built, cancel, result);
+            });
         });
     });
 }

@@ -1118,6 +1118,8 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
 // docs/VOLUME_UUID_ISSUE.md). Only what's drawn gets asked again, and what the store
 // knows comes back with no network.
 - (void)volumeDidMount:(NSNotification *)notification {
+    // From outside, so in no list operation's lines (SPL_CONSOLE_ASIDE).
+    SPL_CONSOLE_ASIDE();
     const size_t cleared = _negatives.clear();
     _generation.fetch_add(1, std::memory_order_acq_rel);
     dispatch_async(_lane, ^{

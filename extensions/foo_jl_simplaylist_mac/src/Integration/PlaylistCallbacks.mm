@@ -331,6 +331,9 @@ static NSTimer* g_playingGuardTimer = nil;
 
 static void runPlayingPlaylistGuardCheck() {
     if (!g_playingGuardActive) return;
+    // From its timer, or a hop after any playlist's edit: what it says is the playing playlist redirected, which no
+    // list operation does (SPL_CONSOLE_ASIDE).
+    SPL_CONSOLE_ASIDE();
     // Cheap config check first — this runs from a 2 s repeating timer, so do
     // not touch the playback/playlist SDK state when the feature is disabled.
     if (!simplaylist_config::getConfigBool(simplaylist_config::kKeepPlayingPlaylist,
@@ -424,6 +427,8 @@ static bool isLibrarySelectionPlaylist(t_size playlist) {
 
 static void runLibrarySelectionSort() {
     if (!g_librarySortActive) return;  // a block queued just before shutdown
+    // A library viewer's refill brings it, never a list operation (SPL_CONSOLE_ASIDE).
+    SPL_CONSOLE_ASIDE();
     if (!simplaylist_config::getConfigBool(simplaylist_config::kSortLibrarySelection,
                                            simplaylist_config::kDefaultSortLibrarySelection)) return;
     // Runs in a main-queue block, which is not exception-transparent.

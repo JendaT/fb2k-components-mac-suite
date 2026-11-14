@@ -3003,9 +3003,9 @@ LISTOPS_LISTS = (("a", "A"), ("b", "B"), ("c", "C"))
 LISTOPS_NOT_COMPARED = ("index",)
 LISTOPS_DRAG_NOT_COMPARED = ("index", "step", "name")
 LISTOPS_END_COMPARED = ("status", "steps", "driven", "not_driven", "left", "active_ok")
-# SimPlaylistController.mm's words for M5's copy fallback, and for an insert it couldn't read back.
+# SimPlaylistController.mm's words for M5's copy fallback. An insert it couldn't read back has its own line, but the
+# answer goes by move_readback's mark, which says the read-back ran either way.
 LISTOPS_COPIED = "source changed during the drag; tracks copied, not moved"
-LISTOPS_NOT_FOUND = "not found where they were inserted"
 
 
 def listops_trial_of(launch):
@@ -3062,9 +3062,17 @@ def listops_said(record, words):
     return record is not None and any(words in line for line in record["console"])
 
 
+def listops_readback(record):
+    """What a step's record says of the read-backs of its cross-playlist Moves (move_readback, BT3f): yes if one found
+    the tracks where the insert said, no if one didn't, None with no read-back in the step or a record from before."""
+    fields = record["fields"] if record else {}
+    found, missing = to_int(fields.get("readback_found"), 0), to_int(fields.get("readback_missing"), 0)
+    return "no" if missing > 0 else "yes" if found > 0 else None
+
+
 def listops_checks(launch):
     """What the design expects of the steps that test M5 (BT3): (what, result, what it rests on). result is pass or FAIL,
-    or for M5's open question yes or no, which no check fails on."""
+    or for M5's open question yes, no or not shown, which no check fails on."""
     records = listops_by_name(listops_records(launch))
 
     def step(name):
@@ -3090,19 +3098,38 @@ def listops_checks(launch):
     checks.append(("A Move to another playlist took the tracks out of A, into B",
                    "pass" if listops_driven(move) and tracks is not None and a == -tracks and b == tracks else "FAIL",
                    "%s tracks dragged; A %s, B %s" % (tracks if tracks is not None else "-", fmt_delta(a), fmt_delta(b))))
-    not_found = listops_said(move, LISTOPS_NOT_FOUND)
-    checks.append(("playlist_insert_items gave the first index it inserted at (M5's open question)",
-                   "-" if not listops_driven(move) else "no" if not_found else "yes",
-                   "the read-back of the insert %s" % ("found nothing there" if not_found else "found the tracks there")
-                   if listops_driven(move) else "the cross-playlist Move wasn't driven"))
-    capture, move = step("tabs_capture"), step("tabs_move")
+    # Only the read-back's own mark answers it: the Move counting as driven says only that the drop was taken.
+    answer = listops_readback(move)
+    if answer == "yes":
+        rests = "the read-back of the insert (move_readback) found the tracks where it said"
+    elif answer == "no":
+        rests = "the read-back of the insert (move_readback) didn't find them there: copied, not moved"
+    elif move is None or not listops_driven(move):
+        rests = "the cross-playlist Move wasn't driven"
+    elif "readback_found" not in move["fields"]:
+        rests = "no read-back in the record: a build from before BT3f"
+    else:
+        rests = "no read-back of the insert ran in cross_move"
+    checks.append(("playlist_insert_items gave the first index it inserted at (M5's open question)", answer or "not shown",
+                   rests))
+
+    def holds_a(record):
+        """C held A's tracks, in their order, in this record: the identical tracks the tabs step is for."""
+        fields = record["fields"] if record else {}
+        return (fields.get("c_count") not in (None, "gone") and fields.get("c_count") == fields.get("a_count")
+                and fields.get("c_order") is not None and fields.get("c_order") == fields.get("a_order"))
+    select, capture, move = step("tabs_select"), step("tabs_capture"), step("tabs_move")
     tracks = listops_drag_tracks(capture)
     a, b = listops_delta(capture, move, "a"), listops_delta(capture, move, "b")
     c_same = same_list(capture, move, "c")
-    checks.append(("Tabs moved mid-drag, C's tracks the same as A's: only A lost tracks",
-                   "pass" if listops_driven(move) and tracks is not None and a == -tracks and b == tracks and c_same else "FAIL",
-                   "%s tracks dragged; A %s, B %s, C %s" % (tracks if tracks is not None else "-", fmt_delta(a), fmt_delta(b),
-                                                          "the same" if c_same else "changed")))
+    # tabs_select's record is what the drag captured from, and tabs_capture's is after the tab move, before the drop.
+    held = holds_a(select) and holds_a(capture)
+    checks.append(("Tabs moved mid-drag with C holding A's tracks: only A lost tracks",
+                   "pass" if held and listops_driven(move) and tracks is not None and a == -tracks and b == tracks and c_same
+                   else "FAIL",
+                   "C held A's tracks at the capture: %s; %s tracks dragged; A %s, B %s, C %s" % (
+                       "yes" if held else "no", tracks if tracks is not None else "-", fmt_delta(a), fmt_delta(b),
+                       "the same" if c_same else "changed")))
     capture, move = step("removed_capture"), step("removed_move")
     tracks, b = listops_drag_tracks(capture), listops_delta(capture, move, "b")
     said = listops_said(move, LISTOPS_COPIED)
@@ -3175,7 +3202,8 @@ def listops_lines(launches, compared=None):
     records = listops_records(launch)
     lines = ["## List operations", "",
              "Three scratch playlists in the run copy, from the 10k fixture's first tracks: A (40), B (the 20 after them) and C "
-             "(A's tracks again). Each step goes through the panel's own entry points: clicks and keys as real events to the "
+             "(A's tracks again, and A's as they are by then just before the tabs step). Each step goes through the panel's "
+             "own entry points: clicks and keys as real events to the "
              "view, drags begun as a drag begins them, with no session, and dropped through the view's drop methods. A host "
              "call stands for a tab clicked or moved, an edit from elsewhere and a playlist removed. Each row is what the host "
              "and the view held once the step had settled. Per playlist: tracks, order hash, selection hash, focus, undo and "

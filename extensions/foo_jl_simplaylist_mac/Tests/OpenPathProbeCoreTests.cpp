@@ -959,6 +959,30 @@ void testListopsConsoleLine() {
           "only the length given");
     const std::string longLine = "[SimPlaylist] " + std::string(400, 'x');
     CHECK_EQ(listopsConsoleLine(longLine.c_str(), SIZE_MAX).size(), kListopsConsoleChars, "at most this long");
+
+    // A lookup of changed tracks' hops answer the host's metadb notes, never a step (BT3f).
+    struct Aside {
+        const char *line;
+        size_t length;
+        bool kept;
+        const char *what;
+    };
+    const Aside table[] = {
+        {"[SimPlaylist] Changed tracks found failed: bad index", SIZE_MAX, false, "the answer's hop threw"},
+        {"[SimPlaylist] Changed tracks found failed: unknown exception", SIZE_MAX, false, "with no message"},
+        {"[SimPlaylist] Changed tracks failed failed: x", SIZE_MAX, false, "the failure's hop threw"},
+        {"[SimPlaylist] Changed tracks found failed:", SIZE_MAX, false, "the words alone"},
+        {"[SimPlaylist] Changed tracks found failed: x", 40, true, "cut before its colon: not those words"},
+        {"[SimPlaylist] Changed tracks failed: x", SIZE_MAX, true, "the worker's guard: not one of them"},
+        {"[SimPlaylist] Changed tracks found", SIZE_MAX, true, "a shorter line"},
+        {"[SimPlaylist]  Changed tracks found failed: x", SIZE_MAX, true, "only right after the prefix"},
+        {"[SimPlaylist] Callback handler failed: x", SIZE_MAX, true, "a flush's guard stays"},
+        {"[SimPlaylist] Orphan sweep failed: x", SIZE_MAX, true, "a scope holds that one, not the text"},
+        {"Changed tracks found failed: x", SIZE_MAX, false, "with no prefix: no line anyway"},
+    };
+    for (const Aside &row : table) {
+        CHECK(listopsConsoleLine(row.line, row.length).empty() != row.kept, row.what);
+    }
 }
 
 }  // namespace

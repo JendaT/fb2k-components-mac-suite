@@ -1396,42 +1396,48 @@ for arguments, wanted in ((["--knob-verdict", os.path.join(FIXTURES, "knobok.kno
 # The list-operations trial (BT3): a record of state per step, with no time in it, held label against label. listopsok
 # is every step driven and every check passing; listopssame is that record again at other times and load; listopsdiff
 # changes a few fields on purpose: an undo not driven, a drag's writers, A's order after the Move, and the copy fallback's
-# console line gone.
+# console line gone. From BT3f C is filled from A again at tabs_same, and each step says how many read-backs ran.
 LISTOPS_CHECKS = ("The source changed during the drag, so the Move into it copied, and said so (M5)",
                   "A Move to another playlist took the tracks out of A, into B",
-                  "Tabs moved mid-drag, C's tracks the same as A's: only A lost tracks",
+                  "Tabs moved mid-drag with C holding A's tracks: only A lost tracks",
                   "The source removed mid-drag: the Move only copied",
                   "Back as it was: the three gone, the queue empty, the playlist from before active")
 listops_launches, listops_text = label_report("listopsok")
 listops_section = section_of(listops_text, "## List operations")
 listops_ok = report.listops_launch_of(listops_launches)
 check("every step's record, drag start and console line is read",
-      (len(listops_ok.listops_steps), len(listops_ok.listops_drags), len(listops_ok.listops_console)), (32, 7, 3))
+      (len(listops_ok.listops_steps), len(listops_ok.listops_drags), len(listops_ok.listops_console)), (33, 7, 3))
 check("a console line keeps its spaces and its own '='-free words",
       listops_ok.listops_console[0], (16, "[SimPlaylist] source changed during the drag; tracks copied, not moved"))
 records = report.listops_records(listops_ok)
 check("records by step, with what each drag start built and each line", ([r["name"] for r in records][:3], records[10]["drag"]["tracks"],
-      records[30]["console"]), (["setup", "click", "cmd_click"], "4", ["[SimPlaylist] fb2k locations drop: 3 tracks"]))
+      records[31]["console"]), (["setup", "click", "cmd_click"], "4", ["[SimPlaylist] fb2k locations drop: 3 tracks"]))
 check_true("in no timing table", "| Samples" not in listops_text)
-check("a row per step, each driven", sum(1 for line in listops_section.splitlines() if line.split(" | ")[2:3] == ["yes"]), 32)
+check("a row per step, each driven", sum(1 for line in listops_section.splitlines() if line.split(" | ")[2:3] == ["yes"]), 33)
 check_true("a step's row: A, B and C with hashes cut to 8, the queue and the view",
            "| 19 | cross_move | yes | move | B | 44, 99be0e19, sel 8ec49b91, focus 2, undo 1, redo 0 | 23, 701fa67f, sel cbf29ce4, focus -1, undo 0, redo 0 | "
            "40, 600f5fd3, sel cbf29ce4, focus -1, undo 0, redo 0 | 0 | 23, sel cbf29ce4, focus -1 | 0 |" in listops_section)
-check_true("a playlist that's gone", "| 31 | cleanup | yes | - | start | gone | gone | gone | 0 |" in listops_section)
+check_true("a playlist that's gone", "| 32 | cleanup | yes | - | start | gone | gone | gone | 0 |" in listops_section)
+check_true("C filled from A before the tabs step: the two the same",
+           "| 23 | tabs_same | yes | - | A | 47, cd48d00b, sel ea0d9dc2, focus 2, undo 1, redo 0 | 20, 1a0b8904, sel cbf29ce4, focus -1, "
+           "undo 0, redo 0 | 47, cd48d00b, sel cbf29ce4, focus -1, undo 0, redo 0 |" in listops_section)
 check_true("a drag start's row",
            "| 13 | option_copy | 3 | 3 | 0 | 3 | item_promise | yes | indices:array<number>,paths:array<string>,sourcePlaylist:number,sourceRef:string | "
            "yes | yes | yes | yes | 3 |" in listops_section)
 check_true("the console lines by step", "- 16 edited_move: [SimPlaylist] source changed during the drag; tracks copied, not moved" in listops_section)
 for words in LISTOPS_CHECKS:
     check_true("passes: " + words, "| %s | pass |" % words in listops_section)
-check_true("M5's open question answered", "| playlist_insert_items gave the first index it inserted at (M5's open question) | yes |" in listops_section)
+check_true("M5's open question answered, by the read-back's mark",
+           "| playlist_insert_items gave the first index it inserted at (M5's open question) | yes | the read-back of the insert "
+           "(move_readback) found the tracks where it said |" in listops_section)
 check_true("what the copy fallback rests on", "| 3 tracks dragged; A +3; the copy line: yes |" in listops_section)
-check_true("what only A losing tracks rests on", "| 3 tracks dragged; A -3, B +3, C the same |" in listops_section)
+check_true("what only A losing tracks rests on, the case first",
+           "| C held A's tracks at the capture: yes; 3 tracks dragged; A -3, B +3, C the same |" in listops_section)
 check_true("no check fails", "FAIL" not in listops_section)
 check_true("nothing flagged", "## Flags\n\nNone." in listops_text)
 check_true("no comparison asked for, none made", "Compared with" not in listops_text)
 check("its summary", report.listops_summary(os.path.join(FIXTURES, "listopsok.listops.r1.app.a1")),
-      "32 steps, 32 driven, 0 not driven; checks 5 of 5 pass; playlist_insert_items gave the first index: yes; ended ok")
+      "33 steps, 33 driven, 0 not driven; checks 5 of 5 pass; playlist_insert_items gave the first index: yes; ended ok")
 check("a launch with no such trial", report.listops_summary(os.path.join(FIXTURES, "knobok.knob.r1.app.a1")),
       "no list-operations trial in this launch")
 
@@ -1447,14 +1453,14 @@ check("every field that differs, this label's first", report.listops_compare(lis
     "step 11 move: a_order 0123456789abcdef, b17e85afdb6c1fd0 in listopsok",
     "step 16 edited_move: console 0, 1 in listopsok",
     "step 16 edited_move: console none, [SimPlaylist] source changed during the drag; tracks copied, not moved in listopsok",
-    "the trial's end: driven 31, 32 in listopsok",
+    "the trial's end: driven 32, 33 in listopsok",
     "the trial's end: not_driven 1, 0 in listopsok"])
 check("and the other way round", report.listops_compare(listops_ok, listops_diff, "listopsdiff")[0], "step 6 undo: driven 1, 0 in listopsdiff")
 shorter = report.Launch("x", "", 0, "", 0, FIXTURES)
 shorter.trials, shorter.listops_steps = listops_ok.trials, listops_ok.listops_steps[:-1]
 shorter.listops_drags, shorter.listops_console = listops_ok.listops_drags, listops_ok.listops_console
-check("a step only one of them has", report.listops_compare(shorter, listops_ok, "listopsok"), ["step 31 cleanup: only in listopsok"])
-check("a step the other hasn't", report.listops_compare(listops_ok, shorter, "shorter"), ["step 31 cleanup: not in shorter"])
+check("a step only one of them has", report.listops_compare(shorter, listops_ok, "listopsok"), ["step 32 cleanup: only in listopsok"])
+check("a step the other hasn't", report.listops_compare(listops_ok, shorter, "shorter"), ["step 32 cleanup: not in shorter"])
 diff_section = section_of(listops_diff_text, "## List operations")
 check_true("a check that fails", "| %s | FAIL | 3 tracks dragged; A +3; the copy line: no |" % LISTOPS_CHECKS[0] in diff_section)
 check_true("a step not driven says why", "| 6 | undo | not driven: not_first_responder |" in diff_section)
@@ -1462,7 +1468,7 @@ diff_flags = listops_diff_text.split("## Flags")[1]
 check_true("flagged: the check", "list operations, listops r1 app: %s" % LISTOPS_CHECKS[0] in diff_flags)
 check_true("flagged: the step not driven", "list operations, listops r1 app: not driven: undo: not_first_responder" in diff_flags)
 check("its summary says what wasn't driven and what failed", report.listops_summary(os.path.join(FIXTURES, "listopsdiff.listops.r1.app.a1")),
-      "32 steps, 31 driven, 1 not driven (undo: not_first_responder); checks 4 of 5 pass; playlist_insert_items gave the first index: yes; "
+      "33 steps, 32 driven, 1 not driven (undo: not_first_responder); checks 4 of 5 pass; playlist_insert_items gave the first index: yes; "
       "ended ok; failed: " + LISTOPS_CHECKS[0])
 
 compared_text, _, compared = report.make_report_compared(FIXTURES, "listopsdiff", "listopsok")
@@ -1473,7 +1479,7 @@ check_true("its section lists them", "9 fields differ, each with this label's va
 check_true("and a flag points there", "list operations: 9 fields differ from listopsok, under \"Compared with listopsok\"" in compared_text.split("## Flags")[1])
 same_text, _, same_compared = report.make_report_compared(FIXTURES, "listopssame", "listopsok")
 check_true("the same: said so", same_compared["differences"] == [] and
-           "Every field of every step is the same as in listopsok: 32 steps, 7 drag starts, 3 console lines. Times aren't compared." in same_text)
+           "Every field of every step is the same as in listopsok: 33 steps, 7 drag starts, 3 console lines. Times aren't compared." in same_text)
 check_true("and nothing flagged", "## Flags\n\nNone." in same_text)
 check("a label with no such trial to compare with", report.make_report_compared(FIXTURES, "listopsok", "knobok")[2],
       {"base": "knobok", "differences": None, "why": "no list-operations trial under the label 'knobok'"})
@@ -1490,7 +1496,63 @@ with tempfile.TemporaryDirectory() as folder:
         check("the command line: --compare, " + arguments[1], (done.returncode, lines[1] if len(lines) > 1 else ""), (code, first))
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--listops-summary", os.path.join(FIXTURES, "listopsok.listops.r1.app.a1")],
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
-    check("the command line: --listops-summary", (done.returncode, done.stdout.split(";")[0]), (0, "32 steps, 32 driven, 0 not driven"))
+    check("the command line: --listops-summary", (done.returncode, done.stdout.split(";")[0]), (0, "33 steps, 33 driven, 0 not driven"))
+
+# BT3f. M5's answer rests on the read-back's own mark, never on the Move counting as driven, and the tabs check on C
+# holding A's tracks in the records, never on its label. Each variant is listopsok's record with fields changed.
+LISTOPS_M5 = "playlist_insert_items gave the first index it inserted at (M5's open question)"
+
+
+def listops_variant(change):
+    variant = report.Launch("x", "", 0, "", 0, FIXTURES)
+    variant.trials, variant.listops_drags, variant.listops_console = listops_ok.trials, listops_ok.listops_drags, listops_ok.listops_console
+    variant.listops_steps = [dict(fields) for fields in listops_ok.listops_steps]
+    change({fields["name"]: fields for fields in variant.listops_steps})
+    return variant
+
+
+def listops_check(launch, what):
+    return next(check[1:] for check in report.listops_checks(launch) if check[0] == what)
+
+
+def no_readback_fields(steps):
+    for fields in steps.values():
+        fields.pop("readback_found", None)
+        fields.pop("readback_missing", None)
+
+
+check("the read-back found them: yes", listops_check(listops_ok, LISTOPS_M5),
+      ("yes", "the read-back of the insert (move_readback) found the tracks where it said"))
+check("it didn't: no", listops_check(listops_variant(lambda steps: steps["cross_move"].update(readback_found="0", readback_missing="1")), LISTOPS_M5),
+      ("no", "the read-back of the insert (move_readback) didn't find them there: copied, not moved"))
+check("the Move driven and no read-back in it, tabs_move's and removed_move's still there: not shown, not yes",
+      listops_check(listops_variant(lambda steps: steps["cross_move"].update(readback_found="0")), LISTOPS_M5),
+      ("not shown", "no read-back of the insert ran in cross_move"))
+check("a record from before BT3f, no not-found line: not shown, where BT3 said yes",
+      listops_check(listops_variant(no_readback_fields), LISTOPS_M5), ("not shown", "no read-back in the record: a build from before BT3f"))
+check("the Move not driven: not shown",
+      listops_check(listops_variant(lambda steps: steps["cross_move"].update(driven="0", why="drop_not_taken", readback_found="0")), LISTOPS_M5),
+      ("not shown", "the cross-playlist Move wasn't driven"))
+not_shown = listops_variant(lambda steps: steps["cross_move"].update(readback_found="0"))
+check_true("not shown is no failure", not any("open question" in what for what in report.listops_failures(not_shown)))
+
+
+def c_as_before_bt3f(steps):
+    """C as BT3 left it: A's first tracks, not A's as they are by the tabs step."""
+    for name in ("tabs_select", "tabs_capture", "tabs_move"):
+        steps[name].update(c_count="40", c_order="600f5fd3d4d29d50")
+
+
+TABS = LISTOPS_CHECKS[2]
+check("C not holding A's tracks: the case isn't there, so it fails", listops_check(listops_variant(c_as_before_bt3f), TABS),
+      ("FAIL", "C held A's tracks at the capture: no; 3 tracks dragged; A -3, B +3, C the same"))
+check("A's order and C's must both match, at the capture",
+      listops_check(listops_variant(lambda steps: steps["tabs_select"].update(c_order="0123456789abcdef")), TABS)[0], "FAIL")
+check("and still after the tab move",
+      listops_check(listops_variant(lambda steps: steps["tabs_capture"].update(c_count="46")), TABS)[0], "FAIL")
+check("the case held, C lost tracks instead of A: fails",
+      listops_check(listops_variant(lambda steps: steps["tabs_move"].update(a_count="47", a_order="cd48d00bb9851eed", c_count="44")), TABS),
+      ("FAIL", "C held A's tracks at the capture: yes; 3 tracks dragged; A +0, B +3, C changed"))
 
 # Where detection reads through the service, the rows about it say what they hold. A label from before has no such line.
 _, drawn_text = label_report("drawn")

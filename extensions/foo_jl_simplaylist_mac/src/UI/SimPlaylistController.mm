@@ -1659,7 +1659,9 @@ static void removeMovedItems(SimPlaylistDragSnapshot *snapshot, t_size dest, t_s
     // The insert reported success. Read it back before taking anything away.
     std::vector<size_t> inserted(snapshot->handles.get_count());
     std::iota(inserted.begin(), inserted.end(), (size_t)firstInserted);
-    if (!handlesInPlace(dest, inserted, snapshot->handles)) {
+    const bool readBack = handlesInPlace(dest, inserted, snapshot->handles);
+    SPL_MARK(move_readback, readBack ? 1 : 0, (int32_t)snapshot->handles.get_count(), (int32_t)firstInserted);
+    if (!readBack) {
         FB2K_console_formatter() << "[SimPlaylist] dropped tracks not found where they were inserted; tracks copied, not moved";
         return;
     }

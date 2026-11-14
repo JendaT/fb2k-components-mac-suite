@@ -76,6 +76,9 @@ GroupCacheStore &layoutCacheStore() {
     if (!g_store) {
         g_store = new GroupCacheStore(layoutDirectory(), GroupCacheStore::Limits{}, hostShutdownGate(),
                                       [](const std::string &line) {
+                                          // A write on the store's queue failed, and whichever call on main looks
+                                          // next says so: its time is the queue's.
+                                          SPL_CONSOLE_ASIDE();
                                           FB2K_console_formatter() << "[SimPlaylist] " << line.c_str();
                                       });
     }
@@ -149,6 +152,8 @@ void scheduleOrphanSweep() {
     scheduled = true;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kSweepDelaySeconds * (int64_t)NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         if (hostIsShuttingDown()) return;
+        // A timer's lines, in no list operation's (SPL_CONSOLE_ASIDE).
+        SPL_CONSOLE_ASIDE();
         runGuarded("Orphan sweep", ^{
             runOrphanSweep();
         });

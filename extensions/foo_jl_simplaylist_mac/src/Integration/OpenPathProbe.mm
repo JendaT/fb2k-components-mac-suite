@@ -151,6 +151,9 @@ std::atomic<uint64_t> g_drawsAtLastRebuild{0};
 std::atomic<uint64_t> g_settingsApplied{0};
 std::atomic<uint64_t> g_flushMarks{0};  // item and metadb marks: a flush has reached the panels
 std::atomic<uint64_t> g_finderActs{0};  // finder_exit marks that changed a list: finder_acted, finder_cleared
+// move_readback marks (BT3f): a cross-playlist Move's read-back of its insert found the tracks, or didn't.
+std::atomic<uint64_t> g_readbacksFound{0};
+std::atomic<uint64_t> g_readbacksMissing{0};
 
 // A cold trial's watch on the host's own switch (D46), from mark(). Main thread, where the load
 // view, rebuild and cb_switch marks are.
@@ -5102,19 +5105,21 @@ void runKnobTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
 //
 // docs/OPEN_PATH_PROBE.md, "List operations". No list operation, drag build or drop had been measured in the app, and the
 // reference shots see none of them. So three scratch playlists are made in the run copy from the 10k fixture's first
-// tracks' handles: A (40 tracks), B (the 20 after them) and C (A's tracks again), and A is made active. Each step goes
-// through what a hand reaches: clicks and keys as real NSEvents to the view's own mouseDown:, mouseUp:, keyDown: and, with
-// the view first responder, performKeyEquivalent:; drags through the drag start -mouseDragged: builds (-probeBeginDrag:),
-// with no session, dropped through the view's NSDraggingDestination methods with a hand-made NSDraggingInfo. A host call
-// stands for what isn't the panel's: a tab clicked, a tab moved, an edit from elsewhere, a playlist removed.
+// tracks' handles: A (40 tracks), B (the 20 after them) and C (A's tracks again), and A is made active. C is filled from
+// A again just before the tabs step, as A has been edited by then (BT3f). Each step goes through what a hand reaches:
+// clicks and keys as real NSEvents to the view's own mouseDown:, mouseUp:, keyDown: and, with the view first responder,
+// performKeyEquivalent:; drags through the drag start -mouseDragged: builds (-probeBeginDrag:), with no session, dropped
+// through the view's NSDraggingDestination methods with a hand-made NSDraggingInfo. A host call stands for what isn't the
+// panel's: a tab clicked, a tab moved, an edit from elsewhere, a playlist removed.
 //
 // Once a step has settled (ListopsSettle: looks on the main queue until no note waits for its flush and nothing of the
 // panel's is out, with no timeout), "# listops_step" says what the host and the view hold: per scratch playlist its count,
 // an order hash over its tracks' locations, a hash of its selection's runs, its focus, undo and redo; the queue's count;
-// the view's count, selection and focus. "# listops_console" is each SimPlaylist line the step printed on main, with no
-// path, and "# listops_drag" what each drag start built. Nothing in them is a time, so two labels compare field for field
-// (probe_report.py --compare). A step the probe can't drive does nothing and says driven=0 and why. A step that doesn't
-// settle in kTrialTimeoutNs, or the Finder-open policy acting, is a trial error.
+// the view's count, selection and focus; how many cross-playlist Moves read their insert back and found the tracks, or
+// didn't (move_readback). "# listops_console" is each SimPlaylist line the step printed on main, with no path, and none
+// printed inside an SPL_CONSOLE_ASIDE(), and "# listops_drag" what each drag start built. Nothing in them is a time, so
+// two labels compare field for field (probe_report.py --compare). A step the probe can't drive does nothing and says
+// driven=0 and why. A step that doesn't settle in kTrialTimeoutNs, or the Finder-open policy acting, is a trial error.
 //
 // On every way out the playlist active before is made active again, the three are removed and the queue cleared. Not a
 // timing trial: its notes go straight to the file. No media file is touched, and the guard keeps playback off.
@@ -5130,12 +5135,16 @@ enum ListopsList : int { listopsA = 0, listopsB = 1, listopsC = 2 };
 NSString *const kListopsLocationsType = @"com.foobar2000.locations";
 
 // SimPlaylist's lines while a step runs, as the record keeps them. Only main's are taken, which is where every list
-// operation prints, so a worker's line can't land in one label's step and not another's. Main thread only past the check.
+// operation prints, so a worker's line can't land in one label's step and not another's. Nor one printed inside an
+// SPL_CONSOLE_ASIDE() (BT3f): a timer's, the background builder's, a background write's failure, a notification from
+// outside, a draw. Those come when they come, not when a step does, so they'd make two runs of one build differ. Main
+// thread only past the check.
 std::atomic<bool> g_consoleTaking{false};
 std::vector<std::string> g_consoleLines;
+int g_consoleAside = 0;  // main thread: SPL_CONSOLE_ASIDE()'s open scopes
 
 void noteConsoleLine(const char *message, size_t length) {
-    if (!g_consoleTaking.load(std::memory_order_acquire) || !pthread_main_np()) return;
+    if (!g_consoleTaking.load(std::memory_order_acquire) || !pthread_main_np() || g_consoleAside > 0) return;
     std::string line = listopsConsoleLine(message, length);
     if (!line.empty()) g_consoleLines.push_back(std::move(line));
 }
@@ -5148,6 +5157,19 @@ public:
 };
 
 }  // namespace
+
+namespace spl_probe {
+
+// A scope opens and closes on one thread, so counting only on main keeps the count right.
+void consoleAsideEnter() {
+    if (pthread_main_np()) g_consoleAside++;
+}
+
+void consoleAsideLeave() {
+    if (pthread_main_np()) g_consoleAside--;
+}
+
+}  // namespace spl_probe
 
 // What a drop reads of a drag, for the drops the list-operations trial drives: a source, a point in the window and a
 // pasteboard of the trial's own. Nothing reads the rest.
@@ -5241,6 +5263,8 @@ struct ListopsRun {
     unsigned noted = 0;
     uint64_t stepNs = 0;
     uint64_t finderActsAtStep = 0;
+    uint64_t readbacksFoundAtStep = 0;
+    uint64_t readbacksMissingAtStep = 0;
     ListopsSettle settle;
     bool finished = false;
 };
@@ -5541,6 +5565,22 @@ std::string listopsMoveCAheadOfA(const ListopsRun &run) {
     return manager->reorder(order.data(), count) ? "" : "reorder_refused";
 }
 
+// C made to hold A's tracks as they are now, in their order, through the host as listopsMake filled it: no undo point,
+// nothing selected. So when the tabs step captures, C has A's tracks at the indices it drags, which is the case it's for
+// (M5): a source found by its number after the tab move would be C, and would pass a check of the tracks at those
+// indices. A isn't touched, and stays the playlist on screen.
+std::string listopsCSameAsA(const ListopsRun &run) {
+    auto manager = playlist_manager::get();
+    const size_t a = listopsIndexOf(run, listopsA);
+    const size_t c = listopsIndexOf(run, listopsC);
+    if (a == SIZE_MAX || c == SIZE_MAX) return "no_playlist";
+    metadb_handle_list items;
+    manager->playlist_get_all_items(a, items);
+    manager->playlist_clear(c);
+    manager->playlist_add_items(c, items, pfc::bit_array_false());
+    return "";
+}
+
 // An edit from elsewhere: B's first track put at the top of A, through the host, with no undo point.
 std::string listopsEditA(const ListopsRun &run) {
     const size_t a = listopsIndexOf(run, listopsA);
@@ -5623,6 +5663,7 @@ std::vector<ListopsStep> listopsSteps() {
         {"cross_undo_dest", [](R &r, V *v) { return listopsUndo(r, v, false); }},
         {"cross_back", [](R &r, V *) { return listopsActivate(r, listopsA); }},
         {"cross_undo_source", [](R &r, V *v) { return listopsUndo(r, v, false); }},
+        {"tabs_same", [](R &r, V *) { return listopsCSameAsA(r); }},
         {"tabs_select", [](R &r, V *v) { return listopsSelectRange(r, v, 2, 4); }},
         {"tabs_capture", [](R &r, V *v) {
              return listopsCapture(r, v, [&r] {
@@ -5690,9 +5731,12 @@ void listopsNoteStep(ListopsRun &run, SimPlaylistView *view) {
     [view.selectedIndices enumerateRangesUsingBlock:^(NSRange range, BOOL *) {
         viewRuns.push_back({range.location, NSMaxRange(range)});
     }];
-    note("listops_step", "index=%lu step=%lu name=%s driven=%d why=%s op=%s active=%s%s queue=%lu view_count=%ld view_sel=%016llx view_focus=%ld console=%lu",
+    const uint64_t readbacksFound = g_readbacksFound.load(std::memory_order_relaxed) - run.readbacksFoundAtStep;
+    const uint64_t readbacksMissing = g_readbacksMissing.load(std::memory_order_relaxed) - run.readbacksMissingAtStep;
+    note("listops_step", "index=%lu step=%lu name=%s driven=%d why=%s op=%s readback_found=%llu readback_missing=%llu active=%s%s queue=%lu view_count=%ld view_sel=%016llx view_focus=%ld console=%lu",
          (unsigned long)run.trial.index, (unsigned long)run.step, run.steps[run.step].name, run.why.empty() ? 1 : 0,
-         run.why.empty() ? "-" : run.why.c_str(), run.op, activeName, lists.c_str(), (unsigned long)manager->queue_get_count(),
+         run.why.empty() ? "-" : run.why.c_str(), run.op, (unsigned long long)readbacksFound,
+         (unsigned long long)readbacksMissing, activeName, lists.c_str(), (unsigned long)manager->queue_get_count(),
          (long)view.itemCount, (unsigned long long)runsHash(viewRuns), (long)view.focusIndex, (unsigned long)g_consoleLines.size());
     for (size_t i = 0; i < g_consoleLines.size(); i++) {
         note("listops_console", "index=%lu step=%lu line=%lu text=%s", (unsigned long)run.trial.index, (unsigned long)run.step,
@@ -5794,6 +5838,8 @@ void listopsRunStep(ListopsRunPtr run) {
     g_consoleLines.clear();
     g_consoleTaking.store(true, std::memory_order_release);
     run->finderActsAtStep = g_finderActs.load(std::memory_order_relaxed);
+    run->readbacksFoundAtStep = g_readbacksFound.load(std::memory_order_relaxed);
+    run->readbacksMissingAtStep = g_readbacksMissing.load(std::memory_order_relaxed);
     run->stepNs = nowNs();
     run->settle = ListopsSettle();
     run->op = "-";
@@ -6172,6 +6218,9 @@ void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
             break;
         case finder_exit:
             if (a == finder_acted || a == finder_cleared) g_finderActs.fetch_add(1, std::memory_order_relaxed);
+            break;
+        case move_readback:
+            (a != 0 ? g_readbacksFound : g_readbacksMissing).fetch_add(1, std::memory_order_relaxed);
             break;
         default:
             break;
