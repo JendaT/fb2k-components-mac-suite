@@ -7,11 +7,13 @@
 
 #import "PlaylistImport.h"
 #import "../Core/ImportSorter.h"
+#import "../Core/PlaylistActionPlan.h"
 #import "../Core/TitleFormatHelper.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
 
 #include <cstdlib>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -22,21 +24,29 @@
 class SimPlaylistImportNotify : public process_locations_notify {
 public:
     simplaylist::PlaylistRef m_playlist;
-    t_size m_insertAt;
+    simplaylist::InsertionPoint m_insertAt;  // nullopt: append, to the list as it is at completion
     bool m_keepOrder;  // the source chose the order; do not re-sort
     pfc::string_list_impl m_paths;  // Keeps paths alive during async operation
 
-    SimPlaylistImportNotify(const simplaylist::PlaylistRef &playlist, t_size insertAt, bool keepOrder = false)
+    SimPlaylistImportNotify(const simplaylist::PlaylistRef &playlist, simplaylist::InsertionPoint insertAt,
+                            bool keepOrder = false)
         : m_playlist(playlist), m_insertAt(insertAt), m_keepOrder(keepOrder) {}
 
     void on_completion(metadb_handle_list_cref items) override {
         simplaylist::runGuarded("Import completion", ^{
             if (items.get_count() > 0) {
                 auto pm = playlist_manager::get();
-                // Looked up now: tabs can move or close while an import runs.
+                // Looked up now: tabs can move or close while an import runs. Where the tracks go is decided now too,
+                // by its lock and count as they are after the read (planImportInsert), and before their order is worked
+                // out, which reads tags and edits no playlist.
                 const t_size playlist = simplaylist::SdkPlaylistHost().indexOf(m_playlist);
                 if (playlist == SIZE_MAX) {
                     FB2K_console_formatter() << "[SimPlaylist] The playlist being imported into was removed; "
+                                             << items.get_count() << " tracks not added";
+                } else if (const std::optional<size_t> insertAt = simplaylist::planImportInsert(
+                               m_insertAt, pm->playlist_get_item_count(playlist), simplaylist::lockMaskAt(playlist));
+                           !insertAt) {
+                    FB2K_console_formatter() << "[SimPlaylist] The playlist being imported into is locked against adding; "
                                              << items.get_count() << " tracks not added";
                 } else {
                     metadb_handle_list itemsCopy(items);
@@ -82,9 +92,10 @@ public:
                     // Clear existing selection before inserting new items
                     pm->playlist_set_selection(playlist, pfc::bit_array_true(), pfc::bit_array_false());
                     // Insert and select only the new items
-                    pm->playlist_insert_items(playlist, m_insertAt, sortedItems, pfc::bit_array_val(true));
-                    // Set focus to first inserted item
-                    pm->playlist_set_focus_item(playlist, m_insertAt);
+                    const t_size first =
+                        pm->playlist_insert_items(playlist, *insertAt, sortedItems, pfc::bit_array_val(true));
+                    // Focus the first inserted item, where the insert says it went; nothing went in at SIZE_MAX
+                    if (first != SIZE_MAX) pm->playlist_set_focus_item(playlist, first);
                 }
             }
         });
@@ -113,7 +124,7 @@ public:
 
 namespace simplaylist {
 
-void importURLsAsync(const PlaylistRef &playlist, t_size insertAt, NSArray<NSURL*>* urls, bool keepOrder) {
+void importURLsAsync(const PlaylistRef &playlist, InsertionPoint insertAt, NSArray<NSURL*>* urls, bool keepOrder) {
     if (urls.count == 0) return;
     if (!SdkPlaylistHost().exists(playlist)) return;
 
@@ -149,7 +160,7 @@ void importURLsAsync(const PlaylistRef &playlist, t_size insertAt, NSArray<NSURL
     notify->startImport();
 }
 
-void importFb2kPathsAsync(const PlaylistRef &playlist, t_size insertAt, NSArray<NSString*>* fb2kPaths) {
+void importFb2kPathsAsync(const PlaylistRef &playlist, InsertionPoint insertAt, NSArray<NSString*>* fb2kPaths) {
     if (fb2kPaths.count == 0) return;
     if (!SdkPlaylistHost().exists(playlist)) return;
 

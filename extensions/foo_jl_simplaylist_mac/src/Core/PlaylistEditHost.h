@@ -92,7 +92,10 @@ public:
     virtual TrackListPtr tracksFromLocations(const std::vector<std::string> &paths,
                                              const std::vector<uint32_t> &subsongs) = 0;
     // Read in the background, then inserted into the playlist, found by ref once the read is done,
-    // and dropped if it's gone by then. Each of urls is a URL as importURLString writes it
+    // and dropped if it's gone by then. Where they go is planImportInsert's, on the playlist's lock
+    // and count after the read: nothing if the lock refuses adds by then, otherwise before at, or at
+    // the end if at is nullopt or past it, with an undo point, the selection cleared, the tracks
+    // selected and the first inserted focused. Each of urls is a URL as importURLString writes it
     // (ImportURLString.h). keepOrder: in the order given, not sorted.
     virtual void importURLs(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> urls,
                             bool keepOrder) = 0;

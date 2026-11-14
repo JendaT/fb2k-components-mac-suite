@@ -532,7 +532,7 @@ int main(void) {
         CHECK_STR(pumped(host), "focus", "a change all the same");
         host.setFocusItem(a, 1);
         host.setFocusItem(a, SIZE_MAX);
-        CHECK(!host.focusItem(a).has_value(), "SIZE_MAX clears it, as an appended import's does");
+        CHECK(!host.focusItem(a).has_value(), "SIZE_MAX clears it, as an appended import's did before B4c");
         host.setFocusItem(b, 2);
         CHECK(host.focusItem(b) == std::optional<size_t>(2), "another playlist's");
         CHECK_STR(pumped(host), "focus focus", "only the active playlist's heard");
@@ -889,19 +889,26 @@ int main(void) {
         CHECK_EQ(host.itemCount(a), 3, "nothing in yet");
 
         host.calls.clear();
+        host.logLockReads = true;
         host.completeImport(1, fakeAlbumTracks(1, 1, "p"));
+        host.logLockReads = false;
         CHECK_STR(listed(host, a), "t0 p0 t1 t2", "in at its place");
         CHECK_STR(fakeRunsText(host.selection(a)), "[1,2)", "only the new tracks selected");
-        CHECK(host.focusItem(a) == std::optional<size_t>(1), "focus on at");
+        CHECK(host.focusItem(a) == std::optional<size_t>(1), "focus on the first inserted");
         CHECK_STR(host.callLog(),
-                  "importDone A n=1; undoBackup A; setSelection A none; insertTracks A at=1 n=1 select=1 -> 1; "
-                  "setFocusItem A 1",
-                  "as PlaylistImport.mm's completion does");
+                  "importDone A n=1; lockMask A -> 0; undoBackup A; setSelection A none; "
+                  "insertTracks A at=1 n=1 select=1 -> 1; setFocusItem A 1",
+                  "as PlaylistImport.mm's completion does: the lock read before any write");
 
+        host.calls.clear();
         host.completeImport(0, fakeAlbumTracks(2, 1, "x"));
         CHECK_STR(listed(host, a), "t0 p0 t1 t2 x0 x1", "appended");
         CHECK_STR(fakeRunsText(host.selection(a)), "[4,6)", "the new ones selected");
-        CHECK(!host.focusItem(a).has_value(), "an appended import clears focus, as today");
+        CHECK(host.focusItem(a) == std::optional<size_t>(4), "an appended import focuses the first it added (D57)");
+        CHECK_STR(host.callLog(),
+                  "importDone A n=2; undoBackup A; setSelection A none; insertTracks A at=4 n=2 select=1 -> 4; "
+                  "setFocusItem A 4",
+                  "the end as it is at completion, written as a place");
 
         host.importPaths(b, std::nullopt, {"file://q0"});
         host.removePlaylist(b);
@@ -910,15 +917,64 @@ int main(void) {
         host.importURLs(b, std::nullopt, {"file:///y"}, false);
         CHECK(host.pendingImports.empty(), "nothing waits for a playlist already gone");
 
+        // The lock is read again when the read is done: a lock that came while it ran refuses with nothing written.
         host.importPaths(a, 0, {"file://r0"});
         host.setLockMask(a, maskOf(LockFilter::Add));
+        const size_t undoBefore = host.undoDepth(a);
         host.calls.clear();
         host.completeImport(0, fakeAlbumTracks(1, 1, "r"));
-        CHECK_STR(host.callLog(),
-                  "importDone A n=1; undoBackup A; setSelection A none; insertTracks A at=0 n=1 select=1 -> refused; "
-                  "setFocusItem A 0",
-                  "no lock check at completion today: the host refuses the insert");
+        CHECK_STR(host.callLog(), "importDone A n=1", "an add lock at completion: no undo point, no write");
+        CHECK_EQ(host.importRefused, 1, "counted as refused");
         CHECK_EQ(host.itemCount(a), 6, "nothing went in");
+        CHECK_EQ(host.undoDepth(a), undoBefore, "no undo point");
+        CHECK_STR(fakeRunsText(host.selection(a)), "[4,6)", "the selection kept");
+        CHECK(host.focusItem(a) == std::optional<size_t>(4), "focus kept");
+
+        // Remove and reorder locks don't stop an add.
+        host.setLockMask(a, maskOf(LockFilter::Remove) | maskOf(LockFilter::Reorder));
+        host.importPaths(a, 1, {"file://s0"});
+        host.completeImport(0, fakeAlbumTracks(1, 1, "s"));
+        CHECK_STR(listed(host, a), "t0 s0 p0 t1 t2 x0 x1", "in under a remove and reorder lock");
+        host.setLockMask(a, 0);
+
+        // A place past the end by completion: the end, focused.
+        host.importPaths(a, 6, {"file://e0"});
+        host.removeTracks(a, 2, 7);
+        CHECK_STR(listed(host, a), "t0 s0", "tracks went while it read");
+        host.calls.clear();
+        host.completeImport(0, fakeAlbumTracks(1, 1, "e"));
+        CHECK_STR(listed(host, a), "t0 s0 e0", "at the end as it is now");
+        CHECK(host.focusItem(a) == std::optional<size_t>(2), "focus on it");
+        CHECK_STR(host.callLog(),
+                  "importDone A n=1; undoBackup A; setSelection A none; insertTracks A at=2 n=1 select=1 -> 2; "
+                  "setFocusItem A 2",
+                  "clamped to the count at completion");
+
+        // An append stays an append when tracks came while it read.
+        host.importURLs(a, std::nullopt, {"file:///v"}, false);
+        host.insertTracks(a, 3, fakeAlbumTracks(2, 1, "w"));
+        host.completeImport(0, fakeAlbumTracks(1, 1, "v"));
+        CHECK_STR(listed(host, a), "t0 s0 e0 w0 w1 v0", "after what came meanwhile");
+        CHECK(host.focusItem(a) == std::optional<size_t>(5), "focus on it");
+
+        // A place still inside the list isn't moved for edits above it while it read (a known gap, BACKLOG).
+        host.importPaths(a, 2, {"file://y0"});
+        host.insertTracks(a, 0, fakeAlbumTracks(1, 1, "z"));
+        host.completeImport(0, fakeAlbumTracks(1, 1, "y"));
+        CHECK_STR(listed(host, a), "z0 t0 y0 s0 e0 w0 w1 v0", "at the number given at the drop");
+
+        // An insert that fails for another reason: the undo point and the cleared selection stay, no focus is set.
+        host.importPaths(a, 1, {"file://f0"});
+        host.setFocusItem(a, 3);
+        host.failInserts = true;
+        host.calls.clear();
+        host.completeImport(0, fakeAlbumTracks(1, 1, "f"));
+        host.failInserts = false;
+        CHECK_STR(host.callLog(),
+                  "importDone A n=1; undoBackup A; setSelection A none; insertTracks A at=1 n=1 select=1 -> failed",
+                  "nothing to focus");
+        CHECK(host.focusItem(a) == std::optional<size_t>(3), "focus untouched");
+        CHECK_EQ(host.itemCount(a), 8, "nothing went in");
     }
 
     {

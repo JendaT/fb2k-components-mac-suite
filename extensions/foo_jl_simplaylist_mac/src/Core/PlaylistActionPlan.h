@@ -16,7 +16,8 @@
 //  - lockAllows: the mask test each lock check wrote out by hand, the same
 //    expression. Asked by all 11: PlaylistCommands' path, location and URL
 //    drops, remove, Sort submenu and local drop (its reorder check through
-//    planLocalDrop), and the Finder-open policy (PlaylistCallbacks.mm).
+//    planLocalDrop), and the Finder-open policy (PlaylistCallbacks.mm); and
+//    through planImportInsert, the import's completion.
 //  - decideQueueReplay: the double click's replay condition, verbatim. Asked
 //    by SdkPlaylistHost's queue snapshot, which PlaylistCommands'
 //    -activateIndex:preserveQueue: replays.
@@ -25,12 +26,13 @@
 //    (a drop of a drag from this process).
 //  - resolveInsertion: the local drop's clamp, for its reorder and its insert,
 //    with nullopt for the view's negative row. Asked by that drop, by the
-//    locations drop's insert, which is the same one, and by
-//    SdkPlaylistHost::insertTracks.
-//  - planImportInsert: a new rule, B4c's, not today's: PlaylistImport.mm's
-//    completion checks no lock again, doesn't clamp, and focuses the raw
-//    place, so an appended import clears focus (D57). Asked by nothing yet
-//    (B4c).
+//    locations drop's insert, which is the same one, by
+//    SdkPlaylistHost::insertTracks, and through planImportInsert.
+//  - planImportInsert: B4c's rule, not the old one: the import's completion
+//    used to check no lock again, not clamp, and focus the raw place, so an
+//    appended import cleared focus (D57). Asked by PlaylistImport.mm's
+//    completion (a drop of files, folders, URLs or another process's paths),
+//    which then focuses the first index the insert returns.
 //
 
 #pragma once
@@ -110,8 +112,8 @@ using InsertionPoint = std::optional<size_t>;
 size_t resolveInsertion(InsertionPoint at, size_t countNow);
 
 // Where an import that has finished reading inserts: nullopt if the lock now
-// refuses adds, otherwise resolveInsertion(at, countNow). New with B4c, which
-// wires it; today's completion does neither (see the top of this file).
+// refuses adds, otherwise resolveInsertion(at, countNow), so an append stays
+// an append. B4c's rule (see the top of this file).
 std::optional<size_t> planImportInsert(InsertionPoint at, size_t countNow, uint32_t lockMask);
 
 }  // namespace simplaylist

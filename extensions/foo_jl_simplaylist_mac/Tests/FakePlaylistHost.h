@@ -442,7 +442,7 @@ public:
         }
         logCall("setSelection", ref, fakeRunsText(runs));
     }
-    // Past the end, no focus: an appended import's SIZE_MAX clears it on the host (D57).
+    // Past the end, no focus: SIZE_MAX clears it on the host, as an appended import's did before B4c (D57).
     void setFocusItem(const simplaylist::PlaylistRef &ref, size_t item) override {
         if (Playlist *playlist = find(ref)) {
             const std::optional<size_t> focus = item < playlist->tracks.size() ? std::optional<size_t>(item) : std::nullopt;
@@ -568,6 +568,7 @@ public:
     int playPauseToggles = 0;
     std::vector<FakeImport> pendingImports;
     size_t importDropped = 0;  // tracks an import read for a playlist gone by then
+    size_t importRefused = 0;  // tracks an import read for a playlist whose lock refused adds by then
     // sortByFormat's key for a track, with its tags as the metadb has them now. Unset: its path.
     std::function<std::string(const FakeTrack &track, const std::string &pattern)> sortKey;
     // insertTracks fails as playlist_insert_items can when something other than the lock a command read refuses
@@ -605,9 +606,11 @@ public:
     const std::vector<FakeQueueEntry> &queueEntries() const { return m_queue; }
 
     // The read of pendingImports[i] is done and found these tracks, in the order to insert them: the sort an import
-    // makes is ImportSorter's, tested on its own. Then as PlaylistImport.mm's on_completion does today, through the
-    // logged writes: the playlist found by ref, an undo point, the selection cleared, the tracks inserted at the
-    // import's at and selected, and focus set to at itself, so an appended import clears it (D57's open item).
+    // makes is ImportSorter's, tested on its own. Then as PlaylistImport.mm's on_completion does: the playlist found
+    // by ref; planImportInsert on its lock and count now, which refuses with nothing written when the lock refuses
+    // adds (counted in importRefused, where the product logs) and otherwise gives at, or the end if at is nullopt or
+    // past it; then through the logged writes an undo point, the selection cleared, the tracks inserted there and
+    // selected, and focus on the first index the insert returns, none if it failed.
     void completeImport(size_t i, const std::vector<FakeTrack> &found) {
         const FakeImport import = pendingImports[i];
         pendingImports.erase(pendingImports.begin() + (std::ptrdiff_t)i);
@@ -618,10 +621,16 @@ public:
             return;
         }
         know(found);
+        const std::optional<size_t> at =
+            simplaylist::planImportInsert(import.at, itemCount(import.ref), lockMask(import.ref));
+        if (!at) {
+            importRefused += found.size();
+            return;
+        }
         undoBackup(import.ref);
         setSelection(import.ref, {});
-        insertTracks(import.ref, import.at, FakeTrackList(found, m_metadb), true);
-        setFocusItem(import.ref, import.at.value_or(SIZE_MAX));
+        const std::optional<size_t> first = insertTracks(import.ref, *at, FakeTrackList(found, m_metadb), true);
+        if (first) setFocusItem(import.ref, *first);
     }
 
     // FakeQueueSnapshot::replay, one entry: decideQueueReplay with the checks the controller's replay makes, then

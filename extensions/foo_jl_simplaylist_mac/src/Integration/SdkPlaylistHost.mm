@@ -527,7 +527,7 @@ void SdkPlaylistHost::importURLs(const PlaylistRef &ref, std::optional<size_t> a
     for (const std::string &url : urls) {
         if (NSURL *parsed = importURLFromString(url)) [list addObject:parsed];
     }
-    importURLsAsync(ref, at ? (t_size)*at : SIZE_MAX, list, keepOrder);
+    importURLsAsync(ref, at, list, keepOrder);
 }
 
 void SdkPlaylistHost::importPaths(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> paths) {
@@ -535,7 +535,7 @@ void SdkPlaylistHost::importPaths(const PlaylistRef &ref, std::optional<size_t> 
     for (const std::string &path : paths) {
         if (NSString *text = stringFrom(path)) [list addObject:text];
     }
-    importFb2kPathsAsync(ref, at ? (t_size)*at : SIZE_MAX, list);
+    importFb2kPathsAsync(ref, at, list);
 }
 
 void SdkPlaylistHost::executeDefaultAction(const PlaylistRef &ref, size_t item) {

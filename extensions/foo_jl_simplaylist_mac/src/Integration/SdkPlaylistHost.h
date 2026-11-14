@@ -91,9 +91,9 @@ public:
     // metadb handle_create for each, as the locations drop always has.
     TrackListPtr tracksFromLocations(const std::vector<std::string> &paths,
                                      const std::vector<uint32_t> &subsongs) override;
-    // importURLsAsync and importFb2kPathsAsync (PlaylistImport.h), unchanged, with nullopt as their SIZE_MAX. Each
-    // of urls is a URL as importURLString writes it, made an NSURL again with importURLFromString (ImportURLString.h);
-    // one that isn't a URL, and a string that isn't UTF-8, is left out.
+    // importURLsAsync and importFb2kPathsAsync (PlaylistImport.h), which decide where the tracks go when the read is
+    // done (planImportInsert). Each of urls is a URL as importURLString writes it, made an NSURL again with
+    // importURLFromString (ImportURLString.h); one that isn't a URL, and a string that isn't UTF-8, is left out.
     void importURLs(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> urls,
                     bool keepOrder) override;
     void importPaths(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> paths) override;
