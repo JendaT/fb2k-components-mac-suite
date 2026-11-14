@@ -1662,8 +1662,9 @@ Not run in the app or the sandbox: the builds, the view suites and the probe bui
   table counts as loadView's.
 - **The refit goes by width only.** The handler sends a new clip width to the delegate (`visibleWidthDidChange:`, the
   columns' `refitIfClipWidthChanged`) before it sizes, so a stale content width can't show a horizontal scroller in
-  between. A height-only change no longer refits, so a stretch fit left stale by a column drag waits for the next width
-  change instead of the next resize of any kind.
+  between. A change that leaves the clip's width alone no longer refits, so a stretch fit left stale by a column drag waits
+  for the next width change instead of the next resize of any kind (with legacy scrollers a height change that shows or
+  hides the vertical scroller changes the clip's width, so it still refits).
 - **Tests.** SimPlaylistViewFrameTests' two pins are flipped and renamed (`testClipHeightChangeSizesDocument`,
   `testWidthSettersSizeDocument`), with three cases more: a size change alone asks for a redraw and the same size doesn't;
   the new width reaches the delegate once per change, never for a height alone, before the sizing; the watch leaves with
@@ -1743,9 +1744,23 @@ compares. `docs/VIEW_BOUNDARY.md` describes the result.
 - **Crash reports:** two, at D139's and D143's `--listops` quits, both in another component's art worker on a global queue with
   no SimPlaylist frame (D139's rule), and none after.
 
-P4-7's tip gates (`--edits`, smoke, the controller's count) and the phase exit (the reduced timing matrix, `run_benchmark.sh`
-with checksum 4419639474, `nm`, crash reports, the phase review) run after this commit, with no agent running, and are recorded
-in decisions.md.
+**P4-7's tip and the phase exit** (D151), on a0ed72a's archive, 16:04-16:10, built-in display, no agent running:
+
+- **`--listops`:** 33 of 33 driven, checks 5 of 5, the same as p4-base field for field.
+- **Smoke:** passed; the drag source's promises 20 of 20, read back 20 of 20, the host's stats 20 of 20.
+- **`--edits`:** per span edit on main 10k 0.9-1.4 ms and 50k 2.5-3.8 ms, 0 whole-list reads outside the replace steps, the
+  tag-update rows (now one changed-tracks set per flush, B10) span after their lookup in all 3 samples, 0.9 and 2.5 ms on
+  main, Finder marks equal to p4-base.
+- **Reduced timing matrix:** hit rows first paint at the anchor in every sample, shift 0 rows and 0 px, moved after the first
+  draw 0, first paint equal to positioned paint; app-cold 85.2 (10k), 88.5 (50k) and 80.2 ms (cached), first visit 10.7-11.4,
+  revisit 12.8-14.1. Miss rows the same: app-cold 87.0 and 89.0, first visit 9.3-10.2, revisit 11.9-14.4. Phase 3's exit
+  (FX5, D133): app-cold 81-104, visits 8-15.
+- **`run_benchmark.sh`:** checksum 4419639474; fill_frame_min 9.96 us and reload 9.6 us against 10.42 and 10.5 at FX5, faster
+  by more than its noise with no model change in phase 4, so read as the machine's state, not a gain.
+- **`nm`** on the normal binary: no `spl_probe` symbol. **Crash reports:** still the two above. **Controller:** 1,161 lines,
+  short of the plan's 800 (BX1 and BX2 wait for the user, D134).
+
+The phase review runs after this.
 
 **What a user sees,** in both changelogs, untested in the app:
 
@@ -1754,16 +1769,17 @@ in decisions.md.
   console says so.
 - **B1a** (115c735): with scroll bars always shown, a list shorter than the panel grows into the room a hiding horizontal
   scroller leaves, instead of keeping a strip that took no clicks or drops.
-- **B1a's refit** (D148): after a column drag, changing only the panel's height no longer refits the stretch columns; they
-  refit on the next change of its width.
+- **B1a's refit** (D148): after a column drag, a resize that leaves the clip's width as it was no longer refits the
+  stretch columns; they refit on the next change of that width.
 - **Smaller, no changelog line** (D142, D144): a cross-playlist Move finds both playlists by ref for its read-back and second
   source check, where an index could name another playlist after a tab moved inside the insert's callbacks; a path or URL with
   no UTF-8 form is left out of a drop instead of reaching the host as a null pointer; an exception while capturing a drag gives
   a drag with no paths instead of ending in AppKit. Untested in the app.
 
 **Not reached by any suite or trial:** the controller's side of `visibleWidthDidChange:` (the refit) and the columns' no-fit
-branch, which only the tip gates run; the import completion in `PlaylistImport.mm`, whose rule the fake copies; the view's key
-rules behind the first-responder gate, which a window-less suite can't reach; and double-click and Return activating the right
-track since B8b passes the playlist index. These are on the design's hands-on list (section 5), with the rest of what needs a
+branch, which only the tip gates run; the import completion in `PlaylistImport.mm`, whose rule the fake copies; and
+double-click and Return activating the right track since B8b passes the playlist index. The view's key rules behind the
+first-responder gate are out of a window-less suite's reach; the `--listops` trial's five undo and redo steps send Cmd+Z and
+Cmd+Shift+Z through them. These are on the design's hands-on list (section 5), with the rest of what needs a
 hand. `AlbumArtCache.mm` in `src/Core` now includes `UI/AlbumArtPlaceholder.h`, the first Core to UI include, left for the phase
 review (D146).

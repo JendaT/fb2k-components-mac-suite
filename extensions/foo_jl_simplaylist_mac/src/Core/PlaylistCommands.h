@@ -59,7 +59,7 @@ typedef NS_ENUM(NSInteger, PlaylistSortMenu) {
 
 @interface PlaylistCommands : NSObject
 
-// host: held for as long as these commands are, and by every hop they have out.
+// host: held for as long as these commands are. No hop holds it: the selection push's reaches it through a weak self.
 // playlist: the playlist on screen, which the panel's session holds: asked each time, so no second copy has to be
 // kept in step. nullopt when there's none.
 // hop: runs a block on main one turn later. nil: dispatch_async to the main queue. The selection push's hop block

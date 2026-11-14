@@ -1446,8 +1446,8 @@ A set of PNGs of the panel, taken offscreen in one sandbox launch, and compared 
 earlier set.
 
 **Run in the host.** `cacheDisplayInRect:` draws this layer-backed hierarchy in a window that's never
-shown: shots have been captured and compared at batch tips since the art batch's gates (decisions.md from
-D81 on), and at every phase 4 batch tip that could change what's drawn the set was 29 of 29 the same as
+shown: shots have been captured and compared at batch tips since before the art batch's gates (decisions.md
+from D67 on), and at every phase 4 batch tip that could change what's drawn the set was 29 of 29 the same as
 `s18-tip`, primed, stable (D139, D141, D145, D147, D149). A shot of one colour would still say a draw
 failed: its status is `blank`, and D22's fallback is `screencapture -l`. The scripts also pass against a
 fake tree and generated images (`--self-test`).

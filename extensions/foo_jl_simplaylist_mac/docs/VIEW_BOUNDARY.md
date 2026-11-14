@@ -58,7 +58,7 @@ the controller, which sets it in `-loadView`.
 | `playlistView:contextMenuForIndices:atPoint:` | A right-click or Ctrl+click, after the row under it is selected | The context menu, for the handles at those indices in the active playlist |
 | `playlistView:removeIndices:` | Delete, Backspace, forward delete, with the view's own selection set | `-removeIndices:` |
 | `playlistView:queueIndices:` | Q, once a press, with something selected | `-queueIndices:` |
-| `playlistView:didReceiveDrop:atInsertionIndex:` | A drop the view took, as `SimPlaylistDropPayload` read it; -1 for the end | Prints the drop's notes, then the command for its kind (below) |
+| `playlistView:didReceiveDrop:atInsertionIndex:` | Every drop the view reads, as `SimPlaylistDropPayload` read it, a Refused one too (the view then returns NO); -1 for the end | Prints the drop's notes, then the command for its kind (below) |
 | `playlistView:dragSourceForIndices:` | A drag start past its threshold, before any session or event; nil, no drag | `-captureIndices:`, then `buildDragSource` from that capture (`DragSourceBuilder.h`) |
 | `playlistView:didChangeGroupColumnWidth:` | Ctrl+scroll asks for a width | The columns controller, which writes `groupColumnWidth` back |
 | `playlistViewRequestsUndo:`, `playlistViewRequestsRedo:` | Cmd+Z, Cmd+Shift+Z, while the view is first responder | `-undoActivePlaylist`, `-redoActivePlaylist` |
@@ -93,9 +93,10 @@ calls in the same order, quirks kept.
 
 It's made with:
 
-- **the host**, as `std::shared_ptr<PlaylistEditHost>`, held by the commands and every hop they have out;
+- **the host**, as `std::shared_ptr<PlaylistEditHost>`, held by the commands; no hop holds it (the selection push's reaches it
+  through a weak self);
 - **the playlist on screen**, a block that asks the panel's session each time, so there's no second copy to keep in step;
-- **a hop**, one main-queue turn (`dispatch_async` by default). Hop blocks capture by value: the `shared_ptr` or a weak self,
+- **a hop**, one main-queue turn (`dispatch_async` by default). Hop blocks capture by value: a weak self or the saved queue,
   never a C++ reference. The selection push's holds the commands weakly, so it does nothing once they've gone; a queue
   replay's holds only the saved queue (`QueueSnapshot`), so it runs even after the panel has closed;
 - **a log**, a console line as written (`console::info` in the app).
@@ -271,7 +272,8 @@ with no window never reads `needsDisplay` as YES. `Tests/PlaylistCommandsTests.m
 
 ## How the probe reaches the view
 
-Only through the `OpenPathProbe` categories, compiled out of a normal build: `SimPlaylistView (OpenPathProbe)` in
+Through the view's own public methods (its mouse, key and `NSDraggingDestination` methods, below) and the `OpenPathProbe`
+categories, compiled out of a normal build: `SimPlaylistView (OpenPathProbe)` in
 `SimPlaylistView.h`, `SimPlaylistController (OpenPathProbe)` in `SimPlaylistController.h`, and the row provider's for the art.
 `Integration/OpenPathProbe.mm` is compiled only by `build_probe.sh`; `nm` on the normal binary shows no `spl_probe` symbol.
 

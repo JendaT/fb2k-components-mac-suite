@@ -5,7 +5,7 @@ All notable changes to SimPlaylist will be documented in this file.
 ## [Unreleased]
 
 ### Changed
-- **Panel height after a column drag**: Changing only the panel's height no longer refits the stretch columns; they refit on the next change of the panel's width; untested in the app.
+- **Panel resize after a column drag**: A resize that leaves the list's visible width as it was no longer refits the stretch columns; they refit on the next change of that width; untested in the app.
 
 ### Fixed
 - **Custom column named "Track no"**: Survives a restart instead of being dropped on load.

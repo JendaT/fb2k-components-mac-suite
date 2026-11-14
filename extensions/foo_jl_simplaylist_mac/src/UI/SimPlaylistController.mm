@@ -111,7 +111,7 @@ private:
     // Per panel: there can be several at once, and one's rebuild mustn't cancel another's
     // detection. What it's running doesn't keep this controller alive.
     simplaylist::GroupDetectionService _detector;
-    // Stateless, and how every number below is looked up. Shared with the commands and their hops. Made in -init,
+    // Stateless, and how every number below is looked up. Shared with the commands. Made in -init,
     // never null after.
     std::shared_ptr<simplaylist::SdkPlaylistHost> _host;
     // Stateless. Where a position outlasts the session.
