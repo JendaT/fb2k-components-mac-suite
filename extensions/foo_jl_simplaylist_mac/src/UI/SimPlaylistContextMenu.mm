@@ -7,11 +7,9 @@
 
 #import "SimPlaylistContextMenu.h"
 #import "../Core/ConfigHelper.h"
-#include "../Core/PlaylistActionPlan.h"
-#import "../Core/ReorderPlanner.h"
+#import "../Core/PlaylistCommands.h"
 #import "../Integration/DecorationCoordinator.h"
 #include "../Integration/SDKGuard.h"
-#include "../Integration/SdkPlaylistHost.h"
 
 #include <SDK/menu_helpers.h>
 #include <algorithm>
@@ -29,6 +27,7 @@ struct ReloadOperation {
 
 @interface SimPlaylistContextMenu () {
     __weak id<SimPlaylistContextMenuHost> _host;
+    __weak PlaylistCommands *_commands;
     // Context menu manager - must be stored for execute_by_id to work
     contextmenu_manager_v2::ptr _contextMenuManager;
     contextmenu_manager::ptr _contextMenuManagerV1;
@@ -41,10 +40,11 @@ struct ReloadOperation {
 
 @implementation SimPlaylistContextMenu
 
-- (instancetype)initWithHost:(id<SimPlaylistContextMenuHost>)host {
+- (instancetype)initWithHost:(id<SimPlaylistContextMenuHost>)host commands:(PlaylistCommands *)commands {
     self = [super init];
     if (self) {
         _host = host;
+        _commands = commands;
     }
     return self;
 }
@@ -172,8 +172,9 @@ struct ReloadOperation {
 // entries the host marks disabled would rely on undocumented behaviour.
 //
 // Labels and order match the host's menu, plus disc-and-track first. The field sorts use the field the
-// label names; playlist_sort_by_format with a null pattern is the SDK's
-// randomize; Reverse is planned by the tested simplaylist::planReverse.
+// label names; each entry runs through the panel's PlaylistCommands: a null
+// pattern is the SDK's randomize, and Reverse is planned by the tested
+// simplaylist::planReverse.
 enum : NSInteger {
     kSortActionPrompt = 1,   // "Sort by..." — ask for a title-formatting pattern
     kSortActionRandomize,
@@ -203,15 +204,12 @@ static const NSInteger kSortSelectionOnlyFlag = 1 << 16;
 // same split the host makes with its two Sort groups. Otherwise it sorts the
 // whole playlist.
 - (void)appendSortSubmenuToMenu:(NSMenu *)menu selectedCount:(NSUInteger)selectedCount {
-    t_size playlist;
-    if (![_host contextMenuResolvePlaylist:&playlist]) return;
-    auto pm = playlist_manager::get();
-    if (pm->playlist_get_item_count(playlist) < 2) return;  // nothing to order
+    // Hidden with nothing to order; disabled under a lock that forbids reordering.
+    const PlaylistSortMenu sortMenu = [_commands sortMenu];
+    if (sortMenu == PlaylistSortMenuHidden) return;
 
     const BOOL selectionOnly = (selectedCount > 1);
-    // A lock that forbids reordering (for example an autoplaylist) makes every
-    // entry a no-op, so show them disabled rather than fail silently.
-    const BOOL enabled = simplaylist::lockAllows(simplaylist::lockMaskAt(playlist), simplaylist::LockFilter::Reorder);
+    const BOOL enabled = (sortMenu == PlaylistSortMenuEnabled);
 
     NSMenu *submenu = [[NSMenu alloc] initWithTitle:@"Sort"];
     [submenu setAutoenablesItems:NO];
@@ -280,46 +278,28 @@ static const NSInteger kSortSelectionOnlyFlag = 1 << 16;
     const bool selectionOnly = (sender.tag & kSortSelectionOnlyFlag) != 0;
     NSString *pattern = [sender.representedObject isKindOfClass:[NSString class]] ? sender.representedObject : nil;
 
-    // Modal, so before resolving the playlist: the prompt spins the run loop,
-    // during which the active playlist can change.
+    // Modal, so before the commands look up the playlist: the prompt spins the
+    // run loop, during which the active playlist can change.
     if (action == kSortActionPrompt) {
         pattern = [self promptForSortPattern];
         if (!pattern) return;
     }
 
-    t_size playlist;
-    if (![_host contextMenuResolvePlaylist:&playlist]) return;
-
+    // Each runs on the playlist on screen while it's the active one, with an
+    // undo point first (PlaylistCommands).
+    PlaylistCommands *commands = _commands;
     simplaylist::runGuarded("Sort playlist", ^{
-        auto pm = playlist_manager::get();
-        // Each sort is one undoable step, like the host's own.
-        pm->playlist_undo_backup(playlist);
-
         switch (action) {
             case kSortActionRandomize:
-                // A null pattern is the SDK's documented randomize.
-                pm->playlist_sort_by_format(playlist, nullptr, selectionOnly);
+                [commands sortPattern:nil selectionOnly:selectionOnly];
                 break;
-            case kSortActionReverse: {
-                const t_size count = pm->playlist_get_item_count(playlist);
-                std::vector<size_t> positions;
-                if (selectionOnly) {
-                    bit_array_bittable mask(count);
-                    pm->playlist_get_selection_mask(playlist, mask);
-                    for (t_size i = 0; i < count; i++) if (mask.get(i)) positions.push_back(i);
-                } else {
-                    positions.resize(count);
-                    for (t_size i = 0; i < count; i++) positions[i] = i;
-                }
-                std::vector<size_t> order = simplaylist::planReverse(count, positions);
-                pm->playlist_reorder_items(playlist, order.data(), order.size());
+            case kSortActionReverse:
+                [commands reverseSelectionOnly:selectionOnly];
                 break;
-            }
             case kSortActionPrompt:
             case kSortActionPattern:
-                if (pattern.length) {
-                    pm->playlist_sort_by_format(playlist, pattern.UTF8String, selectionOnly);
-                }
+                // Never nil here, which would randomize: an entry with no pattern sorts by none.
+                [commands sortPattern:(pattern ?: @"") selectionOnly:selectionOnly];
                 break;
             default:
                 break;

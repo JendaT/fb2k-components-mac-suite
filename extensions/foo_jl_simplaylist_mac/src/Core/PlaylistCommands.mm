@@ -8,6 +8,7 @@
 #import "PlaylistCommands.h"
 
 #include "PlaylistActionPlan.h"
+#include "ReorderPlanner.h"
 
 #include <algorithm>
 #include <type_traits>
@@ -292,6 +293,54 @@ static __weak PlaylistCommands *g_lastFocusPusher = nil;
         // Select only the focused item
         _host->setSelection(ref, {{*plan.focus, *plan.focus + 1}});
     }
+}
+
+#pragma mark - Sort, reverse and randomize
+
+- (PlaylistSortMenu)sortMenu {
+    const std::optional<PlaylistRef> gated = [self gatedPlaylist];
+    if (!gated) return PlaylistSortMenuHidden;
+    if (_host->itemCount(*gated) < 2) return PlaylistSortMenuHidden;  // nothing to order
+    // A lock that forbids reordering (for example an autoplaylist) makes every
+    // entry a no-op, so show them disabled rather than fail silently.
+    return simplaylist::lockAllows(_host->lockMask(*gated), simplaylist::LockFilter::Reorder) ? PlaylistSortMenuEnabled
+                                                                                               : PlaylistSortMenuDisabled;
+}
+
+- (void)sortPattern:(nullable NSString *)pattern selectionOnly:(BOOL)selectionOnly {
+    const std::optional<PlaylistRef> gated = [self gatedPlaylist];
+    if (!gated) return;
+    const PlaylistRef ref = *gated;
+    // Each sort is one undoable step, like the host's own.
+    _host->undoBackup(ref);
+
+    if (!pattern) {
+        // A null pattern is the SDK's documented randomize.
+        _host->sortByFormat(ref, nullptr, selectionOnly);
+    } else if (pattern.length) {
+        _host->sortByFormat(ref, pattern.UTF8String, selectionOnly);
+    }
+}
+
+- (void)reverseSelectionOnly:(BOOL)selectionOnly {
+    const std::optional<PlaylistRef> gated = [self gatedPlaylist];
+    if (!gated) return;
+    const PlaylistRef ref = *gated;
+    // Each sort is one undoable step, like the host's own.
+    _host->undoBackup(ref);
+
+    const size_t count = _host->itemCount(ref);
+    std::vector<size_t> positions;
+    if (selectionOnly) {
+        for (const IndexRange &run : _host->selection(ref)) {
+            for (size_t i = run.begin; i < run.end; i++) positions.push_back(i);
+        }
+    } else {
+        positions.resize(count);
+        for (size_t i = 0; i < count; i++) positions[i] = i;
+    }
+    const std::vector<size_t> order = simplaylist::planReverse(count, positions);
+    _host->reorderItems(ref, order);
 }
 
 @end

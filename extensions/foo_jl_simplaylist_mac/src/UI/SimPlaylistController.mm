@@ -132,7 +132,7 @@ struct ArtPlanInputs {
 
 @interface SimPlaylistController () <SimPlaylistViewDelegate, SimPlaylistContextMenuHost, SimPlaylistColumnsHost> {
     // Held for the panel's lifetime: menu items target it, and execute_by_id needs its
-    // stored manager after the menu has closed.
+    // stored manager after the menu has closed. Made in -init, after the commands its Sort goes through.
     SimPlaylistContextMenu *_contextMenu;
     // The column list, the header bar's delegate, and row formatting.
     SimPlaylistColumnsController *_columnsController;
@@ -167,8 +167,8 @@ struct ArtPlanInputs {
     // -init, never null after.
     std::unique_ptr<simplaylist::PlaylistViewportSession> _session;
     // What the user's actions do to the host's playlist: the selection push, the focus echo, the press's track, the
-    // host's selection and focus read for the view, and the double click's play, the queue and the remove. Made in
-    // -init, after the session it asks for the playlist.
+    // host's selection and focus read for the view, the double click's play, the queue and the remove, and the
+    // context menu's sort, reverse and randomize. Made in -init, after the session it asks for the playlist.
     PlaylistCommands *_commands;
 
     // What this panel has told the art cache it wants, and what that was worked out from. 0 until it
@@ -207,7 +207,6 @@ struct ArtPlanInputs {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _columnsController = [[SimPlaylistColumnsController alloc] initWithHost:self];
-        _contextMenu = [[SimPlaylistContextMenu alloc] initWithHost:self];
         _panel.bind(self);
         _host = std::make_shared<simplaylist::SdkPlaylistHost>();
         _session = std::make_unique<simplaylist::PlaylistViewportSession>(*_host, _anchorStore, _layoutStore, _detector,
@@ -223,6 +222,7 @@ struct ArtPlanInputs {
             log:^(NSString *line) {
                 console::info(line.UTF8String);
             }];
+        _contextMenu = [[SimPlaylistContextMenu alloc] initWithHost:self commands:_commands];
     }
     return self;
 }
@@ -1014,10 +1014,6 @@ struct ArtPlanInputs {
 }
 
 #pragma mark - SimPlaylistContextMenuHost
-
-- (BOOL)contextMenuResolvePlaylist:(t_size *)outPlaylist {
-    return [self resolveActivePlaylist:outPlaylist];
-}
 
 // The view's selection at the click, removed through the commands, as the Delete key does.
 - (void)contextMenuRemoveSelection {

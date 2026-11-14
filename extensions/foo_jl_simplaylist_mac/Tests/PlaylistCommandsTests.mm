@@ -7,11 +7,12 @@
 //  panel with a weak pusher, the press's token compared by track identity, the host's selection and focus read for
 //  the view, the gate, and commands gone before their hop; the double click (the queue saved and replayed one hop
 //  later, with moved and removed entries, and after the commands have gone), the queue, and the remove, each held to
-//  the order of its host calls. Each case is today's behaviour, moved from the controller, quirks included.
-//  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
+//  the order of its host calls; the context menu's Sort submenu state, and its sort, randomize and reverse under each
+//  lock mode, each with exactly one undo point when it runs. Each case is today's behaviour, moved from the controller
+//  or the menu, quirks included. Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/PlaylistDelta.mm src/Core/GroupLayout.mm src/Core/DetectionCore.mm
-// TEST_DEPS: src/Core/PlaylistActionPlan.cpp
+// TEST_DEPS: src/Core/PlaylistActionPlan.cpp src/Core/ReorderPlanner.cpp
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/PlaylistCommands.h"
@@ -92,6 +93,30 @@ std::string runsOf(NSIndexSet *set) {
         runs.push_back({range.location, NSMaxRange(range)});
     }];
     return fakeRunsText(runs);
+}
+
+// A playlist's tracks by name, in order: "a0 a1 ...".
+std::string listed(FakePlaylistHost &host, const PlaylistRef &ref) {
+    std::string out;
+    const auto list = host.fakeSnapshot(ref);
+    for (size_t i = 0; list && i < list->count(); i++) {
+        if (!out.empty()) out += " ";
+        const std::string &path = list->handles()[i].path;
+        out += path.rfind("file://", 0) == 0 ? path.substr(7) : path;
+    }
+    return out;
+}
+
+// Sorting by "%title%" puts a playlist of up to ten tracks backwards: the last first. Any other pattern sorts by path.
+void titlesBackwards(FakePlaylistHost &host) {
+    host.sortKey = [](const FakeTrack &track, const std::string &pattern) {
+        if (pattern != "%title%") return track.path;
+        std::string key = track.path;
+        for (char &c : key) {
+            if (c >= '0' && c <= '9') c = (char)('9' - (c - '0'));
+        }
+        return key;
+    };
 }
 
 const char *actionName(FocusEchoAction action) {
@@ -728,6 +753,184 @@ int main(void) {
         pumped(*rig.host);
         [rig.commands removeIndices:indicesOf({30})];
         CHECK_STR(actionName([rig.commands focusEchoFor:4]), "ignore", "a remove that takes nothing out forgets nothing");
+    }
+
+    {
+        // Every lock mode: the operation runs with one undo point and no lock read at the click (a quirk, kept: the
+        // menu was built disabled under a reorder lock), and the host refuses it under a reorder lock.
+        const uint32_t add = (uint32_t)LockFilter::Add;
+        const uint32_t remove = (uint32_t)LockFilter::Remove;
+        const uint32_t reorder = (uint32_t)LockFilter::Reorder;
+        struct Mode {
+            uint32_t mask;
+            const char *name;
+        };
+        const Mode modes[] = {
+            {0, "no lock"}, {add, "add"}, {remove, "remove"}, {add | remove, "add and remove"},
+            {reorder, "reorder"}, {add | remove | reorder, "every bit"},
+        };
+        const std::string forwards = "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9";
+        const std::string backwards = "a9 a8 a7 a6 a5 a4 a3 a2 a1 a0";
+        for (const Mode &mode : modes) {
+            const bool moves = (mode.mask & reorder) == 0;
+            const std::string refused = moves ? "" : " -> refused";
+            {
+                g_context = std::string("sort: ") + mode.name;
+                Rig rig;
+                titlesBackwards(*rig.host);
+                rig.host->setLockMask(rig.a, mode.mask);
+                rig.host->logLockReads = true;
+                [rig.commands sortPattern:@"%title%" selectionOnly:NO];
+                CHECK_STR(rig.host->callLog(), "undoBackup A; sortByFormat A pattern=%title% selection=0" + refused,
+                          "the undo point, then the sort; no lock read");
+                CHECK_EQ(rig.host->undoDepth(rig.a), 1, "one undo point");
+                CHECK_STR(listed(*rig.host, rig.a), moves ? backwards : forwards, "sorted unless the lock refuses");
+                CHECK(rig.state->logged.empty(), "nothing logged");
+            }
+            {
+                g_context = std::string("randomize: ") + mode.name;
+                Rig rig;
+                rig.host->setLockMask(rig.a, mode.mask);
+                rig.host->logLockReads = true;
+                [rig.commands sortPattern:nil selectionOnly:NO];
+                CHECK_STR(rig.host->callLog(), "undoBackup A; sortByFormat A pattern=null selection=0" + refused,
+                          "the undo point, then the sort with a null pattern; no lock read");
+                CHECK_EQ(rig.host->undoDepth(rig.a), 1, "one undo point");
+                CHECK((listed(*rig.host, rig.a) != forwards) == moves, "shuffled unless the lock refuses");
+                CHECK(rig.state->logged.empty(), "nothing logged");
+            }
+            {
+                g_context = std::string("reverse: ") + mode.name;
+                Rig rig;
+                rig.host->setLockMask(rig.a, mode.mask);
+                rig.host->logLockReads = true;
+                [rig.commands reverseSelectionOnly:NO];
+                CHECK_STR(rig.host->callLog(), "undoBackup A; reorderItems A 9 8 7 6 5 4 3 2 1 0" + refused,
+                          "the undo point, then the reorder; no lock read");
+                CHECK_EQ(rig.host->undoDepth(rig.a), 1, "one undo point");
+                CHECK_STR(listed(*rig.host, rig.a), moves ? backwards : forwards, "reversed unless the lock refuses");
+                CHECK(rig.state->logged.empty(), "nothing logged");
+            }
+        }
+    }
+
+    {
+        g_context = "sort: selection only";
+        Rig rig;
+        titlesBackwards(*rig.host);
+        rig.host->setSelection(rig.a, {{1, 2}, {3, 5}, {8, 9}});
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [rig.commands sortPattern:@"%title%" selectionOnly:YES];
+        CHECK_STR(rig.host->callLog(), "undoBackup A; sortByFormat A pattern=%title% selection=1", "the host's own sort");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a8 a2 a4 a3 a5 a6 a7 a1 a9",
+                  "the host's selected tracks sorted among their own places, the others where they were");
+        CHECK_STR(fakeRunsText(rig.host->selection(rig.a)), "[1,2) [3,5) [8,9)", "and the same places selected");
+    }
+
+    {
+        g_context = "reverse: selection only";
+        Rig rig;
+        rig.host->setSelection(rig.a, {{1, 2}, {3, 5}, {8, 9}});
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [rig.commands reverseSelectionOnly:YES];
+        CHECK_STR(rig.host->callLog(), "undoBackup A; reorderItems A 0 8 2 4 3 5 6 7 1 9",
+                  "the host's selected places reversed among themselves");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a8 a2 a4 a3 a5 a6 a7 a1 a9", "the first with the last, inward");
+        CHECK_EQ(rig.host->undoDepth(rig.a), 1, "one undo point");
+    }
+
+    {
+        // BACKLOG.md, "Found in the phase 4 design read": the menu picks selection only from the tracks it was built
+        // for, and the commands move the host's selection at the click, which can be another. Pinned as today.
+        g_context = "reverse: selection only, nothing selected on the host (quirk)";
+        Rig rig;
+        [rig.commands reverseSelectionOnly:YES];
+        CHECK_STR(rig.host->callLog(), "undoBackup A; reorderItems A 0 1 2 3 4 5 6 7 8 9",
+                  "an undo point and a reorder that moves nothing");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "nothing moved");
+    }
+
+    {
+        g_context = "sort: an empty pattern";
+        Rig rig;
+        [rig.commands sortPattern:@"" selectionOnly:NO];
+        CHECK_STR(rig.host->callLog(), "undoBackup A", "the undo point and no sort, as an entry with no pattern did");
+    }
+
+    {
+        g_context = "sort and reverse, then undo";
+        Rig rig;
+        titlesBackwards(*rig.host);
+        [rig.commands sortPattern:@"%title%" selectionOnly:NO];
+        CHECK(rig.host->undoRestore(rig.a), "undone");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "one undo puts the order back");
+        CHECK_EQ(rig.host->undoDepth(rig.a), 0, "and there was only the one");
+
+        [rig.commands reverseSelectionOnly:NO];
+        CHECK(rig.host->undoRestore(rig.a), "undone");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "the reverse too");
+        CHECK_EQ(rig.host->undoDepth(rig.a), 0, "with only the one");
+    }
+
+    {
+        g_context = "sort, randomize and reverse: a stale ref does nothing";
+        Rig rig;
+        rig.host->activate(rig.b);
+        pumped(*rig.host);
+        rig.host->logLockReads = true;
+        rig.host->calls.clear();
+        [rig.commands sortPattern:@"%title%" selectionOnly:NO];
+        [rig.commands sortPattern:nil selectionOnly:YES];
+        [rig.commands reverseSelectionOnly:NO];
+        CHECK_STR(rig.host->callLog(), "", "the panel trails the active playlist: no host call");
+        CHECK_EQ(rig.host->undoDepth(rig.a), 0, "no undo point on the one on screen");
+        CHECK_EQ(rig.host->undoDepth(rig.b), 0, "nor on the active one");
+        CHECK_STR(listed(*rig.host, rig.b), "b0 b1 b2 b3 b4 b5", "the active one as it was");
+        rig.state->showing = std::nullopt;
+        [rig.commands sortPattern:nil selectionOnly:NO];
+        [rig.commands reverseSelectionOnly:YES];
+        CHECK_STR(rig.host->callLog(), "", "nothing on screen: nothing");
+    }
+
+    {
+        g_context = "the Sort submenu";
+        Rig rig;
+        rig.host->logLockReads = true;
+        CHECK([rig.commands sortMenu] == PlaylistSortMenuEnabled, "no lock: shown");
+        CHECK_STR(rig.host->callLog(), "lockMask A -> 0", "the lock read, and no write");
+        rig.host->setLockMask(rig.a, (uint32_t)LockFilter::Add | (uint32_t)LockFilter::Remove);
+        CHECK([rig.commands sortMenu] == PlaylistSortMenuEnabled, "a lock that lets reordering through: shown");
+        rig.host->setLockMask(rig.a, (uint32_t)LockFilter::Reorder);
+        CHECK([rig.commands sortMenu] == PlaylistSortMenuDisabled, "a reorder lock: shown disabled");
+        rig.host->setLockMask(rig.a, 0);
+
+        rig.host->calls.clear();
+        rig.host->activate(rig.b);
+        pumped(*rig.host);
+        CHECK([rig.commands sortMenu] == PlaylistSortMenuHidden, "the panel trails the active playlist: hidden");
+        rig.state->showing = std::nullopt;
+        CHECK([rig.commands sortMenu] == PlaylistSortMenuHidden, "nothing on screen: hidden");
+        CHECK_STR(rig.host->callLog(), "", "no lock read when the gate fails");
+
+        const PlaylistRef two = rig.host->createPlaylist("Two", fakeAlbumTracks(2, 2, "t"));
+        const PlaylistRef one = rig.host->createPlaylist("One", fakeAlbumTracks(1, 1, "o"));
+        const PlaylistRef none = rig.host->createPlaylist("None");
+        rig.host->activate(two);
+        pumped(*rig.host);
+        rig.state->showing = two;
+        CHECK([rig.commands sortMenu] == PlaylistSortMenuEnabled, "two tracks: shown");
+        rig.host->calls.clear();
+        rig.host->activate(one);
+        pumped(*rig.host);
+        rig.state->showing = one;
+        CHECK([rig.commands sortMenu] == PlaylistSortMenuHidden, "one track: nothing to order, hidden");
+        rig.host->activate(none);
+        pumped(*rig.host);
+        rig.state->showing = none;
+        CHECK([rig.commands sortMenu] == PlaylistSortMenuHidden, "no tracks: hidden");
+        CHECK_STR(rig.host->callLog(), "", "no lock read when there's nothing to order");
     }
 
     {

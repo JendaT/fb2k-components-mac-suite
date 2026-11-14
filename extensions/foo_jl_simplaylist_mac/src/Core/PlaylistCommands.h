@@ -4,10 +4,11 @@
 //
 //  What a panel does to the host's playlist when the user acts on the list on screen, through
 //  PlaylistEditHost: the selection push and its focus echo, the press's track, the host's
-//  selection and focus read for the view, and the double click's play, the queue and the remove.
-//  Each was the controller's, and moved verbatim: the same checks, the same host calls in the same
-//  order, quirks kept (BACKLOG.md, "Found in the phase 4 design read"). Foundation only, no SDK and
-//  no view, so Tests/PlaylistCommandsTests.mm drives it against Tests/FakePlaylistHost.h.
+//  selection and focus read for the view, the double click's play, the queue and the remove, and
+//  the context menu's sort, reverse and randomize. Each was the controller's or the menu's, and
+//  moved verbatim: the same checks, the same host calls in the same order, quirks kept (BACKLOG.md,
+//  "Found in the phase 4 design read"). Foundation only, no SDK and no view, so
+//  Tests/PlaylistCommandsTests.mm drives it against Tests/FakePlaylistHost.h.
 //
 //  Main thread only. One a panel, owned by its controller.
 //
@@ -24,6 +25,13 @@
 #include <optional>
 
 NS_ASSUME_NONNULL_BEGIN
+
+// What the context menu's Sort submenu shows, read as the menu is built.
+typedef NS_ENUM(NSInteger, PlaylistSortMenu) {
+    PlaylistSortMenuHidden = 0,  // the gate fails, or the playlist has fewer than two tracks: nothing to order
+    PlaylistSortMenuDisabled,    // shown, every entry disabled: the lock forbids reordering, so each would do nothing
+    PlaylistSortMenuEnabled,
+};
 
 @interface PlaylistCommands : NSObject
 
@@ -91,6 +99,21 @@ NS_ASSUME_NONNULL_BEGIN
 // when it takes nothing out; the pushed focus forgotten, so the focus set next reads as external and scrolls; the
 // removal; then focus at the planned place, which is then the only track selected.
 - (void)removeIndices:(nullable NSIndexSet *)indices;
+
+// The context menu's Sort submenu: hidden, shown disabled or shown, from the gate, the track count and the lock.
+- (PlaylistSortMenu)sortMenu;
+
+// The context menu's Sort entries, at the click. selectionOnly is what the menu was built for (two or more tracks
+// picked), and the tracks it moves are the host's selection then, not the menu's (a quirk, kept). Nothing when the
+// gate fails. Otherwise an undo point, so each is one undoable step like the host's own, then the operation. No lock
+// check at the click (a quirk, kept): the menu was built disabled under a reorder lock, and a lock set since then
+// leaves the undo point made and the host refusing the operation.
+// pattern: the host's sort by this title-formatting pattern, among the selected tracks' own places with
+// selectionOnly; nil shuffles, the SDK's documented randomize; an empty one makes the undo point and nothing more.
+- (void)sortPattern:(nullable NSString *)pattern selectionOnly:(BOOL)selectionOnly;
+// The tracks reversed among their own places (planReverse, ReorderPlanner.h): every track, or with selectionOnly the
+// selected ones, the first swapping with the last and so on inward, the others where they are.
+- (void)reverseSelectionOnly:(BOOL)selectionOnly;
 
 @end
 
