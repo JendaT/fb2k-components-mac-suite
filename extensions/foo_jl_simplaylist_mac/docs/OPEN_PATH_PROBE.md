@@ -1577,7 +1577,7 @@ window=<number> s=<n>`, then the wait. Then `trial_end`.
 | `header_hidden`, `header_accent` | The header bar's `hidden` and `accentMode` |
 | `scroll_top`, `scroll_h` | The scroll view's top and height in the root, in points from the root's top. At the panel's full height they are 0 and the root's height, which is `frame_px`'s h over the window's scale |
 | `clip_w`, `content_w`, `band_pt` | The clip view's width; the group column, the gutter and the widths of the view's columns; `band_pt` is the first less the second |
-| `fill_index`, `stored_fill_w` | The column that fills the width, and its width in the stored layout; -1 for none. -1 until F4a's `ColumnFitter` |
+| `fill_index`, `stored_fill_w` | The column that fills the width (`ColumnFitter`'s fill index), and its width in the stored layout; -1 for none, which is every panel whose fitter has forceFill NO: classic always, and every panel until F4c |
 | `alpha0_pct` | The share of alpha-0 pixels in the scroll view's rect, from a render of the panel's root offscreen at the window's scale into a cleared bitmap (`cacheDisplayInRect:`, as a shot). Glass's blur draws an opaque grey there (Reference shots, "Limits"), so a pixel at alpha 0 is one nothing filled; `-` for a hidden panel |
 | `bg_rgb` | The median RGB, in sRGB, of the window's image over the scroll view's pixels where that render holds its most common value: what shows under the list. Reported, judged by no check; `-` where the image isn't of the panel's window or its scale differs |
 | `art_in_view`, `art_held`, `art_noart`, `art_unanswered` | Covers in view, by what memory has for each (`-probeArtForGroup:held:noArt:`) |

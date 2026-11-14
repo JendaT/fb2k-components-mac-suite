@@ -1934,3 +1934,24 @@ From `p5-design.md`'s F6. Not run in the app or the sandbox: the build, the suit
   header-size branch set, and the accent is the setting, cast as before.
 - **Panels trial.** `shell-chrome` should now show `header_hidden=1`, `scroll_top=0` and `scroll_h` the root's height in
   the `none` panel at every step, `header` included, and `header_hidden=0`, `header_accent=0` in the `minimal` one.
+
+## 2026-11-15: Column fitting through ColumnFitter (F4a)
+
+From `p5-design.md`'s F4a. Classic only: not run in the app or the sandbox; the build, the suites and the probe build are
+what ran this.
+
+- **`Core/ColumnFitter`** (SDK-free, in `check_sdk_free`) holds two lists: the stored objects, which scripts, persistence,
+  reorder, remove and the chooser go by, and the display list the header and the view draw. With forceFill NO, every
+  panel in this commit, the display list is the stored array itself and a fit is `fitStretchColumns` on it, with the
+  undrawn sum that `-fitColumns` kept now in the fitter. `ColumnFitterTests` compares the two fit for fit, return value
+  and widths, over a sequence of widths and a fresh array halfway, as an `applyColumns:` gives.
+- **Forced (F4c's)**: only the fill column is a copy, the widest left-aligned by stored width (the first of equals; the
+  last column if none is left-aligned). Its width is `MAX(stored, floor((room - others) * scale) / scale)`, so the sum
+  stays within the room by under a device pixel; its moves count toward the redraw. `refillToWidth:` sets the copy alone.
+- **The header's `lockedColumnIndex`** (default -1) has no resize handle, so no resize cursor or drag: the fill column's
+  shown width isn't its stored one. The controller sets it to the fitter's fill index, -1 in classic.
+- **Scale**: the window's `backingScaleFactor`, else the main screen's, else 2.
+- **Trap kept as a rule**: never swap the header's array inside `didFinishResizingColumn:`. `mouseUp:` pops the cursor
+  first and calls it with the resize still marked, so `setColumns:` would pop a second time.
+- **Panels trial**: `fill_index` is the fitter's fill index and `stored_fill_w` that entry's stored width; both stay -1
+  while forceFill is NO, so in every panel until F4c.

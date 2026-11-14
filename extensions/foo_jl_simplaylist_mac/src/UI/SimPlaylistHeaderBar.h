@@ -24,6 +24,9 @@ NS_ASSUME_NONNULL_BEGIN
 // content column (0 unless a row decorator provider exists). Keeps header
 // cells aligned with the shifted content columns in SimPlaylistView.
 @property (nonatomic, assign) CGFloat decorationGutterWidth;
+// A column whose right edge has no resize handle, so no resize cursor and no resize drag; -1, the default, for none.
+// The fill column in a panel that fills its width: its shown width isn't the stored one.
+@property (nonatomic, assign) NSInteger lockedColumnIndex;
 
 // Style settings (set by controller based on config)
 @property (nonatomic, assign) fb2k_ui::SizeVariant headerSize;
@@ -42,7 +45,8 @@ NS_ASSUME_NONNULL_BEGIN
 // width, here and for the group column.
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didResizeColumn:(NSInteger)columnIndex toWidth:(CGFloat)newWidth;
 
-// Column resize finished
+// Column resize finished. mouseUp: has popped the resize cursor and calls this with the resize still marked, so
+// setting the bar's columns from here would pop it a second time: never swap the array in this call.
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didFinishResizingColumn:(NSInteger)columnIndex;
 
 // Group column (album art) resize

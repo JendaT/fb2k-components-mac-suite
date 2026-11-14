@@ -3,8 +3,8 @@
 //  foo_simplaylist_mac
 //
 //  A panel's column list: the header bar's delegate, the column menu, persistence,
-//  fitting stretch columns to the panel, and formatting row values with the compiled
-//  column scripts.
+//  fitting the columns to the panel (Core/ColumnFitter.h), and formatting row values
+//  with the compiled column scripts.
 //
 
 #pragma once
@@ -38,7 +38,8 @@ NS_ASSUME_NONNULL_BEGIN
                    view:(SimPlaylistView *)view
              scrollView:(NSScrollView *)scrollView;
 
-// What the panel shows. The stored layout may also hold hidden columns.
+// What the panel shows, as the stored objects. The stored layout may also hold hidden columns. The header and
+// the view draw the fitter's display list, which has the same indices.
 @property (nonatomic, readonly) NSArray<ColumnDefinition *> *columns;
 
 // Fit stretch columns to the panel. The panel calls it once, at the end of -loadView.
@@ -76,7 +77,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface SimPlaylistColumnsController (OpenPathProbe)
 // Stops hearing column changes, for good.
 - (void)probeDetachFromHost;
-// The shown column that fills the panel's width, -1 for none.
+// The shown column that fills the panel's width, -1 for none: the fitter's fill index, -1 with forceFill NO.
 - (NSInteger)probeFillIndex;
 // The width the stored layout has for a shown column, -1 if it has no entry for it or can't be read whole.
 - (double)probeStoredWidthAt:(NSInteger)index;

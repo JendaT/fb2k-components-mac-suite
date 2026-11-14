@@ -10,7 +10,7 @@
 //  colour the bar draws has to come out as it did. NSRectFill copies, so a fill holds its colour alone, premultiplied,
 //  with nothing of what was under it. Not checked: the top highlight's value, which reads NSApp's appearance through
 //  isDarkMode() and not the appearance drawn with. Then a table of what -resizeHandleAtX: finds, through a test-only
-//  category. Run by Scripts/build.sh.
+//  category, with and without a locked column. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistHeaderBar.mm
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
@@ -220,6 +220,38 @@ void testResizeHandles() {
     checkHandles(bar, {{0, -1}, {3, -1}, {97, 0}, {103, 0}, {247, 1}, {327, 2}, {333.1, -1}});
 }
 
+// A locked column (ColumnFitter's fill column) has no handle; its neighbours' and the group column's are where they were.
+void testLockedColumn() {
+    SimPlaylistHeaderBar *bar = makeBar(false);
+
+    g_context = "locked column, none";
+    CHECK_EQ(bar.lockedColumnIndex, -1, "no column is locked by default");
+
+    g_context = "locked column 1";
+    bar.lockedColumnIndex = 1;
+    checkHandles(bar, {{327, -1}, {330, -1}, {333, -1}, {176.9, -1}, {177, 0}, {180, 0}, {183, 0}, {183.1, -1},
+                       {406.9, -1}, {407, 2}, {410, 2}, {413, 2}, {413.1, -1}, {76.9, -1}, {77, -2}, {80, -2},
+                       {83, -2}, {83.1, -1}});
+
+    g_context = "locked column 0";
+    bar.lockedColumnIndex = 0;
+    checkHandles(bar, {{177, -1}, {180, -1}, {183, -1}, {77, -2}, {83, -2}, {327, 1}, {333, 1}, {407, 2}, {413, 2}});
+
+    g_context = "locked column 2, the last";
+    bar.lockedColumnIndex = 2;
+    checkHandles(bar, {{407, -1}, {410, -1}, {413, -1}, {80, -2}, {180, 0}, {327, 1}, {330, 1}, {333, 1}});
+
+    g_context = "locked column 1, scrolled 20 points";
+    bar.lockedColumnIndex = 1;
+    [bar setScrollOffset:20];
+    checkHandles(bar, {{307, -1}, {310, -1}, {313, -1}, {57, -2}, {63, -2}, {157, 0}, {163, 0}, {387, 2}, {393, 2}});
+    [bar setScrollOffset:0];
+
+    g_context = "unlocked again";
+    bar.lockedColumnIndex = -1;
+    checkHandles(bar, {{177, 0}, {330, 1}, {410, 2}, {80, -2}});
+}
+
 }  // namespace
 
 int main() {
@@ -228,6 +260,7 @@ int main() {
         testDrawing();
         testHoveredCell();
         testResizeHandles();
+        testLockedColumn();
     }
     TEST_MAIN_END();
 }

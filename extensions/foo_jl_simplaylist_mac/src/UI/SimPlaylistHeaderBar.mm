@@ -53,6 +53,7 @@ static const NSInteger kGroupColumn = -2;
     _draggingColumn = kNoColumn;
     _dropTargetIndex = kNoColumn;
     _hoveredColumn = kNoColumn;
+    _lockedColumnIndex = kNoColumn;
 }
 
 // Single place where a live gesture is invalidated. The column array is
@@ -138,7 +139,8 @@ static const NSInteger kGroupColumn = -2;
     return kNoColumn;
 }
 
-// Returns kGroupColumn for the group column resize handle, kNoColumn for none, >=0 for a regular column
+// Returns kGroupColumn for the group column resize handle, kNoColumn for none, >=0 for a regular column. The locked
+// column has none, so the cursor and mouseDown: pass it by.
 - (NSInteger)resizeHandleAtX:(CGFloat)x {
     // Check group column resize handle first (right edge of group column)
     if (_groupColumnWidth > 0) {
@@ -154,7 +156,7 @@ static const NSInteger kGroupColumn = -2;
         CGFloat colWidth = _columns[i].width;
         CGFloat handleX = currentX + colWidth - fb2k_ui::kResizeHandleWidth / 2;
 
-        if (x >= handleX && x <= handleX + fb2k_ui::kResizeHandleWidth) {
+        if (i != _lockedColumnIndex && x >= handleX && x <= handleX + fb2k_ui::kResizeHandleWidth) {
             return i;
         }
         currentX += colWidth;

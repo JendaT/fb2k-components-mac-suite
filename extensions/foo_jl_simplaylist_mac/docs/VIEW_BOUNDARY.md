@@ -252,8 +252,8 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
 
 - **`check_sdk_free`** (`Scripts/check_sdk_free.sh`), a suite `run_tests.sh` runs, so every `build.sh` and `build_probe.sh`. It
   compiles `SimPlaylistView.mm`, `SimPlaylistDropPayload.mm`, `SimPlaylistDragItem.mm`, `AlbumArtPlaceholder.mm`,
-  `SimPlaylistHeaderBar.mm`, `PlaylistCommands.mm` and a one-line file importing `SimPlaylistController.h`, `-fsyntax-only`
-  with no `-I` and no prefix header, plain and with `-DSIMPLAYLIST_PROBE=1`: 14 compiles. First, in both variants, a negative
+  `SimPlaylistHeaderBar.mm`, `ColumnFitter.mm`, `PlaylistCommands.mm` and a one-line file importing `SimPlaylistController.h`,
+  `-fsyntax-only` with no `-I` and no prefix header, plain and with `-DSIMPLAYLIST_PROBE=1`: 16 compiles. First, in both variants, a negative
   control including `src/fb2k_sdk.h` must fail, or the SDK is reachable some other way and the check fails. `run_tests.sh`
   prints `PASS check_sdk_free`.
 - **`SimPlaylistViewLinkTests`**, the link half: the view and what it draws and drops with, linked with nothing from
