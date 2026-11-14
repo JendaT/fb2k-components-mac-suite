@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### [Unreleased]
 
+#### Changed
+- **Panel height after a column drag**: Changing only the panel's height no longer refits the stretch columns; they refit on the next change of the panel's width; untested in the app.
+
 #### Fixed
 - **Custom column named "Track no"**: Survives a restart instead of being dropped on load.
 - **Custom columns**: Visible columns follow rename, pattern and alignment edits at once and after a restart; two columns with the same name toggle separately in the column menu.

@@ -724,6 +724,7 @@ Not run in the app, so no timing here is from this commit. What's measured is fr
 - **Settle boundary.** Settled's quiet is measured from the last draw, not the last answer, so it can be long over when the last answer lands. That's D72's flag in t1-normal: `art_done` at 1,329.7 ms, `trial_end` at 1,333.2, the draw at 1,360.5. Settled now waits for the batch, then for the next draw. Not by `-needsDisplay`: in a standalone layer-backed view in a scroll view, as this one is, it reads NO straight after `-setNeedsDisplayInRect:` and after `-setNeedsDisplay:YES`, so it says nothing.
 - **What AppKit hands a partial redraw, from the same standalone view at 2x.** A column rect gives `drawRect:` that rect as dirty, one rect being drawn, and that rect as the context's clip, so the row skip holds. A scroll gives its strip. A scroll and a column rect in the same frame give one rect of the whole view. It draws with the window ordered out too. What it couldn't show is whether a non-opaque layer is cleared first: `renderInContext:` draws again and the layer's contents are private. A full redraw needs the same clear, and glass mode has been fine there, so this is reasoned and not measured.
 - **No single draw can show that art is done.** After a scroll the view is strips from many draws. `draw_r4` adds them up per art rect, using `-getRectsBeingDrawn:` and not the dirty rect, which is a union and which `_needsFullRedraw` widens to the visible rect without the clip following.
+  - *Note, 2026-11-14:* B8c (b3bf65f) removed `_needsFullRedraw`. It only widened `drawRect:`'s local dirty rect, which after the `setNeedsDisplay:YES` that always came with it is the visible rect already, so nothing relied on it (D146).
 - **A placeholder in `draw_r3` isn't one on screen.** A draw looks up art for every group with a row in its rect, even if the art rect is above the view, and the placeholder count takes it in. Visible art no longer waits for those.
 - **Re-reporting old labels.** t1-normal's flag and s28-flick's 4 of 6 go, by the fallbacks for labels with no `draw_r4`. In s28-flick's 4 the last placeholder was 74-98 ms before `flick_e`, with no draw after `flick_e` and no answer in the whole trial, so Last step to all art is 0.0 there, and the cells move from one trial's 686 and 836 ms to a median of 0.0 of 3. baseline keeps its 11: from a build where an empty answer asked for no redraw, so they were true.
 - **Not checked in the app.** Stale pixels at the column's edge on a real scroll with answers landing: the reference shots can't see them, as they render through `cacheDisplayInRect:` and never go through `-setNeedsDisplayInRect:`. Whether the real panel's dirty rect stays in the column, as the standalone view's does: `draw_r3`'s flags and the draw's length after each `art_redraw` will say.
@@ -1269,6 +1270,10 @@ the view, the SDK calls and the wiring. `_scrollAnchors`, `_scrollRestoreRef`, `
 `pendingCenterIndex`, `-performScrollRestore` and `-scheduleDeferredScrollRestore` are gone, and so is every field that held the
 list's state: it's the session's now.
 
+*Note, 2026-11-14:* B1b (f7e0942) moved those clip view bodies into the view: `-captureScrollAnchor` is
+`-[SimPlaylistView anchorIndex:offset:]`, a BOOL with out-parameters, and the two scrolls keep their names there.
+`SimPlaylistPanelSide` calls the view (`docs/VIEW_BOUNDARY.md`).
+
 - **The interfaces, against the design (step 9).** `ViewportProbe` has `capture` and `apply`, and also `center`, as today's
   centre is the row rect's arithmetic and an anchor offset of `(rowHeight - viewportHeight) / 2` could round apart; the
   window's reach (`viewportHeight`, `screenHeight`, `rowHeight`); `isDragSession`; and `frameIsReal` for the second run.
@@ -1663,3 +1668,102 @@ Not run in the app or the sandbox: the builds, the view suites and the probe bui
   `testWidthSettersSizeDocument`), with three cases more: a size change alone asks for a redraw and the same size doesn't;
   the new width reaches the delegate once per change, never for a height alone, before the sizing; the watch leaves with
   the view and comes with the next clip. Eleven scratch mutants of the view each fail at least one of them.
+
+## 2026-11-14: Phase 4: the view boundary
+
+The plan's B1-B10, built from `code-reviews/2026-11-05-v2/p4-design.md` (D134): the view behind a data source and a delegate,
+with no foobar2000 SDK, and every list operation behind `PlaylistCommands` and `PlaylistEditHost`. 34 commits, 95720f4 to this
+one, in seven batches, each ended by sandbox gates the orchestrator ran with no agent running. Every move kept behaviour as it
+was, quirks included (`BACKLOG.md`, "Found in the phase 4 design read"), and console lines word for word, which `--listops`
+compares. `docs/VIEW_BOUNDARY.md` describes the result.
+
+**The batches.**
+
+- **P4-0** (B9s, scratch only): a window-less layer-backed view in an ASan/UBSan binary draws, scrolls and takes drags, 63 of 63
+  checks, so the view suites are ordinary `run_tests.sh` suites and not the plan's probe fallback (D135).
+- **P4-1** (95720f4..31331c0, BT1-BT3f): tooling first, as no list operation, drag build or drop had been measured in the app.
+  `host_same` in `--estimated`, the Finder-open policy's marks, a drag start that builds its items before its session
+  (`-buildDragStart:`), and the 33-step `--listops` trial, recorded as `p4-base`.
+- **P4-2** (8e41594..338a39b): `PlaylistActionPlan`, `PlaylistEditHost` with track identity on `TrackList`, the fake as an edit
+  host, `SdkPlaylistHost` as one, and `PlaylistCommands` for the selection push, focus echo, press, activate, queue, remove, sort
+  and reverse.
+- **P4-3** (0cc1fc7..537ed71): local drags (M5 moved, not changed), path, location and URL drops, the import's place through
+  `planImportInsert` (B4c), and `FinderOpenPolicy`, `PlayingPlaylistGuard` and `LibrarySelectionSort` out of
+  `PlaylistCallbacks.mm`.
+- **P4-4** (90d3c9b..1898fd6): `SimPlaylistDropPayload`, the drag source built on the delegate's side (`DragSourceBuilder`),
+  undo, redo, play/pause and search through the delegate, and `SimPlaylistRowProvider` for art, decorations and column values.
+- **P4-5** (4481c3f..b3bf65f): the view compiles with no SDK (`AlbumArtPlaceholder` out, `check_sdk_free`), the view suites, the
+  one protocol split into a data source and a delegate with every method `@required`, and no `_needsFullRedraw`.
+- **P4-6** (144eb1a..f7e0942): the view is the only writer of its frame (B1a, the entry above), and the session scrolls and
+  captures through the view (B1b).
+- **P4-7** (ef37235 and this commit): no SDK types in the controller's header, changed tracks made once per flush for every
+  panel, and these docs.
+
+| Lines | At 7a13034 | At this commit |
+|---|---|---|
+| `SimPlaylistController.mm` | 2,120 | 1,161 |
+| `SimPlaylistView.mm` | 2,519 | 2,358 |
+| `SimPlaylistView.h` | 270 | 321 |
+| `PlaylistCallbacks.mm` | 915 | 518 |
+| `build.sh` suites | 43 | 54 |
+
+**Against the plan's exit.**
+
+- **Controller at or under 800 lines: unmet**, at 1,161. The design expected about 1,150 (1,050-1,250); per the plan, the count
+  is reported and no more moves are forced. P4-X (the panel side and knob watch in their own file, the probe category in a
+  probe-only file, to about 700-780) waits for the user's yes.
+- **The view compiles without the SDK: met.** `PASS check_sdk_free` in every `build.sh` since B8a (22efeb5): the view, the drop
+  payload, the drag item, the placeholder, `PlaylistCommands` and, since B10, the controller's header, plain and as the probe
+  build, after a negative control that has to fail in both. `SimPlaylistViewLinkTests` is the link half.
+- **Offscreen draw test: met.** `SimPlaylistViewDrawTests` draws a model slice with a fake data source and no window, under ASan
+  and UBSan, with `SimPlaylistViewFrameTests` and `SimPlaylistViewKeyTests` beside it.
+
+**The batch-tip gates, as decisions.md records them.**
+
+- **P4-1, `p4-base`** (D139, 31331c0): shots 29 of 29 the same as `s18-tip`, primed, stable; `--listops` twice, 33 of 33
+  driven, checks 5 of 5, M5's answer yes (the read-back found the tracks where `playlist_insert_items` said), the two runs the
+  same; `--estimated` both launches, host same 111 of 111 clicks; `--edits` on main 0.8-1.4 ms at 10k and 2.4-4.1 ms at 50k per
+  edit, no whole-list read outside the replace steps, patched 3 of 3, Finder marks "armed, detected, refused: no undo point
+  (append)" 3 of 3 in every replace row; smoke promise read back 20 of 20, the host's stats 20 of 20.
+- **P4-2** (D141, 338a39b): `--listops` the same as `p4-base`; shots 29 of 29; `--estimated` host same 111 of 111; `--edits` 0.6-1.4
+  and 3.2-4.3 ms, Finder marks equal.
+- **P4-3** (D143, 537ed71): `--listops` the same; `--edits` Finder marks equal, 0.8-1.3 and 1.9-3.9 ms.
+- **P4-4** (D145, 1898fd6): `--listops` the same; smoke 20 of 20 on both lines; shots 29 of 29, manifest totals art 75, no_image
+  29, loading 0 as at `s18-tip`; `--edits` Finder marks equal; visible art from the store 37.8 and 37.5 ms; `--return` all shown,
+  1-2 draws, none of the whole view; `--flick` longest draw 6.6 and 8.4 ms, the 8.4 the machine that hour (run alternately with P4-3's tip:
+  8.3 and 7.8 against 8.2 and 8.2); `--estimated` 111 of 111.
+- **P4-5** (D147, b3bf65f): `PASS check_sdk_free` and the four view suites; `--listops` the same; smoke passed, with the drag
+  source's own promises 20 of 20 and none with another track's stats; shots 29 of 29, manifest totals equal (the placeholder
+  check); `--return` all shown; `--flick` 6.4 and 6.5 ms; `--estimated` 111 of 111.
+- **P4-6** (D149, f7e0942): `--listops` the same; shots 29 of 29, totals equal; hit rows first paint at the anchor in every
+  sample, shift 0 rows and 0 px, first paint equal to positioned paint, app-cold 90.7, 93.3 and 80.8 ms, first visit 12.2-12.4,
+  revisit 12.6-13.3; miss rows the same, app-cold 89.6 and 89.7, visits 10.0-12.2; the cold breakdown as at FX5, our frame
+  callbacks 0.0 ms; `--estimated` 111 of 111 with anchor shift 0.00; `--knob` 8 of 8, drift 0.00; `--edits` 0.8-1.4 and 2.0-4.1
+  ms; visible art 30.5 and 37.8 ms; `--return` all shown; `--flick` 6.7 and 7.2 ms.
+- **Crash reports:** two, at D139's and D143's `--listops` quits, both in another component's art worker on a global queue with
+  no SimPlaylist frame (D139's rule), and none after.
+
+P4-7's tip gates (`--edits`, smoke, the controller's count) and the phase exit (the reduced timing matrix, `run_benchmark.sh`
+with checksum 4419639474, `nm`, crash reports, the phase review) run after this commit, with no agent running, and are recorded
+in decisions.md.
+
+**What a user sees,** in both changelogs, untested in the app:
+
+- **B4c** (89e57d9): dropped files and URLs go in where the list is when the import ends, at the end if the drop place is past it
+  by then, and the first added track gets focus, appended too; a playlist locked against adding by then gets nothing, and the
+  console says so.
+- **B1a** (115c735): with scroll bars always shown, a list shorter than the panel grows into the room a hiding horizontal
+  scroller leaves, instead of keeping a strip that took no clicks or drops.
+- **B1a's refit** (D148): after a column drag, changing only the panel's height no longer refits the stretch columns; they
+  refit on the next change of its width.
+- **Smaller, no changelog line** (D142, D144): a cross-playlist Move finds both playlists by ref for its read-back and second
+  source check, where an index could name another playlist after a tab moved inside the insert's callbacks; a path or URL with
+  no UTF-8 form is left out of a drop instead of reaching the host as a null pointer; an exception while capturing a drag gives
+  a drag with no paths instead of ending in AppKit. Untested in the app.
+
+**Not reached by any suite or trial:** the controller's side of `visibleWidthDidChange:` (the refit) and the columns' no-fit
+branch, which only the tip gates run; the import completion in `PlaylistImport.mm`, whose rule the fake copies; the view's key
+rules behind the first-responder gate, which a window-less suite can't reach; and double-click and Return activating the right
+track since B8b passes the playlist index. These are on the design's hands-on list (section 5), with the rest of what needs a
+hand. `AlbumArtCache.mm` in `src/Core` now includes `UI/AlbumArtPlaceholder.h`, the first Core to UI include, left for the phase
+review (D146).

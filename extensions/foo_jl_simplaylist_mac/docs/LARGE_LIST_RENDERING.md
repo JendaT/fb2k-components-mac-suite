@@ -10,6 +10,8 @@ Elsewhere:
   builder's rules and costs, the knob.
 - `docs/ART_LOADING.md` and `docs/ART_STORE.md`: covers, from a draw to the local store and the network.
 - `docs/OPEN_PATH_PROBE.md`: the probe and the timing matrix every number here comes from.
+- `docs/VIEW_BOUNDARY.md`: what the view asks of its data source and tells its delegate, the frame and the viewport API in
+  full, and the list operations behind it.
 - `docs/V2_PLAN.md`, section 3.1: the targets. `docs/DEVLOG.md`, "Phase 3 before and after (S29)": the numbers against them.
 
 ## Where the code is
@@ -19,8 +21,8 @@ Elsewhere:
 | `Core/PlaylistViewportSession.{h,mm}` | A panel's list: which playlist is up, its groups, where the viewport lands. Opens, commits, re-anchors, applies edits, holds answers while the knob is held. No SDK, main thread, tested with fakes in `Tests/PlaylistViewportSessionTests.mm` |
 | `Core/GroupLayout.{h,mm}` | `GroupLayout`, the groups as detection found them, which is what's compared and cached; `DisplayLayout`, what the view shows of it under the current settings, estimated groups added |
 | `Core/PlaylistLayoutModel.{h,mm}` | Row and pixel arithmetic over the sparse model |
-| `UI/SimPlaylistView.mm` | The drawing, over a `PlaylistLayoutModel` |
-| `UI/SimPlaylistController.mm` | The panel. Owns the session; `SimPlaylistPanelSide` is its `ViewportProbe`, `LayoutSink` and `PanelHooks` (clip view, rows, selection) |
+| `UI/SimPlaylistView.mm` | The drawing, over a `PlaylistLayoutModel`; the only writer of its own frame, with its watch on the clip; the viewport by playlist index. No SDK |
+| `UI/SimPlaylistController.mm` | The panel. Owns the session; `SimPlaylistPanelSide` is its `ViewportProbe`, `LayoutSink` and `PanelHooks` (the viewport through the view's scroll and anchor methods, rows, selection) |
 | `UI/SimPlaylistRowProvider.{h,mm}` | What the rows show that the view doesn't hold: covers and the art plan, decorations, column values. The view's data source (`SimPlaylistViewDataSource`); the controller is its delegate |
 | `Core/DetectionCore.{h,mm}`, `Integration/GroupDetectionService.{h,mm}` | Detection, as `LayoutDetector`, reading through `metadb_v2` |
 | `Core/GroupCacheStore.{h,mm}`, `Core/GroupCacheCodec.{h,mm}`, `Integration/LayoutCache.{h,mm}` | Layout files, the in-memory LRU over them, the metadb epoch and the dirty marks |
@@ -71,6 +73,26 @@ is marked so a cover that came in meanwhile shows on return (`docs/ART_LOADING.m
 
 An estimated group's header and padding draw as a blank band, with no text, time, art, badge or decoration; its tracks draw
 as any others. `docs/GROUP_SUBGROUP_DETECTION.md`, "Estimated Groups", has the table.
+
+## The frame and the viewport
+
+**The view sizes its own document, and nothing else does** (M14, B1a). `-updateDocumentSize` takes the content's size, floored
+at what the clip shows so a short list still takes clicks and drops in the whole panel, and sets it and asks for a redraw only
+if it changed. It runs from `-reloadData` (so once per push, at the end of `-applyDisplayLayout:`), from the setters of the
+width inputs (columns, group column width, decoration gutter), from the columns controller's refit when the fit changes nothing,
+and from the view's watch on its clip's frame, on from the moment it becomes the scroll view's document. That watch sends a new
+clip width to the delegate first, which fits the stretch columns to it, then sizes, a change in height alone included, then
+marks the art column outside the view. The controller observes only the clip's bounds (the header bar's offset, the art marks,
+the builder's activity note) and the live scroll, for the knob; it doesn't size the view or watch the clip's frame. A resize is
+one `frame_cb` span.
+
+**The session places and reads the viewport through the view** (B1b), by playlist index: `-anchorIndex:offset:` is
+`capture()`, `-scrollToPlaylistIndex:pixelOffset:` is `apply()`, `-scrollPlaylistIndexToCenter:` is `center()`,
+`-offsetOfPlaylistIndex:offset:` is `offsetOf()` for a correction's drift, and `viewportHeight` is the window's reach.
+`-scrollViewportToY:` sets the top exactly, clamped to the document, where `-scrollRectToVisible:` would scroll as little as it
+can and let a restored anchor land at the bottom edge. The reads are BOOL with out-parameters, so the session's types stay out
+of the view's header; `SimPlaylistPanelSide` turns them into the `std::optional`s `ViewportProbe` returns. `docs/VIEW_BOUNDARY.md`
+has both in full.
 
 ## Opening a playlist
 

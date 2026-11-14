@@ -1375,9 +1375,9 @@ the hands-on list.
   before), and the mark says whether the tracks were there, `a` 1 or 0, with the tracks in `b` and that index in `c`.
   `cross_move`, `tabs_move` and `removed_move` are the steps that make one.
 - `driven=0` is a step the probe couldn't drive, with `why`: `no_window`, `no_row`, `not_first_responder`, `key_not_taken`,
-  `no_drag_start`, `no_drag` (its capture wasn't driven), `drop_not_taken`, `no_playlist`. Such a step does nothing. Whether
-  `makeFirstResponder:`, synthetic keys and a hand-made `NSDraggingInfo` drive the view in a background launch is what the
-  first run shows (design section 9); a step that can't stays a hands-on check.
+  `no_drag_start`, `no_drag` (its capture wasn't driven), `drop_not_taken`, `no_playlist`. Such a step does nothing.
+  `makeFirstResponder:`, synthetic keys and a hand-made `NSDraggingInfo` do drive the view in a background launch: 33 of 33
+  steps driven at `p4-base` and at every batch tip since (below). A step that can't stays a hands-on check.
 - `# listops_drag`, for each drag begun: its file writers, how many are written as URLs and how many only promised, the first
   item's kind, the internal data the first item carries by key and value type and whether it reads back as the payload, whether
   there's a capture, whether `sourcePlaylist` is the host's number for the playlist on screen and `indices` the ones given, and
@@ -1429,6 +1429,13 @@ nothing does, 1 if either label has no list-operations launch. For the batch gat
 compare the same before anything is compared with it (design section 3); every later batch tip's `--listops` label must then
 compare the same with `p4-base`, and a difference can be run down to the commit with `--component` on each commit's archive.
 
+**Run in the host at every phase 4 batch tip.** `p4-base` was recorded twice on BT3f's archive (31331c0, decisions.md D139): 33
+steps, 33 driven, the checks 5 of 5, M5's answer `yes` (the read-back found the tracks where `playlist_insert_items` said), and
+the two runs the same field for field. Every batch tip since compared the same with it, field for field: P4-2 to P4-6 (D141,
+D143, D145, D147, D149), through the moves of every list operation into `PlaylistCommands`, the drop parsing into
+`SimPlaylistDropPayload`, the drag source to the delegate's side and the split of the view's protocol. P4-7's tip and the phase
+exit are recorded in decisions.md after the batch.
+
 **An old build.** A probe from before BT3 has no list-operations trial: it writes `# trial_error ... unknown_kind=listops` and the
 driver stops with "a trial couldn't run".
 
@@ -1438,10 +1445,12 @@ Whether classic is unchanged, for the code the benchmark's checksum doesn't cove
 A set of PNGs of the panel, taken offscreen in one sandbox launch, and compared pixel by pixel with an
 earlier set.
 
-**Not yet run in the host.** The probe's part compiles, and the scripts pass against a fake tree and
-generated images (`--self-test`). The first capture is what shows whether `cacheDisplayInRect:` draws
-this layer-backed hierarchy in a window that's never shown. A shot of one colour says it didn't: its
-status is `blank`, and D22's fallback is `screencapture -l`.
+**Run in the host.** `cacheDisplayInRect:` draws this layer-backed hierarchy in a window that's never
+shown: shots have been captured and compared at batch tips since the art batch's gates (decisions.md from
+D81 on), and at every phase 4 batch tip that could change what's drawn the set was 29 of 29 the same as
+`s18-tip`, primed, stable (D139, D141, D145, D147, D149). A shot of one colour would still say a draw
+failed: its status is `blank`, and D22's fallback is `screencapture -l`. The scripts also pass against a
+fake tree and generated images (`--self-test`).
 
 ### Running it
 
@@ -1607,8 +1616,8 @@ unstable.txt      Failed it: the shots comparisons skip.
 
 ### Unverified in the host
 
-- `cacheDisplayInRect:` on this hierarchy, as above, and that setting the rep's `size` is what gives
-  a 2x render, which the art rects rely on.
+- That setting the rep's `size` is what gives a 2x render, which the art rects rely on. `cacheDisplayInRect:`
+  itself draws the hierarchy (above).
 - Whether a selection, queue or settings callback lands in the one hop allowed for it. If not, the
   shot is `unstable` rather than wrong, and `# shot`'s `selected=` and `queue=` say what the panel saw.
 - Whether `-probeRemoveScrollers` leaves the columns' widths as a real panel with overlay scrollers

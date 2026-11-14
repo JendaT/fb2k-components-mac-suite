@@ -1,0 +1,290 @@
+# The view boundary
+
+What sits on each side of `SimPlaylistView`, and what crosses: the view draws the rows, takes the mouse, the keys and the
+drags, sizes its own document and places its viewport, with no foobar2000 SDK. It asks a data source for what the rows show,
+and tells a delegate what the user did. What the user did to the playlist goes through `PlaylistCommands` to the host, behind
+`PlaylistEditHost`. This describes the code as it is; how it got here is in `docs/DEVLOG.md`, "Phase 4: the view boundary", and
+the design in `code-reviews/2026-11-05-v2/p4-design.md`.
+
+Elsewhere:
+
+- `docs/LARGE_LIST_RENDERING.md`: the row model, the draw, opening a playlist, and the frame and viewport from the session's side.
+- `docs/ART_LOADING.md`: what the data source's art methods do behind the view.
+- `docs/OPEN_PATH_PROBE.md`: the trials that drive the view, the list-operations trial among them.
+
+## Where the code is
+
+| File | SDK | What it does |
+|---|---|---|
+| `UI/SimPlaylistView.{h,mm}` | no | The rows, the input, drags in and out, the frame, the viewport by playlist index. Declares both protocols |
+| `UI/SimPlaylistDropPayload.{h,mm}` | no | What a drop brings, read from its pasteboard; the drag payload and its archive; the pasteboard types |
+| `UI/SimPlaylistDragItem.{h,mm}` | no | One track on a drag's pasteboard, its promise, and what a drag start builds (`SimPlaylistDragSource`, `SimPlaylistDragStart`) |
+| `UI/AlbumArtPlaceholder.{h,mm}` | no | The cover drawn while one is coming; `Core/AlbumArtCache` hands out the same instance |
+| `Core/PlaylistCommands.{h,mm}` | no | What a panel does to the host's playlist when the user acts on the list on screen |
+| `Core/PlaylistEditHost.h` | no | What those commands ask of the host and do to it |
+| `Core/PlaylistActionPlan.{h,cpp}`, `Core/ReorderPlanner.{h,cpp}` | no | The decisions a command takes before it writes: removal and focus, locks, a local drop, a queue replay, an import's place, a reorder |
+| `UI/SimPlaylistController.{h,mm}` | header no, .mm yes | The panel: the delegate, the session's side, the wiring |
+| `UI/SimPlaylistRowProvider.{h,mm}` | yes | The data source: covers and the art plan, decorations, column values |
+| `Integration/SdkPlaylistHost.{h,mm}` | yes | `PlaylistHost` and `PlaylistEditHost` on `playlist_manager_v5` |
+| `Integration/DragSourceBuilder.{h,mm}` | yes | The delegate's drag source: payload, paths, file writers and promises from a capture |
+| `Tests/FakePlaylistHost.h`, `Tests/ViewFixtures.h` | no | The fake host, and the view suites' fake data source, fake delegate and window-less host |
+
+## The data source
+
+`SimPlaylistViewDataSource`, six methods, all `@required`. Asked while drawing, so each answer comes from memory. Every index is
+a playlist index unless it says otherwise. With no data source, rows draw with no text, covers as the placeholder, and no
+decorations. In the app it's the panel's `SimPlaylistRowProvider`, which the controller sets in `-loadView`.
+
+| Method | Asked | Answers |
+|---|---|---|
+| `playlistView:columnValuesForIndex:` | When a draw first needs a row's text. The view caches it in an `NSCache` (count limit, evicts under pressure) and may ask again at any time; `-clearFormattedValuesCache` makes it ask again for every row | One string a column, or nil: no text, asked again at the next draw |
+| `playlistView:albumArtForGroupAtIndex:` | For each group whose cover a draw shows, by its first track's index | The image, the placeholder while it's coming, or nil for none |
+| `playlistView:prepareArtForGroupRange:visibleGroupRange:layoutGeneration:` | Every draw, before any art is looked up. Group indices, detected groups only: what's in view and a screen each way, and the part in view. `layoutGeneration` moves on with every reload | Nothing: the provider plans the art cache's loads from it |
+| `playlistView:rowDecorationForIndex:` | Only while `decorationsEnabled` | A cached row decoration, or nil |
+| `playlistView:groupDecorationForGroup:` | Only while `decorationsEnabled`, by group index | A cached header badge, or nil |
+| `playlistView:prepareDecorationsForRowRange:` | Only while `decorationsEnabled`, once a draw, display rows in view plus an overscan | Nothing: the provider queries its providers off main for what isn't cached |
+
+## The delegate
+
+`SimPlaylistViewDelegate`, fourteen methods, all `@required`. Every index is a playlist index. With no delegate the view still
+selects, focuses and scrolls, starts no drag, and passes Space and the key equivalents it would take to super. In the app it's
+the controller, which sets it in `-loadView`.
+
+| Method | Sent | The controller |
+|---|---|---|
+| `playlistView:selectionDidChange:` | The user changed the selection; never for `-applySelection:` | `-pushSelection:focusAfterHop:`, focus read after the hop |
+| `playlistView:activateIndex:` | A double-click on the track the second press was on, Return or keypad Enter on the focus; no key repeat | `-activateIndex:preserveQueue:` with the setting |
+| `playlistView:pressedTrackAtIndex:` | At a press, and again after the playlist changes (`-tracksMayHaveChanged`) | `-pressedTrackAt:`: a token equal under `isEqual:` while it's the same playlist and track |
+| `playlistView:contextMenuForIndices:atPoint:` | A right-click or Ctrl+click, after the row under it is selected | The context menu, for the handles at those indices in the active playlist |
+| `playlistView:removeIndices:` | Delete, Backspace, forward delete, with the view's own selection set | `-removeIndices:` |
+| `playlistView:queueIndices:` | Q, once a press, with something selected | `-queueIndices:` |
+| `playlistView:didReceiveDrop:atInsertionIndex:` | A drop the view took, as `SimPlaylistDropPayload` read it; -1 for the end | Prints the drop's notes, then the command for its kind (below) |
+| `playlistView:dragSourceForIndices:` | A drag start past its threshold, before any session or event; nil, no drag | `-captureIndices:`, then `buildDragSource` from that capture (`DragSourceBuilder.h`) |
+| `playlistView:didChangeGroupColumnWidth:` | Ctrl+scroll asks for a width | The columns controller, which writes `groupColumnWidth` back |
+| `playlistViewRequestsUndo:`, `playlistViewRequestsRedo:` | Cmd+Z, Cmd+Shift+Z, while the view is first responder | `-undoActivePlaylist`, `-redoActivePlaylist` |
+| `playlistViewRequestsPlayPause:` | Space, once a press | `SdkPlaylistHost::togglePlayPause` |
+| `playlistViewRequestsSearch:` | Cmd+F, while the view is first responder | The main menu's first search item, by `SimPlaylistMenuSearch.h`; NO lets the menu bar try |
+| `playlistView:visibleWidthDidChange:` | The clip shows a new width, once a change, never for height alone (below) | The columns' `-refitIfClipWidthChanged` |
+
+What the protocols leave out, on purpose (design section 1, correction 6):
+
+- **No move or duplicate by index.** A Move or an Option-copy inside a playlist acts on the tracks captured at drag start (M5,
+  D18); an index-only command would read the indices again at the drop and lose the identity check.
+- **No focus on `selectionDidChange:`.** Cmd+click notifies inside `-toggleSelectionAtIndex:` and sets focus after, so the commands
+  read focus after their hop, through the block the controller passes.
+
+**Required means required.** The controller, the row provider and `Tests/ViewFixtures.h` turn `-Wprotocol` into an error, so a
+method left out of any of them, or added to a protocol without them, fails the build. The view calls each method with no
+`respondsToSelector:`; a nil data source or delegate is the only optional case.
+
+**State the controller writes into the view:** `-applyDisplayLayout:` (the rows, once per push), `-applySettings:`, `columns` and
+`groupColumnWidth` (the columns controller is their one writer), `-applySelection:` and `focusIndex` from the host,
+`playingIndex`, `playlistToken` (the playlist's ref as text, opaque to the view, changed only on a switch), `decorationsEnabled`
+and `decorationGutterWidth`, and `-tracksMayHaveChanged` and `-dropPress` for the press it holds.
+
+## PlaylistCommands and its gate
+
+`PlaylistCommands` (`Core/PlaylistCommands.h`) is one a panel, owned by its controller, main thread only, Foundation and no SDK.
+Everything a panel does to the host's playlist when the user acts on the list goes through it: the selection push and its
+focus echo, the press's token, the host's selection and focus read for the view, undo and redo, the double click, the queue,
+the remove, the context menu's Sort submenu and its sort, reverse and randomize, a drag's capture and its drop in this process,
+and the drops from elsewhere. Each moved verbatim from the controller, the menu or the view: the same checks, the same host
+calls in the same order, quirks kept.
+
+It's made with:
+
+- **the host**, as `std::shared_ptr<PlaylistEditHost>`, held by the commands and every hop they have out;
+- **the playlist on screen**, a block that asks the panel's session each time, so there's no second copy to keep in step;
+- **a hop**, one main-queue turn (`dispatch_async` by default). Hop blocks capture by value: the `shared_ptr` or a weak self,
+  never a C++ reference. The selection push's holds the commands weakly, so it does nothing once they've gone; a queue
+  replay's holds only the saved queue (`QueueSnapshot`), so it runs even after the panel has closed;
+- **a log**, a console line as written (`console::info` in the app).
+
+**The gate** (`-gatedPlaylist`): the playlist on screen, while it's the active one; nothing otherwise. A user action comes from
+AppKit, not the host, so it can land between the active playlist changing and the panel hearing of it, and then the rows on
+screen aren't the active playlist's. It's the controller's `-resolveActivePlaylist:` rule: the panel's ref equals the active ref.
+The push checks it again after its hop, with the count; remove checks it again after committing the selection; the drops read
+it, and the add lock, when they land.
+
+What doesn't pass the gate, kept as it was:
+
+- **Undo and redo** act on the active playlist whatever is on screen (M8, D45).
+- **`-hostSelection` and `-hostFocus`** read the active playlist, for the view after an open or an edit and on the host's
+  selection events.
+- **A queue replay** needs no panel and no gate: an entry goes back at its saved place only while that holds the same track
+  (`decideQueueReplay`).
+
+Where each user action lands:
+
+| From | Command |
+|---|---|
+| Click, Cmd+click, Shift+click, arrows | `-pushSelection:focusAfterHop:`; a focus the host reports comes back through `-focusEchoFor:` |
+| Double-click, Return, Enter | `-activateIndex:preserveQueue:` |
+| Q | `-queueIndices:` |
+| Delete keys, context menu Remove | `-removeIndices:` |
+| Context menu Sort submenu | `-sortMenu` as it's built; `-sortPattern:selectionOnly:` (nil randomizes), `-reverseSelectionOnly:` |
+| Cmd+Z, Cmd+Shift+Z | `-undoActivePlaylist`, `-redoActivePlaylist` |
+| Drag start | `-captureIndices:`, a `SimPlaylistDragCapture` the view keeps opaque |
+| Drop of a capture | `-receiveCapture:atInsertionIndex:move:`: nothing, a reorder, or an insert then the source's removal (`planLocalDrop`) |
+| Drop of a payload with no capture (another process's panel) | `-insertPaths:atInsertionIndex:`, copy only |
+| Drop of foobar2000 locations | `-insertLocations:subsongs:atInsertionIndex:` |
+| Drop of files, folders, URLs, TIDAL rows | `-importURLs:atInsertionIndex:keepOrder:` |
+
+The context menu holds the commands weakly. It still collects its handles through the controller and the SDK, and Focus
+Playing Now still goes through the controller and the session; only Remove and Sort go through the commands. Space and Cmd+F
+don't touch the playlist: the controller sends them to the host and the menu bar.
+
+**The quirks it keeps** are in `BACKLOG.md`, "Found in the phase 4 design read": among them the push's count-only check after its
+hop, the undo backup before the empty check, no click-time lock check on Sort, and `planRemoval`'s stale-last clamp.
+
+## PlaylistEditHost and the fake
+
+`Core/PlaylistEditHost.h` is a sibling of `PlaylistHost`, not more of it, so what only reads a playlist (the viewport session and
+its test rig) needn't carry the rest. `activePlaylist`, `itemCount` and `focusItem` are on both, so a host that is both has one
+of each. Standard types only: `const PlaylistRef &`, `std::optional`, selections as `std::vector<IndexRange>` runs, tracks as
+`TrackListPtr`. Main thread only. A ref whose playlist is gone isn't an error: reads say it has nothing, writes do nothing and
+say so where they return something.
+
+- **Reads:** the active playlist, a count, the lock mask (`LockFilter`'s bits), selection, focus, the playing item, the tracks at
+  given places.
+- **Writes:** undo backup, undo and redo restore, selection, focus, remove, reorder, insert (at `InsertionPoint`, worked out when
+  it writes), sort by a pattern or shuffle.
+- **Tracks and imports:** tracks from locations as they are; `importURLs` and `importPaths`, read in the background and inserted
+  into the playlist found by ref once the read is done, where `planImportInsert` says.
+- **Playback and queue:** the default action, the queue count, `saveQueue` (a `QueueSnapshot` that replays itself), queue an
+  item, play/pause.
+
+**Track identity** is `TrackList::identity(i)` (`PlaylistHost.h`): equal exactly when it's the same host track. In the SDK it's the
+handle; in the fake, the location, so identical tracks compare equal there as handles do. The press token, M5's checks and the
+move read-back compare by it.
+
+**Two implementations.** `SdkPlaylistHost` (`Integration/`) is both hosts on `playlist_manager_v5`; the controller holds it as
+`std::shared_ptr<SdkPlaylistHost>`, the session by reference and the commands as `PlaylistEditHost`. `FakePlaylistHost`
+(`Tests/FakePlaylistHost.h`) is both with no SDK: playlists with selection, focus, a lock mask and undo and redo stacks, a queue,
+default actions, play/pause and imports waiting to be completed. Every edit-host write goes into `calls` in order, with its
+playlist, arguments and outcome, so `Tests/PlaylistCommandsTests.mm` holds each command to the order of its host calls. Where the
+fake's focus moves on an insert or a removal follows what p4-base's `--listops` read back from the real host; the header says
+which cases are measured and which inferred. The import completion itself (`PlaylistImport.mm`) runs in no suite: the fake's
+copy of its rule is what's tested (`BACKLOG.md`).
+
+## The drag payload
+
+A drag from a panel carries, besides each file's writer, one archived dictionary under `SimPlaylistPasteboardType`,
+`com.foobar2000.simplaylist.rows`. Other components hard-code that string, so `Tests/SimPlaylistDropPayloadTests.mm` pins it.
+`+dragDataWithSourcePlaylist:sourceRef:indices:paths:` builds it at drag start (`DragSourceBuilder.mm`), and
+`+internalDataForDragData:error:` archives it with secure coding.
+
+| Key | Type | What |
+|---|---|---|
+| `sourcePlaylist` | NSNumber | The host's number for the playlist on screen at drag start, -1 for none |
+| `sourceRef` | NSString | The same playlist by identity (`PlaylistRef` as text), only when there is one |
+| `indices` | [NSNumber] | The dragged playlist indices, ascending |
+| `paths` | [NSString] | The tracks' paths, only when there are any |
+
+Who reads what:
+
+- **The queue manager** reads `indices` and `sourcePlaylist`; **Playlist Organizer** reads only `indices`, with a fixed class set
+  (checked for D134). Nobody reads `paths` from another component, and nobody reads the value of `sourceRef`. Changing a key or
+  its type breaks them, so the payload didn't change in phase 4.
+- **A SimPlaylist panel** takes a drag from a view in this process by the source view's capture (`localCapture`), opaque,
+  never archived, and reads no key. With no capture it reads only `paths`, and copies: from the source view's payload
+  (`localDragData`) when its capture failed, otherwise from the archive, another process's, whose indices name that
+  process's playlists. The archive is unarchived with the class set NSDictionary, NSArray, NSNumber, NSString, and taken only
+  in the shape `+validatedInternalData:` allows: `indices` only with `sourcePlaylist`, no negative numbers, no array over a
+  million.
+- **The probe's** list-operations trial records the keys and their types, whether the archive reads back as the payload, whether
+  `sourcePlaylist` and `indices` are what it expects, and the count of paths, never the paths.
+
+A drop reads, in this order (`+payloadFromPasteboard:localCapture:localDragData:optionHeld:`): the capture; the source view's
+payload, else the archived one; TIDAL's rows (`TidalBrowserPasteboardType`, in the order it chose); foobar2000 locations
+(`Fb2kLocationPasteboardType`, `Fb2kLocationsPasteboardType`, the album list's); file URLs; web URLs; a string. Its kind is one of
+Nothing, Capture, Paths, OrderedURLs, URLs, Locations and Refused; its `notes` are the console lines the read made, which the
+delegate prints before it acts.
+
+## The frame
+
+**The view is the only writer of its frame** (M14). `-updateDocumentSize` sizes the document to its content, no smaller than
+what the clip shows (so an empty or short list still takes clicks and drops in the whole panel), and asks for a redraw only when
+the size changed, as the layer redraws only when asked. It runs from:
+
+- `-reloadData`, which `-applyDisplayLayout:` ends with: a push sizes once, with everything in;
+- the setters of the three width inputs, `columns`, `groupColumnWidth` and `decorationGutterWidth`, none of which moves the
+  vertical scroll;
+- the columns controller's `-refit` when the fit changes nothing, so a document left wider than a narrower clip follows it;
+- **the view's watch on its clip.** On while the view is an `NSClipView`'s document: put on in `viewDidMoveToSuperview` (with
+  `postsFrameChangedNotifications`), taken off in `viewWillMoveToSuperview:`. In the app it goes on in `-loadView`, when the
+  controller sets the scroll view's document. `-clipFrameDidChange:` runs, inside `SPL_SCOPE(frame_cb)`: a new width to the
+  delegate first (`playlistView:visibleWidthDidChange:`, once a change, never for height alone), so the columns are fitted
+  before a stale content width can show a horizontal scroller; then `-updateDocumentSize`, a change in height alone included;
+  then `-markArtColumnOutsideView`, as no bounds notification comes for a size the frame brought.
+
+A scroller that shows or hides on the way changes the clip again, and that change comes back into the handler inside the first,
+from the width as it is by then. The refit goes by width only: after a column drag, which fits nothing, a change of height alone
+leaves the stretch columns as the drag left them until the next change of width.
+
+The controller observes the clip's bounds only (`scrollViewDidScroll:`: the header bar's offset, the art marks, the background
+builder's activity note, `SPL_ON_SCROLL`) and the live scroll's start and end, for the knob. It neither sizes the view nor
+watches the clip's frame.
+
+## The viewport by playlist index
+
+How the session places and reads the clip, and how the probe scrolls, all on the view (B1b). While the view is no scroll view's
+document the scrolls do nothing, the reads answer NO and the height is 0; a read that answers NO leaves its out-parameters as
+they were, which the probe's sentinels rely on.
+
+| View | Session (`SimPlaylistPanelSide`) | What |
+|---|---|---|
+| `viewportHeight` | `viewportHeight()` | The clip's height |
+| `-anchorIndex:offset:` | `capture()` | The track at the viewport's top, or the first below it within 50 rows, and the viewport's top less its row's top, negative with a header above it in view |
+| `-offsetOfPlaylistIndex:offset:` | `offsetOf()` | That track's offset as if it were the first in view, for a correction's drift |
+| `-scrollToPlaylistIndex:pixelOffset:` | `apply()` | The track's row top that many points below the viewport's top, clamped |
+| `-scrollPlaylistIndexToCenter:` | `center()` | The track's row in the middle, clamped |
+| `-scrollViewportToY:` | | The viewport's top at y exactly, clamped to the document, unlike `-scrollRectToVisible:` |
+
+The reads are BOOL with out-parameters, not `std::optional`, so `ScrollAnchor` and the session's types stay out of the view's
+header. The panel side turns them into `std::optional` for `ViewportProbe`. `SimPlaylistViewFrameTests` has the clamps at both
+ends, a centre, a negative offset showing the header, an anchor round trip, and the cases with no anchor.
+
+## The gates
+
+- **`check_sdk_free`** (`Scripts/check_sdk_free.sh`), a suite `run_tests.sh` runs, so every `build.sh` and `build_probe.sh`. It
+  compiles `SimPlaylistView.mm`, `SimPlaylistDropPayload.mm`, `SimPlaylistDragItem.mm`, `AlbumArtPlaceholder.mm`,
+  `PlaylistCommands.mm` and a one-line file importing `SimPlaylistController.h`, `-fsyntax-only` with no `-I` and no prefix
+  header, plain and with `-DSIMPLAYLIST_PROBE=1`: 12 compiles. First, in both variants, a negative control including
+  `src/fb2k_sdk.h` must fail, or the SDK is reachable some other way and the check fails. `run_tests.sh` prints
+  `PASS check_sdk_free`.
+- **`SimPlaylistViewLinkTests`**, the link half: the view and what it draws and drops with, linked with nothing from
+  `src/Integration`.
+- **`SimPlaylistViewDrawTests`**: a model slice drawn into a bitmap with the fake data source and no window: the group column, a
+  selected row and the playing row in light and dark, each header style and glass, the drop indicator, how many rows the data
+  source is asked for, the same bytes twice.
+- **`SimPlaylistViewFrameTests`**: the frame above (sizing, the clip watch, the redraw on a size change, the width to the delegate
+  before the sizing and never for height alone) and the viewport API.
+- **`SimPlaylistViewKeyTests`**: Space with and without a delegate, and the key equivalents stopping at the first-responder gate. A
+  view with no window is never first responder, so the modifier rules behind that gate aren't reached.
+
+The view suites run window-less under ASan and UBSan as ordinary suites (D135): `Tests/ViewFixtures.h` starts `NSApplication`
+once, hosts the view in a borderless `NSScrollView` with no scrollers (so the clip is the whole scroll view, whatever the
+system's scroller setting), and counts redraw requests and frame sizes in a view subclass (`CountingPlaylistView`), as a view
+with no window never reads `needsDisplay` as YES. `Tests/PlaylistCommandsTests.mm`,
+`PlaylistActionPlanTests.cpp` and `SimPlaylistDropPayloadTests.mm` cover the commands, the plans and the drop reading.
+
+## How the probe reaches the view
+
+Only through the `OpenPathProbe` categories, compiled out of a normal build: `SimPlaylistView (OpenPathProbe)` in
+`SimPlaylistView.h`, `SimPlaylistController (OpenPathProbe)` in `SimPlaylistController.h`, and the row provider's for the art.
+`Integration/OpenPathProbe.mm` is compiled only by `build_probe.sh`; `nm` on the normal binary shows no `spl_probe` symbol.
+
+- **The view** includes `Integration/OpenPathProbe.h` only under `SIMPLAYLIST_PROBE`. That header has no SDK, which
+  `check_sdk_free`'s probe variant holds. Its draw calls `SPL_ON_DRAW`, `SPL_NOTE_ART` and `SPL_NOTE_ART_RECT`, and the probe finds
+  the drawing panel in `SimPlaylistCallbackManager_probeControllers()` by `playlistView`, not by the view's delegate.
+- **Reads:** rows in a rect, groups and subgroups, estimated groups in view, the selection count, the playing index, the layout
+  generation, art rects, padding rows, and the decorations a draw would take, from where the draw takes them.
+- **Drags** (BT3): `-probeBeginDrag:` does what `-mouseDragged:` does past its threshold with no session or event, through
+  `-buildDragStart:` and its install; `-probeEndDrag` what the session's end does but for the pasteboard; `-probeSetOptionHeld:`
+  holds Option for the drops. The drops themselves go through the view's own `NSDraggingDestination` methods.
+- **The viewport:** the controller's `-probeAnchorIndex:offset:`, `-probeScrollToPlaylistIndex:offset:`, `-probeScrollToTop` and
+  `-probeScrollBy:` forward to the view's API above.
+- **Clicks and keys** are real `NSEvent`s to the view's `mouseDown:`, `mouseUp:`, `keyDown:` and `performKeyEquivalent:`, so they
+  reach the delegate as a hand's do. `docs/OPEN_PATH_PROBE.md`, "List operations", has the trial; its record, compared with
+  `p4-base` field for field at every phase 4 batch tip, is what shows each move kept what the panel does.
