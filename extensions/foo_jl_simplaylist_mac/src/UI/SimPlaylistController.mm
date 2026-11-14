@@ -1315,30 +1315,41 @@ static BOOL isRemotePath(const char *path) {
 
 #pragma mark - Drag & Drop
 
-// A drop whose drag began in a view of this process: the capture its drag start took, dropped through the commands,
-// which work out from it whether to reorder, copy or move, whichever playlist is showing by now (PlaylistCommands).
-- (void)playlistView:(SimPlaylistView *)view didReceiveLocalDrag:(id)snapshot atRow:(NSInteger)row operation:(NSDragOperation)operation {
-    if (![snapshot isKindOfClass:[SimPlaylistDragCapture class]]) return;
-    // Removal is the last step, so an exception anywhere leaves the source intact.
-    simplaylist::runGuarded("Playlist drop", ^{
-        const NSInteger dropIndex = [view insertionPlaylistIndexForDropRow:row];
-        [self->_commands receiveCapture:snapshot atInsertionIndex:dropIndex move:operation == NSDragOperationMove];
-    });
-}
-
-// Files, folders and web URLs: imported through the commands, which read the gate and the add lock as they land.
-- (void)playlistView:(SimPlaylistView *)view didReceiveDroppedURLs:(NSArray<NSURL *> *)urls atRow:(NSInteger)row {
-    [_commands importURLs:urls atInsertionIndex:[view insertionPlaylistIndexForDropRow:row] keepOrder:NO];
-}
-
-// The TIDAL browser's URLs, in the order it chose.
-- (void)playlistView:(SimPlaylistView *)view didReceiveOrderedURLs:(NSArray<NSURL *> *)urls atRow:(NSInteger)row {
-    [_commands importURLs:urls atInsertionIndex:[view insertionPlaylistIndexForDropRow:row] keepOrder:YES];
-}
-
-// foobar2000 locations (the album list's drag): inserted as they are through the commands.
-- (void)playlistView:(SimPlaylistView *)view didReceiveDroppedLocations:(NSArray<NSString *> *)paths subsongs:(NSArray<NSNumber *> *)subsongs atRow:(NSInteger)row {
-    [_commands insertLocations:paths subsongs:subsongs atInsertionIndex:[view insertionPlaylistIndexForDropRow:row]];
+// A drop, as the view read it (SimPlaylistDropPayload): its console lines first, as the view printed them before it
+// called a drop method, then the commands. A capture this process's drag start took: the commands work out from it
+// whether to reorder, copy or move, whichever playlist is showing by now. A payload with no capture: its paths, copied,
+// as its indices name another process's playlists. TIDAL's URLs in the order it chose, other URLs sorted, and foobar2000
+// locations as they are. The commands read the gate and the add lock as each lands (PlaylistCommands).
+- (void)playlistView:(SimPlaylistView *)view didReceiveDrop:(SimPlaylistDropPayload *)drop atInsertionIndex:(NSInteger)insertionIndex {
+    for (NSString *note in drop.notes) FB2K_console_formatter() << (note.UTF8String ?: "");
+    if (_settings.debugRendering) {
+        for (NSString *note in drop.debugNotes) FB2K_console_formatter() << (note.UTF8String ?: "");
+    }
+    switch (drop.kind) {
+        case SimPlaylistDropKindCapture: {
+            id snapshot = drop.capture;
+            if (![snapshot isKindOfClass:[SimPlaylistDragCapture class]]) return;
+            const BOOL move = drop.move;
+            // Removal is the last step, so an exception anywhere leaves the source intact.
+            simplaylist::runGuarded("Playlist drop", ^{
+                [self->_commands receiveCapture:snapshot atInsertionIndex:insertionIndex move:move];
+            });
+            break;
+        }
+        case SimPlaylistDropKindPaths:
+            [_commands insertPaths:drop.paths atInsertionIndex:insertionIndex];
+            break;
+        case SimPlaylistDropKindOrderedURLs:
+        case SimPlaylistDropKindURLs:
+            [_commands importURLs:drop.urls atInsertionIndex:insertionIndex keepOrder:drop.kind == SimPlaylistDropKindOrderedURLs];
+            break;
+        case SimPlaylistDropKindLocations:
+            [_commands insertLocations:drop.paths subsongs:drop.subsongs atInsertionIndex:insertionIndex];
+            break;
+        case SimPlaylistDropKindNothing:
+        case SimPlaylistDropKindRefused:
+            break;
+    }
 }
 
 - (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view
@@ -1388,12 +1399,6 @@ static BOOL isRemotePath(const char *path) {
         capture = [self->_commands captureIndices:indices];
     });
     return capture;
-}
-
-// A payload with no snapshot. Copy only: its indices name another process's
-// playlists, and paths can't say which of a file's subsongs was dragged.
-- (void)playlistView:(SimPlaylistView *)view didReceiveDroppedPaths:(NSArray<NSString *> *)paths atRow:(NSInteger)row {
-    [_commands insertPaths:paths atInsertionIndex:[view insertionPlaylistIndexForDropRow:row]];
 }
 
 @end

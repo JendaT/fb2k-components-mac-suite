@@ -12,15 +12,13 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
+#import "SimPlaylistDropPayload.h"
 
 #ifdef __cplusplus
 #include "../Core/VolumeLocality.h"
 #endif
 
 NS_ASSUME_NONNULL_BEGIN
-
-// Pasteboard type for internal drag & drop
-extern NSPasteboardType const SimPlaylistPasteboardType;
 
 // How long after a drop a slow reader can still have the promised URLs, from the session's end and from its last read.
 static const double kDragPromiseGraceSeconds = 5.0;

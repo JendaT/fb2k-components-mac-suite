@@ -8,6 +8,7 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
+#import "SimPlaylistDropPayload.h"
 
 #include <vector>
 
@@ -19,9 +20,6 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol SimPlaylistViewDelegate;
 
 namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; struct HostFileStats; }
-
-// Pasteboard type for internal drag & drop
-extern NSPasteboardType const SimPlaylistPasteboardType;
 
 @interface SimPlaylistView : NSView <NSDraggingSource, NSDraggingDestination>
 
@@ -195,25 +193,10 @@ extern NSPasteboardType const SimPlaylistPasteboardType;
 // allowed: the drag then behaves like a payload from another process.
 - (nullable id)playlistView:(SimPlaylistView *)view dragSnapshotForPlaylistIndices:(NSIndexSet *)indices;
 
-// Drag & drop - a drop whose drag began in a SimPlaylist view in this process,
-// in this playlist or another. snapshot is what the source view's delegate
-// returned at drag start.
-// operation: NSDragOperationMove moves, NSDragOperationCopy leaves the source unchanged
-- (void)playlistView:(SimPlaylistView *)view didReceiveLocalDrag:(id)snapshot atRow:(NSInteger)row operation:(NSDragOperation)operation;
-
-// Drag & drop - paths from a payload with no snapshot, such as another process's.
-// Copy only: its indices name that process's playlists.
-- (void)playlistView:(SimPlaylistView *)view didReceiveDroppedPaths:(NSArray<NSString *> *)paths atRow:(NSInteger)row;
-
-// Drag & drop - import files from Finder
-- (void)playlistView:(SimPlaylistView *)view didReceiveDroppedURLs:(NSArray<NSURL *> *)urls atRow:(NSInteger)row;
-
-// Drag & drop - URLs whose order the source chose (TIDAL browser drags):
-// inserted as given, not sorted like a Finder drop
-- (void)playlistView:(SimPlaylistView *)view didReceiveOrderedURLs:(NSArray<NSURL *> *)urls atRow:(NSInteger)row;
-
-// Drag & drop - foobar2000 native locations (paths and subsongs are parallel arrays)
-- (void)playlistView:(SimPlaylistView *)view didReceiveDroppedLocations:(NSArray<NSString *> *)paths subsongs:(NSArray<NSNumber *> *)subsongs atRow:(NSInteger)row;
+// Drag & drop - a drop, as SimPlaylistDropPayload read it: a capture this process's drag start took, the paths of a
+// payload with none, TIDAL's ordered URLs, other URLs, foobar2000 locations, or nothing to do. insertionIndex is where it
+// goes in the playlist on screen, -1 for the end. The delegate prints the payload's notes, in order, before it acts.
+- (void)playlistView:(SimPlaylistView *)view didReceiveDrop:(SimPlaylistDropPayload *)drop atInsertionIndex:(NSInteger)insertionIndex;
 
 // Get file paths for playlist indices (for drag data capture). With stats, also what the host keeps in memory for each
 // one's file, its size and modification time, in the same order, for a drag's promise read with no resolver answer.

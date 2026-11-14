@@ -5,8 +5,6 @@
 
 #import "SimPlaylistDragItem.h"
 
-NSPasteboardType const SimPlaylistPasteboardType = @"com.foobar2000.simplaylist.rows";
-
 @interface SimPlaylistDragItem ()
 // What a read worked out: the URL, or NSNull for none. One object, so it can't be seen half set. Atomic: AppKit asks a
 // writer on the thread that reads. Two at once would at worst ask twice.

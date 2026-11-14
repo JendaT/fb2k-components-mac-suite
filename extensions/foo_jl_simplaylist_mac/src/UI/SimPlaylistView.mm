@@ -11,7 +11,6 @@
 #include "../Core/ArtColumnMarks.h"
 #include "../Core/ArtSize.h"
 #import "../Core/ColumnDefinition.h"
-#include "../Core/DragPayload.h"
 #include "../Core/GroupPadding.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "../Core/GroupLayout.h"
@@ -40,38 +39,6 @@ struct GroupArtPlace {
     CGFloat artBottom;  // Without the move to whole pixels, for what's drawn under it
     NSRect rect;
 };
-
-NSPasteboardType const TidalBrowserPasteboardType = @"com.foobar2000.tidal.browser.rows";
-// foobar2000 native drag types (album list): one [path, subsong] pair, or an array of them.
-static NSPasteboardType const Fb2kLocationPasteboardType = @"com.foobar2000.location";
-static NSPasteboardType const Fb2kLocationsPasteboardType = @"com.foobar2000.locations";
-
-static void appendFb2kLocation(id entry, NSMutableArray<NSString *> *paths, NSMutableArray<NSNumber *> *subsongs) {
-    if (![entry isKindOfClass:[NSArray class]] || [(NSArray *)entry count] < 2) return;
-    id path = ((NSArray *)entry)[0];
-    id subsong = ((NSArray *)entry)[1];
-    if (![path isKindOfClass:[NSString class]] || [(NSString *)path length] == 0 ||
-        ![subsong isKindOfClass:[NSNumber class]]) return;
-    [paths addObject:path];
-    [subsongs addObject:subsong];
-}
-
-static BOOL readFb2kLocations(NSPasteboard *pb, NSMutableArray<NSString *> *paths, NSMutableArray<NSNumber *> *subsongs) {
-    BOOL multiple = [pb.types containsObject:Fb2kLocationsPasteboardType];
-    NSPasteboardType type = multiple ? Fb2kLocationsPasteboardType : Fb2kLocationPasteboardType;
-    NSData *data = [pb dataForType:type];
-    id plist = data ? [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable
-                                                                 format:nil error:nil] : nil;
-    if (multiple) {
-        if (![plist isKindOfClass:[NSArray class]]) return NO;
-        for (id entry in (NSArray *)plist) {
-            appendFb2kLocation(entry, paths, subsongs);
-        }
-    } else {
-        appendFb2kLocation(plist, paths, subsongs);
-    }
-    return paths.count > 0;
-}
 
 // Decoration RGBA (0xRRGGBBAA from jl_decorator_api) to NSColor; 0 = nil.
 static NSColor *colorFromRGBA(uint32_t rgba) {
@@ -1766,34 +1733,25 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 }
 
 - (SimPlaylistDragStart *)buildDragStart:(NSIndexSet *)indices {
-    // Create dragging item with selected row indices, source playlist, AND file paths.
-    // This is the archived payload that Playlist Organizer and Queue Manager read.
-    NSMutableDictionary *dragData = [NSMutableDictionary dictionary];
-    dragData[@"sourcePlaylist"] = @(_sourcePlaylistIndex);
-    // The same playlist by identity, for a reader that holds it past the next tab change.
-    if (_sourcePlaylistRef) dragData[@"sourceRef"] = _sourcePlaylistRef;
-
-    NSMutableArray<NSNumber *> *rowNumbers = [NSMutableArray array];
-    [indices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
-        [rowNumbers addObject:@(idx)];
-    }];
-    dragData[@"indices"] = rowNumbers;
-
     // Capture file paths for Finder and for readers of the archived payload, and what the host keeps for each file
     BOOL hasPathsMethod = [_delegate respondsToSelector:@selector(playlistView:filePathsForPlaylistIndices:hostStats:)];
     std::vector<simplaylist::HostFileStats> hostStats;
+    NSArray<NSString *> *paths = nil;
 
     if (hasPathsMethod) {
-        NSArray<NSString *> *paths = [_delegate playlistView:self filePathsForPlaylistIndices:indices hostStats:&hostStats];
+        paths = [_delegate playlistView:self filePathsForPlaylistIndices:indices hostStats:&hostStats];
         if (_debugRendering) {
             FB2K_console_formatter() << "[SimPlaylist] DRAG START: sourcePlaylist=" << _sourcePlaylistIndex
-                                     << ", indices=" << rowNumbers.count
+                                     << ", indices=" << indices.count
                                      << ", paths=" << (paths ? paths.count : 0);
         }
-        if (paths && paths.count > 0) {
-            dragData[@"paths"] = paths;
-        }
     }
+
+    // The selected row indices, the source playlist, AND the file paths (SimPlaylistDropPayload).
+    NSDictionary *dragData = [SimPlaylistDropPayload dragDataWithSourcePlaylist:_sourcePlaylistIndex
+                                                                      sourceRef:_sourcePlaylistRef
+                                                                        indices:indices
+                                                                          paths:paths];
 
     // What a drop in this process acts on. Must be taken now: by the drop, the
     // indices may name other tracks, or another playlist.
@@ -1839,12 +1797,9 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         });
     }
 
-    // Archive internal data for pasteboard (plist types only, so secure
-    // coding is safe; the unarchive side is already class-restricted)
+    // Archive internal data for pasteboard
     NSError *archiveError = nil;
-    NSData *internalData = [NSKeyedArchiver archivedDataWithRootObject:dragData
-                                                 requiringSecureCoding:YES
-                                                                 error:&archiveError];
+    NSData *internalData = [SimPlaylistDropPayload internalDataForDragData:dragData error:&archiveError];
     if (!internalData) {
         FB2K_console_formatter() << "[SimPlaylist] Drag data archive failed: "
                                  << (archiveError.localizedDescription.UTF8String ?: "unknown");
@@ -2161,14 +2116,6 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
 #pragma mark - NSDraggingDestination
 
-// Remote-URL schemes accepted for plain-text drops. Single source for
-// draggingEntered/draggingUpdated/performDragOperation.
-static BOOL isSupportedURLString(NSString *str) {
-    return [str hasPrefix:@"http://"] || [str hasPrefix:@"https://"] ||
-           [str hasPrefix:@"tidal://"] ||
-           [str hasPrefix:@"soundcloud://"] || [str hasPrefix:@"mixcloud://"];
-}
-
 // Whether Option is down now: a drop of this process's drag copies with it and moves without. The probe build's
 // list-operations trial holds it for the drops it drives (-probeSetOptionHeld:).
 - (BOOL)optionKeyHeld {
@@ -2199,9 +2146,9 @@ static BOOL isSupportedURLString(NSString *str) {
         // Web URLs (e.g., from Cloud Browser)
         return NSDragOperationCopy;
     } else if ([pb.types containsObject:NSPasteboardTypeString]) {
-        // Plain text - check if it looks like a URL
+        // Plain text - check if it looks like a URL, as a drop does
         NSString *str = [pb stringForType:NSPasteboardTypeString];
-        if (isSupportedURLString(str)) {
+        if ([SimPlaylistDropPayload isSupportedURLString:str]) {
             return NSDragOperationCopy;
         }
     }
@@ -2253,230 +2200,32 @@ static BOOL isSupportedURLString(NSString *str) {
     return YES;
 }
 
-// The unarchiver's class allowlist restricts which classes may appear, not
-// where: a crafted pasteboard can still deliver an NSArray root, NSString
-// indices or NSNumber paths, and typed sends on them would throw an uncaught
-// unrecognized-selector exception. Accept only the exact shape
-// {sourcePlaylist: NSNumber >= 0, sourceRef: NSString, indices: [NSNumber >= 0],
-// paths: [NSString]}, sourceRef and paths being optional.
-// Array sizes are capped to bound the drop handler's work on a hostile payload.
-// The drop handler uses only the paths: without a snapshot, sourcePlaylist,
-// sourceRef and indices name another process's playlists, not ours.
-static NSDictionary *validatedDragData(id unarchived) {
-    static const NSUInteger kMaxDragEntries = 1000000;
-    if (![unarchived isKindOfClass:[NSDictionary class]]) return nil;
-    NSDictionary *dict = unarchived;
-    id sourcePlaylist = dict[@"sourcePlaylist"];
-    id indices = dict[@"indices"];
-    id paths = dict[@"paths"];
-    if (sourcePlaylist && (![sourcePlaylist isKindOfClass:[NSNumber class]] ||
-                           [sourcePlaylist integerValue] < 0)) return nil;
-    id sourceRef = dict[@"sourceRef"];
-    if (sourceRef && ![sourceRef isKindOfClass:[NSString class]]) return nil;
-    if (indices) {
-        if (!sourcePlaylist) return nil;  // indices are meaningless without a source
-        if (![indices isKindOfClass:[NSArray class]]) return nil;
-        if ([(NSArray *)indices count] > kMaxDragEntries) return nil;
-        for (id v in (NSArray *)indices) {
-            if (![v isKindOfClass:[NSNumber class]]) return nil;
-            NSInteger idx = [v integerValue];
-            if (idx < 0 || idx >= NSNotFound) return nil;
-        }
-    }
-    if (paths) {
-        if (![paths isKindOfClass:[NSArray class]]) return nil;
-        if ([(NSArray *)paths count] > kMaxDragEntries) return nil;
-        for (id v in (NSArray *)paths) {
-            if (![v isKindOfClass:[NSString class]]) return nil;
-        }
-    }
-    return dict;
-}
-
+// The drop as SimPlaylistDropPayload reads it, from the pasteboard and from the source view when the drag began in a view
+// of this process, given to the delegate with where it goes in the playlist (-1 for the end). The delegate prints the
+// read's console lines.
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
     // A correction during the drag renumbers every row, and this can come before the next
     // -draggingUpdated: has looked.
     _dropTargetRow = [self dropRowForInfo:sender];
-
-    NSPasteboard *pb = [sender draggingPasteboard];
 
     // Drag data is stored on the source view to avoid pasteboard type conflicts with Finder
     SimPlaylistView *sourceView = nil;
     if ([[sender draggingSource] isKindOfClass:[SimPlaylistView class]]) {
         sourceView = (SimPlaylistView *)[sender draggingSource];
     }
-
-    // A drag from a view in this process (reorder, copy or move): the delegate
-    // works out which from the snapshot, whichever playlist is showing by now.
     id snapshot = sourceView.currentDragSnapshot;
-    if (snapshot) {
-        // Option key = copy, otherwise move (same check as draggingUpdated)
-        BOOL optionKeyHeld = [self optionKeyHeld];
-        NSDragOperation operation = optionKeyHeld ? NSDragOperationCopy : NSDragOperationMove;
-        if ([_delegate respondsToSelector:@selector(playlistView:didReceiveLocalDrag:atRow:operation:)]) {
-            [_delegate playlistView:self didReceiveLocalDrag:snapshot atRow:_dropTargetRow operation:operation];
-        }
-        _dropTargetRow = -1;
-        [self setNeedsDisplay:YES];
-        return YES;
-    }
-
-    // No snapshot: another process's payload, or one whose capture failed. Copy only.
-    NSDictionary *dragData = sourceView.currentDragData;
-    if (!dragData && [pb.types containsObject:SimPlaylistPasteboardType]) {
-        NSData *data = [pb dataForType:SimPlaylistPasteboardType];
-        if (data) {
-            NSError *unarchiveError = nil;
-            id unarchived = [NSKeyedUnarchiver unarchivedObjectOfClasses:
-                             [NSSet setWithObjects:[NSDictionary class], [NSArray class], [NSNumber class], [NSString class], nil]
-                                                                fromData:data
-                                                                   error:&unarchiveError];
-            if (!unarchived) {
-                FB2K_console_formatter() << "[SimPlaylist] Drag data unarchive failed: "
-                                         << (unarchiveError.localizedDescription.UTF8String ?: "unknown");
-            }
-            dragData = validatedDragData(unarchived);
-            if (unarchived && !dragData) {
-                FB2K_console_formatter() << "[SimPlaylist] Ignoring drag data with unexpected shape";
-            }
-        }
-    }
-
-    if (dragData) {
-        NSArray<NSString *> *paths = dragData[@"paths"];
-        if (_debugRendering) {
-            FB2K_console_formatter() << "[SimPlaylist] DROP without snapshot: paths=" << (paths ? paths.count : 0);
-        }
-        if (paths.count > 0 && [_delegate respondsToSelector:@selector(playlistView:didReceiveDroppedPaths:atRow:)]) {
-            [_delegate playlistView:self didReceiveDroppedPaths:paths atRow:_dropTargetRow];
-        }
-        _dropTargetRow = -1;
-        [self setNeedsDisplay:YES];
-        return YES;
-    }
-
-    // Tidal browser drop
-    if ([pb.types containsObject:TidalBrowserPasteboardType]) {
-        BOOL handled = NO;
-        NSData *data = [pb dataForType:TidalBrowserPasteboardType];
-        if (data) {
-            id unarchived = [NSKeyedUnarchiver unarchivedObjectOfClasses:
-                             [NSSet setWithObjects:[NSDictionary class], [NSArray class], [NSString class], nil]
-                                                                fromData:data
-                                                                   error:nil];
-            NSArray<NSString *> *urlStrings = simplaylist::validatedTidalDragURLs(unarchived);
-            if (urlStrings.count > 0) {
-                FB2K_console_formatter() << "[SimPlaylist] Tidal browser drop: " << urlStrings.count << " tracks";
-
-                NSMutableArray<NSURL *> *urls = [NSMutableArray array];
-                for (NSString *urlStr in urlStrings) {
-                    NSURL *url = [NSURL URLWithString:urlStr];
-                    if (url) {
-                        [urls addObject:url];
-                    }
-                }
-
-                // The browser already ordered these (albums in list order,
-                // a playlist in playlist order); a Finder-style sort by
-                // album artist and album would undo it.
-                if (urls.count > 0 && [_delegate respondsToSelector:@selector(playlistView:didReceiveOrderedURLs:atRow:)]) {
-                    [_delegate playlistView:self didReceiveOrderedURLs:urls atRow:_dropTargetRow];
-                    handled = YES;
-                } else if (urls.count > 0 && [_delegate respondsToSelector:@selector(playlistView:didReceiveDroppedURLs:atRow:)]) {
-                    [_delegate playlistView:self didReceiveDroppedURLs:urls atRow:_dropTargetRow];
-                    handled = YES;
-                }
-            }
-        }
-        if (handled) {
-            _dropTargetRow = -1;
-            [self setNeedsDisplay:YES];
-            return YES;
-        }
-        // Fall through to other handlers if Tidal data couldn't be read
-    }
-
-    // Preferred over the file URL: paths are already in fb2k form.
-    if ([pb.types containsObject:Fb2kLocationsPasteboardType] ||
-        [pb.types containsObject:Fb2kLocationPasteboardType]) {
-        NSMutableArray<NSString *> *paths = [NSMutableArray array];
-        NSMutableArray<NSNumber *> *subsongs = [NSMutableArray array];
-        if (readFb2kLocations(pb, paths, subsongs)) {
-            FB2K_console_formatter() << "[SimPlaylist] fb2k locations drop: " << paths.count << " tracks";
-            if ([_delegate respondsToSelector:@selector(playlistView:didReceiveDroppedLocations:subsongs:atRow:)]) {
-                [_delegate playlistView:self didReceiveDroppedLocations:paths subsongs:subsongs atRow:_dropTargetRow];
-            }
-            _dropTargetRow = -1;
-            [self setNeedsDisplay:YES];
-            return YES;
-        }
-        FB2K_console_formatter() << "[SimPlaylist] Ignoring fb2k locations drop with unexpected shape";
-    }
-
-    // File drop from Finder or media library
-    if ([pb.types containsObject:NSPasteboardTypeFileURL]) {
-        NSArray *urls = [pb readObjectsForClasses:@[[NSURL class]]
-                                          options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
-        if (urls.count > 0) {
-            if ([_delegate respondsToSelector:@selector(playlistView:didReceiveDroppedURLs:atRow:)]) {
-                [_delegate playlistView:self didReceiveDroppedURLs:urls atRow:_dropTargetRow];
-            }
-        }
-        _dropTargetRow = -1;
-        [self setNeedsDisplay:YES];
-        return YES;
-    }
-
-    // Web URL drop (e.g., from Cloud Browser)
-    if ([pb.types containsObject:NSPasteboardTypeURL]) {
-        NSArray *urls = [pb readObjectsForClasses:@[[NSURL class]] options:nil];
-        if (urls.count > 0) {
-            // Log scheme only — full URLs may carry signed query parameters
-            FB2K_console_formatter() << "[SimPlaylist] received URL drop, scheme: "
-                                     << ([[urls[0] scheme] UTF8String] ?: "unknown");
-            if ([_delegate respondsToSelector:@selector(playlistView:didReceiveDroppedURLs:atRow:)]) {
-                [_delegate playlistView:self didReceiveDroppedURLs:urls atRow:_dropTargetRow];
-            }
-        }
-        _dropTargetRow = -1;
-        [self setNeedsDisplay:YES];
-        return YES;
-    }
-
-    // Plain text URL drop
-    if ([pb.types containsObject:NSPasteboardTypeString]) {
-        NSString *str = [pb stringForType:NSPasteboardTypeString];
-        if (isSupportedURLString(str)) {
-            // Handle multi-line URL strings (e.g., multiple tidal:// tracks)
-            NSArray<NSString *> *lines = [str componentsSeparatedByString:@"\n"];
-            NSMutableArray<NSURL *> *urls = [NSMutableArray array];
-            for (NSString *line in lines) {
-                NSString *trimmed = [line stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-                if (trimmed.length > 0) {
-                    NSURL *url = [NSURL URLWithString:trimmed];
-                    if (url) {
-                        // Log scheme only — full URLs may carry signed query parameters
-                        if (urls.count == 0) {
-                            FB2K_console_formatter() << "[SimPlaylist] received string URL drop, scheme: "
-                                                     << (url.scheme.UTF8String ?: "unknown");
-                        }
-                        [urls addObject:url];
-                    }
-                }
-            }
-
-            if (urls.count > 0 && [_delegate respondsToSelector:@selector(playlistView:didReceiveDroppedURLs:atRow:)]) {
-                [_delegate playlistView:self didReceiveDroppedURLs:urls atRow:_dropTargetRow];
-            }
-        }
-        _dropTargetRow = -1;
-        [self setNeedsDisplay:YES];
-        return YES;
+    // Option key = copy, otherwise move (same check as draggingUpdated)
+    SimPlaylistDropPayload *drop = [SimPlaylistDropPayload payloadFromPasteboard:[sender draggingPasteboard]
+                                                                    localCapture:snapshot
+                                                                   localDragData:sourceView.currentDragData
+                                                                      optionHeld:snapshot ? [self optionKeyHeld] : NO];
+    if (drop && [_delegate respondsToSelector:@selector(playlistView:didReceiveDrop:atInsertionIndex:)]) {
+        [_delegate playlistView:self didReceiveDrop:drop atInsertionIndex:[self insertionPlaylistIndexForDropRow:_dropTargetRow]];
     }
 
     _dropTargetRow = -1;
     [self setNeedsDisplay:YES];
-    return NO;
+    return drop && drop.kind != SimPlaylistDropKindRefused;
 }
 
 - (void)concludeDragOperation:(id<NSDraggingInfo>)sender {

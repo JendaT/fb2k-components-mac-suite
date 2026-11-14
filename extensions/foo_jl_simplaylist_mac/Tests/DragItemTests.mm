@@ -9,7 +9,7 @@
 //  The resolver and that check are injected, so no host; the check a drag start makes is tested on a real file, past
 //  the scope of the stats it was made from. Run by Scripts/build.sh.
 //
-// TEST_DEPS: src/UI/SimPlaylistDragItem.mm
+// TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import "../src/UI/SimPlaylistDragItem.h"
