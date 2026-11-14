@@ -468,8 +468,12 @@ int main(void) {
                   rig.host->defaultActions[0].second == 4,
               "the default action on the track at that index");
 
+        // Deliver that flush first: queued before it runs, the item would go with it and the setting-off call
+        // below would start with an empty queue, proving nothing about the flag.
+        pumped(*rig.host);
         rig.host->queueItem(rig.a, 1);
         pumped(*rig.host);
+        CHECK_EQ(rig.host->queueCount(), 1, "a queue of one before the setting-off call");
         rig.host->calls.clear();
         [rig.commands activateIndex:2 preserveQueue:NO];
         CHECK_STR(rig.host->callLog(), "executeDefaultAction A 2", "the setting off: nothing saved");
