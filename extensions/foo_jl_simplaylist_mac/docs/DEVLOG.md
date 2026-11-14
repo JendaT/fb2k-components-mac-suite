@@ -1914,3 +1914,23 @@ From `p5-design.md`'s F2b, the only phase 5 commit that touches `shared/`. Nothi
 - **Builds**: simplaylist, then `build.sh --regenerate` in cloud_streamer, queue_manager, spectrum, tidal, vectorscope and
   album_art, one at a time: all printed BUILD SUCCEEDED, each recompiling its files that include `UIStyles.h`, with no
   warning from it. Spectrogram, on main only, is built at merge time.
+
+## 2026-11-14: jl_chrome honoured (F6)
+
+From `p5-design.md`'s F6. Not run in the app or the sandbox: the build, the suites and the probe build are what ran this.
+
+- **Meanings** (design §11, question 1, the default taken). `none` hides the column header and the list starts at the
+  panel's top; `minimal` keeps the header, with resize, reorder and the column menu, but drops the accent tint; `full`, or
+  no `jl_chrome`, is the header as the settings make it. `showsHeader` and `headerAccent` in `Core/PanelHostParams`.
+- **With `none` that panel has no column menu, resize or reorder**, of the content columns or the group column: they all
+  start on the header, and a hidden view takes no clicks. The layout is shared, so an edit in another panel that shows its
+  header still reaches it, and Ctrl+scroll over the list still sizes the group column. For SHELL_HOSTING.md (F8).
+- **One layout path.** `-layoutHeaderAndScrollView` sets the header's frame at the root's top and its `hidden`, and gives
+  the scroll view the rest, or the full height under a hidden header. It replaces loadView's two frames and the header
+  size branch of `-applyAppearanceChangedFrom:`, whose `reloadData` now runs only when the scroll view's height moved:
+  always in classic (the three header heights differ), never under a hidden header. The session's `viewportResized` is
+  false there too. The hidden header stays the columns controller's, so the probe's resize step still drives it.
+- **Classic is unchanged.** With no `jl_chrome` the frames are the ones loadView set (from its 400 x 300 root) and the
+  header-size branch set, and the accent is the setting, cast as before.
+- **Panels trial.** `shell-chrome` should now show `header_hidden=1`, `scroll_top=0` and `scroll_h` the root's height in
+  the `none` panel at every step, `header` included, and `header_hidden=0`, `header_accent=0` in the `minimal` one.

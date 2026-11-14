@@ -132,7 +132,7 @@ private:
     // -initWithParameters:, after the session it asks for the playlist.
     PlaylistCommands *_commands;
     // The layout parameters, parsed once in -initWithParameters:. jl_host decides the background (-applyBackground,
-    // settingsForView).
+    // settingsForView), jl_chrome the column header (-layoutHeaderAndScrollView, headerAccent).
     simplaylist::PanelHostParams _hostParams;
 
     // Between the scroll view's will-start and did-end live scroll notifications: a gesture's or a scroller's (S23).
@@ -193,7 +193,8 @@ private:
     SPL_BEGIN(load_view);
     _settings = simplaylist::loadSettings();
     fb2k_ui::SizeVariant headerSize = static_cast<fb2k_ui::SizeVariant>(_settings.headerBarSize);
-    fb2k_ui::AccentMode accentMode = static_cast<fb2k_ui::AccentMode>(_settings.accentMode);
+    fb2k_ui::AccentMode accentMode =
+        static_cast<fb2k_ui::AccentMode>(simplaylist::headerAccent(_settings.accentMode, _hostParams));
 
     // The root view is created once and kept for the controller's lifetime;
     // glass mode is a blur layer added beneath the content, not a different
@@ -202,19 +203,15 @@ private:
     container.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     self.view = container;
 
-    // Header height from shared UIStyles
-    CGFloat headerHeight = fb2k_ui::headerHeight(headerSize);
-    CGFloat containerHeight = 300;
-
-    // Create header bar at TOP (in non-flipped view, y increases upward)
-    _headerBar = [[SimPlaylistHeaderBar alloc] initWithFrame:NSMakeRect(0, containerHeight - headerHeight, 400, headerHeight)];
+    // Header bar at the top, scroll view below it: -layoutHeaderAndScrollView sets both frames once both exist.
+    _headerBar = [[SimPlaylistHeaderBar alloc] initWithFrame:NSZeroRect];
     _headerBar.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
     _headerBar.headerSize = headerSize;
     _headerBar.accentMode = accentMode;
     [container addSubview:_headerBar];
 
-    // Create scroll view BELOW header (from y=0 to y=containerHeight-headerHeight)
-    _scrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 400, containerHeight - headerHeight)];
+    _scrollView = [[NSScrollView alloc] initWithFrame:NSZeroRect];
+    [self layoutHeaderAndScrollView];
     _scrollView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     _scrollView.hasVerticalScroller = YES;
     _scrollView.hasHorizontalScroller = YES;
@@ -386,6 +383,19 @@ private:
     return _liveScrolling && (NSEvent.pressedMouseButtons & 1) != 0 && _scrollView.window != nil;
 }
 
+// The column header at the root's top, at its size's height, and the scroll view below it. With jl_chrome=none
+// (Core/PanelHostParams.h, showsHeader) the header is hidden and the scroll view takes the root's full height. The
+// hidden header keeps its frame, its columns and its place as the columns controller's header: it only takes no
+// clicks, so that panel has no column menu, resize or reorder. The root isn't flipped: y grows upward.
+- (void)layoutHeaderAndScrollView {
+    const NSSize size = self.view.bounds.size;
+    const BOOL showsHeader = simplaylist::showsHeader(_hostParams);
+    const CGFloat headerHeight = fb2k_ui::headerHeight(_headerBar.headerSize);
+    _headerBar.frame = NSMakeRect(0, size.height - headerHeight, size.width, headerHeight);
+    _headerBar.hidden = !showsHeader;
+    _scrollView.frame = NSMakeRect(0, 0, size.width, showsHeader ? size.height - headerHeight : size.height);
+}
+
 // The background, from the stored Glass background preference and the host (Core/PanelHostParams.h). Classic fills
 // it, or with glass on adds its own blur beneath a header and list with no fill; hosted by the shell it does neither,
 // so the shell shows through. The view's own fill comes with its settings: settingsForView.
@@ -450,21 +460,21 @@ private:
         [self applyAppearanceChangedFrom:previous];
     }
 
-    _session->endSettingsChange(anchor, classes, previous.headerBarSize != _settings.headerBarSize);
+    // A hidden header's size moves nothing on screen.
+    _session->endSettingsChange(anchor, classes,
+                                previous.headerBarSize != _settings.headerBarSize && simplaylist::showsHeader(_hostParams));
 }
 
 - (void)applyAppearanceChangedFrom:(const simplaylist::SimPlaylistSettings &)previous {
-    _headerBar.accentMode = static_cast<fb2k_ui::AccentMode>(_settings.accentMode);
+    _headerBar.accentMode = static_cast<fb2k_ui::AccentMode>(simplaylist::headerAccent(_settings.accentMode, _hostParams));
 
     if (previous.headerBarSize != _settings.headerBarSize) {
-        fb2k_ui::SizeVariant headerSize = static_cast<fb2k_ui::SizeVariant>(_settings.headerBarSize);
-        CGFloat headerHeight = fb2k_ui::headerHeight(headerSize);
-        _headerBar.headerSize = headerSize;
-        CGFloat containerHeight = self.view.bounds.size.height;
-        _headerBar.frame = NSMakeRect(0, containerHeight - headerHeight, self.view.bounds.size.width, headerHeight);
-        _scrollView.frame = NSMakeRect(0, 0, self.view.bounds.size.width, containerHeight - headerHeight);
-        // The clip view's height moved, and a short list's document is as tall as that.
-        [_playlistView reloadData];
+        _headerBar.headerSize = static_cast<fb2k_ui::SizeVariant>(_settings.headerBarSize);
+        const CGFloat scrollHeight = NSHeight(_scrollView.frame);
+        [self layoutHeaderAndScrollView];
+        // The clip view's height moved with the scroll view's, and a short list's document is as tall as that. Under
+        // a hidden header it stays put.
+        if (NSHeight(_scrollView.frame) != scrollHeight) [_playlistView reloadData];
     }
 
     // Handle glass background toggle without requiring restart

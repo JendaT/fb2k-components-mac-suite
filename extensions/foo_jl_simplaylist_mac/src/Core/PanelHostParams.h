@@ -19,7 +19,8 @@
 //  - guid: has to be guid:{8-4-4-4-12 hex}, braces included, or the bind is Unknown.
 //  - Any other value gives the key's default. Unknown keys are ignored.
 //
-//  What the panel does with them: panelBackground and settingsForView below (jl_host).
+//  What the panel does with them: panelBackground and settingsForView below (jl_host), showsHeader and headerAccent
+//  (jl_chrome).
 //
 //  No SDK here: the parse is under __OBJC__ and needs only Foundation, and SimPlaylistSettings.h is SDK-free too.
 //  Tested by Tests/PanelHostParamsTests.mm.
@@ -66,6 +67,17 @@ PanelBackground panelBackground(bool glassPreference, const PanelHostParams &hos
 // The settings the view is handed: a copy whose glass means "no fill of its own", !panelBackground(...).fill. The
 // controller keeps the stored preference for its diffs and its own blur. With a classic host it equals settings.
 SimPlaylistSettings settingsForView(const SimPlaylistSettings &settings, const PanelHostParams &host);
+
+// The column header, from jl_chrome. none hides it: the list starts at the panel's top, and that panel has no column
+// menu, resize or reorder. minimal keeps it, all of that working, without the accent tint. full, or no jl_chrome, is
+// the header as the settings make it.
+//   chrome   shown  accent
+//   full     yes    the setting
+//   minimal  yes    0 (none)
+//   none     no     0 (none)
+bool showsHeader(const PanelHostParams &host);
+// The header's accent mode (SimPlaylistSettings::accentMode, 0 is none), from the stored setting and jl_chrome.
+long headerAccent(long accentSetting, const PanelHostParams &host);
 
 #ifdef __OBJC__
 PanelHostParams parsePanelHostParams(id _Nullable params);

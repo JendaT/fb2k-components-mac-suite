@@ -6,6 +6,7 @@
 //  (a typed-in layout can't make one, but the parse mustn't send UTF8String to a number), each form of jl_host,
 //  jl_chrome and jl_bind in any case, unknown values and keys, malformed guid: binds, jl_slot kept verbatim, and the
 //  probe's describe line. Then what jl_host does: panelBackground's table and the view's settings, settingsForView.
+//  And what jl_chrome does: showsHeader and headerAccent.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/SimPlaylistSettings.mm
@@ -286,6 +287,48 @@ int main() {
 
             const SimPlaylistSettings glassOn = someSettings(true);
             CHECK(diffSettings(settingsForView(glassOn, shell), glassOn) == 0, "shell, glass on: the same settings");
+        }
+
+        {
+            g_context = "showsHeader, headerAccent";
+            struct Row {
+                PanelChrome chrome;
+                bool shell;
+                bool shows;
+                bool keepsAccent;
+                const char *what;
+            };
+            const Row rows[] = {
+                {PanelChrome::Full, false, true, true, "full, classic: the header as the settings make it"},
+                {PanelChrome::Full, true, true, true, "full, shell: the header as the settings make it"},
+                {PanelChrome::Minimal, false, true, false, "minimal, classic: shown, no accent"},
+                {PanelChrome::Minimal, true, true, false, "minimal, shell: shown, no accent"},
+                {PanelChrome::None, false, false, false, "none, classic: hidden, no accent"},
+                {PanelChrome::None, true, false, false, "none, shell: hidden, no accent"},
+            };
+            for (const Row &row : rows) {
+                PanelHostParams host;
+                host.chrome = row.chrome;
+                host.shell = row.shell;
+                CHECK(showsHeader(host) == row.shows, row.what);
+                // Full passes the stored value through as it is, as the controller's cast did before jl_chrome, an
+                // out-of-range one included.
+                for (long setting : {0L, 1L, 2L, -1L}) {
+                    CHECK(headerAccent(setting, host) == (row.keepsAccent ? setting : 0), row.what);
+                }
+            }
+
+            // No jl_chrome, and what a layout line types.
+            const PanelHostParams none;
+            CHECK(showsHeader(none) && headerAccent(1, none) == 1, "no params: shown, the accent setting kept");
+            const PanelHostParams typedNone = parseOne(@"jl_chrome", @"None");
+            CHECK(!showsHeader(typedNone) && headerAccent(1, typedNone) == 0, "jl_chrome=None");
+            const PanelHostParams typedMinimal = parseOne(@"jl_chrome", @"minimal");
+            CHECK(showsHeader(typedMinimal) && headerAccent(1, typedMinimal) == 0, "jl_chrome=minimal");
+            const PanelHostParams typedFull = parseOne(@"jl_chrome", @"FULL");
+            CHECK(showsHeader(typedFull) && headerAccent(1, typedFull) == 1, "jl_chrome=FULL");
+            const PanelHostParams typedOther = parseOne(@"jl_chrome", @"hidden");
+            CHECK(showsHeader(typedOther) && headerAccent(1, typedOther) == 1, "an unknown jl_chrome is full");
         }
     }
     TEST_MAIN_END();

@@ -121,6 +121,14 @@ SimPlaylistSettings settingsForView(const SimPlaylistSettings &settings, const P
     return forView;
 }
 
+bool showsHeader(const PanelHostParams &host) {
+    return host.chrome != PanelChrome::None;
+}
+
+long headerAccent(long accentSetting, const PanelHostParams &host) {
+    return host.chrome == PanelChrome::Full ? accentSetting : 0;
+}
+
 PanelHostParams parsePanelHostParams(id _Nullable params) {
     PanelHostParams parsed;
     if (![params isKindOfClass:[NSDictionary class]]) return parsed;
