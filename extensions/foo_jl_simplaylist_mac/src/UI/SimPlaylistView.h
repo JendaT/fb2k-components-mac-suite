@@ -190,6 +190,12 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // -clearFormattedValuesCache makes it ask again for every row. nil draws the row with no text and asks again at the next draw.
 - (nullable NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForIndex:(NSInteger)playlistIndex;
 
+// The Rows style's text for a track (p6-design Y5): title, artist and length, always three strings, artist and length
+// possibly empty. Asked only by a Rows draw, never by List's. The view caches it as it does the column values, in an
+// NSCache of its own that -clearFormattedValuesCache empties too. nil draws the row with no text and asks again at the
+// next draw.
+- (nullable NSArray<NSString *> *)playlistView:(SimPlaylistView *)view rowsTextForIndex:(NSInteger)playlistIndex;
+
 // Album art for the group whose first track is at playlistIndex, from memory: the image, the placeholder while it's
 // coming, or nil if there's none.
 - (nullable NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtIndex:(NSInteger)playlistIndex;

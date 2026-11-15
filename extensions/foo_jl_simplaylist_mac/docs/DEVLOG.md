@@ -2416,3 +2416,30 @@ launched.
 | `build.sh` suites | 61 | 62 |
 | styles trial steps | 3 | 6 |
 | controller lines | 708 | 743 |
+
+## 2026-11-15: Rows text: title, artist, length (Y5)
+
+From `code-reviews/2026-11-05-v2/p6-design.md` §3 (Y5) with §2.2 and §2.3's Text row, batch P6-B. Nothing draws the text
+yet (Y6 does), so no behaviour changes and there is no changelog line. Untested in the host: nothing was launched.
+
+- **Protocol.** `SimPlaylistViewDataSource` gains `@required -playlistView:rowsTextForIndex:`: title, artist and length,
+  always three strings, artist and length possibly empty; nil draws no text and asks again at the next draw. An added
+  declaration in `SimPlaylistView.h`. `docs/VIEW_BOUNDARY.md`'s table has the seventh method.
+- **Formatting.** `-[SimPlaylistColumnsController rowsTextForIndex:inPlaylist:]`, beside the column values and in their
+  shape: nil out of range, `%title%`, `[%artist%]` and `[%length%]` compiled on first use with `TitleFormatHelper::compile`,
+  each formatted with playlist context, invalid UTF-8 read as an empty string. The scripts are dropped in
+  `recompileColumnScripts`, the column scripts' one invalidation, and compile again when next asked for. The row provider
+  forwards in the column values' try/catch shape (the active playlist, nil with none); on a throw it logs and answers three
+  empty strings, which the view caches, so a throwing row isn't formatted again every frame.
+- **View.** `rowsTextCache` (NSCache, count limit 1000) in `SimPlaylistView+Styles.h`, made in `commonInit` by two inserted
+  lines; `clearFormattedValuesCache` gets one appended line that empties it. Every existing line of the guarded files is as
+  it was.
+- **Fixture.** `FakeViewDataSource` answers `T<i>`, `A<i>`, `D<i>`, logs `rowsAsked`, and returns its new `artImage` (nil
+  unless a test sets it) for every cover, for Y6's tests. It and the row provider are the protocol's only implementers.
+- **Tests.** `SimPlaylistViewDrawTests`: a List draw, header styles 0-3, grouped and flat, a 300 pt slice and the whole
+  document, asks for every track's column values and for Rows text 0 times; a scratch copy whose view asks once per draw
+  failed all 16 of those checks. The cache has its count limit and the clear empties it. The formatting has no unit test:
+  the columns controller and the row provider reach `playlist_manager` and `titleformat_compiler` directly, and no suite
+  links the SDK, so it waits for Y6's Rows draw in the host.
+- **List proof.** `capture_refshots.sh --identity` 1fb6b587a552 (unchanged). The Y2 golden tables and `check_list_paths`
+  pass unchanged. Benchmark checksum 4419639474.

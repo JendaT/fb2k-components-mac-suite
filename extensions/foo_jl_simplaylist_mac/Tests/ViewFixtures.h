@@ -33,11 +33,13 @@ inline void startAppKitWithNoWindow() {
 
 #pragma mark - The fake data source and delegate
 
-// The view's data source (SimPlaylistViewDataSource): T<i> in every column for playlist index i, no art, no
-// decorations, and a log of what it's asked.
+// The view's data source (SimPlaylistViewDataSource): T<i> in every column for playlist index i, Rows text T<i>, A<i>
+// and D<i>, artImage (nil unless a test sets it) for every group's cover, no decorations, and a log of what it's asked.
 @interface FakeViewDataSource : NSObject <SimPlaylistViewDataSource>
 @property (nonatomic) NSUInteger columnCount;
+@property (nonatomic, strong) NSImage *artImage;                          // Every group's cover; nil: none
 @property (nonatomic, readonly) NSMutableArray<NSNumber *> *valuesAsked;  // Playlist indices, in the order asked
+@property (nonatomic, readonly) NSMutableArray<NSNumber *> *rowsAsked;    // Rows text: playlist indices, in order
 @property (nonatomic, readonly) NSMutableArray<NSNumber *> *artAsked;     // Each group's first playlist index, in order
 @end
 
@@ -47,6 +49,7 @@ inline void startAppKitWithNoWindow() {
     self = [super init];
     if (self) {
         _valuesAsked = [NSMutableArray array];
+        _rowsAsked = [NSMutableArray array];
         _artAsked = [NSMutableArray array];
     }
     return self;
@@ -60,9 +63,16 @@ inline void startAppKitWithNoWindow() {
     return values;
 }
 
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view rowsTextForIndex:(NSInteger)playlistIndex {
+    [_rowsAsked addObject:@(playlistIndex)];
+    const long i = (long)playlistIndex;
+    return @[[NSString stringWithFormat:@"T%ld", i], [NSString stringWithFormat:@"A%ld", i],
+             [NSString stringWithFormat:@"D%ld", i]];
+}
+
 - (NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtIndex:(NSInteger)playlistIndex {
     [_artAsked addObject:@(playlistIndex)];
-    return nil;
+    return _artImage;
 }
 
 - (void)playlistView:(SimPlaylistView *)view

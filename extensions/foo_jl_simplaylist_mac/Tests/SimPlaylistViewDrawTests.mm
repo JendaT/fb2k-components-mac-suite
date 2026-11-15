@@ -7,10 +7,11 @@
 //  (Tests/ViewFixtures.h). Pixel probes, not an image compare, so fonts and antialiasing may differ between OS
 //  versions: the group column, a selected row and the playing row in light and dark, each header style and one with
 //  glass, an empty playlist's text with no fill, the drop indicator set through -draggingUpdated:, how many rows the
-//  data source is asked for, and the same bytes twice. A host-side selection write (-applySelection:) tells the
-//  delegate nothing. Written before B8b split the view's one protocol into a data source and a delegate: each now has
-//  its own fake, and the assertions are as they were. No focus ring: it needs the view to be its window's first
-//  responder. Art is at scale 1, as a view with no window has it. Run by Scripts/build.sh.
+//  data source is asked for, that List asks for no Rows text and the cache clear empties Rows' text cache, and the
+//  same bytes twice. A host-side selection write (-applySelection:) tells the delegate nothing. Written before B8b
+//  split the view's one protocol into a data source and a delegate: each now has its own fake, and the assertions are
+//  as they were. No focus ring: it needs the view to be its window's first responder. Art is at scale 1, as a view with
+//  no window has it. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
@@ -19,6 +20,7 @@
 
 #import "ViewFixtures.h"
 #import "TestHarness.h"
+#import "../src/UI/SimPlaylistView+Styles.h"
 
 #include <algorithm>
 #include <set>
@@ -243,6 +245,43 @@ void testRowsAskedForFitTheRect() {
     checkArray(grouped.source.artAsked, (@[ @0, @8 ]), "art only for the groups the rect meets");
 }
 
+// List never asks for the Rows style's text (p6-design Y5): every header style, grouped and flat, a 300-point slice and
+// the whole document, the column values asked for and rowsTextForIndex: not once. The guard for Y6, whose Rows draw is
+// the only one that may ask.
+void testListAsksNoRowsText() {
+    for (long headerStyle = 0; headerStyle <= 3; headerStyle++) {
+        for (bool grouped : {true, false}) {
+            g_context = "List asks no Rows text, header style " + std::to_string(headerStyle) +
+                        (grouped ? ", grouped" : ", flat");
+            HostedView host = hostedView(kVisible, settings(headerStyle));
+            [host.view applyDisplayLayout:(grouped ? groupedLayout(40, 8) : flatLayout(40))];
+            drawSlice(host.view, kSlice, NSAppearanceNameAqua);
+            CHECK(host.source.valuesAsked.count > 0, "the slice's column values are asked for");
+            CHECK_EQ(host.source.rowsAsked.count, (NSUInteger)0, "a 300-point slice asks for no Rows text");
+
+            const NSRect whole = host.view.bounds;
+            CHECK(NSHeight(whole) > NSHeight(kSlice), "the document is taller than the slice");
+            [host.view clearFormattedValuesCache];
+            [host.source.valuesAsked removeAllObjects];
+            drawSlice(host.view, whole, NSAppearanceNameAqua);
+            CHECK_EQ(host.source.valuesAsked.count, (NSUInteger)40, "the whole draw asks for each track's values once");
+            CHECK_EQ(host.source.rowsAsked.count, (NSUInteger)0, "and for no Rows text");
+        }
+    }
+}
+
+// Rows' text cache (p6-design Y5) has the column values' count limit, and -clearFormattedValuesCache empties it too.
+void testClearEmptiesRowsTextCache() {
+    g_context = "Rows text cache";
+    HostedView host = hostedView(kVisible);
+    CHECK(host.view.rowsTextCache != nil, "the view makes its Rows text cache");
+    CHECK_EQ(host.view.rowsTextCache.countLimit, (NSUInteger)1000, "with the column values' count limit");
+    [host.view.rowsTextCache setObject:@[ @"T0", @"A0", @"D0" ] forKey:@0];
+    CHECK([host.view.rowsTextCache objectForKey:@0] != nil, "a row put in is there");
+    [host.view clearFormattedValuesCache];
+    CHECK([host.view.rowsTextCache objectForKey:@0] == nil, "-clearFormattedValuesCache empties it");
+}
+
 // The same slice twice gives the same bytes, in light and dark, and the two appearances differ.
 void testSameSliceTwiceSameBytes() {
     g_context = "same bytes";
@@ -290,6 +329,8 @@ int main() {
         testEmptyPlaylistNoFill();
         testDropIndicator();
         testRowsAskedForFitTheRect();
+        testListAsksNoRowsText();
+        testClearEmptiesRowsTextCache();
         testSameSliceTwiceSameBytes();
         testHostSelectionWriteSendsNothing();
     }

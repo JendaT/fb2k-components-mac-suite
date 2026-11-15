@@ -406,6 +406,24 @@ static BOOL isRemotePath(const char *path) {
     return @[];
 }
 
+#pragma mark - Rows text
+
+// The Rows style's title, artist and length (p6-design Y5), in the column values' shape: the active playlist, a plain
+// try, and on a throw an answer the view caches (three empty strings), so a throwing row isn't formatted and thrown
+// again on every frame.
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view rowsTextForIndex:(NSInteger)playlistIndex {
+    try {
+        t_size activePlaylist = playlist_manager::get()->get_active_playlist();
+        if (activePlaylist == SIZE_MAX) return nil;
+        return [_columns rowsTextForIndex:playlistIndex inPlaylist:activePlaylist];
+    } catch (const std::exception &e) {
+        FB2K_console_formatter() << "[SimPlaylist] Rows text formatting failed: " << e.what();
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Rows text formatting failed: unknown exception";
+    }
+    return @[@"", @"", @""];
+}
+
 #pragma mark - Row decorations
 
 // Cache-only lookups: the store is populated asynchronously by the prepare

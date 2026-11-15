@@ -223,6 +223,8 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     _formattedValuesCache = [[NSCache alloc] init];
     // About 1000 rows' values. The limit isn't strict: past it NSCache evicts some, in no order it promises.
     _formattedValuesCache.countLimit = 1000;
+    _rowsTextCache = [[NSCache alloc] init];
+    _rowsTextCache.countLimit = 1000;
 
     // Plain defaults: the controller applies the real settings before the view is shown.
     const simplaylist::SimPlaylistSettings defaults;
@@ -531,6 +533,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 // Clear formatted values cache (call when playlist changes)
 - (void)clearFormattedValuesCache {
     [_formattedValuesCache removeAllObjects];
+    [_rowsTextCache removeAllObjects];
 }
 
 - (NSRange)playlistIndexRangeForGroup:(NSInteger)groupIndex {

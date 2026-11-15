@@ -26,6 +26,10 @@
 // when the ticks have stopped for this long.
 static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
 
+// The Rows style's text, in the order -rowsTextForIndex:inPlaylist: answers it: title, artist, length. The brackets
+// leave a missing artist or length empty rather than "?".
+static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%length%]"};
+
 @interface SimPlaylistColumnsController () {
     __weak id<SimPlaylistColumnsHost> _host;
     // The panel's views. Neither holds this object strongly, so there is no cycle.
@@ -34,6 +38,9 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     NSScrollView *_scrollView;
     // Pre-compiled title format scripts for columns (rebuilt when columns change)
     std::vector<titleformat_object::ptr> _compiledColumnScripts;
+    // The Rows style's text scripts (p6-design Y5): kRowsTextPatterns' title, artist and length, compiled on first use
+    // and dropped whenever the column scripts are recompiled. Empty until then.
+    std::vector<titleformat_object::ptr> _rowsTextScripts;
     // The clip view width the last fit used.
     CGFloat _fittedClipWidth;
     // Fits the columns, and holds the list the header and the view draw. forceFill NO (classic): that list is _columns
@@ -241,6 +248,8 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     }
     // Rebuild queue map if we now have (or lost) a queue column
     _queuePositionMap = nil;
+    // Rows' text scripts go with the column scripts, and compile again when next asked for.
+    _rowsTextScripts.clear();
 }
 
 - (nullable NSArray<NSString *> *)valuesForIndex:(NSInteger)playlistIndex inPlaylist:(t_size)activePlaylist queueStyle:(NSInteger)queueStyle {
@@ -282,6 +291,29 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     }
 
     return columnValues;
+}
+
+- (nullable NSArray<NSString *> *)rowsTextForIndex:(NSInteger)playlistIndex inPlaylist:(t_size)activePlaylist {
+    auto pm = playlist_manager::get();
+    t_size playlistItemCount = pm->playlist_get_item_count(activePlaylist);
+    if (playlistIndex < 0 || (t_size)playlistIndex >= playlistItemCount) {
+        return nil;
+    }
+
+    if (_rowsTextScripts.empty()) {
+        for (const char *pattern : kRowsTextPatterns) {
+            _rowsTextScripts.push_back(simplaylist::TitleFormatHelper::compile(pattern));
+        }
+    }
+
+    NSMutableArray<NSString *> *text = [NSMutableArray arrayWithCapacity:_rowsTextScripts.size()];
+    for (const titleformat_object::ptr &script : _rowsTextScripts) {
+        std::string value =
+            simplaylist::TitleFormatHelper::formatWithPlaylistContext(activePlaylist, playlistIndex, script);
+        // nil on invalid UTF-8 in tags, as for the column values: an empty string instead of a throw on every redraw.
+        [text addObject:([NSString stringWithUTF8String:value.c_str()] ?: @"")];
+    }
+    return text;
 }
 
 - (void)invalidateQueueMap {

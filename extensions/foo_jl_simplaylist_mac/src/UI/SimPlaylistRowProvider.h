@@ -5,8 +5,9 @@
 //  What a panel's rows show that the view doesn't hold: each group's cover from memory and the panel's plan for the art
 //  cache (docs/ART_LOADING.md), the decorator providers' row and group decorations (DecorationCoordinator, which this
 //  owns), and each row's column values (SimPlaylistColumnsController). Moved from SimPlaylistController.mm verbatim
-//  (B10r): the same reads in the same order, the same timers and console lines. The view's data source
-//  (SimPlaylistViewDataSource): its controller sets it on the view.
+//  (B10r): the same reads in the same order, the same timers and console lines. The Rows style's text, through the
+//  same columns controller, came later (p6-design Y5). The view's data source (SimPlaylistViewDataSource): its
+//  controller sets it on the view.
 //
 //  SDK. Main thread only. One a panel, owned by its controller, whose dealloc calls -detach first.
 //

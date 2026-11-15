@@ -31,13 +31,14 @@ Elsewhere:
 
 ## The data source
 
-`SimPlaylistViewDataSource`, six methods, all `@required`. Asked while drawing, so each answer comes from memory. Every index is
+`SimPlaylistViewDataSource`, seven methods, all `@required`. Asked while drawing, so each answer comes from memory. Every index is
 a playlist index unless it says otherwise. With no data source, rows draw with no text, covers as the placeholder, and no
 decorations. In the app it's the panel's `SimPlaylistRowProvider`, which the controller sets in `-loadView`.
 
 | Method | Asked | Answers |
 |---|---|---|
 | `playlistView:columnValuesForIndex:` | When a draw first needs a row's text. The view caches it in an `NSCache` (count limit, evicts under pressure) and may ask again at any time; `-clearFormattedValuesCache` makes it ask again for every row | One string a column, or nil: no text, asked again at the next draw |
+| `playlistView:rowsTextForIndex:` | Only by a Rows draw (p6-design Y5; nothing draws it before Y6), never by List's. Cached as the column values are, in the view's own `rowsTextCache`, which `-clearFormattedValuesCache` empties too | Title, artist and length, three strings, the last two possibly empty; or nil: no text, asked again at the next draw |
 | `playlistView:albumArtForGroupAtIndex:` | For each group whose cover a draw shows, by its first track's index | The image, the placeholder while it's coming, or nil for none |
 | `playlistView:prepareArtForGroupRange:visibleGroupRange:layoutGeneration:` | Every draw, before any art is looked up. Group indices, detected groups only: what's in view and a screen each way, and the part in view. `layoutGeneration` moves on with every reload | Nothing: the provider plans the art cache's loads from it |
 | `playlistView:rowDecorationForIndex:` | Only while `decorationsEnabled` | A cached row decoration, or nil |
