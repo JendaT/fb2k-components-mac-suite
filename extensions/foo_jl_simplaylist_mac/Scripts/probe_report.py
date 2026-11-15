@@ -3062,7 +3062,7 @@ PANELS_STEPS = ("glass0", "glass1", "header", "resize")
 PANELS_COLUMNS = ("step", "i", "host", "slot", "chrome", "bind", "hidden", "frame_px", "fill", "blur", "header_hidden",
                   "header_accent", "scroll_top", "scroll_h", "clip_w", "content_w", "band_pt", "fill_index", "stored_fill_w",
                   "alpha0_pct", "bg_rgb", "art_in_view", "art_held", "art_noart", "art_unanswered", "art_held_placeholder",
-                  "draws")
+                  "draws", "style")
 
 
 def panels_trial_of(launch):
@@ -3154,7 +3154,9 @@ def panels_lines(launches):
              "has settled: its settings applied in every panel, every cover in view answered and drawn, then a second with "
              "no draw, or 30 s. scroll_top and scroll_h are the scroll view's top and height, in points from the panel's "
              "top. band_pt is clip_w less content_w. alpha0_pct is from a render of the panel offscreen, bg_rgb "
-             "from the window capture under what that render has most of. Not a timing trial, and no verdict here.", ""]
+             "from the window capture under what that render has most of. style is the display style the panel's view "
+             "took (0 List, 1 Rows, 2 Grid; - from a probe before Y4), and header_hidden follows it. Not a timing trial, "
+             "and no verdict here.", ""]
     for launch in runs:
         if len(runs) > 1:
             lines.extend(["### %s" % launch.describe(), ""])
@@ -3302,8 +3304,12 @@ def styles_checks(launch):
     checks.append(("No edit or span read reached the list from the switch to the end", switch is not None and not refreshes,
                    refresh_text))
     rendered = sum(1 for _, fields in launch.styles_pngs if fields.get("status") == "ok")
-    checks.append(("The first and last steps' renders are the same", end.get("round_trip_equal") == "1",
-                   "byte for byte: %s; %d of %d steps rendered" % (yes(end.get("round_trip_equal") == "1"), rendered, len(steps))))
+    # A probe from before Y4 has no counts; one from Y4 on is held to its own: no pixel outside the scrollers.
+    same = end.get("round_trip_equal") == "1" and end.get("round_trip_diff_px", "0") == "0"
+    checks.append(("The first and last steps' renders are the same", same,
+                   "byte for byte outside the scrollers: %s; %s px differ outside them, %s inside; %d of %d steps rendered" % (
+                       yes(same), end.get("round_trip_diff_px", "-"), end.get("round_trip_scroller_diff_px", "-"), rendered,
+                       len(steps))))
     checks.append(("The view came back to the same track and offset", end.get("anchor_back") == "1",
                    "track %s at %s px at the first step, %s at %s px at the last" % (
                        end.get("first_top", "-"), end.get("first_offset", "-"), end.get("last_top", "-"),
@@ -3345,7 +3351,10 @@ def styles_lines(launches):
              "start (detectAsync); an edit's refresh without an open, and a span read on main, are neither, so the delta and "
              "span marks from the switch on are a check of their own. jobs, sync and dur_walk count detection's own events; "
              "apply ms is the apply span, the derive. Times run from the step's post. A 2x render follows each step, "
-             "styles-<step>-<name>.png in the launch's folder: it shows the library. Not a timing trial.",
+             "styles-<step>-<name>.png in the launch's folder: it shows the library. The first and last steps are List, "
+             "and their renders are compared outside the scroll view's scrollers, whose overlay knob fades as AppKit "
+             "has it (scroller_v_px and scroller_h_px on each step's line; a probe before Y4 compared every byte). Not "
+             "a timing trial.",
              ""]
     for launch in runs:
         trial = styles_trial_of(launch)

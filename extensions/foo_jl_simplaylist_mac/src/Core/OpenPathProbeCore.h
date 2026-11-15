@@ -762,6 +762,57 @@ inline bool stylesAnchorBack(long firstIndex, double firstOffset, long lastIndex
     return apart < kAnchorHeldPt && apart > -kAnchorHeldPt;
 }
 
+// round_trip_equal: the first step's render against the last step's, pixel by pixel, outside the scroll view's scrollers.
+// AppKit draws an overlay scroller's knob as its fade stands when the render is taken, which no step decides: at the P6-A
+// tip a round trip whose list content was the same byte for byte differed in a 16x48 px patch at the knob (D187). The
+// scrollers' rects of both renders are left out, in render pixels from the top left, and what differs inside them is
+// counted apart, for the record. Renders of another size differ everywhere. Images are 8-bit RGBA, 4 bytes a pixel, first
+// row at the top, each row's width the image's and its bytes per row at least that; bytes past the width aren't compared.
+struct RenderDiff {
+    bool sameSize = false;
+    uint64_t outside = 0;  // pixels that differ outside every left-out rect
+    uint64_t inside = 0;   // pixels that differ inside one
+};
+
+inline bool insideAny(const std::vector<PixelRect> &rects, int x, int y) {
+    for (const PixelRect &rect : rects) {
+        if (x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h) return true;
+    }
+    return false;
+}
+
+inline RenderDiff diffRendersOutside(const unsigned char *a, size_t aRowBytes, const unsigned char *b, size_t bRowBytes,
+                                     int width, int height, const std::vector<PixelRect> &leftOut) {
+    RenderDiff diff;
+    if (!a || !b || width <= 0 || height <= 0) return diff;
+    diff.sameSize = true;
+    const size_t rowLength = (size_t)width * 4;
+    for (int y = 0; y < height; y++) {
+        const unsigned char *rowA = a + (size_t)y * aRowBytes;
+        const unsigned char *rowB = b + (size_t)y * bRowBytes;
+        if (memcmp(rowA, rowB, rowLength) == 0) continue;
+        for (int x = 0; x < width; x++) {
+            if (memcmp(rowA + (size_t)x * 4, rowB + (size_t)x * 4, 4) == 0) continue;
+            if (insideAny(leftOut, x, y)) {
+                diff.inside++;
+            } else {
+                diff.outside++;
+            }
+        }
+    }
+    return diff;
+}
+
+inline bool rendersMatchOutside(const RenderDiff &diff) {
+    return diff.sameSize && diff.outside == 0;
+}
+
+// A left-out rect on a step's line: x,y,w,h in render pixels, or - for none.
+inline std::string pixelRectText(const PixelRect &rect) {
+    if (rect.w <= 0 || rect.h <= 0) return "-";
+    return std::to_string(rect.x) + "," + std::to_string(rect.y) + "," + std::to_string(rect.w) + "," + std::to_string(rect.h);
+}
+
 // --- The list-operations trial (docs/OPEN_PATH_PROBE.md, "List operations", BT3). ---
 
 // When a step has settled: looks on the main queue, each posted after the one before it, that find no note of the item

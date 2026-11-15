@@ -12,6 +12,7 @@
 #import "../Core/ColumnFitter.h"
 #import "../Core/ColumnMigration.h"
 #import "../Core/ConfigHelper.h"
+#include "../Core/GroupColumnShown.h"
 #include "../Core/ShutdownGate.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "../Core/TitleFormatHelper.h"
@@ -41,9 +42,9 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     // What the last load said: a failed read mustn't let the fallback overwrite the real
     // layout. The next load that reads it says otherwise.
     BOOL _layoutPersistable;
-    // A header drag or a Ctrl+scroll has moved the group column and hasn't ended: the view
-    // holds a width that isn't stored yet.
-    BOOL _groupColumnGestureActive;
+    // The group column's rules (Core/GroupColumnShown.h): whether the style hides it, and whether a header drag or
+    // a Ctrl+scroll has moved it and hasn't ended, so the view holds a width that isn't stored yet.
+    simplaylist::GroupColumnShown _groupColumn;
 }
 // The stored layout, with any hidden columns in their places. It and columns share their
 // objects, so a width set through one is in the other.
@@ -76,8 +77,8 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     _scrollView = scrollView;
     bar.delegate = self;
     [self showColumns];
-    // First values: the panel fits its columns at the end of -loadView.
-    const CGFloat groupColumnWidth = simplaylist::loadGroupColumnWidth();
+    // First values: the panel fits its columns at the end of -loadView. 0 if the style has hidden the column already.
+    const CGFloat groupColumnWidth = _groupColumn.widthFor(simplaylist::loadGroupColumnWidth());
     bar.groupColumnWidth = groupColumnWidth;
     view.groupColumnWidth = groupColumnWidth;
 
@@ -306,18 +307,28 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
 }
 
 - (void)applyStoredGroupColumnWidth {
-    if (_groupColumnGestureActive) return;
-    [self applyGroupColumnWidth:simplaylist::loadGroupColumnWidth()];
+    const std::optional<double> shown = _groupColumn.storedMoved(simplaylist::loadGroupColumnWidth());
+    if (shown) [self applyGroupColumnWidth:*shown];
+}
+
+- (void)setGroupColumnHidden:(BOOL)hidden {
+    // Ended as its delayed end would end it, stored and posted, while the view still shows its width.
+    if (hidden && _groupColumn.gestureActive()) [self finishGroupColumnGesture];
+    const std::optional<double> shown = _groupColumn.setHidden(hidden, simplaylist::loadGroupColumnWidth());
+    // Before -attachHeaderBar:view:scrollView: there's nothing to show it on yet, and the attach shows what's here.
+    if (shown && _playlistView) [self applyGroupColumnWidth:*shown];
 }
 
 // Each tick of a gesture. A Ctrl+scroll's delayed end may still be waiting when a header drag
-// starts, and that drag has an end of its own.
-- (void)groupColumnGestureMovedTo:(CGFloat)width {
-    _groupColumnGestureActive = YES;
+// starts, and that drag has an end of its own. NO, and nothing done, while the column is hidden.
+- (BOOL)groupColumnGestureMovedTo:(CGFloat)width {
+    const std::optional<double> shown = _groupColumn.tick(width);
+    if (!shown) return NO;
     [NSObject cancelPreviousPerformRequestsWithTarget:self
                                              selector:@selector(finishGroupColumnGesture)
                                                object:nil];
-    [self applyGroupColumnWidth:width];
+    [self applyGroupColumnWidth:*shown];
+    return YES;
 }
 
 // Once per gesture: both the save and what the other panels do with the post are too
@@ -325,26 +336,29 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
 - (void)finishGroupColumnGesture {
     // A tick or a mouse-up that came after on_quit, which stored what there was.
     if (simplaylist::hostIsShuttingDown()) return;
+    // Hidden: the view shows 0, which is never stored.
+    if (!_groupColumn.end()) return;
 
     [self storeGroupColumnGestureWidth];
     [self notifyPanels];
 }
 
+// The gesture's end has been decided (GroupColumnShown::end or endForQuit): its delayed end is cancelled and what the
+// view shows is stored.
 - (void)storeGroupColumnGestureWidth {
     [NSObject cancelPreviousPerformRequestsWithTarget:self
                                              selector:@selector(finishGroupColumnGesture)
                                                object:nil];
-    _groupColumnGestureActive = NO;
     simplaylist_config::setConfigInt(simplaylist_config::kGroupColumnWidth,
                                      (int64_t)_playlistView.groupColumnWidth);
 }
 
 - (void)storeGroupColumnGestureForQuit {
-    if (_groupColumnGestureActive) [self storeGroupColumnGestureWidth];
+    if (_groupColumn.endForQuit()) [self storeGroupColumnGestureWidth];
 }
 
 - (void)viewDidChangeGroupColumnWidth:(CGFloat)newWidth {
-    [self groupColumnGestureMovedTo:newWidth];
+    if (![self groupColumnGestureMovedTo:newWidth]) return;
     [self performSelector:@selector(finishGroupColumnGesture)
                withObject:nil
                afterDelay:kGroupColumnScrollEndDelay];

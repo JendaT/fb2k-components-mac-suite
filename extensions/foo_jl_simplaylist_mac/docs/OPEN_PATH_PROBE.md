@@ -1563,7 +1563,7 @@ window=<number> s=<n>`, then the wait. Then `trial_end`.
 # panels_step    <t_ns>  step=glass0|glass1|header|resize settle=ok|timeout waited_ms= panels=
 # panel          <t_ns>  step= i= host= slot= chrome= bind= hidden= frame_px= fill= blur= header_hidden= header_accent=
                          scroll_top= scroll_h= clip_w= content_w= band_pt= fill_index= stored_fill_w= alpha0_pct= bg_rgb=
-                         art_in_view= art_held= art_noart= art_unanswered= art_held_placeholder= draws=
+                         art_in_view= art_held= art_noart= art_unanswered= art_held_placeholder= draws= style=
 # panels_png     <t_ns>  status=ok file=panels-<step>.png w= h= | status=failed reason=no_window|no_function|no_image|no_file
 # panels_hold    <t_ns>  window= s=
 # trial_end      <t_ns>  index= kind=panels status=ok|timeout elapsed_ms= steps= timeouts= panels=
@@ -1577,7 +1577,7 @@ window=<number> s=<n>`, then the wait. Then `trial_end`.
 | `frame_px` | The root's frame in the window's pixels, `x,y,w,h` from the window's top left, as in the image; `-` in no window |
 | `fill` | 1 if the scroll view draws its background, 0 if not; `mixed` if the header's or the view's `glassBackground` disagrees with it |
 | `blur` | 1 if an `NSVisualEffectView` is a subview of the root |
-| `header_hidden`, `header_accent` | The header bar's `hidden` and `accentMode` |
+| `header_hidden`, `header_accent` | The header bar's `hidden` and `accentMode`. Hidden with `jl_chrome=none`, and from Y4 in a display style with no column header (Rows, then Grid), whatever the chrome |
 | `scroll_top`, `scroll_h` | The scroll view's top and height in the root, in points from the root's top. At the panel's full height they are 0 and the root's height, which is `frame_px`'s h over the window's scale |
 | `clip_w`, `content_w`, `band_pt` | The clip view's width; the group column, the gutter and the widths of the view's columns; `band_pt` is the first less the second |
 | `fill_index`, `stored_fill_w` | The column that fills the width (`ColumnFitter`'s fill index), and its width in the stored layout; -1 for none. A classic panel prints -1 for both (its fitter has forceFill NO); a shell panel (`host=1`) prints its fill column (the widest left-aligned one, else the last), and that column's stored width, which the fill never changes |
@@ -1586,6 +1586,7 @@ window=<number> s=<n>`, then the wait. Then `trial_end`.
 | `art_in_view`, `art_held`, `art_noart`, `art_unanswered` | Covers in view, by what memory has for each (`-probeArtForGroup:held:noArt:`) |
 | `art_held_placeholder` | Covers in view that are held, were drawn in this layout, and aren't shown as that cover all the way down their rect in view: the placeholder, in whole or in part. A cover not drawn since the layout's last reload isn't counted |
 | `draws` | The panel's draws since the step began, the trial's own renders left out |
+| `style` | The display style the panel's view took (`-probeDisplayStyle`): 0 List, 1 Rows, 2 Grid, -1 with no view. Appended at Y4; a line from an older probe has none, and the report shows `-`. The run-wide pin (D183) keeps it 0 in this trial, as the trial writes no style key |
 
 The render offscreen draws what memory has, so it folds nothing and counts as no draw; the art fields are read before it.
 
@@ -1611,7 +1612,7 @@ trial couldn't run".
 
 ## Trial kind styles
 
-Phase 6's exit, "styles switch without re-detection" (`V2_PLAN.md` §3.3, `code-reviews/2026-11-05-v2/p6-design.md` Y1): a change
+Phase 6's exit, "styles switch without re-detection" (`V2_PLAN.md` §3.3, `code-reviews/2026-11-05-v2/p6-design.md` Y1, Y4): a change
 of a kLayout setting derives the rows again from the groups already in memory, reads no track and starts no detection, and a
 round trip puts the panel back as it was. Not a timing matrix, though each step is timed.
 
@@ -1634,15 +1635,28 @@ wait grows by 60 s a step. A crash or hang gets one retry, as anywhere.
 
 **The plan.** The driver's `STYLES_STEPS` lists the steps: a name and the settings it writes, `key=<whole number>`, under the key
 without `foo_simplaylist_mac.`. The driver refuses fewer than two, a malformed one, and a last step that doesn't put back what
-the first set. For now: `header_display_style` 0, 2, 0 (`header0`, `header2`, `header0`). Later commits add steps there, and the
-probe runs whatever the plan lists:
+the first set. Later commits add steps there, and the probe runs whatever the plan lists. Since Y4, six, all kLayout settings:
+
+| Step | Settings | What it shows |
+|---|---|---|
+| `list` | `header_display_style` 0, `display_style` 0, `rows_group_headers` 1 | List, headers above tracks: the round trip's first render. Its classes may be 0, if the panel already had these |
+| `header2` | `header_display_style` 2 | List, inline headers |
+| `header0` | `header_display_style` 0 | List, headers above tracks again |
+| `rows-light` | `display_style` 1, `rows_group_headers` 1 | Rows with light group headers (until Y6, List's renderer at Rows' metrics), no column header and no group column |
+| `rows-none` | `display_style` 1, `rows_group_headers` 0 | Rows with no group headers |
+| `list` | as the first | List again: the round trip's last render, against the first |
 
 ```json
 {"kind": "styles", "label": "50k", "anchor": "deep", "visit": "styles|first", "expect": "hit|miss", "expect_art": "any",
  "name": "probe 50k", "anchor_seed": 40000,
- "steps": [{"name": "header0", "settings": {"header_display_style": 0}}, {"name": "header2", "settings": {"header_display_style": 2}},
-           {"name": "header0", "settings": {"header_display_style": 0}}]}
+ "steps": [{"name": "list", "settings": {"header_display_style": 0, "display_style": 0, "rows_group_headers": 1}},
+           {"name": "header2", "settings": {"header_display_style": 2}}, {"name": "header0", "settings": {"header_display_style": 0}},
+           {"name": "rows-light", "settings": {"display_style": 1, "rows_group_headers": 1}},
+           {"name": "rows-none", "settings": {"display_style": 1, "rows_group_headers": 0}},
+           {"name": "list", "settings": {"header_display_style": 0, "display_style": 0, "rows_group_headers": 1}}]}
 ```
+
+The overlay holds the style keys from the first step on, so the run-wide pin (D183) doesn't answer them in this trial.
 
 **The trial** (`OpenPathProbe.mm`, "Trial kind styles"):
 
@@ -1657,22 +1671,29 @@ probe runs whatever the plan lists:
    and no job of the panel's out, every cover in view answered and drawn, no art size still holding (`ArtSizeHold`) and no stale plan,
    then 300 ms with no draw, from the last draw since the post or from the post. A step that hasn't settled in 60 s goes on, and its
    line says `settle=timeout`.
-4. After each step: `# styles_step`, then the panel's root rendered offscreen at 2x into a cleared bitmap, as a shot is
-   (`renderPanelOffscreen`, `cacheDisplayInRect:`), written as `styles-<step>-<name>.png` next to the plan (`# styles_png`). It shows
-   the library and stays in the launch's folder. The render comes after the line, and neither is in the step's times.
-5. At the end, `trial_end`: `round_trip_equal`, the first step's render against the last step's, byte for byte (`rendersMatch`), and
-   `anchor_back`, the first step's top track and offset against the last step's, the same track within 0.01 pt
-   (`stylesAnchorBack`, with a table test). Both are 0 unless every step ran.
+4. After each step: `# styles_step`, with where the render below has the scroll view's scrollers, then the panel's root rendered
+   offscreen at 2x into a cleared bitmap, as a shot is (`renderPanelOffscreen`, `cacheDisplayInRect:`), written as
+   `styles-<step>-<name>.png` next to the plan (`# styles_png`). It shows the library and stays in the launch's folder. The render
+   comes after the line, and neither is in the step's times.
+5. At the end, `trial_end`: `round_trip_equal`, the first step's render against the last step's, byte for byte outside both
+   renders' scroller rects (`diffRendersOutside`, with a table test), and `anchor_back`, the first step's top track and offset
+   against the last step's, the same track within 0.01 pt (`stylesAnchorBack`, with a table test). Both are 0 unless every step
+   ran. The scrollers are left out because AppKit draws an overlay scroller's knob as its fade stands when the render is taken,
+   which no step decides: at the P6-A tip a first-visit run on 10k failed on 711 px in a 16x48 px patch at the knob, channels at
+   most 2 apart, with the list's pixels the same (D187). The PNG files and the classic shots are rendered as before: only this
+   comparison changed. What differs inside the scrollers is counted apart, for the record.
 
 ```
 # trial_begin    <t_ns>  index= kind=styles label= anchor=deep visit=styles|first expect=hit|miss expect_art=any target= items= resolved_by=  loadavg=
 # styles_open    <t_ns>  index= settle=ok|timeout waited_ms= rebuilds= jobs= query_called= top_index= top_offset=
 # styles_step    <t_ns>  index= step= name= settle=ok|timeout waited_ms= classes= applied= rebuilds= jobs= query_called= sync= dur_walk=
                          apply_ms= first_draw_ms= art_settled_ms= draws= top_index= top_offset= art_bucket= style=
+                         scroller_v_px=<x,y,w,h>|- scroller_h_px=<x,y,w,h>|-
 # styles_png     <t_ns>  status=ok file=styles-<step>-<name>.png w= h= | status=failed reason=no_render|no_file
 # styles_error   <t_ns>  step= bad_setting key=
 # trial_end      <t_ns>  index= kind=styles status=ok|timeout|open_timeout|error elapsed_ms= steps= planned= timeouts= rebuilds= jobs=
                          query_called= round_trip_equal=0|1 anchor_back=0|1 first_top= first_offset= last_top= last_offset= active_ok= anchor_ok= anchor_index= anchor_offset=
+                         round_trip_diff_px=<n>|- round_trip_scroller_diff_px=<n>|-
 ```
 
 | Field | What |
@@ -1687,8 +1708,10 @@ probe runs whatever the plan lists:
 | `top_index`, `top_offset` | The top track and its offset once settled, as `-[SimPlaylistView anchorIndex:offset:]` gives them |
 | `art_bucket` | The pixels the panel asks its covers for (`artPixels`), as in a shot |
 | `style` | The settings' display style as the panel's view took it (`-probeDisplayStyle`, from `SimPlaylistSettings::displayStyle` through `DisplayStyle.h`'s accept): 0 List, 1 Rows, 2 Grid, -1 with no view. Until Y3 it was the configStore key `display_style` as the probe read it, absent 0 |
+| `scroller_v_px`, `scroller_h_px` | The scroll view's vertical and horizontal scrollers in the step's render, `x,y,w,h` in pixels from its top left, grown to whole pixels; `-` for a scroller that's hidden (`autohidesScrollers`) or a panel with no render. From Y4 |
 | `steps`, `planned`, `timeouts` | Steps that ran, steps the plan listed, and steps that didn't settle |
 | `rebuilds`, `jobs`, `query_called` on `trial_end` | The same, from just before the switch to the end, the open's included |
+| `round_trip_diff_px`, `round_trip_scroller_diff_px` | Pixels of the first and last renders that differ outside every scroller rect of the two (which `round_trip_equal` holds to 0), and inside one; `-` when the two weren't compared (a render missing, or another size). From Y4 |
 
 The counts come from `mark()` while the trial runs (`g_stylesCounting`), from its start to its end: no other trial turns that on,
 so none pays for it.
@@ -1709,7 +1732,7 @@ on): pass only if every check passes and the trial ended `ok`.
 | No step read a track | Every step's `query_called` is 0 |
 | No step had a job, sync or dur_walk event | Every step's `jobs`, `sync` and `dur_walk` are 0 |
 | No edit or span read reached the list from the switch to the end | No begin of a span named `delta*` (`applyEdits`' `delta` and the spans in it, on every flush with an edit to the list on screen, whatever its `DeltaPath`; `delta_handles`, the list taken again for an edit or a lookup), `span_sync` (a span read on main) or `span_bg` (one off main) from `switch_req` to `trial_end` (`is_refresh_mark`). A style switch edits nothing and detects nothing again, and none of these is a `rebuild_b` |
-| The first and last steps' renders are the same | `round_trip_equal=1` |
+| The first and last steps' renders are the same | `round_trip_equal=1`, and `round_trip_diff_px` 0 where the line has it (a probe from before Y4 compared every byte and has no count) |
 | The view came back to the same track and offset | `anchor_back=1` |
 | One detection job in the whole trial, the first visit's | `--first-visit` only: `trial_end`'s `jobs` is 1, the switch's continuation |
 
@@ -2065,7 +2088,7 @@ begin line:
 # trial_end    <t_ns>  index= kind=builder status=done|timeout|off elapsed_ms= built= skipped=
 # trial_end    <t_ns>  index= kind=listops status=ok|error elapsed_ms= steps= driven= not_driven= left= active_ok=
 # trial_end    <t_ns>  index= kind=panels status=ok|timeout elapsed_ms= steps= timeouts= panels=
-# trial_end    <t_ns>  index= kind=styles status=ok|timeout|open_timeout|error elapsed_ms= steps= planned= timeouts= rebuilds= jobs= query_called= round_trip_equal= anchor_back= first_top= first_offset= last_top= last_offset= active_ok= anchor_ok= anchor_index= anchor_offset=
+# trial_end    <t_ns>  index= kind=styles status=ok|timeout|open_timeout|error elapsed_ms= steps= planned= timeouts= rebuilds= jobs= query_called= round_trip_equal= anchor_back= first_top= first_offset= last_top= last_offset= active_ok= anchor_ok= anchor_index= anchor_offset= round_trip_diff_px= round_trip_scroller_diff_px=
 # shadow       <t_ns>  index= label= patterns=panel|wide compared= no_info= added_no_info= mismatches= header= subgroup= length= batch= unanswered= first=<index,index>|none
 # builder_at_switch  <t_ns>  index= reading=0|1 chunks= chunk_out=0|1
 ```

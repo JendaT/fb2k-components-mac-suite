@@ -8,7 +8,7 @@
 //
 //  A style reaches the view through one fold, styledViewSettings, the identity for List, and the derive through
 //  DisplayPolicy::displayStyle (GroupLayout.h). The loader accepts a style only from the commit where it can draw: List
-//  only, for now.
+//  and Rows, for now. Until Rows' own drawing lands (Y6), Rows draws through List's renderer at its own metrics.
 //
 //  Header-only, no SDK and no Foundation. Tested by Tests/DisplayStyleTests.cpp.
 //
@@ -19,6 +19,7 @@
 #include "SimPlaylistSettings.h"
 
 #include <algorithm>
+#include <optional>
 
 namespace simplaylist {
 
@@ -29,11 +30,12 @@ enum DisplayStyle : long {
 };
 
 // The stored display_style as this build reads it (D169). A style is accepted from the commit where it can draw, so no
-// build shows one it can't: List only, so far. Anything else, a later build's style after a downgrade or a value no build
-// wrote, reads as List.
+// build shows one it can't: List and Rows, so far. Anything else, Grid before it lands, a later build's style after a
+// downgrade or a value no build wrote, reads as List.
 inline DisplayStyle acceptedDisplayStyle(long long stored) {
     switch (stored) {
         case kDisplayStyleList:
+        case kDisplayStyleRows:
             return static_cast<DisplayStyle>(stored);
         default:
             return kDisplayStyleList;
@@ -120,6 +122,17 @@ inline ScrollAnchor anchorAcrossStyles(const ScrollAnchor &anchor, bool sameStyl
     ScrollAnchor rebased = anchor;
     rebased.offset = std::min(anchor.offset - headerGrowth, 0.0);
     return rebased;
+}
+
+// Before a style switch's re-base: the first track whose row starts at or below the viewport's top. A capture names the
+// track in the row at the top, which in List and Rows can start above it (offset > 0); the next track then takes its place,
+// at nextOffset, the offset it reads as if it were the first in view, which is below 0 (-[SimPlaylistView
+// offsetOfPlaylistIndex:offset:]). None for the last track: it stays. So no switch loses a positive offset to the re-base's
+// clamp, and a round trip with no scroll comes back to the same track and offset: in Rows the row at the top after a switch is
+// often the track above the anchor's, and this names the anchor's track again (Grid's capture does the same by itself, D177).
+inline ScrollAnchor anchorAtOrBelowTop(const ScrollAnchor &captured, std::optional<double> nextOffset) {
+    if (!(captured.offset > 0) || !nextOffset) return captured;
+    return ScrollAnchor{captured.index + 1, *nextOffset};
 }
 
 }  // namespace simplaylist

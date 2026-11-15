@@ -13,16 +13,21 @@
 //  anchor read, scrolled away from and applied comes back the same, and with no track near the top, no clip height or
 //  no scroll view there's none. A shell panel's columns (F4c): a forced ColumnFitter's display list, fitted to the
 //  clip, makes the document exactly the clip's width, with the columns ending under a device pixel short of its edge.
+//  Rows (p6-design Y4): a view given Rows' styled settings and the styled derive's layout, as the controller hands them
+//  over, is as tall as its tracks at 48 points and its light headers at 28, or its tracks alone with none, whatever the
+//  raw layout's subgroups and List's padding would be; no width input changes that height.
 //  Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/ColumnFitter.mm
+// TEST_DEPS: src/Core/GroupLayout.mm src/Core/SimPlaylistSettings.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore
 
 #import "ViewFixtures.h"
 #import "TestHarness.h"
 #import "../src/Core/ColumnFitter.h"
+#include "../src/Core/DisplayStyle.h"
 
 #include <string>
 
@@ -582,6 +587,113 @@ void testForcedFillDocumentIsClipWidth() {
     }
 }
 
+// Rows at display size 1 (D171): 48-point tracks, 28-point light headers. A raw layout with subgroups and groups
+// small enough that List would pad them for its art, so Rows' height can only come out right with neither.
+const CGFloat kRowsTrack = 48;
+const CGFloat kRowsHeader = 28;
+
+simplaylist::SimPlaylistSettings rowsSettings(long groupHeaders) {
+    simplaylist::SimPlaylistSettings s = settings();
+    s.displayStyle = simplaylist::kDisplayStyleRows;
+    s.rowsGroupHeaders = groupHeaders;
+    s.displaySize = 1;
+    s.albumArtSize = 300;  // past a 3-track group's rows in List, which would pad it
+    return s;
+}
+
+// 30 tracks in 10 groups of 3, each but the first with two subgroups.
+simplaylist::GroupLayout rawWithSubgroups() {
+    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
+    NSMutableArray<NSString *> *headers = [NSMutableArray array];
+    NSMutableArray<NSNumber *> *subStarts = [NSMutableArray array];
+    NSMutableArray<NSString *> *subHeaders = [NSMutableArray array];
+    for (NSInteger g = 0; g < 10; g++) {
+        [starts addObject:@(g * 3)];
+        [headers addObject:[NSString stringWithFormat:@"Album %ld", (long)g]];
+        if (g == 0) continue;
+        [subStarts addObject:@(g * 3)];
+        [subHeaders addObject:@"Disc 1"];
+        [subStarts addObject:@(g * 3 + 2)];
+        [subHeaders addObject:@"Disc 2"];
+    }
+    return simplaylist::makeGroupLayout(30, 30, starts, headers, subStarts, subHeaders);
+}
+
+// What the controller hands the view in Rows: styledViewSettings of its settings, then the layout the push derives with
+// displayPolicy of the same settings.
+HostedView rowsView(NSSize visible, const simplaylist::SimPlaylistSettings &s, const simplaylist::GroupLayout &raw,
+                    size_t estimatedK = 0) {
+    HostedView host = hostedView(visible, simplaylist::styledViewSettings(s));
+    [host.view applyDisplayLayout:simplaylist::deriveDisplayLayout(raw, simplaylist::displayPolicy(s), estimatedK)];
+    return host;
+}
+
+void testRowsDocumentHeight() {
+    g_context = "Rows: light headers";
+    {
+        HostedView host = rowsView(NSMakeSize(400, 300), rowsSettings(1), rawWithSubgroups());
+        CHECK_DOUBLE_EQ(host.view.rowHeight, kRowsTrack, "the view's rows are Rows' tracks");
+        CHECK_DOUBLE_EQ(host.view.headerHeight, kRowsHeader, "and its headers Rows' light ones");
+        CHECK_EQ([host.view rowCount], 30 + 10, "a row per track and per group: no subgroup or padding rows");
+        CHECK_SIZE(host.view.frame.size, 400, 30 * kRowsTrack + 10 * kRowsHeader, "tracks x 48 + groups x 28");
+    }
+
+    g_context = "Rows: no headers";
+    {
+        HostedView host = rowsView(NSMakeSize(400, 300), rowsSettings(0), rawWithSubgroups());
+        CHECK_EQ([host.view rowCount], 30, "a row per track");
+        CHECK_SIZE(host.view.frame.size, 400, 30 * kRowsTrack, "tracks x 48");
+    }
+
+    g_context = "Rows: a window with estimated groups";
+    {
+        simplaylist::GroupLayout window;
+        window.itemCount = 100;
+        window.detectedBegin = 40;
+        window.detectedEnd = 60;
+        window.groupStarts = @[@40, @45, @52];
+        window.groupHeaders = @[@"X", @"Y", @"Z"];
+        window.subgroupStarts = @[@45, @48];
+        window.subgroupHeaders = @[@"Disc 1", @"Disc 2"];
+        // Every 8 around the real ones: 0, 8, ..., 32, then 40, 45, 52, then 60, ..., 92. 13 groups.
+        HostedView light = rowsView(NSMakeSize(400, 300), rowsSettings(1), window, 8);
+        CHECK_SIZE(light.view.frame.size, 400, 100 * kRowsTrack + 13 * kRowsHeader, "light: tracks x 48 + 13 groups x 28");
+        HostedView none = rowsView(NSMakeSize(400, 300), rowsSettings(0), window, 8);
+        CHECK_SIZE(none.view.frame.size, 400, 100 * kRowsTrack, "none: tracks x 48");
+    }
+
+    g_context = "Rows: compact and large";
+    {
+        simplaylist::SimPlaylistSettings compact = rowsSettings(1);
+        compact.displaySize = 0;
+        HostedView small = rowsView(NSMakeSize(400, 300), compact, rawWithSubgroups());
+        CHECK_SIZE(small.view.frame.size, 400, 30 * 40 + 10 * 25, "compact: 40 and 25");
+        simplaylist::SimPlaylistSettings large = rowsSettings(1);
+        large.displaySize = 2;
+        HostedView big = rowsView(NSMakeSize(400, 300), large, rawWithSubgroups());
+        CHECK_SIZE(big.view.frame.size, 400, 30 * 56 + 10 * 32, "large: 56 and 32");
+    }
+
+    // The frame rule in Rows as in List: no width input changes the height, so none moves the clip's vertical offset.
+    g_context = "Rows: width changes";
+    {
+        HostedView host = rowsView(NSMakeSize(400, 300), rowsSettings(1), rawWithSubgroups());
+        const CGFloat height = 30 * kRowsTrack + 10 * kRowsHeader;
+        scrollTo(host, 900);
+        host.view.groupColumnWidth = 0;
+        CHECK_SIZE(host.view.frame.size, 400, height, "the group column hidden, as the columns controller shows it");
+        host.view.columns = wideColumns();
+        CHECK_SIZE(host.view.frame.size, 600, height, "columns past the clip widen it only");
+        host.view.decorationGutterWidth = 16;
+        CHECK_SIZE(host.view.frame.size, 616, height, "a gutter widens it only");
+        [host.scrollView setFrameSize:NSMakeSize(700, 300)];
+        CHECK_SIZE(host.view.frame.size, 700, height, "a wider clip widens it only");
+        [host.scrollView setFrameSize:NSMakeSize(250, 300)];
+        CHECK_SIZE(host.view.frame.size, 616, height, "a narrower one too");
+        CHECK(clipOriginY(host) == 900, "the clip stayed where it was throughout");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -601,6 +713,7 @@ int main() {
         testAnchorRoundTrip();
         testNoAnchor();
         testForcedFillDocumentIsClipWidth();
+        testRowsDocumentHeight();
     }
     TEST_MAIN_END();
 }

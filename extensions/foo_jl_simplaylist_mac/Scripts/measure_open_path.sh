@@ -1694,12 +1694,17 @@ run_panels() {
 
 # The styles trial's steps, in order: a name, then the settings the step writes through the probe's config overlay, as
 # key=value with whole-number values, under the key without foo_simplaylist_mac. The last step puts back what the first
-# set, so round_trip_equal holds the same settings drawn twice against each other. Later commits add steps here, and only
-# here: the probe takes whatever the plan lists.
+# set, so round_trip_equal holds the same settings drawn twice against each other: List at both ends, whatever the steps
+# between draw. Later commits add steps here, and only here: the probe takes whatever the plan lists.
+# List's header styles, above tracks and inline; then Rows (Y4) with light group headers and with none, and back to List.
+# Every key is a kLayout setting, so every step after the first changes the layout and nothing else.
 STYLES_STEPS=(
-    "header0 header_display_style=0"
+    "list header_display_style=0 display_style=0 rows_group_headers=1"
     "header2 header_display_style=2"
     "header0 header_display_style=0"
+    "rows-light display_style=1 rows_group_headers=1"
+    "rows-none display_style=1 rows_group_headers=0"
+    "list header_display_style=0 display_style=0 rows_group_headers=1"
 )
 
 # Refuses steps the probe or the round trip couldn't use: a bad name or setting, fewer than two, or a last step that

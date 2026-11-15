@@ -66,6 +66,10 @@ using spl_probe::ShotArtProgress;
 using spl_probe::ShotLayoutProgress;
 using spl_probe::shotPixelRect;
 using spl_probe::stylesAnchorBack;
+using spl_probe::diffRendersOutside;
+using spl_probe::pixelRectText;
+using spl_probe::rendersMatchOutside;
+using spl_probe::RenderDiff;
 using spl_probe::StylesStepProgress;
 using spl_probe::TrialProgress;
 using spl_probe::viewPixelsInside;
@@ -919,6 +923,69 @@ void testStylesAnchorBack() {
     CHECK(!stylesAnchorBack(40000, 0.0, -1, 0.0), "none at the last step");
 }
 
+// round_trip_equal's comparison: two renders 6 pixels wide with rows of 8, the vertical scroller's rect the right two
+// columns, a horizontal one the bottom row. What differs inside them only is the same render; a pixel of content isn't.
+void testStylesRoundTripDiff() {
+    g_context = "styles round trip";
+    constexpr int kWidth = 6;
+    constexpr int kHeight = 4;
+    constexpr size_t kRowBytes = 32;
+    std::vector<unsigned char> first(kRowBytes * kHeight, 0);
+    for (int y = 0; y < kHeight; y++) {
+        for (int x = 0; x < kWidth; x++) {
+            unsigned char *pixel = first.data() + (size_t)y * kRowBytes + (size_t)x * 4;
+            pixel[0] = (unsigned char)(10 * x);
+            pixel[1] = (unsigned char)(20 * y);
+            pixel[2] = 30;
+            pixel[3] = 255;
+        }
+    }
+    const std::vector<spl_probe::PixelRect> scrollers = {{4, 0, 2, 4}, {0, 3, 4, 1}};
+    auto diff = [&](const std::vector<unsigned char> &last, const std::vector<spl_probe::PixelRect> &leftOut) {
+        return diffRendersOutside(first.data(), kRowBytes, last.data(), kRowBytes, kWidth, kHeight, leftOut);
+    };
+    auto knob = [](std::vector<unsigned char> &image, int x, int y, int by) {
+        image[(size_t)y * kRowBytes + (size_t)x * 4 + 3] = (unsigned char)(255 - by);
+    };
+
+    RenderDiff same = diff(first, scrollers);
+    CHECK(rendersMatchOutside(same) && same.outside == 0 && same.inside == 0, "the same render");
+
+    // D187's case: the knob's alpha a step or two off, in the vertical scroller's columns only.
+    std::vector<unsigned char> fading = first;
+    knob(fading, 4, 1, 2);
+    knob(fading, 5, 1, 1);
+    knob(fading, 5, 2, 2);
+    RenderDiff faded = diff(fading, scrollers);
+    CHECK(rendersMatchOutside(faded), "only the scroller differs: the same");
+    CHECK_EQ(faded.inside, 3, "the scroller's pixels counted apart");
+    CHECK_EQ(faded.outside, 0, "none outside it");
+    CHECK(!rendersMatchOutside(diff(fading, {})), "control: with nothing left out the knob is a difference");
+
+    std::vector<unsigned char> content = fading;
+    content[(size_t)1 * kRowBytes + (size_t)3 * 4] ^= 1;  // the pixel left of the scroller, one channel one step
+    RenderDiff moved = diff(content, scrollers);
+    CHECK(!rendersMatchOutside(moved), "a content pixel differs: not the same");
+    CHECK_EQ(moved.outside, 1, "that pixel");
+    CHECK_EQ(moved.inside, 3, "and the scroller's still apart");
+
+    std::vector<unsigned char> bottom = first;
+    knob(bottom, 2, 3, 9);
+    CHECK(rendersMatchOutside(diff(bottom, scrollers)), "the horizontal scroller's row is left out too");
+    CHECK(!rendersMatchOutside(diff(bottom, {scrollers[0]})), "not when only the vertical one is");
+
+    std::vector<unsigned char> padded = first;
+    padded[(size_t)2 * kRowBytes + kWidth * 4 + 1] = 99;  // past the row's last pixel
+    CHECK(rendersMatchOutside(diff(padded, {})), "bytes past the width aren't the image's");
+
+    CHECK(!rendersMatchOutside(diffRendersOutside(first.data(), kRowBytes, nullptr, kRowBytes, kWidth, kHeight, scrollers)),
+          "no last render: not the same");
+    CHECK(!rendersMatchOutside(RenderDiff()), "nothing compared: not the same");
+
+    CHECK(pixelRectText({4, 0, 2, 4}) == "4,0,2,4", "a rect on the step's line");
+    CHECK(pixelRectText({}) == "-", "none");
+}
+
 // Its pixel counts, on 4-byte RGBA images with rows past their width.
 void testPanelsPixels() {
     g_context = "panels pixels";
@@ -1223,6 +1290,7 @@ int main() {
     testPanelsPixels();
     testStylesStepSettled();
     testStylesAnchorBack();
+    testStylesRoundTripDiff();
     testListopsSettle();
     testListopsHashes();
     testListopsConsoleLine();

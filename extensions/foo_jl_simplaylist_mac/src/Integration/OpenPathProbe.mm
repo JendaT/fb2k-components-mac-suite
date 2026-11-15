@@ -4219,15 +4219,18 @@ void notePanel(const PanelsRun &run, NSUInteger i, SimPlaylistController *contro
     SimPlaylistView *view = controller.playlistView;
     const auto atStart = run.drawsAtStart.find((__bridge const void *)view);
     const uint64_t draws = panelDraws(view) - (atStart == run.drawsAtStart.end() ? 0 : atStart->second);
+    // The display style the panel's view took (DisplayStyle.h), -1 with no view. header_hidden above follows it: Rows and
+    // Grid hide the column header as jl_chrome=none does.
+    const long long style = view ? (long long)[view probeDisplayStyle] : -1;
     note("panel",
-         "step=%s i=%lu %s hidden=%d frame_px=%s fill=%s blur=%d header_hidden=%d header_accent=%ld scroll_top=%.2f scroll_h=%.2f clip_w=%.2f content_w=%.2f band_pt=%.2f fill_index=%ld stored_fill_w=%s alpha0_pct=%s bg_rgb=%s art_in_view=%d art_held=%d art_noart=%d art_unanswered=%d art_held_placeholder=%d draws=%llu",
+         "step=%s i=%lu %s hidden=%d frame_px=%s fill=%s blur=%d header_hidden=%d header_accent=%ld scroll_top=%.2f scroll_h=%.2f clip_w=%.2f content_w=%.2f band_pt=%.2f fill_index=%ld stored_fill_w=%s alpha0_pct=%s bg_rgb=%s art_in_view=%d art_held=%d art_noart=%d art_unanswered=%d art_held_placeholder=%d draws=%llu style=%lld",
          kPanelsSteps[run.step], (unsigned long)i, [summary[@"params"] UTF8String] ?: "-", hidden ? 1 : 0, framePx.c_str(),
          fill, [summary[@"blur"] boolValue] ? 1 : 0, [summary[@"header_hidden"] boolValue] ? 1 : 0,
          (long)[summary[@"header_accent"] integerValue], [summary[@"scroll_top"] doubleValue],
          [summary[@"scroll_h"] doubleValue], clipWidth, contentWidth, clipWidth - contentWidth,
          (long)[summary[@"fill_index"] integerValue], widthText([summary[@"stored_fill_w"] doubleValue]).c_str(),
          alpha0.c_str(), background.c_str(), art.inView, art.held, art.noArt, art.unanswered, art.heldPlaceholder,
-         (unsigned long long)draws);
+         (unsigned long long)draws, style);
 }
 
 void panelsEnd(const PanelsRunPtr &run) {
@@ -4430,7 +4433,8 @@ void runPanelsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
 // for isStylesStepSettled. Once it has settled, or after kTrialTimeoutNs, the step's line, then the panel rendered at 2x
 // as a shot is (renderPanelOffscreen), written as styles-<step>-<name>.png next to the plan: it shows the library and
 // stays in the launch's folder. At the end, round_trip_equal (the first step's render and the last step's, byte for
-// byte) and anchor_back (stylesAnchorBack).
+// byte outside the scroll view's scrollers, diffRendersOutside: an overlay knob's fade is AppKit's, D187) and anchor_back
+// (stylesAnchorBack).
 //
 // What a step's line counts comes from mark() while g_stylesCounting is on, from the trial's start to its end, and only
 // this trial turns it on. Its "rebuilds" is rebuild_b, which PlaylistViewportSession::open marks at every open of the list
@@ -4526,6 +4530,8 @@ struct StylesRun {
     unsigned timeouts = 0;
     NSBitmapImageRep *firstRender = nil;
     NSBitmapImageRep *lastRender = nil;
+    std::vector<PixelRect> firstScrollers;  // the scrollers' rects in the first step's render, then the last's
+    std::vector<PixelRect> lastScrollers;
     long firstTop = -1;
     double firstOffset = 0;
     long lastTop = -1;
@@ -4536,12 +4542,49 @@ using StylesRunPtr = std::shared_ptr<StylesRun>;
 
 void stylesStartStep(StylesRunPtr run);
 
+// The panel's scroll view's vertical and horizontal scrollers, where renderPanelOffscreen's render of the root at scale
+// has them: in pixels from its top left, grown to whole pixels, or empty for a scroller that's hidden or not there, and
+// both empty for a panel with no render.
+std::pair<PixelRect, PixelRect> stylesScrollerRects(SimPlaylistController *controller, CGFloat scale) {
+    if (!controller || panelHidden(controller)) return {};
+    NSView *root = controller.view;
+    const NSSize size = root.bounds.size;
+    const int wide = (int)llround(size.width * scale);
+    const int high = (int)llround(size.height * scale);
+    NSScrollView *scrollView = controller.playlistView.enclosingScrollView;
+    auto rectOf = [&](NSScroller *scroller) {
+        if (!scroller || scroller.isHiddenOrHasHiddenAncestor || ![scroller isDescendantOf:root]) return PixelRect();
+        const NSRect inRoot = [scroller convertRect:scroller.bounds toView:root];
+        return shotPixelRect(NSMinX(inRoot), NSMinY(inRoot), NSWidth(inRoot), NSHeight(inRoot), size.height, scale, wide,
+                             high);
+    };
+    return {rectOf(scrollView.verticalScroller), rectOf(scrollView.horizontalScroller)};
+}
+
+// round_trip_equal's comparison: both renders' scrollers left out (diffRendersOutside). Nothing compared, sameSize false,
+// unless both renders are there, the same size and 8-bit RGBA.
+RenderDiff stylesRoundTripDiff(const StylesRun &run) {
+    NSBitmapImageRep *a = run.firstRender;
+    NSBitmapImageRep *b = run.lastRender;
+    if (!a || !b || a.pixelsWide != b.pixelsWide || a.pixelsHigh != b.pixelsHigh || a.bitsPerPixel != 32 ||
+        b.bitsPerPixel != 32 || a.isPlanar || b.isPlanar) {
+        return RenderDiff();
+    }
+    std::vector<PixelRect> leftOut = run.firstScrollers;
+    leftOut.insert(leftOut.end(), run.lastScrollers.begin(), run.lastScrollers.end());
+    return diffRendersOutside(a.bitmapData, (size_t)a.bytesPerRow, b.bitmapData, (size_t)b.bytesPerRow, (int)a.pixelsWide,
+                              (int)a.pixelsHigh, leftOut);
+}
+
 void stylesEnd(const StylesRunPtr &run, const char *status) {
     g_stylesPostNs = 0;
     const StylesCounts total = stylesCountsNow() - run->atStart;
     g_stylesCounting.store(false, std::memory_order_relaxed);
     const bool allRan = run->step == run->steps.count && run->steps.count > 1;
-    const bool roundTrip = allRan && run->firstRender && run->lastRender && rendersMatch(run->firstRender, run->lastRender);
+    const RenderDiff diff = stylesRoundTripDiff(*run);
+    const bool roundTrip = allRan && rendersMatchOutside(diff);
+    const std::string diffOutside = diff.sameSize ? formatted("%llu", (unsigned long long)diff.outside) : "-";
+    const std::string diffInside = diff.sameSize ? formatted("%llu", (unsigned long long)diff.inside) : "-";
     const bool anchorBack = allRan && stylesAnchorBack(run->firstTop, run->firstOffset, run->lastTop, run->lastOffset);
     const std::shared_ptr<TimedTrial> &open = run->open;
     const bool activeOk = open && open->target != SIZE_MAX && open->target == playlist_manager::get()->get_active_playlist();
@@ -4549,11 +4592,12 @@ void stylesEnd(const StylesRunPtr &run, const char *status) {
     const bool anchorOk = !open || !integerField(run->spec, @"anchor_seed", &seed) || seed == open->anchorIndex;
     flush(nullptr);
     note("trial_end",
-         "index=%lu kind=styles status=%s elapsed_ms=%llu steps=%zu planned=%lu timeouts=%u rebuilds=%llu jobs=%llu query_called=%llu round_trip_equal=%d anchor_back=%d first_top=%ld first_offset=%.2f last_top=%ld last_offset=%.2f active_ok=%d anchor_ok=%d anchor_index=%ld anchor_offset=%.2f",
+         "index=%lu kind=styles status=%s elapsed_ms=%llu steps=%zu planned=%lu timeouts=%u rebuilds=%llu jobs=%llu query_called=%llu round_trip_equal=%d anchor_back=%d first_top=%ld first_offset=%.2f last_top=%ld last_offset=%.2f active_ok=%d anchor_ok=%d anchor_index=%ld anchor_offset=%.2f round_trip_diff_px=%s round_trip_scroller_diff_px=%s",
          (unsigned long)run->index, status, open ? (nowNs() - open->startNs) / NSEC_PER_MSEC : 0ULL, run->step,
          (unsigned long)run->steps.count, run->timeouts, total.rebuilds, total.jobs, total.queries, roundTrip ? 1 : 0,
          anchorBack ? 1 : 0, run->firstTop, run->firstOffset, run->lastTop, run->lastOffset, activeOk ? 1 : 0,
-         anchorOk ? 1 : 0, open ? (long)open->anchorIndex : -2L, open ? open->anchorOffset : 0.0);
+         anchorOk ? 1 : 0, open ? (long)open->anchorIndex : -2L, open ? open->anchorOffset : 0.0, diffOutside.c_str(),
+         diffInside.c_str());
     run->firstRender = nil;
     run->lastRender = nil;
     afterMs(kBetweenTrialsMs, run->next);
@@ -4583,12 +4627,15 @@ void stylesRecordStep(StylesRunPtr run, const char *settle) {
     const std::string artSettled = settled && lastDrawNs >= postNs ? formatted("%.2f", (double)(lastDrawNs - postNs) / 1e6) : "-";
     NSDictionary *step = run->steps[run->step];
     const std::string name = tokenField(step, @"name");
+    // Where the render below will have the scrollers, which round_trip_equal leaves out.
+    const std::pair<PixelRect, PixelRect> scrollers = stylesScrollerRects(controller, kShotScale);
     flush(nullptr);
     noteAt("styles_step", now,
-           "index=%lu step=%zu name=%s settle=%s waited_ms=%llu classes=%u applied=%llu rebuilds=%llu jobs=%llu query_called=%llu sync=%llu dur_walk=%llu apply_ms=%.3f first_draw_ms=%s art_settled_ms=%s draws=%llu top_index=%ld top_offset=%.2f art_bucket=%d style=%lld",
+           "index=%lu step=%zu name=%s settle=%s waited_ms=%llu classes=%u applied=%llu rebuilds=%llu jobs=%llu query_called=%llu sync=%llu dur_walk=%llu apply_ms=%.3f first_draw_ms=%s art_settled_ms=%s draws=%llu top_index=%ld top_offset=%.2f art_bucket=%d style=%lld scroller_v_px=%s scroller_h_px=%s",
            (unsigned long)run->index, run->step, name.c_str(), settle, (now - postNs) / NSEC_PER_MSEC, classes, applied,
            counts.rebuilds, counts.jobs, counts.queries, counts.syncs, counts.durWalks, (double)counts.applyNs / 1e6,
-           firstDraw.c_str(), artSettled.c_str(), draws, (long)top, offset, artBucket, style);
+           firstDraw.c_str(), artSettled.c_str(), draws, (long)top, offset, artBucket, style,
+           pixelRectText(scrollers.first).c_str(), pixelRectText(scrollers.second).c_str());
 
     NSBitmapImageRep *render = controller && !panelHidden(controller) ? renderPanelOffscreen(controller.view, kShotScale) : nil;
     if (render && render.CGImage) {
@@ -4597,12 +4644,17 @@ void stylesRecordStep(StylesRunPtr run, const char *settle) {
     } else {
         note("styles_png", "status=failed reason=no_render");
     }
+    std::vector<PixelRect> scrollerRects;
+    if (scrollers.first.w > 0) scrollerRects.push_back(scrollers.first);
+    if (scrollers.second.w > 0) scrollerRects.push_back(scrollers.second);
     if (run->step == 0) {
         run->firstRender = render;
+        run->firstScrollers = scrollerRects;
         run->firstTop = (long)top;
         run->firstOffset = offset;
     }
     run->lastRender = render;
+    run->lastScrollers = scrollerRects;
     run->lastTop = (long)top;
     run->lastOffset = offset;
     if (!settled) run->timeouts++;

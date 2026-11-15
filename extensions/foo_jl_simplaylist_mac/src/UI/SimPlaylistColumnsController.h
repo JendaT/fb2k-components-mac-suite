@@ -61,12 +61,19 @@ NS_ASSUME_NONNULL_BEGIN
 // The queue changed: queue positions are stale.
 - (void)invalidateQueueMap;
 
-// The view changed the group column width itself (Ctrl+scroll).
+// The view changed the group column width itself (Ctrl+scroll). Ignored while the column is hidden.
 - (void)viewDidChangeGroupColumnWidth:(CGFloat)newWidth;
 
 // What's stored for the group column width may have moved. It's shown unless a gesture on this
 // panel is under way: the view is ahead of what's stored then, and the gesture's end stores it.
+// While the column is hidden, 0 stays shown.
 - (void)applyStoredGroupColumnWidth;
+
+// The display style has no group column (Rows and Grid, D173): the view and the header show it at 0, which is never
+// stored, and a gesture's ticks are ignored, so Ctrl+scroll resizes nothing. A gesture under way when it hides ends
+// first, stored as its own end would store it. NO shows the stored width again. Before -attachHeaderBar:view:scrollView:
+// it only says what the attach shows. Nothing when it's already so.
+- (void)setGroupColumnHidden:(BOOL)hidden;
 
 // For on_quit: a gesture that hasn't ended, or whose delayed end is still waiting, is stored
 // now. Posts nothing: what the other panels would do with a post is not for a host shutting down.

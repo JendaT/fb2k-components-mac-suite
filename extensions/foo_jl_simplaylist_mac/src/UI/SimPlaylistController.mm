@@ -159,6 +159,9 @@
     // Create playlist view
     _playlistView = [[SimPlaylistView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
     _playlistView.delegate = self;
+    // A panel that opens in Rows or Grid has no group column from its first values (DisplayStyle.h). Its header was laid
+    // out hidden above, from the same settings.
+    [_columnsController setGroupColumnHidden:!simplaylist::styleShowsGroupColumn(_settings.displayStyle)];
     [_columnsController attachHeaderBar:_headerBar
                                    view:_playlistView
                              scrollView:_scrollView];
@@ -246,16 +249,22 @@
 }
 
 // The column header at the root's top, at its size's height, and the scroll view below it. With jl_chrome=none
-// (Core/PanelHostParams.h, showsHeader) the header is hidden and the scroll view takes the root's full height. The
-// hidden header keeps its frame, its columns and its place as the columns controller's header: it only takes no
-// clicks, so that panel has no column menu, resize or reorder. The root isn't flipped: y grows upward.
+// (Core/PanelHostParams.h, showsHeader), or in a display style with no column header (Rows and Grid, DisplayStyle.h),
+// the header is hidden and the scroll view takes the root's full height. The hidden header keeps its frame, its columns
+// and its place as the columns controller's header: it only takes no clicks, so that panel has no column menu, resize or
+// reorder. The root isn't flipped: y grows upward.
 - (void)layoutHeaderAndScrollView {
     const NSSize size = self.view.bounds.size;
-    const BOOL showsHeader = simplaylist::showsHeader(_hostParams);
+    const BOOL showsHeader = [self showsColumnHeaderFor:_settings];
     const CGFloat headerHeight = fb2k_ui::headerHeight(_headerBar.headerSize);
     _headerBar.frame = NSMakeRect(0, size.height - headerHeight, size.width, headerHeight);
     _headerBar.hidden = !showsHeader;
     _scrollView.frame = NSMakeRect(0, 0, size.width, showsHeader ? size.height - headerHeight : size.height);
+}
+
+// Whether the column header shows under these settings: the host's chrome has one and the display style does.
+- (BOOL)showsColumnHeaderFor:(const simplaylist::SimPlaylistSettings &)settings {
+    return simplaylist::showsHeader(_hostParams) && simplaylist::styleShowsColumnHeader(settings.displayStyle);
 }
 
 // The background, from the stored Glass background preference and the host (Core/PanelHostParams.h). Classic fills
@@ -310,12 +319,29 @@
 }
 
 - (void)applySettings:(const simplaylist::SimPlaylistSettings &)next classes:(unsigned)classes {
-    // Before anything changes: the session takes the anchor, then the view takes the settings, then the
-    // session does what the classes need with it.
-    const std::optional<simplaylist::ScrollAnchor> anchor = _session->beginSettingsChange();
+    // Before anything changes: the session takes the anchor, then a new style's group column and header go or come,
+    // then the view takes the settings, then the session does what the classes need with it.
+    std::optional<simplaylist::ScrollAnchor> anchor = _session->beginSettingsChange();
+    const BOOL styleChanged = next.displayStyle != _settings.displayStyle;
+    // Read through the old rows, before they change: the first track at or below the viewport's top (DisplayStyle.h).
+    if (anchor && styleChanged) anchor = simplaylist::anchorAtOrBelowTop(*anchor, [self offsetOfTrackAfter:*anchor]);
 
     const simplaylist::SimPlaylistSettings previous = _settings;
     _settings = next;
+    const BOOL headerWasShown = [self showsColumnHeaderFor:previous];
+    const BOOL headerShown = [self showsColumnHeaderFor:_settings];
+    if (styleChanged) {
+        // While the view still has its old rows, so what the width and the clip's height set off on the way reads one
+        // geometry: the group column (DisplayStyle.h, styleShowsGroupColumn) and the header, which gives or takes the
+        // scroll view's height. The header's size is still the old one; a new size lays it out again below.
+        [_columnsController setGroupColumnHidden:!simplaylist::styleShowsGroupColumn(_settings.displayStyle)];
+        [self layoutHeaderAndScrollView];
+        // The track keeps its screen y where it can (D177): the viewport's top moved up by a header that went, down by
+        // one that came.
+        const CGFloat went = headerWasShown ? fb2k_ui::headerHeight(static_cast<fb2k_ui::SizeVariant>(previous.headerBarSize)) : 0;
+        const CGFloat came = headerShown ? fb2k_ui::headerHeight(static_cast<fb2k_ui::SizeVariant>(_settings.headerBarSize)) : 0;
+        if (anchor) anchor = simplaylist::anchorAcrossStyles(*anchor, false, went - came);
+    }
     // As in -loadView. The push derives from _settings, whose displayStyle picks the styled derive.
     [_playlistView applySettings:simplaylist::styledViewSettings(simplaylist::settingsForView(_settings, _hostParams))];
 
@@ -323,9 +349,18 @@
         [self applyAppearanceChangedFrom:previous];
     }
 
-    // A hidden header's size moves nothing on screen.
+    // A hidden header's size moves nothing on screen; a header that came or went moved the viewport's top.
     _session->endSettingsChange(anchor, classes,
-                                previous.headerBarSize != _settings.headerBarSize && simplaylist::showsHeader(_hostParams));
+                                (previous.headerBarSize != _settings.headerBarSize && headerShown) ||
+                                    headerWasShown != headerShown);
+}
+
+// The offset the track after the anchor's reads as if it were the first in view, for anchorAtOrBelowTop; none for the
+// last track.
+- (std::optional<double>)offsetOfTrackAfter:(const simplaylist::ScrollAnchor &)anchor {
+    double offset = 0;
+    if (![_playlistView offsetOfPlaylistIndex:(NSInteger)anchor.index + 1 offset:&offset]) return std::nullopt;
+    return offset;
 }
 
 - (void)applyAppearanceChangedFrom:(const simplaylist::SimPlaylistSettings &)previous {

@@ -3,7 +3,8 @@
 //  foo_simplaylist_mac
 //
 //  Unit tests for DisplayStyle.h: List's fold is the identity, field by field, over the settings the loader makes; what the
-//  loader accepts and clamps; the Rows and Grid metrics; and the anchor across styles (D177).
+//  loader accepts and clamps; the Rows and Grid metrics; and the anchor across styles (D177), with the first track at or
+//  below the top that a switch starts from.
 //  Compiled standalone (no SDK, no Foundation); gating phase of Scripts/build.sh.
 //
 
@@ -127,14 +128,14 @@ int main() {
 
     {
         g_context = "accepted style";
-        // List only, until a style can draw (D169): Rows from Y4, Grid from Y9.
+        // A style from the commit where it can draw (D169): Rows from Y4, Grid from Y9.
         const struct {
             long long stored;
             long expected;
             const char *what;
         } kStyles[] = {
             {0, kDisplayStyleList, "List"},
-            {1, kDisplayStyleList, "Rows can't draw yet"},
+            {1, kDisplayStyleRows, "Rows"},
             {2, kDisplayStyleList, "Grid can't draw yet"},
             {3, kDisplayStyleList, "a later build's style"},
             {-1, kDisplayStyleList, "below the range"},
@@ -244,6 +245,39 @@ int main() {
         CHECK_ANCHOR(anchorAcrossStyles(below, false, -header), 1503, 0, "never above the viewport's top");
         CHECK_ANCHOR(anchorAcrossStyles(below, false, 0), 1503, 0, "Rows and Grid, no header either side");
         CHECK_ANCHOR(anchorAcrossStyles(ScrollAnchor{0, -5}, false, 0), 0, -5, "already in view: kept");
+    }
+
+    {
+        g_context = "the first track at or below the top";
+        CHECK_ANCHOR(anchorAtOrBelowTop(ScrollAnchor{1503, 20}, -28.0), 1504, -28, "partly above the top: the next track");
+        CHECK_ANCHOR(anchorAtOrBelowTop(ScrollAnchor{1503, 20}, std::nullopt), 1503, 20, "the last track stays");
+        CHECK_ANCHOR(anchorAtOrBelowTop(ScrollAnchor{1503, 0}, -48.0), 1503, 0, "at the top: kept");
+        CHECK_ANCHOR(anchorAtOrBelowTop(ScrollAnchor{1503, -300}, -348.0), 1503, -300, "below the top: kept");
+
+        // List -> Rows light -> Rows none -> List with no scroll, as the controller runs it: header 28, Rows' rows 48 with
+        // no header row between track 1503 and the one above it. Each step's capture is what the view reads where the
+        // step before left it.
+        g_context = "a round trip through Rows";
+        const double header = 28;
+        const ScrollAnchor list{1503, 0};
+        const ScrollAnchor intoRows = anchorAcrossStyles(anchorAtOrBelowTop(list, -22.0), false, header);
+        CHECK_ANCHOR(intoRows, 1503, -28, "into Rows: the track where it was on screen, the header gone");
+        // Rows reads the track above, 20 points of it above the top. Light to none is the same style: as captured.
+        const ScrollAnchor rowsCapture{1502, 48 - header};
+        CHECK_ANCHOR(anchorAcrossStyles(rowsCapture, true, 0), 1502, 20, "within Rows: as captured");
+        // Back to List: the track below the top again, then the header back.
+        const ScrollAnchor backToList = anchorAcrossStyles(anchorAtOrBelowTop(rowsCapture, -header), false, -header);
+        CHECK_ANCHOR(backToList, list.index, list.offset, "back in List: the same track and offset");
+        // Control: without the step to the track below the top, the clamp loses it.
+        CHECK_ANCHOR(anchorAcrossStyles(rowsCapture, false, -header), 1502, 0, "the clamp alone names the track above");
+
+        g_context = "a row partly above the top, through Rows";
+        // List's row 1503 is 10 points above the top, so 1504 starts 12 below it (22-point rows). Into Rows that is 40
+        // below; Rows' capture names 1503, 8 points above; back in List, 1504 at 12 below: the same pixels as at first.
+        const ScrollAnchor partly = anchorAcrossStyles(anchorAtOrBelowTop(ScrollAnchor{1503, 10}, -12.0), false, header);
+        CHECK_ANCHOR(partly, 1504, -40, "into Rows");
+        const ScrollAnchor back = anchorAcrossStyles(anchorAtOrBelowTop(ScrollAnchor{1503, 8}, -40.0), false, -header);
+        CHECK_ANCHOR(back, 1504, -12, "back in List: the row below the one partly above, where it was");
     }
 
     TEST_MAIN_END();

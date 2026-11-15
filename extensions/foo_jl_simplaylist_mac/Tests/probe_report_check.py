@@ -1988,9 +1988,9 @@ check("a capture goes with the step before it", panels_launches[0].panels_pngs[1
 check_true("in no timing table", "| Samples" not in panels_text)
 check_true("the matrix", "Matrix: panels." in panels_text)
 check_true("the columns, in the record's order",
-           "| step | i | host | slot | chrome | bind | hidden | frame_px | fill | blur | header_hidden | header_accent | scroll_top | scroll_h | clip_w | content_w | band_pt | fill_index | stored_fill_w | alpha0_pct | bg_rgb | art_in_view | art_held | art_noart | art_unanswered | art_held_placeholder | draws |" in panels_section)
-check_true("a row: the shell panel after the drag",
-           "| resize | 1 | 1 | main | full | active | 0 | 0,1324,4112,1276 | 1 | 0 | 0 | 1 | 34.00 | 604.00 | 2056.00 | 2008.00 | 48.00 | -1 | -1 | 0.0 | 30,30,30 | 4 | 4 | 0 | 0 | 0 | 2 |" in panels_section)
+           "| step | i | host | slot | chrome | bind | hidden | frame_px | fill | blur | header_hidden | header_accent | scroll_top | scroll_h | clip_w | content_w | band_pt | fill_index | stored_fill_w | alpha0_pct | bg_rgb | art_in_view | art_held | art_noart | art_unanswered | art_held_placeholder | draws | style |" in panels_section)
+check_true("a row: the shell panel after the drag, from a probe with no style",
+           "| resize | 1 | 1 | main | full | active | 0 | 0,1324,4112,1276 | 1 | 0 | 0 | 1 | 34.00 | 604.00 | 2056.00 | 2008.00 | 48.00 | -1 | -1 | 0.0 | 30,30,30 | 4 | 4 | 0 | 0 | 0 | 2 | - |" in panels_section)
 # The scroll view under the header: the default header at glass0, the large one from the header step on.
 check_true("the scroll view's top and height before the header step",
            "| glass0 | 0 | 0 | - | full | active | 0 | 0,56,4112,1260 | 1 | 0 | 0 | 0 | 28.00 | 602.00 | 2056.00 |" in panels_section)
@@ -2104,7 +2104,7 @@ check_true("what the fail rests on: kGrouping", "classes 2, 6, 2" in styles_bad_
 check_true("the redetect's rebuild and job", "rebuilds 0, 2, 0 (rebuild_b and job_compile_b marks)" in styles_bad_text)
 check_true("its reads", "query_called 0, 2, 0" in styles_bad_text)
 check_true("detection's events", "jobs 0, 1, 0; sync 0, 7, 0; dur_walk 0, 1, 0" in styles_bad_text)
-check_true("the pixels", "byte for byte: no; 3 of 3 steps rendered" in styles_bad_text)
+check_true("the pixels, from a probe with no counts", "byte for byte outside the scrollers: no; - px differ outside them, - inside; 3 of 3 steps rendered" in styles_bad_text)
 check_true("the view", "track 40000 at 0.00 px at the first step, 40001 at -3.00 px at the last" in styles_bad_text)
 check_true("flagged", "the styles trial, styles-50k r1 app: No step opened the list again or started a detection job" in
            styles_bad_text.split("## Flags")[1])
@@ -2122,6 +2122,24 @@ check_true("its miss", "| %s | pass | cache miss, label miss: a first visit, wit
 check_true("and its open's reads are the open's, not a step's",
            "settled in 700 ms; 2 rebuilds, 1 jobs, 2 tracks read" in styles_first_text and "FAIL" not in styles_first_text)
 check("a first visit's verdict", report.styles_verdict(os.path.join(FIXTURES, "stylesfirst.first-50k.r1.app.a1")), "pass")
+
+# Y4's steps: List's header styles, then Rows with light headers and with none, then List. Rows hides the column header, so
+# its scroll view is taller and the track lands 28 pt below the top; in none Rows' capture names the track above. The
+# first and last renders differ only in the vertical scroller's rect, where an overlay knob's fade is AppKit's (D187):
+# the probe left it out, 711 px there and none outside, and the round trip holds.
+styles_rows_launches, styles_rows_text = label_report("stylesrows")
+check("its steps", [step.get("name") for step in styles_rows_launches[0].styles_steps],
+      ["list", "header2", "header0", "rows-light", "rows-none", "list"])
+for words in STYLES_CHECKS + STYLES_OPEN_CHECKS:
+    check_true("Rows passes: " + words, "| %s | pass |" % words in styles_rows_text)
+check_true("Rows: every step after the first changed the layout", "classes 0, 2, 2, 2, 2, 2" in styles_rows_text)
+check_true("Rows: the style each step's view took", "| 3 | rows-light | ok | 2 | 0 | 0 | 0 | 0 | 0 | 0.910 | 5.10 | 5.10 | 1 | 40000 | -28.00 | 308 | 1 |" in styles_rows_text)
+check_true("Rows: none names the track above", "| 4 | rows-none | ok | 2 | 0 | 0 | 0 | 0 | 0 | 0.880 | 4.70 | 4.70 | 1 | 39999 | 20.00 | 308 | 1 |" in styles_rows_text)
+check_true("only the scroller differs: the same",
+           "| The first and last steps' renders are the same | pass | byte for byte outside the scrollers: yes; 0 px differ "
+           "outside them, 711 inside; 6 of 6 steps rendered |" in styles_rows_text)
+check_true("List at both ends, the same track and offset", "track 40000 at 0.00 px at the first step, 40000 at 0.00 px at the last" in styles_rows_text)
+check("its verdict", report.styles_verdict(os.path.join(FIXTURES, "stylesrows.styles-50k.r1.app.a1")), "pass")
 
 
 def styles_failing(name, change):
@@ -2146,6 +2164,20 @@ def set_end(field, value):
     def change(launch, trial):
         trial.end_fields[field] = value
     return change
+
+
+# The round trip of Y4's Rows steps, against stylesrows: the probe's counts decide it, and a 1 against them isn't taken.
+ROWS_STYLES = "stylesrows.styles-50k.r1.app.a1"
+check("a content pixel differs: not the same",
+      styles_failing(ROWS_STYLES, lambda launch, trial: trial.end_fields.update(round_trip_equal="0", round_trip_diff_px="1")),
+      ["The first and last steps' renders are the same"])
+check("a 1 against a count outside the scrollers isn't taken",
+      styles_failing(ROWS_STYLES, set_end("round_trip_diff_px", "1")), ["The first and last steps' renders are the same"])
+check("nor with nothing compared", styles_failing(ROWS_STYLES, set_end("round_trip_diff_px", "-")),
+      ["The first and last steps' renders are the same"])
+check("the scroller's own count is for the record", styles_failing(ROWS_STYLES, set_end("round_trip_scroller_diff_px", "90000")), [])
+check("Rows back in List on another track", styles_failing(ROWS_STYLES, set_end("anchor_back", "0")),
+      ["The view came back to the same track and offset"])
 
 
 check("each rule on its own: kGrouping", styles_failing(OK_STYLES, set_step(1, "classes", "4")),

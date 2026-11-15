@@ -2349,3 +2349,70 @@ From batch P6-A's review of Y2. Tests only: no product file changed. Untested in
   `src/` and `shared/` taken with `git archive` into a scratch folder: two recordings identical, and its 1x table the same
   as the file's. The current tree records the same three tables. Scratch mutations, never in the tree: the art column's
   top snapped at scale 1, and `artPixels` with its scale capped at 1.5, each fail all 96 2x rows and no 1x one.
+
+## 2026-11-15: Rows at List's renderer: no column header, no group column, anchors kept across styles (Y4)
+
+From `code-reviews/2026-11-05-v2/p6-design.md` §3 (Y4) with §2.1-2.4, D171, D173 and D177, batch P6-B. Rows is reachable
+only through the `display_style` config key until the menu (Y13), so no changelog line here (D188). Until Y6 Rows draws
+through List's renderer at Rows' metrics (`styledViewSettings`: 40/48/56 pt rows, 25/28/32 pt light headers, model header
+style 0 with light headers and 3 with none, the user's columns): functional, not the look. Untested in the host: nothing was
+launched.
+
+- **The loader** accepts Rows (`acceptedDisplayStyle`); Grid still reads as List.
+- **The group column (D173).** `-[SimPlaylistColumnsController setGroupColumnHidden:]`: the view and the header show 0,
+  which is never stored; `applyStoredGroupColumnWidth` keeps 0 while hidden; a gesture's ticks (Ctrl+scroll, a header drag)
+  are ignored and their ends store nothing; showing it again shows the stored width as it is then; a gesture under way when
+  it hides ends first, stored and posted as its own end would. The rules are a new pure `src/Core/GroupColumnShown.h`, which
+  the controller asks at each of those points in place of its gesture flag (List's paths give what they gave: the stored
+  width, a gesture ahead of it, its end storing, on_quit's store). `Tests/GroupColumnShownTests.cpp`: List's gestures as
+  before, hidden at 0 and never stored, ticks ignored, shown again at the stored width, hidden mid-gesture.
+- **The column header.** `layoutHeaderAndScrollView` shows it iff `showsHeader(host) && styleShowsColumnHeader(style)`. When
+  the style changes, `applySettings:classes:` hides or shows the group column and lays the header out while the view still
+  has its old rows (so the width and clip-height callbacks on the way read one geometry), then the view takes the settings,
+  and `endSettingsChange` gets `viewportResized` when the header's visibility changed. `-loadView` starts a panel that opens
+  in Rows with neither. List-to-List changes run as before: the same order, the same anchor, the same `viewportResized`.
+- **Anchors across styles (D177), and a deviation from the design.** The design re-bases the captured anchor with
+  `anchorAcrossStyles` (`offset = min(offset − headerGrowth, 0)`, headerGrowth the header height that went, less the one
+  that came) and keeps Rows' capture as List's. Worked through with the styles trial's steps, that doesn't come back: List
+  at track N, offset 0, goes into Rows at N, −28 (the header went); the row at Rows' top is then N − 1 (always in Rows none,
+  and in Rows light unless N starts a group), so the next capture names N − 1 at +20, and back in List the clamp puts N − 1 at
+  0, so `anchor_back` would fail. So before the re-base a style switch takes the first track at or below the viewport's top:
+  `anchorAtOrBelowTop`, a captured track partly above the top gives way to the next one, at the offset it reads as first in
+  view (`offsetOfPlaylistIndex:`, below 0), as Grid's capture does by itself in the design. With it List → Rows light → Rows
+  none → List with no scroll comes back to the same track and offset, a row partly above the top included. In the
+  controller only: the view's capture, List's and Rows', is unchanged, and within a style the anchor is applied as
+  captured. `DisplayStyleTests`: the function's cases, that round trip step by step, the partly-above case, and the clamp
+  alone failing it as a control.
+- **Tests.** `DisplayStyleTests` accepts Rows. `SimPlaylistViewFrameTests` (TEST_DEPS gain `GroupLayout.mm` and
+  `SimPlaylistSettings.mm`): a view given Rows' styled settings and the layout the push derives with `displayPolicy` of the
+  same settings, from a raw layout with subgroups and groups List would pad, is tracks × 48 + groups × 28 tall with light
+  headers and tracks × 48 with none (40/25 compact, 56/32 large; a window with estimated groups the same); the group column
+  at 0, wide columns, a gutter and the clip's width change its width only and leave the clip's offset. A scratch copy with
+  one group and one track fewer in the expectations failed both. Every existing case is unchanged.
+- **The styles trial.** `STYLES_STEPS` now: `list` (header style 0, List, light), `header2`, `header0`, `rows-light`,
+  `rows-none`, `list`, each a settings step through the overlay, all kLayout. The verdict is as it was: classes 2 after the
+  first, 0 rebuilds, 0 reads, no job/sync/dur_walk/delta/span, `round_trip_equal` and `anchor_back` between the first and
+  last steps, both List.
+- **The round trip leaves the scrollers out (D187).** At the P6-A tip a first-visit 10k run failed `round_trip_equal` on 711
+  px in a 16x48 px patch at the overlay scroller's knob, channels at most 2 apart, the list's pixels the same: AppKit's
+  knob fade at render time. Of the two ways the brief allowed, the root render stays and the scrollers' rects are left out
+  of the comparison: the PNG files keep showing the whole panel (header and all) and the classic shots' renders aren't
+  touched, while rendering the clip view instead would have changed what a styles PNG shows and stopped comparing the
+  header, which a style switch hides and shows. Each `# styles_step` records `scroller_v_px`/`scroller_h_px` (render pixels,
+  `-` for a hidden scroller); `trial_end` compares outside both renders' rects (`diffRendersOutside` in
+  `OpenPathProbeCore.h`) and appends `round_trip_diff_px` and `round_trip_scroller_diff_px`. `OpenPathProbeCoreTests`: a
+  knob-only difference matches, one content pixel next to it doesn't, the horizontal scroller's row, bytes past the width,
+  a missing render. `probe_report.py` holds `round_trip_equal=1` to `round_trip_diff_px` 0 where the line has it, and its
+  evidence says both counts; a new fixture `stylesrows` (the six steps, a knob-only difference of 711 px) passes, and
+  copies of it with a content pixel off, or a 1 against a count, fail.
+- **The panels trial.** Each `# panel` line appends `style=` (the view's display style); `header_hidden=` was already there
+  and now follows the style too. The report's table has a `style` column, `-` for an older probe's line. Under the pin
+  (D183) every panel of a panels run is in List until a trial or Y7's `--style` sets the keys.
+- **List proof.** `capture_refshots.sh --identity` 1fb6b587a552 (unchanged). The Y2 golden tables (1x and 2x) and
+  `check_list_paths` pass unchanged, and no List-guarded file changed. Benchmark checksum 4419639474.
+
+| | Before | After |
+|---|---|---|
+| `build.sh` suites | 61 | 62 |
+| styles trial steps | 3 | 6 |
+| controller lines | 708 | 743 |

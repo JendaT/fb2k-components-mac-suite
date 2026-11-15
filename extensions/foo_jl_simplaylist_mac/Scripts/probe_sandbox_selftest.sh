@@ -2760,22 +2760,22 @@ expect_measure "it needs a label" 1 -- --styles
 output_has "says so" "--label is required"
 expect_measure "a dry run" 0 -- --styles --label ydry --dry-run
 output_has "three launches" "3 launches to run"
-output_has "the steps" "Steps: header0 (header_display_style=0), header2 (header_display_style=2), header0 (header_display_style=0)."
+output_has "the steps" "Steps: list (header_display_style=0,display_style=0,rows_group_headers=1), header2 (header_display_style=2), header0 (header_display_style=0), rows-light (display_style=1,rows_group_headers=1), rows-none (display_style=1,rows_group_headers=0), list (header_display_style=0,display_style=0,rows_group_headers=1)."
 output_has "a fresh copy" "probe_sandbox.sh reset"
 output_has "a first visiting launch" "ydry.prime.a1: quiet 10k prime prime, switch 10k prime prime, switch 50k prime prime"
-output_has "each fixture after a quiet trial on the other" "ydry.styles-10k.r1.app.a1: quiet 50k deep quiet, styles 10k deep styles, steps header0 header2 header0"
-output_has "and the other" "ydry.styles-50k.r1.app.a1: quiet 10k deep quiet, styles 50k deep styles, steps header0 header2 header0"
+output_has "each fixture after a quiet trial on the other" "ydry.styles-10k.r1.app.a1: quiet 50k deep quiet, styles 10k deep styles, steps list header2 header0 rows-light rows-none list"
+output_has "and the other" "ydry.styles-50k.r1.app.a1: quiet 10k deep quiet, styles 50k deep styles, steps list header2 header0 rows-light rows-none list"
 same "the first visit and the 50k launch with the 10k fixture active, the 10k launch with the 50k one, both deep each time" \
     "$(sed -n "s/^ *probe_sandbox.sh prepare-run --active \([0-9]*\) --anchor $GUID_10K 8000 0.0 --anchor $GUID_50K 40000 0.0 .*/\1/p" <<< "$OUTPUT" | tr '\n' ' ')" \
     "$(for guid in "$GUID_10K" "$GUID_50K" "$GUID_10K"; do grep -n -F "$guid:" "$BASE_LISTS/index.txt" | head -1 | awk -F: '{ printf "%d ", $1 - 1 }'; done)"
-output_has "the wait grows by a minute a step" "wait ydry.styles-10k.r1.app.a1 --timeout 900"
+output_has "the wait grows by a minute a step" "wait ydry.styles-10k.r1.app.a1 --timeout 1080"
 output_has "the verdict" "probe_report.py --styles-verdict"
 same "with its layout files" "$(grep -c -- '--no-layouts' <<< "$OUTPUT")" "0"
 if printf '%s\n' "$OUTPUT" | grep -q -- '--decorator'; then bad "no provider: nothing here looks at one"; else ok; fi
 same "it writes nothing" "$(launch_folders ydry)" "0"
 expect_measure "a first visit, dry" 0 -- --styles --first-visit --label ydryf --dry-run
 output_has "says so" "each after its copy has lost its layout files"
-output_has "its rows" "ydryf.first-50k.r1.app.a1: quiet 10k deep quiet, styles 50k deep first, steps header0 header2 header0"
+output_has "its rows" "ydryf.first-50k.r1.app.a1: quiet 10k deep quiet, styles 50k deep first, steps list header2 header0 rows-light rows-none list"
 same "both launches lose their layout files, the first visiting one doesn't" "$(grep -c 'prepare-run .*--no-layouts' <<< "$OUTPUT")" "2"
 
 expect_measure "the launches" 0 -- --styles --label y1
@@ -2784,7 +2784,7 @@ same "on one fresh copy" "$(resets_in y1)" "1"
 exists "the first visiting launch" "$ROOT/out/y1.prime.a1/measure.done"
 same "a quiet trial on the other fixture, then the styles trial on this one, with its steps" \
     "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print(p["matrix"], [(x["kind"], x["label"]) for x in t], t[1]["visit"], t[1]["expect"], t[1]["anchor_seed"], [(s["name"], s["settings"]) for s in t[1]["steps"]])' "$ROOT/out/y1.styles-50k.r1.app.a1/plan.json")" \
-    "styles [('quiet', '10k'), ('styles', '50k')] styles hit 40000 [('header0', {'header_display_style': 0}), ('header2', {'header_display_style': 2}), ('header0', {'header_display_style': 0})]"
+    "styles [('quiet', '10k'), ('styles', '50k')] styles hit 40000 [('list', {'header_display_style': 0, 'display_style': 0, 'rows_group_headers': 1}), ('header2', {'header_display_style': 2}), ('header0', {'header_display_style': 0}), ('rows-light', {'display_style': 1, 'rows_group_headers': 1}), ('rows-none', {'display_style': 1, 'rows_group_headers': 0}), ('list', {'header_display_style': 0, 'display_style': 0, 'rows_group_headers': 1})]"
 exists "the renders" "$ROOT/out/y1.styles-10k.r1.app.a1/styles-1-header2.png"
 output_has "the 10k verdict" "Styles styles-10k: pass"
 output_has "the 50k verdict" "Styles styles-50k: pass"
