@@ -115,8 +115,9 @@ NS_ASSUME_NONNULL_BEGIN
 // "host=1 slot=main chrome=full bind=active". scroll_draws_background, header_glass, view_glass: the three fills' flags.
 // blur: an NSVisualEffectView is a subview of the root. header_hidden, header_accent: the header bar's hidden and
 // accentMode. clip_w: the clip view's width. content_w: group column, gutter and the view's columns' widths. fill_index:
-// the column that fills the width, -1 for none; stored_fill_w: its width in the stored layout, -1 for none. scroll_x,
-// scroll_top, scroll_w, scroll_h: the scroll view's rect in the root, in points from the root's top left.
+// the column that fills the width, the columns controller's fitter's: -1 in classic (forceFill NO) and with no columns,
+// a shell panel's fill column otherwise; stored_fill_w: that column's width in the stored layout, -1 with no fill
+// column. scroll_x, scroll_top, scroll_w, scroll_h: the scroll view's rect in the root, in points from its top left.
 - (NSDictionary<NSString *, id> *)probePanelSummary;
 // Drives the columns controller's header delegate as a drag of a column's divider would: the first column that is neither
 // locked nor the fill column, to its width plus points over steps calls, the header bar marked for display after each as

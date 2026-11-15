@@ -1990,3 +1990,31 @@ fill the panel. Read in code and pinned at the fit; not run in the app.
   stretch columns by their widths, where the design's line said it takes the panel's spare width. The controller's
   comment says the same. `ColumnDefinitionTests` pins the three cases (`fit-tick-on-a-filled-panel`,
   `fit-untick-on-a-filled-panel`, `fit-tick-with-a-band`); the menu action itself is still reached by no test.
+
+## 2026-11-15: Shell panels fill the width, for display only (F4c)
+
+From `p5-design.md`'s F4c. Not run in the app or the sandbox: the build, the suites and the probe build are what ran
+this.
+
+- **forceFill from the layout line.** The columns controller's initializer is `initWithHost:forceFill:`, and the
+  controller passes `_hostParams.shell`, parsed first in `-initWithParameters:`, so the first load's `applyColumns:` and
+  every fit after it see it. A shell panel's fitter is forced: the header and the view draw the stored list with the
+  fill column (the widest left-aligned by stored width, else the last) swapped for a copy that takes the room the others
+  leave, floored to the device pixel. Classic passes NO: the display list is the stored array, as at F4a.
+- **Each drag tick** of a column's divider writes the stored width as before, then, forced only, refills the copy alone
+  for the clip's room (`refillToWidth:`), then reloads. Classic still refits nothing per tick (D148). A tick for the fill
+  column itself returns at once: the lock already keeps its handle from the header, and its shown width is stored plus
+  the slack.
+- **What stays stored.** `_columns` and `_layout` keep the stored objects, so scripts, persistence, reorder, remove, the
+  chooser and the Stretch item go by them. The copy is in no list the layout is saved from: the drag's end saves
+  `_layout`, whose fill entry is the stored object the refill never touches.
+- **Panels trial.** A shell panel now prints its fill column as `fill_index`, that column's stored width as
+  `stored_fill_w`, unchanged across the `resize` step, and a `band_pt` under one device pixel (0.5 pt at scale 2) at
+  every step; a classic panel prints -1 for both and keeps its band.
+- **Tests.** `SimPlaylistViewFrameTests`: a forced fitter's display list on a 1,280 pt clip makes the document exactly
+  the clip's width, with the columns ending under a device pixel short of it, through a drag tick, a wider clip and a
+  narrower one; classic's leaves a band. Its widths are a shape whose copy, unfloored, sums 2.3e-13 pt over the clip: a
+  scratch fitter without the floor fails 12 checks there. `ColumnFitterTests`' classic comparison now swaps the arrays
+  where the undrawn sum is 0.3 pt, and the step after it moves 0.9 pt: F4a's version passed against a scratch fitter
+  that starts the sum over in `setColumns:`; this one fails it in all three layouts with a stretch column, at every
+  scale.

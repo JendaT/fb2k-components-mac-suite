@@ -35,7 +35,8 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     std::vector<titleformat_object::ptr> _compiledColumnScripts;
     // The clip view width the last fit used.
     CGFloat _fittedClipWidth;
-    // Fits the columns, and holds the list the header and the view draw. forceFill NO: that list is _columns itself.
+    // Fits the columns, and holds the list the header and the view draw. forceFill NO (classic): that list is _columns
+    // itself. Forced (a shell panel): _columns with the fill column swapped for a copy whose width is never stored.
     ColumnFitter *_fitter;
     // What the last load said: a failed read mustn't let the fallback overwrite the real
     // layout. The next load that reads it says otherwise.
@@ -56,11 +57,12 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
 
 @implementation SimPlaylistColumnsController
 
-- (instancetype)initWithHost:(id<SimPlaylistColumnsHost>)host {
+- (instancetype)initWithHost:(id<SimPlaylistColumnsHost>)host forceFill:(BOOL)forceFill {
     self = [super init];
     if (self) {
         _host = host;
-        _fitter = [[ColumnFitter alloc] initWithForceFill:NO];
+        // Before the first load, so its -applyColumns: and every fit after it see forceFill.
+        _fitter = [[ColumnFitter alloc] initWithForceFill:forceFill];
         [self reloadColumnsFromConfig];
     }
     return self;
@@ -125,13 +127,16 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
     return scale > 0 ? scale : 2;
 }
 
-// The clip view rather than the scroll view, which also holds a legacy scroller, and
-// less the gutter too: columns start after both the group column and the gutter.
+// The room the columns have in a clip view this wide: the clip view rather than the scroll view, which also holds a
+// legacy scroller, and less the gutter too: columns start after both the group column and the gutter.
+- (CGFloat)columnRoomInClipWidth:(CGFloat)clipWidth {
+    return clipWidth - _playlistView.groupColumnWidth - _playlistView.decorationGutterWidth;
+}
+
 - (BOOL)fitColumns {
     if (!_scrollView) return NO;
     _fittedClipWidth = _scrollView.contentView.bounds.size.width;
-    CGFloat available = _fittedClipWidth - _playlistView.groupColumnWidth - _playlistView.decorationGutterWidth;
-    return [_fitter fitToWidth:available scale:[self backingScale]];
+    return [_fitter fitToWidth:[self columnRoomInClipWidth:_fittedClipWidth] scale:[self backingScale]];
 }
 
 - (void)refit {
@@ -347,13 +352,25 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
 
 #pragma mark - SimPlaylistHeaderBarDelegate
 
+// Each tick of a drag of a column's divider. The header's index is into the display list, which is the stored list's.
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didResizeColumn:(NSInteger)columnIndex toWidth:(CGFloat)newWidth {
     if (columnIndex < 0 || columnIndex >= (NSInteger)_columns.count) return;
+    // The fill column's handle is locked, so no drag of it comes here. Defensive: the header's width for it is the
+    // copy's, stored plus the slack, and storing that would save the slack.
+    if (_fitter.forceFill && columnIndex == _fitter.fillIndex) return;
 
     // Update column definition; disable auto-resize so this width is preserved on view resize
     ColumnDefinition *col = _columns[columnIndex];
     col.width = newWidth;
     col.autoResize = NO;
+
+    // A shell panel's copy takes up the room the stored widths now leave, at once: nothing refits after a drag until
+    // the clip's width changes (D148). The copy alone: a stretch fit here would write shell-fitted widths into stored
+    // columns, and the drag's end saves them. Classic refits nothing per tick.
+    if (_fitter.forceFill) {
+        [_fitter refillToWidth:[self columnRoomInClipWidth:_scrollView.contentView.bounds.size.width]
+                         scale:[self backingScale]];
+    }
 
     // Update playlist view
     [_playlistView reloadData];
@@ -577,8 +594,8 @@ static const GUID guid_simplaylist_custom_columns =
 }
 
 // The fitter's fill column, the one the header locks. -1 where the fitter's forceFill is NO, so no column fills the
-// width: classic always, and every panel until F4c. The panels trial prints fill_index=-1 and stored_fill_w=-1 there.
-// -1 too for no columns.
+// width: a classic panel, where the panels trial prints fill_index=-1 and stored_fill_w=-1. A shell panel's fitter is
+// forced, so it prints its fill column and that column's stored width. -1 too for no columns.
 - (NSInteger)probeFillIndex {
     return _fitter.fillIndex;
 }

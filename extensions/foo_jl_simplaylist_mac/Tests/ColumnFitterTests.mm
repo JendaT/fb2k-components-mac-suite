@@ -16,6 +16,7 @@
 #import "../src/Core/ColumnFitter.h"
 #import "TestHarness.h"
 
+#include <cmath>
 #include <initializer_list>
 #include <string>
 #include <utility>
@@ -107,27 +108,47 @@ void testClassicDisplayIsStored() {
 }
 
 // Each fit in a sequence of widths: the fitter on one set, fitStretchColumns with its own undrawn sum on an equal
-// set. Halfway, both get fresh arrays of the same widths, as an applyColumns: does, and the sum carries on as the
-// controller's did.
-void checkClassicAsStretchFit(const char *label, NSArray<ColumnDefinition *> *layout, CGFloat scale) {
+// set. Before step kSwap both get fresh arrays of the same widths, as an applyColumns: does, and the sum carries on
+// over it as the controller's did. With a stretch column that has room at 2,056 pt, the sum is under way there: 2,056
+// starts it over and 2,056.3 moves the stretch columns 0.3 pt. Step kSwap, 2,057.2, moves them 0.9 pt more: a redraw
+// only with the 0.3 carried over, so a fitter that started its sum over in setColumns: answers NO where
+// fitStretchColumns says YES (a scratch copy of the fitter that did failed every such layout, at that step and the
+// next). carriesSum says the layout is one of those, and the case checks that it is: every layout here with a stretch
+// column, the one whose fixed columns are wider than the panel up to 1,500 pt included.
+void checkClassicAsStretchFit(const char *label, NSArray<ColumnDefinition *> *layout, CGFloat scale, bool carriesSum) {
     g_context = std::string("classic as fitStretchColumns, ") + label + ", scale " + std::to_string((int)scale);
     NSArray<ColumnDefinition *> *mine = copies(layout);
     NSArray<ColumnDefinition *> *theirs = copies(layout);
     ColumnFitter *fitter = fitterWith(NO, mine);
     CGFloat undrawn = 0;
-    const std::vector<CGFloat> widths = {1280, 1280, 1279.5, 1279.2, 1278.4, 1278.1, 900, 300, 1280.7,
-                                         2056, 2056.3, 2056.6, 2057.2, 1029.09, 1440.75, 1440.75};
+    const std::vector<CGFloat> widths = {1280, 1280, 1279.5, 1279.2, 1278.4, 1278.1, 900, 300, 2056, 2056.3,
+                                         2057.2, 2056.6, 1280.7, 1029.09, 1440.75, 1440.75};
+    const size_t kSwap = 10;
     for (size_t step = 0; step < widths.size(); step++) {
-        if (step == widths.size() / 2) {
+        const std::string at = " at step " + std::to_string(step);
+        CGFloat carried = 0;
+        NSArray<ColumnDefinition *> *beforeSwapStep = nil;
+        if (step == kSwap) {
             mine = copies(mine);
             theirs = copies(theirs);
             [fitter setColumns:mine];
+            carried = undrawn;
+            beforeSwapStep = copies(theirs);
+            if (carriesSum) CHECK(carried > 0 && carried <= 1.0, ("the sum is under way at the swap" + at).c_str());
         }
         const CGFloat available = widths[step];
         const BOOL fitted = [fitter fitToWidth:available scale:scale];
         const BOOL expected = [ColumnDefinition fitStretchColumns:theirs toWidth:available undrawn:&undrawn];
-        const std::string at = " at step " + std::to_string(step);
         CHECK_EQ(fitted, expected, ("the same answer" + at).c_str());
+        if (step == kSwap && carriesSum) {
+            CGFloat moved = 0;
+            for (NSUInteger i = 0; i < theirs.count; i++) {
+                moved += std::fabs(theirs[i].width - beforeSwapStep[i].width);
+            }
+            CHECK(moved <= 1.0 && carried + moved > 1.0,
+                  ("a move of 1 pt or less alone, over 1 pt with the carried sum" + at).c_str());
+            CHECK(expected, ("so fitStretchColumns asks for a redraw" + at).c_str());
+        }
         for (NSUInteger i = 0; i < theirs.count; i++) {
             CHECK_DOUBLE_EQ(mine[i].width, theirs[i].width, ("the same width" + at).c_str());
         }
@@ -149,11 +170,11 @@ void testClassicFitsAsStretchFit() {
         column(@"Album", 800, ColumnAlignmentLeft)
     ];
     for (CGFloat scale : {(CGFloat)1, (CGFloat)2, (CGFloat)3}) {
-        checkClassicAsStretchFit("the default layout", defaultLayout(), scale);
-        checkClassicAsStretchFit("11 columns, no stretch", elevenColumns(), scale);
-        checkClassicAsStretchFit("11 columns, one stretch", oneStretch, scale);
-        checkClassicAsStretchFit("fixed columns wider than the panel", overflowing, scale);
-        checkClassicAsStretchFit("no columns", @[], scale);
+        checkClassicAsStretchFit("the default layout", defaultLayout(), scale, true);
+        checkClassicAsStretchFit("11 columns, no stretch", elevenColumns(), scale, false);
+        checkClassicAsStretchFit("11 columns, one stretch", oneStretch, scale, true);
+        checkClassicAsStretchFit("fixed columns wider than the panel", overflowing, scale, true);
+        checkClassicAsStretchFit("no columns", @[], scale, false);
     }
 }
 

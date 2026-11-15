@@ -11,15 +11,18 @@
 //  is the columns' fit. The viewport by playlist index (B1b), what the controller's viewport session places and reads
 //  the clip through: the scrolls clamp at both ends, a track centres, a negative offset shows the header above it, an
 //  anchor read, scrolled away from and applied comes back the same, and with no track near the top, no clip height or
-//  no scroll view there's none. Run by Scripts/build.sh.
+//  no scroll view there's none. A shell panel's columns (F4c): a forced ColumnFitter's display list, fitted to the
+//  clip, makes the document exactly the clip's width, with the columns ending under a device pixel short of its edge.
+//  Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
-// TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm
+// TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/ColumnFitter.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore
 
 #import "ViewFixtures.h"
 #import "TestHarness.h"
+#import "../src/Core/ColumnFitter.h"
 
 #include <string>
 
@@ -493,6 +496,92 @@ void testNoAnchor() {
     CHECK_EQ(host.view.frameSizes.count, 0, "and size nothing");
 }
 
+// A shell panel's columns (F4c). The columns controller, an SDK file, gives the view a forced fitter's display list,
+// fitted to the clip less the group column and the gutter at the window's scale, after each change of the clip's width
+// and each drag tick. Done here by hand, as it does it. The widths are an 11-column shape whose fill copy, were it the
+// room less the others with no floor, would sum to a hair over the clip (2.3e-13 pt at 1,280), so the document would be
+// wider than the clip and bring up a horizontal scroller. Classic's display list, the stored array, leaves a band.
+void testForcedFillDocumentIsClipWidth() {
+    const ColumnAlignment L = ColumnAlignmentLeft, R = ColumnAlignmentRight, C = ColumnAlignmentCenter;
+    const CGFloat widths[] = {24, 32, 171, 385.94, 83.77, 55, 50.22, 40.73, 71.67, 40.04, 39.94};
+    const ColumnAlignment alignments[] = {C, R, L, L, L, R, L, R, L, L, R};
+    const NSInteger kFill = 3;  // The widest left-aligned column
+    const CGFloat kScale = 2;
+    const NSSize kClip = NSMakeSize(1280, 300);
+
+    for (CGFloat gutter : {(CGFloat)0, (CGFloat)16}) {
+        const std::string label = std::string(", gutter ") + std::to_string((int)gutter);
+        NSMutableArray<ColumnDefinition *> *stored = [NSMutableArray array];
+        for (size_t i = 0; i < sizeof(widths) / sizeof(widths[0]); i++) {
+            [stored addObject:[ColumnDefinition columnWithName:[NSString stringWithFormat:@"C%zu", i]
+                                                       pattern:@"%title%"
+                                                         width:widths[i]
+                                                     alignment:alignments[i]]];
+        }
+        HostedView host = hostedView(kClip);
+        host.view.groupColumnWidth = 163;
+        host.view.decorationGutterWidth = gutter;
+        host.source.columnCount = stored.count;
+        [host.view applyDisplayLayout:groupedLayout(100, 10)];
+        // What the columns controller fits to, and where the columns end: as -columnRoomInClipWidth: and the view's
+        // content width add them up.
+        auto room = [&host]() {
+            return host.scrollView.contentView.bounds.size.width - host.view.groupColumnWidth -
+                   host.view.decorationGutterWidth;
+        };
+        auto columnsEnd = [&host]() {
+            CGFloat sum = 0;
+            for (ColumnDefinition *column in host.view.columns) sum += column.width;
+            return sum + host.view.groupColumnWidth + host.view.decorationGutterWidth;
+        };
+
+        g_context = "forced fill, classic's band" + label;
+        ColumnFitter *classic = [[ColumnFitter alloc] initWithForceFill:NO];
+        [classic setColumns:stored];
+        [classic fitToWidth:room() scale:kScale];
+        host.view.columns = classic.displayColumns;
+        [host.view reloadData];
+        CHECK(host.view.frame.size.width == kClip.width, "classic: the document is the clip's width, floored at it");
+        CHECK(kClip.width - columnsEnd() > 100, "with a band of over 100 pt right of the columns");
+
+        g_context = "forced fill, on a 1280 pt clip" + label;
+        ColumnFitter *fitter = [[ColumnFitter alloc] initWithForceFill:YES];
+        [fitter setColumns:stored];
+        CHECK_EQ(fitter.fillIndex, kFill, "the widest left-aligned column fills");
+        [fitter fitToWidth:room() scale:kScale];
+        host.view.columns = fitter.displayColumns;
+        [host.view reloadData];
+        CHECK(host.view.frame.size.width == kClip.width, "the document width equals the clip width");
+        CHECK(columnsEnd() <= kClip.width, "the columns end within the clip");
+        CHECK(kClip.width - columnsEnd() < 1 / kScale, "short of its edge by under a device pixel: no band");
+        CHECK(host.view.columns[kFill] != stored[kFill], "the view draws the copy");
+        CHECK_DOUBLE_EQ(stored[kFill].width, widths[kFill], "and the stored fill width is unchanged");
+
+        g_context = "forced fill, a drag tick" + label;
+        // A column left of the fill column, 40 pt wider, as -headerBar:didResizeColumn: writes it.
+        stored[0].width = 64;
+        [fitter refillToWidth:room() scale:kScale];
+        [host.view reloadData];
+        CHECK(host.view.frame.size.width == kClip.width, "the document stays the clip's width");
+        CHECK(kClip.width - columnsEnd() < 1 / kScale && columnsEnd() <= kClip.width, "and the columns fill it");
+        CHECK_DOUBLE_EQ(stored[kFill].width, widths[kFill], "the stored fill width is unchanged");
+
+        g_context = "forced fill, a wider clip" + label;
+        [host.scrollView setFrameSize:NSMakeSize(1440.5, kClip.height)];
+        [fitter fitToWidth:room() scale:kScale];
+        [host.view reloadData];
+        CHECK(host.view.frame.size.width == 1440.5, "the document is the new clip's width");
+        CHECK(1440.5 - columnsEnd() < 1 / kScale && columnsEnd() <= 1440.5, "and the columns fill it");
+
+        g_context = "forced fill, a clip narrower than the stored columns" + label;
+        [host.scrollView setFrameSize:NSMakeSize(900, kClip.height)];
+        [fitter fitToWidth:room() scale:kScale];
+        [host.view reloadData];
+        CHECK_DOUBLE_EQ(host.view.columns[kFill].width, widths[kFill], "the copy is back at the stored width");
+        CHECK_DOUBLE_EQ(host.view.frame.size.width, columnsEnd(), "and the document is as wide as the stored columns");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -511,6 +600,7 @@ int main() {
         testNegativeOffsetShowsHeader();
         testAnchorRoundTrip();
         testNoAnchor();
+        testForcedFillDocumentIsClipWidth();
     }
     TEST_MAIN_END();
 }

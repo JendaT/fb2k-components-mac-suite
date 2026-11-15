@@ -28,8 +28,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface SimPlaylistColumnsController : NSObject <SimPlaylistHeaderBarDelegate>
 
-// The host is held weakly. Loads the column list from config.
-- (instancetype)initWithHost:(id<SimPlaylistColumnsHost>)host NS_DESIGNATED_INITIALIZER;
+// The host is held weakly. Loads the column list from config. forceFill: the panel is hosted by the shell, so its
+// fitter's display list fills the width with a copy of one column (Core/ColumnFitter.h), for display only. NO in
+// classic, where the display list is the stored one. Fixed for the controller's life.
+- (instancetype)initWithHost:(id<SimPlaylistColumnsHost>)host forceFill:(BOOL)forceFill NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 
 // Becomes the bar's delegate, gives both the column list and the group column width,
@@ -77,7 +79,8 @@ NS_ASSUME_NONNULL_BEGIN
 @interface SimPlaylistColumnsController (OpenPathProbe)
 // Stops hearing column changes, for good.
 - (void)probeDetachFromHost;
-// The shown column that fills the panel's width, -1 for none: the fitter's fill index, -1 with forceFill NO.
+// The shown column that fills the panel's width, -1 for none: the fitter's fill index. -1 with forceFill NO (classic),
+// a shell panel's fill column otherwise, -1 there too with no columns.
 - (NSInteger)probeFillIndex;
 // The width the stored layout has for a shown column, -1 if it has no entry for it or can't be read whole.
 - (double)probeStoredWidthAt:(NSInteger)index;

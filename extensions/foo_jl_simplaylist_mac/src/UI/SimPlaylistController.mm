@@ -168,7 +168,8 @@ private:
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _hostParams = simplaylist::parsePanelHostParams(params);
-        _columnsController = [[SimPlaylistColumnsController alloc] initWithHost:self];
+        // Parsed first, so the columns' first load and fit already fill the width in the shell (forceFill).
+        _columnsController = [[SimPlaylistColumnsController alloc] initWithHost:self forceFill:_hostParams.shell];
         _panel.bind(self);
         _host = std::make_shared<simplaylist::SdkPlaylistHost>();
         _session = std::make_unique<simplaylist::PlaylistViewportSession>(*_host, _anchorStore, _layoutStore, _detector,
