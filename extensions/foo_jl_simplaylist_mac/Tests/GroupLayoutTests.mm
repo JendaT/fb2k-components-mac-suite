@@ -5,12 +5,13 @@
 //  Unit tests for GroupLayout: deriving what the view shows from what detection produced.
 //  Detection here is the real loop (GroupBuilder.h) over fake tracks, and the derived
 //  arrays go into the real PlaylistLayoutModel. The oracle at the top is what the controller
-//  did before derive existed, moved verbatim.
+//  did before derive existed, moved verbatim. At the end, Rows' and Grid's derive (D170).
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/PlaylistLayoutModel.mm
 
 #import <Foundation/Foundation.h>
+#include "../src/Core/DisplayStyle.h"
 #import "../src/Core/GroupBuilder.h"
 #import "../src/Core/GroupLayout.h"
 #include "../src/Core/GroupPadding.h"
@@ -559,6 +560,155 @@ int main() {
             [model rebuildSubgroupRowCache];
             CHECK_EQ([model rowCount], 7, "every row a track");
             CHECK_EQ([model playlistIndexForRow:3], 3, "row 3 is track 3");
+        }
+
+        // Rows and Grid (D170): every group as detected, no padding and no subgroup rows, whatever the rest of the
+        // policy says. The model takes the view's header style, Rows' light (0) or none (3), Grid's 3, and Rows' row.
+        const long kStyled[] = {kDisplayStyleRows, kDisplayStyleGrid};
+        g_context = "styled: a full layout";
+        {
+            for (int showFirst = 0; showFirst <= 1; showFirst++) {
+                const GroupLayout raw = detectAll(golden, showFirst);
+                CHECK(raw.subgroupStarts.count > 0, "subgroups to drop");
+                for (long style : kStyled) {
+                    for (int hideSingle = 0; hideSingle <= 1; hideSingle++) {
+                        for (long headerStyle = 0; headerStyle <= 3; headerStyle++) {
+                            DisplayPolicy p;
+                            p.hideSingleSubgroup = hideSingle;
+                            p.albumArtSize = 154;
+                            p.rowHeight = 22;
+                            p.headerStyle = headerStyle;
+                            p.inlineSpacingRows = 2;
+                            p.displayStyle = style;
+                            const DisplayLayout d = deriveDisplayLayout(raw, p);
+                            CHECK_EQ(d.itemCount, 10, "item count");
+                            CHECK(d.groupStarts == raw.groupStarts, "the raw's own starts");
+                            CHECK(d.groupHeaders == raw.groupHeaders, "the raw's own headers");
+                            checkArray(d.groupPaddingRows, @[@0, @0, @0, @0], "no padding, one per group");
+                            checkArray(d.subgroupCountPerGroup, @[@0, @0, @0, @0], "no subgroups counted");
+                            checkArray(d.subgroupStarts, @[], "no subgroup starts");
+                            checkArray(d.subgroupHeaders, @[], "no subgroup headers");
+                            CHECK(NSEqualRanges(d.detectedGroups, NSMakeRange(0, 4)), "every group detected");
+                            for (long modelStyle : {0L, 3L}) {
+                                DisplayPolicy view = p;
+                                view.rowHeight = rowsTrackHeight(1);
+                                view.headerStyle = modelStyle;
+                                checkAgainstModel(d, view);
+                            }
+                        }
+                    }
+                }
+            }
+            CHECK(golden.size() == 10, "the golden tracks");
+        }
+
+        g_context = "styled: random lists";
+        g_rngState = 0x57A1ED;
+        for (int round = 0; round < 40; round++) {
+            const FakeTracks tracks = randomTracks(randRange(1, 48));
+            const GroupLayout full = detectAll(tracks, true);
+            for (long style : kStyled) {
+                DisplayPolicy p;
+                p.albumArtSize = (double)randRange(0, 200);
+                p.rowHeight = 22;
+                p.headerStyle = randRange(0, 3);
+                p.displayStyle = style;
+                const DisplayLayout d = deriveDisplayLayout(full, p);
+                CHECK_EQ(d.groupPaddingRows.count, full.groupStarts.count, "padding of group count");
+                CHECK_EQ(d.subgroupCountPerGroup.count, full.groupStarts.count, "counts of group count");
+                bool zeros = true;
+                for (NSUInteger g = 0; g < d.groupPaddingRows.count; g++) {
+                    zeros = zeros && d.groupPaddingRows[g].integerValue == 0 && d.subgroupCountPerGroup[g].integerValue == 0;
+                }
+                CHECK(zeros, "all of them 0");
+                CHECK(d.subgroupStarts.count == 0 && d.subgroupHeaders.count == 0, "no subgroups");
+                DisplayPolicy view = p;
+                view.headerStyle = 0;
+                checkAgainstModel(d, view);
+            }
+        }
+
+        // The same estimated groups as List's, every K, the real ones where List has them, and no padding for any.
+        g_context = "styled: a window";
+        {
+            GroupLayout window;
+            window.itemCount = 100;
+            window.detectedBegin = 40;
+            window.detectedEnd = 60;
+            window.groupStarts = @[@40, @45, @52];
+            window.groupHeaders = @[@"X", @"Y", @"Z"];
+            window.subgroupStarts = @[@45, @48];
+            window.subgroupHeaders = @[@"Disc 1", @"Disc 2"];
+            DisplayPolicy list;
+            list.albumArtSize = 300;  // past 8 tracks' rows, so List pads every group
+            list.rowHeight = 22;
+            const DisplayLayout listed = deriveDisplayLayout(window, list, 8);
+            for (long style : kStyled) {
+                DisplayPolicy p = list;
+                p.displayStyle = style;
+                const DisplayLayout d = deriveDisplayLayout(window, p, 8);
+                checkArray(d.groupStarts, @[@0, @8, @16, @24, @32, @40, @45, @52, @60, @68, @76, @84, @92], "every 8, around the real ones");
+                checkArray(d.groupStarts, listed.groupStarts, "as List's");
+                checkArray(d.groupHeaders, @[@"", @"", @"", @"", @"", @"X", @"Y", @"Z", @"", @"", @"", @"", @""], "blank estimated headers");
+                CHECK(NSEqualRanges(d.detectedGroups, listed.detectedGroups), "the detected range as List has it");
+                CHECK(NSEqualRanges(d.detectedGroups, NSMakeRange(5, 3)), "five estimated before");
+                checkArray(d.groupPaddingRows, @[@0, @0, @0, @0, @0, @0, @0, @0, @0, @0, @0, @0, @0], "no padding, estimated or not");
+                checkArray(d.subgroupCountPerGroup, d.groupPaddingRows, "no subgroups counted");
+                checkArray(d.subgroupStarts, @[], "no subgroup rows");
+                DisplayPolicy view = p;
+                view.headerStyle = 3;
+                checkAgainstModel(d, view);
+            }
+            bool listPads = false;
+            for (NSNumber *rows in listed.groupPaddingRows) listPads = listPads || rows.integerValue > 0;
+            CHECK(listPads, "where List's estimated groups have padding");
+
+            // A window at the top, from real detection.
+            const FakeTracks tracks = randomTracks(40);
+            const GroupLayout prefix = detectPrefixOf(tracks, 12, true);
+            DisplayPolicy p = list;
+            p.displayStyle = kDisplayStyleRows;
+            const DisplayLayout d = deriveDisplayLayout(prefix, p, 4);
+            const DisplayLayout l = deriveDisplayLayout(prefix, list, 4);
+            checkArray(d.groupStarts, l.groupStarts, "a top window's starts as List's");
+            CHECK(NSEqualRanges(d.detectedGroups, l.detectedGroups), "and its detected range");
+            CHECK(d.groupStarts.count > prefix.groupStarts.count, "with estimated groups after it");
+            for (NSNumber *rows in d.groupPaddingRows) CHECK_EQ(rows.integerValue, 0, "no padding");
+            CHECK_EQ(d.groupPaddingRows.count, d.groupStarts.count, "one per group");
+        }
+
+        g_context = "styled: flat stays flat";
+        for (long style : kStyled) {
+            DisplayPolicy p;
+            p.rowHeight = 48;
+            p.albumArtSize = 154;
+            p.displayStyle = style;
+            const GroupLayout flat = flatLayout(50);
+            const DisplayLayout d = deriveDisplayLayout(flat, p, 8);
+            CHECK_EQ(d.itemCount, 50, "item count");
+            checkArray(d.groupStarts, @[], "no groups");
+            checkArray(d.groupPaddingRows, @[], "no padding");
+            checkArray(d.subgroupCountPerGroup, @[], "no counts");
+            CHECK(NSEqualRanges(d.detectedGroups, NSMakeRange(0, 0)), "nothing detected");
+            checkAgainstModel(d, p);
+            const DisplayLayout empty = deriveDisplayLayout(GroupLayout(), p);
+            CHECK_EQ(empty.itemCount, 0, "and an empty list");
+        }
+
+        // List's own derive, the default, with the field said out loud.
+        g_context = "styled: List's output unchanged";
+        {
+            const GroupLayout raw = detectAll(golden, true);
+            DisplayPolicy p;
+            p.hideSingleSubgroup = true;
+            p.albumArtSize = 64;
+            p.rowHeight = 22;
+            p.inlineSpacingRows = 1;
+            const DisplayLayout implicit = deriveDisplayLayout(raw, p);
+            p.displayStyle = kDisplayStyleList;
+            const DisplayLayout explicitList = deriveDisplayLayout(raw, p);
+            CHECK_DISPLAY_EQ(explicitList, implicit, "List");
+            checkArray(explicitList.groupPaddingRows, @[@0, @2, @2, @0], "the golden table's padding");
         }
     }
     TEST_MAIN_END();

@@ -20,6 +20,7 @@
 #import "SimPlaylistRowProvider.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/SimPlaylistNotifications.h"
+#include "../Core/DisplayStyle.h"
 #include "../Core/FocusEcho.h"
 #import "../Core/GroupLayout.h"
 #include "../Core/OpenPathTimers.h"
@@ -165,7 +166,8 @@
     // Row height, header style and spacing come from the settings here, the same
     // as after a settings change. commonInit has only plain defaults, so without
     // this Compact and Large users would get 22 pt rows after every launch.
-    [_playlistView applySettings:simplaylist::settingsForView(_settings, _hostParams)];
+    // The style's metrics are the view's alone (DisplayStyle.h): List's are its settings as they are.
+    [_playlistView applySettings:simplaylist::styledViewSettings(simplaylist::settingsForView(_settings, _hostParams))];
 
     // Configure scroll view and set document view
     _scrollView.documentView = _playlistView;
@@ -314,7 +316,8 @@
 
     const simplaylist::SimPlaylistSettings previous = _settings;
     _settings = next;
-    [_playlistView applySettings:simplaylist::settingsForView(_settings, _hostParams)];
+    // As in -loadView. The push derives from _settings, whose displayStyle picks the styled derive.
+    [_playlistView applySettings:simplaylist::styledViewSettings(simplaylist::settingsForView(_settings, _hostParams))];
 
     if (classes & simplaylist::kAppearance) {
         [self applyAppearanceChangedFrom:previous];

@@ -43,6 +43,8 @@ struct DisplayPolicy {
     double rowHeight = 0;
     long headerStyle = 0;
     long inlineSpacingRows = 0;
+    // DisplayStyle.h. Anything but List derives the styled way, below, whatever the fields above say.
+    long displayStyle = 0;
 };
 
 // Immutable once shared. Nothing here depends on a DisplayPolicy: the subgroup arrays hold
@@ -120,6 +122,10 @@ struct DisplayLayout {
 // what's above and below them.
 //
 // A flat layout stays flat and a full one has nothing to estimate, whatever K says.
+//
+// Rows and Grid (policy.displayStyle not List, D170) have no padding rows and no subgroup rows: the groups' starts and
+// headers are the raw layout's own objects, the subgroup arrays are empty, and padding and subgroup counts are a 0 for each
+// group. Estimated groups come every K tracks as above, with no padding either, and the detected range is as List has it.
 DisplayLayout deriveDisplayLayout(const GroupLayout &raw, const DisplayPolicy &policy, size_t estimatedK = 0);
 
 // Durations as the view numbers its groups, so a window's come after its estimated groups, which

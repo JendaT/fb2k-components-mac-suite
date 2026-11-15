@@ -3323,6 +3323,7 @@ OUTPUT="$("$COMPARE_SCRIPT" "$FAKE/s1-before-y1" "$SETS_DIR/s1" "$FAKE/s1-before
 same "a manifest from before the three columns compares with one after them" "$?|$(head -1 "$FAKE/s1-before-y1/manifest.tsv" | awk -F'\t' '{ print $NF }')" "0|elapsed_ms"
 exists "where it came from" "$SETS_DIR/s1/provenance.txt"
 same "the plan's own path" "$(python3 -I -c 'import json, sys; plan = json.load(open(sys.argv[1])); print(plan["sandbox"] == sys.argv[2], plan["trials"][0]["kind"], plan["trials"][0]["base_settings"]["glass_background"])' "$ROOT/out/shots.s1.a1/plan.json" "$ROOT/run")" "True shots 0"
+same "the classic shots are List's (D183)" "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][0]["base_settings"].get("display_style"))' "$ROOT/out/shots.s1.a1/plan.json")" "0"
 same "by GUID, with the index as a fallback" "$(python3 -I -c 'import json, sys; shot = json.load(open(sys.argv[1]))["trials"][0]["shots"][0]; print(shot["name"], shot["guid"][-1], shot["index"] >= 0)' "$ROOT/out/shots.s1.a1/plan.json")" "cached-top-ungrouped 6 True"
 same "the shots have moved out of the run's folder" "$(find "$ROOT/out/shots.s1.a1" -name '*.png' | wc -l | tr -d ' ')" "0"
 expect_capture "a set isn't overwritten" 1 -- --label s1

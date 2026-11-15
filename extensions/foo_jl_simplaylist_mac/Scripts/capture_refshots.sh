@@ -304,7 +304,8 @@ if target == "--identity":
 
 if target != "-":
     # Glass off unless a shot says so: behind glass a shot would show nothing the window doesn't.
-    trial = {"kind": "shots", "base_settings": {"glass_background": 0}}
+    # List unless a shot says so (D183), on top of the probe's run-wide pin: the classic shots are List's.
+    trial = {"kind": "shots", "base_settings": {"glass_background": 0, "display_style": 0}}
     if params is not None:
         trial["panel_params"] = params
     trial["shots"] = shots

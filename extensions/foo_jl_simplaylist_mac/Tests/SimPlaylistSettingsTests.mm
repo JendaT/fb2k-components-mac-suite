@@ -27,7 +27,7 @@ struct FieldRow {
 
 // One row per field. The same check as in SimPlaylistSettings.mm, so that a new field stops
 // the tests from compiling here too, next to the table it needs a row in.
-static_assert(sizeof(SimPlaylistSettings) == 136, "A settings field changed: add its row below, then update this");
+static_assert(sizeof(SimPlaylistSettings) == 160, "A settings field changed: add its row below, then update this");
 
 std::vector<FieldRow> fieldRows() {
     return {
@@ -41,6 +41,9 @@ std::vector<FieldRow> fieldRows() {
         {"headerHeight", kLayout, [](SimPlaylistSettings &s) { s.headerHeight += 1; }},
         {"headerStyle", kLayout, [](SimPlaylistSettings &s) { s.headerStyle += 1; }},
         {"inlineSpacingRows", kLayout, [](SimPlaylistSettings &s) { s.inlineSpacingRows += 1; }},
+        {"displayStyle", kLayout, [](SimPlaylistSettings &s) { s.displayStyle += 1; }},
+        {"rowsGroupHeaders", kLayout, [](SimPlaylistSettings &s) { s.rowsGroupHeaders = !s.rowsGroupHeaders; }},
+        {"gridTileSize", kLayout, [](SimPlaylistSettings &s) { s.gridTileSize += 1; }},
 
         {"nowPlayingShading", kAppearance, [](SimPlaylistSettings &s) { s.nowPlayingShading = !s.nowPlayingShading; }},
         {"dimParentheses", kAppearance, [](SimPlaylistSettings &s) { s.dimParentheses = !s.dimParentheses; }},
@@ -64,7 +67,7 @@ bool sameSpec(const GroupSpec &a, const GroupSpec &b) {
 bool samePolicy(const DisplayPolicy &a, const DisplayPolicy &b) {
     return a.hideSingleSubgroup == b.hideSingleSubgroup && a.albumArtSize == b.albumArtSize &&
            a.rowHeight == b.rowHeight && a.headerStyle == b.headerStyle &&
-           a.inlineSpacingRows == b.inlineSpacingRows;
+           a.inlineSpacingRows == b.inlineSpacingRows && a.displayStyle == b.displayStyle;
 }
 
 }  // namespace
@@ -77,7 +80,7 @@ int main() {
         CHECK_EQ(diffSettings(base, base), 0, "nothing differs");
 
         const std::vector<FieldRow> rows = fieldRows();
-        CHECK_EQ(rows.size(), 20, "a row per field");
+        CHECK_EQ(rows.size(), 23, "a row per field");
         for (const FieldRow &row : rows) {
             g_context = row.name;
             SimPlaylistSettings changed = base;
@@ -88,15 +91,19 @@ int main() {
 
         // The classes say what a change costs because of these: a grouping field moves
         // the spec and nothing else, an appearance field moves neither, and a layout field
-        // moves the policy. headerHeight is the exception: pixels only, no padding rows.
+        // moves the policy. headerHeight is the exception: pixels only, no padding rows. So are
+        // the Rows and Grid options: what they change is the view's (styledViewSettings), and
+        // the styled derive has no padding rows whatever they say.
         for (const FieldRow &row : rows) {
             g_context = std::string("projection: ") + row.name;
             SimPlaylistSettings changed = base;
             row.flip(changed);
             const bool specMoved = !sameSpec(groupSpec(base), groupSpec(changed));
             const bool policyMoved = !samePolicy(displayPolicy(base), displayPolicy(changed));
+            const std::string name = row.name;
+            const bool viewOnly = name == "headerHeight" || name == "rowsGroupHeaders" || name == "gridTileSize";
             CHECK_EQ(specMoved, row.expected == kGrouping, "spec");
-            CHECK_EQ(policyMoved, row.expected == kLayout && std::string(row.name) != "headerHeight", "policy");
+            CHECK_EQ(policyMoved, row.expected == kLayout && !viewOnly, "policy");
         }
 
         g_context = "group column fits the art";
@@ -115,6 +122,7 @@ int main() {
         projected.rowHeight = 26;
         projected.headerStyle = 2;
         projected.inlineSpacingRows = 2;
+        projected.displayStyle = 2;
         const GroupSpec spec = groupSpec(projected);
         CHECK(spec.headerPattern == "%album%", "header pattern");
         CHECK(spec.subgroupPattern == "%discnumber%", "subgroup pattern");
@@ -127,6 +135,8 @@ int main() {
         CHECK_FLOAT_EQ(policy.rowHeight, 26, "row height");
         CHECK_EQ(policy.headerStyle, 2, "header style");
         CHECK_EQ(policy.inlineSpacingRows, 2, "inline spacing");
+        CHECK_EQ(policy.displayStyle, 2, "display style");
+        CHECK_EQ(displayPolicy(base).displayStyle, 0, "List by default");
 
         g_context = "several classes";
         SimPlaylistSettings several = base;
@@ -186,6 +196,9 @@ int main() {
         CHECK(!base.glass, "glass");
         CHECK(!base.debugRendering, "debug rendering");
         CHECK(!base.dragToFinderMove, "drag to Finder copies");
+        CHECK_EQ(base.displayStyle, 0, "List");
+        CHECK_EQ(base.rowsGroupHeaders, 1, "Rows' headers light");
+        CHECK_EQ(base.gridTileSize, 1, "Grid's tiles medium");
     }
     TEST_MAIN_END();
 }

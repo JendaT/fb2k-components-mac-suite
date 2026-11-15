@@ -38,6 +38,7 @@
 // TEST_DEPS: src/Core/PlaylistActionPlan.cpp
 
 #import <Foundation/Foundation.h>
+#include "../src/Core/DisplayStyle.h"
 #include "../src/Core/FinderOpenDetector.h"
 #include "../src/Core/GroupCacheStore.h"
 #include "../src/Core/PlaylistChangeFlush.h"
@@ -5158,6 +5159,58 @@ void tableS() {
         r.changeSettings(kAppearance, [&] { r.probe.resizeViewport(kViewport - 12); }, true);
         CHECK_TOP(r, 1503, 7, "the anchor track holds");
         CHECK_EQ(r.detector.pendingJobs(), 0, "no detection");
+    }
+
+    // Phase 6's exit in units (D169, D170): every style field is kLayout, so a switch derives again from the groups in
+    // memory, the styled way for Rows and Grid, and applies the anchor the controller gives it, which across styles is a
+    // re-based one (D177), once.
+    g_context = "s: three style switches in a row";
+    {
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        r.store.landed[a] = {1503, 7};
+        r.openSettled(a);
+        r.resetCounts();
+        const DisplayPolicy list = r.probe.policy();
+        const size_t groups = r.probe.groupCount();
+        const NSInteger listRows = r.probe.rowCount();
+        CHECK_EQ(groups, kTracks / kGroupSize, "the whole list's groups");
+        const struct {
+            long style;
+            double rowHeight;
+            long headerStyle;  // the view's, from styledViewSettings
+            ScrollAnchor anchor;
+            NSInteger rows;
+            const char *what;
+        } kSwitches[] = {
+            {kDisplayStyleRows, rowsTrackHeight(1), 0, {1503, 7}, (NSInteger)(kTracks + groups), "to Rows, light headers"},
+            {kDisplayStyleGrid, kRow, 3, {1600, 0}, (NSInteger)kTracks, "to Grid, at another track"},
+            {kDisplayStyleList, kRow, list.headerStyle, {1503, 7}, listRows, "back to List"},
+        };
+        int applied = 0;
+        for (const auto &to : kSwitches) {
+            g_context = std::string("s: three style switches in a row, ") + to.what;
+            CHECK(r.session.beginSettingsChange().has_value(), "a track on screen to take");
+            DisplayPolicy policy = list;
+            policy.displayStyle = to.style;
+            policy.rowHeight = to.rowHeight;
+            policy.headerStyle = to.headerStyle;
+            r.probe.setPolicy(policy);
+            r.session.endSettingsChange(to.anchor, kLayout, false);
+            applied++;
+            CHECK_EQ(r.probe.anchorsApplied, applied, "landed once");
+            CHECK_TOP(r, to.anchor.index, to.anchor.offset, "on the anchor it was given");
+            CHECK_EQ(r.probe.rowCount(), to.rows, "derived again: no padding in Rows and Grid, List's own back");
+            CHECK_EQ(r.probe.groupCount(), groups, "from the same groups");
+            CHECK_EQ(r.opens, 0, "no open");
+            CHECK_EQ(r.detector.pendingJobs(), 0, "no detection");
+            CHECK_EQ(r.detector.headerCalls, 0, "nothing read");
+            CHECK_EQ(r.detector.windowReads, 0, "no window read");
+            CHECK_EQ(r.detector.spanReads, 0, "no span read");
+            CHECK_EQ(r.snapshots, 0, "no list taken");
+            CHECK_EQ(r.layoutWrites, 0, "no layout file written");
+        }
+        CHECK(listRows > (NSInteger)(kTracks + groups), "List's padding rows, which the styles don't have");
     }
 }
 

@@ -894,17 +894,33 @@ inline std::string listopsConsoleLine(const char *message, size_t length) {
 //
 // An empty string is a value here, because writing one is how the component deletes a key: a read
 // that finds it has to answer "no value", not what's below it in the real store.
+//
+// A pinned key (D183, the plan's pin_settings) answers its pinned value for the whole run, whether the
+// overlay is on or not, unless the overlay is on and holds the key itself. The sandbox clones the daily
+// profile, so this is what keeps a style tried there out of every trial and classic shot. Writes are as
+// before: off, they go on to the real store, which a pinned key's reads don't see.
 class ConfigOverlay {
 public:
     void setOn(bool on) { m_on.store(on, std::memory_order_relaxed); }
     bool isOn() const { return m_on.load(std::memory_order_relaxed); }
 
-    bool readInt(const std::string &key, int64_t *out) const {
-        if (!isOn()) return false;
+    void pinInt(const std::string &key, int64_t value) {
         std::lock_guard<std::mutex> lock(m_mutex);
-        const auto found = m_ints.find(key);
-        if (found == m_ints.end()) return false;
-        *out = found->second;
+        m_pinned[key] = value;
+    }
+
+    bool readInt(const std::string &key, int64_t *out) const {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (isOn()) {
+            const auto found = m_ints.find(key);
+            if (found != m_ints.end()) {
+                *out = found->second;
+                return true;
+            }
+        }
+        const auto pinned = m_pinned.find(key);
+        if (pinned == m_pinned.end()) return false;
+        *out = pinned->second;
         return true;
     }
 
@@ -932,7 +948,7 @@ public:
         return true;
     }
 
-    // Reads of this key go back to the real store.
+    // Reads of this key go back to the real store, or to its pin.
     void remove(const std::string &key) {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_ints.erase(key);
@@ -944,6 +960,7 @@ private:
     mutable std::mutex m_mutex;
     std::map<std::string, int64_t> m_ints;
     std::map<std::string, std::string> m_strings;
+    std::map<std::string, int64_t> m_pinned;
 };
 
 }  // namespace spl_probe

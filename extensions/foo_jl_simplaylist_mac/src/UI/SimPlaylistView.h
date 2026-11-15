@@ -298,6 +298,8 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 - (void)probeSetArtScale:(CGFloat)scale;
 // Moves on with every reload of the layout.
 - (uint64_t)probeLayoutGeneration;
+// The display style the view took from its settings (DisplayStyle.h): what the shots' and the styles trial's style= say.
+- (NSInteger)probeDisplayStyle;
 // Each detected group with rows in view, and where its cover goes, in or out of view.
 - (void)probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit;
 - (BOOL)probeIsRowPadding:(NSInteger)row;

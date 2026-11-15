@@ -96,6 +96,13 @@ static const char* const kGroupHeaderSpacing = "group_header_spacing";
 // Replaces Group Header Spacing there (the Inline header row is a plain row).
 static const char* const kInlineAlbumSpacing = "inline_album_spacing";
 
+// Display style (Core/DisplayStyle.h): 0 = List, 1 = Rows, 2 = Grid. A style this build can't draw reads as List.
+static const char* const kDisplayStyle = "display_style";
+// Rows' group headers: 1 = light, 0 = none
+static const char* const kRowsGroupHeaders = "rows_group_headers";
+// Grid's tile size: 0 = small, 1 = medium, 2 = large
+static const char* const kGridTileSize = "grid_tile_size";
+
 // Debug rendering: show diagnostic text on rendering anomalies
 static const char* const kDebugRendering = "debug_rendering";
 

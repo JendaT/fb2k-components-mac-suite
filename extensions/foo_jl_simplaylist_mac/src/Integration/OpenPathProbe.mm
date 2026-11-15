@@ -3516,9 +3516,8 @@ void finishShot(ShotsRunPtr run, ShotPtr shot, const char *status, bool written 
         shot->settingsStepReached ? (g_rebuildsBegun.load(std::memory_order_relaxed) - shot->rebuildsAtSettings) +
                                         (g_jobsBegun.load(std::memory_order_relaxed) - shot->jobsAtSettings)
                                   : 0;
-    // Until Y3 there's no style field: this is the configStore key display_style as the probe reads it, the overlay
-    // first, and 0 when it's absent. Y3 switches it to the settings field.
-    const long long style = (long long)simplaylist_config::getConfigInt("display_style", 0);
+    // The settings' display style as the shot panel's view took it (DisplayStyle.h), -1 with no view.
+    const long long style = view ? (long long)[view probeDisplayStyle] : -1;
     note("shot",
          "name=%s status=%s written=%d no_image=%u loading=%u art=%u art_rects=%zu art_bucket=%d art_px=%ld top_index=%ld top_offset=%.2f groups=%ld subgroups=%ld selected=%lu playing=%ld queue=%zu perturbed=%u pending=%lu elapsed_ms=%llu classes=%u rebuilds=%llu style=%lld",
          shot->name.c_str(), status, written ? 1 : 0, g_shotDraw.noImage, g_shotDraw.loading, g_shotDraw.art,
@@ -4572,9 +4571,9 @@ void stylesRecordStep(StylesRunPtr run, const char *settle) {
     double offset = 0;
     if (![controller probeAnchorIndex:&top offset:&offset]) top = -1;
     const int artBucket = controller.playlistView.artPixels;
-    // Until Y3 there's no style field: this is the configStore key display_style as the probe reads it, the overlay
-    // first, and 0 when it's absent. Y3 switches it to the settings field.
-    const long long style = (long long)simplaylist_config::getConfigInt("display_style", 0);
+    // The settings' display style as the panel's view took it (DisplayStyle.h), -1 with no view.
+    SimPlaylistView *view = controller.playlistView;
+    const long long style = view ? (long long)[view probeDisplayStyle] : -1;
     const bool settled = strcmp(settle, "ok") == 0;
     const std::string firstDraw = firstDrawNs >= postNs && firstDrawNs != 0 ? formatted("%.2f", (double)(firstDrawNs - postNs) / 1e6) : "-";
     const std::string artSettled = settled && lastDrawNs >= postNs ? formatted("%.2f", (double)(lastDrawNs - postNs) / 1e6) : "-";
@@ -6975,8 +6974,55 @@ void runNextTrial() {
     }
 }
 
+// D183: the run-wide pin of the display style keys. The sandbox clones the daily profile, so a style tried there would
+// otherwise run every trial and every classic shot. The plan's pin_settings sets a key's pinned value, List's by default;
+// a trial whose config overlay holds a key overrides it (ConfigOverlay). Any other key, or a value that isn't a whole
+// number, is refused and logged, and that key keeps its default.
+void pinStyleSettings(id field) {
+    struct Pin {
+        const char *key;
+        long long value;
+    };
+    Pin pins[] = {
+        {simplaylist_config::kDisplayStyle, simplaylist_config::kDefaultDisplayStyle},
+        {simplaylist_config::kRowsGroupHeaders, simplaylist_config::kDefaultRowsGroupHeaders},
+        {simplaylist_config::kGridTileSize, simplaylist_config::kDefaultGridTileSize},
+    };
+    NSDictionary *given = [field isKindOfClass:[NSDictionary class]] ? (NSDictionary *)field : nil;
+    if (field && !given) note("pin_error", "reason=not_a_dictionary");
+    for (id key in given) {
+        Pin *pin = nullptr;
+        std::string name = [key isKindOfClass:[NSString class]] ? ([(NSString *)key UTF8String] ?: "") : "";
+        for (Pin &candidate : pins) {
+            if (name == candidate.key) pin = &candidate;
+        }
+        for (char &c : name) {
+            if (!isalnum((unsigned char)c) && c != '-' && c != '_' && c != '.') c = '_';
+        }
+        if (!pin) {
+            note("pin_error", "reason=unknown_key key=%s", name.empty() ? "-" : name.c_str());
+            continue;
+        }
+        id value = given[key];
+        NSNumber *number = [value isKindOfClass:[NSNumber class]] ? (NSNumber *)value : nil;
+        if (!number || number.doubleValue != (double)number.longLongValue) {
+            note("pin_error", "reason=not_a_whole_number key=%s", pin->key);
+            continue;
+        }
+        pin->value = number.longLongValue;
+    }
+    std::string pinned;
+    for (const Pin &pin : pins) {
+        configOverlay().pinInt(pin.key, pin.value);
+        pinned += formatted(" %s=%lld", pin.key, pin.value);
+    }
+    note("pin_settings", "from=%s%s", given ? "plan" : "default", pinned.c_str());
+}
+
 void startPlan() {
     NSDictionary *plan = readPlan(g_planPath);
+    // First, before any panel reads its settings: on_init comes before any panel (D19).
+    pinStyleSettings(plan[@"pin_settings"]);
     id trials = plan[@"trials"];
     id then = plan[@"then"];
     g_trials = [trials isKindOfClass:[NSArray class]] ? trials : @[];
@@ -7277,9 +7323,9 @@ void noteArtRect(SimPlaylistView *view, NSInteger group, NSRect rect, NSImage *i
     if (pixels.w > 0) g_shotDraw.rects.push_back(pixels);
 }
 
+// Answers a pinned key whether the overlay is on or not (ConfigOverlay, pinStyleSettings).
 bool configOverlayReadInt(const char *key, int64_t *out) {
-    const ConfigOverlay &overlay = configOverlay();
-    return overlay.isOn() && overlay.readInt(key, out);
+    return configOverlay().readInt(key, out);
 }
 
 bool configOverlayReadString(const char *key, std::string *out) {

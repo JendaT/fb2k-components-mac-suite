@@ -37,8 +37,9 @@ constexpr double groupColumnWidthFittingArt(double width, double albumArtSize) {
     return width < albumArtSize + 12 ? albumArtSize + 12 : width;
 }
 
-// Field order is for the sizeof check in SimPlaylistSettings.mm: the bools come last and
-// there are exactly 8 of them, so one more can't hide in padding.
+// Field order is for the sizeof check in SimPlaylistSettings.mm and its test, 160 bytes since
+// the three display style fields: the bools come last and there are exactly 8 of them, so one
+// more can't hide in padding.
 //
 // rowHeight and headerHeight are computed from displaySize, groupHeaderSpacing and
 // headerStyle by the loader. So a change of displaySize or groupHeaderSpacing reports
@@ -56,6 +57,11 @@ struct SimPlaylistSettings {
                                             simplaylist_config::kDefaultGroupHeaderSpacing);
     long headerStyle = simplaylist_config::kDefaultHeaderDisplayStyle;
     long inlineSpacingRows = simplaylist_config::kDefaultInlineAlbumSpacing;
+    // DisplayStyle.h. kLayout whether or not their style is showing, and never in groupSpec(): a switch derives again and
+    // never detects. The loader accepts the style and clamps the two options.
+    long displayStyle = simplaylist_config::kDefaultDisplayStyle;
+    long rowsGroupHeaders = simplaylist_config::kDefaultRowsGroupHeaders;
+    long gridTileSize = simplaylist_config::kDefaultGridTileSize;
 
     // kAppearance
     long queueStyle = simplaylist_config::kDefaultQueueDisplayStyle;

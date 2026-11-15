@@ -5,6 +5,7 @@
 
 #import "GroupLayout.h"
 
+#include "DisplayStyle.h"
 #include "GroupPadding.h"
 #include "OpenPathTimers.h"
 
@@ -92,6 +93,28 @@ void addEstimatedGroups(DisplayLayout &display, const GroupLayout &raw, const st
     display.subgroupCountPerGroup = withFiller(before, display.subgroupCountPerGroup, after, @0);
 }
 
+// Rows and Grid (DisplayStyle.h): the groups as detection found them, with no padding rows and no subgroup rows, so every
+// row is a track or a group's header. Timed as the padding step, as there's no filter.
+DisplayLayout deriveStyledDisplayLayout(const GroupLayout &raw, const DisplayPolicy &policy, size_t estimatedK) {
+    SPL_BEGIN(apply_pad);
+    DisplayLayout display;
+    display.itemCount = raw.itemCount;
+    display.groupStarts = raw.groupStarts;
+    display.groupHeaders = raw.groupHeaders;
+    const NSUInteger groups = raw.groupStarts.count;
+    // One array of zeros for both: the model wants as many of each as there are groups.
+    display.subgroupCountPerGroup = boxed(std::vector<NSInteger>(groups, 0));
+    display.groupPaddingRows = display.subgroupCountPerGroup;
+    display.detectedGroups = NSMakeRange(0, groups);
+    if (groups > 0 && !raw.isFull()) {
+        addEstimatedGroups(display, raw, integersOf(raw.groupStarts), policy, estimatedK);
+        // The estimated groups came with List's padding. Their counts are 0, so the counts are zeros still.
+        display.groupPaddingRows = display.subgroupCountPerGroup;
+    }
+    SPL_END(apply_pad);
+    return display;
+}
+
 }  // namespace
 
 size_t estimateGroupSize(std::optional<double> staleAverage, const GroupLayout &window) {
@@ -124,6 +147,7 @@ GroupLayout flatLayout(size_t itemCount) {
 }
 
 DisplayLayout deriveDisplayLayout(const GroupLayout &raw, const DisplayPolicy &policy, size_t estimatedK) {
+    if (policy.displayStyle != kDisplayStyleList) return deriveStyledDisplayLayout(raw, policy, estimatedK);
     SPL_BEGIN(apply_filter);
     DisplayLayout display;
     display.itemCount = raw.itemCount;

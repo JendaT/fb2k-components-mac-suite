@@ -6,6 +6,7 @@
 //
 
 #import "SimPlaylistView.h"
+#import "SimPlaylistView+Styles.h"
 #import <QuartzCore/QuartzCore.h>
 #import "SimPlaylistDragItem.h"
 #import "AlbumArtPlaceholder.h"
@@ -311,6 +312,8 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     _glassBackground = settings.glass;
     _debugRendering = settings.debugRendering;
     _dragToFinderMove = settings.dragToFinderMove;
+    _displayStyle = (simplaylist::DisplayStyle)settings.displayStyle;
+    _gridTileSize = settings.gridTileSize;
 }
 
 - (void)applySettings:(const simplaylist::SimPlaylistSettings &)settings {
@@ -2295,6 +2298,10 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
 - (uint64_t)probeLayoutGeneration {
     return self.layoutGeneration;
+}
+
+- (NSInteger)probeDisplayStyle {
+    return self.displayStyle;
 }
 
 - (BOOL)probeIsRowPadding:(NSInteger)row {

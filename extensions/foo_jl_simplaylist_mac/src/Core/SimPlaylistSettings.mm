@@ -24,13 +24,14 @@ DisplayPolicy displayPolicy(const SimPlaylistSettings &settings) {
     policy.rowHeight = settings.rowHeight;
     policy.headerStyle = settings.headerStyle;
     policy.inlineSpacingRows = settings.inlineSpacingRows;
+    policy.displayStyle = settings.displayStyle;
     return policy;
 }
 
 unsigned diffSettings(const SimPlaylistSettings &a, const SimPlaylistSettings &b) {
     // Fails on a new field, whose diff line would otherwise be easy to forget: give it a
     // class here and a row in Tests/SimPlaylistSettingsTests.mm, then update the number.
-    static_assert(sizeof(SimPlaylistSettings) == 136, "A settings field changed: see the comment above");
+    static_assert(sizeof(SimPlaylistSettings) == 160, "A settings field changed: see the comment above");
 
     unsigned classes = 0;
     if (a.headerPattern != b.headerPattern ||
@@ -43,7 +44,10 @@ unsigned diffSettings(const SimPlaylistSettings &a, const SimPlaylistSettings &b
         a.albumArtSize != b.albumArtSize ||
         a.headerHeight != b.headerHeight ||
         a.headerStyle != b.headerStyle ||
-        a.inlineSpacingRows != b.inlineSpacingRows) {
+        a.inlineSpacingRows != b.inlineSpacingRows ||
+        a.displayStyle != b.displayStyle ||
+        a.rowsGroupHeaders != b.rowsGroupHeaders ||
+        a.gridTileSize != b.gridTileSize) {
         classes |= kLayout;
     }
     if (a.nowPlayingShading != b.nowPlayingShading ||

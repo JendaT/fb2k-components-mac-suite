@@ -1026,6 +1026,38 @@ void testConfigOverlay() {
     CHECK(!overlay.readString("c", &text), "off again: nothing answers");
 }
 
+// D183: the plan's pin_settings, run-wide.
+void testConfigOverlayPin() {
+    g_context = "config overlay pin";
+    ConfigOverlay overlay;
+    int64_t number = 7;
+    std::string text = "before";
+
+    overlay.pinInt("display_style", 0);
+    CHECK(overlay.readInt("display_style", &number) && number == 0, "off: the pin answers");
+    number = 7;
+    CHECK(!overlay.readInt("grid_tile_size", &number) && number == 7, "an unpinned key: the real store's, untouched");
+    CHECK(!overlay.readString("display_style", &text) && text == "before", "a pin is an int, not a string");
+    CHECK(!overlay.writeInt("display_style", 2), "off: a write goes on to the real store");
+    CHECK(overlay.readInt("display_style", &number) && number == 0, "which the pin hides");
+
+    overlay.setOn(true);
+    CHECK(overlay.readInt("display_style", &number) && number == 0, "on, the overlay without the key: the pin");
+    CHECK(overlay.writeInt("display_style", 1), "a trial's own setting");
+    CHECK(overlay.readInt("display_style", &number) && number == 1, "is what's read: the overlay holds the key");
+    overlay.remove("display_style");
+    CHECK(overlay.readInt("display_style", &number) && number == 0, "taken out: the pin again, not the real store");
+    CHECK(overlay.writeInt("display_style", 2), "set again");
+    overlay.setOn(false);
+    CHECK(overlay.readInt("display_style", &number) && number == 0, "off: the pin, whatever the overlay holds");
+
+    overlay.pinInt("display_style", 2);
+    CHECK(overlay.readInt("display_style", &number) && number == 2, "a pin replaced");
+    overlay.pinInt("rows_group_headers", 1);
+    CHECK(overlay.readInt("rows_group_headers", &number) && number == 1, "a second key");
+    CHECK(!overlay.readInt("a", &number), "and nothing else");
+}
+
 void testDragSample() {
     const struct {
         DragSampleCounts counts;
@@ -1186,6 +1218,7 @@ int main() {
     testViewPixelsInside();
     testPixelsAreOneColour();
     testConfigOverlay();
+    testConfigOverlayPin();
     testPanelsStepSettled();
     testPanelsPixels();
     testStylesStepSettled();

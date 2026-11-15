@@ -2262,3 +2262,52 @@ Untested in the host: nothing was launched.
 | | Before | After |
 |---|---|---|
 | `build.sh` suites | 58 | 60 |
+
+## 2026-11-15: A display style setting, List by default (Y3)
+
+From `code-reviews/2026-11-05-v2/p6-design.md` §3 (Y3) with §2.1 and §2.6, batch P6-A. No visible change: the loader accepts
+List only, so every path below is List's or unreachable until Y4 (Rows) and Y9 (Grid). Untested in the host: nothing was
+launched.
+
+- **`src/Core/DisplayStyle.h`**, header-only, no SDK and no Foundation: the enum (List 0, Rows 1, Grid 2);
+  `acceptedDisplayStyle` (List only; anything else, a later build's style after a downgrade included, reads as List) and the
+  option clamps (`rows_group_headers` 0..1, `grid_tile_size` 0..2); Rows' 40/48/56 pt rows, covers row − 8 and 25/28/32 pt
+  headers; Grid's 120/160/200 pt covers, caption (two header lines and 4), gaps, margin and open-list sizes;
+  `styleShowsColumnHeader`/`styleShowsGroupColumn` (List only); `styledViewSettings`, the view's fold, the identity for List;
+  `anchorAcrossStyles` (D177). `Tests/DisplayStyleTests.cpp`: the fold field by field over display size × header style ×
+  spacing × art with every other field off its default (a scratch copy whose List fold moved one field failed 72 checks), the
+  accept and clamp table, the metrics, Rows' and Grid's folds, and Y4's anchor cases.
+- **Settings.** `displayStyle`, `rowsGroupHeaders`, `gridTileSize` in the kLayout block: sizeof 136 → 160 (confirmed with a
+  scratch build), both static_asserts moved. `diffSettings` has three kLayout rows, `SimPlaylistSettingsTests` three field rows;
+  its projection check now lists the two options with `headerHeight` as view-only (they don't move `DisplayPolicy`). Keys
+  `display_style`, `rows_group_headers`, `grid_tile_size`, defaults 0, 1, 1; the loader reads them through the accept and
+  the clamps. An updated install has no keys, so it reads List.
+- **The derive.** `DisplayPolicy` gained `displayStyle` (appended), which `displayPolicy()` copies. `deriveDisplayLayout`'s
+  new first line returns into `deriveStyledDisplayLayout` for anything but List: the raw's own starts and headers, empty
+  subgroup arrays, one array of zeros for padding and counts, estimated groups every K as List adds them with their padding
+  zeroed, the detected range as List's. Timed as `apply_pad`, since there's no filter. Additions only in `GroupLayout.{h,mm}`.
+  `GroupLayoutTests`: full layouts (both showFirst, every hideSingle and header style), 40 random lists, a mid-list window
+  against List's starts and range (where List's estimated groups have padding), a top window, flat and empty, and List's
+  output with the field set explicitly.
+- **Controller and view.** Both handoffs, `-loadView` and `applySettings:classes:`, give the view
+  `styledViewSettings(settingsForView(...))`; the push still derives with `displayPolicy(_settings)`.
+  `src/UI/SimPlaylistView+Styles.h`, a class extension with `displayStyle` and `gridTileSize` only (Rows' text cache and
+  Grid's state wait for the commits that use them, as `GridLayout` doesn't exist yet), imported by one added line in
+  `SimPlaylistView.mm`; `takeSettings:` gained two lines that store them. check_sdk_free compiles both new headers through
+  `SimPlaylistView.mm`, so its file list is as it was (18 compiles).
+- **Session.** `PlaylistViewportSessionTests` "three style switches in a row": List → Rows → Grid → List, each a kLayout
+  change with a given anchor (Grid's at another track), lands once on that anchor, with no open, no detection, nothing read,
+  no list taken and no layout file written, Rows and Grid with no padding rows and List with its own back.
+- **The probe's style pin (D183).** `ConfigOverlay::pinInt`: a pinned key answers whether the overlay is on or not, unless the
+  overlay is on and holds the key. The plan's `pin_settings` sets it at the plan's start, before any panel reads its
+  settings; List's 0, 1, 1 by default, so every armed launch is pinned. `# pin_settings` logs it, `# pin_error` what it
+  refused. Table-tested. `capture_refshots.sh`'s `base_settings` gained `display_style: 0` (the self-test checks it);
+  `--identity` is `1fb6b587a552` before and after, and `61390e5af0a8` with `--params jl_host=shell,jl_slot=main` before and
+  after. The shots' and the styles trial's `style=` now read the style the panel's view took (`-probeDisplayStyle`, added to
+  the view's probe category).
+- Benchmark checksum 4419639474, unchanged. The Y2 golden suite and check_list_paths pass with no change to either.
+
+| | Before | After |
+|---|---|---|
+| `build.sh` suites | 60 | 61 |
+| `sizeof(SimPlaylistSettings)` | 136 | 160 |

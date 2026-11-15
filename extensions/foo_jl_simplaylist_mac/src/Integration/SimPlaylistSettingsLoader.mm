@@ -5,6 +5,7 @@
 
 #import "SimPlaylistSettingsLoader.h"
 #import "../Core/ConfigHelper.h"
+#include "../Core/DisplayStyle.h"
 #import "../Core/GroupPreset.h"
 #import "../Core/GroupPresetStore.h"
 #import "../../../../shared/UIStyles.h"
@@ -46,6 +47,10 @@ SimPlaylistSettings loadSettings() {
     s.albumArtSize = getConfigInt(kAlbumArtSize, kDefaultAlbumArtSize);
     s.inlineSpacingRows = getConfigInt(kInlineAlbumSpacing, kDefaultInlineAlbumSpacing);
     s.hideSingleSubgroup = getConfigBool(kHideSingleSubgroup, kDefaultHideSingleSubgroup);
+    // A style this build can't draw reads as List, and the options clamp (DisplayStyle.h).
+    s.displayStyle = acceptedDisplayStyle(getConfigInt(kDisplayStyle, kDefaultDisplayStyle));
+    s.rowsGroupHeaders = acceptedRowsGroupHeaders(getConfigInt(kRowsGroupHeaders, kDefaultRowsGroupHeaders));
+    s.gridTileSize = acceptedGridTileSize(getConfigInt(kGridTileSize, kDefaultGridTileSize));
 
     s.queueStyle = getConfigInt(kQueueDisplayStyle, kDefaultQueueDisplayStyle);
     s.headerBarSize = getConfigInt(kColumnHeaderSize, kDefaultColumnHeaderSize);

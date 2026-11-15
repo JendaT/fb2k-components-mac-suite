@@ -1,0 +1,250 @@
+//
+//  DisplayStyleTests.cpp
+//  foo_simplaylist_mac
+//
+//  Unit tests for DisplayStyle.h: List's fold is the identity, field by field, over the settings the loader makes; what the
+//  loader accepts and clamps; the Rows and Grid metrics; and the anchor across styles (D177).
+//  Compiled standalone (no SDK, no Foundation); gating phase of Scripts/build.sh.
+//
+
+#include "../src/Core/DisplayStyle.h"
+#include "TestHarness.h"
+
+#include <climits>
+#include <string>
+
+using namespace simplaylist;
+
+namespace {
+
+// Every field, so a new one stops this compiling, next to the comparison it needs a line in. The same size as the checks in
+// SimPlaylistSettings.mm and its test.
+static_assert(sizeof(SimPlaylistSettings) == 160, "A settings field changed: compare it below, then update this");
+
+void checkSameFieldsAt(const SimPlaylistSettings &got, const SimPlaylistSettings &want, const char *file, int line) {
+    struct Mismatch {
+        const char *field;
+        bool same;
+    };
+    const Mismatch fields[] = {
+        {"headerPattern", got.headerPattern == want.headerPattern},
+        {"subgroupPattern", got.subgroupPattern == want.subgroupPattern},
+        {"rowHeight", got.rowHeight == want.rowHeight},
+        {"albumArtSize", got.albumArtSize == want.albumArtSize},
+        {"headerHeight", got.headerHeight == want.headerHeight},
+        {"headerStyle", got.headerStyle == want.headerStyle},
+        {"inlineSpacingRows", got.inlineSpacingRows == want.inlineSpacingRows},
+        {"displayStyle", got.displayStyle == want.displayStyle},
+        {"rowsGroupHeaders", got.rowsGroupHeaders == want.rowsGroupHeaders},
+        {"gridTileSize", got.gridTileSize == want.gridTileSize},
+        {"queueStyle", got.queueStyle == want.queueStyle},
+        {"displaySize", got.displaySize == want.displaySize},
+        {"groupHeaderSpacing", got.groupHeaderSpacing == want.groupHeaderSpacing},
+        {"headerBarSize", got.headerBarSize == want.headerBarSize},
+        {"accentMode", got.accentMode == want.accentMode},
+        {"showFirstSubgroup", got.showFirstSubgroup == want.showFirstSubgroup},
+        {"hideSingleSubgroup", got.hideSingleSubgroup == want.hideSingleSubgroup},
+        {"nowPlayingShading", got.nowPlayingShading == want.nowPlayingShading},
+        {"dimParentheses", got.dimParentheses == want.dimParentheses},
+        {"showGroupDuration", got.showGroupDuration == want.showGroupDuration},
+        {"glass", got.glass == want.glass},
+        {"debugRendering", got.debugRendering == want.debugRendering},
+        {"dragToFinderMove", got.dragToFinderMove == want.dragToFinderMove},
+    };
+    static_assert(sizeof(fields) / sizeof(fields[0]) == 23, "a line per field");
+    for (const Mismatch &field : fields) {
+        g_checks++;
+        if (!field.same) FAIL_AT(file, line, "%s differs", field.field);
+    }
+}
+#define CHECK_SAME_FIELDS(got, want) checkSameFieldsAt(got, want, __FILE__, __LINE__)
+
+// What the loader makes of the stored values, with every field not at its default, so a fold that reset one would show.
+SimPlaylistSettings loaded(long displaySize, long headerStyle, long spacing, double art) {
+    static const double kRowHeights[] = {19, 22, 26};  // fb2k_ui::rowHeight's, or near enough: any will do
+    SimPlaylistSettings s;
+    s.headerPattern = "%album artist% - %album%";
+    s.subgroupPattern = "%discnumber%";
+    s.showFirstSubgroup = false;
+    s.displaySize = displaySize;
+    s.groupHeaderSpacing = spacing;
+    s.headerStyle = headerStyle;
+    s.rowHeight = kRowHeights[displaySize];
+    s.headerHeight = groupHeaderHeight(s.rowHeight, s.headerStyle, s.groupHeaderSpacing);
+    s.albumArtSize = art;
+    s.inlineSpacingRows = 2;
+    s.hideSingleSubgroup = true;
+    s.displayStyle = kDisplayStyleList;
+    s.rowsGroupHeaders = 0;
+    s.gridTileSize = 2;
+    s.queueStyle = 1;
+    s.headerBarSize = 2;
+    s.accentMode = 1;
+    s.nowPlayingShading = false;
+    s.dimParentheses = false;
+    s.showGroupDuration = true;
+    s.glass = true;
+    s.debugRendering = true;
+    s.dragToFinderMove = true;
+    return s;
+}
+
+void checkAnchorAt(const ScrollAnchor &got, size_t index, double offset, const char *what, const char *file, int line) {
+    g_checks++;
+    if (got.index != index || got.offset != offset) {
+        FAIL_AT(file, line, "%s: track %zu at %.17g, expected track %zu at %.17g", what, got.index, got.offset, index, offset);
+    }
+}
+#define CHECK_ANCHOR(got, index, offset, what) checkAnchorAt(got, index, offset, what, __FILE__, __LINE__)
+
+}  // namespace
+
+int main() {
+    {
+        g_context = "List is the identity";
+        for (long displaySize = 0; displaySize <= 2; displaySize++) {
+            for (long headerStyle = 0; headerStyle <= 3; headerStyle++) {
+                for (long spacing = 0; spacing <= 2; spacing++) {
+                    for (double art : {0.0, 64.0, 154.0, 300.0}) {
+                        g_context = "List is the identity: size " + std::to_string(displaySize) + " style " +
+                                    std::to_string(headerStyle) + " spacing " + std::to_string(spacing) + " art " +
+                                    std::to_string((int)art);
+                        const SimPlaylistSettings settings = loaded(displaySize, headerStyle, spacing, art);
+                        CHECK_SAME_FIELDS(styledViewSettings(settings), settings);
+                        // And with the Rows and Grid options the other way round: List has no use for them.
+                        SimPlaylistSettings flipped = settings;
+                        flipped.rowsGroupHeaders = 1;
+                        flipped.gridTileSize = 0;
+                        CHECK_SAME_FIELDS(styledViewSettings(flipped), flipped);
+                    }
+                }
+            }
+        }
+        // The defaults too, as an updated install with no keys has them.
+        const SimPlaylistSettings defaults;
+        CHECK_SAME_FIELDS(styledViewSettings(defaults), defaults);
+    }
+
+    {
+        g_context = "accepted style";
+        // List only, until a style can draw (D169): Rows from Y4, Grid from Y9.
+        const struct {
+            long long stored;
+            long expected;
+            const char *what;
+        } kStyles[] = {
+            {0, kDisplayStyleList, "List"},
+            {1, kDisplayStyleList, "Rows can't draw yet"},
+            {2, kDisplayStyleList, "Grid can't draw yet"},
+            {3, kDisplayStyleList, "a later build's style"},
+            {-1, kDisplayStyleList, "below the range"},
+            {LLONG_MAX, kDisplayStyleList, "far above"},
+            {LLONG_MIN, kDisplayStyleList, "far below"},
+        };
+        for (const auto &row : kStyles) CHECK_EQ(acceptedDisplayStyle(row.stored), row.expected, row.what);
+
+        g_context = "clamped options";
+        const struct {
+            long long stored;
+            long headers;
+            long tiles;
+            const char *what;
+        } kOptions[] = {
+            {0, 0, 0, "none, small"},
+            {1, 1, 1, "light, medium"},
+            {2, 1, 2, "light, large"},
+            {3, 1, 2, "above both"},
+            {-1, 0, 0, "below both"},
+            {LLONG_MAX, 1, 2, "far above"},
+            {LLONG_MIN, 0, 0, "far below"},
+        };
+        for (const auto &row : kOptions) {
+            CHECK_EQ(acceptedRowsGroupHeaders(row.stored), row.headers, row.what);
+            CHECK_EQ(acceptedGridTileSize(row.stored), row.tiles, row.what);
+        }
+        CHECK_EQ(acceptedDisplayStyle(simplaylist_config::kDefaultDisplayStyle), kDisplayStyleList, "the default style");
+        CHECK_EQ(acceptedRowsGroupHeaders(simplaylist_config::kDefaultRowsGroupHeaders), 1, "the default headers, light");
+        CHECK_EQ(acceptedGridTileSize(simplaylist_config::kDefaultGridTileSize), 1, "the default tiles, medium");
+    }
+
+    {
+        g_context = "Rows metrics";
+        const double kTracks[] = {40, 48, 56};
+        const double kArt[] = {32, 40, 48};
+        const double kHeaders[] = {25, 28, 32};
+        for (long size = 0; size <= 2; size++) {
+            CHECK_DOUBLE_EQ(rowsTrackHeight(size), kTracks[size], "track row");
+            CHECK_DOUBLE_EQ(rowsArtSide(size), kArt[size], "cover");
+            CHECK_DOUBLE_EQ(rowsHeaderHeight(size), kHeaders[size], "light header");
+            CHECK(rowsHeaderHeight(size) < rowsTrackHeight(size), "a header shorter than a row");
+        }
+        CHECK_DOUBLE_EQ(rowsTrackHeight(7), 48, "an unknown size is normal");
+        CHECK_DOUBLE_EQ(rowsHeaderHeight(-1), 28, "and below the range");
+
+        g_context = "Grid metrics";
+        CHECK_DOUBLE_EQ(gridCoverSide(0), 120, "small");
+        CHECK_DOUBLE_EQ(gridCoverSide(1), 160, "medium");
+        CHECK_DOUBLE_EQ(gridCoverSide(2), 200, "large");
+        CHECK_DOUBLE_EQ(gridCoverSide(5), 160, "an unknown size is medium");
+        CHECK(gridCoverSide(2) * 2 <= 512, "large at 2x within the store's copy");
+        CHECK_DOUBLE_EQ(gridCaptionHeight(15), 34, "two lines and 4");
+        CHECK_DOUBLE_EQ(gridOpenHeaderHeight(22), 32, "a List row and 10");
+        CHECK_DOUBLE_EQ(kGridCoverCaptionGap, 6, "cover to caption");
+        CHECK_DOUBLE_EQ(kGridMinGap, 16, "least gap");
+        CHECK_DOUBLE_EQ(kGridMargin, 16, "margin");
+        CHECK_DOUBLE_EQ(kGridOpenPad, 12, "open pad");
+
+        g_context = "chrome";
+        CHECK(styleShowsColumnHeader(kDisplayStyleList) && styleShowsGroupColumn(kDisplayStyleList), "List shows both");
+        CHECK(!styleShowsColumnHeader(kDisplayStyleRows) && !styleShowsGroupColumn(kDisplayStyleRows), "Rows neither");
+        CHECK(!styleShowsColumnHeader(kDisplayStyleGrid) && !styleShowsGroupColumn(kDisplayStyleGrid), "Grid neither");
+    }
+
+    {
+        // Not reachable before Y4 and Y9, which accept the styles: what the fold makes of them meanwhile.
+        g_context = "Rows' fold";
+        for (long size = 0; size <= 2; size++) {
+            SimPlaylistSettings rows = loaded(size, 1, 2, 154);
+            rows.displayStyle = kDisplayStyleRows;
+            rows.rowsGroupHeaders = 1;
+            SimPlaylistSettings want = rows;
+            want.rowHeight = rowsTrackHeight(size);
+            want.headerHeight = rowsHeaderHeight(size);
+            want.headerStyle = 0;
+            CHECK_SAME_FIELDS(styledViewSettings(rows), want);
+
+            rows.rowsGroupHeaders = 0;
+            want.rowsGroupHeaders = 0;
+            want.headerStyle = 3;
+            CHECK_SAME_FIELDS(styledViewSettings(rows), want);
+        }
+
+        g_context = "Grid's fold";
+        for (long headerStyle = 0; headerStyle <= 3; headerStyle++) {
+            SimPlaylistSettings grid = loaded(1, headerStyle, 1, 64);
+            grid.displayStyle = kDisplayStyleGrid;
+            SimPlaylistSettings want = grid;
+            want.headerStyle = 3;
+            CHECK_SAME_FIELDS(styledViewSettings(grid), want);
+        }
+    }
+
+    {
+        g_context = "anchor across styles";
+        const ScrollAnchor above{1503, -300};
+        const ScrollAnchor below{1503, 15};
+        const double header = 22;
+        for (double growth : {header, -header, 0.0}) {
+            CHECK_ANCHOR(anchorAcrossStyles(above, true, growth), 1503, -300, "the same style: as captured");
+            CHECK_ANCHOR(anchorAcrossStyles(below, true, growth), 1503, 15, "a positive offset too");
+        }
+        CHECK_ANCHOR(anchorAcrossStyles(above, false, header), 1503, -322, "the header goes: the track stays put on screen");
+        CHECK_ANCHOR(anchorAcrossStyles(above, false, -header), 1503, -278, "it comes back");
+        CHECK_ANCHOR(anchorAcrossStyles(below, false, header), 1503, -7, "partly above the top: down into view");
+        CHECK_ANCHOR(anchorAcrossStyles(below, false, -header), 1503, 0, "never above the viewport's top");
+        CHECK_ANCHOR(anchorAcrossStyles(below, false, 0), 1503, 0, "Rows and Grid, no header either side");
+        CHECK_ANCHOR(anchorAcrossStyles(ScrollAnchor{0, -5}, false, 0), 0, -5, "already in view: kept");
+    }
+
+    TEST_MAIN_END();
+}

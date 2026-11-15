@@ -1686,7 +1686,7 @@ probe runs whatever the plan lists:
 | `draws` | Draws since the post |
 | `top_index`, `top_offset` | The top track and its offset once settled, as `-[SimPlaylistView anchorIndex:offset:]` gives them |
 | `art_bucket` | The pixels the panel asks its covers for (`artPixels`), as in a shot |
-| `style` | Until Y3, the configStore key `display_style` as the probe reads it, the overlay first and 0 when it's absent; Y3 switches it to the settings field |
+| `style` | The settings' display style as the panel's view took it (`-probeDisplayStyle`, from `SimPlaylistSettings::displayStyle` through `DisplayStyle.h`'s accept): 0 List, 1 Rows, 2 Grid, -1 with no view. Until Y3 it was the configStore key `display_style` as the probe read it, absent 0 |
 | `steps`, `planned`, `timeouts` | Steps that ran, steps the plan listed, and steps that didn't settle |
 | `rebuilds`, `jobs`, `query_called` on `trial_end` | The same, from just before the switch to the end, the open's included |
 
@@ -1858,12 +1858,21 @@ SIMPLAYLIST_PROBE` hook in each of `ConfigHelper.h`'s four accessors, and `Confi
 there. That covers the shot panel's own writes too, such as its anchors, so nothing
 reaches `config.sqlite`, not even the run copy's. It stays on until the process ends. Off, which is
 every other trial, a config read pays for one relaxed atomic load and a function call, in a probe build
-only.
+only, and from Y3 an int read also takes the overlay's lock to look among the pinned keys (below).
 
 Settings come from the plan: numbers go in as ints and strings as strings, under the key without
-`foo_simplaylist_mac.`. Base settings first, `glass_background=0`, otherwise the user's. Then
+`foo_simplaylist_mac.`. Base settings first, `glass_background=0` and `display_style=0`, otherwise the user's. Then
 `SimPlaylistSettingsChangedNotification`, the path the preferences page takes, with
 `SimPlaylistColumnsChangedNotification` first if `columns` changed.
+
+**The style pin** (D183, from Y3). The sandbox clones the daily profile, so once the display style is tried there every
+timing trial and classic shot would run in that style. So the three style keys, `display_style`, `rows_group_headers` and
+`grid_tile_size`, are pinned for the whole run: `ConfigOverlay::pinInt`, set by the plan's `pin_settings` before any panel
+reads its settings, List's values (0, 1, 1) by default. A pinned key answers its pinned value whether the overlay is on or
+off, unless the overlay is on and holds the key itself, as a shot's or a styles step's settings do; a shot that drops the key
+gets the pin back, not the real store. Writes go where they went: with the overlay off, to the real store, which the pinned
+reads don't see. Table-tested in `OpenPathProbeCoreTests.cpp` ("config overlay pin"). `capture_refshots.sh`'s
+`base_settings` has `display_style: 0` as well, outside the set's identity, so the classic sets keep their names.
 
 ### Comparing
 
@@ -1949,7 +1958,11 @@ unstable.txt      Failed it: the shots comparisons skip.
   "trials": [{"kind": "smoke"}], "then": "quit" }
 ```
 
-`art_fault` is optional, and under "Art store". The probe logs it as `# art_fault`. `sample_load_view` is optional, and under "The
+`art_fault` is optional, and under "Art store". The probe logs it as `# art_fault`. `pin_settings` is optional, a dictionary of
+`display_style`, `rows_group_headers` and `grid_tile_size` to whole numbers, under "Settings: the config overlay" (the style
+pin): any key it leaves out keeps List's value. The probe logs `# pin_settings from=plan|default display_style= rows_group_headers=
+grid_tile_size=` at the plan's start, in every armed launch, and `# pin_error reason=not_a_dictionary|unknown_key|not_a_whole_number
+key=` for what it refused, which keeps its default. No driver writes it yet. `sample_load_view` is optional, and under "The
 gap before the first draw": it makes the launch useless for timing. `background_builder` is optional, `true` or `{"first": "<name>"}`
 with the name of the probe's own playlist to build first, and under "Background builder": without it the builder is off in an armed
 probe. The probe logs `# background_builder on first=given|none`, and never the name.
@@ -2031,7 +2044,7 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# shots`, `# shot`,
-`# shot_error`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# pin_settings`, `# pin_error`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
@@ -2090,9 +2103,10 @@ for each kind of change it carries, not one a handler, so a burst of events coun
 more, which the manifest appends as its last columns: `classes`, what the shot's settings step's `settings_applied` said
 (kAppearance 1, kLayout 2, kGrouping 4, ORed; 0 for a shot that changed no setting); `rebuilds`, the `rebuild_b` and
 `job_compile_b` marks from that step to the shot's end, what rebuilt the raw model or started detection and never a derive,
-so a playlist switch before the step isn't in it; and `style`, the configStore key `display_style` as the probe reads it,
-the overlay first and 0 when it's absent, until Y3 gives the settings a style field and the line reads that. A shot that
-ended before its settings step has 0 for the first two:
+so a playlist switch before the step isn't in it; and `style`, the settings' display style as the shot panel's view took it
+(`-probeDisplayStyle`): 0 List, 1 Rows, 2 Grid, -1 with no view. Until Y3 it was the configStore key `display_style` as the
+probe read it, absent 0, which for a classic set is the same 0. A shot that ended before its settings step has 0 for the first
+two:
 
 ```
 # shots      <t_ns>  detached_panels=
