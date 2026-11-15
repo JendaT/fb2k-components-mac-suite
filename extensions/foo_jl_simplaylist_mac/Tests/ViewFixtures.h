@@ -282,12 +282,15 @@ struct HostedView {
 
 // As the controller builds it, minus the window and the scrollers: delegate, columns, settings and data source set,
 // then the document view of a borderless NSScrollView of that size. With no scrollers the clip is the whole scroll
-// view whatever the system's scroller setting (a legacy scroller took 17 points off it, D135).
-inline HostedView hostedView(NSSize visible, const simplaylist::SimPlaylistSettings &viewSettings = settings()) {
+// view whatever the system's scroller setting (a legacy scroller took 17 points off it, D135). viewClass, Nil for
+// CountingPlaylistView, is a test's own subclass of it.
+inline HostedView hostedView(NSSize visible, const simplaylist::SimPlaylistSettings &viewSettings = settings(),
+                             Class viewClass = Nil) {
     HostedView host;
     host.source = [[FakeViewDataSource alloc] init];
     host.delegate = [[FakeViewDelegate alloc] init];
-    host.view = [[CountingPlaylistView alloc] initWithFrame:NSMakeRect(0, 0, visible.width, visible.height)];
+    host.view = [[(viewClass ?: [CountingPlaylistView class]) alloc]
+        initWithFrame:NSMakeRect(0, 0, visible.width, visible.height)];
     host.view.delegate = host.delegate;
     host.view.columns = columns();
     host.source.columnCount = host.view.columns.count;

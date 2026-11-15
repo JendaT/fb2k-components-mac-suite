@@ -287,8 +287,10 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
   rects and maps, `rowAtPoint`, the document size, the art sizes and column, and at sampled scroll positions the anchor reads,
   the drop rows through the fake `NSDraggingInfo` and the scrolls by index. Input: the delegate's log with the selection,
   focus and scroll after each synthesized key and each mouse event sent to `mouseDown:`/`mouseUp:` with no window (header,
-  group column and track rows; Cmd, Shift, double-click, Ctrl). `SPL_GOLDEN_RECORD=1` prints the table; re-recording takes a
-  logged decision.
+  group column and track rows; Cmd, Shift, double-click, Ctrl). With no window `-artScale` reads 1, so a third checksum per
+  case, in a table of its own, takes `artPixels` and `artColumnRectInView` again at a 2x backing scale, from a test-only
+  subclass whose `artScale` is 2 (the selector declared in a test-local category), as on a Retina display; also recorded on
+  c624231's product code. `SPL_GOLDEN_RECORD=1` prints the tables; re-recording takes a logged decision.
 - **`check_list_paths`** (`Scripts/check_list_paths.sh`, phase 6, Y2), a suite `run_tests.sh` runs: List's model files have the
   blob ids they had at c624231, and `SimPlaylistView.{h,mm}`, `GroupLayout.{h,mm}` and `SimPlaylistRowProvider.mm` have no
   line removed or changed against theirs (p6-design D182, C1). Blob ids, not the commit, as the pre-merge rebase rewrites

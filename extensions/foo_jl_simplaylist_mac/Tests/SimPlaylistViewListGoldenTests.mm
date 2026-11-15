@@ -17,10 +17,13 @@
 //    Cmd+A) and mouse events sent straight to mouseDown: and mouseUp: with no window: on a group header, the group
 //    column and track rows, with Cmd, Shift, a double-click and Ctrl. A plain click is checked to select its track, so
 //    the mouse is known to reach the view.
-//  Each checksum is compared with the table below, recorded on c624231's product code; a mismatch names the case. They
-//  pin List: re-recording them takes a logged decision (p6-design C1). SPL_GOLDEN_RECORD=1 prints the table instead of
-//  comparing it; SPL_GOLDEN_DUMP=<case> prints the lines a case's input checksum is taken over. Header styles 0 and 1
-//  share both checksums, as their rows are the same and only the header's text moves; a flat list's don't change with
+//  - art at 2x: with no window -[SimPlaylistView artScale] reads 1, so the geometry checksum has artPixels and
+//    artColumnRectInView at a backing scale of 1 only. A third checksum per case takes them again, at the geometry
+//    checksum's scroll positions, from a test-only subclass whose artScale is 2, as on a Retina display.
+//  Each checksum is compared with the tables below, recorded on c624231's product code; a mismatch names the case. They
+//  pin List: re-recording them takes a logged decision (p6-design C1). SPL_GOLDEN_RECORD=1 prints the tables instead of
+//  comparing them; SPL_GOLDEN_DUMP=<case> prints the lines a case's input checksum is taken over. Header styles 0 and 1
+//  share every checksum, as their rows are the same and only the header's text moves; a flat list's don't change with
 //  the header style but for style 2's cover size. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
@@ -47,6 +50,18 @@ using namespace fixtures;
 @interface SimPlaylistView (ListGoldenAccess)
 - (NSInteger)dropRowForInfo:(id<NSDraggingInfo>)sender;
 - (CGFloat)configuredArtSize;
+- (CGFloat)artScale;
+@end
+
+// The window-less view with its covers at a 2x backing scale: -artScale is what artPixels and the art rects read the
+// window's backingScaleFactor through, and with no window it reads 1.
+@interface Retina2xPlaylistView : CountingPlaylistView
+@end
+
+@implementation Retina2xPlaylistView
+- (CGFloat)artScale {
+    return 2;
+}
 @end
 
 namespace {
@@ -307,9 +322,9 @@ struct LoggedHost {
     PassedUpRecorder *passedUp = nil;
 };
 
-LoggedHost loggedHost(const Case &c) {
+LoggedHost loggedHost(const Case &c, Class viewClass = Nil) {
     LoggedHost logged;
-    logged.host = hostedView(kVisible, c.settings);
+    logged.host = hostedView(kVisible, c.settings, viewClass);
     logged.delegate = [[LoggingViewDelegate alloc] init];
     logged.host.view.delegate = logged.delegate;
     logged.passedUp = [[PassedUpRecorder alloc] init];
@@ -327,6 +342,12 @@ std::vector<NSInteger> sampled(NSInteger count, NSInteger dense, NSInteger strid
     for (NSInteger i = dense; i < count; i += stride) values.push_back(i);
     if (count > dense && values.back() != count - 1) values.push_back(count - 1);
     return values;
+}
+
+// Where the viewport is read, down a list whose clip can go to maxY: the top, off whole points, a quarter, a half, three
+// quarters, the end and past it.
+std::vector<CGFloat> scrollPositions(CGFloat maxY) {
+    return {0, 0.5, 37.25, maxY * 0.25, maxY * 0.5 + 0.75, maxY * 0.75 + 11, maxY - 1, maxY, maxY + 100};
 }
 
 // A point in the view, as the root view has it: with no window that's the scroll view, unflipped.
@@ -390,8 +411,7 @@ uint64_t geometryChecksum(const Case &c) {
     const CGFloat viewport = view.viewportHeight;
     const CGFloat maxY = view.frame.size.height - viewport;
     const NSInteger probes[] = {0, items / 3, items - 1};
-    for (CGFloat y : {(CGFloat)0, (CGFloat)0.5, (CGFloat)37.25, maxY * 0.25, maxY * 0.5 + 0.75, maxY * 0.75 + 11,
-                      maxY - 1, maxY, maxY + 100}) {
+    for (CGFloat y : scrollPositions(maxY)) {
         scrollTo(host, y);
         h.real(clipOriginY(host));
         h.rect(view.visibleRect);
@@ -445,6 +465,30 @@ uint64_t geometryChecksum(const Case &c) {
     }
 
     CHECK(logged.delegate.log.count == 0, "geometry alone tells the delegate nothing");
+    return h.value;
+}
+
+#pragma mark - Art at 2x
+
+// What the backing scale moves, at 2x: artPixels, and artColumnRectInView at the geometry checksum's scroll positions, with
+// configuredArtSize, which doesn't move with it, to say which cover size they're for.
+uint64_t art2xChecksum(const Case &c) {
+    LoggedHost logged = loggedHost(c, [Retina2xPlaylistView class]);
+    const HostedView &host = logged.host;
+    SimPlaylistView *view = host.view;
+    CHECK([view artScale] == 2, "the 2x view's art scale is 2");
+    const LoggedHost plain = loggedHost(c);
+    CHECK(view.artPixels > plain.host.view.artPixels, "a cover at 2x asks for more pixels than at 1x");
+    Fnv1a h;
+    h.integer(view.artPixels);
+    h.real([view configuredArtSize]);
+    const CGFloat maxY = view.frame.size.height - view.viewportHeight;
+    for (CGFloat y : scrollPositions(maxY)) {
+        scrollTo(host, y);
+        h.real(clipOriginY(host));
+        h.rect(view.artColumnRectInView);
+    }
+    CHECK(logged.delegate.log.count == 0, "the art's geometry tells the delegate nothing");
     return h.value;
 }
 
@@ -754,6 +798,112 @@ const Recorded kRecorded[] = {
     {"window/h3/d2/a154", 0x4eb670543c88a900ull, 0x688ddb80d02e8d63ull},
 };
 
+// The art at 2x, a row per case. Recorded with SPL_GOLDEN_RECORD=1 on c624231's product code, compiled from its sources
+// with this suite. Re-recording takes a logged decision.
+struct Recorded2x {
+    const char *name;
+    uint64_t art;
+};
+
+const Recorded2x kRecorded2x[] = {
+    {"flat/h0/d0/a64", 0x1e207ed881cf38b5ull},
+    {"flat/h0/d0/a154", 0x4720b0bdc8a71b3dull},
+    {"flat/h0/d1/a64", 0x168c861724af0f5dull},
+    {"flat/h0/d1/a154", 0xc38d799a482fad35ull},
+    {"flat/h0/d2/a64", 0xe7b7221d624af125ull},
+    {"flat/h0/d2/a154", 0x25f6d868effcd5fdull},
+    {"flat/h1/d0/a64", 0x1e207ed881cf38b5ull},
+    {"flat/h1/d0/a154", 0x4720b0bdc8a71b3dull},
+    {"flat/h1/d1/a64", 0x168c861724af0f5dull},
+    {"flat/h1/d1/a154", 0xc38d799a482fad35ull},
+    {"flat/h1/d2/a64", 0xe7b7221d624af125ull},
+    {"flat/h1/d2/a154", 0x25f6d868effcd5fdull},
+    {"flat/h2/d0/a64", 0x37a2294f7fbfd120ull},
+    {"flat/h2/d0/a154", 0x6bab336992925c34ull},
+    {"flat/h2/d1/a64", 0x5ac6e98d7d096c9bull},
+    {"flat/h2/d1/a154", 0x2cdff8f3d5a6f238ull},
+    {"flat/h2/d2/a64", 0x84ab4c968698250full},
+    {"flat/h2/d2/a154", 0x528eaf6038d26424ull},
+    {"flat/h3/d0/a64", 0x1e207ed881cf38b5ull},
+    {"flat/h3/d0/a154", 0x4720b0bdc8a71b3dull},
+    {"flat/h3/d1/a64", 0x168c861724af0f5dull},
+    {"flat/h3/d1/a154", 0xc38d799a482fad35ull},
+    {"flat/h3/d2/a64", 0xe7b7221d624af125ull},
+    {"flat/h3/d2/a154", 0x25f6d868effcd5fdull},
+    {"grouped/h0/d0/a64", 0x51fac325c0f45929ull},
+    {"grouped/h0/d0/a154", 0xdef905a75a107a35ull},
+    {"grouped/h0/d1/a64", 0xab64dac2a93f887dull},
+    {"grouped/h0/d1/a154", 0x2a81fce790821985ull},
+    {"grouped/h0/d2/a64", 0xea17e58e00f4a2ddull},
+    {"grouped/h0/d2/a154", 0x744ae8669d345db5ull},
+    {"grouped/h1/d0/a64", 0x51fac325c0f45929ull},
+    {"grouped/h1/d0/a154", 0xdef905a75a107a35ull},
+    {"grouped/h1/d1/a64", 0xab64dac2a93f887dull},
+    {"grouped/h1/d1/a154", 0x2a81fce790821985ull},
+    {"grouped/h1/d2/a64", 0xea17e58e00f4a2ddull},
+    {"grouped/h1/d2/a154", 0x744ae8669d345db5ull},
+    {"grouped/h2/d0/a64", 0x7355154fd64b8d3cull},
+    {"grouped/h2/d0/a154", 0xed65a6a6ac1f8f34ull},
+    {"grouped/h2/d1/a64", 0x2a742a3345529087ull},
+    {"grouped/h2/d1/a154", 0xdd76c7bf24f10ba8ull},
+    {"grouped/h2/d2/a64", 0x4fe954ad160691b3ull},
+    {"grouped/h2/d2/a154", 0x79e4080427234a78ull},
+    {"grouped/h3/d0/a64", 0x1771aa668e83dab9ull},
+    {"grouped/h3/d0/a154", 0x4b287e7c00524b65ull},
+    {"grouped/h3/d1/a64", 0xa854b1956cdafb85ull},
+    {"grouped/h3/d1/a154", 0xb2018e154b3753f9ull},
+    {"grouped/h3/d2/a64", 0x9e993d8ee26afcf9ull},
+    {"grouped/h3/d2/a154", 0xf652e0096d5093e5ull},
+    {"grouped-hide1/h0/d0/a64", 0xd731bbcdb7843905ull},
+    {"grouped-hide1/h0/d0/a154", 0x1b17b9e39039a595ull},
+    {"grouped-hide1/h0/d1/a64", 0x3956d65c0b9493e1ull},
+    {"grouped-hide1/h0/d1/a154", 0xde5f4dacfb1cbc45ull},
+    {"grouped-hide1/h0/d2/a64", 0x403ce5ffd9d47c99ull},
+    {"grouped-hide1/h0/d2/a154", 0x8aaa5d8d02731735ull},
+    {"grouped-hide1/h1/d0/a64", 0xd731bbcdb7843905ull},
+    {"grouped-hide1/h1/d0/a154", 0x1b17b9e39039a595ull},
+    {"grouped-hide1/h1/d1/a64", 0x3956d65c0b9493e1ull},
+    {"grouped-hide1/h1/d1/a154", 0xde5f4dacfb1cbc45ull},
+    {"grouped-hide1/h1/d2/a64", 0x403ce5ffd9d47c99ull},
+    {"grouped-hide1/h1/d2/a154", 0x8aaa5d8d02731735ull},
+    {"grouped-hide1/h2/d0/a64", 0x0b387bab996a3d6cull},
+    {"grouped-hide1/h2/d0/a154", 0x4ea564fb4e6e120cull},
+    {"grouped-hide1/h2/d1/a64", 0xac7a99abd698864full},
+    {"grouped-hide1/h2/d1/a154", 0x2e1785e330955484ull},
+    {"grouped-hide1/h2/d2/a64", 0xe4559ac558a78373ull},
+    {"grouped-hide1/h2/d2/a154", 0x0e1a6b03b2b9d250ull},
+    {"grouped-hide1/h3/d0/a64", 0x0d4bb9144d13c5b9ull},
+    {"grouped-hide1/h3/d0/a154", 0xd0375ca6f4e4bc85ull},
+    {"grouped-hide1/h3/d1/a64", 0x2cbc17f16d3d5b6dull},
+    {"grouped-hide1/h3/d1/a154", 0xe9d67f704c856fd1ull},
+    {"grouped-hide1/h3/d2/a64", 0x4632157dc61f9d01ull},
+    {"grouped-hide1/h3/d2/a154", 0x11a834d3596d78e5ull},
+    {"window/h0/d0/a64", 0xb4d1ff2bc2d0a27dull},
+    {"window/h0/d0/a154", 0x9de12cdb449b0c05ull},
+    {"window/h0/d1/a64", 0xc1dd87f2d00c895dull},
+    {"window/h0/d1/a154", 0x13b7f84688c8572dull},
+    {"window/h0/d2/a64", 0x7f676c95d96ead79ull},
+    {"window/h0/d2/a154", 0x09365926999024a1ull},
+    {"window/h1/d0/a64", 0xb4d1ff2bc2d0a27dull},
+    {"window/h1/d0/a154", 0x9de12cdb449b0c05ull},
+    {"window/h1/d1/a64", 0xc1dd87f2d00c895dull},
+    {"window/h1/d1/a154", 0x13b7f84688c8572dull},
+    {"window/h1/d2/a64", 0x7f676c95d96ead79ull},
+    {"window/h1/d2/a154", 0x09365926999024a1ull},
+    {"window/h2/d0/a64", 0x74d182e80b3ddb18ull},
+    {"window/h2/d0/a154", 0x1740ecced1a1fbc0ull},
+    {"window/h2/d1/a64", 0x9bca638480752e83ull},
+    {"window/h2/d1/a154", 0x341251a7fbed86f4ull},
+    {"window/h2/d2/a64", 0xf3a25401ea0f9c93ull},
+    {"window/h2/d2/a154", 0x9f475d7616a22ce8ull},
+    {"window/h3/d0/a64", 0xbb5392339b3038b9ull},
+    {"window/h3/d0/a154", 0xe3f1531e42e929d1ull},
+    {"window/h3/d1/a64", 0x070158b6878014c9ull},
+    {"window/h3/d1/a154", 0x04b49e7c65613189ull},
+    {"window/h3/d2/a64", 0xb3b3f746e2dfc075ull},
+    {"window/h3/d2/a154", 0x1ccac2cef03530f5ull},
+};
+
 bool recording() {
     const char *value = std::getenv("SPL_GOLDEN_RECORD");
     return value && std::strcmp(value, "1") == 0;
@@ -769,10 +919,12 @@ int main() {
         CHECK_EQ(cases.size(), 96, "4 layouts x 4 header styles x 3 display sizes x 2 art sizes");
         if (record) printf("const Recorded kRecorded[] = {\n");
         size_t compared = 0;
+        std::vector<uint64_t> art2x;
         for (const Case &c : cases) {
             g_context = c.name;
             const uint64_t geometry = geometryChecksum(c);
             const uint64_t input = inputChecksum(c);
+            art2x.push_back(art2xChecksum(c));
             if (record) {
                 printf("    {\"%s\", 0x%016" PRIx64 "ull, 0x%016" PRIx64 "ull},\n", c.name.c_str(), geometry, input);
                 continue;
@@ -797,12 +949,38 @@ int main() {
                         recorded->input);
             }
         }
+        if (record) printf("};\nconst Recorded2x kRecorded2x[] = {\n");
+        size_t compared2x = 0;
+        for (size_t i = 0; i < cases.size(); i++) {
+            const Case &c = cases[i];
+            g_context = c.name + " at 2x";
+            if (record) {
+                printf("    {\"%s\", 0x%016" PRIx64 "ull},\n", c.name.c_str(), art2x[i]);
+                continue;
+            }
+            const Recorded2x *recorded = nullptr;
+            for (const Recorded2x &r : kRecorded2x) {
+                if (c.name == r.name) recorded = &r;
+            }
+            if (!recorded) {
+                FAIL_AT(__FILE__, __LINE__, "not in the 2x table: art 0x%016" PRIx64, art2x[i]);
+                continue;
+            }
+            compared2x++;
+            g_checks++;
+            if (art2x[i] != recorded->art) {
+                FAIL_AT(__FILE__, __LINE__, "List's art at 2x moved: got 0x%016" PRIx64 ", recorded 0x%016" PRIx64,
+                        art2x[i], recorded->art);
+            }
+        }
         g_context = "the table";
         if (record) {
-            printf("};\nRecorded %zu cases, compared none.\n", cases.size());
+            printf("};\nRecorded %zu cases at 1x and 2x, compared none.\n", cases.size());
         } else {
             CHECK_EQ(compared, cases.size(), "every case is in the table");
             CHECK_EQ(sizeof(kRecorded) / sizeof(kRecorded[0]), cases.size(), "and the table has no other");
+            CHECK_EQ(compared2x, cases.size(), "every case is in the 2x table");
+            CHECK_EQ(sizeof(kRecorded2x) / sizeof(kRecorded2x[0]), cases.size(), "and the 2x table has no other");
         }
     }
     TEST_MAIN_END();

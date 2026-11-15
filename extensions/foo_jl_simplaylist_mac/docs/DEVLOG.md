@@ -2333,3 +2333,19 @@ host: nothing was launched.
 - `probe_report_check`: a case per new rule, and copies of 12 launches across the trial kinds with a pin error put in; the
   timed trials' tables unchanged. The self-test's fake styles trial writes its open's `cache_e`, and a mode with the other
   cache case fails the driver's verdict.
+
+## 2026-11-15: List goldens at a 2x backing scale (Y2 fix)
+
+From batch P6-A's review of Y2. Tests only: no product file changed. Untested in the host: nothing was launched.
+
+- **Why.** With no window `-[SimPlaylistView artScale]` reads 1, so Y2's geometry checksum held `artPixels` and
+  `artColumnRectInView` at a backing scale of 1 only, and the user's display runs at 2.
+- **The 2x pass.** `Retina2xPlaylistView`, a test-only subclass of `CountingPlaylistView` whose `artScale` returns 2 (the
+  selector declared in the suite's own category on the view), hosted through a new optional class argument of
+  `hostedView`. A third checksum per case: `artPixels`, `configuredArtSize`, and `artColumnRectInView` at the geometry
+  checksum's nine scroll positions (now one `scrollPositions` list both use). Each case also checks the subclass reads 2
+  and asks for more pixels than the 1x view. Its own table, `kRecorded2x`, 96 rows; the 1x table is untouched.
+- **Recorded on c624231.** The suite and its fixtures compiled with clang++ (`run_tests.sh`'s flags) against c624231's
+  `src/` and `shared/` taken with `git archive` into a scratch folder: two recordings identical, and its 1x table the same
+  as the file's. The current tree records the same three tables. Scratch mutations, never in the tree: the art column's
+  top snapped at scale 1, and `artPixels` with its scale capped at 1.5, each fail all 96 2x rows and no 1x one.
