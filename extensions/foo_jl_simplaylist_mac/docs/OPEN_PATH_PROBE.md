@@ -29,8 +29,9 @@ archived is left as it is.
 ## Three layers of off
 
 1. **Normal build:** every `SPL_*` macro in `src/Core/OpenPathTimers.h` is empty and its
-   arguments aren't evaluated. The generated project also leaves `OpenPathProbe.mm` out,
-   through `EXCLUDED_SOURCE_FILE_NAMES`, which `Scripts/probe.xcconfig` clears. An `#if`
+   arguments aren't evaluated. The generated project also leaves `OpenPathProbe.mm` and the
+   controller's category, `SimPlaylistController+Probe.mm` (since BX2), out, through
+   `EXCLUDED_SOURCE_FILE_NAMES` (`PROBE_ONLY_SOURCES`), which `Scripts/probe.xcconfig` clears. An `#if`
    around the file isn't enough: the prefix header alone gives a translation unit a static
    initializer from the SDK (`service_by_guid<ui_element>` in `ui_element.h`), which moves
    `__text`.
@@ -44,6 +45,7 @@ To check that a normal build has no trace of it:
 ```bash
 BIN=build/Release/foo_jl_simplaylist.component/Contents/MacOS/foo_jl_simplaylist
 nm "$BIN" | grep -c spl_probe                                # 0
+nm "$BIN" | grep -c 'SimPlaylistController(OpenPathProbe)'   # 0: the category's file isn't compiled
 otool -arch arm64 -s __TEXT __text "$BIN" | shasum -a 256    # same with and without the macros
 nm -u "$BIN" | grep -cE 'CFRunLoopObserverCreate|posix_spawn$' # 0: no observers and no sample in a normal build
 ```
@@ -2123,7 +2125,8 @@ A flush on the playlist on screen applies its deltas where they are (`RefreshPla
   `art_redraw` and the decoration notes (`SPL_NOTE_GROUP_BADGE`, `SPL_NOTE_GROUP_PREPARE`) are in `SimPlaylistRowProvider.mm`,
   in the same methods; the controller's art probe methods forward to that class's `OpenPathProbe` category.
 - The probe reaches the controller and the view only through the `OpenPathProbe`
-  categories in `SimPlaylistController.h` and `SimPlaylistView.h`. The session's state it reads goes through them too
+  categories in `SimPlaylistController.h` and `SimPlaylistView.h`. The controller's is implemented in
+  `SimPlaylistController+Probe.mm` (since BX2), which reads the controller's state through `SimPlaylistController+Private.h`. The session's state it reads goes through them too
   (`probeSavedAnchorForPlaylist:`, `probeEditWorkPending`). Since BT1 it doesn't go by the view's `delegate`, which phase 4
   splits: a draw finds its panel in `SimPlaylistCallbackManager_probeControllers()` by `playlistView` (the first panel to draw
   stays known, as a shots trial takes it off that list), and the estimated trial's decoration look-ups are the view's

@@ -9,6 +9,7 @@
 #pragma clang diagnostic error "-Wprotocol"
 
 #import "SimPlaylistController.h"
+#import "SimPlaylistController+Private.h"
 #include "../fb2k_sdk.h"
 #import "SimPlaylistView.h"
 #import "SimPlaylistHeaderBar.h"
@@ -38,7 +39,6 @@
 #include "../Integration/SdkPlaylistHost.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
 #if SIMPLAYLIST_PROBE
-#import "../Core/ColumnDefinition.h"
 #import "../Integration/OpenPathProbe.h"
 #endif
 #import "../../../../shared/UIStyles.h"
@@ -95,12 +95,12 @@ private:
     __unsafe_unretained SimPlaylistController *m_controller = nil;
 };
 
+// The state the probe category reads too is in SimPlaylistController+Private.h, imported above so that its ivars are laid
+// out after these (see there).
 @interface SimPlaylistController () <SimPlaylistViewDelegate, SimPlaylistContextMenuHost, SimPlaylistColumnsHost> {
     // Held for the panel's lifetime: menu items target it, and execute_by_id needs its
     // stored manager after the menu has closed. Made in -initWithParameters:, after the commands its Sort goes through.
     SimPlaylistContextMenu *_contextMenu;
-    // The column list, the header bar's delegate, and row formatting.
-    SimPlaylistColumnsController *_columnsController;
     // The settings as last loaded, in -loadView and -handleSettingsChanged:. A detection job
     // gets what it needs from it by value, so no worker reads config. glass is the stored
     // preference, read only by -applyBackground: the view gets settingsForView's copy.
@@ -114,34 +114,22 @@ private:
     // Per panel: there can be several at once, and one's rebuild mustn't cancel another's
     // detection. What it's running doesn't keep this controller alive.
     simplaylist::GroupDetectionService _detector;
-    // Stateless, and how every number below is looked up. Shared with the commands. Made in -initWithParameters:,
-    // never null after.
-    std::shared_ptr<simplaylist::SdkPlaylistHost> _host;
     // Stateless. Where a position outlasts the session.
     simplaylist::ConfigAnchorStore _anchorStore;
     // Stateless. The process's layout cache and its metadb epoch.
     simplaylist::CacheLayoutStore _layoutStore;
     // What the session reaches the clip view, the rows and the panel's own work through.
     SimPlaylistPanelSide _panel;
-    // The list on screen: which playlist, its groups, the work out for it and where its viewport lands. Made in
-    // -initWithParameters:, never null after.
-    std::unique_ptr<simplaylist::PlaylistViewportSession> _session;
     // What the user's actions do to the host's playlist: the selection push, the focus echo, the press's track, the
     // host's selection and focus read for the view, undo and redo, the double click's play, the queue and the remove,
     // the context menu's sort, reverse and randomize, and a drag's capture and its drop in this process. Made in
     // -initWithParameters:, after the session it asks for the playlist.
     PlaylistCommands *_commands;
-    // The layout parameters, parsed once in -initWithParameters:. jl_host decides the background (-applyBackground,
-    // settingsForView), jl_chrome the column header (-layoutHeaderAndScrollView, headerAccent).
-    simplaylist::PanelHostParams _hostParams;
 
     // Between the scroll view's will-start and did-end live scroll notifications: a gesture's or a scroller's (S23).
     BOOL _liveScrolling;
     // While an answer waits for the knob: looks for the button up without relying on the did-end coming (FX4).
     NSTimer *_knobWatch;
-#if SIMPLAYLIST_PROBE
-    BOOL _probeKnobHeld;  // The knob trial's stand-in for a held knob: -probeSetKnobHeld:
-#endif
 }
 @property (nonatomic, strong) SimPlaylistView *playlistView;
 @property (nonatomic, strong) SimPlaylistHeaderBar *headerBar;
@@ -1109,152 +1097,3 @@ void SimPlaylistPanelSide::flushNoted() {
 void SimPlaylistPanelSide::watchKnobRelease() {
     [m_controller watchKnobRelease];
 }
-
-#if SIMPLAYLIST_PROBE
-@implementation SimPlaylistController (OpenPathProbe)
-
-- (NSString *)probeHostParams {
-    return @(simplaylist::describe(_hostParams).c_str());
-}
-
-- (BOOL)probeAnchorIndex:(NSInteger *)outIndex offset:(double *)outOffset {
-    return [_playlistView anchorIndex:outIndex offset:outOffset];
-}
-
-- (BOOL)probeSavedAnchorForPlaylist:(NSUInteger)playlist index:(NSInteger *)outIndex offset:(double *)outOffset {
-    const std::optional<simplaylist::PlaylistRef> ref = _host->refAt(playlist);
-    const std::optional<simplaylist::ScrollAnchor> anchor = ref ? _session->anchorFor(*ref) : std::nullopt;
-    if (!anchor) return NO;
-    *outIndex = (NSInteger)anchor->index;
-    *outOffset = anchor->offset;
-    return YES;
-}
-
-- (void)probeDetachFromHost {
-    SimPlaylistCallbackManager_unregisterController(self);
-    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
-    [center removeObserver:self name:SimPlaylistSettingsChangedNotification object:nil];
-    [center removeObserver:self name:SimPlaylistRedrawNeededNotification object:nil];
-    [_rows probeDetachFromHost];
-    [_columnsController probeDetachFromHost];
-}
-
-- (void)probeScrollBy:(double)points {
-    [_playlistView scrollViewportToY:_scrollView.contentView.bounds.origin.y + points];
-}
-
-- (double)probeScrollY {
-    return _scrollView.contentView.bounds.origin.y;
-}
-
-- (void)probeArtForGroup:(NSInteger)group held:(BOOL *)outHeld noArt:(BOOL *)outNoArt {
-    [_rows probeArtForGroup:group held:outHeld noArt:outNoArt];
-}
-
-- (void)probeRemoveScrollers {
-    _scrollView.hasVerticalScroller = NO;
-    _scrollView.hasHorizontalScroller = NO;
-}
-
-- (void)probeScrollToPlaylistIndex:(NSInteger)index offset:(double)offset {
-    [_playlistView scrollToPlaylistIndex:index pixelOffset:offset];
-}
-
-- (void)probeScrollToTop {
-    [_playlistView scrollViewportToY:0];
-}
-
-- (BOOL)probeArtPlanStale {
-    return [_rows probeArtPlanStale];
-}
-
-- (BOOL)probeArtSizeHolding {
-    return [_rows probeArtSizeHolding];
-}
-
-- (BOOL)probeArtRedrawScheduled {
-    return [_rows probeArtRedrawScheduled];
-}
-
-- (BOOL)probeEditWorkPending {
-    return _session->workPending();
-}
-
-- (void)probeSetKnobHeld:(BOOL)held {
-    _probeKnobHeld = held;
-    if (!held) [self knobReleased];
-}
-
-- (BOOL)probeKnobWaiting {
-    return _session->knobWaiting();
-}
-
-- (NSDictionary<NSString *, id> *)probePanelSummary {
-    // describe's fields, with its shell= named host= as the panels trial's records name it.
-    const std::string described = simplaylist::describe(_hostParams);
-    const size_t firstSpace = described.find(' ');
-    const std::string params = std::string("host=") + (_hostParams.shell ? "1" : "0") +
-                               (firstSpace == std::string::npos ? std::string() : described.substr(firstSpace));
-    NSView *root = self.view;
-    BOOL blur = NO;
-    for (NSView *subview in root.subviews) {
-        if ([subview isKindOfClass:[NSVisualEffectView class]]) blur = YES;
-    }
-    CGFloat contentWidth = _playlistView.groupColumnWidth + _playlistView.decorationGutterWidth;
-    for (ColumnDefinition *column in _playlistView.columns) contentWidth += column.width;
-    const NSInteger fillIndex = [_columnsController probeFillIndex];
-    const double storedFillWidth = fillIndex >= 0 ? [_columnsController probeStoredWidthAt:fillIndex] : -1;
-    // The scroll view is the root's own subview, so its frame is in the root's coordinates.
-    const NSRect scroll = _scrollView.frame;
-    const CGFloat scrollTop = root.isFlipped ? NSMinY(scroll) : NSHeight(root.bounds) - NSMaxY(scroll);
-    return @{
-        @"params": @(params.c_str()),
-        @"scroll_draws_background": @(_scrollView.drawsBackground),
-        @"header_glass": @(_headerBar.glassBackground),
-        @"view_glass": @(_playlistView.glassBackground),
-        @"blur": @(blur),
-        @"header_hidden": @(_headerBar.hidden),
-        @"header_accent": @((NSInteger)_headerBar.accentMode),
-        @"clip_w": @(_scrollView.contentView.bounds.size.width),
-        @"content_w": @(contentWidth),
-        @"fill_index": @(fillIndex),
-        @"stored_fill_w": @(storedFillWidth),
-        @"scroll_x": @(NSMinX(scroll)),
-        @"scroll_top": @(scrollTop),
-        @"scroll_w": @(NSWidth(scroll)),
-        @"scroll_h": @(NSHeight(scroll)),
-    };
-}
-
-- (NSDictionary<NSString *, NSNumber *> *)probeResizeColumnBy:(double)points steps:(NSInteger)steps {
-    // F4a's lock is the fill column, so the one skip covers both.
-    NSArray<ColumnDefinition *> *columns = _columnsController.columns;
-    const NSInteger fillIndex = [_columnsController probeFillIndex];
-    NSInteger column = -1;
-    for (NSInteger i = 0; i < (NSInteger)columns.count; i++) {
-        if (i != fillIndex) {
-            column = i;
-            break;
-        }
-    }
-    if (column < 0 || steps <= 0) return @{@"column": @(-1)};
-    const double storedBefore = [_columnsController probeStoredWidthAt:column];
-    const CGFloat widthBefore = columns[column].width;
-    for (NSInteger tick = 1; tick <= steps; tick++) {
-        [_columnsController headerBar:_headerBar didResizeColumn:column toWidth:widthBefore + points * (double)tick / (double)steps];
-        // As the header's mouseDragged: does after each move, so the window shows the divider where it went. Its
-        // mouseUp: marks nothing after the drag's end, so neither does this.
-        [_headerBar setNeedsDisplay:YES];
-    }
-    [_columnsController headerBar:_headerBar didFinishResizingColumn:column];
-    return @{
-        @"column": @(column),
-        @"width_before": @(widthBefore),
-        @"width_after": @(_columnsController.columns[column].width),
-        @"stored_before": @(storedBefore),
-        @"stored_after": @([_columnsController probeStoredWidthAt:column]),
-    };
-}
-
-@end
-#endif  // SIMPLAYLIST_PROBE

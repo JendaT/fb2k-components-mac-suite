@@ -2044,3 +2044,35 @@ From `p5-design.md`'s F8. Docs and one comment; no code changes.
   draws (opaque grey) and that the shell's look is gated offscreen; §3.2's shell bullets as built.
 - **`docs/VIEW_BOUNDARY.md`**: `glassBackground` means no fill, on the view and the header bar; the header and the view
   hold the fitter's display list.
+
+## 2026-11-15: The controller's probe category in a probe-only file (BX2)
+
+From `p4-design.md` §6 (BX2), run as batch P5-X (D154). A pure move; in the normal binary only the controller's ivar layout
+changes.
+
+- **The move.** `SimPlaylistController (OpenPathProbe)`'s implementation went from `UI/SimPlaylistController.mm` to
+  `UI/SimPlaylistController+Probe.mm`, verbatim (the `@implementation` block diffs empty against c1f7fc5), with the
+  `ColumnDefinition.h` import only it used. The declaration stays in `SimPlaylistController.h` under `SIMPLAYLIST_PROBE`.
+  The file is in `PROBE_ONLY_SOURCES` (`Scripts/generate_xcode_project.rb`), so the normal build doesn't compile it, and is
+  wrapped in `#if SIMPLAYLIST_PROBE` as `OpenPathProbe.mm` is. The generator now quotes a file reference's path with a `+`
+  in it, as scrobble's does. Controller 1,260 lines before, 1,099 after.
+- **`UI/SimPlaylistController+Private.h`**, a class extension with what the category reads and nothing else: `_columnsController`,
+  `_host`, `_session`, `_hostParams`, `_probeKnobHeld` (probe build only), the explicit storage of the `playlistView`,
+  `headerBar`, `scrollView` and `rows` properties (the `.mm`'s class extension still declares the properties; auto-synthesis
+  takes these ivars), and `-knobReleased`. SDK-free: the host and the session are forward-declared, and `check_sdk_free`
+  compiles a one-line file importing it, plain and as the probe build (18 compiles, from 16).
+- **Ivar layout, the one change in the normal binary.** clang lays a later class extension's ivars out first (checked with a
+  scratch program and on the binary with `otool -ov`). The `.mm` imports the private header before its own extension, so
+  the moved ivars now come after the `.mm`'s: offsets differ, and `.cxx_construct`/`.cxx_destruct` run in the new order. Same
+  `__text` size (899,676 bytes on arm64), same symbols, same selectors. What the new destruction order changes, after
+  `-dealloc` has run: the session still goes before everything it holds references to (the stores, the detector, the panel
+  side, the host); `_commands` is released after the session and `_host` instead of before them, so when nothing else holds
+  either, the stateless `SdkPlaylistHost` (defaulted destructors, no members) is freed at that release rather than at
+  `_host`'s; `_columnsController` (its dealloc removes its observers, its host is weak) is released earlier; `_knobWatch`
+  is nil by then (`-stopKnobWatch`). Construction moves only
+  the empty `_host` and `_session` and the default `_hostParams` later. Imported after the extension, the header's ivars
+  would come first and the session would be destroyed after what it references: the header and the `.mm` say so.
+- **nm.** Normal build: `spl_probe` 0, `SimPlaylistController(OpenPathProbe)` 0, `probe`-named selectors 0, as before. Probe
+  build: the same 18 category methods and its method list as c1f7fc5's archive, `spl_probe` 65 as before, 96 probe
+  selectors as before; its new translation unit adds one `___cxx_global_var_init` (the prefix header's, which is why the
+  file is kept out of the normal build) and 168 bytes of `__text`.

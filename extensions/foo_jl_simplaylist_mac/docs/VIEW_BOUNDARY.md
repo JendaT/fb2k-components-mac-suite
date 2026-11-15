@@ -262,8 +262,9 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
 
 - **`check_sdk_free`** (`Scripts/check_sdk_free.sh`), a suite `run_tests.sh` runs, so every `build.sh` and `build_probe.sh`. It
   compiles `SimPlaylistView.mm`, `SimPlaylistDropPayload.mm`, `SimPlaylistDragItem.mm`, `AlbumArtPlaceholder.mm`,
-  `SimPlaylistHeaderBar.mm`, `ColumnFitter.mm`, `PlaylistCommands.mm` and a one-line file importing `SimPlaylistController.h`,
-  `-fsyntax-only` with no `-I` and no prefix header, plain and with `-DSIMPLAYLIST_PROBE=1`: 16 compiles. First, in both variants, a negative
+  `SimPlaylistHeaderBar.mm`, `ColumnFitter.mm`, `PlaylistCommands.mm` and two one-line files importing `SimPlaylistController.h`
+  and (since BX2) `SimPlaylistController+Private.h`, `-fsyntax-only` with no `-I` and no prefix header, plain and with
+  `-DSIMPLAYLIST_PROBE=1`: 18 compiles. First, in both variants, a negative
   control including `src/fb2k_sdk.h` must fail, or the SDK is reachable some other way and the check fails. `run_tests.sh`
   prints `PASS check_sdk_free`.
 - **`SimPlaylistViewLinkTests`**, the link half: the view and what it draws and drops with, linked with nothing from
@@ -292,7 +293,10 @@ with no window never reads `needsDisplay` as YES. `Tests/PlaylistCommandsTests.m
 Through the view's own public methods (its mouse, key and `NSDraggingDestination` methods, below) and the `OpenPathProbe`
 categories, compiled out of a normal build: `SimPlaylistView (OpenPathProbe)` in
 `SimPlaylistView.h`, `SimPlaylistController (OpenPathProbe)` in `SimPlaylistController.h`, and the row provider's for the art.
-`Integration/OpenPathProbe.mm` is compiled only by `build_probe.sh`; `nm` on the normal binary shows no `spl_probe` symbol.
+`Integration/OpenPathProbe.mm` and, since BX2, the controller's category in `UI/SimPlaylistController+Probe.mm` are compiled
+only by `build_probe.sh`; `nm` on the normal binary shows no `spl_probe` symbol and no `SimPlaylistController(OpenPathProbe)`
+method. The category reads the controller's state through `UI/SimPlaylistController+Private.h`, a class extension with the
+ivars it needs and `-knobReleased`, SDK-free and checked by `check_sdk_free`.
 
 - **The view** includes `Integration/OpenPathProbe.h` only under `SIMPLAYLIST_PROBE`. That header has no SDK, which
   `check_sdk_free`'s probe variant holds. Its draw calls `SPL_ON_DRAW`, `SPL_NOTE_ART` and `SPL_NOTE_ART_RECT`, and the probe finds

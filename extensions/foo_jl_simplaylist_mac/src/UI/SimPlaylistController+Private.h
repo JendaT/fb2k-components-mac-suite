@@ -1,0 +1,58 @@
+//
+//  SimPlaylistController+Private.h
+//  foo_simplaylist_mac
+//
+//  What the controller's OpenPathProbe category (SimPlaylistController+Probe.mm, compiled only by
+//  Scripts/build_probe.sh) reads beyond SimPlaylistController.h: these ivars and -knobReleased, and nothing else.
+//  The rest of the controller's state stays in SimPlaylistController.mm's own class extension.
+//
+//  SDK-free, as SimPlaylistController.h is: check_sdk_free compiles it alone, plain and as the probe build. The
+//  host is only forward-declared here; both .mm files include its header.
+//
+//  Import order matters. SimPlaylistController.mm imports this before its own class extension, and clang lays a
+//  later extension's ivars out first, so these come after the .mm's and are destroyed before them: the session goes
+//  before the stores, the detector and the panel side it holds references to (BX2, docs/DEVLOG.md).
+//
+
+#pragma once
+
+#import "SimPlaylistController.h"
+#include "../Core/PanelHostParams.h"
+
+#include <memory>
+
+namespace simplaylist {
+class PlaylistViewportSession;
+class SdkPlaylistHost;
+}  // namespace simplaylist
+
+@class SimPlaylistColumnsController;
+@class SimPlaylistHeaderBar;
+@class SimPlaylistRowProvider;
+
+@interface SimPlaylistController () {
+    // The column list, the header bar's delegate, and row formatting.
+    SimPlaylistColumnsController *_columnsController;
+    // Stateless, and how every number in the controller is looked up. Shared with the commands. Made in
+    // -initWithParameters:, never null after.
+    std::shared_ptr<simplaylist::SdkPlaylistHost> _host;
+    // The list on screen: which playlist, its groups, the work out for it and where its viewport lands. Made in
+    // -initWithParameters:, never null after.
+    std::unique_ptr<simplaylist::PlaylistViewportSession> _session;
+    // The layout parameters, parsed once in -initWithParameters:. jl_host decides the background (-applyBackground,
+    // settingsForView), jl_chrome the column header (-layoutHeaderAndScrollView, headerAccent).
+    simplaylist::PanelHostParams _hostParams;
+#if SIMPLAYLIST_PROBE
+    BOOL _probeKnobHeld;  // The knob trial's stand-in for a held knob: -probeSetKnobHeld:
+#endif
+    // The storage of the properties of the same names, which SimPlaylistController.mm's class extension declares.
+    SimPlaylistView *_playlistView;
+    SimPlaylistHeaderBar *_headerBar;
+    NSScrollView *_scrollView;
+    SimPlaylistRowProvider *_rows;
+}
+
+// What a live scroll's end does: the session takes what waited for the knob.
+- (void)knobReleased;
+
+@end

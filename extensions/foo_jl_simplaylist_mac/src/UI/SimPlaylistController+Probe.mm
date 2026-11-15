@@ -1,0 +1,172 @@
+//
+//  SimPlaylistController+Probe.mm
+//  foo_simplaylist_mac
+//
+//  The controller's OpenPathProbe category, declared in SimPlaylistController.h: what Integration/OpenPathProbe.mm
+//  reads from and drives in a panel. NOT SHIPPED: like OpenPathProbe.mm, the generated project leaves this file out of
+//  normal builds (PROBE_ONLY_SOURCES in Scripts/generate_xcode_project.rb), and only Scripts/build_probe.sh compiles it.
+//  Moved from SimPlaylistController.mm verbatim (BX2). It reads the controller's state through
+//  SimPlaylistController+Private.h and nothing else. See docs/OPEN_PATH_PROBE.md.
+//
+
+#if SIMPLAYLIST_PROBE
+
+#import "SimPlaylistController+Private.h"
+#import "SimPlaylistColumnsController.h"
+#import "SimPlaylistHeaderBar.h"
+#import "SimPlaylistRowProvider.h"
+#import "SimPlaylistView.h"
+#import "../Core/ColumnDefinition.h"
+#import "../Core/SimPlaylistNotifications.h"
+#include "../Core/PlaylistViewportSession.h"
+#import "../Integration/PlaylistCallbacks.h"
+#include "../Integration/SdkPlaylistHost.h"
+
+@implementation SimPlaylistController (OpenPathProbe)
+
+- (NSString *)probeHostParams {
+    return @(simplaylist::describe(_hostParams).c_str());
+}
+
+- (BOOL)probeAnchorIndex:(NSInteger *)outIndex offset:(double *)outOffset {
+    return [_playlistView anchorIndex:outIndex offset:outOffset];
+}
+
+- (BOOL)probeSavedAnchorForPlaylist:(NSUInteger)playlist index:(NSInteger *)outIndex offset:(double *)outOffset {
+    const std::optional<simplaylist::PlaylistRef> ref = _host->refAt(playlist);
+    const std::optional<simplaylist::ScrollAnchor> anchor = ref ? _session->anchorFor(*ref) : std::nullopt;
+    if (!anchor) return NO;
+    *outIndex = (NSInteger)anchor->index;
+    *outOffset = anchor->offset;
+    return YES;
+}
+
+- (void)probeDetachFromHost {
+    SimPlaylistCallbackManager_unregisterController(self);
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    [center removeObserver:self name:SimPlaylistSettingsChangedNotification object:nil];
+    [center removeObserver:self name:SimPlaylistRedrawNeededNotification object:nil];
+    [_rows probeDetachFromHost];
+    [_columnsController probeDetachFromHost];
+}
+
+- (void)probeScrollBy:(double)points {
+    [_playlistView scrollViewportToY:_scrollView.contentView.bounds.origin.y + points];
+}
+
+- (double)probeScrollY {
+    return _scrollView.contentView.bounds.origin.y;
+}
+
+- (void)probeArtForGroup:(NSInteger)group held:(BOOL *)outHeld noArt:(BOOL *)outNoArt {
+    [_rows probeArtForGroup:group held:outHeld noArt:outNoArt];
+}
+
+- (void)probeRemoveScrollers {
+    _scrollView.hasVerticalScroller = NO;
+    _scrollView.hasHorizontalScroller = NO;
+}
+
+- (void)probeScrollToPlaylistIndex:(NSInteger)index offset:(double)offset {
+    [_playlistView scrollToPlaylistIndex:index pixelOffset:offset];
+}
+
+- (void)probeScrollToTop {
+    [_playlistView scrollViewportToY:0];
+}
+
+- (BOOL)probeArtPlanStale {
+    return [_rows probeArtPlanStale];
+}
+
+- (BOOL)probeArtSizeHolding {
+    return [_rows probeArtSizeHolding];
+}
+
+- (BOOL)probeArtRedrawScheduled {
+    return [_rows probeArtRedrawScheduled];
+}
+
+- (BOOL)probeEditWorkPending {
+    return _session->workPending();
+}
+
+- (void)probeSetKnobHeld:(BOOL)held {
+    _probeKnobHeld = held;
+    if (!held) [self knobReleased];
+}
+
+- (BOOL)probeKnobWaiting {
+    return _session->knobWaiting();
+}
+
+- (NSDictionary<NSString *, id> *)probePanelSummary {
+    // describe's fields, with its shell= named host= as the panels trial's records name it.
+    const std::string described = simplaylist::describe(_hostParams);
+    const size_t firstSpace = described.find(' ');
+    const std::string params = std::string("host=") + (_hostParams.shell ? "1" : "0") +
+                               (firstSpace == std::string::npos ? std::string() : described.substr(firstSpace));
+    NSView *root = self.view;
+    BOOL blur = NO;
+    for (NSView *subview in root.subviews) {
+        if ([subview isKindOfClass:[NSVisualEffectView class]]) blur = YES;
+    }
+    CGFloat contentWidth = _playlistView.groupColumnWidth + _playlistView.decorationGutterWidth;
+    for (ColumnDefinition *column in _playlistView.columns) contentWidth += column.width;
+    const NSInteger fillIndex = [_columnsController probeFillIndex];
+    const double storedFillWidth = fillIndex >= 0 ? [_columnsController probeStoredWidthAt:fillIndex] : -1;
+    // The scroll view is the root's own subview, so its frame is in the root's coordinates.
+    const NSRect scroll = _scrollView.frame;
+    const CGFloat scrollTop = root.isFlipped ? NSMinY(scroll) : NSHeight(root.bounds) - NSMaxY(scroll);
+    return @{
+        @"params": @(params.c_str()),
+        @"scroll_draws_background": @(_scrollView.drawsBackground),
+        @"header_glass": @(_headerBar.glassBackground),
+        @"view_glass": @(_playlistView.glassBackground),
+        @"blur": @(blur),
+        @"header_hidden": @(_headerBar.hidden),
+        @"header_accent": @((NSInteger)_headerBar.accentMode),
+        @"clip_w": @(_scrollView.contentView.bounds.size.width),
+        @"content_w": @(contentWidth),
+        @"fill_index": @(fillIndex),
+        @"stored_fill_w": @(storedFillWidth),
+        @"scroll_x": @(NSMinX(scroll)),
+        @"scroll_top": @(scrollTop),
+        @"scroll_w": @(NSWidth(scroll)),
+        @"scroll_h": @(NSHeight(scroll)),
+    };
+}
+
+- (NSDictionary<NSString *, NSNumber *> *)probeResizeColumnBy:(double)points steps:(NSInteger)steps {
+    // F4a's lock is the fill column, so the one skip covers both.
+    NSArray<ColumnDefinition *> *columns = _columnsController.columns;
+    const NSInteger fillIndex = [_columnsController probeFillIndex];
+    NSInteger column = -1;
+    for (NSInteger i = 0; i < (NSInteger)columns.count; i++) {
+        if (i != fillIndex) {
+            column = i;
+            break;
+        }
+    }
+    if (column < 0 || steps <= 0) return @{@"column": @(-1)};
+    const double storedBefore = [_columnsController probeStoredWidthAt:column];
+    const CGFloat widthBefore = columns[column].width;
+    for (NSInteger tick = 1; tick <= steps; tick++) {
+        [_columnsController headerBar:_headerBar didResizeColumn:column toWidth:widthBefore + points * (double)tick / (double)steps];
+        // As the header's mouseDragged: does after each move, so the window shows the divider where it went. Its
+        // mouseUp: marks nothing after the drag's end, so neither does this.
+        [_headerBar setNeedsDisplay:YES];
+    }
+    [_columnsController headerBar:_headerBar didFinishResizingColumn:column];
+    return @{
+        @"column": @(column),
+        @"width_before": @(widthBefore),
+        @"width_after": @(_columnsController.columns[column].width),
+        @"stored_before": @(storedBefore),
+        @"stored_after": @([_columnsController probeStoredWidthAt:column]),
+    };
+}
+
+@end
+
+#endif  // SIMPLAYLIST_PROBE
