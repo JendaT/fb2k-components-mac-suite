@@ -4820,8 +4820,9 @@ void stylesWaitForStep(StylesRunPtr run) {
 }
 
 // Ints and strings, as the store holds them, under the key without foo_simplaylist_mac., as the shots write theirs. A width
-// step (Y10) writes nothing: it takes what the view has, then changes the scroll view's width by its points.
-void stylesStartWidthStep(const StylesRunPtr &run, NSNumber *points) {
+// step (Y10) writes nothing: it takes what the view has, then changes the scroll view's width by its points. It makes a
+// block, so it takes the run by value.
+void stylesStartWidthStep(StylesRunPtr run, NSNumber *points) {
     SimPlaylistView *view = g_controller.playlistView;
     StylesRun::WidthStep &width = run->width;
     width = StylesRun::WidthStep();
