@@ -14,7 +14,10 @@
 //  and applied comes back exactly, and so does the hint; a List anchor lands on its track's tile row; a point's row is a
 //  tile's first track or nothing. With no groups every track is a List row. The art plan, the arrival rect and its
 //  marks, and the detection window's points per track (D178). And List's bytes the same after a round trip through
-//  Grid in the same process. Art is at scale 1, as a view with no window has it. Run by Scripts/build.sh.
+//  Grid in the same process. Y11's open group and input. Y12's drops through the fake NSDraggingInfo: the drop row a
+//  point gives (a gap: the next group's start; the open group's block: its rows' boundary; past the last tile: the
+//  end; over an estimated tile: the nearest real boundary), the index the delegate receives, and the caret's redraws
+//  and pixels. Art is at scale 1, as a view with no window has it. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
@@ -118,6 +121,30 @@ NSString *rangesOf(NSIndexSet *set) {
     return nil;
 }
 
+// Y12: where a drop goes, as -performDragOperation: gives it.
+- (void)playlistView:(SimPlaylistView *)view didReceiveDrop:(SimPlaylistDropPayload *)drop atInsertionIndex:(NSInteger)insertionIndex {
+    [_log addObject:[NSString stringWithFormat:@"drop %ld", (long)insertionIndex]];
+}
+
+@end
+
+// The view's own, not in its header (as SimPlaylistViewListGoldenTests declares it), and the drop row it holds.
+@interface SimPlaylistView (GridDropAccess)
+- (NSInteger)dropRowForInfo:(id<NSDraggingInfo>)sender;
+- (NSInteger)dropTargetRow;
+@end
+
+// Every rect a redraw is asked for, in order: CountingPlaylistView keeps only the last (Y12's caret).
+@interface GridRedrawRecordingView : CountingPlaylistView
+@property (nonatomic, readonly) NSMutableArray<NSValue *> *redrawRects;
+@end
+
+@implementation GridRedrawRecordingView
+- (void)setNeedsDisplayInRect:(NSRect)rect {
+    if (!_redrawRects) _redrawRects = [NSMutableArray array];
+    [_redrawRects addObject:[NSValue valueWithRect:rect]];
+    [super setNeedsDisplayInRect:rect];
+}
 @end
 
 namespace {
@@ -1271,6 +1298,300 @@ void testListRoundTripWithAGroupOpen() {
     CHECK(after.bytes == before.bytes, "List draws List's bytes, the open group kept for Grid");
 }
 
+#pragma mark - Y12: drops between tiles and into the open group
+
+// A drag over a Grid view, through the fake NSDraggingInfo (Tests/ViewFixtures.h): a file URL, which any view takes as a
+// copy, over points in the view's coordinates, as AppKit sends a destination its messages. The view records every
+// redraw it asks for, and the delegate each drop's insertion index.
+struct GridDrag {
+    GridInput in;
+    NSPasteboard *pasteboard = nil;
+    FakeDraggingInfo *info = nil;
+
+    GridRedrawRecordingView *view() const { return (GridRedrawRecordingView *)in.host.view; }
+    const GridLayout &grid() const { return in.grid(); }
+    void aim(NSPoint viewPoint) const { info.location = rootPointFor(in.host, viewPoint); }
+    // Entered, then moved there: what the view says it would do. With the redraws asked for on the way only.
+    NSDragOperation enter(NSPoint viewPoint) const {
+        [view().redrawRects removeAllObjects];
+        aim(viewPoint);
+        [view() draggingEntered:info];
+        return [view() draggingUpdated:info];
+    }
+    // Moved there, with the redraws asked for on the way only.
+    NSDragOperation move(NSPoint viewPoint) const {
+        [view().redrawRects removeAllObjects];
+        aim(viewPoint);
+        return [view() draggingUpdated:info];
+    }
+    // Dropped there: the insertion index the delegate received, or "-" for none.
+    NSString *dropAt(NSPoint viewPoint) const {
+        aim(viewPoint);
+        [view() draggingUpdated:info];
+        const NSUInteger logged = in.delegate.log.count;
+        [view() prepareForDragOperation:info];
+        [view() performDragOperation:info];
+        [view() concludeDragOperation:info];
+        return in.delegate.log.count > logged ? in.delegate.log.lastObject : @"-";
+    }
+    // Whether a redraw asked for since the last move covers the rect.
+    bool redrawCovers(NSRect rect) const {
+        for (NSValue *asked in view().redrawRects) {
+            if (NSContainsRect(asked.rectValue, rect)) return true;
+        }
+        return false;
+    }
+    void done() const { [pasteboard releaseGlobally]; }
+};
+
+GridDrag dropView(NSSize visible, const simplaylist::GroupLayout &raw, size_t estimatedK = 0) {
+    GridDrag drag;
+    drag.in.host = hostedView(visible, settings(), [GridRedrawRecordingView class]);
+    showGrid(drag.in.host, gridSettings(), raw, estimatedK);
+    drag.in.delegate = [[GridInputDelegate alloc] init];
+    drag.in.host.delegate = drag.in.delegate;
+    drag.in.host.view.delegate = drag.in.delegate;
+    drag.pasteboard = [NSPasteboard pasteboardWithUniqueName];
+    [drag.pasteboard clearContents];
+    [drag.pasteboard setString:@"file:///tmp/grid-drop-test.flac" forType:NSPasteboardTypeFileURL];
+    drag.info = [[FakeDraggingInfo alloc] init];
+    drag.info.pasteboard = drag.pasteboard;
+    return drag;
+}
+
+// A vertical caret, 3 points wide down a tile row's covers and captions, centred on x: what the draw fills and what a
+// redraw must cover (no window: scale 1, whole points).
+NSRect verticalCaret(const GridLayout &grid, long group, double x) {
+    const GridRect tile = grid.tileRect(group);
+    return NSMakeRect(std::round(x - 1.5), tile.y, 3, tile.height);
+}
+
+// The bar between rows: from a point above the boundary to two below, across the width, as List's indicator.
+NSRect barCaret(const GridLayout &grid, double y) {
+    return NSMakeRect(0, y - 1, grid.contentWidth(), 3);
+}
+
+// Whether the caret's colour fills the rect's middle column or row of pixels, and what's a point either side across it
+// isn't the caret's.
+bool caretDrawn(const Bitmap &bitmap, NSRect caret, RGBA blue) {
+    const bool vertical = NSHeight(caret) > NSWidth(caret);
+    for (CGFloat t = 0.25; t < 1; t += 0.25) {
+        const CGFloat x = vertical ? NSMidX(caret) : NSMinX(caret) + NSWidth(caret) * t;
+        const CGFloat y = vertical ? NSMinY(caret) + NSHeight(caret) * t : NSMidY(caret);
+        if (!sameRGB(bitmap.at(x, y), blue, 2)) return false;
+        const CGFloat beforeX = vertical ? NSMinX(caret) - 1.5 : x;
+        const CGFloat beforeY = vertical ? y : NSMinY(caret) - 1.5;
+        const CGFloat afterX = vertical ? NSMaxX(caret) + 1.5 : x;
+        const CGFloat afterY = vertical ? y : NSMaxY(caret) + 1.5;
+        if (sameRGB(bitmap.at(beforeX, beforeY), blue, 8) || sameRGB(bitmap.at(afterX, afterY), blue, 8)) return false;
+    }
+    return true;
+}
+
+// No pixel of the caret's colour anywhere in the rect.
+bool noCaretIn(const Bitmap &bitmap, NSRect rect, RGBA blue) {
+    for (CGFloat y = NSMinY(rect); y < NSMaxY(rect); y++) {
+        for (CGFloat x = NSMinX(rect); x < NSMaxX(rect); x++) {
+            if (sameRGB(bitmap.at(x, y), blue, 2)) return false;
+        }
+    }
+    return true;
+}
+
+// Between two tiles of a row, the drop goes before the second's group: its start, which the delegate receives; the caret
+// is a line down the gap's middle, asked to redraw and drawn there. Over a tile, the side nearer its centre. Past a row's
+// last tile, before the next row's first group.
+void testDropBetweenTiles() {
+    g_context = "a drop between tiles";
+    const RGBA blue = resolved([NSColor systemBlueColor], kLight);
+    const CGFloat high = 900;
+    const NSRect all = NSMakeRect(0, 0, 400, high);
+    GridDrag drag = dropView(NSMakeSize(400, high), rawGroups(20, 5));
+    const GridLayout &grid = drag.grid();
+    CHECK_EQ(grid.columns(), 2, "two columns at 400 points");
+    const NSRect cover2 = rectOf(grid.coverRect(2));  // row 1, the first column
+    const NSRect cover3 = rectOf(grid.coverRect(3));
+    const double gapMiddle = (NSMaxX(cover2) + NSMinX(cover3)) / 2;
+    const NSPoint gap = NSMakePoint(gapMiddle, NSMidY(cover2));
+    CHECK_EQ(drag.enter(gap), NSDragOperationCopy, "a file URL is taken as a copy");
+    CHECK_EQ(drag.view().dropTargetRow, 15, "the drop row: the next group's start, a row being an index");
+    CHECK_EQ([drag.view() insertionPlaylistIndexForDropRow:15], 15, "which inserts before track 15");
+    const NSRect caret = verticalCaret(grid, 2, gapMiddle);
+    CHECK(drag.redrawCovers(NSInsetRect(caret, -0.5, -0.5)), "the caret's rect asked to redraw");
+    drag.move(NSMakePoint(gapMiddle - 4, NSMidY(cover2) + 30));
+    CHECK_EQ(drag.view().redrawRects.count, (NSUInteger)0, "another point of the same gap: no redraw");
+    const Bitmap during = drawSlice(drag.view(), all, kLight);
+    CHECK(caretDrawn(during, caret, blue), "the caret down the gap's middle, in the drop indicator's blue");
+    CHECK(noCaretIn(during, NSMakeRect(0, 0, 400, NSMinY(caret) - 2), blue), "and nowhere above it");
+    CHECK(noCaretIn(during, NSMakeRect(0, NSMaxY(caret) + 2, 400, high - NSMaxY(caret) - 2), blue), "or below it");
+    CHECK_TEXT(drag.dropAt(gap), @"drop 15", "the delegate receives the next group's start");
+    CHECK_EQ(drag.view().dropTargetRow, -1, "the drop row cleared");
+    const Bitmap after = drawSlice(drag.view(), all, kLight);
+    CHECK(noCaretIn(after, all, blue), "and no caret drawn after the drop");
+
+    g_context = "a drop over a tile";
+    drag.enter(NSMakePoint(NSMidX(cover3) - 20, NSMidY(cover3)));
+    CHECK_EQ(drag.view().dropTargetRow, 15, "its left half: before its group");
+    drag.move(NSMakePoint(NSMidX(cover3) + 20, NSMidY(cover3)));
+    CHECK_EQ(drag.view().dropTargetRow, 20, "its right half: after it, before the next row's first group");
+    CHECK_TEXT(drag.dropAt(NSMakePoint(NSMidX(cover2) - 20, NSMidY(cover2))), @"drop 10", "a row's first tile, left half");
+
+    g_context = "a drop past a row's last tile";
+    const NSPoint rightMargin = NSMakePoint(NSMaxX(cover3) + 10, NSMidY(cover3));
+    drag.enter(rightMargin);
+    CHECK_EQ(drag.view().dropTargetRow, 20, "before the next row's first group");
+    const NSRect afterRow = verticalCaret(grid, 3, NSMaxX(cover3) + grid.metrics().margin / 2);
+    const Bitmap past = drawSlice(drag.view(), all, kLight);
+    CHECK(caretDrawn(past, afterRow, blue), "the caret after the row's last tile, in the margin's middle");
+
+    g_context = "the same row, another place";
+    const NSRect cover4 = rectOf(grid.coverRect(4));  // row 2, the first column
+    drag.move(NSMakePoint(5, NSMidY(cover4)));
+    CHECK_EQ(drag.view().dropTargetRow, 20, "the next row's left margin is the same insertion row");
+    const NSRect beforeRow = verticalCaret(grid, 4, grid.metrics().margin / 2);
+    CHECK(drag.redrawCovers(NSInsetRect(afterRow, -0.5, -0.5)), "a redraw where the caret was");
+    CHECK(drag.redrawCovers(NSInsetRect(beforeRow, -0.5, -0.5)), "and where it goes, though the row didn't change");
+    const Bitmap moved = drawSlice(drag.view(), all, kLight);
+    CHECK(caretDrawn(moved, beforeRow, blue), "the caret before the row's first tile");
+    CHECK(noCaretIn(moved, NSInsetRect(afterRow, -1, -1), blue), "and gone from after the row above's last");
+
+    g_context = "another row";
+    const NSRect cover5 = rectOf(grid.coverRect(5));
+    const double gap45 = (NSMaxX(cover4) + NSMinX(cover5)) / 2;
+    drag.move(NSMakePoint(gap45, NSMidY(cover4)));
+    CHECK_EQ(drag.view().dropTargetRow, 25, "the gap of row 2: before group 5");
+    CHECK(drag.redrawCovers(NSInsetRect(beforeRow, -0.5, -0.5)), "a redraw where the caret was");
+    CHECK(drag.redrawCovers(NSInsetRect(verticalCaret(grid, 4, gap45), -0.5, -0.5)), "and where it goes");
+
+    g_context = "the drag leaves";
+    [drag.view() draggingExited:drag.info];
+    CHECK_EQ(drag.view().dropTargetRow, -1, "no drop row");
+    const Bitmap left = drawSlice(drag.view(), all, kLight);
+    CHECK(noCaretIn(left, all, blue), "and no caret");
+    drag.done();
+}
+
+// In the open group's block, List's boundary between its rows: the track whose row's top is nearest, its index the drop
+// row and what the delegate receives, with a bar across the width. The header goes before the first track, the pad after
+// the last.
+void testDropIntoTheOpenGroup() {
+    g_context = "a drop in the open group";
+    const RGBA blue = resolved([NSColor systemBlueColor], kLight);
+    GridDrag drag = dropView(NSMakeSize(400, 900), rawGroups(12, 5));
+    drag.in.click(drag.in.cover(3));  // row 1
+    [drag.view() deselectAll];        // the click selected the group: its rows' fill is near the caret's blue
+    const GridLayout &grid = drag.grid();
+    CHECK_EQ(grid.openGroup(), 3, "group 3 open");
+    const double tracksTop = grid.openTracksTop();
+    drag.enter(NSMakePoint(300, tracksTop + 2 * kRow + 3));
+    CHECK_EQ(drag.view().dropTargetRow, 17, "near the top of track 17's row: before it");
+    const NSRect bar = barCaret(grid, tracksTop + 2 * kRow);
+    drag.move(NSMakePoint(120, tracksTop + 2 * kRow - 4));
+    CHECK_EQ(drag.view().dropTargetRow, 17, "just above it too");
+    const Bitmap during = drawSlice(drag.view(), NSMakeRect(0, 0, 400, 900), kLight);
+    CHECK(caretDrawn(during, bar, blue), "a bar across the width at the boundary");
+    CHECK(noCaretIn(during, NSMakeRect(0, 0, 400, NSMinY(bar) - 2), blue), "and nothing else above it");
+    CHECK_TEXT(drag.dropAt(NSMakePoint(300, tracksTop + 2 * kRow + 3)), @"drop 17", "the delegate receives that row's index");
+
+    g_context = "the open group's header and pad";
+    CHECK_TEXT(drag.dropAt(NSMakePoint(300, grid.openBlockTop() + 4)), @"drop 15", "the header: before its first track");
+    CHECK_TEXT(drag.dropAt(NSMakePoint(300, grid.openBlockTop() + grid.openBlockHeight() - 3)), @"drop 20",
+               "the pad: after its last, before the next group");
+    drag.enter(NSMakePoint(300, grid.openBlockTop() + grid.openBlockHeight() - 3));
+    const Bitmap pad = drawSlice(drag.view(), NSMakeRect(0, 0, 400, 900), kLight);
+    CHECK(caretDrawn(pad, barCaret(grid, tracksTop + 5 * kRow), blue), "the bar under the last track");
+
+    g_context = "the open group's tile row";
+    const NSRect cover2 = rectOf(grid.coverRect(2));
+    const NSRect cover3 = rectOf(grid.coverRect(3));
+    const double gapMiddle = (NSMaxX(cover2) + NSMinX(cover3)) / 2;
+    CHECK_TEXT(drag.dropAt(NSMakePoint(gapMiddle, NSMidY(cover2))), @"drop 15", "between its tiles, as any row's");
+    drag.done();
+}
+
+// Past the last tile, the end: the row count as the drop row, -1 to the delegate (List's convention for the end,
+// -insertionPlaylistIndexForDropRow:). The caret after the last tile, or under the last group's tracks when it's open.
+void testDropPastTheLastTile() {
+    g_context = "a drop past the last tile";
+    const RGBA blue = resolved([NSColor systemBlueColor], kLight);
+    GridDrag drag = dropView(NSMakeSize(400, 600), rawGroups(11, 5));  // the last row holds one tile
+    const GridLayout &grid = drag.grid();
+    scrollTo(drag.in.host, maxScroll(drag.in.host));
+    const double top = clipOriginY(drag.in.host);
+    const NSRect slice = NSMakeRect(0, top, 400, 600);
+    const NSRect last = rectOf(grid.coverRect(10));  // row 5, the first column
+    drag.enter(NSMakePoint(200, grid.totalHeight() - 4));
+    CHECK_EQ(drag.view().dropTargetRow, 55, "under the last row: the row count");
+    CHECK_EQ([drag.view() insertionPlaylistIndexForDropRow:55], -1, "which inserts at the end");
+    // Not the last column: half a gap after it, as between two tiles.
+    const NSRect caret = verticalCaret(grid, 10, NSMaxX(last) + grid.gapX() / 2);
+    CHECK(drag.redrawCovers(NSInsetRect(caret, -0.5, -0.5)), "the caret's rect asked to redraw");
+    const Bitmap end = drawSlice(drag.view(), slice, kLight);
+    CHECK(caretDrawn(end, caret, blue), "the caret after the last tile");
+    CHECK_TEXT(drag.dropAt(NSMakePoint(200, grid.totalHeight() - 4)), @"drop -1", "the delegate receives -1");
+    CHECK_TEXT(drag.dropAt(NSMakePoint(NSMidX(last) + 20, NSMidY(last))), @"drop -1", "the last tile's right half too");
+    CHECK_TEXT(drag.dropAt(NSMakePoint(NSMaxX(last) + 60, NSMidY(last))), @"drop -1", "and the empty place after it");
+
+    g_context = "past the end with the last group open";
+    drag.in.click(drag.in.cover(10));
+    [drag.view() deselectAll];
+    CHECK_EQ(drag.grid().openGroup(), 10, "the last group open");
+    scrollTo(drag.in.host, maxScroll(drag.in.host));
+    const GridLayout &open = drag.grid();
+    drag.enter(NSMakePoint(200, open.totalHeight() - 4));
+    CHECK_EQ(drag.view().dropTargetRow, 55, "the end");
+    const Bitmap under = drawSlice(drag.view(), NSMakeRect(0, clipOriginY(drag.in.host), 400, 600), kLight);
+    CHECK(caretDrawn(under, barCaret(open, open.openTracksTop() + 5 * kRow), blue), "a bar under its last track");
+    CHECK_TEXT(drag.dropAt(NSMakePoint(200, open.totalHeight() - 4)), @"drop -1", "the delegate receives -1");
+    drag.done();
+}
+
+// Over an estimated tile, whose boundaries aren't a group's, the nearest real one: the first detected group's start
+// before them, the first estimated group after them, the end past the last tile. The caret goes there, not under the
+// pointer.
+void testDropOverEstimatedTiles() {
+    g_context = "a drop over estimated tiles";
+    const RGBA blue = resolved([NSColor systemBlueColor], kLight);
+    GridDrag drag = dropView(NSMakeSize(400, 700), rawSmallWindow(), 8);
+    const GridLayout &grid = drag.grid();
+    CHECK_EQ(grid.groupCount(), 6, "six tiles: estimated 0 and 1, detected 2 and 3, estimated 4 and 5");
+    const auto gapOf = [&](long row) {
+        const NSRect a = rectOf(grid.coverRect(row * 2));
+        const NSRect b = rectOf(grid.coverRect(row * 2 + 1));
+        return NSMakePoint((NSMaxX(a) + NSMinX(b)) / 2, NSMidY(a));
+    };
+    drag.enter(gapOf(0));
+    CHECK_EQ(drag.view().dropTargetRow, 16, "between the estimated tiles before the detected ones: the first detected start");
+    const Bitmap before = drawSlice(drag.view(), NSMakeRect(0, 0, 400, 700), kLight);
+    CHECK(caretDrawn(before, verticalCaret(grid, 2, grid.metrics().margin / 2), blue), "the caret before its tile");
+    CHECK(noCaretIn(before, NSMakeRect(0, 0, 400, NSMinY(rectOf(grid.tileRect(2))) - 2), blue),
+          "and none under the pointer");
+    CHECK_TEXT(drag.dropAt(gapOf(0)), @"drop 16", "the delegate receives it");
+    CHECK_TEXT(drag.dropAt(gapOf(1)), @"drop 20", "between the detected tiles, their boundary");
+    CHECK_TEXT(drag.dropAt(gapOf(2)), @"drop 24", "between the estimated tiles after them: the first estimated start");
+    drag.enter(gapOf(2));
+    const Bitmap after = drawSlice(drag.view(), NSMakeRect(0, 0, 400, 700), kLight);
+    CHECK(caretDrawn(after, verticalCaret(grid, 4, grid.metrics().margin / 2), blue), "the caret before that tile");
+    const NSRect cover5 = rectOf(grid.coverRect(5));
+    CHECK_TEXT(drag.dropAt(NSMakePoint(NSMaxX(cover5) + 8, NSMidY(cover5))), @"drop -1", "past the last tile: the end");
+    drag.done();
+}
+
+// With no groups, the rows' nearest boundary and List's bar across the width.
+void testDropWithNoGroups() {
+    g_context = "a drop with no groups";
+    const RGBA blue = resolved([NSColor systemBlueColor], kLight);
+    GridDrag drag = dropView(kVisible, rawFlat(30));
+    drag.enter(NSMakePoint(300, 3 * kRow + 4));
+    CHECK_EQ(drag.view().dropTargetRow, 3, "the nearest boundary: before track 3");
+    const Bitmap during = drawSlice(drag.view(), NSMakeRect(0, 0, 400, 300), kLight);
+    CHECK(caretDrawn(during, barCaret(drag.grid(), 3 * kRow), blue), "List's bar at the boundary");
+    CHECK_TEXT(drag.dropAt(NSMakePoint(300, 3 * kRow + 4)), @"drop 3", "the delegate receives 3");
+    scrollTo(drag.in.host, maxScroll(drag.in.host));
+    CHECK_TEXT(drag.dropAt(NSMakePoint(300, 30 * kRow - 3)), @"drop -1", "under the last row's middle: the end");
+    drag.done();
+}
+
 }  // namespace
 
 int main() {
@@ -1303,6 +1624,11 @@ int main() {
         testOpenBlockDraws();
         testOpenBesideTheAnchorKeepsIt();
         testListRoundTripWithAGroupOpen();
+        testDropBetweenTiles();
+        testDropIntoTheOpenGroup();
+        testDropPastTheLastTile();
+        testDropOverEstimatedTiles();
+        testDropWithNoGroups();
     }
     TEST_MAIN_END();
 }

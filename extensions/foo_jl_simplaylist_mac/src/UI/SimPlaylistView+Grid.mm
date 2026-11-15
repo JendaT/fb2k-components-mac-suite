@@ -39,8 +39,13 @@
 //    selects its group, Shift extending by whole groups from the anchor's; a track as List's arrows select it. Every
 //    other key, Return on a tile's group start included, is List's. With no groups all of it is List's.
 //
-//  Until Grid's drops (Y12), a drop goes where List's model puts the pointer's y, which with groups isn't where the
-//  tiles are: Y12 gives Grid its own.
+//  - Drops (Y12, D181): GridLayout::dropTarget picks the insertion row, a playlist index, for the pointer: in a gap
+//    between tiles (or over a tile, the side nearer its centre) before the next group, with a vertical caret down the
+//    gap; in the open group's block the boundary between its tracks nearest the pointer, with a bar across the width
+//    as List's; past the last tile the end. A boundary over estimated tiles goes to the nearest real one, the caret
+//    with it. -performDragOperation: is List's: it gives the delegate -insertionPlaylistIndexForDropRow: of that row,
+//    -1 for the end. The caret's rect is kept with the row, as one row can have two places (before a row's first tile,
+//    after the row above's last), and the draw fills it. With no groups, the rows' nearest boundary and List's bar.
 //
 //  SDK-free, as the view is: check_sdk_free compiles this file plain and as the probe build. Every target that links
 //  SimPlaylistView.mm links this file too (see SimPlaylistView+Styles.h).
@@ -505,6 +510,9 @@ constexpr unichar kEscapeCharacter = 0x1B;
             strokeRect(NSInsetRect([self artRectAtX:cover.x y:cover.y points:side], 1, 1), 2);
         }
     }
+
+    // Over everything, the drop caret while a drag is over the view (Y12).
+    [self grid_drawDropCaret];
 }
 
 // The open group's block where the rect meets it (section 2.4): the band, unless the view has no fill of its own (glass,
@@ -585,7 +593,8 @@ constexpr unichar kEscapeCharacter = 0x1B;
 }
 
 // No groups: every track as a List row across the width, as List draws an ungrouped list with no group column. Here a
-// row's y is List's model's too, so List's focus ring and drop indicator are right as they are.
+// row's y is List's model's too, so List's focus ring is right as it is; the drop caret is List's bar at the boundary
+// -grid_dropRowForInfo: chose.
 - (void)grid_drawRowsInRect:(NSRect)dirtyRect {
     NSInteger firstRow = [self rowAtPoint:NSMakePoint(0, NSMinY(dirtyRect))];
     NSInteger lastRow = [self rowAtPoint:NSMakePoint(0, NSMaxY(dirtyRect))];
@@ -611,9 +620,45 @@ constexpr unichar kEscapeCharacter = 0x1B;
         focus >= firstRow && focus <= lastRow) {
         [self drawFocusRingForRect:[self rectForRow:focus]];
     }
-    if (self.dropTargetRow >= 0) {
-        [self drawDropIndicatorAtRow:self.dropTargetRow];
+    [self grid_drawDropCaret];
+}
+
+#pragma mark - Drops (Y12)
+
+// The rect the caret fills for a drop GridLayout placed. Between rows a bar 3 points high from a point above the boundary,
+// across the width, as List's indicator. Between tiles a line 3 points wide down the tile row's covers and captions,
+// centred on the gap's middle and put on whole device pixels, which the justified gaps' fractional x isn't.
+- (NSRect)grid_caretRectOf:(const simplaylist::GridDrop &)drop {
+    if (!drop.vertical) return NSMakeRect(drop.caret.x, drop.caret.y - 1, drop.caret.width, 3);
+    const CGFloat scale = [self artScale];
+    return NSMakeRect(std::round((drop.caret.x - 1.5) * scale) / scale, drop.caret.y, 3, drop.caret.height);
+}
+
+- (NSInteger)grid_dropRowForInfo:(id<NSDraggingInfo>)sender {
+    const NSPoint location = [self convertPoint:[sender draggingLocation] fromView:nil];
+    const simplaylist::GridDrop drop = [self grid_layout]->dropTarget(location.x, location.y);
+    const NSRect caret = [self grid_caretRectOf:drop];
+    simplaylist::GridViewState &state = _grid;
+    if (self.dropTargetRow >= 0 && !NSEqualRects(caret, state.dropCaret)) {
+        // The caret on screen moves. -updateDropTargetRow: asks for the rows' redraws only when the row changes, and
+        // only by row: this one knows where the caret was.
+        if (!NSIsEmptyRect(state.dropCaret)) [self setNeedsDisplayInRect:NSInsetRect(state.dropCaret, -1, -1)];
+        [self setNeedsDisplayInRect:NSInsetRect(caret, -1, -1)];
     }
+    state.dropCaret = caret;
+    return drop.row;
+}
+
+- (void)grid_invalidateDropIndicatorAtRow:(NSInteger)row {
+    if (row < 0 || NSIsEmptyRect(_grid.dropCaret)) return;
+    [self setNeedsDisplayInRect:NSInsetRect(_grid.dropCaret, -1, -1)];
+}
+
+// The caret where -grid_dropRowForInfo: last put it, in List's drop indicator's colour, while a drag is over the view.
+- (void)grid_drawDropCaret {
+    if (self.dropTargetRow < 0 || NSIsEmptyRect(_grid.dropCaret)) return;
+    [fb2k_ui::dropIndicatorColor() setFill];
+    NSRectFill(_grid.dropCaret);
 }
 
 #pragma mark - The open group (Y11)

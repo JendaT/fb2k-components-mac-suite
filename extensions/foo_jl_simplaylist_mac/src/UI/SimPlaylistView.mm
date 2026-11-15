@@ -2214,6 +2214,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 }
 
 - (void)invalidateDropIndicatorAtRow:(NSInteger)row {
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) { [self grid_invalidateDropIndicatorAtRow:row]; return; }
     if (row < 0) return;
     CGFloat y = (row >= [self rowCount]) ? [self totalContentHeightCached]
                                          : [self yOffsetForRow:row];
@@ -2222,6 +2223,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
 // Where the mouse is over the rows as they are now.
 - (NSInteger)dropRowForInfo:(id<NSDraggingInfo>)sender {
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) return [self grid_dropRowForInfo:sender];
     NSPoint location = [self convertPoint:[sender draggingLocation] fromView:nil];
 
     // Only positions near the cursor can win the distance test; 32 rows each

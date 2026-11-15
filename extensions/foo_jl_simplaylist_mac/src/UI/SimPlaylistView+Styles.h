@@ -77,6 +77,11 @@ struct GridViewState {
     bool clipFromHint = false;
     GridAnchor clipAnchor;
     long clipColumns = 0;
+    // The drop caret (Y12, D181) as -grid_dropRowForInfo: last placed it, the rect the draw fills while the view's
+    // dropTargetRow is 0 or more: a line between tiles, or a bar between rows. A row alone doesn't say where the caret is
+    // (before a row's first tile and after the row above's last are one insertion row), so the draw and the redraws go by
+    // this, not by the row. Empty before any drag.
+    NSRect dropCaret = NSZeroRect;
 };
 
 }  // namespace simplaylist
@@ -119,10 +124,9 @@ struct GridViewState {
 #endif
 @end
 
-// Grid (p6-design Y9 and Y11, sections 2.2 to 2.5), in SimPlaylistView+Grid.mm: what List's methods hand over to while
-// displayStyle is Grid. The layout model has no header, padding or subgroup rows in Grid (D172), so a model row is a
-// playlist index and the row API keeps its meaning; GridLayout.h gives the pixels. Until Grid's own drops (Y12), drops
-// are List's, on Grid's rows.
+// Grid (p6-design Y9, Y11 and Y12, sections 2.2 to 2.5), in SimPlaylistView+Grid.mm: what List's methods hand over to
+// while displayStyle is Grid. The layout model has no header, padding or subgroup rows in Grid (D172), so a model row is
+// a playlist index and the row API keeps its meaning; GridLayout.h gives the pixels.
 @interface SimPlaylistView (Grid)
 // The geometry for the view as it is now, built again first if anything it was built from changed.
 - (const simplaylist::GridLayout *)grid_layout;
@@ -176,6 +180,15 @@ struct GridViewState {
 // -applyDisplayLayout:'s line after it took the groups (section 2.4): the open group stays open while a detected group
 // still starts at its first track, else it closes. In any style.
 - (void)grid_keepOpenGroupAcrossPush;
+// Drops (Y12, D181). -dropRowForInfo:'s first line: the insertion row GridLayout::dropTarget gives for the pointer, a row
+// being a playlist index: in a gap between tiles the next group's start, in the open group's block the boundary between
+// its tracks nearest the pointer, past the last tile the row count (the end, which -insertionPlaylistIndexForDropRow:
+// gives as -1), and over an estimated tile the nearest real boundary. It keeps the caret's rect, and while a caret shows
+// asks a redraw where it was and where it goes when that moves, as it can with the row unchanged.
+// -invalidateDropIndicatorAtRow:'s first line: for a row of 0 or more, a redraw around the caret's rect. With no groups
+// the rows' nearest boundary and a bar across the width, as List's.
+- (NSInteger)grid_dropRowForInfo:(id<NSDraggingInfo>)sender;
+- (void)grid_invalidateDropIndicatorAtRow:(NSInteger)row;
 #if SIMPLAYLIST_PROBE
 // The probe's open group (Y11; SimPlaylistView.h's OpenPathProbe category says what each is for): a tile's click on the
 // track's group, and a detected group beside the track's in its tile row.

@@ -2916,3 +2916,47 @@ changelog line. Untested in the host: nothing was launched.
   `7f8d6640f2b6`.
 - **Not verified in the host:** the open block's look against the tiles, the band's contrast in dark and light, the scroll on
   a long album, and whether the sandbox panel's group beside the anchor opens with no scroll (the trial's anchor check).
+
+## 2026-11-15: Grid drops between tiles and into the open album (Y12)
+
+From `code-reviews/2026-11-05-v2/p6-design.md` §3 (Y12) with §2.3's Drop row and D181, batch P6-C. Grid is still reachable
+only through the `display_style` key (the menu comes at Y13), so no changelog line. Untested in the host: nothing was
+launched.
+
+- **Where a drop goes** (`-grid_dropRowForInfo:`, `SimPlaylistView+Grid.mm`): `GridLayout::dropTarget` (Y8) at the pointer,
+  whose row is a playlist index, as a model row is in Grid (D172). In a gap between tiles, or over a tile on the side nearer
+  its centre: before the next group, its start. Past a row's last tile: before the next row's first group. In the open
+  group's block: the boundary between its tracks nearest the pointer (the header before its first track, the pad after its
+  last). Past the last tile, or under the last tile row: the row count, which `-insertionPlaylistIndexForDropRow:` gives as
+  -1, List's "append". Over an estimated tile, the nearest real boundary: the first detected group's start before the
+  detected ones, the first estimated group's start after them, the end past the last tile. With no groups, the rows' nearest
+  boundary. `-performDragOperation:` is List's, unchanged: it asks `-dropRowForInfo:` again and gives the delegate that row's
+  insertion index.
+- **The caret.** Between tiles a line 3 pt wide down the tile row's covers and captions, centred on the gap's middle (or the
+  margin's, before a row's first tile and after a full row's last) and put on whole device pixels; in the open group's block
+  and with no groups a bar 3 pt high across the width at the boundary, as List's indicator. In List's drop indicator colour,
+  drawn last over the tiles, the open block and the focus ring (which isn't drawn during a drop, as in List).
+- **Why the caret's rect is kept** (`GridViewState::dropCaret`): one insertion row can have two places, before a row's first
+  tile and after the row above's last tile, and List's `-updateDropTargetRow:` asks redraws only when the row changes, and
+  only by row. So `-grid_dropRowForInfo:` keeps the rect it placed, and while a caret shows asks a redraw where it was and
+  where it goes when the rect moves, row changed or not; `-grid_invalidateDropIndicatorAtRow:` asks one around the kept rect
+  for any row of 0 or more; the draw fills the kept rect while `dropTargetRow` is 0 or more. A push still clears
+  `dropTargetRow` (List's line), so nothing is drawn from a stale rect after the rows change until the next drag update.
+- **Guards**, one added first line each in `SimPlaylistView.mm`: `-dropRowForInfo:` and `-invalidateDropIndicatorAtRow:`.
+  `check_list_paths`: `SimPlaylistView.mm` two more lines, none removed or changed.
+- **Tests** (`SimPlaylistViewGridTests`, window-less, through `FakeDraggingInfo` with a file URL, the view a subclass that
+  records every redraw rect): a gap gives the next group's start and the delegate receives it; another point of the same gap
+  asks no redraw; the caret is drawn down the gap's middle and nowhere else; after the drop the drop row is cleared and no
+  caret is drawn; over a tile, its left half before it and its right half after; past a row's last tile the next row's first
+  group, and the next row's left margin the same row with the caret moved (a redraw where it was and where it goes, the row
+  unchanged); another row's gap redraws both places; the drag leaving clears it. In the open group: near a track's row top
+  that track's index, a bar across the width, the header before its first track, the pad after its last, its tile row's gap
+  as any row's. Past the last tile and under the last row: row count, -1 to the delegate, the caret after the last tile; with
+  the last group open, a bar under its last track. Estimated tiles: the first detected start, the detected boundary, the first
+  estimated start after them, -1 past the last, and the caret at the real boundary, not under the pointer. No groups: the
+  nearest boundary, List's bar, -1 under the last row's middle. `SimPlaylistViewLinkTests`: the two new entry points.
+  Control: with the two guard lines removed (a scratch copy of `SimPlaylistView.mm`), the suite fails 37 of its 456 checks.
+- **The probe:** nothing new. The list-operations trial drives List's drops only, and a Grid drop step isn't in this commit
+  (see the commit's report): the host parts a drop goes through after the row is chosen are List's code.
+- **Not verified in the host:** the caret's look and contrast over covers and the open block's band, and a real drag's
+  updates over the tiles.
