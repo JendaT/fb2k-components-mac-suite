@@ -8,7 +8,7 @@
 //
 //  A style reaches the view through one fold, styledViewSettings, the identity for List, and the derive through
 //  DisplayPolicy::displayStyle (GroupLayout.h). The loader accepts a style only from the commit where it can draw: List
-//  and Rows, for now. Until Rows' own drawing lands (Y6), Rows draws through List's renderer at its own metrics.
+//  and Rows, for now. Rows draws in its own category, UI/SimPlaylistView+Rows.mm (Y6), at its own metrics.
 //
 //  Header-only, no SDK and no Foundation. Tested by Tests/DisplayStyleTests.cpp.
 //

@@ -1,0 +1,70 @@
+//
+//  SimPlaylistView+ListParts.h
+//  foo_simplaylist_mac
+//
+//  List's private methods and accessors that the style category files reuse (p6-design section 2.2): declarations only,
+//  in a named category with no @implementation. Each is implemented in SimPlaylistView.mm, as it was before phase 6, by
+//  the main @implementation or synthesized from its class extension, so this adds no code and changes none.
+//
+//  Imported by the style files only (SimPlaylistView+Rows.mm), never by SimPlaylistView.mm, which already declares all
+//  of this in its class extension or defines it before use: it would see each twice. A selector here that the view
+//  doesn't answer compiles, then fails at run time with an unrecognized selector; Tests/SimPlaylistViewLinkTests.mm
+//  asks the class for each one.
+//
+//  SDK-free, as the view is: check_sdk_free compiles it through each style file.
+//
+
+#pragma once
+
+#import "SimPlaylistView.h"
+
+@class PlaylistLayoutModel;
+@class PlaylistSelectionModel;
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface SimPlaylistView (ListParts)
+
+// Drawing. Each draws from the group column's right edge, which the styles have at 0 (D173), so from x 0.
+- (void)drawSparseRow:(NSInteger)row inRect:(NSRect)rect;
+- (void)drawDropIndicatorAtRow:(NSInteger)row;
+- (void)drawFocusRingForRect:(NSRect)rect;
+- (void)drawAlbumArtPlaceholderInRect:(NSRect)rect;
+// The group's header text, then its duration if shown and its decoration badge, in titleAttrs' font and paragraph
+// style.
+- (NSAttributedString *)headerAttributedStringForGroup:(NSInteger)groupIndex titleAttrs:(NSDictionary *)titleAttrs;
+- (void)appendGroupBadgeForGroup:(NSInteger)groupIndex
+                              to:(NSMutableAttributedString *)header
+                      titleAttrs:(NSDictionary *)titleAttrs;
+// The text with what's inside () and [] in dimmedColor. Only for dimParentheses, which is when List passes a colour.
+- (NSAttributedString *)attributedString:(NSString *)text
+                                    font:(NSFont *)font
+                               textColor:(NSColor *)textColor
+                             dimmedColor:(NSColor *)dimmedColor
+                          paragraphStyle:(NSParagraphStyle *)style;
+
+// Art.
+// Where a cover of that side goes at that point: on whole device pixels, a whole number of them on a side.
+- (NSRect)artRectAtX:(CGFloat)x y:(CGFloat)y points:(CGFloat)points;
+// Device pixels per point for a cover: the window's backing scale, 1 with no window.
+- (CGFloat)artScale;
+// The groups from one height to another; out of the rows on either side means up to that end.
+- (NSRange)groupRangeFromY:(CGFloat)top toY:(CGFloat)bottom;
+
+// Selection.
+- (void)notifySelectionChanged;
+- (nullable id)trackAtPlaylistIndex:(NSInteger)playlistIndex;
+
+// State, from SimPlaylistView.mm's class extension.
+@property (nonatomic, readonly) PlaylistLayoutModel *layout;
+@property (nonatomic, readonly) PlaylistSelectionModel *selection;
+@property (nonatomic, readonly) uint64_t layoutGeneration;
+@property (nonatomic, assign) NSInteger dropTargetRow;
+@property (nonatomic, assign) NSPoint dragStartInWindow;
+- (void)setIsDragging:(BOOL)isDragging;
+// For a short while after a drag ends, no focus ring.
+@property (nonatomic, readonly) BOOL suppressFocusRing;
+
+@end
+
+NS_ASSUME_NONNULL_END

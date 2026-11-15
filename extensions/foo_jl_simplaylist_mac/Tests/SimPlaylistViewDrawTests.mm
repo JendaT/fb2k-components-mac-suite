@@ -13,7 +13,8 @@
 //  as they were. No focus ring: it needs the view to be its window's first responder. Art is at scale 1, as a view with
 //  no window has it. Run by Scripts/build.sh.
 //
-// TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
+// TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm
+// TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore

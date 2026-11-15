@@ -557,6 +557,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 
 // Internal method for calculating actual content size (for frame/scrolling)
 - (NSSize)calculatedContentSize {
+    if (_displayStyle == simplaylist::kDisplayStyleRows) return NSMakeSize(0, [self totalContentHeightCached]);
     CGFloat totalHeight = [self totalContentHeightCached];
     CGFloat totalWidth = [self totalColumnWidth] + _groupColumnWidth + _decorationGutterWidth;
     return NSMakeSize(totalWidth, totalHeight);
@@ -726,6 +727,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 #pragma mark - Sparse Model Drawing
 
 - (void)drawSparseModelInRect:(NSRect)dirtyRect {
+    if (_displayStyle == simplaylist::kDisplayStyleRows) { [self rows_drawModelInRect:dirtyRect]; return; }
     // Derive row range from dirtyRect so we draw exactly what AppKit says needs
     // drawing. AppKit issues a dirty rect only for the newly exposed strip on
     // scroll — deriving from dirtyRect ensures those rows are always covered.
@@ -1358,6 +1360,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 // The visible rect and not the dirty rect, which on a scroll is only the newly exposed strip, and on a return
 // to rows already drawn only the column there.
 - (void)prepareArtForDraw {
+    if (_displayStyle == simplaylist::kDisplayStyleRows) { [self rows_prepareArtForDraw]; return; }
     if (!_dataSource) return;
     NSRange groups = NSMakeRange(0, 0);
     NSRange visibleGroups = NSMakeRange(0, 0);
@@ -1381,6 +1384,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
 // What a cover is drawn at unless its group is too short for that.
 - (CGFloat)configuredArtSize {
+    if (_displayStyle == simplaylist::kDisplayStyleRows) return simplaylist::rowsArtSide(_displaySize);
     // Style 2 sizes the art to whole rows (GroupPadding.h), so it ends the
     // same distance above the next album whatever the configured size.
     return _layout.headerDisplayStyle == 2 ? simplaylist::inlineArtSize(_albumArtSize, _layout.rowHeight)
@@ -1421,6 +1425,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 // past it. Everything in it is drawn again as a full draw would, and art puts nothing outside it. Whole
 // device pixels, so that a glyph or a line crossing the edge isn't blended in twice.
 - (NSRect)artColumnRectInView {
+    if (_displayStyle == simplaylist::kDisplayStyleRows) return [self rows_artColumnRectInView];
     const NSRect visible = [self visibleRect];
     const simplaylist::art::ArtMarkRect column =
         simplaylist::art::artColumnInView(_groupColumnWidth, MAX([self configuredArtSize], kMinArtSize), [self artScale],
@@ -1432,6 +1437,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 // to the view. So all of the column outside the view stays marked, which a place in view uses up as it draws
 // and every change of place sets again. What comes back draws the column there, and a draw is what makes a plan.
 - (void)markArtColumnOutsideView {
+    if (_displayStyle == simplaylist::kDisplayStyleRows) { [self rows_markArtColumnOutsideView]; return; }
     if (_layout.groupStarts.count == 0) return;
     SPL_BEGIN(art_mark);
     const NSRect visible = [self visibleRect];

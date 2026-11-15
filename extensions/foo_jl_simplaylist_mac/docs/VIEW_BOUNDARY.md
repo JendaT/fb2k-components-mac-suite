@@ -17,6 +17,9 @@ Elsewhere:
 | File | SDK | What it does |
 |---|---|---|
 | `UI/SimPlaylistView.{h,mm}` | no | The rows, the input, drags in and out, the frame, the viewport by playlist index. Declares both protocols |
+| `UI/SimPlaylistView+Styles.h` | no | Phase 6: the view's display style state (a class extension) and each style's entry points (a category per style), which `SimPlaylistView.mm`'s one-line guards call |
+| `UI/SimPlaylistView+Rows.mm` | no | Phase 6, Y6: the Rows style's draw, art plan and cell column. Linked wherever `SimPlaylistView.mm` is |
+| `UI/SimPlaylistView+ListParts.h`, `UI/SimPlaylistViewDrawing.h` | no | Phase 6: List's private methods the style files reuse (declarations only), and copies of the file-static drawing helpers they need. Imported by the style files only |
 | `UI/SimPlaylistDropPayload.{h,mm}` | no | What a drop brings, read from its pasteboard; the drag payload and its archive; the pasteboard types |
 | `UI/SimPlaylistDragItem.{h,mm}` | no | One track on a drag's pasteboard, its promise, and what a drag start builds (`SimPlaylistDragSource`, `SimPlaylistDragStart`) |
 | `UI/AlbumArtPlaceholder.{h,mm}` | no | The cover drawn while one is coming; `Core/AlbumArtCache` hands out the same instance |
@@ -38,8 +41,8 @@ decorations. In the app it's the panel's `SimPlaylistRowProvider`, which the con
 | Method | Asked | Answers |
 |---|---|---|
 | `playlistView:columnValuesForIndex:` | When a draw first needs a row's text. The view caches it in an `NSCache` (count limit, evicts under pressure) and may ask again at any time; `-clearFormattedValuesCache` makes it ask again for every row | One string a column, or nil: no text, asked again at the next draw |
-| `playlistView:rowsTextForIndex:` | Only by a Rows draw (p6-design Y5; nothing draws it before Y6), never by List's. Cached as the column values are, in the view's own `rowsTextCache`, which `-clearFormattedValuesCache` empties too | Title, artist and length, three strings, the last two possibly empty; or nil: no text, asked again at the next draw |
-| `playlistView:albumArtForGroupAtIndex:` | For each group whose cover a draw shows, by its first track's index | The image, the placeholder while it's coming, or nil for none |
+| `playlistView:rowsTextForIndex:` | Only by a Rows draw (p6-design Y5, drawn since Y6), for the track rows the draw's rect meets and not in a draw that stays inside the covers' cell column, never by List's. Cached as the column values are, in the view's own `rowsTextCache`, which `-clearFormattedValuesCache` empties too | Title, artist and length, three strings, the last two possibly empty; or nil: no text, asked again at the next draw |
+| `playlistView:albumArtForGroupAtIndex:` | For each group whose cover a draw shows, by its first track's index: in Rows once per group a draw, however many of its track rows show it, and never for an estimated group | The image, the placeholder while it's coming, or nil for none |
 | `playlistView:prepareArtForGroupRange:visibleGroupRange:layoutGeneration:` | Every draw, before any art is looked up. Group indices, detected groups only: what's in view and a screen each way, and the part in view. `layoutGeneration` moves on with every reload | Nothing: the provider plans the art cache's loads from it |
 | `playlistView:rowDecorationForIndex:` | Only while `decorationsEnabled` | A cached row decoration, or nil |
 | `playlistView:groupDecorationForGroup:` | Only while `decorationsEnabled`, by group index | A cached header badge, or nil |
@@ -262,14 +265,17 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
 ## The gates
 
 - **`check_sdk_free`** (`Scripts/check_sdk_free.sh`), a suite `run_tests.sh` runs, so every `build.sh` and `build_probe.sh`. It
-  compiles `SimPlaylistView.mm`, `SimPlaylistDropPayload.mm`, `SimPlaylistDragItem.mm`, `AlbumArtPlaceholder.mm`,
-  `SimPlaylistHeaderBar.mm`, `ColumnFitter.mm`, `PlaylistCommands.mm` and two one-line files importing `SimPlaylistController.h`
-  and (since BX2) `SimPlaylistController+Private.h`, `-fsyntax-only` with no `-I` and no prefix header, plain and with
-  `-DSIMPLAYLIST_PROBE=1`: 18 compiles. First, in both variants, a negative
+  compiles `SimPlaylistView.mm`, `SimPlaylistView+Rows.mm` (phase 6, Y6: the Rows style's category, with
+  `SimPlaylistView+ListParts.h` and `SimPlaylistViewDrawing.h`), `SimPlaylistDropPayload.mm`, `SimPlaylistDragItem.mm`,
+  `AlbumArtPlaceholder.mm`, `SimPlaylistHeaderBar.mm`, `ColumnFitter.mm`, `PlaylistCommands.mm` and two one-line files importing
+  `SimPlaylistController.h` and (since BX2) `SimPlaylistController+Private.h`, `-fsyntax-only` with no `-I` and no prefix header,
+  plain and with `-DSIMPLAYLIST_PROBE=1`: 20 compiles. First, in both variants, a negative
   control including `src/fb2k_sdk.h` must fail, or the SDK is reachable some other way and the check fails. `run_tests.sh`
   prints `PASS check_sdk_free`.
 - **`SimPlaylistViewLinkTests`**, the link half: the view and what it draws and drops with, linked with nothing from
-  `src/Integration`.
+  `src/Integration`. Since Y6 it also asks the class for each Rows entry point and each method `SimPlaylistView+ListParts.h`
+  declares: a style category left out of a target compiles and links, then fails at run time with an unrecognized selector,
+  so every suite that links `SimPlaylistView.mm` lists `SimPlaylistView+Rows.mm` in its `TEST_DEPS`.
 - **`SimPlaylistViewDrawTests`**: a model slice drawn into a bitmap with the fake data source and no window: the group column, a
   selected row and the playing row in light and dark, each header style and glass, an empty playlist's text with no fill, the
   drop indicator, how many rows the data source is asked for, the same bytes twice.
@@ -281,7 +287,15 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
 - **`SimPlaylistViewFrameTests`**: the frame above (sizing, the clip watch, the redraw on a size change, the width to the delegate
   before the sizing and never for height alone) and the viewport API.
 - **`SimPlaylistViewKeyTests`**: Space with and without a delegate, and the key equivalents stopping at the first-responder gate. A
-  view with no window is never first responder, so the modifier rules behind that gate aren't reached.
+  view with no window is never first responder, so the modifier rules behind that gate aren't reached. In Rows (Y6), List's
+  key code at Rows' metrics: Down moves one track and PageDown the visible height over 48 points.
+- **`SimPlaylistViewRowsTests`** (phase 6, Y6): the Rows style's draw, window-less, from Rows' styled settings, the group column
+  at 0 and the styled derive's layout: the group's cover in each track row's cell for detected groups and none for estimated
+  groups or an ungrouped playlist (whose text starts at x 8); covers looked up by group start, once a draw; the title and
+  artist bands and the length in the right 60 points; no column values, and Rows text only for the rows a 300-point slice
+  meets; a light header 28 points tall with its rule, none at the top; the selection and the playing row from x 0; the art
+  plan with no group column to gate it; the cell column a cover's arrival redraws and marks, and a draw inside it that lays
+  out no text; List's bytes the same after a round trip through Rows in one process.
 - **`SimPlaylistViewListGoldenTests`** (phase 6, Y2): List's geometry and input, pinned as two FNV-1a 64 checksums per case,
   recorded on c624231's product code. Real `deriveDisplayLayout` output (flat, grouped with subgroups with hideSingle off and
   on, a window with estimated groups) at header styles 0-3, display sizes 0-2 and art 64 and 154: 96 cases. Geometry: the rows'

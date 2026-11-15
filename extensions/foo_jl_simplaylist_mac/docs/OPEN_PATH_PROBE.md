@@ -1642,7 +1642,7 @@ the first set. Later commits add steps there, and the probe runs whatever the pl
 | `list` | `header_display_style` 0, `display_style` 0, `rows_group_headers` 1 | List, headers above tracks: the round trip's first render. Its classes may be 0, if the panel already had these |
 | `header2` | `header_display_style` 2 | List, inline headers |
 | `header0` | `header_display_style` 0 | List, headers above tracks again |
-| `rows-light` | `display_style` 1, `rows_group_headers` 1 | Rows with light group headers (until Y6, List's renderer at Rows' metrics), no column header and no group column |
+| `rows-light` | `display_style` 1, `rows_group_headers` 1 | Rows with light group headers (Y4-Y5: List's renderer at Rows' metrics; since Y6 Rows' own draw), no column header and no group column |
 | `rows-none` | `display_style` 1, `rows_group_headers` 0 | Rows with no group headers |
 | `list` | as the first | List again: the round trip's last render, against the first |
 

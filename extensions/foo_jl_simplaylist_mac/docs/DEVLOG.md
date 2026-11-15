@@ -2443,3 +2443,79 @@ yet (Y6 does), so no behaviour changes and there is no changelog line. Untested 
   links the SDK, so it waits for Y6's Rows draw in the host.
 - **List proof.** `capture_refshots.sh --identity` 1fb6b587a552 (unchanged). The Y2 golden tables and `check_list_paths`
   pass unchanged. Benchmark checksum 4419639474.
+
+## 2026-11-15: The Rows style (experimental) (Y6)
+
+From `code-reviews/2026-11-05-v2/p6-design.md` §3 (Y6) with §2.2, §2.3, §2.5, D171-D174 and D178, batch P6-B. Rows is
+reachable only through the `display_style` config key until the menu (Y13), so no changelog line here (D188). Untested in
+the host: nothing was launched, and Rows' draw cost is unmeasured (Y7's probe and the batch's Rows flick measure it).
+
+- **Files.** `src/UI/SimPlaylistView+Rows.mm`, a category with Rows' draw, art plan and cell column;
+  `src/UI/SimPlaylistView+ListParts.h`, a named category with no `@implementation` that declares the List methods and
+  accessors the style files reuse (§2.2's list, plus the `suppressFocusRing` getter, which the focus ring's condition
+  reads); `src/UI/SimPlaylistViewDrawing.h`, a copy of `colorFromRGBA` (List keeps its own). The Rows entry points are a
+  `SimPlaylistView (Rows)` category declared in `SimPlaylistView+Styles.h`, which `SimPlaylistView.mm` already imports, so
+  the guards need no new import. Under `check_sdk_free`'s `-Wall` the redeclaring category compiles with no warning (§8's
+  open point), plain and as the probe build.
+- **Guards in `SimPlaylistView.mm`**, six added lines, each a first-line guard on `displayStyle == Rows`:
+  `calculatedContentSize` (`{0, model height}`, so the document is the clip's width), `drawSparseModelInRect:`,
+  `prepareArtForDraw`, `configuredArtSize` (`rowsArtSide`, 32/40/48), `artColumnRectInView` and
+  `markArtColumnOutsideView`. `takeSettings:` already stored the style (Y3). No `windowPointsPerTrack`: in Rows the
+  detection window's points per track is the view's `rowHeight`, already Rows' 48 through the styled settings, which
+  `SimPlaylistPanelSide::rowHeight()` reads; Grid needs the new property (Y9). No Grid code.
+- **The draw.** The row range and the decorations' preparation as List's. Each track row across the full width: the
+  decoration's tint, then the selection or the playing fill (List's colours and compositing). Text from
+  `rowsTextForIndex:` through `rowsTextCache`: the title (▶ when playing, dimmed parentheses, a decoration's
+  strikethrough, which strikes all three lines as List strikes every cell) over the artist (secondary colour, 1 pt
+  smaller), the length right-aligned in monospaced digits 8 pt in from the right, the title and artist cut 12 pt short of
+  it; with no artist the title is centred. Text starts at the cell's right edge plus 4 (x 56 at display size 1), or at x 8
+  for an ungrouped playlist. Then the covers, over the rows: each track row of a detected group shows its group's cover at
+  `artRectAtX:` with x = `kArtColumnGap`, 4 pt down, looked up once per group a draw (`SPL_NOTE_ART` per lookup,
+  `SPL_NOTE_ART_RECT` per cover drawn, inside a `draw_art` scope as List's art draw is); an estimated group's cell is blank
+  and looks nothing up. Then List's focus ring and drop indicator, full width with the group column at 0.
+- **The light header** (`rows_group_headers` 1, model header style 0): the header string from List's
+  `headerAttributedStringForGroup:titleAttrs:` (text, duration when shown, badge) in semibold at the row font's size and
+  the secondary colour, from the covers' left edge and cut at the right; a rule one device pixel high along the top of
+  each header but one at the document's top. The badge keeps its decoration colour where it has one, as in List. An
+  estimated group's header is a blank band. With none (model style 3) there are no header rows.
+- **Art.** The plan is List's without the group-column gate: the detected groups in view, and in view plus a screen each
+  way. `artColumnRectInView` and `markArtColumnOutsideView` run `ArtColumnMarks.h`'s functions over a column
+  `rowsArtSide + 2 × kArtColumnGap` wide (52 at display size 1), empty for an ungrouped playlist. A draw that stays inside
+  that column (a cover's arrival) paints the rows' backgrounds, the headers and the covers and lays out no track text.
+  Covers decode at `rowsArtSide` (80 px at 2x at display size 1).
+- **Width, and a test change.** With `calculatedContentSize`'s guard Rows' document is the clip's width: Rows draws none
+  of the user's columns, so their widths and the gutter's no longer widen it (the header that shows them is hidden in
+  Rows), and each row's length stays in view. Y4's FrameTests case "Rows: width changes" had asserted the columns' width
+  (600, 616) for Rows on List's renderer; its three width expectations now read the clip's (400, 400, 250). Its heights
+  and the clip's offset are as they were, and no List case changed.
+- **Registration.** `check_sdk_free.sh` FILES gains `SimPlaylistView+Rows.mm` (20 compiles, from 18), and every suite that
+  links `SimPlaylistView.mm` lists it in `TEST_DEPS` (Draw, Frame, Key, Link, ListGolden, HeaderBar; only the deps line
+  of the golden suite changed, no table). `SimPlaylistViewLinkTests` asks the class for each Rows entry point and each
+  method `+ListParts.h` declares (not `-layout`, which NSView answers anyway).
+- **Tests.** New `Tests/SimPlaylistViewRowsTests.mm` (103 checks): a solid fake cover in every track row's cell for
+  detected groups, light headers and none, and none in header rows or right of the cell; estimated groups' cells blank
+  and only the detected starts asked; an ungrouped playlist with no cover, nothing left of x 8 and the title from x 8;
+  covers asked once per group a draw (the whole document 0, 5, 12, 20; a 300 pt slice 0, 5); the title and artist bands
+  inked from x 56, the length in the right 60 pt, nothing between cover and text or between text and length; no column
+  values asked, Rows text only for the rows a 300 pt slice meets at three scroll positions, each once, and from the cache
+  the second time; a light header 28 pt with its rule (none at the top), 25/40 and 32/56 at the other sizes, with none the
+  first track at 0; the selection and the playing tint from x 0 in light and dark; the art plan with the group column at 0;
+  the cell column in view and marked outside it, and a draw inside it asking no text; List → Rows → List giving List's
+  bytes, at the top and scrolled, light and dark. Scratch mutations each failed it: no draw guard (28 failures), a per-row
+  art lookup, text drawn in the cell-only draw, estimated groups looked up, no art-plan guard, no column guards; with no
+  width guard the FrameTests case failed. `SimPlaylistViewKeyTests`: in Rows Down moves one track and PageDown 300 / 48 = 6,
+  light headers and none, against List's 13 rows. `PlaylistLayoutModelTests`: headers shorter than rows (48/28, 40/25,
+  56/32), light and none, by hand and 100 random layouts: each offset the sum of the rows above, each row's top, middle and
+  last half point hit by `rowAtPoint`, each track's offset back to its row. The model has zero diff.
+- **Probe.** No probe change here: Y7 adds `probeEachArtRectInView`'s Rows branch. Until it lands the probe sees no art
+  rect in view in Rows (the List branch returns early with the group column at 0), so a Rows art-settled reading is
+  vacuous; classic runs are pinned to List (D183).
+- **List proof.** `capture_refshots.sh --identity` 1fb6b587a552 (unchanged). The Y2 golden tables (1x and 2x) and
+  `check_list_paths` pass unchanged (`SimPlaylistView.mm` 16 lines added since c624231, none removed or changed). Benchmark
+  checksum 4419639474.
+
+| | Before | After |
+|---|---|---|
+| `build.sh` suites | 62 | 63 |
+| `check_sdk_free` compiles | 18 | 20 |
+| lines added to `SimPlaylistView.mm` since c624231 | 10 | 16 |

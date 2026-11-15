@@ -15,10 +15,12 @@
 //  clip, makes the document exactly the clip's width, with the columns ending under a device pixel short of its edge.
 //  Rows (p6-design Y4): a view given Rows' styled settings and the styled derive's layout, as the controller hands them
 //  over, is as tall as its tracks at 48 points and its light headers at 28, or its tracks alone with none, whatever the
-//  raw layout's subgroups and List's padding would be; no width input changes that height.
+//  raw layout's subgroups and List's padding would be; no width input changes that height. Since Y6 it is as wide as
+//  the clip, whatever the columns and the gutter.
 //  Run by Scripts/build.sh.
 //
-// TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
+// TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm
+// TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/ColumnFitter.mm
 // TEST_DEPS: src/Core/GroupLayout.mm src/Core/SimPlaylistSettings.mm
@@ -675,6 +677,10 @@ void testRowsDocumentHeight() {
     }
 
     // The frame rule in Rows as in List: no width input changes the height, so none moves the clip's vertical offset.
+    // Since Y6, which draws Rows' own rows, Rows' content is as wide as the clip (-calculatedContentSize, p6-design
+    // section 2.2): Rows draws none of the user's columns, so their widths and the gutter's don't widen the document,
+    // and the length on the right of each row stays in view. Y4's version of this case had Rows on List's renderer,
+    // as wide as the columns.
     g_context = "Rows: width changes";
     {
         HostedView host = rowsView(NSMakeSize(400, 300), rowsSettings(1), rawWithSubgroups());
@@ -683,13 +689,13 @@ void testRowsDocumentHeight() {
         host.view.groupColumnWidth = 0;
         CHECK_SIZE(host.view.frame.size, 400, height, "the group column hidden, as the columns controller shows it");
         host.view.columns = wideColumns();
-        CHECK_SIZE(host.view.frame.size, 600, height, "columns past the clip widen it only");
+        CHECK_SIZE(host.view.frame.size, 400, height, "columns past the clip change nothing: the clip's width");
         host.view.decorationGutterWidth = 16;
-        CHECK_SIZE(host.view.frame.size, 616, height, "a gutter widens it only");
+        CHECK_SIZE(host.view.frame.size, 400, height, "nor does a gutter");
         [host.scrollView setFrameSize:NSMakeSize(700, 300)];
         CHECK_SIZE(host.view.frame.size, 700, height, "a wider clip widens it only");
         [host.scrollView setFrameSize:NSMakeSize(250, 300)];
-        CHECK_SIZE(host.view.frame.size, 616, height, "a narrower one too");
+        CHECK_SIZE(host.view.frame.size, 250, height, "a narrower one narrows it only");
         CHECK(clipOriginY(host) == 900, "the clip stayed where it was throughout");
     }
 }

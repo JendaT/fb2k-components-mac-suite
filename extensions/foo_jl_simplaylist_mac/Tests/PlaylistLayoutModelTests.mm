@@ -13,6 +13,13 @@
 //  Compiled standalone (Foundation only, no SDK, no Xcode target) and run as a
 //  gating phase of Scripts/build.sh. See Scripts/run_tests.sh.
 //
+//  The Rows style's metrics (p6-design D171, Y6): a header shorter than the row
+//  (28 against 48 at display size 1, 25/40 and 32/56 at the others), with no
+//  padding and no subgroups as the styled derive gives, light (header style 0)
+//  and none (3). Every row's offset is the sum of the rows above it, offsets
+//  only grow, and rowAtPoint takes each row's top, middle and last half point
+//  back to that row. Tests only: PlaylistLayoutModel is unchanged.
+//
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/PlaylistLayoutModel.h"
@@ -308,6 +315,43 @@ static void verifyFixture(const Fixture &f, const char *name) {
 // Fixtures
 // ---------------------------------------------------------------------------
 
+// Rows' rows: the offsets run through every row's height in order, and each row's
+// top, middle and last half point hit that row, both ways round.
+static void verifyRowsRoundTrip(const Fixture &f, const char *name) {
+    verifyFixture(f, name);
+    g_context = std::string(name) + " rows round trip, style=" + std::to_string(f.style);
+    @autoreleasepool {
+    PlaylistLayoutModel *m = buildModel(f);
+    const NSInteger rows = [m rowCount];
+    CGFloat y = 0;
+    bool offsets = true;
+    bool grows = true;
+    bool hits = true;
+    for (NSInteger r = 0; r < rows; r++) {
+        const CGFloat top = [m yOffsetForRow:r];
+        const CGFloat height = [m heightForRow:r];
+        if (top != y) offsets = false;
+        if (!(height > 0)) grows = false;
+        if ([m rowAtPoint:NSMakePoint(0, top)] != r || [m rowAtPoint:NSMakePoint(0, top + height / 2)] != r ||
+            [m rowAtPoint:NSMakePoint(0, top + height - 0.5)] != r) {
+            hits = false;
+        }
+        y = top + height;
+    }
+    CHECK(offsets, "each row's offset is the sum of the rows above it");
+    CHECK(grows, "every row has a height, so the offsets only grow");
+    CHECK(hits, "rowAtPoint takes a row's top, middle and last half point back to it");
+    CHECK_FLOAT_EQ([m totalContentHeightCached], y, "the content height is the last row's end");
+    // Each track's row and its offset come back through rowAtPoint, as an anchor's restore reads them.
+    bool anchors = true;
+    for (NSInteger p = 0; p < f.itemCount; p++) {
+        const NSInteger r = [m rowForPlaylistIndex:p];
+        if ([m playlistIndexForRow:[m rowAtPoint:NSMakePoint(0, [m yOffsetForRow:r])]] != p) anchors = false;
+    }
+    CHECK(anchors, "each track's offset hits its own row");
+    }
+}
+
 static Fixture randomFixture(NSInteger style) {
     Fixture f;
     f.style = style;
@@ -355,6 +399,36 @@ int main(void) {
         verifyFixture({6, {0, 1, 2, 3, 4, 5}, {}, {0, 0, 0, 0, 0, 0}, style, 22, 34}, "6x1");
         // Compact header (headerHeight == rowHeight)
         verifyFixture({5, {0, 2}, {1}, {1, 0}, style, 22, 22}, "compact-header");
+    }
+
+    // --- Rows' metrics: a header shorter than the row, no padding, no subgroups ---
+    {
+        const CGFloat metrics[][2] = {{48, 28}, {40, 25}, {56, 32}};  // display size 1, 0, 2: track, header
+        for (const auto &metric : metrics) {
+            for (NSInteger style : {(NSInteger)0, (NSInteger)3}) {  // light, none
+                verifyRowsRoundTrip({30, {0, 3, 7, 12, 20, 29}, {}, {0, 0, 0, 0, 0, 0}, style, metric[0], metric[1]},
+                                    "rows");
+                verifyRowsRoundTrip({7, {}, {}, {}, style, metric[0], metric[1]}, "rows-flat");
+                verifyRowsRoundTrip({1, {0}, {}, {0}, style, metric[0], metric[1]}, "rows-1g1t");
+            }
+        }
+        seedRng(0x0F05D0E5);
+        for (int i = 0; i < 100; i++) {
+            Fixture f;
+            f.style = (nextRand() % 2) ? 0 : 3;
+            f.rowHeight = 48;
+            f.headerHeight = 28;
+            f.itemCount = 0;
+            const NSInteger groups = randRange(1, 30);
+            for (NSInteger g = 0; g < groups; g++) {
+                f.groupStarts.push_back(f.itemCount);
+                f.itemCount += randRange(1, 12);
+                f.paddingRows.push_back(0);
+            }
+            char name[32];
+            snprintf(name, sizeof(name), "rows-rand#%d", i);
+            verifyRowsRoundTrip(f, name);
+        }
     }
 
     // --- Drop position by hand, where the radius and the geometry matter ---
