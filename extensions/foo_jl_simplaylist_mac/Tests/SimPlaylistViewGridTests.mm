@@ -1547,8 +1547,8 @@ void testDropPastTheLastTile() {
 }
 
 // Over an estimated tile, whose boundaries aren't a group's, the nearest real one: the first detected group's start
-// before them, the first estimated group after them, the end past the last tile. The caret goes there, not under the
-// pointer.
+// before them; after them the first estimated group's start or the end, whichever is fewer tiles away; the end past the
+// last tile. The caret goes there, not under the pointer.
 void testDropOverEstimatedTiles() {
     g_context = "a drop over estimated tiles";
     const RGBA blue = resolved([NSColor systemBlueColor], kLight);
@@ -1575,6 +1575,42 @@ void testDropOverEstimatedTiles() {
     const NSRect cover5 = rectOf(grid.coverRect(5));
     CHECK_TEXT(drag.dropAt(NSMakePoint(NSMaxX(cover5) + 8, NSMidY(cover5))), @"drop -1", "past the last tile: the end");
     drag.done();
+
+    // After the detected tiles, the nearer of the first estimated group's start and the end, by tiles.
+    g_context = "a drop over estimated tiles nearer the end";
+    GridDrag wide = dropView(NSMakeSize(400, 900), rawWideWindow(), 10);
+    const GridLayout &wideGrid = wide.grid();
+    CHECK_EQ(wideGrid.groupCount(), 24, "24 tiles: estimated 0 to 7, detected 8 to 15, estimated 16 to 23");
+    CHECK_EQ(wideGrid.columns(), 2, "two columns");
+    scrollTo(wide.in.host, maxScroll(wide.in.host));
+    const NSRect bottom = NSMakeRect(0, clipOriginY(wide.in.host), 400, 900);
+    CHECK(NSContainsRect(bottom, rectOf(wideGrid.tileRect(16))) && NSContainsRect(bottom, rectOf(wideGrid.tileRect(23))),
+          "tile rows 8 to 11 in view");
+    const auto wideGap = [&](long row) {
+        const NSRect a = rectOf(wideGrid.coverRect(row * 2));
+        const NSRect b = rectOf(wideGrid.coverRect(row * 2 + 1));
+        return NSMakePoint((NSMaxX(a) + NSMinX(b)) / 2, NSMidY(a));
+    };
+    CHECK_TEXT(wide.dropAt(wideGap(8)), @"drop 120", "boundary 17, a tile after the detected ones: the first estimated start");
+    CHECK_TEXT(wide.dropAt(wideGap(9)), @"drop 120", "boundary 19, three tiles from it and five from the end: it");
+    const NSRect cover20 = rectOf(wideGrid.coverRect(20));
+    CHECK_TEXT(wide.dropAt(NSMakePoint(8, NSMidY(cover20))), @"drop 120", "boundary 20, four from either: the first");
+    CHECK_TEXT(wide.dropAt(wideGap(10)), @"drop -1", "boundary 21, five from it and three from the end: the end");
+    CHECK_TEXT(wide.dropAt(wideGap(11)), @"drop -1", "boundary 23, one from the end: the end");
+    wide.enter(wideGap(10));
+    CHECK_EQ(wide.view().dropTargetRow, 200, "the row count");
+    const NSRect cover23 = rectOf(wideGrid.coverRect(23));
+    const NSRect atEnd = verticalCaret(wideGrid, 23, NSMaxX(cover23) + wideGrid.metrics().margin / 2);
+    CHECK(wide.redrawCovers(NSInsetRect(atEnd, -0.5, -0.5)), "the caret's rect at the end asked to redraw");
+    const Bitmap end = drawSlice(wide.view(), bottom, kLight);
+    CHECK(caretDrawn(end, atEnd, blue), "the caret after the last tile");
+    const NSRect row10 = rectOf(wideGrid.tileRect(20));
+    CHECK(noCaretIn(end, NSMakeRect(0, NSMinY(row10) - 2, 400, NSHeight(row10) + 4), blue), "and none under the pointer");
+    wide.enter(wideGap(9));
+    const Bitmap first = drawSlice(wide.view(), bottom, kLight);
+    CHECK(caretDrawn(first, verticalCaret(wideGrid, 16, wideGrid.metrics().margin / 2), blue),
+          "boundary 19's caret before the first estimated tile after them");
+    wide.done();
 }
 
 // With no groups, the rows' nearest boundary and List's bar across the width.

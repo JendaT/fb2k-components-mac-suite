@@ -377,8 +377,9 @@ public:
     // first right of it, after the row's last tile past that. In the open block, the boundary between its tracks
     // nearest the pointer (its header: before the first; its pad: after the last). Past the last tile row: the end. A
     // boundary is real at a detected group's start, at the first estimated group after them and at the end; any other,
-    // over an estimated tile, goes to the nearest real one, and the caret with it. With no groups, the rows' nearest
-    // boundary.
+    // over an estimated tile, goes to the nearest real one by tiles, and the caret with it: before the detected groups
+    // the first one's start, after them the first estimated group's start or the end, whichever is fewer tiles away (the
+    // first on a tie). With no groups, the rows' nearest boundary.
     GridDrop dropTarget(double x, double y) const {
         const GridMetrics &m = m_in.metrics;
         if (m_itemCount == 0) return bar(0, 0);
@@ -404,7 +405,11 @@ public:
             boundary = first + passed;
         }
         long real = boundary;
-        if (boundary < m_groups) real = std::clamp(boundary, m_detectedBegin, m_detectedEnd);
+        if (boundary < m_detectedBegin) {
+            real = m_detectedBegin;
+        } else if (boundary > m_detectedEnd && boundary < m_groups) {
+            real = boundary - m_detectedEnd <= m_groups - boundary ? m_detectedEnd : m_groups;
+        }
         if (real != boundary) row = -1;
         return caretAt(real, row);
     }

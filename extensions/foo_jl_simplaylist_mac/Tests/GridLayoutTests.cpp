@@ -630,6 +630,25 @@ int main() {
         d = estimated.dropTarget(500, 100);
         CHECK_DROP(d, 13, 13, true, "between detected tiles: as found");
         CHECK_RECT(d.caret, 536, 16, 0, 204, "between their tiles");
+
+        // After the detected groups, the nearer of the first estimated group's start and the end, by tiles. Detected
+        // [2, 5): groups 5 to 9 estimated, the real boundaries after them 5 (track 28) and the end (10).
+        const GridLayout early = grid(kItems, kStarts, kWidth, metricsFor(1), -1, 2, 5);
+        d = early.dropTarget(300, 300);
+        CHECK_DROP(d, 28, 28, true, "boundary 6, one tile from 5 and four from the end: group 5's start");
+        CHECK_RECT(d.caret, 184, 236, 0, 204, "before group 5's tile");
+        d = early.dropTarget(500, 300);
+        CHECK_DROP(d, 28, 28, true, "boundary 7, two from 5 and three from the end: group 5's start");
+        d = early.dropTarget(50, 500);
+        CHECK_DROP(d, kItems, -1, true, "boundary 8, three from 5 and two from the end: the end");
+        CHECK_RECT(d.caret, 360, 456, 0, 204, "after the last tile, not under the pointer");
+        d = early.dropTarget(262, 500);
+        CHECK_DROP(d, kItems, -1, true, "boundary 9, one from the end: the end");
+        d = early.dropTarget(100, 300);
+        CHECK_DROP(d, 28, 28, true, "boundary 5 itself: as found");
+        CHECK_RECT(d.caret, 184, 236, 0, 204, "where the pointer is");
+        // A tie goes to the first estimated group's start: detected [2, 8) has boundary 9 one from 8 and one from 10,
+        // as "between estimated groups after them" above.
     }
 
     // --- artGroupWindow: overscan, detected only, at most 48 MB ---

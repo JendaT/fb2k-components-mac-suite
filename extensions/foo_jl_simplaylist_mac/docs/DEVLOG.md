@@ -2960,3 +2960,13 @@ launched.
   (see the commit's report): the host parts a drop goes through after the row is chosen are List's code.
 - **Not verified in the host:** the caret's look and contrast over covers and the open block's band, and a real drag's
   updates over the tiles.
+
+## 2026-11-15: fixes from P6-C's review (Y8-Y12)
+
+Findings from the batch's review, each checked against the code before it was fixed. Grid is still reachable only through
+the `display_style` key, so no changelog line. Untested in the host: nothing was launched.
+
+- **A drop over the estimated tiles after the detected ones** (`GridLayout::dropTarget`, Y8, live since Y12) always went to
+  the first estimated group's start, never to the end, though the header said "the nearest real boundary". It now takes
+  whichever of the two is fewer tiles away, the first on a tie; before the detected tiles it is still the first detected
+  start. `GridLayoutTests` and `SimPlaylistViewGridTests` have both directions, the caret at the end included.
