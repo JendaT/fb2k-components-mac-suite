@@ -33,6 +33,10 @@
 # and drops with compile with no SDK, plain and as the probe build, after a negative
 # control that shows the SDK can't be reached.
 #
+# Scripts/check_list_paths.sh is phase 6's List guard, the suite check_list_paths: List's
+# model files are as they were at c624231 and its view files only gain lines, by blob id,
+# after a negative control of its diff parser. Phase 6's exit (Y16) takes it out of here.
+#
 # Usage: run_tests.sh [--coverage]
 #   --coverage  Recompile with llvm source coverage instead of sanitizers and
 #               print a per-Core-file line coverage report after the run, then
@@ -190,6 +194,14 @@ if "$SCRIPT_DIR/check_sdk_free.sh"; then
     echo "PASS check_sdk_free"
 else
     fail_suite check_sdk_free
+fi
+
+echo "==> Checking List's files against phase 6's base..."
+SUITE_COUNT=$((SUITE_COUNT + 1))
+if "$SCRIPT_DIR/check_list_paths.sh"; then
+    echo "PASS check_list_paths"
+else
+    fail_suite check_list_paths
 fi
 
 if [ "$COVERAGE" = "1" ] && [ "${#BINARIES[@]}" -gt 0 ]; then

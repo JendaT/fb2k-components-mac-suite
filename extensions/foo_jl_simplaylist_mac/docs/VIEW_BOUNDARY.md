@@ -27,7 +27,7 @@ Elsewhere:
 | `UI/SimPlaylistRowProvider.{h,mm}` | yes | The data source: covers and the art plan, decorations, column values |
 | `Integration/SdkPlaylistHost.{h,mm}` | yes | `PlaylistHost` and `PlaylistEditHost` on `playlist_manager_v5` |
 | `Integration/DragSourceBuilder.{h,mm}` | yes | The delegate's drag source: payload, paths, file writers and promises from a capture |
-| `Tests/FakePlaylistHost.h`, `Tests/ViewFixtures.h` | no | The fake host, and the view suites' fake data source, fake delegate and window-less host |
+| `Tests/FakePlaylistHost.h`, `Tests/ViewFixtures.h` | no | The fake host, and the view suites' fake data source, fake delegate, fake drag information and window-less host |
 
 ## The data source
 
@@ -281,6 +281,18 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
   before the sizing and never for height alone) and the viewport API.
 - **`SimPlaylistViewKeyTests`**: Space with and without a delegate, and the key equivalents stopping at the first-responder gate. A
   view with no window is never first responder, so the modifier rules behind that gate aren't reached.
+- **`SimPlaylistViewListGoldenTests`** (phase 6, Y2): List's geometry and input, pinned as two FNV-1a 64 checksums per case,
+  recorded on c624231's product code. Real `deriveDisplayLayout` output (flat, grouped with subgroups with hideSingle off and
+  on, a window with estimated groups) at header styles 0-3, display sizes 0-2 and art 64 and 154: 96 cases. Geometry: the rows'
+  rects and maps, `rowAtPoint`, the document size, the art sizes and column, and at sampled scroll positions the anchor reads,
+  the drop rows through the fake `NSDraggingInfo` and the scrolls by index. Input: the delegate's log with the selection,
+  focus and scroll after each synthesized key and each mouse event sent to `mouseDown:`/`mouseUp:` with no window (header,
+  group column and track rows; Cmd, Shift, double-click, Ctrl). `SPL_GOLDEN_RECORD=1` prints the table; re-recording takes a
+  logged decision.
+- **`check_list_paths`** (`Scripts/check_list_paths.sh`, phase 6, Y2), a suite `run_tests.sh` runs: List's model files have the
+  blob ids they had at c624231, and `SimPlaylistView.{h,mm}`, `GroupLayout.{h,mm}` and `SimPlaylistRowProvider.mm` have no
+  line removed or changed against theirs (p6-design D182, C1). Blob ids, not the commit, as the pre-merge rebase rewrites
+  commits. A negative control of its diff parser runs first. Phase 6's exit (Y16) takes it out of `run_tests.sh`.
 
 The view suites run window-less under ASan and UBSan as ordinary suites (D135): `Tests/ViewFixtures.h` starts `NSApplication`
 once, hosts the view in a borderless `NSScrollView` with no scrollers (so the clip is the whole scroll view, whatever the

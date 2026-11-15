@@ -3,10 +3,10 @@
 //  foo_simplaylist_mac
 //
 //  What the window-less view suites share: a fake data source and a fake delegate, one on each of the view's two
-//  protocols, a view subclass that counts what a view with no window can't show, an NSScrollView host, display
-//  layouts and settings made by hand, and a draw of one slice into a bitmap. No window anywhere: the B9s spike (D135)
-//  showed a layer-backed view draws, scrolls and takes drags without one, under ASan and UBSan. Header-only; each
-//  suite is one .mm, so the classes here are defined once per binary.
+//  protocols, a view subclass that counts what a view with no window can't show, a drag's information made by hand,
+//  an NSScrollView host, display layouts and settings made by hand, and a draw of one slice into a bitmap. No window
+//  anywhere: the B9s spike (D135) showed a layer-backed view draws, scrolls and takes drags without one, under ASan and
+//  UBSan. Header-only; each suite is one .mm, so the classes here are defined once per binary.
 //
 
 #pragma once
@@ -186,6 +186,42 @@ inline void startAppKitWithNoWindow() {
     [_frameSizes removeAllObjects];
 }
 
+@end
+
+#pragma mark - A drag's information
+
+// A drag's information as AppKit hands it to a destination, made by hand. The location is in the root view's
+// coordinates, which with no window is the scroll view's, unflipped (D135).
+@interface FakeDraggingInfo : NSObject <NSDraggingInfo>
+@property (nonatomic) NSPoint location;
+@property (nonatomic, strong) NSPasteboard *pasteboard;
+@end
+
+@implementation FakeDraggingInfo
+@synthesize draggingFormation = _draggingFormation;
+@synthesize animatesToDestination = _animatesToDestination;
+@synthesize numberOfValidItemsForDrop = _numberOfValidItemsForDrop;
+
+- (NSWindow *)draggingDestinationWindow { return nil; }
+- (NSDragOperation)draggingSourceOperationMask { return NSDragOperationCopy | NSDragOperationMove; }
+- (NSPoint)draggingLocation { return _location; }
+- (NSPoint)draggedImageLocation { return _location; }
+- (NSImage *)draggedImage { return nil; }
+- (NSPasteboard *)draggingPasteboard { return _pasteboard; }
+- (id)draggingSource { return nil; }
+- (NSInteger)draggingSequenceNumber { return 1; }
+- (void)slideDraggedImageTo:(NSPoint)screenPoint {}
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-implementations"
+- (NSArray<NSString *> *)namesOfPromisedFilesDroppedAtDestination:(NSURL *)dropDestination { return nil; }
+#pragma clang diagnostic pop
+- (void)enumerateDraggingItemsWithOptions:(NSDraggingItemEnumerationOptions)enumOpts
+                                  forView:(NSView *)view
+                                  classes:(NSArray<Class> *)classArray
+                            searchOptions:(NSDictionary<NSPasteboardReadingOptionKey, id> *)searchOptions
+                               usingBlock:(void (^)(NSDraggingItem *, NSInteger, BOOL *))block {}
+- (NSSpringLoadingHighlight)springLoadingHighlight { return NSSpringLoadingHighlightNone; }
+- (void)resetSpringLoading {}
 @end
 
 #pragma mark - Settings, columns, layouts

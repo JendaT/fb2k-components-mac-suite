@@ -26,40 +26,6 @@
 
 using namespace fixtures;
 
-// A drag's information as AppKit hands it to a destination, made by hand. The location is in the root view's
-// coordinates, which with no window is the scroll view's, unflipped (D135).
-@interface FakeDraggingInfo : NSObject <NSDraggingInfo>
-@property (nonatomic) NSPoint location;
-@property (nonatomic, strong) NSPasteboard *pasteboard;
-@end
-
-@implementation FakeDraggingInfo
-@synthesize draggingFormation = _draggingFormation;
-@synthesize animatesToDestination = _animatesToDestination;
-@synthesize numberOfValidItemsForDrop = _numberOfValidItemsForDrop;
-
-- (NSWindow *)draggingDestinationWindow { return nil; }
-- (NSDragOperation)draggingSourceOperationMask { return NSDragOperationCopy | NSDragOperationMove; }
-- (NSPoint)draggingLocation { return _location; }
-- (NSPoint)draggedImageLocation { return _location; }
-- (NSImage *)draggedImage { return nil; }
-- (NSPasteboard *)draggingPasteboard { return _pasteboard; }
-- (id)draggingSource { return nil; }
-- (NSInteger)draggingSequenceNumber { return 1; }
-- (void)slideDraggedImageTo:(NSPoint)screenPoint {}
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-implementations"
-- (NSArray<NSString *> *)namesOfPromisedFilesDroppedAtDestination:(NSURL *)dropDestination { return nil; }
-#pragma clang diagnostic pop
-- (void)enumerateDraggingItemsWithOptions:(NSDraggingItemEnumerationOptions)enumOpts
-                                  forView:(NSView *)view
-                                  classes:(NSArray<Class> *)classArray
-                            searchOptions:(NSDictionary<NSPasteboardReadingOptionKey, id> *)searchOptions
-                               usingBlock:(void (^)(NSDraggingItem *, NSInteger, BOOL *))block {}
-- (NSSpringLoadingHighlight)springLoadingHighlight { return NSSpringLoadingHighlightNone; }
-- (void)resetSpringLoading {}
-@end
-
 namespace {
 
 // The fixture's geometry, as the defaults give it: 22-point rows, 28-point headers in styles 0 and 1 (22 in style 2),

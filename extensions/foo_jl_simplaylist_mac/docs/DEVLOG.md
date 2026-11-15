@@ -2221,3 +2221,44 @@ changed. Untested in the host: nothing was launched; the orchestrator runs it at
   settings field. The manifest appends the same three columns. `compare_shots.sh` reads columns by name: copies of `s18-tip`
   with and without the three compared 29 of 29 the same, either way round and masked, and the self-test now compares a set
   with its manifest cut back to the old columns. `capture_refshots.sh --identity` is `1fb6b587a552` before and after.
+
+## 2026-11-15: List's view geometry and input pinned; the List-paths check (Y2)
+
+From `code-reviews/2026-11-05-v2/p6-design.md` §3 (Y2) with correction C1, batch P6-A. Tests only: no product file changed.
+Untested in the host: nothing was launched.
+
+- **`Tests/SimPlaylistViewListGoldenTests.mm`**, a new view suite. Real `deriveDisplayLayout` output for the policy
+  `displayPolicy()` makes: a flat list of 3,000, groups with subgroups (sizes 1 to 30, none, single, two, and two with no
+  subgroup at the group's start) with hideSingle off and on, and a window over [1500, 2100) of 4,000 with estimated groups of
+  8 around it; each at header styles 0-3, display sizes 0-2 and art 64 and 154, 96 cases, in the window-less host. Per case an
+  FNV-1a 64 geometry checksum (the rows' rects and maps up to 2,000, then sampled; `rowAtPoint`; the index maps; the group
+  header rows; the document size, `artPixels`, `configuredArtSize`; at nine scroll positions the anchor reads, the visible rect,
+  `artColumnRectInView` and the drop row through the fake `NSDraggingInfo` every 7.5 points; the scrolls by index) and an input
+  checksum (the delegate's log, with the selection, focus and scroll after each event, for 36 synthesized keys and two rounds
+  of clicks on a header, the group column and track rows with Cmd, Shift, double-click and Ctrl). Recorded with
+  `SPL_GOLDEN_RECORD=1` on this tree, whose product code is c624231's: `git diff --stat c624231 -- src/` names only
+  `OpenPathProbeCore.h` and `OpenPathProbe.mm`, which the suite doesn't compile. Two recordings gave the same table. Styles
+  0 and 1 share both checksums (same rows); a flat list's change with the header style only at style 2 (its cover size).
+- **Mouse events reach the view with no window.** `+[NSEvent mouseEventWithType:...]` with window number 0, sent straight to
+  `mouseDown:` and `mouseUp:`, keeps its location as the root view's (the scroll view's, unflipped), and the view's own
+  `convertPoint:fromView:nil` takes it back to the point it came from (checked per case). A plain click selects its track
+  (checked). So the design's hidden-window fallback wasn't needed (p6-design §8, "not verified").
+- **It catches a change.** Scratch copies of `SimPlaylistView.mm`, compiled with the suite and never in the tree: a row rect
+  one point narrower fails all 96 geometry checksums and no input one; a page one row longer fails all 96 input checksums and
+  no geometry one; the anchor's scan limit at 3 rows instead of 50 fails 30 geometry checksums, the grouped and window cases
+  with that many rows between the top and a track.
+- **`Scripts/check_list_paths.sh`**, the suite `check_list_paths` (D182, C1). The blob id at c624231 of each guarded file:
+  zero diff (`git hash-object`) for `PlaylistLayoutModel`, `PlaylistSelectionModel`, `GroupPadding.h`, `ArtColumnMarks.h`,
+  `ArtSize.h`, `ArtBudget.h`, `PlaylistViewportSession`, `ScrollAnchorCodec`, `GroupCacheCodec`, `GroupCacheStore` and
+  `DetectionCore`, all in `src/Core`; no removed or changed line in `diff -U0` against the blob's content for
+  `SimPlaylistView.{h,mm}`, `GroupLayout.{h,mm}` and `SimPlaylistRowProvider.mm`. A recorded blob missing from the store fails,
+  naming it; outside a git work tree it prints "skipped" and passes. Its negative control (canned diffs with and without
+  removals, one removal a line starting "--", and a live `diff -U0` of two scratch files) runs every time. A self-test in a
+  scratch repo holding the 23 blobs: appended and prepended lines pass; a changed line, a removed line, a zero-diff file with a
+  line more, a file gone and a blob taken out of the store each fail, naming the file; outside a work tree, skipped; a parser
+  that counts the headers fails the control. Y16 takes it out of `run_tests.sh`.
+- `FakeDraggingInfo` moved from `SimPlaylistViewDrawTests.mm` to `Tests/ViewFixtures.h`, unchanged, for both suites.
+
+| | Before | After |
+|---|---|---|
+| `build.sh` suites | 58 | 60 |
