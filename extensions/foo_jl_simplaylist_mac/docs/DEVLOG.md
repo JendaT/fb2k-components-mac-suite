@@ -2657,3 +2657,44 @@ From batch P6-B's review of Y7. Probe tooling only: no source file changed. Unte
 - **`probe_report_check.py`** (1,091 checks, from 1,087): a `--style list` and no-pin label names both and isn't flagged
   (it is with Y7's `style_flags`), a `--style list` and `--style rows` label is, as the existing rows and no-pin label still
   is. `expected-report.md` is unchanged.
+
+## 2026-11-15: GridLayout (Y8)
+
+From `code-reviews/2026-11-05-v2/p6-design.md` §3 (Y8) with §2.2's Grid bullet, §2.3's Grid column, §2.4, §2.5's Grid
+row and D172, D175, D176, D178, D181, batch P6-C. Nothing uses it yet: no product file includes it, so nothing changes
+and there is no changelog line. Untested in the host: nothing was launched.
+
+- **The header.** `src/Core/GridLayout.h`, header-only, standard library only (N4). Inputs: the item count, the group
+  starts as a shared `std::vector<long>` (the view copies them once per layout generation; a rebuild for a width or the
+  open group copies nothing), the detected group range, the content width, `GridMetrics` (DisplayStyle.h's Grid
+  constants, filled in by the caller, so no dependency on the settings) and the open group (only a detected one opens).
+  The queries of §2.2, plus `tileRowAt`, `rowTop`, `groupOf` and the open block's extents. Everything is O(1) but
+  `groupOf`, a binary search.
+- **Choices the design left open**, each said in the header for Y9-Y12 and the hands-on look:
+  - a tile row's `minGap` is above its cover, so the first row has a top gap, and `minGap` more follows the last row;
+  - one column starts at the margin with the spare width on its right, so tile 0 is at the margin at every width;
+  - a closed group's track's item rect is its tile's column of the tile row, the gap above included; the view outsets it
+    for the selection ring;
+  - a hit is the cover or the caption, not the 6 pt between them (§2.2's table) or the gap above;
+  - a drop in a tile row goes by the tile centres (left of a centre: before that group; past the row's last: after it),
+    its caret a line at the middle of the gap or margin; a boundary over an estimated tile goes to the nearest real one;
+  - Page moves by the page height in the focus's column, so through a long open list by the screenful, and at least a
+    step; End is the last group's tile, or its last track when it is open; with no focus a move starts from tile 0, as
+    List's from row 0; keys can focus an estimated tile, Open refuses one;
+  - the art window always wants the whole view: when the view alone is over 48 MiB (L at 2x on a 3,008 pt wide panel,
+    104 tiles, 66.6 MB) it wants just the view; when the cap splits the overscan, below gets the odd one;
+  - `pointsPerTrack` is tile row height / (columns x tracks per group), raised just enough that ceil(reach / it) is at
+    most the cap. Constants: `kGridWindowTracksPerGroup` 8, `kGridWindowMaxTracks` 1,024, `kGridArtOverscanScreens` 0.5,
+    `kGridArtMaxBytes` 48 MiB.
+- **Tests.** `Tests/GridLayoutTests.cpp`, 509 checks, auto-discovered by `run_tests.sh` (64 suites): every item of the
+  design's Y8 list. The anchor is checked at every top against a brute-force definition from `yOfIndex` (least item top
+  at or below the top, first track there), in 24 layouts. At 7,189 groups the most group starts a query read: `hitTest`
+  and `dropTarget` 1; `groupsBetween`, `artGroupWindow`, `tileRowAt`, `pointsPerTrack` and the rects 0; `anchorAt` 12 (a
+  search only past the last row); `yOfIndex`, `itemRectOfIndex` and `groupOf` 13 (ceil(log2 7,190)); `moveFocus` 15. The
+  suite's bounds are 2 and 17. Full-screen art windows at 2x (1440 x 900 to 2560 x 1440, S, M and L, half a screen each
+  way): at most 50,227,200 bytes of 50,331,648.
+- **`check_sdk_free`** is unchanged: it compiles the view's files and two Core .mm files, not Core headers. The suite
+  compiling `GridLayout.h` as plain C++ with no include path is that proof.
+- **List proof.** The normal binary is byte-identical (`cmp`) to 020022f's build. `capture_refshots.sh --identity`
+  1fb6b587a552. Benchmark checksum 4419639474. The Y2 golden tables, `check_list_paths` and the Rows suites pass
+  unchanged.
