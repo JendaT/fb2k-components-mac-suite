@@ -34,8 +34,8 @@ rows cost about 2 ms on main per push at 50k).
 ### Detection State (PlaylistViewportSession)
 Since S22 the panel's list is `PlaylistViewportSession` (`src/Core`), one per controller, which works through what the
 controller gives it: `SdkPlaylistHost`, `GroupDetectionService` (behind `LayoutDetector`), `ConfigAnchorStore`, `CacheLayoutStore`
-(`LayoutCache.h`), and the controller's `SimPlaylistPanelSide` for the clip view, the rows and the work the panel does around
-an open or an edit (`ViewportProbe`, `LayoutSink`, `PanelHooks`).
+(`LayoutCache.h`), and the controller's `SimPlaylistPanelSide` (`UI/SimPlaylistPanelSide.h`) for the clip view, the rows and the
+work the panel does around an open or an edit (`ViewportProbe`, `LayoutSink`, `PanelHooks`).
 - `m_raw` - The groups as detection produced them, the model of record
 - `m_estimatedK` - Tracks to an estimated group while a window's up, 0 otherwise, a window that read the whole list included
 - `m_rawDirty` - What `m_raw` still has to read, when an edit shifted it or a refresh kept it for validation: never cached while set
@@ -285,8 +285,9 @@ height or the scroll position under it is thrown at the next drag event. So whil
 waits (`PlaylistViewportSession::takeOrWait`), and the live scroll's end takes it, in the order it came, each answer's own routine
 capturing the viewport then (`liveScrollEnded`). One commit lands at the release for one answer.
 
-- **Held** (`-isKnobHeld`): between `NSScrollViewWillStartLiveScrollNotification` and `...DidEndLiveScrollNotification` for the
-  panel's scroll view, with the left button down (`NSEvent.pressedMouseButtons & 1`) and the panel in a window. A gesture or a
+- **Held** (`-[SimPlaylistKnobWatcher isKnobHeld]`, `UI/SimPlaylistPanelSide.mm`): between
+  `NSScrollViewWillStartLiveScrollNotification` and `...DidEndLiveScrollNotification` for the panel's scroll view, with the left
+  button down (`NSEvent.pressedMouseButtons & 1`) and the panel in a window. A gesture or a
   wheel is a live scroll too, but scrolls by deltas and has no button down, so its answers land at once. A click held in the slot,
   where AppKit makes that a live scroll, reads as held: it holds back no more than a page's scrolling. `hitPart` isn't used, as it
   stays at the last hit after tracking.

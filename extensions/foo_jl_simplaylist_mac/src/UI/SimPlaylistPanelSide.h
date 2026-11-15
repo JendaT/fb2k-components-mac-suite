@@ -1,0 +1,130 @@
+//
+//  SimPlaylistPanelSide.h
+//  foo_simplaylist_mac
+//
+//  The controller's side of its PlaylistViewportSession (SimPlaylistPanelSide): the clip view, the rows, and what the
+//  panel does around an open or an edit, with the host's selection, focus and playing row it puts on the view. And the
+//  knob watch (SimPlaylistKnobWatcher): the scroll view's live scroll and whether its knob is held (S23). Moved from
+//  SimPlaylistController.mm (BX1, docs/DEVLOG.md): the bodies are the controller's methods', in the same order, with
+//  the same marks. The controller owns this, the watcher and everything either holds, and sets what they hold once.
+//
+//  Uses the SDK (the playing item, the selection holder), so it has no unit tests; the session's side of these
+//  interfaces is tested with fakes in Tests/PlaylistViewportSessionTests.mm.
+//
+
+#pragma once
+
+#import <Cocoa/Cocoa.h>
+#include "../fb2k_sdk.h"
+#include "../Core/PlaylistViewportSession.h"
+
+#include <memory>
+#include <optional>
+#include <vector>
+
+namespace simplaylist {
+class SdkPlaylistHost;
+struct SimPlaylistSettings;
+}  // namespace simplaylist
+
+@class PlaylistCommands;
+@class SimPlaylistRowProvider;
+@class SimPlaylistView;
+
+// The scroller's knob (S23): between the scroll view's will-start and did-end live scroll notifications, and while an
+// answer waits for the knob, a timer that looks for the button up without relying on the did-end coming (FX4). Made in
+// the controller's -initWithParameters:, after the session it tells.
+@interface SimPlaylistKnobWatcher : NSObject
+
+- (instancetype)initWithSession:(simplaylist::PlaylistViewportSession *)session NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+
+// From -loadView, where the controller observed them: the scroll view's will-start and did-end live scroll notifications.
+- (void)observeLiveScrollOf:(NSScrollView *)scrollView;
+// From the controller's -dealloc, where it removed its own observers.
+- (void)stopObserving;
+
+// The scroller's knob is held: a live scroll with the left button down, in a window.
+- (BOOL)isKnobHeld;
+// The session has an answer waiting for the knob: looks, ten times a second, whether the knob still reads held.
+- (void)watchKnobRelease;
+- (void)stopKnobWatch;
+
+#if SIMPLAYLIST_PROBE
+// The knob trial's stand-in for a held knob, which the controller's -probeSetKnobHeld: forwards here.
+- (void)probeSetKnobHeld:(BOOL)held;
+#endif
+
+@end
+
+// The controller's side of its PlaylistViewportSession. The controller holds this and the session, and hands this what
+// it reads: its view, rows, commands, settings, host, selection holder and knob watcher. They are the controller's, set
+// once and never retained here; nothing calls this once the controller's -dealloc has run.
+class SimPlaylistPanelSide final : public simplaylist::ViewportProbe,
+                                   public simplaylist::LayoutSink,
+                                   public simplaylist::PanelHooks {
+public:
+    // From -initWithParameters:, once the session, the host, the commands and the knob watcher exist.
+    void bind(simplaylist::PlaylistViewportSession *session, simplaylist::SdkPlaylistHost *host, PlaylistCommands *commands,
+              SimPlaylistKnobWatcher *knobWatcher, const simplaylist::SimPlaylistSettings *settings,
+              ui_selection_holder::ptr *selectionHolder);
+    // From -loadView, once the view and the rows exist. Nil before, as the controller's properties were.
+    void attach(SimPlaylistView *view, SimPlaylistRowProvider *rows);
+    // First in the controller's -dealloc: what was queued for a later turn finds this gone from then on, as it found the
+    // controller gone when it held that weakly.
+    void detach();
+
+    // ViewportProbe: the clip-view bodies are the view's (SimPlaylistView.h, the viewport by playlist index).
+    std::optional<simplaylist::ScrollAnchor> capture() override;
+    void apply(const simplaylist::ScrollAnchor &anchor) override;
+    void center(size_t index) override;
+    double viewportHeight() override;
+    double screenHeight() override;
+    double rowHeight() override;
+    bool isDragSession() override;
+    bool frameIsReal() override;
+    bool isKnobHeld() override;
+    std::optional<double> offsetOf(size_t index) override;
+
+    // LayoutSink
+    void push(const simplaylist::GroupLayout &raw, size_t estimatedK, bool groupsChanged) override;
+    void pushDurations(const simplaylist::GroupLayout &raw) override;
+    void reload() override;
+    void redraw() override;
+    size_t groupCount() override;
+
+    // PanelHooks
+    simplaylist::GroupSpec groupSpec() override;
+    void openWillBegin() override;
+    void openBegan(const std::optional<simplaylist::PlaylistRef> &active) override;
+    void leftPlaylist() override;
+    void rowsMayHaveMoved() override;
+    void showing(const std::optional<simplaylist::PlaylistRef> &ref) override;
+    void landed() override;
+    void restoreEnded() override;
+    void scheduleSecondRun(const simplaylist::PlaylistRef &target) override;
+    void activeOpened() override;
+    void editFinished() override;
+    void tracksChanged(const simplaylist::TrackList &tracks, const std::vector<simplaylist::IndexRange> &positions,
+                       bool byTrack) override;
+    void flushNoted() override;
+    void watchKnobRelease() override;
+
+    // What the controller's handlers call too.
+    NSInteger currentPlaylistIndex();
+    void syncSelectionFromPlaylist();
+    void updatePlayingIndicator();
+    void refreshSelectionTracking();
+
+private:
+    simplaylist::PlaylistViewportSession *m_session = nullptr;
+    simplaylist::SdkPlaylistHost *m_host = nullptr;
+    __unsafe_unretained PlaylistCommands *m_commands = nil;
+    __unsafe_unretained SimPlaylistKnobWatcher *m_knobWatcher = nil;
+    const simplaylist::SimPlaylistSettings *m_settings = nullptr;
+    ui_selection_holder::ptr *m_selectionHolder = nullptr;
+    __unsafe_unretained SimPlaylistView *m_view = nil;
+    __unsafe_unretained SimPlaylistRowProvider *m_rows = nil;
+    // What a block queued for a later turn checks before it reaches this: reset by detach().
+    std::shared_ptr<char> m_alive = std::make_shared<char>(0);
+};

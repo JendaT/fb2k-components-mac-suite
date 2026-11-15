@@ -14,6 +14,7 @@
 #import "SimPlaylistController+Private.h"
 #import "SimPlaylistColumnsController.h"
 #import "SimPlaylistHeaderBar.h"
+#import "SimPlaylistPanelSide.h"
 #import "SimPlaylistRowProvider.h"
 #import "SimPlaylistView.h"
 #import "../Core/ColumnDefinition.h"
@@ -92,8 +93,7 @@
 }
 
 - (void)probeSetKnobHeld:(BOOL)held {
-    _probeKnobHeld = held;
-    if (!held) [self knobReleased];
+    [_knobWatcher probeSetKnobHeld:held];
 }
 
 - (BOOL)probeKnobWaiting {

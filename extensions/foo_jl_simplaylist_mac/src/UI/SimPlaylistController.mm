@@ -16,6 +16,7 @@
 #import "SimPlaylistColumnsController.h"
 #import "SimPlaylistContextMenu.h"
 #import "SimPlaylistMenuSearch.h"
+#import "SimPlaylistPanelSide.h"
 #import "SimPlaylistRowProvider.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/SimPlaylistNotifications.h"
@@ -46,55 +47,6 @@
 #include <optional>
 #include <vector>
 
-// The controller's side of its PlaylistViewportSession: the clip view, the rows, and what the panel does around
-// an open or an edit. Each call goes to the controller, which holds this and the session, so it outlives both.
-// Defined after the controller's implementation, whose methods it calls.
-class SimPlaylistPanelSide final : public simplaylist::ViewportProbe,
-                                   public simplaylist::LayoutSink,
-                                   public simplaylist::PanelHooks {
-public:
-    void bind(SimPlaylistController *controller) { m_controller = controller; }
-
-    // ViewportProbe: the clip-view bodies are the view's (SimPlaylistView.h, the viewport by playlist index).
-    std::optional<simplaylist::ScrollAnchor> capture() override;
-    void apply(const simplaylist::ScrollAnchor &anchor) override;
-    void center(size_t index) override;
-    double viewportHeight() override;
-    double screenHeight() override;
-    double rowHeight() override;
-    bool isDragSession() override;
-    bool frameIsReal() override;
-    bool isKnobHeld() override;
-    std::optional<double> offsetOf(size_t index) override;
-
-    // LayoutSink
-    void push(const simplaylist::GroupLayout &raw, size_t estimatedK, bool groupsChanged) override;
-    void pushDurations(const simplaylist::GroupLayout &raw) override;
-    void reload() override;
-    void redraw() override;
-    size_t groupCount() override;
-
-    // PanelHooks
-    simplaylist::GroupSpec groupSpec() override;
-    void openWillBegin() override;
-    void openBegan(const std::optional<simplaylist::PlaylistRef> &active) override;
-    void leftPlaylist() override;
-    void rowsMayHaveMoved() override;
-    void showing(const std::optional<simplaylist::PlaylistRef> &ref) override;
-    void landed() override;
-    void restoreEnded() override;
-    void scheduleSecondRun(const simplaylist::PlaylistRef &target) override;
-    void activeOpened() override;
-    void editFinished() override;
-    void tracksChanged(const simplaylist::TrackList &tracks, const std::vector<simplaylist::IndexRange> &positions,
-                       bool byTrack) override;
-    void flushNoted() override;
-    void watchKnobRelease() override;
-
-private:
-    __unsafe_unretained SimPlaylistController *m_controller = nil;
-};
-
 // The state the probe category reads too is in SimPlaylistController+Private.h, imported above so that its ivars are laid
 // out after these (see there).
 @interface SimPlaylistController () <SimPlaylistViewDelegate, SimPlaylistContextMenuHost, SimPlaylistColumnsHost> {
@@ -109,7 +61,8 @@ private:
     // isn't the host (-applyBackground). A subview of the controller's permanent root view — see
     // -updateGlassEffectView: for why the root is never replaced.
     NSVisualEffectView *_glassEffectView;
-    // Selection holder — drives Selection Properties (sections=metadata) panel
+    // Selection holder — drives Selection Properties (sections=metadata) panel. Acquired and told to track by the
+    // panel side's refreshSelectionTracking.
     ui_selection_holder::ptr _selectionHolder;
     // Per panel: there can be several at once, and one's rebuild mustn't cancel another's
     // detection. What it's running doesn't keep this controller alive.
@@ -118,18 +71,15 @@ private:
     simplaylist::ConfigAnchorStore _anchorStore;
     // Stateless. The process's layout cache and its metadb epoch.
     simplaylist::CacheLayoutStore _layoutStore;
-    // What the session reaches the clip view, the rows and the panel's own work through.
+    // What the session reaches the clip view, the rows and the panel's own work through (SimPlaylistPanelSide.h): the
+    // layout pushes, the host's selection, focus and playing row on the view, and selection tracking. Bound in
+    // -initWithParameters:, given the view and the rows in -loadView.
     SimPlaylistPanelSide _panel;
     // What the user's actions do to the host's playlist: the selection push, the focus echo, the press's track, the
     // host's selection and focus read for the view, undo and redo, the double click's play, the queue and the remove,
     // the context menu's sort, reverse and randomize, and a drag's capture and its drop in this process. Made in
     // -initWithParameters:, after the session it asks for the playlist.
     PlaylistCommands *_commands;
-
-    // Between the scroll view's will-start and did-end live scroll notifications: a gesture's or a scroller's (S23).
-    BOOL _liveScrolling;
-    // While an answer waits for the knob: looks for the button up without relying on the did-end coming (FX4).
-    NSTimer *_knobWatch;
 }
 @property (nonatomic, strong) SimPlaylistView *playlistView;
 @property (nonatomic, strong) SimPlaylistHeaderBar *headerBar;
@@ -137,11 +87,6 @@ private:
 // The rows' art, decorations and column values, and the decorator coordinator: the view's data source. Made in
 // -loadView, with the view.
 @property (nonatomic, readonly) SimPlaylistRowProvider *rows;
-
-- (void)pushGroupDurationsOf:(const simplaylist::GroupLayout &)raw;
-- (void)pushDisplayLayoutOf:(const simplaylist::GroupLayout &)raw estimatedK:(size_t)estimatedK;
-- (void)refreshSelectionTracking;
-- (NSInteger)currentPlaylistIndex;
 @end
 
 @implementation SimPlaylistController
@@ -158,10 +103,10 @@ private:
         _hostParams = simplaylist::parsePanelHostParams(params);
         // Parsed first, so the columns' first load and fit already fill the width in the shell (forceFill).
         _columnsController = [[SimPlaylistColumnsController alloc] initWithHost:self forceFill:_hostParams.shell];
-        _panel.bind(self);
         _host = std::make_shared<simplaylist::SdkPlaylistHost>();
         _session = std::make_unique<simplaylist::PlaylistViewportSession>(*_host, _anchorStore, _layoutStore, _detector,
                                                                           _panel, _panel, _panel);
+        _knobWatcher = [[SimPlaylistKnobWatcher alloc] initWithSession:_session.get()];
         __weak SimPlaylistController *weakSelf = self;
         _commands = [[PlaylistCommands alloc] initWithHost:_host
             playlist:^std::optional<simplaylist::PlaylistRef> {
@@ -173,6 +118,8 @@ private:
             log:^(NSString *line) {
                 console::info(line.UTF8String);
             }];
+        // Nothing calls the panel side before this: the session's constructor only keeps it.
+        _panel.bind(_session.get(), _host.get(), _commands, _knobWatcher, &_settings, &_selectionHolder);
         _contextMenu = [[SimPlaylistContextMenu alloc] initWithHost:self commands:_commands];
     }
     return self;
@@ -233,15 +180,8 @@ private:
                                                object:_scrollView.contentView];
     _scrollView.contentView.postsBoundsChangedNotifications = YES;
 
-    // A drag of the scroller's knob, for what detection sends back meanwhile (S23).
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(liveScrollWillStart:)
-                                                 name:NSScrollViewWillStartLiveScrollNotification
-                                               object:_scrollView];
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(liveScrollDidEnd:)
-                                                 name:NSScrollViewDidEndLiveScrollNotification
-                                               object:_scrollView];
+    // A drag of the scroller's knob, for what detection sends back meanwhile (S23): the knob watcher's live scroll.
+    [_knobWatcher observeLiveScrollOf:_scrollView];
 
     // Observe settings changes from preferences. The controller is the sole
     // observer for the whole panel: it drives [_playlistView applySettings:]
@@ -268,6 +208,8 @@ private:
                                               typeof(self) strongSelf = weakSelf;
                                               return strongSelf ? [strongSelf resolveActivePlaylist:outPlaylist] : NO;
                                           }];
+    // Nothing calls the panel side between the view's making and this: the first is the open below.
+    _panel.attach(_playlistView, _rows);
     _playlistView.dataSource = _rows;
     if (_rows.decorationCoordinator) {
         // View and header bar must agree or columns misalign against headers
@@ -284,7 +226,7 @@ private:
     [self rebuildFromPlaylist];
 
     // Start selection tracking so Selection Properties (sections=metadata) reflects this view
-    [self refreshSelectionTracking];
+    _panel.refreshSelectionTracking();
 
     // Auto-resize columns to fit view
     [_columnsController refit];
@@ -299,77 +241,6 @@ private:
     // The background builder waits a few seconds after the last of these (N1).
     simplaylist::backgroundBuilderNoteActivity();
     SPL_ON_SCROLL(_playlistView);
-}
-
-// A gesture's live scroll or a scroller's tracking, knob or slot (S23).
-- (void)liveScrollWillStart:(NSNotification *)notification {
-    _liveScrolling = YES;
-}
-
-// What came back while the knob was held is taken now, each with the viewport as the user left it, after the flush of
-// what the callbacks noted meanwhile (PlaylistViewportSession::liveScrollEnded).
-- (void)liveScrollDidEnd:(NSNotification *)notification {
-    _liveScrolling = NO;
-    [self knobReleased];
-}
-
-- (void)knobReleased {
-    simplaylist::runGuarded("Live scroll end", ^{
-        _session->liveScrollEnded();
-    });
-}
-
-// The session has an answer waiting for the knob. The did-end can fail to come: a gesture whose ended or momentum events
-// never reached the scroll view leaves its live scroll open, and then any answer that comes with the button down, a
-// row's click or drag, would wait for some later live scroll on this panel to end. So while anything waits this looks,
-// ten times a second, whether the knob still reads held. Only in the default mode: a knob drag's tracking loop runs in
-// the event-tracking mode, and ends with the did-end, so this can't take what waited between the button going up and
-// that loop seeing it.
-- (void)watchKnobRelease {
-    if (_knobWatch) return;
-    __weak typeof(self) weakSelf = self;
-    _knobWatch = [NSTimer scheduledTimerWithTimeInterval:0.1
-                                                 repeats:YES
-                                                   block:^(NSTimer *timer) {
-                                                       typeof(self) strongSelf = weakSelf;
-                                                       if (strongSelf) {
-                                                           [strongSelf knobWatchFired];
-                                                       } else {
-                                                           [timer invalidate];
-                                                       }
-                                                   }];
-    _knobWatch.tolerance = 0.02;
-}
-
-- (void)knobWatchFired {
-    simplaylist::runGuarded("Knob watch", ^{
-        if (_session->knobWaiting() && ![self isKnobHeld]) {
-            // Its end was lost, or is late: the live scroll is over, and what waited is taken as at its end. A did-end
-            // that still comes finds nothing.
-            _liveScrolling = NO;
-            _session->knobMayHaveBeenReleased();
-        }
-    });
-    if (!_session->knobWaiting()) [self stopKnobWatch];
-}
-
-- (void)stopKnobWatch {
-    [_knobWatch invalidate];
-    _knobWatch = nil;
-}
-
-// The scroller's knob is held (S23): a live scroll with the left button down, in a window. A live scroll alone is a
-// gesture's too, which scrolls by deltas and needs nothing held back. The button is read as it is now and not from an
-// event, as the scroller's own tracking loop takes the events; the scroller's hitPart stays at its last hit once the
-// tracking has ended, so it can't say "now". A click held in the slot, where AppKit makes that a live scroll, reads as
-// held too, which holds back no more than a page's scrolling. A panel out of its window holds nothing: what waits is
-// taken when the live scroll ends, which AppKit is expected to post at the mouse-up wherever the panel is, or by the
-// watch (-watchKnobRelease) once this reads NO, should that end never come.
-- (BOOL)isKnobHeld {
-#if SIMPLAYLIST_PROBE
-    if (_probeKnobHeld) return YES;
-#endif
-    return _liveScrolling && (NSEvent.pressedMouseButtons & 1) != 0 && _scrollView.window != nil;
 }
 
 // The column header at the root's top, at its size's height, and the scroll view below it. With jl_chrome=none
@@ -470,7 +341,7 @@ private:
     [self applyBackground];
 
     if (previous.showGroupDuration != _settings.showGroupDuration) {
-        [self pushGroupDurationsOf:_session->raw()];
+        _panel.pushDurations(_session->raw());
     }
 
     // The queue style is in the strings. The view has already asked for its redraw.
@@ -489,7 +360,7 @@ private:
 // let go of past on_quit. An answer still to come finds nothing to go by.
 - (void)releaseTracksForQuit {
     _session->releaseForQuit();
-    [self stopKnobWatch];
+    [_knobWatcher stopKnobWatch];
     [_playlistView dropPress];
 }
 
@@ -502,61 +373,26 @@ private:
 }
 
 - (void)dealloc {
-    // First: the rows' delayed redraws are cancelled and their pointers to this panel go, the art cache forgets its
+    // First: what the panel side queued for a later turn finds it gone, as it found this controller gone from its last
+    // release when it held it weakly (SimPlaylistPanelSide::detach).
+    _panel.detach();
+    // Then: the rows' delayed redraws are cancelled and their pointers to this panel go, the art cache forgets its
     // plan and the decorator providers' callbacks go (-[SimPlaylistRowProvider detach]).
     [_rows detach];
-    [self stopKnobWatch];
+    [_knobWatcher stopKnobWatch];
     [self cancelGroupDetection];
-    // Remove notification observers
+    // Remove notification observers, the knob watcher's live scroll ones with this controller's
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [_knobWatcher stopObserving];
     // Unregister from callbacks
     SimPlaylistCallbackManager_unregisterController(self);
 }
 
-#pragma mark - Playlist Identity
-
-// The number the host has for the playlist on screen right now. -1 if there's none or it's gone.
-- (NSInteger)currentPlaylistIndex {
-    const std::optional<simplaylist::PlaylistRef> &current = _session->current();
-    if (!current) return -1;
-    const t_size index = _host->indexOf(*current);
-    return index == SIZE_MAX ? -1 : (NSInteger)index;
-}
-
 #pragma mark - Playlist Data Loading (SPARSE MODEL)
-
-// What the headers show. It's always the layout's: detection sums it off main as it reads. The view
-// numbers its groups with any estimated ones in, so this comes after the push of those groups.
-- (void)pushGroupDurationsOf:(const simplaylist::GroupLayout &)raw {
-    const BOOL shown = _playlistView.showGroupDuration && raw.groupStarts.count > 0 &&
-                       raw.groupDurations.count == raw.groupStarts.count;
-    SPL_BEGIN(dur_walk);
-    _playlistView.groupDurations = shown ? simplaylist::displayGroupDurations(raw.groupDurations,
-                                                                              _playlistView.detectedGroupRange,
-                                                                              _playlistView.groupStarts.count)
-                                         : nil;
-    SPL_END(dur_walk, (int32_t)raw.groupStarts.count);
-}
 
 // The active playlist, opened by the session (PlaylistViewportSession.h).
 - (void)rebuildFromPlaylist {
     _session->open();
-}
-
-// The one way the rows change, with new groups or new settings. Once, and the frame is right
-// when this returns. The prepared range counts rows, so it goes with them, here and only here.
-- (void)pushDisplayLayoutOf:(const simplaylist::GroupLayout &)raw estimatedK:(size_t)estimatedK {
-    SPL_BEGIN(apply);
-    [_playlistView applyDisplayLayout:simplaylist::deriveDisplayLayout(raw, simplaylist::displayPolicy(_settings), estimatedK)];
-    [_rows rowsReplaced];
-    SPL_END(apply, (int32_t)raw.groupStarts.count);
-}
-
-// The session's push. Other groups, not the same ones under new settings: group badges go by group index, which
-// can now mean another group, and answers still in flight are dropped.
-- (void)pushLayout:(const simplaylist::GroupLayout &)raw estimatedK:(size_t)estimatedK groupsChanged:(BOOL)groupsChanged {
-    if (groupsChanged) [_rows groupsChanged];
-    [self pushDisplayLayoutOf:raw estimatedK:estimatedK];
 }
 
 - (void)storeColumnGestureForQuit {
@@ -565,84 +401,6 @@ private:
 
 - (void)persistPositionForQuit {
     _session->persistForQuit();
-}
-
-#pragma mark - The session's hooks
-
-// The view's shift-selection anchor belongs to the playlist it was set in (-[SimPlaylistView setPlaylistToken:]).
-- (void)showPlaylist:(const std::optional<simplaylist::PlaylistRef> &)ref {
-    if (!ref) {
-        _playlistView.playlistToken = nil;
-        return;
-    }
-    _playlistView.playlistToken = @(ref->toString().c_str());
-}
-
-// An open has its rows and has landed: the host's selection, focus and playing row.
-- (void)openLanded {
-    SPL_BEGIN(sel_sync);
-    [self syncSelectionFromPlaylist];
-    SPL_END(sel_sync);
-
-    _playlistView.focusIndex = [_commands hostFocus];
-
-    SPL_BEGIN(playing);
-    [self updatePlayingIndicator];
-    SPL_END(playing);
-}
-
-- (void)scheduleSecondRunFor:(const simplaylist::PlaylistRef &)target {
-    // Use weak self to avoid retain cycles and crashes if controller is deallocated
-    __weak SimPlaylistController *weakSelf = self;
-    const simplaylist::PlaylistRef captured = target;
-
-    // Defer to next run loop iteration to let layout settle
-    dispatch_async(dispatch_get_main_queue(), ^{
-        SimPlaylistController *strongSelf = weakSelf;
-        if (!strongSelf) return;
-        strongSelf->_session->secondRun(captured);
-    });
-}
-
-// Another playlist has opened from a host event or a flush. A pushed index means nothing in it, and selection
-// tracking follows the active playlist.
-- (void)activePlaylistOpened {
-    [PlaylistCommands forgetPushedFocus];
-    [self refreshSelectionTracking];
-}
-
-// What every edit's refresh does after its layout, as an open's tail does: rows may name other tracks, so what's
-// kept by row or by index goes.
-- (void)editFinished {
-    [_playlistView tracksMayHaveChanged];
-    [_rows editFinished];
-    [self syncSelectionFromPlaylist];
-    _playlistView.focusIndex = [_commands hostFocus];
-    [self updatePlayingIndicator];
-    [_playlistView reloadData];
-}
-
-// The active playlist's selection, in the view: one batch mask read, as runs. Nothing changes when no playlist is
-// active.
-- (void)syncSelectionFromPlaylist {
-    NSMutableIndexSet *selection = [_commands hostSelection];
-    if (!selection) return;
-    [_playlistView applySelection:selection];
-}
-
-- (void)updatePlayingIndicator {
-    auto pm = playlist_manager::get();
-    t_size playingPlaylist, playingItem;
-
-    _playlistView.playingIndex = -1;
-    if (pm->get_playing_item_location(&playingPlaylist, &playingItem)) {
-        const NSInteger current = [self currentPlaylistIndex];
-        if (current >= 0 && playingPlaylist == (t_size)current) {
-            // In both flat and sparse group mode, we can use playlist index directly
-            // The view will handle the row mapping
-            _playlistView.playingIndex = (NSInteger)playingItem;
-        }
-    }
 }
 
 #pragma mark - Playlist Event Handlers
@@ -703,7 +461,7 @@ private:
     // appearing to do nothing while stale albums stayed highlighted). The
     // sync is a cheap batch mask read; self-initiated changes are visual
     // no-ops because pm already holds exactly what the view shows.
-    [self syncSelectionFromPlaylist];
+    _panel.syncSelectionFromPlaylist();
     [_playlistView setNeedsDisplay:YES];
 }
 
@@ -738,30 +496,13 @@ private:
     // Clear cached column values so %isplaying%-based columns (e.g. ">" in the Playing
     // column) are re-evaluated for the new track rather than showing stale results.
     [_playlistView clearFormattedValuesCache];
-    [self updatePlayingIndicator];
-    [self refreshSelectionTracking];
+    _panel.updatePlayingIndicator();
+    _panel.refreshSelectionTracking();
 }
 
 - (void)handlePlaybackStopped {
     [_playlistView clearFormattedValuesCache];
     _playlistView.playingIndex = -1;
-}
-
-- (void)refreshSelectionTracking {
-    // Acquire holder lazily (once), then restart tracking each time.
-    // set_playlist_selection_tracking() auto-follows the active playlist's selection,
-    // keeping Selection Properties (sections=metadata) in sync after playlist switches.
-    // Tracking can end if another component calls a set method on its own holder, so we
-    // re-call here on every playlist switch and new-track event to reclaim it.
-    if (!_selectionHolder.is_valid()) {
-        auto mgr = ui_selection_manager::tryGet();
-        if (mgr.is_valid()) {
-            _selectionHolder = mgr->acquire();
-        }
-    }
-    if (_selectionHolder.is_valid()) {
-        _selectionHolder->set_playlist_selection_tracking();
-    }
 }
 
 #pragma mark - Queue Event Handlers
@@ -895,7 +636,7 @@ private:
 }
 
 - (NSInteger)columnsControllerCurrentPlaylist:(SimPlaylistColumnsController *)controller {
-    return [self currentPlaylistIndex];
+    return _panel.currentPlaylistIndex();
 }
 
 // Queued through the commands, in the playlist on screen while it's the active one; indices past the end are left
@@ -958,142 +699,7 @@ private:
     });
     const std::optional<simplaylist::PlaylistRef> &current = _session->current();
     NSString *sourceRef = current ? @(current->toString().c_str()) : nil;
-    return simplaylist::buildDragSource(indices, capture, [self currentPlaylistIndex], sourceRef, _settings.debugRendering);
+    return simplaylist::buildDragSource(indices, capture, _panel.currentPlaylistIndex(), sourceRef, _settings.debugRendering);
 }
 
 @end
-
-// =============================================================================
-// THE SESSION'S SIDE OF THE PANEL
-// =============================================================================
-
-std::optional<simplaylist::ScrollAnchor> SimPlaylistPanelSide::capture() {
-    NSInteger index = 0;
-    double offset = 0;
-    if (![m_controller.playlistView anchorIndex:&index offset:&offset]) return std::nullopt;
-    return simplaylist::ScrollAnchor{(size_t)index, offset};
-}
-
-void SimPlaylistPanelSide::apply(const simplaylist::ScrollAnchor &anchor) {
-    [m_controller.playlistView scrollToPlaylistIndex:(NSInteger)anchor.index pixelOffset:anchor.offset];
-}
-
-void SimPlaylistPanelSide::center(size_t index) {
-    [m_controller.playlistView scrollPlaylistIndexToCenter:(NSInteger)index];
-}
-
-double SimPlaylistPanelSide::viewportHeight() {
-    return m_controller.playlistView.viewportHeight;
-}
-
-double SimPlaylistPanelSide::screenHeight() {
-    return NSScreen.mainScreen.frame.size.height;
-}
-
-double SimPlaylistPanelSide::rowHeight() {
-    return m_controller.playlistView.rowHeight;
-}
-
-bool SimPlaylistPanelSide::isDragSession() {
-    return m_controller.playlistView.isDragging;
-}
-
-bool SimPlaylistPanelSide::frameIsReal() {
-    return m_controller.playlistView.window != nil;
-}
-
-bool SimPlaylistPanelSide::isKnobHeld() {
-    return [m_controller isKnobHeld];
-}
-
-std::optional<double> SimPlaylistPanelSide::offsetOf(size_t index) {
-    double offset = 0;
-    if (![m_controller.playlistView offsetOfPlaylistIndex:(NSInteger)index offset:&offset]) return std::nullopt;
-    return offset;
-}
-
-void SimPlaylistPanelSide::push(const simplaylist::GroupLayout &raw, size_t estimatedK, bool groupsChanged) {
-    [m_controller pushLayout:raw estimatedK:estimatedK groupsChanged:groupsChanged];
-}
-
-void SimPlaylistPanelSide::pushDurations(const simplaylist::GroupLayout &raw) {
-    [m_controller pushGroupDurationsOf:raw];
-}
-
-void SimPlaylistPanelSide::reload() {
-    [m_controller.playlistView reloadData];
-}
-
-void SimPlaylistPanelSide::redraw() {
-    [m_controller.playlistView setNeedsDisplay:YES];
-}
-
-size_t SimPlaylistPanelSide::groupCount() {
-    return m_controller.playlistView.groupStarts.count;
-}
-
-simplaylist::GroupSpec SimPlaylistPanelSide::groupSpec() {
-    return [m_controller backgroundBuildSpec];
-}
-
-// Before anything reads a position: D19.
-void SimPlaylistPanelSide::openWillBegin() {
-    simplaylist::ensureSchemaCurrent();
-    simplaylist::scheduleOrphanSweep();
-}
-
-// Every change to a playlist comes through an open or an edit, and a correction through neither, as it changes no
-// track. Before anything reads the metadb: a background build pauses at its next chunk, and one of this playlist
-// stops, as what follows saves its layout (N1).
-void SimPlaylistPanelSide::openBegan(const std::optional<simplaylist::PlaylistRef> &active) {
-    [m_controller.playlistView tracksMayHaveChanged];
-    simplaylist::backgroundBuilderNoteOpen(active);
-}
-
-// The outgoing playlist's art is no use now, and a restore can hold off the next plan.
-void SimPlaylistPanelSide::leftPlaylist() {
-    [m_controller.rows leftPlaylist];
-}
-
-void SimPlaylistPanelSide::rowsMayHaveMoved() {
-    [m_controller.rows rowsMayHaveMoved];
-}
-
-void SimPlaylistPanelSide::showing(const std::optional<simplaylist::PlaylistRef> &ref) {
-    [m_controller showPlaylist:ref];
-}
-
-void SimPlaylistPanelSide::landed() {
-    [m_controller openLanded];
-}
-
-void SimPlaylistPanelSide::restoreEnded() {
-    [m_controller.rows restoreDidEnd];
-}
-
-void SimPlaylistPanelSide::scheduleSecondRun(const simplaylist::PlaylistRef &target) {
-    [m_controller scheduleSecondRunFor:target];
-}
-
-void SimPlaylistPanelSide::activeOpened() {
-    [m_controller activePlaylistOpened];
-}
-
-void SimPlaylistPanelSide::editFinished() {
-    [m_controller editFinished];
-}
-
-void SimPlaylistPanelSide::tracksChanged(const simplaylist::TrackList &tracks,
-                                         const std::vector<simplaylist::IndexRange> &positions, bool byTrack) {
-    [m_controller.rows tracksChanged:tracks atPositions:positions byTrack:byTrack];
-}
-
-// The flush-first rule at the live scroll's end, as an answer's hop and every handler's fan-out have it (S19): to every
-// panel, this one included, which applies it through its session before the session takes what waited.
-void SimPlaylistPanelSide::flushNoted() {
-    SimPlaylistCallbackManager::instance().flushPendingNow();
-}
-
-void SimPlaylistPanelSide::watchKnobRelease() {
-    [m_controller watchKnobRelease];
-}

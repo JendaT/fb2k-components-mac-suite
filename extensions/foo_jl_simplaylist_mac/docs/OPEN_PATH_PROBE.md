@@ -1239,8 +1239,9 @@ One launch on a fresh run copy, with the `10k` fixture opening and both at their
 
 1. Opens `50k` with `DetectionHold` armed, and waits for the worker at the hold and the draw settled (`isEstimatedStepSettled`, with no
    provider to wait for). `# knob_landed`: where it landed and which groups are real.
-2. Holds the knob: `-probeSetKnobHeld:YES`, so the controller's `-isKnobHeld` reads held, as it would between
-   `NSScrollViewWillStartLiveScrollNotification` and its end with the left button down. `# knob_held`. Then lets the worker go.
+2. Holds the knob: `-probeSetKnobHeld:YES`, so the knob watcher's `-isKnobHeld` (`SimPlaylistKnobWatcher`) reads held, as it
+   would between `NSScrollViewWillStartLiveScrollNotification` and its end with the left button down. `# knob_held`. Then lets the
+   worker go.
 3. Waits for the answer to be waiting (`-probeKnobWaiting`), or for a `groups_complete`, which is the failure this is for, up to 60 s.
    Stays held 500 ms more with a draw asked for, then `# knob_look when=held`: the top track and its offset, how many of the window's
    tracks moved on screen since the knob was held (0.01 pt), whether the window's groups are still the ones up, whether an answer

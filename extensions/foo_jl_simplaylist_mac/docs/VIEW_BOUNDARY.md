@@ -245,7 +245,7 @@ How the session places and reads the clip, and how the probe scrolls, all on the
 document the scrolls do nothing, the reads answer NO and the height is 0; a read that answers NO leaves its out-parameters as
 they were, which the probe's sentinels rely on.
 
-| View | Session (`SimPlaylistPanelSide`) | What |
+| View | Session (`SimPlaylistPanelSide`, `UI/SimPlaylistPanelSide.{h,mm}`) | What |
 |---|---|---|
 | `viewportHeight` | `viewportHeight()` | The clip's height |
 | `-anchorIndex:offset:` | `capture()` | The track at the viewport's top, or the first below it within 50 rows, and the viewport's top less its row's top, negative with a header above it in view |
@@ -296,7 +296,8 @@ categories, compiled out of a normal build: `SimPlaylistView (OpenPathProbe)` in
 `Integration/OpenPathProbe.mm` and, since BX2, the controller's category in `UI/SimPlaylistController+Probe.mm` are compiled
 only by `build_probe.sh`; `nm` on the normal binary shows no `spl_probe` symbol and no `SimPlaylistController(OpenPathProbe)`
 method. The category reads the controller's state through `UI/SimPlaylistController+Private.h`, a class extension with the
-ivars it needs and `-knobReleased`, SDK-free and checked by `check_sdk_free`.
+ivars it needs, SDK-free and checked by `check_sdk_free`. Since BX1 one of them is the knob watcher (`SimPlaylistKnobWatcher`,
+`UI/SimPlaylistPanelSide.h`), which `-probeSetKnobHeld:` forwards to.
 
 - **The view** includes `Integration/OpenPathProbe.h` only under `SIMPLAYLIST_PROBE`. That header has no SDK, which
   `check_sdk_free`'s probe variant holds. Its draw calls `SPL_ON_DRAW`, `SPL_NOTE_ART` and `SPL_NOTE_ART_RECT`, and the probe finds

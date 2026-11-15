@@ -599,7 +599,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 #pragma mark - The viewport, by playlist index
 
 // The controller's viewport session reaches the clip through these (its ViewportProbe, SimPlaylistPanelSide in
-// SimPlaylistController.mm), as the probe does through the controller's forwards. The clip is the enclosing scroll
+// SimPlaylistPanelSide.mm), as the probe does through the controller's forwards. The clip is the enclosing scroll
 // view's: with none, they do nothing and read nothing.
 
 // The session's ViewportProbe::viewportHeight.

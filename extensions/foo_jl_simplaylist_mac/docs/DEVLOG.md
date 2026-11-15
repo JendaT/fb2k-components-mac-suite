@@ -2076,3 +2076,50 @@ changes.
   build: the same 18 category methods and its method list as c1f7fc5's archive, `spl_probe` 65 as before, 96 probe
   selectors as before; its new translation unit adds one `___cxx_global_var_init` (the prefix header's, which is why the
   file is kept out of the normal build) and 168 bytes of `__text`.
+
+## 2026-11-15: The session's panel side and knob watch in their own file (BX1)
+
+From `p4-design.md` §6 (BX1), run as batch P5-X after BX2 (D154). A pure move: the same calls in the same order, the same
+main-thread hops, the same marks; no console line added or removed. Controller 1,099 lines before, 705 after.
+
+- **`UI/SimPlaylistPanelSide.{h,mm}`.** `SimPlaylistPanelSide`, the session's `ViewportProbe`, `LayoutSink` and `PanelHooks`,
+  with the controller methods its overrides called written into them: `pushLayout:` and `pushDisplayLayoutOf:` into `push()`,
+  `pushGroupDurationsOf:` into `pushDurations()`, `showPlaylist:` into `showing()`, `openLanded` into `landed()`,
+  `scheduleSecondRunFor:` into `scheduleSecondRun()`, `activePlaylistOpened` into `activeOpened()`, `editFinished` into
+  `editFinished()`, `backgroundBuildSpec`'s body into `groupSpec()` (the controller keeps `-backgroundBuildSpec` for the
+  background builder). `currentPlaylistIndex`, `syncSelectionFromPlaylist`, `updatePlayingIndicator` and
+  `refreshSelectionTracking` became its public members, which the controller's handlers call too. Each body diffs empty
+  against a8a9f2c's once the receivers are renamed, except `scheduleSecondRun` (below) and `refreshSelectionTracking`, which
+  reads and sets the controller's holder through a reference.
+- **What it holds**, all the controller's and never retained: the session, the host, the commands, the knob watcher, the settings
+  and the selection holder (by pointer), bound in `-initWithParameters:` once they exist; the view and the rows, from `-loadView`
+  right after the rows are made. Nothing calls it earlier: the session's constructor only keeps it, and the first call is
+  `-loadView`'s open. Not the columns controller, which the design listed: nothing moved uses it. The host and the selection
+  holder, which the design didn't list, are what `currentPlaylistIndex` and `refreshSelectionTracking` need. The holder stays the
+  controller's ivar, so it is released where it was.
+- **`SimPlaylistKnobWatcher`**, the knob watch as a small NSObject: `_liveScrolling`, the timer and `_probeKnobHeld`, the
+  will-start and did-end observers, and `-liveScrollWillStart:`, `-liveScrollDidEnd:`, `-knobReleased`, `-watchKnobRelease`,
+  `-knobWatchFired`, `-stopKnobWatch` and `-isKnobHeld`, byte for byte. The controller makes it in `-initWithParameters:` after the
+  session it tells, has it observe the scroll view where `-loadView` observed it, stops its timer where it stopped its own (at
+  quit and in `-dealloc`), and removes its observers in `-dealloc` next to its own. It is an ivar in
+  `SimPlaylistController+Private.h`, where `_probeKnobHeld` was, so the probe's `-probeSetKnobHeld:` forwards to it;
+  `-knobReleased` left the header. `-probeKnobWaiting` still reads the session.
+- **Captures that changed form.** `scheduleSecondRun`'s main-queue block held the controller weakly; it now holds a `weak_ptr`
+  to the panel side's alive token (`std::shared_ptr<char>`, as the session's own `m_alive`) and reaches the session through the
+  panel side. `-dealloc` resets the token first, so the block finds it gone from the same point the weak reference read nil
+  (the last release, which runs `-dealloc` at once on the same thread). The old block also held the controller strongly while
+  `secondRun` ran; nothing `secondRun` reaches (`performRestore`: the host's focus read, the view's scroll methods and the
+  scroll's handler, the rows' `restoreDidEnd`) releases the controller, which the host holds. The knob timer's block held the controller weakly and now
+  holds the watcher weakly; the watcher is owned only by the controller, and the timer is invalidated in `-dealloc` (after
+  only `-[SimPlaylistRowProvider detach]`, which runs no run loop) and at quit, as before, so it can't fire with the controller
+  gone.
+- **Binary.** Normal build: the controller lost those 19 methods, `SimPlaylistKnobWatcher` has its 7 plus init, observe, stop
+  observing and `.cxx_destruct`; `_liveScrolling` and `_knobWatch` left the controller's ivars and `_knobWatcher` comes after
+  `_hostParams`, so it is released before the session, with its timer nil and its observers gone. The new translation unit adds
+  one `___cxx_global_var_init`, the prefix header's guarded `_service_by_guid_data_container<ui_element>::data`, which every
+  translation unit has and only the first to run initializes. arm64 `__text` 899,676 to 899,156 bytes; `spl_probe` 0. Probe
+  build: `spl_probe` 65 as before; the marks are the same (`sel_sync` and `playing` in `landed()`, `apply` in `push()`,
+  `dur_walk` in `pushDurations()`, four, two and two cold paths as `openLanded`, `pushDisplayLayoutOf:` and
+  `pushGroupDurationsOf:` had).
+- **No unit tests.** The moved code reads the SDK (the playing item, the selection manager); the session's side of these
+  interfaces stays covered by `Tests/PlaylistViewportSessionTests.mm`'s fakes.

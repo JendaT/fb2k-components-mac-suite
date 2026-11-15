@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  What the controller's OpenPathProbe category (SimPlaylistController+Probe.mm, compiled only by
-//  Scripts/build_probe.sh) reads beyond SimPlaylistController.h: these ivars and -knobReleased, and nothing else.
+//  Scripts/build_probe.sh) reads beyond SimPlaylistController.h: these ivars, and nothing else.
 //  The rest of the controller's state stays in SimPlaylistController.mm's own class extension.
 //
 //  SDK-free, as SimPlaylistController.h is: check_sdk_free compiles it alone, plain and as the probe build. The
@@ -11,7 +11,8 @@
 //
 //  Import order matters. SimPlaylistController.mm imports this before its own class extension, and clang lays a
 //  later extension's ivars out first, so these come after the .mm's and are destroyed before them: the session goes
-//  before the stores, the detector and the panel side it holds references to (BX2, docs/DEVLOG.md).
+//  before the stores, the detector and the panel side it holds references to (BX2, docs/DEVLOG.md). The knob watcher
+//  is here since BX1, as the probe's knob trial drives it.
 //
 
 #pragma once
@@ -28,6 +29,7 @@ class SdkPlaylistHost;
 
 @class SimPlaylistColumnsController;
 @class SimPlaylistHeaderBar;
+@class SimPlaylistKnobWatcher;
 @class SimPlaylistRowProvider;
 
 @interface SimPlaylistController () {
@@ -42,17 +44,15 @@ class SdkPlaylistHost;
     // The layout parameters, parsed once in -initWithParameters:. jl_host decides the background (-applyBackground,
     // settingsForView), jl_chrome the column header (-layoutHeaderAndScrollView, headerAccent).
     simplaylist::PanelHostParams _hostParams;
-#if SIMPLAYLIST_PROBE
-    BOOL _probeKnobHeld;  // The knob trial's stand-in for a held knob: -probeSetKnobHeld:
-#endif
+    // The scroll view's live scroll and whether its knob is held (SimPlaylistPanelSide.h), which the session asks
+    // through the panel side. Made in -initWithParameters:, after the session it tells, never nil after. The knob
+    // trial's -probeSetKnobHeld: forwards to it.
+    SimPlaylistKnobWatcher *_knobWatcher;
     // The storage of the properties of the same names, which SimPlaylistController.mm's class extension declares.
     SimPlaylistView *_playlistView;
     SimPlaylistHeaderBar *_headerBar;
     NSScrollView *_scrollView;
     SimPlaylistRowProvider *_rows;
 }
-
-// What a live scroll's end does: the session takes what waited for the knob.
-- (void)knobReleased;
 
 @end
