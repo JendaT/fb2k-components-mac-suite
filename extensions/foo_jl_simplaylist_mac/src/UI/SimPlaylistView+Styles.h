@@ -29,7 +29,8 @@
 namespace simplaylist {
 
 // The Grid style's state in the view (p6-design sections 2.2 and 2.4). Plain data, read and written only by
-// SimPlaylistView+Grid.mm and two of SimPlaylistView.mm's one-line guards, which test clipDepth and close the open group.
+// SimPlaylistView+Grid.mm and three of SimPlaylistView.mm's one-line guards, which test clipDepth, close the open group on
+// a playlist switch and check it at a push, and the probe category's readout of the open group.
 struct GridViewState {
     // The geometry, built lazily for what it was built from (built*): a change in the layout generation, the clip's
     // width, the tile size, the display size, the row height or the open group builds it again at its next use.
@@ -44,9 +45,19 @@ struct GridViewState {
     // width or the open group copies nothing.
     std::shared_ptr<const std::vector<long>> starts;
     uint64_t startsGeneration = 0;
-    // The open group, by its first track; -1 for none. Closed on a playlist switch, in any style. Always -1 until
-    // Grid's input opens one (Y11).
+    // The open group, by its first track; -1 for none (Y11, section 2.4). A plain click on a tile or Cmd+Down opens one,
+    // a click on its tile again, Cmd+Up or Escape closes it. Kept in any style, so a switch to List or Rows and back
+    // finds it open; kept by a push while a detected group still starts there, else closed; closed on a playlist switch.
     long openStart = -1;
+    // A plain single click's press on a tile, by its group's first track, -1 for none: the mouse coming up with no drag
+    // opens or closes that group.
+    long pressedTileStart = -1;
+    // The group that mouse-up opened or closed, by its first track, -1 for none: a double-click's second press goes to
+    // that tile wherever the open moved it, so it plays the group the first press was on (D167).
+    long toggledTileStart = -1;
+    // Whether a focus at the open group's first track is on its tile (true) or on its first row (false). A focus
+    // anywhere else needs no flag: in a closed group it's on the tile, at another track of the open group on its row.
+    bool focusOnTile = true;
     // The anchor hint (section 2.4): the last -scrollToPlaylistIndex:pixelOffset: in Grid, which a capture gives back
     // while the viewport's top, the width, the open group and the layout generation are as it left them, so a switch
     // away and back with no scroll is exact.
@@ -108,10 +119,10 @@ struct GridViewState {
 #endif
 @end
 
-// Grid (p6-design Y9, sections 2.2 to 2.5), in SimPlaylistView+Grid.mm: what List's methods hand over to while
+// Grid (p6-design Y9 and Y11, sections 2.2 to 2.5), in SimPlaylistView+Grid.mm: what List's methods hand over to while
 // displayStyle is Grid. The layout model has no header, padding or subgroup rows in Grid (D172), so a model row is a
-// playlist index and the row API keeps its meaning; GridLayout.h gives the pixels. Until Grid's own input (Y11), clicks,
-// keys and drops are List's, on Grid's rows: a click on a tile selects its group's first track.
+// playlist index and the row API keeps its meaning; GridLayout.h gives the pixels. Until Grid's own drops (Y12), drops
+// are List's, on Grid's rows.
 @interface SimPlaylistView (Grid)
 // The geometry for the view as it is now, built again first if anything it was built from changed.
 - (const simplaylist::GridLayout *)grid_layout;
@@ -147,7 +158,29 @@ struct GridViewState {
 // -windowPointsPerTrack in Grid (D178): GridLayout::pointsPerTrack at 8 tracks a tile for the clip's width, never so few
 // that the detection window reads more than 1,024 tracks.
 - (CGFloat)grid_windowPointsPerTrack;
+// Input (Y11, sections 2.2 and 2.3, D167). -mouseDown:'s first line: a press on a detected tile selects its group by
+// List's group click (Cmd toggles, Shift extends) and holds its first track for a double-click; on the open group's
+// header it selects the group; on an estimated tile it takes the press and selects nothing. YES when it took the press;
+// NO for an open row, a gap, a Ctrl+click and a playlist with no groups, which List's body takes.
+- (BOOL)grid_mouseDown:(NSEvent *)event;
+// -mouseUp:'s first line, which returns nothing: a plain single click on a tile, with no drag, opens its group or closes
+// it if it's the open one. List's body goes on to commit a held click and send a double-click's activateIndex.
+- (void)grid_mouseUp:(NSEvent *)event;
+// -rightMouseDown:'s first line: on a detected tile, its group selected unless all of it is, then the delegate's menu
+// for the selection. NO anywhere else, for List's body.
+- (BOOL)grid_rightMouseDown:(NSEvent *)event;
+// -keyDown:'s first line: the arrows, Page Up and Down, Home and End move between tiles and through the open group's
+// tracks (GridLayout::moveFocus), Cmd+Down opens the focused group, Cmd+Up and Escape close the open one. YES for those
+// keys, whatever they moved; NO for any other key and with no groups, for List's switch.
+- (BOOL)grid_keyDown:(NSEvent *)event;
+// -applyDisplayLayout:'s line after it took the groups (section 2.4): the open group stays open while a detected group
+// still starts at its first track, else it closes. In any style.
+- (void)grid_keepOpenGroupAcrossPush;
 #if SIMPLAYLIST_PROBE
+// The probe's open group (Y11; SimPlaylistView.h's OpenPathProbe category says what each is for): a tile's click on the
+// track's group, and a detected group beside the track's in its tile row.
+- (BOOL)grid_probeToggleGroupAt:(NSInteger)playlistIndex;
+- (NSInteger)grid_probeGroupStartBeside:(NSInteger)playlistIndex;
 // The probe's answers in Grid (Y10; SimPlaylistView.h's OpenPathProbe category says what each is for). The rows a rect
 // covers: the playlist indices of the tiles of the tile rows it crosses and of the open group's tracks it meets, first to
 // last; with no groups, its track rows as List takes them. Each detected tile of the tile rows the visible rect crosses,

@@ -37,7 +37,9 @@ The styles trial (measure_open_path.sh --styles) records each settings step's cl
 the tracks read, detection's events and its times, and checks them and the switch that opened the list against phase 6's
 exit: --styles-verdict prints one launch's verdict, pass or fail and which, for the driver. From Y10 its width steps are
 held to Grid's column count changing with the anchor's tile row in place and nothing applied, and its Grid steps' art
-(wanted bytes against D175's 48 MiB, covers in view after the switch) is listed.
+(wanted bytes against D175's 48 MiB, covers in view after the switch) is listed. From Y11 its open steps are held to a Grid
+group opening beside the anchor with the anchor in place and nothing applied, and to that group still being open, at the
+same anchor track, when a later step comes back to Grid from another style.
 
 A "# pin_error", the probe refusing part of the plan's pin_settings (D183), is flagged in whatever launch has it.
 A label whose plans pin the display style (measure_open_path.sh --style, Y7) names it in its header, and a label that
@@ -3223,6 +3225,16 @@ def is_width_step(step):
     return step.get("kind") == "width"
 
 
+def is_open_step(step):
+    """An open step's line (Y11): a click on a Grid tile beside the anchor's, and no settings."""
+    return step.get("kind") == "open"
+
+
+def posts_no_settings(step):
+    """A width or open step: the view changes inside itself, with no settings_applied to show."""
+    return is_width_step(step) or is_open_step(step)
+
+
 def styles_width_checks(steps):
     """The width steps' checks (Y10), or none with no width step: (what, passed, what it rests on)."""
     widths = [step for step in steps if is_width_step(step)]
@@ -3262,6 +3274,77 @@ def styles_width_checks(steps):
         ("No width step applied settings, derived the rows or opened the list", quiet,
          "classes %s; settings_applied %s; apply spans %s; rebuilds %s: Grid takes a width inside the view (D176)" % (
              listed("classes"), listed("applied"), listed("applies"), listed("rebuilds"))),
+    ]
+
+
+def styles_open_checks(steps):
+    """The open steps' checks (Y11), or none with no open step: (what, passed, what it rests on). Each opened the Grid group
+    beside its anchor's (the view took the click, the group open after it and none before, the document taller), kept the
+    anchor's track and its item's place (within STYLES_WIDTH_ANCHOR_PT), and applied, derived and opened nothing. The first
+    later step back in Grid after a step in another style finds that group still open, at the open step's anchor track."""
+    opens = [(number, step) for number, step in enumerate(steps) if is_open_step(step)]
+    if not opens:
+        return []
+
+    def named(step):
+        return "%s (%s)" % (step.get("step", "-"), step.get("name", "-"))
+
+    opened_text = []
+    opened_ok = True
+    anchor_text = []
+    anchor_ok = True
+    kept_text = []
+    kept_ok = True
+    for number, step in opens:
+        target, before, after = (to_int(step.get(field), -2) for field in ("open_target", "grid_open_before", "grid_open"))
+        heights = (to_float(step.get("doc_h_before")), to_float(step.get("doc_h")))
+        opened = (step.get("toggled") == "1" and to_int(step.get("style"), -1) == STYLE_GRID and target >= 0 and before == -1
+                  and after == target and None not in heights and heights[1] > heights[0])
+        opened_ok = opened_ok and opened
+        opened_text.append("%s: the group at %s %s, open group %s to %s, the document %s to %s pt" % (
+            named(step), step.get("open_target", "-"), "clicked" if step.get("toggled") == "1" else "not clicked",
+            step.get("grid_open_before", "-"), step.get("grid_open", "-"), step.get("doc_h_before", "-"),
+            step.get("doc_h", "-")))
+        ys = (to_float(step.get("anchor_y_before")), to_float(step.get("anchor_y_after")))
+        held = (to_int(step.get("anchor_index"), -1) >= 0 and step.get("top_index") == step.get("anchor_index") and
+                None not in ys and abs(ys[1] - ys[0]) <= STYLES_WIDTH_ANCHOR_PT)
+        anchor_ok = anchor_ok and held
+        anchor_text.append("%s: track %s's item %s pt from the top before, %s after; the top track after it %s" % (
+            named(step), step.get("anchor_index", "-"), step.get("anchor_y_before", "-"), step.get("anchor_y_after", "-"),
+            step.get("top_index", "-")))
+        away = False
+        back = None
+        for later in steps[number + 1:]:
+            if to_int(later.get("style"), -1) != STYLE_GRID:
+                away = True
+            elif away:
+                back = later
+                break
+        if back is None:
+            kept_ok = False
+            kept_text.append("%s: no later step came back to Grid from another style" % named(step))
+            continue
+        kept = (after >= 0 and to_int(back.get("grid_open"), -2) == after and step.get("top_index") is not None and
+                back.get("top_index") == step.get("top_index"))
+        kept_ok = kept_ok and kept
+        kept_text.append("%s: open group %s, top track %s; back in Grid at %s: open group %s, top track %s" % (
+            named(step), step.get("grid_open", "-"), step.get("top_index", "-"), named(back), back.get("grid_open", "-"),
+            back.get("top_index", "-")))
+
+    def listed(field):
+        return ", ".join(step.get(field, "-") for _, step in opens)
+
+    quiet = all(to_int(step.get(field)) == 0 for _, step in opens for field in ("classes", "applied", "applies", "rebuilds"))
+    return [
+        ("Each open step opened a group in Grid", opened_ok,
+         "; ".join(opened_text) + ": a tile beside the anchor's, whose block the document grows by"),
+        ("Each open step kept its anchor where it was", anchor_ok,
+         "; ".join(anchor_text) + "; %.1f pt allowed" % STYLES_WIDTH_ANCHOR_PT),
+        ("No open step applied settings, derived the rows or opened the list", quiet,
+         "classes %s; settings_applied %s; apply spans %s; rebuilds %s: Grid opens a group inside the view, with no push "
+         "(D176)" % (listed("classes"), listed("applied"), listed("applies"), listed("rebuilds"))),
+        ("The open group stayed open across another style and back to Grid, at the same anchor track", kept_ok,
+         "; ".join(kept_text)),
     ]
 
 
@@ -3381,26 +3464,32 @@ def styles_checks(launch):
                                          "a first visit, with no layout file" if styles_first_visit(trial) else "a layout file")))
 
     settled = sum(1 for step in steps if step.get("settle") == "ok")
-    # A width step (Y10) posts no settings, so it has no settings_applied to show: the width steps' own check holds it to none.
+    # A width step (Y10) or an open step (Y11) posts no settings, so it has no settings_applied to show: their own checks
+    # hold them to none.
     widths = sum(1 for step in steps if is_width_step(step))
-    applied = sum(1 for step in steps if not is_width_step(step) and to_int(step.get("applied"), 0) > 0)
+    opens = sum(1 for step in steps if is_open_step(step))
+    applied = sum(1 for step in steps if not posts_no_settings(step) and to_int(step.get("applied"), 0) > 0)
     width_words = "; %d width steps, which post no settings" % widths if widths else ""
+    if opens:
+        width_words += "; %d open step%s, which post%s no settings" % (opens, "" if opens == 1 else "s", "s" if opens == 1 else "")
     checks.append(("Every step applied its settings and settled",
                    end.get("status") == "ok" and planned > 0 and len(steps) == planned and settled == planned and
-                   applied + widths == planned,
+                   applied + widths + opens == planned,
                    "%d of %d steps settled, %d with their settings_applied%s; the trial ended %s" % (
                        settled, planned, applied, width_words, end.get("status") or "unfinished")))
 
     classes = [to_int(step.get("classes")) for step in steps]
-    changed = [to_int(step.get("classes")) for step in steps[1:] if not is_width_step(step)]
+    changed = [to_int(step.get("classes")) for step in steps[1:] if not posts_no_settings(step)]
     checks.append(("No step's change is outside kLayout",
                    bool(steps) and all(c is not None and c & ~STYLES_LAYOUT == 0 for c in classes),
                    "classes %s" % listed("classes")))
     checks.append(("Every step after the first changed the layout",
                    len(steps) > 1 and all(c == STYLES_LAYOUT for c in changed),
                    "classes %s: a step that changes nothing proves nothing about a switch; the first may find its settings "
-                   "already there%s" % (listed("classes"), "; a width step changes no setting, and its own check holds it "
-                                                           "to no class" if widths else "")))
+                   "already there%s%s" % (listed("classes"), "; a width step changes no setting, and its own check holds it "
+                                                             "to no class" if widths else "",
+                                          "; an open step changes no setting, and its own check holds it to no class"
+                                          if opens else "")))
     checks.append(("No step opened the list again or started a detection job", all_zero("rebuilds"),
                    "rebuilds %s (rebuild_b and job_compile_b marks)" % listed("rebuilds")))
     checks.append(("No step read a track", all_zero("query_called"), "query_called %s" % listed("query_called")))
@@ -3436,6 +3525,7 @@ def styles_checks(launch):
     drew, drew_text = styles_style_check(steps)
     checks.append(("Every step drew in the style its settings asked for", drew, drew_text))
     checks.extend(styles_width_checks(steps))
+    checks.extend(styles_open_checks(steps))
     if styles_first_visit(trial):
         checks.append(("One detection job in the whole trial, the first visit's", to_int(end.get("jobs")) == 1,
                        "%s job_compile marks from the switch to the end" % end.get("jobs", "-")))
@@ -3479,8 +3569,11 @@ def styles_lines(launches):
              "the knob's place, the view's document height (doc_h on each step's line, beside the clip's clip_h) is held "
              "from the first step to the last, within %.1f pt. From Y10 a width step changes the panel's scroll view's "
              "width and posts nothing: Grid's column count changes, its anchor's tile row stays within %.1f pt of where it "
-             "was, and nothing applies, derives or opens the list. Each step's view is held to the style its settings "
-             "asked for. Not a timing trial." % (STYLES_HEIGHT_TOLERANCE_PT, STYLES_WIDTH_ANCHOR_PT),
+             "was, and nothing applies, derives or opens the list. From Y11 an open step clicks the Grid tile beside the "
+             "anchor's and posts nothing: its group opens, the anchor stays where it was, nothing applies, derives or "
+             "opens the list, and the group is still open, at the same anchor track, when a later step comes back to Grid "
+             "from another style. Each step's view is held to the style its settings asked for. Not a timing trial." % (
+                 STYLES_HEIGHT_TOLERANCE_PT, STYLES_WIDTH_ANCHOR_PT),
              ""]
     for launch in runs:
         trial = styles_trial_of(launch)
@@ -3503,6 +3596,7 @@ def styles_lines(launches):
             lines.append("")
         lines.extend(styles_grid_lines(launch.styles_steps))
         lines.extend(styles_width_lines(launch.styles_steps))
+        lines.extend(styles_open_lines(launch.styles_steps))
     return lines
 
 
@@ -3538,7 +3632,7 @@ def styles_grid_lines(steps):
             mib(most), "within" if most <= GRID_ART_MAX_BYTES else "over", mib(GRID_ART_MAX_BYTES)))
     else:
         lines.append("Wanted bytes: none recorded (a probe from before Y10, or no groups in view).")
-    times = [to_float(step.get("art_settled_ms")) for step in grid if not is_width_step(step)]
+    times = [to_float(step.get("art_settled_ms")) for step in grid if not posts_no_settings(step)]
     times = [t for t in times if t is not None]
     if times:
         lines.append("Covers in view after a switch to or within Grid: %s ms, post to art settled." %
@@ -3560,6 +3654,25 @@ def styles_width_lines(steps):
             step.get("step", "-"), step.get("name", "-"), step.get("width_pt", "-"),
             "%s to %s" % (step.get("clip_w_before", "-"), step.get("clip_w", "-")),
             "%s to %s" % (step.get("columns_before", "-"), step.get("columns", "-")), step.get("anchor_index", "-"),
+            step.get("anchor_y_before", "-"), step.get("anchor_y_after", "-"), step.get("applied", "-"),
+            step.get("applies", "-"), step.get("rebuilds", "-")]))
+    lines.append("")
+    return lines
+
+
+def styles_open_lines(steps):
+    """The open steps (Y11), one row each, or nothing with none."""
+    opens = [step for step in steps if is_open_step(step)]
+    if not opens:
+        return []
+    lines = ["Open steps (Y11): a click on the Grid tile beside the anchor's, and what the view made of it.", "",
+             "| step | name | group clicked | open group | document pt | anchor | item y before | item y after | settings_applied | apply spans | rebuilds |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for step in opens:
+        lines.append("| %s |" % " | ".join([
+            step.get("step", "-"), step.get("name", "-"), step.get("open_target", "-"),
+            "%s to %s" % (step.get("grid_open_before", "-"), step.get("grid_open", "-")),
+            "%s to %s" % (step.get("doc_h_before", "-"), step.get("doc_h", "-")), step.get("anchor_index", "-"),
             step.get("anchor_y_before", "-"), step.get("anchor_y_after", "-"), step.get("applied", "-"),
             step.get("applies", "-"), step.get("rebuilds", "-")]))
     lines.append("")

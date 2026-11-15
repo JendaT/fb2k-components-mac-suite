@@ -737,9 +737,11 @@ inline bool medianRgbWhere(const unsigned char *mask, size_t maskRowBytes, const
 // its record shows what it cost. The step's own timeout goes on regardless, and says so.
 //
 // A width step (Y10) posts no settings: it changes the panel's width, and Grid handles that inside the view, so there's no
-// settings_applied to wait for. It wants a draw if the clip's width changed, and the rest as a settings step does.
+// settings_applied to wait for. It wants a draw if the clip's width changed, and the rest as a settings step does. An open
+// step (Y11) is the same: a tile's click opens a Grid group inside the view, and it wants a draw if the view took it.
 struct StylesStepProgress {
     bool widthStep = false;         // a width step: no settings_applied to wait for
+    bool openStep = false;          // an open step: none either
     uint64_t settingsApplied = 0;   // settings_applied marks since the post
     bool drawWanted = false;        // they said a class, or the width changed: something changed
     uint64_t draws = 0;             // draws of the panel since the post
@@ -753,8 +755,8 @@ struct StylesStepProgress {
 };
 
 inline bool isStylesStepSettled(const StylesStepProgress &p) {
-    return (p.widthStep || p.settingsApplied > 0) && (!p.drawWanted || p.draws > 0) && !p.detectionOpen && !p.panelWorkOut &&
-           p.artPending == 0 && !p.artRedrawPending && !p.artSizeHolding && !p.artPlanStale &&
+    return (p.widthStep || p.openStep || p.settingsApplied > 0) && (!p.drawWanted || p.draws > 0) && !p.detectionOpen &&
+           !p.panelWorkOut && p.artPending == 0 && !p.artRedrawPending && !p.artSizeHolding && !p.artPlanStale &&
            p.sinceLastDrawNs >= kSettledQuietNs;
 }
 

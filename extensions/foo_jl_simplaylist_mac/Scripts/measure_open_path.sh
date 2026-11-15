@@ -78,7 +78,8 @@
 #                  saves both fixtures' layout files, then one launch per fixture on that copy: a quiet trial on the other
 #                  fixture, then the styles trial, which switches to this one and runs each step of STYLES_STEPS below
 #                  through the probe's config overlay, or for a width step (Y10) the panel's scroll view that many points
-#                  wider or narrower. Each step's line says what it cost (its classes, its opens of the
+#                  wider or narrower, or for an open step (Y11) a click on a Grid tile beside the anchor's, which opens
+#                  its group under its row of tiles. Each step's line says what it cost (its classes, its opens of the
 #                  list and detection jobs, tracks read, detection's events, the apply span, post to first draw and
 #                  to art settled) and where it left the view, and a 2x render follows it, styles-<step>-<name>.png in the
 #                  launch's folder: it shows the library. Not a timing matrix. Each launch's verdict is probe_report.py
@@ -1711,12 +1712,17 @@ run_panels() {
 # between draw. Later commits add steps here, and only here: the probe takes whatever the plan lists.
 # List's header styles, above tracks and inline; then Rows (Y4) with light group headers and with none, and back to List.
 # Then Grid (Y10): medium tiles, the panel 200 pt narrower and back (each a column fewer and more at medium, 176 pt a
-# column), large tiles, Rows, small tiles, and back to List. Every key is a kLayout setting, so every settings step after
+# column), large tiles, Rows, small tiles, a group opened beside the anchor's, List, back to Grid with it still open (Y11),
+# and back to List. Every key is a kLayout setting, so every settings step after
 # the first changes the layout and nothing else; grid_tile_size is in the first and last steps so both have every style
 # key, whatever the steps between set.
 # A step whose only pair is width=<points> is a width step (Y10): no settings, the panel's scroll view that many points
 # wider, or narrower with a minus, so the clip's width changes and nothing else (the probe's stylesStartWidthStep). It
 # can't be the first or the last, which the round trip compares as settings.
+# A step whose only pair is grid_open=1 is an open step (Y11): no settings, a plain click on the Grid tile beside the
+# anchor's in its tile row (the probe's stylesStartOpenStep), so that group opens under the row and neither the viewport's
+# top nor the anchor's item moves. 1 is the only value. Then List and back to Grid: the group is still open, at the same
+# anchor track, and nothing else moved, so the last step's List is still the first's. Not first or last either.
 STYLES_STEPS=(
     "list header_display_style=0 display_style=0 rows_group_headers=1 grid_tile_size=1"
     "header2 header_display_style=2"
@@ -1730,6 +1736,9 @@ STYLES_STEPS=(
     "grid-l grid_tile_size=2"
     "rows-light display_style=1 rows_group_headers=1"
     "grid-s display_style=2 grid_tile_size=0"
+    "grid-s-open grid_open=1"
+    "list-open display_style=0"
+    "grid-s-back display_style=2"
     "list header_display_style=0 display_style=0 rows_group_headers=1 grid_tile_size=1"
 )
 # The most a width step may change the scroll view by, either way, in points (the probe's kStylesWidthMaxPt).
@@ -1740,9 +1749,14 @@ is_width_step() {
     [[ "${1#* }" =~ ^width=-?[0-9]+$ ]]
 }
 
+# Whether a step is an open step: its only pair is grid_open=<n>, which check_styles_steps holds to 1.
+is_open_step() {
+    [[ "${1#* }" =~ ^grid_open=-?[0-9]+$ ]]
+}
+
 # Refuses steps the probe or the round trip couldn't use: a bad name or setting, fewer than two, a width step that's
-# first, last, 0 or more than STYLES_WIDTH_MAX either way, or with settings beside it, or a last step that doesn't put
-# back what the first set.
+# first, last, 0 or more than STYLES_WIDTH_MAX either way, or with settings beside it, an open step that's first, last,
+# with settings beside it or another value than 1, or a last step that doesn't put back what the first set.
 check_styles_steps() {
     local step pair first last points pattern='^[a-z_]+=-?[0-9]+$' count="${#STYLES_STEPS[@]}" number=0
     [ "$count" -ge 2 ] || die "STYLES_STEPS: the styles trial needs two steps or more"
@@ -1754,7 +1768,13 @@ check_styles_steps() {
         for pair in ${step#* }; do
             [[ "$pair" =~ $pattern ]] || die "STYLES_STEPS: a setting is key=<whole number>: '$pair'"
             [ "${pair%%=*}" != width ] || is_width_step "$step" || die "STYLES_STEPS: width= is a step of its own: '$step'"
+            [ "${pair%%=*}" != grid_open ] || is_open_step "$step" || die "STYLES_STEPS: grid_open= is a step of its own: '$step'"
         done
+        if is_open_step "$step"; then
+            [ "$number" != 0 ] && [ "$number" != $((count - 1)) ] \
+                || die "STYLES_STEPS: the first and last steps are settings, for round_trip_equal: '$step'"
+            [ "${step#* }" = grid_open=1 ] || die "STYLES_STEPS: an open step is grid_open=1, a tile beside the anchor's: '$step'"
+        fi
         if is_width_step "$step"; then
             [ "$number" != 0 ] && [ "$number" != $((count - 1)) ] \
                 || die "STYLES_STEPS: the first and last steps are settings, for round_trip_equal: '$step'"
@@ -1770,13 +1790,18 @@ check_styles_steps() {
     [ "$first" = "$last" ] || die "STYLES_STEPS: the last step puts back what the first set, for round_trip_equal: '$first', '$last'"
 }
 
-# The plan's steps: [{"name": ..., "settings": {key: number, ...}}, ...], a width step {"name": ..., "width": points}.
+# The plan's steps: [{"name": ..., "settings": {key: number, ...}}, ...], a width step {"name": ..., "width": points}, an
+# open step {"name": ..., "grid_open": 1}.
 styles_steps_json() {
     local step pair settings points json=""
     for step in "${STYLES_STEPS[@]}"; do
         if is_width_step "$step"; then
             points="${step#* width=}"
             json="$json${json:+, }{\"name\": \"${step%% *}\", \"width\": $points}"
+            continue
+        fi
+        if is_open_step "$step"; then
+            json="$json${json:+, }{\"name\": \"${step%% *}\", \"grid_open\": ${step#* grid_open=}}"
             continue
         fi
         settings=""

@@ -328,6 +328,14 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 - (NSInteger)probeGridColumns;
 - (NSRect)probeGridTileRect:(NSInteger)group;
 - (BOOL)probeGridArtWanted:(NSInteger *)outWanted visible:(NSInteger *)outVisible bytes:(uint64_t *)outBytes;
+// Grid's open group (Y11). What a plain click on a tile does, for the group of that track: opens it, or closes it if it's
+// the open one, its tile row kept at its screen y; NO outside Grid, with no groups, or for an estimated group or no track.
+// The open group's first track, -1 for none: kept across a switch to another style and back, so read in any style. And a
+// detected group beside the track's in its tile row, by its first track: the next, or at the row's end the one before
+// (one column: the next row's); -1 outside Grid or with none. Opening that one leaves the anchor's item where it was.
+- (BOOL)probeGridToggleGroupAt:(NSInteger)playlistIndex;
+- (NSInteger)probeGridOpenStart;
+- (NSInteger)probeGridGroupStartBeside:(NSInteger)playlistIndex;
 - (BOOL)probeIsRowPadding:(NSInteger)row;
 // The decoration a draw of that track's row, or that group's header, takes now, from where the draw takes it. nil for none
 // yet. Whether decorations are on is the caller's to ask, as the draw asks it first.

@@ -474,6 +474,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     _layout.subgroupHeaders = layout.subgroupHeaders;
     _layout.subgroupCountPerGroup = layout.subgroupCountPerGroup;
     _layout.detectedGroupRange = layout.detectedGroups;
+    if (_grid.openStart >= 0) [self grid_keepOpenGroupAcrossPush];  // Grid's open group, while a detected group starts there
 
     SPL_BEGIN(apply_cache);
     [_layout rebuildPaddingCache];
@@ -1738,6 +1739,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 #pragma mark - Mouse Events
 
 - (void)mouseDown:(NSEvent *)event {
+    if (_displayStyle == simplaylist::kDisplayStyleGrid && [self grid_mouseDown:event]) return;
     // Ctrl+click is the Mac's secondary click: same selection and menu as a
     // right-click, and it must not start a selection change or a drag here.
     if (event.modifierFlags & NSEventModifierFlagControl) {
@@ -1912,6 +1914,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 }
 
 - (void)mouseUp:(NSEvent *)event {
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) [self grid_mouseUp:event];
     // If we had a pending click (multi-selection drag start) and no drag occurred,
     // now select just the clicked track
     if ([_selection commitHeldClick]) {
@@ -1932,6 +1935,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 }
 
 - (void)rightMouseDown:(NSEvent *)event {
+    if (_displayStyle == simplaylist::kDisplayStyleGrid && [self grid_rightMouseDown:event]) return;
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
     NSInteger row = [self rowAtPoint:location];
 
@@ -2024,6 +2028,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 }
 
 - (void)keyDown:(NSEvent *)event {
+    if (_displayStyle == simplaylist::kDisplayStyleGrid && [self grid_keyDown:event]) return;
     NSString *chars = event.charactersIgnoringModifiers;
     NSUInteger modifiers = event.modifierFlags;
     BOOL hasCmd = (modifiers & NSEventModifierFlagCommand) != 0;
@@ -2410,6 +2415,18 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 - (BOOL)probeGridArtWanted:(NSInteger *)outWanted visible:(NSInteger *)outVisible bytes:(uint64_t *)outBytes {
     if (_displayStyle != simplaylist::kDisplayStyleGrid) return NO;
     return [self grid_probeArtWanted:outWanted visible:outVisible bytes:outBytes];
+}
+
+- (BOOL)probeGridToggleGroupAt:(NSInteger)playlistIndex {
+    return _displayStyle == simplaylist::kDisplayStyleGrid && [self grid_probeToggleGroupAt:playlistIndex];
+}
+
+- (NSInteger)probeGridOpenStart {
+    return _grid.openStart;
+}
+
+- (NSInteger)probeGridGroupStartBeside:(NSInteger)playlistIndex {
+    return _displayStyle == simplaylist::kDisplayStyleGrid ? [self grid_probeGroupStartBeside:playlistIndex] : -1;
 }
 
 @end

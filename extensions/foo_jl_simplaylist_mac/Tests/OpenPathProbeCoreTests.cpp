@@ -935,6 +935,27 @@ void testStylesStepSettled() {
     StylesStepProgress widthWork = width;
     widthWork.panelWorkOut = true;
     CHECK(!isStylesStepSettled(widthWork), "a width step with a job of the panel's out");
+
+    // An open step (Y11): a tile's click inside the view, no settings either; a draw if the view took the click.
+    StylesStepProgress open = unapplied;
+    open.openStep = true;
+    CHECK(isStylesStepSettled(open), "an open step settles with no settings_applied");
+    StylesStepProgress openUndrawn = open;
+    openUndrawn.draws = 0;
+    CHECK(!isStylesStepSettled(openUndrawn), "a group that opened, and no draw since");
+    openUndrawn.drawWanted = false;
+    CHECK(isStylesStepSettled(openUndrawn), "a click the view didn't take: no draw to wait for, quiet since the step");
+    StylesStepProgress openRecent = open;
+    openRecent.sinceLastDrawNs = kSettledQuietNs - 1;
+    CHECK(!isStylesStepSettled(openRecent), "an open step still drawing");
+    StylesStepProgress openArt = open;
+    openArt.artRedrawPending = true;
+    CHECK(!isStylesStepSettled(openArt), "an open step with an answer on its way to a draw");
+    StylesStepProgress openWork = open;
+    openWork.panelWorkOut = true;
+    CHECK(!isStylesStepSettled(openWork), "an open step with a job of the panel's out");
+    StylesStepProgress neither = unapplied;
+    CHECK(!isStylesStepSettled(neither), "and a settings step still needs its settings_applied");
 }
 
 // anchor_back: the same track, at the same offset within a hundredth of a point.

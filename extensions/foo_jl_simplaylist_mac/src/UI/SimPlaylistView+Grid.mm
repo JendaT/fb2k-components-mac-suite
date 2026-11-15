@@ -25,10 +25,22 @@
 //    to its screen y.
 //  - Art (section 2.5): the plan is GridLayout::artGroupWindow (half a screen each way, 48 MiB); a cover's arrival
 //    redraws the visible rect, and outside it the full width stays marked.
+//  - The open group (Y11, section 2.4): under its row of tiles a band (UIStyles' alternate row colour, none under glass)
+//    holds a header row, the group's header text with its duration and badge as List's header row draws it, then its
+//    tracks drawn by List's own -drawSparseRow:inRect: across the width, with their decorations prepared, then a pad.
+//    Opening or closing keeps the clicked tile row at its screen y; an open whose block would end below the view
+//    scrolls down only as far as keeps that tile row in view. One group open at a time.
+//  - Input (Y11, sections 2.2 and 2.3, D167): a click on a tile selects its group by List's group click (Cmd toggles,
+//    Shift extends) and, plain and with no drag, opens or closes it as the mouse comes up; a double-click plays the
+//    group from its first track through List's activateIndex, and leaves it open; a click on the open group's header
+//    selects the group; an estimated tile takes no click. A click on an open track or in a gap is List's, on rows that
+//    are playlist indices with no group column. A right-click on a tile selects its group unless all of it is, then
+//    asks for the menu. Keys move between tiles and through the open group's tracks (GridLayout::moveFocus): a tile
+//    selects its group, Shift extending by whole groups from the anchor's; a track as List's arrows select it. Every
+//    other key, Return on a tile's group start included, is List's. With no groups all of it is List's.
 //
-//  Until Grid's input (Y11) and drops (Y12), clicks, keys and drops are List's code on Grid's rows: a click on a tile
-//  selects its group's first track, as a click on a List row selects its track. A drop goes where List's model puts the
-//  pointer's y, which with groups isn't where the tiles are: Y12 gives Grid its own.
+//  Until Grid's drops (Y12), a drop goes where List's model puts the pointer's y, which with groups isn't where the
+//  tiles are: Y12 gives Grid its own.
 //
 //  SDK-free, as the view is: check_sdk_free compiles this file plain and as the probe build. Every target that links
 //  SimPlaylistView.mm links this file too (see SimPlaylistView+Styles.h).
@@ -41,6 +53,7 @@
 #include "../Core/GridLayout.h"
 #include "../Core/OpenPathTimers.h"
 #import "../Core/PlaylistLayoutModel.h"
+#import "../Core/PlaylistSelectionModel.h"
 #include "../Core/PlaylistViewportSession.h"
 #if SIMPLAYLIST_PROBE
 #import "../Integration/OpenPathProbe.h"
@@ -117,6 +130,35 @@ void strokeRect(NSRect rect, CGFloat width) {
     path.lineWidth = width;
     [path stroke];
 }
+
+// The open group's header text: List's header row's, bold 12 points in the text colour. Fixed, so once for the process
+// (the colour is dynamic, resolved at draw time).
+NSDictionary *openHeaderAttributes() {
+    static NSDictionary *attributes;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        attributes = @{NSFontAttributeName: [NSFont boldSystemFontOfSize:12], NSForegroundColorAttributeName: fb2k_ui::textColor()};
+    });
+    return attributes;
+}
+
+// A tile's place as an item: its column of its tile row, the gap above the cover included, as -grid_rectForIndex: gives a
+// closed group's track. Also for the open group, whose tracks have rows of their own.
+NSRect tileItemRect(const GridLayout &grid, long group) {
+    const GridRect tile = grid.tileRect(group);
+    return NSMakeRect(tile.x, grid.rowTop(group / grid.columns()), tile.width, grid.tileRowHeight());
+}
+
+// A group's tracks as a playlist index range.
+NSRange rangeOfGroup(const GridLayout &grid, long group) {
+    const long start = grid.groupStart(group);
+    return NSMakeRange((NSUInteger)start, (NSUInteger)std::max(grid.groupEnd(group) - start, 0L));
+}
+
+// List's drag threshold (-mouseDragged:): a mouse that moved this far, squared, from its press dragged.
+constexpr CGFloat kGridDragThresholdSquared = 25;
+
+constexpr unichar kEscapeCharacter = 0x1B;
 
 }  // namespace
 
@@ -207,7 +249,8 @@ void strokeRect(NSRect rect, CGFloat width) {
     return rectOf(grid->itemRectOfIndex(index));
 }
 
-// No open group yet (Y11), so a hit is a tile or, with no groups, a track row. An open group's header row is no track's.
+// A tile gives its group's first track; an open group's track, or with no groups any track, its own index. The open
+// group's header row and pad are no track's.
 - (NSInteger)grid_indexAtPoint:(NSPoint)point {
     const simplaylist::GridHit hit = [self grid_layout]->hitTest(point.x, point.y);
     switch (hit.kind) {
@@ -444,16 +487,82 @@ void strokeRect(NSRect rect, CGFloat width) {
                    context:nil];
     }
 
-    // The focus ring inside the edge of the focused track's tile's cover: not while dragging or over a drop.
+    // Under the open group's row of tiles: its block.
+    [self grid_drawOpenBlockInRect:dirtyRect layout:*grid];
+
+    // The focus ring: inside the edge of the focused track's tile's cover, or on its row when it's a track of the open
+    // group (List's ring); not while dragging or over a drop.
     const NSInteger focus = self.focusIndex;
     if (!self.isDragging && self.dropTargetRow < 0 && !self.suppressFocusRing && self.window.firstResponder == self &&
         focus >= 0 && focus < grid->itemCount()) {
         const long g = grid->groupOf(focus);
-        if (g >= tiles.begin && g < tiles.end) {
+        if (![self grid_focusIsOnTile:focus layout:*grid]) {
+            const NSRect row = [self rectForRow:focus];
+            if (NSIntersectsRect(row, dirtyRect)) [self drawFocusRingForRect:row];
+        } else if (g >= tiles.begin && g < tiles.end) {
             const GridRect cover = grid->coverRect(g);
             [fb2k_ui::focusRingColor() setStroke];
             strokeRect(NSInsetRect([self artRectAtX:cover.x y:cover.y points:side], 1, 1), 2);
         }
+    }
+}
+
+// The open group's block where the rect meets it (section 2.4): the band, unless the view has no fill of its own (glass,
+// as List's background); the header row; the tracks as List's rows across the width, from x 0 with the group column at 0,
+// with their decorations prepared as List prepares its rows', the rows the rect meets and 32 each way, within the group;
+// the pad is the band alone.
+- (void)grid_drawOpenBlockInRect:(NSRect)dirtyRect layout:(const GridLayout &)grid {
+    const long open = grid.openGroup();
+    if (open < 0) return;
+    const NSRect block = NSMakeRect(0, grid.openBlockTop(), grid.contentWidth(), grid.openBlockHeight());
+    if (!NSIntersectsRect(block, dirtyRect)) return;
+    if (!self.glassBackground) {
+        [fb2k_ui::alternateRowColor() setFill];
+        NSRectFill(NSIntersectionRect(block, dirtyRect));
+    }
+
+    const NSRect header = NSMakeRect(0, grid.openBlockTop(), grid.contentWidth(), grid.metrics().openHeaderHeight);
+    if (NSIntersectsRect(header, dirtyRect) && open < (long)self.groupHeaders.count) {
+        [self grid_drawOpenHeaderForGroup:open inRect:header];
+    }
+
+    const double tracksTop = grid.openTracksTop();
+    const double rowHeight = grid.metrics().rowHeight;
+    const long start = grid.groupStart(open);
+    const long count = grid.groupEnd(open) - start;
+    const double from = std::max((double)NSMinY(dirtyRect), tracksTop);
+    const double to = std::min((double)NSMaxY(dirtyRect), tracksTop + count * rowHeight);
+    if (count <= 0 || !(to > from)) return;
+    const long first = start + std::clamp((long)std::floor((from - tracksTop) / rowHeight), 0L, count - 1);
+    const long last = start + std::clamp((long)std::ceil((to - tracksTop) / rowHeight) - 1, 0L, count - 1);
+    if (self.decorationsEnabled) {
+        const long overscan = 32;
+        const long prepFirst = std::max(start, first - overscan);
+        const long prepLast = std::min(start + count - 1, last + overscan);
+        [self.dataSource playlistView:self
+            prepareDecorationsForRowRange:NSMakeRange((NSUInteger)prepFirst, (NSUInteger)(prepLast - prepFirst + 1))];
+    }
+    for (long index = first; index <= last; index++) {
+        [self drawSparseRow:(NSInteger)index inRect:[self rectForRow:(NSInteger)index]];
+    }
+}
+
+// As List's header row in its style 0: the text from the gutter's edge and 8, centred down the row, then a line to 8 from
+// the right edge.
+- (void)grid_drawOpenHeaderForGroup:(long)group inRect:(NSRect)rect {
+    NSAttributedString *text = [self headerAttributedStringForGroup:(NSInteger)group titleAttrs:openHeaderAttributes()];
+    const NSSize size = text.size;
+    const CGFloat x = self.decorationGutterWidth + 8;
+    [text drawAtPoint:NSMakePoint(x, NSMinY(rect) + (NSHeight(rect) - size.height) / 2)];
+    const CGFloat lineStart = x + size.width + 12;
+    const CGFloat lineEnd = NSWidth(rect) - 8;
+    if (lineStart < lineEnd) {
+        [fb2k_ui::separatorColor() setStroke];
+        NSBezierPath *line = [NSBezierPath bezierPath];
+        [line moveToPoint:NSMakePoint(lineStart, NSMidY(rect))];
+        [line lineToPoint:NSMakePoint(lineEnd, NSMidY(rect))];
+        line.lineWidth = 1.0;
+        [line stroke];
     }
 }
 
@@ -507,8 +616,250 @@ void strokeRect(NSRect rect, CGFloat width) {
     }
 }
 
+#pragma mark - The open group (Y11)
+
+// Opens group, or with -1 closes the open one, keeping keptGroup's tile row at its screen y (section 2.4). The rows above
+// the open group's never move, so that's a scroll only when a group above keptGroup's row closes or keptGroup's row moves
+// down past a shrinking document's end. An open whose block would then end below the view scrolls down as far as that
+// needs, but never so far that keptGroup's tile row's top leaves the view's top. The hint stays when neither the
+// viewport's top nor its item moved, so a group opened beside the anchor's leaves the next capture where it was.
+- (void)grid_openGroup:(long)group keepingRowOfGroup:(long)keptGroup {
+    simplaylist::GridViewState &state = _grid;
+    const GridLayout *before = [self grid_layout];
+    const long start = group >= 0 ? before->groupStart(group) : -1;
+    if (start == state.openStart && before->openGroup() == group) return;
+    NSClipView *clip = self.enclosingScrollView.contentView;
+    const double top = clip ? NSMinY(clip.bounds) : 0;
+    const bool keeps = keptGroup >= 0 && keptGroup < before->groupCount();
+    const double keptScreenY = keeps ? before->rowTop(keptGroup / before->columns()) - top : 0;
+    simplaylist::GridViewState::Hint &hint = state.hint;
+    const bool hintHeld = clip && [self grid_hint:hint holdsIn:*before top:top];
+    const double hintItemY = hintHeld ? before->yOfIndex(hint.index) : 0;
+
+    state.openStart = start;
+    [self updateDocumentSize];  // builds the layout for the new open group and sizes the document
+    const GridLayout *after = [self grid_layout];
+    if (clip && keeps) {
+        const double rowTop = after->rowTop(keptGroup / after->columns());
+        double wanted = rowTop - keptScreenY;
+        if (after->openGroup() >= 0) {
+            const double blockEnd = after->openBlockTop() + after->openBlockHeight();
+            const double height = NSHeight(clip.bounds);
+            if (blockEnd > wanted + height) wanted = std::max(wanted, std::min(blockEnd - height, rowTop));
+        }
+        [self scrollViewportToY:wanted];  // clamped to the document, which may have shrunk
+    }
+    if (hintHeld && NSMinY(clip.bounds) == hint.top && after->yOfIndex(hint.index) == hintItemY) {
+        hint.openGroup = after->openGroup();
+    }
+    [self setNeedsDisplay:YES];
+}
+
+// A tile's click on its open state: opens the group, or closes it if it's the open one, its tile row kept.
+- (void)grid_toggleGroup:(long)group {
+    const GridLayout *grid = [self grid_layout];
+    [self grid_openGroup:(grid->openGroup() == group ? -1 : group) keepingRowOfGroup:group];
+}
+
+- (void)grid_keepOpenGroupAcrossPush {
+    simplaylist::GridViewState &state = _grid;
+    if (state.openStart < 0) return;
+    NSArray<NSNumber *> *starts = self.groupStarts;
+    const NSUInteger found = [starts indexOfObject:@(state.openStart)
+                                     inSortedRange:NSMakeRange(0, starts.count)
+                                           options:NSBinarySearchingFirstEqual
+                                   usingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
+                                       return [a compare:b];
+                                   }];
+    if (found == NSNotFound || ![self isGroupDetected:(NSInteger)found]) state.openStart = -1;
+}
+
+// Whether the focus is on a tile: anywhere but the open group's tracks, and at the open group's first track only when
+// it went there as its tile.
+- (BOOL)grid_focusIsOnTile:(NSInteger)focus layout:(const GridLayout &)grid {
+    const long open = grid.openGroup();
+    if (open < 0 || focus < 0 || focus >= grid.itemCount() || grid.groupOf(focus) != open) return YES;
+    return focus == grid.groupStart(open) && _grid.focusOnTile;
+}
+
+#pragma mark - Input (Y11)
+
+- (BOOL)grid_mouseDown:(NSEvent *)event {
+    simplaylist::GridViewState &state = _grid;
+    const NSInteger clicks = event.clickCount;
+    const long toggled = state.toggledTileStart;
+    state.pressedTileStart = -1;
+    state.toggledTileStart = -1;
+    // The secondary click is List's to send to -rightMouseDown:, and a list with no groups is List's rows.
+    if (event.modifierFlags & NSEventModifierFlagControl) return NO;
+    const GridLayout *grid = [self grid_layout];
+    if (grid->groupCount() == 0) return NO;
+
+    const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    simplaylist::GridHit hit = grid->hitTest(point.x, point.y);
+    // The second press of a double-click whose first opened or closed a tile: that tile, wherever it moved to.
+    const long toggledGroup = clicks == 2 ? [self grid_groupStartingAt:toggled] : -1;
+    if (toggledGroup >= 0 && grid->isDetected(toggledGroup)) {
+        hit = simplaylist::GridHit{simplaylist::GridHit::Tile, toggledGroup, grid->groupStart(toggledGroup)};
+    }
+    long estimated = -1;
+    if (hit.kind == simplaylist::GridHit::None) {
+        // An estimated tile's cover or caption: no hit, and no gap either.
+        const long row = grid->tileRowAt(point.y);
+        const long columns = grid->columns();
+        for (long g = row * columns; row >= 0 && g < std::min((row + 1) * columns, grid->groupCount()); g++) {
+            if (!grid->isDetected(g) && NSPointInRect(point, rectOf(grid->tileRect(g)))) estimated = g;
+        }
+    }
+    if (hit.kind == simplaylist::GridHit::Track) state.focusOnTile = false;  // List's click puts the focus on its row
+    if (hit.kind == simplaylist::GridHit::Track || (hit.kind == simplaylist::GridHit::None && estimated < 0)) return NO;
+
+    // What List's body does first with any press: where a drag would start from, and no press held from before.
+    self.dragStartInWindow = event.locationInWindow;
+    [self setIsDragging:NO];
+    PlaylistSelectionModel *selection = self.selection;
+    [selection dropPress];
+    if (estimated >= 0) return YES;  // an estimated tile takes no click, as List's estimated header row selects nothing
+
+    const BOOL command = (event.modifierFlags & NSEventModifierFlagCommand) != 0;
+    const BOOL shift = (event.modifierFlags & NSEventModifierFlagShift) != 0;
+    const NSRange range = rangeOfGroup(*grid, hit.group);
+    if (hit.kind == simplaylist::GridHit::Tile) {
+        // What a double-click plays: the group from its first track (D167), by the track, as List holds a row's.
+        [selection pressPlaylistIndex:(NSInteger)range.location track:[self trackAtPlaylistIndex:(NSInteger)range.location]];
+        if (!command && !shift && clicks == 1) state.pressedTileStart = (long)range.location;
+    }
+    [selection clickGroupRange:range commandKey:command shiftKey:shift];
+    // The header is the open group's first row's, a tile its own.
+    state.focusOnTile = hit.kind == simplaylist::GridHit::Tile;
+    [self notifySelectionChanged];
+    [self setNeedsDisplay:YES];
+    return YES;
+}
+
+- (void)grid_mouseUp:(NSEvent *)event {
+    simplaylist::GridViewState &state = _grid;
+    const long start = state.pressedTileStart;
+    state.pressedTileStart = -1;
+    if (start < 0 || event.clickCount != 1 || self.isDragging) return;
+    const NSPoint down = self.dragStartInWindow;
+    const CGFloat dx = event.locationInWindow.x - down.x;
+    const CGFloat dy = event.locationInWindow.y - down.y;
+    if (dx * dx + dy * dy >= kGridDragThresholdSquared) return;  // the mouse dragged: not a click
+    const GridLayout *grid = [self grid_layout];
+    const long group = [self grid_groupStartingAt:start];  // a push with the mouse down may have moved the groups
+    if (group < 0 || !grid->isDetected(group)) return;
+    [self grid_toggleGroup:group];
+    state.toggledTileStart = start;
+}
+
+- (BOOL)grid_rightMouseDown:(NSEvent *)event {
+    const GridLayout *grid = [self grid_layout];
+    if (grid->groupCount() == 0) return NO;
+    const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    const simplaylist::GridHit hit = grid->hitTest(point.x, point.y);
+    if (hit.kind != simplaylist::GridHit::Tile) return NO;
+    const NSRange range = rangeOfGroup(*grid, hit.group);
+    if (![self.selectedIndices containsIndexesInRange:range]) {
+        [self.selection clickGroupRange:range commandKey:NO shiftKey:NO];
+        _grid.focusOnTile = true;
+        [self notifySelectionChanged];
+        [self setNeedsDisplay:YES];
+    }
+    // The menu for the selection, as List's for a row already in it: the group's tracks, or a selection that holds all
+    // of them.
+    [self.delegate playlistView:self contextMenuForIndices:[self.selectedIndices copy] atPoint:point];
+    return YES;
+}
+
+- (BOOL)grid_keyDown:(NSEvent *)event {
+    NSString *characters = event.charactersIgnoringModifiers;
+    if (characters.length == 0) return NO;
+    const GridLayout *grid = [self grid_layout];
+    if (grid->groupCount() == 0) return NO;  // List's rows: List's keys
+    const BOOL command = (event.modifierFlags & NSEventModifierFlagCommand) != 0;
+    const BOOL shift = (event.modifierFlags & NSEventModifierFlagShift) != 0;
+    simplaylist::GridMove move;
+    switch ([characters characterAtIndex:0]) {
+        case NSLeftArrowFunctionKey: move = simplaylist::GridMove::Left; break;
+        case NSRightArrowFunctionKey: move = simplaylist::GridMove::Right; break;
+        case NSUpArrowFunctionKey: move = command ? simplaylist::GridMove::Close : simplaylist::GridMove::Up; break;
+        case NSDownArrowFunctionKey: move = command ? simplaylist::GridMove::Open : simplaylist::GridMove::Down; break;
+        case NSPageUpFunctionKey: move = simplaylist::GridMove::PageUp; break;
+        case NSPageDownFunctionKey: move = simplaylist::GridMove::PageDown; break;
+        case NSHomeFunctionKey: move = simplaylist::GridMove::Home; break;
+        case NSEndFunctionKey: move = simplaylist::GridMove::End; break;
+        case kEscapeCharacter: move = simplaylist::GridMove::Close; break;
+        default: return NO;
+    }
+    const bool opens = move == simplaylist::GridMove::Open;
+    const bool closes = move == simplaylist::GridMove::Close;
+    if (closes && grid->openGroup() < 0) return YES;  // nothing open: nothing to close, and no focus to give
+    const NSInteger focus = self.focusIndex;
+    const simplaylist::GridFocus to =
+        grid->moveFocus(focus, [self grid_focusIsOnTile:focus layout:*grid], move, self.viewportHeight);
+    if (!to.moved) return YES;
+
+    // The open state first, so the focus's item has its place in the layout it ends in: its tile row kept.
+    if (to.openGroup != grid->openGroup()) {
+        [self grid_openGroup:to.openGroup keepingRowOfGroup:grid->groupOf(to.index)];
+        grid = [self grid_layout];
+    }
+    PlaylistSelectionModel *selection = self.selection;
+    if (opens || closes) {
+        selection.focusIndex = to.index;  // Cmd+Down, Cmd+Up and Escape move the focus alone
+    } else if (to.onTile) {
+        const long group = grid->groupOf(to.index);
+        const NSInteger anchor = selection.anchorIndex;
+        if (shift && anchor >= 0 && anchor < grid->itemCount()) {
+            // Whole groups, from the anchor's to this one, the anchor kept.
+            const long anchorGroup = grid->groupOf(anchor);
+            const long first = std::min(anchorGroup, group);
+            const long last = std::max(anchorGroup, group);
+            const long begin = grid->groupStart(first);
+            [selection deselectAll];
+            [selection addIndexesInRange:NSMakeRange((NSUInteger)begin, (NSUInteger)(grid->groupEnd(last) - begin))];
+            selection.focusIndex = to.index;
+        } else {
+            [selection clickGroupRange:rangeOfGroup(*grid, group) commandKey:NO shiftKey:NO];
+        }
+    } else {
+        [selection selectPlaylistIndex:to.index extendFromAnchor:shift];  // as List's arrows select a track
+    }
+    _grid.focusOnTile = to.onTile;
+    [self scrollRectToVisible:to.onTile ? tileItemRect(*grid, grid->groupOf(to.index)) : [self rectForRow:to.index]];
+    [self notifySelectionChanged];
+    [self setNeedsDisplay:YES];
+    return YES;
+}
+
 #if SIMPLAYLIST_PROBE
-#pragma mark - The probe (Y10)
+#pragma mark - The probe (Y10, Y11)
+
+- (BOOL)grid_probeToggleGroupAt:(NSInteger)playlistIndex {
+    const GridLayout *grid = [self grid_layout];
+    const long group = grid->groupOf(playlistIndex);
+    if (group < 0 || !grid->isDetected(group)) return NO;
+    [self grid_toggleGroup:group];
+    return YES;
+}
+
+- (NSInteger)grid_probeGroupStartBeside:(NSInteger)playlistIndex {
+    const GridLayout *grid = [self grid_layout];
+    const long group = grid->groupOf(playlistIndex);
+    if (group < 0) return -1;
+    const long columns = grid->columns();
+    const long column = group % columns;
+    long beside = -1;
+    if (column + 1 < columns && group + 1 < grid->groupCount()) {
+        beside = group + 1;
+    } else if (column > 0) {
+        beside = group - 1;
+    } else if (group + 1 < grid->groupCount()) {
+        beside = group + 1;  // one column: the next row's
+    }
+    return beside >= 0 && grid->isDetected(beside) ? (NSInteger)grid->groupStart(beside) : -1;
+}
 
 // The tiles of the tile rows the rect crosses (groupsBetween, as the draw takes them less the rings' reach), and the open
 // group's tracks it meets, each track row from the one holding the rect's top to the one holding its bottom. A rect that

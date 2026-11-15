@@ -68,6 +68,11 @@ void testTheStyleCategoriesLink() {
         {@selector(grid_artColumnRectInView), "grid_artColumnRectInView"},
         {@selector(grid_markArtColumnOutsideView), "grid_markArtColumnOutsideView"},
         {@selector(grid_windowPointsPerTrack), "grid_windowPointsPerTrack"},
+        {@selector(grid_mouseDown:), "grid_mouseDown:"},
+        {@selector(grid_mouseUp:), "grid_mouseUp:"},
+        {@selector(grid_rightMouseDown:), "grid_rightMouseDown:"},
+        {@selector(grid_keyDown:), "grid_keyDown:"},
+        {@selector(grid_keepOpenGroupAcrossPush), "grid_keepOpenGroupAcrossPush"},
     };
     for (const Entry &entry : grid) {
         g_context = std::string("Grid entry point ") + entry.name;

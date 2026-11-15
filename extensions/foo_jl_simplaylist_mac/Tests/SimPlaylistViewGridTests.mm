@@ -26,6 +26,7 @@
 #import "ViewFixtures.h"
 #import "TestHarness.h"
 #import "../src/UI/SimPlaylistView+Styles.h"
+#import "../../../shared/UIStyles.h"
 #include "../src/Core/DisplayStyle.h"
 #include "../src/Core/GridLayout.h"
 #include "../src/Core/PlaylistViewportSession.h"
@@ -54,6 +55,69 @@ using namespace fixtures;
     _lastGroups = groups;
     _lastVisibleGroups = visibleGroups;
 }
+@end
+
+// Records the row ranges the view asks decorations for (Y11's open rows).
+@interface GridDecorationRecordingSource : FakeViewDataSource
+@property (nonatomic, readonly) NSMutableArray<NSValue *> *decorationRanges;
+@end
+
+@implementation GridDecorationRecordingSource
+- (void)playlistView:(SimPlaylistView *)view prepareDecorationsForRowRange:(NSRange)rowRange {
+    if (!_decorationRanges) _decorationRanges = [NSMutableArray array];
+    [_decorationRanges addObject:[NSValue valueWithRange:rowRange]];
+}
+@end
+
+namespace {
+
+// "-" for none, else "a-b,c" with each range's last index.
+NSString *rangesOf(NSIndexSet *set) {
+    NSMutableString *text = [NSMutableString string];
+    [set enumerateRangesUsingBlock:^(NSRange range, BOOL *stop) {
+        if (text.length > 0) [text appendString:@","];
+        if (range.length == 1) {
+            [text appendFormat:@"%lu", (unsigned long)range.location];
+        } else {
+            [text appendFormat:@"%lu-%lu", (unsigned long)range.location, (unsigned long)(NSMaxRange(range) - 1)];
+        }
+    }];
+    return text.length > 0 ? text : @"-";
+}
+
+}  // namespace
+
+// The delegate for Grid's input (Y11): what a double-click plays, the menus and the drags it's asked for, one line each,
+// in order. A press gets the index as its track, so a double-click has one to play; no drag source.
+@interface GridInputDelegate : FakeViewDelegate
+@property (nonatomic, readonly) NSMutableArray<NSString *> *log;
+@end
+
+@implementation GridInputDelegate
+
+- (instancetype)init {
+    self = [super init];
+    if (self) _log = [NSMutableArray array];
+    return self;
+}
+
+- (void)playlistView:(SimPlaylistView *)view activateIndex:(NSInteger)playlistIndex {
+    [_log addObject:[NSString stringWithFormat:@"activate %ld", (long)playlistIndex]];
+}
+
+- (id)playlistView:(SimPlaylistView *)view pressedTrackAtIndex:(NSInteger)playlistIndex {
+    return @(playlistIndex);
+}
+
+- (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)indices atPoint:(NSPoint)point {
+    [_log addObject:[NSString stringWithFormat:@"menu %@", rangesOf(indices)]];
+}
+
+- (SimPlaylistDragSource *)playlistView:(SimPlaylistView *)view dragSourceForIndices:(NSIndexSet *)indices {
+    [_log addObject:[NSString stringWithFormat:@"drag %@", rangesOf(indices)]];
+    return nil;
+}
+
 @end
 
 namespace {
@@ -618,6 +682,595 @@ void testRoundTripThroughGrid() {
     }
 }
 
+#pragma mark - Y11: the open group and Grid's input
+
+const NSEventModifierFlags kCmd = NSEventModifierFlagCommand;
+const NSEventModifierFlags kShift = NSEventModifierFlagShift;
+const NSEventModifierFlags kCtrl = NSEventModifierFlagControl;
+const NSEventModifierFlags kArrow = NSEventModifierFlagFunction | NSEventModifierFlagNumericPad;
+const NSEventModifierFlags kFunction = NSEventModifierFlagFunction;
+
+// Where a point in the view is in the root's coordinates, which with no window is the scroll view's, unflipped: what an
+// event's locationInWindow holds (SimPlaylistViewListGoldenTests, D135).
+NSPoint rootPointFor(const HostedView &host, NSPoint viewPoint) {
+    return NSMakePoint(viewPoint.x, host.view.viewportHeight - (viewPoint.y - clipOriginY(host)));
+}
+
+NSEvent *mouseEvent(NSEventType type, NSPoint rootPoint, NSEventModifierFlags modifiers, NSInteger clickCount) {
+    const bool up = type == NSEventTypeLeftMouseUp || type == NSEventTypeRightMouseUp;
+    return [NSEvent mouseEventWithType:type
+                              location:rootPoint
+                         modifierFlags:modifiers
+                             timestamp:0
+                          windowNumber:0
+                               context:nil
+                           eventNumber:0
+                            clickCount:clickCount
+                              pressure:up ? 0 : 1];
+}
+
+NSEvent *keyEvent(unichar character, unsigned short keyCode, NSEventModifierFlags modifiers) {
+    NSString *characters = [NSString stringWithCharacters:&character length:1];
+    return [NSEvent keyEventWithType:NSEventTypeKeyDown
+                            location:NSZeroPoint
+                       modifierFlags:modifiers
+                           timestamp:0
+                        windowNumber:0
+                             context:nil
+                          characters:characters
+         charactersIgnoringModifiers:characters
+                           isARepeat:NO
+                             keyCode:keyCode];
+}
+
+struct GridInput {
+    HostedView host;
+    GridInputDelegate *delegate = nil;
+
+    SimPlaylistView *view() const { return host.view; }
+    const GridLayout &grid() const { return *host.view.grid_layout; }
+    long open() const { return grid().openGroup(); }
+
+    void press(NSPoint viewPoint, NSEventModifierFlags modifiers = 0, NSInteger clicks = 1) const {
+        [view() mouseDown:mouseEvent(NSEventTypeLeftMouseDown, rootPointFor(host, viewPoint), modifiers, clicks)];
+    }
+    void release(NSPoint viewPoint, NSEventModifierFlags modifiers = 0, NSInteger clicks = 1) const {
+        [view() mouseUp:mouseEvent(NSEventTypeLeftMouseUp, rootPointFor(host, viewPoint), modifiers, clicks)];
+    }
+    void click(NSPoint viewPoint, NSEventModifierFlags modifiers = 0, NSInteger clicks = 1) const {
+        // The press and the release at the same place on screen: the root point, wherever the press scrolled the view.
+        const NSPoint root = rootPointFor(host, viewPoint);
+        [view() mouseDown:mouseEvent(NSEventTypeLeftMouseDown, root, modifiers, clicks)];
+        [view() mouseUp:mouseEvent(NSEventTypeLeftMouseUp, root, modifiers, clicks)];
+    }
+    // A double-click: two clicks at one point on screen, the second with a click count of 2.
+    void doubleClick(NSPoint viewPoint) const {
+        const NSPoint root = rootPointFor(host, viewPoint);
+        for (NSInteger clicks : {1, 2}) {
+            [view() mouseDown:mouseEvent(NSEventTypeLeftMouseDown, root, 0, clicks)];
+            [view() mouseUp:mouseEvent(NSEventTypeLeftMouseUp, root, 0, clicks)];
+        }
+    }
+    void rightClick(NSPoint viewPoint) const {
+        [view() rightMouseDown:mouseEvent(NSEventTypeRightMouseDown, rootPointFor(host, viewPoint), 0, 1)];
+    }
+    void key(unichar character, unsigned short keyCode, NSEventModifierFlags modifiers) const {
+        [view() keyDown:keyEvent(character, keyCode, modifiers)];
+    }
+    // The centre of a group's cover, and of a track's row in the open block, as the view lays them out now.
+    NSPoint cover(long group) const {
+        const NSRect rect = rectOf(grid().coverRect(group));
+        return NSMakePoint(NSMidX(rect), NSMidY(rect));
+    }
+    NSPoint row(long index) const {
+        const NSRect rect = [view() rectForRow:index];
+        return NSMakePoint(NSMidX(rect), NSMidY(rect));
+    }
+    NSString *selection() const { return rangesOf(view().selectedIndices); }
+    double screenY(long group) const { return grid().rowTop(group / grid().columns()) - clipOriginY(host); }
+    NSString *lastLog() const { return delegate.log.lastObject ?: @"-"; }
+};
+
+GridInput inputView(NSSize visible, const simplaylist::GroupLayout &raw, size_t estimatedK = 0,
+                    const simplaylist::SimPlaylistSettings &s = gridSettings()) {
+    GridInput input;
+    input.host = gridView(visible, s, raw, estimatedK);
+    input.delegate = [[GridInputDelegate alloc] init];
+    input.host.delegate = input.delegate;
+    input.host.view.delegate = input.delegate;
+    return input;
+}
+
+// Two strings the same, both printed when they aren't.
+#define CHECK_TEXT(actual, expected, what)                                                                   \
+    do {                                                                                                     \
+        g_checks++;                                                                                          \
+        NSString *chk_a = (actual);                                                                          \
+        NSString *chk_e = (expected);                                                                        \
+        if (![chk_a isEqualToString:chk_e]) {                                                                \
+            g_failures++;                                                                                    \
+            printf("FAIL %s:%d [%s] %s: got %s, expected %s\n", __FILE__, __LINE__, g_context.c_str(), what, \
+                   chk_a.UTF8String, chk_e.UTF8String);                                                      \
+        }                                                                                                    \
+    } while (0)
+
+// A plain click on a tile selects its group and, as the mouse comes up, opens it under its row of tiles: the document
+// grows by the block, the tile row stays at its screen y. A second click closes it, and the document is as it was.
+void testClickOpensAndCloses() {
+    g_context = "a click opens";
+    GridInput in = inputView(NSMakeSize(400, 600), rawGroups(60, 5));
+    const long g = 6;  // row 3, the first column
+    scrollTo(in.host, in.grid().rowTop(3) - 40);
+    const double height = NSHeight(in.view().frame);
+    CHECK_DOUBLE_EQ(in.screenY(g), 40, "the tile row 40 points down");
+    in.press(in.cover(g));
+    CHECK_TEXT(in.selection(), @"30-34", "the press selects the group");
+    CHECK_EQ(in.open(), -1, "and opens nothing yet");
+    in.release(in.cover(g));
+    CHECK_EQ(in.open(), g, "the mouse coming up opens it");
+    const double block = in.grid().openBlockHeight();
+    CHECK_DOUBLE_EQ(block, (kRow + 10) + 5 * kRow + 12, "a header, its five tracks and the pad");
+    CHECK_DOUBLE_EQ(NSHeight(in.view().frame), height + block, "the document grows by the block");
+    CHECK_DOUBLE_EQ(in.screenY(g), 40, "the tile row where it was");
+    CHECK_DOUBLE_EQ(in.grid().openBlockTop(), in.grid().rowTop(3) + in.grid().tileRowHeight(), "the block right under the row");
+    CHECK_EQ([in.view() rowAtPoint:in.row(32)], 32, "its tracks are rows of their own");
+    CHECK(NSEqualRects([in.view() rectForRow:32], NSMakeRect(0, in.grid().openTracksTop() + 2 * kRow, 400, kRow)),
+          "across the width");
+    CHECK_TEXT(in.selection(), @"30-34", "the group still selected");
+
+    g_context = "a second click closes";
+    in.click(in.cover(g));
+    CHECK_EQ(in.open(), -1, "closed");
+    CHECK_DOUBLE_EQ(NSHeight(in.view().frame), height, "the document as it was");
+    CHECK_DOUBLE_EQ(in.screenY(g), 40, "the tile row where it was");
+
+    g_context = "another tile, with one open above it";
+    GridInput tall = inputView(NSMakeSize(400, 900), rawGroups(60, 5));
+    scrollTo(tall.host, tall.grid().rowTop(1) - 10);
+    tall.click(tall.cover(2));  // row 1
+    CHECK_EQ(tall.open(), 2, "row 1's tile open");
+    const double before = tall.screenY(4);  // row 2, under the block
+    CHECK(before > 300 && before < 500, "row 2 in view under it");
+    tall.click(tall.cover(4));
+    CHECK_EQ(tall.open(), 4, "one group open at a time");
+    CHECK_DOUBLE_EQ(tall.screenY(4), before, "the clicked tile row kept its screen y as the block above it went");
+    CHECK_DOUBLE_EQ(NSHeight(tall.view().frame), height + block, "one block");
+}
+
+// An open whose block would end below the view scrolls down only as far as keeps the tile row in view: to the block's
+// end, or with a block taller than the view, the tile row at the top.
+void testOpenScrollsOnlyAsFarAsTheTileRow() {
+    g_context = "an open scrolls to the block's end";
+    {
+        GridInput in = inputView(NSMakeSize(400, 450), rawGroups(60, 5));
+        scrollTo(in.host, in.grid().rowTop(3) - 100);
+        in.click(in.cover(6));
+        const double blockEnd = in.grid().openBlockTop() + in.grid().openBlockHeight();
+        CHECK(blockEnd - in.grid().rowTop(3) < 450, "a block that fits under the row");
+        CHECK_DOUBLE_EQ(clipOriginY(in.host), blockEnd - 450, "scrolled so the block ends at the view's bottom");
+        CHECK(in.screenY(6) > 0 && in.screenY(6) < 100, "the tile row moved up, still in view");
+    }
+    g_context = "an open taller than the view";
+    {
+        GridInput in = inputView(NSMakeSize(400, 300), rawGroups(20, 30));
+        scrollTo(in.host, in.grid().rowTop(3) - 40);
+        in.click(in.cover(6));
+        CHECK(in.grid().openBlockHeight() > 300, "a block taller than the view");
+        CHECK_DOUBLE_EQ(in.screenY(6), 0, "the tile row at the top, no further");
+    }
+    g_context = "an open that fits stays put";
+    {
+        GridInput in = inputView(NSMakeSize(400, 700), rawGroups(60, 5));
+        scrollTo(in.host, in.grid().rowTop(3) - 20);
+        const double top = clipOriginY(in.host);
+        in.click(in.cover(7));
+        CHECK_DOUBLE_EQ(clipOriginY(in.host), top, "no scroll");
+    }
+}
+
+// A double-click on a tile plays the group from its first track (D167): the first click opens it, the second asks
+// activateIndex with the group's start and leaves it open, even when the open scrolled the tile from under the mouse.
+void testDoubleClickPlaysTheGroupStart() {
+    g_context = "a double-click";
+    {
+        GridInput in = inputView(NSMakeSize(400, 600), rawGroups(60, 5));
+        scrollTo(in.host, in.grid().rowTop(2) - 30);
+        in.doubleClick(in.cover(5));
+        CHECK_TEXT(in.lastLog(), @"activate 25", "activateIndex with the group's first track");
+        CHECK_EQ(in.delegate.log.count, (NSUInteger)1, "once");
+        CHECK_EQ(in.open(), 5, "and the group stays open");
+        CHECK_TEXT(in.selection(), @"25-29", "selected");
+    }
+    g_context = "a double-click whose first click scrolled";
+    {
+        GridInput in = inputView(NSMakeSize(400, 300), rawGroups(20, 30));
+        scrollTo(in.host, in.grid().rowTop(3) - 150);
+        const NSPoint at = in.cover(6);
+        const NSPoint root = rootPointFor(in.host, at);
+        [in.view() mouseDown:mouseEvent(NSEventTypeLeftMouseDown, root, 0, 1)];
+        [in.view() mouseUp:mouseEvent(NSEventTypeLeftMouseUp, root, 0, 1)];
+        CHECK_EQ(in.open(), 6, "open");
+        const NSPoint now = [in.view() convertPoint:root fromView:nil];
+        CHECK(!NSPointInRect(now, rectOf(in.grid().coverRect(6))), "the open moved the tile from under the mouse");
+        [in.view() mouseDown:mouseEvent(NSEventTypeLeftMouseDown, root, 0, 2)];
+        [in.view() mouseUp:mouseEvent(NSEventTypeLeftMouseUp, root, 0, 2)];
+        CHECK_TEXT(in.lastLog(), @"activate 180", "still the first click's group, from its first track");
+        CHECK_EQ(in.open(), 6, "still open");
+        CHECK_TEXT(in.selection(), @"180-209", "and selected");
+    }
+    g_context = "a double-click on an open track";
+    {
+        GridInput in = inputView(NSMakeSize(400, 600), rawGroups(60, 5));
+        in.click(in.cover(1));
+        in.doubleClick(in.row(7));
+        CHECK_TEXT(in.lastLog(), @"activate 7", "List's: that track");
+        CHECK_EQ(in.open(), 1, "the group open");
+    }
+}
+
+// A click in the open list is List's: that track alone, Cmd toggles it, Shift extends from the anchor. No open state
+// changes.
+void testClickInTheOpenListIsLists() {
+    g_context = "a click in the open list";
+    GridInput in = inputView(NSMakeSize(400, 600), rawGroups(60, 5));
+    in.click(in.cover(2));
+    CHECK_EQ(in.open(), 2, "open");
+    in.click(in.row(12));
+    CHECK_TEXT(in.selection(), @"12", "that track alone");
+    CHECK_EQ(in.view().focusIndex, 12, "focused");
+    CHECK_EQ(in.open(), 2, "still open");
+    in.click(in.row(14), kCmd);
+    CHECK_TEXT(in.selection(), @"12,14", "Cmd adds one");
+    in.click(in.row(12), kCmd);
+    CHECK_TEXT(in.selection(), @"14", "and takes one away");
+    in.click(in.row(11));
+    in.click(in.row(13), kShift);
+    CHECK_TEXT(in.selection(), @"11-13", "Shift extends from the anchor");
+    CHECK_EQ(in.open(), 2, "and nothing closed it");
+    g_context = "a click in a gap";
+    const NSRect cover = rectOf(in.grid().coverRect(0));
+    in.click(NSMakePoint(NSMaxX(cover) + 10, NSMidY(cover)));
+    CHECK_TEXT(in.selection(), @"-", "List's: nothing selected");
+    CHECK_EQ(in.open(), 2, "and the group still open");
+}
+
+// Cmd toggles a tile's group, Shift extends to it (List's group click), and neither opens or closes it.
+void testCmdAndShiftTileClicks() {
+    g_context = "Cmd and Shift tile clicks";
+    GridInput in = inputView(NSMakeSize(400, 600), rawGroups(60, 5));
+    in.click(in.cover(1), kCmd);
+    in.click(in.cover(3), kCmd);
+    CHECK_TEXT(in.selection(), @"5-9,15-19", "Cmd adds the groups");
+    CHECK_EQ(in.open(), -1, "and opens none");
+    in.click(in.cover(1), kCmd);
+    CHECK_TEXT(in.selection(), @"15-19", "Cmd on a group all selected takes it away");
+    in.click(in.cover(0));
+    CHECK_EQ(in.open(), 0, "a plain click opens");
+    in.click(in.cover(3), kShift);
+    CHECK_TEXT(in.selection(), @"0-19", "Shift extends from the anchor to the group's far edge");
+    CHECK_EQ(in.view().focusIndex, 15, "the focus at its first track");
+    CHECK_EQ(in.open(), 0, "and leaves the open group as it was");
+}
+
+// A right-click on a tile selects its group unless all of it is, then asks for the menu. Ctrl+click is the same. A
+// right-click in the open list or a gap is List's.
+void testRightClick() {
+    g_context = "a right-click on a tile";
+    GridInput in = inputView(NSMakeSize(400, 600), rawGroups(60, 5));
+    in.rightClick(in.cover(3));
+    CHECK_TEXT(in.lastLog(), @"menu 15-19", "the menu for the group's tracks");
+    CHECK_TEXT(in.selection(), @"15-19", "selected");
+    CHECK_EQ(in.open(), -1, "and not opened");
+    in.click(in.cover(1), kCmd);
+    in.rightClick(in.cover(3));
+    CHECK_TEXT(in.lastLog(), @"menu 5-9,15-19", "a group already all selected: the menu for the selection");
+    in.press(in.cover(4), kCtrl);
+    CHECK_TEXT(in.lastLog(), @"menu 20-24", "Ctrl+click: the same");
+    CHECK_EQ(in.open(), -1, "and opens nothing");
+    g_context = "a right-click in the open list";
+    in.click(in.cover(4));
+    in.rightClick(in.row(22));
+    CHECK_TEXT(in.lastLog(), @"menu 20-24", "a track in the selection: List's menu for the selection");
+    in.click(in.row(21));
+    in.rightClick(in.row(23));
+    CHECK_TEXT(in.lastLog(), @"menu 23", "one not in it: List's, that track");
+}
+
+// A press on a tile selects its group, so a drag from it asks for the group; the mouse coming up after the drag
+// doesn't open it.
+void testDragStartAsksForTheGroup() {
+    g_context = "a drag from a tile";
+    GridInput in = inputView(NSMakeSize(400, 600), rawGroups(60, 5));
+    const NSPoint at = in.cover(2);
+    in.press(at);
+    const NSPoint moved = NSMakePoint(at.x + 20, at.y + 5);
+    [in.view() mouseDragged:mouseEvent(NSEventTypeLeftMouseDragged, rootPointFor(in.host, moved), 0, 1)];
+    CHECK_TEXT(in.lastLog(), @"drag 10-14", "dragSourceForIndices with the group");
+    in.release(moved);
+    CHECK_EQ(in.open(), -1, "the mouse coming up after a drag opens nothing");
+    g_context = "a press that moved under the threshold";
+    in.press(at);
+    in.release(NSMakePoint(at.x + 3, at.y));
+    CHECK_EQ(in.open(), 2, "is a click: it opens");
+}
+
+// An estimated tile takes no click: nothing selected, nothing taken away. The open group's header selects the group,
+// and leaves it open.
+void testEstimatedTileAndOpenHeader() {
+    g_context = "an estimated tile";
+    GridInput in = inputView(NSMakeSize(400, 700), rawSmallWindow(), 8);
+    [in.view() applySelection:[NSIndexSet indexSetWithIndex:17]];
+    const NSInteger changes = in.delegate.selectionChanges;
+    in.click(in.cover(0));
+    CHECK_TEXT(in.selection(), @"17", "the selection as it was");
+    CHECK_EQ(in.delegate.selectionChanges, changes, "and no change sent");
+    CHECK_EQ(in.open(), -1, "nothing opened");
+    in.rightClick(in.cover(0));
+    CHECK_TEXT(in.lastLog(), @"menu 17", "a right-click there is List's: the menu for the selection");
+    g_context = "the open group's header";
+    in.click(in.cover(2));
+    CHECK_EQ(in.open(), 2, "a detected tile opens");
+    in.click(in.cover(3), kCmd);
+    const GridLayout &grid = in.grid();
+    const NSPoint header = NSMakePoint(200, grid.openBlockTop() + grid.metrics().openHeaderHeight / 2);
+    CHECK_EQ([in.view() rowAtPoint:header], -1, "the header is no track's row");
+    in.click(header);
+    CHECK_TEXT(in.selection(), @"16-19", "a click on it selects the group");
+    CHECK_EQ(in.open(), 2, "and leaves it open");
+}
+
+// Keys: Left and Right go by group, Up and Down by column and through the open list a track at a time, leaving it at
+// either end; Cmd+Down opens the focused group and focuses its first track, Cmd+Up and Escape close it and focus the
+// tile; Home, End and Page; a tile selects its group, Shift extending by whole groups; a track is selected as List's
+// arrows select one.
+void testKeys() {
+    GridInput in = inputView(NSMakeSize(800, 600), rawGroups(40, 5));
+    CHECK_EQ(in.grid().columns(), 4, "four columns");
+    const auto right = [&] { in.key(NSRightArrowFunctionKey, 124, kArrow); };
+    const auto left = [&] { in.key(NSLeftArrowFunctionKey, 123, kArrow); };
+    const auto down = [&] { in.key(NSDownArrowFunctionKey, 125, kArrow); };
+    const auto up = [&] { in.key(NSUpArrowFunctionKey, 126, kArrow); };
+
+    g_context = "arrows across the tiles";
+    in.view().focusIndex = 0;
+    right();
+    CHECK_EQ(in.view().focusIndex, 5, "Right: the next group's tile");
+    CHECK_TEXT(in.selection(), @"5-9", "its group selected");
+    down();
+    CHECK_EQ(in.view().focusIndex, 25, "Down: the tile under it");
+    left();
+    CHECK_EQ(in.view().focusIndex, 20, "Left: the group before");
+    up();
+    CHECK_EQ(in.view().focusIndex, 0, "Up: the tile above");
+    CHECK_TEXT(in.selection(), @"0-4", "selected");
+    CHECK_EQ(in.open(), -1, "nothing opened");
+
+    g_context = "Cmd+Down and the open list";
+    in.key(NSDownArrowFunctionKey, 125, kArrow | kCmd);
+    CHECK_EQ(in.open(), 0, "Cmd+Down opens the focused group");
+    CHECK_EQ(in.view().focusIndex, 0, "and focuses its first track");
+    CHECK_TEXT(in.selection(), @"0-4", "the selection as it was");
+    down();
+    CHECK_EQ(in.view().focusIndex, 1, "Down: the next track");
+    CHECK_TEXT(in.selection(), @"1", "that track alone, as List's Down");
+    in.key(NSDownArrowFunctionKey, 125, kArrow | kShift);
+    CHECK_TEXT(in.selection(), @"1-2", "Shift+Down extends from the anchor");
+    down();
+    down();
+    CHECK_EQ(in.view().focusIndex, 4, "the last track");
+    down();
+    CHECK_EQ(in.view().focusIndex, 20, "Down from it: the next row's tile in the open group's column");
+    CHECK_TEXT(in.selection(), @"20-24", "its group selected");
+    CHECK_EQ(in.open(), 0, "still open");
+    up();
+    CHECK_EQ(in.view().focusIndex, 4, "Up: back into the open list, its last track");
+    CHECK_TEXT(in.selection(), @"4", "selected");
+    for (int i = 0; i < 4; i++) up();
+    CHECK_EQ(in.view().focusIndex, 0, "its first track");
+    up();
+    CHECK_EQ(in.view().focusIndex, 0, "Up from it: its tile");
+    CHECK_TEXT(in.selection(), @"0-4", "the group selected");
+    right();
+    CHECK_EQ(in.view().focusIndex, 5, "from the open group's tile, Right: the next group");
+
+    g_context = "Escape and Cmd+Up";
+    in.view().focusIndex = 2;
+    in.key(0x1B, 53, 0);
+    CHECK_EQ(in.open(), -1, "Escape closes it");
+    CHECK_EQ(in.view().focusIndex, 0, "and focuses its tile");
+    in.key(0x1B, 53, 0);
+    CHECK_EQ(in.open(), -1, "with nothing open, nothing");
+    in.key(NSDownArrowFunctionKey, 125, kArrow | kCmd);
+    CHECK_EQ(in.open(), 0, "Cmd+Down again");
+    in.key(NSUpArrowFunctionKey, 126, kArrow | kCmd);
+    CHECK_EQ(in.open(), -1, "Cmd+Up closes it");
+    CHECK_EQ(in.view().focusIndex, 0, "the focus on its tile");
+
+    g_context = "Home, End and Page";
+    in.key(NSEndFunctionKey, 119, kFunction);
+    CHECK_EQ(in.view().focusIndex, 195, "End: the last group's tile");
+    CHECK_TEXT(in.selection(), @"195-199", "selected");
+    const NSRect last = [in.view() rectForRow:195];
+    CHECK(NSMaxY(last) <= clipOriginY(in.host) + 600 && NSMinY(last) >= clipOriginY(in.host), "scrolled into view");
+    in.key(NSHomeFunctionKey, 115, kFunction);
+    CHECK_EQ(in.view().focusIndex, 0, "Home: the first");
+    CHECK_DOUBLE_EQ(clipOriginY(in.host), 0, "at the top");
+    const long page = expectedGrid(in.view(), 800).moveFocus(0, true, simplaylist::GridMove::PageDown, 600).index;
+    in.key(NSPageDownFunctionKey, 121, kFunction);
+    CHECK_EQ(in.view().focusIndex, page, "Page Down: GridLayout's page");
+    CHECK(page >= 40, "two tile rows down or more");
+    in.key(NSPageUpFunctionKey, 116, kFunction);
+    CHECK_EQ(in.view().focusIndex, 0, "Page Up: back");
+
+    g_context = "Shift extends by groups";
+    in.key(NSRightArrowFunctionKey, 124, kArrow | kShift);
+    CHECK_TEXT(in.selection(), @"0-9", "Shift+Right: the anchor's group to the next");
+    in.key(NSDownArrowFunctionKey, 125, kArrow | kShift);
+    CHECK_TEXT(in.selection(), @"0-29", "Shift+Down: to the group under it, whole groups");
+    in.key(NSLeftArrowFunctionKey, 123, kArrow | kShift);
+    CHECK_TEXT(in.selection(), @"0-24", "Shift+Left: back a group");
+    right();
+    CHECK_TEXT(in.selection(), @"25-29", "a plain move: that group alone");
+
+    g_context = "other keys are List's";
+    [in.delegate.log removeAllObjects];
+    in.key('\r', 36, 0);
+    CHECK_TEXT(in.lastLog(), @"activate 25", "Return on a tile plays its group's first track");
+    in.key('q', 12, 0);
+    in.key('a', 0, kCmd);
+    CHECK_TEXT(in.selection(), @"0-199", "Cmd+A selects all");
+}
+
+// The open group is kept across a push while a detected group still starts at its first track, closed when none does,
+// closed on a playlist switch, and kept across a switch to List and back.
+void testOpenGroupAcrossPushesAndSwitches() {
+    g_context = "a push";
+    GridInput in = inputView(NSMakeSize(400, 600), rawGroups(60, 5));
+    in.view().playlistToken = @"a";
+    in.click(in.cover(3));
+    CHECK_EQ(in.open(), 3, "open");
+    showGrid(in.host, gridSettings(), rawGroups(60, 5));
+    CHECK_EQ(in.open(), 3, "a push of the same groups keeps it");
+    showGrid(in.host, gridSettings(), rawGroups(80, 5));
+    CHECK_EQ(in.open(), 3, "and of more, a group still starting at 15");
+    CHECK_DOUBLE_EQ(NSHeight(in.view().frame), in.grid().totalHeight(), "its block in the document");
+    showGrid(in.host, gridSettings(), rawGroups(75, 4));
+    CHECK_EQ(in.open(), -1, "no group starts at 15 any more: closed");
+    showGrid(in.host, gridSettings(), rawGroups(60, 5));
+    CHECK_EQ(in.open(), -1, "and a group starting there again doesn't open it");
+
+    g_context = "a push that leaves it estimated";
+    {
+        GridInput window = inputView(NSMakeSize(400, 700), rawWideWindow(), 10);
+        scrollTo(window.host, window.grid().rowTop(4) - 20);
+        window.click(window.cover(9));
+        CHECK_EQ(window.open(), 9, "a detected group open");
+        simplaylist::GroupLayout moved = rawWideWindow();
+        moved.detectedBegin = 0;
+        moved.detectedEnd = 40;
+        moved.groupStarts = @[@0, @5];
+        moved.groupHeaders = @[@"Album 0", @"Album 5"];
+        showGrid(window.host, gridSettings(), moved, 5);
+        CHECK([window.view().groupStarts containsObject:@85], "a group still starts at 85, estimated");
+        CHECK_EQ(window.open(), -1, "closed");
+    }
+
+    g_context = "a playlist switch";
+    in.click(in.cover(2));
+    CHECK_EQ(in.open(), 2, "open");
+    in.view().playlistToken = @"a";
+    CHECK_EQ(in.open(), 2, "the same playlist keeps it");
+    in.view().playlistToken = @"b";
+    CHECK_EQ(in.open(), -1, "another playlist closes it");
+
+    g_context = "List and back";
+    in.click(in.cover(4));
+    CHECK_EQ(in.open(), 4, "open");
+    const simplaylist::SimPlaylistSettings list = settings();
+    in.view().groupColumnWidth = simplaylist_config::kDefaultGroupColumnWidth;
+    [in.view() applySettings:list];
+    [in.view() applyDisplayLayout:simplaylist::deriveDisplayLayout(rawGroups(60, 5), simplaylist::displayPolicy(list), 0)];
+    CHECK_EQ([in.view() rowAtPoint:NSMakePoint(200, 5)], 0, "List's rows");
+    showGrid(in.host, gridSettings(), rawGroups(60, 5));
+    CHECK_EQ(in.open(), 4, "back in Grid, still open");
+}
+
+// The open block: a band in the alternate row colour, none under glass; the header's text; List's rows, column values
+// for the open group's tracks alone, with their decorations prepared within the group.
+void testOpenBlockDraws() {
+    g_context = "the open block";
+    const RGBA background = resolved([NSColor controlBackgroundColor], kLight);
+    // A blend, made from the dynamic colours as the appearance current where it's made has them, as the draw makes it.
+    __block RGBA band;
+    [[NSAppearance appearanceNamed:kLight] performAsCurrentDrawingAppearance:^{
+        band = resolved(fb2k_ui::alternateRowColor(), kLight);
+    }];
+    GridInput in = inputView(NSMakeSize(400, 700), rawGroups(12, 5));
+    GridDecorationRecordingSource *source = [[GridDecorationRecordingSource alloc] init];
+    source.columnCount = in.host.source.columnCount;
+    in.host.source = source;
+    in.view().dataSource = source;
+    in.view().decorationsEnabled = YES;
+    in.click(in.cover(1));
+    const GridLayout &grid = in.grid();
+    [source.valuesAsked removeAllObjects];
+    const Bitmap bitmap = drawSlice(in.view(), NSMakeRect(0, 0, 400, 700), kLight);
+    const double padY = grid.openBlockTop() + grid.openBlockHeight() - 6;
+    CHECK(sameRGB(bitmap.at(200, padY), band, 1), "the pad in the band's colour");
+    CHECK(!sameRGB(band, background, 0), "which isn't the background's");
+    CHECK(sameRGB(bitmap.at(200, grid.openBlockTop() - 3), background, 1), "above the block, the background");
+    const double headerTop = grid.openBlockTop();
+    CHECK(inkCount(bitmap, 8, headerTop, 120, headerTop + grid.metrics().openHeaderHeight, band, 24) > 20, "the header's text");
+    checkArray(source.valuesAsked, (@[ @5, @6, @7, @8, @9 ]), "column values for the open group's tracks alone");
+    const double row7 = grid.openTracksTop() + 2 * kRow;
+    CHECK(inkCount(bitmap, 0, row7, 120, row7 + kRow, band, 24) > 0, "a track's text");
+    CHECK(source.decorationRanges.count > 0, "decorations prepared");
+    const NSRange prepared = source.decorationRanges.lastObject.rangeValue;
+    CHECK(NSEqualRanges(prepared, NSMakeRange(5, 5)), "for the open group's rows, within the group");
+    [in.view() applySelection:[NSIndexSet indexSetWithIndex:7]];
+    const Bitmap selected = drawSlice(in.view(), NSMakeRect(0, 0, 400, 700), kLight);
+    CHECK(sameRGB(selected.at(1, row7 + kRow / 2), resolved([NSColor selectedContentBackgroundColor], kLight), 1),
+          "a selected open track filled from x 0, as a List row with no group column");
+
+    g_context = "the open block under glass";
+    simplaylist::SimPlaylistSettings glass = gridSettings();
+    glass.glass = true;
+    GridInput clear = inputView(NSMakeSize(400, 700), rawGroups(12, 5), 0, glass);
+    clear.click(clear.cover(1));
+    const Bitmap behind = drawSlice(clear.view(), NSMakeRect(0, 0, 400, 700), kLight);
+    const double clearPad = clear.grid().openBlockTop() + clear.grid().openBlockHeight() - 6;
+    CHECK_EQ(behind.at(200, clearPad).a, 0, "no band: nothing drawn in the pad");
+}
+
+// An open beside the applied anchor's group moves neither the viewport's top nor the anchor's item, so the next capture
+// is the anchor applied (the hint stays). Opening the anchor's own group moves its item: GridLayout's own anchor.
+void testOpenBesideTheAnchorKeepsIt() {
+    g_context = "an open beside the anchor";
+    GridInput in = inputView(NSMakeSize(400, 600), rawGroups(60, 5));
+    [in.view() scrollToPlaylistIndex:37 pixelOffset:-28];  // group 7, row 3's second column
+    const double top = clipOriginY(in.host);
+    in.click(in.cover(6));
+    CHECK_EQ(in.open(), 6, "the group beside it open");
+    CHECK_DOUBLE_EQ(clipOriginY(in.host), top, "no scroll");
+    const Anchor kept = anchorOf(in.view());
+    CHECK(kept.found && kept.index == 37 && kept.offset == -28, "the capture: the anchor applied");
+    g_context = "an open of the anchor's own group";
+    in.click(in.cover(6));
+    [in.view() scrollToPlaylistIndex:37 pixelOffset:-28];
+    in.click(in.cover(7));
+    CHECK_EQ(in.open(), 7, "open");
+    const Anchor own = anchorOf(in.view());
+    CHECK(own.found && own.offset <= 0, "its item moved: GridLayout's own anchor");
+    CHECK_EQ(own.index, in.grid().anchorAt(clipOriginY(in.host)).index, "the first item at or below the top");
+}
+
+// List's bytes after a round trip through Grid with a group open: List draws nothing of it.
+void testListRoundTripWithAGroupOpen() {
+    g_context = "List round trip with a group open";
+    const simplaylist::SimPlaylistSettings list = settings();
+    const simplaylist::GroupLayout raw = rawGroups(12, 5);
+    HostedView host = hostedView(kVisible, list);
+    host.source.artImage = solidCover();
+    [host.view applyDisplayLayout:simplaylist::deriveDisplayLayout(raw, simplaylist::displayPolicy(list), 0)];
+    const NSRect slice = NSMakeRect(0, 0, kVisible.width, kVisible.height);
+    const Bitmap before = drawSlice(host.view, slice, NSAppearanceNameDarkAqua);
+    showGrid(host, gridSettings(), raw);
+    GridInput in;
+    in.host = host;
+    in.delegate = [[GridInputDelegate alloc] init];
+    host.view.delegate = in.delegate;
+    in.click(in.cover(1));
+    CHECK_EQ(in.open(), 1, "a group open in Grid");
+    [host.view deselectAll];
+    host.view.groupColumnWidth = simplaylist_config::kDefaultGroupColumnWidth;
+    [host.view applySettings:list];
+    [host.view applyDisplayLayout:simplaylist::deriveDisplayLayout(raw, simplaylist::displayPolicy(list), 0)];
+    scrollTo(host, 0);
+    host.view.focusIndex = -1;
+    const Bitmap after = drawSlice(host.view, slice, NSAppearanceNameDarkAqua);
+    CHECK(after.bytes == before.bytes, "List draws List's bytes, the open group kept for Grid");
+}
+
 }  // namespace
 
 int main() {
@@ -637,6 +1290,19 @@ int main() {
         testArtPlanAndMarks();
         testWindowPointsPerTrack();
         testRoundTripThroughGrid();
+        testClickOpensAndCloses();
+        testOpenScrollsOnlyAsFarAsTheTileRow();
+        testDoubleClickPlaysTheGroupStart();
+        testClickInTheOpenListIsLists();
+        testCmdAndShiftTileClicks();
+        testRightClick();
+        testDragStartAsksForTheGroup();
+        testEstimatedTileAndOpenHeader();
+        testKeys();
+        testOpenGroupAcrossPushesAndSwitches();
+        testOpenBlockDraws();
+        testOpenBesideTheAnchorKeepsIt();
+        testListRoundTripWithAGroupOpen();
     }
     TEST_MAIN_END();
 }

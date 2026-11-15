@@ -2820,3 +2820,99 @@ and tooling only: the normal binary is byte-identical to Y9's (`cmp`). Untested 
 - **Normal binary.** Byte-identical to Y9's build (`cmp`), so `nm` shows no `spl_probe` and `otool -ov` no `probe[A-Z]`
   selector; `capture_refshots.sh --identity` 1fb6b587a552. `check_list_paths`: `SimPlaylistView.mm` 16 more lines and
   `SimPlaylistView.h` 10, none removed or changed.
+
+## 2026-11-15: Grid: a click opens an album's tracks under its tiles (Y11)
+
+From `code-reviews/2026-11-05-v2/p6-design.md` §3 (Y11) with §2.2's Grid input rows, §2.3's Grid column, §2.4 "Open and
+close" and D167, batch P6-C. Grid is still reachable only through the `display_style` key (the menu comes at Y13), so no
+changelog line. Untested in the host: nothing was launched.
+
+- **The open group** (`SimPlaylistView+Grid.mm`; `GridViewState::openStart`, by the group's first track). A plain click on a
+  detected tile, within List's 5 pt drag threshold, opens its group under its row of tiles as the mouse comes up; a second
+  click closes it; one group open at a time. The clicked tile row keeps its screen y (`-grid_openGroup:keepingRowOfGroup:`:
+  a block above it that closes scrolls the view up by its height). An open whose block would end below the view scrolls down
+  as far as the block's end needs, never past that tile row's top. The block: a band in UIStyles' `alternateRowColor()`,
+  none under glass (`glassBackground`, as List decides its background); a header row drawn as List's style-0 header row (bold
+  12, the header text with its duration and badge, a separator line after it); the group's tracks through List's own
+  `-drawSparseRow:inRect:` across the width (group column 0, so selection and text from x 0), with decorations prepared for
+  the open rows the rect meets and 32 each way, within the group; the 12 pt pad. The focus ring is List's on the open row
+  when the focus is a track of the open group, else on the tile's cover as at Y9.
+- **Kept and closed** (§2.4). A push keeps the open group while a detected group still starts at its first track and
+  closes it otherwise (`-grid_keepOpenGroupAcrossPush`, an inserted line in `-applyDisplayLayout:` right after it takes the
+  groups; it does anything only with a group open, which List never has unless Grid opened one). A playlist token change
+  closes it (Y9's line). A switch to List or Rows and back keeps it: the state is the view's in any style, and List draws
+  nothing of it (a test draws List's bytes after a round trip with a group open).
+- **Input**, one added first line each in `SimPlaylistView.mm`:
+  - `-mouseDown:` → `-grid_mouseDown:`. A detected tile: List's press bookkeeping (drag start, no drag, no held press), the
+    group's first track pressed so a double-click plays it (D167), then List's group click, `clickGroupRange:` (Cmd toggles,
+    Shift extends; neither opens or closes). The open group's header: selects the group, leaves it open. An estimated tile:
+    takes the press and selects nothing, as List's estimated header row. Open rows, gaps, Ctrl+click and a list with no
+    groups return NO, for List's body (rows are playlist indices with no header rows and no group column, so List's track
+    and empty-space rules apply as they are).
+  - `-mouseUp:` → `-grid_mouseUp:` (returns nothing): the plain single click's toggle. List's body then commits a held click
+    and sends a double-click's `activateIndex`.
+  - `-rightMouseDown:` → `-grid_rightMouseDown:`: a detected tile selects its group unless all of it is selected, then asks
+    for the menu. Anywhere else List's.
+  - `-keyDown:` → `-grid_keyDown:`: arrows, Page Up and Down, Home and End through `GridLayout::moveFocus`; Cmd+Down opens
+    the focused group and focuses its first track; Cmd+Up and Escape close it and focus its tile. A tile target selects its
+    group (Shift: whole groups from the anchor's to it, the anchor kept); a track target is selected as List's arrows select
+    one (`selectPlaylistIndex:extendFromAnchor:`); then it's scrolled into view and the selection sent. These keys return YES.
+    Return, Space, Delete, Q and Cmd+A go to List's switch (Return on a tile plays its group's first track, as the focus is
+    that track). With no groups every key is List's.
+- **Decisions taken here, for review:**
+  1. The right-click menu is for the selection, as List's right-click on a row already selected: the group's tracks, unless
+     the whole group was already selected among other tracks, when it's that whole selection (the brief says "the group's
+     indices"; the menu acting on fewer tracks than are highlighted seemed the worse surprise).
+  2. Escape and Cmd+Up with nothing open do nothing and are taken (YES, as the brief lists them), so Escape isn't passed up
+     in Grid with groups as it is in List.
+  3. Cmd+Down, Cmd+Up and Escape move the focus alone and leave the selection as it is.
+  4. Keys extend by whole groups (§2.3 "Shift extends by groups"); a Shift-click on a tile stays List's `clickGroupRange:`
+     (D167), which to the left of the anchor takes the anchor's own group only up to the anchor's track.
+  5. A double-click's second press goes to the tile the first click opened or closed, wherever the open moved it: a block
+     that ends below the view scrolls the tile from under the mouse, and the second press would otherwise land on the open
+     block and play a track, or nothing.
+  6. The anchor hint (§2.4) stays across an open or close that moves neither the viewport's top nor the hint's item: a group
+     opened beside the anchor's leaves the next capture where it was. The styles trial's open step relies on it (below).
+- **Tests** (`SimPlaylistViewGridTests`, window-less; mouse events sent straight to the handlers in root coordinates, as Y2's
+  goldens do; keys synthesized as `SimPlaylistViewKeyTests` does): a click opens (the document grows by the block, the tile
+  row's y holds), a second closes, another tile with one open above it keeps its row; the open scrolls only as far as the
+  block's end or the tile row; a double-click asks `activateIndex` with the group's first track and leaves it open, also
+  when the open scrolled the tile from under the mouse; a click in the open list is List's (that track, Cmd, Shift), a gap
+  deselects; Cmd and Shift tile clicks; a right-click and a Ctrl+click on a tile ask the menu, in the open list List's; a drag
+  from a tile asks `dragSourceForIndices` with the group and the mouse-up after it opens nothing; an estimated tile takes no
+  click; the open header selects the group; arrows across tiles and through the open list, Cmd+Down, Escape, Cmd+Up, Home,
+  End, Page, Shift by groups, Return on a tile; the open group kept across pushes by its start, closed when no group or only
+  an estimated one starts there, closed on a token change, kept across List and back; the block's band, none under glass,
+  header ink, column values for the open tracks alone, decorations prepared within the group, a selected open track filled
+  from x 0; the hint kept by an open beside the anchor and not by an open of its own group; List's bytes after a round trip
+  with a group open. `SimPlaylistViewLinkTests`: the five new entry points. Control: with the four input guard lines removed
+  (a scratch copy, the file put back byte for byte), the suite fails 99 of its checks.
+- **The probe** (under `SIMPLAYLIST_PROBE`; the normal binary has none of it): `-probeGridToggleGroupAt:` (a tile's click on
+  that track's group), `-probeGridOpenStart`, `-probeGridGroupStartBeside:`. `OpenPathProbeCoreTests`: the open step's
+  settle rows.
+  - **Shots:** state `grid_open={"offset":0}` opens the first track in view's group after the position, and the shot's end
+    closes it; `bad_grid_open` outside Grid, for an estimated group or with one already open. The `# shot` line and the
+    manifest (last column) gain `grid_open`. The styles set gains `cached-saved-grid-open` last (19 shots).
+  - **The styles trial:** after `grid-s`, `grid-s-open` (an open step, `grid_open=1`: a click on the detected tile beside the
+    anchor's in its tile row), `list-open` (`display_style` 0) and `grid-s-back` (`display_style` 2), then the last List step:
+    sixteen steps. Not the anchor's own group: opening it moves the anchor's item into the block, the List step after it would
+    land on another track, and so would the round trip's last render. Beside it, with the block below the anchor's row and no
+    scroll, the view keeps its hint, so `list-open` is the List the last step had before Y11, and `grid-s-back` to the last
+    step is List to Grid to List, which §2.4 holds exact. Every step's line has `grid_open`; an open step's has its target,
+    whether the view took it, the open group and document height before, and the anchor's item before and after.
+  - **The verdict** adds four checks for open steps (none on a launch without one): each opened a group in Grid (taken, none
+    open before, that group open after, the document taller); each kept its anchor (the same top track, its item within
+    1 pt); none applied settings, derived or opened the list (classes, settings_applied, apply spans and rebuilds 0: no push);
+    and the first later step back in Grid from another style has the same open group and top track. "Every step applied its
+    settings and settled" and "Every step after the first changed the layout" treat an open step as a width step. A table of
+    open steps; an open step is left out of the covers after a switch. `probe_report_check.py` 1,204 checks (from 1,151): a
+    new `stylesopen` fixture (`stylesgrid`'s with the three steps and `grid_open` on every line), every check passing, and a
+    failing case for each part of each new check.
+  - **Self-tests:** `probe_sandbox.sh --self-test` 2,069 passed, 0 failed (the fake app's open steps and `grid_open`, the
+    dry run's sixteen steps and 1,680 s wait, the plan's open step, the four new checks passing and a group closed back in
+    Grid failing, the 19 shots, the manifest's `grid_open` column, the first 18 hashing to Y10's identity).
+- **Identities.** `capture_refshots.sh --identity` 1fb6b587a552 (classic, unchanged); `--identity --set styles`
+  `62c82b4ecdf9` -> `47bf50e3c049` on this machine; `--only` the 18 before `grid-open` still `62c82b4ecdf9`, Rows' 9 still
+  `7f8d6640f2b6`.
+- **Not verified in the host:** the open block's look against the tiles, the band's contrast in dark and light, the scroll on
+  a long album, and whether the sandbox panel's group beside the anchor opens with no scroll (the trial's anchor check).

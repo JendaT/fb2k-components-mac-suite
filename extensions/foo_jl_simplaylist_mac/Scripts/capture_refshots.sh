@@ -13,9 +13,9 @@
 #
 #   --label        Names the set. Letters, digits, '_' and '-'. A set is never overwritten.
 #   --set          Which shots: classic, the default, the 29 that say List is unchanged; or styles, the display
-#                  styles' own (D183): Rows' 9 (Y7), then Grid's 9 (Y10). A styles set has its own names and identity,
-#                  and says "set styles" in its provenance.txt; compare it with another styles set, or a set from
-#                  before Y10 with compare_shots.sh --only and the Rows shots' names.
+#                  styles' own (D183): Rows' 9 (Y7), then Grid's 10 (Y10, Y11's open group last). A styles set has its
+#                  own names and identity, and says "set styles" in its provenance.txt; compare it with another styles
+#                  set, or a set with fewer shots (before Y10, or Y11) with compare_shots.sh --only and its shots' names.
 #   --stability    The stability gate: capture twice, as <label> and <label>.check, and compare. It
 #                  writes <label>/STABLE if every shot matches, otherwise <label>/unstable.txt, which
 #                  compare_shots.sh then skips (D22).
@@ -327,7 +327,9 @@ else:
     # Grid's (Y10), after Rows', so Rows' shots run as they did before them: medium tiles saved and at the top, small and
     # large saved, the other playlist, the ungrouped preset (every track a List row), the selection, the playing row
     # (a play badge on its group's tile) and aqua, by the same names with grid- in front of the variant. Every style key
-    # in each, the tile size too, so neither the pin nor the profile can move one. 9.
+    # in each, the tile size too, so neither the pin nor the profile can move one. 9. Then Y11's: medium tiles, saved, with
+    # the first track in view's group open under its row of tiles, as a plain click on its tile opens it (grid_open, the
+    # probe's -probeGridToggleGroupAt:), which the shot's end closes again. 10.
     GRID_M = {"header_display_style": 0, "display_style": 2, "rows_group_headers": 1, "grid_tile_size": 1}
     shot("cached", "saved", "grid-m", GRID_M)
     shot("cached", "top", "grid-m", GRID_M)
@@ -338,6 +340,7 @@ else:
     shot("cached", "saved", "grid-selection", GRID_M, select={"offset": 2, "count": 5})
     shot("cached", "saved", "grid-playing", GRID_M, playing={"offset": 8})
     shot("cached", "saved", "grid-aqua", GRID_M, appearance="aqua")
+    shot("cached", "saved", "grid-open", GRID_M, grid_open={"offset": 0})
 
 if only:
     wanted = only.split(",")
@@ -418,12 +421,13 @@ write_manifest() {
 import glob, json, os, sys
 
 out, folder = sys.argv[1:3]
-# The last three from Y1: the classes the shot's settings step applied, its and the rest of the shot's opens of the list and
-# detection jobs (rebuild_b and job_compile_b) and the style the probe read. Appended, so compare_shots.sh, which reads
-# fields by the header's names, compares a set from before them as it did.
+# The three after elapsed_ms from Y1: the classes the shot's settings step applied, its and the rest of the shot's opens of the
+# list and detection jobs (rebuild_b and job_compile_b) and the style the probe read. The last from Y11: Grid's open group
+# when the shot was taken, by its first track, -1 for none, empty from a probe before it. Appended, so compare_shots.sh,
+# which reads fields by the header's names, compares a set from before them as it did.
 COLUMNS = ["name", "status", "written", "no_image", "loading", "art", "art_rects", "art_bucket", "art_px", "top_index", "top_offset",
            "groups", "subgroups", "selected", "playing", "queue", "perturbed", "pending", "elapsed_ms", "classes", "rebuilds",
-           "style"]
+           "style", "grid_open"]
 with open(os.path.join(out, "plan.json"), encoding="utf-8") as f:
     planned = [shot["name"] for shot in json.load(f)["trials"][0]["shots"]]
 rows = {}

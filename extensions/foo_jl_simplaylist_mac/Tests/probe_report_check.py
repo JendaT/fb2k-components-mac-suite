@@ -2435,6 +2435,80 @@ with tempfile.TemporaryDirectory() as folder:
         f.writelines(line.replace("columns=4 grid_tiles_wanted", "columns=5 grid_tiles_wanted") if "name=grid-m-narrower" in line
                      else line for line in event_lines)
     check("the verdict on a copy whose width left the columns names it", report.styles_verdict(copied), "fail: " + WIDTH_COLUMNS)
+
+# Y11's steps: before the last List step, a click on the Grid tile beside the anchor's (an open step, no settings), List,
+# and back to Grid. The group opens with the anchor in place and nothing applied, and is still open, at the same anchor
+# track, back in Grid. Every step's line has Grid's open group.
+OPEN_STYLES = "stylesopen.styles-50k.r1.app.a1"
+OPEN_OPENED = "Each open step opened a group in Grid"
+OPEN_ANCHOR = "Each open step kept its anchor where it was"
+OPEN_QUIET = "No open step applied settings, derived the rows or opened the list"
+OPEN_KEPT = "The open group stayed open across another style and back to Grid, at the same anchor track"
+styles_open_launches, styles_open_text = label_report("stylesopen")
+check("the open steps", [(step.get("name"), step.get("kind"), step.get("grid_open"))
+                         for step in styles_open_launches[0].styles_steps[11:]],
+      [("grid-s", "settings", "-1"), ("grid-s-open", "open", "40012"), ("list-open", "settings", "40012"),
+       ("grid-s-back", "settings", "40012"), ("list", "settings", "40012")])
+for words in STYLES_CHECKS + STYLES_OPEN_CHECKS + (STYLES_HEIGHT, STYLES_DREW, WIDTH_COLUMNS, WIDTH_ANCHOR, WIDTH_QUIET,
+                                                  OPEN_OPENED, OPEN_ANCHOR, OPEN_QUIET, OPEN_KEPT):
+    check_true("open steps pass: " + words, "| %s | pass |" % words in styles_open_text)
+check_true("open steps: no check fails, nothing flagged",
+           "FAIL" not in styles_open_text and "## Flags\n\nNone." in styles_open_text)
+check("open steps: the verdict", report.styles_verdict(os.path.join(FIXTURES, OPEN_STYLES)), "pass")
+check_true("an open step posts no settings",
+           "| %s | pass | 16 of 16 steps settled, 13 with their settings_applied; 2 width steps, which post no settings; 1 "
+           "open step, which posts no settings; the trial ended ok |" % STYLES_SETTLED in styles_open_text)
+check_true("and changes no class, which the layout check leaves to its own",
+           "a width step changes no setting, and its own check holds it to no class; an open step changes no setting, and "
+           "its own check holds it to no class |" in styles_open_text)
+check_true("what the open rests on",
+           "| %s | pass | 12 (grid-s-open): the group at 40012 clicked, open group -1 to 40012, the document 182822.00 to "
+           "183130.00 pt: a tile beside the anchor's, whose block the document grows by |" % OPEN_OPENED in styles_open_text)
+check_true("what its anchor rests on",
+           "| %s | pass | 12 (grid-s-open): track 40000's item 28.00 pt from the top before, 28.00 after; the top track after "
+           "it 40000; 1.0 pt allowed |" % OPEN_ANCHOR in styles_open_text)
+check_true("what its quiet rests on",
+           "| %s | pass | classes 0; settings_applied 0; apply spans 0; rebuilds 0: Grid opens a group inside the view, with "
+           "no push (D176) |" % OPEN_QUIET in styles_open_text)
+check_true("what keeping it rests on",
+           "| %s | pass | 12 (grid-s-open): open group 40012, top track 40000; back in Grid at 14 (grid-s-back): open group "
+           "40012, top track 40000 |" % OPEN_KEPT in styles_open_text)
+check_true("the open table",
+           "| 12 | grid-s-open | 40012 | -1 to 40012 | 182822.00 to 183130.00 | 40000 | 28.00 | 28.00 | 0 | 0 | 0 |"
+           in styles_open_text)
+check_true("an open step isn't a switch's covers",
+           "Covers in view after a switch to or within Grid: 212.40, 236.10, 198.60, 196.40 ms, post to art settled."
+           in styles_open_text)
+check_true("a launch with no open step has no open lines or checks",
+           "Open steps (Y11)" not in styles_grid_text and OPEN_OPENED not in styles_grid_text)
+check("a click the view didn't take", styles_failing(OPEN_STYLES, set_step(12, "toggled", "0")), [OPEN_OPENED])
+check("a group already open before it", styles_failing(OPEN_STYLES, set_step(12, "grid_open_before", "40004")), [OPEN_OPENED])
+check("another group open after it", styles_failing(OPEN_STYLES, set_step(12, "grid_open", "40020")), [OPEN_OPENED, OPEN_KEPT])
+check("a document that didn't grow", styles_failing(OPEN_STYLES, set_step(12, "doc_h", "182822.00")), [OPEN_OPENED])
+check("an open step outside Grid", styles_failing(OPEN_STYLES, lambda launch, trial: (
+    launch.styles_steps[12].update(style="0", asked_style="0"))), [OPEN_OPENED])
+check("an anchor's item 1.5 pt off", styles_failing(OPEN_STYLES, set_step(12, "anchor_y_after", "29.50")), [OPEN_ANCHOR])
+check("and within 1 pt, held", styles_failing(OPEN_STYLES, set_step(12, "anchor_y_after", "27.00")), [])
+check("another top track after it", styles_failing(OPEN_STYLES, set_step(12, "top_index", "40005")), [OPEN_ANCHOR, OPEN_KEPT])
+check("no anchor to hold", styles_failing(OPEN_STYLES, set_step(12, "anchor_index", "-1")), [OPEN_ANCHOR])
+check("an open step's settings_applied", styles_failing(OPEN_STYLES, set_step(12, "applied", "1")), [OPEN_QUIET])
+check("an open step's derive: a push", styles_failing(OPEN_STYLES, set_step(12, "applies", "1")), [OPEN_QUIET])
+check("an open step's class", styles_failing(OPEN_STYLES, set_step(12, "classes", "2")), [OPEN_QUIET])
+check("an open step's rebuild, which the step check sees too", styles_failing(OPEN_STYLES, set_step(12, "rebuilds", "1")),
+      ["No step opened the list again or started a detection job", OPEN_QUIET])
+check("closed back in Grid", styles_failing(OPEN_STYLES, set_step(14, "grid_open", "-1")), [OPEN_KEPT])
+check("back in Grid at another track", styles_failing(OPEN_STYLES, set_step(14, "top_index", "40001")), [OPEN_KEPT])
+check("no step back in Grid from another style", styles_failing(OPEN_STYLES, lambda launch, trial: (
+    launch.styles_steps[13].update(style="2", asked_style="2"))), [OPEN_KEPT])
+open_kept_failed, _ = report.load_launches(FIXTURES, "stylesopen")
+open_kept_failed[0].styles_steps[13].update(style="2", asked_style="2")
+check("what no way back rests on", next(e for w, p, e in report.styles_checks(open_kept_failed[0]) if w == OPEN_KEPT),
+      "12 (grid-s-open): no later step came back to Grid from another style")
+check("an open step that ran out of time", styles_failing(OPEN_STYLES, lambda launch, trial: (
+    launch.styles_steps[12].update(settle="timeout"), trial.end_fields.update(status="timeout"))),
+      ["the trial ended timeout", STYLES_SETTLED])
+check("the open steps' round trip: the last List step where the first was", styles_failing(OPEN_STYLES, set_end("anchor_back", "0")),
+      ["The view came back to the same track and offset"])
 check("a span off main", styles_failing(OK_STYLES, refreshed([("span_bg_b", 0), ("span_bg_e", 0)])), [STYLES_REFRESH])
 check("the list taken again for a lookup", styles_failing(OK_STYLES, refreshed([("delta_handles_b", 0), ("delta_handles_e", 0)])),
       [STYLES_REFRESH])

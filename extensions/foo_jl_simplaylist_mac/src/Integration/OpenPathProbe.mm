@@ -3422,6 +3422,8 @@ struct Shot {
     bool playingSet = false;
     bool queued = false;
     size_t queueIndex = 0;
+    // grid_open (Y11): the shot opened a Grid group, which its end closes again.
+    bool gridOpened = false;
     // From its settings step on, for classes= and rebuilds=: a playlist switch before it isn't counted.
     bool settingsStepReached = false;
     uint64_t rebuildsAtSettings = 0;
@@ -3519,13 +3521,15 @@ void finishShot(ShotsRunPtr run, ShotPtr shot, const char *status, bool written 
                                   : 0;
     // The settings' display style as the shot panel's view took it (DisplayStyle.h), -1 with no view.
     const long long style = view ? (long long)[view probeDisplayStyle] : -1;
+    // Grid's open group (Y11), by its first track: -1 for none, and with no view.
+    const long gridOpen = view ? (long)[view probeGridOpenStart] : -1;
     note("shot",
-         "name=%s status=%s written=%d no_image=%u loading=%u art=%u art_rects=%zu art_bucket=%d art_px=%ld top_index=%ld top_offset=%.2f groups=%ld subgroups=%ld selected=%lu playing=%ld queue=%zu perturbed=%u pending=%lu elapsed_ms=%llu classes=%u rebuilds=%llu style=%lld",
+         "name=%s status=%s written=%d no_image=%u loading=%u art=%u art_rects=%zu art_bucket=%d art_px=%ld top_index=%ld top_offset=%.2f groups=%ld subgroups=%ld selected=%lu playing=%ld queue=%zu perturbed=%u pending=%lu elapsed_ms=%llu classes=%u rebuilds=%llu style=%lld grid_open=%ld",
          shot->name.c_str(), status, written ? 1 : 0, g_shotDraw.noImage, g_shotDraw.loading, g_shotDraw.art,
          g_shotDraw.rects.size(), view.artPixels, g_shotDraw.artPixels, (long)shot->topIndex, shot->topOffset, (long)groups, (long)subgroups, selected,
          (long)playing, queue, g_perturbations - shot->perturbationsAtStart,
          (unsigned long)[[AlbumArtCache sharedCache] probePendingLoadCount],
-         (nowNs() - shot->startNs) / NSEC_PER_MSEC, classes, rebuilds, style);
+         (nowNs() - shot->startNs) / NSEC_PER_MSEC, classes, rebuilds, style, gridOpen);
 
     try {
         if (shot->savedSelection) {
@@ -3533,6 +3537,8 @@ void finishShot(ShotsRunPtr run, ShotPtr shot, const char *status, bool written 
         }
         if (shot->playingSet) [view probeSetPlayingIndex:-1];
         if (shot->queued) manager->queue_remove_mask(pfc::bit_array_one(shot->queueIndex));
+        // A tile's click again on the group that's open closes it, so the next shot starts with none.
+        if (shot->gridOpened && [view probeGridOpenStart] >= 0) [view probeGridToggleGroupAt:[view probeGridOpenStart]];
     } catch (const std::exception &e) {
         note("shot_error", "name=%s undo_error=%s", shot->name.c_str(), e.what());
     }
@@ -3694,6 +3700,19 @@ bool applyShotState(const ShotsRunPtr &run, const ShotPtr &shot) {
         shot->queueIndex = manager->queue_get_count();
         manager->queue_add_item_playlist(shot->playlist, item);
         shot->queued = true;
+    }
+
+    // Y11: Grid's open group, as a plain click on that track's tile opens it, its tile row kept where the position put it.
+    // Only in Grid, and only a detected group's: anything else ends the shot.
+    id gridOpen = shot->spec[@"grid_open"];
+    if (gridOpen) {
+        const size_t item = shotItem(*shot, gridOpen, items, &ok);
+        SimPlaylistView *view = run->controller.playlistView;
+        if (!ok || [view probeGridOpenStart] >= 0 || ![view probeGridToggleGroupAt:(NSInteger)item]) {
+            finishShot(run, shot, "bad_grid_open");
+            return false;
+        }
+        shot->gridOpened = true;
     }
     return true;
 }
@@ -4455,6 +4474,15 @@ void runPanelsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
 // style the plan's settings so far asked for (asked_style, -1 before one did), Grid's column count and, in Grid, the art
 // window the plan is given (-probeGridArtWanted:, the tiles wanted and in view and their bytes, against D175's 48 MiB).
 //
+// From Y11 a step may be an open step, {"name": ..., "grid_open": 1}, no settings: a tile's click on a Grid group beside
+// the anchor's in its tile row (-probeGridGroupStartBeside:, then -probeGridToggleGroupAt:), so the group opens under that
+// row and neither the viewport's top nor the anchor's item moves (the view keeps its hint, section 2.4). 1 is the only
+// value it takes. It posts nothing and waits for no settings_applied (StylesStepProgress::openStep), and for a draw only if
+// the view took the click. Its line has what the view had before it: the open group, the document's height, the anchor's
+// track and the top of its item from the viewport's top, then that top after it. Every step's line has Grid's open group
+// (grid_open, by its first track, -1 for none), which the view keeps in any style, so a step to List and back to Grid
+// shows it still open.
+//
 // What a step's line counts comes from mark() while g_stylesCounting is on, from the trial's start to its end, and only
 // this trial turns it on. Its "rebuilds" is rebuild_b, which PlaylistViewportSession::open marks at every open of the list
 // (a switch, a kGrouping change's redetect, an edit planned Redetect, a refresh that opens the list again), plus
@@ -4572,6 +4600,16 @@ struct StylesRun {
     } width;
     // A width step has changed the scroll view's width: the end puts back the layout's width if it's still another.
     bool widthStepped = false;
+    // The open step under way (Y11), and what the view had before it.
+    struct OpenStep {
+        bool active = false;
+        long target = -1;          // the first track of the group it clicked, -1 for none beside the anchor's
+        bool toggled = false;      // the view took the click
+        long openBefore = -1;      // Grid's open group, by its first track, -1 for none
+        double docBefore = -1;     // the document's height, -1 with no view
+        long anchorIndex = -1;     // the anchor's track, -1 with none
+        double anchorYBefore = 0;  // the top of the item it draws in, from the viewport's top
+    } openStep;
     dispatch_block_t next = nil;
 };
 using StylesRunPtr = std::shared_ptr<StylesRun>;
@@ -4733,7 +4771,18 @@ void stylesRecordStep(StylesRunPtr run, const char *settle) {
                                            (long)tilesWanted, (long)tilesVisible, (unsigned long long)wantedBytes)
                                : std::string("grid_tiles_wanted=- grid_tiles_visible=- grid_wanted_bytes=-");
     const StylesRun::WidthStep &width = run->width;
+    const StylesRun::OpenStep &opening = run->openStep;
+    const char *kind = width.active ? "width" : opening.active ? "open" : "settings";
+    // Y11: Grid's open group on every step's line, and an open step's own fields.
+    const long gridOpen = view ? (long)[view probeGridOpenStart] : -1;
     std::string widthText;
+    if (opening.active) {
+        widthText = formatted(" open_target=%ld toggled=%d grid_open_before=%ld doc_h_before=%s anchor_index=%ld anchor_y_before=%s anchor_y_after=%s",
+                              opening.target, opening.toggled ? 1 : 0, opening.openBefore,
+                              opening.docBefore >= 0 ? formatted("%.2f", opening.docBefore).c_str() : "-", opening.anchorIndex,
+                              stylesPoints(opening.anchorYBefore).c_str(),
+                              stylesPoints(view ? stylesItemY(view, opening.anchorIndex) : NAN).c_str());
+    }
     if (width.active) {
         widthText = formatted(" width_pt=%.2f clip_w_before=%s columns_before=%ld anchor_index=%ld anchor_y_before=%s anchor_y_after=%s",
                               width.points, width.clipBefore >= 0 ? formatted("%.2f", width.clipBefore).c_str() : "-",
@@ -4742,14 +4791,15 @@ void stylesRecordStep(StylesRunPtr run, const char *settle) {
     }
     flush(nullptr);
     noteAt("styles_step", now,
-           "index=%lu step=%zu name=%s settle=%s waited_ms=%llu classes=%u applied=%llu rebuilds=%llu jobs=%llu query_called=%llu sync=%llu dur_walk=%llu apply_ms=%.3f first_draw_ms=%s art_settled_ms=%s draws=%llu top_index=%ld top_offset=%.2f art_bucket=%d style=%lld scroller_v_px=%s scroller_h_px=%s doc_h=%s clip_h=%s kind=%s applies=%llu asked_style=%ld clip_w=%s columns=%ld %s%s",
+           "index=%lu step=%zu name=%s settle=%s waited_ms=%llu classes=%u applied=%llu rebuilds=%llu jobs=%llu query_called=%llu sync=%llu dur_walk=%llu apply_ms=%.3f first_draw_ms=%s art_settled_ms=%s draws=%llu top_index=%ld top_offset=%.2f art_bucket=%d style=%lld scroller_v_px=%s scroller_h_px=%s doc_h=%s clip_h=%s kind=%s applies=%llu asked_style=%ld clip_w=%s columns=%ld %s grid_open=%ld%s",
            (unsigned long)run->index, run->step, name.c_str(), settle, (now - postNs) / NSEC_PER_MSEC, classes, applied,
            counts.rebuilds, counts.jobs, counts.queries, counts.syncs, counts.durWalks, (double)counts.applyNs / 1e6,
            firstDraw.c_str(), artSettled.c_str(), draws, (long)top, offset, artBucket, style,
            pixelRectText(scrollers.first).c_str(), pixelRectText(scrollers.second).c_str(), docHeight.c_str(),
-           clipHeight.c_str(), width.active ? "width" : "settings", counts.applies, run->askedStyle,
-           clipWidth >= 0 ? formatted("%.2f", clipWidth).c_str() : "-", columns, grid.c_str(), widthText.c_str());
+           clipHeight.c_str(), kind, counts.applies, run->askedStyle,
+           clipWidth >= 0 ? formatted("%.2f", clipWidth).c_str() : "-", columns, grid.c_str(), gridOpen, widthText.c_str());
     run->width = StylesRun::WidthStep();
+    run->openStep = StylesRun::OpenStep();
 
     NSBitmapImageRep *render = controller && !panelHidden(controller) ? renderPanelOffscreen(controller.view, kShotScale) : nil;
     if (render && render.CGImage) {
@@ -4788,14 +4838,18 @@ void stylesWaitForStep(StylesRunPtr run) {
         SimPlaylistController *controller = g_controller;
         StylesStepProgress progress;
         progress.widthStep = run->width.active;
+        progress.openStep = run->openStep.active;
         progress.settingsApplied = g_settingsApplied.load(std::memory_order_relaxed) - run->settingsAppliedAtPost;
-        progress.drawWanted = run->width.active ? run->width.changed : g_stylesClasses.load(std::memory_order_relaxed) != 0;
+        progress.drawWanted = run->width.active      ? run->width.changed
+                              : run->openStep.active ? run->openStep.toggled
+                                                     : g_stylesClasses.load(std::memory_order_relaxed) != 0;
         progress.draws = g_drawCount - run->drawsAtPost;
         progress.sinceLastDrawNs = now - (progress.draws > 0 ? g_lastDrawNs : g_stylesPostNs);
         progress.detectionOpen = g_detectionOpen.load(std::memory_order_relaxed);
         progress.panelWorkOut = [controller probeEditWorkPending];
         // Last, and only when it can decide: the count takes the cache's lock.
-        if ((progress.widthStep || progress.settingsApplied > 0) && (!progress.drawWanted || progress.draws > 0) &&
+        if ((progress.widthStep || progress.openStep || progress.settingsApplied > 0) &&
+            (!progress.drawWanted || progress.draws > 0) &&
             !progress.detectionOpen && !progress.panelWorkOut && progress.sinceLastDrawNs >= kSettledQuietNs) {
             progress.artPending = [[AlbumArtCache sharedCache] probePendingLoadCount];
             progress.artRedrawPending = artRedrawPending();
@@ -4852,12 +4906,44 @@ void stylesStartWidthStep(StylesRunPtr run, NSNumber *points) {
     });
 }
 
+// An open step (Y11) writes nothing: it takes what the view has, then clicks the tile of a group beside the anchor's in its
+// tile row, as a plain click's mouse-up does. It makes a block, so it takes the run by value.
+void stylesStartOpenStep(StylesRunPtr run) {
+    SimPlaylistView *view = g_controller.playlistView;
+    StylesRun::OpenStep &opening = run->openStep;
+    opening = StylesRun::OpenStep();
+    opening.active = true;
+    opening.openBefore = view ? (long)[view probeGridOpenStart] : -1;
+    opening.docBefore = view ? (double)NSHeight(view.frame) : -1;
+    NSInteger index = -1;
+    double offset = 0;
+    if (![g_controller probeAnchorIndex:&index offset:&offset]) index = -1;
+    opening.anchorIndex = (long)index;
+    opening.anchorYBefore = view ? stylesItemY(view, index) : NAN;
+    opening.target = view && index >= 0 ? (long)[view probeGridGroupStartBeside:index] : -1;
+    run->atPost = stylesCountsNow();
+    run->settingsAppliedAtPost = g_settingsApplied.load(std::memory_order_relaxed);
+    run->drawsAtPost = g_drawCount;
+    g_stylesClasses.store(0, std::memory_order_relaxed);
+    g_stylesFirstDrawNs = 0;
+    g_stylesPostNs = nowNs();
+    opening.toggled = opening.target >= 0 && [view probeGridToggleGroupAt:(NSInteger)opening.target];
+    if (!opening.toggled) note("styles_error", "step=%zu no_open target=%ld", run->step, opening.target);
+    afterMs(kSettledPollMs, ^{
+        stylesWaitForStep(run);
+    });
+}
+
 void stylesStartStep(StylesRunPtr run) {
     try {
         NSDictionary *step = run->steps[run->step];
         id points = step[@"width"];
         if ([points isKindOfClass:[NSNumber class]]) {
             stylesStartWidthStep(run, (NSNumber *)points);
+            return;
+        }
+        if (step[@"grid_open"]) {
+            stylesStartOpenStep(run);
             return;
         }
         NSDictionary *settings = step[@"settings"];
@@ -4935,8 +5021,8 @@ void stylesWaitForOpen(StylesRunPtr run) {
 constexpr double kStylesWidthMaxPt = 4000;
 
 // The plan's steps, each a dictionary with a non-empty settings dictionary or, from Y10, a width (a whole number of points,
-// not 0, at most kStylesWidthMaxPt either way) and no settings; and its playlist, which mustn't be the active one: the
-// plan's quiet trial is on another, so the switch here is what opens it.
+// not 0, at most kStylesWidthMaxPt either way) and no settings, or from Y11 a grid_open of 1 and neither; and its playlist,
+// which mustn't be the active one: the plan's quiet trial is on another, so the switch here is what opens it.
 void startStyles(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     NSMutableArray<NSDictionary *> *steps = [NSMutableArray array];
     id listed = spec[@"steps"];
@@ -4945,6 +5031,12 @@ void startStyles(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
             if (![step isKindOfClass:[NSDictionary class]]) continue;
             id settings = ((NSDictionary *)step)[@"settings"];
             id width = ((NSDictionary *)step)[@"width"];
+            id gridOpen = ((NSDictionary *)step)[@"grid_open"];
+            if (gridOpen) {
+                NSNumber *which = [gridOpen isKindOfClass:[NSNumber class]] ? (NSNumber *)gridOpen : nil;
+                if (!settings && !width && which && which.doubleValue == 1) [steps addObject:step];
+                continue;
+            }
             if (width) {
                 NSNumber *points = [width isKindOfClass:[NSNumber class]] ? (NSNumber *)width : nil;
                 if (!settings && points && points.doubleValue == (double)points.longLongValue && points.longLongValue != 0 &&
