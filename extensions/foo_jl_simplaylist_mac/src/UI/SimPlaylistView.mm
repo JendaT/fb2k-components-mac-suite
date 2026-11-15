@@ -1647,10 +1647,13 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     [_selection keepPressIfTrackIsAt:^id(NSInteger playlistIndex) {
         return [weakSelf trackAtPlaylistIndex:playlistIndex];
     }];
+    if (_selection.pressedPlaylistIndex < 0) _grid.pressedTileStart = -1;  // Grid's tile press: that press's index
+    _grid.toggledTileStart = -1;  // a double-click's tile, by index with no track: it may be another group's now
 }
 
 - (void)dropPress {
     [_selection dropPress];
+    _grid.pressedTileStart = _grid.toggledTileStart = -1;  // Grid's tile press and double-click's tile (Y11)
 }
 
 - (nullable id)trackAtPlaylistIndex:(NSInteger)playlistIndex {
@@ -1693,6 +1696,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     if (_playlistToken != token && ![_playlistToken isEqualToString:token]) {
         _selection.anchorIndex = -1;
         _grid.openStart = -1;  // Grid's open group is the playlist's it was opened in, in any style (p6-design 2.4)
+        _grid.pressedTileStart = _grid.toggledTileStart = -1;  // and its tile press and double-click's tile (Y11)
     }
     _playlistToken = [token copy];
 }

@@ -2970,3 +2970,23 @@ the `display_style` key, so no changelog line. Untested in the host: nothing was
   the first estimated group's start, never to the end, though the header said "the nearest real boundary". It now takes
   whichever of the two is fewer tiles away, the first on a tie; before the detected tiles it is still the first detected
   start. `GridLayoutTests` and `SimPlaylistViewGridTests` have both directions, the caret at the end included.
+- **Keys on an estimated tile** (`-grid_keyDown:`, Y11) selected its placeholder range as if it were a group, plainly or with
+  Shift, while the mouse refuses an estimated tile (§2.3). Now a key may still move the focus onto one (Y8's choice, as
+  List's keys go through estimated groups), and the selection stays as it was there, Shift or not. Shift onto a detected
+  tile extends by whole detected groups only: an anchor left in an estimated group (from List) extends from the nearest
+  detected group. `GridLayout` gains `detectedBegin()` and `detectedEnd()` for it.
+- **The tile press across a playlist switch** (Y11): `pressedTileStart` and `toggledTileStart` are playlist indices, and
+  survived `-setPlaylistToken:` and `-tracksMayHaveChanged`, so a mouse-up after a switch could open the new playlist's
+  group starting at the same index, and a double-click's second press could play it. Both now go on a token change (next
+  to the open group's line), at `-dropPress`, and at `-tracksMayHaveChanged`: the press when List's press went (it holds
+  the same index, with the track to know it by), the double-click's tile always (an index with no track). Three added
+  lines in `SimPlaylistView.mm`.
+- **A double-click on the open group's tile** closed it at the first click's mouse-up and left it closed, though Y11's
+  comment and design say a double-click leaves its group open. The second press of a plain double-click now opens the
+  group again if it isn't open, its tile row kept, and still asks `activateIndex` with the group's start. A Cmd or Shift
+  double-click opens nothing, as those clicks open nothing.
+- **Tests** for these (`SimPlaylistViewGridTests`, 528 checks): every move onto and off estimated tiles with and without
+  Shift, and from an anchor in one; a mouse-up after a switch, after a change that keeps or drops List's press, after
+  `-dropPress`; a second press after a switch and after a change; a double-click on an open tile (closed by the first
+  click, open again at the second press, the row kept), on one whose block ends below the view, and a Cmd double-click.
+  Control: against the view files as they were (a scratch copy), 17 of them fail.

@@ -29,8 +29,9 @@
 namespace simplaylist {
 
 // The Grid style's state in the view (p6-design sections 2.2 and 2.4). Plain data, read and written only by
-// SimPlaylistView+Grid.mm and three of SimPlaylistView.mm's one-line guards, which test clipDepth, close the open group on
-// a playlist switch and check it at a push, and the probe category's readout of the open group.
+// SimPlaylistView+Grid.mm and SimPlaylistView.mm's one-line guards, which test clipDepth, close the open group on a
+// playlist switch and check it at a push, and drop the tile press where List's press goes (a playlist switch, a change
+// that took List's press, -dropPress), and the probe category's readout of the open group.
 struct GridViewState {
     // The geometry, built lazily for what it was built from (built*): a change in the layout generation, the clip's
     // width, the tile size, the display size, the row height or the open group builds it again at its next use.
@@ -50,10 +51,12 @@ struct GridViewState {
     // finds it open; kept by a push while a detected group still starts there, else closed; closed on a playlist switch.
     long openStart = -1;
     // A plain single click's press on a tile, by its group's first track, -1 for none: the mouse coming up with no drag
-    // opens or closes that group.
+    // opens or closes that group. Dropped with List's press (the same index), and on a playlist switch.
     long pressedTileStart = -1;
     // The group that mouse-up opened or closed, by its first track, -1 for none: a double-click's second press goes to
-    // that tile wherever the open moved it, so it plays the group the first press was on (D167).
+    // that tile wherever the open moved it, so it plays the group the first press was on (D167), and opens it again if
+    // the first click closed it. Dropped on a playlist switch and whenever the tracks may have changed, as an index alone
+    // may name another group then.
     long toggledTileStart = -1;
     // Whether a focus at the open group's first track is on its tile (true) or on its first row (false). A focus
     // anywhere else needs no flag: in a closed group it's on the tile, at another track of the open group on its row.
@@ -163,9 +166,10 @@ struct GridViewState {
 // that the detection window reads more than 1,024 tracks.
 - (CGFloat)grid_windowPointsPerTrack;
 // Input (Y11, sections 2.2 and 2.3, D167). -mouseDown:'s first line: a press on a detected tile selects its group by
-// List's group click (Cmd toggles, Shift extends) and holds its first track for a double-click; on the open group's
-// header it selects the group; on an estimated tile it takes the press and selects nothing. YES when it took the press;
-// NO for an open row, a gap, a Ctrl+click and a playlist with no groups, which List's body takes.
+// List's group click (Cmd toggles, Shift extends) and holds its first track for a double-click, whose second press opens
+// the group again if the first click closed it; on the open group's header it selects the group; on an estimated tile it
+// takes the press and selects nothing. YES when it took the press; NO for an open row, a gap, a Ctrl+click and a playlist
+// with no groups, which List's body takes.
 - (BOOL)grid_mouseDown:(NSEvent *)event;
 // -mouseUp:'s first line, which returns nothing: a plain single click on a tile, with no drag, opens its group or closes
 // it if it's the open one. List's body goes on to commit a held click and send a double-click's activateIndex.
@@ -174,8 +178,10 @@ struct GridViewState {
 // for the selection. NO anywhere else, for List's body.
 - (BOOL)grid_rightMouseDown:(NSEvent *)event;
 // -keyDown:'s first line: the arrows, Page Up and Down, Home and End move between tiles and through the open group's
-// tracks (GridLayout::moveFocus), Cmd+Down opens the focused group, Cmd+Up and Escape close the open one. YES for those
-// keys, whatever they moved; NO for any other key and with no groups, for List's switch.
+// tracks (GridLayout::moveFocus), Cmd+Down opens the focused group, Cmd+Up and Escape close the open one. A detected tile
+// selects its group (Shift: whole detected groups from the anchor's); an estimated one takes the focus and leaves the
+// selection, as the mouse can't select it. YES for those keys, whatever they moved; NO for any other key and with no
+// groups, for List's switch.
 - (BOOL)grid_keyDown:(NSEvent *)event;
 // -applyDisplayLayout:'s line after it took the groups (section 2.4): the open group stays open while a detected group
 // still starts at its first track, else it closes. In any style.

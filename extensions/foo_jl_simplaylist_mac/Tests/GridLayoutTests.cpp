@@ -357,6 +357,9 @@ int main() {
         // Detected [2, 8): estimated tiles aren't hit.
         const GridLayout estimated = grid(kItems, kStarts, kWidth, metricsFor(1), -1, 2, 8);
         CHECK(!estimated.isDetected(0) && !estimated.isDetected(9) && estimated.isDetected(2), "detected [2, 8)");
+        CHECK(estimated.detectedBegin() == 2 && estimated.detectedEnd() == 8, "its ends as taken");
+        const GridLayout clamped = grid(kItems, kStarts, kWidth, metricsFor(1), -1, -3, 40);
+        CHECK(clamped.detectedBegin() == 0 && clamped.detectedEnd() == 10, "within the groups");
         CHECK_HIT(estimated.hitTest(50, 100), GridHit::None, -1, -1, "an estimated cover");
         CHECK_HIT(estimated.hitTest(250, 200), GridHit::None, -1, -1, "an estimated caption");
         CHECK_HIT(estimated.hitTest(250, 456 + 50), GridHit::None, -1, -1, "an estimated tile after them");

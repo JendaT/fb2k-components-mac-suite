@@ -184,6 +184,9 @@ public:
     const GridMetrics &metrics() const { return m_in.metrics; }
     double contentWidth() const { return m_in.contentWidth; }
     bool isDetected(long group) const { return group >= m_detectedBegin && group < m_detectedEnd; }
+    // The detected groups, [detectedBegin, detectedEnd), as taken: within the groups, and empty with none.
+    long detectedBegin() const { return m_detectedBegin; }
+    long detectedEnd() const { return m_detectedEnd; }
     long openGroup() const { return m_open; }
 
     // --- Across and down ---

@@ -32,12 +32,13 @@
 //    scrolls down only as far as keeps that tile row in view. One group open at a time.
 //  - Input (Y11, sections 2.2 and 2.3, D167): a click on a tile selects its group by List's group click (Cmd toggles,
 //    Shift extends) and, plain and with no drag, opens or closes it as the mouse comes up; a double-click plays the
-//    group from its first track through List's activateIndex, and leaves it open; a click on the open group's header
-//    selects the group; an estimated tile takes no click. A click on an open track or in a gap is List's, on rows that
-//    are playlist indices with no group column. A right-click on a tile selects its group unless all of it is, then
-//    asks for the menu. Keys move between tiles and through the open group's tracks (GridLayout::moveFocus): a tile
-//    selects its group, Shift extending by whole groups from the anchor's; a track as List's arrows select it. Every
-//    other key, Return on a tile's group start included, is List's. With no groups all of it is List's.
+//    group from its first track through List's activateIndex, and leaves it open (its second press opens it again if
+//    the first closed it); a click on the open group's header selects the group; an estimated tile takes no click. A
+//    click on an open track or in a gap is List's, on rows that are playlist indices with no group column. A right-click
+//    on a tile selects its group unless all of it is, then asks for the menu. Keys move between tiles and through the
+//    open group's tracks (GridLayout::moveFocus): a detected tile selects its group, Shift extending by whole detected
+//    groups from the anchor's; an estimated tile takes the focus and leaves the selection; a track as List's arrows
+//    select it. Every other key, Return on a tile's group start included, is List's. With no groups all of it is List's.
 //
 //  - Drops (Y12, D181): GridLayout::dropTarget picks the insertion row, a playlist index, for the pointer: in a gap
 //    between tiles (or over a tile, the side nearer its centre) before the next group, with a vertical caret down the
@@ -775,6 +776,11 @@ constexpr unichar kEscapeCharacter = 0x1B;
         if (!command && !shift && clicks == 1) state.pressedTileStart = (long)range.location;
     }
     [selection clickGroupRange:range commandKey:command shiftKey:shift];
+    // A plain double-click leaves its group open (D167): the first click's mouse-up opened it, or, on the open group's
+    // tile, closed it, which this opens again, its tile row kept.
+    if (hit.kind == simplaylist::GridHit::Tile && clicks == 2 && !command && !shift && grid->openGroup() != hit.group) {
+        [self grid_openGroup:hit.group keepingRowOfGroup:hit.group];
+    }
     // The header is the open group's first row's, a tile its own.
     state.focusOnTile = hit.kind == simplaylist::GridHit::Tile;
     [self notifySelectionChanged];
@@ -856,9 +862,14 @@ constexpr unichar kEscapeCharacter = 0x1B;
     } else if (to.onTile) {
         const long group = grid->groupOf(to.index);
         const NSInteger anchor = selection.anchorIndex;
-        if (shift && anchor >= 0 && anchor < grid->itemCount()) {
-            // Whole groups, from the anchor's to this one, the anchor kept.
-            const long anchorGroup = grid->groupOf(anchor);
+        if (!grid->isDetected(group)) {
+            // An estimated tile, which the mouse can't select either (section 2.3): the focus goes there, the selection
+            // stays, with or without Shift.
+            selection.focusIndex = to.index;
+        } else if (shift && anchor >= 0 && anchor < grid->itemCount()) {
+            // Whole groups, from the anchor's to this one, the anchor kept: detected groups only, so an anchor in an
+            // estimated one extends from the nearest detected group and no placeholder range is selected.
+            const long anchorGroup = std::clamp(grid->groupOf(anchor), grid->detectedBegin(), grid->detectedEnd() - 1);
             const long first = std::min(anchorGroup, group);
             const long last = std::max(anchorGroup, group);
             const long begin = grid->groupStart(first);

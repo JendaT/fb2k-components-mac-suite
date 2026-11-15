@@ -14,10 +14,11 @@
 //  and applied comes back exactly, and so does the hint; a List anchor lands on its track's tile row; a point's row is a
 //  tile's first track or nothing. With no groups every track is a List row. The art plan, the arrival rect and its
 //  marks, and the detection window's points per track (D178). And List's bytes the same after a round trip through
-//  Grid in the same process. Y11's open group and input. Y12's drops through the fake NSDraggingInfo: the drop row a
-//  point gives (a gap: the next group's start; the open group's block: its rows' boundary; past the last tile: the
-//  end; over an estimated tile: the nearest real boundary), the index the delegate receives, and the caret's redraws
-//  and pixels. Art is at scale 1, as a view with no window has it. Run by Scripts/build.sh.
+//  Grid in the same process. Y11's open group and input, with keys on estimated tiles, a tile's press across a
+//  playlist switch or a change of the tracks, and a double-click on an open tile. Y12's drops through the fake
+//  NSDraggingInfo: the drop row a point gives (a gap: the next group's start; the open group's block: its rows'
+//  boundary; past the last tile: the end; over an estimated tile: the nearest real boundary), the index the delegate
+//  receives, and the caret's redraws and pixels. Art is at scale 1, as a view with no window has it. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
@@ -91,9 +92,11 @@ NSString *rangesOf(NSIndexSet *set) {
 }  // namespace
 
 // The delegate for Grid's input (Y11): what a double-click plays, the menus and the drags it's asked for, one line each,
-// in order. A press gets the index as its track, so a double-click has one to play; no drag source.
+// in order. A press gets the index plus trackShift as its track, so a double-click has one to play, and a test can make
+// every index another track; no drag source.
 @interface GridInputDelegate : FakeViewDelegate
 @property (nonatomic, readonly) NSMutableArray<NSString *> *log;
+@property (nonatomic) NSInteger trackShift;
 @end
 
 @implementation GridInputDelegate
@@ -109,7 +112,7 @@ NSString *rangesOf(NSIndexSet *set) {
 }
 
 - (id)playlistView:(SimPlaylistView *)view pressedTrackAtIndex:(NSInteger)playlistIndex {
-    return @(playlistIndex);
+    return @(playlistIndex + _trackShift);
 }
 
 - (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)indices atPoint:(NSPoint)point {
@@ -925,6 +928,49 @@ void testDoubleClickPlaysTheGroupStart() {
         CHECK_EQ(in.open(), 6, "still open");
         CHECK_TEXT(in.selection(), @"180-209", "and selected");
     }
+    g_context = "a double-click on an open tile";
+    {
+        GridInput in = inputView(NSMakeSize(400, 600), rawGroups(60, 5));
+        scrollTo(in.host, in.grid().rowTop(2) - 30);
+        in.click(in.cover(5));
+        CHECK_EQ(in.open(), 5, "open");
+        const double screenY = in.screenY(5);
+        const NSPoint at = in.cover(5);
+        const NSPoint root = rootPointFor(in.host, at);
+        [in.view() mouseDown:mouseEvent(NSEventTypeLeftMouseDown, root, 0, 1)];
+        [in.view() mouseUp:mouseEvent(NSEventTypeLeftMouseUp, root, 0, 1)];
+        CHECK_EQ(in.open(), -1, "its first click closes it");
+        [in.view() mouseDown:mouseEvent(NSEventTypeLeftMouseDown, root, 0, 2)];
+        CHECK_EQ(in.open(), 5, "the second press opens it again");
+        [in.view() mouseUp:mouseEvent(NSEventTypeLeftMouseUp, root, 0, 2)];
+        CHECK_TEXT(in.lastLog(), @"activate 25", "activateIndex with the group's first track");
+        CHECK_EQ(in.delegate.log.count, (NSUInteger)1, "once");
+        CHECK_EQ(in.open(), 5, "and the group ends open");
+        CHECK_DOUBLE_EQ(in.screenY(5), screenY, "its tile row where it was");
+        CHECK_TEXT(in.selection(), @"25-29", "selected");
+    }
+    g_context = "a double-click on an open tile whose block ends below the view";
+    {
+        GridInput in = inputView(NSMakeSize(400, 300), rawGroups(20, 30));
+        scrollTo(in.host, in.grid().rowTop(3) - 150);
+        in.click(in.cover(6));
+        CHECK_EQ(in.open(), 6, "open, the tile scrolled up");
+        in.doubleClick(in.cover(6));
+        CHECK_TEXT(in.lastLog(), @"activate 180", "the group's first track");
+        CHECK_EQ(in.open(), 6, "open at the end");
+        CHECK_TEXT(in.selection(), @"180-209", "and selected");
+    }
+    g_context = "a Cmd double-click on a closed tile";
+    {
+        GridInput in = inputView(NSMakeSize(400, 600), rawGroups(60, 5));
+        const NSPoint root = rootPointFor(in.host, in.cover(3));
+        for (NSInteger clicks : {1, 2}) {
+            [in.view() mouseDown:mouseEvent(NSEventTypeLeftMouseDown, root, kCmd, clicks)];
+            [in.view() mouseUp:mouseEvent(NSEventTypeLeftMouseUp, root, kCmd, clicks)];
+        }
+        CHECK_TEXT(in.lastLog(), @"activate 15", "plays the group's first track");
+        CHECK_EQ(in.open(), -1, "and opens nothing, as a Cmd click opens nothing");
+    }
     g_context = "a double-click on an open track";
     {
         GridInput in = inputView(NSMakeSize(400, 600), rawGroups(60, 5));
@@ -1146,6 +1192,148 @@ void testKeys() {
     in.key('q', 12, 0);
     in.key('a', 0, kCmd);
     CHECK_TEXT(in.selection(), @"0-199", "Cmd+A selects all");
+}
+
+// Keys on an estimated tile, which the mouse can't select (section 2.3): the focus goes there, the selection stays, with
+// or without Shift; Shift onto a detected tile extends by detected groups alone, from an anchor in an estimated one too.
+void testKeysOnEstimatedTiles() {
+    GridInput in = inputView(NSMakeSize(400, 700), rawSmallWindow(), 8);
+    CHECK_EQ(in.grid().groupCount(), 6, "estimated 0 and 1, detected 2 and 3, estimated 4 and 5");
+    CHECK_EQ(in.grid().columns(), 2, "two columns");
+    const auto right = [&](NSEventModifierFlags m) { in.key(NSRightArrowFunctionKey, 124, kArrow | m); };
+    const auto left = [&](NSEventModifierFlags m) { in.key(NSLeftArrowFunctionKey, 123, kArrow | m); };
+
+    g_context = "keys onto an estimated tile";
+    in.click(in.cover(2), kCmd);
+    CHECK_TEXT(in.selection(), @"16-19", "a detected group selected");
+    in.view().focusIndex = 16;
+    left(0);
+    CHECK_EQ(in.view().focusIndex, 8, "Left: the focus on the estimated tile before it");
+    CHECK_TEXT(in.selection(), @"16-19", "the selection as it was");
+    in.key(NSUpArrowFunctionKey, 126, kArrow);
+    CHECK_EQ(in.view().focusIndex, 8, "Up from row 0: nowhere");
+    in.key(NSDownArrowFunctionKey, 125, kArrow);
+    CHECK_EQ(in.view().focusIndex, 20, "Down: the detected tile under it");
+    CHECK_TEXT(in.selection(), @"20-23", "selects its group");
+    in.key(NSDownArrowFunctionKey, 125, kArrow);
+    CHECK_EQ(in.view().focusIndex, 32, "Down again: the estimated tile under that");
+    CHECK_TEXT(in.selection(), @"20-23", "the selection stays");
+    in.key(NSHomeFunctionKey, 115, kFunction);
+    CHECK_EQ(in.view().focusIndex, 0, "Home: the first tile, estimated");
+    CHECK_TEXT(in.selection(), @"20-23", "stays");
+    in.key(NSEndFunctionKey, 119, kFunction);
+    CHECK_EQ(in.view().focusIndex, 32, "End: the last, estimated");
+    in.key(NSPageUpFunctionKey, 116, kFunction);
+    CHECK_EQ(in.view().focusIndex, 8, "Page Up: the first row's tile in its column, estimated");
+    CHECK_TEXT(in.selection(), @"20-23", "still");
+    in.key(NSDownArrowFunctionKey, 125, kArrow | kCmd);
+    CHECK_EQ(in.open(), -1, "Cmd+Down opens no estimated group");
+
+    g_context = "Shift past estimated tiles";
+    in.view().focusIndex = 16;
+    right(0);
+    CHECK_TEXT(in.selection(), @"20-23", "Right: group 3");
+    left(0);
+    CHECK_TEXT(in.selection(), @"16-19", "Left: group 2, the anchor at its start");
+    left(kShift);
+    CHECK_EQ(in.view().focusIndex, 8, "Shift+Left: the focus on the estimated tile");
+    CHECK_TEXT(in.selection(), @"16-19", "the selection doesn't extend to it");
+    right(kShift);
+    CHECK_EQ(in.view().focusIndex, 16, "Shift+Right: back to group 2");
+    CHECK_TEXT(in.selection(), @"16-19", "the anchor's group alone");
+    right(kShift);
+    CHECK_TEXT(in.selection(), @"16-23", "Shift+Right: to group 3, whole groups");
+    right(kShift);
+    CHECK_EQ(in.view().focusIndex, 24, "Shift+Right: the estimated tile after them");
+    CHECK_TEXT(in.selection(), @"16-23", "not extended");
+    right(kShift);
+    CHECK_EQ(in.view().focusIndex, 32, "and the next");
+    CHECK_TEXT(in.selection(), @"16-23", "still not");
+    left(kShift);
+    left(kShift);
+    CHECK_EQ(in.view().focusIndex, 20, "Shift+Left twice: group 3");
+    CHECK_TEXT(in.selection(), @"16-23", "from the anchor's group to it");
+
+    g_context = "Shift from an anchor in an estimated group";
+    [in.view() selectRowAtIndex:5];
+    CHECK_TEXT(in.selection(), @"5", "a track of estimated group 0, as List's rows select one, the anchor there");
+    in.view().focusIndex = 16;
+    right(kShift);
+    CHECK_EQ(in.view().focusIndex, 20, "Shift+Right: group 3");
+    CHECK_TEXT(in.selection(), @"16-23", "from the nearest detected group, no placeholder range");
+}
+
+// A tile's press and a double-click's tile are held by playlist index, so they go where List's press goes: a playlist
+// switch drops them, and a change of the tracks drops the press when it drops List's. A mouse-up or a second press after
+// that is no click on the other playlist's group at that index.
+void testPressAcrossSwitches() {
+    g_context = "a mouse-up after a playlist switch";
+    {
+        GridInput in = inputView(NSMakeSize(400, 600), rawGroups(60, 5));
+        in.view().playlistToken = @"a";
+        in.press(in.cover(3));
+        CHECK_TEXT(in.selection(), @"15-19", "the press selected the group");
+        in.view().playlistToken = @"b";
+        showGrid(in.host, gridSettings(), rawGroups(60, 5));  // the other playlist, grouped alike
+        in.release(in.cover(3));
+        CHECK_EQ(in.open(), -1, "the mouse coming up opens nothing");
+    }
+    g_context = "a mouse-up after the tracks changed";
+    {
+        GridInput in = inputView(NSMakeSize(400, 600), rawGroups(60, 5));
+        in.press(in.cover(3));
+        [in.view() tracksMayHaveChanged];
+        in.release(in.cover(3));
+        CHECK_EQ(in.open(), 3, "the same track at the pressed index: List keeps its press, and the click opens");
+        in.click(in.cover(3));
+        CHECK_EQ(in.open(), -1, "closed again");
+        in.press(in.cover(3));
+        in.delegate.trackShift = 1000;
+        [in.view() tracksMayHaveChanged];
+        in.release(in.cover(3));
+        CHECK_EQ(in.open(), -1, "another track there: List drops its press, and the mouse coming up opens nothing");
+    }
+    g_context = "a mouse-up after -dropPress";
+    {
+        GridInput in = inputView(NSMakeSize(400, 600), rawGroups(60, 5));
+        in.press(in.cover(3));
+        [in.view() dropPress];
+        in.release(in.cover(3));
+        CHECK_EQ(in.open(), -1, "opens nothing");
+    }
+    g_context = "a double-click's second press after a playlist switch";
+    {
+        GridInput in = inputView(NSMakeSize(400, 300), rawGroups(20, 30));
+        in.view().playlistToken = @"a";
+        scrollTo(in.host, in.grid().rowTop(3) - 150);
+        const NSPoint root = rootPointFor(in.host, in.cover(6));
+        [in.view() mouseDown:mouseEvent(NSEventTypeLeftMouseDown, root, 0, 1)];
+        [in.view() mouseUp:mouseEvent(NSEventTypeLeftMouseUp, root, 0, 1)];
+        CHECK_EQ(in.open(), 6, "the first click opened its group, at 180");
+        in.view().playlistToken = @"b";
+        showGrid(in.host, gridSettings(), rawGroups(60, 5));  // a group starts at 180 here too
+        CHECK([in.view().groupStarts containsObject:@180], "a group at 180 in the other playlist");
+        const NSPoint margin = rootPointFor(in.host, NSMakePoint(5, clipOriginY(in.host) + 100));
+        [in.view() mouseDown:mouseEvent(NSEventTypeLeftMouseDown, margin, 0, 2)];
+        [in.view() mouseUp:mouseEvent(NSEventTypeLeftMouseUp, margin, 0, 2)];
+        CHECK_TEXT(in.lastLog(), @"-", "the second press, in the margin, plays nothing");
+        CHECK_EQ(in.open(), -1, "opens nothing");
+        CHECK_TEXT(in.selection(), @"-", "and selects nothing, as List's press in a gap");
+    }
+    g_context = "a double-click's second press after the tracks changed";
+    {
+        GridInput in = inputView(NSMakeSize(400, 300), rawGroups(20, 30));
+        scrollTo(in.host, in.grid().rowTop(3) - 150);
+        const NSPoint root = rootPointFor(in.host, in.cover(6));
+        [in.view() mouseDown:mouseEvent(NSEventTypeLeftMouseDown, root, 0, 1)];
+        [in.view() mouseUp:mouseEvent(NSEventTypeLeftMouseUp, root, 0, 1)];
+        CHECK_EQ(in.open(), 6, "open");
+        [in.view() tracksMayHaveChanged];
+        const NSPoint margin = rootPointFor(in.host, NSMakePoint(5, clipOriginY(in.host) + 100));
+        [in.view() mouseDown:mouseEvent(NSEventTypeLeftMouseDown, margin, 0, 2)];
+        [in.view() mouseUp:mouseEvent(NSEventTypeLeftMouseUp, margin, 0, 2)];
+        CHECK_TEXT(in.lastLog(), @"-", "the second press goes where it is: the margin, nothing played");
+    }
 }
 
 // The open group is kept across a push while a detected group still starts at its first track, closed when none does,
@@ -1656,6 +1844,8 @@ int main() {
         testDragStartAsksForTheGroup();
         testEstimatedTileAndOpenHeader();
         testKeys();
+        testKeysOnEstimatedTiles();
+        testPressAcrossSwitches();
         testOpenGroupAcrossPushesAndSwitches();
         testOpenBlockDraws();
         testOpenBesideTheAnchorKeepsIt();
