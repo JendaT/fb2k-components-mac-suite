@@ -2519,3 +2519,59 @@ the host: nothing was launched, and Rows' draw cost is unmeasured (Y7's probe an
 | `build.sh` suites | 62 | 63 |
 | `check_sdk_free` compiles | 18 | 20 |
 | lines added to `SimPlaylistView.mm` since c624231 | 10 | 16 |
+
+## 2026-11-15: Rows in the probe (Y7)
+
+From `code-reviews/2026-11-05-v2/p6-design.md` §3 (Y7) with §2.2's probe row and §4's batch B gates. Probe build and
+tooling only: the normal binary's code is as it was (below). Untested in the host: nothing was launched; the orchestrator
+runs the batch B gates.
+
+- **Art rects in Rows.** `-probeEachArtRectInView:` gets a first-line Rows guard in `SimPlaylistView.mm` that hands it to
+  `-rows_probeEachArtRectInView:` (`SimPlaylistView+Rows.mm`, under `SIMPLAYLIST_PROBE`): for each detected group with rows
+  in view, the cell of its first track row at or below the view's top, where the draw puts the cover; with only the light
+  header in view the cell is the row below, out of view, and the callers drop it, as they drop List's rect beside a header
+  at the bottom of the view. Before this, List's early return on a group column of 0 left the probe no art rect in Rows.
+- **What's on screen, folded per group.** `foldDrawnArt` keeps one run of y per group (`ArtRectShown`), and a draw in Rows
+  notes a cover per track row, in cells 8 pt apart at 48 pt rows, so the runs never joined: only the last row drawn would
+  have counted, and the first row's cell would never read as shown. The design's "cell of each group's first row" alone
+  didn't work with the fold. So the fold now takes each drawn cover as the view says it stands for
+  (`-probeShownRectOfDrawnArt:`, a new probe method with a first-line Rows guard): the rect itself in List, as before; in
+  Rows the cell's x across its row's full height (`-rows_probeShownRectOfDrawnArt:`), so a group's rows join into one run.
+  The shots' art rects (`.art.tsv`) and counts still take the exact cover rect each draw notes, and `+Rows.mm`'s draw is
+  unchanged.
+- **`-probeRowsInRect:` has no Rows branch**, against §2.2's table: Rows takes its rows exactly as List does
+  (`-rowAtPoint:` at the rect's top and bottom, `rows_drawModelInRect:`'s first lines), which is what the method computes, so
+  a branch would repeat its three lines. Grid's (Y10) will differ.
+- **`capture_refshots.sh --set styles`.** Its own 9 shots on the classic `base_settings`, each with `display_style` 1,
+  `rows_group_headers` 1 or 0 and `header_display_style` 0 in its own settings, as the overlay holds a shot's keys over the
+  run-wide pin (D183): `cached-saved`, `cached-top` and `p4-saved` light, `cached-saved` none, and on `cached-saved` light
+  the ungrouped preset, the selection, the playing row, aqua and glass. Identity: the hash of `{"set": "styles",
+  "shots": ...}` (with `panel_params` under `--params`), `7f8d6640f2b6` on this machine's `local.conf`; `--identity` with
+  no `--set`, or `--set classic`, still prints `1fb6b587a552`. `--list --set styles`, `provenance.txt` gains `set styles`,
+  and bisect takes the set from the ref's provenance as it takes the params. `compare_shots.sh` is unchanged: it goes by
+  name and reads manifest fields by the header's names, so a styles set compares with another styles set.
+- **`measure_open_path.sh --style list|rows|grid`.** Every mode but `--fixtures` and `--styles` takes it, and every plan of
+  the run, the first visiting launch's too, gets `pin_settings` `{"display_style": 0|1|2, "rows_group_headers": 1}`. Without
+  it a plan has no `pin_settings`, so every existing invocation writes the plans it wrote. `grid` draws List until Y9.
+  `probe_report.py` names a pinned style under the Matrix line (`Display style, pinned by the plans (--style): rows, light
+  group headers in 6 launches.`), nothing where no plan pinned one, and flags a label that mixes styles and a launch whose
+  probe noted no `# pin_settings`, or another value, than its plan pinned.
+- **Tests.** `probe_report_check.py` (1,070 checks, from 1,058): the style line for rows light and none, grid and an explicit
+  list, the same timing tables as unpinned, no line for unpinned labels (`expected-report.md` unchanged), and the three flags.
+  `probe_sandbox_selftest.sh` (2,025 passed, 0 failed): the fake app notes `# pin_settings` and gives each shot the style its
+  settings set; `--style` refusals, a dry run, a Rows flick whose four plans all carry the pin and whose trials equal the
+  unpinned label's, grid, list, the panels; `--set styles` list, refusals, dry run, identity (against the plan's shots by
+  hand), a capture (base settings, each shot's keys, the style column 1, provenance), the gate with the primed pass, a
+  styles set against a styles set (same 9) and against a classic one (exit 2), and bisect of a styles reference.
+- **Docs.** `OPEN_PATH_PROBE.md`: "Styles sets" under Reference shots, "Display style" under Timing (with Rows' art rects
+  and the fold), the style pin and the plan file's `pin_settings`.
+- **A check outside the suites.** No suite builds the view as the probe does, so a scratch program (not committed)
+  compiled `SimPlaylistView.mm` and `+Rows.mm` with `SIMPLAYLIST_PROBE=1` and the probe's entry points stubbed, so a real
+  Rows draw's `SPL_NOTE_ART_RECT` calls were recorded: at eight scroll positions, light and none, each group's probe rect
+  was the first cover the draw put down for it, a group visited with nothing drawn was out of view, and folding a whole
+  draw, or two half-view strips, through the new rect showed every rect in view, where folding the bare cover rects showed
+  0 or 1 of 2 (the control); estimated groups were never visited; a header alone at the bottom gave an out-of-view rect;
+  List's rects passed through. 150 checks, 0 failed.
+- **Normal binary.** Byte-identical to Y6's build (`cmp`), so `nm` shows no `spl_probe` and `otool -ov` no `probe[A-Z]`
+  selector; `capture_refshots.sh --identity` 1fb6b587a552. `check_list_paths`: `SimPlaylistView.h` 14 lines added since
+  c624231 and `SimPlaylistView.mm` 22, none removed or changed. The Y2 golden tables and every view suite pass unchanged.

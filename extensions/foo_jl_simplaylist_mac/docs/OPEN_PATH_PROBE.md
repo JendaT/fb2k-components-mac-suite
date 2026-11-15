@@ -464,6 +464,37 @@ What a build from before today's driver does with it, phase 1's 3d647e3 (the bas
   `anchor_ok=1`. The report's `Probe build:` line names the archived build in every launch, every fixture cell's `Cache` row
   says miss, and its first paints are near the baseline's, the same rows on the same matrix.
 
+### Display style
+
+`--style list|rows|grid` (Y7) runs every launch of a run in one display style: each plan gets `pin_settings`
+`{"display_style": 0|1|2, "rows_group_headers": 1}`, the probe's run-wide pin of the style keys ("Settings: the config
+overlay"), the first visiting launch's too. Without it a plan has no `pin_settings` and the probe pins List, exactly as
+before, so every invocation without `--style` is unchanged. Every mode takes it but `--fixtures` and `--styles`, whose steps
+set the style themselves. `grid` draws List until Y9, as the loader reads a style it doesn't accept yet as List. Rows here
+has light group headers; a Rows run with none is a plan the driver doesn't write.
+
+```bash
+$M --matrix hit --label p6-b-rows-flick --rows 10k-deep,50k-deep --flick --style rows   # Rows' flick, per fixture
+$M --matrix hit --label p6-b-list-flick --rows 10k-deep,50k-deep --flick                # List's, for the same sitting
+$M --panels --layout Scripts/layouts/<file> --label p6-b-panels-rows --style rows
+```
+
+Give each style its own label. The report names the style under its Matrix line, `Display style, pinned by the plans
+(--style): rows, light group headers in 6 launches.`, and says nothing of a style where no plan pinned one. It flags a label
+whose launches drew in more than one style, and a launch whose plan pinned a style and whose probe noted no `# pin_settings`,
+or another value, as a build from before Y3 draws in the run copy's own style.
+
+In Rows a group's cover is in a cell at the left of each of its track rows, so what the art trials read of the view follows
+it (`SimPlaylistView+Rows.mm`, under `SIMPLAYLIST_PROBE`): `-probeEachArtRectInView:` gives, for each detected group with rows
+in view, the cell of its first track row at or below the view's top, which is out of view when only the group's light header
+is in it, as List's art rect beside a header at the bottom of the view is. What's on screen (`draw_r4`) folds each cover a
+draw paints as its cell across its row's full height (`-probeShownRectOfDrawnArt:`), so a group's rows, whose cells are 8 pt
+apart at 48 pt rows, join into one run of y, as List's one rect is. List's rects and fold are as they were. Visible art, the
+flick's Last step to all art, the return trial's verdicts and the panels' art counts then read Rows as they read List. The
+rows a draw covers (`-probeRowsInRect:`) needed no Rows branch: Rows takes its rows as List does, from `-rowAtPoint:` at the
+rect's top and bottom. `art_plan` is the row provider's, with one key per group in view and overscan (Rows' plan is List's
+without the group column's gate), so its `a` is at most the detected groups in view in either style.
+
 ### Volume cut
 
 `--no-volume` takes the music volume out of reach of the second process, and of nothing else: the
@@ -1843,6 +1874,47 @@ $C --identity --params jl_host=shell,jl_slot=main --only $SHELL_SHOTS   # what b
 - **Bisect** takes the params from the ref set's `provenance.txt`, checked as `--params` would check them, and takes
   no `--params` of its own.
 
+### Styles sets
+
+The display styles' own shots (D183, Y7): `--set styles`. The classic set stays List's 29 and is the default, so
+`--set classic` and no `--set` are the same set, with the same identity. Rows now; Grid's shots join at Y10, when the
+set is captured again and its Rows shots are compared with this one's by `--subset`.
+
+```bash
+$C --list --set styles
+$C --label p6-b-styles --set styles --stability --prime     # the first baseline: three launches, both comparisons
+./Scripts/compare_shots.sh $R/p6-b-styles $R/<later styles label> $R/<later styles label>/diff
+$C --identity --set styles                                  # what bisect names its sets by
+```
+
+| Shot | Settings over the base | State |
+|---|---|---|
+| `cached-saved-rows-light` | Rows, light group headers | |
+| `cached-saved-rows-none` | Rows, no group headers | |
+| `cached-top-rows-light` | Rows, light | |
+| `p4-saved-rows-light` | Rows, light | |
+| `cached-saved-rows-ungrouped` | Rows, light, the classic ungrouped preset | |
+| `cached-saved-rows-selection` | Rows, light | 5 tracks selected, as `selection` |
+| `cached-saved-rows-playing` | Rows, light | a fake playing index, as `playing` |
+| `cached-saved-rows-aqua` | Rows, light | light appearance |
+| `cached-saved-rows-glass` | Rows, light, `glass_background` 1 | |
+
+- **Settings.** The classic `base_settings` (`glass_background` 0, `display_style` 0), and each shot's own settings
+  `display_style` 1, `rows_group_headers` 1 or 0 and `header_display_style` 0. The style keys go in the shot's settings, in
+  the overlay, which a pinned key gives way to: the plan's `pin_settings` is one value for the whole run, and the base's
+  `display_style` 0 in the overlay would win over it anyway. The header style is there although Rows draws none of it, so
+  the profile's can't change what the derive is given. Playlists, positions and states are the classic shots', with
+  `rows-` in front of the variant.
+- **Identity.** The hash of `{"set": "styles", "shots": ...}`, with `panel_params` beside them under `--params`, so no
+  styles set's name is ever a classic set's. On this machine's `local.conf` at Y7 it is `7f8d6640f2b6`; the classic
+  identity is still `1fb6b587a552`. Both depend on `local.conf`, as the shots carry the playlists' GUIDs.
+- **Provenance.** A styles set's `provenance.txt` has `set styles`; a classic set's has no `set` line, as every set from
+  before sets. Bisect takes the set from the ref's provenance, as it takes the params, and takes no `--set`.
+- **Comparing.** `compare_shots.sh` goes by name and reads the manifest's fields by the header's names, so a styles set
+  compares with a styles set as a classic one does. Against a classic set every shot is missing or extra, exit 2.
+- **The manifest's `style`** is the view's (`-probeDisplayStyle`): 1 in every Rows shot. A 0 there is a Rows shot that drew
+  List, as the loader reads a style it doesn't accept yet.
+
 ### What a shot does
 
 `shots` is one trial, after the panel has drawn and gone quiet. The real panels are detached first
@@ -1899,7 +1971,9 @@ reads its settings, List's values (0, 1, 1) by default. A pinned key answers its
 off, unless the overlay is on and holds the key itself, as a shot's or a styles step's settings do; a shot that drops the key
 gets the pin back, not the real store. Writes go where they went: with the overlay off, to the real store, which the pinned
 reads don't see. Table-tested in `OpenPathProbeCoreTests.cpp` ("config overlay pin"). `capture_refshots.sh`'s
-`base_settings` has `display_style: 0` as well, outside the set's identity, so the classic sets keep their names.
+`base_settings` has `display_style: 0` as well, outside the set's identity, so the classic sets keep their names. From Y7
+`measure_open_path.sh --style` sets the pin for a whole run ("Display style" under Timing), and the styles set's shots set
+the keys in their own settings ("Styles sets").
 
 ### Comparing
 
@@ -1943,7 +2017,7 @@ that finds nothing to compare is an error, or bisect would read a broken commit 
 manifest.tsv      One line per shot, from its "# shot" line. A set from Y1 on has classes, rebuilds and style
                   as its last three columns; compare_shots.sh reads columns by the header's names, so a set
                   from before them compares with one after them, either way round.
-provenance.txt    Commit, binary hash, OS version.
+provenance.txt    Commit, binary hash, OS version; params under --params, and "set styles" for a styles set.
 STABLE            Passed the gate, when.
 unstable.txt      Failed it: the shots comparisons skip.
 ```
@@ -1990,7 +2064,8 @@ unstable.txt      Failed it: the shots comparisons skip.
 pin): any key it leaves out keeps List's value. The probe logs `# pin_settings from=plan|default display_style= rows_group_headers=
 grid_tile_size=` at the plan's start, in every armed launch, and `# pin_error reason=not_a_dictionary|unknown_key|not_a_whole_number
 key=` for what it refused, which keeps its default; `probe_report.py` lists each under Flags, whatever the launch's trials.
-No driver writes it yet. `sample_load_view` is optional, and under "The
+`measure_open_path.sh --style` writes it, into every plan of the run ("Display style" under Timing); nothing else does.
+`sample_load_view` is optional, and under "The
 gap before the first draw": it makes the launch useless for timing. `background_builder` is optional, `true` or `{"first": "<name>"}`
 with the name of the probe's own playlist to build first, and under "Background builder": without it the builder is off in an armed
 probe. The probe logs `# background_builder on first=given|none`, and never the name.

@@ -6,6 +6,7 @@ below can be worked out by hand. expected-report.md is the whole report as it sh
 """
 
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -2311,6 +2312,72 @@ with tempfile.TemporaryDirectory() as folder:
         pinned_flags = report.build_report(pinned_label, pinned, 0).split("## Flags")[1]
         check_true("a refused pin is flagged: " + source, "- %s: %s" % (pinned[0].describe(), PIN_FLAG) in pinned_flags)
 check_true("and nothing else has it", PIN_FLAG not in text and PIN_FLAG not in styles_text and PIN_FLAG not in knob_text)
+
+# A style pinned by the plans (Y7, measure_open_path.sh --style): copies of two launches with the plan's pin_settings and the
+# probe's "# pin_settings" note as each gives it, None for none.
+STYLE_SOURCES = ("fixture.10k-deep.r1.app.a1", "fixture.10k-deep.r2.app.a1")
+STYLE_LINE = "Display style, pinned by the plans (--style): "
+STYLE_MIX = "this label's launches drew in 2 display styles, so its medians mix them: give each --style its own label"
+
+
+def styled_report(label, pins, notes):
+    with tempfile.TemporaryDirectory() as folder:
+        for source, pin, note_line in zip(STYLE_SOURCES, pins, notes):
+            copied = os.path.join(folder, label + "." + source.split(".", 1)[1])
+            shutil.copytree(os.path.join(FIXTURES, source), copied)
+            plan_file = os.path.join(copied, "plan.json")
+            with open(plan_file, encoding="utf-8") as f:
+                plan = json.load(f)
+            if pin is not None:
+                plan["pin_settings"] = pin
+            with open(plan_file, "w", encoding="utf-8") as f:
+                json.dump(plan, f)
+            if note_line is not None:
+                events_file = report.events_path(copied)
+                with open(events_file, encoding="utf-8") as f:
+                    event_lines = f.readlines()
+                with open(events_file, "w", encoding="utf-8") as f:
+                    f.writelines(event_lines[:1] + ["# pin_settings\t1000000\t%s\n" % note_line] + event_lines[1:])
+        styled, _ = report.load_launches(folder, label)
+        for launch in styled:
+            report.analyse_launch(launch)
+        return report.build_report(label, styled, 0)
+
+
+ROWS_PIN = {"display_style": 1, "rows_group_headers": 1}
+ROWS_NOTE = "from=plan display_style=1 rows_group_headers=1 grid_tile_size=1"
+rows_text = styled_report("rowsok", (ROWS_PIN, ROWS_PIN), (ROWS_NOTE, ROWS_NOTE))
+check("the style is named under the matrix line", rows_text.splitlines()[3],
+      STYLE_LINE + "rows, light group headers in 2 launches.")
+check_true("and nothing about it is flagged", "display style" not in rows_text.split("## Flags")[-1])
+check_true("the same numbers as with no pin", rows_text.split("Times in ms")[1] ==
+           styled_report("rowsok", (None, None), (None, None)).split("Times in ms")[1])
+check_true("a label with no pin_settings names no style", STYLE_LINE not in text and "Display style" not in styled_report(
+    "listold", (None, None), (None, None)))
+check("rows with no group headers",
+      next(line for line in styled_report("rowsnone", ({"display_style": 1, "rows_group_headers": 0},) * 2,
+                                          ("from=plan display_style=1 rows_group_headers=0 grid_tile_size=1",) * 2).splitlines()
+           if line.startswith(STYLE_LINE)), STYLE_LINE + "rows, no group headers in 2 launches.")
+grid_text = styled_report("gridok", ({"display_style": 2, "rows_group_headers": 1},) * 2,
+                          ("from=plan display_style=2 rows_group_headers=1 grid_tile_size=1",) * 2)
+check("grid", next(line for line in grid_text.splitlines() if line.startswith(STYLE_LINE)), STYLE_LINE + "grid in 2 launches.")
+check("--style list is named too",
+      next(line for line in styled_report("listpin", ({"display_style": 0, "rows_group_headers": 1},) * 2,
+                                          ("from=plan display_style=0 rows_group_headers=1 grid_tile_size=1",) * 2).splitlines()
+           if line.startswith(STYLE_LINE)), STYLE_LINE + "list in 2 launches.")
+mixed_text = styled_report("mixed", (ROWS_PIN, None), (ROWS_NOTE, "from=default display_style=0 rows_group_headers=1 grid_tile_size=1"))
+check("a label of two styles names both",
+      next(line for line in mixed_text.splitlines() if line.startswith(STYLE_LINE)),
+      STYLE_LINE + "list (no pin_settings) in 1 launch; rows, light group headers in 1 launch.")
+check_true("and is flagged", "- " + STYLE_MIX in mixed_text.split("## Flags")[1])
+old_build = styled_report("oldbuild", (ROWS_PIN, ROWS_PIN), (None, ROWS_NOTE))
+check_true("a plan's pin a build from before Y3 never noted is flagged",
+           "- 10k-deep r1 app: the plan pinned the display style and the probe noted no pin: a build from before Y3, which "
+           "drew in the run copy's own style" in old_build.split("## Flags")[1])
+check_true("only for that launch", "10k-deep r2 app: the plan pinned" not in old_build)
+other_pin = styled_report("otherpin", (ROWS_PIN, ROWS_PIN), (ROWS_NOTE, "from=default display_style=0 rows_group_headers=1 grid_tile_size=1"))
+check_true("a pin the probe set otherwise is flagged",
+           "- 10k-deep r2 app: the plan pinned display_style 1 and the probe pinned 0" in other_pin.split("## Flags")[1])
 
 # The command line.
 with tempfile.TemporaryDirectory() as folder:

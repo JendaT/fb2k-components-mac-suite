@@ -389,4 +389,34 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
     SPL_END(art_mark, outside.count);
 }
 
+#if SIMPLAYLIST_PROBE
+// Each detected group with rows in view, and its cover's cell in the first of its track rows at or below the view's top,
+// where the draw puts it: a light header above that row, or the group's rows above the view, have no cell in view. With
+// only its header in view, the cell is in the row below, out of view, and whoever asks leaves it out, as List's art rect
+// beside a header at the bottom of the view is.
+- (void)rows_probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit {
+    PlaylistLayoutModel *layout = self.layout;
+    if (layout.groupStarts.count == 0 || [self rowCount] == 0) return;
+    const NSRect visible = [self visibleRect];
+    if (NSIsEmptyRect(visible)) return;
+    const CGFloat side = simplaylist::rowsArtSide(self.displaySize);
+    const NSInteger topRow = MAX([self rowAtPoint:NSMakePoint(0, NSMinY(visible))], (NSInteger)0);
+    const NSRange groups = [layout detectedPartOfGroupRange:[self groupRangeFromY:NSMinY(visible) toY:NSMaxY(visible)]];
+    for (NSUInteger g = groups.location; g < NSMaxRange(groups) && g < layout.groupStarts.count; g++) {
+        const NSInteger startRow = [self rowForPlaylistIndex:[layout.groupStarts[g] integerValue]];
+        if (startRow < 0) continue;
+        const NSRect rect = [self rectForRow:MAX(startRow, topRow)];
+        visit((NSInteger)g, [self artRectAtX:kArtColumnGap y:NSMinY(rect) + (NSHeight(rect) - side) / 2 points:side]);
+    }
+}
+
+// The cell's x, as the draw noted it, across the full height of the row it was drawn in.
+- (NSRect)rows_probeShownRectOfDrawnArt:(NSRect)rect {
+    const NSInteger row = [self rowAtPoint:NSMakePoint(0, NSMidY(rect))];
+    if (row < 0) return rect;
+    const NSRect band = [self rectForRow:row];
+    return NSMakeRect(NSMinX(rect), NSMinY(band), NSWidth(rect), NSHeight(band));
+}
+#endif
+
 @end

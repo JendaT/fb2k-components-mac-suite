@@ -339,9 +339,17 @@ def run_shots(index, trial):
             no_image[name] = "1"
         with open(os.path.join(folder, name + ".art.tsv"), "w") as f:
             f.write("# x\ty\tw\th\n0\t0\t1\t1\n")
-        lines.append("# shot\t1\tname=%s status=%s written=1 no_image=%s loading=0 art=1 art_rects=1 art_bucket=128 art_px=128 top_index=0 top_offset=0.00 groups=1 subgroups=0 selected=0 playing=-1 queue=0 perturbed=0 pending=0 elapsed_ms=1 classes=2 rebuilds=0 style=0"
-                     % (name, statuses.get(name, "ok"), no_image.get(name, "0")))
+        # The style the shot's settings, or else the base's, give the view: a styles set's shots say theirs.
+        style = shot.get("settings", {}).get("display_style", trial.get("base_settings", {}).get("display_style", 0))
+        lines.append("# shot\t1\tname=%s status=%s written=1 no_image=%s loading=0 art=1 art_rects=1 art_bucket=128 art_px=128 top_index=0 top_offset=0.00 groups=1 subgroups=0 selected=0 playing=-1 queue=0 perturbed=0 pending=0 elapsed_ms=1 classes=2 rebuilds=0 style=%d"
+                     % (name, statuses.get(name, "ok"), no_image.get(name, "0"), style))
     lines.append("# trial_end\t1\tindex=%d kind=shots status=ok shots=%d written=%d failed=0" % (index, len(shots), len(shots)))
+
+# The style pin, as the probe notes it from Y3: the plan's pin_settings over List's values (D183).
+pin = plan.get("pin_settings") if isinstance(plan.get("pin_settings"), dict) else None
+pinned = dict({"display_style": 0, "rows_group_headers": 1, "grid_tile_size": 1}, **(pin or {}))
+lines.append("# pin_settings\t1\tfrom=%s display_style=%d rows_group_headers=%d grid_tile_size=%d"
+             % ("plan" if pin else "default", pinned["display_style"], pinned["rows_group_headers"], pinned["grid_tile_size"]))
 
 # The screen, as the probe notes it from X1 (screen_mode: none for a probe from before, external for a 60 fps one).
 screen_mode = open(os.path.join(fake, "screen_mode")).read().strip() if os.path.exists(os.path.join(fake, "screen_mode")) else "built-in"
@@ -2813,6 +2821,44 @@ if report_of y3 | grep -q "The switch's open was the cache case its plan says | 
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 
+section "measure_open_path.sh: --style"
+# Every launch of a run in one display style (Y7), through the plans' pin_settings, the probe's pin (D183).
+pin_of() { python3 -I -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1])).get("pin_settings"), sort_keys=True))' "$1"; }
+expect_measure "it needs a value" 1 -- --matrix hit --label st0 --style
+output_has "says so" "--style needs list, rows or grid"
+expect_measure "a style there isn't" 1 -- --matrix hit --label st0 --style tiles
+output_has "says so" "--style is list, rows or grid: 'tiles'"
+expect_measure "--fixtures doesn't take it" 1 -- --fixtures --style rows
+output_has "says so" "--fixtures takes no --style"
+expect_measure "nor --styles, whose steps set the style" 1 -- --styles --label st0 --style rows
+output_has "says so" "--styles takes no --style"
+expect_measure "a dry run" 0 -- --matrix hit --label stdry --rows 10k-deep --flick --style rows --dry-run
+output_has "says the pin" 'Display style: rows, in every launch'"'"'s plan as pin_settings {"display_style": 1, "rows_group_headers": 1}.'
+same "it writes nothing" "$(launch_folders stdry)" "0"
+expect_measure "a flick in Rows" 0 -- --matrix hit --label st1 --rows 10k-deep --flick --style rows
+same "every plan pins it, the first visiting launch's too" \
+    "$(for plan in "$ROOT"/out/st1.*/plan.json; do pin_of "$plan"; done | sort | uniq -c | sed 's/^ *//')" \
+    '4 {"display_style": 1, "rows_group_headers": 1}'
+same "and the trials are what they are without it" \
+    "$(python3 -I -c 'import json, sys; a, b = (json.load(open(p))["trials"] for p in sys.argv[1:3]); print(a == b)' "$ROOT/out/f1.10k-deep.r1.app.a1/plan.json" "$ROOT/out/st1.10k-deep.r1.app.a1/plan.json")" "True"
+same "the report names it under the matrix line" "$(sed -n 4p "$ROOT/out/st1.report.md")" \
+    "Display style, pinned by the plans (--style): rows, light group headers in 3 launches."
+if report_of st1 | grep -q 'display style'; then bad "one style, pinned and noted in every launch, is flagged: $(report_of st1 | grep 'display style')"; else ok; fi
+if report_of st1 | grep -q '^## Flick'; then ok; else bad "no flick table in a Rows report"; fi
+same "a run with no --style has no pin, as before it" "$(pin_of "$ROOT/out/f1.10k-deep.r1.app.a1/plan.json")" "null"
+if grep -q '^Display style' "$ROOT/out/f1.report.md"; then bad "a report with no --style names a style"; else ok; fi
+/bin/rm -rf "${ROOT:?}/run"
+expect_measure "grid" 0 -- --matrix hit --label st2 --rows 10k-deep --style grid
+same "pins display_style 2" "$(pin_of "$ROOT/out/st2.10k-deep.r1.app.a1/plan.json")" '{"display_style": 2, "rows_group_headers": 1}'
+same "and says grid" "$(sed -n 4p "$ROOT/out/st2.report.md")" "Display style, pinned by the plans (--style): grid in 3 launches."
+/bin/rm -rf "${ROOT:?}/run"
+expect_measure "list, said out loud" 0 -- --knob --label st3 --style list
+same "pins List's values" "$(pin_of "$ROOT/out/st3.knob.r1.app.a1/plan.json")" '{"display_style": 0, "rows_group_headers": 1}'
+/bin/rm -rf "${ROOT:?}/run"
+expect_measure "the panels in Rows" 0 -- --panels --label st4 --layout "$PL/shell-typed.txt" --style rows
+same "pins it" "$(pin_of "$ROOT/out/st4.panels.r1.app.a1/plan.json")" '{"display_style": 1, "rows_group_headers": 1}'
+/bin/rm -rf "${ROOT:?}/run"
+
 section "measure_open_path.sh: the background builder"
 expect_measure "--fixtures doesn't take it" 1 -- --fixtures --background-builder
 expect_measure "it needs a label" 1 -- --background-builder
@@ -3298,9 +3344,34 @@ done
 expect_capture "--params with no value" 1 -- --label badp --params
 absent "a refusal stores nothing" "$SETS_DIR/badp"
 
+# The styles set (Y7): Rows' own shots, with their own names and identity.
+STYLES_SHOTS="cached-saved-rows-light cached-saved-rows-none cached-top-rows-light p4-saved-rows-light cached-saved-rows-ungrouped cached-saved-rows-selection cached-saved-rows-playing cached-saved-rows-aqua cached-saved-rows-glass"
+expect_capture "--list --set styles" 0 -- --list --set styles
+same "Rows' 9, by name" "$(tr '\n' ' ' <<< "$OUTPUT")" "$STYLES_SHOTS "
+expect_capture "--list --set classic" 0 -- --list --set classic
+same "the 29" "$(grep -c . <<< "$OUTPUT")" "29"
+expect_capture "a set there isn't" 1 -- --label x --set tiles
+output_has "says so" "--set: a set is classic or styles: 'tiles'"
+expect_capture "--set with no value" 1 -- --label x --set
+expect_capture "--list takes only --set" 1 -- --list --label x
+output_has "says so" "--list takes only --set"
+expect_capture "a styles dry run" 0 -- --label drys --set styles --stability --prime --dry-run
+output_has "the count" "9 shots, one launch"
+output_has "the set" "Set: styles."
+same "three launches" "$(grep -c 'probe_sandbox.sh launch ' <<< "$OUTPUT")" "3"
+absent "and no set" "$SETS_DIR/drys"
+
 expect_capture "the identity" 0 -- --identity
 DEFAULT_ID="$OUTPUT"
 same "is a 12-digit hash" "$(grep -cE '^[0-9a-f]{12}$' <<< "$DEFAULT_ID")" "1"
+expect_capture "the identity of the classic set, by name" 0 -- --identity --set classic
+same "is the same" "$OUTPUT" "$DEFAULT_ID"
+expect_capture "the styles set's identity" 0 -- --identity --set styles
+STYLES_ID="$OUTPUT"
+same "is a hash too" "$(grep -cE '^[0-9a-f]{12}$' <<< "$STYLES_ID")" "1"
+if [ "$STYLES_ID" != "$DEFAULT_ID" ]; then ok; else bad "the styles identity is the classic one: $STYLES_ID"; fi
+expect_capture "with params" 0 -- --identity --set styles --params jl_host=shell,jl_slot=main
+if [ "$OUTPUT" != "$STYLES_ID" ] && [ "$OUTPUT" != "$DEFAULT_ID" ]; then ok; else bad "the styles identity with params is another's: $OUTPUT"; fi
 expect_capture "the identity with params" 0 -- --identity --params "$SHELL_PARAMS"
 PARAMS_ID="$OUTPUT"
 same "is a hash too" "$(grep -cE '^[0-9a-f]{12}$' <<< "$PARAMS_ID")" "1"
@@ -3347,6 +3418,24 @@ same "and the one the refusals section saw" "$OUTPUT" "$DEFAULT_ID"
 expect_capture "--only" 0 -- --label s2 --only "$ONE_SHOT,cached-saved-queue"
 same "two shots" "$(find "$SETS_DIR/s2" -name '*.png' | wc -l | tr -d ' ')" "2"
 
+expect_capture "a styles set" 0 -- --label ss1 --set styles
+same "9 PNGs" "$(find "$SETS_DIR/ss1" -name '*.png' | wc -l | tr -d ' ')" "9"
+same "by Rows' names" "$(cut -f1 "$SETS_DIR/ss1/manifest.tsv" | tail -n +2 | tr '\n' ' ')" "$STYLES_SHOTS "
+same "the classic base settings, each shot's style in its own settings, and no plan pin" \
+    "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][0]; print(t["base_settings"], sorted({(s["settings"]["display_style"], s["settings"]["rows_group_headers"], s["settings"]["header_display_style"]) for s in t["shots"]}), "pin_settings" in p)' "$ROOT/out/shots.ss1.a1/plan.json")" \
+    "{'glass_background': 0, 'display_style': 0} [(1, 0, 0), (1, 1, 0)] False"
+same "the classic shots' states, by the same playlists and positions" \
+    "$(python3 -I -c 'import json, sys; print([(s["name"], s["position"], sorted(k for k in s if k in ("select", "playing", "appearance")), s["settings"].get("glass_background", 0), "group_presets" in s["settings"]) for s in json.load(open(sys.argv[1]))["trials"][0]["shots"]][4:])' "$ROOT/out/shots.ss1.a1/plan.json")" \
+    "[('cached-saved-rows-ungrouped', 'saved', [], 0, True), ('cached-saved-rows-selection', 'saved', ['select'], 0, False), ('cached-saved-rows-playing', 'saved', ['playing'], 0, False), ('cached-saved-rows-aqua', 'saved', ['appearance'], 0, False), ('cached-saved-rows-glass', 'saved', [], 1, False)]"
+same "the manifest's style column says Rows" \
+    "$(awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "style") c = i; next } { print $c }' "$SETS_DIR/ss1/manifest.tsv" | sort -u)" "1"
+same "provenance names the set" "$(sed -n 's/^set //p' "$SETS_DIR/ss1/provenance.txt")" "styles"
+same "and a classic set's has no set line" "$(grep -c '^set ' "$SETS_DIR/s1/provenance.txt")" "0"
+same "its identity is the hash of the set's name and its shots" "$STYLES_ID" \
+    "$(python3 -I -c 'import hashlib, json, sys; shots = json.load(open(sys.argv[1]))["trials"][0]["shots"]; print(hashlib.sha256(json.dumps({"set": "styles", "shots": shots}, sort_keys=True).encode("utf-8")).hexdigest()[:12])' "$ROOT/out/shots.ss1.a1/plan.json")"
+OUTPUT="$("$COMPARE_SCRIPT" "$SETS_DIR/s1" "$SETS_DIR/ss1" "$FAKE/s1-ss1" 2>&1)"
+same "a styles set doesn't compare with a classic one: none of its names are there" "$?|$(grep -c 'missing 29, extra 9' <<< "$OUTPUT")" "2|1"
+
 expect_capture "a capture with params" 0 -- --label sp1 --params "$SHELL_PARAMS" --only "$ONE_SHOT,cached-saved-queue"
 same "the classic shots' names" "$(cut -f1 "$SETS_DIR/sp1/manifest.tsv" | tail -n +2 | sort | tr '\n' ' ')" "cached-saved-queue $ONE_SHOT "
 same "the plan carries them" "$(python3 -I -c 'import json, sys; print(json.dumps(json.load(open(sys.argv[1]))["trials"][0]["panel_params"], sort_keys=True))' "$ROOT/out/shots.sp1.a1/plan.json")" '{"jl_host": "shell", "jl_slot": "main"}'
@@ -3378,6 +3467,15 @@ expect_capture "with the gate" 0 -- --label pr2 --stability --prime --only "$ONE
 exists "the gate's set" "$SETS_DIR/pr2/STABLE"
 exists "and the primed one" "$SETS_DIR/pr2.primed/manifest.tsv"
 same "three resets" "$(grep -c '^run copy: ' "$ROOT/out/shots.pr2.log")" "3"
+
+expect_capture "a styles set through the gate and the primed pass" 0 -- --label sg1 --set styles --stability --prime
+output_has "stable" "STABILITY: PASSED"
+output_has "primed" "PRIMED: PASSED"
+exists "marked" "$SETS_DIR/sg1/STABLE"
+same "each pass a styles set" "$(cat "$SETS_DIR/sg1/provenance.txt" "$SETS_DIR/sg1.check/provenance.txt" "$SETS_DIR/sg1.primed/provenance.txt" | grep -c '^set styles$')" "3"
+OUTPUT="$("$COMPARE_SCRIPT" "$SETS_DIR/sg1" "$SETS_DIR/ss1" "$FAKE/sg1-ss1" 2>&1)"
+same "compare_shots.sh holds one styles set against another, by name and the manifest's fields" "$?" "0"
+output_has "all of them" "COMPARE: same 9, differs 0, retry 0, skipped 0, missing 0, extra 0, errors 0"
 
 section "capture_refshots.sh: what can go wrong"
 printf '%s blank\n' "$ONE_SHOT" > "$FAKE/shots_status"
@@ -3575,6 +3673,20 @@ sed 's/^params .*/params jl_host=a b/' "$SETS_DIR/brefp/provenance.txt" > "$SETS
 expect_capture "a provenance params line --params wouldn't take" 1 -- bisect --ref brefq --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT"
 output_has "is refused" "brefq's provenance.txt: layout params are"
 same "and captures nothing" "$(find "$SETS_DIR" -maxdepth 1 -type d -name 'bisect-brefq-*' | wc -l | tr -d ' ')" "0"
+
+# A styles set's bisect captures the styles shots, and names its sets by the styles identity.
+STYLES_ONE=cached-saved-rows-light
+expect_capture "bisect takes no --set" 1 -- bisect --ref bref --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT" --set styles
+output_has "says where it comes from" "takes the set from --ref's provenance.txt"
+expect_capture "a styles reference" 0 -- --label brefs --set styles --only "$STYLES_ONE"
+expect_capture "bisect of it" 0 -- bisect --ref brefs --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$STYLES_ONE"
+output_has "takes its set" "Set from brefs's provenance: styles"
+output_has "the commit" "first archived commit that differs: ${COMMITS[2]}"
+expect_capture "the identity of that shot in that set" 0 -- --identity --set styles --only "$STYLES_ONE"
+same "names its two sets" "$(find "$SETS_DIR" -maxdepth 1 -type d -name "bisect-brefs-*-$OUTPUT" | wc -l | tr -d ' ')" "2"
+same "and records the set" "$(cat "$SETS_DIR"/bisect-brefs-*/provenance.txt | grep -c '^set styles$')" "2"
+expect_capture "a classic shot's name in a styles bisect" 1 -- bisect --ref brefs --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT"
+output_has "isn't one" "no such shot: $ONE_SHOT"
 
 # Now a commit changes only the other shot, so one's set says "same" about every commit, and that's right
 # for it. Reused for the other, it would say the same, and name the wrong commit.

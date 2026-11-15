@@ -21,6 +21,8 @@
 #   ./Scripts/measure_open_path.sh --styles --label <name> [--first-visit] [--component <archived .component>] [--dry-run]
 #       [--no-daily-ok]
 #
+#   Every mode but --fixtures and --styles also takes --style list|rows|grid.
+#
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
 #   --shadow       The shadow check, S18's gate: one launch on a fresh run copy, which makes the fixtures and
@@ -144,6 +146,12 @@
 #                  the replace when the rows in view were grouped against D11's 50 ms. Not with --flick or --return, which
 #                  start from the anchor too. A probe from before the edits trial (S20) can't run it. See "Edits on a
 #                  large list" in docs/OPEN_PATH_PROBE.md.
+#   --style        The display style every launch of the run draws in (D183, Y7): list, the default, rows (light group
+#                  headers) or grid, which a build from before Y9 reads as list. Each plan gets pin_settings
+#                  {"display_style": 0|1|2, "rows_group_headers": 1}, the probe's run-wide pin of the style keys; without
+#                  --style a plan has none, so the probe pins List as before. For flick, return, hit and the other trials
+#                  per style: give each style its own label. The report names the style in its header. Not with
+#                  --fixtures, which draws nothing worth a style, or --styles, whose steps set the style themselves.
 #   --sample-load-view
 #                  Perturbed on purpose: as loadView starts, a sample's process runs /usr/bin/sample on itself,
 #                  into sample-load-view.txt in its folder. The report uses none of its timings, so give it
@@ -279,6 +287,9 @@ FLICK=0
 RETURN_TRIAL=0
 EDITS_TRIAL=0
 SAMPLE_LOAD_VIEW=0
+# --style: list, rows or grid, empty for none; and the plans' pin_settings for it.
+STYLE=""
+STYLE_PIN_JSON=""
 DAILY_OK=()
 DECORATOR=()
 LOG=/dev/null
@@ -831,7 +842,7 @@ run_launch() {
         printf '{"matrix": "%s", "label": "%s", "row": "%s", "rep": %s, "phase": "%s", "reuse_run": %s, "launch": %s,%s%s\n "trials": [%s],\n "then": "quit"}\n' \
             "${MATRIX:-fixtures}" "${LABEL:-fixtures}" "$row" "$rep" "$phase" \
             "$([ "$REUSE" = 1 ] && say true || say false)" "$LAUNCH_NUMBER" \
-            "$([ "$row" = prime ] || [ -z "$ART_FAULT_JSON" ] || printf '\n "art_fault": %s,' "$ART_FAULT_JSON")" \
+            "$([ "$row" = prime ] || [ -z "$ART_FAULT_JSON" ] || printf '\n "art_fault": %s,' "$ART_FAULT_JSON")$([ -z "$STYLE_PIN_JSON" ] || printf '\n "pin_settings": %s,' "$STYLE_PIN_JSON")" \
             "$([ "$row" = prime ] || [ "$SAMPLE_LOAD_VIEW" = 0 ] || printf '\n "sample_load_view": true,')$([ -z "$BUILDER_PLAN" ] || printf '\n "background_builder": %s,' "$BUILDER_PLAN")" \
             "$TRIALS_JSON" \
             > "$OUTS/$name/plan-input.json" || fail_exit "can't write the plan: $name"
@@ -1897,6 +1908,7 @@ main() {
             --return) RETURN_TRIAL=1 ;;
             --edits) EDITS_TRIAL=1 ;;
             --sample-load-view) SAMPLE_LOAD_VIEW=1 ;;
+            --style) [ $# -ge 2 ] || die "--style needs list, rows or grid"; STYLE="$2"; shift ;;
             --dry-run) DRY_RUN=1 ;;
             --no-daily-ok) DAILY_OK=(--no-daily-ok) ;;
             --help|-h|help) usage 0 ;;
@@ -1907,6 +1919,18 @@ main() {
 
     local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT + PANELS + STYLES))
     [ "$FIRST_VISIT" = 0 ] || [ "$STYLES" = 1 ] || die "--first-visit goes with --styles"
+    # Every launch of the run in one display style, through the probe's pin (D183): the plans' pin_settings.
+    if [ -n "$STYLE" ]; then
+        case "$STYLE" in
+            list) STYLE_PIN_JSON='{"display_style": 0, "rows_group_headers": 1}' ;;
+            rows) STYLE_PIN_JSON='{"display_style": 1, "rows_group_headers": 1}' ;;
+            grid) STYLE_PIN_JSON='{"display_style": 2, "rows_group_headers": 1}' ;;
+            *) die "--style is list, rows or grid: '$STYLE'" ;;
+        esac
+        [ "$FIXTURES" = 0 ] || die "--fixtures takes no --style: it makes the fixtures, and draws nothing worth a style"
+        [ "$STYLES" = 0 ] || die "--styles takes no --style: its steps set the style themselves"
+        say "Display style: $STYLE, in every launch's plan as pin_settings $STYLE_PIN_JSON."
+    fi
     if [ "$PANELS" = 0 ]; then
         [ -z "$PANELS_LAYOUT$PANELS_HOLD" ] && [ "${#PANELS_ADD[@]}" = 0 ] || die "--layout, --add-component and --hold go with --panels"
     fi

@@ -38,6 +38,8 @@ the tracks read, detection's events and its times, and checks them and the switc
 exit: --styles-verdict prints one launch's verdict, pass or fail and which, for the driver.
 
 A "# pin_error", the probe refusing part of the plan's pin_settings (D183), is flagged in whatever launch has it.
+A label whose plans pin the display style (measure_open_path.sh --style, Y7) names it in its header, and a label that
+mixes styles, or a launch whose probe noted no pin where its plan asked for one, is flagged.
 
 The output holds labels and counts only, never a playlist name, a GUID or a path, so it can be
 pasted into docs/DEVLOG.md. Tests/probe_report_check.py runs it on fixtures. Python 3.9: this is
@@ -408,6 +410,7 @@ class Launch:
         self.styles_open = {}         # the fields of "# styles_open"
         self.styles_steps = []        # of each "# styles_step", in order
         self.styles_pngs = []         # each "# styles_png" as (the step it came after, its fields)
+        self.pin_note = None          # the fields of "# pin_settings": the style pin the probe set (D183), None with none
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -490,6 +493,8 @@ def read_events(launch):
                 elif tag in ("trial_error", "trial_skipped") and len(parts) > 2:
                     if tag == "trial_error":
                         launch.errors.append("trial error: " + key_values(parts[2]).get("reason", "unknown"))
+                elif tag == "pin_settings" and len(parts) > 2:
+                    launch.pin_note = key_values(parts[2])
                 elif tag == "pin_error" and len(parts) > 2:
                     # D183: that key kept List's value, not what the plan asked, whatever the launch's trials.
                     launch.errors.append("the probe refused the plan's pin_settings, %s: that key kept List's value" % parts[2])
@@ -3962,6 +3967,54 @@ def build_flags(launches):
     return []
 
 
+STYLE_NAMES = {0: "list", 1: "rows", 2: "grid"}
+
+
+def pinned_style(launch):
+    """The display style the launch's plan pinned (measure_open_path.sh --style, D183) in words, or None for a plan with no
+    pin_settings, which the probe pins to List."""
+    pin = launch.plan.get("pin_settings")
+    if not isinstance(pin, dict):
+        return None
+    style = pin.get("display_style", 0)
+    name = STYLE_NAMES.get(style, "display_style %s" % style)
+    if style == 1:
+        name += ", light group headers" if pin.get("rows_group_headers", 1) == 1 else ", no group headers"
+    return name
+
+
+def style_lines(launches):
+    """The display style the label's plans pinned, with how many launches each: nothing where none pinned one, as every
+    label from before --style, whose launches the probe pinned to List."""
+    if not any(pinned_style(l) for l in launches):
+        return []
+    names = Counter(pinned_style(l) or "list (no pin_settings)" for l in launches)
+    return ["Display style, pinned by the plans (--style): %s." % "; ".join(
+        "%s in %s" % (name, fmt_launches(names[name])) for name in sorted(names, key=lambda name: (-names[name], name)))]
+
+
+def style_flags(launches):
+    """A label whose launches drew in more than one style, and a launch whose plan pinned a style its probe noted no pin
+    of, or another, as a build from before Y3 runs in the run copy's own style."""
+    flags = []
+    if any(pinned_style(l) for l in launches):
+        names = {pinned_style(l) or "list (no pin_settings)" for l in launches}
+        if len(names) > 1:
+            flags.append("this label's launches drew in %d display styles, so its medians mix them: give each --style its "
+                         "own label" % len(names))
+    for launch in launches:
+        pin = launch.plan.get("pin_settings")
+        if not isinstance(pin, dict):
+            continue
+        if launch.pin_note is None:
+            flags.append("%s: the plan pinned the display style and the probe noted no pin: a build from before Y3, which "
+                         "drew in the run copy's own style" % launch.describe())
+        elif to_int(launch.pin_note.get("display_style")) != pin.get("display_style", 0):
+            flags.append("%s: the plan pinned display_style %s and the probe pinned %s" % (
+                launch.describe(), pin.get("display_style", 0), launch.pin_note.get("display_style")))
+    return flags
+
+
 def build_report(label, all_launches, left_out, compared=None):
     launches = [l for l in all_launches if not l.sampled]
     sampled = [l for l in all_launches if l.sampled]
@@ -3971,6 +4024,7 @@ def build_report(label, all_launches, left_out, compared=None):
     reuse = any(l.plan.get("reuse_run") for l in all_launches)
     lines.append("Matrix: %s%s. Launches used: %d. Attempts left out: %d." %
                  ("/".join(matrices) or "unknown", ", reused run copy" if reuse else "", len(launches), left_out))
+    lines.extend(style_lines(launches))
     if sampled:
         lines.append("Sampled from loadView on, so perturbed and in no number here: %d launches. Its stacks are in %s, in "
                      "each one's folder." % (len(sampled), SAMPLE_FILE))
@@ -4052,7 +4106,7 @@ def build_report(label, all_launches, left_out, compared=None):
 
     flags = (shadow_flags(launches) + miss_flags(launches) + cold_hit_flags(launches) + estimated_flags(launches) +
              knob_flags(launches) + listops_flags(launches, compared) + panels_flags(launches) + styles_flags(launches) +
-             builder_flags(launches) + builder_switch_flags(launches))
+             builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
         flags.append("this label mixes %d launches with the volume cut and %d without, so its medians mean nothing"

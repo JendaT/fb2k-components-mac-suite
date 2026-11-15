@@ -2361,6 +2361,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 }
 
 - (void)probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit {
+    if (_displayStyle == simplaylist::kDisplayStyleRows) { [self rows_probeEachArtRectInView:visit]; return; }
     if (_groupColumnWidth <= 0 || _layout.groupStarts.count == 0 || [self rowCount] == 0) return;
     const NSRect visible = [self visibleRect];
     if (NSIsEmptyRect(visible)) return;
@@ -2368,6 +2369,11 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     for (NSUInteger g = groups.location; g < NSMaxRange(groups) && g < _layout.groupStarts.count; g++) {
         visit((NSInteger)g, [self artPlaceForGroup:(NSInteger)g].rect);
     }
+}
+
+- (NSRect)probeShownRectOfDrawnArt:(NSRect)rect {
+    if (_displayStyle == simplaylist::kDisplayStyleRows) return [self rows_probeShownRectOfDrawnArt:rect];
+    return rect;
 }
 
 @end

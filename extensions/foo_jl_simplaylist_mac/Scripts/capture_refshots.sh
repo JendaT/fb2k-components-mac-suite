@@ -4,14 +4,17 @@
 # probe_sandbox.sh, and keep them under <probe root>/refshots/<label>/, outside the repo.
 #
 # Usage:
-#   ./Scripts/capture_refshots.sh --label <name> [--stability] [--prime] [--component <commit>]
+#   ./Scripts/capture_refshots.sh --label <name> [--set classic|styles] [--stability] [--prime] [--component <commit>]
 #       [--only <shot,shot>] [--params <k=v,k=v>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/capture_refshots.sh bisect --ref <label> --good <commit> --bad <commit>
 #       [--only <shot,shot>] [--dry-run] [--no-daily-ok]
-#   ./Scripts/capture_refshots.sh --identity [--only <shot,shot>] [--params <k=v,k=v>]
-#   ./Scripts/capture_refshots.sh --list
+#   ./Scripts/capture_refshots.sh --identity [--set classic|styles] [--only <shot,shot>] [--params <k=v,k=v>]
+#   ./Scripts/capture_refshots.sh --list [--set classic|styles]
 #
 #   --label        Names the set. Letters, digits, '_' and '-'. A set is never overwritten.
+#   --set          Which shots: classic, the default, the 29 that say List is unchanged; or styles, the display
+#                  styles' own (D183, Y7): Rows now, Grid from Y10. A styles set has its own names and identity, and
+#                  says "set styles" in its provenance.txt; compare it with another styles set.
 #   --stability    The stability gate: capture twice, as <label> and <label>.check, and compare. It
 #                  writes <label>/STABLE if every shot matches, otherwise <label>/unstable.txt, which
 #                  compare_shots.sh then skips (D22).
@@ -29,15 +32,17 @@
 #                  set keeps the classic shots' names, so compare_shots.sh --subset compares it with them.
 #   --dry-run      Print the shots and the commands. Starts nothing, writes nothing.
 #   --no-daily-ok  Passed to launch: no daily instance needs to be running.
-#   --list         Print the shots' names.
+#   --list         Print the shots' names, of the classic set or --set's.
 #   --identity     Print the hash that names these shots, with these params, in bisect's sets. Without
-#                  --params it is the hash of the shots alone, as it was before --params existed.
+#                  --params it is the hash of the shots alone, as it was before --params existed. A
+#                  styles set's is the hash of {"set": "styles", "shots": ...}, with its panel_params if any.
 #
 #   bisect         D20: after a batch's tip differs from --ref, find the commit. It takes the commits
 #                  after --good up to --bad, keeps those with an archived build, and captures from
 #                  them, halving, against the same base. --bad isn't captured: comparing it is what
 #                  brought you here. A set it has made of the same shots is reused if you run it again.
-#                  The params are --ref's, from its provenance.txt: bisect takes no --params.
+#                  The params are --ref's, from its provenance.txt: bisect takes no --params. Its set
+#                  too: a styles reference bisects with the styles shots, and bisect takes no --set.
 #
 # Before the launch it checks local.conf and the music mount, and after it the prefs and the daily
 # files, as measure_open_path.sh does. A crash or hang gets one retry, then exits 2 (the two-attempt
@@ -101,6 +106,9 @@ BAD_SHOTS=0
 SHOTS_ID=""
 PARAMS=""
 IDENTITY=0
+LIST=0
+# --set: classic, or styles (D183): which shots a capture, --list or --identity is of.
+SET=classic
 
 usage() {
     sed -n '3,/^# Personal mapping/p' "${BASH_SOURCE[0]}" | sed -e '$d' -e 's/^# \{0,1\}//'
@@ -110,6 +118,14 @@ usage() {
 check_label() {
     case "$1" in
         ""|*[!A-Za-z0-9_-]*) die "a label is letters, digits, '_' and '-': '$1'" ;;
+    esac
+}
+
+# A set's name, or refuses naming $2.
+check_set() {
+    case "$1" in
+        classic|styles) ;;
+        *) die "$2: a set is classic or styles: '$1'" ;;
     esac
 }
 
@@ -210,7 +226,7 @@ preflight() {
 
 # ---------------------------------------------------------------------------------- the shots
 
-# Writes the plan to $1, and prints the shots' names. Everything about the set is here. With
+# Writes the plan to $1, and prints the shots' names. Everything about the set is here, $SET's shots. With
 # --identity it writes nothing, and prints what names these shots, whatever order --only had them in.
 write_plan() {
     local subgroups_label=cached subgroups_guid
@@ -223,12 +239,14 @@ write_plan() {
     python3 -I - "$1" "$ONLY" \
         "$(conf_value guid_cached)" "$(guid_index "$(conf_value guid_cached)")" \
         "$(conf_value guid_p4)" "$(guid_index "$(conf_value guid_p4)")" \
-        "$subgroups_label" "$subgroups_guid" "$(guid_index "$subgroups_guid")" "$(params_json)" <<'PY'
+        "$subgroups_label" "$subgroups_guid" "$(guid_index "$subgroups_guid")" "$(params_json)" "$SET" <<'PY'
 import hashlib, json, sys
 
 target, only, cached_guid, cached_index, p4_guid, p4_index, sub_label, sub_guid, sub_index = sys.argv[1:10]
 # --params, or None. Without them nothing below differs from before they existed.
 params = json.loads(sys.argv[10]) if sys.argv[10] else None
+# --set: classic, whose shots and identity are as they were before sets existed, or styles.
+shot_set = sys.argv[11]
 
 def where(guid, index):
     return {"guid": guid, "index": int(index) if index else -1}
@@ -264,29 +282,47 @@ def shot(playlist, position, variant, settings, **state):
     entry.update(state)
     shots.append(entry)
 
-# Each playlist, each variant, top and saved: 20.
-for playlist in ("cached", "p4"):
-    for variant, settings in VARIANTS:
-        for position in ("top", "saved"):
-            shot(playlist, position, variant, settings)
+if shot_set == "classic":
+    # Each playlist, each variant, top and saved: 20.
+    for playlist in ("cached", "p4"):
+        for variant, settings in VARIANTS:
+            for position in ("top", "saved"):
+                shot(playlist, position, variant, settings)
 
-# The defaults: 2.
-DEFAULTS = {"album_art_size": 64, "group_column_width": 80, "header_display_style": 0}
-for position in ("top", "saved"):
-    shot("p4", position, "defaults", DEFAULTS)
+    # The defaults: 2.
+    DEFAULTS = {"album_art_size": 64, "group_column_width": 80, "header_display_style": 0}
+    for position in ("top", "saved"):
+        shot("p4", position, "defaults", DEFAULTS)
 
-# Light appearance, 2, and glass, 1.
-for style in (0, 2):
-    shot("cached", "saved", "aqua-style%d" % style, {"header_display_style": style}, appearance="aqua")
-shot("cached", "saved", "glass-style2", {"header_display_style": 2, "glass_background": 1})
+    # Light appearance, 2, and glass, 1.
+    for style in (0, 2):
+        shot("cached", "saved", "aqua-style%d" % style, {"header_display_style": style}, appearance="aqua")
+    shot("cached", "saved", "glass-style2", {"header_display_style": 2, "glass_background": 1})
 
-# D26: what the refactors touch. 4. Offsets count from the first track in view.
-STYLE0 = {"header_display_style": 0}
-shot("cached", "saved", "selection", STYLE0, select={"offset": 2, "count": 5})
-shot("cached", "saved", "playing", STYLE0, playing={"offset": 8})
-shot("cached", "saved", "queue", dict(STYLE0, columns=QUEUE_COLUMNS), queue={"offset": 4})
-shot(sub_label, "subgroup", "hidesingleoff",
-     {"header_display_style": 0, "hide_single_subgroup": 0, "show_first_subgroup_header": 1})
+    # D26: what the refactors touch. 4. Offsets count from the first track in view.
+    STYLE0 = {"header_display_style": 0}
+    shot("cached", "saved", "selection", STYLE0, select={"offset": 2, "count": 5})
+    shot("cached", "saved", "playing", STYLE0, playing={"offset": 8})
+    shot("cached", "saved", "queue", dict(STYLE0, columns=QUEUE_COLUMNS), queue={"offset": 4})
+    shot(sub_label, "subgroup", "hidesingleoff",
+         {"header_display_style": 0, "hide_single_subgroup": 0, "show_first_subgroup_header": 1})
+else:
+    # The styles set (Y7): the display styles' own shots, on the classic base settings (List, glass off). Each shot's
+    # settings hold the style keys, in the overlay, which a pinned key gives way to (D183): the plan's pin_settings is one
+    # value for the whole run, and the base's display_style 0 in the overlay would win over it anyway. The header style
+    # too, which Rows draws nothing of, so the profile's can't move what the derive is given. The classic shots' playlists,
+    # positions and states, by the same names, with rows- in front of the variant. 9.
+    ROWS_LIGHT = {"header_display_style": 0, "display_style": 1, "rows_group_headers": 1}
+    ROWS_NONE = dict(ROWS_LIGHT, rows_group_headers=0)
+    shot("cached", "saved", "rows-light", ROWS_LIGHT)
+    shot("cached", "saved", "rows-none", ROWS_NONE)
+    shot("cached", "top", "rows-light", ROWS_LIGHT)
+    shot("p4", "saved", "rows-light", ROWS_LIGHT)
+    shot("cached", "saved", "rows-ungrouped", dict(ROWS_LIGHT, group_presets=UNGROUPED))
+    shot("cached", "saved", "rows-selection", ROWS_LIGHT, select={"offset": 2, "count": 5})
+    shot("cached", "saved", "rows-playing", ROWS_LIGHT, playing={"offset": 8})
+    shot("cached", "saved", "rows-aqua", ROWS_LIGHT, appearance="aqua")
+    shot("cached", "saved", "rows-glass", dict(ROWS_LIGHT, glass_background=1))
 
 if only:
     wanted = only.split(",")
@@ -297,14 +333,21 @@ if only:
     shots = [s for s in shots if s["name"] in wanted]
 
 if target == "--identity":
-    # The shots alone without params, so the classic sets' names stay what they were.
-    named = shots if params is None else {"panel_params": params, "shots": shots}
+    # The classic shots alone without params, so the classic sets' names stay what they were. A styles set's says so, so
+    # its names are never a classic set's.
+    if shot_set == "classic":
+        named = shots if params is None else {"panel_params": params, "shots": shots}
+    else:
+        named = {"set": shot_set, "shots": shots}
+        if params is not None:
+            named["panel_params"] = params
     print(hashlib.sha256(json.dumps(named, sort_keys=True).encode("utf-8")).hexdigest()[:12])
     sys.exit(0)
 
 if target != "-":
     # Glass off unless a shot says so: behind glass a shot would show nothing the window doesn't.
-    # List unless a shot says so (D183), on top of the probe's run-wide pin: the classic shots are List's.
+    # List unless a shot says so (D183), on top of the probe's run-wide pin: the classic shots are List's. The styles
+    # set's shots each say so.
     trial = {"kind": "shots", "base_settings": {"glass_background": 0, "display_style": 0}}
     if params is not None:
         trial["panel_params"] = params
@@ -404,6 +447,7 @@ write_provenance() {
         say "os $(sw_vers -productVersion) $(sw_vers -buildVersion)"
         say "scale 2x, 1280 x 800 pt"
         [ -z "$PARAMS" ] || say "params $PARAMS"
+        [ "$SET" = classic ] || say "set $SET"
     } > "$folder/provenance.txt"
 }
 
@@ -521,6 +565,7 @@ print_plan_summary() {
     names="$(write_plan -)" || die "the plan: see above"
     count="$(grep -c . <<< "$names")"
     say "$count shots, one launch. Estimate: a few minutes; art over the network decides it. Not measured yet."
+    [ "$SET" = classic ] || say "Set: $SET."
     [ -z "$PARAMS" ] || say "panel_params: $(params_json)"
     say "Load now: $(load_now)."
     if [ "$DRY_RUN" = 1 ]; then
@@ -663,6 +708,7 @@ run_bisect() {
             --bad) [ $# -ge 2 ] || die "--bad needs a value"; bad="$2"; shift ;;
             --only) [ $# -ge 2 ] || die "--only needs a value"; ONLY="$2"; shift ;;
             --params) die "bisect takes the params from --ref's provenance.txt" ;;
+            --set) die "bisect takes the set from --ref's provenance.txt" ;;
             --dry-run) DRY_RUN=1 ;;
             --no-daily-ok) DAILY_OK=(--no-daily-ok) ;;
             *) die "unknown option: $1" ;;
@@ -681,6 +727,13 @@ run_bisect() {
         check_params "$PARAMS" "$ref's provenance.txt"
         say "Layout params from $ref's provenance: $PARAMS"
     fi
+    # And a styles set's commits with the styles shots. No set line is a classic set, as every set from before sets was.
+    if [ -f "$SETS/$ref/provenance.txt" ]; then
+        SET="$(sed -n 's/^set //p' "$SETS/$ref/provenance.txt" | head -1)"
+        SET="${SET:-classic}"
+    fi
+    check_set "$SET" "$ref's provenance.txt"
+    [ "$SET" = classic ] || say "Set from $ref's provenance: $SET"
     good_full="$(git -C "$SCRIPT_DIR" rev-parse --verify --quiet "$good^{commit}")" || die "no such commit: $good"
     bad_full="$(git -C "$SCRIPT_DIR" rev-parse --verify --quiet "$bad^{commit}")" || die "no such commit: $bad"
     git -C "$SCRIPT_DIR" merge-base --is-ancestor "$good_full" "$bad_full" || die "--good isn't an ancestor of --bad"
@@ -721,11 +774,12 @@ main() {
     case "${1:-}" in
         "") usage "$EXIT_REFUSED" ;;
         --help|-h|help) usage 0 ;;
-        --list) write_plan -; return ;;
         bisect) shift; run_bisect "$@"; return ;;
     esac
     while [ $# -gt 0 ]; do
         case "$1" in
+            --list) LIST=1 ;;
+            --set) [ $# -ge 2 ] || die "--set needs classic or styles"; check_set "$2" --set; SET="$2"; shift ;;
             --label) [ $# -ge 2 ] || die "--label needs a value"; LABEL="$2"; shift ;;
             --stability) STABILITY=1 ;;
             --prime) PRIME=1 ;;
@@ -739,9 +793,15 @@ main() {
         esac
         shift
     done
+    if [ "$LIST" = 1 ]; then
+        [ "$IDENTITY" = 0 ] && [ -z "$LABEL$ONLY$PARAMS$COMPONENT_COMMIT" ] && [ "$STABILITY$PRIME$DRY_RUN" = 000 ] \
+            && [ "${#DAILY_OK[@]}" = 0 ] || die "--list takes only --set"
+        write_plan -
+        return
+    fi
     if [ "$IDENTITY" = 1 ]; then
         [ -z "$LABEL" ] && [ "$STABILITY$PRIME$DRY_RUN" = 000 ] && [ -z "$COMPONENT_COMMIT" ] && [ "${#DAILY_OK[@]}" = 0 ] \
-            || die "--identity takes only --only and --params"
+            || die "--identity takes only --set, --only and --params"
         write_plan --identity || die "the plan: see above"
         return
     fi

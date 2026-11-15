@@ -3987,7 +3987,9 @@ constexpr NSInteger kPanelsResizeTicks = 4;
 constexpr NSInteger kPanelsHoldMaxS = 600;
 
 // What a draw looked up (g_drawnArt) into what each cover's rect shows, by the rects the draw really painted: the dirty
-// rect passed in is a union. Clears nothing.
+// rect passed in is a union. Clears nothing. Each cover drawn counts for the part of the view the view says it stands for
+// (-probeShownRectOfDrawnArt:): its rect in List; in Rows, where each of a group's track rows draws the cover, its cell
+// across the row's full height, so the group's rows join into one run of y as List's one rect is.
 void foldDrawnArt(SimPlaylistView *view, NSRect dirtyRect, std::unordered_map<NSInteger, ArtRectShown> &shownByGroup) {
     const NSRect visible = view.visibleRect;
     const NSRect *painted = nullptr;
@@ -3997,7 +3999,9 @@ void foldDrawnArt(SimPlaylistView *view, NSRect dirtyRect, std::unordered_map<NS
         painted = &dirtyRect;
         paintedCount = 1;
     }
-    for (const DrawnArt &art : g_drawnArt) {
+    for (const DrawnArt &drawn : g_drawnArt) {
+        DrawnArt art = drawn;
+        art.rect = [view probeShownRectOfDrawnArt:drawn.rect];
         ArtRectShown &shown = shownByGroup[art.group];
         const NSRect inView = NSIntersectionRect(art.rect, visible);
         for (NSInteger i = 0; i < paintedCount; i++) {
