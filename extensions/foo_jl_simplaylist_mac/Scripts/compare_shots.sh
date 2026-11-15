@@ -3,7 +3,7 @@
 # compare_shots.sh - Compare a set of reference shots with another, by name, with Tests/PixelDiff.mm.
 #
 # Usage:
-#   ./Scripts/compare_shots.sh <ref> <new> <diffdir> [--masked] [--subset] [--tolerance <n>]
+#   ./Scripts/compare_shots.sh <ref> <new> <diffdir> [--masked] [--subset] [--only <shot,shot>] [--tolerance <n>]
 #   ./Scripts/compare_shots.sh --self-test [dir]
 #
 #   <ref>, <new>   Folders as capture_refshots.sh leaves them: <name>.png, <name>.art.tsv, manifest.tsv.
@@ -13,6 +13,10 @@
 #                  that's gone leaves its rect, and what's drawn instead is inside it.
 #   --subset       <new> holds only some of the shots, as under bisect: the rest aren't missing. One
 #                  its manifest names is part of it, image or not.
+#   --only         Compares these shots alone, comma-separated, and no other either set has: neither missing nor
+#                  extra. Each is held to both sets as without it, so one that's in neither is missing. For a set
+#                  that has more shots than its reference, as a styles set from Y10 on (Rows and Grid) against one
+#                  from before (Rows): the reference's names, from its manifest.
 #   --tolerance    Passed to PixelDiff, 0 by default.
 #   --self-test    PixelDiff's own test, then this script's on generated images. Starts no foobar2000.
 #
@@ -134,11 +138,18 @@ masked_art_notes() {
 }
 
 compare_sets() {
-    local ref="" new="" diffdir="" masked=0 subset=0 tolerance=0
+    local ref="" new="" diffdir="" masked=0 subset=0 tolerance=0 only="" only_names=""
     while [ $# -gt 0 ]; do
         case "$1" in
             --masked) masked=1 ;;
             --subset) subset=1 ;;
+            --only)
+                [ $# -ge 2 ] || die "--only needs shot names"
+                only="$2"
+                [[ "$only" =~ ^[A-Za-z0-9_-]+(,[A-Za-z0-9_-]+)*$ ]] \
+                    || die "--only: shot names, comma-separated: letters, digits, '_' and '-': '$only'"
+                shift
+                ;;
             --tolerance) [ $# -ge 2 ] || die "--tolerance needs a value"; tolerance="$2"; shift ;;
             --*) die "unknown option: $1" ;;
             *)
@@ -156,6 +167,8 @@ compare_sets() {
     [ -d "$new" ] || die "no such set: $new"
     mkdir -p "$diffdir" || die "can't create $diffdir"
     build_pixel_diff
+    # --only's names, one a line, each once.
+    [ -z "$only" ] || only_names="$(tr ',' '\n' <<< "$only" | sort -u)"
 
     [ -e "$ref/STABLE" ] || [ ! -f "$ref/manifest.tsv" ] || printf 'NOTE: %s has no STABLE marker: it hasn'"'"'t passed the stability gate.\n' "$ref"
 
@@ -172,6 +185,8 @@ compare_sets() {
     printf 'verdict\tname\tdiff_px\ttotal_px\tpct\tbbox\tmax_delta\n'
     while IFS= read -r name; do
         [ -n "$name" ] || continue
+        # Not one of --only's.
+        if [ -n "$only" ] && ! grep -Fxq -- "$name" <<< "$only_names"; then continue; fi
         status_ref="$(manifest_field "$ref" "$name" status)"
         status_new="$(manifest_field "$new" "$name" status)"
         # Not asked for. A shot the new manifest names was, whatever became of its image.
@@ -262,6 +277,16 @@ compare_sets() {
         report "$verdict" "$name" "${line#*	}"
         [ -z "$notes" ] || printf '%s\n' "$notes"
     done < <(all_shot_names "$ref" "$new")
+    # One of --only's that neither set has: missing, as a shot the reference has and the new set hasn't is.
+    if [ -n "$only" ]; then
+        while IFS= read -r name; do
+            [ -n "$name" ] || continue
+            all_shot_names "$ref" "$new" | grep -Fxq -- "$name" && continue
+            report missing "$name"
+            printf '    in neither set\n'
+            missing=$((missing + 1))
+        done <<< "$only_names"
+    fi
 
     printf 'COMPARE: same %d, differs %d, retry %d, skipped %d, missing %d, extra %d, errors %d. Table: %s\n' \
         "$same" "$differs" "$retry" "$skipped" "$missing" "$extra" "$errors" "$summary"
@@ -480,6 +505,37 @@ self_test() {
     next; fresh_sets "$DIR"; /bin/rm "$DIR/new/a.png" "$DIR/new/b.png"
     expect_exit "a subset with nothing to compare is an error" 2 "$DIR/ref" "$DIR/new" "$DIR/diff" --subset
     test_true "says so" output_contains "nothing to compare"
+
+    # --only (Y10): a styles set from Y10 on, Rows and Grid, against one from before, Rows alone, by the reference's names.
+    next; fresh_sets "$DIR"; make_png "$DIR/new/c.png" 6 4 1,1,1,255
+    add_manifest_line "$DIR/ref" a ok 0 0; add_manifest_line "$DIR/ref" b ok 0 0
+    add_manifest_line "$DIR/new" a ok 0 0; add_manifest_line "$DIR/new" b ok 0 0; add_manifest_line "$DIR/new" c ok 0 0
+    expect_exit "a new set with a shot more: extra" 2 "$DIR/ref" "$DIR/new" "$DIR/diff"
+    expect_exit "--only the reference's shots: the rest aren't extra" 0 "$DIR/ref" "$DIR/new" "$DIR/diff2" --only a,b
+    test_true "says same 2, extra 0" output_contains "COMPARE: same 2, differs 0, retry 0, skipped 0, missing 0, extra 0"
+    test_true "no line for the shot it left out" test "$(grep -c '^c	' "$DIR/diff2/summary.tsv")" = 0
+    expect_exit "one named twice is compared once" 0 "$DIR/ref" "$DIR/new" "$DIR/diff3" --only b,a,b
+    test_true "says same 2" output_contains "COMPARE: same 2,"
+    expect_exit "with --subset too" 0 "$DIR/ref" "$DIR/new" "$DIR/diff4" --only a --subset
+    test_true "says same 1" output_contains "COMPARE: same 1, differs 0"
+
+    next; fresh_sets "$DIR"; make_png "$DIR/new/a.png" 6 4 10,20,30,255 2,1,99,20,30,255; make_png "$DIR/new/c.png" 6 4 1,1,1,255
+    expect_exit "--only: one of its shots differs" 1 "$DIR/ref" "$DIR/new" "$DIR/diff" --only a,b
+    test_true "says differs 1" output_contains "COMPARE: same 1, differs 1"
+    expect_exit "--only: the other alone is the same" 0 "$DIR/ref" "$DIR/new" "$DIR/diff2" --only b
+
+    next; fresh_sets "$DIR"; /bin/rm "$DIR/new/b.png"; make_png "$DIR/new/c.png" 6 4 1,1,1,255
+    expect_exit "--only: one of its shots the new set hasn't is missing" 2 "$DIR/ref" "$DIR/new" "$DIR/diff" --only a,b
+    test_true "says missing 1" output_contains "missing 1, extra 0"
+    expect_exit "--only: one of its shots the reference hasn't is extra" 2 "$DIR/ref" "$DIR/new" "$DIR/diff2" --only a,c
+    test_true "says extra 1" output_contains "missing 0, extra 1"
+    expect_exit "--only: a shot neither set has is missing" 2 "$DIR/ref" "$DIR/new" "$DIR/diff3" --only a,nope
+    test_true "says so" output_contains "in neither set"
+    test_true "in the table" grep -q "^nope	missing	" "$DIR/diff3/summary.tsv"
+    expect_exit "--only with no names" 2 "$DIR/ref" "$DIR/new" "$DIR/diff4" --only
+    expect_exit "--only with a name that isn't one" 2 "$DIR/ref" "$DIR/new" "$DIR/diff4" --only "a,b c"
+    test_true "says so" output_contains "--only: shot names, comma-separated"
+    expect_exit "--only with an empty name" 2 "$DIR/ref" "$DIR/new" "$DIR/diff4" --only a,,b
 
     next; fresh_sets "$DIR"; make_png "$DIR/new/a.png" 6 4 1,1,1,255; make_png "$DIR/new/b.png" 6 4 1,1,1,255
     add_manifest_line "$DIR/ref" a ok 0 0; add_manifest_line "$DIR/ref" b ok 0 0

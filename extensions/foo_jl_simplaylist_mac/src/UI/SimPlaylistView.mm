@@ -2280,6 +2280,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 @implementation SimPlaylistView (OpenPathProbe)
 
 - (void)probeRowsInRect:(NSRect)rect first:(NSInteger *)outFirst last:(NSInteger *)outLast {
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) { [self grid_probeRowsInRect:rect first:outFirst last:outLast]; return; }
     NSInteger firstRow = [self rowAtPoint:NSMakePoint(0, NSMinY(rect))];
     NSInteger lastRow = [self rowAtPoint:NSMakePoint(0, NSMaxY(rect))];
     NSInteger totalRows = [self rowCount];
@@ -2294,6 +2295,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 }
 
 - (BOOL)probeEstimatedGroupInView {
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) return [self grid_probeEstimatedTileInView];
     if (_layout.groupStarts.count == 0 || [self rowCount] == 0) return NO;
     const NSRect visible = [self visibleRect];
     if (NSIsEmptyRect(visible)) return NO;
@@ -2382,6 +2384,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
 - (void)probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit {
     if (_displayStyle == simplaylist::kDisplayStyleRows) { [self rows_probeEachArtRectInView:visit]; return; }
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) { [self grid_probeEachArtRectInView:visit]; return; }
     if (_groupColumnWidth <= 0 || _layout.groupStarts.count == 0 || [self rowCount] == 0) return;
     const NSRect visible = [self visibleRect];
     if (NSIsEmptyRect(visible)) return;
@@ -2394,6 +2397,19 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 - (NSRect)probeShownRectOfDrawnArt:(NSRect)rect {
     if (_displayStyle == simplaylist::kDisplayStyleRows) return [self rows_probeShownRectOfDrawnArt:rect];
     return rect;
+}
+
+- (NSInteger)probeGridColumns {
+    return _displayStyle == simplaylist::kDisplayStyleGrid ? [self grid_probeColumns] : 0;
+}
+
+- (NSRect)probeGridTileRect:(NSInteger)group {
+    return _displayStyle == simplaylist::kDisplayStyleGrid ? [self grid_probeTileRect:group] : NSZeroRect;
+}
+
+- (BOOL)probeGridArtWanted:(NSInteger *)outWanted visible:(NSInteger *)outVisible bytes:(uint64_t *)outBytes {
+    if (_displayStyle != simplaylist::kDisplayStyleGrid) return NO;
+    return [self grid_probeArtWanted:outWanted visible:outVisible bytes:outBytes];
 }
 
 @end

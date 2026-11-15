@@ -467,15 +467,19 @@ What a build from before today's driver does with it, phase 1's 3d647e3 (the bas
 ### Display style
 
 `--style list|rows|grid` (Y7) runs every launch of a run in one display style: each plan gets `pin_settings`
-`{"display_style": 0|1|2, "rows_group_headers": 1}`, the probe's run-wide pin of the style keys ("Settings: the config
-overlay"), the first visiting launch's too. Without it a plan has no `pin_settings` and the probe pins List, exactly as
-before, so every invocation without `--style` is unchanged. Every mode takes it but `--fixtures` and `--styles`, whose steps
-set the style themselves. `grid` draws List until Y9, as the loader reads a style it doesn't accept yet as List. Rows here
-has light group headers; a Rows run with none is a plan the driver doesn't write.
+`{"display_style": 0|1|2, "rows_group_headers": 1}`, and from Y10 grid's has `"grid_tile_size": 1` too, the probe's run-wide
+pin of the style keys ("Settings: the config overlay"), the first visiting launch's too. Without it a plan has no
+`pin_settings` and the probe pins List, exactly as before, so every invocation without `--style` is unchanged. Every mode
+takes it but `--fixtures` and `--styles`, whose steps set the style themselves. `grid` draws Grid with medium tiles from Y9;
+a build from before Y9 reads it as List, as the loader reads a style it doesn't accept yet. Rows here has light group
+headers; a Rows run with none, or Grid at another tile size, is a plan the driver doesn't write.
 
 ```bash
 $M --matrix hit --label p6-b-rows-flick --rows 10k-deep,50k-deep --flick --style rows   # Rows' flick, per fixture
 $M --matrix hit --label p6-b-list-flick --rows 10k-deep,50k-deep --flick                # List's, for the same sitting
+$M --matrix hit --label p6-c-grid-flick --rows 10k-deep,50k-deep --flick --style grid   # Grid's (Y10)
+$M --matrix hit --label p6-c-grid-hit --style grid                                       # Grid's first paint on a hit
+$M --matrix miss --label p6-c-grid-miss --style grid                                     # and on a miss
 $M --panels --layout Scripts/layouts/<file> --label p6-b-panels-rows --style rows
 ```
 
@@ -498,6 +502,29 @@ were. Visible art, the flick's Last step to all art, the return trial's verdicts
 they read List. The rows a draw covers (`-probeRowsInRect:`) needed no Rows branch: Rows takes its rows as List does, from
 `-rowAtPoint:` at the rect's top and bottom. `art_plan` is the row provider's, with one key per group in view and overscan
 (Rows' plan is List's without the group column's gate), so its `a` is at most the detected groups in view in either style.
+
+In Grid (Y10, `SimPlaylistView+Grid.mm` under `SIMPLAYLIST_PROBE`) a model row is a playlist index and the pixels are
+`GridLayout`'s, so each of the view's readouts has a Grid branch, one first line each in `SimPlaylistView.mm`:
+- **The rows a draw covers** (`-probeRowsInRect:`, `draw_r1`): the playlist indices of the tiles of the tile rows the rect
+  crosses (`groupsBetween`, as the draw takes them), with the open group's tracks the rect meets (none until Y11), first
+  to last. A rect in neither, inside the open group's header or pad, gives the item a capture would, the first whose top is
+  at or below the rect's top. With no groups every track is a List row, taken as List takes them. List's lines would give
+  0 to the last track in Grid, as `-rowAtPoint:` at x 0 is in the left margin.
+- **The art rects** (`-probeEachArtRectInView:`): each detected tile of the tile rows in view, with its cover's rect as the
+  draw puts it down (`artRectAtX:` at the cover's origin and side, the rect `SPL_NOTE_ART_RECT` notes). A tile whose caption
+  alone is in view gives a cover out of view, which callers leave out. Estimated tiles are never visited.
+- **What's on screen** (`draw_r4`) folds a drawn cover as its bare rect: `-probeShownRectOfDrawnArt:` needs no Grid branch,
+  as a tile draws its group's cover once, the way List's group column does.
+- **An estimated group in view** (`-probeEstimatedGroupInView`, `draw_r3`'s flag): whether a tile of the tile rows in view
+  is estimated. List's lines went by `-rowAtPoint:` at x 0 too. The timing tables' grouped paint goes by it, so a Grid miss
+  shows estimated tiles in the first screen as its grouped paint after its first paint.
+- **New readouts** for the styles trial: `-probeGridColumns` (0 outside Grid or with no groups), `-probeGridTileRect:` (a
+  tile's cover and caption, by group) and `-probeGridArtWanted:visible:bytes:`, the art window Grid's draw gives the plan
+  (`artGroupWindow`: half a screen each way within D175's 48 MiB), from the same inputs.
+
+Visible art, the flick's Last step to all art, the return trial's verdicts and the panels' art counts then read Grid as they
+read List. Not verified in the host: Grid's readouts were checked in a scratch build of the view as the probe compiles it
+(DEVLOG, Y10), not in a launch.
 
 ### Volume cut
 
@@ -1647,7 +1674,7 @@ trial couldn't run".
 
 ## Trial kind styles
 
-Phase 6's exit, "styles switch without re-detection" (`V2_PLAN.md` §3.3, `code-reviews/2026-11-05-v2/p6-design.md` Y1, Y4): a change
+Phase 6's exit, "styles switch without re-detection" (`V2_PLAN.md` §3.3, `code-reviews/2026-11-05-v2/p6-design.md` Y1, Y4, Y10): a change
 of a kLayout setting derives the rows again from the groups already in memory, reads no track and starts no detection, and a
 round trip puts the panel back as it was. Not a timing matrix, though each step is timed.
 
@@ -1669,29 +1696,59 @@ warms the OS cache. Rows are `styles-10k` and `styles-50k`, or `first-10k` and `
 wait grows by 60 s a step. A crash or hang gets one retry, as anywhere.
 
 **The plan.** The driver's `STYLES_STEPS` lists the steps: a name and the settings it writes, `key=<whole number>`, under the key
-without `foo_simplaylist_mac.`. The driver refuses fewer than two, a malformed one, and a last step that doesn't put back what
-the first set. Later commits add steps there, and the probe runs whatever the plan lists. Since Y4, six, all kLayout settings:
+without `foo_simplaylist_mac.`, or from Y10 a width step, a name and `width=<points>` alone. The driver refuses fewer than two,
+a malformed one, `width=` beside settings, a width step that's first or last, 0 or more than 4,000 points either way, and a
+last step that doesn't put back what the first set. Later commits add steps there, and the probe runs whatever the plan lists.
+Since Y10, thirteen: eleven of kLayout settings and two width steps.
 
 | Step | Settings | What it shows |
 |---|---|---|
-| `list` | `header_display_style` 0, `display_style` 0, `rows_group_headers` 1 | List, headers above tracks: the round trip's first render. Its classes may be 0, if the panel already had these |
+| `list` | `header_display_style` 0, `display_style` 0, `rows_group_headers` 1, `grid_tile_size` 1 | List, headers above tracks: the round trip's first render. Its classes may be 0, if the panel already had these. The tile size is here (from Y10) so the first and last steps hold every style key |
 | `header2` | `header_display_style` 2 | List, inline headers |
 | `header0` | `header_display_style` 0 | List, headers above tracks again |
 | `rows-light` | `display_style` 1, `rows_group_headers` 1 | Rows with light group headers (Y4-Y5: List's renderer at Rows' metrics; since Y6 Rows' own draw), no column header and no group column |
 | `rows-none` | `display_style` 1, `rows_group_headers` 0 | Rows with no group headers |
+| `list` | `header_display_style` 0, `display_style` 0, `rows_group_headers` 1 | List again: Y4's round trip ended here |
+| `grid-m` | `display_style` 2, `grid_tile_size` 1 | Grid, medium tiles (160 pt covers, 176 pt a column) |
+| `grid-m-narrower` | width -200 | The panel 200 pt narrower: a column or two fewer at medium |
+| `grid-m-wider` | width 200 | And back: as many columns as before |
+| `grid-l` | `grid_tile_size` 2 | Grid, large tiles (200 pt) |
+| `rows-light` | `display_style` 1, `rows_group_headers` 1 | Rows, between two Grid sizes |
+| `grid-s` | `display_style` 2, `grid_tile_size` 0 | Grid, small tiles (120 pt) |
 | `list` | as the first | List again: the round trip's last render, against the first |
 
 ```json
 {"kind": "styles", "label": "50k", "anchor": "deep", "visit": "styles|first", "expect": "hit|miss", "expect_art": "any",
  "name": "probe 50k", "anchor_seed": 40000,
- "steps": [{"name": "list", "settings": {"header_display_style": 0, "display_style": 0, "rows_group_headers": 1}},
+ "steps": [{"name": "list", "settings": {"header_display_style": 0, "display_style": 0, "rows_group_headers": 1, "grid_tile_size": 1}},
            {"name": "header2", "settings": {"header_display_style": 2}}, {"name": "header0", "settings": {"header_display_style": 0}},
            {"name": "rows-light", "settings": {"display_style": 1, "rows_group_headers": 1}},
            {"name": "rows-none", "settings": {"display_style": 1, "rows_group_headers": 0}},
-           {"name": "list", "settings": {"header_display_style": 0, "display_style": 0, "rows_group_headers": 1}}]}
+           {"name": "list", "settings": {"header_display_style": 0, "display_style": 0, "rows_group_headers": 1}},
+           {"name": "grid-m", "settings": {"display_style": 2, "grid_tile_size": 1}},
+           {"name": "grid-m-narrower", "width": -200}, {"name": "grid-m-wider", "width": 200},
+           {"name": "grid-l", "settings": {"grid_tile_size": 2}},
+           {"name": "rows-light", "settings": {"display_style": 1, "rows_group_headers": 1}},
+           {"name": "grid-s", "settings": {"display_style": 2, "grid_tile_size": 0}},
+           {"name": "list", "settings": {"header_display_style": 0, "display_style": 0, "rows_group_headers": 1, "grid_tile_size": 1}}]}
 ```
 
 The overlay holds the style keys from the first step on, so the run-wide pin (D183) doesn't answer them in this trial.
+
+**Width steps** (Y10). A step `{"name": ..., "width": <points>}`, a whole number of points, not 0, at most 4,000 either way, with
+no settings (the probe refuses anything else, `bad_steps`). It changes the width of the panel's scroll view by that many points
+in its own superview, the panel's root (`stylesSetScrollWidth`): the clip's width changes by the step and reaches the view
+through the clip's frame change, `-clipFrameDidChange:`, which a live resize also comes through. The window and the host's
+frame for the panel stay as they were: a window's change would be split among the layout's panels by the host, and the
+panel's root is the host's to lay out. The narrower step comes first, so the panel never reaches past the window. A settings
+step that shows or hides the column header lays the header and the scroll view out again (`layoutHeaderAndScrollView`, the
+root's width), which would put a width step's change back; the plan's two width steps cancel before any, and a trial that
+ends with the scroll view's width not its root's after a width step puts it back itself (`# styles_width restored=1
+points=`). A width step posts nothing, so it waits for no `settings_applied` (`StylesStepProgress::widthStep`, with a table
+test), and for a draw only if the clip's width changed; the rest of settled is a settings step's. Before it, the probe reads
+the clip's width, Grid's column count and the anchor's track (`-probeAnchorIndex:offset:`, the view's capture: the hint, else
+the first item at or below the top), and the top of the item that track draws in, from the viewport's top
+(`stylesItemY`: `-rectForRow:` of its row, the tile row in Grid); after it settles, the same item's top again.
 
 **The trial** (`OpenPathProbe.mm`, "Trial kind styles"):
 
@@ -1727,8 +1784,12 @@ The overlay holds the style keys from the first step on, so the run-wide pin (D1
 # styles_step    <t_ns>  index= step= name= settle=ok|timeout waited_ms= classes= applied= rebuilds= jobs= query_called= sync= dur_walk=
                          apply_ms= first_draw_ms= art_settled_ms= draws= top_index= top_offset= art_bucket= style=
                          scroller_v_px=<x,y,w,h>|- scroller_h_px=<x,y,w,h>|- doc_h=<pt>|- clip_h=<pt>|-
+                         kind=settings|width applies= asked_style= clip_w=<pt>|- columns=
+                         grid_tiles_wanted=<n>|- grid_tiles_visible=<n>|- grid_wanted_bytes=<n>|-
+                         [width_pt= clip_w_before=<pt>|- columns_before= anchor_index= anchor_y_before=<pt>|- anchor_y_after=<pt>|-]
 # styles_png     <t_ns>  status=ok file=styles-<step>-<name>.png w= h= | status=failed reason=no_render|no_file
-# styles_error   <t_ns>  step= bad_setting key=
+# styles_error   <t_ns>  step= bad_setting key= | step= no_width points=
+# styles_width   <t_ns>  restored=1 points=
 # trial_end      <t_ns>  index= kind=styles status=ok|timeout|open_timeout|error elapsed_ms= steps= planned= timeouts= rebuilds= jobs=
                          query_called= round_trip_equal=0|1 anchor_back=0|1 first_top= first_offset= last_top= last_offset= active_ok= anchor_ok= anchor_index= anchor_offset=
                          round_trip_diff_px=<n>|- round_trip_scroller_diff_px=<n>|-
@@ -1748,6 +1809,12 @@ The overlay holds the style keys from the first step on, so the run-wide pin (D1
 | `style` | The settings' display style as the panel's view took it (`-probeDisplayStyle`, from `SimPlaylistSettings::displayStyle` through `DisplayStyle.h`'s accept): 0 List, 1 Rows, 2 Grid, -1 with no view. Until Y3 it was the configStore key `display_style` as the probe read it, absent 0 |
 | `scroller_v_px`, `scroller_h_px` | The scroll view's vertical and horizontal scrollers in the step's render, `x,y,w,h` in pixels from its top left, grown to whole pixels; `-` for a scroller that's hidden (`autohidesScrollers`) or a panel with no render. From Y4 |
 | `doc_h`, `clip_h` | The view's document height (its frame's) and the clip's (`viewportHeight`), in points once the step settled; the two apart are its scroll extent. `-` with no view, or for the clip with no scroll view. What the scrollers' pixels showed before the round trip left them out. From Y4's fix |
+| `kind` | `settings`, or `width` for a width step. From Y10; a line without it is a settings step's |
+| `applies` | `apply_b` marks since the post: apply spans begun, each a derive (`SimPlaylistPanelSide::push`). From Y10 |
+| `asked_style` | The display style the plan's settings so far asked for, the last `display_style` a step wrote; -1 before one did. From Y10 |
+| `clip_w`, `columns` | The clip's width in points once the step settled, and Grid's column count (`-probeGridColumns`: 0 outside Grid or with no groups). From Y10 |
+| `grid_tiles_wanted`, `grid_tiles_visible`, `grid_wanted_bytes` | In Grid, the art window the view gives the plan (`-probeGridArtWanted:`): the detected tiles wanted, those in view, and the wanted bytes, tiles x the panel's decode pixels^2 x 4, against D175's 48 MiB (`kGridArtMaxBytes`). `-` outside Grid, with no groups or nothing in view. From Y10 |
+| `width_pt`, `clip_w_before`, `columns_before`, `anchor_index`, `anchor_y_before`, `anchor_y_after` | A width step's: its points, the clip's width and Grid's columns before it, the anchor's track before it (-1 with none) and the top of that track's item from the viewport's top before it and once it settled (`-` with no such track) |
 | `steps`, `planned`, `timeouts` | Steps that ran, steps the plan listed, and steps that didn't settle |
 | `rebuilds`, `jobs`, `query_called` on `trial_end` | The same, from just before the switch to the end, the open's included |
 | `round_trip_diff_px`, `round_trip_scroller_diff_px` | Pixels of the first and last renders that differ outside every scroller rect of the two (which `round_trip_equal` holds to 0), and inside one; `-` when the two weren't compared (a render missing, or another size). From Y4 |
@@ -1774,17 +1841,37 @@ on): pass only if every check passes and the trial ended `ok`.
 | The first and last steps' renders are the same | `round_trip_equal=1`, and `round_trip_diff_px` 0 where the line has it (a probe from before Y4 compared every byte and has no count) |
 | The first and last steps' documents are the same height | Every planned step ran, and the first and last steps' `doc_h` are within 0.5 pt (`STYLES_HEIGHT_TOLERANCE_PT`): both are List with the same settings, so the same rows. In the scrollers' place, which the renders leave out. A probe from before Y4 has no `doc_h` and passes, since its round trip compared every byte, the scrollers' too; one from Y4 until its fix left them out with no `doc_h` and fails, as nothing held the height |
 | The view came back to the same track and offset | `anchor_back=1` |
+| Every step drew in the style its settings asked for | Every step whose `asked_style` isn't -1 has that `style`: a Grid step a build from before Y9 draws in List would pass every other check. A probe from before Y10 has no `asked_style` and passes |
+| Each width step changed Grid's column count | Width steps only: each has `columns_before` and `columns` above 0 and apart. At medium tiles a column is 176 pt, so 200 pt crosses at least one threshold |
+| Each width step kept its anchor's tile row where it was | Width steps only: each has an `anchor_index`, and its `anchor_y_after` within 1 pt (`STYLES_WIDTH_ANCHOR_PT`) of its `anchor_y_before`: the view scrolls the anchor's item back to its screen y when the columns change (D176, §2.4) |
+| No width step applied settings, derived the rows or opened the list | Width steps only: each has `classes`, `applied`, `applies` and `rebuilds` 0. Grid takes a width inside the view, and the session never sees it (D176) |
 | One detection job in the whole trial, the first visit's | `--first-visit` only: `trial_end`'s `jobs` is 1, the switch's continuation |
+
+A width step is held to the checks of every step but two: "Every step applied its settings and settled" takes it as
+settled with no `settings_applied`, and "Every step after the first changed the layout" leaves it out, as its own check holds
+it to no class.
+
+**Grid's art** (Y10, report only): the section lists each Grid step (`style` 2) with its columns, tiles in view and wanted, the
+art bucket, the wanted MiB and post to art settled, then the most any step wanted against the 48 MiB cap, and the covers in
+view after each switch to or within Grid, post to art settled of the Grid settings steps. A width step's row is in a table of
+its own, with the clip, the columns, the anchor's item before and after, and its `settings_applied`, apply spans and rebuilds.
 
 The report's section has a table of checks per launch, the renders, and a table of every step's record. A failed check is under
 Flags too.
 
 **How long.** About 2 minutes a launch, not measured yet: the reset and the first visiting launch, startup and the quiet, the
-switch, a step of a second or more each, the renders and their PNGs, the plan's end waiting for art loads (up to 60 s), the quit.
+switch, a step of a second or more each (thirteen from Y10), the renders and their PNGs, the plan's end waiting for art loads
+(up to 60 s), the quit. The driver's wait grows by 60 s a step, so 780 s on top for Y10's thirteen.
 
 **Not verified in the host.** Whether `header_display_style` 0 to 2 and back draws a cover at the same size both times, which the
 round trip needs (the art bucket changes with style 2, 308 to 296 px in the probe profile); whether overlay scrollers stay out of
-a render of the real panel, which a shot avoids by removing them; and the step times themselves.
+a render of the real panel, which a shot avoids by removing them; and the step times themselves. From Y10: whether the scroll
+view's frame change reaches the view in the host as it does window-less (`SimPlaylistViewGridTests` and the scratch check
+change the same frame), whether a legacy scroller showing or hiding on the way moves the clip's width by other than the step,
+and whether the round trip still comes back to the same track through Grid and Rows (§2.4: the hint, then the re-base).
+
+**An old build.** A probe from before Y10 refuses a plan with width steps (`# trial_error ... reason=bad_steps`), and the
+driver stops with "a trial couldn't run".
 
 **An old build.** A probe from before this trial writes `# trial_error ... unknown_kind=styles`, and the driver stops with "a trial
 couldn't run".
@@ -1885,14 +1972,19 @@ $C --identity --params jl_host=shell,jl_slot=main --only $SHELL_SHOTS   # what b
 
 ### Styles sets
 
-The display styles' own shots (D183, Y7): `--set styles`. The classic set stays List's 29 and is the default, so
-`--set classic` and no `--set` are the same set, with the same identity. Rows now; Grid's shots join at Y10, when the
-set is captured again and its Rows shots are compared with this one's by `--subset`.
+The display styles' own shots (D183): `--set styles`. The classic set stays List's 29 and is the default, so
+`--set classic` and no `--set` are the same set, with the same identity. Rows' 9 came at Y7; Grid's 9 join at Y10, after
+Rows', so Rows' shots run as before them. A styles set from Y10 on is re-baselined, and its Rows shots are compared with a
+set from before Y10 by name, with `compare_shots.sh --only` and the older set's names: `--subset` is the other way round
+(the new set holds only some of the shots), and without either Grid's 9 are extra, exit 2.
 
 ```bash
 $C --list --set styles
 $C --label p6-b-styles --set styles --stability --prime     # the first baseline: three launches, both comparisons
-./Scripts/compare_shots.sh $R/p6-b-styles $R/<later styles label> $R/<later styles label>/diff
+$C --label p6-c-styles --set styles --stability --prime     # Y10's baseline, Rows and Grid
+./Scripts/compare_shots.sh $R/p6-b-styles $R/p6-c-styles $R/p6-c-styles/diff-rows \
+    --only "$(awk -F'\t' 'NR > 1 { print $1 }' $R/p6-b-styles/manifest.tsv | paste -sd, -)"   # Rows' 9 against Y7's
+./Scripts/compare_shots.sh $R/p6-c-styles $R/<later styles label> $R/<later styles label>/diff
 $C --identity --set styles                                  # what bisect names its sets by
 ```
 
@@ -1907,22 +1999,38 @@ $C --identity --set styles                                  # what bisect names 
 | `cached-saved-rows-playing` | Rows, light | a fake playing index, as `playing` |
 | `cached-saved-rows-aqua` | Rows, light | light appearance |
 | `cached-saved-rows-glass` | Rows, light, `glass_background` 1 | |
+| `cached-saved-grid-m` | Grid, medium tiles (160 pt covers) | |
+| `cached-top-grid-m` | Grid, medium | |
+| `cached-saved-grid-s` | Grid, small tiles (120 pt) | |
+| `cached-saved-grid-l` | Grid, large tiles (200 pt) | |
+| `p4-saved-grid-m` | Grid, medium | |
+| `cached-saved-grid-ungrouped` | Grid, medium, the classic ungrouped preset: every track a List row, no tiles | |
+| `cached-saved-grid-selection` | Grid, medium | 5 tracks selected, as `selection`: a ring round each of their tiles |
+| `cached-saved-grid-playing` | Grid, medium | a fake playing index, as `playing`: a play badge on its group's tile |
+| `cached-saved-grid-aqua` | Grid, medium | light appearance |
 
-- **Settings.** The classic `base_settings` (`glass_background` 0, `display_style` 0), and each shot's own settings
-  `display_style` 1, `rows_group_headers` 1 or 0 and `header_display_style` 0. The style keys go in the shot's settings, in
+- **Settings.** The classic `base_settings` (`glass_background` 0, `display_style` 0), and each shot's own settings: Rows'
+  `display_style` 1, `rows_group_headers` 1 or 0 and `header_display_style` 0; Grid's `display_style` 2, `grid_tile_size`
+  0, 1 or 2, `rows_group_headers` 1 and `header_display_style` 0. The style keys go in the shot's settings, in
   the overlay, which a pinned key gives way to: the plan's `pin_settings` is one value for the whole run, and the base's
   `display_style` 0 in the overlay would win over it anyway. The header style is there although Rows draws none of it, so
   the profile's can't change what the derive is given. Playlists, positions and states are the classic shots', with
-  `rows-` in front of the variant.
+  `rows-` or `grid-` in front of the variant. A Grid shot's position is the saved anchor applied in Grid, so the anchor's
+  track's tile row is at the top; its selection and playing row count from the first track in view, as Rows' do.
 - **Identity.** The hash of `{"set": "styles", "shots": ...}`, with `panel_params` beside them under `--params`, so no
-  styles set's name is ever a classic set's. On this machine's `local.conf` at Y7 it is `7f8d6640f2b6`; the classic
-  identity is still `1fb6b587a552`. Both depend on `local.conf`, as the shots carry the playlists' GUIDs.
+  styles set's name is ever a classic set's. On this machine's `local.conf` it was `7f8d6640f2b6` at Y7 (Rows' 9) and is
+  `62c82b4ecdf9` from Y10 (18); `--identity --set styles --only <Rows' 9>` still prints `7f8d6640f2b6`, as Grid's shots
+  changed none of Rows'. The classic identity is still `1fb6b587a552`. All depend on `local.conf`, as the shots carry the
+  playlists' GUIDs.
 - **Provenance.** A styles set's `provenance.txt` has `set styles`; a classic set's has no `set` line, as every set from
   before sets. Bisect takes the set from the ref's provenance, as it takes the params, and takes no `--set`.
 - **Comparing.** `compare_shots.sh` goes by name and reads the manifest's fields by the header's names, so a styles set
-  compares with a styles set as a classic one does. Against a classic set every shot is missing or extra, exit 2.
-- **The manifest's `style`** is the view's (`-probeDisplayStyle`): 1 in every Rows shot. A 0 there is a Rows shot that drew
-  List, as the loader reads a style it doesn't accept yet.
+  compares with a styles set as a classic one does. Against a classic set every shot is missing or extra, exit 2. Against
+  a styles set from before Y10, `--only` with that set's names, as above.
+- **The manifest's `style`** is the view's (`-probeDisplayStyle`): 1 in every Rows shot, 2 in every Grid shot. A 0 there is
+  a shot that drew List, as the loader reads a style it doesn't accept yet (a build from before Y9 for Grid).
+- **Grid's art rects** (`.art.tsv`) are the tiles' cover rects as the draw notes them, one a tile, so `--masked` leaves out
+  each cover.
 
 ### What a shot does
 
@@ -1995,7 +2103,9 @@ a look by eye and a new set is captured from it for what follows.
 `compare_shots.sh <ref> <new> <diffdir>` goes by name, and writes `summary.tsv` and a `.diff.png` per
 difference: differing pixels solid red, the rest of the reference at 25% opacity. Its header has the
 verdicts and exit codes. `--masked` uses each shot's `<name>.art.tsv`, and art rects that moved count as
-a difference, since the layout moved.
+a difference, since the layout moved. `--only <shot,shot>` (Y10) compares those shots alone and no other either set
+has, neither missing nor extra; each is held to both sets as without it, so one in neither is missing. It is how a set
+with more shots than its reference is compared, as a styles set from Y10 on against one from before ("Styles sets").
 
 **A retry isn't a diff (D20).** A pixel differs and a shot's `no_image` count differs between the sets:
 the art didn't arrive in one of them. The same for a `perturbed` count, a metadb or playlist event during
@@ -2116,7 +2226,7 @@ Kinds:
 - `panels`: under "Panels". `measure_open_path.sh --panels` writes it, with `hold_s`. It sets settings in the config overlay and
   drags a column of one panel, whose layout goes to the overlay too.
 - `styles`: under "Trial kind styles". `measure_open_path.sh --styles` writes it, with its `steps`. It switches to its playlist and
-  sets each step's settings in the config overlay.
+  sets each step's settings in the config overlay, or for a width step (Y10) changes the panel's scroll view's width.
 - `quiet`: waits for the first draw and then for the panel to have settled, with no trial lines of its own. `measure_open_path.sh` puts it first in a first visiting launch.
 - `cold`, `switch`, `fixtures`: under "Timing". `measure_open_path.sh` writes these. A timing trial:
 
@@ -2156,7 +2266,7 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# shots`, `# shot`,
-`# shot_error`, `# pin_settings`, `# pin_error`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# pin_settings`, `# pin_error`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```

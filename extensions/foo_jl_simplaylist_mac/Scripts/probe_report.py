@@ -35,7 +35,9 @@ line, for the driver.
 
 The styles trial (measure_open_path.sh --styles) records each settings step's classes, its opens and detection jobs,
 the tracks read, detection's events and its times, and checks them and the switch that opened the list against phase 6's
-exit: --styles-verdict prints one launch's verdict, pass or fail and which, for the driver.
+exit: --styles-verdict prints one launch's verdict, pass or fail and which, for the driver. From Y10 its width steps are
+held to Grid's column count changing with the anchor's tile row in place and nothing applied, and its Grid steps' art
+(wanted bytes against D175's 48 MiB, covers in view after the switch) is listed.
 
 A "# pin_error", the probe refusing part of the plan's pin_settings (D183), is flagged in whatever launch has it.
 A label whose plans pin the display style (measure_open_path.sh --style, Y7) names it in its header, and a label that
@@ -3201,8 +3203,81 @@ STYLES_COLUMNS = (("step", "step"), ("name", "name"), ("settle", "settle"), ("cl
                   ("top_offset", "offset"), ("art_bucket", "art_bucket"), ("style", "style"))
 
 
+# A width step's anchor (Y10): how far, in points, the top of its track's item may move from the viewport's top across the
+# step. Grid scrolls it back to its screen y when the column count changes, and only the spacing across changes when it
+# doesn't.
+STYLES_WIDTH_ANCHOR_PT = 1.0
+# D175: the most a Grid panel's planned covers may take, tiles x pixels^2 x 4 (GridLayout.h's kGridArtMaxBytes).
+GRID_ART_MAX_BYTES = 48 * 1024 * 1024
+# The display style a step's view took (style=), as DisplayStyle.h numbers them.
+STYLE_GRID = 2
+
+
 def styles_trial_of(launch):
     return next((t for t in launch.trials if t.fields.get("kind") == "styles"), None)
+
+
+def is_width_step(step):
+    """A width step's line (Y10): the panel's scroll view wider or narrower, and no settings. A line from before Y10 has no
+    kind, and is a settings step's."""
+    return step.get("kind") == "width"
+
+
+def styles_width_checks(steps):
+    """The width steps' checks (Y10), or none with no width step: (what, passed, what it rests on)."""
+    widths = [step for step in steps if is_width_step(step)]
+    if not widths:
+        return []
+
+    def named(step):
+        return "%s (%s pt)" % (step.get("name", "-"), step.get("width_pt", "-"))
+
+    columns_text = []
+    columns_ok = True
+    for step in widths:
+        before, after = to_int(step.get("columns_before"), 0), to_int(step.get("columns"), 0)
+        columns_ok = columns_ok and before > 0 and after > 0 and before != after
+        columns_text.append("%s: %s to %s columns, the clip %s to %s pt" % (
+            named(step), step.get("columns_before", "-"), step.get("columns", "-"), step.get("clip_w_before", "-"),
+            step.get("clip_w", "-")))
+    anchor_text = []
+    anchor_ok = True
+    for step in widths:
+        before, after = to_float(step.get("anchor_y_before")), to_float(step.get("anchor_y_after"))
+        held = to_int(step.get("anchor_index"), -1) >= 0 and None not in (before, after) and \
+            abs(after - before) <= STYLES_WIDTH_ANCHOR_PT
+        anchor_ok = anchor_ok and held
+        anchor_text.append("%s: track %s's item %s pt from the top before, %s after" % (
+            named(step), step.get("anchor_index", "-"), step.get("anchor_y_before", "-"), step.get("anchor_y_after", "-")))
+
+    def listed(field):
+        return ", ".join(step.get(field, "-") for step in widths)
+
+    quiet = all(to_int(step.get(field)) == 0 for step in widths for field in ("classes", "applied", "applies", "rebuilds"))
+    return [
+        ("Each width step changed Grid's column count", columns_ok,
+         "; ".join(columns_text) + ": a width across a column threshold is what moves the tile rows"),
+        ("Each width step kept its anchor's tile row where it was", anchor_ok,
+         "; ".join(anchor_text) + "; %.1f pt allowed" % STYLES_WIDTH_ANCHOR_PT),
+        ("No width step applied settings, derived the rows or opened the list", quiet,
+         "classes %s; settings_applied %s; apply spans %s; rebuilds %s: Grid takes a width inside the view (D176)" % (
+             listed("classes"), listed("applied"), listed("applies"), listed("rebuilds"))),
+    ]
+
+
+def styles_style_check(steps):
+    """Each step's view in the style the plan's settings so far asked for (Y10): (passed, what it rests on). A probe from
+    before Y10 says nothing of what was asked, and passes."""
+    asked = [step for step in steps if "asked_style" in step]
+    if not asked:
+        return True, "no asked_style on the steps' lines: a probe from before Y10"
+    wrong = [step for step in asked if to_int(step.get("asked_style"), -1) >= 0 and
+             to_int(step.get("style"), -1) != to_int(step.get("asked_style"), -1)]
+    text = "asked %s; drew %s" % (", ".join(step.get("asked_style", "-") for step in steps),
+                                  ", ".join(step.get("style", "-") for step in steps))
+    if wrong:
+        text += "; not as asked: " + ", ".join("%s %s" % (step.get("step", "-"), step.get("name", "-")) for step in wrong)
+    return not wrong, text
 
 
 def styles_first_visit(trial):
@@ -3306,20 +3381,26 @@ def styles_checks(launch):
                                          "a first visit, with no layout file" if styles_first_visit(trial) else "a layout file")))
 
     settled = sum(1 for step in steps if step.get("settle") == "ok")
-    applied = sum(1 for step in steps if to_int(step.get("applied"), 0) > 0)
+    # A width step (Y10) posts no settings, so it has no settings_applied to show: the width steps' own check holds it to none.
+    widths = sum(1 for step in steps if is_width_step(step))
+    applied = sum(1 for step in steps if not is_width_step(step) and to_int(step.get("applied"), 0) > 0)
+    width_words = "; %d width steps, which post no settings" % widths if widths else ""
     checks.append(("Every step applied its settings and settled",
-                   end.get("status") == "ok" and planned > 0 and len(steps) == planned and settled == planned and applied == planned,
-                   "%d of %d steps settled, %d with their settings_applied; the trial ended %s" % (
-                       settled, planned, applied, end.get("status") or "unfinished")))
+                   end.get("status") == "ok" and planned > 0 and len(steps) == planned and settled == planned and
+                   applied + widths == planned,
+                   "%d of %d steps settled, %d with their settings_applied%s; the trial ended %s" % (
+                       settled, planned, applied, width_words, end.get("status") or "unfinished")))
 
     classes = [to_int(step.get("classes")) for step in steps]
+    changed = [to_int(step.get("classes")) for step in steps[1:] if not is_width_step(step)]
     checks.append(("No step's change is outside kLayout",
                    bool(steps) and all(c is not None and c & ~STYLES_LAYOUT == 0 for c in classes),
                    "classes %s" % listed("classes")))
     checks.append(("Every step after the first changed the layout",
-                   len(steps) > 1 and all(c == STYLES_LAYOUT for c in classes[1:]),
+                   len(steps) > 1 and all(c == STYLES_LAYOUT for c in changed),
                    "classes %s: a step that changes nothing proves nothing about a switch; the first may find its settings "
-                   "already there" % listed("classes")))
+                   "already there%s" % (listed("classes"), "; a width step changes no setting, and its own check holds it "
+                                                           "to no class" if widths else "")))
     checks.append(("No step opened the list again or started a detection job", all_zero("rebuilds"),
                    "rebuilds %s (rebuild_b and job_compile_b marks)" % listed("rebuilds")))
     checks.append(("No step read a track", all_zero("query_called"), "query_called %s" % listed("query_called")))
@@ -3352,6 +3433,9 @@ def styles_checks(launch):
                    "track %s at %s px at the first step, %s at %s px at the last" % (
                        end.get("first_top", "-"), end.get("first_offset", "-"), end.get("last_top", "-"),
                        end.get("last_offset", "-"))))
+    drew, drew_text = styles_style_check(steps)
+    checks.append(("Every step drew in the style its settings asked for", drew, drew_text))
+    checks.extend(styles_width_checks(steps))
     if styles_first_visit(trial):
         checks.append(("One detection job in the whole trial, the first visit's", to_int(end.get("jobs")) == 1,
                        "%s job_compile marks from the switch to the end" % end.get("jobs", "-")))
@@ -3393,7 +3477,10 @@ def styles_lines(launches):
              "and their renders are compared outside the scroll view's scrollers, whose overlay knob fades as AppKit "
              "has it (scroller_v_px and scroller_h_px on each step's line; a probe before Y4 compared every byte). In "
              "the knob's place, the view's document height (doc_h on each step's line, beside the clip's clip_h) is held "
-             "from the first step to the last, within %.1f pt. Not a timing trial." % STYLES_HEIGHT_TOLERANCE_PT,
+             "from the first step to the last, within %.1f pt. From Y10 a width step changes the panel's scroll view's "
+             "width and posts nothing: Grid's column count changes, its anchor's tile row stays within %.1f pt of where it "
+             "was, and nothing applies, derives or opens the list. Each step's view is held to the style its settings "
+             "asked for. Not a timing trial." % (STYLES_HEIGHT_TOLERANCE_PT, STYLES_WIDTH_ANCHOR_PT),
              ""]
     for launch in runs:
         trial = styles_trial_of(launch)
@@ -3414,6 +3501,68 @@ def styles_lines(launches):
             for step in launch.styles_steps:
                 lines.append("| %s |" % " | ".join(step.get(field, "-") for field, _ in STYLES_COLUMNS))
             lines.append("")
+        lines.extend(styles_grid_lines(launch.styles_steps))
+        lines.extend(styles_width_lines(launch.styles_steps))
+    return lines
+
+
+def mib(value):
+    return "%.1f" % (value / (1024.0 * 1024.0))
+
+
+def styles_grid_lines(steps):
+    """The Grid steps' art (Y10): what each plans and how long the covers in view took to land, or nothing with no Grid
+    step. A step's wanted bytes are its wanted tiles x the art bucket's pixels^2 x 4 (D175), against the 48 MiB cap; post to
+    art settled is the step's post to the draw it settled on, which put the last cover in view on screen."""
+    grid = [step for step in steps if to_int(step.get("style")) == STYLE_GRID]
+    if not grid:
+        return []
+    lines = ["Grid (Y10): the art each Grid step plans, wanted tiles x pixels^2 x 4 against D175's %s MiB cap, and the "
+             "covers in view after it, post to art settled (a style or tile size switch decodes at the new size, after "
+             "the 150 ms size hold)." % mib(GRID_ART_MAX_BYTES), "",
+             "| step | name | columns | tiles in view | tiles wanted | art px | wanted MiB | post to art settled ms |",
+             "|---|---|---|---|---|---|---|---|"]
+    planned = []
+    for step in grid:
+        wanted = to_int(step.get("grid_wanted_bytes"))
+        if wanted is not None:
+            planned.append(wanted)
+        lines.append("| %s |" % " | ".join([
+            step.get("step", "-"), step.get("name", "-"), step.get("columns", "-"), step.get("grid_tiles_visible", "-"),
+            step.get("grid_tiles_wanted", "-"), step.get("art_bucket", "-"), mib(wanted) if wanted is not None else "-",
+            step.get("art_settled_ms", "-")]))
+    lines.append("")
+    if planned:
+        most = max(planned)
+        lines.append("Wanted bytes: at most %s MiB, %s the %s MiB cap." % (
+            mib(most), "within" if most <= GRID_ART_MAX_BYTES else "over", mib(GRID_ART_MAX_BYTES)))
+    else:
+        lines.append("Wanted bytes: none recorded (a probe from before Y10, or no groups in view).")
+    times = [to_float(step.get("art_settled_ms")) for step in grid if not is_width_step(step)]
+    times = [t for t in times if t is not None]
+    if times:
+        lines.append("Covers in view after a switch to or within Grid: %s ms, post to art settled." %
+                     ", ".join("%.2f" % t for t in times))
+    lines.append("")
+    return lines
+
+
+def styles_width_lines(steps):
+    """The width steps (Y10), one row each, or nothing with none."""
+    widths = [step for step in steps if is_width_step(step)]
+    if not widths:
+        return []
+    lines = ["Width steps (Y10): the panel's scroll view this many points wider or narrower, and what Grid made of it.", "",
+             "| step | name | width pt | clip pt | columns | anchor | item y before | item y after | settings_applied | apply spans | rebuilds |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for step in widths:
+        lines.append("| %s |" % " | ".join([
+            step.get("step", "-"), step.get("name", "-"), step.get("width_pt", "-"),
+            "%s to %s" % (step.get("clip_w_before", "-"), step.get("clip_w", "-")),
+            "%s to %s" % (step.get("columns_before", "-"), step.get("columns", "-")), step.get("anchor_index", "-"),
+            step.get("anchor_y_before", "-"), step.get("anchor_y_after", "-"), step.get("applied", "-"),
+            step.get("applies", "-"), step.get("rebuilds", "-")]))
+    lines.append("")
     return lines
 
 
@@ -4007,12 +4156,18 @@ STYLE_NAMES = {0: "list", 1: "rows", 2: "grid"}
 UNPINNED_PIN = {"display_style": 0, "rows_group_headers": 1, "grid_tile_size": 1}
 
 
+GRID_TILE_SIZES = {0: "small", 1: "medium", 2: "large"}
+
+
 def style_name(pin):
     """A pin_settings dictionary's display style in words."""
     style = pin.get("display_style", 0)
     name = STYLE_NAMES.get(style, "display_style %s" % style)
     if style == 1:
         name += ", light group headers" if pin.get("rows_group_headers", 1) == 1 else ", no group headers"
+    elif style == 2:
+        size = pin.get("grid_tile_size", 1)
+        name += ", %s tiles" % GRID_TILE_SIZES.get(size, "grid_tile_size %s" % size)
     return name
 
 

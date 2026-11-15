@@ -620,15 +620,36 @@ for index, trial in enumerate(plan["trials"]):
         lines.append("# styles_open\t%d\tindex=%d settle=ok waited_ms=400 rebuilds=%d jobs=%d query_called=0 top_index=%d top_offset=0.00"
                      % (now, index, 2 if first else 1, 1 if first else 0, seed))
         bad = mode == "styles_bad"
+        # From Y10 a step may be a width step, with no settings; every step's line says its kind, its apply spans, the
+        # style the settings so far asked for (drawn as asked), the clip's width and Grid's columns and art.
+        # styles_width_bad: a width step leaves Grid's columns as they were.
+        asked = -1
+        clip = 1013
         for number, step in enumerate(trial["steps"]):
             redetect = bad and number == 1
-            ev("settings_applied", 6 if redetect else 0 if number == 0 else 2)
+            width = step.get("width")
+            if width is None:
+                asked = step["settings"].get("display_style", asked)
+                ev("settings_applied", 6 if redetect else 0 if number == 0 else 2)
+            columns = (clip - 16) // 176 if asked == 2 else 0
+            if width is not None:
+                before = columns
+                clip += width
+                columns = before if mode == "styles_width_bad" else (clip - 16) // 176
+            grid = ("grid_tiles_wanted=%d grid_tiles_visible=%d grid_wanted_bytes=%d" % (columns * 9, columns * 5, columns * 9 * 320 * 320 * 4)
+                    if asked == 2 else "grid_tiles_wanted=- grid_tiles_visible=- grid_wanted_bytes=-")
+            extra = " kind=%s applies=%d asked_style=%d clip_w=%d.00 columns=%d %s" % (
+                "settings" if width is None else "width", 0 if number == 0 or width is not None else 1, asked, clip, columns, grid)
+            if width is not None:
+                extra += " width_pt=%d.00 clip_w_before=%d.00 columns_before=%d anchor_index=%d anchor_y_before=28.00 anchor_y_after=28.00" % (
+                    width, clip - width, before, seed)
             now += 1000000
-            lines.append("# styles_step\t%d\tindex=%d step=%d name=%s settle=ok waited_ms=400 classes=%d applied=1 rebuilds=%d jobs=%d query_called=%d sync=%d dur_walk=%d apply_ms=0.245 first_draw_ms=4.10 art_settled_ms=212.50 draws=3 top_index=%d top_offset=0.00 art_bucket=296 style=0 doc_h=%s clip_h=772.00"
-                         % (now, index, number, step["name"], 6 if redetect else 0 if number == 0 else 2, 2 if redetect else 0,
+            lines.append("# styles_step\t%d\tindex=%d step=%d name=%s settle=ok waited_ms=400 classes=%d applied=%d rebuilds=%d jobs=%d query_called=%d sync=%d dur_walk=%d apply_ms=0.245 first_draw_ms=4.10 art_settled_ms=212.50 draws=3 top_index=%d top_offset=0.00 art_bucket=296 style=%d doc_h=%s clip_h=772.00%s"
+                         % (now, index, number, step["name"], 0 if width is not None else 6 if redetect else 0 if number == 0 else 2,
+                            0 if width is not None else 1, 2 if redetect else 0,
                             1 if redetect else 0, 2 if redetect else 0, 7 if redetect else 0, 1 if redetect else 0,
-                            seed + (1 if bad and number > 0 else 0),
-                            "1218366.00" if bad and number == len(trial["steps"]) - 1 else "1218344.00"))
+                            seed + (1 if bad and number > 0 else 0), max(asked, 0),
+                            "1218366.00" if bad and number == len(trial["steps"]) - 1 else "1218344.00", extra))
             name = "styles-%d-%s.png" % (number, step["name"])
             write_png(os.path.join(os.path.dirname(plan_path), name), 10 + number)
             lines.append("# styles_png\t%d\tstatus=ok file=%s w=4 h=3" % (now, name))
@@ -2770,22 +2791,22 @@ expect_measure "it needs a label" 1 -- --styles
 output_has "says so" "--label is required"
 expect_measure "a dry run" 0 -- --styles --label ydry --dry-run
 output_has "three launches" "3 launches to run"
-output_has "the steps" "Steps: list (header_display_style=0,display_style=0,rows_group_headers=1), header2 (header_display_style=2), header0 (header_display_style=0), rows-light (display_style=1,rows_group_headers=1), rows-none (display_style=1,rows_group_headers=0), list (header_display_style=0,display_style=0,rows_group_headers=1)."
+output_has "the steps" "Steps: list (header_display_style=0,display_style=0,rows_group_headers=1,grid_tile_size=1), header2 (header_display_style=2), header0 (header_display_style=0), rows-light (display_style=1,rows_group_headers=1), rows-none (display_style=1,rows_group_headers=0), list (header_display_style=0,display_style=0,rows_group_headers=1), grid-m (display_style=2,grid_tile_size=1), grid-m-narrower (width=-200), grid-m-wider (width=200), grid-l (grid_tile_size=2), rows-light (display_style=1,rows_group_headers=1), grid-s (display_style=2,grid_tile_size=0), list (header_display_style=0,display_style=0,rows_group_headers=1,grid_tile_size=1)."
 output_has "a fresh copy" "probe_sandbox.sh reset"
 output_has "a first visiting launch" "ydry.prime.a1: quiet 10k prime prime, switch 10k prime prime, switch 50k prime prime"
-output_has "each fixture after a quiet trial on the other" "ydry.styles-10k.r1.app.a1: quiet 50k deep quiet, styles 10k deep styles, steps list header2 header0 rows-light rows-none list"
-output_has "and the other" "ydry.styles-50k.r1.app.a1: quiet 10k deep quiet, styles 50k deep styles, steps list header2 header0 rows-light rows-none list"
+output_has "each fixture after a quiet trial on the other" "ydry.styles-10k.r1.app.a1: quiet 50k deep quiet, styles 10k deep styles, steps list header2 header0 rows-light rows-none list grid-m grid-m-narrower grid-m-wider grid-l rows-light grid-s list"
+output_has "and the other" "ydry.styles-50k.r1.app.a1: quiet 10k deep quiet, styles 50k deep styles, steps list header2 header0 rows-light rows-none list grid-m grid-m-narrower grid-m-wider grid-l rows-light grid-s list"
 same "the first visit and the 50k launch with the 10k fixture active, the 10k launch with the 50k one, both deep each time" \
     "$(sed -n "s/^ *probe_sandbox.sh prepare-run --active \([0-9]*\) --anchor $GUID_10K 8000 0.0 --anchor $GUID_50K 40000 0.0 .*/\1/p" <<< "$OUTPUT" | tr '\n' ' ')" \
     "$(for guid in "$GUID_10K" "$GUID_50K" "$GUID_10K"; do grep -n -F "$guid:" "$BASE_LISTS/index.txt" | head -1 | awk -F: '{ printf "%d ", $1 - 1 }'; done)"
-output_has "the wait grows by a minute a step" "wait ydry.styles-10k.r1.app.a1 --timeout 1080"
+output_has "the wait grows by a minute a step, 13 of them" "wait ydry.styles-10k.r1.app.a1 --timeout 1500"
 output_has "the verdict" "probe_report.py --styles-verdict"
 same "with its layout files" "$(grep -c -- '--no-layouts' <<< "$OUTPUT")" "0"
 if printf '%s\n' "$OUTPUT" | grep -q -- '--decorator'; then bad "no provider: nothing here looks at one"; else ok; fi
 same "it writes nothing" "$(launch_folders ydry)" "0"
 expect_measure "a first visit, dry" 0 -- --styles --first-visit --label ydryf --dry-run
 output_has "says so" "each after its copy has lost its layout files"
-output_has "its rows" "ydryf.first-50k.r1.app.a1: quiet 10k deep quiet, styles 50k deep first, steps list header2 header0 rows-light rows-none list"
+output_has "its rows" "ydryf.first-50k.r1.app.a1: quiet 10k deep quiet, styles 50k deep first, steps list header2 header0 rows-light rows-none list grid-m grid-m-narrower grid-m-wider grid-l rows-light grid-s list"
 same "both launches lose their layout files, the first visiting one doesn't" "$(grep -c 'prepare-run .*--no-layouts' <<< "$OUTPUT")" "2"
 
 expect_measure "the launches" 0 -- --styles --label y1
@@ -2793,14 +2814,23 @@ same "a first visiting launch and one per fixture" "$(launch_folders y1)" "3"
 same "on one fresh copy" "$(resets_in y1)" "1"
 exists "the first visiting launch" "$ROOT/out/y1.prime.a1/measure.done"
 same "a quiet trial on the other fixture, then the styles trial on this one, with its steps" \
-    "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print(p["matrix"], [(x["kind"], x["label"]) for x in t], t[1]["visit"], t[1]["expect"], t[1]["anchor_seed"], [(s["name"], s["settings"]) for s in t[1]["steps"]])' "$ROOT/out/y1.styles-50k.r1.app.a1/plan.json")" \
-    "styles [('quiet', '10k'), ('styles', '50k')] styles hit 40000 [('list', {'header_display_style': 0, 'display_style': 0, 'rows_group_headers': 1}), ('header2', {'header_display_style': 2}), ('header0', {'header_display_style': 0}), ('rows-light', {'display_style': 1, 'rows_group_headers': 1}), ('rows-none', {'display_style': 1, 'rows_group_headers': 0}), ('list', {'header_display_style': 0, 'display_style': 0, 'rows_group_headers': 1})]"
+    "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print(p["matrix"], [(x["kind"], x["label"]) for x in t], t[1]["visit"], t[1]["expect"], t[1]["anchor_seed"], [(s["name"], s.get("settings", s.get("width"))) for s in t[1]["steps"]])' "$ROOT/out/y1.styles-50k.r1.app.a1/plan.json")" \
+    "styles [('quiet', '10k'), ('styles', '50k')] styles hit 40000 [('list', {'header_display_style': 0, 'display_style': 0, 'rows_group_headers': 1, 'grid_tile_size': 1}), ('header2', {'header_display_style': 2}), ('header0', {'header_display_style': 0}), ('rows-light', {'display_style': 1, 'rows_group_headers': 1}), ('rows-none', {'display_style': 1, 'rows_group_headers': 0}), ('list', {'header_display_style': 0, 'display_style': 0, 'rows_group_headers': 1}), ('grid-m', {'display_style': 2, 'grid_tile_size': 1}), ('grid-m-narrower', -200), ('grid-m-wider', 200), ('grid-l', {'grid_tile_size': 2}), ('rows-light', {'display_style': 1, 'rows_group_headers': 1}), ('grid-s', {'display_style': 2, 'grid_tile_size': 0}), ('list', {'header_display_style': 0, 'display_style': 0, 'rows_group_headers': 1, 'grid_tile_size': 1})]"
+same "a width step has a width and no settings" \
+    "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"][1]; print([sorted(s) for s in t["steps"] if "width" in s])' "$ROOT/out/y1.styles-50k.r1.app.a1/plan.json")" \
+    "[['name', 'width'], ['name', 'width']]"
 exists "the renders" "$ROOT/out/y1.styles-10k.r1.app.a1/styles-1-header2.png"
 output_has "the 10k verdict" "Styles styles-10k: pass"
 output_has "the 50k verdict" "Styles styles-50k: pass"
 if report_of y1 | grep -q '^## Styles'; then ok; else bad "no section in the report"; fi
 if report_of y1 | grep -q 'No step opened the list again or started a detection job | pass'; then ok; else bad "the report doesn't pass the rebuilds"; fi
 if report_of y1 | grep -q "The first and last steps' documents are the same height | pass"; then ok; else bad "the report doesn't pass the document's height"; fi
+for check in "Each width step changed Grid's column count" "Each width step kept its anchor's tile row where it was" \
+    "No width step applied settings, derived the rows or opened the list" "Every step drew in the style its settings asked for"; do
+    if report_of y1 | grep -qF "$check | pass"; then ok; else bad "the report doesn't pass: $check"; fi
+done
+if report_of y1 | grep -qF "| 7 | grid-m-narrower | -200.00 | 1013.00 to 813.00 | 5 to 4 | 40000 | 28.00 | 28.00 | 0 | 0 | 0 |"; then ok; else bad "no width step's row in the report"; fi
+if report_of y1 | grep -qF "Wanted bytes: at most 17.6 MiB, within the 48.0 MiB cap."; then ok; else bad "no wanted bytes in the report"; fi
 same "and the matrix line" "$(sed -n 3p "$ROOT/out/y1.report.md" | cut -d. -f1)" "Matrix: styles"
 expect_measure "a rerun has nothing to do" 0 -- --styles --label y1
 same "no fourth launch" "$(launch_folders y1)" "3"
@@ -2818,6 +2848,10 @@ output_has "says which" "Styles styles-10k: fail: No step's change is outside kL
 output_has "and where to look" "\"Styles\""
 if report_of y2 | grep -q 'No step opened the list again or started a detection job | FAIL'; then ok; else bad "the report doesn't fail the rebuilds"; fi
 if report_of y2 | grep -q "The first and last steps' documents are the same height | FAIL | .*22.00 pt apart"; then ok; else bad "the report doesn't fail the document's height"; fi
+echo styles_width_bad > "$FAKE/app_mode"
+expect_measure "a width step that left Grid's columns as they were is a failure" 2 -- --styles --label y4
+output_has "says which" "Styles styles-10k: fail: Each width step changed Grid's column count"
+if report_of y4 | grep -qF "Each width step changed Grid's column count | FAIL | grid-m-narrower (-200.00 pt): 5 to 5 columns"; then ok; else bad "the report doesn't fail the columns"; fi
 echo styles_cache > "$FAKE/app_mode"
 expect_measure "an open that wasn't the cache case its plan says is a failure" 2 -- --styles --label y3
 output_has "says which" "Styles styles-10k: fail: The switch's open was the cache case its plan says"
@@ -2853,8 +2887,29 @@ same "a run with no --style has no pin, as before it" "$(pin_of "$ROOT/out/f1.10
 if grep -q '^Display style' "$ROOT/out/f1.report.md"; then bad "a report with no --style names a style"; else ok; fi
 /bin/rm -rf "${ROOT:?}/run"
 expect_measure "grid" 0 -- --matrix hit --label st2 --rows 10k-deep --style grid
-same "pins display_style 2" "$(pin_of "$ROOT/out/st2.10k-deep.r1.app.a1/plan.json")" '{"display_style": 2, "rows_group_headers": 1}'
-same "and says grid" "$(sed -n 4p "$ROOT/out/st2.report.md")" "Display style, pinned by the plans (--style): grid in 3 launches."
+same "pins display_style 2, medium tiles" "$(pin_of "$ROOT/out/st2.10k-deep.r1.app.a1/plan.json")" '{"display_style": 2, "grid_tile_size": 1, "rows_group_headers": 1}'
+same "and says grid" "$(sed -n 4p "$ROOT/out/st2.report.md")" "Display style, pinned by the plans (--style): grid, medium tiles in 3 launches."
+/bin/rm -rf "${ROOT:?}/run"
+# Y10: Grid's flick and return per style, as Rows' (Y7): every plan pinned, the same trials as with no pin.
+expect_measure "a flick in Grid" 0 -- --matrix hit --label st5 --rows 10k-deep --flick --style grid
+same "every plan pins Grid, the first visiting launch's too" \
+    "$(for plan in "$ROOT"/out/st5.*/plan.json; do pin_of "$plan"; done | sort | uniq -c | sed 's/^ *//')" \
+    '4 {"display_style": 2, "grid_tile_size": 1, "rows_group_headers": 1}'
+same "and the trials are what they are without it" \
+    "$(python3 -I -c 'import json, sys; a, b = (json.load(open(p))["trials"] for p in sys.argv[1:3]); print(a == b)' "$ROOT/out/f1.10k-deep.r1.app.a1/plan.json" "$ROOT/out/st5.10k-deep.r1.app.a1/plan.json")" "True"
+same "the report names Grid" "$(sed -n 4p "$ROOT/out/st5.report.md")" \
+    "Display style, pinned by the plans (--style): grid, medium tiles in 3 launches."
+if report_of st5 | grep -q '^## Flick'; then ok; else bad "no flick table in a Grid report"; fi
+if report_of st5 | grep -q 'display style'; then bad "one style, pinned and noted in every launch, is flagged: $(report_of st5 | grep 'display style')"; else ok; fi
+/bin/rm -rf "${ROOT:?}/run"
+expect_measure "a return in Grid" 0 -- --matrix hit --label st6 --rows 10k-deep --no-art-store --return --style grid
+same "every plan pins Grid" "$(for plan in "$ROOT"/out/st6.*/plan.json; do pin_of "$plan"; done | sort -u)" \
+    '{"display_style": 2, "grid_tile_size": 1, "rows_group_headers": 1}'
+same "and the trials are a return's without it" \
+    "$(python3 -I -c 'import json, sys; a, b = (json.load(open(p))["trials"] for p in sys.argv[1:3]); print(a == b)' "$ROOT/out/r1.10k-deep.r1.app.a1/plan.json" "$ROOT/out/st6.10k-deep.r1.app.a1/plan.json")" "True"
+if report_of st6 | grep -q '^## Art after a return'; then ok; else bad "no return table in a Grid report"; fi
+same "the report names Grid" "$(sed -n 4p "$ROOT/out/st6.report.md")" \
+    "Display style, pinned by the plans (--style): grid, medium tiles in 3 launches."
 /bin/rm -rf "${ROOT:?}/run"
 expect_measure "list, said out loud" 0 -- --knob --label st3 --style list
 same "pins List's values" "$(pin_of "$ROOT/out/st3.knob.r1.app.a1/plan.json")" '{"display_style": 0, "rows_group_headers": 1}'
@@ -3348,10 +3403,12 @@ done
 expect_capture "--params with no value" 1 -- --label badp --params
 absent "a refusal stores nothing" "$SETS_DIR/badp"
 
-# The styles set (Y7): Rows' own shots, with their own names and identity.
-STYLES_SHOTS="cached-saved-rows-light cached-saved-rows-none cached-top-rows-light p4-saved-rows-light cached-saved-rows-ungrouped cached-saved-rows-selection cached-saved-rows-playing cached-saved-rows-aqua cached-saved-rows-glass"
+# The styles set (Y7, Y10): Rows' own shots, then Grid's, with their own names and identity.
+ROWS_SHOTS="cached-saved-rows-light cached-saved-rows-none cached-top-rows-light p4-saved-rows-light cached-saved-rows-ungrouped cached-saved-rows-selection cached-saved-rows-playing cached-saved-rows-aqua cached-saved-rows-glass"
+GRID_SHOTS="cached-saved-grid-m cached-top-grid-m cached-saved-grid-s cached-saved-grid-l p4-saved-grid-m cached-saved-grid-ungrouped cached-saved-grid-selection cached-saved-grid-playing cached-saved-grid-aqua"
+STYLES_SHOTS="$ROWS_SHOTS $GRID_SHOTS"
 expect_capture "--list --set styles" 0 -- --list --set styles
-same "Rows' 9, by name" "$(tr '\n' ' ' <<< "$OUTPUT")" "$STYLES_SHOTS "
+same "Rows' 9, then Grid's 9, by name" "$(tr '\n' ' ' <<< "$OUTPUT")" "$STYLES_SHOTS "
 expect_capture "--list --set classic" 0 -- --list --set classic
 same "the 29" "$(grep -c . <<< "$OUTPUT")" "29"
 expect_capture "a set there isn't" 1 -- --label x --set tiles
@@ -3360,7 +3417,7 @@ expect_capture "--set with no value" 1 -- --label x --set
 expect_capture "--list takes only --set" 1 -- --list --label x
 output_has "says so" "--list takes only --set"
 expect_capture "a styles dry run" 0 -- --label drys --set styles --stability --prime --dry-run
-output_has "the count" "9 shots, one launch"
+output_has "the count" "18 shots, one launch"
 output_has "the set" "Set: styles."
 same "three launches" "$(grep -c 'probe_sandbox.sh launch ' <<< "$OUTPUT")" "3"
 absent "and no set" "$SETS_DIR/drys"
@@ -3376,6 +3433,10 @@ same "is a hash too" "$(grep -cE '^[0-9a-f]{12}$' <<< "$STYLES_ID")" "1"
 if [ "$STYLES_ID" != "$DEFAULT_ID" ]; then ok; else bad "the styles identity is the classic one: $STYLES_ID"; fi
 expect_capture "with params" 0 -- --identity --set styles --params jl_host=shell,jl_slot=main
 if [ "$OUTPUT" != "$STYLES_ID" ] && [ "$OUTPUT" != "$DEFAULT_ID" ]; then ok; else bad "the styles identity with params is another's: $OUTPUT"; fi
+# Grid's shots come after Rows' and change none of them: Rows' alone have the identity a styles set had before Y10.
+expect_capture "the identity of Rows' shots alone" 0 -- --identity --set styles --only "$(tr ' ' ',' <<< "$ROWS_SHOTS")"
+ROWS_ID="$OUTPUT"
+if [ "$ROWS_ID" != "$STYLES_ID" ]; then ok; else bad "Rows' shots alone have the whole set's identity: $ROWS_ID"; fi
 expect_capture "the identity with params" 0 -- --identity --params "$SHELL_PARAMS"
 PARAMS_ID="$OUTPUT"
 same "is a hash too" "$(grep -cE '^[0-9a-f]{12}$' <<< "$PARAMS_ID")" "1"
@@ -3423,22 +3484,33 @@ expect_capture "--only" 0 -- --label s2 --only "$ONE_SHOT,cached-saved-queue"
 same "two shots" "$(find "$SETS_DIR/s2" -name '*.png' | wc -l | tr -d ' ')" "2"
 
 expect_capture "a styles set" 0 -- --label ss1 --set styles
-same "9 PNGs" "$(find "$SETS_DIR/ss1" -name '*.png' | wc -l | tr -d ' ')" "9"
-same "by Rows' names" "$(cut -f1 "$SETS_DIR/ss1/manifest.tsv" | tail -n +2 | tr '\n' ' ')" "$STYLES_SHOTS "
+same "18 PNGs" "$(find "$SETS_DIR/ss1" -name '*.png' | wc -l | tr -d ' ')" "18"
+same "by Rows' names, then Grid's" "$(cut -f1 "$SETS_DIR/ss1/manifest.tsv" | tail -n +2 | tr '\n' ' ')" "$STYLES_SHOTS "
 same "the classic base settings, each shot's style in its own settings, and no plan pin" \
     "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][0]; print(t["base_settings"], sorted({(s["settings"]["display_style"], s["settings"]["rows_group_headers"], s["settings"]["header_display_style"]) for s in t["shots"]}), "pin_settings" in p)' "$ROOT/out/shots.ss1.a1/plan.json")" \
-    "{'glass_background': 0, 'display_style': 0} [(1, 0, 0), (1, 1, 0)] False"
+    "{'glass_background': 0, 'display_style': 0} [(1, 0, 0), (1, 1, 0), (2, 1, 0)] False"
 same "the classic shots' states, by the same playlists and positions" \
-    "$(python3 -I -c 'import json, sys; print([(s["name"], s["position"], sorted(k for k in s if k in ("select", "playing", "appearance")), s["settings"].get("glass_background", 0), "group_presets" in s["settings"]) for s in json.load(open(sys.argv[1]))["trials"][0]["shots"]][4:])' "$ROOT/out/shots.ss1.a1/plan.json")" \
+    "$(python3 -I -c 'import json, sys; print([(s["name"], s["position"], sorted(k for k in s if k in ("select", "playing", "appearance")), s["settings"].get("glass_background", 0), "group_presets" in s["settings"]) for s in json.load(open(sys.argv[1]))["trials"][0]["shots"]][4:9])' "$ROOT/out/shots.ss1.a1/plan.json")" \
     "[('cached-saved-rows-ungrouped', 'saved', [], 0, True), ('cached-saved-rows-selection', 'saved', ['select'], 0, False), ('cached-saved-rows-playing', 'saved', ['playing'], 0, False), ('cached-saved-rows-aqua', 'saved', ['appearance'], 0, False), ('cached-saved-rows-glass', 'saved', [], 1, False)]"
-same "the manifest's style column says Rows" \
-    "$(awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "style") c = i; next } { print $c }' "$SETS_DIR/ss1/manifest.tsv" | sort -u)" "1"
+same "Grid's: every style key, the tile size by the name, the states as Rows' but glass" \
+    "$(python3 -I -c 'import json, sys; print([(s["name"], s["position"], s["settings"].get("grid_tile_size"), sorted(k for k in s if k in ("select", "playing", "appearance")), "group_presets" in s["settings"]) for s in json.load(open(sys.argv[1]))["trials"][0]["shots"]][9:])' "$ROOT/out/shots.ss1.a1/plan.json")" \
+    "[('cached-saved-grid-m', 'saved', 1, [], False), ('cached-top-grid-m', 'top', 1, [], False), ('cached-saved-grid-s', 'saved', 0, [], False), ('cached-saved-grid-l', 'saved', 2, [], False), ('p4-saved-grid-m', 'saved', 1, [], False), ('cached-saved-grid-ungrouped', 'saved', 1, [], True), ('cached-saved-grid-selection', 'saved', 1, ['select'], False), ('cached-saved-grid-playing', 'saved', 1, ['playing'], False), ('cached-saved-grid-aqua', 'saved', 1, ['appearance'], False)]"
+same "the manifest's style column says Rows, then Grid" \
+    "$(awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "style") c = i; next } { print $c }' "$SETS_DIR/ss1/manifest.tsv" | uniq -c | sed 's/^ *//' | tr '\n' ' ')" "9 1 9 2 "
+same "Rows' shots in it hash to Rows' identity: Grid's changed none of them" "$ROWS_ID" \
+    "$(python3 -I -c 'import hashlib, json, sys; shots = json.load(open(sys.argv[1]))["trials"][0]["shots"][:9]; print(hashlib.sha256(json.dumps({"set": "styles", "shots": shots}, sort_keys=True).encode("utf-8")).hexdigest()[:12])' "$ROOT/out/shots.ss1.a1/plan.json")"
 same "provenance names the set" "$(sed -n 's/^set //p' "$SETS_DIR/ss1/provenance.txt")" "styles"
 same "and a classic set's has no set line" "$(grep -c '^set ' "$SETS_DIR/s1/provenance.txt")" "0"
 same "its identity is the hash of the set's name and its shots" "$STYLES_ID" \
     "$(python3 -I -c 'import hashlib, json, sys; shots = json.load(open(sys.argv[1]))["trials"][0]["shots"]; print(hashlib.sha256(json.dumps({"set": "styles", "shots": shots}, sort_keys=True).encode("utf-8")).hexdigest()[:12])' "$ROOT/out/shots.ss1.a1/plan.json")"
 OUTPUT="$("$COMPARE_SCRIPT" "$SETS_DIR/s1" "$SETS_DIR/ss1" "$FAKE/s1-ss1" 2>&1)"
-same "a styles set doesn't compare with a classic one: none of its names are there" "$?|$(grep -c 'missing 29, extra 9' <<< "$OUTPUT")" "2|1"
+same "a styles set doesn't compare with a classic one: none of its names are there" "$?|$(grep -c 'missing 29, extra 18' <<< "$OUTPUT")" "2|1"
+# A styles set from before Y10 (Rows' 9) against one from Y10 on (18): Grid's are extra unless --only names the reference's.
+expect_capture "a styles set of Rows' shots alone, as before Y10" 0 -- --label ssr --set styles --only "$(tr ' ' ',' <<< "$ROWS_SHOTS")"
+OUTPUT="$("$COMPARE_SCRIPT" "$SETS_DIR/ssr" "$SETS_DIR/ss1" "$FAKE/ssr-ss1" 2>&1)"
+same "against the 18, Grid's 9 are extra" "$?|$(grep -c 'missing 0, extra 9' <<< "$OUTPUT")" "2|1"
+OUTPUT="$("$COMPARE_SCRIPT" "$SETS_DIR/ssr" "$SETS_DIR/ss1" "$FAKE/ssr-ss1-only" --only "$(awk -F'\t' 'NR > 1 { print $1 }' "$SETS_DIR/ssr/manifest.tsv" | paste -sd, -)" 2>&1)"
+same "--only the reference's names: Rows' 9 compared, Grid's left out" "$?|$(grep -c 'COMPARE: same 9, differs 0, retry 0, skipped 0, missing 0, extra 0, errors 0' <<< "$OUTPUT")" "0|1"
 
 expect_capture "a capture with params" 0 -- --label sp1 --params "$SHELL_PARAMS" --only "$ONE_SHOT,cached-saved-queue"
 same "the classic shots' names" "$(cut -f1 "$SETS_DIR/sp1/manifest.tsv" | tail -n +2 | sort | tr '\n' ' ')" "cached-saved-queue $ONE_SHOT "
@@ -3479,7 +3551,7 @@ exists "marked" "$SETS_DIR/sg1/STABLE"
 same "each pass a styles set" "$(cat "$SETS_DIR/sg1/provenance.txt" "$SETS_DIR/sg1.check/provenance.txt" "$SETS_DIR/sg1.primed/provenance.txt" | grep -c '^set styles$')" "3"
 OUTPUT="$("$COMPARE_SCRIPT" "$SETS_DIR/sg1" "$SETS_DIR/ss1" "$FAKE/sg1-ss1" 2>&1)"
 same "compare_shots.sh holds one styles set against another, by name and the manifest's fields" "$?" "0"
-output_has "all of them" "COMPARE: same 9, differs 0, retry 0, skipped 0, missing 0, extra 0, errors 0"
+output_has "all of them" "COMPARE: same 18, differs 0, retry 0, skipped 0, missing 0, extra 0, errors 0"
 
 section "capture_refshots.sh: what can go wrong"
 printf '%s blank\n' "$ONE_SHOT" > "$FAKE/shots_status"

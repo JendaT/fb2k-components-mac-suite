@@ -4442,6 +4442,19 @@ void runPanelsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
 // extent any more, so each step's line has the view's document height and the clip's (doc_h, clip_h), and probe_report.py
 // holds the first and last steps' doc_h to each other.
 //
+// A step is a settings step, as above, or from Y10 a width step: {"name": ..., "width": <points>}, no settings. It changes
+// the width of the panel's scroll view by that many points, in its own superview (stylesSetScrollWidth): the clip's width
+// changes by the step, and reaches the view through the clip's frame change, as a live resize's does, while the window and
+// the host's frame for the panel stay as they were (a window's change would split among the layout's panels). It posts
+// nothing, so it waits for no settings_applied (StylesStepProgress::widthStep), and for a draw only if the clip's width
+// changed. Its line has what the view had before it: the clip's width, Grid's column count, the anchor's track and the top
+// of the item it draws in, from the viewport's top, then that item's top after it (stylesItemY). A settings step lays the
+// header and the scroll view out again where the header shows or hides (layoutHeaderAndScrollView), which also puts a
+// width step's change back; a trial that ends with the scroll view's width not its superview's, as that layout gives it,
+// after a width step, puts it back itself (stylesEnd). Every step's line also has its apply spans (applies), the display
+// style the plan's settings so far asked for (asked_style, -1 before one did), Grid's column count and, in Grid, the art
+// window the plan is given (-probeGridArtWanted:, the tiles wanted and in view and their bytes, against D175's 48 MiB).
+//
 // What a step's line counts comes from mark() while g_stylesCounting is on, from the trial's start to its end, and only
 // this trial turns it on. Its "rebuilds" is rebuild_b, which PlaylistViewportSession::open marks at every open of the list
 // (a switch, a kGrouping change's redetect, an edit planned Redetect, a refresh that opens the list again), plus
@@ -4489,6 +4502,7 @@ struct StylesCounts {
     uint64_t queries = 0;   // query_called
     uint64_t syncs = 0;     // every sync*_b: sync_b, sync_handles_b, sync_compile_b, sync_build_b and the rest
     uint64_t durWalks = 0;  // dur_walk_b
+    uint64_t applies = 0;   // apply_b: the apply spans begun, each a derive (SimPlaylistPanelSide::push)
     uint64_t applyNs = 0;   // the apply spans' time
 };
 
@@ -4505,6 +4519,7 @@ StylesCounts stylesCountsNow() {
     counts.rebuilds = count(rebuild_b) + counts.jobs;
     counts.queries = count(query_called);
     counts.durWalks = count(dur_walk_b);
+    counts.applies = count(apply_b);
     for (size_t ev = 0; ev < event_count; ev++) {
         if (isSyncBegin(ev)) counts.syncs += count((uint16_t)ev);
     }
@@ -4519,6 +4534,7 @@ StylesCounts operator-(const StylesCounts &now, const StylesCounts &before) {
     out.queries = now.queries - before.queries;
     out.syncs = now.syncs - before.syncs;
     out.durWalks = now.durWalks - before.durWalks;
+    out.applies = now.applies - before.applies;
     out.applyNs = now.applyNs - before.applyNs;
     return out;
 }
@@ -4542,9 +4558,69 @@ struct StylesRun {
     double firstOffset = 0;
     long lastTop = -1;
     double lastOffset = 0;
+    // The display style the steps so far asked for, by their settings' display_style; -1 before one did.
+    long askedStyle = -1;
+    // The width step under way (Y10), and what the view had before it.
+    struct WidthStep {
+        bool active = false;
+        double points = 0;         // the step's change of the scroll view's width
+        double clipBefore = -1;    // the clip's width, -1 with no scroll view
+        long columnsBefore = 0;    // Grid's column count, 0 outside Grid or with no groups
+        long anchorIndex = -1;     // the anchor's track, -1 with none
+        double anchorYBefore = 0;  // the top of the item it draws in, from the viewport's top
+        bool changed = false;      // the clip's width changed
+    } width;
+    // A width step has changed the scroll view's width: the end puts back the layout's width if it's still another.
+    bool widthStepped = false;
     dispatch_block_t next = nil;
 };
 using StylesRunPtr = std::shared_ptr<StylesRun>;
+
+// The clip's width in points, -1 with no view or no scroll view.
+double stylesClipWidth(SimPlaylistView *view) {
+    NSScrollView *scrollView = view.enclosingScrollView;
+    return scrollView ? (double)NSWidth(scrollView.contentView.bounds) : -1;
+}
+
+// The top of the item a track draws in, from the viewport's top: its own row in List and Rows, in Grid its tile row, or its
+// own row in the open group. NAN with no such track or no scroll view.
+double stylesItemY(SimPlaylistView *view, NSInteger index) {
+    NSScrollView *scrollView = view.enclosingScrollView;
+    if (!scrollView || index < 0) return NAN;
+    const NSInteger row = [view rowForPlaylistIndex:index];
+    if (row < 0) return NAN;
+    return (double)(NSMinY([view rectForRow:row]) - NSMinY(scrollView.contentView.bounds));
+}
+
+// Changes the width of the panel's scroll view by points, in its own superview, and nothing else. False with no scroll
+// view, or none to take from.
+bool stylesSetScrollWidth(SimPlaylistView *view, double points) {
+    NSScrollView *scrollView = view.enclosingScrollView;
+    if (!scrollView) return false;
+    NSRect frame = scrollView.frame;
+    const CGFloat width = NSWidth(frame) + (CGFloat)points;
+    if (!(width > 0)) return false;
+    frame.size.width = width;
+    scrollView.frame = frame;
+    return true;
+}
+
+// The scroll view's width put back to its superview's, which is what the controller's layout gives it
+// (layoutHeaderAndScrollView: the root's width), if it's another. The points it moved, 0 for none or no scroll view.
+double stylesRestoreScrollWidth(SimPlaylistView *view) {
+    NSScrollView *scrollView = view.enclosingScrollView;
+    NSView *superview = scrollView.superview;
+    if (!scrollView || !superview) return 0;
+    const CGFloat moved = NSWidth(superview.bounds) - NSWidth(scrollView.frame);
+    if (moved == 0) return 0;
+    stylesSetScrollWidth(view, (double)moved);
+    return (double)moved;
+}
+
+// A number as the line has it, with "-" for NAN.
+std::string stylesPoints(double value) {
+    return std::isnan(value) ? std::string("-") : formatted("%.2f", value);
+}
 
 void stylesStartStep(StylesRunPtr run);
 
@@ -4584,6 +4660,12 @@ RenderDiff stylesRoundTripDiff(const StylesRun &run) {
 
 void stylesEnd(const StylesRunPtr &run, const char *status) {
     g_stylesPostNs = 0;
+    if (run->widthStepped) {
+        run->widthStepped = false;
+        SimPlaylistView *view = g_controller.playlistView;
+        const double moved = view ? stylesRestoreScrollWidth(view) : 0;
+        if (moved != 0) note("styles_width", "restored=1 points=%.2f", moved);
+    }
     const StylesCounts total = stylesCountsNow() - run->atStart;
     g_stylesCounting.store(false, std::memory_order_relaxed);
     const bool allRan = run->step == run->steps.count && run->steps.count > 1;
@@ -4639,14 +4721,35 @@ void stylesRecordStep(StylesRunPtr run, const char *settle) {
     // steps to, and the clip's, the two apart its scroll extent. "-" with no view, or no scroll view for the clip.
     const std::string docHeight = view ? formatted("%.2f", (double)NSHeight(view.frame)) : "-";
     const std::string clipHeight = view && view.enclosingScrollView ? formatted("%.2f", (double)view.viewportHeight) : "-";
+    // Y10: what kind of step, its apply spans, the style the plan asked for, the clip's width and Grid's columns, and in
+    // Grid the art window the plan is given; for a width step, what the view had before it, and its anchor's item after.
+    const double clipWidth = view ? stylesClipWidth(view) : -1;
+    const long columns = view ? (long)[view probeGridColumns] : 0;
+    NSInteger tilesWanted = 0;
+    NSInteger tilesVisible = 0;
+    uint64_t wantedBytes = 0;
+    const bool gridArt = view && [view probeGridArtWanted:&tilesWanted visible:&tilesVisible bytes:&wantedBytes];
+    std::string grid = gridArt ? formatted("grid_tiles_wanted=%ld grid_tiles_visible=%ld grid_wanted_bytes=%llu",
+                                           (long)tilesWanted, (long)tilesVisible, (unsigned long long)wantedBytes)
+                               : std::string("grid_tiles_wanted=- grid_tiles_visible=- grid_wanted_bytes=-");
+    const StylesRun::WidthStep &width = run->width;
+    std::string widthText;
+    if (width.active) {
+        widthText = formatted(" width_pt=%.2f clip_w_before=%s columns_before=%ld anchor_index=%ld anchor_y_before=%s anchor_y_after=%s",
+                              width.points, width.clipBefore >= 0 ? formatted("%.2f", width.clipBefore).c_str() : "-",
+                              width.columnsBefore, width.anchorIndex, stylesPoints(width.anchorYBefore).c_str(),
+                              stylesPoints(view ? stylesItemY(view, width.anchorIndex) : NAN).c_str());
+    }
     flush(nullptr);
     noteAt("styles_step", now,
-           "index=%lu step=%zu name=%s settle=%s waited_ms=%llu classes=%u applied=%llu rebuilds=%llu jobs=%llu query_called=%llu sync=%llu dur_walk=%llu apply_ms=%.3f first_draw_ms=%s art_settled_ms=%s draws=%llu top_index=%ld top_offset=%.2f art_bucket=%d style=%lld scroller_v_px=%s scroller_h_px=%s doc_h=%s clip_h=%s",
+           "index=%lu step=%zu name=%s settle=%s waited_ms=%llu classes=%u applied=%llu rebuilds=%llu jobs=%llu query_called=%llu sync=%llu dur_walk=%llu apply_ms=%.3f first_draw_ms=%s art_settled_ms=%s draws=%llu top_index=%ld top_offset=%.2f art_bucket=%d style=%lld scroller_v_px=%s scroller_h_px=%s doc_h=%s clip_h=%s kind=%s applies=%llu asked_style=%ld clip_w=%s columns=%ld %s%s",
            (unsigned long)run->index, run->step, name.c_str(), settle, (now - postNs) / NSEC_PER_MSEC, classes, applied,
            counts.rebuilds, counts.jobs, counts.queries, counts.syncs, counts.durWalks, (double)counts.applyNs / 1e6,
            firstDraw.c_str(), artSettled.c_str(), draws, (long)top, offset, artBucket, style,
            pixelRectText(scrollers.first).c_str(), pixelRectText(scrollers.second).c_str(), docHeight.c_str(),
-           clipHeight.c_str());
+           clipHeight.c_str(), width.active ? "width" : "settings", counts.applies, run->askedStyle,
+           clipWidth >= 0 ? formatted("%.2f", clipWidth).c_str() : "-", columns, grid.c_str(), widthText.c_str());
+    run->width = StylesRun::WidthStep();
 
     NSBitmapImageRep *render = controller && !panelHidden(controller) ? renderPanelOffscreen(controller.view, kShotScale) : nil;
     if (render && render.CGImage) {
@@ -4684,15 +4787,16 @@ void stylesWaitForStep(StylesRunPtr run) {
         const uint64_t now = nowNs();
         SimPlaylistController *controller = g_controller;
         StylesStepProgress progress;
+        progress.widthStep = run->width.active;
         progress.settingsApplied = g_settingsApplied.load(std::memory_order_relaxed) - run->settingsAppliedAtPost;
-        progress.drawWanted = g_stylesClasses.load(std::memory_order_relaxed) != 0;
+        progress.drawWanted = run->width.active ? run->width.changed : g_stylesClasses.load(std::memory_order_relaxed) != 0;
         progress.draws = g_drawCount - run->drawsAtPost;
         progress.sinceLastDrawNs = now - (progress.draws > 0 ? g_lastDrawNs : g_stylesPostNs);
         progress.detectionOpen = g_detectionOpen.load(std::memory_order_relaxed);
         progress.panelWorkOut = [controller probeEditWorkPending];
         // Last, and only when it can decide: the count takes the cache's lock.
-        if (progress.settingsApplied > 0 && (!progress.drawWanted || progress.draws > 0) && !progress.detectionOpen &&
-            !progress.panelWorkOut && progress.sinceLastDrawNs >= kSettledQuietNs) {
+        if ((progress.widthStep || progress.settingsApplied > 0) && (!progress.drawWanted || progress.draws > 0) &&
+            !progress.detectionOpen && !progress.panelWorkOut && progress.sinceLastDrawNs >= kSettledQuietNs) {
             progress.artPending = [[AlbumArtCache sharedCache] probePendingLoadCount];
             progress.artRedrawPending = artRedrawPending();
             progress.artSizeHolding = [controller probeArtSizeHolding];
@@ -4715,10 +4819,49 @@ void stylesWaitForStep(StylesRunPtr run) {
     }
 }
 
-// Ints and strings, as the store holds them, under the key without foo_simplaylist_mac., as the shots write theirs.
+// Ints and strings, as the store holds them, under the key without foo_simplaylist_mac., as the shots write theirs. A width
+// step (Y10) writes nothing: it takes what the view has, then changes the scroll view's width by its points.
+void stylesStartWidthStep(const StylesRunPtr &run, NSNumber *points) {
+    SimPlaylistView *view = g_controller.playlistView;
+    StylesRun::WidthStep &width = run->width;
+    width = StylesRun::WidthStep();
+    width.active = true;
+    width.points = points.doubleValue;
+    width.clipBefore = view ? stylesClipWidth(view) : -1;
+    width.columnsBefore = view ? (long)[view probeGridColumns] : 0;
+    NSInteger index = -1;
+    double offset = 0;
+    if (![g_controller probeAnchorIndex:&index offset:&offset]) index = -1;
+    width.anchorIndex = (long)index;
+    width.anchorYBefore = view ? stylesItemY(view, index) : NAN;
+    run->atPost = stylesCountsNow();
+    run->settingsAppliedAtPost = g_settingsApplied.load(std::memory_order_relaxed);
+    run->drawsAtPost = g_drawCount;
+    g_stylesClasses.store(0, std::memory_order_relaxed);
+    g_stylesFirstDrawNs = 0;
+    g_stylesPostNs = nowNs();
+    if (view && stylesSetScrollWidth(view, width.points)) {
+        run->widthStepped = true;
+        width.changed = stylesClipWidth(view) != width.clipBefore;
+    } else {
+        note("styles_error", "step=%zu no_width points=%.2f", run->step, width.points);
+    }
+    afterMs(kSettledPollMs, ^{
+        stylesWaitForStep(run);
+    });
+}
+
 void stylesStartStep(StylesRunPtr run) {
     try {
-        NSDictionary *settings = run->steps[run->step][@"settings"];
+        NSDictionary *step = run->steps[run->step];
+        id points = step[@"width"];
+        if ([points isKindOfClass:[NSNumber class]]) {
+            stylesStartWidthStep(run, (NSNumber *)points);
+            return;
+        }
+        NSDictionary *settings = step[@"settings"];
+        NSInteger askedStyle = 0;
+        if (integerField(settings, @"display_style", &askedStyle)) run->askedStyle = (long)askedStyle;
         configOverlay().setOn(true);
         for (NSString *key in settings) {
             id value = settings[key];
@@ -4787,8 +4930,12 @@ void stylesWaitForOpen(StylesRunPtr run) {
     }
 }
 
-// The plan's steps, each a dictionary with a non-empty settings dictionary, and its playlist, which mustn't be the active
-// one: the plan's quiet trial is on another, so the switch here is what opens it.
+// The width a width step may change the scroll view by, either way, in points.
+constexpr double kStylesWidthMaxPt = 4000;
+
+// The plan's steps, each a dictionary with a non-empty settings dictionary or, from Y10, a width (a whole number of points,
+// not 0, at most kStylesWidthMaxPt either way) and no settings; and its playlist, which mustn't be the active one: the
+// plan's quiet trial is on another, so the switch here is what opens it.
 void startStyles(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     NSMutableArray<NSDictionary *> *steps = [NSMutableArray array];
     id listed = spec[@"steps"];
@@ -4796,6 +4943,15 @@ void startStyles(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
         for (id step in (NSArray *)listed) {
             if (![step isKindOfClass:[NSDictionary class]]) continue;
             id settings = ((NSDictionary *)step)[@"settings"];
+            id width = ((NSDictionary *)step)[@"width"];
+            if (width) {
+                NSNumber *points = [width isKindOfClass:[NSNumber class]] ? (NSNumber *)width : nil;
+                if (!settings && points && points.doubleValue == (double)points.longLongValue && points.longLongValue != 0 &&
+                    fabs(points.doubleValue) <= kStylesWidthMaxPt) {
+                    [steps addObject:step];
+                }
+                continue;
+            }
             if ([settings isKindOfClass:[NSDictionary class]] && ((NSDictionary *)settings).count > 0) [steps addObject:step];
         }
     }

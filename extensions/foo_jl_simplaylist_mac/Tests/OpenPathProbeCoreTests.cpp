@@ -910,6 +910,31 @@ void testStylesStepSettled() {
     StylesStepProgress longAgo = p;
     longAgo.sinceLastDrawNs = 3600ULL * 1000000000ULL;
     CHECK(isStylesStepSettled(longAgo), "an hour with no draw since the last one");
+
+    // A width step (Y10): no settings, so no settings_applied to wait for; a draw if the width changed; the rest as before.
+    StylesStepProgress width = unapplied;
+    width.widthStep = true;
+    CHECK(isStylesStepSettled(width), "a width step settles with no settings_applied");
+    StylesStepProgress widthUndrawn = width;
+    widthUndrawn.draws = 0;
+    CHECK(!isStylesStepSettled(widthUndrawn), "a width that changed, and no draw since");
+    widthUndrawn.drawWanted = false;
+    CHECK(isStylesStepSettled(widthUndrawn), "a width that didn't change: no draw to wait for, quiet since the step");
+    StylesStepProgress widthRecent = width;
+    widthRecent.sinceLastDrawNs = kSettledQuietNs - 1;
+    CHECK(!isStylesStepSettled(widthRecent), "a width step still drawing");
+    StylesStepProgress widthArt = width;
+    widthArt.artPending = 1;
+    CHECK(!isStylesStepSettled(widthArt), "a width step with a key in view unanswered");
+    StylesStepProgress widthHolding = width;
+    widthHolding.artPlanStale = true;
+    CHECK(!isStylesStepSettled(widthHolding), "a width step with a key owed a load");
+    StylesStepProgress widthDetecting = width;
+    widthDetecting.detectionOpen = true;
+    CHECK(!isStylesStepSettled(widthDetecting), "a width step with detection open");
+    StylesStepProgress widthWork = width;
+    widthWork.panelWorkOut = true;
+    CHECK(!isStylesStepSettled(widthWork), "a width step with a job of the panel's out");
 }
 
 // anchor_back: the same track, at the same offset within a hundredth of a point.

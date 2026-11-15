@@ -507,4 +507,108 @@ void strokeRect(NSRect rect, CGFloat width) {
     }
 }
 
+#if SIMPLAYLIST_PROBE
+#pragma mark - The probe (Y10)
+
+// The tiles of the tile rows the rect crosses (groupsBetween, as the draw takes them less the rings' reach), and the open
+// group's tracks it meets, each track row from the one holding the rect's top to the one holding its bottom. A rect that
+// meets neither, inside the open group's header or pad, gives the item a capture would: the first whose top is at or below
+// the rect's top. With no groups, the rows exactly as -grid_drawRowsInRect: takes them, List's way: (0, -1) with no
+// tracks, and a rect past the last track from 0.
+- (void)grid_probeRowsInRect:(NSRect)rect first:(NSInteger *)outFirst last:(NSInteger *)outLast {
+    const GridLayout *grid = [self grid_layout];
+    const long items = grid->itemCount();
+    if (grid->groupCount() == 0) {
+        NSInteger firstRow = [self rowAtPoint:NSMakePoint(0, NSMinY(rect))];
+        NSInteger lastRow = [self rowAtPoint:NSMakePoint(0, NSMaxY(rect))];
+        if (firstRow < 0) firstRow = 0;
+        if (lastRow < 0 || lastRow >= items) lastRow = items - 1;
+        *outFirst = firstRow;
+        *outLast = lastRow;
+        return;
+    }
+    const double row = grid->metrics().rowHeight;
+    const auto trackRow = [&](double y, long count) {
+        return std::clamp((long)std::floor(y / row), 0L, count - 1);
+    };
+    long first = items;
+    long last = -1;
+    const simplaylist::GridGroupRange tiles = grid->groupsBetween(NSMinY(rect), NSMaxY(rect));
+    if (!tiles.empty()) {
+        first = grid->groupStart(tiles.begin);
+        last = grid->groupEnd(tiles.end - 1) - 1;
+    }
+    const long open = grid->openGroup();
+    if (open >= 0) {
+        const long start = grid->groupStart(open);
+        const long count = grid->groupEnd(open) - start;
+        const double top = grid->openTracksTop();
+        if (count > 0 && NSMaxY(rect) >= top && NSMinY(rect) < top + count * row) {
+            first = std::min(first, start + trackRow(NSMinY(rect) - top, count));
+            last = std::max(last, start + trackRow(NSMaxY(rect) - top, count));
+        }
+    }
+    if (last < first) {
+        first = std::clamp(grid->anchorAt(NSMinY(rect)).index, 0L, items - 1);
+        last = first;
+    }
+    *outFirst = first;
+    *outLast = last;
+}
+
+// The detected tiles of the tile rows the visible rect crosses, each with its cover's rect, artRectAtX: at the cover's
+// origin and side, which is where the draw puts the cover down and notes it (SPL_NOTE_ART_RECT): one cover a tile, so
+// what's on screen folds the draw's rects as they are (-probeShownRectOfDrawnArt: is the bare rect in Grid). A tile whose
+// caption alone is in view gives a cover rect out of view, which whoever asks leaves out.
+- (void)grid_probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit {
+    const GridLayout *grid = [self grid_layout];
+    if (grid->groupCount() == 0) return;
+    const NSRect visible = [self visibleRect];
+    if (NSIsEmptyRect(visible)) return;
+    const simplaylist::GridGroupRange tiles = grid->groupsBetween(NSMinY(visible), NSMaxY(visible));
+    const CGFloat side = grid->metrics().coverSide;
+    for (long g = tiles.begin; g < tiles.end; g++) {
+        if (!grid->isDetected(g)) continue;
+        const GridRect cover = grid->coverRect(g);
+        visit((NSInteger)g, [self artRectAtX:cover.x y:cover.y points:side]);
+    }
+}
+
+// The tiles of the tile rows the visible rect crosses: whether any of them is estimated. The detected groups are one run,
+// so they all are detected exactly when the first and the last are.
+- (BOOL)grid_probeEstimatedTileInView {
+    const GridLayout *grid = [self grid_layout];
+    if (grid->groupCount() == 0) return NO;
+    const NSRect visible = [self visibleRect];
+    if (NSIsEmptyRect(visible)) return NO;
+    const simplaylist::GridGroupRange tiles = grid->groupsBetween(NSMinY(visible), NSMaxY(visible));
+    return !tiles.empty() && !(grid->isDetected(tiles.begin) && grid->isDetected(tiles.end - 1));
+}
+
+- (NSInteger)grid_probeColumns {
+    const GridLayout *grid = [self grid_layout];
+    return grid->groupCount() > 0 ? (NSInteger)grid->columns() : 0;
+}
+
+- (NSRect)grid_probeTileRect:(NSInteger)group {
+    return rectOf([self grid_layout]->tileRect((long)group));
+}
+
+// -grid_prepareArtForDraw's window, from the same inputs: the visible rect, half a screen of overscan, the panel's decode
+// size and the 48 MiB cap (D175). The wanted bytes are the wanted tiles x pixels^2 x 4, as GridLayout counts them.
+- (BOOL)grid_probeArtWanted:(NSInteger *)outWanted visible:(NSInteger *)outVisible bytes:(uint64_t *)outBytes {
+    const GridLayout *grid = [self grid_layout];
+    if (grid->groupCount() == 0) return NO;
+    const NSRect visible = [self visibleRect];
+    if (NSIsEmptyRect(visible)) return NO;
+    const simplaylist::GridArtWindow window =
+        grid->artGroupWindow(NSMinY(visible), NSMaxY(visible), NSHeight(visible) * simplaylist::kGridArtOverscanScreens,
+                             self.artPixels);
+    *outWanted = (NSInteger)window.wanted.length();
+    *outVisible = (NSInteger)window.visible.length();
+    *outBytes = window.wantedBytes;
+    return YES;
+}
+#endif
+
 @end

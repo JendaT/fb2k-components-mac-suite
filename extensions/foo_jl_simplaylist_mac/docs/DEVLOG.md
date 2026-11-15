@@ -2753,3 +2753,70 @@ the host: nothing was launched. Grid's draw cost and art time are unmeasured her
 - **List proof.** The Y2 golden tables (1x and 2x), `check_list_paths` and every view suite pass unchanged.
   `capture_refshots.sh --identity` 1fb6b587a552; `--identity --set styles` 7f8d6640f2b6 (no probe change). Benchmark
   checksum 4419639474. `nm` on the normal binary: no `spl_probe`.
+
+## 2026-11-15: Grid in the probe (Y10)
+
+From `code-reviews/2026-11-05-v2/p6-design.md` §3 (Y10) with §4's batch C row and §5's Grid rows, batch P6-C. Probe build
+and tooling only: the normal binary is byte-identical to Y9's (`cmp`). Untested in the host: nothing was launched.
+
+- **The view's readouts in Grid** (`SimPlaylistView+Grid.mm` under `SIMPLAYLIST_PROBE`, one first line each in
+  `SimPlaylistView.mm`'s probe category, Y7's pattern). `-probeRowsInRect:` (`draw_r1`): the playlist indices of the tiles
+  of the tile rows the rect crosses (`groupsBetween`), with the open group's tracks it meets, first to last; with no groups
+  the rows exactly as `-grid_drawRowsInRect:` takes them. List's lines gave 0 to the last track in Grid, as `-rowAtPoint:`
+  at x 0 is in the left margin. `-probeEachArtRectInView:`: each detected tile of the tile rows in view with its cover rect
+  as the draw puts it down. `-probeShownRectOfDrawnArt:` needs no Grid branch: a tile draws its group's cover once, so the
+  fold takes the bare rect, as in List.
+- **Beyond the design's list:** `-probeEstimatedGroupInView` gets a Grid branch too (`draw_r3`'s estimated flag), as List's
+  lines also went by `-rowAtPoint:` at x 0. The timing tables' grouped paint goes by that flag, so without it a Grid hit's
+  first paint and a miss's estimated tiles in the first screen (§5) couldn't be read.
+- **New readouts:** `-probeGridColumns` (0 outside Grid or with no groups), `-probeGridTileRect:` (by group: cover and
+  caption) and `-probeGridArtWanted:visible:bytes:`, the art window Grid's draw gives the plan (`artGroupWindow` from the
+  same inputs as `-grid_prepareArtForDraw`, which is left alone so the normal binary doesn't move).
+- **The styles trial.** `STYLES_STEPS` keeps Y4's six and continues List -> Grid M -> 200 pt narrower -> 200 pt wider ->
+  Grid L -> Rows -> Grid S -> List: thirteen steps; `grid_tile_size` 1 joins the first and last steps so the round trip's
+  two ends hold every style key. A width step (`name width=<points>`) changes the panel's scroll view's width in its own
+  superview: the clip's width changes by exactly the step and reaches the view through `-clipFrameDidChange:`, as a live
+  resize's does. Not the window (the host splits a window's change among the layout's panels) and not the panel's root (the
+  host's to lay out). Narrower first, so the panel never reaches past the window. It posts nothing, so it waits for no
+  `settings_applied` (`StylesStepProgress::widthStep`, table-tested) and for a draw only if the width changed. Its line has
+  the clip's width, Grid's columns, the anchor's track and its item's top from the viewport's top before, and that top
+  after. Every step's line gains `kind`, `applies` (apply spans), `asked_style`, `clip_w`, `columns` and in Grid the art
+  window's tiles and bytes. The driver refuses a width step that's first or last, beside settings, 0, past 4,000 points or
+  with a leading zero; the wait grows with the count (780 s on top for 13).
+- **The verdict** adds "Every step drew in the style its settings asked for" (a Grid step a pre-Y9 build draws in List
+  would pass every other check; a probe from before Y10 passes it), and for width steps "Each width step changed Grid's
+  column count", "Each width step kept its anchor's tile row where it was" (within 1 pt) and "No width step applied
+  settings, derived the rows or opened the list". "Every step applied its settings and settled" takes a width step as
+  settled with no `settings_applied`; "Every step after the first changed the layout" leaves width steps to their own check.
+- **Report lines (no verdict):** each Grid step's columns, tiles in view and wanted, art px, wanted MiB (tiles x px^2 x 4)
+  and post to art settled; the most wanted against D175's 48 MiB; the covers in view after each switch to or within Grid;
+  a table of the width steps.
+- **The styles set.** Grid's 9 after Rows' 9 (Rows' run as before): `cached-saved-grid-m`, `cached-top-grid-m`,
+  `cached-saved-grid-s`, `cached-saved-grid-l`, `p4-saved-grid-m`, `cached-saved-grid-ungrouped`,
+  `cached-saved-grid-selection`, `cached-saved-grid-playing`, `cached-saved-grid-aqua`, each with every style key and
+  its tile size. Identity on this machine `7f8d6640f2b6` -> `62c82b4ecdf9`; `--identity --set styles --only <Rows' 9>`
+  still prints `7f8d6640f2b6`; classic `1fb6b587a552`.
+- **`compare_shots.sh --only <shot,shot>`** compares those shots alone and no other either set has; each is held to both
+  sets as before, one in neither is missing. `--subset` is the other way round (the new set holds only some), so a Y10
+  styles set against P6-B's goes `<p6-b> <new> <diff> --only <P6-B's manifest names>`.
+- **`--style grid`** pins `grid_tile_size` 1 too, and the report names `grid, medium tiles` (small, large from the pin).
+- **Tests.** `OpenPathProbeCoreTests`: the width step's settle rows. `probe_report_check.py` 1,151 checks (from 1,091): a
+  new `stylesgrid` fixture with the thirteen steps, every check passing, and a failing case for each new check, the
+  report's Grid and width lines, wanted bytes over the cap, and the driver's verdict on a copy whose width left the
+  columns; the grid style line at each tile size. `compare_shots.sh --self-test` 94 passed (from 72). The sandbox
+  self-test (2,055 passed, 0 failed): the fake app's width steps and Y10 fields, the dry run's thirteen steps and 1,500 s wait, the plan's width
+  steps, the new checks passing and a width step that left the columns failing, a Grid flick and a Grid return per style,
+  the 18 shots (Grid's settings and states, the manifest's style column, Rows' 9 hashing to Rows' identity), and a
+  Rows-only styles set against the 18: exit 2 without `--only`, same 9 with it.
+- **A check outside the suites** (scratch, not committed), as Y7's: the view, Rows and Grid built as the probe with its
+  entry points stubbed. Every 7 pt of scroll at three tile sizes and two widths, and every 3.5 pt at 2x: each cover a draw
+  put down in view is the probe's rect for its tile, no tile visited in view went undrawn, no estimated tile was visited,
+  and the bare fold, one draw or two strips, showed every rect in view; `-probeEstimatedGroupInView` against `GridLayout`
+  on 371 screens of a detection window; `-probeRowsInRect:` against `groupsBetween` and the covers a draw of the rect puts
+  down, and List's lines with no groups; columns, tile rects and the art window against `GridLayout` and the plan the view
+  sends, within 48 MiB; and the width step done as the probe does it, from an applied anchor and a scroll: 5 to 4 to 5
+  columns at 1,013 pt, the anchor's item at the same y. 267,844 checks, 0 failed; with the three Grid guard lines removed,
+  41,463 failed (the control).
+- **Normal binary.** Byte-identical to Y9's build (`cmp`), so `nm` shows no `spl_probe` and `otool -ov` no `probe[A-Z]`
+  selector; `capture_refshots.sh --identity` 1fb6b587a552. `check_list_paths`: `SimPlaylistView.mm` 16 more lines and
+  `SimPlaylistView.h` 10, none removed or changed.

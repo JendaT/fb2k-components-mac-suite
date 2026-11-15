@@ -318,6 +318,16 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // group). The rect itself in List, which draws a group's cover once. In Rows the cell's x across its row's full height, so
 // a group's rows, whose cells are a few points apart, join into one run.
 - (NSRect)probeShownRectOfDrawnArt:(NSRect)rect;
+// Grid (Y10): -probeRowsInRect:first:last: gives the playlist indices of the tiles of the tile rows the rect crosses and of
+// the open group's tracks it meets; -probeEachArtRectInView: each detected tile of the tile rows in view with its cover's
+// rect; -probeEstimatedGroupInView whether one of those tiles is estimated. A tile draws its cover once, so
+// -probeShownRectOfDrawnArt: is the rect itself, as in List. And these, outside Grid 0, empty and NO: the column count (0
+// with no groups); a tile's rect, its cover and caption, by group (empty for no such group); and the art window the panel
+// plans, as Grid's draw gives it: the tiles wanted and in view, and the wanted bytes, tiles x pixels^2 x 4 (D175's 48 MiB
+// cap), NO with no groups or nothing in view.
+- (NSInteger)probeGridColumns;
+- (NSRect)probeGridTileRect:(NSInteger)group;
+- (BOOL)probeGridArtWanted:(NSInteger *)outWanted visible:(NSInteger *)outVisible bytes:(uint64_t *)outBytes;
 - (BOOL)probeIsRowPadding:(NSInteger)row;
 // The decoration a draw of that track's row, or that group's header, takes now, from where the draw takes it. nil for none
 // yet. Whether decorations are on is the caller's to ask, as the draw asks it first.

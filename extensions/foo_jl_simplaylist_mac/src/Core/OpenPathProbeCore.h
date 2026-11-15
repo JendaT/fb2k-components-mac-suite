@@ -735,9 +735,13 @@ inline bool medianRgbWhere(const unsigned char *mask, size_t maskRowBytes, const
 // whose settings were already the panel's (classes 0) draws nothing, so then there's no draw to wait for, and the quiet is
 // since the post or the last draw, whichever is later. A step that set off detection still settles once that's done, so
 // its record shows what it cost. The step's own timeout goes on regardless, and says so.
+//
+// A width step (Y10) posts no settings: it changes the panel's width, and Grid handles that inside the view, so there's no
+// settings_applied to wait for. It wants a draw if the clip's width changed, and the rest as a settings step does.
 struct StylesStepProgress {
+    bool widthStep = false;         // a width step: no settings_applied to wait for
     uint64_t settingsApplied = 0;   // settings_applied marks since the post
-    bool drawWanted = false;        // they said a class: something changed
+    bool drawWanted = false;        // they said a class, or the width changed: something changed
     uint64_t draws = 0;             // draws of the panel since the post
     uint64_t sinceLastDrawNs = 0;   // since the last draw since the post, or since the post with none
     bool detectionOpen = false;     // a rebuild hasn't signalled completion
@@ -749,7 +753,7 @@ struct StylesStepProgress {
 };
 
 inline bool isStylesStepSettled(const StylesStepProgress &p) {
-    return p.settingsApplied > 0 && (!p.drawWanted || p.draws > 0) && !p.detectionOpen && !p.panelWorkOut &&
+    return (p.widthStep || p.settingsApplied > 0) && (!p.drawWanted || p.draws > 0) && !p.detectionOpen && !p.panelWorkOut &&
            p.artPending == 0 && !p.artRedrawPending && !p.artSizeHolding && !p.artPlanStale &&
            p.sinceLastDrawNs >= kSettledQuietNs;
 }

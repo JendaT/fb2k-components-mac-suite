@@ -147,4 +147,18 @@ struct GridViewState {
 // -windowPointsPerTrack in Grid (D178): GridLayout::pointsPerTrack at 8 tracks a tile for the clip's width, never so few
 // that the detection window reads more than 1,024 tracks.
 - (CGFloat)grid_windowPointsPerTrack;
+#if SIMPLAYLIST_PROBE
+// The probe's answers in Grid (Y10; SimPlaylistView.h's OpenPathProbe category says what each is for). The rows a rect
+// covers: the playlist indices of the tiles of the tile rows it crosses and of the open group's tracks it meets, first to
+// last; with no groups, its track rows as List takes them. Each detected tile of the tile rows the visible rect crosses,
+// with its cover's rect as the draw puts it down. Whether one of those tiles is estimated. The column count, 0 with no
+// groups; a tile's rect, cover and caption, empty for no such group. And the art window the plan is given, as
+// -grid_prepareArtForDraw takes it: NO with no groups or nothing in view.
+- (void)grid_probeRowsInRect:(NSRect)rect first:(NSInteger *)outFirst last:(NSInteger *)outLast;
+- (void)grid_probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit;
+- (BOOL)grid_probeEstimatedTileInView;
+- (NSInteger)grid_probeColumns;
+- (NSRect)grid_probeTileRect:(NSInteger)group;
+- (BOOL)grid_probeArtWanted:(NSInteger *)outWanted visible:(NSInteger *)outVisible bytes:(uint64_t *)outBytes;
+#endif
 @end

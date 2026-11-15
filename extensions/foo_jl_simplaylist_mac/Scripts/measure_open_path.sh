@@ -77,7 +77,8 @@
 #                  else, on the 10k and 50k fixtures at their deep anchors. A first visiting launch on a fresh run copy
 #                  saves both fixtures' layout files, then one launch per fixture on that copy: a quiet trial on the other
 #                  fixture, then the styles trial, which switches to this one and runs each step of STYLES_STEPS below
-#                  through the probe's config overlay. Each step's line says what it cost (its classes, its opens of the
+#                  through the probe's config overlay, or for a width step (Y10) the panel's scroll view that many points
+#                  wider or narrower. Each step's line says what it cost (its classes, its opens of the
 #                  list and detection jobs, tracks read, detection's events, the apply span, post to first draw and
 #                  to art settled) and where it left the view, and a 2x render follows it, styles-<step>-<name>.png in the
 #                  launch's folder: it shows the library. Not a timing matrix. Each launch's verdict is probe_report.py
@@ -147,10 +148,11 @@
 #                  start from the anchor too. A probe from before the edits trial (S20) can't run it. See "Edits on a
 #                  large list" in docs/OPEN_PATH_PROBE.md.
 #   --style        The display style every launch of the run draws in (D183, Y7): list, the default, rows (light group
-#                  headers) or grid, which a build from before Y9 reads as list. Each plan gets pin_settings
-#                  {"display_style": 0|1|2, "rows_group_headers": 1}, the probe's run-wide pin of the style keys; without
-#                  --style a plan has none, so the probe pins List as before. For flick, return, hit and the other trials
-#                  per style: give each style its own label. The report names the style in its header. Not with
+#                  headers) or grid (medium tiles), which a build from before Y9 reads as list. Each plan gets pin_settings
+#                  {"display_style": 0|1|2, "rows_group_headers": 1}, and grid's "grid_tile_size": 1 too (Y10), the
+#                  probe's run-wide pin of the style keys; without --style a plan has none, so the probe pins List as
+#                  before. For flick, return, hit and the other trials per style: give each style its own label. The
+#                  report names the style in its header. Not with
 #                  --fixtures, which draws nothing worth a style, or --styles, whose steps set the style themselves.
 #   --sample-load-view
 #                  Perturbed on purpose: as loadView starts, a sample's process runs /usr/bin/sample on itself,
@@ -1708,21 +1710,42 @@ run_panels() {
 # set, so round_trip_equal holds the same settings drawn twice against each other: List at both ends, whatever the steps
 # between draw. Later commits add steps here, and only here: the probe takes whatever the plan lists.
 # List's header styles, above tracks and inline; then Rows (Y4) with light group headers and with none, and back to List.
-# Every key is a kLayout setting, so every step after the first changes the layout and nothing else.
+# Then Grid (Y10): medium tiles, the panel 200 pt narrower and back (each a column fewer and more at medium, 176 pt a
+# column), large tiles, Rows, small tiles, and back to List. Every key is a kLayout setting, so every settings step after
+# the first changes the layout and nothing else; grid_tile_size is in the first and last steps so both have every style
+# key, whatever the steps between set.
+# A step whose only pair is width=<points> is a width step (Y10): no settings, the panel's scroll view that many points
+# wider, or narrower with a minus, so the clip's width changes and nothing else (the probe's stylesStartWidthStep). It
+# can't be the first or the last, which the round trip compares as settings.
 STYLES_STEPS=(
-    "list header_display_style=0 display_style=0 rows_group_headers=1"
+    "list header_display_style=0 display_style=0 rows_group_headers=1 grid_tile_size=1"
     "header2 header_display_style=2"
     "header0 header_display_style=0"
     "rows-light display_style=1 rows_group_headers=1"
     "rows-none display_style=1 rows_group_headers=0"
     "list header_display_style=0 display_style=0 rows_group_headers=1"
+    "grid-m display_style=2 grid_tile_size=1"
+    "grid-m-narrower width=-200"
+    "grid-m-wider width=200"
+    "grid-l grid_tile_size=2"
+    "rows-light display_style=1 rows_group_headers=1"
+    "grid-s display_style=2 grid_tile_size=0"
+    "list header_display_style=0 display_style=0 rows_group_headers=1 grid_tile_size=1"
 )
+# The most a width step may change the scroll view by, either way, in points (the probe's kStylesWidthMaxPt).
+readonly STYLES_WIDTH_MAX=4000
 
-# Refuses steps the probe or the round trip couldn't use: a bad name or setting, fewer than two, or a last step that
-# doesn't put back what the first set.
+# Whether a step is a width step: its only pair is width=<points>.
+is_width_step() {
+    [[ "${1#* }" =~ ^width=-?[0-9]+$ ]]
+}
+
+# Refuses steps the probe or the round trip couldn't use: a bad name or setting, fewer than two, a width step that's
+# first, last, 0 or more than STYLES_WIDTH_MAX either way, or with settings beside it, or a last step that doesn't put
+# back what the first set.
 check_styles_steps() {
-    local step pair first last pattern='^[a-z_]+=-?[0-9]+$'
-    [ "${#STYLES_STEPS[@]}" -ge 2 ] || die "STYLES_STEPS: the styles trial needs two steps or more"
+    local step pair first last points pattern='^[a-z_]+=-?[0-9]+$' count="${#STYLES_STEPS[@]}" number=0
+    [ "$count" -ge 2 ] || die "STYLES_STEPS: the styles trial needs two steps or more"
     for step in "${STYLES_STEPS[@]}"; do
         case "${step%% *}" in
             ""|*[!A-Za-z0-9_-]*) die "STYLES_STEPS: a step's name is letters, digits, '_' and '-': '$step'" ;;
@@ -1730,17 +1753,32 @@ check_styles_steps() {
         [ "${step#* }" != "$step" ] || die "STYLES_STEPS: a step with no settings: '$step'"
         for pair in ${step#* }; do
             [[ "$pair" =~ $pattern ]] || die "STYLES_STEPS: a setting is key=<whole number>: '$pair'"
+            [ "${pair%%=*}" != width ] || is_width_step "$step" || die "STYLES_STEPS: width= is a step of its own: '$step'"
         done
+        if is_width_step "$step"; then
+            [ "$number" != 0 ] && [ "$number" != $((count - 1)) ] \
+                || die "STYLES_STEPS: the first and last steps are settings, for round_trip_equal: '$step'"
+            points="${step#* width=}"
+            points="${points#-}"
+            [[ "$points" =~ ^[1-9][0-9]*$ ]] && [ "$points" -le "$STYLES_WIDTH_MAX" ] \
+                || die "STYLES_STEPS: a width step changes the width by 1 to $STYLES_WIDTH_MAX points: '$step'"
+        fi
+        number=$((number + 1))
     done
     first="${STYLES_STEPS[0]#* }"
     last="${STYLES_STEPS[${#STYLES_STEPS[@]}-1]#* }"
     [ "$first" = "$last" ] || die "STYLES_STEPS: the last step puts back what the first set, for round_trip_equal: '$first', '$last'"
 }
 
-# The plan's steps: [{"name": ..., "settings": {key: number, ...}}, ...].
+# The plan's steps: [{"name": ..., "settings": {key: number, ...}}, ...], a width step {"name": ..., "width": points}.
 styles_steps_json() {
-    local step pair settings json=""
+    local step pair settings points json=""
     for step in "${STYLES_STEPS[@]}"; do
+        if is_width_step "$step"; then
+            points="${step#* width=}"
+            json="$json${json:+, }{\"name\": \"${step%% *}\", \"width\": $points}"
+            continue
+        fi
         settings=""
         for pair in ${step#* }; do
             settings="$settings${settings:+, }\"${pair%%=*}\": ${pair#*=}"
@@ -1924,7 +1962,7 @@ main() {
         case "$STYLE" in
             list) STYLE_PIN_JSON='{"display_style": 0, "rows_group_headers": 1}' ;;
             rows) STYLE_PIN_JSON='{"display_style": 1, "rows_group_headers": 1}' ;;
-            grid) STYLE_PIN_JSON='{"display_style": 2, "rows_group_headers": 1}' ;;
+            grid) STYLE_PIN_JSON='{"display_style": 2, "rows_group_headers": 1, "grid_tile_size": 1}' ;;
             *) die "--style is list, rows or grid: '$STYLE'" ;;
         esac
         [ "$FIXTURES" = 0 ] || die "--fixtures takes no --style: it makes the fixtures, and draws nothing worth a style"

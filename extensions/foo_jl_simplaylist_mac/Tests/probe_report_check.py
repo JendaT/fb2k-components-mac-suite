@@ -2328,6 +2328,113 @@ for name, path in (("window moved", 3), ("span after its lookup", 6), ("flat row
     check("an edit, %s" % name, styles_failing(OK_STYLES, refreshed([("delta_b", 0), ("delta_e", path)])), [STYLES_REFRESH])
 check("a lookup's span on main, with no delta", styles_failing(OK_STYLES, refreshed([("span_sync_b", 0), ("span_sync_e", 9)])),
       [STYLES_REFRESH])
+
+# Y10's steps: Grid at medium tiles, the panel 200 pt narrower and back, large tiles, Rows, small tiles, then List. A width
+# step posts no settings: Grid's column count changes, the anchor's tile row stays put, nothing applies or derives. Each
+# step's view is held to the style its settings asked for, and the Grid steps' art is listed.
+GRID_STYLES = "stylesgrid.styles-50k.r1.app.a1"
+STYLES_DREW = "Every step drew in the style its settings asked for"
+WIDTH_COLUMNS = "Each width step changed Grid's column count"
+WIDTH_ANCHOR = "Each width step kept its anchor's tile row where it was"
+WIDTH_QUIET = "No width step applied settings, derived the rows or opened the list"
+STYLES_SETTLED = "Every step applied its settings and settled"
+styles_grid_launches, styles_grid_text = label_report("stylesgrid")
+check("its steps", [(step.get("name"), step.get("kind")) for step in styles_grid_launches[0].styles_steps],
+      [("list", "settings"), ("header2", "settings"), ("header0", "settings"), ("rows-light", "settings"),
+       ("rows-none", "settings"), ("list", "settings"), ("grid-m", "settings"), ("grid-m-narrower", "width"),
+       ("grid-m-wider", "width"), ("grid-l", "settings"), ("rows-light", "settings"), ("grid-s", "settings"),
+       ("list", "settings")])
+for words in STYLES_CHECKS + STYLES_OPEN_CHECKS + (STYLES_HEIGHT, STYLES_DREW, WIDTH_COLUMNS, WIDTH_ANCHOR, WIDTH_QUIET):
+    check_true("Grid passes: " + words, "| %s | pass |" % words in styles_grid_text)
+check_true("Grid: no check fails, nothing flagged", "FAIL" not in styles_grid_text and "## Flags\n\nNone." in styles_grid_text)
+check("Grid: its verdict", report.styles_verdict(os.path.join(FIXTURES, GRID_STYLES)), "pass")
+check_true("the width steps post no settings",
+           "| %s | pass | 13 of 13 steps settled, 11 with their settings_applied; 2 width steps, which post no settings; the "
+           "trial ended ok |" % STYLES_SETTLED in styles_grid_text)
+check_true("and change no class, which the layout check leaves to theirs",
+           "classes 0, 2, 2, 2, 2, 2, 2, 0, 0, 2, 2, 2, 2: a step that changes nothing proves nothing about a switch; the first "
+           "may find its settings already there; a width step changes no setting, and its own check holds it to no class"
+           in styles_grid_text)
+check_true("what the columns rest on",
+           "| %s | pass | grid-m-narrower (-200.00 pt): 5 to 4 columns, the clip 1013.00 to 813.00 pt; grid-m-wider (200.00 pt): "
+           "4 to 5 columns, the clip 813.00 to 1013.00 pt: a width across a column threshold is what moves the tile rows |"
+           % WIDTH_COLUMNS in styles_grid_text)
+check_true("what the anchor rests on",
+           "| %s | pass | grid-m-narrower (-200.00 pt): track 40000's item 28.00 pt from the top before, 28.00 after; "
+           "grid-m-wider (200.00 pt): track 40000's item 28.00 pt from the top before, 28.00 after; 1.0 pt allowed |"
+           % WIDTH_ANCHOR in styles_grid_text)
+check_true("what the quiet rests on",
+           "| %s | pass | classes 0, 0; settings_applied 0, 0; apply spans 0, 0; rebuilds 0, 0: Grid takes a width inside the "
+           "view (D176) |" % WIDTH_QUIET in styles_grid_text)
+check_true("what the styles rest on",
+           "| %s | pass | asked 0, 0, 0, 1, 1, 0, 2, 2, 2, 2, 1, 2, 0; drew 0, 0, 0, 1, 1, 0, 2, 2, 2, 2, 1, 2, 0 |" % STYLES_DREW
+           in styles_grid_text)
+check_true("the Grid table", "| step | name | columns | tiles in view | tiles wanted | art px | wanted MiB | post to art settled ms |"
+           in styles_grid_text)
+check_true("a Grid step's art", "| 6 | grid-m | 5 | 25 | 45 | 320 | 17.6 | 212.40 |" in styles_grid_text)
+check_true("large tiles: 32 x 400^2 x 4", "| 9 | grid-l | 4 | 16 | 32 | 400 | 19.5 | 236.10 |" in styles_grid_text)
+check_true("small tiles: 63 x 240^2 x 4", "| 11 | grid-s | 7 | 35 | 63 | 240 | 13.8 | 198.60 |" in styles_grid_text)
+check_true("no Grid row for List or Rows", "| 10 | rows-light | 0 |" not in styles_grid_text and "| 12 | list | 0 |" not in styles_grid_text)
+check_true("the wanted bytes against the cap", "Wanted bytes: at most 19.5 MiB, within the 48.0 MiB cap." in styles_grid_text)
+check_true("the covers in view after each switch, width steps aside",
+           "Covers in view after a switch to or within Grid: 212.40, 236.10, 198.60 ms, post to art settled." in styles_grid_text)
+check_true("the width table",
+           "| 7 | grid-m-narrower | -200.00 | 1013.00 to 813.00 | 5 to 4 | 40000 | 28.00 | 28.00 | 0 | 0 | 0 |" in styles_grid_text)
+check_true("a launch with no Grid step has no Grid or width lines",
+           "Grid (Y10)" not in styles_rows_text and "Width steps (Y10)" not in styles_rows_text and WIDTH_COLUMNS not in styles_rows_text)
+check_true("a probe from before Y10 asked for no style, and passes",
+           "| %s | pass | no asked_style on the steps' lines: a probe from before Y10 |" % STYLES_DREW in styles_rows_text)
+
+
+def width_step(field, value, index=7):
+    """A change to a width step's line: grid-m-narrower's (7) unless another."""
+    return set_step(index, field, value)
+
+
+check("a width that left the columns as they were", styles_failing(GRID_STYLES, width_step("columns", "5")), [WIDTH_COLUMNS])
+check("a width step outside Grid has no columns", styles_failing(GRID_STYLES, lambda launch, trial: (
+    launch.styles_steps[8].update(columns_before="0", columns="0"))), [WIDTH_COLUMNS])
+check("the other width step alone", styles_failing(GRID_STYLES, width_step("columns", "4", 8)), [WIDTH_COLUMNS])
+check("an anchor 1.5 pt off", styles_failing(GRID_STYLES, width_step("anchor_y_after", "29.50")), [WIDTH_ANCHOR])
+check("and within 1 pt, held", styles_failing(GRID_STYLES, width_step("anchor_y_after", "27.00")), [])
+check("an anchor not recorded", styles_failing(GRID_STYLES, width_step("anchor_y_after", "-")), [WIDTH_ANCHOR])
+check("no anchor to hold", styles_failing(GRID_STYLES, width_step("anchor_index", "-1")), [WIDTH_ANCHOR])
+check("a width step's settings_applied", styles_failing(GRID_STYLES, width_step("applied", "1")), [WIDTH_QUIET])
+check("a width step's derive", styles_failing(GRID_STYLES, width_step("applies", "1")), [WIDTH_QUIET])
+check("a width step's class", styles_failing(GRID_STYLES, width_step("classes", "2")), [WIDTH_QUIET])
+check("a width step's rebuild, which the step check sees too", styles_failing(GRID_STYLES, width_step("rebuilds", "1")),
+      ["No step opened the list again or started a detection job", WIDTH_QUIET])
+check("a width step that ran out of time", styles_failing(GRID_STYLES, lambda launch, trial: (
+    launch.styles_steps[8].update(settle="timeout"), trial.end_fields.update(status="timeout"))),
+      ["the trial ended timeout", STYLES_SETTLED])
+check("a settings step with no settings_applied still fails", styles_failing(GRID_STYLES, set_step(9, "applied", "0")),
+      [STYLES_SETTLED])
+check("a settings step after the first that changed nothing still fails", styles_failing(GRID_STYLES, set_step(9, "classes", "0")),
+      ["Every step after the first changed the layout"])
+check("a Grid step drawn in List", styles_failing(GRID_STYLES, set_step(9, "style", "0")), [STYLES_DREW])
+drawn_in_list, _ = report.load_launches(FIXTURES, "stylesgrid")
+set_step(9, "style", "0")(drawn_in_list[0], None)
+check("what a style not as asked rests on", next(e for w, p, e in report.styles_checks(drawn_in_list[0]) if w == STYLES_DREW),
+      "asked 0, 0, 0, 1, 1, 0, 2, 2, 2, 2, 1, 2, 0; drew 0, 0, 0, 1, 1, 0, 2, 2, 2, 0, 1, 2, 0; not as asked: 9 grid-l")
+check("a step before any asked for a style isn't held to one",
+      styles_failing(GRID_STYLES, lambda launch, trial: launch.styles_steps[0].update(asked_style="-1", style="1")), [])
+over_cap, _ = report.load_launches(FIXTURES, "stylesgrid")
+for launch in over_cap:
+    report.analyse_launch(launch)
+over_cap[0].styles_steps[9]["grid_wanted_bytes"] = str(49 * 1024 * 1024)
+check_true("wanted bytes over the cap are said to be", "Wanted bytes: at most 49.0 MiB, over the 48.0 MiB cap." in
+           report.build_report("stylesgrid", over_cap, 0))
+with tempfile.TemporaryDirectory() as folder:
+    # The driver's verdict on a copy whose narrower step left the columns as they were.
+    copied = os.path.join(folder, GRID_STYLES)
+    shutil.copytree(os.path.join(FIXTURES, GRID_STYLES), copied)
+    events_file = report.events_path(copied)
+    with open(events_file, encoding="utf-8") as f:
+        event_lines = f.readlines()
+    with open(events_file, "w", encoding="utf-8") as f:
+        f.writelines(line.replace("columns=4 grid_tiles_wanted", "columns=5 grid_tiles_wanted") if "name=grid-m-narrower" in line
+                     else line for line in event_lines)
+    check("the verdict on a copy whose width left the columns names it", report.styles_verdict(copied), "fail: " + WIDTH_COLUMNS)
 check("a span off main", styles_failing(OK_STYLES, refreshed([("span_bg_b", 0), ("span_bg_e", 0)])), [STYLES_REFRESH])
 check("the list taken again for a lookup", styles_failing(OK_STYLES, refreshed([("delta_handles_b", 0), ("delta_handles_e", 0)])),
       [STYLES_REFRESH])
@@ -2416,9 +2523,22 @@ check("rows with no group headers",
       next(line for line in styled_report("rowsnone", ({"display_style": 1, "rows_group_headers": 0},) * 2,
                                           ("from=plan display_style=1 rows_group_headers=0 grid_tile_size=1",) * 2).splitlines()
            if line.startswith(STYLE_LINE)), STYLE_LINE + "rows, no group headers in 2 launches.")
+# A pin from before Y10 has no grid_tile_size, which the probe pins to medium; --style grid's from Y10 says so.
 grid_text = styled_report("gridok", ({"display_style": 2, "rows_group_headers": 1},) * 2,
                           ("from=plan display_style=2 rows_group_headers=1 grid_tile_size=1",) * 2)
-check("grid", next(line for line in grid_text.splitlines() if line.startswith(STYLE_LINE)), STYLE_LINE + "grid in 2 launches.")
+check("grid", next(line for line in grid_text.splitlines() if line.startswith(STYLE_LINE)),
+      STYLE_LINE + "grid, medium tiles in 2 launches.")
+for size, words in ((0, "small"), (1, "medium"), (2, "large")):
+    check("grid, %s tiles" % words,
+          next(line for line in styled_report("grid%d" % size, ({"display_style": 2, "rows_group_headers": 1,
+                                                                 "grid_tile_size": size},) * 2,
+                                              ("from=plan display_style=2 rows_group_headers=1 grid_tile_size=%d" % size,) * 2
+                                              ).splitlines() if line.startswith(STYLE_LINE)),
+          STYLE_LINE + "grid, %s tiles in 2 launches." % words)
+mixed_sizes = styled_report("gridmix", ({"display_style": 2, "grid_tile_size": 0}, {"display_style": 2, "grid_tile_size": 2}),
+                            ("from=plan display_style=2 rows_group_headers=1 grid_tile_size=0",
+                             "from=plan display_style=2 rows_group_headers=1 grid_tile_size=2"))
+check_true("two tile sizes in a label are two styles, and flagged", "- " + STYLE_MIX in mixed_sizes.split("## Flags")[1])
 check("--style list is named too",
       next(line for line in styled_report("listpin", ({"display_style": 0, "rows_group_headers": 1},) * 2,
                                           ("from=plan display_style=0 rows_group_headers=1 grid_tile_size=1",) * 2).splitlines()

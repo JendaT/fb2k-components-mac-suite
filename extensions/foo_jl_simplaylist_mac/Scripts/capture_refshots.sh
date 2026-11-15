@@ -13,8 +13,9 @@
 #
 #   --label        Names the set. Letters, digits, '_' and '-'. A set is never overwritten.
 #   --set          Which shots: classic, the default, the 29 that say List is unchanged; or styles, the display
-#                  styles' own (D183, Y7): Rows now, Grid from Y10. A styles set has its own names and identity, and
-#                  says "set styles" in its provenance.txt; compare it with another styles set.
+#                  styles' own (D183): Rows' 9 (Y7), then Grid's 9 (Y10). A styles set has its own names and identity,
+#                  and says "set styles" in its provenance.txt; compare it with another styles set, or a set from
+#                  before Y10 with compare_shots.sh --only and the Rows shots' names.
 #   --stability    The stability gate: capture twice, as <label> and <label>.check, and compare. It
 #                  writes <label>/STABLE if every shot matches, otherwise <label>/unstable.txt, which
 #                  compare_shots.sh then skips (D22).
@@ -307,7 +308,7 @@ if shot_set == "classic":
     shot(sub_label, "subgroup", "hidesingleoff",
          {"header_display_style": 0, "hide_single_subgroup": 0, "show_first_subgroup_header": 1})
 else:
-    # The styles set (Y7): the display styles' own shots, on the classic base settings (List, glass off). Each shot's
+    # The styles set (Y7, Y10): the display styles' own shots, on the classic base settings (List, glass off). Each shot's
     # settings hold the style keys, in the overlay, which a pinned key gives way to (D183): the plan's pin_settings is one
     # value for the whole run, and the base's display_style 0 in the overlay would win over it anyway. The header style
     # too, which Rows draws nothing of, so the profile's can't move what the derive is given. The classic shots' playlists,
@@ -323,6 +324,20 @@ else:
     shot("cached", "saved", "rows-playing", ROWS_LIGHT, playing={"offset": 8})
     shot("cached", "saved", "rows-aqua", ROWS_LIGHT, appearance="aqua")
     shot("cached", "saved", "rows-glass", dict(ROWS_LIGHT, glass_background=1))
+    # Grid's (Y10), after Rows', so Rows' shots run as they did before them: medium tiles saved and at the top, small and
+    # large saved, the other playlist, the ungrouped preset (every track a List row), the selection, the playing row
+    # (a play badge on its group's tile) and aqua, by the same names with grid- in front of the variant. Every style key
+    # in each, the tile size too, so neither the pin nor the profile can move one. 9.
+    GRID_M = {"header_display_style": 0, "display_style": 2, "rows_group_headers": 1, "grid_tile_size": 1}
+    shot("cached", "saved", "grid-m", GRID_M)
+    shot("cached", "top", "grid-m", GRID_M)
+    shot("cached", "saved", "grid-s", dict(GRID_M, grid_tile_size=0))
+    shot("cached", "saved", "grid-l", dict(GRID_M, grid_tile_size=2))
+    shot("p4", "saved", "grid-m", GRID_M)
+    shot("cached", "saved", "grid-ungrouped", dict(GRID_M, group_presets=UNGROUPED))
+    shot("cached", "saved", "grid-selection", GRID_M, select={"offset": 2, "count": 5})
+    shot("cached", "saved", "grid-playing", GRID_M, playing={"offset": 8})
+    shot("cached", "saved", "grid-aqua", GRID_M, appearance="aqua")
 
 if only:
     wanted = only.split(",")

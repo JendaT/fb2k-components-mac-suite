@@ -1,0 +1,144 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# trial	index=0 kind=quiet	loadavg=1.00 1.00 1.00
+t_ns	event	thread	a	b	c
+1000000000	instantiate	259	0	0	0
+1000100000	load_view_b	259	0	0	0
+1000200000	load_view_e	259	0	0	0
+1000300000	rebuild_b	259	0	0	0
+1000400000	cache_e	259	1	1	0
+1000500000	rebuild_e	259	0	0	0
+1000600000	groups_complete	259	7	0	0
+1000700000	draw_b	259	0	0	0
+1000800000	draw_e	259	0	0	0
+# trial	index=1 kind=styles	loadavg=1.00 1.00 1.00
+# trial_begin	2000000000	index=1 kind=styles label=50k anchor=deep visit=styles expect=hit expect_art=any target=40 items=50000 resolved_by=name	loadavg=1.00 1.00 1.00
+2000100000	switch_req	259	0	0	0
+2000200000	switch_ret	259	0	0	0
+2001000000	rebuild_b	259	0	0	0
+2001100000	cache_e	259	1	1	0
+2001200000	rebuild_e	259	0	0	0
+2001300000	groups_complete	259	7	0	0
+2001400000	draw_b	259	0	0	0
+2001500000	draw_e	259	0	0	0
+# styles_open	2400000000	index=1 settle=ok waited_ms=400 rebuilds=1 jobs=0 query_called=0 top_index=40000 top_offset=0.00
+2902100000	settings_applied	259	0	0	0
+# styles_step	3300000000	index=1 step=0 name=list settle=ok waited_ms=400 classes=0 applied=1 rebuilds=0 jobs=0 query_called=0 sync=0 dur_walk=0 apply_ms=0.000 first_draw_ms=- art_settled_ms=- draws=0 top_index=40000 top_offset=0.00 art_bucket=308 style=0 scroller_v_px=2026,56,30,1544 scroller_h_px=- doc_h=1218344.00 clip_h=772.00 kind=settings applies=0 asked_style=0 clip_w=1013.00 columns=0 grid_tiles_wanted=- grid_tiles_visible=- grid_wanted_bytes=-
+# styles_png	3300100000	status=ok file=styles-0-list.png w=2056 h=1600
+3901000000	apply_b	259	0	0	0
+3902000000	apply_e	259	7189	0	0
+3902100000	settings_applied	259	2	0	0
+3904000000	draw_b	259	0	0	0
+3904100000	draw_e	259	0	0	0
+3954000000	draw_b	259	0	0	0
+3954100000	draw_e	259	0	0	0
+4004000000	draw_b	259	0	0	0
+4004100000	draw_e	259	0	0	0
+# styles_step	4300000000	index=1 step=1 name=header2 settle=ok waited_ms=400 classes=2 applied=1 rebuilds=0 jobs=0 query_called=0 sync=0 dur_walk=0 apply_ms=1.310 first_draw_ms=4.20 art_settled_ms=214.00 draws=3 top_index=40000 top_offset=0.00 art_bucket=296 style=0 scroller_v_px=2026,56,30,1544 scroller_h_px=- doc_h=1194344.00 clip_h=772.00 kind=settings applies=1 asked_style=0 clip_w=1013.00 columns=0 grid_tiles_wanted=- grid_tiles_visible=- grid_wanted_bytes=-
+# styles_png	4300100000	status=ok file=styles-1-header2.png w=2056 h=1600
+4901000000	apply_b	259	0	0	0
+4902000000	apply_e	259	7189	0	0
+4902100000	settings_applied	259	2	0	0
+4904000000	draw_b	259	0	0	0
+4904100000	draw_e	259	0	0	0
+4954000000	draw_b	259	0	0	0
+4954100000	draw_e	259	0	0	0
+5004000000	draw_b	259	0	0	0
+5004100000	draw_e	259	0	0	0
+# styles_step	5300000000	index=1 step=2 name=header0 settle=ok waited_ms=400 classes=2 applied=1 rebuilds=0 jobs=0 query_called=0 sync=0 dur_walk=0 apply_ms=1.280 first_draw_ms=3.90 art_settled_ms=205.50 draws=3 top_index=40000 top_offset=0.00 art_bucket=308 style=0 scroller_v_px=2026,56,30,1544 scroller_h_px=- doc_h=1218344.00 clip_h=772.00 kind=settings applies=1 asked_style=0 clip_w=1013.00 columns=0 grid_tiles_wanted=- grid_tiles_visible=- grid_wanted_bytes=-
+# styles_png	5300100000	status=ok file=styles-2-header0.png w=2056 h=1600
+5901000000	apply_b	259	0	0	0
+5902000000	apply_e	259	7189	0	0
+5902100000	settings_applied	259	2	0	0
+5904000000	draw_b	259	0	0	0
+5904100000	draw_e	259	0	0	0
+# styles_step	6300000000	index=1 step=3 name=rows-light settle=ok waited_ms=400 classes=2 applied=1 rebuilds=0 jobs=0 query_called=0 sync=0 dur_walk=0 apply_ms=0.910 first_draw_ms=5.10 art_settled_ms=5.10 draws=1 top_index=40000 top_offset=-28.00 art_bucket=80 style=1 scroller_v_px=2026,0,30,1600 scroller_h_px=- doc_h=2512000.00 clip_h=800.00 kind=settings applies=1 asked_style=1 clip_w=1013.00 columns=0 grid_tiles_wanted=- grid_tiles_visible=- grid_wanted_bytes=-
+# styles_png	6300100000	status=ok file=styles-3-rows-light.png w=2056 h=1600
+6901000000	apply_b	259	0	0	0
+6902000000	apply_e	259	7189	0	0
+6902100000	settings_applied	259	2	0	0
+6904000000	draw_b	259	0	0	0
+6904100000	draw_e	259	0	0	0
+# styles_step	7300000000	index=1 step=4 name=rows-none settle=ok waited_ms=400 classes=2 applied=1 rebuilds=0 jobs=0 query_called=0 sync=0 dur_walk=0 apply_ms=0.880 first_draw_ms=4.70 art_settled_ms=4.70 draws=1 top_index=39999 top_offset=20.00 art_bucket=80 style=1 scroller_v_px=2026,0,30,1600 scroller_h_px=- doc_h=2400000.00 clip_h=800.00 kind=settings applies=1 asked_style=1 clip_w=1013.00 columns=0 grid_tiles_wanted=- grid_tiles_visible=- grid_wanted_bytes=-
+# styles_png	7300100000	status=ok file=styles-4-rows-none.png w=2056 h=1600
+7901000000	apply_b	259	0	0	0
+7902000000	apply_e	259	7189	0	0
+7902100000	settings_applied	259	2	0	0
+7904000000	draw_b	259	0	0	0
+7904100000	draw_e	259	0	0	0
+7954000000	draw_b	259	0	0	0
+7954100000	draw_e	259	0	0	0
+8004000000	draw_b	259	0	0	0
+8004100000	draw_e	259	0	0	0
+# styles_step	8300000000	index=1 step=5 name=list settle=ok waited_ms=400 classes=2 applied=1 rebuilds=0 jobs=0 query_called=0 sync=0 dur_walk=0 apply_ms=1.300 first_draw_ms=4.00 art_settled_ms=198.00 draws=3 top_index=40000 top_offset=0.00 art_bucket=308 style=0 scroller_v_px=2026,56,30,1544 scroller_h_px=- doc_h=1218344.00 clip_h=772.00 kind=settings applies=1 asked_style=0 clip_w=1013.00 columns=0 grid_tiles_wanted=- grid_tiles_visible=- grid_wanted_bytes=-
+# styles_png	8300100000	status=ok file=styles-5-list.png w=2056 h=1600
+8901000000	apply_b	259	0	0	0
+8902000000	apply_e	259	7189	0	0
+8902100000	settings_applied	259	2	0	0
+8904000000	draw_b	259	0	0	0
+8904100000	draw_e	259	0	0	0
+8954000000	draw_b	259	0	0	0
+8954100000	draw_e	259	0	0	0
+9004000000	draw_b	259	0	0	0
+9004100000	draw_e	259	0	0	0
+# styles_step	9300000000	index=1 step=6 name=grid-m settle=ok waited_ms=400 classes=2 applied=1 rebuilds=0 jobs=0 query_called=0 sync=0 dur_walk=0 apply_ms=0.720 first_draw_ms=6.30 art_settled_ms=212.40 draws=3 top_index=40000 top_offset=-28.00 art_bucket=320 style=2 scroller_v_px=2026,0,30,1600 scroller_h_px=- doc_h=313500.00 clip_h=800.00 kind=settings applies=1 asked_style=2 clip_w=1013.00 columns=5 grid_tiles_wanted=45 grid_tiles_visible=25 grid_wanted_bytes=18432000
+# styles_png	9300100000	status=ok file=styles-6-grid-m.png w=2056 h=1600
+9904000000	draw_b	259	0	0	0
+9904100000	draw_e	259	0	0	0
+9954000000	draw_b	259	0	0	0
+9954100000	draw_e	259	0	0	0
+# styles_step	10300000000	index=1 step=7 name=grid-m-narrower settle=ok waited_ms=400 classes=0 applied=0 rebuilds=0 jobs=0 query_called=0 sync=0 dur_walk=0 apply_ms=0.000 first_draw_ms=3.10 art_settled_ms=118.70 draws=2 top_index=40000 top_offset=-28.00 art_bucket=320 style=2 scroller_v_px=2026,0,30,1600 scroller_h_px=- doc_h=391980.00 clip_h=800.00 kind=width applies=0 asked_style=2 clip_w=813.00 columns=4 grid_tiles_wanted=36 grid_tiles_visible=20 grid_wanted_bytes=14745600 width_pt=-200.00 clip_w_before=1013.00 columns_before=5 anchor_index=40000 anchor_y_before=28.00 anchor_y_after=28.00
+# styles_png	10300100000	status=ok file=styles-7-grid-m-narrower.png w=1656 h=1600
+10904000000	draw_b	259	0	0	0
+10904100000	draw_e	259	0	0	0
+10954000000	draw_b	259	0	0	0
+10954100000	draw_e	259	0	0	0
+# styles_step	11300000000	index=1 step=8 name=grid-m-wider settle=ok waited_ms=400 classes=0 applied=0 rebuilds=0 jobs=0 query_called=0 sync=0 dur_walk=0 apply_ms=0.000 first_draw_ms=3.40 art_settled_ms=96.20 draws=2 top_index=40000 top_offset=-28.00 art_bucket=320 style=2 scroller_v_px=2026,0,30,1600 scroller_h_px=- doc_h=313500.00 clip_h=800.00 kind=width applies=0 asked_style=2 clip_w=1013.00 columns=5 grid_tiles_wanted=45 grid_tiles_visible=25 grid_wanted_bytes=18432000 width_pt=200.00 clip_w_before=813.00 columns_before=4 anchor_index=40000 anchor_y_before=28.00 anchor_y_after=28.00
+# styles_png	11300100000	status=ok file=styles-8-grid-m-wider.png w=2056 h=1600
+11901000000	apply_b	259	0	0	0
+11902000000	apply_e	259	7189	0	0
+11902100000	settings_applied	259	2	0	0
+11904000000	draw_b	259	0	0	0
+11904100000	draw_e	259	0	0	0
+11954000000	draw_b	259	0	0	0
+11954100000	draw_e	259	0	0	0
+12004000000	draw_b	259	0	0	0
+12004100000	draw_e	259	0	0	0
+# styles_step	12300000000	index=1 step=9 name=grid-l settle=ok waited_ms=400 classes=2 applied=1 rebuilds=0 jobs=0 query_called=0 sync=0 dur_walk=0 apply_ms=0.690 first_draw_ms=6.80 art_settled_ms=236.10 draws=3 top_index=40000 top_offset=-28.00 art_bucket=400 style=2 scroller_v_px=2026,0,30,1600 scroller_h_px=- doc_h=463900.00 clip_h=800.00 kind=settings applies=1 asked_style=2 clip_w=1013.00 columns=4 grid_tiles_wanted=32 grid_tiles_visible=16 grid_wanted_bytes=20480000
+# styles_png	12300100000	status=ok file=styles-9-grid-l.png w=2056 h=1600
+12901000000	apply_b	259	0	0	0
+12902000000	apply_e	259	7189	0	0
+12902100000	settings_applied	259	2	0	0
+12904000000	draw_b	259	0	0	0
+12904100000	draw_e	259	0	0	0
+# styles_step	13300000000	index=1 step=10 name=rows-light settle=ok waited_ms=400 classes=2 applied=1 rebuilds=0 jobs=0 query_called=0 sync=0 dur_walk=0 apply_ms=0.900 first_draw_ms=5.00 art_settled_ms=5.00 draws=1 top_index=40000 top_offset=-28.00 art_bucket=80 style=1 scroller_v_px=2026,0,30,1600 scroller_h_px=- doc_h=2512000.00 clip_h=800.00 kind=settings applies=1 asked_style=1 clip_w=1013.00 columns=0 grid_tiles_wanted=- grid_tiles_visible=- grid_wanted_bytes=-
+# styles_png	13300100000	status=ok file=styles-10-rows-light.png w=2056 h=1600
+13901000000	apply_b	259	0	0	0
+13902000000	apply_e	259	7189	0	0
+13902100000	settings_applied	259	2	0	0
+13904000000	draw_b	259	0	0	0
+13904100000	draw_e	259	0	0	0
+13954000000	draw_b	259	0	0	0
+13954100000	draw_e	259	0	0	0
+14004000000	draw_b	259	0	0	0
+14004100000	draw_e	259	0	0	0
+# styles_step	14300000000	index=1 step=11 name=grid-s settle=ok waited_ms=400 classes=2 applied=1 rebuilds=0 jobs=0 query_called=0 sync=0 dur_walk=0 apply_ms=0.700 first_draw_ms=6.10 art_settled_ms=198.60 draws=3 top_index=40000 top_offset=-28.00 art_bucket=240 style=2 scroller_v_px=2026,0,30,1600 scroller_h_px=- doc_h=182822.00 clip_h=800.00 kind=settings applies=1 asked_style=2 clip_w=1013.00 columns=7 grid_tiles_wanted=63 grid_tiles_visible=35 grid_wanted_bytes=14515200
+# styles_png	14300100000	status=ok file=styles-11-grid-s.png w=2056 h=1600
+14901000000	apply_b	259	0	0	0
+14902000000	apply_e	259	7189	0	0
+14902100000	settings_applied	259	2	0	0
+14904000000	draw_b	259	0	0	0
+14904100000	draw_e	259	0	0	0
+14954000000	draw_b	259	0	0	0
+14954100000	draw_e	259	0	0	0
+15004000000	draw_b	259	0	0	0
+15004100000	draw_e	259	0	0	0
+# styles_step	15300000000	index=1 step=12 name=list settle=ok waited_ms=400 classes=2 applied=1 rebuilds=0 jobs=0 query_called=0 sync=0 dur_walk=0 apply_ms=1.300 first_draw_ms=4.00 art_settled_ms=199.00 draws=3 top_index=40000 top_offset=0.00 art_bucket=308 style=0 scroller_v_px=2026,56,30,1544 scroller_h_px=- doc_h=1218344.00 clip_h=772.00 kind=settings applies=1 asked_style=0 clip_w=1013.00 columns=0 grid_tiles_wanted=- grid_tiles_visible=- grid_wanted_bytes=-
+# styles_png	15300100000	status=ok file=styles-12-list.png w=2056 h=1600
+# trial_end	15900000000	index=1 kind=styles status=ok elapsed_ms=13900 steps=13 planned=13 timeouts=0 rebuilds=1 jobs=0 query_called=0 round_trip_equal=1 anchor_back=1 first_top=40000 first_offset=0.00 last_top=40000 last_offset=0.00 active_ok=1 anchor_ok=1 anchor_index=40000 anchor_offset=0.00 round_trip_diff_px=0 round_trip_scroller_diff_px=0
+# loads_wait	15900100000	status=back out=0 waited_ms=1
+# recheck_wait	15900100000	status=back out=0 waited_ms=1
+# plan_done	15900100000	trials=2 then=quit
