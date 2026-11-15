@@ -1215,7 +1215,9 @@ check("neither a report nor a verdict", done.returncode, 2)
 
 # How far the view moved between its first draw and settled, or a cold trial's cut. Positioned paint can't say, with no anchor.
 # cut_after makes it a cold trial the host's switch ends after that many of its draws.
-def moved_trial(anchor_index, anchor_offset, tops, cut_after=None):
+# items, for a Grid trial: each draw's anchor item (its y, its height, the track it followed) for its draw_r5, y None for no
+# item, or None for a draw with no draw_r5.
+def moved_trial(anchor_index, anchor_offset, tops, cut_after=None, items=None):
     origin = "switch_req" if cut_after is None else "load_view_b"
     events = [report.Event(1000, origin, 259, 0, 0, 0), report.Event(2000, "rebuild_b", 259, 0, 0, 0)]
     for number, (top, offset) in enumerate(tops):
@@ -1223,6 +1225,11 @@ def moved_trial(anchor_index, anchor_offset, tops, cut_after=None):
         events += [report.Event(t, "draw_b", 259, 0, 0, 0), report.Event(t + 1, "draw_e", 259, 0, 0, 0),
                    report.Event(t + 2, "draw_r1", 259, 0, 40, 9), report.Event(t + 3, "draw_r2", 259, top, round(offset * 100), 50000),
                    report.Event(t + 4, "draw_r3", 259, 0, report.DRAW_WINDOW_VISIBLE, 0)]
+        item = items[number] if items else None
+        if item is not None:
+            y, height, of = item
+            events.append(report.Event(t + 5, "draw_r5", 259, report.GRID_NO_ITEM if y is None else round(y * 100),
+                                       round(height * 100), of))
     launch = report.Launch("x", "", 0, "", 0, FIXTURES)
     launch.main_thread = 259
     moved = report.Trial(1)
@@ -1274,6 +1281,64 @@ check("and a measured 0 stays a 0", (stayed.metrics["moved_rows"], stayed.metric
 
 def moved_rows_line(cell):
     return next(l for l in report.table_rows({"cold app": cell}) if l.startswith("| Moved after the first draw, rows"))
+
+
+# Grid (Y10's fix): a draw's top track is the hint while it holds, then the first track of the top tile row's leftmost tile
+# (p6-design 2.4), so the anchor goes by its own item, draw_r5. A tile row 220 pt tall; the anchor 8000, its tile row's
+# first track 7978 once real groups replace the window's.
+def grid_flags(trial_):
+    return [f for f in trial_.flags if "moved after" in f or "never at the anchor" in f]
+
+
+relaid = moved_trial(8000, 0.0, [(8000, 0.0), (7978, 0.0), (7978, 0.0)],
+                     items=[(0.0, 220.0, 8000), (0.0, 220.0, 8000), (0.0, 220.0, 8000)])
+check("Grid: a new layout renames the top track, the anchor's item stays: at the anchor from the first paint",
+      (relaid.first_at_anchor, relaid.metrics["positioned_paint"] == relaid.metrics["first_paint"]), (True, True))
+check("and no shift or move, nor a flag", (relaid.metrics["anchor_shift_rows"], relaid.metrics["anchor_shift_px"],
+                                           relaid.metrics["moved_rows"], relaid.metrics["moved_px"], grid_flags(relaid)),
+      (0, 0.0, 0, 0.0, []))
+check_true("it says it went by the item", relaid.grid_anchor)
+by_top = moved_trial(8000, 0.0, [(8000, 0.0), (7978, 0.0), (7978, 0.0)])
+check("the same draws with no draw_r5, as a probe from before it: 22 rows by the top track",
+      (by_top.metrics["anchor_shift_rows"], by_top.metrics["moved_rows"], by_top.grid_anchor),
+      (22, 22, False))
+named_other = moved_trial(40000, 0.0, [(39993, 0.0), (39990, 0.0)], items=[(0.0, 220.0, 40000), (0.0, 220.0, 40000)])
+check("a first paint whose top tile row starts at another track is at the anchor by its item",
+      (named_other.first_at_anchor, grid_flags(named_other)), (True, []))
+check_true("which the top track alone never was", moved_trial(40000, 0.0, [(39993, 0.0), (39990, 0.0)]).first_at_anchor is False)
+went = moved_trial(8000, 0.0, [(8000, 0.0), (7934, 0.0), (7890, 0.0)],
+                   items=[(0.0, 220.0, 8000), (220.0, 220.0, 8000), (440.0, 220.0, 8000)])
+check("a real move: the item's points, and whole tile rows of its height",
+      (went.metrics["anchor_shift_rows"], went.metrics["anchor_shift_px"], went.metrics["moved_rows"], went.metrics["moved_px"]),
+      (2, 440.0, 2, 440.0))
+check("flagged in its own words", grid_flags(went), ["the anchor's item moved after the first draw, in Grid: 2 tile rows, 440.00 pt"])
+slid_grid = moved_trial(8000, 0.0, [(7978, 0.0), (7978, -30.0)], items=[(0.0, 220.0, 8000), (30.0, 220.0, 8000)])
+check("under a tile row: no rows, its points", (slid_grid.metrics["anchor_shift_rows"], slid_grid.metrics["anchor_shift_px"]),
+      (0, 30.0))
+check("and flagged past 1 pt", grid_flags(slid_grid), ["the anchor's item moved after the first draw, in Grid: 0 tile rows, 30.00 pt"])
+nudged = moved_trial(8000, 0.0, [(7978, 0.0), (7978, 0.0)], items=[(0.0, 220.0, 8000), (0.5, 220.0, 8000)])
+check("within 1 pt it shows, unflagged", (nudged.metrics["moved_px"], grid_flags(nudged)), (0.5, []))
+below = moved_trial(8000, 0.0, [(7978, 0.0), (7978, 0.0)], items=[(3.0, 220.0, 8000), (0.0, 220.0, 8000)])
+check("an item 3 pt below the top isn't at the anchor; the next draw is",
+      (below.first_at_anchor, below.metrics["positioned_paint"] > below.metrics["first_paint"], grid_flags(below)),
+      (False, True, ["the anchor's item moved after the first draw, in Grid: 0 tile rows, 3.00 pt"]))
+offset_seed = moved_trial(8000, -28.0, [(7978, -28.0)], items=[(28.0, 220.0, 8000)])
+check("an anchor's offset puts its item at minus it", offset_seed.first_at_anchor, True)
+other_track = moved_trial(8000, 0.0, [(7978, 0.0), (7978, 0.0)], items=[(0.0, 220.0, 7978), (0.0, 220.0, 7978)])
+check("a draw_r5 that followed another track isn't the anchor's: the top track's rule",
+      (other_track.first_at_anchor, other_track.grid_anchor, "never at the anchor" in other_track.flags), (False, False, True))
+no_item = moved_trial(8000, 0.0, [(8000, 0.0), (8000, 0.0)], items=[(None, 0.0, 8000), (None, 0.0, 8000)])
+check("an anchor with no item: the top track's rule", (no_item.first_at_anchor, no_item.grid_anchor), (True, False))
+mixed_draws = moved_trial(8000, 0.0, [(8000, 0.0), (7978, 0.0)], items=[None, (0.0, 220.0, 8000)])
+check("a first draw without one goes by its top, a later one by its item", (mixed_draws.first_at_anchor,
+                                                                              mixed_draws.metrics["anchor_shift_rows"],
+                                                                              mixed_draws.metrics["moved_rows"]), (True, 22, 22))
+check_true("the table's row", "| First paint at the anchor | - | - | 2 of 2 | - |" in
+           report.table_rows({"first visit": [relaid, named_other]}))
+check("a note under a table with Grid samples", report.grid_anchor_note({"first visit": [relaid, by_top]}) is not None and
+      report.grid_anchor_note({"first visit": [relaid, by_top]}).startswith("In Grid, 1 of 2 samples: First paint at the anchor"),
+      True)
+check("and none without", report.grid_anchor_note({"first visit": [by_top], "cold app": [still]}), None)
 
 
 check("a cell the cut left without any says n/a", moved_rows_line([centring, short]), "| Moved after the first draw, rows, most | - | n/a | - | - |")
@@ -2418,6 +2483,41 @@ check("what a style not as asked rests on", next(e for w, p, e in report.styles_
       "asked 0, 0, 0, 1, 1, 0, 2, 2, 2, 2, 1, 2, 0; drew 0, 0, 0, 1, 1, 0, 2, 2, 2, 0, 1, 2, 0; not as asked: 9 grid-l")
 check("a step before any asked for a style isn't held to one",
       styles_failing(GRID_STYLES, lambda launch, trial: launch.styles_steps[0].update(asked_style="-1", style="1")), [])
+
+# A step's line whole (Y10's fix): until it, the probe built a width or open step's fields and Grid's art window in 64 bytes,
+# and each was cut at 63 characters: the anchor's fields gone, grid_wanted_bytes its first digits.
+STYLES_WHOLE = "Every step's line has the fields its kind needs"
+check_true("Grid's lines are whole", "| %s | pass | 13 lines with a kind, each with its kind's fields, and Grid's wanted bytes at "
+           "least its tiles in view x art_bucket^2 x 4 |" % STYLES_WHOLE in styles_grid_text)
+check_true("a probe from before Y10 has no kind, and passes",
+           "| %s | pass | no kind on the steps' lines: a probe from before Y10 |" % STYLES_WHOLE in styles_rows_text)
+
+
+def cut_width_step(launch, trial):
+    """grid-m-narrower's line as a 64-byte build wrote it: its width fields to 63 characters, its art window too."""
+    step = launch.styles_steps[7]
+    for field in ("anchor_index", "anchor_y_before", "anchor_y_after"):
+        step.pop(field)
+    step["grid_wanted_bytes"] = "11"
+
+
+check("a width step's line cut short: its own anchor check fails with it", styles_failing(GRID_STYLES, cut_width_step),
+      [STYLES_WHOLE, WIDTH_ANCHOR])
+cut_launches, _ = report.load_launches(FIXTURES, "stylesgrid")
+cut_width_step(cut_launches[0], None)
+check("what a cut line rests on", next(e for w, p, e in report.styles_checks(cut_launches[0]) if w == STYLES_WHOLE),
+      "7 (grid-m-narrower, width): no anchor_index, anchor_y_before, anchor_y_after; grid_wanted_bytes 11, under its 20 tiles "
+      "in view x 320 px^2 x 4, 8192000: cut short, as the probe built these fields in 64 bytes until Y10's fix")
+check("a Grid settings step's bytes cut to their first digits: only this check sees it",
+      styles_failing(GRID_STYLES, set_step(6, "grid_wanted_bytes", "14")), [STYLES_WHOLE])
+check("bytes at the least the tiles in view take pass", styles_failing(GRID_STYLES, set_step(6, "grid_wanted_bytes", str(25 * 320 * 320 * 4))),
+      [])
+check("and a byte under them doesn't", styles_failing(GRID_STYLES, set_step(6, "grid_wanted_bytes", str(25 * 320 * 320 * 4 - 1))),
+      [STYLES_WHOLE])
+check("a Grid step with nothing in view has no bytes to hold", styles_failing(GRID_STYLES, lambda launch, trial: (
+    launch.styles_steps[6].update(grid_tiles_wanted="-", grid_tiles_visible="-", grid_wanted_bytes="-"))), [])
+check("a line with no art window at all", styles_failing(GRID_STYLES, lambda launch, trial: launch.styles_steps[6].pop("grid_wanted_bytes")),
+      [STYLES_WHOLE])
 over_cap, _ = report.load_launches(FIXTURES, "stylesgrid")
 for launch in over_cap:
     report.analyse_launch(launch)
@@ -2496,6 +2596,9 @@ check("an open step's derive: a push", styles_failing(OPEN_STYLES, set_step(12, 
 check("an open step's class", styles_failing(OPEN_STYLES, set_step(12, "classes", "2")), [OPEN_QUIET])
 check("an open step's rebuild, which the step check sees too", styles_failing(OPEN_STYLES, set_step(12, "rebuilds", "1")),
       ["No step opened the list again or started a detection job", OPEN_QUIET])
+check("an open step's line cut short", styles_failing(OPEN_STYLES, lambda launch, trial: [
+    launch.styles_steps[12].pop(field) for field in ("anchor_index", "anchor_y_before", "anchor_y_after")]),
+      [STYLES_WHOLE, OPEN_ANCHOR])
 check("closed back in Grid", styles_failing(OPEN_STYLES, set_step(14, "grid_open", "-1")), [OPEN_KEPT])
 check("back in Grid at another track", styles_failing(OPEN_STYLES, set_step(14, "top_index", "40001")), [OPEN_KEPT])
 check("no step back in Grid from another style", styles_failing(OPEN_STYLES, lambda launch, trial: (

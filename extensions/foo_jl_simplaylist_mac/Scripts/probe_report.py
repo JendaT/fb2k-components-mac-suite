@@ -52,6 +52,7 @@ what the Command Line Tools have.
 
 import argparse
 import json
+import math
 import os
 import re
 import statistics
@@ -170,6 +171,8 @@ HANDLES_MISMATCH = 2
 # anchor_drift's b: OpenPathTimers.h, CorrectionKind. Its a is in 1/100 px, this when the track had no row after (D21).
 CORRECTION_KINDS = {1: "a window's", 2: "a validation's", 3: "a span's", 4: "an inline span's"}
 ANCHOR_DRIFT_NO_ROW = -2147483648
+# draw_r5's a for an anchor track with no item (INT32_MIN).
+GRID_NO_ITEM = -2147483648
 # What the design asks of a correction's drift on both fixtures, in px.
 ANCHOR_DRIFT_EXIT = 0.0
 
@@ -355,6 +358,7 @@ class Trial:
         self.flags = []
         self.perturbed = False
         self.first_at_anchor = None  # None where there's no anchor to be at, or no paint
+        self.grid_anchor = False     # a draw had its Grid anchor's item (draw_r5), which its anchor rows go by
         self.first_at_landing = None  # The same with no anchor, where the probe says where the focus is
         self.after_end = []      # from trial_end to what comes next: see past_end_draw
         self.cache = None
@@ -728,6 +732,9 @@ def draw_records(events, main_thread):
             current.update(placeholders=event.a, flags=event.b, occlusion=event.c, complete=True)
         elif current is not None and event.name == "draw_r4":
             current.update(art_rects=event.a, art_shown=event.b, art_images=event.c)
+        elif current is not None and event.name == "draw_r5":
+            current.update(anchor_y=None if event.a == GRID_NO_ITEM else event.a / 100.0, anchor_h=event.b / 100.0,
+                           anchor_of=event.c)
     return [r for r in records if r["complete"]]
 
 
@@ -884,8 +891,34 @@ def first_where(records, test):
 def at_anchor(top, offset, anchor_index, anchor_offset):
     """The rule a view seeded with an anchor is held to: the anchor's track at the top, its offset within
     ANCHOR_TOLERANCE_PX. A timed trial's paint is "never at the anchor" without one that meets it, and a styles trial's open
-    has to meet it once settled."""
+    has to meet it once settled. A Grid draw with its anchor's item goes by paint_at_anchor instead."""
     return top == anchor_index and abs(offset - anchor_offset) <= ANCHOR_TOLERANCE_PX
+
+
+def grid_item(record, anchor_index):
+    """A Grid draw's anchor item (draw_r5, from Y10's fix): (its top from the viewport's top, its height) in points, or
+    None for a draw without one for this anchor: List and Rows, a probe from before it, a draw that followed another track
+    or one whose track had no item. In Grid the top track a draw names (draw_r2, -anchorIndex:offset:) is the hint while it
+    holds, and then the first track of the top tile row's leftmost open tile (p6-design 2.4), which needn't be the anchor's
+    though its tile row is at the top, and changes with no move when real groups take the place of estimated ones."""
+    if anchor_index < 0 or record.get("anchor_of") != anchor_index or record.get("anchor_y") is None:
+        return None
+    return record["anchor_y"], record["anchor_h"]
+
+
+def paint_at_anchor(record, anchor_index, anchor_offset):
+    """at_anchor for a draw, and in Grid for its anchor's item: that item's top where the anchor's offset puts it, within
+    ANCHOR_TOLERANCE_PX. An offset is the viewport's top less the item's, so the item is at minus the offset: at the top for
+    the offset 0 every seeded anchor has."""
+    item = grid_item(record, anchor_index)
+    if item is not None:
+        return abs(item[0] + anchor_offset) <= ANCHOR_TOLERANCE_PX
+    return at_anchor(record["top"], record["offset"], anchor_index, anchor_offset)
+
+
+def grid_rows_moved(points, height):
+    """Whole tile rows (or open tracks' rows) in a Grid anchor item's move of this many points, by its height."""
+    return int(math.floor(points / height + 1e-9)) if height > 0 else 0
 
 
 def open_cache(events, origin_t):
@@ -979,6 +1012,7 @@ def analyse_trial(launch, trial, window_events):
     visible = [r for r in records if r["flags"] & DRAW_WINDOW_VISIBLE]
     anchor_index = to_int(end_fields.get("anchor_index"), -2)
     anchor_offset = to_float(end_fields.get("anchor_offset"), 0.0)
+    trial.grid_anchor = any(grid_item(r, anchor_index) is not None for r in visible)
 
     first = visible[0] if visible else None
     if first is None:
@@ -988,7 +1022,7 @@ def analyse_trial(launch, trial, window_events):
     art = None
     if first is not None:
         if anchor_index >= 0:
-            positioned = first_where(visible, lambda r: at_anchor(r["top"], r["offset"], anchor_index, anchor_offset))
+            positioned = first_where(visible, lambda r: paint_at_anchor(r, anchor_index, anchor_offset))
             if positioned is None and not trial.host_cut:
                 trial.flags.append("never at the anchor")
         elif anchor_index == -1:
@@ -1008,9 +1042,16 @@ def analyse_trial(launch, trial, window_events):
         if grouped is None and not trial.host_cut:
             trial.flags.append("never a grouped paint")
         if not trial.host_cut:  # up to a switch, it hasn't seen the merge a shift would come from
-            shift_rows = max((abs(r["top"] - positioned["top"]) for r in after), default=0)
-            shift_px = max((abs(r["offset"] - positioned["offset"]) for r in after if r["top"] == positioned["top"]),
-                           default=0.0)
+            held = grid_item(positioned, anchor_index)
+            if held is not None:
+                # Grid: the anchor's own item, how far it went in points and in whole tile rows of its height.
+                moves = [abs(item[0] - held[0]) for item in (grid_item(r, anchor_index) for r in after) if item is not None]
+                shift_px = max(moves, default=0.0)
+                shift_rows = grid_rows_moved(shift_px, held[1])
+            else:
+                shift_rows = max((abs(r["top"] - positioned["top"]) for r in after), default=0)
+                shift_px = max((abs(r["offset"] - positioned["offset"]) for r in after if r["top"] == positioned["top"]),
+                               default=0.0)
             metrics["anchor_shift_rows"] = shift_rows
             metrics["anchor_shift_px"] = shift_px
     # With no anchor, positioned_paint is the first paint by definition and lands_at only asks whether the focus is in its
@@ -1019,7 +1060,16 @@ def analyse_trial(launch, trial, window_events):
     # cut (openNeedsSecondRun), so that's nearly every cold trial, and a move there stays out of sight.
     if first is not None and (len(visible) > 1 or not trial.host_cut):
         last = visible[-1]
-        if first["top"] >= 0 and last["top"] >= 0:
+        first_item, last_item = grid_item(first, anchor_index), grid_item(last, anchor_index)
+        if first_item is not None and last_item is not None:
+            # Grid: the anchor's item, as for the shift: the points it went, and the whole tile rows in them.
+            moved_px = abs(last_item[0] - first_item[0])
+            moved_rows = grid_rows_moved(moved_px, first_item[1])
+            metrics["moved_rows"] = moved_rows
+            metrics["moved_px"] = moved_px
+            if moved_rows or moved_px > ANCHOR_TOLERANCE_PX:
+                trial.flags.append("the anchor's item moved after the first draw, in Grid: %d tile rows, %.2f pt" % (moved_rows, moved_px))
+        elif first["top"] >= 0 and last["top"] >= 0:
             moved_rows = abs(last["top"] - first["top"])
             moved_px = 0.0 if moved_rows else abs(last["offset"] - first["offset"])
             metrics["moved_rows"] = moved_rows
@@ -1777,6 +1827,20 @@ def table_rows(cells, screens=False):
         by_column(lambda trials: "%.1f" % max(v for v in (t.loadavg for t in trials) if v is not None)
                   if any(t.loadavg is not None for t in trials) else "-"))
     return lines
+
+
+def grid_anchor_note(cells):
+    """The line under a table whose samples had a Grid anchor's item on their draws (draw_r5), or None."""
+    trials = [t for column in COLUMNS for t in cells.get(column, [])]
+    gridded = sum(1 for t in trials if t.grid_anchor)
+    if not gridded:
+        return None
+    return ("In Grid, %d of %d samples: First paint at the anchor, Positioned paint, Anchor shift and Moved after the first "
+            "draw go by the anchor track's own item (draw_r5), not the top track. At the anchor is that item's top where the "
+            "anchor's offset puts it, within %.1f pt; a shift or move is how far the item went, in pt, with the whole tile "
+            "rows of its height in it as rows. Grid's top track is the first of the top tile row's leftmost tile once the "
+            "hint has lapsed (p6-design 2.4), and a new layout changes it with nothing moving." % (
+                gridded, len(trials), ANCHOR_TOLERANCE_PX))
 
 
 def cut_note(cells, volume_cut=False):
@@ -3363,6 +3427,47 @@ def styles_style_check(steps):
     return not wrong, text
 
 
+# What every step's line has from Y10 on, beside its kind, and what each kind's adds (Y10, Y11). A field a line lacks was cut
+# short: until Y10's fix the probe built a width or open step's fields, and Grid's art window, in 64 bytes (formatted).
+STYLES_LINE_FIELDS = ("kind", "applies", "asked_style", "clip_w", "columns", "grid_tiles_wanted", "grid_tiles_visible",
+                      "grid_wanted_bytes")
+STYLES_KIND_FIELDS = {
+    "width": ("width_pt", "clip_w_before", "columns_before", "anchor_index", "anchor_y_before", "anchor_y_after"),
+    "open": ("open_target", "toggled", "grid_open_before", "doc_h_before", "anchor_index", "anchor_y_before",
+             "anchor_y_after"),
+}
+
+
+def styles_line_check(steps):
+    """Every step's line whole (Y10's fix): (passed, what it rests on). From Y10 a line has STYLES_LINE_FIELDS and its kind's
+    STYLES_KIND_FIELDS, and in Grid with tiles in view its wanted bytes are at least those tiles x art_bucket^2 x 4, as the
+    wanted tiles hold the visible ones (D175): a count cut to its first digits is under that. A probe from before Y10 has
+    no kind and passes."""
+    lined = [step for step in steps if "kind" in step]
+    if not lined:
+        return True, "no kind on the steps' lines: a probe from before Y10"
+    short = []
+    for step in lined:
+        problems = []
+        missing = [field for field in STYLES_LINE_FIELDS + STYLES_KIND_FIELDS.get(step.get("kind"), ()) if field not in step]
+        if missing:
+            problems.append("no " + ", ".join(missing))
+        visible, pixels = to_int(step.get("grid_tiles_visible"), 0), to_int(step.get("art_bucket"), 0)
+        if to_int(step.get("style"), -1) == STYLE_GRID and visible > 0 and pixels > 0:
+            least = visible * pixels * pixels * 4
+            wanted = to_int(step.get("grid_wanted_bytes"))
+            if wanted is None or wanted < least:
+                problems.append("grid_wanted_bytes %s, under its %d tiles in view x %d px^2 x 4, %d" % (
+                    step.get("grid_wanted_bytes", "-"), visible, pixels, least))
+        if problems:
+            short.append("%s (%s, %s): %s" % (step.get("step", "-"), step.get("name", "-"), step.get("kind"),
+                                              "; ".join(problems)))
+    if short:
+        return False, "; ".join(short) + ": cut short, as the probe built these fields in 64 bytes until Y10's fix"
+    return True, "%d lines with a kind, each with its kind's fields, and Grid's wanted bytes at least its tiles in view x " \
+                 "art_bucket^2 x 4" % len(lined)
+
+
 def styles_first_visit(trial):
     """A --first-visit launch's: its switch opened a list with no layout file."""
     return trial.fields.get("visit") == "first"
@@ -3524,6 +3629,8 @@ def styles_checks(launch):
                        end.get("last_offset", "-"))))
     drew, drew_text = styles_style_check(steps)
     checks.append(("Every step drew in the style its settings asked for", drew, drew_text))
+    whole, whole_text = styles_line_check(steps)
+    checks.append(("Every step's line has the fields its kind needs", whole, whole_text))
     checks.extend(styles_width_checks(steps))
     checks.extend(styles_open_checks(steps))
     if styles_first_visit(trial):
@@ -4401,6 +4508,10 @@ def build_report(label, all_launches, left_out, compared=None):
         lines.extend(table_rows(cells, screens=mixed))
         lines.append("")
         note = cut_note(cells, all_cut)
+        if note:
+            lines.append(note)
+            lines.append("")
+        note = grid_anchor_note(cells)
         if note:
             lines.append(note)
             lines.append("")

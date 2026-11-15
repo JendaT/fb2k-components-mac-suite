@@ -5,7 +5,8 @@
 //  The SDK-free parts of the open-path probe, split out so unit tests can run
 //  them: the event ring, the interlock's decision, the settled tests, the reference
 //  shots' config overlay and art rects, the estimated trial's hold and pixel checks, the list-operations trial's settle,
-//  hashes and console lines, the panels trial's settle and pixel counts, and the styles trial's settle and anchor. Only
+//  hashes and console lines, the panels trial's settle and pixel counts, the styles trial's settle and anchor, and the
+//  printf that builds a line's fields (formatted). Only
 //  Integration/OpenPathProbe.mm includes this, and only in a probe build.
 //
 
@@ -15,7 +16,9 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdarg>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -138,6 +141,27 @@ private:
     uint64_t m_read = 0;
     uint64_t m_dropped = 0;
 };
+
+// printf into a string as long as the text takes: vsnprintf measures it, then writes it whole. A line's fields are built
+// with this, and none is ever cut short. Until Y10's fix it wrote into 64 bytes, and every field past 63 characters was
+// cut: a styles step's Grid art window lost most of grid_wanted_bytes' digits, and its width and open fields their anchor.
+// Empty for a format that vsnprintf refuses.
+inline std::string formatted(const char *format, ...) __attribute__((format(printf, 1, 2)));
+inline std::string formatted(const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    va_list measure;
+    va_copy(measure, args);
+    const int length = vsnprintf(nullptr, 0, format, measure);
+    va_end(measure);
+    std::string text;
+    if (length > 0) {
+        text.resize((size_t)length);
+        vsnprintf(text.data(), (size_t)length + 1, format, args);  // the + 1 is the NUL every std::string keeps
+    }
+    va_end(args);
+    return text;
+}
 
 // A GUID as the host's index.txt and the driver's plans write it: 8-4-4-4-12 hex digits.
 inline bool isGuidText(const std::string &text) {

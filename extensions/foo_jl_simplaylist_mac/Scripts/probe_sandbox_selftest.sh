@@ -650,6 +650,10 @@ for index, trial in enumerate(plan["trials"]):
                 columns = before if mode == "styles_width_bad" else (clip - 16) // 176
             grid = ("grid_tiles_wanted=%d grid_tiles_visible=%d grid_wanted_bytes=%d" % (columns * 9, columns * 5, columns * 9 * 320 * 320 * 4)
                     if asked == 2 else "grid_tiles_wanted=- grid_tiles_visible=- grid_wanted_bytes=-")
+            # styles_cut: the art window and a width or open step's own fields cut at 63 characters, as the probe's 64-byte
+            # formatted() wrote them until Y10's fix.
+            cut = (lambda text: text[:63]) if mode == "styles_cut" else (lambda text: text)
+            grid = cut(grid)
             doc = "1218366.00" if bad and number == len(trial["steps"]) - 1 else "1218344.00"
             if opening:
                 open_before = open_start
@@ -658,12 +662,12 @@ for index, trial in enumerate(plan["trials"]):
             extra = " kind=%s applies=%d asked_style=%d clip_w=%d.00 columns=%d %s grid_open=%d" % (
                 kind, 0 if number == 0 or width is not None or opening else 1, asked, clip, columns, grid, open_start)
             if width is not None:
-                extra += " width_pt=%d.00 clip_w_before=%d.00 columns_before=%d anchor_index=%d anchor_y_before=28.00 anchor_y_after=28.00" % (
-                    width, clip - width, before, seed)
+                extra += cut(" width_pt=%d.00 clip_w_before=%d.00 columns_before=%d anchor_index=%d anchor_y_before=28.00 anchor_y_after=28.00" % (
+                    width, clip - width, before, seed))
             if opening:
                 doc = "1218652.00"
-                extra += " open_target=%d toggled=1 grid_open_before=%d doc_h_before=1218344.00 anchor_index=%d anchor_y_before=28.00 anchor_y_after=28.00" % (
-                    open_start, open_before, seed)
+                extra += cut(" open_target=%d toggled=1 grid_open_before=%d doc_h_before=1218344.00 anchor_index=%d anchor_y_before=28.00 anchor_y_after=28.00" % (
+                    open_start, open_before, seed))
             now += 1000000
             lines.append("# styles_step\t%d\tindex=%d step=%d name=%s settle=ok waited_ms=400 classes=%d applied=%d rebuilds=%d jobs=%d query_called=%d sync=%d dur_walk=%d apply_ms=0.245 first_draw_ms=4.10 art_settled_ms=212.50 draws=3 top_index=%d top_offset=0.00 art_bucket=296 style=%d doc_h=%s clip_h=772.00%s"
                          % (now, index, number, step["name"], 0 if width is not None or opening else 6 if redetect else 0 if number == 0 else 2,
@@ -2852,7 +2856,8 @@ for check in "Each width step changed Grid's column count" "Each width step kept
     "No width step applied settings, derived the rows or opened the list" "Every step drew in the style its settings asked for" \
     "Each open step opened a group in Grid" "Each open step kept its anchor where it was" \
     "No open step applied settings, derived the rows or opened the list" \
-    "The open group stayed open across another style and back to Grid, at the same anchor track"; do
+    "The open group stayed open across another style and back to Grid, at the same anchor track" \
+    "Every step's line has the fields its kind needs"; do
     if report_of y1 | grep -qF "$check | pass"; then ok; else bad "the report doesn't pass: $check"; fi
 done
 if report_of y1 | grep -qF "| 7 | grid-m-narrower | -200.00 | 1013.00 to 813.00 | 5 to 4 | 40000 | 28.00 | 28.00 | 0 | 0 | 0 |"; then ok; else bad "no width step's row in the report"; fi
@@ -2883,6 +2888,10 @@ echo styles_open_bad > "$FAKE/app_mode"
 expect_measure "an open group closed back in Grid is a failure" 2 -- --styles --label y5
 output_has "says which" "Styles styles-10k: fail: The open group stayed open across another style and back to Grid, at the same anchor track"
 if report_of y5 | grep -qF "back in Grid at 14 (grid-s-back): open group -1"; then ok; else bad "the report doesn't say it closed"; fi
+echo styles_cut > "$FAKE/app_mode"
+expect_measure "a step's line cut short is a failure" 2 -- --styles --label y6
+output_has "says which, first" "Styles styles-10k: fail: Every step's line has the fields its kind needs; Each width step kept its anchor's tile row where it was; Each open step kept its anchor where it was"
+if report_of y6 | grep -qF "Every step's line has the fields its kind needs | FAIL | 6 (grid-m, settings): grid_wanted_bytes 18, under its 25 tiles in view x 296 px^2 x 4, 8761600; 7 (grid-m-narrower, width): no anchor_index, anchor_y_before, anchor_y_after; grid_wanted_bytes 14"; then ok; else bad "the report doesn't fail the cut lines"; fi
 echo styles_cache > "$FAKE/app_mode"
 expect_measure "an open that wasn't the cache case its plan says is a failure" 2 -- --styles --label y3
 output_has "says which" "Styles styles-10k: fail: The switch's open was the cache case its plan says"

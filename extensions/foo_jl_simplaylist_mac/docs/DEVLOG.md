@@ -3023,3 +3023,45 @@ the `display_style` key, so no changelog line. Untested in the host: nothing was
   shot the reference hasn't, refused before any capture: 14 checks, 2,083 in all. Two runs, 4 and then 2 failures, every
   one in `measure_open_path.sh`'s or the primed pass's sections beside the known fake-host race ("more than one new
   foobar2000 process" in that launch's log); the bisect section passed in both.
+
+## 2026-11-16: whole step lines, and Grid's anchor in the timing trials (Y10 fix)
+
+Two readout faults from P6-C's sandbox run on 9453030, both in the probe build and its report; the normal binary is
+byte-identical. Untested in the host: nothing was launched.
+
+- **Step lines cut at 63 characters.** The probe's `formatted()` wrote into a 64-byte buffer, and Y10 and Y11 build a
+  styles step's Grid art window (`grid_tiles_wanted= grid_tiles_visible= grid_wanted_bytes=`) and a width or open step's
+  own fields (`width_pt= ... anchor_index= anchor_y_before= anchor_y_after=`) with it. Every one of those is longer than 63
+  characters, so every width and open step lost its anchor's fields, the anchor checks failed on "track -'s item - pt",
+  and `grid_wanted_bytes` read as its first two digits (11 for 11,059,200). `formatted()` moves to `OpenPathProbeCore.h`
+  and measures with `vsnprintf` before it writes into a string of that length. The other fixed buffers that held a line's
+  fields (the first draw's screen, a screen's numbers, a split view's frames, the drag sample's stats, a cold trial's end
+  fields, a list-operations step's list fields) were within their sizes, and use it now too; what's left is file names
+  and a runloop mode's name, bounded by what goes in them. Guards: `OpenPathProbeCoreTests` builds both fields and the art
+  window at the sandbox's sizes and a 5,000-character one (7 checks fail against the 64-byte version); the styles verdict
+  gains "Every step's line has the fields its kind needs", which reads each Y10-on line for its kind's fields and a Grid
+  step's wanted bytes for at least its tiles in view x `art_bucket`^2 x 4, and the self-test's fake writes cut lines in
+  a `styles_cut` mode that the verdict must fail. The fake writes its lines in Python, not through `formatted()`, which is
+  why it never saw the cut. On copies of P6-C's styles launches the new check fails, naming each cut line; the old lines
+  can't be mended.
+- **Grid's anchor in the timing trials.** "First paint at the anchor", Positioned paint, "Anchor shift" and "Moved after
+  the first draw" go by the top track a draw names (`draw_r2`, `-anchorIndex:offset:`). In Grid that's the hint while it
+  holds and then the first track of the top tile row's leftmost open tile (§2.4), so a Grid hit read "0 of 3" where its
+  top track was its tile row's first (7978 for the anchor 8000, offset 0.00), and a miss read "Anchor shift, rows 22" and
+  flagged "moved 22 rows" where real groups took the window's place (8000 to 7978, offset 0.00 both times). In the miss
+  launches every such trial's `anchor_drift` at its correction is 0.00: the session's own measure, on screen, of the track
+  the view's capture named just before it (8000 on the 10k first visit, whose first draw named 8000), and the top's offset
+  is 0.00 before and after. So the evidence is that nothing moved, but the old events can't say where the anchor track's
+  item was: that is not measured. Now, in Grid, while a cold or switch trial has an anchor track (a switch's saved anchor; a cold trial's
+  plan's `anchor_seed`), each draw also marks `draw_r5`: that track's item top from the viewport's top (`stylesItemY`) and
+  its height, in 1/100 pt, and the track. The report holds a Grid draw with it to "that item's top at minus the anchor's
+  offset, within 1 pt", and its shift and move to how far the item went, in pt, with the whole tile rows of its height in
+  that as rows; a note under a table with such samples says so. List and Rows draws have no `draw_r5`, so their rows,
+  and the timing fixtures' expected report, are as before. "Moved after the first draw" is changed with the other two, as
+  the miss's 22-row flags were the same readout; its flag in Grid reads "the anchor's item moved after the first draw, in
+  Grid". `probe_report_check.py` has synthetic Grid draws: a new layout that renames the top track, a first paint whose top
+  tile row starts at another track, a real two-row move, a move under a row, a nudge under 1 pt, an anchor offset, a
+  `draw_r5` of another track and one with no item.
+- **Gates**: all 65 suites (`OpenPathProbeCoreTests` 590 checks, `probe_report_check` 1,233, from 1,204); the self-test
+  2,087 passed, 0 failed, in one run; the normal binary byte-identical to 9453030's, with no `spl_probe` symbol;
+  `--identity` 1fb6b587a552, `--identity --set styles` 47bf50e3c049.

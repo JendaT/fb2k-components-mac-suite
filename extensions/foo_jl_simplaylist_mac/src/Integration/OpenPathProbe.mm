@@ -46,6 +46,7 @@
 #import "../Core/SimPlaylistNotifications.h"
 #import "PlaylistCallbacks.h"
 #include "../Core/ConfigHelper.h"
+#include "../Core/DisplayStyle.h"
 #include "../Core/OpenPathProbeCore.h"
 #include "BackgroundLayoutBuilder.h"
 #include "../Core/ShutdownGate.h"
@@ -180,6 +181,10 @@ double g_anchorOffsetAtSwitch = 0;
 
 // Main thread only.
 int32_t g_detectedUpTo = 0;
+// The anchor track a cold or switch trial's draws follow in Grid (draw_r5), -1 for none: a switch's saved anchor, as its
+// trial_end has it, and a cold trial's plan's anchor_seed, as nothing can read the panel's own before it draws. Each trial
+// starts with none (runNextTrial).
+NSInteger g_drawAnchorIndex = -1;
 int32_t g_placeholders = 0;
 bool g_artRedrawAwaitingDraw = false;  // art_redraw asked for a draw, and none has come since
 struct DrawnArt {
@@ -1058,20 +1063,21 @@ void writeFirstDrawNote() {
     for (char *c = mode; *c; c++) {
         if (isspace((unsigned char)*c)) *c = '_';
     }
-    char screenText[96] = "screen=none";
+    std::string screenText = "screen=none";
     NSScreen *screen = g_firstDraw.screen;
     if (screen) {
         const NSSize size = screen.frame.size;
         const CGDirectDisplayID display = [(NSNumber *)screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
-        snprintf(screenText, sizeof(screenText), "screen=%ldx%ld scale=%.2f fps=%ld builtin=%d", (long)size.width, (long)size.height,
-                 screen.backingScaleFactor, (long)screen.maximumFramesPerSecond, CGDisplayIsBuiltin(display) ? 1 : 0);
+        screenText = formatted("screen=%ldx%ld scale=%.2f fps=%ld builtin=%d", (long)size.width, (long)size.height,
+                               screen.backingScaleFactor, (long)screen.maximumFramesPerSecond, CGDisplayIsBuiltin(display) ? 1 : 0);
     }
     std::string stack;
     for (int i = 0; i < g_firstDraw.frameCount; i++) {
         if (i > 0) stack += " | ";
         stack += describeFrame(g_firstDraw.frames[i]);
     }
-    noteAt("first_draw", g_firstDraw.t, "%s mode=%s capture_ns=%llu\t%s", screenText, mode, g_firstDraw.captureNs, stack.c_str());
+    noteAt("first_draw", g_firstDraw.t, "%s mode=%s capture_ns=%llu\t%s", screenText.c_str(), mode, g_firstDraw.captureNs,
+           stack.c_str());
 }
 
 // --- The screen, per launch (X1). ---
@@ -1118,11 +1124,9 @@ std::string screenFields(NSScreen *screen) {
     }
     const CGDirectDisplayID display = [(NSNumber *)screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
     const NSSize size = screen.frame.size;
-    char numbers[160];
-    snprintf(numbers, sizeof(numbers), " display=%u builtin=%d scale=%.2f fps=%ld w=%ld h=%ld", display,
-             CGDisplayIsBuiltin(display) ? 1 : 0, screen.backingScaleFactor, (long)screen.maximumFramesPerSecond,
-             (long)size.width, (long)size.height);
-    return "name=" + name + numbers;
+    return "name=" + name +
+           formatted(" display=%u builtin=%d scale=%.2f fps=%ld w=%ld h=%ld", display, CGDisplayIsBuiltin(display) ? 1 : 0,
+                     screen.backingScaleFactor, (long)screen.maximumFramesPerSecond, (long)size.width, (long)size.height);
 }
 
 // Each once, at the first flush that has it.
@@ -1362,9 +1366,7 @@ void recordSplitViews(NSView *view) {
             std::string frames;
             for (NSView *subview in split.subviews) {
                 const NSRect f = subview.frame;
-                char frame[128];
-                snprintf(frame, sizeof(frame), "%f, %f, %f, %f;", f.origin.x, f.origin.y, f.size.width, f.size.height);
-                frames += frame;
+                frames += formatted("%f, %f, %f, %f;", f.origin.x, f.origin.y, f.size.width, f.size.height);
             }
             note("split", "%s\t%s", split.autosaveName.UTF8String, frames.c_str());
         }
@@ -1507,10 +1509,8 @@ std::string statsDifference(const char *path, const simplaylist::HostFileStats &
     const __int128 fileTime = (__int128)info.st_mtimespec.tv_sec * simplaylist::kHostTimeSecond +
                               info.st_mtimespec.tv_nsec / 100 + simplaylist::kHostTimeAtUnixEpoch;
     const double seconds = (double)(fileTime - (__int128)seen.timestamp) / (double)simplaylist::kHostTimeSecond;
-    char text[160];
-    snprintf(text, sizeof(text), "size %llu against the host's %llu, time %+.3f s from the host's",
-             (unsigned long long)info.st_size, (unsigned long long)seen.size, seconds);
-    return text;
+    return formatted("size %llu against the host's %llu, time %+.3f s from the host's", (unsigned long long)info.st_size,
+                     (unsigned long long)seen.size, seconds);
 }
 
 // As a reader has it: NSURL can change a name's Unicode form on the way in.
@@ -2144,15 +2144,13 @@ void waitForPanelQuiet(uint64_t startNs, dispatch_block_t next) {
 // panel's first rebuild, host_switched its coming after. host_switch_ms is from load_view_b, so
 // below zero for switch_first, and in ns's worth of decimals so a report can find the event.
 std::string coldEndFields(bool firstRebuildOk) {
-    char text[160];
-    char when[32] = "none";
+    std::string when = "none";
     if ((g_hostSwitched || g_switchFirst) && g_loadViewNs != 0) {
-        snprintf(when, sizeof(when), "%.6f", (double)((int64_t)g_hostSwitchNs - (int64_t)g_loadViewNs) / 1e6);
+        when = formatted("%.6f", (double)((int64_t)g_hostSwitchNs - (int64_t)g_loadViewNs) / 1e6);
     }
-    snprintf(text, sizeof(text), " first_rebuild_ok=%d first_rebuild_on=%ld switch_first=%d host_switched=%d host_switch_ms=%s",
-             firstRebuildOk ? 1 : 0, g_firstRebuildPlaylist == SIZE_MAX ? -1L : (long)g_firstRebuildPlaylist,
-             g_switchFirst ? 1 : 0, g_hostSwitched ? 1 : 0, when);
-    return text;
+    return formatted(" first_rebuild_ok=%d first_rebuild_on=%ld switch_first=%d host_switched=%d host_switch_ms=%s",
+                     firstRebuildOk ? 1 : 0, g_firstRebuildPlaylist == SIZE_MAX ? -1L : (long)g_firstRebuildPlaylist,
+                     g_switchFirst ? 1 : 0, g_hostSwitched ? 1 : 0, when.c_str());
 }
 
 // Ends a trial: flush, the end line, the pause, the next trial. status is "settled" or "timeout".
@@ -2250,6 +2248,8 @@ void runColdTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     trial->spec = spec;
     trial->cold = true;
     trial->startNs = g_planStartNs;
+    NSInteger seed = -1;
+    if (integerField(spec, @"anchor_seed", &seed) && seed >= 0) g_drawAnchorIndex = seed;
     afterMs(kFirstSettledPollMs, ^{
         waitUntilSettled(trial, next);
     });
@@ -2303,6 +2303,7 @@ void switchNow(std::shared_ptr<TimedTrial> trial, dispatch_block_t next) {
         trial->rebuildsAtStart = g_rebuildsBegun.load(std::memory_order_relaxed);
         trial->completionsAtStart = g_completions.load(std::memory_order_relaxed);
         trial->drawsAtStart = g_drawCount;
+        g_drawAnchorIndex = trial->anchorIndex >= 0 ? trial->anchorIndex : -1;
         trial->startNs = nowNs();
         SPL_MARK(switch_req);
         playlist_manager::get()->set_active_playlist(trial->target);
@@ -4173,16 +4174,6 @@ struct PanelsRun {
 using PanelsRunPtr = std::shared_ptr<PanelsRun>;
 
 void panelsStartStep(PanelsRunPtr run);
-
-std::string formatted(const char *format, ...) __attribute__((format(printf, 1, 2)));
-std::string formatted(const char *format, ...) {
-    char text[64];
-    va_list args;
-    va_start(args, format);
-    vsnprintf(text, sizeof(text), format, args);
-    va_end(args);
-    return text;
-}
 
 // A width that may be -1 for none, which stays -1.
 std::string widthText(double width) {
@@ -6974,11 +6965,7 @@ std::vector<ListopsStep> listopsSteps() {
 
 // One scratch playlist's part of a step's record, or that it's gone.
 std::string listopsListFields(char prefix, size_t playlist) {
-    char text[256];
-    if (playlist == SIZE_MAX) {
-        snprintf(text, sizeof(text), "%c_count=gone", prefix);
-        return text;
-    }
+    if (playlist == SIZE_MAX) return formatted("%c_count=gone", prefix);
     auto manager = playlist_manager::get();
     metadb_handle_list items;
     manager->playlist_get_all_items(playlist, items);
@@ -6994,11 +6981,11 @@ std::string listopsListFields(char prefix, size_t playlist) {
     std::vector<bool> selected(count);
     for (size_t i = 0; i < count; i++) selected[i] = mask.get(i);
     const size_t focus = manager->playlist_get_focus_item(playlist);
-    snprintf(text, sizeof(text), "%c_count=%lu %c_order=%016llx %c_sel=%016llx %c_focus=%ld %c_undo=%d %c_redo=%d", prefix,
-             (unsigned long)count, prefix, (unsigned long long)orderHash(locations), prefix,
-             (unsigned long long)runsHash(runsOf(selected)), prefix, focus == SIZE_MAX ? -1L : (long)focus, prefix,
-             manager->playlist_is_undo_available(playlist) ? 1 : 0, prefix, manager->playlist_is_redo_available(playlist) ? 1 : 0);
-    return text;
+    return formatted("%c_count=%lu %c_order=%016llx %c_sel=%016llx %c_focus=%ld %c_undo=%d %c_redo=%d", prefix,
+                     (unsigned long)count, prefix, (unsigned long long)orderHash(locations), prefix,
+                     (unsigned long long)runsHash(runsOf(selected)), prefix, focus == SIZE_MAX ? -1L : (long)focus, prefix,
+                     manager->playlist_is_undo_available(playlist) ? 1 : 0, prefix,
+                     manager->playlist_is_redo_available(playlist) ? 1 : 0);
 }
 
 // The step's record, then its console lines.
@@ -7236,6 +7223,7 @@ void runNextTrial() {
         return;
     }
     const NSUInteger index = g_nextTrial++;
+    g_drawAnchorIndex = -1;  // a cold or switch trial sets its own
     id trial = g_trials[index];
     id kind = [trial isKindOfClass:[NSDictionary class]] ? ((NSDictionary *)trial)[@"kind"] : nil;
     NSString *name = [kind isKindOfClass:[NSString class]] ? kind : @"";
@@ -7736,6 +7724,15 @@ void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
     int32_t artImages = 0;
     noteArtShown(view, dirtyRect, &artRects, &artShown, &artImages);
     mark(draw_r4, artRects, artShown, artImages);
+    if (g_drawAnchorIndex >= 0 && [view probeDisplayStyle] == simplaylist::kDisplayStyleGrid) {
+        // The anchor track's own item, as the styles trial reads it (stylesItemY): where top_index can't say, as Grid's
+        // capture names the first track of the top tile row once the hint has lapsed (p6-design 2.4).
+        const double y = stylesItemY(view, g_drawAnchorIndex);
+        const NSInteger row = std::isnan(y) ? -1 : [view rowForPlaylistIndex:g_drawAnchorIndex];
+        const double height = row >= 0 ? (double)NSHeight([view rectForRow:row]) : 0;
+        mark(draw_r5, std::isnan(y) ? INT32_MIN : (int32_t)std::clamp(llround(y * 100.0), -(long long)INT32_MAX, (long long)INT32_MAX),
+             (int32_t)std::clamp(llround(height * 100.0), 0LL, (long long)INT32_MAX), (int32_t)g_drawAnchorIndex);
+    }
     if ((flags & draw_window_visible) && !g_firstDraw.taken) takeFirstDrawNote(window, occlusion);
 }
 

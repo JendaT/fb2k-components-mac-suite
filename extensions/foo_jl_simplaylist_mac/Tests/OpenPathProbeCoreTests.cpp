@@ -52,6 +52,7 @@ using spl_probe::runsHash;
 using spl_probe::runsOf;
 using spl_probe::SelectionRun;
 using spl_probe::fnv1a;
+using spl_probe::formatted;
 using spl_probe::kEstimatedQuietNs;
 using spl_probe::kSettledQuietNs;
 using spl_probe::nativeProfilePath;
@@ -1302,6 +1303,39 @@ void testListopsConsoleLine() {
     }
 }
 
+// A line's fields as formatted() builds them: whole at any length. Until Y10's fix it wrote into 64 bytes, and a styles
+// step's width and open fields and its Grid art window were cut at 63 characters, their anchor lost (the P6-C sandbox).
+void testFormatted() {
+    g_context = "formatted";
+    CHECK(formatted("%d", 7) == "7", "a short field");
+    CHECK(formatted("%s", "").empty(), "an empty one");
+    CHECK(formatted("index=%lu kind=%s", 3UL, "styles") == "index=3 kind=styles", "several");
+
+    // A width step's fields and a Grid step's art window, as stylesRecordStep writes them, with numbers of the sandbox's
+    // size. Each is longer than 63 characters.
+    const std::string width = formatted(" width_pt=%.2f clip_w_before=%s columns_before=%ld anchor_index=%ld anchor_y_before=%s anchor_y_after=%s",
+                                        -200.0, "749.50", 4L, 40000L, "28.00", "28.00");
+    CHECK(width == " width_pt=-200.00 clip_w_before=749.50 columns_before=4 anchor_index=40000 anchor_y_before=28.00 anchor_y_after=28.00",
+          "a width step's fields, its anchor at their end");
+    CHECK(width.size() > 63, "past what a 64-byte buffer held");
+    const std::string open = formatted(" open_target=%ld toggled=%d grid_open_before=%ld doc_h_before=%s anchor_index=%ld anchor_y_before=%s anchor_y_after=%s",
+                                       40012L, 1, -1L, "1218344.00", 40000L, "28.00", "28.00");
+    CHECK(open == " open_target=40012 toggled=1 grid_open_before=-1 doc_h_before=1218344.00 anchor_index=40000 anchor_y_before=28.00 anchor_y_after=28.00",
+          "an open step's fields");
+    const std::string grid = formatted("grid_tiles_wanted=%ld grid_tiles_visible=%ld grid_wanted_bytes=%llu", 36L, 20L,
+                                       (unsigned long long)14745600);
+    CHECK(grid == "grid_tiles_wanted=36 grid_tiles_visible=20 grid_wanted_bytes=14745600",
+          "the art window's bytes whole, not their first two digits");
+
+    // Far past any line so far.
+    const std::string many(5000, 'x');
+    const std::string longest = formatted("a=%s b=%d", many.c_str(), 1);
+    CHECK_EQ(longest.size(), many.size() + 6, "5,006 characters");
+    CHECK(longest.compare(0, 2, "a=") == 0 && longest.compare(longest.size() - 4, 4, " b=1") == 0, "its ends");
+    CHECK(longest.find('\0') == std::string::npos, "no NUL inside it");
+    CHECK_EQ(formatted("%s", many.c_str()).size(), 5000, "one field alone");
+}
+
 }  // namespace
 
 int main() {
@@ -1340,5 +1374,6 @@ int main() {
     testListopsSettle();
     testListopsHashes();
     testListopsConsoleLine();
+    testFormatted();
     TEST_MAIN_END();
 }

@@ -23,7 +23,8 @@
 
 namespace spl_probe {
 
-// Writes the draw record (draw_r1, draw_r2, draw_r3, draw_r4). Main thread, after draw_e, inside drawRect:.
+// Writes the draw record (draw_r1, draw_r2, draw_r3, draw_r4, and in Grid draw_r5). Main thread, after draw_e, inside
+// drawRect:.
 void onDraw(SimPlaylistView *view, NSRect dirtyRect);
 
 // Counts one group's art result, for the next draw record. Main thread.

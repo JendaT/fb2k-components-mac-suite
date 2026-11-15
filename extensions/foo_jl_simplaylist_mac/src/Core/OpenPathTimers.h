@@ -96,6 +96,10 @@
 //   draw_r3            a = placeholders, b = DrawFlags, c = NSWindow occlusionState
 //   draw_r4            what's on screen after this draw, whatever earlier draws gave it (ArtRectShown):
 //                      a = art rects in view, b = of those, all of it shows an answer, c = of those, a cover
+//   draw_r5            in Grid only, while a cold or switch trial has an anchor track: that track's own item.
+//                      a = its top from the viewport's top in 1/100 pt, positive downwards, INT32_MIN if it has
+//                      no item; b = its height in 1/100 pt; c = the anchor track. -anchorIndex:offset: names the
+//                      first track of the top tile row once the hint has lapsed, which needn't be the anchor's
 //   rl                 the main runloop, until the first draw with the window visible. a = the
 //                      CFRunLoopActivity bit, b = RunLoopObserver: which of the two observers saw it
 //   win_note           a window changed. a = WindowNote, b = its windowNumber, c = its occlusionState
@@ -106,7 +110,7 @@
     X(switch_req) X(switch_ret) X(cb_switch) X(h_switch)                           \
     X(h_metadb) X(h_modified) X(h_added) X(h_removed) X(h_reordered) X(h_focus)    \
     X(groups_complete) X(settings_applied) X(mark_ns)                              \
-    X(draw_r1) X(draw_r2) X(draw_r3) X(draw_r4)                                    \
+    X(draw_r1) X(draw_r2) X(draw_r3) X(draw_r4) X(draw_r5)                         \
     X(art_req) X(art_req_over) X(art_op) X(art_done) X(art_done_over)              \
     X(art_stale) X(art_redraw) X(flick_b) X(flick_e)                               \
     X(ret_b) X(ret_left) X(ret_back) X(ret_e)                                      \
