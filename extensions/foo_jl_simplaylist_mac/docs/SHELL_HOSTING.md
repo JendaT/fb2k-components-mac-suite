@@ -69,13 +69,18 @@ scroll view drawing a background of their own; "own blur" is the `NSVisualEffect
 
 ## Columns fill the width
 
-In the shell the columns always fill the panel's width, for display only. In classic nothing changes: a column fills only
-if the user ticks Stretch "<name>" to Fill in the column menu, which is saved with the layout (`autoResize`, 1.6.x's
-`auto_resize` key).
+In the shell the columns always fill the panel's width, for display only. In classic nothing changes: columns with the
+stretch flag (`autoResize`, 1.6.x's `auto_resize` key; the default layout sets it on Title and Artist) share the panel's
+width as before. The column menu's Stretch "<name>" to Fill item, in both hosts, sets or clears that flag on the stored
+column and saves it with the layout. The fit shares by current width, so where other stretch columns already fill the
+panel a tick moves nothing until the clip's width next changes; where the columns overflow the panel a tick shrinks the
+column, and unticking keeps the fitted width, so a tick and untick there replaces the stored width.
 
-**Two lists** (`ColumnFitter`). The stored list is the layout's own objects: scripts, persistence, reorder, remove, the
-chooser and the Stretch item go by them. The display list is what the header and the view draw, with the stored list's
-order and count, so a display index is a stored index. The columns controller is made with `forceFill` from `jl_host`
+**Two lists** (`ColumnFitter`). The stored list is the panel's shown columns (`_columns`): the layout's own objects less
+any hidden ones. Scripts, reorder, remove, the chooser and the Stretch item go by those objects, and persistence saves the
+whole layout (`_layout`, hidden columns in their places) they belong to. The display list is what the header and the view
+draw, with the stored list's order and count, so a display index is an index into the shown columns, not into the saved
+layout when it has hidden columns. The columns controller is made with `forceFill` from `jl_host`
 (`initWithHost:forceFill:`), before its first load, so the first fit already fills.
 
 - **Classic** (`forceFill` NO): the display list is the stored array itself, and a fit is the stretch fit on it, as before.
@@ -95,7 +100,8 @@ screen's, else 2).
   scroller. The gap left is under one device pixel (0.5 pt at 2x).
 - When the columns are wider than the room the copy is the stored width, and the list scrolls sideways as in classic.
 
-**Invariants**, each pinned by `Tests/ColumnFitterTests.mm` unless it says otherwise:
+**Invariants**, each pinned by `Tests/ColumnFitterTests.mm` unless it says otherwise (the last two live in
+`SimPlaylistColumnsController.mm`, an SDK file no suite runs, so no test pins them):
 - A stored width never takes the copy's slack. Neither a fit nor a refill changes the stored fill width, and the copy is in
   no list the layout is saved from.
 - Every display entry but the fill one is the stored object itself. The copy is made from the stored column, with its
@@ -106,12 +112,13 @@ screen's, else 2).
 - The fill column's resize handle is locked (the header's `lockedColumnIndex`; `SimPlaylistHeaderBarTests`): no resize
   cursor and no drag on it, since its shown width is stored plus the slack and a drag would store that.
 - Each drag tick of another column's divider writes that column's stored width, then refills the copy alone
-  (`refillToWidth:`), then redraws. It never runs the stretch fit, which would write shell-fitted widths into stored
+  (`refillToWidth:`; `ColumnFitterTests` pins only that a refill leaves stored widths alone), then redraws. It never runs the stretch fit, which would write shell-fitted widths into stored
   columns that the drag's end then saves. Classic refits nothing per tick (D148).
 - Never swap the header's array inside `didFinishResizingColumn:`. The header's `mouseUp:` pops the resize cursor and then
   calls it with the resize still marked, so a `setColumns:` there would pop the cursor a second time.
 - Tests also: `SimPlaylistViewFrameTests` (a forced fitter's display list on a 1,280 pt clip makes the document exactly the
-  clip's width, through a drag tick, a wider clip and a narrower one).
+  clip's width, through a drag tick and a wider clip; on a clip narrower than the stored columns the document is as wide
+  as the stored columns, and the list scrolls sideways).
 
 **What a drag does in the shell** (designed, untested by hand): a drag of a column left of the fill column moves its
 divider with the pointer while the fill column gives up the width. A drag of a column right of it leaves its divider in
@@ -146,8 +153,8 @@ height at every step, Column Header Size included; the `minimal` panel `header_h
 
 The layout editor passes whatever the line says, so `simplaylist jl_host=shell` works without the shell. It is harmless
 and visible: the panel draws no background (what is behind it in the window shows), Glass background adds no blur, and
-the columns fill the width for display. Nothing it saves differs: the stored widths stay the user's [measured 2026-11-14,
-P5-1, D156: no layout added a prefs key]. With the parameter taken off the line, the next instantiate makes a classic
+the columns fill the width for display. Nothing it saves differs: the fill is a display copy and the stored widths stay
+the user's (read in code; the P5-1 panels run, D156, showed only that no layout adds a prefs key). With the parameter taken off the line, the next instantiate makes a classic
 panel.
 
 ## Not done yet

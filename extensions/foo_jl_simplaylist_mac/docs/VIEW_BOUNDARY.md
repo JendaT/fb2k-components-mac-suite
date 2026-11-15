@@ -88,7 +88,8 @@ makes; the stored preference stays the controller's. With no fill, the header ba
 accent or with Reduce transparency on (`fb2k_ui::headerBackgroundColorForGlass`). `docs/SHELL_HOSTING.md` has the table.
 
 **The header and the view hold the display list** (`Core/ColumnFitter.h`): the columns controller hands both the fitter's
-`displayColumns`, with the stored list's order and count, so their column indices are stored indices. In classic it is the
+`displayColumns`, with the stored list's order and count, so their column indices are indices into the shown columns
+(`_columns`; the saved layout may also hold hidden ones). In classic it is the
 stored array itself; in the shell only the fill column is a copy, whose width takes the spare room and is never stored.
 Neither writes a width: a drag tick goes to the columns controller, which writes the stored object, and the fill column's
 resize handle is locked (the header's `lockedColumnIndex`).
