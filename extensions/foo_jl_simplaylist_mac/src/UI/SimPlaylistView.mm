@@ -449,6 +449,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 // that change comes back here inside this one, from the width as it is by then.
 - (void)clipFrameDidChange:(NSNotification *)notification {
     SPL_SCOPE(frame_cb);
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) [self grid_clipFrameWillChange];
     NSClipView *clip = notification.object;
     const CGFloat width = NSWidth(clip.bounds);
     if (width != _clipWidth) {
@@ -456,6 +457,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
         [_delegate playlistView:self visibleWidthDidChange:width];
     }
     [self updateDocumentSize];
+    if (_grid.clipDepth > 0) [self grid_clipFrameChangeEnded];
     // A bounds notification doesn't come for a size the frame brought, and what's in view has changed all the same.
     [self markArtColumnOutsideView];
 }
@@ -558,6 +560,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 // Internal method for calculating actual content size (for frame/scrolling)
 - (NSSize)calculatedContentSize {
     if (_displayStyle == simplaylist::kDisplayStyleRows) return NSMakeSize(0, [self totalContentHeightCached]);
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) return [self grid_contentSize];
     CGFloat totalHeight = [self totalContentHeightCached];
     CGFloat totalWidth = [self totalColumnWidth] + _groupColumnWidth + _decorationGutterWidth;
     return NSMakeSize(totalWidth, totalHeight);
@@ -573,11 +576,13 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 
 // Pixel geometry — forwards to PlaylistLayoutModel (pure, unit-testable).
 - (CGFloat)yOffsetForRow:(NSInteger)row {
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) return [self grid_yOffsetForIndex:row];
     return [_layout yOffsetForRow:row];
 }
 
 // Kept in the view: needs self.bounds for the row width. Geometry comes from the model.
 - (NSRect)rectForRow:(NSInteger)row {
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) return [self grid_rectForIndex:row];
     NSInteger totalRows = [self rowCount];
     if (row < 0 || row >= totalRows) {
         return NSZeroRect;
@@ -588,6 +593,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 }
 
 - (NSInteger)rowAtPoint:(NSPoint)point {
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) return [self grid_indexAtPoint:point];
     return [_layout rowAtPoint:point];
 }
 
@@ -614,11 +620,18 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     return self.enclosingScrollView.contentView.bounds.size.height;
 }
 
+// The session's ViewportProbe::rowHeight (SimPlaylistPanelSide), for the detection window's reach.
+- (CGFloat)windowPointsPerTrack {
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) return [self grid_windowPointsPerTrack];
+    return _layout.rowHeight;
+}
+
 // Capture the current viewport position as a pixel-exact anchor: the first
 // visible track's playlist index plus the pixel delta between the viewport top
 // and that row's top. NO, with neither out-parameter written, when there is
 // nothing to anchor to. The session's ViewportProbe::capture.
 - (BOOL)anchorIndex:(NSInteger *)outIndex offset:(double *)outOffset {
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) return [self grid_anchorIndex:outIndex offset:outOffset];
     NSScrollView *scrollView = self.enclosingScrollView;
     if (!scrollView) return NO;
     if (self.itemCount == 0) return NO;
@@ -669,6 +682,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     NSInteger row = [self rowForPlaylistIndex:playlistIndex];
     if (row < 0) return;
     [self scrollViewportToY:[self yOffsetForRow:row] + offset];
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) [self grid_noteAppliedIndex:playlistIndex offset:offset];
 }
 
 // Scroll so the given track's row is vertically centered in the viewport. The session's ViewportProbe::center.
@@ -728,6 +742,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 
 - (void)drawSparseModelInRect:(NSRect)dirtyRect {
     if (_displayStyle == simplaylist::kDisplayStyleRows) { [self rows_drawModelInRect:dirtyRect]; return; }
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) { [self grid_drawModelInRect:dirtyRect]; return; }
     // Derive row range from dirtyRect so we draw exactly what AppKit says needs
     // drawing. AppKit issues a dirty rect only for the newly exposed strip on
     // scroll — deriving from dirtyRect ensures those rows are always covered.
@@ -1361,6 +1376,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 // to rows already drawn only the column there.
 - (void)prepareArtForDraw {
     if (_displayStyle == simplaylist::kDisplayStyleRows) { [self rows_prepareArtForDraw]; return; }
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) { [self grid_prepareArtForDraw]; return; }
     if (!_dataSource) return;
     NSRange groups = NSMakeRange(0, 0);
     NSRange visibleGroups = NSMakeRange(0, 0);
@@ -1385,6 +1401,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 // What a cover is drawn at unless its group is too short for that.
 - (CGFloat)configuredArtSize {
     if (_displayStyle == simplaylist::kDisplayStyleRows) return simplaylist::rowsArtSide(_displaySize);
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) return simplaylist::gridCoverSide(_gridTileSize);
     // Style 2 sizes the art to whole rows (GroupPadding.h), so it ends the
     // same distance above the next album whatever the configured size.
     return _layout.headerDisplayStyle == 2 ? simplaylist::inlineArtSize(_albumArtSize, _layout.rowHeight)
@@ -1426,6 +1443,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 // device pixels, so that a glyph or a line crossing the edge isn't blended in twice.
 - (NSRect)artColumnRectInView {
     if (_displayStyle == simplaylist::kDisplayStyleRows) return [self rows_artColumnRectInView];
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) return [self grid_artColumnRectInView];
     const NSRect visible = [self visibleRect];
     const simplaylist::art::ArtMarkRect column =
         simplaylist::art::artColumnInView(_groupColumnWidth, MAX([self configuredArtSize], kMinArtSize), [self artScale],
@@ -1438,6 +1456,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 // and every change of place sets again. What comes back draws the column there, and a draw is what makes a plan.
 - (void)markArtColumnOutsideView {
     if (_displayStyle == simplaylist::kDisplayStyleRows) { [self rows_markArtColumnOutsideView]; return; }
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) { [self grid_markArtColumnOutsideView]; return; }
     if (_layout.groupStarts.count == 0) return;
     SPL_BEGIN(art_mark);
     const NSRect visible = [self visibleRect];
@@ -1672,6 +1691,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 - (void)setPlaylistToken:(NSString *)token {
     if (_playlistToken != token && ![_playlistToken isEqualToString:token]) {
         _selection.anchorIndex = -1;
+        _grid.openStart = -1;  // Grid's open group is the playlist's it was opened in, in any style (p6-design 2.4)
     }
     _playlistToken = [token copy];
 }

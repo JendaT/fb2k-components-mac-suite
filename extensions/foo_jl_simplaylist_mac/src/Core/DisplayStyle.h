@@ -7,8 +7,9 @@
 //  (SimPlaylistSettings.h), so a switch derives the rows again from the groups already in memory and never detects.
 //
 //  A style reaches the view through one fold, styledViewSettings, the identity for List, and the derive through
-//  DisplayPolicy::displayStyle (GroupLayout.h). The loader accepts a style only from the commit where it can draw: List
-//  and Rows, for now. Rows draws in its own category, UI/SimPlaylistView+Rows.mm (Y6), at its own metrics.
+//  DisplayPolicy::displayStyle (GroupLayout.h). The loader accepts a style only from the commit where it can draw: List,
+//  Rows and Grid. Rows draws in its own category, UI/SimPlaylistView+Rows.mm (Y6), at its own metrics; Grid in
+//  UI/SimPlaylistView+Grid.mm (Y9), with its geometry from GridLayout.h.
 //
 //  Header-only, no SDK and no Foundation. Tested by Tests/DisplayStyleTests.cpp.
 //
@@ -30,12 +31,13 @@ enum DisplayStyle : long {
 };
 
 // The stored display_style as this build reads it (D169). A style is accepted from the commit where it can draw, so no
-// build shows one it can't: List and Rows, so far. Anything else, Grid before it lands, a later build's style after a
-// downgrade or a value no build wrote, reads as List.
+// build shows one it can't: List, Rows (Y4) and Grid (Y9). Anything else, a later build's style after a downgrade or a
+// value no build wrote, reads as List.
 inline DisplayStyle acceptedDisplayStyle(long long stored) {
     switch (stored) {
         case kDisplayStyleList:
         case kDisplayStyleRows:
+        case kDisplayStyleGrid:
             return static_cast<DisplayStyle>(stored);
         default:
             return kDisplayStyleList;

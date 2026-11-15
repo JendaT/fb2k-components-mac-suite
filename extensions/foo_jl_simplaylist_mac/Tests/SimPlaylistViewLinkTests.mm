@@ -8,11 +8,11 @@
 //  Scripts/build.sh.
 //
 //  The style categories (p6-design section 2.2): a category file left out of a target compiles and links, then fails at
-//  run time with an unrecognized selector, so the class is asked for each Rows entry point SimPlaylistView.mm's guards
-//  call, and for each List method SimPlaylistView+ListParts.h declares for the style files, which only the main
+//  run time with an unrecognized selector, so the class is asked for each Rows and Grid entry point SimPlaylistView.mm's
+//  guards call, and for each List method SimPlaylistView+ListParts.h declares for the style files, which only the main
 //  @implementation defines.
 //
-// TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm
+// TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm
@@ -51,6 +51,31 @@ void testTheStyleCategoriesLink() {
         g_context = std::string("Rows entry point ") + entry.name;
         CHECK([SimPlaylistView instancesRespondToSelector:entry.selector], "the view answers it: the Rows file is linked");
     }
+
+    const Entry grid[] = {
+        {@selector(grid_layout), "grid_layout"},
+        {@selector(grid_metrics), "grid_metrics"},
+        {@selector(grid_contentSize), "grid_contentSize"},
+        {@selector(grid_yOffsetForIndex:), "grid_yOffsetForIndex:"},
+        {@selector(grid_rectForIndex:), "grid_rectForIndex:"},
+        {@selector(grid_indexAtPoint:), "grid_indexAtPoint:"},
+        {@selector(grid_anchorIndex:offset:), "grid_anchorIndex:offset:"},
+        {@selector(grid_noteAppliedIndex:offset:), "grid_noteAppliedIndex:offset:"},
+        {@selector(grid_clipFrameWillChange), "grid_clipFrameWillChange"},
+        {@selector(grid_clipFrameChangeEnded), "grid_clipFrameChangeEnded"},
+        {@selector(grid_drawModelInRect:), "grid_drawModelInRect:"},
+        {@selector(grid_prepareArtForDraw), "grid_prepareArtForDraw"},
+        {@selector(grid_artColumnRectInView), "grid_artColumnRectInView"},
+        {@selector(grid_markArtColumnOutsideView), "grid_markArtColumnOutsideView"},
+        {@selector(grid_windowPointsPerTrack), "grid_windowPointsPerTrack"},
+    };
+    for (const Entry &entry : grid) {
+        g_context = std::string("Grid entry point ") + entry.name;
+        CHECK([SimPlaylistView instancesRespondToSelector:entry.selector], "the view answers it: the Grid file is linked");
+    }
+    g_context = "windowPointsPerTrack";
+    CHECK([SimPlaylistView instancesRespondToSelector:@selector(windowPointsPerTrack)],
+          "the view answers what the panel side reads for the detection window");
 
     // Not -layout: NSView answers that selector itself, so asking proves nothing; every Rows draw test reads it.
     const Entry listParts[] = {

@@ -149,6 +149,10 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // height is 0. A read that answers NO leaves its out-parameters as they were.
 // What the clip shows of the document, in height.
 @property (nonatomic, readonly) CGFloat viewportHeight;
+// The points of document the detection window counts for a track (p6-design D178), the session's
+// ViewportProbe::rowHeight: the row height in List and Rows; in Grid a tile row's height over its columns times 8
+// tracks a tile, never so few that the window reads more than 1,024 tracks.
+@property (nonatomic, readonly) CGFloat windowPointsPerTrack;
 // The viewport's position, pixel-exact: the track whose row is at the viewport's top, or else the first below it
 // within 50 rows, and the viewport's top less that track's row top, negative when header, subgroup or padding rows
 // above it are in view. NO when there are no tracks, the clip has no height, or no track is within those 50 rows.

@@ -16,10 +16,11 @@
 //  Rows (p6-design Y4): a view given Rows' styled settings and the styled derive's layout, as the controller hands them
 //  over, is as tall as its tracks at 48 points and its light headers at 28, or its tracks alone with none, whatever the
 //  raw layout's subgroups and List's padding would be; no width input changes that height. Since Y6 it is as wide as
-//  the clip, whatever the columns and the gutter.
+//  the clip, whatever the columns and the gutter. The detection window's points per track (p6-design D178, Y9) are the
+//  row height in List and in Rows, at any width; Grid's are Tests/SimPlaylistViewGridTests.mm's.
 //  Run by Scripts/build.sh.
 //
-// TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm
+// TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/ColumnFitter.mm
@@ -700,6 +701,35 @@ void testRowsDocumentHeight() {
     }
 }
 
+// What the controller's detection window counts a track as (SimPlaylistPanelSide::rowHeight, D178): in List and Rows
+// the view's row height, List's 22 points and Rows' 48 (40 compact), whatever the width.
+void testWindowPointsPerTrackIsRowHeight() {
+    g_context = "window points per track: List";
+    {
+        HostedView host = hostedView(kVisible);
+        [host.view applyDisplayLayout:groupedLayout(100, 10)];
+        CHECK_DOUBLE_EQ(host.view.windowPointsPerTrack, host.view.rowHeight, "the row height");
+        CHECK_DOUBLE_EQ(host.view.windowPointsPerTrack, kRow, "22 points");
+        [host.scrollView setFrameSize:NSMakeSize(1600, 300)];
+        CHECK_DOUBLE_EQ(host.view.windowPointsPerTrack, kRow, "and at another width");
+    }
+
+    for (long headers : {1L, 0L}) {
+        g_context = headers ? "window points per track: Rows, light headers" : "window points per track: Rows, none";
+        HostedView host = rowsView(NSMakeSize(400, 300), rowsSettings(headers), rawWithSubgroups());
+        CHECK_DOUBLE_EQ(host.view.windowPointsPerTrack, host.view.rowHeight, "the row height");
+        CHECK_DOUBLE_EQ(host.view.windowPointsPerTrack, kRowsTrack, "Rows' 48 points");
+        [host.scrollView setFrameSize:NSMakeSize(1600, 300)];
+        CHECK_DOUBLE_EQ(host.view.windowPointsPerTrack, kRowsTrack, "and at another width");
+    }
+
+    g_context = "window points per track: Rows, compact";
+    simplaylist::SimPlaylistSettings compact = rowsSettings(1);
+    compact.displaySize = 0;
+    HostedView small = rowsView(NSMakeSize(400, 300), compact, rawWithSubgroups());
+    CHECK_DOUBLE_EQ(small.view.windowPointsPerTrack, 40, "Rows' compact 40 points");
+}
+
 }  // namespace
 
 int main() {
@@ -720,6 +750,7 @@ int main() {
         testNoAnchor();
         testForcedFillDocumentIsClipWidth();
         testRowsDocumentHeight();
+        testWindowPointsPerTrackIsRowHeight();
     }
     TEST_MAIN_END();
 }

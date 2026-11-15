@@ -6,10 +6,10 @@
 //  in a named category with no @implementation. Each is implemented in SimPlaylistView.mm, as it was before phase 6, by
 //  the main @implementation or synthesized from its class extension, so this adds no code and changes none.
 //
-//  Imported by the style files only (SimPlaylistView+Rows.mm), never by SimPlaylistView.mm, which already declares all
-//  of this in its class extension or defines it before use: it would see each twice. A selector here that the view
-//  doesn't answer compiles, then fails at run time with an unrecognized selector; Tests/SimPlaylistViewLinkTests.mm
-//  asks the class for each one.
+//  Imported by the style files only (SimPlaylistView+Rows.mm, SimPlaylistView+Grid.mm), never by SimPlaylistView.mm,
+//  which already declares all of this in its class extension or defines it before use: it would see each twice. A
+//  selector here that the view doesn't answer compiles, then fails at run time with an unrecognized selector;
+//  Tests/SimPlaylistViewLinkTests.mm asks the class for each one.
 //
 //  SDK-free, as the view is: check_sdk_free compiles it through each style file.
 //

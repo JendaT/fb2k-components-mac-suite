@@ -191,8 +191,9 @@ double SimPlaylistPanelSide::screenHeight() {
     return NSScreen.mainScreen.frame.size.height;
 }
 
+// The detection window's points per track: the row height in List and Rows, Grid's own in Grid (D178).
 double SimPlaylistPanelSide::rowHeight() {
-    return m_view.rowHeight;
+    return m_view.windowPointsPerTrack;
 }
 
 bool SimPlaylistPanelSide::isDragSession() {

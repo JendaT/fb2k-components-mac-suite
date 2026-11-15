@@ -136,7 +136,7 @@ int main() {
         } kStyles[] = {
             {0, kDisplayStyleList, "List"},
             {1, kDisplayStyleRows, "Rows"},
-            {2, kDisplayStyleList, "Grid can't draw yet"},
+            {2, kDisplayStyleGrid, "Grid"},
             {3, kDisplayStyleList, "a later build's style"},
             {-1, kDisplayStyleList, "below the range"},
             {LLONG_MAX, kDisplayStyleList, "far above"},

@@ -4,12 +4,13 @@
 //
 //  The view's display style state (p6-design section 2.2): a class extension, imported by SimPlaylistView.mm, whose
 //  @implementation synthesizes it, and by the style category files. Apart from the view's own extension, so List's
-//  lines stay as they are. Grid's layout state joins this as the commits that use it land.
+//  lines stay as they are. Grid's state is one C++ struct ivar, GridViewState, which the main @implementation constructs
+//  and destroys with the view and the Grid file reads and writes.
 //
 //  And each style's entry points, the methods SimPlaylistView.mm's one-line guards call (p6-design section 2.2's
-//  dispatch table): a named category per style, implemented in its own file (SimPlaylistView+Rows.mm). Every target
-//  that links SimPlaylistView.mm links those files too: a missing one compiles and links, then fails at run time with
-//  an unrecognized selector the first time its style draws.
+//  dispatch table): a named category per style, implemented in its own file (SimPlaylistView+Rows.mm,
+//  SimPlaylistView+Grid.mm). Every target that links SimPlaylistView.mm links those files too: a missing one compiles
+//  and links, then fails at run time with an unrecognized selector the first time its style draws.
 //
 //  SDK-free, as the view is: check_sdk_free compiles it through SimPlaylistView.mm.
 //
@@ -18,6 +19,56 @@
 
 #import "SimPlaylistView.h"
 #include "../Core/DisplayStyle.h"
+#include "../Core/GridLayout.h"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <vector>
+
+namespace simplaylist {
+
+// The Grid style's state in the view (p6-design sections 2.2 and 2.4). Plain data, read and written only by
+// SimPlaylistView+Grid.mm and two of SimPlaylistView.mm's one-line guards, which test clipDepth and close the open group.
+struct GridViewState {
+    // The geometry, built lazily for what it was built from (built*): a change in the layout generation, the clip's
+    // width, the tile size, the display size, the row height or the open group builds it again at its next use.
+    std::optional<GridLayout> layout;
+    uint64_t builtGeneration = 0;
+    double builtWidth = 0;
+    long builtTileSize = 0;
+    long builtDisplaySize = 0;
+    double builtRowHeight = 0;
+    long builtOpenStart = -1;
+    // The group starts as GridLayout takes them, copied from the layout model once per layout generation: a build for a
+    // width or the open group copies nothing.
+    std::shared_ptr<const std::vector<long>> starts;
+    uint64_t startsGeneration = 0;
+    // The open group, by its first track; -1 for none. Closed on a playlist switch, in any style. Always -1 until
+    // Grid's input opens one (Y11).
+    long openStart = -1;
+    // The anchor hint (section 2.4): the last -scrollToPlaylistIndex:pixelOffset: in Grid, which a capture gives back
+    // while the viewport's top, the width, the open group and the layout generation are as it left them, so a switch
+    // away and back with no scroll is exact.
+    struct Hint {
+        bool valid = false;
+        long index = -1;
+        double offset = 0;
+        double top = 0;
+        double width = 0;
+        long openGroup = -1;
+        uint64_t generation = 0;
+    } hint;
+    // A change of the clip's frame (section 2.4): how deep the calls are (a scroller showing or hiding changes the clip
+    // again inside the first), and what the outermost captured with the layout still built for the old width.
+    int clipDepth = 0;
+    bool clipAnchored = false;
+    bool clipFromHint = false;
+    GridAnchor clipAnchor;
+    long clipColumns = 0;
+};
+
+}  // namespace simplaylist
 
 @interface SimPlaylistView ()
 // From the settings the view takes, styled as the controller gives them (DisplayStyle.h's styledViewSettings). List until
@@ -29,6 +80,12 @@
 // Rows draw, never by List's. An NSCache with the column values' count limit (1000, made in commonInit), so it may drop
 // a row at any time; -clearFormattedValuesCache empties it with the column values.
 @property (nonatomic, strong) NSCache<NSNumber *, NSArray<NSString *> *> *rowsTextCache;
+@end
+
+// Grid's state, constructed and destroyed with the view by the main @implementation, which sees this extension.
+@interface SimPlaylistView () {
+    simplaylist::GridViewState _grid;
+}
 @end
 
 // Rows (p6-design Y6, section 2.3), in SimPlaylistView+Rows.mm: what List's methods hand over to while displayStyle is
@@ -49,4 +106,45 @@
 - (void)rows_probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit;
 - (NSRect)rows_probeShownRectOfDrawnArt:(NSRect)rect;
 #endif
+@end
+
+// Grid (p6-design Y9, sections 2.2 to 2.5), in SimPlaylistView+Grid.mm: what List's methods hand over to while
+// displayStyle is Grid. The layout model has no header, padding or subgroup rows in Grid (D172), so a model row is a
+// playlist index and the row API keeps its meaning; GridLayout.h gives the pixels. Until Grid's own input (Y11), clicks,
+// keys and drops are List's, on Grid's rows: a click on a tile selects its group's first track.
+@interface SimPlaylistView (Grid)
+// The geometry for the view as it is now, built again first if anything it was built from changed.
+- (const simplaylist::GridLayout *)grid_layout;
+// What GridLayout takes for the tile size, display size and row height: DisplayStyle.h's Grid constants, and a caption
+// two lines of the caption's font tall.
+- (simplaylist::GridMetrics)grid_metrics;
+// -calculatedContentSize: no width of its own (the document is the clip's width), GridLayout's height.
+- (NSSize)grid_contentSize;
+// -yOffsetForRow:, -rectForRow: and -rowAtPoint:, a row being a playlist index: a track's item top and rect (its tile's
+// column of its tile row, or its own row with no groups), and what a point hits: a detected tile's first track, a track
+// row, or -1 for a gap, a caption gap, a margin or an estimated tile.
+- (CGFloat)grid_yOffsetForIndex:(NSInteger)index;
+- (NSRect)grid_rectForIndex:(NSInteger)index;
+- (NSInteger)grid_indexAtPoint:(NSPoint)point;
+// -anchorIndex:offset: (D177, section 2.4): the hint while it holds, else the first item whose top is at or below the
+// viewport's top, at an offset of 0 or less.
+- (BOOL)grid_anchorIndex:(NSInteger *)outIndex offset:(double *)outOffset;
+// The end of -scrollToPlaylistIndex:pixelOffset:, which scrolled: the hint, for the place the viewport then shows.
+- (void)grid_noteAppliedIndex:(NSInteger)index offset:(CGFloat)offset;
+// -clipFrameDidChange:, at its top and after it sized the document (section 2.4): the outermost call captures the anchor
+// with the layout built for the old width, and once the document has its new size scrolls the anchor's item back to its
+// screen y if the column count changed.
+- (void)grid_clipFrameWillChange;
+- (void)grid_clipFrameChangeEnded;
+// -drawSparseModelInRect:'s draw: the tiles the rect meets, or with no groups every track as a List row.
+- (void)grid_drawModelInRect:(NSRect)dirtyRect;
+// -prepareArtForDraw's plan: GridLayout::artGroupWindow, half a screen each way within 48 MiB (D175).
+- (void)grid_prepareArtForDraw;
+// -artColumnRectInView and -markArtColumnOutsideView: covers are across the width, so the visible rect, and outside it
+// the full width above and below, on whole device pixels. Empty and nothing marked with no groups, which have no covers.
+- (NSRect)grid_artColumnRectInView;
+- (void)grid_markArtColumnOutsideView;
+// -windowPointsPerTrack in Grid (D178): GridLayout::pointsPerTrack at 8 tracks a tile for the clip's width, never so few
+// that the detection window reads more than 1,024 tracks.
+- (CGFloat)grid_windowPointsPerTrack;
 @end

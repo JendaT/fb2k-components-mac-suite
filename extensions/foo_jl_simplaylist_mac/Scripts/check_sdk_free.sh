@@ -32,8 +32,9 @@ if [ $# -gt 0 ]; then
     exit 1
 fi
 
-# Project-relative. SimPlaylistView.mm covers SimPlaylistView.h and SimPlaylistView+Styles.h; SimPlaylistView+Rows.mm,
-# the Rows style's category, covers SimPlaylistView+ListParts.h and SimPlaylistViewDrawing.h. The controller's .mm files
+# Project-relative. SimPlaylistView.mm covers SimPlaylistView.h and SimPlaylistView+Styles.h (and through it
+# Core/GridLayout.h); SimPlaylistView+Rows.mm, the Rows style's category, covers SimPlaylistView+ListParts.h and
+# SimPlaylistViewDrawing.h; SimPlaylistView+Grid.mm is the Grid style's category. The controller's .mm files
 # are the SDK side, so its headers are checked alone, through CONTROLLER_HEADER and CONTROLLER_PRIVATE_HEADER (what the
 # probe category reads): one line each, written below as the control is.
 CONTROLLER_HEADER=build/tests/check_sdk_free_controller_header.mm
@@ -41,6 +42,7 @@ CONTROLLER_PRIVATE_HEADER=build/tests/check_sdk_free_controller_private_header.m
 FILES=(
     src/UI/SimPlaylistView.mm
     src/UI/SimPlaylistView+Rows.mm
+    src/UI/SimPlaylistView+Grid.mm
     src/UI/SimPlaylistDropPayload.mm
     src/UI/SimPlaylistDragItem.mm
     src/UI/AlbumArtPlaceholder.mm

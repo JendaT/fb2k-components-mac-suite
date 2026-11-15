@@ -2698,3 +2698,58 @@ and there is no changelog line. Untested in the host: nothing was launched.
 - **List proof.** The normal binary is byte-identical (`cmp`) to 020022f's build. `capture_refshots.sh --identity`
   1fb6b587a552. Benchmark checksum 4419639474. The Y2 golden tables, `check_list_paths` and the Rows suites pass
   unchanged.
+
+## 2026-11-15: the Grid style (prototype): tiles (Y9)
+
+From `code-reviews/2026-11-05-v2/p6-design.md` §3 (Y9) with §2.2-2.5 and D172-D178, batch P6-C. Grid is reachable only
+through the `display_style` config key until the menu (Y13), so no changelog line (D188's rule for Rows). Untested in
+the host: nothing was launched. Grid's draw cost and art time are unmeasured here (Y10 and the sandbox).
+
+- **The category.** `src/UI/SimPlaylistView+Grid.mm`, Y6's pattern: a `SimPlaylistView (Grid)` category declared in
+  `SimPlaylistView+Styles.h`, List's parts through `+ListParts.h`. Grid's state is one C++ struct ivar,
+  `GridViewState _grid`, in a class extension in `+Styles.h`, so the main `@implementation` constructs and destroys it.
+  The `GridLayout` is built lazily for the layout generation, the clip's width, the tile size, the display size, the row
+  height and the open group (always closed here); the group starts are copied once per layout generation.
+- **Drawing.** Tiles with the group's cover or the placeholder, looked up only for a detected tile whose cover the rect
+  meets; the caption from `headerAttributedStringForGroup:titleAttrs:` (badge included), two lines, the last cut short;
+  an estimated tile as a 1 pt outline with no lookup and no caption; a 3 pt accent ring 2 pt out from the cover when all
+  of its group is selected, 1 pt when part is; a play badge on the playing group's cover; a focus ring inside the edge of
+  the focused track's tile's cover; `SPL_NOTE_ART`/`SPL_NOTE_ART_RECT` per cover inside `draw_art`, `art_mark` around the
+  marks. No groups: every track as a List row through `drawSparseRow:inRect:`, with List's focus ring and drop bar (the
+  rows' y is the model's there).
+- **Guards in `SimPlaylistView.mm`**, one added line each: `calculatedContentSize` ({0, GridLayout height}),
+  `yOffsetForRow:`, `rectForRow:`, `rowAtPoint:` (tile -> its group's first track; gaps, margins, caption gap, estimated
+  tile -> -1), `anchorIndex:offset:` (the hint, else `anchorAt`), the end of `scrollToPlaylistIndex:pixelOffset:` (the
+  hint), `clipFrameDidChange:` (after `SPL_SCOPE`: capture, outermost call only; after `updateDocumentSize`: scroll the
+  anchor's item back when the column count changed), `drawSparseModelInRect:`, `prepareArtForDraw`
+  (`artGroupWindow`), `configuredArtSize` (`gridCoverSide`), `artColumnRectInView` and `markArtColumnOutsideView`
+  (visible rect; full width outside, on whole device pixels), `setPlaylistToken:` (closes the open group in any style).
+  `takeSettings:` already stored the tile size (Y3). A new method, `windowPointsPerTrack`, and
+  `SimPlaylistPanelSide::rowHeight()` returns it. `check_list_paths`: no removed line.
+- **Choices the design left open**, each provisional until the hands-on look:
+  - the caption is the row font's size, semibold, left-aligned, wrapped at words; its line height is the text system's
+    for that font, on whole points (16 at normal size, so a 36 pt caption);
+  - the selection ring goes round the cover, not the caption, and estimated tiles get it too (their tracks are real);
+  - the hint holds while the top, the width, the open group and the layout generation are as it left them: a scroll
+    away and back to the same top revives it, as it then names the same place; a width within a threshold keeps it;
+  - `windowPointsPerTrack` in Grid is a one-group `GridLayout` at the clip's width, whatever is on screen, since a
+    window opens the next playlist; an ungrouped playlist in Grid therefore reads up to the cap rather than a screen of
+    rows. The reach is the session's (`kWindowFloorPoints`, from `PlaylistViewportSession.h`).
+- **Gaps until Y10-Y12**, all on the List code Grid runs for now: a drop with groups goes where List's model puts the
+  pointer's y and draws no indicator (Y12); a click on a tile selects its group's first track (Y11); the probe's
+  row and art readouts are List's (Y10); a decoration tooltip over a tile names its group's first track. A caption's
+  badge shows only once cached: Grid has no header rows, so nothing prepares group decorations, as with List's style 3.
+- **Loader.** `acceptedDisplayStyle` accepts Grid. `DisplayStyleTests`' accept row for 2 changes from "Grid can't draw
+  yet" to Grid, as its comment ("Grid from Y9") anticipated; nothing else in the Rows suites changed.
+- **Tests.** New `Tests/SimPlaylistViewGridTests.mm` (246 checks): the design's Y9 list (cover ink in detected tiles'
+  cover rects and none, only an outline, for estimated ones; art asked only for detected tiles a slice meets; caption
+  ink; the ring, 3 and 1 pt; the document height at 400, 800 and 1,600 against `GridLayout`; a width across a threshold
+  keeps the anchor's item at its screen y, within one keeps the height and the clip; document width = clip width; the
+  Grid anchor round trip and the hint; a List anchor lands on its track's tile row; List bytes -> Grid -> List bytes),
+  plus the metrics, the play badge, the hit test, the no-groups rows, the art plan and marks, and
+  `windowPointsPerTrack` (uncapped and capped). `SimPlaylistViewFrameTests`: `windowPointsPerTrack == rowHeight` in List
+  and Rows. `SimPlaylistViewLinkTests`: every Grid entry point. The Grid file joins `check_sdk_free.sh` and every view
+  suite's `TEST_DEPS`. `build.sh` runs 65 suites.
+- **List proof.** The Y2 golden tables (1x and 2x), `check_list_paths` and every view suite pass unchanged.
+  `capture_refshots.sh --identity` 1fb6b587a552; `--identity --set styles` 7f8d6640f2b6 (no probe change). Benchmark
+  checksum 4419639474. `nm` on the normal binary: no `spl_probe`.
