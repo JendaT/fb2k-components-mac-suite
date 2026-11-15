@@ -1943,6 +1943,11 @@ $C --label tip-abc1234
 $C bisect --ref baseline --good <last commit that matched> --bad <tip> --only <shot,shot>
 ```
 
+Bisect captures only shots the reference has, by its `manifest.tsv`. Without `--only`, against a reference from before
+shots were added to its set (a styles set from before Y10 or Y11), it takes the set's shots the manifest names, as if
+given as `--only`, and prints which it left out: the comparison (`--subset`) would count the others as extra and stop at
+the first capture. `--only` naming a shot the reference hasn't is refused before anything starts.
+
 Agents don't launch anything. They run `./Scripts/build_probe.sh --archive` after each commit that
 could change what's drawn, and `./Scripts/compare_shots.sh --self-test` if they touch the tooling.
 
@@ -2065,7 +2070,8 @@ $C --identity --set styles                                  # what bisect names 
   `7f8d6640f2b6` and `--only <the 18 before grid-open>` `62c82b4ecdf9`, as each commit's shots changed none before them.
   The classic identity is still `1fb6b587a552`. All depend on `local.conf`, as the shots carry the playlists' GUIDs.
 - **Provenance.** A styles set's `provenance.txt` has `set styles`; a classic set's has no `set` line, as every set from
-  before sets. Bisect takes the set from the ref's provenance, as it takes the params, and takes no `--set`.
+  before sets. Bisect takes the set from the ref's provenance, as it takes the params, and takes no `--set`. Against a
+  styles reference from before Y10 or Y11 it bisects with the shots that reference has (its manifest), by itself.
 - **Comparing.** `compare_shots.sh` goes by name and reads the manifest's fields by the header's names, so a styles set
   compares with a styles set as a classic one does. Against a classic set every shot is missing or extra, exit 2. Against
   a styles set from before Y10, `--only` with that set's names, as above.

@@ -44,6 +44,10 @@
 #                  brought you here. A set it has made of the same shots is reused if you run it again.
 #                  The params are --ref's, from its provenance.txt: bisect takes no --params. Its set
 #                  too: a styles reference bisects with the styles shots, and bisect takes no --set.
+#                  And only the shots --ref has, by its manifest.tsv: without --only, a reference from
+#                  before shots were added to its set (a styles set from before Y10 or Y11) bisects
+#                  with the ones it has, and says which it left out; --only naming a shot it hasn't is
+#                  refused, as the comparison would count it as extra.
 #
 # Before the launch it checks local.conf and the music mount, and after it the prefs and the daily
 # files, as measure_open_path.sh does. A crash or hang gets one retry, then exits 2 (the two-attempt
@@ -685,6 +689,37 @@ run_capture() {
 
 # ------------------------------------------------------------------------------------ bisect
 
+# Bisect's shots, as far as the reference has them (its manifest.tsv names every shot it took, failed or not). Without
+# --only, the set's shots the manifest names, as --only, when that leaves any out: a reference from before shots were
+# added to the set would otherwise compare the rest as extra, exit 2, at the first capture. With --only, refuses a shot
+# the manifest doesn't name, for the same reason, before anything starts. Nothing with no manifest (a dry run's
+# reference may not exist).
+reference_shots() {
+    local ref="$1" manifest="$SETS/$1/manifest.tsv" held planned name kept="" absent="" kept_count absent_count
+    [ -f "$manifest" ] || return 0
+    held="$(awk -F'\t' 'NR > 1 && $1 != "" { print $1 }' "$manifest")"
+    # The set's shots, or --only's, which this checks are the set's: "no such shot" as for any --only.
+    planned="$(write_plan -)" || die "the plan: see above"
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        if grep -Fxq -- "$name" <<< "$held"; then
+            kept="$kept${kept:+,}$name"
+        else
+            absent="$absent${absent:+,}$name"
+        fi
+    done <<< "$planned"
+    if [ -n "$ONLY" ]; then
+        [ -z "$absent" ] || die "--only: $ref has no $absent, which the comparison would count as extra"
+        return 0
+    fi
+    [ -n "$kept" ] || die "$ref's manifest names none of the $SET shots"
+    [ -n "$absent" ] || return 0
+    ONLY="$kept"
+    kept_count="$(tr ',' '\n' <<< "$kept" | grep -c .)"
+    absent_count="$(tr ',' '\n' <<< "$absent" | grep -c .)"
+    say "Shots from $ref's manifest: $kept_count of the set's $((kept_count + absent_count)). Left out, as $ref hasn't them: $absent"
+}
+
 # Sets VERDICT for the commit at this position: same, or differs. Exits on anything else.
 judge_commit() {
     local ref="$1" commit="$2" label status attempt
@@ -765,6 +800,7 @@ run_bisect() {
     [ "${#archived[@]}" -gt 0 ] || die "none of the $count commits has an archived build"
     [ "${archived[$((${#archived[@]} - 1))]}" = "$bad_full" ] || die "--bad has no archived build, so what it differs in can't be replayed"
     preflight
+    reference_shots "$ref"
     print_plan_summary
     SHOTS_ID="$(write_plan --identity)" || die "the plan: see above"
     say "$count commits, ${#archived[@]} archived. About $(awk -v n="${#archived[@]}" 'BEGIN { c = 0; while (n > 1) { n = n / 2; c++ } print c }') captures."

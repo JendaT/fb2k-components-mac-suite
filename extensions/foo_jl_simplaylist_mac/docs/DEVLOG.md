@@ -3011,3 +3011,15 @@ the `display_style` key, so no changelog line. Untested in the host: nothing was
   groups at both ends, so a window can read more than 1,024 tracks in all. The comments in `SimPlaylistView.h`,
   `+Styles.h`, `+Grid.mm` and `GridLayout.h` said the window reads no more than 1,024; they now say what's capped, and so
   does Y9's entry above. No code changed.
+- **Bisect against an older styles reference** (`capture_refshots.sh bisect`, Y10's tooling): Y10 and Y11 added Grid's
+  shots to every styles capture, and `judge_commit` compares with `--subset`, so a bisect against a styles set from before
+  them (P6-B's, Rows' 9) captured all 19 and counted the 10 the reference lacks as extra: exit 2 at the first capture.
+  Bisect now reads the reference's `manifest.tsv` before anything starts (`reference_shots`): without `--only` it takes
+  the set's shots the manifest names, as `--only` would, when that leaves any out, and says which it left out; `--only`
+  naming a shot the reference hasn't is refused. The shots chosen are the same as `--only` with those names, so the
+  identity, the bisect sets' names and their reuse are too; against a reference with every shot nothing changes. The
+  help and `OPEN_PATH_PROBE.md` say so. Self-test: a one-shot classic reference and a one-shot styles reference bisected
+  with no `--only` (the reference's shot alone, the sets made with `--only` reused, the commit found), and `--only` with a
+  shot the reference hasn't, refused before any capture: 14 checks, 2,083 in all. Two runs, 4 and then 2 failures, every
+  one in `measure_open_path.sh`'s or the primed pass's sections beside the known fake-host race ("more than one new
+  foobar2000 process" in that launch's log); the bisect section passed in both.

@@ -3768,6 +3768,17 @@ same "two captures" "$(find "$ROOT/out" -maxdepth 1 -type d -name 'shots.bisect-
 expect_capture "again: the sets are reused" 0 -- bisect --ref bref --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT"
 output_has "reused" "already captured"
 same "no new captures" "$(find "$ROOT/out" -maxdepth 1 -type d -name 'shots.bisect-*' | wc -l | tr -d ' ')" "2"
+# A reference with fewer shots than the set (one from before shots were added): without --only, the ones it has. The same
+# shots as --only gave, so the same sets, reused; the whole set would have compared the rest as extra.
+expect_capture "without --only: the reference's shots alone" 0 -- bisect --ref bref --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT"
+output_has "says so" "Shots from bref's manifest: 1 of the set's 29. Left out, as bref hasn't them:"
+output_has "names one it left out" "cached-saved-queue"
+output_has "the same shots: reused" "already captured"
+output_has "the commit" "first archived commit that differs: ${COMMITS[2]}"
+same "no new captures" "$(find "$ROOT/out" -maxdepth 1 -type d -name 'shots.bisect-*' | wc -l | tr -d ' ')" "2"
+expect_capture "--only naming a shot the reference hasn't" 1 -- bisect --ref bref --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT,cached-saved-queue"
+output_has "is refused" "--only: bref has no cached-saved-queue, which the comparison would count as extra"
+same "before any capture" "$(find "$ROOT/out" -maxdepth 1 -type d -name 'shots.bisect-*' | wc -l | tr -d ' ')" "2"
 
 # A shell set's bisect captures with the set's own params, and names its sets by them.
 expect_capture "bisect takes no --params" 1 -- bisect --ref bref --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT" --params "$SHELL_PARAMS"
@@ -3802,6 +3813,12 @@ same "names its two sets" "$(find "$SETS_DIR" -maxdepth 1 -type d -name "bisect-
 same "and records the set" "$(cat "$SETS_DIR"/bisect-brefs-*/provenance.txt | grep -c '^set styles$')" "2"
 expect_capture "a classic shot's name in a styles bisect" 1 -- bisect --ref brefs --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT" --only "$ONE_SHOT"
 output_has "isn't one" "no such shot: $ONE_SHOT"
+# A styles reference from before Grid's shots, as P6-B's: its Rows shot alone, and the commit found.
+expect_capture "a styles reference with fewer shots, no --only" 0 -- bisect --ref brefs --good "$GOOD_COMMIT" --bad "$HEAD_COMMIT"
+output_has "takes its shots" "Shots from brefs's manifest: 1 of the set's 19."
+output_has "leaves Grid's out" "cached-saved-grid-open"
+output_has "the commit" "first archived commit that differs: ${COMMITS[2]}"
+output_has "the same sets as --only" "already captured"
 
 # Now a commit changes only the other shot, so one's set says "same" about every commit, and that's right
 # for it. Reused for the other, it would say the same, and name the wrong commit.
