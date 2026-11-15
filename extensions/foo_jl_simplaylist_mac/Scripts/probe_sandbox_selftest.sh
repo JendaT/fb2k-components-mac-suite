@@ -339,7 +339,7 @@ def run_shots(index, trial):
             no_image[name] = "1"
         with open(os.path.join(folder, name + ".art.tsv"), "w") as f:
             f.write("# x\ty\tw\th\n0\t0\t1\t1\n")
-        lines.append("# shot\t1\tname=%s status=%s written=1 no_image=%s loading=0 art=1 art_rects=1 art_bucket=128 art_px=128 top_index=0 top_offset=0.00 groups=1 subgroups=0 selected=0 playing=-1 queue=0 perturbed=0 pending=0 elapsed_ms=1"
+        lines.append("# shot\t1\tname=%s status=%s written=1 no_image=%s loading=0 art=1 art_rects=1 art_bucket=128 art_px=128 top_index=0 top_offset=0.00 groups=1 subgroups=0 selected=0 playing=-1 queue=0 perturbed=0 pending=0 elapsed_ms=1 classes=2 rebuilds=0 style=0"
                      % (name, statuses.get(name, "ok"), no_image.get(name, "0")))
     lines.append("# trial_end\t1\tindex=%d kind=shots status=ok shots=%d written=%d failed=0" % (index, len(shots), len(shots)))
 
@@ -588,6 +588,41 @@ for index, trial in enumerate(plan["trials"]):
         lines.append("# trial\tquit\tloadavg=0 0 0")
         ev("quit_wait_e", 0)
         continue
+    if kind == "styles":
+        # The plan's steps, each one changing the layout and nothing else, with a render after it. A first visit's switch
+        # has the one detection job. styles_bad: the second step detects again, reads, and leaves the view elsewhere.
+        now += 1000000
+        lines.append("# trial_begin\t%d\tindex=%d kind=styles label=%s anchor=%s visit=%s expect=%s expect_art=any target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
+                     % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
+        first = trial["visit"] == "first"
+        seed = trial["anchor_seed"]
+        ev("switch_req")
+        ev("switch_ret")
+        ev("rebuild_b")
+        if first:
+            ev("job_compile_b")
+            ev("job_compile_e")
+        ev("groups_complete", 1)
+        now += 1000000
+        lines.append("# styles_open\t%d\tindex=%d settle=ok waited_ms=400 rebuilds=%d jobs=%d query_called=0 top_index=%d top_offset=0.00"
+                     % (now, index, 2 if first else 1, 1 if first else 0, seed))
+        bad = mode == "styles_bad"
+        for number, step in enumerate(trial["steps"]):
+            redetect = bad and number == 1
+            ev("settings_applied", 6 if redetect else 0 if number == 0 else 2)
+            now += 1000000
+            lines.append("# styles_step\t%d\tindex=%d step=%d name=%s settle=ok waited_ms=400 classes=%d applied=1 rebuilds=%d jobs=%d query_called=%d sync=%d dur_walk=%d apply_ms=0.245 first_draw_ms=4.10 art_settled_ms=212.50 draws=3 top_index=%d top_offset=0.00 art_bucket=296 style=0"
+                         % (now, index, number, step["name"], 6 if redetect else 0 if number == 0 else 2, 2 if redetect else 0,
+                            1 if redetect else 0, 2 if redetect else 0, 7 if redetect else 0, 1 if redetect else 0,
+                            seed + (1 if bad and number > 0 else 0)))
+            name = "styles-%d-%s.png" % (number, step["name"])
+            write_png(os.path.join(os.path.dirname(plan_path), name), 10 + number)
+            lines.append("# styles_png\t%d\tstatus=ok file=%s w=4 h=3" % (now, name))
+        now += 1000000
+        lines.append("# trial_end\t%d\tindex=%d kind=styles status=ok elapsed_ms=1 steps=%d planned=%d timeouts=0 rebuilds=%d jobs=%d query_called=0 round_trip_equal=%d anchor_back=%d first_top=%d first_offset=0.00 last_top=%d last_offset=0.00 active_ok=1 anchor_ok=1 anchor_index=%d anchor_offset=0.00"
+                     % (now, index, len(trial["steps"]), len(trial["steps"]), 2 if first else 1, 1 if first else 0,
+                        0 if bad else 1, 0 if bad else 1, seed, seed + (1 if bad else 0), seed))
+        continue
     if kind == "knob":
         now += 1000000
         lines.append("# trial_begin\t%d\tindex=%d kind=knob label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
@@ -759,7 +794,7 @@ case "$mode" in
 esac
 [ "$mode" != lose_mount ] || /bin/rmdir "$SPL_FAKE/mount"
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels)"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     sleep 0.2
     exit 0
@@ -2706,6 +2741,70 @@ if report_of p2 | grep -q "the panels trial, panels r1 app: step header didn't s
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 
+section "measure_open_path.sh: the styles trial"
+expect_measure "--fixtures doesn't take it" 1 -- --fixtures --styles
+output_has "says so" "and no --styles"
+expect_measure "--first-visit alone" 1 -- --first-visit --label y0
+output_has "says so" "--first-visit goes with --styles"
+expect_measure "nor with a matrix" 1 -- --matrix hit --label y0 --first-visit
+expect_measure "it takes no rows" 1 -- --styles --label y0 --rows 10k-deep
+output_has "says so" "take a label and no matrix"
+expect_measure "nor a reused copy" 1 -- --styles --label y0 --reuse-run
+expect_measure "it's one or another" 1 -- --styles --knob --label y0
+output_has "says so" "not both"
+expect_measure "it needs a label" 1 -- --styles
+output_has "says so" "--label is required"
+expect_measure "a dry run" 0 -- --styles --label ydry --dry-run
+output_has "three launches" "3 launches to run"
+output_has "the steps" "Steps: header0 (header_display_style=0), header2 (header_display_style=2), header0 (header_display_style=0)."
+output_has "a fresh copy" "probe_sandbox.sh reset"
+output_has "a first visiting launch" "ydry.prime.a1: quiet 10k prime prime, switch 10k prime prime, switch 50k prime prime"
+output_has "each fixture after a quiet trial on the other" "ydry.styles-10k.r1.app.a1: quiet 50k deep quiet, styles 10k deep styles, steps header0 header2 header0"
+output_has "and the other" "ydry.styles-50k.r1.app.a1: quiet 10k deep quiet, styles 50k deep styles, steps header0 header2 header0"
+same "the first visit and the 50k launch with the 10k fixture active, the 10k launch with the 50k one, both deep each time" \
+    "$(sed -n "s/^ *probe_sandbox.sh prepare-run --active \([0-9]*\) --anchor $GUID_10K 8000 0.0 --anchor $GUID_50K 40000 0.0 .*/\1/p" <<< "$OUTPUT" | tr '\n' ' ')" \
+    "$(for guid in "$GUID_10K" "$GUID_50K" "$GUID_10K"; do grep -n -F "$guid:" "$BASE_LISTS/index.txt" | head -1 | awk -F: '{ printf "%d ", $1 - 1 }'; done)"
+output_has "the wait grows by a minute a step" "wait ydry.styles-10k.r1.app.a1 --timeout 900"
+output_has "the verdict" "probe_report.py --styles-verdict"
+same "with its layout files" "$(grep -c -- '--no-layouts' <<< "$OUTPUT")" "0"
+if printf '%s\n' "$OUTPUT" | grep -q -- '--decorator'; then bad "no provider: nothing here looks at one"; else ok; fi
+same "it writes nothing" "$(launch_folders ydry)" "0"
+expect_measure "a first visit, dry" 0 -- --styles --first-visit --label ydryf --dry-run
+output_has "says so" "each after its copy has lost its layout files"
+output_has "its rows" "ydryf.first-50k.r1.app.a1: quiet 10k deep quiet, styles 50k deep first, steps header0 header2 header0"
+same "both launches lose their layout files, the first visiting one doesn't" "$(grep -c 'prepare-run .*--no-layouts' <<< "$OUTPUT")" "2"
+
+expect_measure "the launches" 0 -- --styles --label y1
+same "a first visiting launch and one per fixture" "$(launch_folders y1)" "3"
+same "on one fresh copy" "$(resets_in y1)" "1"
+exists "the first visiting launch" "$ROOT/out/y1.prime.a1/measure.done"
+same "a quiet trial on the other fixture, then the styles trial on this one, with its steps" \
+    "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print(p["matrix"], [(x["kind"], x["label"]) for x in t], t[1]["visit"], t[1]["expect"], t[1]["anchor_seed"], [(s["name"], s["settings"]) for s in t[1]["steps"]])' "$ROOT/out/y1.styles-50k.r1.app.a1/plan.json")" \
+    "styles [('quiet', '10k'), ('styles', '50k')] styles hit 40000 [('header0', {'header_display_style': 0}), ('header2', {'header_display_style': 2}), ('header0', {'header_display_style': 0})]"
+exists "the renders" "$ROOT/out/y1.styles-10k.r1.app.a1/styles-1-header2.png"
+output_has "the 10k verdict" "Styles styles-10k: pass"
+output_has "the 50k verdict" "Styles styles-50k: pass"
+if report_of y1 | grep -q '^## Styles'; then ok; else bad "no section in the report"; fi
+if report_of y1 | grep -q 'No step rebuilt the groups or started detection | pass'; then ok; else bad "the report doesn't pass the rebuilds"; fi
+same "and the matrix line" "$(sed -n 3p "$ROOT/out/y1.report.md" | cut -d. -f1)" "Matrix: styles"
+expect_measure "a rerun has nothing to do" 0 -- --styles --label y1
+same "no fourth launch" "$(launch_folders y1)" "3"
+
+expect_measure "a first visit on the same copy" 0 -- --styles --first-visit --label y1
+same "no first visiting launch again, its two" "$(launch_folders y1)" "5"
+same "with no layout file" "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"][1]; print(t["visit"], t["expect"])' "$ROOT/out/y1.first-10k.r1.app.a1/plan.json")" "first miss"
+output_has "its verdict holds it to one job" "Styles first-10k: pass"
+if report_of y1 | grep -q "One detection job in the whole trial, the first visit's | pass"; then ok; else bad "the report doesn't hold the first visit to one job"; fi
+
+echo styles_bad > "$FAKE/app_mode"
+expect_measure "a check that fails is a failure" 2 -- --styles --label y2
+same "with the launches kept" "$(launch_folders y2)" "3"
+output_has "says which" "Styles styles-10k: fail: No step's change is outside kLayout"
+output_has "and where to look" "\"Styles\""
+if report_of y2 | grep -q 'No step rebuilt the groups or started detection | FAIL'; then ok; else bad "the report doesn't fail the rebuilds"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+
 section "measure_open_path.sh: the background builder"
 expect_measure "--fixtures doesn't take it" 1 -- --fixtures --background-builder
 expect_measure "it needs a label" 1 -- --background-builder
@@ -3214,6 +3313,14 @@ expect_capture "a capture" 0 -- --label s1
 same "29 PNGs" "$(find "$SETS_DIR/s1" -name '*.png' | wc -l | tr -d ' ')" "29"
 same "29 rect files" "$(find "$SETS_DIR/s1" -name '*.art.tsv' | wc -l | tr -d ' ')" "29"
 same "a line per shot" "$(($(wc -l < "$SETS_DIR/s1/manifest.tsv") - 1))" "29"
+same "the shot line's classes, rebuilds and style, appended last" \
+    "$(head -1 "$SETS_DIR/s1/manifest.tsv" | awk -F'\t' '{ print $(NF-2), $(NF-1), $NF }')|$(sed -n 2p "$SETS_DIR/s1/manifest.tsv" | awk -F'\t' '{ print $(NF-2), $(NF-1), $NF }')" \
+    "classes rebuilds style|2 0 0"
+# A set from before Y1 has none of the three: compare_shots.sh reads by the header's names, so it compares as it did.
+/bin/cp -R "$SETS_DIR/s1" "$FAKE/s1-before-y1"
+awk -F'\t' -v OFS='\t' '{ NF -= 3; print }' "$SETS_DIR/s1/manifest.tsv" > "$FAKE/s1-before-y1/manifest.tsv"
+OUTPUT="$("$COMPARE_SCRIPT" "$FAKE/s1-before-y1" "$SETS_DIR/s1" "$FAKE/s1-before-y1-diff" 2>&1)"
+same "a manifest from before the three columns compares with one after them" "$?|$(head -1 "$FAKE/s1-before-y1/manifest.tsv" | awk -F'\t' '{ print $NF }')" "0|elapsed_ms"
 exists "where it came from" "$SETS_DIR/s1/provenance.txt"
 same "the plan's own path" "$(python3 -I -c 'import json, sys; plan = json.load(open(sys.argv[1])); print(plan["sandbox"] == sys.argv[2], plan["trials"][0]["kind"], plan["trials"][0]["base_settings"]["glass_background"])' "$ROOT/out/shots.s1.a1/plan.json" "$ROOT/run")" "True shots 0"
 same "by GUID, with the index as a fallback" "$(python3 -I -c 'import json, sys; shot = json.load(open(sys.argv[1]))["trials"][0]["shots"][0]; print(shot["name"], shot["guid"][-1], shot["index"] >= 0)' "$ROOT/out/shots.s1.a1/plan.json")" "cached-top-ungrouped 6 True"

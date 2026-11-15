@@ -2038,6 +2038,132 @@ for arguments, wanted in ((["--panels-summary", os.path.join(FIXTURES, "panelsok
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
     check("the command line: " + arguments[0] + " " + arguments[1][-20:], (done.returncode, done.stdout.startswith("2 panels")), (wanted, wanted == 0))
 
+# The styles trial (phase 6's exit): stylesok is a launch with a layout file whose header-style steps change the layout and
+# nothing else; stylesbad's second step detected again, read, and left the view and its pixels elsewhere; stylesfirst is a
+# first visit whose one detection job is the switch's.
+STYLES_CHECKS = ("The list opened and settled before the first step",
+                 "Every step applied its settings and settled",
+                 "No step's change is outside kLayout",
+                 "Every step after the first changed the layout",
+                 "No step rebuilt the groups or started detection",
+                 "No step read a track",
+                 "No step had a job, sync or dur_walk event",
+                 "The first and last steps' renders are the same",
+                 "The view came back to the same track and offset")
+STYLES_FIRST_CHECK = "One detection job in the whole trial, the first visit's"
+styles_launches, styles_text = label_report("stylesok")
+styles_section = section_of(styles_text, "## Styles")
+check("its lines", (styles_launches[0].styles_open.get("settle"), len(styles_launches[0].styles_steps),
+                    [step for step, _ in styles_launches[0].styles_pngs]), ("ok", 3, ["0", "1", "2"]))
+check_true("in no timing table", "| Samples" not in styles_text)
+check_true("the matrix line", "Matrix: styles." in styles_text)
+check_true("its heading", "### styles-10k r1 app: 10k, with a layout file" in styles_text)
+for words in STYLES_CHECKS:
+    check_true("passes: " + words, "| %s | pass |" % words in styles_text)
+check_true("no first visit's check with a layout file", STYLES_FIRST_CHECK not in styles_text)
+check_true("no check fails", "FAIL" not in styles_text)
+check_true("nothing flagged", "## Flags\n\nNone." in styles_text)
+check_true("what the classes rest on", "classes 0, 2, 2: a step that changes nothing proves nothing about a switch" in styles_text)
+check_true("what rebuilds count", "rebuilds 0, 0, 0 (rebuild_b and job_compile_b marks)" in styles_text)
+check_true("the open", "| The list opened and settled before the first step | pass | settled in 400 ms; 1 rebuilds, 0 jobs, 0 tracks read |" in styles_text)
+check_true("the anchor", "track 8000 at 0.00 px at the first step, 8000 at 0.00 px at the last" in styles_text)
+check_true("the renders", "Renders: 3 of 3 steps, styles-0-header0.png, styles-1-header2.png, styles-2-header0.png." in styles_text)
+check_true("the steps' table",
+           "| step | name | settle | classes | rebuilds | query_called | jobs | sync | dur_walk | apply ms | post to first draw ms | post to art settled ms | draws | top | offset | art_bucket | style |" in styles_text)
+check_true("a step's row", "| 1 | header2 | ok | 2 | 0 | 0 | 0 | 0 | 0 | 0.245 | 4.10 | 212.50 | 3 | 8000 | 0.00 | 296 | 0 |" in styles_text)
+check_true("a step that changed nothing has no draw time", "| 0 | header0 | ok | 0 | 0 | 0 | 0 | 0 | 0 | 0.000 | - | - | 0 | 8000 | 0.00 | 308 | 0 |" in styles_text)
+check("its verdict", report.styles_verdict(os.path.join(FIXTURES, "stylesok.styles-10k.r1.app.a1")), "pass")
+check("a launch with no such trial", report.styles_verdict(os.path.join(FIXTURES, "knobok.knob.r1.app.a1")),
+      "fail: no styles trial in this launch")
+check_true("no such section elsewhere", "## Styles" not in knob_text and "## Styles" not in text)
+
+styles_bad_launches, styles_bad_text = label_report("stylesbad")
+for words in STYLES_CHECKS[:2]:
+    check_true("still passes: " + words, "| %s | pass |" % words in styles_bad_text)
+for words in STYLES_CHECKS[2:]:
+    check_true("fails: " + words, "| %s | FAIL |" % words in styles_bad_text)
+check_true("what the fail rests on: kGrouping", "classes 2, 6, 2" in styles_bad_text)
+check_true("the redetect's rebuild and job", "rebuilds 0, 2, 0 (rebuild_b and job_compile_b marks)" in styles_bad_text)
+check_true("its reads", "query_called 0, 2, 0" in styles_bad_text)
+check_true("detection's events", "jobs 0, 1, 0; sync 0, 7, 0; dur_walk 0, 1, 0" in styles_bad_text)
+check_true("the pixels", "byte for byte: no; 3 of 3 steps rendered" in styles_bad_text)
+check_true("the view", "track 40000 at 0.00 px at the first step, 40001 at -3.00 px at the last" in styles_bad_text)
+check_true("flagged", "the styles trial, styles-50k r1 app: No step rebuilt the groups or started detection" in
+           styles_bad_text.split("## Flags")[1])
+check("the verdict names what failed", report.styles_verdict(os.path.join(FIXTURES, "stylesbad.styles-50k.r1.app.a1")),
+      "fail: No step's change is outside kLayout; Every step after the first changed the layout; No step rebuilt the groups "
+      "or started detection; No step read a track; No step had a job, sync or dur_walk event; The first and last steps' "
+      "renders are the same; The view came back to the same track and offset")
+
+styles_first_launches, styles_first_text = label_report("stylesfirst")
+check_true("a first visit's heading", "### first-50k r1 app: 50k, first visit" in styles_first_text)
+check_true("its one job", "| %s | pass | 1 job_compile marks from the switch to the end |" % STYLES_FIRST_CHECK in styles_first_text)
+check_true("and its open's reads are the open's, not a step's",
+           "settled in 700 ms; 2 rebuilds, 1 jobs, 2 tracks read" in styles_first_text and "FAIL" not in styles_first_text)
+check("a first visit's verdict", report.styles_verdict(os.path.join(FIXTURES, "stylesfirst.first-50k.r1.app.a1")), "pass")
+
+
+def styles_failing(name, change):
+    """The failures of a fixture's launch after change(launch, its styles trial) has altered what was read."""
+    launches_of, _ = report.load_launches(FIXTURES, name.split(".")[0])
+    launch = next(l for l in launches_of if l.name == name)
+    change(launch, report.styles_trial_of(launch))
+    return report.styles_failures(launch)
+
+
+OK_STYLES = "stylesok.styles-10k.r1.app.a1"
+FIRST_STYLES = "stylesfirst.first-50k.r1.app.a1"
+
+
+def set_step(index, field, value):
+    def change(launch, trial):
+        launch.styles_steps[index][field] = value
+    return change
+
+
+def set_end(field, value):
+    def change(launch, trial):
+        trial.end_fields[field] = value
+    return change
+
+
+check("each rule on its own: kGrouping", styles_failing(OK_STYLES, set_step(1, "classes", "4")),
+      ["No step's change is outside kLayout", "Every step after the first changed the layout"])
+check("kAppearance with kLayout is outside it too", styles_failing(OK_STYLES, set_step(2, "classes", "3")),
+      ["No step's change is outside kLayout", "Every step after the first changed the layout"])
+check("the first step may find its settings there, as stylesok's does, but may not go outside",
+      styles_failing(OK_STYLES, set_step(0, "classes", "1")), ["No step's change is outside kLayout"])
+check("a later step that changed nothing", styles_failing(OK_STYLES, set_step(1, "classes", "0")),
+      ["Every step after the first changed the layout"])
+check("a rebuild", styles_failing(OK_STYLES, set_step(2, "rebuilds", "1")), ["No step rebuilt the groups or started detection"])
+check("a read", styles_failing(OK_STYLES, set_step(1, "query_called", "254")), ["No step read a track"])
+for field in ("jobs", "sync", "dur_walk"):
+    check("a %s event" % field, styles_failing(OK_STYLES, set_step(1, field, "1")), ["No step had a job, sync or dur_walk event"])
+check("renders that differ", styles_failing(OK_STYLES, set_end("round_trip_equal", "0")),
+      ["The first and last steps' renders are the same"])
+check("an anchor not back", styles_failing(OK_STYLES, set_end("anchor_back", "0")),
+      ["The view came back to the same track and offset"])
+check("a step that ran out of time", styles_failing(OK_STYLES, lambda launch, trial: (
+    launch.styles_steps[1].update(settle="timeout"), trial.end_fields.update(status="timeout"))),
+      ["the trial ended timeout", "Every step applied its settings and settled"])
+check("a step missing", styles_failing(OK_STYLES, lambda launch, trial: launch.styles_steps.pop()),
+      ["Every step applied its settings and settled"])
+check("an open that didn't settle", styles_failing(OK_STYLES, lambda launch, trial: (
+    launch.styles_open.update(settle="timeout"), trial.end_fields.update(status="open_timeout"), launch.styles_steps.clear())),
+      ["the trial ended open_timeout", "The list opened and settled before the first step",
+       "Every step applied its settings and settled", "No step's change is outside kLayout",
+       "Every step after the first changed the layout", "No step rebuilt the groups or started detection",
+       "No step read a track", "No step had a job, sync or dur_walk event"])
+check("a first visit with no job", styles_failing(FIRST_STYLES, set_end("jobs", "0")), [STYLES_FIRST_CHECK])
+check("or a second one", styles_failing(FIRST_STYLES, set_end("jobs", "2")), [STYLES_FIRST_CHECK])
+check("with a layout file, the open's jobs aren't held to one", styles_failing(OK_STYLES, set_end("jobs", "2")), [])
+for arguments, wanted in ((["--styles-verdict", os.path.join(FIXTURES, OK_STYLES)], (0, "pass")),
+                          (["--styles-verdict", os.path.join(FIXTURES, "stylesbad.styles-50k.r1.app.a1")],
+                           (0, "fail: No step's change is outside kLayout")),
+                          (["--styles-verdict", os.path.join(FIXTURES, "nothing-here")], (1, ""))):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
+    check("the command line: " + arguments[0] + " " + arguments[1][-20:], (done.returncode, done.stdout.strip()[:len(wanted[1])]), wanted)
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

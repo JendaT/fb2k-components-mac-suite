@@ -18,6 +18,8 @@
 #   ./Scripts/measure_open_path.sh --builder-inflight --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --panels --layout <file> --label <name> [--add-component <name>] [--no-art-store]
 #       [--hold <seconds>] [--component <archived .component>] [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --styles --label <name> [--first-visit] [--component <archived .component>] [--dry-run]
+#       [--no-daily-ok]
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
@@ -69,6 +71,19 @@
 #                  --panels: a component prepare-run clones from the daily profile into the run copy only, foo_jl_shell.
 #   --hold         --panels: seconds, up to 600, the window stays up after the last step, for a capture from outside.
 #                  The probe notes "# panels_hold window=<number> s=<seconds>" as it starts. Default 0.
+#   --styles       Phase 6's exit, styles switch without re-detection: settings steps that change the layout and nothing
+#                  else, on the 10k and 50k fixtures at their deep anchors. A first visiting launch on a fresh run copy
+#                  saves both fixtures' layout files, then one launch per fixture on that copy: a quiet trial on the other
+#                  fixture, then the styles trial, which switches to this one and runs each step of STYLES_STEPS below
+#                  through the probe's config overlay. Each step's line says what it cost (its classes, what rebuilt the
+#                  groups or started detection, tracks read, detection's events, the apply span, post to first draw and
+#                  to art settled) and where it left the view, and a 2x render follows it, styles-<step>-<name>.png in the
+#                  launch's folder: it shows the library. Not a timing matrix. Each launch's verdict is probe_report.py
+#                  --styles-verdict, and the driver exits 2 if one fails. See "Trial kind styles" in docs/OPEN_PATH_PROBE.md.
+#   --first-visit  --styles with no layout file, as the miss matrix: before each launch the copy loses the files in
+#                  simplaylist_layout/, so the styles trial's switch is a first visit, whose detection job is the only one
+#                  the whole trial may have. Its launches' rows are first-10k and first-50k, the others' styles-10k and
+#                  styles-50k, so the two can share a label; a label of its own reads more easily.
 #   --matrix       Which rows. See docs/OPEN_PATH_PROBE.md for what each one is for.
 #                    full     10k and 50k at none, mid and deep, and three real playlists at
 #                             their saved positions. Each sample is two launches on one fresh
@@ -205,6 +220,8 @@ readonly INFLIGHT_TRIES=3
 readonly BUILDER_WAIT_SECONDS=900
 # The longest --hold, as the probe takes it (kPanelsHoldMaxS).
 readonly PANELS_HOLD_MAX=600
+# What a styles launch waits on top for each of its steps: the probe gives a step 60 s to settle.
+readonly STYLES_STEP_WAIT_SECONDS=60
 readonly BUILDER_SWITCH_REPS=3
 
 readonly PROFILE_REL="Library/foobar2000-v2"
@@ -246,6 +263,8 @@ PANELS=0
 PANELS_LAYOUT=""
 PANELS_ADD=()
 PANELS_HOLD=""
+STYLES=0
+FIRST_VISIT=0
 # The plan's background_builder field for the next launch, empty for none: the probe keeps the builder off without it.
 BUILDER_PLAN=""
 LAUNCH_EXTRA_WAIT=0
@@ -1671,6 +1690,161 @@ run_panels() {
     say "The window's images: $(ls -d "$OUTS/$LABEL".panels.r1.app.a*/ | tail -1)panels-*.png"
 }
 
+# ---------------------------------------------------------------------------------- the styles
+
+# The styles trial's steps, in order: a name, then the settings the step writes through the probe's config overlay, as
+# key=value with whole-number values, under the key without foo_simplaylist_mac. The last step puts back what the first
+# set, so round_trip_equal holds the same settings drawn twice against each other. Later commits add steps here, and only
+# here: the probe takes whatever the plan lists.
+STYLES_STEPS=(
+    "header0 header_display_style=0"
+    "header2 header_display_style=2"
+    "header0 header_display_style=0"
+)
+
+# Refuses steps the probe or the round trip couldn't use: a bad name or setting, fewer than two, or a last step that
+# doesn't put back what the first set.
+check_styles_steps() {
+    local step pair first last pattern='^[a-z_]+=-?[0-9]+$'
+    [ "${#STYLES_STEPS[@]}" -ge 2 ] || die "STYLES_STEPS: the styles trial needs two steps or more"
+    for step in "${STYLES_STEPS[@]}"; do
+        case "${step%% *}" in
+            ""|*[!A-Za-z0-9_-]*) die "STYLES_STEPS: a step's name is letters, digits, '_' and '-': '$step'" ;;
+        esac
+        [ "${step#* }" != "$step" ] || die "STYLES_STEPS: a step with no settings: '$step'"
+        for pair in ${step#* }; do
+            [[ "$pair" =~ $pattern ]] || die "STYLES_STEPS: a setting is key=<whole number>: '$pair'"
+        done
+    done
+    first="${STYLES_STEPS[0]#* }"
+    last="${STYLES_STEPS[${#STYLES_STEPS[@]}-1]#* }"
+    [ "$first" = "$last" ] || die "STYLES_STEPS: the last step puts back what the first set, for round_trip_equal: '$first', '$last'"
+}
+
+# The plan's steps: [{"name": ..., "settings": {key: number, ...}}, ...].
+styles_steps_json() {
+    local step pair settings json=""
+    for step in "${STYLES_STEPS[@]}"; do
+        settings=""
+        for pair in ${step#* }; do
+            settings="$settings${settings:+, }\"${pair%%=*}\": ${pair#*=}"
+        done
+        json="$json${json:+, }{\"name\": \"${step%% *}\", \"settings\": {$settings}}"
+    done
+    printf '[%s]' "$json"
+}
+
+# The steps in words: header0 (header_display_style=0), ...
+styles_steps_text() {
+    local step text=""
+    for step in "${STYLES_STEPS[@]}"; do
+        text="$text${text:+, }${step%% *} ($(tr ' ' ',' <<< "${step#* }"))"
+    done
+    say "$text"
+}
+
+styles_row() {
+    if [ "$FIRST_VISIT" = 1 ]; then
+        say "first-$1"
+    else
+        say "styles-$1"
+    fi
+}
+
+# The quiet trial on the other fixture, for the host's own switch (D46), then the styles trial on this one. Its switch is
+# what opens it: a hit with the layout file the first visiting launch saved, a first visit with --first-visit.
+build_styles_trials() {
+    local target="$1" other="$2" visit=styles expect=hit step names=""
+    if [ "$FIRST_VISIT" = 1 ]; then
+        visit=first
+        expect=miss
+    fi
+    TRIALS_JSON=""
+    TRIALS_TEXT=""
+    ART_EXPECT=any
+    add_trial quiet "$other" deep quiet any
+    add_trial styles "$target" deep "$visit" "$expect" "$(seed_index "$target" deep)" ", \"steps\": $(styles_steps_json)"
+    for step in "${STYLES_STEPS[@]}"; do
+        names="$names${names:+ }${step%% *}"
+    done
+    TRIALS_TEXT="$TRIALS_TEXT, steps $names"
+}
+
+# A fresh copy, and a launch that visits both fixtures at their deep anchors and switches away and back, so each has its
+# layout file, as the hit matrix's first visiting launch does. It warms the OS cache for --first-visit too, as the miss
+# matrix's does. Once per label: a rerun on its copy carries on.
+styles_prime() {
+    [ "$(run_owner)" != "$LABEL.prime" ] || return 0
+    reset_run || return $?
+    build_seed 10k-deep
+    sandbox prepare-run "${SEED[@]}" || return $?
+    build_prime_trials 10k 50k
+    LAUNCH_EXTRA_WAIT=0
+    run_launch "$LABEL.prime" prime 0 prime || return $?
+    set_run_owner "$LABEL.prime"
+}
+
+# A launch on the label's copy: both deep anchors seeded and the other fixture active, so the styles trial's switch is
+# what opens this one, and with --first-visit no layout file at all.
+styles_attempt() {
+    local target="$1" other row
+    case "$target" in
+        10k) other=50k ;;
+        *) other=10k ;;
+    esac
+    row="$(styles_row "$target")"
+    build_seed "$other-deep"
+    [ "$FIRST_VISIT" = 0 ] || SEED+=(--no-layouts)
+    sandbox prepare-run "${SEED[@]}" || return $?
+    build_styles_trials "$target" "$other"
+    LAUNCH_EXTRA_WAIT=$((${#STYLES_STEPS[@]} * STYLES_STEP_WAIT_SECONDS))
+    run_launch "$LABEL.$row.r1.app" "$row" 1 app
+}
+
+# What a finished launch's checks came to: pass, or fail and which.
+styles_verdict() {
+    local dir
+    for dir in "$OUTS/$1".a*/; do
+        [ -f "${dir}measure.done" ] || continue
+        "$REPORT" --styles-verdict "${dir%/}" || fail_exit "the report couldn't read $dir"
+    done
+}
+
+run_styles() {
+    local target row left=0 verdict failed=0
+    check_styles_steps
+    preflight
+    for target in 10k 50k; do
+        launch_done "$LABEL.$(styles_row "$target").r1.app" || left=$((left + 1))
+    done
+    [ "$left" = 0 ] || [ "$(run_owner)" = "$LABEL.prime" ] || left=$((left + 1))
+    LAUNCHES_LEFT="$left"
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    say "$left launches to run: a first visiting launch if the run copy isn't this label's, then one per fixture$([ "$FIRST_VISIT" = 0 ] || printf ', each after its copy has lost its layout files'). Estimate: about 2 min each, not measured yet."
+    say "Steps: $(styles_steps_text)."
+    [ "$left" = 0 ] || with_retry styles_prime
+    for target in 10k 50k; do
+        launch_done "$LABEL.$(styles_row "$target").r1.app" || with_retry styles_attempt "$target"
+    done
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  The renders land in $OUTS/$LABEL.<row>.r1.app.a<n>/styles-<step>-<name>.png"
+        say "  probe_report.py --styles-verdict $OUTS/$LABEL.<row>.r1.app.a<n>, for each launch"
+        return 0
+    fi
+    for target in 10k 50k; do
+        row="$(styles_row "$target")"
+        verdict="$(styles_verdict "$LABEL.$row.r1.app")"
+        say "Styles $row: $verdict"
+        [ "${verdict%%:*}" = pass ] || failed=1
+    done
+    say "The renders: $OUTS/$LABEL.<row>.r1.app.a<n>/styles-<step>-<name>.png"
+    [ "$failed" = 0 ] || fail_exit "a check of the styles trial failed. See the report's \"Styles\"."
+}
+
 # --------------------------------------------------------------------------------- main
 
 main() {
@@ -1686,6 +1860,8 @@ main() {
             --builder-switch) BUILDER_SWITCH=1 ;;
             --builder-inflight) BUILDER_INFLIGHT=1; QUIT_CHECK=1 ;;
             --panels) PANELS=1 ;;
+            --styles) STYLES=1 ;;
+            --first-visit) FIRST_VISIT=1 ;;
             --layout) [ $# -ge 2 ] || die "--layout needs a file"; PANELS_LAYOUT="$2"; shift ;;
             --add-component)
                 [ $# -ge 2 ] || die "--add-component needs a name"
@@ -1724,7 +1900,8 @@ main() {
         shift
     done
 
-    local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT + PANELS))
+    local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT + PANELS + STYLES))
+    [ "$FIRST_VISIT" = 0 ] || [ "$STYLES" = 1 ] || die "--first-visit goes with --styles"
     if [ "$PANELS" = 0 ]; then
         [ -z "$PANELS_LAYOUT$PANELS_HOLD" ] && [ "${#PANELS_ADD[@]}" = 0 ] || die "--layout, --add-component and --hold go with --panels"
     fi
@@ -1735,12 +1912,12 @@ main() {
     fi
     if [ "$FIXTURES" = 1 ]; then
         [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "$own_modes" = 0 ] ||
-            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits, --sample-load-view, --shadow, --inflight, --estimated, --knob, --listops, --background-builder, --builder-switch, --builder-inflight or --panels"
+            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits, --sample-load-view, --shadow, --inflight, --estimated, --knob, --listops, --background-builder, --builder-switch, --builder-inflight or --panels, and no --styles"
         run_fixtures
         return
     fi
     if [ "$own_modes" -gt 0 ]; then
-        [ "$own_modes" = 1 ] || die "--shadow, --inflight, --estimated, --knob, --listops, --background-builder, --builder-switch, --builder-inflight or --panels, not both: give each its own label"
+        [ "$own_modes" = 1 ] || die "--shadow, --inflight, --estimated, --knob, --listops, --background-builder, --builder-switch, --builder-inflight, --panels or --styles, not both: give each its own label"
         [ "$LISTOPS" = 0 ] || [ "$REUSE" = 0 ] || die "--listops with --reuse-run: it always runs on a fresh copy, as each step's state rests on base's lists, queue and undo history"
         if [ "$PANELS" = 1 ]; then
             [ -z "$MATRIX$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
@@ -1753,7 +1930,7 @@ main() {
             [ "$PANELS_HOLD" -le "$PANELS_HOLD_MAX" ] || die "--hold is at most $PANELS_HOLD_MAX s: '$PANELS_HOLD'"
         else
             [ -z "$MATRIX$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
-                die "--shadow, --inflight, --estimated, --knob, --listops and the builder's modes take a label and no matrix, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits or --sample-load-view"
+                die "--shadow, --inflight, --estimated, --knob, --listops, --styles and the builder's modes take a label and no matrix, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits or --sample-load-view"
         fi
         case "$LABEL" in
             ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
@@ -1782,6 +1959,9 @@ main() {
         elif [ "$BUILDER_SWITCH" = 1 ]; then
             MATRIX=builder-switch
             run_builder_switch
+        elif [ "$STYLES" = 1 ]; then
+            MATRIX=styles
+            run_styles
         else
             MATRIX=builder-inflight
             run_builder_inflight

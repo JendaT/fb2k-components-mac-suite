@@ -1,0 +1,48 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# trial	index=0 kind=quiet	loadavg=1.00 1.00 1.00
+t_ns	event	thread	a	b	c
+1000000000	instantiate	259	0	0	0
+1000100000	load_view_b	259	0	0	0
+1000200000	load_view_e	259	0	0	0
+1000300000	rebuild_b	259	0	0	0
+1000400000	cache_e	259	1	1	0
+1000500000	rebuild_e	259	0	0	0
+1000600000	groups_complete	259	7	0	0
+1000700000	draw_b	259	0	0	0
+1000800000	draw_e	259	0	0	0
+# trial	index=1 kind=styles	loadavg=1.00 1.00 1.00
+# trial_begin	2000000000	index=1 kind=styles label=10k anchor=deep visit=styles expect=hit expect_art=any target=39 items=10000 resolved_by=name	loadavg=1.00 1.00 1.00
+2000100000	switch_req	259	0	0	0
+2000200000	switch_ret	259	0	0	0
+2001000000	rebuild_b	259	0	0	0
+2001100000	cache_e	259	1	1	0
+2001200000	rebuild_e	259	0	0	0
+2001300000	groups_complete	259	7	0	0
+2001400000	draw_b	259	0	0	0
+2001500000	draw_e	259	0	0	0
+# styles_open	2400000000	index=1 settle=ok waited_ms=400 rebuilds=1 jobs=0 query_called=0 top_index=8000 top_offset=0.00
+2900000000	settings_applied	259	0	0	0
+# styles_step	3300000000	index=1 step=0 name=header0 settle=ok waited_ms=400 classes=0 applied=1 rebuilds=0 jobs=0 query_called=0 sync=0 dur_walk=0 apply_ms=0.000 first_draw_ms=- art_settled_ms=- draws=0 top_index=8000 top_offset=0.00 art_bucket=308 style=0
+# styles_png	3300100000	status=ok file=styles-0-header0.png w=2560 h=1600
+3800000000	apply_b	259	0	0	0
+3800245000	apply_e	259	1011	0	0
+3800300000	settings_applied	259	2	0	0
+3804000000	draw_b	259	0	0	0
+3804100000	draw_e	259	0	0	0
+# styles_step	4300000000	index=1 step=1 name=header2 settle=ok waited_ms=400 classes=2 applied=1 rebuilds=0 jobs=0 query_called=0 sync=0 dur_walk=0 apply_ms=0.245 first_draw_ms=4.10 art_settled_ms=212.50 draws=3 top_index=8000 top_offset=0.00 art_bucket=296 style=0
+# styles_png	4300100000	status=ok file=styles-1-header2.png w=2560 h=1600
+4800000000	apply_b	259	0	0	0
+4800231000	apply_e	259	1011	0	0
+4800300000	settings_applied	259	2	0	0
+4803000000	draw_b	259	0	0	0
+4803100000	draw_e	259	0	0	0
+# styles_step	5300000000	index=1 step=2 name=header0 settle=ok waited_ms=400 classes=2 applied=1 rebuilds=0 jobs=0 query_called=0 sync=0 dur_walk=0 apply_ms=0.231 first_draw_ms=3.10 art_settled_ms=198.00 draws=3 top_index=8000 top_offset=0.00 art_bucket=308 style=0
+# styles_png	5300100000	status=ok file=styles-2-header0.png w=2560 h=1600
+# trial_end	5600000000	index=1 kind=styles status=ok elapsed_ms=3600 steps=3 planned=3 timeouts=0 rebuilds=1 jobs=0 query_called=0 round_trip_equal=1 anchor_back=1 first_top=8000 first_offset=0.00 last_top=8000 last_offset=0.00 active_ok=1 anchor_ok=1 anchor_index=8000 anchor_offset=0.00
+# loads_wait	5600100000	status=back out=0 waited_ms=1
+# recheck_wait	5600100000	status=back out=0 waited_ms=1
+# plan_done	5600100000	trials=2 then=quit

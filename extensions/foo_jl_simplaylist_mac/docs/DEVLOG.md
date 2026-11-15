@@ -2193,3 +2193,31 @@ c1f7fc5, the destruction order checked with a scratch program): none.
 fill column, the locked divider's cursor, live resize at 55 fps or more in the shell, legibility in light and dark, Reduce
 Transparency, legacy scrollers, the glass toggle with a shell panel open, full `jl_shell` mode, and a shell page opened
 mid-playback. Section 11's defaults stand until the user says otherwise.
+
+## 2026-11-15: A styles trial; shots log classes, rebuilds and style (Y1)
+
+From `code-reviews/2026-11-05-v2/p6-design.md` §3 (Y1), batch P6-A. Probe and tooling only: nothing in the normal build
+changed. Untested in the host: nothing was launched; the orchestrator runs it at the batch tip.
+
+- **`measure_open_path.sh --styles --label <name> [--first-visit]`.** A first visiting launch saves both fixtures' layout
+  files, then one launch per fixture at its deep anchor: a quiet trial on the other fixture, then the probe's new `styles`
+  trial, which switches to this one and runs each step of the driver's `STYLES_STEPS` through the config overlay (for now
+  `header_display_style` 0, 2, 0). `--first-visit` takes the layout files out before each launch, as the miss matrix does, so
+  the switch is a first visit. Each step's `# styles_step` has its classes, rebuilds, `query_called`, job, sync and `dur_walk`
+  counts, the apply span's time, post to first draw and to art settled, where it left the view, `art_bucket` and the style;
+  a 2x render of the panel follows it. `trial_end` has `round_trip_equal` (the first and last renders, byte for byte) and
+  `anchor_back`. A step settles on `isStylesStepSettled` (table-tested): a step whose settings the panel already had draws
+  nothing, so it waits for no draw.
+- **"rebuilds"** is `rebuild_b` (`PlaylistViewportSession::open`) plus `job_compile_b` (`GroupDetectionService::detectAsync`):
+  what rebuilds the raw model or starts detection, never a derive. The trial's counter is `StylesCounts::rebuilds`, the
+  shots' `g_rebuildsBegun` plus the new `g_jobsBegun`.
+- **The verdict**, `probe_report.py --styles-verdict` and the report's "Styles": the open settled; every step applied and
+  settled; no step's classes outside kLayout, and every step after the first exactly kLayout (a step that changes nothing
+  proves nothing about a switch); rebuilds, `query_called`, jobs, sync and `dur_walk` 0 in every step; `round_trip_equal`;
+  `anchor_back`; and on a first visit exactly one detection job in the whole trial. Fixtures `stylesok`, `stylesbad`,
+  `stylesfirst`, and a check case per rule.
+- **Shots.** The `# shot` line ends with `classes=`, `rebuilds=` (both from the shot's settings step on, so a playlist switch
+  before it isn't counted) and `style=`, the configStore key `display_style` as the probe reads it, absent 0, until Y3's
+  settings field. The manifest appends the same three columns. `compare_shots.sh` reads columns by name: copies of `s18-tip`
+  with and without the three compared 29 of 29 the same, either way round and masked, and the self-test now compares a set
+  with its manifest cut back to the old columns. `capture_refshots.sh --identity` is `1fb6b587a552` before and after.

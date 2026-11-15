@@ -8,6 +8,7 @@ Usage:
     probe_report.py --knob-verdict <a launch's folder>
     probe_report.py --listops-summary <a launch's folder>
     probe_report.py --panels-summary <a launch's folder>
+    probe_report.py --styles-verdict <a launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -31,6 +32,10 @@ steps and checks in a line, for the driver.
 The panels trial (measure_open_path.sh --panels) records each panel at each of its steps, as a table with
 no verdict: what the numbers have to be is the phase's to say. --panels-summary prints one launch's in a
 line, for the driver.
+
+The styles trial (measure_open_path.sh --styles) records each settings step's classes, what rebuilt the groups or
+started detection, the tracks read, detection's events and its times, and checks them against phase 6's exit:
+--styles-verdict prints one launch's verdict, pass or fail and which, for the driver.
 
 The output holds labels and counts only, never a playlist name, a GUID or a path, so it can be
 pasted into docs/DEVLOG.md. Tests/probe_report_check.py runs it on fixtures. Python 3.9: this is
@@ -398,6 +403,9 @@ class Launch:
         self.panels_resize = {}       # of "# panels_resize"
         self.panels_pngs = []         # each "# panels_png" as (the step it came after, its fields)
         self.panels_hold = {}         # the fields of "# panels_hold"
+        self.styles_open = {}         # the fields of "# styles_open"
+        self.styles_steps = []        # of each "# styles_step", in order
+        self.styles_pngs = []         # each "# styles_png" as (the step it came after, its fields)
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -546,6 +554,13 @@ def read_events(launch):
                     launch.panels_pngs.append((step, key_values(parts[2])))
                 elif tag == "panels_hold" and len(parts) > 2:
                     launch.panels_hold = key_values(parts[2])
+                elif tag == "styles_open" and len(parts) > 2:
+                    launch.styles_open = key_values(parts[2])
+                elif tag == "styles_step" and len(parts) > 2:
+                    launch.styles_steps.append(key_values(parts[2]))
+                elif tag == "styles_png" and len(parts) > 2:
+                    step = launch.styles_steps[-1].get("step", "-") if launch.styles_steps else "-"
+                    launch.styles_pngs.append((step, key_values(parts[2])))
                 elif tag == "gap_watch" and len(parts) > 2:
                     launch.gap_watch = key_values(parts[2])
                     if not parts[2].startswith("installed"):
@@ -3142,6 +3157,145 @@ def panels_flags(launches):
             for launch in launches if panels_trial_of(launch) is not None for what in panels_failures(launch)]
 
 
+# The styles trial (measure_open_path.sh --styles). A settings change's classes, as settings_applied gives them
+# (SimPlaylistSettings.h): kLayout alone is what phase 6's exit allows a style switch.
+STYLES_LAYOUT = 2
+# A step's record, as the table's columns: the field, and its heading.
+STYLES_COLUMNS = (("step", "step"), ("name", "name"), ("settle", "settle"), ("classes", "classes"), ("rebuilds", "rebuilds"),
+                  ("query_called", "query_called"), ("jobs", "jobs"), ("sync", "sync"), ("dur_walk", "dur_walk"),
+                  ("apply_ms", "apply ms"), ("first_draw_ms", "post to first draw ms"),
+                  ("art_settled_ms", "post to art settled ms"), ("draws", "draws"), ("top_index", "top"),
+                  ("top_offset", "offset"), ("art_bucket", "art_bucket"), ("style", "style"))
+
+
+def styles_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "styles"), None)
+
+
+def styles_first_visit(trial):
+    """A --first-visit launch's: its switch opened a list with no layout file."""
+    return trial.fields.get("visit") == "first"
+
+
+def styles_checks(launch):
+    """Each check of a styles launch (phase 6's exit): (what, passed, what it rests on)."""
+    trial = styles_trial_of(launch)
+    if trial is None:
+        return []
+    end = trial.end_fields
+    steps = launch.styles_steps
+    opened = launch.styles_open
+    planned = to_int(end.get("planned"), 0)
+
+    def listed(field):
+        return ", ".join(step.get(field, "-") for step in steps) or "none"
+
+    def all_zero(field):
+        return bool(steps) and all(to_int(step.get(field)) == 0 for step in steps)
+
+    def yes(test):
+        return "yes" if test else "no"
+
+    if not opened:
+        open_text = "no line for the open"
+    else:
+        open_text = "%s in %s ms; %s rebuilds, %s jobs, %s tracks read" % (
+            "settled" if opened.get("settle") == "ok" else "didn't settle", opened.get("waited_ms", "-"),
+            opened.get("rebuilds", "-"), opened.get("jobs", "-"), opened.get("query_called", "-"))
+    checks = [("The list opened and settled before the first step", opened.get("settle") == "ok", open_text)]
+
+    settled = sum(1 for step in steps if step.get("settle") == "ok")
+    applied = sum(1 for step in steps if to_int(step.get("applied"), 0) > 0)
+    checks.append(("Every step applied its settings and settled",
+                   end.get("status") == "ok" and planned > 0 and len(steps) == planned and settled == planned and applied == planned,
+                   "%d of %d steps settled, %d with their settings_applied; the trial ended %s" % (
+                       settled, planned, applied, end.get("status") or "unfinished")))
+
+    classes = [to_int(step.get("classes")) for step in steps]
+    checks.append(("No step's change is outside kLayout",
+                   bool(steps) and all(c is not None and c & ~STYLES_LAYOUT == 0 for c in classes),
+                   "classes %s" % listed("classes")))
+    checks.append(("Every step after the first changed the layout",
+                   len(steps) > 1 and all(c == STYLES_LAYOUT for c in classes[1:]),
+                   "classes %s: a step that changes nothing proves nothing about a switch; the first may find its settings "
+                   "already there" % listed("classes")))
+    checks.append(("No step rebuilt the groups or started detection", all_zero("rebuilds"),
+                   "rebuilds %s (rebuild_b and job_compile_b marks)" % listed("rebuilds")))
+    checks.append(("No step read a track", all_zero("query_called"), "query_called %s" % listed("query_called")))
+    checks.append(("No step had a job, sync or dur_walk event",
+                   all_zero("jobs") and all_zero("sync") and all_zero("dur_walk"),
+                   "jobs %s; sync %s; dur_walk %s" % (listed("jobs"), listed("sync"), listed("dur_walk"))))
+    rendered = sum(1 for _, fields in launch.styles_pngs if fields.get("status") == "ok")
+    checks.append(("The first and last steps' renders are the same", end.get("round_trip_equal") == "1",
+                   "byte for byte: %s; %d of %d steps rendered" % (yes(end.get("round_trip_equal") == "1"), rendered, len(steps))))
+    checks.append(("The view came back to the same track and offset", end.get("anchor_back") == "1",
+                   "track %s at %s px at the first step, %s at %s px at the last" % (
+                       end.get("first_top", "-"), end.get("first_offset", "-"), end.get("last_top", "-"),
+                       end.get("last_offset", "-"))))
+    if styles_first_visit(trial):
+        checks.append(("One detection job in the whole trial, the first visit's", to_int(end.get("jobs")) == 1,
+                       "%s job_compile marks from the switch to the end" % end.get("jobs", "-")))
+    return checks
+
+
+def styles_failures(launch):
+    """What failed in a launch's styles trial: how it ended, if not ok, then each check that failed."""
+    trial = styles_trial_of(launch)
+    status = trial.end_fields.get("status") if trial is not None else None
+    failed = ["the trial ended %s" % (status or "unfinished")] if trial is not None and status != "ok" else []
+    return failed + [what for what, passed, _ in styles_checks(launch) if not passed]
+
+
+def styles_verdict(folder):
+    launch = Launch(os.path.basename(folder), "", 0, "", 0, folder)
+    read_events(launch)
+    if styles_trial_of(launch) is None:
+        return "fail: no styles trial in this launch"
+    failed = styles_failures(launch)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def styles_lines(launches):
+    """Each styles launch's checks and steps, or nothing with no such launch."""
+    runs = [l for l in sorted(launches, key=lambda l: (l.row, l.rep)) if styles_trial_of(l) is not None]
+    if not runs:
+        return []
+    lines = ["## Styles", "",
+             "Phase 6's exit, styles switch without re-detection. Each launch switches to its fixture at the deep anchor, a "
+             "hit on a layout file a first visiting launch saved or, with --first-visit, a first visit, then runs each "
+             "settings step through the probe's config overlay and waits for its settings_applied, a draw, nothing out, "
+             "every cover in view in and the usual quiet. classes are settings_applied's (kLayout is 2). rebuilds are "
+             "rebuild_b and job_compile_b marks, what rebuilt the groups or started detection; jobs, sync and dur_walk count "
+             "detection's own events; apply ms is the apply span, the derive. Times run from the step's post. A 2x render "
+             "follows each step, styles-<step>-<name>.png in the launch's folder: it shows the library. Not a timing trial.",
+             ""]
+    for launch in runs:
+        trial = styles_trial_of(launch)
+        lines.extend(["### %s: %s, %s" % (launch.describe(), trial.fields.get("label", "-"),
+                                          "first visit" if styles_first_visit(trial) else "with a layout file"), "",
+                      "| Check | Result | What it rests on |", "|---|---|---|"])
+        status = trial.end_fields.get("status")
+        if status != "ok":
+            lines.append("| The trial ran to its end | FAIL | it ended %s |" % (status or "unfinished"))
+        for what, passed, evidence in styles_checks(launch):
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+        rendered = [fields.get("file") for _, fields in launch.styles_pngs if fields.get("status") == "ok"]
+        lines.extend(["", "Renders: %d of %d steps, %s." % (len(rendered), len(launch.styles_steps),
+                                                            ", ".join(rendered) if rendered else "none"), ""])
+        if launch.styles_steps:
+            lines.append("| %s |" % " | ".join(heading for _, heading in STYLES_COLUMNS))
+            lines.append("|%s" % ("---|" * len(STYLES_COLUMNS)))
+            for step in launch.styles_steps:
+                lines.append("| %s |" % " | ".join(step.get(field, "-") for field, _ in STYLES_COLUMNS))
+            lines.append("")
+    return lines
+
+
+def styles_flags(launches):
+    return ["the styles trial, %s: %s" % (launch.describe(), what)
+            for launch in launches if styles_trial_of(launch) is not None for what in styles_failures(launch)]
+
+
 LISTOPS_LISTS = (("a", "A"), ("b", "B"), ("c", "C"))
 # What two labels' records don't compare by: which trial of its plan it was.
 LISTOPS_NOT_COMPARED = ("index",)
@@ -3805,12 +3959,13 @@ def build_report(label, all_launches, left_out, compared=None):
     lines.extend(knob_lines(launches))
     lines.extend(listops_lines(launches, compared))
     lines.extend(panels_lines(launches))
+    lines.extend(styles_lines(launches))
     lines.extend(builder_lines(launches))
     lines.extend(builder_switch_lines(launches))
 
     flags = (shadow_flags(launches) + miss_flags(launches) + cold_hit_flags(launches) + estimated_flags(launches) +
-             knob_flags(launches) + listops_flags(launches, compared) + panels_flags(launches) + builder_flags(launches) +
-             builder_switch_flags(launches))
+             knob_flags(launches) + listops_flags(launches, compared) + panels_flags(launches) + styles_flags(launches) +
+             builder_flags(launches) + builder_switch_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
         flags.append("this label mixes %d launches with the volume cut and %d without, so its medians mean nothing"
@@ -3876,6 +4031,7 @@ def main():
     parser.add_argument("--knob-verdict", metavar="FOLDER", help="prints what one knob launch's checks came to: pass, or fail and which")
     parser.add_argument("--listops-summary", metavar="FOLDER", help="prints one list-operations launch's steps and checks in a line")
     parser.add_argument("--panels-summary", metavar="FOLDER", help="prints one panels launch's panels, steps and captures in a line")
+    parser.add_argument("--styles-verdict", metavar="FOLDER", help="prints what one styles launch's checks came to: pass, or fail and which")
     parser.add_argument("--compare", metavar="LABEL", help="holds the label's list-operations record against this label's, field for field: "
                         "what differs goes in the report and to the output, and the exit is 2 if anything does")
     args = parser.parse_args()
@@ -3904,6 +4060,11 @@ def main():
         if not os.path.isdir(args.panels_summary):
             sys.exit("no such folder: " + args.panels_summary)
         print(panels_summary(args.panels_summary))
+        return
+    if args.styles_verdict:
+        if not os.path.isdir(args.styles_verdict):
+            sys.exit("no such folder: " + args.styles_verdict)
+        print(styles_verdict(args.styles_verdict))
         return
     if not args.out or not args.label:
         parser.error("an out folder and --label are required")

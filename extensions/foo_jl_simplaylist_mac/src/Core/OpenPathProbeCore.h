@@ -5,8 +5,8 @@
 //  The SDK-free parts of the open-path probe, split out so unit tests can run
 //  them: the event ring, the interlock's decision, the settled tests, the reference
 //  shots' config overlay and art rects, the estimated trial's hold and pixel checks, the list-operations trial's settle,
-//  hashes and console lines, and the panels trial's settle and pixel counts. Only Integration/OpenPathProbe.mm includes
-//  this, and only in a probe build.
+//  hashes and console lines, the panels trial's settle and pixel counts, and the styles trial's settle and anchor. Only
+//  Integration/OpenPathProbe.mm includes this, and only in a probe build.
 //
 
 #pragma once
@@ -373,7 +373,8 @@ inline std::string dragSampleCut(const DragSampleCounts &counts) {
 inline bool planEndWaitsForLoads(const std::string &lastTrialKind) {
     return lastTrialKind == "cold" || lastTrialKind == "switch" || lastTrialKind == "flick" || lastTrialKind == "return" ||
            lastTrialKind == "shots" || lastTrialKind == "shadow" || lastTrialKind == "estimated" || lastTrialKind == "edits" ||
-           lastTrialKind == "builder" || lastTrialKind == "knob" || lastTrialKind == "listops" || lastTrialKind == "panels";
+           lastTrialKind == "builder" || lastTrialKind == "knob" || lastTrialKind == "listops" || lastTrialKind == "panels" ||
+           lastTrialKind == "styles";
 }
 
 // --- The edits trial (docs/OPEN_PATH_PROBE.md, "Edits on a large list"). ---
@@ -724,6 +725,41 @@ inline bool medianRgbWhere(const unsigned char *mask, size_t maskRowBytes, const
     }
     *out = Rgb{medians[0], medians[1], medians[2]};
     return true;
+}
+
+// --- The styles trial (docs/OPEN_PATH_PROBE.md, "Trial kind styles"). ---
+
+// What a step waits for after it has posted its settings: the panel's settings_applied, a draw since the post if the step
+// changed anything, nothing the step set off still out (a rebuild's detection, a job of the panel's), every cover in view
+// answered and drawn at the size the step asks for (no size still holding, no stale plan), then the usual quiet. A step
+// whose settings were already the panel's (classes 0) draws nothing, so then there's no draw to wait for, and the quiet is
+// since the post or the last draw, whichever is later. A step that set off detection still settles once that's done, so
+// its record shows what it cost. The step's own timeout goes on regardless, and says so.
+struct StylesStepProgress {
+    uint64_t settingsApplied = 0;   // settings_applied marks since the post
+    bool drawWanted = false;        // they said a class: something changed
+    uint64_t draws = 0;             // draws of the panel since the post
+    uint64_t sinceLastDrawNs = 0;   // since the last draw since the post, or since the post with none
+    bool detectionOpen = false;     // a rebuild hasn't signalled completion
+    bool panelWorkOut = false;      // a job of the panel's is out
+    uint64_t artPending = 0;        // keys in view with no answer yet
+    bool artRedrawPending = false;  // an answer that hasn't reached its draw
+    bool artSizeHolding = false;    // a new size hasn't asked yet (ArtSizeHold)
+    bool artPlanStale = false;      // a key is owed a load at the size it draws at
+};
+
+inline bool isStylesStepSettled(const StylesStepProgress &p) {
+    return p.settingsApplied > 0 && (!p.drawWanted || p.draws > 0) && !p.detectionOpen && !p.panelWorkOut &&
+           p.artPending == 0 && !p.artRedrawPending && !p.artSizeHolding && !p.artPlanStale &&
+           p.sinceLastDrawNs >= kSettledQuietNs;
+}
+
+// anchor_back: the first step's top track and offset are where the last step left the view, the same track within
+// kAnchorHeldPt. A step with no anchor to read (-1) is never back.
+inline bool stylesAnchorBack(long firstIndex, double firstOffset, long lastIndex, double lastOffset) {
+    if (firstIndex < 0 || lastIndex < 0 || firstIndex != lastIndex) return false;
+    const double apart = firstOffset - lastOffset;
+    return apart < kAnchorHeldPt && apart > -kAnchorHeldPt;
 }
 
 // --- The list-operations trial (docs/OPEN_PATH_PROBE.md, "List operations", BT3). ---

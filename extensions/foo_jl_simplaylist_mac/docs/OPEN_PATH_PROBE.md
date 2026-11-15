@@ -1609,6 +1609,119 @@ at launch (`hidden` says), and whether the render offscreen of a panel in the re
 **An old build.** A probe from before this trial writes `# trial_error ... unknown_kind=panels`, and the driver stops with "a
 trial couldn't run".
 
+## Trial kind styles
+
+Phase 6's exit, "styles switch without re-detection" (`V2_PLAN.md` §3.3, `code-reviews/2026-11-05-v2/p6-design.md` Y1): a change
+of a kLayout setting derives the rows again from the groups already in memory, reads no track and starts no detection, and a
+round trip puts the panel back as it was. Not a timing matrix, though each step is timed.
+
+```bash
+M=./Scripts/measure_open_path.sh
+A=~/Projects/Foobar2000-probe/components/<commit>.component
+$M --styles --label <name> --dry-run
+$M --styles --label <name> --component $A
+$M --styles --first-visit --label <name>-first --component $A
+```
+
+**The launches.** `reset` (with `--component`'s build) and a first visiting launch, as the hit matrix's: both fixtures at their
+deep anchors (8,000 and 40,000), a `quiet` first, then each visited and switched away from and back, so both have a layout file.
+That launch marks the copy as the label's (`<label>.prime`), and a rerun with the same label carries on there. Then one launch
+per fixture: `prepare-run` with both deep anchors and the other fixture active, then a `quiet` trial on the other fixture for
+the host's own switch (D46), then the `styles` trial on this one. With `--first-visit` each of those two launches' `prepare-run`
+adds `--no-layouts`, as the miss matrix's samples do, so the trial's switch is a first visit; the first visiting launch then only
+warms the OS cache. Rows are `styles-10k` and `styles-50k`, or `first-10k` and `first-50k`. Every check of a launch applies. The
+wait grows by 60 s a step. A crash or hang gets one retry, as anywhere.
+
+**The plan.** The driver's `STYLES_STEPS` lists the steps: a name and the settings it writes, `key=<whole number>`, under the key
+without `foo_simplaylist_mac.`. The driver refuses fewer than two, a malformed one, and a last step that doesn't put back what
+the first set. For now: `header_display_style` 0, 2, 0 (`header0`, `header2`, `header0`). Later commits add steps there, and the
+probe runs whatever the plan lists:
+
+```json
+{"kind": "styles", "label": "50k", "anchor": "deep", "visit": "styles|first", "expect": "hit|miss", "expect_art": "any",
+ "name": "probe 50k", "anchor_seed": 40000,
+ "steps": [{"name": "header0", "settings": {"header_display_style": 0}}, {"name": "header2", "settings": {"header_display_style": 2}},
+           {"name": "header0", "settings": {"header_display_style": 0}}]}
+```
+
+**The trial** (`OpenPathProbe.mm`, "Trial kind styles"):
+
+1. Refuses steps that aren't each a dictionary with a non-empty `settings` dictionary (`bad_steps`), a playlist it can't find, and
+   one already active (`already_active`): the switch is what opens it. `trial_begin` as a timed trial's.
+2. Switches to the playlist as a switch trial does, and waits for it to settle (`isSettled`, 60 s). `# styles_open`: how that ended,
+   how long it took, what it rebuilt, its jobs and its reads, and where the view is.
+3. Each step: the config overlay on, and on to the end of the process, so no write of the panel's reaches `config.sqlite` from then
+   on; the step's settings written to it (numbers as ints, strings as strings); `SimPlaylistSettingsChangedNotification` posted, the
+   path the preferences page takes. Then a wait for **settled** (`isStylesStepSettled`, with a table test): the panel's
+   `settings_applied`, a draw since the post if those settings changed anything (its classes aren't 0), no rebuild still detecting
+   and no job of the panel's out, every cover in view answered and drawn, no art size still holding (`ArtSizeHold`) and no stale plan,
+   then 300 ms with no draw, from the last draw since the post or from the post. A step that hasn't settled in 60 s goes on, and its
+   line says `settle=timeout`.
+4. After each step: `# styles_step`, then the panel's root rendered offscreen at 2x into a cleared bitmap, as a shot is
+   (`renderPanelOffscreen`, `cacheDisplayInRect:`), written as `styles-<step>-<name>.png` next to the plan (`# styles_png`). It shows
+   the library and stays in the launch's folder. The render comes after the line, and neither is in the step's times.
+5. At the end, `trial_end`: `round_trip_equal`, the first step's render against the last step's, byte for byte (`rendersMatch`), and
+   `anchor_back`, the first step's top track and offset against the last step's, the same track within 0.01 pt
+   (`stylesAnchorBack`, with a table test). Both are 0 unless every step ran.
+
+```
+# trial_begin    <t_ns>  index= kind=styles label= anchor=deep visit=styles|first expect=hit|miss expect_art=any target= items= resolved_by=  loadavg=
+# styles_open    <t_ns>  index= settle=ok|timeout waited_ms= rebuilds= jobs= query_called= top_index= top_offset=
+# styles_step    <t_ns>  index= step= name= settle=ok|timeout waited_ms= classes= applied= rebuilds= jobs= query_called= sync= dur_walk=
+                         apply_ms= first_draw_ms= art_settled_ms= draws= top_index= top_offset= art_bucket= style=
+# styles_png     <t_ns>  status=ok file=styles-<step>-<name>.png w= h= | status=failed reason=no_render|no_file
+# styles_error   <t_ns>  step= bad_setting key=
+# trial_end      <t_ns>  index= kind=styles status=ok|timeout|open_timeout|error elapsed_ms= steps= planned= timeouts= rebuilds= jobs=
+                         query_called= round_trip_equal=0|1 anchor_back=0|1 first_top= first_offset= last_top= last_offset= active_ok= anchor_ok= anchor_index= anchor_offset=
+```
+
+| Field | What |
+|---|---|
+| `classes` | What the step's `settings_applied` marks said, ORed: `SimPlaylistSettings.h`'s kAppearance 1, kLayout 2, kGrouping 4. 0 for settings the panel already had |
+| `applied` | `settings_applied` marks since the post |
+| `rebuilds` | What rebuilt the raw model or started detection: `rebuild_b` (`PlaylistViewportSession::open`, which every redetect, switch and refresh goes through) plus `job_compile_b` (`GroupDetectionService::detectAsync`, every detection job's start). Never a derive. The counter is `StylesCounts::rebuilds` |
+| `jobs`, `query_called`, `sync`, `dur_walk` | `job_compile_b` marks, tracks read (`query_called`), every `sync*_b` mark (`sync_b`, `sync_handles_b`, `sync_build_b` and the rest) and `dur_walk_b` marks |
+| `apply_ms` | The `apply` spans' time: `SimPlaylistPanelSide::push`, the derive, the model and the rows |
+| `first_draw_ms`, `art_settled_ms` | From the post to the end of the panel's first draw, and to the end of the last draw before it settled, which put the last cover in view on screen; `-` with no draw |
+| `draws` | Draws since the post |
+| `top_index`, `top_offset` | The top track and its offset once settled, as `-[SimPlaylistView anchorIndex:offset:]` gives them |
+| `art_bucket` | The pixels the panel asks its covers for (`artPixels`), as in a shot |
+| `style` | Until Y3, the configStore key `display_style` as the probe reads it, the overlay first and 0 when it's absent; Y3 switches it to the settings field |
+| `steps`, `planned`, `timeouts` | Steps that ran, steps the plan listed, and steps that didn't settle |
+| `rebuilds`, `jobs`, `query_called` on `trial_end` | The same, from just before the switch to the end, the open's included |
+
+The counts come from `mark()` while the trial runs (`g_stylesCounting`), from its start to its end: no other trial turns that on,
+so none pays for it.
+
+**The verdict** (`probe_report.py`, "Styles", and `--styles-verdict <folder>` for one launch, which the driver prints and exits 2
+on): pass only if every check passes and the trial ended `ok`.
+
+| Check | Goes by |
+|---|---|
+| The list opened and settled before the first step | `# styles_open` with `settle=ok` |
+| Every step applied its settings and settled | `planned` steps ran, each with `settle=ok` and a `settings_applied`, and the trial ended `ok` |
+| No step's change is outside kLayout | Every step's `classes` has no bit but 2 |
+| Every step after the first changed the layout | Every step's but the first's `classes` is 2: a step that changes nothing proves nothing about a switch, and the first may find its settings already there |
+| No step rebuilt the groups or started detection | Every step's `rebuilds` is 0 |
+| No step read a track | Every step's `query_called` is 0 |
+| No step had a job, sync or dur_walk event | Every step's `jobs`, `sync` and `dur_walk` are 0 |
+| The first and last steps' renders are the same | `round_trip_equal=1` |
+| The view came back to the same track and offset | `anchor_back=1` |
+| One detection job in the whole trial, the first visit's | `--first-visit` only: `trial_end`'s `jobs` is 1, the switch's continuation |
+
+The report's section has a table of checks per launch, the renders, and a table of every step's record. A failed check is under
+Flags too.
+
+**How long.** About 2 minutes a launch, not measured yet: the reset and the first visiting launch, startup and the quiet, the
+switch, a step of a second or more each, the renders and their PNGs, the plan's end waiting for art loads (up to 60 s), the quit.
+
+**Not verified in the host.** Whether `header_display_style` 0 to 2 and back draws a cover at the same size both times, which the
+round trip needs (the art bucket changes with style 2, 308 to 296 px in the probe profile); whether overlay scrollers stay out of
+a render of the real panel, which a shot avoids by removing them; and the step times themselves.
+
+**An old build.** A probe from before this trial writes `# trial_error ... unknown_kind=styles`, and the driver stops with "a trial
+couldn't run".
+
 ## Reference shots
 
 Whether classic is unchanged, for the code the benchmark's checksum doesn't cover: `V2_PLAN.md` §4.1.
@@ -1791,7 +1904,9 @@ that finds nothing to compare is an error, or bisect would read a broken commit 
 <name>.png        The shot, 2560 x 1600.
 <name>.art.tsv    Its art rects: x y w h in image pixels, from the top left, grown to whole pixels and
                   cut to the visible list.
-manifest.tsv      One line per shot, from its "# shot" line.
+manifest.tsv      One line per shot, from its "# shot" line. A set from Y1 on has classes, rebuilds and style
+                  as its last three columns; compare_shots.sh reads columns by the header's names, so a set
+                  from before them compares with one after them, either way round.
 provenance.txt    Commit, binary hash, OS version.
 STABLE            Passed the gate, when.
 unstable.txt      Failed it: the shots comparisons skip.
@@ -1843,7 +1958,7 @@ probe. The probe logs `# background_builder on first=given|none`, and never the 
 goes next to it. Trials run in order on the main queue, after `on_init`, and `then: quit` ends the
 process cleanly with `[NSApp terminate:nil]` after the last one.
 
-If that last one is `cold`, `switch`, `flick`, `edits`, `return`, `shots`, `shadow`, `estimated`, `builder`, `knob`, `listops` or `panels`, the plan first waits for every art load out
+If that last one is `cold`, `switch`, `flick`, `edits`, `return`, `shots`, `shadow`, `estimated`, `builder`, `knob`, `listops`, `panels` or `styles`, the plan first waits for every art load out
 to come back, overscan's too (`planEndWaitsForLoads`, with a table test), as settled only waits for keys
 in view. `# loads_wait` says how long, and after 60 s it quits anyway and the report flags it, or
 `capture_refshots.sh` warns, as no report runs on a shot launch. Then it
@@ -1875,6 +1990,8 @@ Kinds:
   edits them through the panel, and removes them.
 - `panels`: under "Panels". `measure_open_path.sh --panels` writes it, with `hold_s`. It sets settings in the config overlay and
   drags a column of one panel, whose layout goes to the overlay too.
+- `styles`: under "Trial kind styles". `measure_open_path.sh --styles` writes it, with its `steps`. It switches to its playlist and
+  sets each step's settings in the config overlay.
 - `quiet`: waits for the first draw and then for the panel to have settled, with no trial lines of its own. `measure_open_path.sh` puts it first in a first visiting launch.
 - `cold`, `switch`, `fixtures`: under "Timing". `measure_open_path.sh` writes these. A timing trial:
 
@@ -1904,6 +2021,7 @@ All next to the plan file:
 | `return-<index>.png` | The real window at a `return` trial's end. It shows the library, so it stays in that folder |
 | `estimated-<index>-*.png` | The real window at each place of an `estimated` trial, and before and after its release. The same goes for these |
 | `panels-<step>.png` | The real window after each step of a `panels` trial. The same goes for these |
+| `styles-<step>-<name>.png` | The panel rendered at 2x after each step of a `styles` trial. The same goes for these |
 
 Columns: `t_ns` (`CLOCK_UPTIME_RAW`), `event`, `thread` (mach port; `# main_thread` names
 the main one), `a`, `b`, `c`. `OpenPathTimers.h` lists every event and what its integers
@@ -1913,7 +2031,7 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# shots`, `# shot`,
-`# shot_error`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
@@ -1929,6 +2047,7 @@ begin line:
 # trial_end    <t_ns>  index= kind=builder status=done|timeout|off elapsed_ms= built= skipped=
 # trial_end    <t_ns>  index= kind=listops status=ok|error elapsed_ms= steps= driven= not_driven= left= active_ok=
 # trial_end    <t_ns>  index= kind=panels status=ok|timeout elapsed_ms= steps= timeouts= panels=
+# trial_end    <t_ns>  index= kind=styles status=ok|timeout|open_timeout|error elapsed_ms= steps= planned= timeouts= rebuilds= jobs= query_called= round_trip_equal= anchor_back= first_top= first_offset= last_top= last_offset= active_ok= anchor_ok= anchor_index= anchor_offset=
 # shadow       <t_ns>  index= label= patterns=panel|wide compared= no_info= added_no_info= mismatches= header= subgroup= length= batch= unanswered= first=<index,index>|none
 # builder_at_switch  <t_ns>  index= reading=0|1 chunks= chunk_out=0|1
 ```
@@ -1967,12 +2086,18 @@ detached, the second says what the shot panel made of the plan's `panel_params` 
 `-` when there is none, with a space or control character in it as `_`. `no_image` counts groups whose art load ended with no image,
 `loading` those still on the placeholder, `art` those with art, all in the last render. `perturbed`
 counts the `h_metadb`, `h_modified`, `h_added`, `h_removed` and `h_reordered` marks during the shot: since S19 one a flush
-for each kind of change it carries, not one a handler, so a burst of events counts as few:
+for each kind of change it carries, not one a handler, so a burst of events counts as few. From Y1 the line ends with three
+more, which the manifest appends as its last columns: `classes`, what the shot's settings step's `settings_applied` said
+(kAppearance 1, kLayout 2, kGrouping 4, ORed; 0 for a shot that changed no setting); `rebuilds`, the `rebuild_b` and
+`job_compile_b` marks from that step to the shot's end, what rebuilt the raw model or started detection and never a derive,
+so a playlist switch before the step isn't in it; and `style`, the configStore key `display_style` as the probe reads it,
+the overlay first and 0 when it's absent, until Y3 gives the settings a style field and the line reads that. A shot that
+ended before its settings step has 0 for the first two:
 
 ```
 # shots      <t_ns>  detached_panels=
 # shots      <t_ns>  host_params=shell=0|1 slot=<jl_slot>|- chrome=full|minimal|none bind=active|browser|nowplaying|guid|unknown
-# shot       <t_ns>  name= status=ok|unstable|blank|layout_timeout|art_timeout|write_failed|no_playlist|no_saved_anchor|no_subgroup|bad_position|bad_select|bad_playing|bad_queue|bad_name|error written= no_image= loading= art= art_rects= art_bucket= art_px= top_index= top_offset= groups= subgroups= selected= playing= queue= perturbed= pending= elapsed_ms=
+# shot       <t_ns>  name= status=ok|unstable|blank|layout_timeout|art_timeout|write_failed|no_playlist|no_saved_anchor|no_subgroup|bad_position|bad_select|bad_playing|bad_queue|bad_name|error written= no_image= loading= art= art_rects= art_bucket= art_px= top_index= top_offset= groups= subgroups= selected= playing= queue= perturbed= pending= elapsed_ms= classes= rebuilds= style=
 # trial_end  <t_ns>  index= kind=shots status=ok|failed shots= written= failed=
 ```
 

@@ -153,6 +153,12 @@ std::atomic<uint64_t> g_completions{0};
 std::atomic<bool> g_detectionOpen{false};
 std::atomic<uint64_t> g_drawsAtLastRebuild{0};
 std::atomic<uint64_t> g_settingsApplied{0};
+// What the settings_applied marks since the last reset said, their classes ORed (SimPlaylistSettings.h: kAppearance 1,
+// kLayout 2, kGrouping 4). A shot resets it as its settings step begins.
+std::atomic<uint32_t> g_settingsClassesSeen{0};
+// job_compile_b marks: a detection job's start (GroupDetectionService::detectAsync). With g_rebuildsBegun, what a shot's
+// rebuilds= counts: whatever rebuilds the raw model or starts detection, never a derive.
+std::atomic<uint64_t> g_jobsBegun{0};
 std::atomic<uint64_t> g_flushMarks{0};  // item and metadb marks: a flush has reached the panels
 std::atomic<uint64_t> g_finderActs{0};  // finder_exit marks that changed a list: finder_acted, finder_cleared
 // move_readback marks (BT3f): a cross-playlist Move's read-back of its insert found the tracks, or didn't.
@@ -3415,6 +3421,10 @@ struct Shot {
     bool playingSet = false;
     bool queued = false;
     size_t queueIndex = 0;
+    // From its settings step on, for classes= and rebuilds=: a playlist switch before it isn't counted.
+    bool settingsStepReached = false;
+    uint64_t rebuildsAtSettings = 0;
+    uint64_t jobsAtSettings = 0;
 };
 using ShotPtr = std::shared_ptr<Shot>;
 
@@ -3498,13 +3508,24 @@ void finishShot(ShotsRunPtr run, ShotPtr shot, const char *status, bool written 
     const unsigned long selected = (unsigned long)[view probeSelectedCount];
     const NSInteger playing = [view probePlayingIndex];
     const size_t queue = manager->queue_get_count();
+    // What the shot's settings step and everything after it set off: the classes its settings_applied said (0 for a shot
+    // that changed no setting), and what rebuilt the raw model or started detection, rebuild_b and job_compile_b. 0 for
+    // both if it ended before that step.
+    const unsigned classes = shot->settingsStepReached ? g_settingsClassesSeen.load(std::memory_order_relaxed) : 0;
+    const unsigned long long rebuilds =
+        shot->settingsStepReached ? (g_rebuildsBegun.load(std::memory_order_relaxed) - shot->rebuildsAtSettings) +
+                                        (g_jobsBegun.load(std::memory_order_relaxed) - shot->jobsAtSettings)
+                                  : 0;
+    // Until Y3 there's no style field: this is the configStore key display_style as the probe reads it, the overlay
+    // first, and 0 when it's absent. Y3 switches it to the settings field.
+    const long long style = (long long)simplaylist_config::getConfigInt("display_style", 0);
     note("shot",
-         "name=%s status=%s written=%d no_image=%u loading=%u art=%u art_rects=%zu art_bucket=%d art_px=%ld top_index=%ld top_offset=%.2f groups=%ld subgroups=%ld selected=%lu playing=%ld queue=%zu perturbed=%u pending=%lu elapsed_ms=%llu",
+         "name=%s status=%s written=%d no_image=%u loading=%u art=%u art_rects=%zu art_bucket=%d art_px=%ld top_index=%ld top_offset=%.2f groups=%ld subgroups=%ld selected=%lu playing=%ld queue=%zu perturbed=%u pending=%lu elapsed_ms=%llu classes=%u rebuilds=%llu style=%lld",
          shot->name.c_str(), status, written ? 1 : 0, g_shotDraw.noImage, g_shotDraw.loading, g_shotDraw.art,
          g_shotDraw.rects.size(), view.artPixels, g_shotDraw.artPixels, (long)shot->topIndex, shot->topOffset, (long)groups, (long)subgroups, selected,
          (long)playing, queue, g_perturbations - shot->perturbationsAtStart,
          (unsigned long)[[AlbumArtCache sharedCache] probePendingLoadCount],
-         (nowNs() - shot->startNs) / NSEC_PER_MSEC);
+         (nowNs() - shot->startNs) / NSEC_PER_MSEC, classes, rebuilds, style);
 
     try {
         if (shot->savedSelection) {
@@ -3734,6 +3755,11 @@ void writeShotSettings(NSDictionary *from, NSDictionary *to) {
 }
 
 void shotStepSettings(const ShotsRunPtr &run, const ShotPtr &shot) {
+    // classes= and rebuilds= count from here, whether or not this shot changes a setting.
+    shot->settingsStepReached = true;
+    shot->rebuildsAtSettings = g_rebuildsBegun.load(std::memory_order_relaxed);
+    shot->jobsAtSettings = g_jobsBegun.load(std::memory_order_relaxed);
+    g_settingsClassesSeen.store(0, std::memory_order_relaxed);
     NSMutableDictionary *wanted = [run->baseSettings mutableCopy];
     id own = shot->spec[@"settings"];
     if ([own isKindOfClass:[NSDictionary class]]) [wanted addEntriesFromDictionary:own];
@@ -4390,6 +4416,385 @@ void runPanelsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
                 next();
             }
         });
+    });
+}
+
+// --- Trial kind "styles": settings steps that change the layout and nothing else, and what each one cost. ---
+//
+// Phase 6's exit, styles switch without re-detection: a change of a kLayout setting derives the rows again from the groups
+// already in memory, and reads nothing. See docs/OPEN_PATH_PROBE.md, "Trial kind styles". The trial switches to its
+// playlist as a switch trial does and waits for that to settle (isSettled); with no layout file that open is a first
+// visit, and its continuation is the one detection job the whole trial should have. Then each of the plan's steps in
+// turn: the config overlay on (on to the end of the process, so no write of the panel's reaches config.sqlite from then
+// on), the step's settings written to it, SimPlaylistSettingsChangedNotification posted as Preferences does, and a wait
+// for isStylesStepSettled. Once it has settled, or after kTrialTimeoutNs, the step's line, then the panel rendered at 2x
+// as a shot is (renderPanelOffscreen), written as styles-<step>-<name>.png next to the plan: it shows the library and
+// stays in the launch's folder. At the end, round_trip_equal (the first step's render and the last step's, byte for
+// byte) and anchor_back (stylesAnchorBack).
+//
+// What a step's line counts comes from mark() while g_stylesCounting is on, from the trial's start to its end, and only
+// this trial turns it on. Its "rebuilds" is whatever rebuilds the raw model or starts detection: rebuild_b, which
+// PlaylistViewportSession::open marks and every redetect, switch and refresh goes through, plus job_compile_b, which
+// GroupDetectionService::detectAsync marks at every detection job's start. A derive is never one: that is the apply span
+// (SimPlaylistPanelSide::push), which a step times. Its renders come after its line and outside its time, as do its file
+// writes. As in the shots, a function that makes a block takes the run by value.
+
+std::atomic<bool> g_stylesCounting{false};
+std::atomic<uint32_t> g_stylesEventCounts[event_count];  // by event, while counting
+std::atomic<uint32_t> g_stylesClasses{0};                // settings_applied's classes since the step's post, ORed
+std::atomic<uint64_t> g_stylesApplyBeganNs{0};           // the apply span under way, 0 for none
+std::atomic<uint64_t> g_stylesApplyNs{0};                // every apply span's time so far
+// The step's post, 0 between steps, and its first draw of the panel since, 0 for none yet. Main thread.
+uint64_t g_stylesPostNs = 0;
+uint64_t g_stylesFirstDrawNs = 0;
+
+// From mark(), on any thread, while g_stylesCounting is on. The apply span and settings_applied are main's.
+void countForStyles(uint16_t ev, int32_t a, uint64_t t) {
+    if (ev >= event_count) return;
+    g_stylesEventCounts[ev].fetch_add(1, std::memory_order_relaxed);
+    if (ev == apply_b) {
+        g_stylesApplyBeganNs.store(t, std::memory_order_relaxed);
+    } else if (ev == apply_e) {
+        const uint64_t began = g_stylesApplyBeganNs.exchange(0, std::memory_order_relaxed);
+        if (began != 0 && t >= began) g_stylesApplyNs.fetch_add(t - began, std::memory_order_relaxed);
+    } else if (ev == settings_applied) {
+        g_stylesClasses.fetch_or((uint32_t)a, std::memory_order_relaxed);
+    }
+}
+
+// From onDraw, at the draw's end: the step's first draw of the panel since its post.
+void noteStylesDraw(SimPlaylistView *view, uint64_t t) {
+    if (g_stylesPostNs == 0 || g_stylesFirstDrawNs != 0) return;
+    SimPlaylistController *controller = g_controller;
+    if (controller && controller.playlistView == view) g_stylesFirstDrawNs = t;
+}
+
+// The counts a step's line has, as they stand. Each is cumulative while counting; a step takes the difference.
+struct StylesCounts {
+    uint64_t rebuilds = 0;  // rebuild_b and job_compile_b
+    uint64_t jobs = 0;      // job_compile_b
+    uint64_t queries = 0;   // query_called
+    uint64_t syncs = 0;     // every sync*_b: sync_b, sync_handles_b, sync_compile_b, sync_build_b and the rest
+    uint64_t durWalks = 0;  // dur_walk_b
+    uint64_t applyNs = 0;   // the apply spans' time
+};
+
+bool isSyncBegin(size_t ev) {
+    const char *name = kEventNames[ev];
+    const size_t length = strlen(name);
+    return strncmp(name, "sync", 4) == 0 && length > 2 && strcmp(name + length - 2, "_b") == 0;
+}
+
+StylesCounts stylesCountsNow() {
+    auto count = [](uint16_t ev) { return (uint64_t)g_stylesEventCounts[ev].load(std::memory_order_relaxed); };
+    StylesCounts counts;
+    counts.jobs = count(job_compile_b);
+    counts.rebuilds = count(rebuild_b) + counts.jobs;
+    counts.queries = count(query_called);
+    counts.durWalks = count(dur_walk_b);
+    for (size_t ev = 0; ev < event_count; ev++) {
+        if (isSyncBegin(ev)) counts.syncs += count((uint16_t)ev);
+    }
+    counts.applyNs = g_stylesApplyNs.load(std::memory_order_relaxed);
+    return counts;
+}
+
+StylesCounts operator-(const StylesCounts &now, const StylesCounts &before) {
+    StylesCounts out;
+    out.rebuilds = now.rebuilds - before.rebuilds;
+    out.jobs = now.jobs - before.jobs;
+    out.queries = now.queries - before.queries;
+    out.syncs = now.syncs - before.syncs;
+    out.durWalks = now.durWalks - before.durWalks;
+    out.applyNs = now.applyNs - before.applyNs;
+    return out;
+}
+
+struct StylesRun {
+    NSUInteger index = 0;
+    NSDictionary *spec = nil;
+    NSArray<NSDictionary *> *steps = nil;
+    size_t step = 0;               // the step under way, or how many ran
+    std::shared_ptr<TimedTrial> open;  // the switch, as a switch trial's
+    StylesCounts atStart;          // from before the switch
+    StylesCounts atPost;           // the step's, from just before its post
+    uint64_t settingsAppliedAtPost = 0;
+    uint64_t drawsAtPost = 0;
+    unsigned timeouts = 0;
+    NSBitmapImageRep *firstRender = nil;
+    NSBitmapImageRep *lastRender = nil;
+    long firstTop = -1;
+    double firstOffset = 0;
+    long lastTop = -1;
+    double lastOffset = 0;
+    dispatch_block_t next = nil;
+};
+using StylesRunPtr = std::shared_ptr<StylesRun>;
+
+void stylesStartStep(StylesRunPtr run);
+
+void stylesEnd(const StylesRunPtr &run, const char *status) {
+    g_stylesPostNs = 0;
+    const StylesCounts total = stylesCountsNow() - run->atStart;
+    g_stylesCounting.store(false, std::memory_order_relaxed);
+    const bool allRan = run->step == run->steps.count && run->steps.count > 1;
+    const bool roundTrip = allRan && run->firstRender && run->lastRender && rendersMatch(run->firstRender, run->lastRender);
+    const bool anchorBack = allRan && stylesAnchorBack(run->firstTop, run->firstOffset, run->lastTop, run->lastOffset);
+    const std::shared_ptr<TimedTrial> &open = run->open;
+    const bool activeOk = open && open->target != SIZE_MAX && open->target == playlist_manager::get()->get_active_playlist();
+    NSInteger seed = 0;
+    const bool anchorOk = !open || !integerField(run->spec, @"anchor_seed", &seed) || seed == open->anchorIndex;
+    flush(nullptr);
+    note("trial_end",
+         "index=%lu kind=styles status=%s elapsed_ms=%llu steps=%zu planned=%lu timeouts=%u rebuilds=%llu jobs=%llu query_called=%llu round_trip_equal=%d anchor_back=%d first_top=%ld first_offset=%.2f last_top=%ld last_offset=%.2f active_ok=%d anchor_ok=%d anchor_index=%ld anchor_offset=%.2f",
+         (unsigned long)run->index, status, open ? (nowNs() - open->startNs) / NSEC_PER_MSEC : 0ULL, run->step,
+         (unsigned long)run->steps.count, run->timeouts, total.rebuilds, total.jobs, total.queries, roundTrip ? 1 : 0,
+         anchorBack ? 1 : 0, run->firstTop, run->firstOffset, run->lastTop, run->lastOffset, activeOk ? 1 : 0,
+         anchorOk ? 1 : 0, open ? (long)open->anchorIndex : -2L, open ? open->anchorOffset : 0.0);
+    run->firstRender = nil;
+    run->lastRender = nil;
+    afterMs(kBetweenTrialsMs, run->next);
+}
+
+// A step's line once it has settled or run out of time, its render, then the next step or the end.
+void stylesRecordStep(StylesRunPtr run, const char *settle) {
+    const uint64_t now = nowNs();
+    const uint64_t postNs = g_stylesPostNs;
+    const uint64_t firstDrawNs = g_stylesFirstDrawNs;
+    const uint64_t lastDrawNs = g_lastDrawNs;  // the draw the step settled on
+    g_stylesPostNs = 0;                        // what follows draws for the record, not for the step
+    const StylesCounts counts = stylesCountsNow() - run->atPost;
+    const unsigned classes = g_stylesClasses.load(std::memory_order_relaxed);
+    const unsigned long long applied = g_settingsApplied.load(std::memory_order_relaxed) - run->settingsAppliedAtPost;
+    const unsigned long long draws = g_drawCount - run->drawsAtPost;
+    SimPlaylistController *controller = g_controller;
+    NSInteger top = -1;
+    double offset = 0;
+    if (![controller probeAnchorIndex:&top offset:&offset]) top = -1;
+    const int artBucket = controller.playlistView.artPixels;
+    // Until Y3 there's no style field: this is the configStore key display_style as the probe reads it, the overlay
+    // first, and 0 when it's absent. Y3 switches it to the settings field.
+    const long long style = (long long)simplaylist_config::getConfigInt("display_style", 0);
+    const bool settled = strcmp(settle, "ok") == 0;
+    const std::string firstDraw = firstDrawNs >= postNs && firstDrawNs != 0 ? formatted("%.2f", (double)(firstDrawNs - postNs) / 1e6) : "-";
+    const std::string artSettled = settled && lastDrawNs >= postNs ? formatted("%.2f", (double)(lastDrawNs - postNs) / 1e6) : "-";
+    NSDictionary *step = run->steps[run->step];
+    const std::string name = tokenField(step, @"name");
+    flush(nullptr);
+    noteAt("styles_step", now,
+           "index=%lu step=%zu name=%s settle=%s waited_ms=%llu classes=%u applied=%llu rebuilds=%llu jobs=%llu query_called=%llu sync=%llu dur_walk=%llu apply_ms=%.3f first_draw_ms=%s art_settled_ms=%s draws=%llu top_index=%ld top_offset=%.2f art_bucket=%d style=%lld",
+           (unsigned long)run->index, run->step, name.c_str(), settle, (now - postNs) / NSEC_PER_MSEC, classes, applied,
+           counts.rebuilds, counts.jobs, counts.queries, counts.syncs, counts.durWalks, (double)counts.applyNs / 1e6,
+           firstDraw.c_str(), artSettled.c_str(), draws, (long)top, offset, artBucket, style);
+
+    NSBitmapImageRep *render = controller && !panelHidden(controller) ? renderPanelOffscreen(controller.view, kShotScale) : nil;
+    if (render && render.CGImage) {
+        const std::string file = formatted("styles-%zu-", run->step) + name + ".png";
+        writeImagePng(render.CGImage, file.c_str(), "styles_png");
+    } else {
+        note("styles_png", "status=failed reason=no_render");
+    }
+    if (run->step == 0) {
+        run->firstRender = render;
+        run->firstTop = (long)top;
+        run->firstOffset = offset;
+    }
+    run->lastRender = render;
+    run->lastTop = (long)top;
+    run->lastOffset = offset;
+    if (!settled) run->timeouts++;
+    run->step++;
+    if (run->step < run->steps.count) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            stylesStartStep(run);
+        });
+        return;
+    }
+    stylesEnd(run, run->timeouts == 0 ? "ok" : "timeout");
+}
+
+void stylesWaitForStep(StylesRunPtr run) {
+    try {
+        const uint64_t now = nowNs();
+        SimPlaylistController *controller = g_controller;
+        StylesStepProgress progress;
+        progress.settingsApplied = g_settingsApplied.load(std::memory_order_relaxed) - run->settingsAppliedAtPost;
+        progress.drawWanted = g_stylesClasses.load(std::memory_order_relaxed) != 0;
+        progress.draws = g_drawCount - run->drawsAtPost;
+        progress.sinceLastDrawNs = now - (progress.draws > 0 ? g_lastDrawNs : g_stylesPostNs);
+        progress.detectionOpen = g_detectionOpen.load(std::memory_order_relaxed);
+        progress.panelWorkOut = [controller probeEditWorkPending];
+        // Last, and only when it can decide: the count takes the cache's lock.
+        if (progress.settingsApplied > 0 && (!progress.drawWanted || progress.draws > 0) && !progress.detectionOpen &&
+            !progress.panelWorkOut && progress.sinceLastDrawNs >= kSettledQuietNs) {
+            progress.artPending = [[AlbumArtCache sharedCache] probePendingLoadCount];
+            progress.artRedrawPending = artRedrawPending();
+            progress.artSizeHolding = [controller probeArtSizeHolding];
+            progress.artPlanStale = [controller probeArtPlanStale];
+        }
+        if (isStylesStepSettled(progress)) {
+            stylesRecordStep(run, "ok");
+            return;
+        }
+        if (now - g_stylesPostNs >= kTrialTimeoutNs) {
+            stylesRecordStep(run, "timeout");
+            return;
+        }
+        afterMs(kSettledPollMs, ^{
+            stylesWaitForStep(run);
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        stylesEnd(run, "error");
+    }
+}
+
+// Ints and strings, as the store holds them, under the key without foo_simplaylist_mac., as the shots write theirs.
+void stylesStartStep(StylesRunPtr run) {
+    try {
+        NSDictionary *settings = run->steps[run->step][@"settings"];
+        configOverlay().setOn(true);
+        for (NSString *key in settings) {
+            id value = settings[key];
+            if ([value isKindOfClass:[NSNumber class]]) {
+                configOverlay().writeInt(key.UTF8String, [(NSNumber *)value longLongValue]);
+            } else if ([value isKindOfClass:[NSString class]]) {
+                configOverlay().writeString(key.UTF8String, [(NSString *)value UTF8String]);
+            } else {
+                note("styles_error", "step=%zu bad_setting key=%s", run->step, key.UTF8String);
+            }
+        }
+        run->atPost = stylesCountsNow();
+        run->settingsAppliedAtPost = g_settingsApplied.load(std::memory_order_relaxed);
+        run->drawsAtPost = g_drawCount;
+        g_stylesClasses.store(0, std::memory_order_relaxed);
+        g_stylesFirstDrawNs = 0;
+        g_stylesPostNs = nowNs();
+        [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+        afterMs(kSettledPollMs, ^{
+            stylesWaitForStep(run);
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        stylesEnd(run, "error");
+    }
+}
+
+// The open's line once it has settled or run out of time: what it cost, and where it left the view. Then the steps.
+void stylesOpened(StylesRunPtr run, const char *settle) {
+    const StylesCounts counts = stylesCountsNow() - run->atStart;
+    NSInteger top = -1;
+    double offset = 0;
+    if (![g_controller probeAnchorIndex:&top offset:&offset]) top = -1;
+    flush(nullptr);
+    note("styles_open", "index=%lu settle=%s waited_ms=%llu rebuilds=%llu jobs=%llu query_called=%llu top_index=%ld top_offset=%.2f",
+         (unsigned long)run->index, settle, (nowNs() - run->open->startNs) / NSEC_PER_MSEC, counts.rebuilds, counts.jobs,
+         counts.queries, (long)top, offset);
+    if (strcmp(settle, "ok") != 0) {
+        stylesEnd(run, "open_timeout");
+        return;
+    }
+    afterMs(kBetweenTrialsMs, ^{
+        stylesStartStep(run);
+    });
+}
+
+void stylesWaitForOpen(StylesRunPtr run) {
+    try {
+        const uint64_t now = nowNs();
+        const TrialProgress progress = progressOf(*run->open, now);
+        if (isSettled(progress)) {
+            stylesOpened(run, "ok");
+            return;
+        }
+        if (now - run->open->startNs >= kTrialTimeoutNs) {
+            stylesOpened(run, "timeout");
+            return;
+        }
+        if (progress.draws == 0 && now - run->open->startNs >= kFirstDrawWaitNs && !g_orderedFront) orderFrontFallback();
+        afterMs(kSettledPollMs, ^{
+            stylesWaitForOpen(run);
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        stylesEnd(run, "error");
+    }
+}
+
+// The plan's steps, each a dictionary with a non-empty settings dictionary, and its playlist, which mustn't be the active
+// one: the plan's quiet trial is on another, so the switch here is what opens it.
+void startStyles(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    NSMutableArray<NSDictionary *> *steps = [NSMutableArray array];
+    id listed = spec[@"steps"];
+    if ([listed isKindOfClass:[NSArray class]]) {
+        for (id step in (NSArray *)listed) {
+            if (![step isKindOfClass:[NSDictionary class]]) continue;
+            id settings = ((NSDictionary *)step)[@"settings"];
+            if ([settings isKindOfClass:[NSDictionary class]] && ((NSDictionary *)settings).count > 0) [steps addObject:step];
+        }
+    }
+    if (steps.count == 0 || steps.count != ((NSArray *)listed).count) {
+        note("trial_error", "index=%lu reason=bad_steps", (unsigned long)index);
+        next();
+        return;
+    }
+    if (!g_controller) {
+        note("trial_error", "index=%lu reason=no_panel", (unsigned long)index);
+        next();
+        return;
+    }
+    auto open = std::make_shared<TimedTrial>();
+    open->index = index;
+    open->spec = spec;
+    open->target = resolvePlaylist(spec, &open->resolvedBy);
+    if (open->target == SIZE_MAX) {
+        note("trial_error", "index=%lu reason=playlist_not_found label=%s", (unsigned long)index, tokenField(spec, @"label").c_str());
+        next();
+        return;
+    }
+    if (open->target == playlist_manager::get()->get_active_playlist()) {
+        note("trial_error", "index=%lu reason=already_active label=%s", (unsigned long)index, tokenField(spec, @"label").c_str());
+        next();
+        return;
+    }
+    readSavedAnchor(open->target, &open->anchorIndex, &open->anchorOffset);
+
+    auto run = std::make_shared<StylesRun>();
+    run->index = index;
+    run->spec = spec;
+    run->steps = steps;
+    run->open = open;
+    run->next = next;
+
+    double load[3] = {};
+    getloadavg(load, 3);
+    flush(nullptr);
+    open->startNs = nowNs();
+    writeTrialBegin(*open, open->startNs, load);
+    // From here to the trial's end: the open's counts too, for its one job on a first visit.
+    g_stylesCounting.store(true, std::memory_order_relaxed);
+    run->atStart = stylesCountsNow();
+    open->rebuildsAtStart = g_rebuildsBegun.load(std::memory_order_relaxed);
+    open->completionsAtStart = g_completions.load(std::memory_order_relaxed);
+    open->drawsAtStart = g_drawCount;
+    open->startNs = nowNs();
+    SPL_MARK(switch_req);
+    playlist_manager::get()->set_active_playlist(open->target);
+    SPL_MARK(switch_ret);
+    afterMs(kFirstSettledPollMs, ^{
+        stylesWaitForOpen(run);
+    });
+}
+
+void runStylesTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        try {
+            startStyles(index, spec, next);
+        } catch (const std::exception &e) {
+            g_stylesCounting.store(false, std::memory_order_relaxed);
+            note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+            next();
+        }
     });
 }
 
@@ -6562,6 +6967,8 @@ void runNextTrial() {
         runShotsTrial(index, trial, next);
     } else if ([name isEqualToString:@"panels"]) {
         runPanelsTrial(index, trial, next);
+    } else if ([name isEqualToString:@"styles"]) {
+        runStylesTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();
@@ -6740,6 +7147,7 @@ namespace spl_probe {
 
 void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
     const uint64_t t = writeNow(*g_ring, ev, a, b, c);
+    if (g_stylesCounting.load(std::memory_order_relaxed)) countForStyles(ev, a, t);
     switch (ev) {
         case rebuild_b:
             watchFirstRebuild();
@@ -6756,6 +7164,10 @@ void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
             break;
         case settings_applied:
             g_settingsApplied.fetch_add(1, std::memory_order_relaxed);
+            g_settingsClassesSeen.fetch_or((uint32_t)a, std::memory_order_relaxed);
+            break;
+        case job_compile_b:
+            g_jobsBegun.fetch_add(1, std::memory_order_relaxed);
             break;
         case art_redraw:
             g_artRedrawAwaitingDraw = a != 0;
@@ -6931,6 +7343,7 @@ void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
     g_drawCount++;
     g_artRedrawAwaitingDraw = false;
     g_lastDrawNs = nowNs();
+    noteStylesDraw(view, g_lastDrawNs);
     NSInteger firstRow = 0;
     NSInteger lastRow = 0;
     [view probeRowsInRect:dirtyRect first:&firstRow last:&lastRow];

@@ -33,6 +33,7 @@ using spl_probe::isFlickSettled;
 using spl_probe::isSettled;
 using spl_probe::isShotArtSettled;
 using spl_probe::isShotLayoutSettled;
+using spl_probe::isStylesStepSettled;
 using spl_probe::isPanelsStepReady;
 using spl_probe::isPanelsStepSettled;
 using spl_probe::kPanelsQuietNs;
@@ -64,6 +65,8 @@ using spl_probe::sampleCommand;
 using spl_probe::ShotArtProgress;
 using spl_probe::ShotLayoutProgress;
 using spl_probe::shotPixelRect;
+using spl_probe::stylesAnchorBack;
+using spl_probe::StylesStepProgress;
 using spl_probe::TrialProgress;
 using spl_probe::viewPixelsInside;
 
@@ -561,7 +564,7 @@ void testPutBackSettled() {
 // is the only exposure to a crash at quit that anything checks.
 void testPlanEndWaitsForLoads() {
     for (const char *kind : {"cold", "switch", "flick", "return", "shots", "shadow", "estimated", "edits", "builder", "knob", "listops",
-                             "panels"}) {
+                             "panels", "styles"}) {
         CHECK(planEndWaitsForLoads(kind), kind);
     }
     for (const char *kind : {"smoke", "probes", "fixtures", "inflight", "", "unknown"}) {
@@ -858,6 +861,64 @@ void testPanelsStepSettled() {
     CHECK(isPanelsStepSettled(true, 60 * kPanelsQuietNs, 3600 * kPanelsQuietNs), "an hour with no draw at all");
 }
 
+// A step of the styles trial: its settings applied, a draw since, nothing it set off out, every cover in view in at the
+// size it asks for, then the usual quiet.
+void testStylesStepSettled() {
+    g_context = "styles step";
+    StylesStepProgress p;
+    p.settingsApplied = 1;
+    p.drawWanted = true;
+    p.draws = 1;
+    p.sinceLastDrawNs = kSettledQuietNs;
+    CHECK(isStylesStepSettled(p), "applied, drawn, quiet");
+    StylesStepProgress unapplied = p;
+    unapplied.settingsApplied = 0;
+    CHECK(!isStylesStepSettled(unapplied), "no settings_applied since the post");
+    StylesStepProgress undrawn = p;
+    undrawn.draws = 0;
+    CHECK(!isStylesStepSettled(undrawn), "a change, and no draw since the post");
+    StylesStepProgress unchanged = undrawn;
+    unchanged.drawWanted = false;
+    CHECK(isStylesStepSettled(unchanged), "settings the panel already had: no draw to wait for, quiet since the post");
+    unchanged.sinceLastDrawNs = kSettledQuietNs - 1;
+    CHECK(!isStylesStepSettled(unchanged), "but the quiet still");
+    StylesStepProgress recent = p;
+    recent.sinceLastDrawNs = kSettledQuietNs - 1;
+    CHECK(!isStylesStepSettled(recent), "still drawing");
+    StylesStepProgress detecting = p;
+    detecting.detectionOpen = true;
+    CHECK(!isStylesStepSettled(detecting), "a rebuild the step set off is detecting");
+    StylesStepProgress job = p;
+    job.panelWorkOut = true;
+    CHECK(!isStylesStepSettled(job), "a job of the panel's is out");
+    StylesStepProgress art = p;
+    art.artPending = 1;
+    CHECK(!isStylesStepSettled(art), "a key in view with no answer");
+    StylesStepProgress redraw = p;
+    redraw.artRedrawPending = true;
+    CHECK(!isStylesStepSettled(redraw), "an answer on its way to a draw");
+    StylesStepProgress holding = p;
+    holding.artSizeHolding = true;
+    CHECK(!isStylesStepSettled(holding), "the new size is still holding, so it hasn't asked");
+    StylesStepProgress stale = p;
+    stale.artPlanStale = true;
+    CHECK(!isStylesStepSettled(stale), "a key owed a load at the size it draws at");
+    StylesStepProgress longAgo = p;
+    longAgo.sinceLastDrawNs = 3600ULL * 1000000000ULL;
+    CHECK(isStylesStepSettled(longAgo), "an hour with no draw since the last one");
+}
+
+// anchor_back: the same track, at the same offset within a hundredth of a point.
+void testStylesAnchorBack() {
+    g_context = "styles anchor back";
+    CHECK(stylesAnchorBack(40000, 0.0, 40000, 0.0), "the same track at the same offset");
+    CHECK(stylesAnchorBack(40000, -12.5, 40000, -12.504), "within a hundredth of a point");
+    CHECK(!stylesAnchorBack(40000, -12.5, 40000, -12.52), "two hundredths apart");
+    CHECK(!stylesAnchorBack(40000, 0.0, 40001, 0.0), "another track");
+    CHECK(!stylesAnchorBack(-1, 0.0, -1, 0.0), "no anchor read at either end");
+    CHECK(!stylesAnchorBack(40000, 0.0, -1, 0.0), "none at the last step");
+}
+
 // Its pixel counts, on 4-byte RGBA images with rows past their width.
 void testPanelsPixels() {
     g_context = "panels pixels";
@@ -1127,6 +1188,8 @@ int main() {
     testConfigOverlay();
     testPanelsStepSettled();
     testPanelsPixels();
+    testStylesStepSettled();
+    testStylesAnchorBack();
     testListopsSettle();
     testListopsHashes();
     testListopsConsoleLine();
