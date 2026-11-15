@@ -163,7 +163,8 @@ struct GridViewState {
 - (NSRect)grid_artColumnRectInView;
 - (void)grid_markArtColumnOutsideView;
 // -windowPointsPerTrack in Grid (D178): GridLayout::pointsPerTrack at 8 tracks a tile for the clip's width, never so few
-// that the detection window reads more than 1,024 tracks.
+// that the detection window reads more than 1,024 tracks after its target (windowTracksAfter). The cap is on those: the
+// window also reads the 64 before the target (kWindowTracksBefore) and goes out to whole groups at both ends.
 - (CGFloat)grid_windowPointsPerTrack;
 // Input (Y11, sections 2.2 and 2.3, D167). -mouseDown:'s first line: a press on a detected tile selects its group by
 // List's group click (Cmd toggles, Shift extends) and holds its first track for a double-click, whose second press opens

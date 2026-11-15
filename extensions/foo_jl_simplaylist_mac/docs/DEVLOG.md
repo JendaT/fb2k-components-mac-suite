@@ -2733,8 +2733,8 @@ the host: nothing was launched. Grid's draw cost and art time are unmeasured her
   - the hint holds while the top, the width, the open group and the layout generation are as it left them: a scroll
     away and back to the same top revives it, as it then names the same place; a width within a threshold keeps it;
   - `windowPointsPerTrack` in Grid is a one-group `GridLayout` at the clip's width, whatever is on screen, since a
-    window opens the next playlist; an ungrouped playlist in Grid therefore reads up to the cap rather than a screen of
-    rows. The reach is the session's (`kWindowFloorPoints`, from `PlaylistViewportSession.h`).
+    window opens the next playlist; an ungrouped playlist in Grid therefore reads up to the cap after its target rather
+    than a screen of rows (the window's 64 before the target and its whole groups at both ends are not capped). The reach is the session's (`kWindowFloorPoints`, from `PlaylistViewportSession.h`).
 - **Gaps until Y10-Y12**, all on the List code Grid runs for now: a drop with groups goes where List's model puts the
   pointer's y and draws no indicator (Y12); a click on a tile selects its group's first track (Y11); the probe's
   row and art readouts are List's (Y10); a decoration tooltip over a tile names its group's first track. A caption's
@@ -2990,3 +2990,24 @@ the `display_style` key, so no changelog line. Untested in the host: nothing was
   `-dropPress`; a second press after a switch and after a change; a double-click on an open tile (closed by the first
   click, open again at the second press, the row kept), on one whose block ends below the view, and a Cmd double-click.
   Control: against the view files as they were (a scratch copy), 17 of them fail.
+- **Group badges in Grid** (Y9's captions, Y11's open header) read the decoration cache through
+  `headerAttributedStringForGroup:titleAttrs:`, and only header rows ever filled it: the row provider prepares a group's
+  decoration for a row where `isRowGroupHeader:` is true, and Grid's model (header style 3) has none, so the badge almost
+  never showed, though Y9's and Y11's messages and comments said the caption carries it (Y9's entry above did say so). The
+  protocol gains one method, `-playlistView:prepareDecorationsForGroupRange:` (group indices, detected only, while
+  decorations are on; never called by List or Rows), added to `SimPlaylistView.h` and implemented in
+  `SimPlaylistRowProvider.mm`, both additions only: each detected group in the range goes to the coordinator's
+  `prepareGroup:`, as a header row's does, with no prepared range kept (the coordinator passes over a group it has
+  resolved or has in flight). Grid's draw calls it first with the detected groups of the tile rows the rect meets and one
+  tile row each way, and the open group when the rect meets its header. `FakeViewDataSource` implements it as a no-op.
+  List's draw path is untouched; List with header style 3 still prepares no group decorations, as before.
+- **Tests** for it (`SimPlaylistViewGridTests`, 548 checks): a fake that holds a badge only for a group a draw asked to
+  prepare; nothing asked and no badge with decorations off; the detected tiles in view asked for and their captions showing
+  the badge, estimated ones neither; a strip at a tile row's bottom asks for the next row too; a draw of the open header
+  alone prepares its group and shows its badge; List at header styles 0, 1 and 3 asks for no group range. Control: with
+  Grid's draw as it was, 7 of them fail.
+- **The 1,024-track cap** (D178): `kGridWindowMaxTracks` caps only what the window reads after its target
+  (`windowTracksAfter`); `openWindow` also reads `kWindowTracksBefore` (64) before it, and `detectWindow` goes out to whole
+  groups at both ends, so a window can read more than 1,024 tracks in all. The comments in `SimPlaylistView.h`,
+  `+Styles.h`, `+Grid.mm` and `GridLayout.h` said the window reads no more than 1,024; they now say what's capped, and so
+  does Y9's entry above. No code changed.

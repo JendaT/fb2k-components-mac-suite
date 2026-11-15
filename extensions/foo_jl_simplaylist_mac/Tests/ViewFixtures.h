@@ -92,6 +92,9 @@ inline void startAppKitWithNoWindow() {
 - (void)playlistView:(SimPlaylistView *)view prepareDecorationsForRowRange:(NSRange)rowRange {
 }
 
+- (void)playlistView:(SimPlaylistView *)view prepareDecorationsForGroupRange:(NSRange)groupRange {
+}
+
 @end
 
 // The view's delegate (SimPlaylistViewDelegate): the selection changes and the four key requests counted, search

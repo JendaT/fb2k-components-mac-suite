@@ -151,7 +151,8 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 @property (nonatomic, readonly) CGFloat viewportHeight;
 // The points of document the detection window counts for a track (p6-design D178), the session's
 // ViewportProbe::rowHeight: the row height in List and Rows; in Grid a tile row's height over its columns times 8
-// tracks a tile, never so few that the window reads more than 1,024 tracks.
+// tracks a tile, never so few that the window reads more than 1,024 tracks after its target. The window reads those, the
+// 64 before the target (kWindowTracksBefore) and out to whole groups at both ends, so it can read more in all.
 @property (nonatomic, readonly) CGFloat windowPointsPerTrack;
 // The viewport's position, pixel-exact: the track whose row is at the viewport's top, or else the first below it
 // within 50 rows, and the viewport's top less that track's row top, negative when header, subgroup or padding rows
@@ -223,6 +224,12 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // Called once per draw with the rows in view plus an overscan, as display rows, so the data source
 // can batch-query providers off-main for uncached items and invalidate later.
 - (void)playlistView:(SimPlaylistView *)view prepareDecorationsForRowRange:(NSRange)rowRange;
+
+// The Grid style's (p6-design Y9, Y11), also only while decorationsEnabled is YES: called once per draw with the groups
+// whose captions, or the open group's header, the draw may show, as group indices, detected groups only, so the data
+// source can prepare their group decorations, the badge -groupDecorationForGroup: then gives, as it prepares a header
+// row's. Grid's model has no header rows (D172), so no row range above names a group. Never called by List or Rows.
+- (void)playlistView:(SimPlaylistView *)view prepareDecorationsForGroupRange:(NSRange)groupRange;
 
 @end
 

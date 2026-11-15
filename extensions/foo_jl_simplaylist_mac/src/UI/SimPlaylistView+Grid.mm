@@ -16,7 +16,9 @@
 //    tile size (120, 160 or 200 points), looked up only for a detected tile whose cover the rect meets. An estimated
 //    tile is an outline: nothing looked up, no caption, never hit.
 //  - The caption: the group header's text with its duration and badge (headerAttributedStringForGroup:titleAttrs:), in
-//    the row font's size, semibold, two lines with the second cut short.
+//    the row font's size, semibold, two lines with the second cut short. The badge is the decoration cache's, which the
+//    draw fills for the tiles it meets (and the open group's header) through prepareDecorationsForGroupRange:, as
+//    Grid's model has no header rows for the row ranges to name.
 //  - Selection: a 3-point accent ring around the cover when all of the group is selected, 1 point when part of it is.
 //    The playing group's cover carries a play badge, and the focused track's tile a focus ring inside its cover's edge.
 //  - Anchors (D177, section 2.4): a capture gives the hint, the place -scrollToPlaylistIndex:pixelOffset: last put the
@@ -348,7 +350,9 @@ constexpr unichar kEscapeCharacter = 0x1B;
 
 - (CGFloat)grid_windowPointsPerTrack {
     // What the session's window reaches below its target (windowTracksAfter, PlaylistViewportSession.h): twice the
-    // viewport, the screen or the floor, whichever is most.
+    // viewport, the screen or the floor, whichever is most. kGridWindowMaxTracks caps the tracks that reach reads after
+    // the target, at 1,024; the window reads 64 more before it (kWindowTracksBefore) and extends both ends to whole
+    // groups (DetectionCore.h's detectWindow), so in all it can read more than the cap.
     const double reach = std::max({(double)self.viewportHeight * 2, (double)NSHeight(NSScreen.mainScreen.frame),
                                    simplaylist::kWindowFloorPoints});
     // A tile row at this width and these sizes, whatever the playlist on screen now: a window opens the next one.
@@ -421,6 +425,10 @@ constexpr unichar kEscapeCharacter = 0x1B;
     const simplaylist::GridGroupRange tiles =
         grid->groupsBetween(NSMinY(dirtyRect) - kGridRingReach, NSMaxY(dirtyRect) + kGridRingReach);
     const CGFloat side = grid->metrics().coverSide;
+
+    // The group decorations the captions' badges and the open block's header read, prepared first, as List's draw
+    // prepares its header rows'.
+    if (self.decorationsEnabled) [self grid_prepareGroupDecorationsForRect:dirtyRect layout:*grid];
 
     // The covers where the rect meets them: a detected tile's, looked up then, or the placeholder; an estimated tile's
     // outline, with nothing looked up.
@@ -514,6 +522,26 @@ constexpr unichar kEscapeCharacter = 0x1B;
 
     // Over everything, the drop caret while a drag is over the view (Y12).
     [self grid_drawDropCaret];
+}
+
+// The detected groups of the tile rows the rect meets and one tile row each way, and the open group when the rect meets
+// its header, to the data source for their group decorations (the badges in their captions and header). Grid's model has
+// no header rows (D172), so the row ranges List's draw and the open block prepare never name a group. A caption shows its
+// badge once the provider's answer is in and its redraw comes, as a List header row does.
+- (void)grid_prepareGroupDecorationsForRect:(NSRect)dirtyRect layout:(const GridLayout &)grid {
+    const double reach = grid.tileRowHeight();
+    simplaylist::GridGroupRange groups = grid.groupsBetween(NSMinY(dirtyRect) - reach, NSMaxY(dirtyRect) + reach);
+    const long open = grid.openGroup();
+    const NSRect header = NSMakeRect(0, grid.openBlockTop(), grid.contentWidth(), grid.metrics().openHeaderHeight);
+    if (open >= 0 && NSIntersectsRect(header, dirtyRect)) {
+        groups.begin = std::min(groups.begin, open);
+        groups.end = std::max(groups.end, open + 1);
+    }
+    const long begin = std::clamp(groups.begin, grid.detectedBegin(), grid.detectedEnd());
+    const long end = std::clamp(groups.end, begin, grid.detectedEnd());
+    if (end <= begin) return;
+    [self.dataSource playlistView:self
+        prepareDecorationsForGroupRange:NSMakeRange((NSUInteger)begin, (NSUInteger)(end - begin))];
 }
 
 // The open group's block where the rect meets it (section 2.4): the band, unless the view has no fill of its own (glass,

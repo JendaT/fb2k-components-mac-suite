@@ -486,6 +486,33 @@ static BOOL isRemotePath(const char *path) {
     }
 }
 
+// Grid's captions and open header (the view's doc comment): each detected group prepared as a header row's is above. No
+// prepared range is kept: the coordinator passes over a group it has resolved or has in flight, so a draw that asks again
+// costs a lookup a group, and a change that clears the group decorations needs nothing here.
+- (void)playlistView:(SimPlaylistView *)view prepareDecorationsForGroupRange:(NSRange)groupRange {
+    if (!_decorationCoordinator) return;
+    const NSInteger current = [self currentPlaylistIndex];
+    if (current < 0) return;
+
+    NSArray<NSNumber *> *groupStarts = view.groupStarts;
+    NSArray<NSString *> *groupHeaders = view.groupHeaders;
+    const NSInteger itemCount = view.itemCount;
+    const NSInteger groupCount = (NSInteger)groupStarts.count;
+    if (groupRange.location >= (NSUInteger)groupCount) return;
+    const NSInteger last = MIN((NSInteger)NSMaxRange(groupRange), groupCount);
+    for (NSInteger groupIndex = (NSInteger)groupRange.location; groupIndex < last; groupIndex++) {
+        if (![view isGroupDetected:groupIndex]) continue;
+        const NSInteger start = [groupStarts[groupIndex] integerValue];
+        const NSInteger end = groupIndex + 1 < groupCount ? [groupStarts[groupIndex + 1] integerValue] : itemCount;
+        NSString *header = groupIndex < (NSInteger)groupHeaders.count ? groupHeaders[groupIndex] : @"";
+        SPL_NOTE_GROUP_PREPARE(view, groupIndex);
+        [_decorationCoordinator prepareGroup:groupIndex
+                                      header:header
+                                  indexRange:NSMakeRange(start, end - start)
+                                  inPlaylist:(t_size)current];
+    }
+}
+
 @end
 
 #if SIMPLAYLIST_PROBE

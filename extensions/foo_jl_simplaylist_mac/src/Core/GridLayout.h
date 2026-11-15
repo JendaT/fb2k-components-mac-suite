@@ -134,7 +134,8 @@ struct GridArtWindow {
 // D175: art overscan of half a screen each way, as long as the panel's wanted covers stay within 48 MB.
 inline constexpr double kGridArtOverscanScreens = 0.5;
 inline constexpr uint64_t kGridArtMaxBytes = uint64_t(48) * 1024 * 1024;
-// D178: the detection window takes 8 tracks to a tile and reads no more than 1,024 tracks.
+// D178: the detection window counts 8 tracks to a tile and reads no more than 1,024 tracks after its target. The 64
+// before it (kWindowTracksBefore) and whole groups at either end come on top, so this caps its reach, not its size.
 inline constexpr long kGridWindowTracksPerGroup = 8;
 inline constexpr long kGridWindowMaxTracks = 1024;
 

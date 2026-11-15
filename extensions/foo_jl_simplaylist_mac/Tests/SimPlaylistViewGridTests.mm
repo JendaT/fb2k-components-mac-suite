@@ -15,7 +15,8 @@
 //  tile's first track or nothing. With no groups every track is a List row. The art plan, the arrival rect and its
 //  marks, and the detection window's points per track (D178). And List's bytes the same after a round trip through
 //  Grid in the same process. Y11's open group and input, with keys on estimated tiles, a tile's press across a
-//  playlist switch or a change of the tracks, and a double-click on an open tile. Y12's drops through the fake
+//  playlist switch or a change of the tracks, and a double-click on an open tile. The captions' and the open header's
+//  badges, once their groups' decorations are prepared (prepareDecorationsForGroupRange:). Y12's drops through the fake
 //  NSDraggingInfo: the drop row a point gives (a gap: the next group's start; the open group's block: its rows'
 //  boundary; past the last tile: the end; over an estimated tile: the nearest real boundary), the index the delegate
 //  receives, and the caret's redraws and pixels. Art is at scale 1, as a view with no window has it. Run by Scripts/build.sh.
@@ -30,6 +31,7 @@
 #import "ViewFixtures.h"
 #import "TestHarness.h"
 #import "../src/UI/SimPlaylistView+Styles.h"
+#import "../src/Core/DecorationStore.h"
 #import "../../../shared/UIStyles.h"
 #include "../src/Core/DisplayStyle.h"
 #include "../src/Core/GridLayout.h"
@@ -70,6 +72,39 @@ using namespace fixtures;
 - (void)playlistView:(SimPlaylistView *)view prepareDecorationsForRowRange:(NSRange)rowRange {
     if (!_decorationRanges) _decorationRanges = [NSMutableArray array];
     [_decorationRanges addObject:[NSValue valueWithRange:rowRange]];
+}
+@end
+
+// The decoration cache as the row provider keeps it, by hand: a group's badge, "GGGG" in pure green, only once a draw has
+// asked for its group to be prepared (prepareDecorationsForGroupRange:), and the group ranges asked for, in order. Its
+// row-range preparations are recorded too, to show they never name a group in Grid.
+@interface GridGroupDecorationSource : FakeViewDataSource
+@property (nonatomic, readonly) NSMutableArray<NSValue *> *groupRanges;
+@property (nonatomic, readonly) NSMutableIndexSet *prepared;
+@property (nonatomic, readonly) NSMutableArray<NSNumber *> *badgesAsked;
+@end
+
+@implementation GridGroupDecorationSource
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _groupRanges = [NSMutableArray array];
+        _prepared = [NSMutableIndexSet indexSet];
+        _badgesAsked = [NSMutableArray array];
+    }
+    return self;
+}
+- (void)playlistView:(SimPlaylistView *)view prepareDecorationsForGroupRange:(NSRange)groupRange {
+    [_groupRanges addObject:[NSValue valueWithRange:groupRange]];
+    [_prepared addIndexesInRange:groupRange];
+}
+- (GroupDecoration *)playlistView:(SimPlaylistView *)view groupDecorationForGroup:(NSInteger)groupIndex {
+    [_badgesAsked addObject:@(groupIndex)];
+    if (![_prepared containsIndex:(NSUInteger)groupIndex]) return nil;
+    GroupDecoration *decoration = [[GroupDecoration alloc] init];
+    decoration.badgeText = @"GGGG";
+    decoration.badgeRGBA = 0x00FF00FF;
+    return decoration;
 }
 @end
 
@@ -1459,6 +1494,86 @@ void testOpenBesideTheAnchorKeepsIt() {
     CHECK_EQ(own.index, in.grid().anchorAt(clipOriginY(in.host)).index, "the first item at or below the top");
 }
 
+// A caption's badge (Y9) and the open block's header's (Y11) are the decoration cache's, which only a preparation fills:
+// Grid's model has no header rows, so the draw asks for the groups of the tiles it meets, detected ones only, one tile row
+// each way, and the open group with its header. The badge then shows; never before it's prepared, never with decorations
+// off. List's draw, header style 3 too, asks for no group range.
+void testCaptionBadges() {
+    const RGBA green = {0, 255, 0, 255};
+    const auto greenCount = [&](const Bitmap &bitmap, NSRect rect) {
+        int count = 0;
+        for (CGFloat y = NSMinY(rect); y < NSMaxY(rect); y++) {
+            for (CGFloat x = NSMinX(rect); x < NSMaxX(rect); x++) {
+                if (sameRGB(bitmap.at(x, y), green, 40)) count++;
+            }
+        }
+        return count;
+    };
+    g_context = "caption badges";
+    GridInput in = inputView(NSMakeSize(400, 700), rawSmallWindow(), 8);
+    GridGroupDecorationSource *source = [[GridGroupDecorationSource alloc] init];
+    source.columnCount = in.host.source.columnCount;
+    in.host.source = source;
+    in.view().dataSource = source;
+    const GridLayout &grid = in.grid();
+    const NSRect all = NSMakeRect(0, 0, 400, 700);
+
+    const Bitmap off = drawSlice(in.view(), all, kLight);
+    CHECK_EQ(source.groupRanges.count, (NSUInteger)0, "decorations off: nothing prepared");
+    CHECK_EQ(source.badgesAsked.count, (NSUInteger)0, "and no badge asked");
+    CHECK_EQ(greenCount(off, rectOf(grid.captionRect(2))), 0, "no badge");
+
+    in.view().decorationsEnabled = YES;
+    const Bitmap on = drawSlice(in.view(), all, kLight);
+    CHECK(source.groupRanges.count > 0, "the draw asked for group decorations");
+    CHECK(NSEqualRanges(source.groupRanges.firstObject.rangeValue, NSMakeRange(2, 2)),
+          "for the detected tiles in view, as group indices, estimated ones left out");
+    for (long g = 0; g < grid.groupCount(); g++) {
+        g_context = "caption badges, tile " + std::to_string(g);
+        const NSRect caption = rectOf(grid.captionRect(g));
+        if (grid.isDetected(g)) {
+            CHECK(greenCount(on, caption) > 10, "the badge in the caption, in its colour");
+        } else {
+            CHECK_EQ(greenCount(on, caption), 0, "an estimated tile: no caption, no badge");
+        }
+    }
+    g_context = "caption badges";
+    for (NSNumber *asked in source.badgesAsked) CHECK(grid.isDetected(asked.longValue), "a badge asked for a detected group");
+
+    g_context = "a slice's preparation";
+    [source.groupRanges removeAllObjects];
+    drawSlice(in.view(), NSMakeRect(0, NSMaxY(rectOf(grid.tileRect(1))) - 5, 400, 5), kLight);
+    CHECK(source.groupRanges.count == 1 && NSEqualRanges(source.groupRanges.firstObject.rangeValue, NSMakeRange(2, 2)),
+          "a strip at the bottom of tile row 0: row 0's tiles and a tile row each way, the detected ones");
+
+    g_context = "the open block's header badge";
+    in.click(in.cover(2));
+    CHECK_EQ(in.open(), 2, "group 2 open");
+    const GridLayout &open = in.grid();
+    const NSRect header = NSMakeRect(0, open.openBlockTop(), 400, open.metrics().openHeaderHeight);
+    [source.groupRanges removeAllObjects];
+    [source.prepared removeAllIndexes];
+    const Bitmap headerOnly = drawSlice(in.view(), header, kLight);
+    CHECK(source.groupRanges.count == 1 && NSLocationInRange(2, source.groupRanges.firstObject.rangeValue),
+          "a draw of the header alone prepares the open group");
+    CHECK(greenCount(headerOnly, header) > 10, "and its badge shows in the header");
+
+    g_context = "List asks for no group range";
+    for (long headerStyle : {0L, 1L, 3L}) {
+        simplaylist::SimPlaylistSettings list = settings();
+        list.headerStyle = headerStyle;
+        HostedView host = hostedView(NSMakeSize(400, 700), list);
+        GridGroupDecorationSource *listSource = [[GridGroupDecorationSource alloc] init];
+        listSource.columnCount = host.source.columnCount;
+        host.source = listSource;
+        host.view.dataSource = listSource;
+        host.view.decorationsEnabled = YES;
+        [host.view applyDisplayLayout:simplaylist::deriveDisplayLayout(rawGroups(12, 5), simplaylist::displayPolicy(list), 0)];
+        drawSlice(host.view, NSMakeRect(0, 0, 400, 700), kLight);
+        CHECK_EQ(listSource.groupRanges.count, (NSUInteger)0, ("header style " + std::to_string(headerStyle)).c_str());
+    }
+}
+
 // List's bytes after a round trip through Grid with a group open: List draws nothing of it.
 void testListRoundTripWithAGroupOpen() {
     g_context = "List round trip with a group open";
@@ -1849,6 +1964,7 @@ int main() {
         testOpenGroupAcrossPushesAndSwitches();
         testOpenBlockDraws();
         testOpenBesideTheAnchorKeepsIt();
+        testCaptionBadges();
         testListRoundTripWithAGroupOpen();
         testDropBetweenTiles();
         testDropIntoTheOpenGroup();
