@@ -2643,3 +2643,17 @@ fix's (`cmp`). Untested in the host: nothing was launched.
   field gone from the last line or from every line fail the new check alone, and it says why, as it does for a copy with
   the last step missing; 0.5 pt passes; a copy's `--styles-verdict` names it. The pre-Y4 fixtures pass it, and `expected-report.md` is unchanged. The
   self-test's fake styles trial writes the heights, and `styles_bad`'s last step, a row taller, fails the check.
+
+## 2026-11-15: A plan with no style pin counts as List in the style mix (Y7 fix)
+
+From batch P6-B's review of Y7. Probe tooling only: no source file changed. Untested in the host: nothing was launched.
+
+- **The defect.** `style_flags` compared `pinned_style(l) or "list (no pin_settings)"`, so a label with a `--style list`
+  plan (`pin_settings` `display_style` 0) and a plan with no pin, which the probe pins to List with the same values (0, 1,
+  1, `pinStyleSettings`' defaults), read as two styles and was flagged as mixing them in its medians.
+- **The fix.** `drawn_style`: a plan's pin in words, or with none what the probe pins (`UNPINNED_PIN`, named by the same
+  `style_name`), and `style_flags` compares that. `style_lines` is unchanged, so the header still says which launches had
+  no pin: `list in 1 launch; list (no pin_settings) in 1 launch.` OPEN_PATH_PROBE.md's "Display style" says so.
+- **`probe_report_check.py`** (1,091 checks, from 1,087): a `--style list` and no-pin label names both and isn't flagged
+  (it is with Y7's `style_flags`), a `--style list` and `--style rows` label is, as the existing rows and no-pin label still
+  is. `expected-report.md` is unchanged.

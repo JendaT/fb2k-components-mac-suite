@@ -4002,6 +4002,18 @@ def build_flags(launches):
 
 
 STYLE_NAMES = {0: "list", 1: "rows", 2: "grid"}
+# What the probe pins a plan with no pin_settings to (D183, pinStyleSettings' defaults): List, with Rows' group headers
+# light and Grid's tiles medium. --style list's pin draws the same.
+UNPINNED_PIN = {"display_style": 0, "rows_group_headers": 1, "grid_tile_size": 1}
+
+
+def style_name(pin):
+    """A pin_settings dictionary's display style in words."""
+    style = pin.get("display_style", 0)
+    name = STYLE_NAMES.get(style, "display_style %s" % style)
+    if style == 1:
+        name += ", light group headers" if pin.get("rows_group_headers", 1) == 1 else ", no group headers"
+    return name
 
 
 def pinned_style(launch):
@@ -4010,11 +4022,13 @@ def pinned_style(launch):
     pin = launch.plan.get("pin_settings")
     if not isinstance(pin, dict):
         return None
-    style = pin.get("display_style", 0)
-    name = STYLE_NAMES.get(style, "display_style %s" % style)
-    if style == 1:
-        name += ", light group headers" if pin.get("rows_group_headers", 1) == 1 else ", no group headers"
-    return name
+    return style_name(pin)
+
+
+def drawn_style(launch):
+    """The display style the launch drew in, in words: its plan's pin, or with none what the probe pins (UNPINNED_PIN), so
+    a plan with no pin_settings and one with --style list are the same style."""
+    return pinned_style(launch) or style_name(UNPINNED_PIN)
 
 
 def style_lines(launches):
@@ -4029,10 +4043,11 @@ def style_lines(launches):
 
 def style_flags(launches):
     """A label whose launches drew in more than one style, and a launch whose plan pinned a style its probe noted no pin
-    of, or another, as a build from before Y3 runs in the run copy's own style."""
+    of, or another, as a build from before Y3 runs in the run copy's own style. A plan with no pin_settings drew in List,
+    as --style list's does (drawn_style), so a label of the two isn't flagged; style_lines still names which had no pin."""
     flags = []
     if any(pinned_style(l) for l in launches):
-        names = {pinned_style(l) or "list (no pin_settings)" for l in launches}
+        names = {drawn_style(l) for l in launches}
         if len(names) > 1:
             flags.append("this label's launches drew in %d display styles, so its medians mix them: give each --style its "
                          "own label" % len(names))

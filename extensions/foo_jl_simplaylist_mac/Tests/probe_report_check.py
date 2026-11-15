@@ -2428,6 +2428,19 @@ check("a label of two styles names both",
       next(line for line in mixed_text.splitlines() if line.startswith(STYLE_LINE)),
       STYLE_LINE + "list (no pin_settings) in 1 launch; rows, light group headers in 1 launch.")
 check_true("and is flagged", "- " + STYLE_MIX in mixed_text.split("## Flags")[1])
+# A plan with no pin_settings draws in List, as the probe pins it with the values --style list writes: a label of the two is
+# one style, though the line still says which launch had no pin. List and Rows pinned are two.
+LIST_PIN = {"display_style": 0, "rows_group_headers": 1}
+LIST_NOTE = "from=plan display_style=0 rows_group_headers=1 grid_tile_size=1"
+DEFAULT_NOTE = "from=default display_style=0 rows_group_headers=1 grid_tile_size=1"
+list_unpinned_text = styled_report("listmix", (LIST_PIN, None), (LIST_NOTE, DEFAULT_NOTE))
+check("--style list beside no pin names both",
+      next(line for line in list_unpinned_text.splitlines() if line.startswith(STYLE_LINE)),
+      STYLE_LINE + "list in 1 launch; list (no pin_settings) in 1 launch.")
+check_true("and is one style: not flagged", "display style" not in list_unpinned_text.split("## Flags")[-1])
+check_true("nor any pin", "pinned" not in list_unpinned_text.split("## Flags")[-1])
+list_rows_text = styled_report("listrows", (LIST_PIN, ROWS_PIN), (LIST_NOTE, ROWS_NOTE))
+check_true("--style list beside --style rows is flagged", "- " + STYLE_MIX in list_rows_text.split("## Flags")[1])
 old_build = styled_report("oldbuild", (ROWS_PIN, ROWS_PIN), (None, ROWS_NOTE))
 check_true("a plan's pin a build from before Y3 never noted is flagged",
            "- 10k-deep r1 app: the plan pinned the display style and the probe noted no pin: a build from before Y3, which "

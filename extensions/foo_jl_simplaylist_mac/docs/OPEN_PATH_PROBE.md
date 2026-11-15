@@ -482,7 +482,9 @@ $M --panels --layout Scripts/layouts/<file> --label p6-b-panels-rows --style row
 Give each style its own label. The report names the style under its Matrix line, `Display style, pinned by the plans
 (--style): rows, light group headers in 6 launches.`, and says nothing of a style where no plan pinned one. It flags a label
 whose launches drew in more than one style, and a launch whose plan pinned a style and whose probe noted no `# pin_settings`,
-or another value, as a build from before Y3 draws in the run copy's own style.
+or another value, as a build from before Y3 draws in the run copy's own style. A plan with no pin draws in List, which the
+probe pins with the values `--style list` writes, so a label of the two isn't flagged; its Matrix line still names the
+launches with no pin, `list (no pin_settings)`.
 
 In Rows a group's cover is in a cell at the left of each of its track rows, so what the art trials read of the view follows it
 (`SimPlaylistView+Rows.mm`, under `SIMPLAYLIST_PROBE`): `-probeEachArtRectInView:` gives, for each detected group with rows in
