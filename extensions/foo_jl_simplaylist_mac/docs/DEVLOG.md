@@ -2379,10 +2379,12 @@ launched.
   0, so `anchor_back` would fail. So before the re-base a style switch takes the first track at or below the viewport's top:
   `anchorAtOrBelowTop`, a captured track partly above the top gives way to the next one, at the offset it reads as first in
   view (`offsetOfPlaylistIndex:`, below 0), as Grid's capture does by itself in the design. With it List → Rows light → Rows
-  none → List with no scroll comes back to the same track and offset, a row partly above the top included. In the
-  controller only: the view's capture, List's and Rows', is unchanged, and within a style the anchor is applied as
-  captured. `DisplayStyleTests`: the function's cases, that round trip step by step, the partly-above case, and the clamp
-  alone failing it as a control.
+  none → List with no scroll comes back to the same track and offset from offset 0, a track row's top at the viewport's
+  top, and from a row partly above the top with the next track right below it in List (more than 2 pt of it hidden, at the
+  default sizes). Not from everywhere: corrected in the Y4 fix below, where padding or header rows sit next to the
+  anchor's track it can land off. In the controller only: the view's capture, List's and Rows', is unchanged, and within a
+  style the anchor is applied as captured. `DisplayStyleTests`: the function's cases, that round trip step by step, the
+  partly-above case, and the clamp alone failing it as a control.
 - **Tests.** `DisplayStyleTests` accepts Rows. `SimPlaylistViewFrameTests` (TEST_DEPS gain `GroupLayout.mm` and
   `SimPlaylistSettings.mm`): a view given Rows' styled settings and the layout the push derives with `displayPolicy` of the
   same settings, from a raw layout with subgroups and groups List would pad, is tracks × 48 + groups × 28 tall with light
@@ -2605,3 +2607,39 @@ was launched.
   only: 14 lines added since c624231, none removed or changed.
 - **Normal binary.** `cmp` equal to Y7's build, so `nm` shows no `spl_probe`; `capture_refshots.sh --identity`
   1fb6b587a552, `--set styles` 7f8d6640f2b6. All 63 suites pass, the Y2 golden tables and every view suite unchanged.
+
+## 2026-11-15: What the round trip through Rows holds; the document's height in the styles trial (Y4 fix)
+
+From batch P6-B's review of Y4. Probe tooling, tests and comments only: the normal binary is byte-identical to the Y7
+fix's (`cmp`). Untested in the host: nothing was launched.
+
+- **The round trip's claim.** `anchorAtOrBelowTop`'s comment and Y4's entry said List → Rows light → Rows none → List with
+  no scroll comes back to the same track and offset, a row partly above the top included. Worked through against the
+  view's capture (`anchorIndex:offset:`: the track whose row holds the top, or the first one below header and padding
+  rows) with a scratch model (not committed) of List's rows (a header row per group, padding for 64 pt art), Rows light
+  and Rows none at the default sizes, run through the controller's steps at every half point of 3,000 pt of scroll: exact
+  from offset 0, a track row's top at the viewport's top (104 of 104 tops); from a row partly above the top with the next
+  track right below it in List, exact unless 2 pt or less of it is hidden (List's 22 pt row and 28 pt column header less
+  Rows' 48), and then that little off (368 of 3,948 tops); never with padding or a header row after it (516 of 516, up to
+  28 pt off), nor with header or padding rows in view above the first track (1,432 of 1,432, up to 68 pt off). Rows has no
+  padding and Rows none no header rows, and the step from Rows light to none keeps the track above the anchor's where it
+  was while the header between them goes. Off by no more than the header and padding rows next to the anchor's track, or
+  those 2 pt. p6-design §2.4 accepts a partly scrolled-off first row landing off. The comment and Y4's entry now say what
+  holds; the code is unchanged.
+- **`DisplayStyleTests`** (8,404 checks, from 8,397), each step's capture worked out from that geometry as the existing
+  round trips are: a row 2 pt above the top (back at 0, 2 pt off), a padded group's last row 10 pt above the top (back 8 pt
+  below it, 18 pt off), and a group header wholly in view at the top (back with the header above the top through Rows
+  none; straight back from Rows light it comes back, the control). The model gave the same.
+- **The document's height.** D187's fix left both scroller rects out of `round_trip_equal`, and with them the knob, the
+  styles trial's only sign of the List document's height and scroll extent. Each `# styles_step` now appends `doc_h` (the
+  view's frame height) and `clip_h` (`viewportHeight`), in points, `-` with no view. A new check after the renders', "The
+  first and last steps' documents are the same height": every planned step ran and the two `doc_h` are within 0.5 pt
+  (`STYLES_HEIGHT_TOLERANCE_PT`). A probe from before Y4 has no `doc_h` and passes it, as its round trip compared every
+  byte; one from Y4 until this fix (`round_trip_diff_px` on its end, no `doc_h`) fails it, as nothing held the height. The
+  report's section, OPEN_PATH_PROBE.md, the trial's comment in `OpenPathProbe.mm` and `diffRendersOutside`'s in
+  `OpenPathProbeCore.h` say the scrollers' pixels are left out and what holds the height in their place.
+- **`probe_report_check.py`** (1,087 checks, from 1,070): `stylesrows` gains the heights, List's equal at both ends, and
+  passes with only the scroller's pixels differing; copies with the last height a row taller, 0.51 pt off, `-`, or the
+  field gone from the last line or from every line fail the new check alone, and it says why, as it does for a copy with
+  the last step missing; 0.5 pt passes; a copy's `--styles-verdict` names it. The pre-Y4 fixtures pass it, and `expected-report.md` is unchanged. The
+  self-test's fake styles trial writes the heights, and `styles_bad`'s last step, a row taller, fails the check.

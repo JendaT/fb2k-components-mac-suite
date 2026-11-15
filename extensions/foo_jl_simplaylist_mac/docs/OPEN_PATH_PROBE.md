@@ -1714,14 +1714,17 @@ The overlay holds the style keys from the first step on, so the run-wide pin (D1
    ran. The scrollers are left out because AppKit draws an overlay scroller's knob as its fade stands when the render is taken,
    which no step decides: at the P6-A tip a first-visit run on 10k failed on 711 px in a 16x48 px patch at the knob, channels at
    most 2 apart, with the list's pixels the same (D187). The PNG files and the classic shots are rendered as before: only this
-   comparison changed. What differs inside the scrollers is counted apart, for the record.
+   comparison changed. What differs inside the scrollers is counted apart, for the record. The knob was also the renders'
+   only sign of the List document's height and scroll extent, so from Y4's fix each step's line records the view's document
+   height and the clip's (`doc_h`, `clip_h`), and the verdict holds the first and last steps' `doc_h` to each other in its
+   place.
 
 ```
 # trial_begin    <t_ns>  index= kind=styles label= anchor=deep visit=styles|first expect=hit|miss expect_art=any target= items= resolved_by=  loadavg=
 # styles_open    <t_ns>  index= settle=ok|timeout waited_ms= rebuilds= jobs= query_called= top_index= top_offset=
 # styles_step    <t_ns>  index= step= name= settle=ok|timeout waited_ms= classes= applied= rebuilds= jobs= query_called= sync= dur_walk=
                          apply_ms= first_draw_ms= art_settled_ms= draws= top_index= top_offset= art_bucket= style=
-                         scroller_v_px=<x,y,w,h>|- scroller_h_px=<x,y,w,h>|-
+                         scroller_v_px=<x,y,w,h>|- scroller_h_px=<x,y,w,h>|- doc_h=<pt>|- clip_h=<pt>|-
 # styles_png     <t_ns>  status=ok file=styles-<step>-<name>.png w= h= | status=failed reason=no_render|no_file
 # styles_error   <t_ns>  step= bad_setting key=
 # trial_end      <t_ns>  index= kind=styles status=ok|timeout|open_timeout|error elapsed_ms= steps= planned= timeouts= rebuilds= jobs=
@@ -1742,6 +1745,7 @@ The overlay holds the style keys from the first step on, so the run-wide pin (D1
 | `art_bucket` | The pixels the panel asks its covers for (`artPixels`), as in a shot |
 | `style` | The settings' display style as the panel's view took it (`-probeDisplayStyle`, from `SimPlaylistSettings::displayStyle` through `DisplayStyle.h`'s accept): 0 List, 1 Rows, 2 Grid, -1 with no view. Until Y3 it was the configStore key `display_style` as the probe read it, absent 0 |
 | `scroller_v_px`, `scroller_h_px` | The scroll view's vertical and horizontal scrollers in the step's render, `x,y,w,h` in pixels from its top left, grown to whole pixels; `-` for a scroller that's hidden (`autohidesScrollers`) or a panel with no render. From Y4 |
+| `doc_h`, `clip_h` | The view's document height (its frame's) and the clip's (`viewportHeight`), in points once the step settled; the two apart are its scroll extent. `-` with no view, or for the clip with no scroll view. What the scrollers' pixels showed before the round trip left them out. From Y4's fix |
 | `steps`, `planned`, `timeouts` | Steps that ran, steps the plan listed, and steps that didn't settle |
 | `rebuilds`, `jobs`, `query_called` on `trial_end` | The same, from just before the switch to the end, the open's included |
 | `round_trip_diff_px`, `round_trip_scroller_diff_px` | Pixels of the first and last renders that differ outside every scroller rect of the two (which `round_trip_equal` holds to 0), and inside one; `-` when the two weren't compared (a render missing, or another size). From Y4 |
@@ -1766,6 +1770,7 @@ on): pass only if every check passes and the trial ended `ok`.
 | No step had a job, sync or dur_walk event | Every step's `jobs`, `sync` and `dur_walk` are 0 |
 | No edit or span read reached the list from the switch to the end | No begin of a span named `delta*` (`applyEdits`' `delta` and the spans in it, on every flush with an edit to the list on screen, whatever its `DeltaPath`; `delta_handles`, the list taken again for an edit or a lookup), `span_sync` (a span read on main) or `span_bg` (one off main) from `switch_req` to `trial_end` (`is_refresh_mark`). A style switch edits nothing and detects nothing again, and none of these is a `rebuild_b` |
 | The first and last steps' renders are the same | `round_trip_equal=1`, and `round_trip_diff_px` 0 where the line has it (a probe from before Y4 compared every byte and has no count) |
+| The first and last steps' documents are the same height | Every planned step ran, and the first and last steps' `doc_h` are within 0.5 pt (`STYLES_HEIGHT_TOLERANCE_PT`): both are List with the same settings, so the same rows. In the scrollers' place, which the renders leave out. A probe from before Y4 has no `doc_h` and passes, since its round trip compared every byte, the scrollers' too; one from Y4 until its fix left them out with no `doc_h` and fails, as nothing held the height |
 | The view came back to the same track and offset | `anchor_back=1` |
 | One detection job in the whole trial, the first visit's | `--first-visit` only: `trial_end`'s `jobs` is 1, the switch's continuation |
 

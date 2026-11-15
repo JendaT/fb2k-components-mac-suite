@@ -3190,6 +3190,9 @@ def panels_flags(launches):
 # The styles trial (measure_open_path.sh --styles). A settings change's classes, as settings_applied gives them
 # (SimPlaylistSettings.h): kLayout alone is what phase 6's exit allows a style switch.
 STYLES_LAYOUT = 2
+# How far apart, in points, the first and last steps' document heights (doc_h) may be: the two are List with the same
+# settings, so the same rows, and anything a row or a header apart is another document.
+STYLES_HEIGHT_TOLERANCE_PT = 0.5
 # A step's record, as the table's columns: the field, and its heading.
 STYLES_COLUMNS = (("step", "step"), ("name", "name"), ("settle", "settle"), ("classes", "classes"), ("rebuilds", "rebuilds"),
                   ("query_called", "query_called"), ("jobs", "jobs"), ("sync", "sync"), ("dur_walk", "dur_walk"),
@@ -3215,6 +3218,33 @@ def is_refresh_mark(name):
     edit or a lookup of changed tracks. None of them is a rebuild_b, and the span on main isn't a job_compile_b either, so a
     step's rebuilds miss them: the styles trial counts them from the events."""
     return name.endswith("_b") and (name.startswith("delta") or name in ("span_sync_b", "span_bg_b"))
+
+
+def styles_heights(end, steps):
+    """The first and last steps' document heights held to each other, within STYLES_HEIGHT_TOLERANCE_PT: (passed, what it
+    rests on). The round trip leaves the scrollers' pixels out (D187), and with them the renders' only sign of the
+    document's height and scroll extent, so each step's line has doc_h and clip_h from Y4's fix on. A probe from before Y4
+    has neither and compared every byte, the scrollers' too; one from Y4 until its fix left the scrollers out with no doc_h,
+    so nothing held the height."""
+    first = steps[0] if steps else {}
+    last = steps[-1] if steps else {}
+    if "doc_h" not in first and "doc_h" not in last:
+        if "round_trip_diff_px" not in end:
+            return True, ("no doc_h on the steps' lines: a probe from before Y4, whose round trip compared every byte, the "
+                          "scrollers' too")
+        if not steps:
+            return False, "no step's line"
+        return False, "no doc_h on the steps' lines, and the round trip left the scrollers out: nothing held the document's height"
+    text = "the view's document %s pt tall at the first step, %s at the last; the clip %s and %s" % (
+        first.get("doc_h", "-"), last.get("doc_h", "-"), first.get("clip_h", "-"), last.get("clip_h", "-"))
+    planned = to_int(end.get("planned"), 0)
+    if len(steps) < 2 or len(steps) != planned:
+        return False, text + ": %d of %d steps ran, so the last isn't there to compare" % (len(steps), planned)
+    heights = (to_float(first.get("doc_h")), to_float(last.get("doc_h")))
+    if None in heights:
+        return False, text + ": a height not recorded"
+    apart = abs(heights[0] - heights[1])
+    return apart <= STYLES_HEIGHT_TOLERANCE_PT, text + ": %.2f pt apart, %.1f allowed" % (apart, STYLES_HEIGHT_TOLERANCE_PT)
 
 
 def styles_checks(launch):
@@ -3315,6 +3345,9 @@ def styles_checks(launch):
                    "byte for byte outside the scrollers: %s; %s px differ outside them, %s inside; %d of %d steps rendered" % (
                        yes(same), end.get("round_trip_diff_px", "-"), end.get("round_trip_scroller_diff_px", "-"), rendered,
                        len(steps))))
+    # What the scrollers' pixels showed, which the renders no longer compare: the document's height.
+    held, height_text = styles_heights(end, steps)
+    checks.append(("The first and last steps' documents are the same height", held, height_text))
     checks.append(("The view came back to the same track and offset", end.get("anchor_back") == "1",
                    "track %s at %s px at the first step, %s at %s px at the last" % (
                        end.get("first_top", "-"), end.get("first_offset", "-"), end.get("last_top", "-"),
@@ -3358,8 +3391,9 @@ def styles_lines(launches):
              "apply ms is the apply span, the derive. Times run from the step's post. A 2x render follows each step, "
              "styles-<step>-<name>.png in the launch's folder: it shows the library. The first and last steps are List, "
              "and their renders are compared outside the scroll view's scrollers, whose overlay knob fades as AppKit "
-             "has it (scroller_v_px and scroller_h_px on each step's line; a probe before Y4 compared every byte). Not "
-             "a timing trial.",
+             "has it (scroller_v_px and scroller_h_px on each step's line; a probe before Y4 compared every byte). In "
+             "the knob's place, the view's document height (doc_h on each step's line, beside the clip's clip_h) is held "
+             "from the first step to the last, within %.1f pt. Not a timing trial." % STYLES_HEIGHT_TOLERANCE_PT,
              ""]
     for launch in runs:
         trial = styles_trial_of(launch)

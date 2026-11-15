@@ -598,7 +598,8 @@ for index, trial in enumerate(plan["trials"]):
         continue
     if kind == "styles":
         # The plan's steps, each one changing the layout and nothing else, with a render after it. A first visit's switch
-        # has the one detection job. styles_bad: the second step detects again, reads, and leaves the view elsewhere.
+        # has the one detection job. styles_bad: the second step detects again, reads, and leaves the view elsewhere, and the
+        # last step's document is a row taller than the first's.
         now += 1000000
         lines.append("# trial_begin\t%d\tindex=%d kind=styles label=%s anchor=%s visit=%s expect=%s expect_art=any target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
                      % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
@@ -623,10 +624,11 @@ for index, trial in enumerate(plan["trials"]):
             redetect = bad and number == 1
             ev("settings_applied", 6 if redetect else 0 if number == 0 else 2)
             now += 1000000
-            lines.append("# styles_step\t%d\tindex=%d step=%d name=%s settle=ok waited_ms=400 classes=%d applied=1 rebuilds=%d jobs=%d query_called=%d sync=%d dur_walk=%d apply_ms=0.245 first_draw_ms=4.10 art_settled_ms=212.50 draws=3 top_index=%d top_offset=0.00 art_bucket=296 style=0"
+            lines.append("# styles_step\t%d\tindex=%d step=%d name=%s settle=ok waited_ms=400 classes=%d applied=1 rebuilds=%d jobs=%d query_called=%d sync=%d dur_walk=%d apply_ms=0.245 first_draw_ms=4.10 art_settled_ms=212.50 draws=3 top_index=%d top_offset=0.00 art_bucket=296 style=0 doc_h=%s clip_h=772.00"
                          % (now, index, number, step["name"], 6 if redetect else 0 if number == 0 else 2, 2 if redetect else 0,
                             1 if redetect else 0, 2 if redetect else 0, 7 if redetect else 0, 1 if redetect else 0,
-                            seed + (1 if bad and number > 0 else 0)))
+                            seed + (1 if bad and number > 0 else 0),
+                            "1218366.00" if bad and number == len(trial["steps"]) - 1 else "1218344.00"))
             name = "styles-%d-%s.png" % (number, step["name"])
             write_png(os.path.join(os.path.dirname(plan_path), name), 10 + number)
             lines.append("# styles_png\t%d\tstatus=ok file=%s w=4 h=3" % (now, name))
@@ -2798,6 +2800,7 @@ output_has "the 10k verdict" "Styles styles-10k: pass"
 output_has "the 50k verdict" "Styles styles-50k: pass"
 if report_of y1 | grep -q '^## Styles'; then ok; else bad "no section in the report"; fi
 if report_of y1 | grep -q 'No step opened the list again or started a detection job | pass'; then ok; else bad "the report doesn't pass the rebuilds"; fi
+if report_of y1 | grep -q "The first and last steps' documents are the same height | pass"; then ok; else bad "the report doesn't pass the document's height"; fi
 same "and the matrix line" "$(sed -n 3p "$ROOT/out/y1.report.md" | cut -d. -f1)" "Matrix: styles"
 expect_measure "a rerun has nothing to do" 0 -- --styles --label y1
 same "no fourth launch" "$(launch_folders y1)" "3"
@@ -2814,6 +2817,7 @@ same "with the launches kept" "$(launch_folders y2)" "3"
 output_has "says which" "Styles styles-10k: fail: No step's change is outside kLayout"
 output_has "and where to look" "\"Styles\""
 if report_of y2 | grep -q 'No step opened the list again or started a detection job | FAIL'; then ok; else bad "the report doesn't fail the rebuilds"; fi
+if report_of y2 | grep -q "The first and last steps' documents are the same height | FAIL | .*22.00 pt apart"; then ok; else bad "the report doesn't fail the document's height"; fi
 echo styles_cache > "$FAKE/app_mode"
 expect_measure "an open that wasn't the cache case its plan says is a failure" 2 -- --styles --label y3
 output_has "says which" "Styles styles-10k: fail: The switch's open was the cache case its plan says"

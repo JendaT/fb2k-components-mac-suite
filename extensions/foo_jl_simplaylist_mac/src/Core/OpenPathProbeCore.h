@@ -766,7 +766,8 @@ inline bool stylesAnchorBack(long firstIndex, double firstOffset, long lastIndex
 // AppKit draws an overlay scroller's knob as its fade stands when the render is taken, which no step decides: at the P6-A
 // tip a round trip whose list content was the same byte for byte differed in a 16x48 px patch at the knob (D187). The
 // scrollers' rects of both renders are left out, in render pixels from the top left, and what differs inside them is
-// counted apart, for the record. Renders of another size differ everywhere. Images are 8-bit RGBA, 4 bytes a pixel, first
+// counted apart, for the record. The knob was the renders' only sign of the document's height and scroll extent, which the
+// steps' lines record instead (doc_h, clip_h) for probe_report.py to compare. Renders of another size differ everywhere. Images are 8-bit RGBA, 4 bytes a pixel, first
 // row at the top, each row's width the image's and its bytes per row at least that; bytes past the width aren't compared.
 struct RenderDiff {
     bool sameSize = false;

@@ -4438,7 +4438,9 @@ void runPanelsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
 // as a shot is (renderPanelOffscreen), written as styles-<step>-<name>.png next to the plan: it shows the library and
 // stays in the launch's folder. At the end, round_trip_equal (the first step's render and the last step's, byte for
 // byte outside the scroll view's scrollers, diffRendersOutside: an overlay knob's fade is AppKit's, D187) and anchor_back
-// (stylesAnchorBack).
+// (stylesAnchorBack). With the scrollers' pixels left out, nothing in the renders shows the document's height or scroll
+// extent any more, so each step's line has the view's document height and the clip's (doc_h, clip_h), and probe_report.py
+// holds the first and last steps' doc_h to each other.
 //
 // What a step's line counts comes from mark() while g_stylesCounting is on, from the trial's start to its end, and only
 // this trial turns it on. Its "rebuilds" is rebuild_b, which PlaylistViewportSession::open marks at every open of the list
@@ -4633,13 +4635,18 @@ void stylesRecordStep(StylesRunPtr run, const char *settle) {
     const std::string name = tokenField(step, @"name");
     // Where the render below will have the scrollers, which round_trip_equal leaves out.
     const std::pair<PixelRect, PixelRect> scrollers = stylesScrollerRects(controller, kShotScale);
+    // What the scrollers' pixels showed of the document, in points: its height, which the verdict holds the first and last
+    // steps to, and the clip's, the two apart its scroll extent. "-" with no view, or no scroll view for the clip.
+    const std::string docHeight = view ? formatted("%.2f", (double)NSHeight(view.frame)) : "-";
+    const std::string clipHeight = view && view.enclosingScrollView ? formatted("%.2f", (double)view.viewportHeight) : "-";
     flush(nullptr);
     noteAt("styles_step", now,
-           "index=%lu step=%zu name=%s settle=%s waited_ms=%llu classes=%u applied=%llu rebuilds=%llu jobs=%llu query_called=%llu sync=%llu dur_walk=%llu apply_ms=%.3f first_draw_ms=%s art_settled_ms=%s draws=%llu top_index=%ld top_offset=%.2f art_bucket=%d style=%lld scroller_v_px=%s scroller_h_px=%s",
+           "index=%lu step=%zu name=%s settle=%s waited_ms=%llu classes=%u applied=%llu rebuilds=%llu jobs=%llu query_called=%llu sync=%llu dur_walk=%llu apply_ms=%.3f first_draw_ms=%s art_settled_ms=%s draws=%llu top_index=%ld top_offset=%.2f art_bucket=%d style=%lld scroller_v_px=%s scroller_h_px=%s doc_h=%s clip_h=%s",
            (unsigned long)run->index, run->step, name.c_str(), settle, (now - postNs) / NSEC_PER_MSEC, classes, applied,
            counts.rebuilds, counts.jobs, counts.queries, counts.syncs, counts.durWalks, (double)counts.applyNs / 1e6,
            firstDraw.c_str(), artSettled.c_str(), draws, (long)top, offset, artBucket, style,
-           pixelRectText(scrollers.first).c_str(), pixelRectText(scrollers.second).c_str());
+           pixelRectText(scrollers.first).c_str(), pixelRectText(scrollers.second).c_str(), docHeight.c_str(),
+           clipHeight.c_str());
 
     NSBitmapImageRep *render = controller && !panelHidden(controller) ? renderPanelOffscreen(controller.view, kShotScale) : nil;
     if (render && render.CGImage) {

@@ -306,6 +306,38 @@ int main() {
         CHECK_ANCHOR(partly, 1504, -40, "into Rows");
         const ScrollAnchor back = anchorAcrossStyles(anchorAtOrBelowTop(ScrollAnchor{1503, 8}, -40.0), false, -header);
         CHECK_ANCHOR(back, 1504, -12, "back in List: the row below the one partly above, where it was");
+
+        // Where the round trip doesn't come back (DisplayStyle.h), as the code has it.
+        g_context = "a row 2 points above the top, through Rows";
+        // 1504 is 20 below the top in List, so 48 in Rows: Rows' top is 1503's row top, which reads 1503 at 0, and the
+        // step back keeps it. The clamp puts it at 0 in List, 2 points lower than at first.
+        const ScrollAnchor slight = anchorAcrossStyles(anchorAtOrBelowTop(ScrollAnchor{1503, 2}, -20.0), false, header);
+        CHECK_ANCHOR(slight, 1504, -48, "into Rows: a Rows row below the top");
+        CHECK_ANCHOR(anchorAcrossStyles(anchorAtOrBelowTop(ScrollAnchor{1503, 0}, -48.0), false, -header), 1503, 0,
+                     "back in List: 1503 at the top, 2 points off");
+
+        g_context = "a padded group's last row partly above the top, through Rows";
+        // 1503 ends a group of two that List pads with 2 rows for 64-point art (GroupPadding.h), then 1504's group header,
+        // 28: 1504 is 22 + 44 + 28 = 94 below 1503's row top in List. Rows has no padding.
+        const ScrollAnchor padded = anchorAcrossStyles(anchorAtOrBelowTop(ScrollAnchor{1503, 10}, 10 - 94.0), false, header);
+        CHECK_ANCHOR(padded, 1504, -112, "into Rows: 1504 where it was on screen");
+        // Rows light: 1504's header 84 to 112 below the top, 1503 36 to 84, 1502 from 12 above it. Rows names 1502 at 12;
+        // Rows none, the same style, puts it there, with 1503 right below it at 36.
+        const ScrollAnchor paddedBack =
+            anchorAcrossStyles(anchorAtOrBelowTop(ScrollAnchor{1502, 12}, 12 - 48.0), false, -header);
+        CHECK_ANCHOR(paddedBack, 1503, -8, "back in List: 1503 8 below the top, 18 points lower than at first");
+
+        g_context = "a header row in view at the top, through Rows";
+        // 1504's group header wholly in view at List's top: List names 1504 at -28. In Rows light the header is 28 to 56
+        // below the top, and 20 points of 1503 above it are hidden. Rows none, the same style, keeps 1503 there, and 1504
+        // follows it with no header, 28 below the top. Back in List the clamp takes the header's 28 points.
+        const ScrollAnchor headerTop = anchorAcrossStyles(anchorAtOrBelowTop(ScrollAnchor{1504, -28}, -50.0), false, header);
+        CHECK_ANCHOR(headerTop, 1504, -56, "into Rows");
+        CHECK_ANCHOR(anchorAcrossStyles(anchorAtOrBelowTop(ScrollAnchor{1503, 20}, -28.0), false, -header), 1504, 0,
+                     "back in List through Rows none: 1504 at the top, its header above it");
+        // Control: straight back from Rows light, where 1504 is still 56 below the top, it comes back.
+        CHECK_ANCHOR(anchorAcrossStyles(anchorAtOrBelowTop(ScrollAnchor{1503, 20}, -56.0), false, -header), 1504, -28,
+                     "back in List from Rows light: its header in view again");
     }
 
     TEST_MAIN_END();

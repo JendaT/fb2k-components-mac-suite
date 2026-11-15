@@ -139,8 +139,15 @@ inline ScrollAnchor anchorAcrossStyles(const ScrollAnchor &anchor, bool sameStyl
 // track in the row at the top, which in List and Rows can start above it (offset > 0); the next track then takes its place,
 // at nextOffset, the offset it reads as if it were the first in view, which is below 0 (-[SimPlaylistView
 // offsetOfPlaylistIndex:offset:]). None for the last track: it stays. So no switch loses a positive offset to the re-base's
-// clamp, and a round trip with no scroll comes back to the same track and offset: in Rows the row at the top after a switch is
-// often the track above the anchor's, and this names the anchor's track again (Grid's capture does the same by itself, D177).
+// clamp (Grid's capture does the same by itself, D177). In Rows the row at the top after a switch is often the track above
+// the anchor's, and this names the anchor's track again, so a round trip with no scroll, List -> Rows light -> Rows none ->
+// List as the styles trial runs it, comes back to the same track and offset from a track row's top at the viewport's top
+// (offset 0). From anywhere else it can land off, as p6-design section 2.4 accepts for a partly scrolled-off first row: List
+// pads short groups for their art and has header rows, Rows has no padding and Rows none no header rows, so the gap from a
+// track to its neighbour isn't the same in each. A row partly above the top with the next track right below it in List
+// comes back, unless 2 points or less of it are hidden (List's row and column header less Rows' row, at the default sizes)
+// and then it lands that little off. One with padding or a header row after it, or header or padding rows in view above the
+// first track (offset < 0), can land off by as much as those rows' height. DisplayStyleTests has a case of each.
 inline ScrollAnchor anchorAtOrBelowTop(const ScrollAnchor &captured, std::optional<double> nextOffset) {
     if (!(captured.offset > 0) || !nextOffset) return captured;
     return ScrollAnchor{captured.index + 1, *nextOffset};

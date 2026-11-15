@@ -2060,6 +2060,10 @@ STYLES_ANCHOR = "The open landed at the seeded anchor"
 STYLES_CACHE = "The switch's open was the cache case its plan says"
 STYLES_REFRESH = "No edit or span read reached the list from the switch to the end"
 STYLES_OPEN_CHECKS = (STYLES_ACTIVE, STYLES_ANCHOR, STYLES_CACHE, STYLES_REFRESH)
+# The document's height, first step against last, in the scrollers' place (Y4 fix): a probe from before Y4, as stylesok,
+# stylesbad and stylesfirst are, compared every byte and passes it with no doc_h.
+STYLES_HEIGHT = "The first and last steps' documents are the same height"
+STYLES_BEFORE_Y4 = "no doc_h on the steps' lines: a probe from before Y4, whose round trip compared every byte, the scrollers' too"
 styles_launches, styles_text = label_report("stylesok")
 styles_section = section_of(styles_text, "## Styles")
 check("its lines", (styles_launches[0].styles_open.get("settle"), len(styles_launches[0].styles_steps),
@@ -2081,10 +2085,12 @@ check_true("where it landed", "| %s | pass | track 8000 at 0.00 px once it settl
 check_true("its cache case", "| %s | pass | cache hit, label hit: a layout file |" % STYLES_CACHE in styles_text)
 check_true("no refresh", "| %s | pass | no delta, delta_handles, span_sync or span_bg mark from the switch to the end |"
            % STYLES_REFRESH in styles_text)
-check_true("the checks in order: the switch's after the open's, the refreshes after the steps' events",
-           [line.split(" | ")[0][2:] for line in styles_text.splitlines() if line.startswith("| ") and " | pass | " in line][:13] ==
+check_true("the checks in order: the switch's after the open's, the refreshes after the steps' events, the height after the renders",
+           [line.split(" | ")[0][2:] for line in styles_text.splitlines() if line.startswith("| ") and " | pass | " in line][:14] ==
            [STYLES_CHECKS[0], STYLES_ACTIVE, STYLES_ANCHOR, STYLES_CACHE] + list(STYLES_CHECKS[1:7]) + [STYLES_REFRESH] +
-           list(STYLES_CHECKS[7:]))
+           [STYLES_CHECKS[7], STYLES_HEIGHT, STYLES_CHECKS[8]])
+check_true("a probe from before Y4 has no heights, and its renders held them", "| %s | pass | %s |" % (STYLES_HEIGHT, STYLES_BEFORE_Y4)
+           in styles_text)
 check_true("the anchor", "track 8000 at 0.00 px at the first step, 8000 at 0.00 px at the last" in styles_text)
 check_true("the renders", "Renders: 3 of 3 steps, styles-0-header0.png, styles-1-header2.png, styles-2-header0.png." in styles_text)
 check_true("the steps' table",
@@ -2097,7 +2103,7 @@ check("a launch with no such trial", report.styles_verdict(os.path.join(FIXTURES
 check_true("no such section elsewhere", "## Styles" not in knob_text and "## Styles" not in text)
 
 styles_bad_launches, styles_bad_text = label_report("stylesbad")
-for words in STYLES_CHECKS[:2] + STYLES_OPEN_CHECKS:
+for words in STYLES_CHECKS[:2] + STYLES_OPEN_CHECKS + (STYLES_HEIGHT,):
     check_true("still passes: " + words, "| %s | pass |" % words in styles_bad_text)
 for words in STYLES_CHECKS[2:]:
     check_true("fails: " + words, "| %s | FAIL |" % words in styles_bad_text)
@@ -2127,11 +2133,12 @@ check("a first visit's verdict", report.styles_verdict(os.path.join(FIXTURES, "s
 # Y4's steps: List's header styles, then Rows with light headers and with none, then List. Rows hides the column header, so
 # its scroll view is taller and the track lands 28 pt below the top; in none Rows' capture names the track above. The
 # first and last renders differ only in the vertical scroller's rect, where an overlay knob's fade is AppKit's (D187):
-# the probe left it out, 711 px there and none outside, and the round trip holds.
+# the probe left it out, 711 px there and none outside, and the round trip holds. Each step's line has the document's
+# height and the clip's (Y4 fix), List's the same at both ends.
 styles_rows_launches, styles_rows_text = label_report("stylesrows")
 check("its steps", [step.get("name") for step in styles_rows_launches[0].styles_steps],
       ["list", "header2", "header0", "rows-light", "rows-none", "list"])
-for words in STYLES_CHECKS + STYLES_OPEN_CHECKS:
+for words in STYLES_CHECKS + STYLES_OPEN_CHECKS + (STYLES_HEIGHT,):
     check_true("Rows passes: " + words, "| %s | pass |" % words in styles_rows_text)
 check_true("Rows: every step after the first changed the layout", "classes 0, 2, 2, 2, 2, 2" in styles_rows_text)
 check_true("Rows: the style each step's view took", "| 3 | rows-light | ok | 2 | 0 | 0 | 0 | 0 | 0 | 0.910 | 5.10 | 5.10 | 1 | 40000 | -28.00 | 308 | 1 |" in styles_rows_text)
@@ -2139,6 +2146,11 @@ check_true("Rows: none names the track above", "| 4 | rows-none | ok | 2 | 0 | 0
 check_true("only the scroller differs: the same",
            "| The first and last steps' renders are the same | pass | byte for byte outside the scrollers: yes; 0 px differ "
            "outside them, 711 inside; 6 of 6 steps rendered |" in styles_rows_text)
+check_true("only the scroller differs and the heights match: the same height",
+           "| %s | pass | the view's document 1218344.00 pt tall at the first step, 1218344.00 at the last; the clip 772.00 and "
+           "772.00: 0.00 pt apart, 0.5 allowed |" % STYLES_HEIGHT in styles_rows_text)
+check_true("the report says what replaced the scrollers", "In the knob's place, the view's document height (doc_h on each "
+           "step's line, beside the clip's clip_h) is held from the first step to the last, within 0.5 pt." in styles_rows_text)
 check_true("List at both ends, the same track and offset", "track 40000 at 0.00 px at the first step, 40000 at 0.00 px at the last" in styles_rows_text)
 check("its verdict", report.styles_verdict(os.path.join(FIXTURES, "stylesrows.styles-50k.r1.app.a1")), "pass")
 
@@ -2179,6 +2191,52 @@ check("nor with nothing compared", styles_failing(ROWS_STYLES, set_end("round_tr
 check("the scroller's own count is for the record", styles_failing(ROWS_STYLES, set_end("round_trip_scroller_diff_px", "90000")), [])
 check("Rows back in List on another track", styles_failing(ROWS_STYLES, set_end("anchor_back", "0")),
       ["The view came back to the same track and offset"])
+
+
+def styles_height_evidence(name, change):
+    """What the height check of a fixture's launch rests on after change(launch, its styles trial)."""
+    launches_of, _ = report.load_launches(FIXTURES, name.split(".")[0])
+    launch = next(l for l in launches_of if l.name == name)
+    change(launch, report.styles_trial_of(launch))
+    return next(evidence for what, _, evidence in report.styles_checks(launch) if what == STYLES_HEIGHT)
+
+
+# The document's height in the scrollers' place (Y4 fix): the scroller's pixels alone differing is no failure while the
+# heights match, and a height off by more than 0.5 pt is one, whatever the pixels.
+check("only the scroller's pixels differ, the heights the same: passes",
+      styles_failing(ROWS_STYLES, set_end("round_trip_scroller_diff_px", "90000")), [])
+check("within 0.5 pt: the same", styles_failing(ROWS_STYLES, set_step(5, "doc_h", "1218344.50")), [])
+check("a row taller at the end: not the same", styles_failing(ROWS_STYLES, set_step(5, "doc_h", "1218366.00")), [STYLES_HEIGHT])
+check("and says by how much", styles_height_evidence(ROWS_STYLES, set_step(5, "doc_h", "1218366.00")),
+      "the view's document 1218344.00 pt tall at the first step, 1218366.00 at the last; the clip 772.00 and 772.00: 22.00 pt "
+      "apart, 0.5 allowed")
+check("just over 0.5 pt: not the same", styles_failing(ROWS_STYLES, set_step(0, "doc_h", "1218343.49")), [STYLES_HEIGHT])
+check("the pixels the same don't stand for the height", styles_failing(ROWS_STYLES, lambda launch, trial: (
+    launch.styles_steps[5].update(doc_h="1218322.00"), trial.end_fields.update(round_trip_scroller_diff_px="0"))),
+      [STYLES_HEIGHT])
+check("a height not recorded", styles_failing(ROWS_STYLES, set_step(5, "doc_h", "-")), [STYLES_HEIGHT])
+check("and said so", styles_height_evidence(ROWS_STYLES, set_step(5, "doc_h", "-")).endswith(": a height not recorded"), True)
+check("the last step's line without it", styles_failing(ROWS_STYLES, lambda launch, trial: launch.styles_steps[5].pop("doc_h")),
+      [STYLES_HEIGHT])
+check("the last step missing: nothing to compare", styles_height_evidence(ROWS_STYLES, lambda launch, trial: (
+    launch.styles_steps.pop())).endswith(": 5 of 6 steps ran, so the last isn't there to compare"), True)
+NO_HEIGHTS = lambda launch, trial: [step.pop("doc_h") for step in launch.styles_steps]
+check("a probe from Y4 until its fix, the scrollers left out and no height: nothing held it",
+      (styles_failing(ROWS_STYLES, NO_HEIGHTS), styles_height_evidence(ROWS_STYLES, NO_HEIGHTS)),
+      ([STYLES_HEIGHT], "no doc_h on the steps' lines, and the round trip left the scrollers out: nothing held the document's "
+                        "height"))
+with tempfile.TemporaryDirectory() as folder:
+    # The driver's verdict on a copy whose last step's document is a row taller.
+    copied = os.path.join(folder, ROWS_STYLES)
+    shutil.copytree(os.path.join(FIXTURES, ROWS_STYLES), copied)
+    events_file = report.events_path(copied)
+    with open(events_file, encoding="utf-8") as f:
+        event_lines = f.readlines()
+    with open(events_file, "w", encoding="utf-8") as f:
+        f.writelines(line.replace("doc_h=1218344.00", "doc_h=1218366.00") if "step=5 name=list" in line else line
+                     for line in event_lines)
+    check("the verdict on a copy a row taller at the end names the height",
+          report.styles_verdict(copied), "fail: " + STYLES_HEIGHT)
 
 
 check("each rule on its own: kGrouping", styles_failing(OK_STYLES, set_step(1, "classes", "4")),
