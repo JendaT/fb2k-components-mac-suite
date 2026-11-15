@@ -360,9 +360,9 @@ write_manifest() {
 import glob, json, os, sys
 
 out, folder = sys.argv[1:3]
-# The last three from Y1: the classes the shot's settings step applied, what it and the rest of the shot rebuilt (rebuild_b and
-# job_compile_b) and the style the probe read. Appended, so compare_shots.sh, which reads fields by the header's names,
-# compares a set from before them as it did.
+# The last three from Y1: the classes the shot's settings step applied, its and the rest of the shot's opens of the list and
+# detection jobs (rebuild_b and job_compile_b) and the style the probe read. Appended, so compare_shots.sh, which reads
+# fields by the header's names, compares a set from before them as it did.
 COLUMNS = ["name", "status", "written", "no_image", "loading", "art", "art_rects", "art_bucket", "art_px", "top_index", "top_offset",
            "groups", "subgroups", "selected", "playing", "queue", "perturbed", "pending", "elapsed_ms", "classes", "rebuilds",
            "style"]

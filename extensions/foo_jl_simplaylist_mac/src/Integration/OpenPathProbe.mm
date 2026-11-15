@@ -157,7 +157,8 @@ std::atomic<uint64_t> g_settingsApplied{0};
 // kLayout 2, kGrouping 4). A shot resets it as its settings step begins.
 std::atomic<uint32_t> g_settingsClassesSeen{0};
 // job_compile_b marks: a detection job's start (GroupDetectionService::detectAsync). With g_rebuildsBegun, what a shot's
-// rebuilds= counts: whatever rebuilds the raw model or starts detection, never a derive.
+// rebuilds= counts: an open of the list (rebuild_b) and a detection job's start, never a derive. Not an edit's refresh
+// that doesn't open the list (PlaylistViewportSession::applyEdits) nor a span read on main (detectSpanNow).
 std::atomic<uint64_t> g_jobsBegun{0};
 std::atomic<uint64_t> g_flushMarks{0};  // item and metadb marks: a flush has reached the panels
 std::atomic<uint64_t> g_finderActs{0};  // finder_exit marks that changed a list: finder_acted, finder_cleared
@@ -3509,7 +3510,7 @@ void finishShot(ShotsRunPtr run, ShotPtr shot, const char *status, bool written 
     const NSInteger playing = [view probePlayingIndex];
     const size_t queue = manager->queue_get_count();
     // What the shot's settings step and everything after it set off: the classes its settings_applied said (0 for a shot
-    // that changed no setting), and what rebuilt the raw model or started detection, rebuild_b and job_compile_b. 0 for
+    // that changed no setting), and its opens of the list and detection jobs started, rebuild_b and job_compile_b. 0 for
     // both if it ended before that step.
     const unsigned classes = shot->settingsStepReached ? g_settingsClassesSeen.load(std::memory_order_relaxed) : 0;
     const unsigned long long rebuilds =
@@ -4432,11 +4433,14 @@ void runPanelsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
 // byte) and anchor_back (stylesAnchorBack).
 //
 // What a step's line counts comes from mark() while g_stylesCounting is on, from the trial's start to its end, and only
-// this trial turns it on. Its "rebuilds" is whatever rebuilds the raw model or starts detection: rebuild_b, which
-// PlaylistViewportSession::open marks and every redetect, switch and refresh goes through, plus job_compile_b, which
-// GroupDetectionService::detectAsync marks at every detection job's start. A derive is never one: that is the apply span
-// (SimPlaylistPanelSide::push), which a step times. Its renders come after its line and outside its time, as do its file
-// writes. As in the shots, a function that makes a block takes the run by value.
+// this trial turns it on. Its "rebuilds" is rebuild_b, which PlaylistViewportSession::open marks at every open of the list
+// (a switch, a kGrouping change's redetect, an edit planned Redetect, a refresh that opens the list again), plus
+// job_compile_b, which GroupDetectionService::detectAsync marks at every detection job's start. Since S20 an edit's refresh
+// that doesn't open the list (PlaylistViewportSession::applyEdits: a window moved, a span, flat rows) changes the groups
+// through commitEditedLayout and applyRawLayout with no rebuild_b, and a span read on main (detectSpanNow) has no
+// job_compile_b either: those mark delta_b and span_sync_b, which probe_report.py's styles verdict reads from the events. A
+// derive is never one: that is the apply span (SimPlaylistPanelSide::push), which a step times. Its renders come after its
+// line and outside its time, as do its file writes. As in the shots, a function that makes a block takes the run by value.
 
 std::atomic<bool> g_stylesCounting{false};
 std::atomic<uint32_t> g_stylesEventCounts[event_count];  // by event, while counting

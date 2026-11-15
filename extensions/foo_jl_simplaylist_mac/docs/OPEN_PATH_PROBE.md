@@ -1649,7 +1649,7 @@ probe runs whatever the plan lists:
 1. Refuses steps that aren't each a dictionary with a non-empty `settings` dictionary (`bad_steps`), a playlist it can't find, and
    one already active (`already_active`): the switch is what opens it. `trial_begin` as a timed trial's.
 2. Switches to the playlist as a switch trial does, and waits for it to settle (`isSettled`, 60 s). `# styles_open`: how that ended,
-   how long it took, what it rebuilt, its jobs and its reads, and where the view is.
+   how long it took, its `rebuilds` and jobs, its reads, and where the view is.
 3. Each step: the config overlay on, and on to the end of the process, so no write of the panel's reaches `config.sqlite` from then
    on; the step's settings written to it (numbers as ints, strings as strings); `SimPlaylistSettingsChangedNotification` posted, the
    path the preferences page takes. Then a wait for **settled** (`isStylesStepSettled`, with a table test): the panel's
@@ -1679,7 +1679,7 @@ probe runs whatever the plan lists:
 |---|---|
 | `classes` | What the step's `settings_applied` marks said, ORed: `SimPlaylistSettings.h`'s kAppearance 1, kLayout 2, kGrouping 4. 0 for settings the panel already had |
 | `applied` | `settings_applied` marks since the post |
-| `rebuilds` | What rebuilt the raw model or started detection: `rebuild_b` (`PlaylistViewportSession::open`, which every redetect, switch and refresh goes through) plus `job_compile_b` (`GroupDetectionService::detectAsync`, every detection job's start). Never a derive. The counter is `StylesCounts::rebuilds` |
+| `rebuilds` | Opens of the list and detection jobs started: `rebuild_b` (`PlaylistViewportSession::open`, every open: a switch, a kGrouping change's redetect, an edit planned Redetect, a refresh that opens the list again) plus `job_compile_b` (`GroupDetectionService::detectAsync`, every detection job's start). Never a derive. Not an edit's refresh that doesn't open the list: since S20 `PlaylistViewportSession::applyEdits` moves a window, reads a span or puts up flat rows through `commitEditedLayout` and `applyRawLayout` with no `rebuild_b`, and a span read on main (`detectSpanNow`, `delta_span_inline` or a lookup's) has no `job_compile_b`. The verdict reads those from the events instead (below). The counter is `StylesCounts::rebuilds` |
 | `jobs`, `query_called`, `sync`, `dur_walk` | `job_compile_b` marks, tracks read (`query_called`), every `sync*_b` mark (`sync_b`, `sync_handles_b`, `sync_build_b` and the rest) and `dur_walk_b` marks |
 | `apply_ms` | The `apply` spans' time: `SimPlaylistPanelSide::push`, the derive, the model and the rows |
 | `first_draw_ms`, `art_settled_ms` | From the post to the end of the panel's first draw, and to the end of the last draw before it settled, which put the last cover in view on screen; `-` with no draw |
@@ -1699,12 +1699,16 @@ on): pass only if every check passes and the trial ended `ok`.
 | Check | Goes by |
 |---|---|
 | The list opened and settled before the first step | `# styles_open` with `settle=ok` |
+| The plan's list was the active one at the end | `trial_end`'s `active_ok=1`. The driver's `check_trials` stops on `active_ok=0` for a switch trial only |
+| The open landed at the seeded anchor | `anchor_ok=1` (the panel's saved anchor is the plan's `anchor_seed`), and `# styles_open`'s `top_index` and `top_offset` at `trial_end`'s `anchor_index` and `anchor_offset` by the timing trials' rule, `at_anchor`: the same track, the offset within `ANCHOR_TOLERANCE_PX` (1 px), as a timed trial's paint must be or it's "never at the anchor" |
+| The switch's open was the cache case its plan says | The first `cache_e` after the first `rebuild_b` from `switch_req` on (`open_cache`, which the timing tables' cache column goes by too): `a=1`, a hit, for `expect=hit` (a layout file), anything else a miss, for `expect=miss` (`--first-visit`). Without it a first visit's one job could be a hit's and a step's |
 | Every step applied its settings and settled | `planned` steps ran, each with `settle=ok` and a `settings_applied`, and the trial ended `ok` |
 | No step's change is outside kLayout | Every step's `classes` has no bit but 2 |
 | Every step after the first changed the layout | Every step's but the first's `classes` is 2: a step that changes nothing proves nothing about a switch, and the first may find its settings already there |
-| No step rebuilt the groups or started detection | Every step's `rebuilds` is 0 |
+| No step opened the list again or started a detection job | Every step's `rebuilds` is 0 |
 | No step read a track | Every step's `query_called` is 0 |
 | No step had a job, sync or dur_walk event | Every step's `jobs`, `sync` and `dur_walk` are 0 |
+| No edit or span read reached the list from the switch to the end | No begin of a span named `delta*` (`applyEdits`' `delta` and the spans in it, on every flush with an edit to the list on screen, whatever its `DeltaPath`; `delta_handles`, the list taken again for an edit or a lookup), `span_sync` (a span read on main) or `span_bg` (one off main) from `switch_req` to `trial_end` (`is_refresh_mark`). A style switch edits nothing and detects nothing again, and none of these is a `rebuild_b` |
 | The first and last steps' renders are the same | `round_trip_equal=1` |
 | The view came back to the same track and offset | `anchor_back=1` |
 | One detection job in the whole trial, the first visit's | `--first-visit` only: `trial_end`'s `jobs` is 1, the switch's continuation |
@@ -1962,7 +1966,8 @@ unstable.txt      Failed it: the shots comparisons skip.
 `display_style`, `rows_group_headers` and `grid_tile_size` to whole numbers, under "Settings: the config overlay" (the style
 pin): any key it leaves out keeps List's value. The probe logs `# pin_settings from=plan|default display_style= rows_group_headers=
 grid_tile_size=` at the plan's start, in every armed launch, and `# pin_error reason=not_a_dictionary|unknown_key|not_a_whole_number
-key=` for what it refused, which keeps its default. No driver writes it yet. `sample_load_view` is optional, and under "The
+key=` for what it refused, which keeps its default; `probe_report.py` lists each under Flags, whatever the launch's trials.
+No driver writes it yet. `sample_load_view` is optional, and under "The
 gap before the first draw": it makes the launch useless for timing. `background_builder` is optional, `true` or `{"first": "<name>"}`
 with the name of the probe's own playlist to build first, and under "Background builder": without it the builder is off in an armed
 probe. The probe logs `# background_builder on first=given|none`, and never the name.
@@ -2102,8 +2107,9 @@ counts the `h_metadb`, `h_modified`, `h_added`, `h_removed` and `h_reordered` ma
 for each kind of change it carries, not one a handler, so a burst of events counts as few. From Y1 the line ends with three
 more, which the manifest appends as its last columns: `classes`, what the shot's settings step's `settings_applied` said
 (kAppearance 1, kLayout 2, kGrouping 4, ORed; 0 for a shot that changed no setting); `rebuilds`, the `rebuild_b` and
-`job_compile_b` marks from that step to the shot's end, what rebuilt the raw model or started detection and never a derive,
-so a playlist switch before the step isn't in it; and `style`, the settings' display style as the shot panel's view took it
+`job_compile_b` marks from that step to the shot's end, the opens of the list and the detection jobs started and never a
+derive (nor an edit's refresh that doesn't open the list: see `rebuilds` under "Trial kind styles"), so a playlist switch
+before the step isn't in it; and `style`, the settings' display style as the shot panel's view took it
 (`-probeDisplayStyle`): 0 List, 1 Rows, 2 Grid, -1 with no view. Until Y3 it was the configStore key `display_style` as the
 probe read it, absent 0, which for a classic set is the same 0. A shot that ended before its settings step has 0 for the first
 two:

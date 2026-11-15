@@ -33,9 +33,11 @@ The panels trial (measure_open_path.sh --panels) records each panel at each of i
 no verdict: what the numbers have to be is the phase's to say. --panels-summary prints one launch's in a
 line, for the driver.
 
-The styles trial (measure_open_path.sh --styles) records each settings step's classes, what rebuilt the groups or
-started detection, the tracks read, detection's events and its times, and checks them against phase 6's exit:
---styles-verdict prints one launch's verdict, pass or fail and which, for the driver.
+The styles trial (measure_open_path.sh --styles) records each settings step's classes, its opens and detection jobs,
+the tracks read, detection's events and its times, and checks them and the switch that opened the list against phase 6's
+exit: --styles-verdict prints one launch's verdict, pass or fail and which, for the driver.
+
+A "# pin_error", the probe refusing part of the plan's pin_settings (D183), is flagged in whatever launch has it.
 
 The output holds labels and counts only, never a playlist name, a GUID or a path, so it can be
 pasted into docs/DEVLOG.md. Tests/probe_report_check.py runs it on fixtures. Python 3.9: this is
@@ -488,6 +490,9 @@ def read_events(launch):
                 elif tag in ("trial_error", "trial_skipped") and len(parts) > 2:
                     if tag == "trial_error":
                         launch.errors.append("trial error: " + key_values(parts[2]).get("reason", "unknown"))
+                elif tag == "pin_error" and len(parts) > 2:
+                    # D183: that key kept List's value, not what the plan asked, whatever the launch's trials.
+                    launch.errors.append("the probe refused the plan's pin_settings, %s: that key kept List's value" % parts[2])
                 elif tag == "quiet_timeout":
                     launch.errors.append("the panel didn't go quiet after the host's switch")
                 elif tag == "loads_wait" and len(parts) > 2:
@@ -867,6 +872,26 @@ def first_where(records, test):
     return None
 
 
+def at_anchor(top, offset, anchor_index, anchor_offset):
+    """The rule a view seeded with an anchor is held to: the anchor's track at the top, its offset within
+    ANCHOR_TOLERANCE_PX. A timed trial's paint is "never at the anchor" without one that meets it, and a styles trial's open
+    has to meet it once settled."""
+    return top == anchor_index and abs(offset - anchor_offset) <= ANCHOR_TOLERANCE_PX
+
+
+def open_cache(events, origin_t):
+    """The first open from origin_t on and what it found in the cache: its rebuild_b and the first cache_e after that, each
+    None if there's none. A timed trial's cache column and a styles trial's cache check both go by it."""
+    rebuild = next((e for e in events if e.name == "rebuild_b" and e.t >= origin_t), None)
+    if rebuild is None:
+        return None, None
+    return rebuild, next((e for e in events if e.name == "cache_e" and e.t >= rebuild.t), None)
+
+
+def cache_result(cache_event):
+    return "hit" if cache_event.a == 1 else "miss"
+
+
 def analyse_trial(launch, trial, window_events):
     fields, end_fields, metrics = trial.fields, trial.end_fields, trial.metrics
     kind = fields.get("kind")
@@ -907,7 +932,7 @@ def analyse_trial(launch, trial, window_events):
         cut_t = origin + round(switch_at * 1e6)
         events = [e for e in events if e.t < cut_t]
         metrics["host_switch_at"] = switch_at
-    rebuild_event = next((e for e in events if e.name == "rebuild_b" and e.t >= origin), None)
+    rebuild_event, cache_event = open_cache(events, origin)
     if rebuild_event is None:
         trial.flags.append("no rebuild")
         return
@@ -915,9 +940,8 @@ def analyse_trial(launch, trial, window_events):
 
     # What this row is about: the first rebuild's cache span and completion. A completion doesn't
     # count even if it beat the switch: samples that happened to would make a number biased low.
-    cache_event = next((e for e in events if e.name == "cache_e" and e.t >= rebuild_t), None)
     if cache_event is not None:
-        trial.cache = "hit" if cache_event.a == 1 else "miss"
+        trial.cache = cache_result(cache_event)
         trial.freshness = CACHE_FRESHNESS.get(cache_event.b)
     complete_event = None
     if not trial.host_cut:
@@ -955,8 +979,7 @@ def analyse_trial(launch, trial, window_events):
     art = None
     if first is not None:
         if anchor_index >= 0:
-            positioned = first_where(visible, lambda r: r["top"] == anchor_index and
-                                     abs(r["offset"] - anchor_offset) <= ANCHOR_TOLERANCE_PX)
+            positioned = first_where(visible, lambda r: at_anchor(r["top"], r["offset"], anchor_index, anchor_offset))
             if positioned is None and not trial.host_cut:
                 trial.flags.append("never at the anchor")
         elif anchor_index == -1:
@@ -3177,6 +3200,16 @@ def styles_first_visit(trial):
     return trial.fields.get("visit") == "first"
 
 
+def is_refresh_mark(name):
+    """What a refresh of the list on screen marks when it doesn't open the list (S20, E1, FX4), a begin each: applyEdits'
+    delta span and the spans in it, on every flush with an edit to the list, whatever its path (delta_e's a, DeltaPath: a
+    window moved, a span on main or off it, a span after its lookup, flat rows), and delta_handles, the list taken again for
+    an edit or a lookup; and a span of the groups read again, on main (span_sync, detectSpanNow) or off it (span_bg), for an
+    edit or a lookup of changed tracks. None of them is a rebuild_b, and the span on main isn't a job_compile_b either, so a
+    step's rebuilds miss them: the styles trial counts them from the events."""
+    return name.endswith("_b") and (name.startswith("delta") or name in ("span_sync_b", "span_bg_b"))
+
+
 def styles_checks(launch):
     """Each check of a styles launch (phase 6's exit): (what, passed, what it rests on)."""
     trial = styles_trial_of(launch)
@@ -3186,6 +3219,10 @@ def styles_checks(launch):
     steps = launch.styles_steps
     opened = launch.styles_open
     planned = to_int(end.get("planned"), 0)
+    high = trial.end_t if trial.end_t is not None else float("inf")
+    window = [e for e in launch.events if (trial.begin_t or 0) <= e.t <= high]
+    switch = next((e for e in window if e.name == "switch_req"), None)
+    since_switch = [e for e in window if e.t >= switch.t] if switch is not None else []
 
     def listed(field):
         return ", ".join(step.get(field, "-") for step in steps) or "none"
@@ -3204,6 +3241,33 @@ def styles_checks(launch):
             opened.get("rebuilds", "-"), opened.get("jobs", "-"), opened.get("query_called", "-"))
     checks = [("The list opened and settled before the first step", opened.get("settle") == "ok", open_text)]
 
+    # The switch, held to what a switch trial is: its list active (active_ok), the seeded anchor the panel's (anchor_ok),
+    # the view at that anchor by at_anchor, and the cache case its plan says.
+    checks.append(("The plan's list was the active one at the end", end.get("active_ok") == "1",
+                   "active_ok %s" % end.get("active_ok", "-")))
+    anchor_index = to_int(end.get("anchor_index"), -2)
+    landed = (end.get("anchor_ok") == "1" and anchor_index >= 0 and
+              at_anchor(to_int(opened.get("top_index"), -1), to_float(opened.get("top_offset"), 0.0), anchor_index,
+                        to_float(end.get("anchor_offset"), 0.0)))
+    checks.append(("The open landed at the seeded anchor", landed,
+                   "track %s at %s px once it settled; the anchor track %s at %s px, the plan's seed: %s; at_anchor allows "
+                   "%.1f px" % (opened.get("top_index", "-"), opened.get("top_offset", "-"), end.get("anchor_index", "-"),
+                                end.get("anchor_offset", "-"), yes(end.get("anchor_ok") == "1"), ANCHOR_TOLERANCE_PX)))
+    rebuild, cache = open_cache(since_switch, switch.t) if switch is not None else (None, None)
+    expected = trial.fields.get("expect")
+    if switch is None:
+        cache_text = "no switch_req"
+    elif rebuild is None:
+        cache_text = "no rebuild_b after the switch"
+    elif cache is None:
+        cache_text = "no cache_e after the switch's rebuild_b"
+    else:
+        cache_text = "cache %s" % cache_result(cache)
+    checks.append(("The switch's open was the cache case its plan says",
+                   cache is not None and expected in ("hit", "miss") and cache_result(cache) == expected,
+                   "%s, label %s: %s" % (cache_text, expected or "-",
+                                         "a first visit, with no layout file" if styles_first_visit(trial) else "a layout file")))
+
     settled = sum(1 for step in steps if step.get("settle") == "ok")
     applied = sum(1 for step in steps if to_int(step.get("applied"), 0) > 0)
     checks.append(("Every step applied its settings and settled",
@@ -3219,12 +3283,24 @@ def styles_checks(launch):
                    len(steps) > 1 and all(c == STYLES_LAYOUT for c in classes[1:]),
                    "classes %s: a step that changes nothing proves nothing about a switch; the first may find its settings "
                    "already there" % listed("classes")))
-    checks.append(("No step rebuilt the groups or started detection", all_zero("rebuilds"),
+    checks.append(("No step opened the list again or started a detection job", all_zero("rebuilds"),
                    "rebuilds %s (rebuild_b and job_compile_b marks)" % listed("rebuilds")))
     checks.append(("No step read a track", all_zero("query_called"), "query_called %s" % listed("query_called")))
     checks.append(("No step had a job, sync or dur_walk event",
                    all_zero("jobs") and all_zero("sync") and all_zero("dur_walk"),
                    "jobs %s; sync %s; dur_walk %s" % (listed("jobs"), listed("sync"), listed("dur_walk"))))
+    refreshes = Counter(e.name for e in since_switch if is_refresh_mark(e.name))
+    paths = [DELTA_PATHS.get(e.a, "path %d" % e.a) for e in since_switch if e.name == "delta_e"]
+    if switch is None:
+        refresh_text = "no switch_req"
+    elif not refreshes:
+        refresh_text = "no delta, delta_handles, span_sync or span_bg mark from the switch to the end"
+    else:
+        refresh_text = ", ".join("%s %d" % item for item in sorted(refreshes.items()))
+        if paths:
+            refresh_text += "; delta's paths: " + ", ".join(paths)
+    checks.append(("No edit or span read reached the list from the switch to the end", switch is not None and not refreshes,
+                   refresh_text))
     rendered = sum(1 for _, fields in launch.styles_pngs if fields.get("status") == "ok")
     checks.append(("The first and last steps' renders are the same", end.get("round_trip_equal") == "1",
                    "byte for byte: %s; %d of %d steps rendered" % (yes(end.get("round_trip_equal") == "1"), rendered, len(steps))))
@@ -3265,9 +3341,11 @@ def styles_lines(launches):
              "hit on a layout file a first visiting launch saved or, with --first-visit, a first visit, then runs each "
              "settings step through the probe's config overlay and waits for its settings_applied, a draw, nothing out, "
              "every cover in view in and the usual quiet. classes are settings_applied's (kLayout is 2). rebuilds are "
-             "rebuild_b and job_compile_b marks, what rebuilt the groups or started detection; jobs, sync and dur_walk count "
-             "detection's own events; apply ms is the apply span, the derive. Times run from the step's post. A 2x render "
-             "follows each step, styles-<step>-<name>.png in the launch's folder: it shows the library. Not a timing trial.",
+             "rebuild_b and job_compile_b marks, an open of the list (PlaylistViewportSession::open) and a detection job's "
+             "start (detectAsync); an edit's refresh without an open, and a span read on main, are neither, so the delta and "
+             "span marks from the switch on are a check of their own. jobs, sync and dur_walk count detection's own events; "
+             "apply ms is the apply span, the derive. Times run from the step's post. A 2x render follows each step, "
+             "styles-<step>-<name>.png in the launch's folder: it shows the library. Not a timing trial.",
              ""]
     for launch in runs:
         trial = styles_trial_of(launch)

@@ -599,6 +599,10 @@ for index, trial in enumerate(plan["trials"]):
         ev("switch_req")
         ev("switch_ret")
         ev("rebuild_b")
+        # The open's cache span: a hit with the layout file, a miss on a first visit, as the plan's expect says.
+        # styles_cache: the other way round.
+        hit = first == (mode == "styles_cache")
+        ev("cache_e", 1 if hit else 0, 1 if hit else 0)
         if first:
             ev("job_compile_b")
             ev("job_compile_e")
@@ -2785,7 +2789,7 @@ exists "the renders" "$ROOT/out/y1.styles-10k.r1.app.a1/styles-1-header2.png"
 output_has "the 10k verdict" "Styles styles-10k: pass"
 output_has "the 50k verdict" "Styles styles-50k: pass"
 if report_of y1 | grep -q '^## Styles'; then ok; else bad "no section in the report"; fi
-if report_of y1 | grep -q 'No step rebuilt the groups or started detection | pass'; then ok; else bad "the report doesn't pass the rebuilds"; fi
+if report_of y1 | grep -q 'No step opened the list again or started a detection job | pass'; then ok; else bad "the report doesn't pass the rebuilds"; fi
 same "and the matrix line" "$(sed -n 3p "$ROOT/out/y1.report.md" | cut -d. -f1)" "Matrix: styles"
 expect_measure "a rerun has nothing to do" 0 -- --styles --label y1
 same "no fourth launch" "$(launch_folders y1)" "3"
@@ -2801,7 +2805,11 @@ expect_measure "a check that fails is a failure" 2 -- --styles --label y2
 same "with the launches kept" "$(launch_folders y2)" "3"
 output_has "says which" "Styles styles-10k: fail: No step's change is outside kLayout"
 output_has "and where to look" "\"Styles\""
-if report_of y2 | grep -q 'No step rebuilt the groups or started detection | FAIL'; then ok; else bad "the report doesn't fail the rebuilds"; fi
+if report_of y2 | grep -q 'No step opened the list again or started a detection job | FAIL'; then ok; else bad "the report doesn't fail the rebuilds"; fi
+echo styles_cache > "$FAKE/app_mode"
+expect_measure "an open that wasn't the cache case its plan says is a failure" 2 -- --styles --label y3
+output_has "says which" "Styles styles-10k: fail: The switch's open was the cache case its plan says"
+if report_of y3 | grep -q "The switch's open was the cache case its plan says | FAIL | cache miss, label hit"; then ok; else bad "the report doesn't fail the cache case"; fi
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 

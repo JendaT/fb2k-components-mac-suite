@@ -7,6 +7,7 @@ below can be worked out by hand. expected-report.md is the whole report as it sh
 
 import importlib.util
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -2045,12 +2046,19 @@ STYLES_CHECKS = ("The list opened and settled before the first step",
                  "Every step applied its settings and settled",
                  "No step's change is outside kLayout",
                  "Every step after the first changed the layout",
-                 "No step rebuilt the groups or started detection",
+                 "No step opened the list again or started a detection job",
                  "No step read a track",
                  "No step had a job, sync or dur_walk event",
                  "The first and last steps' renders are the same",
                  "The view came back to the same track and offset")
 STYLES_FIRST_CHECK = "One detection job in the whole trial, the first visit's"
+# The switch's, held to what a switch trial is held to, and what refreshes the list without opening it: every fixture passes
+# these, and each fails on its own below.
+STYLES_ACTIVE = "The plan's list was the active one at the end"
+STYLES_ANCHOR = "The open landed at the seeded anchor"
+STYLES_CACHE = "The switch's open was the cache case its plan says"
+STYLES_REFRESH = "No edit or span read reached the list from the switch to the end"
+STYLES_OPEN_CHECKS = (STYLES_ACTIVE, STYLES_ANCHOR, STYLES_CACHE, STYLES_REFRESH)
 styles_launches, styles_text = label_report("stylesok")
 styles_section = section_of(styles_text, "## Styles")
 check("its lines", (styles_launches[0].styles_open.get("settle"), len(styles_launches[0].styles_steps),
@@ -2058,7 +2066,7 @@ check("its lines", (styles_launches[0].styles_open.get("settle"), len(styles_lau
 check_true("in no timing table", "| Samples" not in styles_text)
 check_true("the matrix line", "Matrix: styles." in styles_text)
 check_true("its heading", "### styles-10k r1 app: 10k, with a layout file" in styles_text)
-for words in STYLES_CHECKS:
+for words in STYLES_CHECKS + STYLES_OPEN_CHECKS:
     check_true("passes: " + words, "| %s | pass |" % words in styles_text)
 check_true("no first visit's check with a layout file", STYLES_FIRST_CHECK not in styles_text)
 check_true("no check fails", "FAIL" not in styles_text)
@@ -2066,6 +2074,16 @@ check_true("nothing flagged", "## Flags\n\nNone." in styles_text)
 check_true("what the classes rest on", "classes 0, 2, 2: a step that changes nothing proves nothing about a switch" in styles_text)
 check_true("what rebuilds count", "rebuilds 0, 0, 0 (rebuild_b and job_compile_b marks)" in styles_text)
 check_true("the open", "| The list opened and settled before the first step | pass | settled in 400 ms; 1 rebuilds, 0 jobs, 0 tracks read |" in styles_text)
+check_true("the switch's list", "| %s | pass | active_ok 1 |" % STYLES_ACTIVE in styles_text)
+check_true("where it landed", "| %s | pass | track 8000 at 0.00 px once it settled; the anchor track 8000 at 0.00 px, the plan's "
+                              "seed: yes; at_anchor allows 1.0 px |" % STYLES_ANCHOR in styles_text)
+check_true("its cache case", "| %s | pass | cache hit, label hit: a layout file |" % STYLES_CACHE in styles_text)
+check_true("no refresh", "| %s | pass | no delta, delta_handles, span_sync or span_bg mark from the switch to the end |"
+           % STYLES_REFRESH in styles_text)
+check_true("the checks in order: the switch's after the open's, the refreshes after the steps' events",
+           [line.split(" | ")[0][2:] for line in styles_text.splitlines() if line.startswith("| ") and " | pass | " in line][:13] ==
+           [STYLES_CHECKS[0], STYLES_ACTIVE, STYLES_ANCHOR, STYLES_CACHE] + list(STYLES_CHECKS[1:7]) + [STYLES_REFRESH] +
+           list(STYLES_CHECKS[7:]))
 check_true("the anchor", "track 8000 at 0.00 px at the first step, 8000 at 0.00 px at the last" in styles_text)
 check_true("the renders", "Renders: 3 of 3 steps, styles-0-header0.png, styles-1-header2.png, styles-2-header0.png." in styles_text)
 check_true("the steps' table",
@@ -2078,7 +2096,7 @@ check("a launch with no such trial", report.styles_verdict(os.path.join(FIXTURES
 check_true("no such section elsewhere", "## Styles" not in knob_text and "## Styles" not in text)
 
 styles_bad_launches, styles_bad_text = label_report("stylesbad")
-for words in STYLES_CHECKS[:2]:
+for words in STYLES_CHECKS[:2] + STYLES_OPEN_CHECKS:
     check_true("still passes: " + words, "| %s | pass |" % words in styles_bad_text)
 for words in STYLES_CHECKS[2:]:
     check_true("fails: " + words, "| %s | FAIL |" % words in styles_bad_text)
@@ -2088,16 +2106,19 @@ check_true("its reads", "query_called 0, 2, 0" in styles_bad_text)
 check_true("detection's events", "jobs 0, 1, 0; sync 0, 7, 0; dur_walk 0, 1, 0" in styles_bad_text)
 check_true("the pixels", "byte for byte: no; 3 of 3 steps rendered" in styles_bad_text)
 check_true("the view", "track 40000 at 0.00 px at the first step, 40001 at -3.00 px at the last" in styles_bad_text)
-check_true("flagged", "the styles trial, styles-50k r1 app: No step rebuilt the groups or started detection" in
+check_true("flagged", "the styles trial, styles-50k r1 app: No step opened the list again or started a detection job" in
            styles_bad_text.split("## Flags")[1])
 check("the verdict names what failed", report.styles_verdict(os.path.join(FIXTURES, "stylesbad.styles-50k.r1.app.a1")),
-      "fail: No step's change is outside kLayout; Every step after the first changed the layout; No step rebuilt the groups "
-      "or started detection; No step read a track; No step had a job, sync or dur_walk event; The first and last steps' "
-      "renders are the same; The view came back to the same track and offset")
+      "fail: No step's change is outside kLayout; Every step after the first changed the layout; No step opened the list "
+      "again or started a detection job; No step read a track; No step had a job, sync or dur_walk event; The first and last "
+      "steps' renders are the same; The view came back to the same track and offset")
+check_true("a step's kGrouping opens the list again, which is no edit's refresh",
+           "| %s | pass | no delta, delta_handles, span_sync or span_bg mark" % STYLES_REFRESH in styles_bad_text)
 
 styles_first_launches, styles_first_text = label_report("stylesfirst")
 check_true("a first visit's heading", "### first-50k r1 app: 50k, first visit" in styles_first_text)
 check_true("its one job", "| %s | pass | 1 job_compile marks from the switch to the end |" % STYLES_FIRST_CHECK in styles_first_text)
+check_true("its miss", "| %s | pass | cache miss, label miss: a first visit, with no layout file |" % STYLES_CACHE in styles_first_text)
 check_true("and its open's reads are the open's, not a step's",
            "settled in 700 ms; 2 rebuilds, 1 jobs, 2 tracks read" in styles_first_text and "FAIL" not in styles_first_text)
 check("a first visit's verdict", report.styles_verdict(os.path.join(FIXTURES, "stylesfirst.first-50k.r1.app.a1")), "pass")
@@ -2135,7 +2156,7 @@ check("the first step may find its settings there, as stylesok's does, but may n
       styles_failing(OK_STYLES, set_step(0, "classes", "1")), ["No step's change is outside kLayout"])
 check("a later step that changed nothing", styles_failing(OK_STYLES, set_step(1, "classes", "0")),
       ["Every step after the first changed the layout"])
-check("a rebuild", styles_failing(OK_STYLES, set_step(2, "rebuilds", "1")), ["No step rebuilt the groups or started detection"])
+check("a rebuild", styles_failing(OK_STYLES, set_step(2, "rebuilds", "1")), ["No step opened the list again or started a detection job"])
 check("a read", styles_failing(OK_STYLES, set_step(1, "query_called", "254")), ["No step read a track"])
 for field in ("jobs", "sync", "dur_walk"):
     check("a %s event" % field, styles_failing(OK_STYLES, set_step(1, field, "1")), ["No step had a job, sync or dur_walk event"])
@@ -2152,17 +2173,112 @@ check("an open that didn't settle", styles_failing(OK_STYLES, lambda launch, tri
     launch.styles_open.update(settle="timeout"), trial.end_fields.update(status="open_timeout"), launch.styles_steps.clear())),
       ["the trial ended open_timeout", "The list opened and settled before the first step",
        "Every step applied its settings and settled", "No step's change is outside kLayout",
-       "Every step after the first changed the layout", "No step rebuilt the groups or started detection",
+       "Every step after the first changed the layout", "No step opened the list again or started a detection job",
        "No step read a track", "No step had a job, sync or dur_walk event"])
 check("a first visit with no job", styles_failing(FIRST_STYLES, set_end("jobs", "0")), [STYLES_FIRST_CHECK])
 check("or a second one", styles_failing(FIRST_STYLES, set_end("jobs", "2")), [STYLES_FIRST_CHECK])
 check("with a layout file, the open's jobs aren't held to one", styles_failing(OK_STYLES, set_end("jobs", "2")), [])
+
+# The switch: active_ok, which the driver's check_trials holds only a switch trial to; the seeded anchor, by the timing
+# trials' rule (at_anchor: the same track, within ANCHOR_TOLERANCE_PX); and the cache case the plan says.
+check("another list active at the end", styles_failing(OK_STYLES, set_end("active_ok", "0")), [STYLES_ACTIVE])
+check("a seed that wasn't the panel's anchor", styles_failing(OK_STYLES, set_end("anchor_ok", "0")), [STYLES_ANCHOR])
+check("no anchor known", styles_failing(OK_STYLES, set_end("anchor_index", "-2")), [STYLES_ANCHOR])
+check("an open a track off it", styles_failing(OK_STYLES, lambda launch, trial: launch.styles_open.update(top_index="8001")),
+      [STYLES_ANCHOR])
+check("an open more than a point off its offset", styles_failing(OK_STYLES, lambda launch, trial: launch.styles_open.update(top_offset="-1.50")),
+      [STYLES_ANCHOR])
+check("and within one, as a timed trial's paint may be", styles_failing(OK_STYLES, lambda launch, trial: launch.styles_open.update(top_offset="0.75")), [])
+check("the rule is the timed trials' own", (report.at_anchor(8000, 1.0, 8000, 0.0), report.at_anchor(8000, 1.01, 8000, 0.0),
+                                            report.at_anchor(7999, 0.0, 8000, 0.0)), (True, False, False))
+
+
+def set_switch_cache(a):
+    """The switch's cache_e with a in place of its own, or with a None none: the quiet trial's before it stays."""
+    def change(launch, trial):
+        switch_t = next(e.t for e in launch.events if e.name == "switch_req")
+        cache = next(e for e in launch.events if e.name == "cache_e" and e.t > switch_t)
+        if a is None:
+            launch.events.remove(cache)
+        else:
+            cache.a = a
+    return change
+
+
+check("a miss where the plan says hit", styles_failing(OK_STYLES, set_switch_cache(0)), [STYLES_CACHE])
+check("a hit on a first visit, with its one job: the job rule alone would pass it",
+      styles_failing(FIRST_STYLES, set_switch_cache(1)), [STYLES_CACHE])
+check("no cache span after the switch: the quiet trial's doesn't count", styles_failing(OK_STYLES, set_switch_cache(None)),
+      [STYLES_CACHE])
+check("a plan with no hit or miss to hold it to", styles_failing(OK_STYLES, lambda launch, trial: trial.fields.update(expect="any")),
+      [STYLES_CACHE])
+cache_bad, _ = report.load_launches(FIXTURES, "stylesok")
+set_switch_cache(0)(cache_bad[0], None)
+check("what the cache check rests on", next(e for w, p, e in report.styles_checks(cache_bad[0]) if w == STYLES_CACHE),
+      "cache miss, label hit: a layout file")
+
+
+def refreshed(marks, before_switch=False):
+    """marks, (name, a) each, put in the events between the first and second steps, or in the quiet trial before the switch."""
+    def change(launch, trial):
+        at = 1000850000 if before_switch else 3500000000
+        for offset, (name, a) in enumerate(marks):
+            launch.events.append(report.Event(at + offset * 1000, name, 259, a, 0, 0))
+        launch.events.sort(key=lambda e: e.t)
+    return change
+
+
+EDIT_INLINE = [("delta_b", 0), ("delta_plan_b", 0), ("delta_plan_e", 3), ("delta_handles_b", 0), ("delta_handles_e", 1),
+               ("span_sync_b", 0), ("span_sync_e", 12), ("delta_store_b", 0), ("delta_store_e", 0), ("delta_finish_b", 0),
+               ("delta_finish_e", 0), ("delta_e", 4)]
+check("an edit's span read on main: no rebuild_b and no job_compile_b, so only the refresh check sees it",
+      styles_failing(OK_STYLES, refreshed(EDIT_INLINE)), [STYLES_REFRESH])
+for name, path in (("window moved", 3), ("span after its lookup", 6), ("flat rows", 7), ("nothing to do", 2)):
+    check("an edit, %s" % name, styles_failing(OK_STYLES, refreshed([("delta_b", 0), ("delta_e", path)])), [STYLES_REFRESH])
+check("a lookup's span on main, with no delta", styles_failing(OK_STYLES, refreshed([("span_sync_b", 0), ("span_sync_e", 9)])),
+      [STYLES_REFRESH])
+check("a span off main", styles_failing(OK_STYLES, refreshed([("span_bg_b", 0), ("span_bg_e", 0)])), [STYLES_REFRESH])
+check("the list taken again for a lookup", styles_failing(OK_STYLES, refreshed([("delta_handles_b", 0), ("delta_handles_e", 0)])),
+      [STYLES_REFRESH])
+check("an edit before the switch, in the quiet trial, isn't the trial's",
+      styles_failing(OK_STYLES, refreshed([("delta_b", 0), ("delta_e", 4)], before_switch=True)), [])
+refresh_bad, _ = report.load_launches(FIXTURES, "stylesok")
+refreshed(EDIT_INLINE)(refresh_bad[0], None)
+check("what the refresh check rests on", next(e for w, p, e in report.styles_checks(refresh_bad[0]) if w == STYLES_REFRESH),
+      "delta_b 1, delta_finish_b 1, delta_handles_b 1, delta_plan_b 1, delta_store_b 1, span_sync_b 1; delta's paths: span on main")
+check("no switch, no checks of it", styles_failing(OK_STYLES, lambda launch, trial: launch.events.remove(
+    next(e for e in launch.events if e.name == "switch_req"))), [STYLES_CACHE, STYLES_REFRESH])
 for arguments, wanted in ((["--styles-verdict", os.path.join(FIXTURES, OK_STYLES)], (0, "pass")),
                           (["--styles-verdict", os.path.join(FIXTURES, "stylesbad.styles-50k.r1.app.a1")],
                            (0, "fail: No step's change is outside kLayout")),
                           (["--styles-verdict", os.path.join(FIXTURES, "nothing-here")], (1, ""))):
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
     check("the command line: " + arguments[0] + " " + arguments[1][-20:], (done.returncode, done.stdout.strip()[:len(wanted[1])]), wanted)
+
+# A pin the probe refused (Y3, D183: "# pin_error", which leaves that key at List's value) is flagged in the launch it's
+# in, whatever its trials: a copy of a launch of each kind with the line put in after its first.
+PIN_ERROR_LINE = "# pin_error\t1000000\treason=unknown_key key=display_styel\n"
+PIN_FLAG = "the probe refused the plan's pin_settings, reason=unknown_key key=display_styel: that key kept List's value"
+PIN_SOURCES = ("fixture.10k-deep.r1.app.a1", "fixture.10k-deep.r1.os.a1", "retgreen.10k-deep.r1.app.a1",
+               "shadowok.shadow.r1.app.a1", "inflightok.inflight.r1.app.a1", "estimatedok.estimated.r1.app.a1",
+               "knobok.knob.r1.app.a1", "listopsok.listops.r1.app.a1", "panelsok.panels.r1.app.a1",
+               "builderok.builder.r2.app.a1", "bswitch.build.r1.app.a1", "stylesok.styles-10k.r1.app.a1")
+with tempfile.TemporaryDirectory() as folder:
+    for number, source in enumerate(PIN_SOURCES):
+        pinned_label = "pinned%d" % number
+        copied = os.path.join(folder, pinned_label + "." + source.split(".", 1)[1])
+        shutil.copytree(os.path.join(FIXTURES, source), copied)
+        events_file = report.events_path(copied)
+        with open(events_file, encoding="utf-8") as f:
+            event_lines = f.readlines()
+        with open(events_file, "w", encoding="utf-8") as f:
+            f.writelines(event_lines[:1] + [PIN_ERROR_LINE] + event_lines[1:])
+        pinned, _ = report.load_launches(folder, pinned_label)
+        for launch in pinned:
+            report.analyse_launch(launch)
+        pinned_flags = report.build_report(pinned_label, pinned, 0).split("## Flags")[1]
+        check_true("a refused pin is flagged: " + source, "- %s: %s" % (pinned[0].describe(), PIN_FLAG) in pinned_flags)
+check_true("and nothing else has it", PIN_FLAG not in text and PIN_FLAG not in styles_text and PIN_FLAG not in knob_text)
 
 # The command line.
 with tempfile.TemporaryDirectory() as folder:

@@ -2311,3 +2311,25 @@ launched.
 |---|---|---|
 | `build.sh` suites | 60 | 61 |
 | `sizeof(SimPlaylistSettings)` | 136 | 160 |
+
+## 2026-11-15: The styles verdict reads the open, the cache case and pin errors (Y1 fix)
+
+From batch P6-A's review of Y1 and Y3's probe. Probe tooling only: nothing in the normal build changed. Untested in the
+host: nothing was launched.
+
+- **The switch that opens the list.** A styles trial skipped `analyse_trial`, so nothing read its `active_ok`, its open's
+  place or its cache case. `styles_checks` now has three checks after the open's: `active_ok=1`; the open at the seeded
+  anchor, `anchor_ok=1` and `# styles_open`'s top at `trial_end`'s anchor by `at_anchor`, the timing trials' rule (the same
+  track, within `ANCHOR_TOLERANCE_PX`), now a named function `analyse_trial` uses too; and the cache case against the plan's
+  `expect`, through `open_cache` (the first `cache_e` after the switch's `rebuild_b`), which the timing tables' cache column
+  now goes by as well. Without that last one a first visit's "one detection job" could be a hit's and a step's.
+- **Refreshes without an open.** `rebuild_b` marks `PlaylistViewportSession::open` only. Since S20 `applyEdits` moves a
+  window, reads a span or puts up flat rows through `commitEditedLayout`/`applyRawLayout` with no open, and its span on
+  main runs `detectSpanNow`, so no `job_compile_b` either. A new check fails on any `delta*` begin (`applyEdits`' spans,
+  `delta_handles`), `span_sync_b` or `span_bg_b` from `switch_req` to `trial_end`. The rebuilds check is renamed "No step
+  opened the list again or started a detection job", and the probe's comments, the report, the driver's help and
+  OPEN_PATH_PROBE.md say what `rebuilds` counts and what it doesn't.
+- **`# pin_error`** (Y3) is a launch error in the report, so Flags lists it in any launch, whatever its trials.
+- `probe_report_check`: a case per new rule, and copies of 12 launches across the trial kinds with a pin error put in; the
+  timed trials' tables unchanged. The self-test's fake styles trial writes its open's `cache_e`, and a mode with the other
+  cache case fails the driver's verdict.

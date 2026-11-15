@@ -75,8 +75,8 @@
 #                  else, on the 10k and 50k fixtures at their deep anchors. A first visiting launch on a fresh run copy
 #                  saves both fixtures' layout files, then one launch per fixture on that copy: a quiet trial on the other
 #                  fixture, then the styles trial, which switches to this one and runs each step of STYLES_STEPS below
-#                  through the probe's config overlay. Each step's line says what it cost (its classes, what rebuilt the
-#                  groups or started detection, tracks read, detection's events, the apply span, post to first draw and
+#                  through the probe's config overlay. Each step's line says what it cost (its classes, its opens of the
+#                  list and detection jobs, tracks read, detection's events, the apply span, post to first draw and
 #                  to art settled) and where it left the view, and a 2x render follows it, styles-<step>-<name>.png in the
 #                  launch's folder: it shows the library. Not a timing matrix. Each launch's verdict is probe_report.py
 #                  --styles-verdict, and the driver exits 2 if one fails. See "Trial kind styles" in docs/OPEN_PATH_PROBE.md.
