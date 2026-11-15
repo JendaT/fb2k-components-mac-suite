@@ -65,6 +65,17 @@ constexpr double rowsHeaderHeight(long displaySize) {
     return displaySize == 0 ? 25 : displaySize == 2 ? 32 : 28;
 }
 
+// The track row whose cover cell stands for a Rows group with rows in view (the probe's art rect, Y7). The group's first
+// track row, startRow, when it is below the row that holds the view's top, topRow. Else topRow, unless the view's top is in
+// the 4 points under topRow's cell (the cell's bottom, topCellBottom, at or above viewTop) and the row after topRow is still
+// one of the group's track rows: then that row, whose cell is in view. When topRow is the group's last track row, a top
+// under its cell keeps topRow's cell, out of view, as none of the group's cells is in view.
+constexpr long rowsFirstCellRowInView(long startRow, long topRow, double topCellBottom, double viewTop,
+                                      bool nextRowInGroup) {
+    if (startRow > topRow) return startRow;
+    return topCellBottom <= viewTop && nextRowInGroup ? topRow + 1 : topRow;
+}
+
 // Grid (D175): one cover side per tile size, small, medium, large, and medium's for anything else. 240, 320 and 400 px at
 // 2x, within the art store's 512 px copy, so a resize never changes the decode size.
 constexpr double gridCoverSide(long tileSize) {

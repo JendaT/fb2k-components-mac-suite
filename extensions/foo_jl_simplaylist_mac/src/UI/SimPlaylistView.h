@@ -309,7 +309,7 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // Each detected group with rows in view, and where its cover goes, in or out of view.
 - (void)probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit;
 // Rows (Y7): each of a group's track rows draws the group's cover in a cell at its left, so -probeEachArtRectInView: gives
-// the cell of the group's first track row at or below the view's top, out of view when only the group's header is in it.
+// the group's first cell that reaches below the view's top, out of view when only the group's header is in it.
 // And this: what a cover drawn at rect stands for when what's on screen is folded by group (ArtRectShown, one run of y per
 // group). The rect itself in List, which draws a group's cover once. In Rows the cell's x across its row's full height, so
 // a group's rows, whose cells are a few points apart, join into one run.

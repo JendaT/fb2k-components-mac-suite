@@ -390,10 +390,18 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
 }
 
 #if SIMPLAYLIST_PROBE
-// Each detected group with rows in view, and its cover's cell in the first of its track rows at or below the view's top,
-// where the draw puts it: a light header above that row, or the group's rows above the view, have no cell in view. With
+// A track row's cover cell, where the draw puts it.
+static NSRect probeCellInRow(SimPlaylistView *view, NSInteger row, CGFloat side) {
+    const NSRect rect = [view rectForRow:row];
+    return [view artRectAtX:kArtColumnGap y:NSMinY(rect) + (NSHeight(rect) - side) / 2 points:side];
+}
+
+// Each detected group with rows in view, and its cover's cell in the first of its track rows whose cell reaches below the
+// view's top, where the draw puts it (simplaylist::rowsFirstCellRowInView): a light header above that row, the group's
+// rows above the view, or the 4 points under the cell of the row that holds the view's top, have no cell in view. With
 // only its header in view, the cell is in the row below, out of view, and whoever asks leaves it out, as List's art rect
-// beside a header at the bottom of the view is.
+// beside a header at the bottom of the view is; so is the cell of a group whose last track row holds the view's top
+// under its cell.
 - (void)rows_probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit {
     PlaylistLayoutModel *layout = self.layout;
     if (layout.groupStarts.count == 0 || [self rowCount] == 0) return;
@@ -401,12 +409,17 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
     if (NSIsEmptyRect(visible)) return;
     const CGFloat side = simplaylist::rowsArtSide(self.displaySize);
     const NSInteger topRow = MAX([self rowAtPoint:NSMakePoint(0, NSMinY(visible))], (NSInteger)0);
+    const CGFloat topCellBottom = NSMaxY(probeCellInRow(self, topRow, side));
+    const NSInteger nextRow = topRow + 1;
+    const NSInteger nextRowGroup =
+        nextRow < [self rowCount] && [self playlistIndexForRow:nextRow] >= 0 ? [self groupIndexForRow:nextRow] : -1;
     const NSRange groups = [layout detectedPartOfGroupRange:[self groupRangeFromY:NSMinY(visible) toY:NSMaxY(visible)]];
     for (NSUInteger g = groups.location; g < NSMaxRange(groups) && g < layout.groupStarts.count; g++) {
         const NSInteger startRow = [self rowForPlaylistIndex:[layout.groupStarts[g] integerValue]];
         if (startRow < 0) continue;
-        const NSRect rect = [self rectForRow:MAX(startRow, topRow)];
-        visit((NSInteger)g, [self artRectAtX:kArtColumnGap y:NSMinY(rect) + (NSHeight(rect) - side) / 2 points:side]);
+        const NSInteger row = simplaylist::rowsFirstCellRowInView(startRow, topRow, topCellBottom, NSMinY(visible),
+                                                                  nextRowGroup == (NSInteger)g);
+        visit((NSInteger)g, probeCellInRow(self, row, side));
     }
 }
 

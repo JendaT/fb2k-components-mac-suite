@@ -484,16 +484,18 @@ Give each style its own label. The report names the style under its Matrix line,
 whose launches drew in more than one style, and a launch whose plan pinned a style and whose probe noted no `# pin_settings`,
 or another value, as a build from before Y3 draws in the run copy's own style.
 
-In Rows a group's cover is in a cell at the left of each of its track rows, so what the art trials read of the view follows
-it (`SimPlaylistView+Rows.mm`, under `SIMPLAYLIST_PROBE`): `-probeEachArtRectInView:` gives, for each detected group with rows
-in view, the cell of its first track row at or below the view's top, which is out of view when only the group's light header
-is in it, as List's art rect beside a header at the bottom of the view is. What's on screen (`draw_r4`) folds each cover a
-draw paints as its cell across its row's full height (`-probeShownRectOfDrawnArt:`), so a group's rows, whose cells are 8 pt
-apart at 48 pt rows, join into one run of y, as List's one rect is. List's rects and fold are as they were. Visible art, the
-flick's Last step to all art, the return trial's verdicts and the panels' art counts then read Rows as they read List. The
-rows a draw covers (`-probeRowsInRect:`) needed no Rows branch: Rows takes its rows as List does, from `-rowAtPoint:` at the
-rect's top and bottom. `art_plan` is the row provider's, with one key per group in view and overscan (Rows' plan is List's
-without the group column's gate), so its `a` is at most the detected groups in view in either style.
+In Rows a group's cover is in a cell at the left of each of its track rows, so what the art trials read of the view follows it
+(`SimPlaylistView+Rows.mm`, under `SIMPLAYLIST_PROBE`): `-probeEachArtRectInView:` gives, for each detected group with rows in
+view, its first cell that reaches below the view's top (`rowsFirstCellRowInView`, `DisplayStyle.h`). A cell is 4 pt in from its
+row's top and bottom, so with the view's top in a row's bottom 4 pt the cell is the group's next track row's. It is out of view
+when only the group's light header is in view, as List's art rect beside a header at the bottom of the view is, and when the
+group's last track row holds the view's top under its cell, as none of its covers is then on screen. What's on screen
+(`draw_r4`) folds each cover a draw paints as its cell across its row's full height (`-probeShownRectOfDrawnArt:`), so a group's
+rows, whose cells are 8 pt apart at 48 pt rows, join into one run of y, as List's one rect is. List's rects and fold are as they
+were. Visible art, the flick's Last step to all art, the return trial's verdicts and the panels' art counts then read Rows as
+they read List. The rows a draw covers (`-probeRowsInRect:`) needed no Rows branch: Rows takes its rows as List does, from
+`-rowAtPoint:` at the rect's top and bottom. `art_plan` is the row provider's, with one key per group in view and overscan
+(Rows' plan is List's without the group column's gate), so its `a` is at most the detected groups in view in either style.
 
 ### Volume cut
 

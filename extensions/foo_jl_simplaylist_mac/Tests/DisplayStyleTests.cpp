@@ -3,8 +3,8 @@
 //  foo_simplaylist_mac
 //
 //  Unit tests for DisplayStyle.h: List's fold is the identity, field by field, over the settings the loader makes; what the
-//  loader accepts and clamps; the Rows and Grid metrics; and the anchor across styles (D177), with the first track at or
-//  below the top that a switch starts from.
+//  loader accepts and clamps; the Rows and Grid metrics, with the row whose cover cell the probe takes for a Rows group at
+//  the view's top; and the anchor across styles (D177), with the first track at or below the top that a switch starts from.
 //  Compiled standalone (no SDK, no Foundation); gating phase of Scripts/build.sh.
 //
 
@@ -181,6 +181,34 @@ int main() {
         }
         CHECK_DOUBLE_EQ(rowsTrackHeight(7), 48, "an unknown size is normal");
         CHECK_DOUBLE_EQ(rowsHeaderHeight(-1), 28, "and below the range");
+
+        // The probe's art rect (Y7): a cell is 4 points in from its row's top and bottom, as the draw puts it, so a view
+        // whose top is in a row's bottom 4 points shows none of that row's cell, and the group's next row stands for it.
+        g_context = "Rows' first cell in view";
+        for (long size = 0; size <= 2; size++) {
+            const double row = rowsTrackHeight(size);
+            const double side = rowsArtSide(size);
+            const auto cellBottom = [&](long r) { return r * row + (row - side) / 2 + side; };
+            // A group whose track rows are 3 to 9, and the view's top anywhere in row 5, every half point.
+            int nextRows = 0;
+            for (double top = 5 * row; top < 6 * row; top += 0.5) {
+                g_context = "Rows' first cell in view: size " + std::to_string(size) + ", top " + std::to_string(top);
+                const long got = rowsFirstCellRowInView(3, 5, cellBottom(5), top, true);
+                CHECK(cellBottom(got) > top, "the cell reaches below the view's top");
+                CHECK_EQ(got, cellBottom(5) > top ? 5 : 6, "the top row's own cell while it reaches below the top");
+                if (got == 6) nextRows++;
+                CHECK_EQ(rowsFirstCellRowInView(5, 5, cellBottom(5), top, true), got, "the group's first row holds the top");
+                CHECK_EQ(rowsFirstCellRowInView(3, 5, cellBottom(5), top, false), 5,
+                         "the group's last row holds the top: its cell, as none of the group's others is in view");
+                CHECK_EQ(rowsFirstCellRowInView(7, 5, cellBottom(5), top, true), 7, "a group below the top row: its first");
+            }
+            g_context = "Rows' first cell in view: size " + std::to_string(size);
+            CHECK_EQ(nextRows, 8, "the next row for the bottom 4 points of the top row");
+        }
+        g_context = "Rows' first cell in view: normal size";
+        CHECK_EQ(rowsFirstCellRowInView(3, 5, 284, 283.5, true), 5, "half a point of the cell in view");
+        CHECK_EQ(rowsFirstCellRowInView(3, 5, 284, 284, true), 6, "the cell's bottom at the top: the next row's");
+        CHECK_EQ(rowsFirstCellRowInView(3, 5, 284, 287.5, true), 6, "the last half point of the row");
 
         g_context = "Grid metrics";
         CHECK_DOUBLE_EQ(gridCoverSide(0), 120, "small");

@@ -2575,3 +2575,33 @@ runs the batch B gates.
 - **Normal binary.** Byte-identical to Y6's build (`cmp`), so `nm` shows no `spl_probe` and `otool -ov` no `probe[A-Z]`
   selector; `capture_refshots.sh --identity` 1fb6b587a552. `check_list_paths`: `SimPlaylistView.h` 14 lines added since
   c624231 and `SimPlaylistView.mm` 22, none removed or changed. The Y2 golden tables and every view suite pass unchanged.
+
+## 2026-11-15: Rows' probe cell under the view's top (Y7 fix)
+
+From batch P6-B's review of Y7. Probe build only: the normal binary is byte-identical to Y7's. Untested in the host: nothing
+was launched.
+
+- **The defect.** `-rows_probeEachArtRectInView:` gave a group whose rows start above the view the cell of the row that holds
+  the view's top. A cell is 4 pt in from its row's top and bottom (`rowsArtSide` is the row less 8), so with the top in that
+  row's bottom 4 pt the cell was wholly above the view, and every caller (`noteArtShown`, `tallyReturnRects`,
+  `returnLeaveR`, `panelArtOf`) dropped the group while its next rows showed its cover or placeholder in view. `draw_r4`'s
+  `art_rects` and `art_shown` were both one short, so `shows_all_art` could pass with that group's placeholders on screen,
+  and the return trial's and the panels' art counts were one low: at 4 of every 40, 48 or 56 pt of scroll.
+- **The fix.** The row comes from `rowsFirstCellRowInView` (`DisplayStyle.h`, pure): the group's first track row when it is
+  below the row that holds the top; else that row, or the row after it when the view's top is at or under that row's cell
+  and the row after is still one of the group's track rows. A group whose last track row holds the top under its cell keeps
+  that row's cell, out of view, as none of its covers is on screen; a group with only its light header in view is as
+  before.
+- **Tests.** `DisplayStyleTests`, "Rows' first cell in view": at each size, the top at every half point of a row: the
+  chosen cell reaches below the top, the next row for exactly the bottom 4 pt, the group's first or last row holding the
+  top, a group below the top row, and three exact points at the normal size. 53 of its checks fail with Y7's
+  `MAX(startRow, topRow)`. Outside the suites, Y7's scratch program (the view and `+Rows.mm` built as the probe with its
+  entry points stubbed, not committed) swept every half point of scroll at the three sizes, light headers and none, and at
+  2x through `probeArtScale`: each group's probe rect is the first cell the draw put down in view, and a group visited with
+  none drawn in view is out of view. 52,892 checks, 0 failed; against Y7's `+Rows.mm`, 992 failed, every one with the top
+  in a row's bottom 4 pt.
+- **Docs.** `OPEN_PATH_PROBE.md`'s "Display style", and the probe comments in `SimPlaylistView.h` and `+Styles.h`, say
+  which cell the probe takes. The `SimPlaylistView.h` line is one Y7 added, so `check_list_paths` still reads additions
+  only: 14 lines added since c624231, none removed or changed.
+- **Normal binary.** `cmp` equal to Y7's build, so `nm` shows no `spl_probe`; `capture_refshots.sh --identity`
+  1fb6b587a552, `--set styles` 7f8d6640f2b6. All 63 suites pass, the Y2 golden tables and every view suite unchanged.

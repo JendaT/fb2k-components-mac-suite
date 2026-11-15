@@ -44,8 +44,8 @@
 - (NSRect)rows_artColumnRectInView;
 - (void)rows_markArtColumnOutsideView;
 #if SIMPLAYLIST_PROBE
-// The probe's answers in Rows (Y7; SimPlaylistView.h's OpenPathProbe category says what each is for): the cell of each
-// detected group's first track row at or below the view's top, and a drawn cover's cell across its row's full height.
+// The probe's answers in Rows (Y7; SimPlaylistView.h's OpenPathProbe category says what each is for): each detected
+// group's first cell that reaches below the view's top, and a drawn cover's cell across its row's full height.
 - (void)rows_probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit;
 - (NSRect)rows_probeShownRectOfDrawnArt:(NSRect)rect;
 #endif
