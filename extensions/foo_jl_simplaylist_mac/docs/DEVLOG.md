@@ -2123,3 +2123,73 @@ main-thread hops, the same marks; no console line added or removed. Controller 1
   `pushGroupDurationsOf:` had).
 - **No unit tests.** The moved code reads the SDK (the playing item, the selection manager); the session's side of these
   interfaces stays covered by `Tests/PlaylistViewportSessionTests.mm`'s fakes.
+
+## 2026-11-15: Phase 5: formatting and shell readiness
+
+The plan's phase 5, built from `code-reviews/2026-11-05-v2/p5-design.md` (D153), plus the two controller cuts phase 4 left
+for the user's yes (P4-X, given 2026-11-14). 19 commits, 3596404 to 31f8ea5, and this one, in five batches, each ended by
+sandbox gates the orchestrator ran with no agent running. `docs/SHELL_HOSTING.md` describes the result.
+
+**The batches.**
+
+- **P5-1** (3596404..1448057): the layout parameters read once at instantiate (`PanelHostParams`), a run copy with a layout
+  and the installed shell component cloned in, the panels trial, and an open that lands before it returns.
+- **P5-2** (8f9c0d4..b9c5fbf): panels trial fixes, the colour roles and the header bar pinned by tests first, then every colour
+  through a `shared/UIStyles.h` role, the same value in light and dark, glass on and off. The playing, accent and
+  drop-indicator roles are the only `shared/` change; the six other components that include it built.
+- **P5-3** (9e1c78b..95600d0): transparent in the shell with no blur of its own, `jl_chrome` honoured, column fitting through
+  `ColumnFitter` (classic unchanged).
+- **P5-4** (7a72438..c1f7fc5): Stretch "<name>" to Fill in the column menu, shell panels fill the width for display only, and
+  the shell hosting doc and readiness audit.
+- **P5-X** (a8a9f2c, 31f8ea5): the controller's probe category in a probe-only file, and the session's panel side and knob
+  watch in `SimPlaylistPanelSide.{h,mm}`. Both pure moves; the gates found no difference.
+
+| Lines | At e616d77 | At this commit |
+|---|---|---|
+| `SimPlaylistController.mm` | 1,161 | 705 |
+| `SimPlaylistColumnsController.mm` | 525 | 621 |
+| `SimPlaylistView.mm` | 2,358 | 2,358 |
+| `build.sh` suites | 54 | 58 |
+| `check_sdk_free` compiles | 10 | 18 |
+
+The design expected the controller at about 1,190 without the cuts; P4-X expected 700-780 with them.
+
+**Against the exit** (p5-design section 6), from the panels runs on the P5-4 and P5-X tips (D162, D164):
+
+| Layout | Check | Result |
+|---|---|---|
+| `shell-tabs` | params arrive | the page panel reads `host=1`, `slot=page` (measured since P5-1, D156) |
+| | no empty band | shell `band_pt` 0.44 at every step (under 1/scale); classic 863.91 |
+| | transparent | shell `fill=0 blur=0` at glass0 and glass1; `alpha0_pct` 92.5-94.1, classic 0 |
+| | own blur separated | classic `fill=1 blur=0` at glass0, `fill=0 blur=1` at glass1 |
+| | two panels | both visible, `art_unanswered=0`, `art_held_placeholder=0` |
+| `shell-typed` | as above, accent | same rows; both panels `header_accent=1` at the header step |
+| | resize | shell `band_pt` 0.44 after, `stored_fill_w` 388.03 unchanged; dragged column stored +40.00; classic band 863.91 to 823.91 |
+| `shell-chrome` | none | `header_hidden=1` at every step, column header size 2 included; `scroll_top` 0, `scroll_h` 618.50, the full height |
+| | minimal | `header_hidden=0`, `header_accent=0` at the header step |
+
+The captures are the in-process own-window capture only: Screen Recording isn't granted to the terminal (D154).
+
+**The gates, as decisions.md records them.** Every batch tip: `--listops` 33 of 33 driven, checks 5 of 5, the same as
+`p4-base` field for field; classic shots 29 of 29 the same as `s18-tip`, primed, manifests equal; smoke passed (promises and the
+host's stats 20 of 20); hit and miss app-cold 77-95 ms (one 106 ms median at P5-4, 92 on a re-run, the host's time), anchor shift 0. Shell sets, each stable: `p5-1-shell` (the reference),
+`p5-2-shell` the same (colours through roles changed no pixel), `p5-3-shell` transparent as designed (alpha 0 in 87-88% of the
+rows; glass equals no glass, pixel for pixel), `p5-3-none` and `p5-3-minimal`, `p5-4-shell` (the fill column takes the band),
+`p5-x-shell` the same as `p5-4-shell`. P5-X also ran every anchor trial (hit, miss, t1, cut, return, flick), `--knob` 8 of 8 with
+drift 0.00, `--estimated` every check, `--edits` with no whole-list read outside the replace steps, in-flight and the three
+builder trials, all as at FX5 and phase 4's tips. One flag carried: builder-switch first paint with a build running +9.5 ms
+(FX5 +6.7), with the sync path unchanged at 8 ms (`BACKLOG.md`).
+
+**Also at the exit.** Benchmark checksum 4419639474. `nm` on the normal binary: no `spl_probe`, and since BX2 no probe
+category symbol or probe selector. Crash reports: 3 on the machine, all Album Art's at quit in the sandbox
+(`AlbumArtController`, `AlbumArtFetcher`), none with a SimPlaylist frame; the third came at P5-4's gates.
+
+**Cross-model review** (D165), e616d77..31f8ea5, 17 product files. GPT (3 passes): one medium, that a drag of a column right of
+the shell's fill column leaves its divider in place. It is the designed behaviour (`SHELL_HOSTING.md`, "What a drag does in
+the shell") and waits on the hands-on judgment. Claude (one reviewer, 59 moved functions and 9 call sites compared against
+c1f7fc5, the destruction order checked with a scratch program): none.
+
+**Not done, waiting on an install and a restart** (p5-design section 7): Stretch across a restart, the drags either side of the
+fill column, the locked divider's cursor, live resize at 55 fps or more in the shell, legibility in light and dark, Reduce
+Transparency, legacy scrollers, the glass toggle with a shell panel open, full `jl_shell` mode, and a shell page opened
+mid-playback. Section 11's defaults stand until the user says otherwise.

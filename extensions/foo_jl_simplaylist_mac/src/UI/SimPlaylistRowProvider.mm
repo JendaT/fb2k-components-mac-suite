@@ -123,8 +123,8 @@ struct ArtPlanInputs {
     return _activePlaylist ? _activePlaylist(outPlaylist) : NO;
 }
 
-// The number the host has for the playlist on screen right now. -1 if there's none or it's gone. The controller's
-// -currentPlaylistIndex.
+// The number the host has for the playlist on screen right now. -1 if there's none or it's gone. The same as
+// SimPlaylistPanelSide::currentPlaylistIndex().
 - (NSInteger)currentPlaylistIndex {
     if (!_session || !_host) return -1;
     const std::optional<simplaylist::PlaylistRef> &current = _session->current();

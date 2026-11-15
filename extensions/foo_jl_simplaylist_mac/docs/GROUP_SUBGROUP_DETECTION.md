@@ -246,7 +246,7 @@ a real group checks `isGroupDetected:`:
 | Art plan (`prepareArtForDraw`, `-prepareArtForGroupRange:`) | Only the detected part of what's in reach. See `docs/ART_LOADING.md` |
 | Click on a header or the art column (`mouseDown:`) | Not a group click. The normal click takes a track and ignores any other row |
 | Group decorations (`prepareDecorationsForRowRange:`) | Not asked for. A badge is only asked for by a header's draw, so that goes too |
-| Durations (`pushGroupDurationsOf:`) | `displayGroupDurations` puts the layout's at the view's numbers, 0 for an estimated one, which shows no time |
+| Durations (`SimPlaylistPanelSide::pushDurations`) | `displayGroupDurations` puts the layout's at the view's numbers, 0 for an estimated one, which shows no time |
 | Group column fill, style 1 (`fillGroupColumnBackgroundInRect:`) | Unchanged: it's only background |
 | Probe (`probeGroupCount`, `probeEachArtRectInView:`, `draw_estimated_in_view`) | Counts and art rects are detected groups only. A draw with an estimated group in view isn't a grouped paint |
 

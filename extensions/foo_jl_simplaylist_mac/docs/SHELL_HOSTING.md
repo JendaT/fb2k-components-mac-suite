@@ -73,8 +73,9 @@ In the shell the columns always fill the panel's width, for display only. In cla
 stretch flag (`autoResize`, 1.6.x's `auto_resize` key; the default layout sets it on Title and Artist) share the panel's
 width as before. The column menu's Stretch "<name>" to Fill item, in both hosts, sets or clears that flag on the stored
 column and saves it with the layout. The fit shares by current width, so where other stretch columns already fill the
-panel a tick moves nothing until the clip's width next changes; where the columns overflow the panel a tick shrinks the
-column, and unticking keeps the fitted width, so a tick and untick there replaces the stored width.
+panel a tick moves nothing until the clip's width next changes. Where the tick's fit does change the column (it takes the
+spare width when nothing else stretches, or shrinks it when the columns overflow the panel), unticking keeps the fitted
+width, so a tick and untick there replaces the stored width, in both hosts.
 
 **Two lists** (`ColumnFitter`). The stored list is the panel's shown columns (`_columns`): the layout's own objects less
 any hidden ones. Scripts, reorder, remove, the chooser and the Stretch item go by those objects, and persistence saves the
