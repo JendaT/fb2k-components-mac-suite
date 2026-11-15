@@ -534,7 +534,9 @@ static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
 
 // Toggles the stored column's autoResize, the flag the layout saves as auto_resize (1.6.x's key, written only when
 // YES). The set and the order stay, so no -applyColumns: and no array swap: the header keeps the list it has. Unticking
-// keeps the width the last fit gave the column.
+// keeps the width the last fit gave the column. The fit shares by current width, so where other stretch columns already
+// fill the panel a tick moves nothing either: the column shares the next change of the clip's width. Only a band, room
+// no stretch column holds, is taken at once.
 - (void)stretchMenuItemClicked:(NSMenuItem *)sender {
     ColumnDefinition *column = sender.representedObject;
     // The panel's columns can have changed since the menu opened, as -columnMenuItemClicked: checks.

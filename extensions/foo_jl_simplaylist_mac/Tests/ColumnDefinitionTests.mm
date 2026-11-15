@@ -776,6 +776,65 @@ int main(void) {
         CHECK_FLOAT_EQ(a.width, 150, "shared equally");
         CHECK_FLOAT_EQ(b.width, 150, "shared equally");
     }
+    // What the column menu's Stretch item does to widths: it flips autoResize and fits. The fit shares the room by the
+    // stretch columns' current widths, so where they already fill the panel a tick or an untick moves nothing, and the
+    // changelog line says "sharing", not "take".
+    {
+        g_context = "fit-tick-on-a-filled-panel";
+        ColumnDefinition *fixed = col(@"Fixed", @"%tracknumber%", 100);
+        ColumnDefinition *duration = col(@"Duration", @"%length%", 50);
+        ColumnDefinition *title = stretch(300);
+        ColumnDefinition *artist = stretch(100);
+        NSArray<ColumnDefinition *> *columns = @[fixed, title, artist, duration];
+        CHECK(fit(columns, 1000), "the stretch columns fill the panel");
+        CHECK_FLOAT_EQ(title.width, 637.5, "title");
+        CHECK_FLOAT_EQ(artist.width, 212.5, "artist");
+
+        duration.autoResize = YES;
+        CGFloat undrawn = 0;
+        CHECK(!fitAddingUp(columns, 1000, &undrawn), "a tick asks for no redraw");
+        CHECK_FLOAT_EQ(undrawn, 0, "nothing moved");
+        CHECK_FLOAT_EQ(duration.width, 50, "the ticked column keeps its width");
+        CHECK_FLOAT_EQ(title.width, 637.5, "title keeps its width");
+        CHECK_FLOAT_EQ(artist.width, 212.5, "artist keeps its width");
+
+        CHECK(fit(columns, 1090), "the panel widens by 90 pt");
+        CHECK_FLOAT_EQ(duration.width, 55, "the ticked column takes 50 of 900 of it");
+        CHECK_FLOAT_EQ(title.width, 701.25, "title takes 637.5 of 900");
+        CHECK_FLOAT_EQ(artist.width, 233.75, "artist takes 212.5 of 900");
+    }
+    {
+        g_context = "fit-untick-on-a-filled-panel";
+        ColumnDefinition *fixed = col(@"Fixed", @"%tracknumber%", 100);
+        ColumnDefinition *title = stretch(300);
+        ColumnDefinition *artist = stretch(100);
+        NSArray<ColumnDefinition *> *columns = @[fixed, title, artist];
+        CHECK(fit(columns, 1000), "the stretch columns fill the panel");
+
+        title.autoResize = NO;
+        CGFloat undrawn = 0;
+        CHECK(!fitAddingUp(columns, 1000, &undrawn), "an untick asks for no redraw");
+        CHECK_FLOAT_EQ(title.width, 675, "the unticked column keeps its width");
+        CHECK_FLOAT_EQ(artist.width, 225, "the other stretch column keeps its width");
+    }
+    {
+        // A band: room no stretch column holds, as a drag leaves it (D148). A tick fills it at once.
+        g_context = "fit-tick-with-a-band";
+        ColumnDefinition *fixed = col(@"Fixed", @"%tracknumber%", 300);
+        ColumnDefinition *ticked = col(@"Ticked", @"%title%", 200);
+        NSArray<ColumnDefinition *> *alone = @[fixed, ticked];
+        ticked.autoResize = YES;
+        CHECK(fit(alone, 1000), "the tick fills the band");
+        CHECK_FLOAT_EQ(ticked.width, 700, "with no other stretch column it takes the whole band");
+
+        ColumnDefinition *other = stretch(400);
+        ColumnDefinition *second = col(@"Ticked", @"%title%", 100);
+        NSArray<ColumnDefinition *> *shared = @[col(@"Fixed", @"%tracknumber%", 100), other, second];
+        second.autoResize = YES;
+        CHECK(fit(shared, 700), "the tick fills the band");
+        CHECK_FLOAT_EQ(second.width, 120, "it takes 100 of 500 of the 600 pt");
+        CHECK_FLOAT_EQ(other.width, 480, "the other stretch column takes 400 of 500");
+    }
 
     }
     TEST_MAIN_END();

@@ -1972,3 +1972,21 @@ this. No unit test: the menu is in the columns controller, an SDK file; the code
   swap. Unticking keeps the width the last fit gave the column. The `auto_resize` key is 1.6.x's, written only when YES.
 - **Known limit kept (D148).** A later drag of another column leaves a band until the next change of the clip's width,
   so the changelog line doesn't promise the fill holds for good.
+
+## 2026-11-15: What a Stretch tick moves (F4b fix)
+
+F4b's review found the changelog line promising more than the fit gives. `fitStretchColumns` shares the room the fixed
+columns leave by the stretch columns' current widths, so what a tick moves depends on whether stretch columns already
+fill the panel. Read in code and pinned at the fit; not run in the app.
+
+- **Stretch columns already fill the panel.** That is the default layout (Title and Artist stretch, as in 1.6.x) and
+  any layout with a chooser template that stretches (Artist, Album, Artist/album, Title, Title / track artist, File
+  name, File path). A tick moves no width: the column's width leaves the fixed sum and joins the stretch total, so every
+  share comes back as the width it was. From then on the column shares each change of the clip's width by its width. An
+  untick of one of several moves nothing either, as the design intends ("unticking keeps the fitted width").
+- **A band** (room no stretch column holds, as a drag leaves it, D148): a tick fills it at once. With no other stretch
+  column the ticked one takes it all; with others they share it by width.
+- **Wording.** Both changelogs now say the column follows the panel's width, sharing the spare width with any other
+  stretch columns by their widths, where the design's line said it takes the panel's spare width. The controller's
+  comment says the same. `ColumnDefinitionTests` pins the three cases (`fit-tick-on-a-filled-panel`,
+  `fit-untick-on-a-filled-panel`, `fit-tick-with-a-band`); the menu action itself is still reached by no test.

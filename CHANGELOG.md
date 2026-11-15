@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### Added
 - **JL Shell**: Hosted by JL Shell, or with `jl_host=shell` on its layout line, the list and column header draw no background of their own and Glass background adds no blur, so the shell shows through; untested in the shell.
 - **Layout parameter `jl_chrome`**: `none` hides the column header; `minimal` keeps it without the accent tint; untested in the app.
-- **Column menu**: Right-click a column header and choose Stretch “<column>” to Fill to have that column take the panel's spare width, saved with the layout; untested in the app.
+- **Column menu**: Right-click a column header and choose Stretch “<column>” to Fill to have that column follow the panel's width, sharing the spare width with any other stretch columns in proportion to their widths, saved with the layout; untested in the app.
 
 #### Changed
 - **Panel resize after a column drag**: A resize that leaves the list's visible width as it was no longer refits the stretch columns; they refit on the next change of that width; untested in the app.
