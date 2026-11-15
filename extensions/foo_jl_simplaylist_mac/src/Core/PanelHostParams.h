@@ -52,14 +52,16 @@ std::string describe(const PanelHostParams &params);
 
 // The panel's background, from the stored Glass background preference and the host. In classic the list, the column
 // header and the scroll view fill it, or with glass on they don't and the panel adds a blur of its own beneath them.
-// Hosted by the shell they do neither, glass or not, so the shell shows through.
+// Hosted by the shell they do neither, glass or not, so the shell shows through. One exception, in the shell as in
+// classic glass mode: with no fill the column header draws fb2k_ui::headerBackgroundColorForGlass, which still fills,
+// translucent, with the Tinted accent or with the system's Reduce transparency on.
 //   glass  shell  fill  ownBlur
 //   off    no     yes   no
 //   on     no     no    yes
 //   off    yes    no    no
 //   on     yes    no    no
 struct PanelBackground {
-    bool fill = true;      // the list, the column header and the scroll view draw a background of their own
+    bool fill = true;      // the list, the column header and the scroll view fill; false: none do (but see above)
     bool ownBlur = false;  // the panel adds its own blur layer beneath them
 };
 PanelBackground panelBackground(bool glassPreference, const PanelHostParams &host);

@@ -5,7 +5,7 @@ All notable changes to SimPlaylist will be documented in this file.
 ## [Unreleased]
 
 ### Added
-- **JL Shell**: Hosted by JL Shell, or with `jl_host=shell` on its layout line, the list and column header draw no background of their own and Glass background adds no blur, so the shell shows through; untested in the shell.
+- **JL Shell**: Hosted by JL Shell, or with `jl_host=shell` on its layout line, the list draws no background of its own, nor does the column header unless Header Accent is Tinted or the system's Reduce transparency is on (then it keeps a translucent fill), and Glass background adds no blur, so the shell shows through; untested in the shell.
 - **JL Shell**: Hosted by JL Shell, or with `jl_host=shell`, the columns fill the panel's width; the widest left-aligned column takes the spare room for display only, so saved widths stay as they are; untested in the shell.
 - **Layout parameter `jl_chrome`**: `none` hides the column header; `minimal` keeps it without the accent tint; untested in the app.
 - **Column menu**: Right-click a column header and choose Stretch “<column>” to Fill to have that column follow the panel's width, sharing the spare width with any other stretch columns in proportion to their widths, saved with the layout; untested in the app.

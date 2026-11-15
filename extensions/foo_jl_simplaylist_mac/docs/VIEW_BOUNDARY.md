@@ -82,7 +82,16 @@ method left out of any of them, or added to a protocol without them, fails the b
 `playingIndex`, `playlistToken` (the playlist's ref as text, opaque to the view, changed only on a switch), `decorationsEnabled`
 and `decorationGutterWidth`, and `-tracksMayHaveChanged` and `-dropPress` for the press it holds.
 
-**The view's `glass` means no fill of its own** (`settingsForView`, `Core/PanelHostParams.h`): glass on in classic, or the shell.
+**`glassBackground` means no fill of its own**, on the view and on the header bar: glass on in classic, or the shell
+(`panelBackground`, `Core/PanelHostParams.h`). The view takes it from its settings' `glass`, in the copy `settingsForView`
+makes; the stored preference stays the controller's. With no fill, the header bar still fills, translucent, with the Tinted
+accent or with Reduce transparency on (`fb2k_ui::headerBackgroundColorForGlass`). `docs/SHELL_HOSTING.md` has the table.
+
+**The header and the view hold the display list** (`Core/ColumnFitter.h`): the columns controller hands both the fitter's
+`displayColumns`, with the stored list's order and count, so their column indices are stored indices. In classic it is the
+stored array itself; in the shell only the fill column is a copy, whose width takes the spare room and is never stored.
+Neither writes a width: a drag tick goes to the columns controller, which writes the stored object, and the fill column's
+resize handle is locked (the header's `lockedColumnIndex`).
 
 ## PlaylistCommands and its gate
 

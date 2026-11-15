@@ -64,12 +64,13 @@ This also delivers the master design's fast full replace (§10.4), restated by D
 
 - Colours through UIStyles roles, at 12 sites. Scannou's colours PR (#55) is merged. No "Follow theme" preference and no `jl_theme` stub (D6): the service doesn't exist on any committed ref, and SimPlaylist has no palette of its own to choose against. Following it is about 20 lines when it lands.
 - Columns that fill the width, narrowed from "for everyone" (D5). The shell runs showed an empty band to the right of the last column, and that band is also what deliberately set widths look like, a drag having cleared the flag. So on update classic is unchanged; a new header menu item, "Stretch 'X' to Fill", opts in; and in the shell the columns always fill, for display only and never persisted.
-- Shell readiness (KB 15):
-  - honour `jl_host` and `jl_slot`;
-  - a transparent background option, with glass as a background subview (M7);
-  - multi-instance safety: the Finder-open override runs once per panel (M4);
-  - read the current state when created mid-playback.
-  - Live resize is already fine: divider drags held 59 fps with SimPlaylist resizing (shell run 2).
+- Shell readiness (KB 15). State after phase 5's build (2026-11-15); how SimPlaylist behaves in the shell is in `docs/SHELL_HOSTING.md`:
+  - Layout parameters: `jl_host`, `jl_slot`, `jl_chrome` and `jl_bind` are read in `-initWithParameters:`. `jl_host=shell` and `jl_chrome` act; `jl_slot` and `jl_bind` are parsed only (bind is phase 7). The shell's tabs mode passes `jl_host=shell` with `jl_slot=page` (measured in the sandbox, 2026-11-14).
+  - Background: hosted by the shell, the list and the scroll view draw none and Glass background adds no blur; the column header keeps a translucent fill only with the Tinted accent or Reduce transparency on. Outside the shell, glass stays a blur subview beneath the content (M7).
+  - `jl_chrome`: `none` hides the column header (and with it that panel's column menu, resize and reorder); `minimal` keeps it without the accent tint.
+  - Multi-instance: the Finder-open override runs at most once per replacement however many panels exist (M4); a second panel's covers arrive as the first's do (shown by the sandbox's panels trial, 2026-11-14).
+  - Created mid-playback: every open reads the playing row, the selection and the focus from the host when it lands, a new panel's first open included (read in code; untested in the shell).
+  - Live resize: divider drags held 59 fps with SimPlaylist resizing (shell run 2), before the columns filled the width; with the fill it is unmeasured.
 
 ### 3.3 Display styles (opt-in)
 
@@ -122,7 +123,7 @@ Verified on foobar2000 2.26 preview (build 66) by the TIDAL worker's probe, and 
 | 2. Seams | Review steps 1–5: extractions, context menu, columns controller, settings snapshot, `GroupLayout` / `GroupSpec` / `deriveDisplayLayout` | benchmark checksum unchanged; reference screenshots unchanged |
 | 3. Speed | Review steps 6–9 and §3.1: `PlaylistRef`, `GroupCacheStore` v2 without the cap, anchor-first detection, coalescing, incremental updates, `PlaylistViewportSession` | §3.1 targets met on both playlists; M2 sequence tables pass |
 | 4. View boundary | Review step 10 and M14: `PlaylistCommands` and policies, SDK calls out of the view, the view as the sole frame writer | controller at the 600–800 line target; the view draws a model slice with a fake delegate |
-| 5. Formatting | §3.2 | shell run: no empty band, glass background, two panels |
+| 5. Formatting | §3.2 | shell run: no empty band, transparent background, two panels |
 | 6. Styles | Rows (experimental), Grid prototype, context picker with live preview | styles switch without re-detection |
 | 7. Browsing | §3.4 (master design phase B), once master design phase A has landed | two SimPlaylists bound to different playlists, side by side |
 | 8. 2.0 | Welcome sheet, migration, docs | updated installs unchanged until the user opts in |
@@ -148,7 +149,7 @@ Verified on foobar2000 2.26 preview (build 66) by the TIDAL worker's probe, and 
 
 **When.** The set is captured twice from the baseline commit first, and every shot must match (the stability gate). Then it runs per batch, not per commit (D20): each commit that could change what's drawn archives a build, and on a difference at the batch's tip those builds are replayed against the same frozen profile to find the commit. A lost music volume or art that didn't load is a retry, not a difference. Sized art decode (D7) changes art pixels for good, so its commit is compared with art rects masked, reviewed by eye, and becomes a new baseline.
 
-**What it doesn't catch.** No vibrancy: `NSVisualEffectView` doesn't render offscreen, so the glass shot checks content over a transparent background only, and phase 5's shell run stays a by-eye check. No window-server compositing, so copy-on-scroll stale pixels won't show. An installed, on-screen screenshot stays the rule for UI changes at milestones. An OS or foobar2000 update can change text rendering: re-baseline from the pre-change commit. How to run it, and the current state of each of these: `docs/OPEN_PATH_PROBE.md`, "Reference shots".
+**What it doesn't catch.** No vibrancy: `NSVisualEffectView` doesn't blur offscreen; it paints an opaque grey there, so the glass shot checks content over that grey, not over a transparent background. The bitmap starts cleared, so an alpha-0 pixel is one nothing filled, and the shell's look (no fill, no blur) is checked offscreen too. Phase 5's shell run captures the real window through the probe's panels trial (`docs/OPEN_PATH_PROBE.md`, "Panels"), with no permission prompt. No window-server compositing, so copy-on-scroll stale pixels won't show. An installed, on-screen screenshot stays the rule for UI changes at milestones. An OS or foobar2000 update can change text rendering: re-baseline from the pre-change commit. How to run it, and the current state of each of these: `docs/OPEN_PATH_PROBE.md`, "Reference shots".
 
 Once phase 4 lands, the view can draw a model slice offscreen with a fake delegate, and the reference set becomes a real snapshot test.
 

@@ -2018,3 +2018,29 @@ this.
   where the undrawn sum is 0.3 pt, and the step after it moves 0.9 pt: F4a's version passed against a scratch fitter
   that starts the sum over in `setColumns:`; this one fails it in all three layouts with a stretch column, at every
   scale.
+
+## 2026-11-15: Shell hosting docs, readiness audit and plan wording (F8)
+
+From `p5-design.md`'s F8. Docs and one comment; no code changes.
+
+- **`docs/SHELL_HOSTING.md`** (new): what each layout parameter does here, the background table, the fill rules and
+  invariants, `jl_chrome`'s meanings (with `none` that panel has no column menu, resize or reorder, and Column Header Size
+  changes nothing on screen), a typed `jl_host=shell` in a classic layout, what isn't done, and where the sandbox checks it.
+  Its measured lines name their run: the tabs page's `jl_host=shell` with `jl_slot=page` and default chrome and bind
+  (P5-1 and P5-3 panels runs), the transparent panels and the hidden header (P5-3).
+- **The header's fill in the shell, corrected.** F5's changelog line and the `PanelBackground` comment said the column
+  header draws no background of its own in the shell. It does with Header Accent Tinted (accent at 0.15) or with the
+  system's Reduce transparency on (its classic colour at 0.8): with no fill the header draws
+  `fb2k_ui::headerBackgroundColorForGlass`, which returns nil only otherwise. Both changelogs, the comment in
+  `Core/PanelHostParams.h`, SHELL_HOSTING.md, VIEW_BOUNDARY.md and KB 15 now say so. Read in code; no test or shot draws the
+  Tinted header (D157).
+- **`knowledge_base/15_SHELL_READINESS.md`**, each fact grepped in this tree first: SimPlaylist reads the four keys and is
+  the only component reading a `jl_` key; album art, biography and playback controls read their own keys and scrobble
+  none; tabs mode's parameters as measured; own blur only outside the shell; `SimPlaylistView`'s hugging and compression
+  resistance 1 and no intrinsic size; two repeating timers (the knob watch while an answer waits for the knob, the global
+  playing-playlist guard); `keyWindow` only in the probe, `mainWindow` nowhere; the colour row, the remaining literals and
+  the theme owner's notes.
+- **`docs/V2_PLAN.md`**: the phase 5 exit says "transparent background"; the glass shot's limit says what offscreen glass
+  draws (opaque grey) and that the shell's look is gated offscreen; §3.2's shell bullets as built.
+- **`docs/VIEW_BOUNDARY.md`**: `glassBackground` means no fill, on the view and the header bar; the header and the view
+  hold the fitter's display list.
