@@ -47,6 +47,21 @@ NS_ASSUME_NONNULL_BEGIN
 // touched. Nothing in classic.
 - (void)refillToWidth:(CGFloat)available scale:(CGFloat)scale;
 
+// A Display Style preview's hold (UI/SimPlaylistController+Styles.mm, D179). A preview step from or to List hides or
+// shows the group column, and the fit after it writes the stretch widths for the new room into the stored columns. A fit
+// to a wider room and back isn't the identity: with the fixed columns past the narrower room the stretch ones stay as
+// the wider fit left them, and stretch columns a drag left short of the room (D148) are fitted to it. The hold keeps the
+// stored widths, the copy's and the redraw sum as they are now, and the room they're for. -setColumns: lets it go.
+- (void)holdWidthsAtRoom:(CGFloat)room;
+
+// Back to the held widths, the copy's and the redraw sum, if the room is the one they were held at and a hold is kept:
+// what the preview found at that room. YES when a width moved, which is when a redraw is due. NO, and nothing changed,
+// otherwise. The hold stays until -releaseHeldWidths, the next hold or -setColumns:.
+- (BOOL)restoreHeldWidthsAtRoom:(CGFloat)room;
+
+// The preview is over.
+- (void)releaseHeldWidths;
+
 // The column that fills: the widest left-aligned one by its width, the first of equals; the last column if none is
 // left-aligned; -1 for none.
 + (NSInteger)fillColumnIndexIn:(NSArray<ColumnDefinition *> *)columns;

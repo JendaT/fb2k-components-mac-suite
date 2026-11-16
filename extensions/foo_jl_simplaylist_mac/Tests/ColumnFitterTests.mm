@@ -7,7 +7,9 @@
 //  fitStretchColumns:toWidth:undrawn:] gives on the same input, which is what the columns controller called before
 //  the fitter. Forced: only the fill entry is a copy, the stored fill width never moves through it, the display
 //  list stays one object, the copy takes the slack floored to the device pixel and no more, and its moves count
-//  toward the redraw. Then the fill column's table. Run by Scripts/build.sh.
+//  toward the redraw. A Display Style preview's hold puts back the widths, the copy's and the redraw sum a fit to a wider
+//  room and back changed (fixed columns past the room, stretch columns a drag left short), at the held room only, and a
+//  column change lets it go. Then the fill column's table. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/ColumnDefinition.mm
 
@@ -406,6 +408,122 @@ void testForcedEmpty() {
     CHECK_EQ(fitter.displayColumns.count, 0, "nor a refill");
 }
 
+#pragma mark - A Display Style preview's hold
+
+// The group column, which a preview step into Rows or Grid hides and the step back shows (D173).
+const CGFloat kGroupColumn = 80;
+
+// The widths, each column's and the copy's, as two fitters show them.
+void checkSameWidths(ColumnFitter *mine, ColumnFitter *theirs, const char *what) {
+    CHECK_EQ(mine.displayColumns.count, theirs.displayColumns.count, what);
+    for (NSUInteger i = 0; i < mine.displayColumns.count && i < theirs.displayColumns.count; i++) {
+        CHECK_DOUBLE_EQ(mine.displayColumns[i].width, theirs.displayColumns[i].width, what);
+    }
+}
+
+// Fixed columns past the room: the step into Grid gives the stretch column room past them, the step back has none, so
+// the fit back leaves it as the wider fit made it. The hold puts back what the preview found.
+void testHoldFixedPastTheRoom() {
+    for (BOOL forced : {NO, YES}) {
+        g_context = std::string("preview hold, fixed columns past the room") + (forced ? ", forced" : "");
+        NSArray<ColumnDefinition *> *stored = @[
+            column(@"Playing", 24, ColumnAlignmentCenter), column(@"Number", 32, ColumnAlignmentRight),
+            column(@"Path", 344, ColumnAlignmentLeft), column(@"Title", 200, ColumnAlignmentLeft, YES)
+        ];
+        ColumnFitter *fitter = fitterWith(forced, stored);
+        // The same columns and fits, with no preview.
+        ColumnFitter *untouched = fitterWith(forced, copies(stored));
+        const CGFloat room = 340;
+        [fitter fitToWidth:room scale:2];
+        [untouched fitToWidth:room scale:2];
+        CHECK_DOUBLE_EQ(stored[3].width, 200, "no room past the fixed columns: the stretch column as stored");
+
+        [fitter holdWidthsAtRoom:room];
+        [fitter fitToWidth:room + kGroupColumn scale:2];
+        CHECK_DOUBLE_EQ(stored[3].width, 20, "Grid's room: the stretch column takes the 20 points past the fixed ones");
+        [fitter fitToWidth:room scale:2];
+        CHECK_DOUBLE_EQ(stored[3].width, 20, "the fit back leaves it there: what the hold is for");
+
+        CHECK(![fitter restoreHeldWidthsAtRoom:room + kGroupColumn], "at another room: nothing");
+        CHECK_DOUBLE_EQ(stored[3].width, 20, "and nothing moved");
+        CHECK([fitter restoreHeldWidthsAtRoom:room], "at the held room: a redraw due");
+        CHECK_DOUBLE_EQ(stored[3].width, 200, "the width the preview found");
+        checkSameWidths(fitter, untouched, "as if there had been no preview");
+        CHECK(![fitter restoreHeldWidthsAtRoom:room], "again: nothing moves");
+    }
+}
+
+// Stretch columns a drag left short of the room (D148): the step back fits them to it. The hold puts back the drag's.
+void testHoldAfterADrag() {
+    for (BOOL forced : {NO, YES}) {
+        g_context = std::string("preview hold, after a drag") + (forced ? ", forced" : "");
+        NSArray<ColumnDefinition *> *stored = defaultLayout();
+        ColumnFitter *fitter = fitterWith(forced, stored);
+        ColumnFitter *untouched = fitterWith(forced, copies(stored));
+        const CGFloat room = 506;  // 106 fixed, Title 250 and Artist 150 fill it as they are
+        [fitter fitToWidth:room scale:2];
+        [untouched fitToWidth:room scale:2];
+        // The drag, as -headerBar:didResizeColumn:toWidth: makes it: Artist 100 and fixed, nothing refits.
+        for (NSArray<ColumnDefinition *> *columns : {stored, untouched.displayColumns}) {
+            columns[3].width = 100;
+            columns[3].autoResize = NO;
+        }
+        if (forced) {
+            [fitter refillToWidth:room scale:2];
+            [untouched refillToWidth:room scale:2];
+        }
+        CHECK_DOUBLE_EQ(stored[2].width, 250, "Title as it was, 50 points short of the room");
+
+        [fitter holdWidthsAtRoom:room];
+        [fitter fitToWidth:room + kGroupColumn scale:2];
+        [fitter fitToWidth:room scale:2];
+        CHECK_DOUBLE_EQ(stored[2].width, 300, "the fit back fills the room: not the drag's width");
+        CHECK([fitter restoreHeldWidthsAtRoom:room], "restored");
+        CHECK_DOUBLE_EQ(stored[2].width, 250, "the drag's width");
+        checkSameWidths(fitter, untouched, "as if there had been no preview");
+    }
+}
+
+// The redraw sum as it was: the next fit answers as it would have with no preview.
+void testHoldKeepsTheRedrawSum() {
+    g_context = "preview hold, the redraw sum";
+    NSArray<ColumnDefinition *> *stored = defaultLayout();
+    ColumnFitter *fitter = fitterWith(NO, stored);
+    ColumnFitter *untouched = fitterWith(NO, copies(stored));
+    for (ColumnFitter *f : {fitter, untouched}) {
+        [f fitToWidth:506 scale:2];
+        CHECK(![f fitToWidth:506.4 scale:2], "0.4 pt: no redraw yet");
+    }
+    [fitter holdWidthsAtRoom:506.4];
+    CHECK([fitter fitToWidth:586.4 scale:2], "Grid's room: a redraw, the sum starts over");
+    CHECK([fitter fitToWidth:506.4 scale:2], "and back");
+    // The stretch widths come back by themselves here, to the last bit or so; the sum doesn't.
+    [fitter restoreHeldWidthsAtRoom:506.4];
+    checkSameWidths(fitter, untouched, "the same widths");
+    CHECK([untouched fitToWidth:507.1 scale:2], "with no preview, 0.7 pt more is over 1 in all");
+    CHECK([fitter fitToWidth:507.1 scale:2], "and after the hold too: the 0.4 pt are counted again");
+}
+
+// A column change lets the hold go, and so does the preview's end.
+void testHoldLetGo() {
+    g_context = "preview hold, let go";
+    NSArray<ColumnDefinition *> *stored = @[
+        column(@"Path", 400, ColumnAlignmentLeft), column(@"Title", 200, ColumnAlignmentLeft, YES)
+    ];
+    ColumnFitter *fitter = fitterWith(NO, stored);
+    [fitter holdWidthsAtRoom:340];
+    [fitter fitToWidth:420 scale:2];
+    [fitter setColumns:stored];
+    CHECK(![fitter restoreHeldWidthsAtRoom:340], "a column change: no hold, even of the same list");
+    CHECK_DOUBLE_EQ(stored[1].width, 20, "the widths as the fit left them");
+    [fitter holdWidthsAtRoom:340];
+    [fitter fitToWidth:430 scale:2];
+    [fitter releaseHeldWidths];
+    CHECK(![fitter restoreHeldWidthsAtRoom:340], "released: nothing");
+    CHECK_DOUBLE_EQ(stored[1].width, 30, "unchanged");
+    CHECK(![fitterWith(NO, stored) restoreHeldWidthsAtRoom:340], "never held: nothing");
+}
+
 #pragma mark - The fill column
 
 struct FillRow {
@@ -458,6 +576,10 @@ int main() {
         testRefill();
         testForcedUndrawn();
         testForcedEmpty();
+        testHoldFixedPastTheRoom();
+        testHoldAfterADrag();
+        testHoldKeepsTheRedrawSum();
+        testHoldLetGo();
         testFillColumnIndex();
     }
     TEST_MAIN_END();

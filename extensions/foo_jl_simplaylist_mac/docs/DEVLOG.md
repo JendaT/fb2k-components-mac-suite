@@ -3269,3 +3269,28 @@ switches.
   from its own capture, as at Y14) lands 28 pt off (header at the top, every switch from the menu) and 18 pt off (the
   padded track, both orders). A header at the top between config switches lands where it began either way.
 - **Not verified in the host**: as Y14 (D190's viewport mark across a switch's own layout pass).
+
+## 2026-11-16: leaving the style menu puts List's columns back (Y14 fix)
+
+From Y14's review. Each preview step from or to List, and its revert, goes through `applySettings:classes:anchor:`, whose
+style change hides or shows the group column (`setGroupColumnHidden:` -> `applyGroupColumnWidth:` -> `fitColumns`), and the
+fit writes the stretch widths for the new room into the stored `ColumnDefinition` objects. A fit to the wider room and
+back isn't the identity: with the fixed columns past List's room, the step into Rows or Grid shrinks or widens the stretch
+columns into the room past them and the fit back returns early (`fitStretchColumns`, no room left), so they stay; after a
+column drag (D148, nothing refits) the fit back fills the room the drag left. So resting on Rows or Grid and leaving the
+menu changed List's columns, and the next drag end or reorder stored them. Before Y14 only a deliberate change did that.
+
+- **Rule**: the session holds the columns' widths as it found them, with the room they had (`ColumnFitter`
+  `-holdWidthsAtRoom:`, through `-[SimPlaylistColumnsController holdColumnWidthsForPreview]`): the stored widths, the shell
+  fill copy's and the redraw sum. After every preview step, back at the held room, they're put back
+  (`-restoreHeldWidthsAtRoom:`) and the view reloads and the header redraws if a width moved. A step at another room
+  (Rows or Grid from List) keeps that room's fit, which they don't draw. A commit of a List option after resting on Grid
+  shows the columns as they were; a commit into Rows or Grid keeps the fit a committed switch gives, as before. A column
+  change (`-setColumns:`) lets the hold go, as does the session's end. The restore comes before the step's draw and before
+  the revert reads its viewport mark, so the switch pin sees the reload's generation.
+- **Tests** (`ColumnFitterTests`, 2337 checks): fixed columns past the room, classic and forced (the fit back leaves the
+  stretch column at 20 pt; the restore gives 200, as a fitter with no preview); after a drag (the fit back fills the room;
+  the restore gives the drag's width); the redraw sum restored (the next fit answers as with no preview); another room, a
+  column change, a release and no hold restore nothing. The controller's wiring needs the SDK and has no unit test.
+- **Not verified in the host**: the columns after a hover in a panel whose fixed columns are wider than it, and after a
+  column drag.

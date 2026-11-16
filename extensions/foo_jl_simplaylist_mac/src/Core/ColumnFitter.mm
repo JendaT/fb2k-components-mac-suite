@@ -9,11 +9,19 @@
 #import "ColumnDefinition.h"
 
 #include <cmath>
+#include <vector>
 
 @implementation ColumnFitter {
     NSArray<ColumnDefinition *> *_stored;
     // How far fits have moved the columns since the last one worth a redraw.
     CGFloat _undrawn;
+    // A preview's hold: the stored list it was taken from, nil for none, and the room, the stored widths by index, the
+    // copy's width and the redraw sum then.
+    NSArray<ColumnDefinition *> *_heldFrom;
+    CGFloat _heldRoom;
+    std::vector<CGFloat> _heldWidths;
+    CGFloat _heldCopyWidth;
+    CGFloat _heldUndrawn;
 }
 
 - (instancetype)initWithForceFill:(BOOL)forceFill {
@@ -28,6 +36,7 @@
 }
 
 - (void)setColumns:(NSArray<ColumnDefinition *> *)stored {
+    [self releaseHeldWidths];
     _stored = stored;
     _fillIndex = _forceFill ? [ColumnFitter fillColumnIndexIn:stored] : -1;
     if (_fillIndex < 0) {
@@ -72,6 +81,36 @@
 - (void)refillToWidth:(CGFloat)available scale:(CGFloat)scale {
     if (_fillIndex < 0) return;
     [self updateCopyForWidth:available scale:scale];
+}
+
+- (void)holdWidthsAtRoom:(CGFloat)room {
+    _heldFrom = _stored;
+    _heldRoom = room;
+    _heldWidths.clear();
+    for (ColumnDefinition *column in _stored) _heldWidths.push_back(column.width);
+    _heldCopyWidth = _fillIndex >= 0 ? _displayColumns[(NSUInteger)_fillIndex].width : 0;
+    _heldUndrawn = _undrawn;
+}
+
+- (BOOL)restoreHeldWidthsAtRoom:(CGFloat)room {
+    if (!_heldFrom || _heldFrom != _stored || room != _heldRoom || _heldWidths.size() != _stored.count) return NO;
+    BOOL moved = NO;
+    for (NSUInteger i = 0; i < _stored.count; i++) {
+        if (_stored[i].width == _heldWidths[i]) continue;
+        _stored[i].width = _heldWidths[i];
+        moved = YES;
+    }
+    if (_fillIndex >= 0 && _displayColumns[(NSUInteger)_fillIndex].width != _heldCopyWidth) {
+        _displayColumns[(NSUInteger)_fillIndex].width = _heldCopyWidth;
+        moved = YES;
+    }
+    _undrawn = _heldUndrawn;
+    return moved;
+}
+
+- (void)releaseHeldWidths {
+    _heldFrom = nil;
+    _heldWidths.clear();
 }
 
 + (NSInteger)fillColumnIndexIn:(NSArray<ColumnDefinition *> *)columns {

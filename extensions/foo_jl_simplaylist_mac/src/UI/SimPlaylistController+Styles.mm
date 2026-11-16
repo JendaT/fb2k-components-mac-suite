@@ -7,6 +7,7 @@
 
 #import "SimPlaylistController+Styles.h"
 #import "SimPlaylistController+Private.h"
+#import "SimPlaylistColumnsController.h"
 #import "SimPlaylistView.h"
 #import "../Core/ConfigHelper.h"
 #include "../Core/DisplayStyleOptions.h"
@@ -69,19 +70,22 @@ auto headerTopOf(SimPlaylistController *controller) {
         // re-bases from the item the preview kept (D190), which is the held pin when the session began with it.
         _styleSwitchPin.hold(_stylePreview.pin(), [self viewportMark]);
         _stylePreview.end();
+        [_columnsController releaseColumnWidthsForPreview];
     }
 }
 
 #pragma mark - The live preview
 
-// A menu opened: a session begins, pinned where the menu that holds it says (_stylePinFrom), or the one under way, a
-// submenu closed and opened again, carries on as it is.
+// A menu opened: a session begins, pinned where the menu that holds it says (_stylePinFrom), with the columns' widths held
+// as they are (a step back at their room puts them back), or the one under way, a submenu closed and opened again,
+// carries on as it is.
 - (void)styleMenuBeginPreview {
     if (_stylePreview.active()) return;
     _viewportAtPreview = [self viewportMark];
     _switchPinHeldAtPreview = _styleSwitchPin.holds(_viewportAtPreview);
     _stylePreviewToken = [_playlistView.playlistToken copy];
     _stylePreview.begin([self stylePreviewPin]);
+    [_columnsController holdColumnWidthsForPreview];
 }
 
 // Resting on an option: the stored settings with it taken, at the pin; a title or nothing, the stored settings.
@@ -99,6 +103,7 @@ auto headerTopOf(SimPlaylistController *controller) {
         _stylePreview.revert(simplaylist::loadSettings(), headerTopOf(self));
     if (!step) return;
     [self applyStylePreviewStep:*step kind:simplaylist::StylePreviewKind::Revert choice:-1];
+    [_columnsController releaseColumnWidthsForPreview];
     // The switch pin outlives a preview that left the viewport where it found it, though the applies moved the layout's
     // generation on.
     const simplaylist::ViewportMark now = [self viewportMark];
@@ -146,6 +151,7 @@ auto headerTopOf(SimPlaylistController *controller) {
     const BOOL reverting = _stylePreview.active() && !_stylePreview.committed();
     if (reverting) [self styleMenuRevertPreview];
     _stylePreview.end();
+    [_columnsController releaseColumnWidthsForPreview];
     SPL_MARK(style_menu, spl_probe::style_menu_end, reverting ? 1 : 0);
 }
 
@@ -194,8 +200,9 @@ auto headerTopOf(SimPlaylistController *controller) {
 // A step on the panel itself, through the settings path with the pin's anchor: no config write and no notification, so
 // no other panel moves, and nothing detects again (every choice is kLayout, DisplayStyleOptions.h). With another playlist
 // on screen than the pin was read in (a switch while the menu was open), no anchor: the pin's index names another track.
-// Drawn before this returns: the menu tracks in a run loop mode of its own, and the panel shows the step while it's open
-// (C2).
+// Back at the room the columns had when the session began, their widths as they were then: the group column's hiding and
+// showing refits them, and the fit back isn't always the identity. Drawn before this returns: the menu tracks in a run
+// loop mode of its own, and the panel shows the step while it's open (C2).
 - (void)applyStylePreviewStep:(const simplaylist::StylePreviewStep &)step
                          kind:(simplaylist::StylePreviewKind)kind
                        choice:(NSInteger)choice {
@@ -206,6 +213,7 @@ auto headerTopOf(SimPlaylistController *controller) {
         [self applySettings:step.settings
                     classes:classes
                      anchor:samePlaylist ? std::optional<simplaylist::ScrollAnchor>(step.anchor) : std::nullopt];
+        [_columnsController restoreColumnWidthsForPreview];
         [self.view.window displayIfNeeded];
         [CATransaction flush];
     }

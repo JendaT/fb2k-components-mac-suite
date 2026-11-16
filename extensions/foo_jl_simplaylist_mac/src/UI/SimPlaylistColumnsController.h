@@ -88,6 +88,16 @@ NS_ASSUME_NONNULL_BEGIN
 // now. Posts nothing: what the other panels would do with a post is not for a host shutting down.
 - (void)storeGroupColumnGestureForQuit;
 
+// The Display Style preview (SimPlaylistController+Styles.mm, D179). Its steps from and to List hide and show the group
+// column, and each refits the stretch columns to the new room, which a fit back doesn't always undo (ColumnFitter.h). The
+// hold keeps the columns' widths as the preview found them, for the room they had. After each step, back at that room,
+// -restoreColumnWidthsForPreview puts them back and redraws, so leaving the menu leaves the columns as they were and no
+// later save stores what the preview fitted. A step at another room keeps that room's fit. A column change (another
+// panel's, the editor's) lets the hold go.
+- (void)holdColumnWidthsForPreview;
+- (void)restoreColumnWidthsForPreview;
+- (void)releaseColumnWidthsForPreview;
+
 @end
 
 #if SIMPLAYLIST_PROBE

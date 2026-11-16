@@ -164,6 +164,26 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
     }
 }
 
+- (void)holdColumnWidthsForPreview {
+    if (!_scrollView) return;
+    [_fitter holdWidthsAtRoom:[self columnRoomInClipWidth:_scrollView.contentView.bounds.size.width]];
+}
+
+- (void)restoreColumnWidthsForPreview {
+    if (!_scrollView) return;
+    const CGFloat clipWidth = _scrollView.contentView.bounds.size.width;
+    if (![_fitter restoreHeldWidthsAtRoom:[self columnRoomInClipWidth:clipWidth]]) return;
+    // The widths are this room's again, as fitted to this clip.
+    _fittedClipWidth = clipWidth;
+    // Unconditional, as after a fit that moved them: the document's width follows.
+    [_playlistView reloadData];
+    [_headerBar setNeedsDisplay:YES];
+}
+
+- (void)releaseColumnWidthsForPreview {
+    [_fitter releaseHeldWidths];
+}
+
 // The one path for a change to the column set or order, from a user's edit, another
 // panel, the editor or a repair. Widths alone change through -headerBar:didResizeColumn:
 // instead, which runs per mouse move and needs none of this.
