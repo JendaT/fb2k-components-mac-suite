@@ -26,6 +26,7 @@ enum class SelectionMoment {
     NewTrack,              // playback went to a new track
     BecameFirstResponder,  // its view is becoming its window's first responder
     SelectionChanged,      // its own selection changed: through the host, in the playlist it shows, or by an edit there
+                           // (an edit's refresh, or the open of one the session can't build on, as Cmd+Z's)
 };
 
 // What the panel reads around it at that moment.

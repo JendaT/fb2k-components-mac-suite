@@ -3908,3 +3908,21 @@ mixed verdict and the new-track case are the orchestrator's.
 - **Checked**: `build.sh --regenerate` 68 suites PASS (the new one; `probe_report_check` 1503 checks), the probe build,
   `nm` on the normal binary 0 `spl_probe`, `probe_sandbox.sh --self-test` 2340 passed, 0 failed. No benchmark: the model
   and the session's model path aren't touched.
+
+## 2026-11-17: Selection Properties follow Cmd+Z in a bound panel (W6 fix)
+
+Found while checking the review's finding that nothing tested D209's "after its own selection changes" half. W6 sets a
+bound panel's tracks again from `-handleSelectionChangedInPlaylist:bound:` and `editFinished`. Cmd+Z reaches neither in a
+grouped list: `playlist_undo_restore` is a clear, then the point's tracks added at 0 (M4), which the session can't build on
+(replaceAll, `RefreshPlan::Redetect`), so the list opens again and the panel reads the point's selection in `landed()`.
+Whether the host also fires a selection event for it isn't measured (the fake fires none). So with the panel first
+responder, Properties kept the tracks selected before the undo while the panel showed the point's.
+
+- **Fix**: `SimPlaylistPanelSide::landed()` ends with `followSelection(SelectionChanged)`, as `editFinished` does. A bound
+  panel whose view is first responder sets its tracks; every other panel hears nothing (SelectionChanged is None for a
+  panel on the active playlist, and with no bound panel the scene is all false and no view is read). The timers in
+  `landed()` stay where they were, the call after them.
+- **Test**: `PlaylistViewportSessionTests` "bound: an undo in B opens it again and lands, with no editFinished" pins what
+  the fix rests on: one open, one landing, no `edit` in the log. Seen to fail in a scratch copy with the facts inverted.
+- **Classic**: unchanged by construction, as above. Untested in the host: nothing was launched; the mixed verdict's
+  undo_bound check (next commit) is what shows it.

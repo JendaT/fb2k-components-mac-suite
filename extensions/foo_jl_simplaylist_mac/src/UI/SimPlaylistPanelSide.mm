@@ -311,7 +311,10 @@ void SimPlaylistPanelSide::showing(const std::optional<simplaylist::PlaylistRef>
     m_view.playlistToken = @(ref->toString().c_str());
 }
 
-// An open has its rows and has landed: the host's selection, focus and playing row.
+// An open has its rows and has landed: the host's selection, focus and playing row. An edit the session can't build on
+// lands here, not in editFinished: Cmd+Z (a clear, then the undo point's tracks added at 0) in a grouped list, which puts
+// back the point's selection. So a bound panel whose view is first responder sets its tracks again here too (D209); a
+// panel on the active playlist, whose holder tracks it, is told nothing.
 void SimPlaylistPanelSide::landed() {
     SPL_BEGIN(sel_sync);
     syncSelectionFromPlaylist();
@@ -322,6 +325,8 @@ void SimPlaylistPanelSide::landed() {
     SPL_BEGIN(playing);
     updatePlayingIndicator();
     SPL_END(playing);
+
+    followSelection(simplaylist::SelectionMoment::SelectionChanged);
 }
 
 void SimPlaylistPanelSide::restoreEnded() {
