@@ -177,6 +177,11 @@
 # rule). A launch the host's own switch got ahead of doesn't count and runs again, up to a limit
 # per sample (D46). A launch counts once its checks have passed, and only then gets its measure.done.
 #
+# Every launch, of every mode, is wrapped in the profile census (W1): probe_sandbox.sh census <name> before, once
+# prepare-run is done, and after, once its process is down, whatever happened to it. Its verdict, from probe_report.py
+# --census-verdict, goes into measure.done as census=untouched|changed|incomplete and onto the launch's line; it fails no
+# launch, and the report's "Profile census" holds the details ("Census" in docs/OPEN_PATH_PROBE.md).
+#
 # Exit codes: 0 ok; 1 refused; 2 the test failed; 3 stop launches.
 #
 # Personal mapping comes from <probe root>/local.conf. See docs/OPEN_PATH_PROBE.md for the keys.
@@ -836,6 +841,7 @@ check_volume_cut() {
 # run_launch <name prefix> <row or "-"> <rep or 0> <phase>, with TRIALS_JSON and TRIALS_TEXT set.
 run_launch() {
     local prefix="$1" row="$2" rep="$3" phase="$4" name started load stat_ms status=0 check prefs manifest elapsed bookmarks stat_text
+    local census
     name="$(next_name "$prefix")"
     LAUNCH_NUMBER=$((LAUNCH_NUMBER + 1))
     if [ "$DRY_RUN" = 1 ]; then
@@ -848,6 +854,8 @@ run_launch() {
     [ "$DRY_RUN" = 1 ] || stat_ms="$(stat_latency_ms)"
     sandbox manifest-before "$name" || return $?
     sandbox prefs-before "$name" || return $?
+    # The profile census (W1): what the copy holds once prepare-run is done, with its process down.
+    sandbox census "$name" before || return $?
     if [ "$DRY_RUN" = 0 ]; then
         printf '{"matrix": "%s", "label": "%s", "row": "%s", "rep": %s, "phase": "%s", "reuse_run": %s, "launch": %s,%s%s\n "trials": [%s],\n "then": "quit"}\n' \
             "${MATRIX:-fixtures}" "${LABEL:-fixtures}" "$row" "$rep" "$phase" \
@@ -875,6 +883,9 @@ run_launch() {
         sandbox quit-check "$name"
         status=$?
     fi
+    # And what it holds after, whatever happened to the launch, so one that failed says what it left too. A census that
+    # can't be taken leaves the launch's census incomplete, which the report flags, and doesn't fail the launch.
+    sandbox census "$name" after || say "  $name: no census after the launch, so its census is incomplete. See $LOG"
 
     if [ "$DRY_RUN" = 1 ]; then
         return 0
@@ -889,6 +900,7 @@ run_launch() {
     bookmarks="$(launch_bookmarks "$name")"
     prefs="$(cat "$OUTS/$name/prefs-diff.status")"
     manifest="$(cat "$OUTS/$name/manifest-diff.status")"
+    census="$(census_verdict "$name")"
     {
         say "elapsed_s=$elapsed"
         say "loadavg_before=$load"
@@ -897,13 +909,21 @@ run_launch() {
         say "manifest=$manifest"
         say "volume_bookmarks=$bookmarks"
         say "component=$(launch_component)"
+        say "census=${census%%[ :]*}"
         [ "$QUIT_CHECK" = 0 ] || say "quit=clean"
     } > "$OUTS/$name/measure.done" || fail_exit "can't write measure.done: $name"
     case "$stat_ms" in
         [0-9]*) stat_text="$stat_ms ms" ;;
         *) stat_text="$stat_ms" ;;
     esac
-    say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: ok, $elapsed s, load $load, mount stat $stat_text, prefs $prefs, manifest $manifest$([ "$bookmarks" = 0 ] && say ", volume cut")"
+    say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: ok, $elapsed s, load $load, mount stat $stat_text, prefs $prefs, manifest $manifest, census ${census%%[ :]*}$([ "$bookmarks" = 0 ] && say ", volume cut")"
+    [ "${census%%[ :]*}" = untouched ] || say "  census: $census"
+}
+
+# The launch's profile census (W1): untouched, changed or incomplete, and what. It doesn't fail the launch: the report flags
+# it, and a control run is what tells the host's own deltas from the rest ("Census" in docs/OPEN_PATH_PROBE.md).
+census_verdict() {
+    "$REPORT" --census-verdict "$OUTS/$1" 2>/dev/null || say "incomplete: the report couldn't read the census"
 }
 
 # The build the launch's run copy held, as with the volume cut: what it had, not what was asked for. This run's resets

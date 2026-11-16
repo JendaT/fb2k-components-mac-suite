@@ -3442,3 +3442,32 @@ no `display_style` key and draws List as before.
 the Preferences box, Rows' and Grid's look values (D168, D189, D193), Grid's live resize at 55 fps, Grid at full screen, and
 a switch chosen from a menu in the host. Design §9's defaults stand until the user says otherwise; Grid's cold covers load
 serially, a user decision (`BACKLOG.md`).
+
+## 2026-11-16: the profile census (W1)
+
+From `code-reviews/2026-11-05-v2/p7-design.md` §4 (W1), batch A1. Phase 7's Browsing is off for every install, and off it
+creates nothing and writes nothing (§3.12). The census is the gate that shows it, built before any product code changes so
+there is a baseline on 7e6fc44. Probe and scripts only: nothing in the normal build changes.
+
+- **Out of process**: `probe_sandbox.sh census <name> before|after`, with the run copy's process down: index.txt's GUIDs (a
+  count and hashes, names dropped), each playlist's props file in parts (the whole file, the `props` table, its property
+  GUIDs, the `markers` table, the rest) keyed by the GUID's FNV-1a hash, the files index.txt doesn't name, and the
+  `jl.browsing.*` rows of the five config tables. Read-only: SQLite's `mode=ro` URI is the census's only way in.
+- **In process**, at the plan's end and before both quits mid-trial: `# census_pl` per playlist (lock, mask, the lock name's
+  hash) and `# census_cfg` (`listDomainValues("jl.browsing")` on the real store).
+- **Verdict**: `probe_report.py`, untouched, changed or incomplete per launch, with each delta by the code
+  `Scripts/census_host_deltas.txt` names. That file holds what a control run shows the host doing by itself; it can't allow a
+  playlist added or removed, a property GUID, or a jl.browsing row or key, and it starts empty.
+- **Wiring**: `measure_open_path.sh` takes the census around every launch of every mode and writes `census=` into
+  `measure.done`; it fails no launch, the report flags. `capture_refshots.sh` isn't wrapped (W1 names
+  `measure_open_path.sh`); a shots capture's census is two `probe_sandbox.sh census` calls by hand.
+- **Tests**: `probe_report_check.py` (a pass fixture, a fail fixture with a property added to a user playlist, and copies of
+  the pass one with a new playlist, a removed one, a lock, a jl.browsing row, a jl.browsing key in the store, each part of a
+  props file, the order, the orphans, what each host delta allows and doesn't, and every way to incomplete);
+  `probe_sandbox_selftest.sh` (refusals, read-only by times and sums, a census on a fake tree for each kind of write, and the
+  driver's line and `measure.done` for a write, a jl.browsing key, a lock and a build from before W1);
+  `OpenPathProbeCoreTests` (the census key, the same value the self-test holds the script to).
+
+**Control run on 7e6fc44's archive**: not run yet (the orchestrator's). To record here: whether props files are written again
+at quit, and with the same rows; the host's own deltas per trial kind, and what went into `census_host_deltas.txt`; whether
+the recycler leaves files in `playlists-v2.0`.

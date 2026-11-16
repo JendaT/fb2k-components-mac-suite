@@ -891,6 +891,13 @@ inline uint64_t fnv1aWord(uint64_t word, uint64_t hash) {
     return fnv1a(bytes, sizeof(bytes), hash);
 }
 
+// The profile census's key for a playlist (W1): its GUID as the host prints it, upper case with no braces
+// (pfc::print_guid), hashed. probe_sandbox.sh census hashes index.txt's GUIDs the same way, so a "# census_pl" line and a
+// census file's line name the same playlist without its GUID.
+inline uint64_t censusGuidHash(const char *guidText) {
+    return fnv1a(guidText, guidText ? strlen(guidText) : 0);
+}
+
 // A track's location, its path and subsong: the same for identical tracks, as their handles are.
 inline uint64_t locationHash(const char *path, uint32_t subsong) {
     return fnv1aWord(subsong, fnv1a(path, path ? strlen(path) : 0));

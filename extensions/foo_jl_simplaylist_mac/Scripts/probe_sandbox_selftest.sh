@@ -82,10 +82,11 @@ env "${assignments[@]}" nohup "$app/Contents/MacOS/foobar2000" > /dev/null 2>&1 
 echo "$!" >> "$SPL_FAKE/pids"
 EOF
 
+    # Each live pid once: a long run can come round to a pid the file holds already, from a fake that has ended.
     cat > "$STUBS/pgrep" <<'EOF'
 #!/bin/bash
 [ -f "$SPL_FAKE/pids" ] || exit 1
-while read -r pid; do kill -0 "$pid" 2>/dev/null && echo "$pid"; done < "$SPL_FAKE/pids"
+while read -r pid; do kill -0 "$pid" 2>/dev/null && echo "$pid"; done < "$SPL_FAKE/pids" | sort -u
 exit 0
 EOF
 
@@ -270,7 +271,7 @@ EOF
     # What the fake app does with a plan of timing, fixture or shots trials: writes what the
     # probe would, and for fixtures, the files the host would.
     cat > "$FAKE/fake_trials.py" <<'EOF'
-import json, os, sqlite3, struct, sys, zlib
+import json, os, re, sqlite3, struct, sys, zlib
 
 plan_path, events_path, mode, home = sys.argv[1:5]
 fake = os.environ["SPL_FAKE"]
@@ -791,6 +792,49 @@ for index, trial in enumerate(plan["trials"]):
                  % (now, end_fields, active_ok, 0 if mode == "wrong_anchor" else 1, seed, cold_fields))
 lines.append("# loads_wait\t%d\tstatus=%s" % (now, "timeout out=2 waited_ms=60000" if mode == "loads_timeout" else "back out=0 waited_ms=1"))
 lines.append("# recheck_wait\t%d\tstatus=%s" % (now, "timeout out=1 waited_ms=3000" if mode == "recheck_timeout" else "back out=0 waited_ms=1"))
+
+# What the host would write that a census sees (W1): census_prop, a property on the first user playlist, whose props file
+# it makes as the host does if there's none; census_browsing, a jl.browsing key in the store, which reaches config.sqlite.
+index_guids = []
+index_file = os.path.join(lists, "index.txt")
+if os.path.exists(index_file):
+    with open(index_file, encoding="utf-8-sig") as f:
+        for line in f.read().splitlines():
+            found = re.fullmatch(r"([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}):(.*)", line)
+            if found:
+                index_guids.append((found.group(1).upper(), found.group(2)))
+config_db = os.path.join(home, "Library/foobar2000-v2/config.sqlite")
+if mode == "census_prop":
+    user = next(guid for guid, name in index_guids if not name.startswith("probe "))
+    db = sqlite3.connect(os.path.join(lists, "playlist-%s-props.sqlite" % user))
+    db.execute("CREATE TABLE IF NOT EXISTS props (key TEXT UNIQUE PRIMARY KEY NOT NULL, data BLOB)")
+    db.execute("CREATE TABLE IF NOT EXISTS markers (key TEXT UNIQUE PRIMARY KEY NOT NULL, value INTEGER NOT NULL)")
+    db.execute("INSERT INTO props VALUES ('{DDDDDDDD-0000-0000-0000-000000000001}', x'01')")
+    db.commit()
+    db.close()
+if mode == "census_browsing":
+    db = sqlite3.connect(config_db)
+    db.execute("INSERT INTO configInts VALUES ('jl.browsing.mode', 1)")
+    db.commit()
+    db.close()
+
+# The probe's census at the plan's end, as a build from W1 on writes it, but for census_old, a build from before: each
+# playlist by its GUID's hash, census_lock a lock on the first, and the store's jl.browsing keys.
+def guid_hash(guid):
+    value = 0xcbf29ce484222325
+    for byte in guid.encode("ascii"):
+        value = ((value ^ byte) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+    return "%016x" % value
+
+if mode != "census_old":
+    for number, (guid, _) in enumerate(index_guids):
+        locked = mode == "census_lock" and number == 0
+        lines.append("# census_pl\t%d\ti=%d gh=%s lock=%d mask=0x%x lockname_hash=%s"
+                     % (now, number, guid_hash(guid), 1 if locked else 0, 0x40 if locked else 0, "5b3ff6d18de242a6" if locked else "-"))
+    db = sqlite3.connect("file:%s?mode=ro" % config_db, uri=True)
+    browsing = db.execute("SELECT count(*) FROM configInts WHERE substr(name, 1, 12) = 'jl.browsing.'").fetchone()[0]
+    db.close()
+    lines.append("# census_cfg\t%d\tjl_browsing=%d playlists=%d us=1" % (now, browsing, len(index_guids)))
 lines.append("# plan_done\t%d\ttrials=%d then=quit" % (now, len(plan["trials"])))
 with open(events_path, "w") as f:
     f.write("\n".join(lines) + "\n")
@@ -987,11 +1031,15 @@ same "no other sqlite3 call" "$(grep -c '"\$SQLITE"' <<< "$BODY")" "2"
 same "one cp" "$(grep -cE '(^[[:space:]]*|[;&|][[:space:]]*)cp ' <<< "$BODY")" "1"
 same "no app-wide kill" "$(grep -cE 'killall|pkill|osascript' <<< "$BODY")" "0"
 same "kill only through KILL_BIN" "$(grep -cE '(^[[:space:]]*|[;&|][[:space:]]*)kill [^-]' <<< "$BODY")" "0"
+same "the census's one way into SQLite" "$(grep -c 'sqlite3.connect(' <<< "$BODY")" "1"
+same "and it's read-only" "$(grep 'sqlite3.connect(' <<< "$BODY" | grep -c 'file:%s?mode=ro')" "1"
+same "with no SQL that writes" "$(sed -n '/^census_of() {/,/^}/p' "$DRIVER" | grep -cE '\b(INSERT|UPDATE|DELETE|CREATE|DROP|REPLACE|ALTER|ATTACH|DETACH|VACUUM|REINDEX|BEGIN|COMMIT)\b|PRAGMA [a-z_]+ *=')" "0"
 
 section "help"
 expect "--help" 0 -- --help
 output_has "--help" "Usage:"
 output_has "--help" "[--add-component <name>] [--layout <file>]"
+output_has "--help" "census <name> before|after"
 
 section "mode guards"
 OUTPUT="$(env HOME="$FAKE_HOME" PATH="$STUBS:$REAL_PATH" "$DRIVER" status 2>&1)"; STATUS=$?
@@ -2078,6 +2126,110 @@ output_has "status" "fixtures in base: yes"
 expect "a new run copy has them" 0 -- reset
 exists "in the run copy" "$RUN_LISTS/playlist-$FIX_B.fplite"
 
+section "census"
+# What the copy has now: base's six playlists and the two fixtures, FIX_A with a props file of one table. The first user
+# playlist gets one as the host writes it: a property and the focus marker.
+USER_1="11111111-0000-0000-0000-000000000001"
+USER_PROPS="$RUN_LISTS/playlist-$USER_1-props.sqlite"
+/usr/bin/sqlite3 "$USER_PROPS" "PRAGMA journal_mode=DELETE;
+    CREATE TABLE props (key TEXT UNIQUE PRIMARY KEY NOT NULL, data BLOB);
+    CREATE TABLE markers (key TEXT UNIQUE PRIMARY KEY NOT NULL, value INTEGER NOT NULL);
+    INSERT INTO props VALUES ('{DDDDDDDD-0000-0000-0000-000000000002}', x'0102');
+    INSERT INTO markers VALUES ('focus', 3);" > /dev/null
+run_files() { (cd "$ROOT/run" && find . -print0 | xargs -0 stat -f '%Fm %z %N' | sort; find . -type f -print0 | xargs -0 shasum | sort -k2); }
+# census_launch <name>: a launch that has ended, as census after wants it, and the probe's census at its plan's end with
+# every playlist of the census before unlocked and the jl.browsing keys given, by default 0.
+census_launch() {
+    local folder="$ROOT/out/$1" pid
+    ( exit 0 ) &
+    pid=$!
+    wait "$pid"
+    echo "$pid" > "$folder/launch.pid"
+    {
+        printf '# spl_probe\t1\n'
+        awk -v keys="${2:-0}" '$1 == "pl" { for (i = 2; i <= NF; i++) if ($i ~ /^gh=/) printf "# census_pl\t1\ti=%d %s lock=0 mask=0x0 lockname_hash=-\n", n++, $i }
+            END { printf "# census_cfg\t1\tjl_browsing=%s playlists=%d us=1\n", keys, n }' "$folder/census-before.txt"
+        printf '# plan_done\t1\ttrials=1 then=quit\n'
+    } > "$folder/events-$pid.tsv"
+}
+census_verdict() { python3 -I -B "$(dirname "$DRIVER")/probe_report.py" --census-verdict "$ROOT/out/$1" --host-deltas "$FAKE/no_deltas"; }
+: > "$FAKE/no_deltas"
+
+expect "no when" 1 -- census cn1
+expect "a when it doesn't know" 1 -- census cn1 during
+expect "one more argument" 1 -- census cn1 before now
+expect "a name that won't do" 1 -- census "a/b" before
+expect "after with none before" 1 -- census cn1 after
+output_has "says so" "no census before"
+RUN_FILES="$(run_files)"
+expect "before" 0 -- census cn1 before
+output_has "says what it read" "census before: 8 playlists, 2 props files, jl.browsing rows 0"
+same "the run copy as it was, times and all, and nothing new in it" "$(run_files)" "$RUN_FILES"
+CENSUS="$ROOT/out/cn1/census-before.txt"
+same "a line per playlist" "$(grep -c '^pl ' "$CENSUS")" "8"
+same "the GUID's hash is the probe's census key (OpenPathProbeCoreTests)" "$(grep -c ' gh=88892aa2cc21bd66 ' "$CENSUS")" "1"
+same "with its property read" "$(grep ' gh=88892aa2cc21bd66 ' "$CENSUS" | grep -c ' nkeys=1 ')" "1"
+same "the fixtures marked as the probe's" "$(grep -c ' fixture=1 ' "$CENSUS")" "2"
+same "a playlist with no props file" "$(grep -c ' dump=none ' "$CENSUS")" "6"
+same "no GUID and no name in it" "$(grep -ciE '[0-9a-f]{8}-[0-9a-f]{4}-|probe 10k|:one|[[:space:]=](one|two|three|four|five|six)([[:space:]]|$)' "$CENSUS")" "0"
+same "the config's rows" "$(grep '^config ' "$CENSUS")" "config jl_browsing=0 configInts=0 configStrings=0 configBlobs=0 configReals=- config=-"
+expect "not twice" 1 -- census cn1 before
+mkdir -p "$ROOT/out/cn1y"
+echo 1 > "$ROOT/out/cn1y/launch.pid"
+expect "nor before, once launched" 1 -- census cn1y before
+output_has "says so" "already has a launch"
+sleep 30 &
+LIVE=$!
+echo "$LIVE" > "$ROOT/out/cn1/launch.pid"
+expect "not with the process up" 1 -- census cn1 after
+output_has "says so" "still running"
+/bin/kill "$LIVE" 2>/dev/null
+wait "$LIVE" 2>/dev/null
+census_launch cn1
+: > "$ROOT/run/Library/foobar2000-v2/running"
+echo "$$" > "$FAKE/run_holder"
+expect "nor while a process holds the copy" 1 -- census cn1 after
+clear_flags
+/bin/rm -f "$ROOT/run/Library/foobar2000-v2/running"
+absent "and no census after from any of that" "$ROOT/out/cn1/census-after.txt"
+RUN_FILES="$(run_files)"
+expect "after" 0 -- census cn1 after
+same "the copy still as it was" "$(run_files)" "$RUN_FILES"
+same "the same as before, but for when" "$(diff "$CENSUS" "$ROOT/out/cn1/census-after.txt" | grep -c '^[<>]')" "2"
+same "so the report finds it untouched" "$(census_verdict cn1)" "untouched"
+census_launch cn1 1
+same "but not with a jl.browsing key in the store at the plan's end" "$(census_verdict cn1)" \
+    "changed: jl_browsing_live (keys in the store at the plan's end 1, rows before 0)"
+
+# What a write would leave, one at a time, each against a census before it.
+census_after_change() {
+    expect "$1: before" 0 -- census "$1" before
+    eval "$2"
+    census_launch "$1"
+    expect "$1: after" 0 -- census "$1" after
+}
+census_after_change cn2 "/usr/bin/sqlite3 '$USER_PROPS' \"INSERT INTO props VALUES ('{DDDDDDDD-0000-0000-0000-000000000003}', x'03');\""
+same "a property added to a user playlist" "$(census_verdict cn2)" "changed: keys:user on 1 playlist"
+census_after_change cn3 "/usr/bin/sqlite3 '$USER_PROPS' \"UPDATE markers SET value = 4;\""
+same "the focus moved in it" "$(census_verdict cn3)" "changed: markers:user on 1 playlist"
+census_after_change cn4 "/usr/bin/sqlite3 '$ROOT/run/Library/foobar2000-v2/config.sqlite' \"INSERT INTO configInts VALUES ('jl.browsing.mode', 1);\""
+same "a jl.browsing row" "$(census_verdict cn4)" "changed: jl_browsing (rows in config.sqlite, 0 before, 1 after)"
+/usr/bin/sqlite3 "$ROOT/run/Library/foobar2000-v2/config.sqlite" "DELETE FROM configInts WHERE name = 'jl.browsing.mode';"
+census_after_change cn5 "printf '%s:a new one\r\n' 'CCCCCCCC-0000-0000-0000-000000000001' >> '$RUN_LISTS/index.txt'"
+same "a new playlist" "$(census_verdict cn5)" "changed: added: 1 playlist"
+census_after_change cn6 "echo fplite > '$RUN_LISTS/playlist-CCCCCCCC-0000-0000-0000-000000000009.fplite'"
+same "a file index.txt doesn't name" "$(census_verdict cn6)" "changed: orphans (0 before, 1 after)"
+census_after_change cn7 ": > '$USER_PROPS-journal'"
+same "a journal beside a props file: not read" "$(census_verdict cn7)" "incomplete: a user playlist's props file: read before, journal after"
+/bin/rm -f "$USER_PROPS-journal"
+census_after_change cn8 "mv '$USER_PROPS' '$FAKE/props.aside' && ln -s '$FAKE/props.aside' '$USER_PROPS'"
+same "a link isn't opened" "$(census_verdict cn8)" "incomplete: a user playlist's props file: read before, error after"
+/bin/rm -f "$USER_PROPS"
+mv "$FAKE/props.aside" "$USER_PROPS"
+reset_outside
+expect "refuses a run copy outside the root" 1 "SPL_PROBE_TEST_RUN=$OUTSIDE/canary" -- census cn9 before
+canary_check "census"
+
 section "measure_open_path.sh: refusals and the dry run"
 MEASURE="$(dirname "$DRIVER")/measure_open_path.sh"
 MEASURE_BODY="$(grep -v '^[[:space:]]*#' "$MEASURE")"
@@ -2155,6 +2307,11 @@ output_has "a control" "prepare-run --active 3"
 output_has "D24" "prefs-diff dry.10k-none.r1.os.a1 --restore"
 same "reset per sample" "$(grep -c 'probe_sandbox.sh reset' <<< "$OUTPUT")" "27"
 same "54 launches" "$(grep -c 'probe_sandbox.sh launch ' <<< "$OUTPUT")" "54"
+same "a census before each" "$(grep -c 'probe_sandbox.sh census [^ ]* before$' <<< "$OUTPUT")" "54"
+same "and after each" "$(grep -c 'probe_sandbox.sh census [^ ]* after$' <<< "$OUTPUT")" "54"
+same "the census once prepare-run is done, and after the launch's checks" \
+    "$(awk '$1 == "probe_sandbox.sh" && $2 != "reset" { printf "%s ", $2 ($2 == "census" ? ":" $4 : "") }' <<< "$OUTPUT" | cut -d' ' -f1-9)" \
+    "prepare-run manifest-before prefs-before census:before launch wait prefs-diff manifest-diff census:after"
 absent "a dry run opens nothing" "$FAKE/open.log"
 same "a dry run writes nothing" "$(find "$ROOT/out" -maxdepth 1 | wc -l | tr -d ' ')" "$FOLDERS_BEFORE"
 expect_measure "hit, dry" 0 -- --matrix hit --label dry --dry-run
@@ -2711,6 +2868,10 @@ same "it writes nothing" "$(launch_folders ldry)" "0"
 expect_measure "the launch" 0 -- --listops --label l1
 same "one" "$(launch_folders l1)" "1"
 same "on a fresh copy" "$(resets_in l1)" "1"
+same "a census before it and after" "$(ls "$ROOT/out/l1.listops.r1.app.a1" | grep -cE '^census-(before|after)[.]txt$')" "2"
+same "untouched, in measure.done" "$(sed -n 's/^census=//p' "$ROOT/out/l1.listops.r1.app.a1/measure.done")" "untouched"
+output_has "and on its line" "census untouched"
+if report_of l1 | grep -q '^## Profile census'; then ok; else bad "no census section in the report"; fi
 same "it waits out the host's switch, then works from the 10k fixture" \
     "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"]; print([(x["kind"], x["label"]) for x in t], t[1]["name"])' "$ROOT/out/l1.listops.r1.app.a1/plan.json")" \
     "[('quiet', '10k'), ('listops', '10k')] probe 10k"
@@ -2732,6 +2893,25 @@ echo listops_error > "$FAKE/app_mode"
 expect_measure "a step that doesn't settle is a failure" 2 -- --listops --label l3
 output_has "says so" "a trial couldn't run"
 output_has "which" "reason=not_settled"
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: the census"
+census_done() { sed -n 's/^census=//p' "$ROOT/out/$1.listops.r1.app.a1/measure.done"; }
+echo census_prop > "$FAKE/app_mode"
+expect_measure "a write the census sees fails no launch" 0 -- --listops --label cs1
+same "but measure.done says so" "$(census_done cs1)" "changed"
+output_has "and its line, with what" "census: changed: keys:user on 1 playlist"
+if report_of cs1 | grep -qF -- '- listops r1 app: profile census changed: keys:user on 1 playlist'; then ok; else bad "the report doesn't flag the census"; fi
+echo census_browsing > "$FAKE/app_mode"
+expect_measure "a jl.browsing key" 0 -- --listops --label cs2
+output_has "says what" "census: changed: jl_browsing (rows in config.sqlite, 0 before, 1 after); jl_browsing_live (keys in the store at the plan's end 1, rows before 0)"
+echo census_lock > "$FAKE/app_mode"
+expect_measure "a lock at the plan's end" 0 -- --listops --label cs3
+output_has "says what" "census: changed: lock:5b3ff6d18de242a6:0x40 on 1 playlist (a user playlist)"
+echo census_old > "$FAKE/app_mode"
+expect_measure "a probe build from before W1" 0 -- --listops --label cs4
+same "is incomplete in process" "$(census_done cs4)" "incomplete"
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 

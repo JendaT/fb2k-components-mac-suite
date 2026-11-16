@@ -5658,10 +5658,59 @@ void panelsMenuPreview(PanelsRunPtr run) {
     }
 }
 
+// --- The profile census in process (W1): docs/OPEN_PATH_PROBE.md, "Census". ---
+//
+// Each playlist's lock and the store's jl.browsing keys, read and nothing written: the playlist manager's lock queries and
+// configStore's listDomainValues. At the plan's end, before any quit, as a lock lasts only while its owner keeps it and an
+// owner lets go at on_quit. The real store, not the config overlay, so a pin (D183, D230) never shows here. A playlist is
+// named by its GUID's hash as probe_sandbox.sh census names it, a lock by its name's hash. The files are the out-of-process
+// census's, read with the process down.
+void noteCensus() {
+    const uint64_t startNs = nowNs();
+    size_t playlists = 0;
+    try {
+        auto manager = playlist_manager::get();
+        playlist_manager_v5::ptr manager5;
+        const bool guids = playlist_manager_v5::tryGet(manager5);
+        playlists = manager->get_playlist_count();
+        for (size_t i = 0; i < playlists; i++) {
+            std::string gh = "-";
+            if (guids) {
+                const pfc::string8 text = pfc::print_guid(manager5->playlist_get_guid(i));
+                gh = formatted("%016llx", (unsigned long long)censusGuidHash(text.c_str()));
+            }
+            const bool locked = manager->playlist_lock_is_present(i);
+            const uint32_t mask = locked ? (uint32_t)manager->playlist_lock_get_filter_mask(i) : 0;
+            std::string nameHash = "-";
+            pfc::string8 name;
+            if (locked && manager->playlist_lock_query_name(i, name)) {
+                nameHash = formatted("%016llx", (unsigned long long)fnv1a(name.c_str(), name.length()));
+            }
+            note("census_pl", "i=%zu gh=%s lock=%d mask=0x%x lockname_hash=%s", i, gh.c_str(), locked ? 1 : 0, mask,
+                 nameHash.c_str());
+        }
+    } catch (const std::exception &) {
+        note("census_error", "reason=playlists_threw");
+    }
+    std::string browsing = "-";
+    try {
+        auto store = fb2k::configStore::get();
+        if (store.is_valid()) {
+            fb2k::arrayRef listed = store->listDomainValues("jl.browsing", true);
+            browsing = std::to_string(listed.is_valid() ? listed->count() : 0);
+        }
+    } catch (const std::exception &) {
+        note("census_error", "reason=store_threw");
+    }
+    note("census_cfg", "jl_browsing=%s playlists=%zu us=%llu", browsing.c_str(), playlists,
+         (unsigned long long)((nowNs() - startNs) / NSEC_PER_USEC));
+}
+
 // --- The plan file's trials, one at a time, on the main queue. ---
 
 void endPlan() {
     recordWindows();
+    noteCensus();
     note("plan_done", "trials=%lu then=%s", (unsigned long)g_trials.count, g_then ? g_then.UTF8String : "none");
     flush(nullptr);
     if (![g_then isEqualToString:@"quit"]) return;
@@ -5729,6 +5778,7 @@ void quitInQuery(int32_t query) {
     SPL_MARK(quit_requested, query, g_inflightKind.load(std::memory_order_acquire));
     note("trial_end", "index=%lu kind=inflight status=quit_requested elapsed_ms=%llu query=%d", (unsigned long)g_inflightIndex,
          (nowNs() - g_inflightStartNs) / NSEC_PER_MSEC, query);
+    noteCensus();
     note("plan_done", "trials=%lu then=quit", (unsigned long)g_trials.count);
     flush(nullptr);
     [NSApp terminate:nil];
@@ -6519,6 +6569,7 @@ void estimatedAtWindow(EstimatedRunPtr run) {
             SPL_MARK(quit_requested, 0);
             note("trial_end", "index=%lu kind=estimated status=quit_requested elapsed_ms=%llu held=%d", (unsigned long)run->trial.index,
                  (nowNs() - run->trial.startNs) / NSEC_PER_MSEC, g_detectionHold.workerIsHeld() ? 1 : 0);
+            noteCensus();
             note("plan_done", "trials=%lu then=quit", (unsigned long)g_trials.count);
             flush(nullptr);
             [NSApp terminate:nil];

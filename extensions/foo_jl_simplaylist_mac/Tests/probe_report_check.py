@@ -2839,6 +2839,162 @@ other_pin = styled_report("otherpin", (ROWS_PIN, ROWS_PIN), (ROWS_NOTE, "from=de
 check_true("a pin the probe set otherwise is flagged",
            "- 10k-deep r2 app: the plan pinned display_style 1 and the probe pinned 0" in other_pin.split("## Flags")[1])
 
+# The profile census (W1): censusok's census after equals its census before but for one fixture's file written again
+# with the same rows; censusbad's has a property added to a user playlist. Each case below is a copy of censusok with one
+# thing changed, held against a host deltas file of its own, so what census_host_deltas.txt comes to hold changes none.
+CENSUS_OK = "censusok.listops.r1.app.a1"
+CENSUS_BAD = "censusbad.listops.r1.app.a1"
+check("the repo's host deltas file has no line a control may not allow",
+      report.read_host_deltas(report.DEFAULT_HOST_DELTAS)[1], [])
+check("the fixture launches have no census", [l.name for l in launches if report.census_taken(l)], [])
+check_true("so their report has no census section", "Profile census" not in text)
+
+
+def census_case(change=None, deltas="", source=CENSUS_OK):
+    """The census verdict of a copy of a census launch after change(folder), with a host deltas file holding deltas."""
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, source)
+        shutil.copytree(os.path.join(FIXTURES, source), copied)
+        if change:
+            change(copied)
+        deltas_file = os.path.join(folder, "deltas.txt")
+        with open(deltas_file, "w", encoding="utf-8") as f:
+            f.write(deltas)
+        return report.census_verdict(copied, deltas_file)
+
+
+def edit_file(name, edit):
+    def change(folder):
+        path = os.path.join(folder, name)
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(edit(lines)) + "\n")
+    return change
+
+
+def edit_after(edit):
+    return edit_file("census-after.txt", edit)
+
+
+def set_field(lines, start, field, value):
+    """The lines with field= set to value on the first that starts with start."""
+    out, done = [], False
+    for line in lines:
+        if not done and line.startswith(start):
+            line = " ".join(field + "=" + value if word.startswith(field + "=") else word for word in line.split(" "))
+            done = True
+        out.append(line)
+    return out
+
+
+USER_2 = "pl i=1 gh=2222222222222222"
+FIXTURE_1 = "pl i=2 gh=aaaaaaaaaaaaaaaa"
+NEW_PLAYLIST = ("pl i=4 gh=cccccccccccccccc fixture=0 dump=none props=%s keys=%s nkeys=0 markers=%s rest=none size=- mtime=-"
+                % (("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",) * 3))
+LOCK_LINE = "i=1 gh=2222222222222222 lock=1 mask=0x40 lockname_hash=5b3ff6d18de242a6"
+check("untouched", census_case(), "untouched")
+check("a file written again with the same rows isn't a delta", report.census_verdict_of(
+    report.load_launches(FIXTURES, "censusok")[0][0], ([], []))["rewritten"], 1)
+check("a property added to a user playlist (censusbad)", census_case(source=CENSUS_BAD), "changed: keys:user on 1 playlist")
+check("which no control can allow", census_case(source=CENSUS_BAD, deltas="* values:user\n* markers:user\n* rest:user\n"),
+      "changed: keys:user on 1 playlist")
+check("a new playlist", census_case(edit_after(lambda lines: set_field(lines, "index", "set", "0" * 64)[:6] + [NEW_PLAYLIST] +
+                                               lines[6:])), "changed: added: 1 playlist")
+check("a playlist removed", census_case(edit_after(lambda lines: [l for l in lines if not l.startswith(USER_2)])),
+      "changed: removed: 1 playlist")
+check("a lock at the plan's end", census_case(edit_file("events-1.tsv", lambda lines: [
+    line.replace("i=1 gh=2222222222222222 lock=0 mask=0x0 lockname_hash=-", LOCK_LINE) for line in lines])),
+      "changed: lock:5b3ff6d18de242a6:0x40 on 1 playlist (a user playlist)")
+check("a jl.browsing row in config.sqlite", census_case(edit_after(lambda lines: set_field(lines, "config", "jl_browsing", "1"))),
+      "changed: jl_browsing (rows in config.sqlite, 0 before, 1 after)")
+check("a jl.browsing key in the store at the plan's end", census_case(edit_file("events-1.tsv", lambda lines: [
+    line.replace("jl_browsing=0", "jl_browsing=1") for line in lines])),
+      "changed: jl_browsing_live (keys in the store at the plan's end 1, rows before 0)")
+check("property values, same GUIDs", census_case(edit_after(lambda lines: set_field(lines, USER_2, "props", "0" * 64))),
+      "changed: values:user on 1 playlist")
+check("a fixture's markers", census_case(edit_after(lambda lines: set_field(lines, FIXTURE_1, "markers", "0" * 64))),
+      "changed: markers:fixture on 1 playlist")
+check("the rest of a props file", census_case(edit_after(lambda lines: set_field(lines, USER_2, "rest", "0" * 64))),
+      "changed: rest:user on 1 playlist")
+check("the order", census_case(edit_after(lambda lines: set_field(lines, "index", "order", "0" * 64))), "changed: order")
+check("index.txt's other lines", census_case(edit_after(lambda lines: set_field(lines, "index", "bad_lines", "1"))),
+      "changed: index (its lines that aren't a GUID and a name, or its GUIDs twice)")
+check("files index.txt doesn't name", census_case(edit_after(lambda lines: set_field(lines, "orphans", "count", "3"))),
+      "changed: orphans (0 before, 3 after)")
+
+# What a control may allow, by trial kind, and what it may not.
+MARKERS = edit_after(lambda lines: set_field(lines, FIXTURE_1, "markers", "0" * 64))
+check("a fixture's markers, allowed for listops", census_case(MARKERS, "listops markers:fixture  the focus\n"),
+      "untouched (host deltas allowed: markers:fixture on 1 playlist)")
+check("and for any kind", census_case(MARKERS, "* markers:fixture\n"), "untouched (host deltas allowed: markers:fixture on 1 playlist)")
+check("not for another kind", census_case(MARKERS, "panels markers:fixture\n"), "changed: markers:fixture on 1 playlist")
+check("nor for the other class", census_case(MARKERS, "* markers:user\n"), "changed: markers:fixture on 1 playlist")
+check("a comment allows nothing", census_case(MARKERS, "# * markers:fixture\n"), "changed: markers:fixture on 1 playlist")
+LOCKED = edit_file("events-1.tsv", lambda lines: [
+    line.replace("i=1 gh=2222222222222222 lock=0 mask=0x0 lockname_hash=-", LOCK_LINE) for line in lines])
+check("a lock allowed by its name and mask", census_case(LOCKED, "* lock:5b3ff6d18de242a6:0x40\n"),
+      "untouched (host deltas allowed: lock:5b3ff6d18de242a6:0x40 on 1 playlist (a user playlist))")
+check("not with another mask", census_case(LOCKED, "* lock:5b3ff6d18de242a6:0x41\n"),
+      "changed: lock:5b3ff6d18de242a6:0x40 on 1 playlist (a user playlist)")
+check("one allowed beside one not", census_case(lambda folder: (MARKERS(folder), LOCKED(folder)), "* markers:fixture\n"),
+      "changed: lock:5b3ff6d18de242a6:0x40 on 1 playlist (a user playlist) "
+      "(host deltas allowed: markers:fixture on 1 playlist)")
+for line, why in (("* keys:user\n", "line 1: keys:user isn't a delta a control may allow"),
+                  ("listops added\n", "line 1: added isn't a delta a control may allow"),
+                  ("* jl_browsing\n", "line 1: jl_browsing isn't a delta a control may allow"),
+                  ("* lock:-:0x40\n", "line 1: lock:-:0x40 isn't a delta a control may allow"),
+                  ("markers:fixture\n", "line 1 isn't <trial kind or *> <delta>")):
+    check("a line no control may write keeps it short of untouched: " + line.strip(), census_case(deltas=line),
+          "incomplete: the host deltas file's " + why)
+check("and an added playlist stays changed", census_case(edit_after(lambda lines: lines[:6] + [NEW_PLAYLIST] + lines[6:]),
+                                                         "* added\n* order\n"),
+      "changed: added: 1 playlist; not read: the host deltas file's line 1: added isn't a delta a control may allow")
+
+# What leaves it incomplete.
+check("no census after", census_case(lambda folder: os.remove(os.path.join(folder, "census-after.txt"))),
+      "incomplete: no census after the launch")
+check("no census at all", census_case(lambda folder: [os.remove(os.path.join(folder, n)) for n in ("census-before.txt",
+                                                                                                   "census-after.txt")]),
+      "incomplete: no census before the launch")
+PRE_W1 = edit_file("events-1.tsv", lambda lines: [l for l in lines if not l.startswith("# census")])
+check("a probe build from before W1", census_case(PRE_W1),
+      "incomplete: no in-process census: a probe build from before W1, so the locks and the store's jl.browsing keys at the "
+      "plan's end weren't read")
+check("which still says what changed out of process", census_case(lambda folder: (PRE_W1(folder), MARKERS(folder))),
+      "changed: markers:fixture on 1 playlist; not read: no in-process census: a probe build from before W1, so the locks "
+      "and the store's jl.browsing keys at the plan's end weren't read")
+check("a journal beside a props file", census_case(edit_after(lambda lines: set_field(lines, USER_2, "dump", "journal"))),
+      "incomplete: a user playlist's props file: read before, journal after")
+check("config.sqlite unread", census_case(edit_after(lambda lines: set_field(lines, "config", "jl_browsing", "journal"))),
+      "incomplete: config.sqlite's jl.browsing rows: 0 before, journal after")
+check("another census version", census_case(edit_after(lambda lines: set_field(lines, "census", "version", "2"))),
+      "incomplete: the census after is version 2, not 1")
+check("the probe couldn't read the store", census_case(edit_file("events-1.tsv", lambda lines: [
+    line.replace("jl_browsing=0", "jl_browsing=-") for line in lines])),
+      "incomplete: the store's jl.browsing keys at the plan's end: -")
+check("the probe's census threw", census_case(edit_file("events-1.tsv", lambda lines: lines + [
+    "# census_error\t9000000020\treason=playlists_threw"])), "incomplete: the probe's census said: reason=playlists_threw")
+
+# In the report: a section and, for anything but untouched, a flag.
+census_ok_launches, census_ok_text = label_report("censusok")
+check_true("the census section", "## Profile census" in census_ok_text)
+check_true("untouched, in a line", "Profile untouched: 1 of 1 launch." in census_ok_text)
+check_true("its row", "| listops r1 app | 4 | 4 | 1 | 0 | untouched |" in census_ok_text)
+check_true("nothing flagged", "## Flags\n\nNone." in census_ok_text)
+census_bad_launches, census_bad_text = label_report("censusbad")
+check_true("the bad one's row", "| listops r1 app | 4 | 4 | 0 | 0 | changed: keys:user on 1 playlist |" in census_bad_text)
+check_true("and its flag", "- listops r1 app: profile census changed: keys:user on 1 playlist" in census_bad_text.split("## Flags")[1])
+check_true("no GUID hash in the report", "2222222222222222" not in census_bad_text and "aaaaaaaaaaaaaaaa" not in census_ok_text)
+for arguments, wanted in ((["--census-verdict", os.path.join(FIXTURES, CENSUS_OK)], (0, "untouched")),
+                          (["--census-verdict", os.path.join(FIXTURES, CENSUS_BAD)], (0, "changed: keys:user on 1 playlist")),
+                          (["--census-verdict", os.path.join(FIXTURES, "nothing-here")], (1, "")),
+                          (["--census-verdict", os.path.join(FIXTURES, CENSUS_OK), "--host-deltas",
+                            os.path.join(FIXTURES, "no-such-file")], (1, ""))):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          universal_newlines=True)
+    check("the command line: " + " ".join(a[-24:] for a in arguments), (done.returncode, done.stdout.strip()), wanted)
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

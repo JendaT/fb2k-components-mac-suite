@@ -1,0 +1,24 @@
+# What the host changes in the run copy's profile by itself, from a control run on a build that writes nothing there
+# (docs/OPEN_PATH_PROBE.md, "Census"). probe_report.py's census verdict lets these through and names each one it did;
+# anything else that differs is "changed". Empty, it lets nothing through.
+#
+# One per line: <trial kind, or * for any> <delta> [why, in a few words]. A trial kind applies to a launch whose plan has a
+# trial of that kind: listops, panels, styles, smoke, cold, switch and the rest.
+#
+# The deltas a control may allow:
+#   order              index.txt names the same playlists in another order
+#   orphans            the playlist files index.txt doesn't name changed (the recycler)
+#   values:fixture     a fixture's property values changed, with the same property GUIDs
+#   values:user        the same on a user playlist
+#   markers:fixture    a fixture's markers table changed (the host keeps the focus there)
+#   markers:user       the same on a user playlist
+#   rest:fixture       the rest of a fixture's props file changed: its schema, another table, or the file came or went
+#   rest:user          the same on a user playlist
+#   lock:<16 hex>:0x<mask>
+#                      a lock at the plan's end with that name hash and filter mask, as the verdict prints them
+#
+# Never: a playlist added or removed, a property GUID added or removed, index.txt's other lines, a jl.browsing row in
+# config.sqlite or key in the store. A line that names one of those, or isn't a line of this form, keeps every verdict short
+# of untouched.
+#
+# Filled from the control run on 7e6fc44 (p7-design.md, W1). Nothing here until that run has been read.

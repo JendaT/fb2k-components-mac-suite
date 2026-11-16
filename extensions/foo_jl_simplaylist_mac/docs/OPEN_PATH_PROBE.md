@@ -263,11 +263,17 @@ $S base
 $S reset
 $S manifest-before smoke-1
 $S prefs-before smoke-1
+$S census smoke-1 before
 $S launch smoke-1 --trials smoke && $S wait smoke-1 --timeout 300
 $S prefs-diff smoke-1
 $S manifest-diff smoke-1
+$S census smoke-1 after
 $S smoke-check smoke-1
+./Scripts/probe_report.py --census-verdict ~/Projects/Foobar2000-probe/out/smoke-1
 ```
+
+The two census lines are the profile census (W1, "Census"): `measure_open_path.sh` takes them around every launch of its
+own, and a smoke launch by hand takes them like this.
 
 `smoke-check` prints one PASS, FAIL, STOP or INFO line per check, and ends with `SMOKE:
 PASSED`, `FAILED` or `STOP`. A file lsof never showed is a FAIL, or an INFO saying the sample's too small below 4 polls,
@@ -2415,6 +2421,7 @@ All next to the plan file:
 | `estimated-<index>-*.png` | The real window at each place of an `estimated` trial, and before and after its release. The same goes for these |
 | `panels-<step>.png` | The real window after each step of a `panels` trial. The same goes for these |
 | `styles-<step>-<name>.png` | The panel rendered at 2x after each step of a `styles` trial. The same goes for these |
+| `census-before.txt`, `census-after.txt` | The profile census out of process, `probe_sandbox.sh census` (W1): hashes and counts, no name. See "Census" |
 
 Columns: `t_ns` (`CLOCK_UPTIME_RAW`), `event`, `thread` (mach port; `# main_thread` names
 the main one), `a`, `b`, `c`. `OpenPathTimers.h` lists every event and what its integers
@@ -2424,7 +2431,7 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# shots`, `# shot`,
-`# shot_error`, `# pin_settings`, `# pin_error`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# pin_settings`, `# pin_error`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, `# census_pl`, `# census_cfg`, `# census_error`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
@@ -2518,6 +2525,94 @@ synchronized with a flush reading it or another writer in it, so past 65,536 ent
 torn, even with nothing dropped: `# ring_wrapped` says the launch got that far, and the report flags it.
 The largest launch on record wrote under 3,000 lines, before `rl`. `mark_ns` is the measured
 cost of one mark, timed off main at startup, about 340 ms before `loadView` in the smoke launches.
+
+## Census
+
+Whether a launch left the profile as it found it (W1, `code-reviews/2026-11-05-v2/p7-design.md`, D230 and §3.12). Phase 7's
+Browsing is off for every install, and off it creates nothing and writes nothing: no playlist, no playlist property, no lock,
+no `jl.browsing.*` key. The census is what shows it, from W1 on, on every kind of launch.
+
+**Out of process**, `probe_sandbox.sh census <name> before|after`, with the run copy's process down: `before` once
+`prepare-run` is done and before `launch`, `after` once the process has ended. It refuses with the run copy's lock held, with
+the launch's pid still alive, `after` with no `before`, `before` once there's a launch, a census taken already, and a run
+copy outside the probe root. It reads only: index.txt, each `playlist-<guid>-props.sqlite` and `config.sqlite`, the databases
+through SQLite's read-only URI (`file:...?mode=ro`, the census's only way into SQLite), which writes no journal and makes
+no file. A file that's a link, or has a journal beside it, isn't opened and reads `error` or `journal`. Names are read only to
+tell the fixtures (`FIXTURE_NAMES`) from the rest; none is written. Into `census-<when>.txt` in the launch's folder:
+
+```
+census  version=1 when=before|after
+index   guids= set=<sha256 of the sorted GUIDs> order=<sha256 in index order> bad_lines= duplicates=
+pl      i= gh=<FNV-1a 64 of the GUID> fixture=0|1 dump= props= keys= nkeys= markers= rest= size= mtime=
+orphans count= set=<sha256>
+config  jl_browsing=<total> configInts= configStrings= configBlobs= configReals= config=
+```
+
+- **`pl`**, one per index.txt line. The props file in parts, each the sha256 of its rows sorted: `dump` all of it; `props`
+  the `props` table (`key`, `data`), `keys` its keys, the property GUIDs, `nkeys` how many; `markers` the `markers` table,
+  where the host keeps the focus; `rest` the schema (`sqlite_master` without `rootpage`, which a file written again with the
+  same rows can change) and any other table. A playlist with no props file has `dump=none rest=none` and the hashes of empty
+  tables for the rest. `size` and `mtime` (ns) say whether the file was written again with the same rows, which isn't a
+  delta: the report counts it, which answers whether props files churn at quit.
+- **`gh`** is FNV-1a, 64 bits, over the GUID as the host prints it, upper case with no braces (`pfc::print_guid`). The probe's
+  `# census_pl` uses the same (`censusGuidHash` in `OpenPathProbeCore.h`), and the self-test and `OpenPathProbeCoreTests`
+  hold both to one value.
+- **`orphans`**: the `playlist-<guid>-props.sqlite` and `.fplite` files index.txt doesn't name, the recycler's for one.
+- **`config`**: the rows whose name starts `jl.browsing.` in each of the five config tables, `-` for a table that isn't
+  there.
+
+**In process**, at the plan's end, before any quit (`endPlan`, and the two quits mid-trial: the in-flight trial's and
+`quit_held`'s), so a lock is read while its owner still keeps it: an owner lets go at `on_quit`. Reads only: the playlist
+manager's lock queries and configStore's `listDomainValues`, the real store, never the config overlay, so a pin (D183, D230)
+never shows here:
+
+```
+# census_pl   <t_ns>  i= gh= lock=0|1 mask=0x<filter mask> lockname_hash=<FNV-1a 64 of the lock's name>|-
+# census_cfg  <t_ns>  jl_browsing=<listDomainValues("jl.browsing") count>|- playlists= us=
+# census_error <t_ns> reason=playlists_threw|store_threw
+```
+
+`us` is what the census took on main.
+
+**The verdict**, `probe_report.py`, launch by launch: the census after against the census before, and the plan's end against
+the census before. One word and what:
+
+- **untouched**: nothing differs, apart from host deltas `Scripts/census_host_deltas.txt` allows, which the text names.
+- **changed**: something else differs. Each delta by its code first, as the host deltas file would name it: `added` and
+  `removed` (playlists), `order`, `index` (index.txt's other lines), `keys:<class>` (a property GUID added or removed),
+  `values:<class>` (property values, the same GUIDs), `markers:<class>`, `rest:<class>`, `orphans`, `jl_browsing` (rows in
+  config.sqlite), `jl_browsing_live` (keys in the store at the plan's end against the rows before), and
+  `lock:<lockname_hash>:<mask>` (a lock at the plan's end, on a user playlist, a fixture, or one the census before hasn't
+  got). `<class>` is `fixture` or `user`.
+- **incomplete**: nothing differs that could be read, and something couldn't: no census before or after, a census of another
+  version, a props file or config.sqlite read as `error` or `journal`, `# census_error`, the store unread, a line in the host
+  deltas file that isn't one a control may write, or no in-process census at all, which is a probe build from before W1.
+
+`measure_open_path.sh` takes the census around every launch of every mode, writes the word into `measure.done` as `census=`,
+puts it on the launch's line, and the whole verdict under it when it isn't untouched. It fails no launch. The report's
+"Profile census" has a row per launch (playlists before and after, props files written again with the same content, locks
+at the plan's end, the verdict) and flags every launch that isn't untouched. A label with no census, as every label from
+before W1, has no such section. `probe_report.py --census-verdict <launch folder> [--host-deltas <file>]` prints one launch's.
+
+**Host deltas.** `Scripts/census_host_deltas.txt`, one per line, `<trial kind or *> <delta> [why]`: a launch whose plan has a
+trial of that kind may differ that way, and the verdict says it did. What a control may allow: `order`, `orphans`,
+`values:fixture`, `values:user`, `markers:fixture`, `markers:user`, `rest:fixture`, `rest:user`, and
+`lock:<16 hex>:0x<mask>`. Never a playlist added or removed, a property GUID, index.txt's other lines, or a jl.browsing row or
+key: those are what SimPlaylist's own writes change, so no file can let them through. A line of another form keeps every
+verdict short of untouched, and `probe_report_check.py` fails on one in the tracked file. It starts empty: what goes in comes
+from the control run, by hand, with the reason. If the props dumps churn at quit, allowing `values:<class>` and
+`markers:<class>` (and `rest:<class>` if the schema moves) is the fallback to the set of property GUIDs per playlist, which
+stays held.
+
+**The control run** (orchestrator; agents never launch): on 7e6fc44's archive, which writes nothing and has no in-process
+census, so every verdict there is incomplete in process and says what changed out of process. Smoke, listops, panels with
+`shell-typed`, `shell-chrome` and `shell-tabs`, and styles. Each `changed` delta it shows is the host's own, or the trial's
+(listops' scratch playlists, the edits trial's put back): read which, and write the host's into the host deltas file with
+why. The outcome goes into `docs/DEVLOG.md`.
+
+**Not verified in the host:** whether props files are written again at quit, and with the same rows; whether the recycler
+keeps a removed playlist's files in `playlists-v2.0`; what locks the host's own playlists hold at the plan's end; whether a
+configStore write reaches config.sqlite before quit. The control run answers the first three.
 
 ## Edits on a large list
 

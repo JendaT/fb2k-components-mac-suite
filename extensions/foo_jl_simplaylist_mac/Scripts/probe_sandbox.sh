@@ -72,6 +72,14 @@
 #                           ran, its wait for workers ended, and no crash report has its pid.
 #   kill-run <name>         Kill the run's process, only if lsof confirms it holds the
 #                           run copy's lock.
+#   census <name> before|after
+#                           The profile census (W1), with the run copy's process down: index.txt's GUIDs,
+#                           each playlist's props file and the config's jl.browsing.* rows, as hashes and
+#                           counts with no name, into census-before.txt or census-after.txt in <name>'s
+#                           folder. before comes after prepare-run and before launch, after once the
+#                           process has ended. It only reads, every database through SQLite's read-only
+#                           URI. probe_report.py holds the two against each other ("Census" in
+#                           docs/OPEN_PATH_PROBE.md).
 #   status                  What exists and what's running. Read-only.
 #   --self-test [dir]       Check this script's guards in a fake tree under dir (default: a
 #                           new temporary folder). Touches no real profile or prefs, and
@@ -1049,6 +1057,197 @@ cmd_manifest_diff() {
     exit "$EXIT_STOP"
 }
 
+# --- Per launch: the profile census (W1) ---
+
+# What the run copy's profile holds that a write by SimPlaylist would change, as hashes and counts with no name: index.txt's
+# GUIDs, each playlist's props file and the config's jl.browsing.* rows ("Census" in docs/OPEN_PATH_PROBE.md). It only
+# reads: every database through SQLite's read-only URI, which writes no journal and makes no file, and no file that's a
+# link or has a journal beside it is opened. Names are read only to tell the fixtures, the probe's own, from the rest.
+census_of() {
+    python3 -I - "$1" "$FIXTURE_NAMES" "$2" <<'PY'
+import hashlib, os, re, sqlite3, sys, urllib.parse
+
+profile, fixture_names, when = sys.argv[1], set(sys.argv[2].split(":")), sys.argv[3]
+lists = os.path.join(profile, "playlists-v2.0")
+GUID = r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"
+LINE = re.compile(r"(%s):(.*)" % GUID)
+PLAYLIST_FILE = re.compile(r"playlist-(%s)(-props\.sqlite|\.fplite)" % GUID)
+JOURNALS = ("-journal", "-wal", "-shm")
+CONFIG_TABLES = ("configInts", "configStrings", "configBlobs", "configReals", "config")
+BROWSING = "jl.browsing."
+UNREAD = dict(dump="-", props="-", keys="-", nkeys="-", markers="-", rest="-", size="-", mtime="-")
+
+
+def sha(text):
+    return hashlib.sha256(text.encode("utf-8", "backslashreplace")).hexdigest()
+
+
+NOTHING = sha("")
+
+
+# FNV-1a, 64 bits, over the GUID as the host prints it, upper case with no braces: the probe's census_pl gh= is the same.
+def guid_hash(guid):
+    value = 0xcbf29ce484222325
+    for byte in guid.encode("ascii"):
+        value = ((value ^ byte) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+    return "%016x" % value
+
+
+def plain_file(path):
+    return not os.path.islink(path) and os.path.isfile(path)
+
+
+def journal_beside(path):
+    return any(os.path.lexists(path + suffix) for suffix in JOURNALS)
+
+
+def open_ro(path):
+    return sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(os.path.abspath(path)), uri=True)
+
+
+def quoted(name):
+    return '"%s"' % name.replace('"', '""')
+
+
+def rows_text(db, table):
+    return "\n".join(sorted(repr(tuple(row)) for row in db.execute("SELECT * FROM %s" % quoted(table))))
+
+
+# The file's tables, each sorted: dump is all of it; props the props table's rows, keys their first column (the property
+# GUIDs); markers the markers table; rest the schema and every other table. sqlite_master without rootpage, which a file
+# written again with the same rows can change. No props file has the hashes of empty tables, dump and rest none.
+def props_census(path):
+    if not os.path.lexists(path):
+        return dict(dump="none", props=NOTHING, keys=NOTHING, nkeys=0, markers=NOTHING, rest="none", size="-", mtime="-")
+    if not plain_file(path):
+        return dict(UNREAD, dump="error")
+    if journal_beside(path):
+        return dict(UNREAD, dump="journal")
+    try:
+        info = os.stat(path)
+        db = open_ro(path)
+        try:
+            schema = db.execute("SELECT type, name, tbl_name, sql FROM sqlite_master").fetchall()
+            schema_text = "\n".join(sorted(repr(tuple(row)) for row in schema))
+            tables = sorted(name for kind, name, _, _ in schema if kind == "table")
+            texts = {table: rows_text(db, table) for table in tables}
+            keys = []
+            if "props" in texts:
+                columns = [column[1] for column in db.execute("PRAGMA table_info(props)")]
+                column = "key" if "key" in columns else columns[0]
+                keys = sorted(repr(row[0]) for row in db.execute("SELECT %s FROM props" % quoted(column)))
+        finally:
+            db.close()
+    except (OSError, sqlite3.Error, IndexError):
+        return dict(UNREAD, dump="error")
+
+    def part(names):
+        return sha(schema_text + "".join("\ntable %s\n%s" % (name, texts[name]) for name in names))
+
+    return dict(dump=part(tables), props=sha(texts.get("props", "")), keys=sha("\n".join(keys)), nkeys=len(keys),
+                markers=sha(texts.get("markers", "")), rest=part([t for t in tables if t not in ("props", "markers")]),
+                size=info.st_size, mtime=info.st_mtime_ns)
+
+
+index_path = os.path.join(lists, "index.txt")
+guids, fixtures, bad = [], set(), 0
+if not plain_file(index_path):
+    sys.exit("no index.txt to read, or not a plain file")
+with open(index_path, encoding="utf-8-sig", errors="replace", newline="") as f:
+    for line in f.read().splitlines():
+        if not line:
+            continue
+        match = LINE.fullmatch(line)
+        if not match:
+            bad += 1
+            continue
+        guid = match.group(1).upper()
+        guids.append(guid)
+        if match.group(2) in fixture_names:
+            fixtures.add(guid)
+
+print("census version=1 when=%s" % when)
+print("index guids=%d set=%s order=%s bad_lines=%d duplicates=%d"
+      % (len(guids), sha("\n".join(sorted(guids))), sha("\n".join(guids)), bad, len(guids) - len(set(guids))))
+for number, guid in enumerate(guids):
+    fields = props_census(os.path.join(lists, "playlist-%s-props.sqlite" % guid))
+    print("pl i=%d gh=%s fixture=%d dump=%s props=%s keys=%s nkeys=%s markers=%s rest=%s size=%s mtime=%s"
+          % (number, guid_hash(guid), 1 if guid in fixtures else 0, fields["dump"], fields["props"], fields["keys"],
+             fields["nkeys"], fields["markers"], fields["rest"], fields["size"], fields["mtime"]))
+
+listed = set(guids)
+orphans = []
+for name in sorted(os.listdir(lists)):
+    match = PLAYLIST_FILE.fullmatch(name)
+    if match and match.group(1).upper() not in listed:
+        orphans.append(match.group(1).upper() + match.group(2))
+print("orphans count=%d set=%s" % (len(orphans), sha("\n".join(orphans))))
+
+config_path = os.path.join(profile, "config.sqlite")
+counts = dict.fromkeys(CONFIG_TABLES, "-")
+total = "-"
+if not plain_file(config_path):
+    total = "error"
+elif journal_beside(config_path):
+    total = "journal"
+else:
+    try:
+        db = open_ro(config_path)
+        try:
+            present = {row[0].lower(): row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            total = 0
+            for table in CONFIG_TABLES:
+                if table.lower() not in present:
+                    continue
+                counts[table] = db.execute("SELECT count(*) FROM %s WHERE substr(name, 1, %d) = ?"
+                                           % (quoted(present[table.lower()]), len(BROWSING)), (BROWSING,)).fetchone()[0]
+                total += counts[table]
+        finally:
+            db.close()
+    except sqlite3.Error:
+        total = "error"
+print("config jl_browsing=%s %s" % (total, " ".join("%s=%s" % (table, counts[table]) for table in CONFIG_TABLES)))
+PY
+}
+
+# Before a launch, after prepare-run, and after it once its process is down: census-before.txt and census-after.txt in its
+# out folder. probe_report.py holds the two against each other, with what the probe read in process at the plan's end.
+cmd_census() {
+    local when="${2:-}" profile="$RUN/$PROFILE_REL" target pid message
+    [ $# -le 2 ] || die "census takes a run name and before or after"
+    case "$when" in
+        before|after) ;;
+        *) die "census takes before or after: '$when'" ;;
+    esac
+    set_out "${1:-}"
+    target="$OUT/census-$when.txt"
+    assert_under_root "$RUN"
+    assert_under_root "$target"
+    assert_under_root "$target.new"
+    [ -f "$profile/playlists-v2.0/index.txt" ] && [ -f "$profile/config.sqlite" ] || die "no run copy; run: reset"
+    [ ! -e "$target" ] || die "$OUT has its census $when already; use a new name"
+    if [ "$when" = before ]; then
+        assert_not_launched
+    else
+        [ -f "$OUT/census-before.txt" ] || die "no census before in $OUT, so nothing to hold this one against"
+        [ -f "$OUT/launch.pid" ] || die "no launch in $OUT"
+        pid="$(cat "$OUT/launch.pid")"
+        ! pid_alive "$pid" || die "pid $pid is still running: the census reads the copy with its process down"
+    fi
+    assert_run_not_held
+    safe_rm_rf "$target.new"
+    if ! message="$(census_of "$profile" "$when" 2>&1 > "$target.new")"; then
+        safe_rm_rf "$target.new"
+        fail_exit "the census didn't finish: $message"
+    fi
+    mv "$target.new" "$target" || fail_exit "can't move the census in place"
+    say "census $when: $(awk '
+        $1 == "index" { split($2, g, "="); playlists = g[2] }
+        $1 == "pl" { for (i = 2; i <= NF; i++) if ($i ~ /^dump=/ && $i != "dump=none") files++ }
+        $1 == "config" { split($2, b, "="); browsing = b[2] }
+        END { printf "%s playlists, %d props files, jl.browsing rows %s", playlists, files, browsing }' "$target")"
+}
+
 cmd_prefs_before() {
     set_out "${1:-}"
     assert_not_launched
@@ -1831,6 +2030,7 @@ main() {
         smoke-check) cmd_smoke_check "$@" ;;
         quit-check) cmd_quit_check "$@" ;;
         kill-run) cmd_kill_run "$@" ;;
+        census) cmd_census "$@" ;;
         status) cmd_status "$@" ;;
         *) die "unknown command: $command" ;;
     esac

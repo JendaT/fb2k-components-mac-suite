@@ -51,6 +51,7 @@ using spl_probe::orderHash;
 using spl_probe::runsHash;
 using spl_probe::runsOf;
 using spl_probe::SelectionRun;
+using spl_probe::censusGuidHash;
 using spl_probe::fnv1a;
 using spl_probe::formatted;
 using spl_probe::kEstimatedQuietNs;
@@ -1247,6 +1248,11 @@ void testListopsHashes() {
     CHECK(fnv1a("", 0) == 0xcbf29ce484222325ULL, "FNV-1a of nothing is its offset basis");
     CHECK(fnv1a("a", 1) == 0xaf63dc4c8601ec8cULL, "FNV-1a of 'a'");
     CHECK(fnv1a("foobar", 6) == 0x85944171f73967e8ULL, "FNV-1a of 'foobar'");
+    // The census's key (W1). probe_sandbox_selftest.sh holds probe_sandbox.sh census to the same value for this GUID, so
+    // the in-process lines and the census files name a playlist alike.
+    CHECK(censusGuidHash("11111111-0000-0000-0000-000000000001") == 0x88892aa2cc21bd66ULL,
+          "a census key is FNV-1a over the GUID's text, as probe_sandbox.sh census hashes it");
+    CHECK(censusGuidHash(nullptr) == 0xcbf29ce484222325ULL, "no text hashes as nothing");
 
     const uint64_t a = locationHash("x://one", 0);
     CHECK(a == locationHash("x://one", 0), "the same location, the same hash: identical tracks are equal");
