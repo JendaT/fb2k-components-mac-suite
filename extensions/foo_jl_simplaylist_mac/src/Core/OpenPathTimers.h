@@ -104,6 +104,12 @@
 //                      CFRunLoopActivity bit, b = RunLoopObserver: which of the two observers saw it
 //   win_note           a window changed. a = WindowNote, b = its windowNumber, c = its occlusionState
 //                      for an occlusion change, its backing scale in 1/100 for a backing change
+//   style_preview      the live style preview applied a step to the panel (Y14, p6-design 2.7), in place of a
+//                      settings_applied: nothing was stored. a = the SettingsClass bits that differed, 0 if none did;
+//                      b = the choice shown, its index in kDisplayStyleChoices, -1 the settings as stored;
+//                      c = simplaylist::StylePreviewKind (Core/StylePreview.h): 1 a choice, 2 the revert, 3 a commit
+//   style_menu         what the Display Style menu and its host did, in the order they did it (Y14), for the probe's
+//                      menu trial: a = StyleMenuEvent, b = the choice for a highlight, a preview or an action, else 0
 #define SPL_PROBE_POINTS(X)                                                        \
     X(proc_start) X(comp_loaded) X(init_stage) X(on_init) X(instantiate)           \
     X(schema_run) X(orphan_sweep)                                                  \
@@ -121,7 +127,7 @@
     X(finder_arm) X(finder_detect) X(finder_exit) X(move_readback)                 \
     X(bld_pass) X(bld_wait) X(bld_skip) X(bld_yield) X(bld_resume) X(bld_write)    \
     X(bld_done)                                                                    \
-    X(rl) X(win_note)
+    X(rl) X(win_note) X(style_preview) X(style_menu)
 
 // Spans: <name>_b and <name>_e. A span whose code returns early has no _e. Logged
 // integers go on the _e:
@@ -311,6 +317,17 @@ enum WindowNote : int32_t {
     window_occlusion = 1,
     window_screen = 2,
     window_backing = 3
+};
+
+// What style_menu's a says (Y14).
+enum StyleMenuEvent : int32_t {
+    style_menu_open = 1,       // a menu built by SimPlaylistStyleMenu opened (menuWillOpen:)
+    style_menu_highlight = 2,  // an option, a title or nothing highlighted (menu:willHighlightItem:); b = the choice
+    style_menu_close = 3,      // that menu closed (menuDidClose:)
+    style_menu_action = 4,     // an option's action; b = the choice
+    style_menu_return = 5,     // the controller's popUpMenuPositioningItem: returned
+    style_menu_end = 6,        // the controller ended the preview session; b = 1 if that put the panel back
+    style_menu_revert = 7      // the menu's revert reached the host, a turn after its close
 };
 
 // True from the constructor in OpenPathProbe.mm if SPL_PROBE_PLAN is set, until

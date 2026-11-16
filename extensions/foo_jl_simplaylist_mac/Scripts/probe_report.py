@@ -9,6 +9,7 @@ Usage:
     probe_report.py --listops-summary <a launch's folder>
     probe_report.py --panels-summary <a launch's folder>
     probe_report.py --styles-verdict <a launch's folder>
+    probe_report.py --menu-preview-verdict <a launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -31,7 +32,8 @@ steps and checks in a line, for the driver.
 
 The panels trial (measure_open_path.sh --panels) records each panel at each of its steps, as a table with
 no verdict: what the numbers have to be is the phase's to say. --panels-summary prints one launch's in a
-line, for the driver.
+line, for the driver. Its menu_preview (Y14), the live style preview in a real menu after the four steps, has checks:
+--menu-preview-verdict prints one launch's, pass or fail and which.
 
 The styles trial (measure_open_path.sh --styles) records each settings step's classes, its opens and detection jobs,
 the tracks read, detection's events and its times, and checks them and the switch that opened the list against phase 6's
@@ -39,7 +41,9 @@ exit: --styles-verdict prints one launch's verdict, pass or fail and which, for 
 held to Grid's column count changing with the anchor's tile row in place and nothing applied, and its Grid steps' art
 (wanted bytes against D175's 48 MiB, covers in view after the switch) is listed. From Y11 its open steps are held to a Grid
 group opening beside the anchor with the anchor in place and nothing applied, and to that group still being open, at the
-same anchor track, when a later step comes back to Grid from another style.
+same anchor track, when a later step comes back to Grid from another style. From Y14 its preview steps are held to the
+live preview coming back as it was with nothing written, or for a commit to its two keys written once and nothing more
+applied.
 
 A "# pin_error", the probe refusing part of the plan's pin_settings (D183), is flagged in whatever launch has it.
 A label whose plans pin the display style (measure_open_path.sh --style, Y7) names it in its header, and a label that
@@ -417,6 +421,7 @@ class Launch:
         self.panels_hold = {}         # the fields of "# panels_hold"
         self.styles_open = {}         # the fields of "# styles_open"
         self.styles_steps = []        # of each "# styles_step", in order
+        self.menu_preview = {}        # the fields of "# menu_preview" (Y14)
         self.styles_pngs = []         # each "# styles_png" as (the step it came after, its fields)
         self.pin_note = None          # the fields of "# pin_settings": the style pin the probe set (D183), None with none
 
@@ -574,6 +579,8 @@ def read_events(launch):
                     launch.panels_hold = key_values(parts[2])
                 elif tag == "styles_open" and len(parts) > 2:
                     launch.styles_open = key_values(parts[2])
+                elif tag == "menu_preview" and len(parts) > 2:
+                    launch.menu_preview = key_values(parts[2])
                 elif tag == "styles_step" and len(parts) > 2:
                     launch.styles_steps.append(key_values(parts[2]))
                 elif tag == "styles_png" and len(parts) > 2:
@@ -3211,6 +3218,8 @@ def panels_summary(folder):
     text = "%d panels (%s); %d of %d steps settled; %d window captures; resize: %s; ended %s" % (
         len(panels), hosts or "none", settled, len(PANELS_STEPS), captured, panels_resize_text(launch) or "none",
         trial.end_fields.get("status") or "unfinished")
+    if menu_preview_asked(launch):
+        text += "; menu preview: " + menu_preview_verdict(folder)
     failed = panels_failures(launch)
     return text if not failed else text + "; failed: " + "; ".join(failed)
 
@@ -3247,12 +3256,83 @@ def panels_lines(launches):
         for record in sorted(launch.panel_lines, key=panels_step_order):
             lines.append("| %s |" % " | ".join(record.get(column, "-") for column in PANELS_COLUMNS))
         lines.append("")
+        lines.extend(menu_preview_lines(launch))
     return lines
 
 
 def panels_flags(launches):
     return ["the panels trial, %s: %s" % (launch.describe(), what)
-            for launch in launches if panels_trial_of(launch) is not None for what in panels_failures(launch)]
+            for launch in launches if panels_trial_of(launch) is not None for what in panels_failures(launch)] + \
+        ["the menu preview, %s: %s" % (launch.describe(), what)
+         for launch in launches if menu_preview_asked(launch) for what in menu_preview_failures(launch)]
+
+
+def menu_preview_asked(launch):
+    """The panels trial's plan asked for the menu preview (Y14): its trial_begin says menu_preview=1."""
+    trial = panels_trial_of(launch)
+    return trial is not None and trial.fields.get("menu_preview") == "1"
+
+
+def menu_preview_checks(launch):
+    """The menu preview's checks (Y14): (what, passed, what it rests on). Nothing with no line."""
+    menu = launch.menu_preview
+    if not menu:
+        return [("The menu preview ran", False, "no menu_preview line")]
+    if menu.get("status") != "ok":
+        return [("The menu preview ran", False, "status %s" % menu.get("status", "-"))]
+    others = menu.get("others_unchanged", "-")
+    return [
+        ("The menu tracked", menu.get("tracking") == "1",
+         "the highlight %s ms after the pop, the cancel at %s ms, the pop returned at %s ms; the safety cancel %s; the "
+         "highlight found %s" % (menu.get("highlight_ms", "-"), menu.get("cancel_ms", "-"), menu.get("returned_ms", "-"),
+                                 "fired" if menu.get("safety") == "1" else "not needed",
+                                 {"1": "the menu", "3": "the menu, opened through its delegate",
+                                  "0": "no menu"}.get(menu.get("highlight", "-"), menu.get("highlight", "-")))),
+        ("The panel drew while the menu was open", to_int(menu.get("draws_tracking"), 0) >= 1,
+         "%s draws between the highlight and the cancel (C2: with none, choosing applies and resting previews nothing)" %
+         menu.get("draws_tracking", "-")),
+        ("The preview showed in the panel while the menu was open", menu.get("preview_shown") == "1",
+         "its render then %s px apart from before the menu outside the scrollers; a session under way: %s" % (
+             menu.get("preview_diff_px", "-"), "yes" if menu.get("active_during") == "1" else "no")),
+        ("The panel came back as it was", menu.get("final_equal") == "1" and menu.get("settle") == "ok",
+         "settled %s; %s px apart from before the menu outside the scrollers" % (menu.get("settle", "-"),
+                                                                                 menu.get("final_diff_px", "-"))),
+        ("The other panels didn't change", others in ("1", "-"),
+         "%s other panels; %s px apart at most, while it tracked and after" % (menu.get("others", "-"),
+                                                                               menu.get("others_diff_px", "-"))
+         if others != "-" else "no other visible panel"),
+        ("Nothing was stored", to_int(menu.get("config_writes")) == 0,
+         "%s config writes (%s)" % (menu.get("config_writes", "-"), menu.get("keys_written", "-"))),
+        ("No preview session was left", menu.get("active_after") == "0", "a session after it: %s" % (
+            "yes" if menu.get("active_after") == "1" else "no")),
+    ]
+
+
+def menu_preview_failures(launch):
+    return [what for what, passed, _ in menu_preview_checks(launch) if not passed]
+
+
+def menu_preview_verdict(folder):
+    launch = Launch(os.path.basename(folder), "", 0, "", 0, folder)
+    read_events(launch)
+    if not menu_preview_asked(launch):
+        return "fail: no menu preview in this launch"
+    failed = menu_preview_failures(launch)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def menu_preview_lines(launch):
+    """The menu preview's checks and what the menu did, in order, or nothing when the plan didn't ask for it."""
+    if not menu_preview_asked(launch):
+        return []
+    lines = ["Menu preview (Y14): the track menu popped on the right-click path of panel %s, Grid medium highlighted in "
+             "its Display Style menu, the tracking cancelled; menu_preview-first, -tracking and -final.png in the launch's "
+             "folder." % launch.menu_preview.get("i", "-"), "",
+             "| Check | Result | What it rests on |", "|---|---|---|"]
+    for what, passed, evidence in menu_preview_checks(launch):
+        lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+    lines.extend(["", "In order: %s." % launch.menu_preview.get("order", "-"), ""])
+    return lines
 
 
 # The styles trial (measure_open_path.sh --styles). A settings change's classes, as settings_applied gives them
@@ -3294,9 +3374,87 @@ def is_open_step(step):
     return step.get("kind") == "open"
 
 
+def is_preview_step(step):
+    """A preview step's line (Y14): the live style preview driven as the menu drives it, with no settings posted, but for a
+    commit's own."""
+    return step.get("kind") == "preview"
+
+
 def posts_no_settings(step):
-    """A width or open step: the view changes inside itself, with no settings_applied to show."""
-    return is_width_step(step) or is_open_step(step)
+    """A width, open or preview step: the view changes inside itself, with no settings_applied of its own to show. A
+    preview's commit has one, which its own check holds to classes 0."""
+    return is_width_step(step) or is_open_step(step) or is_preview_step(step)
+
+
+# What a commit stores (Core/DisplayStyleOptions.h, choiceKeyWrites): the style, then its own option, by choice index.
+STYLE_CHOICE_KEYS = {0: "header_display_style", 1: "header_display_style", 2: "header_display_style", 3: "header_display_style",
+                     4: "rows_group_headers", 5: "rows_group_headers", 6: "grid_tile_size", 7: "grid_tile_size",
+                     8: "grid_tile_size"}
+
+
+def styles_preview_checks(steps):
+    """The preview steps' checks (Y14), or none with no preview step: (what, passed, what it rests on). A revert's session
+    leaves the panel as it found it (its render before the session and after the end the same outside the scrollers), with
+    a style_preview for each choice and the revert, and nothing written to the config, applied as settings, opened, read or
+    left under way. A commit's stores the choice's two keys once each, its own SettingsChanged finds nothing to apply in this
+    panel (one settings_applied, classes 0), and nothing is opened, read or left under way."""
+    previews = [step for step in steps if is_preview_step(step)]
+    if not previews:
+        return []
+
+    def named(step):
+        return "%s (%s)" % (step.get("step", "-"), step.get("name", "-"))
+
+    def quiet(step):
+        return all(to_int(step.get(field)) == 0 for field in ("rebuilds", "query_called", "jobs", "sync", "dur_walk",
+                                                              "previewing_after"))
+
+    def parts_ok(step):
+        return (to_int(step.get("previews"), -1) == to_int(step.get("parts"), -2) and
+                to_int(step.get("parts_settled"), -1) == to_int(step.get("parts"), -2) and step.get("settle") == "ok")
+
+    checks = []
+    reverts = [step for step in previews if to_int(step.get("commit"), -1) < 0]
+    if reverts:
+        texts = []
+        ok = True
+        for step in reverts:
+            back = step.get("preview_equal") == "1" and step.get("preview_diff_px") == "0"
+            passed = (back and parts_ok(step) and quiet(step) and to_int(step.get("config_writes")) == 0 and
+                      to_int(step.get("applied")) == 0 and to_int(step.get("classes")) == 0)
+            ok = ok and passed
+            texts.append("%s: choices %s, %s style_preview of %s parts, %s settled; the panel %s (%s px apart outside the "
+                         "scrollers, %s inside); %s config writes; settings_applied %s; rebuilds %s, query_called %s; a "
+                         "session after it: %s" % (
+                             named(step), step.get("preview_choices", "-"), step.get("previews", "-"),
+                             step.get("parts", "-"), step.get("parts_settled", "-"),
+                             "back as it was" if back else "not as it was", step.get("preview_diff_px", "-"),
+                             step.get("preview_scroller_diff_px", "-"), step.get("config_writes", "-"),
+                             step.get("applied", "-"), step.get("rebuilds", "-"), step.get("query_called", "-"),
+                             "yes" if step.get("previewing_after") == "1" else "no"))
+        checks.append(("Each preview step came back as it was, with nothing stored", ok, "; ".join(texts)))
+    commits = [step for step in previews if to_int(step.get("commit"), -1) >= 0]
+    if commits:
+        texts = []
+        ok = True
+        for step in commits:
+            choice = to_int(step.get("commit"), -1)
+            written = [key for key in step.get("keys_written", "-").split(",") if key and key != "-"]
+            expected = sorted(["display_style", STYLE_CHOICE_KEYS.get(choice, "?")])
+            once = sorted(written) == expected and to_int(step.get("config_writes")) == 2
+            passed = (once and parts_ok(step) and quiet(step) and to_int(step.get("applied")) == 1 and
+                      to_int(step.get("classes")) == 0)
+            ok = ok and passed
+            texts.append("%s: choices %s then %d chosen; keys written %s (%s writes), %s expected once each; "
+                         "settings_applied %s with classes %s; %s style_preview of %s parts, %s settled; rebuilds %s, "
+                         "query_called %s; a session after it: %s" % (
+                             named(step), step.get("preview_choices", "-"), choice, step.get("keys_written", "-"),
+                             step.get("config_writes", "-"), ", ".join(expected), step.get("applied", "-"),
+                             step.get("classes", "-"), step.get("previews", "-"), step.get("parts", "-"),
+                             step.get("parts_settled", "-"), step.get("rebuilds", "-"), step.get("query_called", "-"),
+                             "yes" if step.get("previewing_after") == "1" else "no"))
+        checks.append(("Each committed preview stored its choice once and applied nothing more", ok, "; ".join(texts)))
+    return checks
 
 
 def styles_width_checks(steps):
@@ -3435,6 +3593,8 @@ STYLES_KIND_FIELDS = {
     "width": ("width_pt", "clip_w_before", "columns_before", "anchor_index", "anchor_y_before", "anchor_y_after"),
     "open": ("open_target", "toggled", "grid_open_before", "doc_h_before", "anchor_index", "anchor_y_before",
              "anchor_y_after"),
+    "preview": ("preview_choices", "commit", "pin_index", "previews", "preview_classes", "parts_settled", "parts",
+                "config_writes", "keys_written", "preview_equal", "preview_diff_px", "previewing_after"),
 }
 
 
@@ -3573,13 +3733,17 @@ def styles_checks(launch):
     # hold them to none.
     widths = sum(1 for step in steps if is_width_step(step))
     opens = sum(1 for step in steps if is_open_step(step))
+    previews = sum(1 for step in steps if is_preview_step(step))
     applied = sum(1 for step in steps if not posts_no_settings(step) and to_int(step.get("applied"), 0) > 0)
     width_words = "; %d width steps, which post no settings" % widths if widths else ""
     if opens:
         width_words += "; %d open step%s, which post%s no settings" % (opens, "" if opens == 1 else "s", "s" if opens == 1 else "")
+    if previews:
+        width_words += "; %d preview step%s, held by %s own check" % (previews, "" if previews == 1 else "s",
+                                                                      "its" if previews == 1 else "their")
     checks.append(("Every step applied its settings and settled",
                    end.get("status") == "ok" and planned > 0 and len(steps) == planned and settled == planned and
-                   applied + widths + opens == planned,
+                   applied + widths + opens + previews == planned,
                    "%d of %d steps settled, %d with their settings_applied%s; the trial ended %s" % (
                        settled, planned, applied, width_words, end.get("status") or "unfinished")))
 
@@ -3594,7 +3758,8 @@ def styles_checks(launch):
                    "already there%s%s" % (listed("classes"), "; a width step changes no setting, and its own check holds it "
                                                              "to no class" if widths else "",
                                           "; an open step changes no setting, and its own check holds it to no class"
-                                          if opens else "")))
+                                          if opens else "") +
+                   ("; a preview step changes the panel with no setting stored, and its own check holds it" if previews else "")))
     checks.append(("No step opened the list again or started a detection job", all_zero("rebuilds"),
                    "rebuilds %s (rebuild_b and job_compile_b marks)" % listed("rebuilds")))
     checks.append(("No step read a track", all_zero("query_called"), "query_called %s" % listed("query_called")))
@@ -3633,6 +3798,7 @@ def styles_checks(launch):
     checks.append(("Every step's line has the fields its kind needs", whole, whole_text))
     checks.extend(styles_width_checks(steps))
     checks.extend(styles_open_checks(steps))
+    checks.extend(styles_preview_checks(steps))
     if styles_first_visit(trial):
         checks.append(("One detection job in the whole trial, the first visit's", to_int(end.get("jobs")) == 1,
                        "%s job_compile marks from the switch to the end" % end.get("jobs", "-")))
@@ -3679,7 +3845,9 @@ def styles_lines(launches):
              "was, and nothing applies, derives or opens the list. From Y11 an open step clicks the Grid tile beside the "
              "anchor's and posts nothing: its group opens, the anchor stays where it was, nothing applies, derives or "
              "opens the list, and the group is still open, at the same anchor track, when a later step comes back to Grid "
-             "from another style. Each step's view is held to the style its settings asked for. Not a timing trial." % (
+             "from another style. From Y14 a preview step drives the live style preview with no menu: its revert leaves the "
+             "panel as it found it with nothing stored, and its commit stores the choice's two keys once with nothing more "
+             "applied. Each step's view is held to the style its settings asked for. Not a timing trial." % (
                  STYLES_HEIGHT_TOLERANCE_PT, STYLES_WIDTH_ANCHOR_PT),
              ""]
     for launch in runs:
@@ -3704,6 +3872,7 @@ def styles_lines(launches):
         lines.extend(styles_grid_lines(launch.styles_steps))
         lines.extend(styles_width_lines(launch.styles_steps))
         lines.extend(styles_open_lines(launch.styles_steps))
+        lines.extend(styles_preview_lines(launch.styles_steps))
     return lines
 
 
@@ -3782,6 +3951,27 @@ def styles_open_lines(steps):
             "%s to %s" % (step.get("doc_h_before", "-"), step.get("doc_h", "-")), step.get("anchor_index", "-"),
             step.get("anchor_y_before", "-"), step.get("anchor_y_after", "-"), step.get("applied", "-"),
             step.get("applies", "-"), step.get("rebuilds", "-")]))
+    lines.append("")
+    return lines
+
+
+def styles_preview_lines(steps):
+    """The preview steps (Y14), one row each, or nothing with none."""
+    previews = [step for step in steps if is_preview_step(step)]
+    if not previews:
+        return []
+    lines = ["Preview steps (Y14): the live style preview as the Display Style menu drives it, with no menu and no delay, "
+             "pinned at a track in the middle of the view; each choice, then a revert or a commit. styles-<step>-<name>-c<choice>.png "
+             "is each choice's render.", "",
+             "| step | name | choices | commit | pin | style_preview | classes | parts settled | config writes | keys | settings_applied | back as it was | px apart | rebuilds | query_called |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for step in previews:
+        lines.append("| %s |" % " | ".join([
+            step.get("step", "-"), step.get("name", "-"), step.get("preview_choices", "-"), step.get("commit", "-"),
+            step.get("pin_index", "-"), step.get("previews", "-"), step.get("preview_classes", "-"),
+            "%s of %s" % (step.get("parts_settled", "-"), step.get("parts", "-")), step.get("config_writes", "-"),
+            step.get("keys_written", "-"), step.get("applied", "-"), step.get("preview_equal", "-"),
+            step.get("preview_diff_px", "-"), step.get("rebuilds", "-"), step.get("query_called", "-")]))
     lines.append("")
     return lines
 
@@ -4601,6 +4791,7 @@ def main():
     parser.add_argument("--listops-summary", metavar="FOLDER", help="prints one list-operations launch's steps and checks in a line")
     parser.add_argument("--panels-summary", metavar="FOLDER", help="prints one panels launch's panels, steps and captures in a line")
     parser.add_argument("--styles-verdict", metavar="FOLDER", help="prints what one styles launch's checks came to: pass, or fail and which")
+    parser.add_argument("--menu-preview-verdict", metavar="FOLDER", help="prints what one panels launch's menu preview came to: pass, or fail and which")
     parser.add_argument("--compare", metavar="LABEL", help="holds the label's list-operations record against this label's, field for field: "
                         "what differs goes in the report and to the output, and the exit is 2 if anything does")
     args = parser.parse_args()
@@ -4634,6 +4825,11 @@ def main():
         if not os.path.isdir(args.styles_verdict):
             sys.exit("no such folder: " + args.styles_verdict)
         print(styles_verdict(args.styles_verdict))
+        return
+    if args.menu_preview_verdict:
+        if not os.path.isdir(args.menu_preview_verdict):
+            sys.exit("no such folder: " + args.menu_preview_verdict)
+        print(menu_preview_verdict(args.menu_preview_verdict))
         return
     if not args.out or not args.label:
         parser.error("an out folder and --label are required")

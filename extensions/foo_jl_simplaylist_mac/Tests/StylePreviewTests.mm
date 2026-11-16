@@ -1,0 +1,549 @@
+//
+//  StylePreviewTests.mm
+//  foo_simplaylist_mac
+//
+//  The live style preview's session and the switch pin (Core/StylePreview.h, p6-design Y14, D179, D190).
+//
+//  Tables first: pinnedAnchor into the pin's own style (exact) and into another (re-based for the column header, from the
+//  capture's first track at or below the top); a session that begins, shows A, B and the stored settings with the anchors
+//  each should have, and reverts to the pin exactly; A -> B -> C -> A with no drift; a commit that shows its choice once,
+//  stores two keys once, and whose own SettingsChanged load applies nothing; a load from another panel mid-preview that
+//  keeps the preview; isStyleSwitch; the switch pin kept while the viewport stays put and dropped when it moves.
+//
+//  Then D190 on a real view, window-less as the view suites are (Tests/ViewFixtures.h), stepped as the controller's
+//  -applySettings:classes: and -applySettings:classes:anchor: step it: the capture, the pin, the group column and the
+//  column header (the scroll view taller by the header's height outside List), the view's settings, the push's derive and
+//  the anchor's apply. List -> Rows light -> Rows none -> List with no scroll comes back to the same track and offset, and
+//  the same clip origin, with a group header in view at the top and with a padded group's last track partly hidden;
+//  without the pin (each switch from its own capture, as before D190) the same sequence lands elsewhere; and a scroll
+//  between two switches lets the pin go. Run by Scripts/build.sh.
+//
+// TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
+// TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
+// TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
+// TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/GroupLayout.mm
+// TEST_DEPS: src/Core/SimPlaylistSettings.mm
+// TEST_FRAMEWORKS: AppKit QuartzCore
+
+#import "ViewFixtures.h"
+#import "TestHarness.h"
+#import "../../../shared/UIStyles.h"
+#include "../src/Core/DisplayStyle.h"
+#include "../src/Core/DisplayStyleOptions.h"
+#include "../src/Core/StylePreview.h"
+
+#include <map>
+#include <string>
+#include <vector>
+
+using namespace simplaylist;
+
+namespace {
+
+#define CHECK_ANCHOR(got, wantIndex, wantOffset, what)                                                                  \
+    do {                                                                                                                \
+        const ScrollAnchor chk_got = (got);                                                                             \
+        CHECK_EQ(chk_got.index, (wantIndex), what);                                                                     \
+        CHECK_FLOAT_EQ(chk_got.offset, (wantOffset), what);                                                             \
+    } while (0)
+
+// The column header at its normal size, shown in List only (DisplayStyle.h), as the controller's showsColumnHeaderFor:
+// has it with the host's chrome showing one.
+const double kHeader = 28;
+double headerTop(const SimPlaylistSettings &settings) {
+    return styleShowsColumnHeader(settings.displayStyle) ? kHeader : 0;
+}
+
+// The choices by name (kDisplayStyleChoices' order).
+constexpr long kListUnderArt = 3;
+constexpr long kRowsLight = 4;
+constexpr long kRowsNone = 5;
+constexpr long kGridSmall = 6;
+constexpr long kGridMedium = 7;
+
+SimPlaylistSettings storedDefaults() {
+    SimPlaylistSettings s;
+    s.headerHeight = groupHeaderHeight(s.rowHeight, s.headerStyle, s.groupHeaderSpacing);
+    return s;
+}
+
+// What the controller does with a step: applies what differs from what the panel shows, at the step's anchor.
+struct FakePanel {
+    SimPlaylistSettings shown = storedDefaults();
+    ScrollAnchor at;
+    int applies = 0;
+    unsigned lastClasses = 0;
+
+    void apply(const StylePreviewStep &step) {
+        lastClasses = diffSettings(shown, step.settings);
+        if (lastClasses == 0) return;
+        applies++;
+        shown = step.settings;
+        at = step.anchor;
+    }
+    // A SettingsChanged: the load, through the session's overlay; the anchor isn't the pin's (the capture path).
+    void load(const StylePreview &preview, const SimPlaylistSettings &stored) {
+        lastClasses = diffSettings(shown, preview.overlay(stored));
+        if (lastClasses == 0) return;
+        applies++;
+        shown = preview.overlay(stored);
+    }
+};
+
+// The keys the item's action writes, onto a stored copy, as the loader reads them back (DisplayStyleOptionsTests checks
+// the loader's side).
+int writeChoice(SimPlaylistSettings &stored, long choice) {
+    int writes = 0;
+    for (const DisplayStyleKeyWrite &write : choiceKeyWrites(kDisplayStyleChoices[choice])) {
+        writes++;
+        switch (write.key) {
+            case DisplayStyleKey::DisplayStyle:
+                stored.displayStyle = write.value;
+                break;
+            case DisplayStyleKey::HeaderStyle:
+                stored.headerStyle = write.value;
+                stored.headerHeight = groupHeaderHeight(stored.rowHeight, stored.headerStyle, stored.groupHeaderSpacing);
+                break;
+            case DisplayStyleKey::RowsGroupHeaders:
+                stored.rowsGroupHeaders = write.value;
+                break;
+            case DisplayStyleKey::GridTileSize:
+                stored.gridTileSize = write.value;
+                break;
+        }
+    }
+    return writes;
+}
+
+void testPinnedAnchor() {
+    g_context = "pinned anchor";
+    // The right-clicked track 300 points below the top of List, the header shown.
+    const StylePin item = pinOfItem(ScrollAnchor{1503, -300}, kDisplayStyleList, kHeader);
+    CHECK_ANCHOR(pinnedAnchor(item, kDisplayStyleList, kHeader), 1503, -300, "List again: as read");
+    CHECK_ANCHOR(pinnedAnchor(item, kDisplayStyleRows, 0), 1503, -328, "Rows: the header gone, the track where it was");
+    CHECK_ANCHOR(pinnedAnchor(item, kDisplayStyleGrid, 0), 1503, -328, "Grid too");
+    // Read in Rows, where no header shows: into List the header comes back above it.
+    const StylePin rows = pinOfItem(ScrollAnchor{1503, -300}, kDisplayStyleRows, 0);
+    CHECK_ANCHOR(pinnedAnchor(rows, kDisplayStyleList, kHeader), 1503, -272, "into List: the header back");
+    CHECK_ANCHOR(pinnedAnchor(rows, kDisplayStyleRows, 0), 1503, -300, "Rows with other options: as read");
+    // A capture with its track partly above the top: into another style from the next track, as the switch has done
+    // since Y4; into its own style, as captured.
+    const StylePin capture = pinOfCapture(ScrollAnchor{1503, 10}, -12.0, kDisplayStyleList, kHeader);
+    CHECK_ANCHOR(pinnedAnchor(capture, kDisplayStyleList, kHeader), 1503, 10, "a capture into its own style: as captured");
+    CHECK_ANCHOR(pinnedAnchor(capture, kDisplayStyleRows, 0), 1504, -40, "into Rows: the next track, the header gone");
+    const StylePin last = pinOfCapture(ScrollAnchor{1503, 10}, std::nullopt, kDisplayStyleList, kHeader);
+    CHECK_ANCHOR(pinnedAnchor(last, kDisplayStyleRows, 0), 1503, -18, "the last track stays, the header's height lower");
+    // What the controller gave before D190 for a fresh pin: anchorAtOrBelowTop, then anchorAcrossStyles.
+    for (double offset : {-300.0, -28.0, 0.0, 10.0, 25.0}) {
+        for (long from : {0L, 1L, 2L}) {
+            for (long to : {0L, 1L, 2L}) {
+                g_context = "pinned anchor: as before D190, offset " + std::to_string(offset) + ", " + std::to_string(from) +
+                            " to " + std::to_string(to);
+                const ScrollAnchor captured{700, offset};
+                const double fromTop = from == kDisplayStyleList ? kHeader : 0;
+                const double toTop = to == kDisplayStyleList ? kHeader : 0;
+                const StylePin fresh = pinOfCapture(captured, -40.0, from, fromTop);
+                const ScrollAnchor before =
+                    from == to ? captured : anchorAcrossStyles(anchorAtOrBelowTop(captured, -40.0), false, fromTop - toTop);
+                CHECK_ANCHOR(pinnedAnchor(fresh, to, toTop), before.index, before.offset, "the same anchor");
+            }
+        }
+    }
+}
+
+void testSessionSteps() {
+    g_context = "session: begin, A, B, the stored settings, revert";
+    const SimPlaylistSettings stored = storedDefaults();
+    StylePreview preview;
+    FakePanel panel;
+    CHECK(!preview.active(), "no session before the menu opens");
+    CHECK(preview.begin(pinOfItem(ScrollAnchor{40, -120}, kDisplayStyleList, kHeader)), "begins");
+    CHECK(preview.active() && !preview.committed() && preview.choice() == -1, "shows the stored settings");
+    CHECK(!preview.begin(pinOfItem(ScrollAnchor{1, 0}, kDisplayStyleRows, 0)), "a second open resumes: no new pin");
+    CHECK_EQ(preview.pin().anchor.index, 40, "the first pin kept");
+
+    panel.apply(preview.preview(stored, kRowsLight, headerTop));
+    CHECK_EQ(panel.shown.displayStyle, kDisplayStyleRows, "A: Rows");
+    CHECK_EQ(panel.shown.rowsGroupHeaders, 1, "with light headers");
+    CHECK_ANCHOR(panel.at, 40, -148, "A: the track where it was, the header gone");
+    CHECK_EQ(panel.lastClasses & kGrouping, 0, "nothing detects");
+
+    panel.apply(preview.preview(stored, kGridMedium, headerTop));
+    CHECK_EQ(panel.shown.displayStyle, kDisplayStyleGrid, "B: Grid");
+    CHECK_EQ(panel.shown.gridTileSize, 1, "medium tiles");
+    CHECK_ANCHOR(panel.at, 40, -148, "B: from the pin, not from A");
+
+    panel.apply(preview.preview(stored, -1, headerTop));
+    CHECK(diffSettings(panel.shown, stored) == 0, "a title or nothing: the stored settings");
+    CHECK_ANCHOR(panel.at, 40, -120, "at the pin exactly");
+    CHECK_EQ(preview.choice(), -1, "nothing shown over them");
+
+    panel.apply(preview.preview(stored, kListUnderArt, headerTop));
+    CHECK_EQ(panel.shown.headerStyle, 3, "List under the art");
+    CHECK(panel.shown.headerHeight == groupHeaderHeight(panel.shown.rowHeight, 3, panel.shown.groupHeaderSpacing),
+          "its header height as the loader has it");
+    CHECK_ANCHOR(panel.at, 40, -120, "List's own style: the pin as read");
+
+    panel.apply(preview.preview(stored, 99, headerTop));
+    CHECK(diffSettings(panel.shown, stored) == 0, "an index out of range: the stored settings");
+
+    panel.apply(preview.preview(stored, kGridSmall, headerTop));
+    const int applies = panel.applies;
+    const std::optional<StylePreviewStep> back = preview.revert(stored, headerTop);
+    CHECK(back.has_value(), "a revert");
+    if (back) panel.apply(*back);
+    CHECK(diffSettings(panel.shown, stored) == 0, "reverted: the stored settings");
+    CHECK_ANCHOR(panel.at, 40, -120, "at the pin exactly");
+    CHECK_EQ(panel.applies, applies + 1, "one apply");
+    CHECK(!preview.active(), "the session is over");
+    CHECK(!preview.revert(stored, headerTop).has_value(), "a second revert: nothing");
+    CHECK(diffSettings(preview.overlay(stored), stored) == 0, "a load after it: as stored");
+}
+
+void testNoDrift() {
+    g_context = "session: A, B, C, A";
+    const SimPlaylistSettings stored = storedDefaults();
+    StylePreview preview;
+    FakePanel panel;
+    preview.begin(pinOfCapture(ScrollAnchor{900, 6}, -16.0, kDisplayStyleList, kHeader));
+    panel.apply(preview.preview(stored, kRowsLight, headerTop));
+    const ScrollAnchor firstA = panel.at;
+    const SimPlaylistSettings firstShown = panel.shown;
+    for (long choice : {kGridMedium, kRowsNone, kListUnderArt, kGridSmall, kRowsLight}) panel.apply(preview.preview(stored, choice, headerTop));
+    CHECK(diffSettings(panel.shown, firstShown) == 0, "A again: the same settings");
+    CHECK_ANCHOR(panel.at, firstA.index, firstA.offset, "and the same anchor: no drift");
+    CHECK_ANCHOR(firstA, 901, -44, "from the capture's next track, the header gone");
+    const std::optional<StylePreviewStep> back = preview.revert(stored, headerTop);
+    if (back) panel.apply(*back);
+    CHECK_ANCHOR(panel.at, 900, 6, "the revert: the capture exactly");
+}
+
+void testCommit() {
+    g_context = "session: commit";
+    SimPlaylistSettings stored = storedDefaults();
+    StylePreview preview;
+    FakePanel panel;
+    preview.begin(pinOfItem(ScrollAnchor{12, -60}, kDisplayStyleList, kHeader));
+    panel.apply(preview.preview(stored, kRowsLight, headerTop));
+    const int applies = panel.applies;
+
+    // Grid chosen before its highlight's delay ran out: the commit shows it at the pin, then the action stores it.
+    const std::optional<StylePreviewStep> step = preview.commit(stored, kGridMedium, headerTop);
+    CHECK(step.has_value(), "a step");
+    if (step) panel.apply(*step);
+    CHECK_EQ(panel.applies, applies + 1, "shown once");
+    CHECK_EQ(panel.shown.displayStyle, kDisplayStyleGrid, "Grid");
+    CHECK_ANCHOR(panel.at, 12, -88, "at the pin");
+    CHECK(preview.committed(), "committed");
+    const int writes = writeChoice(stored, kGridMedium);
+    CHECK_EQ(writes, 2, "two keys stored, once each: the style and its option");
+    // The action's SettingsChanged: this panel loads what's now stored, with the choice kept over it.
+    panel.load(preview, stored);
+    CHECK_EQ(panel.lastClasses, 0, "this panel's load finds nothing to apply");
+    CHECK_EQ(panel.applies, applies + 1, "applied once in all");
+    CHECK(!preview.revert(stored, headerTop).has_value(), "the menu's revert after it: nothing");
+    CHECK(preview.preview(stored, kRowsNone, headerTop).settings.displayStyle == kDisplayStyleGrid,
+          "a highlight after it changes nothing");
+    preview.end();
+    panel.load(preview, stored);
+    CHECK_EQ(panel.lastClasses, 0, "the session over: what's stored is what it shows");
+
+    g_context = "session: commit of what's shown";
+    StylePreview again;
+    FakePanel shown;
+    again.begin(pinOfItem(ScrollAnchor{12, -60}, kDisplayStyleList, kHeader));
+    shown.apply(again.preview(storedDefaults(), kGridMedium, headerTop));
+    const int before = shown.applies;
+    const std::optional<StylePreviewStep> same = again.commit(storedDefaults(), kGridMedium, headerTop);
+    if (same) shown.apply(*same);
+    CHECK_EQ(shown.applies, before, "the choice already shown: nothing to apply");
+
+    g_context = "session: commit with no session";
+    StylePreview none;
+    CHECK(!none.commit(storedDefaults(), kGridMedium, headerTop).has_value(),
+          "no step: the stored choice's SettingsChanged applies it at the capture");
+}
+
+void testLoadMidPreview() {
+    g_context = "session: a load mid-preview";
+    SimPlaylistSettings stored = storedDefaults();
+    StylePreview preview;
+    FakePanel panel;
+    preview.begin(pinOfItem(ScrollAnchor{5, -30}, kDisplayStyleList, kHeader));
+    panel.apply(preview.preview(stored, kRowsNone, headerTop));
+    const SimPlaylistSettings previewed = panel.shown;
+
+    // A redraw notification: nothing stored changed.
+    panel.load(preview, stored);
+    CHECK_EQ(panel.lastClasses, 0, "a load with nothing new keeps the preview, and applies nothing");
+
+    // Another panel's Preferences change: the glass background, an appearance setting.
+    stored.glass = !stored.glass;
+    panel.load(preview, stored);
+    CHECK_EQ(panel.lastClasses, kAppearance, "only that applies");
+    CHECK_EQ(panel.shown.displayStyle, kDisplayStyleRows, "the preview kept");
+    CHECK_EQ(panel.shown.rowsGroupHeaders, 0, "with its option");
+    CHECK(panel.shown.glass == stored.glass, "and the change taken");
+
+    // A stored style change from elsewhere doesn't undo it either: the choice is over the stored settings.
+    stored.displayStyle = kDisplayStyleGrid;
+    panel.load(preview, stored);
+    CHECK_EQ(panel.shown.displayStyle, kDisplayStyleRows, "the stored style under it");
+
+    // The revert goes to what's stored now, the change from elsewhere included, at the pin re-based into that style.
+    const std::optional<StylePreviewStep> back = preview.revert(stored, headerTop);
+    if (back) panel.apply(*back);
+    CHECK_EQ(panel.shown.displayStyle, kDisplayStyleGrid, "the revert: the stored style");
+    CHECK(panel.shown.glass == stored.glass, "and the glass");
+    CHECK_ANCHOR(panel.at, 5, -58, "the pin re-based into Grid");
+    (void)previewed;
+}
+
+void testIsStyleSwitch() {
+    g_context = "isStyleSwitch";
+    const SimPlaylistSettings list = storedDefaults();
+    SimPlaylistSettings listInline = list;
+    listInline.headerStyle = 2;
+    SimPlaylistSettings listTiles = list;
+    listTiles.gridTileSize = 2;
+    SimPlaylistSettings rows = list;
+    rows.displayStyle = kDisplayStyleRows;
+    SimPlaylistSettings rowsNone = rows;
+    rowsNone.rowsGroupHeaders = 0;
+    SimPlaylistSettings rowsGlass = rows;
+    rowsGlass.glass = !rows.glass;
+    SimPlaylistSettings grid = list;
+    grid.displayStyle = kDisplayStyleGrid;
+    CHECK(!isStyleSwitch(list, list), "nothing");
+    CHECK(!isStyleSwitch(list, listInline), "List's header style: List's own path, as before");
+    CHECK(!isStyleSwitch(list, listTiles), "an option of another style, in List");
+    CHECK(isStyleSwitch(list, rows) && isStyleSwitch(rows, list), "List and Rows");
+    CHECK(isStyleSwitch(rows, rowsNone), "Rows' option");
+    CHECK(isStyleSwitch(rows, grid) && isStyleSwitch(grid, list), "Grid");
+    CHECK(!isStyleSwitch(rows, rowsGlass), "not a style field");
+}
+
+void testSwitchPinTable() {
+    g_context = "switch pin";
+    StyleSwitchPin held;
+    const ViewportMark at{1200, 400, 300, 90000, 7};
+    const StylePin first = pinOfCapture(ScrollAnchor{50, -28}, -50.0, kDisplayStyleList, kHeader);
+    const StylePin second = pinOfCapture(ScrollAnchor{49, 20}, -28.0, kDisplayStyleRows, 0);
+    CHECK(!held.holds(at), "nothing held at first");
+    CHECK_EQ(held.pinFor(at, first).anchor.index, 50, "the first switch: its fresh pin");
+    ViewportMark landed{1150, 400, 328, 80000, 8};
+    held.landed(landed);
+    CHECK(held.holds(landed), "held where the switch left the viewport");
+    CHECK_EQ(held.pinFor(landed, second).anchor.index, 50, "the next switch with nothing moved: the first pin");
+    held.landed(landed);
+    ViewportMark scrolled = landed;
+    scrolled.top += 5;
+    CHECK(!held.holds(scrolled), "a scroll lets it go");
+    ViewportMark pushed = landed;
+    pushed.generation++;
+    CHECK(!held.holds(pushed), "a push lets it go");
+    ViewportMark resized = landed;
+    resized.width -= 20;
+    CHECK(!held.holds(resized), "a resize lets it go");
+    ViewportMark taller = landed;
+    taller.documentHeight += 22;
+    CHECK(!held.holds(taller), "another document height lets it go");
+    ViewportMark slop = landed;
+    slop.top += kViewportMarkSlopPt / 2;
+    CHECK(held.holds(slop), "within the slop: held");
+    CHECK_EQ(held.pinFor(scrolled, second).anchor.index, 49, "after a scroll: the fresh pin");
+    CHECK(!held.holds(scrolled), "and nothing landed yet");
+    held.drop();
+    CHECK(!held.pin().has_value() && !held.holds(landed), "dropped");
+    held.hold(first, landed);
+    CHECK(held.holds(landed) && held.pin()->anchor.index == 50, "a committed preview's pin held");
+}
+
+// --- D190 on a view ---
+
+// 240 tracks: groups of 10, then a group of 2 that List pads with two rows for its 64-point art (GroupPadding.h), and so
+// on, so a padded group's last track and a group's header both come up mid-list.
+GroupLayout rawPadded() {
+    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
+    NSMutableArray<NSString *> *headers = [NSMutableArray array];
+    size_t start = 0;
+    while (start < 240) {
+        [headers addObject:[NSString stringWithFormat:@"Album %lu", (unsigned long)starts.count]];
+        [starts addObject:@(start)];
+        start += starts.count % 2 == 1 ? 10 : 2;
+    }
+    return makeGroupLayout(240, 240, starts, headers, @[], @[]);
+}
+
+const NSSize kRoot = NSMakeSize(400, 328);
+
+// A panel stepped as the controller steps it (SimPlaylistController.mm, -applySettings:classes: and
+// -applySettings:classes:anchor:), the column header 28 points above the scroll view in List and none outside it.
+struct Panel {
+    fixtures::HostedView host;
+    GroupLayout raw = rawPadded();
+    SimPlaylistSettings settings;
+    StyleSwitchPin switchPin;
+    bool usePin = true;
+
+    explicit Panel(bool pin) : usePin(pin) {
+        settings = fixtures::settings();
+        host = fixtures::hostedView(NSMakeSize(kRoot.width, kRoot.height - kHeader), settings);
+        [host.view applyDisplayLayout:deriveDisplayLayout(raw, displayPolicy(settings), 0)];
+    }
+
+    ViewportMark mark() const {
+        const NSRect clip = host.scrollView.contentView.bounds;
+        return ViewportMark{NSMinY(clip), NSWidth(clip), NSHeight(clip), NSHeight(host.view.frame), host.view.reloadGeneration};
+    }
+
+    ScrollAnchor capture() const {
+        NSInteger index = 0;
+        double offset = 0;
+        const BOOL found = [host.view anchorIndex:&index offset:&offset];
+        CHECK(found, "a capture");
+        return ScrollAnchor{(size_t)index, offset};
+    }
+
+    std::optional<double> offsetOfTrackAfter(const ScrollAnchor &anchor) const {
+        double offset = 0;
+        if (![host.view offsetOfPlaylistIndex:(NSInteger)anchor.index + 1 offset:&offset]) return std::nullopt;
+        return offset;
+    }
+
+    void switchTo(const SimPlaylistSettings &next) {
+        const ScrollAnchor captured = capture();
+        ScrollAnchor anchor = captured;
+        if (isStyleSwitch(settings, next)) {
+            const StylePin fresh = pinOfCapture(captured, offsetOfTrackAfter(captured), settings.displayStyle, headerTop(settings));
+            const StylePin pin = usePin ? switchPin.pinFor(mark(), fresh) : fresh;
+            anchor = pinnedAnchor(pin, next.displayStyle, headerTop(next));
+        }
+        const bool styleChanged = next.displayStyle != settings.displayStyle;
+        settings = next;
+        if (styleChanged) {
+            host.view.groupColumnWidth = styleShowsGroupColumn(next.displayStyle) ? simplaylist_config::kDefaultGroupColumnWidth : 0;
+            host.scrollView.frame = NSMakeRect(0, 0, kRoot.width, kRoot.height - headerTop(next));
+        }
+        [host.view applySettings:styledViewSettings(next)];
+        [host.view applyDisplayLayout:deriveDisplayLayout(raw, displayPolicy(next), 0)];
+        [host.view scrollToPlaylistIndex:(NSInteger)anchor.index pixelOffset:anchor.offset];
+        if (usePin) switchPin.landed(mark());
+    }
+};
+
+SimPlaylistSettings rowsSettings(long groupHeaders) {
+    SimPlaylistSettings s = fixtures::settings();
+    s.displayStyle = kDisplayStyleRows;
+    s.rowsGroupHeaders = groupHeaders;
+    return s;
+}
+
+struct Where {
+    double clipY = 0;
+    ScrollAnchor anchor;
+};
+
+// List -> Rows light -> Rows none -> List from a clip origin, as the styles trial runs it, with no scroll between.
+Where roundTrip(bool usePin, CGFloat startY, Where *start) {
+    Panel panel(usePin);
+    fixtures::scrollTo(panel.host, startY);
+    if (start) *start = Where{fixtures::clipOriginY(panel.host), panel.capture()};
+    panel.switchTo(rowsSettings(1));
+    panel.switchTo(rowsSettings(0));
+    panel.switchTo(fixtures::settings());
+    return Where{fixtures::clipOriginY(panel.host), panel.capture()};
+}
+
+// The top of a row in List's document, from a panel at the top.
+CGFloat listRowTop(NSInteger row) {
+    Panel panel(true);
+    return [panel.host.view yOffsetForRow:row];
+}
+
+void testRoundTripOnAView(const char *name, CGFloat startY) {
+    Where start;
+    g_context = std::string("D190 on a view: ") + name;
+    const Where pinned = roundTrip(true, startY, &start);
+    CHECK_FLOAT_EQ(pinned.clipY, start.clipY, "the clip back where it was");
+    CHECK_ANCHOR(pinned.anchor, start.anchor.index, start.anchor.offset, "the same track and offset");
+    // Each switch from its own capture, as before D190: the same sequence lands elsewhere, which is what the pin fixes.
+    g_context = std::string("D190 on a view, no pin (control): ") + name;
+    const Where compounded = roundTrip(false, startY, nullptr);
+    CHECK(std::fabs(compounded.clipY - start.clipY) > 1, "without the pin it lands off");
+}
+
+void testRoundTripsOnAView() {
+    Panel probe(true);
+    SimPlaylistView *view = probe.host.view;
+    // Group 2 (index 12, after groups of 10 and 2) and its header row: a group header in view at the top.
+    const NSInteger headerRow = [view rowForGroupHeader:2];
+    CHECK([view isRowGroupHeader:headerRow], "a header row");
+    {
+        g_context = "D190 on a view: a header at the top";
+        Panel at(true);
+        fixtures::scrollTo(at.host, listRowTop(headerRow));
+        const ScrollAnchor captured = at.capture();
+        CHECK_EQ(captured.index, 12, "List names the group's first track");
+        CHECK(captured.offset < 0, "with its header in view above it");
+    }
+    testRoundTripOnAView("a header at the top", listRowTop(headerRow));
+
+    // Group 1 is two tracks, 10 and 11, padded with two rows: 11's row 10 points above the top.
+    const NSInteger lastRow = [view rowForPlaylistIndex:11];
+    CHECK_EQ([view playlistIndexForRow:lastRow + 1], -1, "padding rows after it");
+    {
+        g_context = "D190 on a view: a padded group's last track partly hidden";
+        Panel at(true);
+        fixtures::scrollTo(at.host, listRowTop(lastRow) + 10);
+        const ScrollAnchor captured = at.capture();
+        CHECK_EQ(captured.index, 11, "List names the partly hidden track");
+        CHECK_FLOAT_EQ(captured.offset, 10, "10 points above the top");
+    }
+    testRoundTripOnAView("a padded group's last track partly hidden", listRowTop(lastRow) + 10);
+
+    // A track row's top at the top: exact before D190 too (DisplayStyle.h), and with the pin.
+    g_context = "D190 on a view: a track at the top";
+    Where start;
+    const NSInteger trackRow = [view rowForPlaylistIndex:30];
+    const Where pinned = roundTrip(true, listRowTop(trackRow), &start);
+    CHECK_FLOAT_EQ(pinned.clipY, start.clipY, "the clip back where it was");
+    CHECK_ANCHOR(pinned.anchor, start.anchor.index, start.anchor.offset, "the same track and offset");
+    const Where unpinned = roundTrip(false, listRowTop(trackRow), nullptr);
+    CHECK_FLOAT_EQ(unpinned.clipY, start.clipY, "and without it, as before");
+}
+
+void testScrollLetsThePinGo() {
+    g_context = "D190 on a view: a scroll between switches";
+    const NSInteger headerRow = [Panel(true).host.view rowForGroupHeader:2];
+    Panel pinned(true);
+    Panel fresh(false);
+    for (Panel *panel : {&pinned, &fresh}) {
+        fixtures::scrollTo(panel->host, listRowTop(headerRow));
+        panel->switchTo(rowsSettings(1));
+        fixtures::scrollTo(panel->host, fixtures::clipOriginY(panel->host) + 5);
+    }
+    CHECK(!pinned.switchPin.holds(pinned.mark()), "the pin no longer holds");
+    pinned.switchTo(fixtures::settings());
+    fresh.switchTo(fixtures::settings());
+    CHECK_FLOAT_EQ(fixtures::clipOriginY(pinned.host), fixtures::clipOriginY(fresh.host),
+                   "the switch after the scroll goes from its own capture, as without the pin");
+}
+
+}  // namespace
+
+int main() {
+    @autoreleasepool {
+        startAppKitWithNoWindow();
+        testPinnedAnchor();
+        testSessionSteps();
+        testNoDrift();
+        testCommit();
+        testLoadMidPreview();
+        testIsStyleSwitch();
+        testSwitchPinTable();
+        testRoundTripsOnAView();
+        testScrollLetsThePinGo();
+    }
+    TEST_MAIN_END();
+}

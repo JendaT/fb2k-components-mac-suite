@@ -7,15 +7,31 @@
 
 #import "SimPlaylistStyleMenu.h"
 #include "../Core/DisplayStyleOptions.h"
+#include "../Core/OpenPathTimers.h"
+
+@interface SimPlaylistStyleMenu ()
+@property (nonatomic, readwrite, weak, nullable) NSMenu *lastMenu;
+@end
 
 @implementation SimPlaylistStyleMenu {
     __weak id<SimPlaylistStyleMenuHost> _host;
+    // The highlight waiting for kPreviewDelay to pass, and the choice it would show.
+    BOOL _previewWaiting;
+    NSInteger _waitingChoice;
+}
+
++ (NSTimeInterval)previewDelay {
+    return 0.08;
 }
 
 - (instancetype)initWithHost:(id<SimPlaylistStyleMenuHost>)host {
     self = [super init];
     if (self) _host = host;
     return self;
+}
+
+- (void)dealloc {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self];
 }
 
 - (NSMenuItem *)displayStyleItem {
@@ -30,6 +46,8 @@
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Display Style"];
     // Otherwise the menu enables every item that has a target and an action, and a title item has neither.
     menu.autoenablesItems = NO;
+    // Its opening, its highlights and its closing drive the live preview.
+    menu.delegate = self;
     // With no host, no check mark: nothing would take a choice either.
     id<SimPlaylistStyleMenuHost> host = _host;
     const simplaylist::SimPlaylistSettings settings = host ? [host styleMenuCurrentSettings] : simplaylist::SimPlaylistSettings{};
@@ -55,14 +73,80 @@
         option.state = host && simplaylist::choiceMatches(settings, choice) ? NSControlStateValueOn : NSControlStateValueOff;
         [menu addItem:option];
     }
+    self.lastMenu = menu;
     return menu;
+}
+
+// An option's index in kDisplayStyleChoices, -1 for anything else: a title, a separator, an item from elsewhere, nil.
+static NSInteger choiceOfItem(NSMenuItem *_Nullable item) {
+    if (![item.representedObject isKindOfClass:[NSNumber class]]) return -1;
+    const NSInteger choice = [item.representedObject integerValue];
+    return choice >= 0 && choice < (NSInteger)simplaylist::kDisplayStyleChoiceCount ? choice : -1;
 }
 
 - (void)choiceItemClicked:(NSMenuItem *)sender {
     if (![sender.representedObject isKindOfClass:[NSNumber class]]) return;
     const NSInteger choice = [sender.representedObject integerValue];
     if (choice < 0 || choice >= (NSInteger)simplaylist::kDisplayStyleChoiceCount) return;
+    // What the pointer rested on before is no longer the question, and neither is a revert: the host shows the choice and
+    // stores it.
+    [self cancelWaitingPreview];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(revertAfterClose) object:nil];
+    SPL_MARK(style_menu, spl_probe::style_menu_action, (int32_t)choice);
     [_host styleMenuCommitChoice:choice];
+}
+
+#pragma mark - The live preview
+
+- (void)menuWillOpen:(NSMenu *)menu {
+    // A close a moment ago, then this: the same preview goes on, and isn't put back first.
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(revertAfterClose) object:nil];
+    SPL_MARK(style_menu, spl_probe::style_menu_open);
+    [_host styleMenuBeginPreview];
+}
+
+- (void)menu:(NSMenu *)menu willHighlightItem:(nullable NSMenuItem *)item {
+    const NSInteger choice = choiceOfItem(item);
+    SPL_MARK(style_menu, spl_probe::style_menu_highlight, (int32_t)choice);
+    [self cancelWaitingPreview];
+    _previewWaiting = YES;
+    _waitingChoice = choice;
+    // In the common modes, so it fires while the menu tracks, which runs the run loop in its own mode.
+    [self performSelector:@selector(previewAfterDelay)
+               withObject:nil
+               afterDelay:[SimPlaylistStyleMenu previewDelay]
+                  inModes:@[NSRunLoopCommonModes]];
+}
+
+- (void)menuDidClose:(NSMenu *)menu {
+    SPL_MARK(style_menu, spl_probe::style_menu_close);
+    [self cancelWaitingPreview];
+    // A turn later: an option's action comes after the close, and a submenu closed by the pointer leaving it can open
+    // again at once. Either cancels this.
+    [self performSelector:@selector(revertAfterClose) withObject:nil afterDelay:0 inModes:@[NSRunLoopCommonModes]];
+}
+
+- (void)previewAfterDelay {
+    if (!_previewWaiting) return;
+    _previewWaiting = NO;
+    [_host styleMenuPreviewChoice:_waitingChoice];
+}
+
+- (void)revertAfterClose {
+    SPL_MARK(style_menu, spl_probe::style_menu_revert);
+    [_host styleMenuRevertPreview];
+}
+
+- (void)cancelWaitingPreview {
+    _previewWaiting = NO;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(previewAfterDelay) object:nil];
+}
+
+- (BOOL)flushPendingPreview {
+    if (!_previewWaiting) return NO;
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(previewAfterDelay) object:nil];
+    [self previewAfterDelay];
+    return YES;
 }
 
 @end

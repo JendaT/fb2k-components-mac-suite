@@ -17,7 +17,7 @@
 #   ./Scripts/measure_open_path.sh --builder-switch --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --builder-inflight --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --panels --layout <file> --label <name> [--add-component <name>] [--no-art-store]
-#       [--hold <seconds>] [--component <archived .component>] [--dry-run] [--no-daily-ok]
+#       [--hold <seconds>] [--menu-preview] [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --styles --label <name> [--first-visit] [--component <archived .component>] [--dry-run]
 #       [--no-daily-ok]
 #
@@ -73,6 +73,12 @@
 #                  --panels: a component prepare-run clones from the daily profile into the run copy only, foo_jl_shell.
 #   --hold         --panels: seconds, up to 600, the window stays up after the last step, for a capture from outside.
 #                  The probe notes "# panels_hold window=<number> s=<seconds>" as it starts. Default 0.
+#   --menu-preview --panels: after the four steps, the live style preview in a real menu (Y14): the track menu popped on
+#                  the right-click path of the resize step's panel, Grid highlighted in its Display Style menu 300 ms in,
+#                  the tracking cancelled 700 ms later. The probe's "# menu_preview" line says whether the panel drew
+#                  while the menu tracked, came back as it was, and left the other panels alone; menu_preview-first,
+#                  -tracking and -final.png land in the launch's folder. Its verdict is probe_report.py
+#                  --menu-preview-verdict, and the driver exits 2 if it fails. A menu shows on screen for a second.
 #   --styles       Phase 6's exit, styles switch without re-detection: settings steps that change the layout and nothing
 #                  else, on the 10k and 50k fixtures at their deep anchors. A first visiting launch on a fresh run copy
 #                  saves both fixtures' layout files, then one launch per fixture on that copy: a quiet trial on the other
@@ -274,6 +280,7 @@ PANELS=0
 PANELS_LAYOUT=""
 PANELS_ADD=()
 PANELS_HOLD=""
+PANELS_MENU_PREVIEW=0
 STYLES=0
 FIRST_VISIT=0
 # The plan's background_builder field for the next launch, empty for none: the probe keeps the builder off without it.
@@ -1666,8 +1673,8 @@ panels_attempt() {
     [ "$NO_ART_STORE" = 0 ] || prepare+=(--no-art-store)
     sandbox prepare-run "${prepare[@]}" || return $?
     set_run_owner "$LABEL.panels"
-    TRIALS_JSON="{\"kind\": \"panels\", \"hold_s\": $PANELS_HOLD}"
-    TRIALS_TEXT="panels, held $PANELS_HOLD s"
+    TRIALS_JSON="{\"kind\": \"panels\", \"hold_s\": $PANELS_HOLD$([ "$PANELS_MENU_PREVIEW" = 0 ] || printf ', \"menu_preview\": 1')}"
+    TRIALS_TEXT="panels, held $PANELS_HOLD s$([ "$PANELS_MENU_PREVIEW" = 0 ] || printf ', then the menu preview')"
     ART_EXPECT=any
     QUIT_CHECK=1
     LAUNCH_EXTRA_WAIT="$PANELS_HOLD"
@@ -1679,6 +1686,15 @@ panels_summary() {
     for dir in "$OUTS/$1".a*/; do
         [ -f "${dir}measure.done" ] || continue
         "$REPORT" --panels-summary "${dir%/}" || fail_exit "the report couldn't read $dir"
+    done
+}
+
+# What a finished launch's menu preview came to: pass, or fail and which checks.
+menu_preview_verdict() {
+    local dir
+    for dir in "$OUTS/$1".a*/; do
+        [ -f "${dir}measure.done" ] || continue
+        "$REPORT" --menu-preview-verdict "${dir%/}" || fail_exit "the report couldn't read $dir"
     done
 }
 
@@ -1702,6 +1718,13 @@ run_panels() {
     fi
     say "Panels: $(panels_summary "$LABEL.panels.r1.app")"
     say "The window's images: $(ls -d "$OUTS/$LABEL".panels.r1.app.a*/ | tail -1)panels-*.png"
+    if [ "$PANELS_MENU_PREVIEW" = 1 ]; then
+        local verdict
+        verdict="$(menu_preview_verdict "$LABEL.panels.r1.app")"
+        say "Menu preview: $verdict"
+        say "Its renders: $(ls -d "$OUTS/$LABEL".panels.r1.app.a*/ | tail -1)menu_preview-*.png"
+        [ "${verdict%%:*}" = pass ] || fail_exit "a check of the menu preview failed. See the report's \"Panels\"."
+    fi
 }
 
 # ---------------------------------------------------------------------------------- the styles
@@ -1723,8 +1746,17 @@ run_panels() {
 # anchor's in its tile row (the probe's stylesStartOpenStep), so that group opens under the row and neither the viewport's
 # top nor the anchor's item moves. 1 is the only value. Then List and back to Grid: the group is still open, at the same
 # anchor track, and nothing else moved, so the last step's List is still the first's. Not first or last either.
+# A step whose pairs are preview=<choices> and maybe commit=<choice> is a preview step (Y14): the live style preview as the
+# Display Style menu drives it, with no menu and no delay (the probe's stylesStartPreviewStep). A session pinned at a track
+# in the middle of the view, each choice shown in turn (kDisplayStyleChoices' indices, 0 to STYLES_CHOICE_MAX), then a
+# revert, or with commit= that choice committed as the item's action does. preview: Rows with group headers, Grid medium
+# and List under the art, then the revert: the panel back as it was, nothing written. preview-commit: Grid medium, then
+# List above tracks chosen, the first step's own List, so the panel ends as it began and the round trip still compares:
+# its two keys written once, and this panel's own settings_applied finds nothing. Not first or last either.
 STYLES_STEPS=(
     "list header_display_style=0 display_style=0 rows_group_headers=1 grid_tile_size=1"
+    "preview preview=4,7,3"
+    "preview-commit preview=7 commit=0"
     "header2 header_display_style=2"
     "header0 header_display_style=0"
     "rows-light display_style=1 rows_group_headers=1"
@@ -1743,6 +1775,13 @@ STYLES_STEPS=(
 )
 # The most a width step may change the scroll view by, either way, in points (the probe's kStylesWidthMaxPt).
 readonly STYLES_WIDTH_MAX=4000
+# The last of kDisplayStyleChoices' indices (Core/DisplayStyleOptions.h: nine choices), for a preview step.
+readonly STYLES_CHOICE_MAX=8
+
+# Whether a step is a preview step: preview=<n>[,<n>...], then maybe commit=<n>, and nothing else.
+is_preview_step() {
+    [[ "${1#* }" =~ ^preview=[0-9]+(,[0-9]+)*(\ commit=[0-9]+)?$ ]]
+}
 
 # Whether a step is a width step: its only pair is width=<points>.
 is_width_step() {
@@ -1756,7 +1795,8 @@ is_open_step() {
 
 # Refuses steps the probe or the round trip couldn't use: a bad name or setting, fewer than two, a width step that's
 # first, last, 0 or more than STYLES_WIDTH_MAX either way, or with settings beside it, an open step that's first, last,
-# with settings beside it or another value than 1, or a last step that doesn't put back what the first set.
+# with settings beside it or another value than 1, a preview step that's first, last, malformed or with a choice past
+# STYLES_CHOICE_MAX, or a last step that doesn't put back what the first set.
 check_styles_steps() {
     local step pair first last points pattern='^[a-z_]+=-?[0-9]+$' count="${#STYLES_STEPS[@]}" number=0
     [ "$count" -ge 2 ] || die "STYLES_STEPS: the styles trial needs two steps or more"
@@ -1765,6 +1805,17 @@ check_styles_steps() {
             ""|*[!A-Za-z0-9_-]*) die "STYLES_STEPS: a step's name is letters, digits, '_' and '-': '$step'" ;;
         esac
         [ "${step#* }" != "$step" ] || die "STYLES_STEPS: a step with no settings: '$step'"
+        if [[ "${step#* }" == preview=* || "${step#* }" == *" commit="* ]]; then
+            is_preview_step "$step" || die "STYLES_STEPS: a preview step is preview=<n>[,<n>...] [commit=<n>]: '$step'"
+            [ "$number" != 0 ] && [ "$number" != $((count - 1)) ] \
+                || die "STYLES_STEPS: the first and last steps are settings, for round_trip_equal: '$step'"
+            for pair in $(tr ', ' '  ' <<< "${step#* preview=}"); do
+                pair="${pair#commit=}"
+                [ "$pair" -le "$STYLES_CHOICE_MAX" ] || die "STYLES_STEPS: a choice is 0 to $STYLES_CHOICE_MAX: '$step'"
+            done
+            number=$((number + 1))
+            continue
+        fi
         for pair in ${step#* }; do
             [[ "$pair" =~ $pattern ]] || die "STYLES_STEPS: a setting is key=<whole number>: '$pair'"
             [ "${pair%%=*}" != width ] || is_width_step "$step" || die "STYLES_STEPS: width= is a step of its own: '$step'"
@@ -1791,7 +1842,8 @@ check_styles_steps() {
 }
 
 # The plan's steps: [{"name": ..., "settings": {key: number, ...}}, ...], a width step {"name": ..., "width": points}, an
-# open step {"name": ..., "grid_open": 1}.
+# open step {"name": ..., "grid_open": 1}, a preview step {"name": ..., "preview": [choice, ...]} with "commit": choice for
+# the commit variant.
 styles_steps_json() {
     local step pair settings points json=""
     for step in "${STYLES_STEPS[@]}"; do
@@ -1802,6 +1854,16 @@ styles_steps_json() {
         fi
         if is_open_step "$step"; then
             json="$json${json:+, }{\"name\": \"${step%% *}\", \"grid_open\": ${step#* grid_open=}}"
+            continue
+        fi
+        if is_preview_step "$step"; then
+            settings="${step#* preview=}"
+            points=""
+            if [[ "$settings" == *" commit="* ]]; then
+                points=", \"commit\": ${settings#* commit=}"
+                settings="${settings%% *}"
+            fi
+            json="$json${json:+, }{\"name\": \"${step%% *}\", \"preview\": [${settings//,/, }]$points}"
             continue
         fi
         settings=""
@@ -1949,6 +2011,7 @@ main() {
                 shift
                 ;;
             --hold) [ $# -ge 2 ] || die "--hold needs seconds"; PANELS_HOLD="$2"; shift ;;
+            --menu-preview) PANELS_MENU_PREVIEW=1 ;;
             --matrix) [ $# -ge 2 ] || die "--matrix needs a value"; MATRIX="$2"; shift ;;
             --label) [ $# -ge 2 ] || die "--label needs a value"; LABEL="$2"; shift ;;
             --rows) [ $# -ge 2 ] || die "--rows needs a value"; ROWS_FILTER="$2"; shift ;;
@@ -1995,7 +2058,8 @@ main() {
         say "Display style: $STYLE, in every launch's plan as pin_settings $STYLE_PIN_JSON."
     fi
     if [ "$PANELS" = 0 ]; then
-        [ -z "$PANELS_LAYOUT$PANELS_HOLD" ] && [ "${#PANELS_ADD[@]}" = 0 ] || die "--layout, --add-component and --hold go with --panels"
+        [ -z "$PANELS_LAYOUT$PANELS_HOLD" ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] \
+            || die "--layout, --add-component, --hold and --menu-preview go with --panels"
     fi
     if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
         [ "$FIXTURES" = 0 ] || die "--fixtures takes no --component: the fixtures come from the tree's build"

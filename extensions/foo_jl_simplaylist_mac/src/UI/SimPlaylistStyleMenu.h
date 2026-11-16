@@ -8,6 +8,14 @@
 //  settings show. Choosing an option tells the host once, with its index in kDisplayStyleChoices; the host stores it and
 //  tells every panel.
 //
+//  The live preview (Y14, D179): every menu built here has this object as its delegate. Its opening begins the host's
+//  preview, or resumes the one under way, and cancels a revert still to come; resting on an option for kPreviewDelay
+//  (80 ms, in the run loop's common modes, so it fires while the menu tracks) asks the host to show it, a title or nothing
+//  highlighted the settings as stored; a highlight before that replaces the one waiting, so a pass over the options
+//  previews only where it stops. Its closing asks the host to put the panel back a run-loop turn later, which an option's
+//  action in the meantime makes a no-op on the host's side, and a reopening cancels. The host does it all on the panel
+//  itself: nothing is stored until an option is chosen.
+//
 //  SDK-free (Scripts/check_sdk_free.sh), and tested window-less by Tests/SimPlaylistStyleMenuTests.mm.
 //
 
@@ -23,11 +31,23 @@ NS_ASSUME_NONNULL_BEGIN
 - (simplaylist::SimPlaylistSettings)styleMenuCurrentSettings;
 // An option was chosen: its index in kDisplayStyleChoices.
 - (void)styleMenuCommitChoice:(NSInteger)choice;
+// A menu built here opened: begin the live preview, or carry on with the one under way.
+- (void)styleMenuBeginPreview;
+// Resting on an option: show it, by its index in kDisplayStyleChoices; -1 shows the settings as stored.
+- (void)styleMenuPreviewChoice:(NSInteger)choice;
+// A menu built here closed, a run-loop turn ago, and none has opened since: put the panel back, unless an option was
+// chosen meanwhile.
+- (void)styleMenuRevertPreview;
 @end
 
-@interface SimPlaylistStyleMenu : NSObject
+// The delegate of every menu it builds: AppKit calls menuWillOpen:, menu:willHighlightItem: and menuDidClose:.
+@interface SimPlaylistStyleMenu : NSObject <NSMenuDelegate>
 
-// The host is held weakly. The items target this object, so keep it for as long as a menu built from it can be open.
+// How long the pointer rests on an option before the host shows it: 80 ms (D179).
+@property (class, nonatomic, readonly) NSTimeInterval previewDelay;
+
+// The host is held weakly. The items target this object, and its menus have it as their delegate, so keep it for as long
+// as a menu built from it can be open.
 - (instancetype)initWithHost:(id<SimPlaylistStyleMenuHost>)host NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 
@@ -36,6 +56,14 @@ NS_ASSUME_NONNULL_BEGIN
 
 // The same items as a menu of their own, a new one each call.
 - (NSMenu *)standaloneMenu;
+
+// The preview a highlight is waiting to ask for, asked now if there is one: what the delay would do, without the wait.
+// Whether one was waiting.
+- (BOOL)flushPendingPreview;
+
+// The last menu built here, while it lives: the submenu of the last item, or the last menu of its own. For the probe's
+// menu trial, which drives its highlight.
+@property (nonatomic, readonly, weak, nullable) NSMenu *lastMenu;
 
 @end
 

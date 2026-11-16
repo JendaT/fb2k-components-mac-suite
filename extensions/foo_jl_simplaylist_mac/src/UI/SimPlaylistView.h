@@ -154,6 +154,9 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // tracks a tile, never so few that the window reads more than 1,024 tracks after its target. The window reads those, the
 // 64 before the target (kWindowTracksBefore) and out to whole groups at both ends, so it can read more in all.
 @property (nonatomic, readonly) CGFloat windowPointsPerTrack;
+// Moves on with every reload of the layout, as the data source's layoutGeneration does: what the controller's style
+// switch pin (Core/StylePreview.h, ViewportMark) goes by to know no push came between two switches (p6-design D190).
+@property (nonatomic, readonly) uint64_t reloadGeneration;
 // The viewport's position, pixel-exact: the track whose row is at the viewport's top, or else the first below it
 // within 50 rows, and the viewport's top less that track's row top, negative when header, subgroup or padding rows
 // above it are in view. NO when there are no tracks, the clip has no height, or no track is within those 50 rows.

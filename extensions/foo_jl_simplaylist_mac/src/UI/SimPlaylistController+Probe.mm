@@ -12,6 +12,7 @@
 #if SIMPLAYLIST_PROBE
 
 #import "SimPlaylistController+Private.h"
+#import "SimPlaylistController+Styles.h"
 #import "SimPlaylistColumnsController.h"
 #import "SimPlaylistHeaderBar.h"
 #import "SimPlaylistPanelSide.h"
@@ -165,6 +166,71 @@
         @"stored_before": @(storedBefore),
         @"stored_after": @([_columnsController probeStoredWidthAt:column]),
     };
+}
+
+- (void)probeStylePreviewBegin:(NSInteger)index {
+    if (index >= 0) {
+        _stylePinFrom = SimPlaylistStylePinFromTrack;
+        _stylePinTrack = index;
+    }
+    [self styleMenuBeginPreview];
+}
+
+- (void)probeStylePreviewChoice:(NSInteger)choice {
+    [self styleMenuPreviewChoice:choice];
+}
+
+- (void)probeStylePreviewEnd:(NSInteger)commitChoice {
+    if (commitChoice >= 0) {
+        [self styleMenuCommitChoice:commitChoice];
+    } else {
+        [self styleMenuRevertPreview];
+    }
+    _stylePinFrom = SimPlaylistStylePinFromSelection;
+    _stylePinTrack = -1;
+}
+
+- (BOOL)probeStylePreviewActive {
+    return _stylePreview.active();
+}
+
+- (void)probePopTrackMenuAt:(NSInteger)index {
+    const NSInteger row = [_playlistView rowForPlaylistIndex:index];
+    if (row < 0) return;
+    const NSRect rect = [_playlistView rectForRow:row];
+    const NSPoint point = NSMakePoint(NSMidX(rect), NSMidY(rect));
+    // The view's delegate method, as its rightMouseDown: calls it with the row under the click selected.
+    [(id<SimPlaylistViewDelegate>)self playlistView:_playlistView
+                             contextMenuForIndices:[NSIndexSet indexSetWithIndex:(NSUInteger)index]
+                                           atPoint:point];
+}
+
+- (NSInteger)probeStyleMenuHighlight:(NSInteger)choice {
+    SimPlaylistStyleMenu *styleMenu = [self displayStyleMenu];
+    NSMenu *menu = styleMenu.lastMenu;
+    if (!menu) return 0;
+    NSInteger result = 1;
+    if (!_stylePreview.active()) {
+        [styleMenu menuWillOpen:menu];
+        result = 3;
+    }
+    NSMenuItem *target = nil;
+    for (NSMenuItem *item in menu.itemArray) {
+        if ([item.representedObject isKindOfClass:[NSNumber class]] && [item.representedObject integerValue] == choice) {
+            target = item;
+        }
+    }
+    [styleMenu menu:menu willHighlightItem:target];
+    return result;
+}
+
+- (BOOL)probeStyleMenuCancelTracking {
+    NSMenu *menu = [self displayStyleMenu].lastMenu;
+    if (!menu) return NO;
+    NSMenu *top = menu;
+    while (top.supermenu) top = top.supermenu;
+    [top cancelTracking];
+    return YES;
 }
 
 @end

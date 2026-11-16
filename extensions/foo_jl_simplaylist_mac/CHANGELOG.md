@@ -12,6 +12,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Display Style**: New Display Style submenu in the track and column header menus: List (default), Rows (Experimental) and Grid (Prototype).
 - **Rows (Experimental)**: Tall rows with the album cover in each, title over artist and the duration on the right; light or no group headers.
 - **Grid (Prototype)**: Album tiles; a click opens the album's tracks under its row of tiles, a double-click plays it from its first track.
+- **Style preview**: Resting on a Display Style option shows it in the panel around the right-clicked track; leaving the menu puts the panel back; untested in the app.
 
 ### Changed
 - **Panel resize after a column drag**: A resize that leaves the list's visible width as it was no longer refits the stretch columns; they refit on the next change of that width; untested in the app.

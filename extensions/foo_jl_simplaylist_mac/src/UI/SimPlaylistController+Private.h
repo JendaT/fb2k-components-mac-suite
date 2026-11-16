@@ -4,7 +4,9 @@
 //
 //  What the controller's OpenPathProbe category (SimPlaylistController+Probe.mm, compiled only by
 //  Scripts/build_probe.sh) reads beyond SimPlaylistController.h: these ivars, and nothing else.
-//  The rest of the controller's state stays in SimPlaylistController.mm's own class extension.
+//  The rest of the controller's state stays in SimPlaylistController.mm's own class extension. The
+//  display style category (SimPlaylistController+Styles.mm) reads the view through these too; the
+//  state its live preview shares with the controller is SimPlaylistController+Styles.h's.
 //
 //  SDK-free, as SimPlaylistController.h is: check_sdk_free compiles it alone, plain and as the probe build. The
 //  host is only forward-declared here; both .mm files include its header.

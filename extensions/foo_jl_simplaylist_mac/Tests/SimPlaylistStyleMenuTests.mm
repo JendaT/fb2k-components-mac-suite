@@ -6,8 +6,14 @@
 //  a disabled title with its options indented under it and a separator between two; each option targets the menu object
 //  with its index in kDisplayStyleChoices; one check mark, on the option the host's settings show, none for a header style
 //  outside List's four and none with no host; the "Display Style" item carries the same items in its submenu, a new item
-//  each call; and choosing an option, as the menu does when it's clicked, calls the host once with that index. Run by
-//  Scripts/build.sh.
+//  each call; and choosing an option, as the menu does when it's clicked, calls the host once with that index.
+//
+//  The live preview's wiring (Y14), through the menu's delegate methods as AppKit calls them: every menu built has the
+//  menu object as its delegate; an opening begins the host's preview; highlights within the 80 ms delay collapse into
+//  one preview of the last, which a synchronous flush asks for at once and the run loop asks for once the delay has
+//  passed; a title or nothing previews the stored settings (-1); a close asks the host to revert a run-loop turn later,
+//  which an opening within that turn cancels, and so does an option's action, which also drops a highlight still
+//  waiting. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistStyleMenu.mm
 // TEST_FRAMEWORKS: AppKit
@@ -30,6 +36,8 @@ using namespace simplaylist;
 @public
     SimPlaylistSettings _settings;
     std::vector<NSInteger> _commits;
+    // What the menu asked of the live preview, in order: "begin", "preview <choice>", "revert".
+    std::vector<std::string> _preview;
 }
 
 - (SimPlaylistSettings)styleMenuCurrentSettings {
@@ -39,6 +47,18 @@ using namespace simplaylist;
 
 - (void)styleMenuCommitChoice:(NSInteger)choice {
     _commits.push_back(choice);
+}
+
+- (void)styleMenuBeginPreview {
+    _preview.push_back("begin");
+}
+
+- (void)styleMenuPreviewChoice:(NSInteger)choice {
+    _preview.push_back("preview " + std::to_string((long)choice));
+}
+
+- (void)styleMenuRevertPreview {
+    _preview.push_back("revert");
 }
 
 @end
@@ -217,6 +237,107 @@ void testCommit() {
     CHECK_EQ(host->_commits.size(), 0, "nothing told");
 }
 
+// The run loop turned for this long, as the menu's tracking turns it: in the common modes, where the delay and the
+// revert are scheduled.
+void spin(double seconds) {
+    NSDate *until = [NSDate dateWithTimeIntervalSinceNow:seconds];
+    while ([until timeIntervalSinceNow] > 0) {
+        [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:until];
+    }
+}
+
+std::string joined(const std::vector<std::string> &calls) {
+    std::string out;
+    for (const std::string &call : calls) out += (out.empty() ? "" : ", ") + call;
+    return out;
+}
+
+void testDelegate() {
+    g_context = "preview: the delegate";
+    FakeStyleMenuHost *host = [[FakeStyleMenuHost alloc] init];
+    SimPlaylistStyleMenu *styleMenu = [[SimPlaylistStyleMenu alloc] initWithHost:host];
+    CHECK(SimPlaylistStyleMenu.previewDelay == 0.08, "80 ms (D179)");
+    NSMenu *menu = [styleMenu standaloneMenu];
+    CHECK(menu.delegate == (id)styleMenu, "a menu of its own has the menu object as its delegate");
+    CHECK([styleMenu displayStyleItem].submenu.delegate == (id)styleMenu, "the submenu too");
+    CHECK(styleMenu.lastMenu != nil && styleMenu.lastMenu != menu, "the last menu built is the submenu");
+    CHECK(host->_preview.empty(), "building asks nothing of the preview");
+}
+
+void testDebounce() {
+    FakeStyleMenuHost *host = [[FakeStyleMenuHost alloc] init];
+    SimPlaylistStyleMenu *styleMenu = [[SimPlaylistStyleMenu alloc] initWithHost:host];
+    NSMenu *menu = [styleMenu standaloneMenu];
+    const std::vector<NSMenuItem *> options = optionsOf(menu);
+
+    g_context = "preview: highlights collapse, a synchronous flush";
+    [styleMenu menuWillOpen:menu];
+    for (std::size_t i : {4u, 6u, 7u}) [styleMenu menu:menu willHighlightItem:options[i]];
+    CHECK_STR(joined(host->_preview), "begin", "nothing previewed within the delay");
+    CHECK([styleMenu flushPendingPreview], "one waiting");
+    CHECK_STR(joined(host->_preview), "begin, preview 7", "the last highlight, once");
+    CHECK(![styleMenu flushPendingPreview], "nothing waiting after it");
+    spin(0.15);
+    CHECK_STR(joined(host->_preview), "begin, preview 7", "and the delay doesn't ask again");
+
+    g_context = "preview: the delay passes";
+    host->_preview.clear();
+    [styleMenu menu:menu willHighlightItem:options[2]];
+    [styleMenu menu:menu willHighlightItem:options[5]];
+    spin(0.03);
+    CHECK_STR(joined(host->_preview), "", "not before the delay");
+    spin(0.2);
+    CHECK_STR(joined(host->_preview), "preview 5", "once after it, the last highlight");
+
+    g_context = "preview: a title, nothing";
+    host->_preview.clear();
+    [styleMenu menu:menu willHighlightItem:menu.itemArray[0]];
+    [styleMenu flushPendingPreview];
+    [styleMenu menu:menu willHighlightItem:nil];
+    [styleMenu flushPendingPreview];
+    [styleMenu menu:menu willHighlightItem:[NSMenuItem separatorItem]];
+    [styleMenu flushPendingPreview];
+    CHECK_STR(joined(host->_preview), "preview -1, preview -1, preview -1", "the stored settings");
+}
+
+void testCloseAndRevert() {
+    FakeStyleMenuHost *host = [[FakeStyleMenuHost alloc] init];
+    SimPlaylistStyleMenu *styleMenu = [[SimPlaylistStyleMenu alloc] initWithHost:host];
+    NSMenu *menu = [styleMenu displayStyleItem].submenu;
+    const std::vector<NSMenuItem *> options = optionsOf(menu);
+
+    g_context = "preview: a close reverts a turn later";
+    [styleMenu menuWillOpen:menu];
+    [styleMenu menu:menu willHighlightItem:options[8]];
+    [styleMenu menuDidClose:menu];
+    CHECK_STR(joined(host->_preview), "begin", "not at once, and the highlight waiting is dropped");
+    spin(0.2);
+    CHECK_STR(joined(host->_preview), "begin, revert", "a turn later, and no preview of the dropped highlight");
+
+    g_context = "preview: closed and opened again at once";
+    host->_preview.clear();
+    [styleMenu menuWillOpen:menu];
+    [styleMenu menuDidClose:menu];
+    [styleMenu menuWillOpen:menu];
+    spin(0.05);
+    CHECK_STR(joined(host->_preview), "begin, begin", "the revert cancelled: the host carries on");
+    [styleMenu menuDidClose:menu];
+    spin(0.05);
+    CHECK_STR(joined(host->_preview), "begin, begin, revert", "its next close reverts");
+
+    g_context = "preview: an option's action after the close";
+    host->_preview.clear();
+    host->_commits.clear();
+    [styleMenu menuWillOpen:menu];
+    [styleMenu menu:menu willHighlightItem:options[3]];
+    [styleMenu menuDidClose:menu];
+    [menu performActionForItemAtIndex:[menu indexOfItem:options[6]]];
+    spin(0.2);
+    CHECK_STR(joined(host->_preview), "begin", "no revert and no preview after an action");
+    CHECK_EQ(host->_commits.size(), 1, "the choice committed");
+    if (!host->_commits.empty()) CHECK_EQ(host->_commits[0], 6, "Small Tiles");
+}
+
 }  // namespace
 
 int main() {
@@ -227,6 +348,9 @@ int main() {
         testDisplayStyleItem();
         testCheckMark();
         testCommit();
+        testDelegate();
+        testDebounce();
+        testCloseAndRevert();
     }
     TEST_MAIN_END();
 }

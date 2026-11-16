@@ -3166,3 +3166,83 @@ from a menu, so the three changelog lines land here. The menu was not opened in 
 - **Gates**: all 67 suites, the List goldens at 1x and 2x unchanged, `check_sdk_free` (26 compiles), `check_list_paths`
   (18 unchanged, 5 additions only; no guarded file touched); the normal binary with no `spl_probe` symbol; the probe build;
   `--identity` 1fb6b587a552, `--identity --set styles` 47bf50e3c049; benchmark checksum 4419639474.
+
+## 2026-11-16: live style preview while the menu is open (Y14)
+
+From `code-reviews/2026-11-05-v2/p6-design.md` §3 (Y14) with §2.7, D179 and correction C2, and D190's switch pin. Batch
+P6-D. Nothing was launched: the repaint while a menu tracks is the sandbox's `menu_preview` to show.
+
+- **The session** (`Core/StylePreview.h`, header-only, no SDK): a pin `{anchor, across, style, headerTop}`, read from the
+  right-clicked track with `offsetOfPlaylistIndex:` (`pinOfItem`: it keeps its screen y) or from the viewport's capture
+  (`pinOfCapture`: into another style from the first track at or below the top, `anchorAtOrBelowTop`). `pinnedAnchor`: into
+  the pin's own display style the anchor as read, into another `anchorAcrossStyles(across, false, headerTop − target's)`.
+  `StylePreview` holds the pin and the choice shown: `preview(stored, choice)` is the stored settings with the choice taken
+  (`applyChoice`), -1 or out of range the stored settings, at the pin; `overlay(stored)` keeps the choice over a load;
+  `revert` is the stored settings at the pin, then the session ends; `commit` shows the choice at the pin and marks the
+  session committed, so the load its own SettingsChanged sets off keeps it (it's what's stored by then) and a revert does
+  nothing. A second `begin` while one is under way resumes it.
+- **D190's switch pin** (`StyleSwitchPin`, `isStyleSwitch`, `ViewportMark`): `-applySettings:classes:` takes a fresh pin
+  from the capture at a switch from or to Rows or Grid, or between their options, and keeps it while the viewport is where
+  that switch left it (top, clip size, document height within 0.01 pt, and the view's `reloadGeneration`, an added accessor
+  of `_layoutGeneration`): no scroll, resize or push between. The next switch then re-bases from the first pin, so List ->
+  Rows light -> Rows none -> List comes back to the same track and offset. A fresh pin gives exactly the anchor the
+  controller gave before (a table of 45 cases checks it), and a change within List never takes the pin: List's path is the
+  capture applied as captured, as before. A change that detects again (kGrouping) takes a fresh pin and drops it after. A
+  committed preview's pin is held where its commit left the viewport; a revert that puts the viewport back keeps a pin held
+  before the preview.
+- **The controller**: `applySettings:classes:` is now the capture and the pin, then `applySettings:classes:anchor:`, the
+  rest as it was (group column, header layout, the view's settings, appearance, `endSettingsChange`). Pure refactor
+  otherwise: the re-base's header heights come from the same settings as before. `handleSettingsChanged:` applies
+  `_stylePreview.overlay(loadSettings())`, which is `loadSettings()` with no session. The preview's state is a class
+  extension in `SimPlaylistController+Styles.h`, so both .mm files reach it; the host methods and the pin are in
+  `SimPlaylistController+Styles.mm`. A step goes through `applySettings:classes:anchor:` with the pin's anchor (none if the
+  view's `playlistToken` changed since the pin was read) and no config write or notification, marks
+  `SPL_MARK(style_preview, classes, choice, kind)` instead of `settings_applied`, and ends with `[window displayIfNeeded]`
+  and `[CATransaction flush]` (the design's fallback for the repaint under menu tracking, in from the start since it can't
+  be measured here without a launch).
+- **The pin's source** (`_stylePinFrom`): the track menu pins the track under the right-click (a header or padding row:
+  its group's first track; in Grid the tile's group start, which is the row there); Rows' and Grid's empty-space menu the
+  capture; the column header menu, and anything after a menu returned, the first selected track whose row or tile is in
+  view, else the capture. The preview never scrolls to a selection off screen.
+- **The menu's wiring** (`SimPlaylistStyleMenu` is the delegate of every menu it builds, `<NSMenuDelegate>` in its
+  header): `menuWillOpen:` cancels a pending revert and begins or resumes; `menu:willHighlightItem:` replaces any waiting
+  highlight and asks for `previewChoice:` after 80 ms (`performSelector:...afterDelay:inModes:@[NSRunLoopCommonModes]`, so
+  it fires while the menu tracks), a title, separator or nil as -1; `menuDidClose:` drops a waiting highlight and asks for
+  the revert a run-loop turn later, which an action or a reopening cancels; `flushPendingPreview` asks now. The controller
+  brackets the menus it pops (the track menu and Rows' and Grid's empty-space menu): the pin source before, and after the
+  return a `style_menu` return mark and the session's end a turn later, reverting if it still shows an option. The column
+  header menu, which the columns controller pops, ends through the submenu's close.
+- **Probe**: `-probeStylePreview{Begin,Choice,End}:` and `-probeStylePreviewActive` on the controller. The styles trial's
+  preview step kind (`stylesStartPreviewStep`): each part settles as a settings step with `style_preview` for
+  `settings_applied` (`StylesStepProgress::previewStep`, table-tested); the line has the session's marks, the component's
+  config writes and their keys (counted in the overlay's write hooks, `noteConfigWrite`), and the step's own round trip.
+  `STYLES_STEPS` gains `preview preview=4,7,3` (Rows light, Grid medium, List under the art, revert) and
+  `preview-commit preview=7 commit=0` (Grid, then List above tracks chosen, the first step's own List) after the first
+  step, so every step after them runs as before. The panels trial's opt-in `menu_preview` (`--menu-preview`): the real track
+  menu on the right-click path, popped from a run loop timer's callout so the main queue is served while it tracks; Grid
+  highlighted through the style menu's delegate 300 ms in (opening it through its delegate first, as the pointer never
+  reaches the submenu), the tracking cancelled 700 ms later. `# menu_preview` and `--menu-preview-verdict`.
+  `style_preview` and `style_menu` are new marks (`OpenPathTimers.h`).
+- **Deviations from the brief**: the preview step doesn't select a track: it pins the track in the middle of the view as a
+  right-click would, so the trial's own round trip (first step against last) still compares; a selected track would change
+  the last render. The commit variant commits the first step's own List after previewing Grid, so the panel ends where it
+  began. `menu_preview` drives the track menu, so AppKit never sends the submenu's own `menuWillOpen:`/`menuDidClose:`; the
+  probe opens it through the delegate and the controller's end after the return reverts. `revert` in `StylePreview` ends
+  the session itself; the controller's end after a return covers a close it didn't hear.
+- **Tests**: `StylePreviewTests` (241 checks): `pinnedAnchor`, and a fresh pin against the pre-D190 anchor over 45 cases;
+  begin, A, B, the stored settings and the revert with the right anchors (B from the pin, not from A); A -> B -> C -> A with
+  no drift; a commit shown once whose two key writes and own load apply nothing more, a commit of what's shown, none with no
+  session; a load from another panel mid-preview keeps the preview and takes the change; `isStyleSwitch`; the switch pin's
+  table. Then D190 on a real view, window-less, stepped as the controller steps it: List -> Rows light -> Rows none -> List
+  with a group header in view at the top and with a padded group's last track 10 pt above the top comes back to the same
+  clip origin, track and offset; without the pin each lands off; a track at the top comes back either way; a scroll between
+  switches lets the pin go. `SimPlaylistStyleMenuTests` (157): the delegate on every menu, highlights collapsing into one
+  preview of the last with a synchronous flush and with the delay, -1 for a title, a separator or nothing, the revert a turn
+  after a close, cancelled by a reopening and by an action. `OpenPathProbeCoreTests`: a preview part's settle. Report: the
+  `stylespreview` and `menupreview` fixtures and their failing variants.
+- **Not verified in the host**: the repaint while the menu tracks (C2: with no draw there, choosing applies and resting
+  previews nothing), the order of the close, the action and the return, keyboard highlights, and D190 in the host (its
+  viewport mark must hold across a switch's own layout pass there as it does window-less).
+- **Gates**: all 68 suites (`check_sdk_free` 26 compiles, `check_list_paths` 18 unchanged and 5 additions only), the List
+  goldens at 1x and 2x unchanged; the normal binary with no `spl_probe` symbol; the probe build; `--identity` 1fb6b587a552,
+  `--identity --set styles` 47bf50e3c049; benchmark checksum 4419639474.

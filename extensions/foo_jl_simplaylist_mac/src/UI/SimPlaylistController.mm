@@ -31,6 +31,7 @@
 #include "../Core/PlaylistRef.h"
 #include "../Core/PlaylistViewportSession.h"
 #include "../Core/SimPlaylistSettings.h"
+#include "../Core/StylePreview.h"
 #include "../Integration/BackgroundLayoutBuilder.h"
 #include "../Integration/ConfigAnchorStore.h"
 #import "../Integration/DragSourceBuilder.h"
@@ -314,7 +315,10 @@
         // ahead of what's stored.
         [_columnsController applyStoredGroupColumnWidth];
 
-        const simplaylist::SimPlaylistSettings next = simplaylist::loadSettings();
+        // While the Display Style menu shows an option on this panel, the option is kept over what's stored, so another
+        // panel's change, or the option's own keys once chosen, can't undo the preview (Core/StylePreview.h). Otherwise
+        // the settings as stored.
+        const simplaylist::SimPlaylistSettings next = _stylePreview.overlay(simplaylist::loadSettings());
         const unsigned classes = simplaylist::diffSettings(_settings, next);
         if (classes != 0) [self applySettings:next classes:classes];
         // When this is marked everything but detection is done. The probe's shots go by it,
@@ -327,10 +331,31 @@
     // Before anything changes: the session takes the anchor, then a new style's group column and header go or come,
     // then the view takes the settings, then the session does what the classes need with it.
     std::optional<simplaylist::ScrollAnchor> anchor = _session->beginSettingsChange();
-    const BOOL styleChanged = next.displayStyle != _settings.displayStyle;
-    // Read through the old rows, before they change: the first track at or below the viewport's top (DisplayStyle.h).
-    if (anchor && styleChanged) anchor = simplaylist::anchorAtOrBelowTop(*anchor, [self offsetOfTrackAfter:*anchor]);
+    // A switch from or to Rows or Grid, or between their options (StylePreview.h, isStyleSwitch). Into another style the
+    // track keeps its screen y where it can (D177): from the first track at or below the viewport's top, read through the
+    // old rows before they change (DisplayStyle.h), re-based for the column header that went or came. Within one, the
+    // anchor as captured. D190: the pin a switch takes is kept while the viewport stays where the switch left it, so the
+    // next switch re-bases from it again rather than from a capture of the style in between; a fresh pin gives what the
+    // capture alone gave. A change that detects again opens the list, which no pin outlives.
+    const BOOL switched = anchor && simplaylist::isStyleSwitch(_settings, next);
+    const BOOL keepsPin = switched && !(classes & simplaylist::kGrouping);
+    if (switched) {
+        const simplaylist::StylePin fresh = [self stylePinOfCapture:*anchor];
+        const simplaylist::StylePin pin = keepsPin ? _styleSwitchPin.pinFor([self viewportMark], fresh) : fresh;
+        anchor = simplaylist::pinnedAnchor(pin, next.displayStyle, [self columnHeaderTopFor:next]);
+    }
+    [self applySettings:next classes:classes anchor:anchor];
+    if (keepsPin) {
+        _styleSwitchPin.landed([self viewportMark]);
+    } else {
+        _styleSwitchPin.drop();
+    }
+}
 
+- (void)applySettings:(const simplaylist::SimPlaylistSettings &)next
+              classes:(unsigned)classes
+               anchor:(const std::optional<simplaylist::ScrollAnchor> &)anchor {
+    const BOOL styleChanged = next.displayStyle != _settings.displayStyle;
     const simplaylist::SimPlaylistSettings previous = _settings;
     _settings = next;
     const BOOL headerWasShown = [self showsColumnHeaderFor:previous];
@@ -341,11 +366,6 @@
         // scroll view's height. The header's size is still the old one; a new size lays it out again below.
         [_columnsController setGroupColumnHidden:!simplaylist::styleShowsGroupColumn(_settings.displayStyle)];
         [self layoutHeaderAndScrollView];
-        // The track keeps its screen y where it can (D177): the viewport's top moved up by a header that went, down by
-        // one that came.
-        const CGFloat went = headerWasShown ? fb2k_ui::headerHeight(static_cast<fb2k_ui::SizeVariant>(previous.headerBarSize)) : 0;
-        const CGFloat came = headerShown ? fb2k_ui::headerHeight(static_cast<fb2k_ui::SizeVariant>(_settings.headerBarSize)) : 0;
-        if (anchor) anchor = simplaylist::anchorAcrossStyles(*anchor, false, went - came);
     }
     // As in -loadView. The push derives from _settings, whose displayStyle picks the styled derive.
     [_playlistView applySettings:simplaylist::styledViewSettings(simplaylist::settingsForView(_settings, _hostParams))];
@@ -366,6 +386,31 @@
     double offset = 0;
     if (![_playlistView offsetOfPlaylistIndex:(NSInteger)anchor.index + 1 offset:&offset]) return std::nullopt;
     return offset;
+}
+
+- (const simplaylist::SimPlaylistSettings &)appliedSettings {
+    return _settings;
+}
+
+- (SimPlaylistStyleMenu *)displayStyleMenu {
+    return _styleMenu;
+}
+
+// The header's own height, from its size in these settings, where it shows (D177's re-base).
+- (double)columnHeaderTopFor:(const simplaylist::SimPlaylistSettings &)settings {
+    if (![self showsColumnHeaderFor:settings]) return 0;
+    return fb2k_ui::headerHeight(static_cast<fb2k_ui::SizeVariant>(settings.headerBarSize));
+}
+
+- (simplaylist::ViewportMark)viewportMark {
+    const NSRect clip = _scrollView.contentView.bounds;
+    return simplaylist::ViewportMark{NSMinY(clip), NSWidth(clip), NSHeight(clip), NSHeight(_playlistView.frame),
+                                     _playlistView.reloadGeneration};
+}
+
+- (simplaylist::StylePin)stylePinOfCapture:(const simplaylist::ScrollAnchor &)captured {
+    return simplaylist::pinOfCapture(captured, [self offsetOfTrackAfter:captured], _settings.displayStyle,
+                                     [self columnHeaderTopFor:_settings]);
 }
 
 - (void)applyAppearanceChangedFrom:(const simplaylist::SimPlaylistSettings &)previous {
@@ -608,16 +653,21 @@
 
     if (handles.get_count() == 0) {
         // Empty space with nothing selected: in Rows and Grid, which have no column header to right-click, the Display
-        // Style menu on its own (p6-design D180). List shows nothing here, as before.
+        // Style menu on its own (p6-design D180). List shows nothing here, as before. Its live preview keeps the
+        // viewport's capture in place, as nothing was right-clicked.
         if (_settings.displayStyle != simplaylist::kDisplayStyleList) {
             const NSPoint screenPoint = [view.window convertPointToScreen:[view convertPoint:point toView:nil]];
+            [self pinStylePreviewToCapture];
             [[_styleMenu standaloneMenu] popUpMenuPositioningItem:nil atLocation:screenPoint inView:nil];
+            [self styleMenuTrackingDidReturn];
         }
         return;
     }
 
-    // Build context menu
+    // Build context menu. Its Display Style submenu's live preview keeps the right-clicked track in place.
+    [self pinStylePreviewAtPoint:point];
     [_contextMenu showForHandles:handles atPoint:point inView:view];
+    [self styleMenuTrackingDidReturn];
 }
 
 // The Delete key: the view's selection removed through the commands, as the context menu's Remove does.

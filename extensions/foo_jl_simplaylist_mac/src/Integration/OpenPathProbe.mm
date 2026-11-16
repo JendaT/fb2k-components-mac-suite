@@ -47,6 +47,7 @@
 #import "PlaylistCallbacks.h"
 #include "../Core/ConfigHelper.h"
 #include "../Core/DisplayStyle.h"
+#include "../Core/DisplayStyleOptions.h"
 #include "../Core/OpenPathProbeCore.h"
 #include "BackgroundLayoutBuilder.h"
 #include "../Core/ShutdownGate.h"
@@ -4169,11 +4170,14 @@ struct PanelsRun {
     unsigned timeouts = 0;
     NSUInteger panels = 0;    // the most seen at a step
     NSInteger windowNumber = 0;  // the window last captured
+    bool menuPreview = false;    // the plan's menu_preview: the live style preview in a real menu, after the steps (Y14)
     dispatch_block_t next = nil;
 };
 using PanelsRunPtr = std::shared_ptr<PanelsRun>;
 
 void panelsStartStep(PanelsRunPtr run);
+void panelsMenuPreview(PanelsRunPtr run);
+void panelsFinish(PanelsRunPtr run);
 
 // A width that may be -1 for none, which stays -1.
 std::string widthText(double width) {
@@ -4291,6 +4295,17 @@ void panelsRecordStep(PanelsRunPtr run, const char *settle) {
         });
         return;
     }
+    if (run->menuPreview) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            panelsMenuPreview(run);
+        });
+        return;
+    }
+    panelsFinish(run);
+}
+
+// After the last step, and the menu trial if the plan has it: the hold, then the end.
+void panelsFinish(PanelsRunPtr run) {
     if (run->holdS > 0) {
         // For a capture from outside, with the window as the last step left it.
         note("panels_hold", "window=%ld s=%ld", (long)run->windowNumber, (long)run->holdS);
@@ -4415,8 +4430,10 @@ void startPanels(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     run->startNs = nowNs();
     NSInteger hold = 0;
     if (integerField(spec, @"hold_s", &hold)) run->holdS = MAX((NSInteger)0, MIN(hold, kPanelsHoldMaxS));
-    note("trial_begin", "index=%lu kind=panels label=- hold_s=%ld panels=%lu", (unsigned long)index, (long)run->holdS,
-         (unsigned long)panels.count);
+    NSInteger menuPreview = 0;
+    run->menuPreview = integerField(spec, @"menu_preview", &menuPreview) && menuPreview == 1;
+    note("trial_begin", "index=%lu kind=panels label=- hold_s=%ld panels=%lu menu_preview=%d", (unsigned long)index,
+         (long)run->holdS, (unsigned long)panels.count, run->menuPreview ? 1 : 0);
     // On before the first step's settings, and on to the end of the process.
     configOverlay().setOn(true);
     panelsStartStep(run);
@@ -4487,6 +4504,55 @@ void runPanelsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
 std::atomic<bool> g_stylesCounting{false};
 std::atomic<uint32_t> g_stylesEventCounts[event_count];  // by event, while counting
 std::atomic<uint32_t> g_stylesClasses{0};                // settings_applied's classes since the step's post, ORed
+std::atomic<uint32_t> g_stylesPreviewClasses{0};         // style_preview's classes since a preview part began, ORed (Y14)
+// The component's own config writes, through the overlay's hooks (configOverlayWriteInt, configOverlayWriteString), and
+// while g_recordConfigWrites is on the keys, in order: what a preview step or the menu trial holds to none, or to its
+// choice's two keys once (Y14). The probe's own writes go to the overlay directly and aren't counted.
+std::atomic<uint64_t> g_componentConfigWrites{0};
+std::atomic<bool> g_recordConfigWrites{false};
+std::mutex g_configWriteKeysMutex;
+std::vector<std::string> g_configWriteKeys;  // under the mutex
+// The menu trial's record of what the Display Style menu, its host and the preview did, in order (style_menu and
+// style_preview marks), while on. Main thread.
+bool g_recordStyleMenu = false;
+std::string g_styleMenuOrder;
+
+void noteConfigWrite(const char *key) {
+    g_componentConfigWrites.fetch_add(1, std::memory_order_relaxed);
+    if (!g_recordConfigWrites.load(std::memory_order_relaxed)) return;
+    std::lock_guard<std::mutex> lock(g_configWriteKeysMutex);
+    g_configWriteKeys.push_back(key ? key : "");
+}
+
+// The keys recorded since the last clear, as the component names them (without foo_simplaylist_mac.), joined by commas,
+// "-" for none.
+std::string configWriteKeysText() {
+    std::lock_guard<std::mutex> lock(g_configWriteKeysMutex);
+    std::string text;
+    for (const std::string &key : g_configWriteKeys) text += (text.empty() ? "" : ",") + key;
+    return text.empty() ? std::string("-") : text;
+}
+
+void clearConfigWriteKeys() {
+    std::lock_guard<std::mutex> lock(g_configWriteKeysMutex);
+    g_configWriteKeys.clear();
+}
+
+// A style_menu or style_preview mark, into the menu trial's record while it's on.
+void noteStyleMenuMark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
+    if (!g_recordStyleMenu) return;
+    static const char *const kMenuNames[] = {"-", "open", "highlight", "close", "action", "return", "end", "revert"};
+    std::string word;
+    if (ev == style_menu) {
+        word = a >= 0 && a < (int32_t)(sizeof(kMenuNames) / sizeof(kMenuNames[0])) ? kMenuNames[a] : "menu?";
+        if (a == style_menu_highlight || a == style_menu_action) word += formatted(":%d", b);
+        if (a == style_menu_end) word += formatted(":%d", b);
+    } else {
+        word = c == 2 ? "apply_revert" : c == 3 ? "apply_commit" : "apply";
+        word += formatted(":%d:%d", b, a);
+    }
+    g_styleMenuOrder += (g_styleMenuOrder.empty() ? "" : ",") + word;
+}
 std::atomic<uint64_t> g_stylesApplyBeganNs{0};           // the apply span under way, 0 for none
 std::atomic<uint64_t> g_stylesApplyNs{0};                // every apply span's time so far
 // The step's post, 0 between steps, and its first draw of the panel since, 0 for none yet. Main thread.
@@ -4504,6 +4570,8 @@ void countForStyles(uint16_t ev, int32_t a, uint64_t t) {
         if (began != 0 && t >= began) g_stylesApplyNs.fetch_add(t - began, std::memory_order_relaxed);
     } else if (ev == settings_applied) {
         g_stylesClasses.fetch_or((uint32_t)a, std::memory_order_relaxed);
+    } else if (ev == style_preview) {
+        g_stylesPreviewClasses.fetch_or((uint32_t)a, std::memory_order_relaxed);
     }
 }
 
@@ -4523,6 +4591,7 @@ struct StylesCounts {
     uint64_t durWalks = 0;  // dur_walk_b
     uint64_t applies = 0;   // apply_b: the apply spans begun, each a derive (SimPlaylistPanelSide::push)
     uint64_t applyNs = 0;   // the apply spans' time
+    uint64_t previews = 0;  // style_preview: the live preview's steps on the panel (Y14)
 };
 
 bool isSyncBegin(size_t ev) {
@@ -4539,6 +4608,7 @@ StylesCounts stylesCountsNow() {
     counts.queries = count(query_called);
     counts.durWalks = count(dur_walk_b);
     counts.applies = count(apply_b);
+    counts.previews = count(style_preview);
     for (size_t ev = 0; ev < event_count; ev++) {
         if (isSyncBegin(ev)) counts.syncs += count((uint16_t)ev);
     }
@@ -4555,6 +4625,7 @@ StylesCounts operator-(const StylesCounts &now, const StylesCounts &before) {
     out.durWalks = now.durWalks - before.durWalks;
     out.applies = now.applies - before.applies;
     out.applyNs = now.applyNs - before.applyNs;
+    out.previews = now.previews - before.previews;
     return out;
 }
 
@@ -4601,6 +4672,24 @@ struct StylesRun {
         long anchorIndex = -1;     // the anchor's track, -1 with none
         double anchorYBefore = 0;  // the top of the item it draws in, from the viewport's top
     } openStep;
+    // The preview step under way (Y14): the live preview driven as the Display Style menu drives it, with no menu and no
+    // delay, in parts: each choice, then the end, a revert or a commit.
+    struct PreviewStep {
+        bool active = false;
+        std::vector<long> choices;    // kDisplayStyleChoices' indices, in order
+        long commit = -1;             // the choice the end commits, -1 for a revert
+        size_t part = 0;              // the choice under way; past the last, the end
+        bool ending = false;
+        long pinIndex = -1;           // the track it pins, as a right-click on it would
+        uint64_t partPostNs = 0;      // the part's start
+        uint64_t drawsAtPart = 0;
+        unsigned partsSettled = 0;
+        unsigned partTimeouts = 0;
+        uint32_t classes = 0;         // style_preview's classes over the step, ORed
+        uint64_t configWritesAtBegin = 0;
+        NSBitmapImageRep *firstRender = nil;  // the panel before the session began, for the step's own round trip
+        std::vector<PixelRect> firstScrollers;
+    } preview;
     dispatch_block_t next = nil;
 };
 using StylesRunPtr = std::shared_ptr<StylesRun>;
@@ -4763,7 +4852,8 @@ void stylesRecordStep(StylesRunPtr run, const char *settle) {
                                : std::string("grid_tiles_wanted=- grid_tiles_visible=- grid_wanted_bytes=-");
     const StylesRun::WidthStep &width = run->width;
     const StylesRun::OpenStep &opening = run->openStep;
-    const char *kind = width.active ? "width" : opening.active ? "open" : "settings";
+    const StylesRun::PreviewStep &previewing = run->preview;
+    const char *kind = width.active ? "width" : opening.active ? "open" : previewing.active ? "preview" : "settings";
     // Y11: Grid's open group on every step's line, and an open step's own fields.
     const long gridOpen = view ? (long)[view probeGridOpenStart] : -1;
     std::string widthText;
@@ -4773,6 +4863,35 @@ void stylesRecordStep(StylesRunPtr run, const char *settle) {
                               opening.docBefore >= 0 ? formatted("%.2f", opening.docBefore).c_str() : "-", opening.anchorIndex,
                               stylesPoints(opening.anchorYBefore).c_str(),
                               stylesPoints(view ? stylesItemY(view, opening.anchorIndex) : NAN).c_str());
+    }
+    if (previewing.active) {
+        // Y14: the step's own round trip, the panel before the session began against the panel now; what the component
+        // wrote to the config meanwhile; and whether a session is still under way.
+        g_recordConfigWrites.store(false, std::memory_order_relaxed);
+        NSBitmapImageRep *now = controller && !panelHidden(controller) ? renderPanelOffscreen(controller.view, kShotScale) : nil;
+        const std::pair<PixelRect, PixelRect> nowScrollers = stylesScrollerRects(controller, kShotScale);
+        std::vector<PixelRect> leftOut = previewing.firstScrollers;
+        if (nowScrollers.first.w > 0) leftOut.push_back(nowScrollers.first);
+        if (nowScrollers.second.w > 0) leftOut.push_back(nowScrollers.second);
+        NSBitmapImageRep *first = previewing.firstRender;
+        RenderDiff diff;
+        if (first && now && first.pixelsWide == now.pixelsWide && first.pixelsHigh == now.pixelsHigh &&
+            first.bitsPerPixel == 32 && now.bitsPerPixel == 32 && !first.isPlanar && !now.isPlanar) {
+            diff = diffRendersOutside(first.bitmapData, (size_t)first.bytesPerRow, now.bitmapData, (size_t)now.bytesPerRow,
+                                      (int)first.pixelsWide, (int)first.pixelsHigh, leftOut);
+        }
+        std::string choices;
+        for (long choice : previewing.choices) choices += (choices.empty() ? "" : ",") + formatted("%ld", choice);
+        const uint64_t previews = counts.previews;
+        widthText = formatted(" preview_choices=%s commit=%ld pin_index=%ld previews=%llu preview_classes=%u parts_settled=%u parts=%zu config_writes=%llu keys_written=%s preview_equal=%d preview_diff_px=%s preview_scroller_diff_px=%s previewing_after=%d",
+                              choices.c_str(), previewing.commit, previewing.pinIndex, (unsigned long long)previews,
+                              previewing.classes, previewing.partsSettled, previewing.choices.size() + 1,
+                              (unsigned long long)(g_componentConfigWrites.load(std::memory_order_relaxed) -
+                                                   previewing.configWritesAtBegin),
+                              configWriteKeysText().c_str(), diff.sameSize && rendersMatchOutside(diff) ? 1 : 0,
+                              diff.sameSize ? formatted("%llu", (unsigned long long)diff.outside).c_str() : "-",
+                              diff.sameSize ? formatted("%llu", (unsigned long long)diff.inside).c_str() : "-",
+                              controller && [controller probeStylePreviewActive] ? 1 : 0);
     }
     if (width.active) {
         widthText = formatted(" width_pt=%.2f clip_w_before=%s columns_before=%ld anchor_index=%ld anchor_y_before=%s anchor_y_after=%s",
@@ -4791,6 +4910,7 @@ void stylesRecordStep(StylesRunPtr run, const char *settle) {
            clipWidth >= 0 ? formatted("%.2f", clipWidth).c_str() : "-", columns, grid.c_str(), gridOpen, widthText.c_str());
     run->width = StylesRun::WidthStep();
     run->openStep = StylesRun::OpenStep();
+    run->preview = StylesRun::PreviewStep();
 
     NSBitmapImageRep *render = controller && !panelHidden(controller) ? renderPanelOffscreen(controller.view, kShotScale) : nil;
     if (render && render.CGImage) {
@@ -4925,9 +5045,155 @@ void stylesStartOpenStep(StylesRunPtr run) {
     });
 }
 
+// A track in the middle of the panel's view, as a right-click there would pin it: the track row under the view's middle,
+// or the first below it; else the viewport's top track. -1 with none.
+NSInteger probeTrackInView(SimPlaylistController *controller) {
+    SimPlaylistView *view = controller.playlistView;
+    if (!view) return -1;
+    const NSRect visible = view.visibleRect;
+    for (CGFloat y = NSMidY(visible); y < NSMaxY(visible); y += 4) {
+        for (CGFloat x : {NSMidX(visible), NSMinX(visible) + 8}) {
+            const NSInteger row = [view rowAtPoint:NSMakePoint(x, y)];
+            const NSInteger index = row >= 0 ? [view playlistIndexForRow:row] : -1;
+            if (index >= 0) return index;
+        }
+    }
+    NSInteger top = -1;
+    double offset = 0;
+    return [controller probeAnchorIndex:&top offset:&offset] ? top : -1;
+}
+
+void stylesPreviewNext(StylesRunPtr run);
+
+// A preview step's part has settled, or run out of time: a choice's render, then the next part; the end's, the step's line.
+void stylesPreviewPartDone(StylesRunPtr run, bool settled) {
+    StylesRun::PreviewStep &preview = run->preview;
+    preview.classes |= g_stylesPreviewClasses.load(std::memory_order_relaxed);
+    if (settled) {
+        preview.partsSettled++;
+    } else {
+        preview.partTimeouts++;
+    }
+    if (preview.ending) {
+        stylesRecordStep(run, preview.partTimeouts == 0 ? "ok" : "timeout");
+        return;
+    }
+    SimPlaylistController *controller = g_controller;
+    NSBitmapImageRep *render = controller && !panelHidden(controller) ? renderPanelOffscreen(controller.view, kShotScale) : nil;
+    if (render && render.CGImage) {
+        // Its own tag: the step's render, styles_png, comes with its line, as every step's does.
+        const std::string file = formatted("styles-%zu-", run->step) + tokenField(run->steps[run->step], @"name") +
+                                 formatted("-c%ld.png", preview.choices[preview.part]);
+        writeImagePng(render.CGImage, file.c_str(), "styles_preview_png");
+    } else {
+        note("styles_preview_png", "status=failed reason=no_render");
+    }
+    preview.part++;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        stylesPreviewNext(run);
+    });
+}
+
+// A part settles as a settings step does, with the preview's style_preview in place of settings_applied
+// (StylesStepProgress::previewStep): a draw if it changed anything, nothing out, every cover in view in, the quiet.
+void stylesWaitForPreviewPart(StylesRunPtr run) {
+    try {
+        const uint64_t now = nowNs();
+        const StylesRun::PreviewStep &preview = run->preview;
+        SimPlaylistController *controller = g_controller;
+        StylesStepProgress progress;
+        progress.previewStep = true;
+        progress.drawWanted = g_stylesPreviewClasses.load(std::memory_order_relaxed) != 0;
+        progress.draws = g_drawCount - preview.drawsAtPart;
+        progress.sinceLastDrawNs = now - (progress.draws > 0 ? g_lastDrawNs : preview.partPostNs);
+        progress.detectionOpen = g_detectionOpen.load(std::memory_order_relaxed);
+        progress.panelWorkOut = [controller probeEditWorkPending];
+        if ((!progress.drawWanted || progress.draws > 0) && !progress.detectionOpen && !progress.panelWorkOut &&
+            progress.sinceLastDrawNs >= kSettledQuietNs) {
+            progress.artPending = [[AlbumArtCache sharedCache] probePendingLoadCount];
+            progress.artRedrawPending = artRedrawPending();
+            progress.artSizeHolding = [controller probeArtSizeHolding];
+            progress.artPlanStale = [controller probeArtPlanStale];
+        }
+        if (isStylesStepSettled(progress)) {
+            stylesPreviewPartDone(run, true);
+            return;
+        }
+        if (now - preview.partPostNs >= kTrialTimeoutNs) {
+            stylesPreviewPartDone(run, false);
+            return;
+        }
+        afterMs(kSettledPollMs, ^{
+            stylesWaitForPreviewPart(run);
+        });
+    } catch (const std::exception &e) {
+        g_recordConfigWrites.store(false, std::memory_order_relaxed);
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        stylesEnd(run, "error");
+    }
+}
+
+// The next part: a choice shown as a highlight resting on it shows it, or past the last the end, a revert or the commit.
+void stylesPreviewNext(StylesRunPtr run) {
+    try {
+        StylesRun::PreviewStep &preview = run->preview;
+        SimPlaylistController *controller = g_controller;
+        preview.drawsAtPart = g_drawCount;
+        g_stylesPreviewClasses.store(0, std::memory_order_relaxed);
+        preview.partPostNs = nowNs();
+        if (preview.part < preview.choices.size()) {
+            [controller probeStylePreviewChoice:(NSInteger)preview.choices[preview.part]];
+        } else {
+            preview.ending = true;
+            [controller probeStylePreviewEnd:(NSInteger)preview.commit];
+        }
+        afterMs(kSettledPollMs, ^{
+            stylesWaitForPreviewPart(run);
+        });
+    } catch (const std::exception &e) {
+        g_recordConfigWrites.store(false, std::memory_order_relaxed);
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        stylesEnd(run, "error");
+    }
+}
+
+// A preview step (Y14) writes nothing itself: the panel rendered first, for the step's own round trip, then a session
+// pinned at a track in the middle of the view, as a right-click on it pins it, each choice in turn, then the end. What
+// the component writes to the config from here to the step's line is recorded. It makes a block, so it takes the run by
+// value.
+void stylesStartPreviewStep(StylesRunPtr run, NSDictionary *step) {
+    SimPlaylistController *controller = g_controller;
+    StylesRun::PreviewStep &preview = run->preview;
+    preview = StylesRun::PreviewStep();
+    preview.active = true;
+    for (id choice in (NSArray *)step[@"preview"]) preview.choices.push_back((long)[(NSNumber *)choice integerValue]);
+    NSInteger commit = -1;
+    if (integerField(step, @"commit", &commit)) preview.commit = (long)commit;
+    preview.pinIndex = (long)probeTrackInView(controller);
+    preview.firstRender = controller && !panelHidden(controller) ? renderPanelOffscreen(controller.view, kShotScale) : nil;
+    const std::pair<PixelRect, PixelRect> scrollers = stylesScrollerRects(controller, kShotScale);
+    if (scrollers.first.w > 0) preview.firstScrollers.push_back(scrollers.first);
+    if (scrollers.second.w > 0) preview.firstScrollers.push_back(scrollers.second);
+    run->atPost = stylesCountsNow();
+    run->settingsAppliedAtPost = g_settingsApplied.load(std::memory_order_relaxed);
+    run->drawsAtPost = g_drawCount;
+    g_stylesClasses.store(0, std::memory_order_relaxed);
+    g_stylesFirstDrawNs = 0;
+    g_stylesPostNs = nowNs();
+    preview.configWritesAtBegin = g_componentConfigWrites.load(std::memory_order_relaxed);
+    clearConfigWriteKeys();
+    g_recordConfigWrites.store(true, std::memory_order_relaxed);
+    [controller probeStylePreviewBegin:(NSInteger)preview.pinIndex];
+    stylesPreviewNext(run);
+}
+
 void stylesStartStep(StylesRunPtr run) {
     try {
         NSDictionary *step = run->steps[run->step];
+        if (step[@"preview"]) {
+            stylesStartPreviewStep(run, step);
+            return;
+        }
         id points = step[@"width"];
         if ([points isKindOfClass:[NSNumber class]]) {
             stylesStartWidthStep(run, (NSNumber *)points);
@@ -5011,6 +5277,25 @@ void stylesWaitForOpen(StylesRunPtr run) {
 // The width a width step may change the scroll view by, either way, in points.
 constexpr double kStylesWidthMaxPt = 4000;
 
+// A choice index of kDisplayStyleChoices, as a plan gives it: a whole number in range.
+bool isStylesChoice(id value) {
+    if (![value isKindOfClass:[NSNumber class]]) return false;
+    NSNumber *number = (NSNumber *)value;
+    return number.doubleValue == (double)number.longLongValue && number.longLongValue >= 0 &&
+           number.longLongValue < (long long)simplaylist::kDisplayStyleChoiceCount;
+}
+
+// A preview step (Y14): "preview", a non-empty list of choices, and "commit", a choice, or none for a revert.
+bool stylesPreviewStepValid(NSDictionary *step) {
+    id listed = step[@"preview"];
+    if (![listed isKindOfClass:[NSArray class]] || ((NSArray *)listed).count == 0) return false;
+    for (id choice in (NSArray *)listed) {
+        if (!isStylesChoice(choice)) return false;
+    }
+    id commit = step[@"commit"];
+    return !commit || isStylesChoice(commit);
+}
+
 // The plan's steps, each a dictionary with a non-empty settings dictionary or, from Y10, a width (a whole number of points,
 // not 0, at most kStylesWidthMaxPt either way) and no settings, or from Y11 a grid_open of 1 and neither; and its playlist,
 // which mustn't be the active one: the plan's quiet trial is on another, so the switch here is what opens it.
@@ -5023,6 +5308,11 @@ void startStyles(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
             id settings = ((NSDictionary *)step)[@"settings"];
             id width = ((NSDictionary *)step)[@"width"];
             id gridOpen = ((NSDictionary *)step)[@"grid_open"];
+            id preview = ((NSDictionary *)step)[@"preview"];
+            if (preview) {
+                if (!settings && !width && !gridOpen && stylesPreviewStepValid((NSDictionary *)step)) [steps addObject:step];
+                continue;
+            }
             if (gridOpen) {
                 NSNumber *which = [gridOpen isKindOfClass:[NSNumber class]] ? (NSNumber *)gridOpen : nil;
                 if (!settings && !width && which && which.doubleValue == 1) [steps addObject:step];
@@ -5102,6 +5392,270 @@ void runStylesTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
             next();
         }
     });
+}
+
+// --- The panels trial's menu_preview (Y14): the live style preview in a real menu. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Panels", menu_preview. After the panels trial's four steps, on the panel the resize step drove:
+// the track menu popped on the right-click path (-probePopTrackMenuAt:, the view's delegate method with that track at the
+// middle of its row), which blocks while the menu tracks, as the real one does. It's popped from a run loop timer, not a
+// main-queue block, so the main queue is served while it tracks, as it is under a real right-click. Timers in the common
+// modes, which fire while a menu tracks: kMenuHighlightS in, the Display Style menu's delegate is told an option is
+// highlighted, as AppKit tells it (-probeStyleMenuHighlight:, which first opens it through its delegate if AppKit hasn't:
+// the pointer never reached the submenu); kMenuTrackingS later the panel's draws since the highlight are counted, the
+// panel and the others are rendered offscreen, and the menu's tracking is cancelled, as a click outside it would. After
+// the return, the panel settles (the session over, its covers answered, a quiet second), then is rendered again. What
+// the menu, its host and the preview did, in order, is the style_menu and style_preview marks of that time.
+//
+// What it should show (p6-design Y14): a draw of the panel while the menu tracked (the preview repaints under the menu,
+// C2), the preview in the render while it tracked, the panel as it was after, the other panels as they were throughout,
+// nothing written to the config, and no session left.
+
+constexpr double kMenuHighlightS = 0.3;
+constexpr double kMenuTrackingS = 0.7;   // the 80 ms delay, the apply and its draw, and some art
+constexpr double kMenuSafetyS = 8.0;     // a cancel of its own, should the trial's not end the tracking
+constexpr long kMenuPreviewChoice = 7;   // Grid, medium tiles (kDisplayStyleChoices)
+constexpr uint64_t kMenuSettleCapNs = 30 * NSEC_PER_SEC;
+constexpr uint64_t kMenuQuietNs = NSEC_PER_SEC;
+
+struct MenuPreviewRun {
+    NSUInteger target = 0;
+    __weak SimPlaylistController *controller = nil;
+    NSInteger track = -1;
+    NSBitmapImageRep *first = nil;
+    std::vector<PixelRect> firstScrollers;
+    std::vector<std::pair<NSUInteger, NSBitmapImageRep *>> othersFirst;  // each other visible panel, by its place
+    uint64_t popNs = 0;
+    bool highlightFired = false;
+    uint64_t highlightNs = 0;
+    NSInteger highlightResult = 0;
+    uint64_t drawsAtHighlight = 0;
+    bool cancelFired = false;
+    bool cancelled = false;
+    uint64_t cancelNs = 0;
+    uint64_t drawsTracking = 0;
+    RenderDiff trackingDiff;
+    bool activeDuring = false;
+    uint64_t othersDiffDuring = 0;
+    bool othersComparedDuring = true;
+    bool safety = false;
+    bool returned = false;
+    uint64_t returnNs = 0;
+    uint64_t configWritesAtBegin = 0;
+    NSTimer *highlightTimer = nil;
+    NSTimer *cancelTimer = nil;
+    NSTimer *safetyTimer = nil;
+};
+using MenuPreviewRunPtr = std::shared_ptr<MenuPreviewRun>;
+
+// Two renders' pixels apart outside the rects left out, or nothing compared (sameSize false) for renders that can't be.
+RenderDiff menuRenderDiff(NSBitmapImageRep *a, NSBitmapImageRep *b, const std::vector<PixelRect> &leftOut) {
+    if (!a || !b || a.pixelsWide != b.pixelsWide || a.pixelsHigh != b.pixelsHigh || a.bitsPerPixel != 32 ||
+        b.bitsPerPixel != 32 || a.isPlanar || b.isPlanar) {
+        return RenderDiff();
+    }
+    return diffRendersOutside(a.bitmapData, (size_t)a.bytesPerRow, b.bitmapData, (size_t)b.bytesPerRow, (int)a.pixelsWide,
+                              (int)a.pixelsHigh, leftOut);
+}
+
+std::vector<PixelRect> menuScrollers(SimPlaylistController *controller) {
+    const std::pair<PixelRect, PixelRect> rects = stylesScrollerRects(controller, kShotScale);
+    std::vector<PixelRect> out;
+    if (rects.first.w > 0) out.push_back(rects.first);
+    if (rects.second.w > 0) out.push_back(rects.second);
+    return out;
+}
+
+// The other panels now against their first renders: the most pixels apart in any, outside their scrollers. compared false
+// if one couldn't be compared.
+uint64_t menuOthersDiff(const MenuPreviewRun &menu, bool *compared) {
+    NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+    uint64_t most = 0;
+    for (const auto &[place, before] : menu.othersFirst) {
+        if (place >= panels.count) {
+            *compared = false;
+            continue;
+        }
+        SimPlaylistController *other = panels[place];
+        std::vector<PixelRect> leftOut = menuScrollers(other);
+        NSBitmapImageRep *now = panelHidden(other) ? nil : renderPanelOffscreen(other.view, kShotScale);
+        const RenderDiff diff = menuRenderDiff(before, now, leftOut);
+        if (!diff.sameSize) *compared = false;
+        most = std::max(most, diff.outside);
+    }
+    return most;
+}
+
+std::string msSince(uint64_t from, uint64_t to) {
+    return from != 0 && to >= from ? formatted("%.1f", (double)(to - from) / 1e6) : std::string("-");
+}
+
+void menuPreviewEnd(PanelsRunPtr run, MenuPreviewRunPtr menu, const char *settle) {
+    SimPlaylistController *controller = menu->controller;
+    const std::vector<PixelRect> leftOut = [&] {
+        std::vector<PixelRect> rects = menu->firstScrollers;
+        for (const PixelRect &rect : menuScrollers(controller)) rects.push_back(rect);
+        return rects;
+    }();
+    NSBitmapImageRep *final = controller && !panelHidden(controller) ? renderPanelOffscreen(controller.view, kShotScale) : nil;
+    if (final && final.CGImage) writeImagePng(final.CGImage, "menu_preview-final.png", "menu_preview_png");
+    const RenderDiff finalDiff = menuRenderDiff(menu->first, final, leftOut);
+    bool othersCompared = true;
+    const uint64_t othersAfter = menu->othersFirst.empty() ? 0 : menuOthersDiff(*menu, &othersCompared);
+    othersCompared = othersCompared && menu->othersComparedDuring;
+    const uint64_t othersMost = std::max(othersAfter, menu->othersDiffDuring);
+    g_recordStyleMenu = false;
+    g_recordConfigWrites.store(false, std::memory_order_relaxed);
+    const bool tracking = menu->highlightFired && menu->cancelFired && menu->cancelled && !menu->safety &&
+                          menu->returnNs >= menu->cancelNs;
+    std::string others = "-";
+    if (!menu->othersFirst.empty()) others = othersCompared && othersMost == 0 ? "1" : "0";
+    note("menu_preview",
+         "status=ok i=%lu track=%ld choice=%ld tracking=%d highlight=%ld highlight_ms=%s cancel_ms=%s returned_ms=%s safety=%d draws_tracking=%llu preview_shown=%d preview_diff_px=%s active_during=%d settle=%s final_equal=%d final_diff_px=%s others=%zu others_unchanged=%s others_diff_px=%s config_writes=%llu keys_written=%s active_after=%d order=%s",
+         (unsigned long)menu->target, (long)menu->track, kMenuPreviewChoice, tracking ? 1 : 0, (long)menu->highlightResult,
+         msSince(menu->popNs, menu->highlightNs).c_str(), msSince(menu->popNs, menu->cancelNs).c_str(),
+         msSince(menu->popNs, menu->returnNs).c_str(), menu->safety ? 1 : 0, (unsigned long long)menu->drawsTracking,
+         menu->trackingDiff.sameSize && menu->trackingDiff.outside > 0 ? 1 : 0,
+         menu->trackingDiff.sameSize ? formatted("%llu", (unsigned long long)menu->trackingDiff.outside).c_str() : "-",
+         menu->activeDuring ? 1 : 0, settle, finalDiff.sameSize && rendersMatchOutside(finalDiff) ? 1 : 0,
+         finalDiff.sameSize ? formatted("%llu", (unsigned long long)finalDiff.outside).c_str() : "-",
+         menu->othersFirst.size(), others.c_str(),
+         menu->othersFirst.empty() ? "-" : othersCompared ? formatted("%llu", (unsigned long long)othersMost).c_str() : "-",
+         (unsigned long long)(g_componentConfigWrites.load(std::memory_order_relaxed) - menu->configWritesAtBegin),
+         configWriteKeysText().c_str(), controller && [controller probeStylePreviewActive] ? 1 : 0,
+         g_styleMenuOrder.empty() ? "-" : g_styleMenuOrder.c_str());
+    flush(nullptr);
+    panelsFinish(run);
+}
+
+// After the return: the session over, the panel's covers in view answered and drawn, then a quiet second.
+void menuPreviewWait(PanelsRunPtr run, MenuPreviewRunPtr menu, uint64_t startNs) {
+    try {
+        SimPlaylistController *controller = menu->controller;
+        const uint64_t now = nowNs();
+        const bool ready = controller && ![controller probeStylePreviewActive] && panelArtOf(controller).unanswered == 0 &&
+                           ![controller probeArtRedrawScheduled] && !g_artRedrawAwaitingDraw;
+        if (ready && now - std::max(g_lastDrawNs, menu->returnNs) >= kMenuQuietNs) {
+            menuPreviewEnd(run, menu, "ok");
+            return;
+        }
+        if (now - startNs >= kMenuSettleCapNs) {
+            menuPreviewEnd(run, menu, "timeout");
+            return;
+        }
+        afterMs(kPanelsPollMs, ^{
+            menuPreviewWait(run, menu, startNs);
+        });
+    } catch (const std::exception &e) {
+        g_recordStyleMenu = false;
+        g_recordConfigWrites.store(false, std::memory_order_relaxed);
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        panelsFinish(run);
+    }
+}
+
+NSTimer *menuTimer(double seconds, void (^block)(void)) {
+    NSTimer *timer = [NSTimer timerWithTimeInterval:seconds repeats:NO block:^(NSTimer *) {
+        block();
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
+    return timer;
+}
+
+// Popped from a timer's callout, not a main-queue block: while the menu tracks, the run loop serves the main queue then.
+void menuPreviewPop(PanelsRunPtr run, MenuPreviewRunPtr menu) {
+    SimPlaylistController *controller = menu->controller;
+    if (!controller) {
+        note("menu_preview", "status=no_panel");
+        panelsFinish(run);
+        return;
+    }
+    SimPlaylistView *view = controller.playlistView;
+    menu->highlightTimer = menuTimer(kMenuHighlightS, ^{
+        if (menu->returned) return;
+        menu->highlightFired = true;
+        menu->highlightNs = nowNs();
+        menu->drawsAtHighlight = panelDraws(view);
+        menu->highlightResult = [controller probeStyleMenuHighlight:kMenuPreviewChoice];
+    });
+    menu->cancelTimer = menuTimer(kMenuHighlightS + kMenuTrackingS, ^{
+        if (menu->returned) return;
+        menu->cancelFired = true;
+        menu->cancelNs = nowNs();
+        menu->drawsTracking = panelDraws(view) - menu->drawsAtHighlight;
+        menu->activeDuring = [controller probeStylePreviewActive];
+        NSBitmapImageRep *tracking = panelHidden(controller) ? nil : renderPanelOffscreen(controller.view, kShotScale);
+        std::vector<PixelRect> leftOut = menu->firstScrollers;
+        for (const PixelRect &rect : menuScrollers(controller)) leftOut.push_back(rect);
+        menu->trackingDiff = menuRenderDiff(menu->first, tracking, leftOut);
+        if (tracking && tracking.CGImage) writeImagePng(tracking.CGImage, "menu_preview-tracking.png", "menu_preview_png");
+        bool compared = true;
+        menu->othersDiffDuring = menu->othersFirst.empty() ? 0 : menuOthersDiff(*menu, &compared);
+        menu->othersComparedDuring = compared;
+        menu->cancelled = [controller probeStyleMenuCancelTracking];
+    });
+    menu->safetyTimer = menuTimer(kMenuSafetyS, ^{
+        if (menu->returned) return;
+        menu->safety = true;
+        [controller probeStyleMenuCancelTracking];
+    });
+    menu->popNs = nowNs();
+    [controller probePopTrackMenuAt:menu->track];
+    menu->returned = true;
+    menu->returnNs = nowNs();
+    [menu->highlightTimer invalidate];
+    [menu->cancelTimer invalidate];
+    [menu->safetyTimer invalidate];
+    const uint64_t startNs = nowNs();
+    afterMs(kPanelsPollMs, ^{
+        menuPreviewWait(run, menu, startNs);
+    });
+}
+
+void panelsMenuPreview(PanelsRunPtr run) {
+    try {
+        NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+        if (panels.count == 0) {
+            note("menu_preview", "status=no_panel");
+            panelsFinish(run);
+            return;
+        }
+        auto menu = std::make_shared<MenuPreviewRun>();
+        menu->target = panelsResizeTarget(panels);
+        SimPlaylistController *controller = panels[menu->target];
+        menu->controller = controller;
+        if (panelHidden(controller)) {
+            note("menu_preview", "status=no_panel i=%lu", (unsigned long)menu->target);
+            panelsFinish(run);
+            return;
+        }
+        menu->track = probeTrackInView(controller);
+        if (menu->track < 0) {
+            note("menu_preview", "status=no_track i=%lu", (unsigned long)menu->target);
+            panelsFinish(run);
+            return;
+        }
+        menu->first = renderPanelOffscreen(controller.view, kShotScale);
+        menu->firstScrollers = menuScrollers(controller);
+        if (menu->first && menu->first.CGImage) writeImagePng(menu->first.CGImage, "menu_preview-first.png", "menu_preview_png");
+        for (NSUInteger i = 0; i < panels.count; i++) {
+            if (i == menu->target || panelHidden(panels[i])) continue;
+            menu->othersFirst.emplace_back(i, renderPanelOffscreen(panels[i].view, kShotScale));
+        }
+        menu->configWritesAtBegin = g_componentConfigWrites.load(std::memory_order_relaxed);
+        clearConfigWriteKeys();
+        g_recordConfigWrites.store(true, std::memory_order_relaxed);
+        g_styleMenuOrder.clear();
+        g_recordStyleMenu = true;
+        menuTimer(0, ^{
+            menuPreviewPop(run, menu);
+        });
+    } catch (const std::exception &e) {
+        g_recordStyleMenu = false;
+        g_recordConfigWrites.store(false, std::memory_order_relaxed);
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        panelsFinish(run);
+    }
 }
 
 // --- The plan file's trials, one at a time, on the main queue. ---
@@ -7516,6 +8070,10 @@ void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
             g_settingsApplied.fetch_add(1, std::memory_order_relaxed);
             g_settingsClassesSeen.fetch_or((uint32_t)a, std::memory_order_relaxed);
             break;
+        case style_menu:
+        case style_preview:
+            noteStyleMenuMark(ev, a, b, c);
+            break;
         case job_compile_b:
             g_jobsBegun.fetch_add(1, std::memory_order_relaxed);
             break;
@@ -7637,12 +8195,15 @@ bool configOverlayReadString(const char *key, std::string *out) {
     return overlay.isOn() && overlay.readString(key, out);
 }
 
+// Every write of the component's comes here first, diverted to the overlay or not: noteConfigWrite counts it (Y14).
 bool configOverlayWriteInt(const char *key, int64_t value) {
+    noteConfigWrite(key);
     ConfigOverlay &overlay = configOverlay();
     return overlay.isOn() && overlay.writeInt(key, value);
 }
 
 bool configOverlayWriteString(const char *key, const char *value) {
+    noteConfigWrite(key);
     ConfigOverlay &overlay = configOverlay();
     return overlay.isOn() && overlay.writeString(key, value ? value : "");
 }

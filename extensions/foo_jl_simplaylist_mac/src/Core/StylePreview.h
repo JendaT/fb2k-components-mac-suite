@@ -1,0 +1,233 @@
+//
+//  StylePreview.h
+//  foo_simplaylist_mac
+//
+//  The live style preview (p6-design 2.7, D179) and the pin a run of committed style switches keeps (D190).
+//
+//  A pin is the item a style change keeps in place: the right-clicked track, read where it is on screen
+//  (-[SimPlaylistView offsetOfPlaylistIndex:offset:]), or the viewport's own capture (-anchorIndex:offset:). A step into
+//  the pin's own display style applies it exactly, so a revert puts the panel back as it was; a step into another style
+//  re-bases it for the column header that goes or comes (anchorAcrossStyles, D177), from the first track at or below the
+//  viewport's top for a capture (anchorAtOrBelowTop).
+//
+//  StylePreview is the session while the Display Style menu is open (UI/SimPlaylistStyleMenu.h): each highlighted option
+//  is the settings as stored with that choice taken, at the pin; nothing is written, so no other panel moves. A
+//  SettingsChanged load that comes meanwhile keeps the choice shown over it (overlay), so another panel's change can't undo
+//  the preview. A revert goes back to the stored settings at the pin exactly; a commit is the choice the item's action
+//  stores, which the session already shows, so the load its notification sets off finds nothing to apply.
+//
+//  StyleSwitchPin is D190's: a committed switch from or to Rows or Grid (isStyleSwitch) takes a fresh pin from the capture,
+//  and keeps it while the viewport is where that switch left it (no scroll, no resize, no push between: ViewportMark). The
+//  next switch then re-bases from that first pin, not from a capture of the style in between, so List -> Rows light ->
+//  Rows none -> List comes back to the same track and offset, as a revert would. A fresh pin gives exactly the anchor the
+//  controller gave before D190.
+//
+//  Header-only, no SDK and no Foundation. Tested by Tests/StylePreviewTests.mm, which runs the D190 sequence on a view.
+//
+
+#pragma once
+
+#include "DisplayStyle.h"
+#include "DisplayStyleOptions.h"
+#include "ScrollAnchorCodec.h"
+#include "SimPlaylistSettings.h"
+
+#include <cmath>
+#include <cstdint>
+#include <optional>
+
+namespace simplaylist {
+
+// The item a style change keeps in place.
+struct StylePin {
+    ScrollAnchor anchor;              // as read, in the pin's style: a step into that style applies it exactly
+    ScrollAnchor across;              // a step into another style starts from this: the anchor, or for a capture the first
+                                      // track at or below the viewport's top
+    long style = kDisplayStyleList;   // the display style it was read in
+    double headerTop = 0;             // the column header's height above the list then, 0 with none shown
+};
+
+// A track where it is on screen, the offset -offsetOfPlaylistIndex:offset: gives: the right-clicked track, or a selected
+// track in view. It keeps its screen y, so a step into another style starts from it as it is.
+inline StylePin pinOfItem(const ScrollAnchor &item, long style, double headerTop) {
+    return StylePin{item, item, style, headerTop};
+}
+
+// The viewport's capture, and the offset the track after it reads as if it were the first in view (none for the last
+// track): into another style from the first track at or below the top (anchorAtOrBelowTop), as the controller's switch
+// has done since Y4.
+inline StylePin pinOfCapture(const ScrollAnchor &captured, std::optional<double> nextOffset, long style, double headerTop) {
+    return StylePin{captured, anchorAtOrBelowTop(captured, nextOffset), style, headerTop};
+}
+
+// What a step to settings of this display style, with this column header height above the list, applies. Into the pin's
+// own style, the pin as read; into another, re-based for the header that went or came (D177).
+inline ScrollAnchor pinnedAnchor(const StylePin &pin, long style, double headerTop) {
+    if (style == pin.style) return pin.anchor;
+    return anchorAcrossStyles(pin.across, false, pin.headerTop - headerTop);
+}
+
+// What a preview step was, as the probe's style_preview mark says it (Core/OpenPathTimers.h).
+enum class StylePreviewKind : int32_t {
+    Choice = 1,  // a highlighted option, or the settings as stored for a title or nothing
+    Revert = 2,  // the menu closed with nothing chosen: the settings as stored, at the pin
+    Commit = 3,  // an option chosen: what shows it, before its keys are written
+};
+
+// What a preview step applies: the settings, and where the pinned item lands.
+struct StylePreviewStep {
+    SimPlaylistSettings settings;
+    ScrollAnchor anchor;
+};
+
+// The session while the menu is open. headerTop, wherever a step takes it, is a callable from settings to the column
+// header's height above the list under them, 0 where it's hidden (the controller's showsColumnHeaderFor:).
+class StylePreview {
+public:
+    bool active() const { return m_active; }
+    bool committed() const { return m_committed; }
+    // The option shown over the stored settings, -1 for none: the stored settings themselves.
+    long choice() const { return m_choice; }
+    const StylePin &pin() const { return m_pin; }
+
+    // The menu opened. A session already under way carries on as it is, its pin and what it shows kept: false then.
+    bool begin(const StylePin &pin) {
+        if (m_active) return false;
+        m_active = true;
+        m_committed = false;
+        m_choice = -1;
+        m_pin = pin;
+        return true;
+    }
+
+    // A highlighted option, by its index in kDisplayStyleChoices; -1 (a title, a separator, nothing) or one out of range
+    // previews the stored settings. Outside a session, or after a commit, nothing changes: the stored settings at the pin.
+    template <class HeaderTop>
+    StylePreviewStep preview(const SimPlaylistSettings &stored, long choice, HeaderTop &&headerTop) {
+        if (m_active && !m_committed) m_choice = validChoice(choice);
+        return stepTo(overlay(stored), headerTop);
+    }
+
+    // The settings a load shows while a session is under way: the option shown, over the settings as stored. Outside one,
+    // as stored.
+    SimPlaylistSettings overlay(const SimPlaylistSettings &stored) const {
+        if (!m_active || m_choice < 0) return stored;
+        return applyChoice(stored, kDisplayStyleChoices[m_choice]);
+    }
+
+    // The menu closed with nothing chosen: the stored settings at the pin, and the session is over. None after a commit, or
+    // with no session: the commit's own SettingsChanged has applied what's stored.
+    template <class HeaderTop>
+    std::optional<StylePreviewStep> revert(const SimPlaylistSettings &stored, HeaderTop &&headerTop) {
+        if (!m_active || m_committed) return std::nullopt;
+        m_choice = -1;
+        const StylePreviewStep step = stepTo(stored, headerTop);
+        end();
+        return step;
+    }
+
+    // An option chosen: the step that shows it, at the pin (a panel showing it already finds nothing to apply), then the
+    // session is committed. The item's action then stores the choice and posts SettingsChanged; the load that sets off
+    // keeps the choice shown (overlay), which is what's now stored, so nothing differs. A revert after it does nothing.
+    // None outside a session: the stored choice's SettingsChanged applies it as any settings change, at the capture.
+    template <class HeaderTop>
+    std::optional<StylePreviewStep> commit(const SimPlaylistSettings &stored, long choice, HeaderTop &&headerTop) {
+        if (!m_active) return std::nullopt;
+        if (!m_committed) m_choice = validChoice(choice);
+        m_committed = true;
+        return stepTo(overlay(stored), headerTop);
+    }
+
+    // The session is over: after a commit's SettingsChanged, or a turn after the menu went away.
+    void end() {
+        m_active = false;
+        m_committed = false;
+        m_choice = -1;
+    }
+
+private:
+    static long validChoice(long choice) {
+        return choice >= 0 && choice < (long)kDisplayStyleChoiceCount ? choice : -1;
+    }
+
+    template <class HeaderTop>
+    StylePreviewStep stepTo(const SimPlaylistSettings &settings, HeaderTop &&headerTop) const {
+        return StylePreviewStep{settings, pinnedAnchor(m_pin, settings.displayStyle, headerTop(settings))};
+    }
+
+    bool m_active = false;
+    bool m_committed = false;
+    long m_choice = -1;
+    StylePin m_pin;
+};
+
+// Where the viewport stands, as far as a held pin cares: its top, the clip's size, the document's height, and the layout's
+// generation, which moves on with every reload of the rows (a push, an edit's refresh, a correction). Anything else that
+// moves the viewport moves one of the first four.
+struct ViewportMark {
+    double top = 0;
+    double width = 0;
+    double height = 0;
+    double documentHeight = 0;
+    uint64_t generation = 0;
+};
+
+// The same viewport: every field the same, the points within kViewportMarkSlopPt, which is far below a pixel and above
+// what a round trip through an offset leaves in a double.
+inline constexpr double kViewportMarkSlopPt = 0.01;
+inline bool sameViewport(const ViewportMark &a, const ViewportMark &b) {
+    return a.generation == b.generation && std::fabs(a.top - b.top) <= kViewportMarkSlopPt &&
+           std::fabs(a.width - b.width) <= kViewportMarkSlopPt && std::fabs(a.height - b.height) <= kViewportMarkSlopPt &&
+           std::fabs(a.documentHeight - b.documentHeight) <= kViewportMarkSlopPt;
+}
+
+// A settings change the switch pin goes by: it changes the display style or one of the style options (List's header style,
+// Rows' group headers, Grid's tile size), and List isn't on both sides of it. A change within List keeps List's own path,
+// the anchor as captured, as before phase 6.
+inline bool isStyleSwitch(const SimPlaylistSettings &from, const SimPlaylistSettings &to) {
+    if (from.displayStyle == kDisplayStyleList && to.displayStyle == kDisplayStyleList) return false;
+    return from.displayStyle != to.displayStyle || from.headerStyle != to.headerStyle ||
+           from.rowsGroupHeaders != to.rowsGroupHeaders || from.gridTileSize != to.gridTileSize;
+}
+
+// D190's pin, across committed switches.
+class StyleSwitchPin {
+public:
+    // The pin a switch goes by: the one held, while the viewport is where the last switch left it, else fresh, which is
+    // held from now on. landed() says where this switch leaves it.
+    const StylePin &pinFor(const ViewportMark &now, const StylePin &fresh) {
+        if (!holds(now)) m_pin = fresh;
+        m_landed.reset();
+        return *m_pin;
+    }
+
+    // Where a switch left the viewport, once it has applied: the next switch keeps the pin if nothing has moved it since.
+    void landed(const ViewportMark &mark) {
+        if (m_pin) m_landed = mark;
+    }
+
+    // A pin held from now on, where the viewport is: a committed preview's, whose steps went by its own pin.
+    void hold(const StylePin &pin, const ViewportMark &mark) {
+        m_pin = pin;
+        m_landed = mark;
+    }
+
+    // Any other change: what it did to the viewport isn't a switch's.
+    void drop() {
+        m_pin.reset();
+        m_landed.reset();
+    }
+
+    // A pin is held and the viewport is where it was left.
+    bool holds(const ViewportMark &now) const {
+        return m_pin && m_landed && sameViewport(*m_landed, now);
+    }
+
+    const std::optional<StylePin> &pin() const { return m_pin; }
+
+private:
+    std::optional<StylePin> m_pin;
+    std::optional<ViewportMark> m_landed;
+};
+
+}  // namespace simplaylist

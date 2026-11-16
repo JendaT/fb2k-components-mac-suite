@@ -125,6 +125,23 @@ NS_ASSUME_NONNULL_BEGIN
 // none (nothing else then); width_before, width_after: what it shows; stored_before, stored_after: its width in the
 // stored layout, -1 for none.
 - (NSDictionary<NSString *, NSNumber *> *)probeResizeColumnBy:(double)points steps:(NSInteger)steps;
+// The live style preview (Y14), as the Display Style menu drives it but with no menu and no delay: a session begins pinned
+// at that track as a right-click on it pins it (-1: the column header menu's rule, the first selected track in view, else
+// the capture), each choice shows as a highlight resting on it does (kDisplayStyleChoices' index, -1 the stored
+// settings), and the end reverts, or with a choice of 0 or more commits it as the item's action does (its keys written,
+// SettingsChanged posted). Whether a session is under way.
+- (void)probeStylePreviewBegin:(NSInteger)index;
+- (void)probeStylePreviewChoice:(NSInteger)choice;
+- (void)probeStylePreviewEnd:(NSInteger)commitChoice;
+- (BOOL)probeStylePreviewActive;
+// The panels trial's menu_preview: the track menu popped on the right-click path, at the middle of that track's row as a
+// right-click there would (blocks while the menu tracks, as the real one does); a highlight of an option in the Display
+// Style menu last built, through its delegate as AppKit calls it, opening it first through its delegate if AppKit hasn't
+// (a submenu the pointer never reached): 1 if a menu was there, 3 if this opened it too, 0 for none; and that menu's
+// tracking cancelled, its top menu's, NO with no menu.
+- (void)probePopTrackMenuAt:(NSInteger)index;
+- (NSInteger)probeStyleMenuHighlight:(NSInteger)choice;
+- (BOOL)probeStyleMenuCancelTracking;
 @end
 #endif
 

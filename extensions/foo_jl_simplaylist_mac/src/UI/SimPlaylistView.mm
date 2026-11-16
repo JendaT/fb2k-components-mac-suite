@@ -627,6 +627,11 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     return _layout.rowHeight;
 }
 
+// The controller's style switch pin (Core/StylePreview.h, ViewportMark): no reload since it was read.
+- (uint64_t)reloadGeneration {
+    return _layoutGeneration;
+}
+
 // Capture the current viewport position as a pixel-exact anchor: the first
 // visible track's playlist index plus the pixel delta between the viewport top
 // and that row's top. NO, with neither out-parameter written, when there is

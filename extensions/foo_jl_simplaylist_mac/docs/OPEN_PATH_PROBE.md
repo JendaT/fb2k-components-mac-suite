@@ -1631,7 +1631,7 @@ library and stays in the launch's folder (`# panels_png`). After the last step, 
 window=<number> s=<n>`, then the wait. Then `trial_end`.
 
 ```
-# trial_begin    <t_ns>  index= kind=panels label=- hold_s= panels=
+# trial_begin    <t_ns>  index= kind=panels label=- hold_s= panels= menu_preview=0|1
 # panels_resize  <t_ns>  step=resize i= column= width_before= width_after= stored_before= stored_after= ticks=4 points=40
 # panels_step    <t_ns>  step=glass0|glass1|header|resize settle=ok|timeout waited_ms= panels=
 # panel          <t_ns>  step= i= host= slot= chrome= bind= hidden= frame_px= fill= blur= header_hidden= header_accent=
@@ -1683,9 +1683,67 @@ at launch (`hidden` says), and whether the render offscreen of a panel in the re
 **An old build.** A probe from before this trial writes `# trial_error ... unknown_kind=panels`, and the driver stops with "a
 trial couldn't run".
 
+### Menu preview (Y14)
+
+The live style preview in a real menu, which only a launch can show: whether the panel repaints while an `NSMenu` tracks, and
+the order of the menu's close, its action and the return of `popUpMenuPositioningItem` (`p6-design.md` §8). Opt-in, after the
+four steps:
+
+```bash
+$M --panels --layout $L/shell-typed.txt --no-art-store --menu-preview --label <name> --component $A
+```
+
+`--menu-preview` adds `"menu_preview": 1` to the plan, and `trial_begin` says `menu_preview=1`. After the `resize` step, on the
+panel that step drove (`panelsResizeTarget`), the probe (`panelsMenuPreview`, `OpenPathProbe.mm`):
+
+1. Picks the track in the middle of the panel's view (`probeTrackInView`), renders the panel and every other visible panel
+   offscreen at 2x, and starts recording the component's config writes and the `style_menu` and `style_preview` marks.
+2. From a run loop timer's callout, not a main-queue block, so the main queue is served while the menu tracks, as under a real
+   right-click: pops the track menu on the right-click path (`-probePopTrackMenuAt:`: the view delegate's
+   `contextMenuForIndices:atPoint:` with that track, at the middle of its row). This blocks while the menu tracks.
+3. Timers in the common modes, which fire while a menu tracks: 300 ms in, `-probeStyleMenuHighlight:` tells the Display Style
+   menu last built that Grid medium (choice 7) is highlighted, through its delegate as AppKit tells it, first opening it through
+   its delegate (`menuWillOpen:`) when AppKit hasn't, as the pointer never reached the submenu (`highlight=3`). 700 ms later the
+   panel's draws since the highlight are counted, the panel and the others are rendered again, and the top menu's tracking is
+   cancelled, as a click outside it would (`-probeStyleMenuCancelTracking`). A safety timer at 8 s cancels it if nothing else did.
+4. After the return, waits for the panel to settle (no preview session, every cover in view answered and drawn, then a quiet
+   second; at most 30 s), renders it once more, and writes `# menu_preview`. `menu_preview-first.png`, `-tracking.png` and
+   `-final.png` are the panel's renders, in the launch's folder (`# menu_preview_png`): they show the library.
+
+```
+# menu_preview  <t_ns>  status=ok|no_panel|no_track i= track= choice=7 tracking=0|1 highlight=0|1|3 highlight_ms= cancel_ms=
+                        returned_ms= safety=0|1 draws_tracking= preview_shown=0|1 preview_diff_px=<n>|- active_during=0|1
+                        settle=ok|timeout final_equal=0|1 final_diff_px=<n>|- others= others_unchanged=0|1|- others_diff_px=<n>|-
+                        config_writes= keys_written=<keys>|- active_after=0|1 order=<what happened, in order>
+```
+
+| Field | What |
+|---|---|
+| `tracking` | 1 when the highlight and the cancel both fired before the pop returned, and the trial's own cancel ended it: the menu really tracked |
+| `highlight` | 1 the menu was there, 3 the probe opened it through its delegate too, 0 none |
+| `highlight_ms`, `cancel_ms`, `returned_ms` | From the pop |
+| `draws_tracking` | The panel's draws between the highlight and the cancel (the panels trial's own count, its renders left out) |
+| `preview_shown`, `preview_diff_px`, `active_during` | The render while it tracked against the first, pixels apart outside the scrollers; whether a session was under way |
+| `final_equal`, `final_diff_px` | The render after it settled against the first |
+| `others`, `others_unchanged`, `others_diff_px` | The other visible panels, and the most pixels any differed by outside its scrollers, while it tracked and after; `-` with none |
+| `config_writes`, `keys_written` | The component's config writes from step 1 to the line, and their keys |
+| `order` | The `style_menu` marks (open, highlight:choice, close, action:choice, return, revert, end:1 if it put the panel back) and `style_preview` marks (apply:choice:classes, apply_revert, apply_commit), in order |
+
+**The verdict** (`probe_report.py --menu-preview-verdict <folder>`, which the driver prints and exits 2 on; the report's
+"Panels" has the checks, and a failed one is under Flags): the menu tracked; the panel drew while it tracked
+(`draws_tracking` ≥ 1); the preview showed in the panel while it tracked (`preview_shown`); the panel came back as it was
+(`final_equal`, settled); the other panels didn't change (or there were none); nothing was stored (`config_writes` 0); no
+session was left. With no draw while it tracked, C2 applies (`p6-design.md`): choosing an option applies it, and resting on one
+previews nothing. Since the preview's apply ends with `[window displayIfNeeded]` and `[CATransaction flush]` from the start
+(the design's fallback), a draw counted here is that forced draw or the display cycle's.
+
+**Not shown here.** The submenu's own `menuWillOpen:` and `menuDidClose:` from AppKit (the pointer never reaches it, so the probe
+opens it through its delegate and AppKit closes only the top menu; the controller's end a turn after the return puts the panel
+back), an option's action from a real click, and whether `menu:willHighlightItem:` comes for keyboard navigation: a hands-on check.
+
 ## Trial kind styles
 
-Phase 6's exit, "styles switch without re-detection" (`V2_PLAN.md` §3.3, `code-reviews/2026-11-05-v2/p6-design.md` Y1, Y4, Y10, Y11): a change
+Phase 6's exit, "styles switch without re-detection" (`V2_PLAN.md` §3.3, `code-reviews/2026-11-05-v2/p6-design.md` Y1, Y4, Y10, Y11, Y14): a change
 of a kLayout setting derives the rows again from the groups already in memory, reads no track and starts no detection, and a
 round trip puts the panel back as it was. Not a timing matrix, though each step is timed.
 
@@ -1708,14 +1766,19 @@ wait grows by 60 s a step. A crash or hang gets one retry, as anywhere.
 
 **The plan.** The driver's `STYLES_STEPS` lists the steps: a name and the settings it writes, `key=<whole number>`, under the key
 without `foo_simplaylist_mac.`, or from Y10 a width step, a name and `width=<points>` alone, or from Y11 an open step, a name
-and `grid_open=1` alone. The driver refuses fewer than two, a malformed one, `width=` or `grid_open=` beside settings, a width or
+and `grid_open=1` alone, or from Y14 a preview step, a name and `preview=<choice>[,<choice>...]` with `commit=<choice>` after
+it for the commit variant (choices are `kDisplayStyleChoices`' indices, 0 to 8: List's four header styles, Rows with and
+without group headers, Grid small, medium and large). The driver refuses fewer than two, a malformed one, `width=` or `grid_open=` beside settings, a width or
 open step that's first or last, a width of 0 or more than 4,000 points either way, a `grid_open` other than 1, and a last step
-that doesn't put back what the first set. Later commits add steps there, and the probe runs whatever the plan lists. Since
-Y11, sixteen: thirteen of kLayout settings, two width steps and an open step.
+that doesn't put back what the first set, and a preview step that's first or last, malformed, or with a choice past 8. Later
+commits add steps there, and the probe runs whatever the plan lists. Since Y14, eighteen: thirteen of kLayout settings, two
+width steps, an open step and two preview steps.
 
 | Step | Settings | What it shows |
 |---|---|---|
 | `list` | `header_display_style` 0, `display_style` 0, `rows_group_headers` 1, `grid_tile_size` 1 | List, headers above tracks: the round trip's first render. Its classes may be 0, if the panel already had these. The tile size is here (from Y10) so the first and last steps hold every style key |
+| `preview` | preview 4, 7, 3 | The live style preview (Y14), pinned at a track in the middle of the view: Rows with group headers, Grid medium, List under the art, then the revert. The panel as it was, nothing written |
+| `preview-commit` | preview 7, commit 0 | Grid medium, then List above tracks chosen, the first step's own List: its two keys written once, this panel's own `settings_applied` with classes 0, the panel as it began |
 | `header2` | `header_display_style` 2 | List, inline headers |
 | `header0` | `header_display_style` 0 | List, headers above tracks again |
 | `rows-light` | `display_style` 1, `rows_group_headers` 1 | Rows with light group headers (Y4-Y5: List's renderer at Rows' metrics; since Y6 Rows' own draw), no column header and no group column |
@@ -1736,6 +1799,7 @@ Y11, sixteen: thirteen of kLayout settings, two width steps and an open step.
 {"kind": "styles", "label": "50k", "anchor": "deep", "visit": "styles|first", "expect": "hit|miss", "expect_art": "any",
  "name": "probe 50k", "anchor_seed": 40000,
  "steps": [{"name": "list", "settings": {"header_display_style": 0, "display_style": 0, "rows_group_headers": 1, "grid_tile_size": 1}},
+           {"name": "preview", "preview": [4, 7, 3]}, {"name": "preview-commit", "preview": [7], "commit": 0},
            {"name": "header2", "settings": {"header_display_style": 2}}, {"name": "header0", "settings": {"header_display_style": 0}},
            {"name": "rows-light", "settings": {"display_style": 1, "rows_group_headers": 1}},
            {"name": "rows-none", "settings": {"display_style": 1, "rows_group_headers": 0}},
@@ -1782,6 +1846,21 @@ style: the `list-open` step after it shows it kept, and `grid-s-back` shows it s
 800 pt in Grid) holds a small tile row and a group's block under the anchor's row with no scroll; an open whose block ends
 below the view would scroll (as far as keeps the clicked tile row in view) and fail the anchor check.
 
+**Preview steps** (Y14). A step `{"name": ..., "preview": [<choice>, ...]}`, with `"commit": <choice>` for the commit variant,
+and no settings, width or `grid_open` (the probe refuses anything else, `bad_steps`). The live style preview as the Display
+Style menu drives it, with no menu and no delay (`stylesStartPreviewStep`): the panel rendered first, for the step's own round
+trip, then a session pinned at the track in the middle of the view (`probeTrackInView`), as a right-click on it pins it
+(`-probeStylePreviewBegin:`); the selection is left alone, so the trial's own round trip still compares. Each choice in turn
+(`-probeStylePreviewChoice:`, what a highlight resting on it does), then the end (`-probeStylePreviewEnd:`): a revert, or the
+commit, which shows the choice if it isn't shown, writes its two keys and posts `SimPlaylistSettingsChangedNotification` as
+the item's action does. Each part waits for a settled panel as a settings step does, with the preview's `style_preview` in
+place of `settings_applied` (`StylesStepProgress::previewStep`, with a table test), and each choice's render is
+`styles-<step>-<name>-c<choice>.png` (`# styles_preview_png`). The step's line then has, besides every step's fields, what the
+session did: its `style_preview` marks, their classes, the parts that settled, the component's config writes and their keys
+(counted through the overlay's write hooks, `noteConfigWrite`; the probe's own writes go to the overlay directly and aren't
+counted), the panel after the end against the panel before the session, outside the scrollers, and whether a session is
+still under way. The plan's two leave the panel at the first step's List, so every step after them runs as before.
+
 **The trial** (`OpenPathProbe.mm`, "Trial kind styles"):
 
 1. Refuses steps that aren't each a dictionary with a non-empty `settings` dictionary, a width step or an open step (`bad_steps`),
@@ -1821,6 +1900,9 @@ below the view would scroll (as far as keeps the clicked tile row in view) and f
                          grid_tiles_wanted=<n>|- grid_tiles_visible=<n>|- grid_wanted_bytes=<n>|- grid_open=
                          [width_pt= clip_w_before=<pt>|- columns_before= anchor_index= anchor_y_before=<pt>|- anchor_y_after=<pt>|-]
                          [open_target= toggled=0|1 grid_open_before= doc_h_before=<pt>|- anchor_index= anchor_y_before=<pt>|- anchor_y_after=<pt>|-]
+                         [preview_choices=<n,...> commit=<n>|-1 pin_index= previews= preview_classes= parts_settled= parts=
+                          config_writes= keys_written=<keys>|- preview_equal=0|1 preview_diff_px=<n>|- preview_scroller_diff_px=<n>|- previewing_after=0|1]
+# styles_preview_png <t_ns> status=ok file=styles-<step>-<name>-c<choice>.png w= h= | status=failed reason=no_render|no_file
 # styles_png     <t_ns>  status=ok file=styles-<step>-<name>.png w= h= | status=failed reason=no_render|no_file
 # styles_error   <t_ns>  step= bad_setting key= | step= no_width points= | step= no_open target=
 # styles_width   <t_ns>  restored=1 points=
@@ -1851,6 +1933,10 @@ below the view would scroll (as far as keeps the clicked tile row in view) and f
 | `width_pt`, `clip_w_before`, `columns_before`, `anchor_index`, `anchor_y_before`, `anchor_y_after` | A width step's: its points, the clip's width and Grid's columns before it, the anchor's track before it (-1 with none) and the top of that track's item from the viewport's top before it and once it settled (`-` with no such track) |
 | `grid_open` | Grid's open group once the step settled, by its first track, -1 for none (`-probeGridOpenStart`): kept in any style, so List and Rows steps show it too. From Y11 |
 | `open_target`, `toggled`, `grid_open_before`, `doc_h_before` | An open step's: the first track of the group beside the anchor's it clicked (-1 for none), whether the view took the click, the open group and the document's height before it; then `anchor_index`, `anchor_y_before` and `anchor_y_after` as a width step's. From Y11 |
+| `preview_choices`, `commit`, `pin_index` | A preview step's: its choices, the choice its end commits (-1 for a revert), the track it pinned. From Y14 |
+| `previews`, `preview_classes`, `parts_settled`, `parts` | Its `style_preview` marks (one a choice, one the end), their classes ORed, and its parts (the choices and the end) that settled out of all |
+| `config_writes`, `keys_written` | The component's config writes from the step's start to its line, and their keys: none for a revert, the choice's two keys once for a commit |
+| `preview_equal`, `preview_diff_px`, `preview_scroller_diff_px`, `previewing_after` | The panel after the end against the panel before the session began, the same outside both renders' scrollers, the pixels apart outside and inside them; whether a session is still under way |
 | `steps`, `planned`, `timeouts` | Steps that ran, steps the plan listed, and steps that didn't settle |
 | `rebuilds`, `jobs`, `query_called` on `trial_end` | The same, from just before the switch to the end, the open's included |
 | `round_trip_diff_px`, `round_trip_scroller_diff_px` | Pixels of the first and last renders that differ outside every scroller rect of the two (which `round_trip_equal` holds to 0), and inside one; `-` when the two weren't compared (a render missing, or another size). From Y4 |
@@ -1886,11 +1972,13 @@ on): pass only if every check passes and the trial ended `ok`.
 | Each open step kept its anchor where it was | Open steps only: each has an `anchor_index`, its `top_index` once settled is that track, and its `anchor_y_after` within 1 pt of its `anchor_y_before` (the view kept its hint, §2.4) |
 | No open step applied settings, derived the rows or opened the list | Open steps only: each has `classes`, `applied`, `applies` and `rebuilds` 0: no push. Grid opens a group inside the view (D176) |
 | The open group stayed open across another style and back to Grid, at the same anchor track | Open steps only: the first later step in Grid after a step in another style has the open step's `grid_open` and its `top_index`. Fails with no such step. The push each style switch makes keeps the group, as a detected group still starts there (§2.4). The offset may differ by up to the column header's height: Grid to List and back re-bases the anchor (D177) |
+| Each preview step came back as it was, with nothing stored | Revert preview steps only (Y14): each settled, with a `style_preview` for each part and every part settled; `preview_equal=1` and `preview_diff_px` 0; `config_writes` 0; `applied` and `classes` 0; no rebuild, read, job, sync or dur_walk; no session after it |
+| Each committed preview stored its choice once and applied nothing more | Commit preview steps only (Y14): `keys_written` is `display_style` and the choice's own option's key, once each (`config_writes` 2); one `settings_applied`, classes 0: this panel already showed the choice; every part settled; no rebuild, read, job, sync or dur_walk; no session after it |
 | One detection job in the whole trial, the first visit's | `--first-visit` only: `trial_end`'s `jobs` is 1, the switch's continuation |
 
-A width or open step is held to the checks of every step but two: "Every step applied its settings and settled" takes it
-as settled with no `settings_applied`, and "Every step after the first changed the layout" leaves it out, as its own check
-holds it to no class.
+A width, open or preview step is held to the checks of every step but two: "Every step applied its settings and settled"
+takes it as settled with no `settings_applied` of its own, and "Every step after the first changed the layout" leaves it out,
+as its own check holds it.
 
 **Grid's art** (Y10, report only): the section lists each Grid step (`style` 2) with its columns, tiles in view and wanted, the
 art bucket, the wanted MiB and post to art settled, then the most any step wanted against the 48 MiB cap, and the covers in
@@ -1904,8 +1992,9 @@ The report's section has a table of checks per launch, the renders, and a table 
 Flags too.
 
 **How long.** About 2 minutes a launch, not measured yet: the reset and the first visiting launch, startup and the quiet, the
-switch, a step of a second or more each (sixteen from Y11), the renders and their PNGs, the plan's end waiting for art loads
-(up to 60 s), the quit. The driver's wait grows by 60 s a step, so 960 s on top for Y11's sixteen (1,680 s a launch).
+switch, a step of a second or more each (sixteen from Y11, eighteen from Y14, a preview step a part of a second or more
+each), the renders and their PNGs, the plan's end waiting for art loads (up to 60 s), the quit. The driver's wait grows by
+60 s a step, so 1,080 s on top for Y14's eighteen.
 
 **Not verified in the host.** Whether `header_display_style` 0 to 2 and back draws a cover at the same size both times, which the
 round trip needs (the art bucket changes with style 2, 308 to 296 px in the probe profile); whether overlay scrollers stay out of
@@ -1916,8 +2005,9 @@ and whether the round trip still comes back to the same track through Grid and R
 Y11: whether the group beside the anchor's opens with no scroll in the sandbox panel (a longer group than the fixtures' would
 scroll), and whether the view keeps its hint across it in the host as it does window-less (`SimPlaylistViewGridTests`).
 
-**An old build.** A probe from before Y10 refuses a plan with width steps, and one from before Y11 a plan with open steps
-(`# trial_error ... reason=bad_steps`), and the driver stops with "a trial couldn't run".
+**An old build.** A probe from before Y10 refuses a plan with width steps, one from before Y11 a plan with open steps, and
+one from before Y14 a plan with preview steps (`# trial_error ... reason=bad_steps`), and the driver stops with "a trial
+couldn't run".
 
 **An old build.** A probe from before this trial writes `# trial_error ... unknown_kind=styles`, and the driver stops with "a trial
 couldn't run".

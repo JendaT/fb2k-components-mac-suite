@@ -957,6 +957,22 @@ void testStylesStepSettled() {
     CHECK(!isStylesStepSettled(openWork), "an open step with a job of the panel's out");
     StylesStepProgress neither = unapplied;
     CHECK(!isStylesStepSettled(neither), "and a settings step still needs its settings_applied");
+
+    // A preview step's part (Y14): the live preview's style_preview in place of settings_applied; a draw if it said a class.
+    StylesStepProgress preview = unapplied;
+    preview.previewStep = true;
+    CHECK(isStylesStepSettled(preview), "a preview step's part settles with no settings_applied");
+    StylesStepProgress previewUndrawn = preview;
+    previewUndrawn.draws = 0;
+    CHECK(!isStylesStepSettled(previewUndrawn), "a choice that changed the panel, and no draw since");
+    previewUndrawn.drawWanted = false;
+    CHECK(isStylesStepSettled(previewUndrawn), "a choice the panel already showed: no draw to wait for");
+    StylesStepProgress previewArt = preview;
+    previewArt.artSizeHolding = true;
+    CHECK(!isStylesStepSettled(previewArt), "a preview step with the new art size still holding");
+    StylesStepProgress previewDetecting = preview;
+    previewDetecting.detectionOpen = true;
+    CHECK(!isStylesStepSettled(previewDetecting), "a preview step with detection open");
 }
 
 // anchor_back: the same track, at the same offset within a hundredth of a point.

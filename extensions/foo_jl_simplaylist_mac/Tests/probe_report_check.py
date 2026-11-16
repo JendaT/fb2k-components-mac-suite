@@ -2612,6 +2612,98 @@ check("an open step that ran out of time", styles_failing(OPEN_STYLES, lambda la
       ["the trial ended timeout", STYLES_SETTLED])
 check("the open steps' round trip: the last List step where the first was", styles_failing(OPEN_STYLES, set_end("anchor_back", "0")),
       ["The view came back to the same track and offset"])
+# Y14's preview steps: stylespreview is stylesok with two preview steps after its first, the live style preview driven
+# as the menu drives it. preview shows Rows, Grid and List under the art, then reverts: four style_preview marks, the panel
+# as it was, nothing written, no settings_applied. preview-commit shows Grid, then List above tracks is chosen: its two keys
+# written once, this panel's own settings_applied with classes 0.
+PREVIEW_STYLES = "stylespreview.styles-10k.r1.app.a1"
+PREVIEW_BACK = "Each preview step came back as it was, with nothing stored"
+PREVIEW_COMMIT = "Each committed preview stored its choice once and applied nothing more"
+styles_preview_launches, styles_preview_text = label_report("stylespreview")
+check("preview steps: their kinds", [step.get("kind", "settings") for step in styles_preview_launches[0].styles_steps],
+      ["settings", "preview", "preview", "settings", "settings"])
+for words in STYLES_CHECKS + (PREVIEW_BACK, PREVIEW_COMMIT, STYLES_WHOLE):
+    check_true("preview steps pass: " + words, "| %s | pass |" % words in styles_preview_text)
+check("preview steps: the verdict", report.styles_verdict(os.path.join(FIXTURES, PREVIEW_STYLES)), "pass")
+check_true("preview steps: settled without settings_applied of their own",
+           "5 of 5 steps settled, 3 with their settings_applied; 2 preview steps, held by their own check" in styles_preview_text)
+check_true("preview steps: the step renders only", "Renders: 5 of 5 steps" in styles_preview_text)
+check_true("preview steps: their table",
+           "| 1 | preview | 4,7,3 | -1 | 8012 | 4 | 2 | 4 of 4 | 0 | - | 0 | 1 | 0 | 0 | 0 |" in styles_preview_text)
+check_true("preview steps: what the commit rests on",
+           "keys written display_style,header_display_style (2 writes), display_style, header_display_style expected once "
+           "each; settings_applied 1 with classes 0" in styles_preview_text)
+check("a revert that left the panel elsewhere", styles_failing(PREVIEW_STYLES, lambda launch, trial: launch.styles_steps[1].update(
+    preview_equal="0", preview_diff_px="1200")), [PREVIEW_BACK])
+check("a 1 against a count isn't taken", styles_failing(PREVIEW_STYLES, set_step(1, "preview_diff_px", "1")), [PREVIEW_BACK])
+check("a revert that wrote the config", styles_failing(PREVIEW_STYLES, lambda launch, trial: launch.styles_steps[1].update(
+    config_writes="2", keys_written="display_style,grid_tile_size")), [PREVIEW_BACK])
+check("a revert that applied settings", styles_failing(PREVIEW_STYLES, set_step(1, "applied", "1")), [PREVIEW_BACK])
+check("a choice that didn't reach the panel", styles_failing(PREVIEW_STYLES, set_step(1, "previews", "3")), [PREVIEW_BACK])
+check("a part that didn't settle", styles_failing(PREVIEW_STYLES, set_step(1, "parts_settled", "3")), [PREVIEW_BACK])
+check("a session left under way", styles_failing(PREVIEW_STYLES, set_step(1, "previewing_after", "1")), [PREVIEW_BACK])
+check("a preview's read, which the step check sees too", styles_failing(PREVIEW_STYLES, set_step(1, "query_called", "40")),
+      ["No step read a track", PREVIEW_BACK])
+check("a commit that wrote a key twice", styles_failing(PREVIEW_STYLES, lambda launch, trial: launch.styles_steps[2].update(
+    config_writes="3", keys_written="display_style,header_display_style,display_style")), [PREVIEW_COMMIT])
+check("a commit that wrote another option's key", styles_failing(PREVIEW_STYLES, set_step(2, "keys_written",
+                                                                                          "display_style,grid_tile_size")),
+      [PREVIEW_COMMIT])
+check("a commit whose own SettingsChanged applied a class", styles_failing(PREVIEW_STYLES, set_step(2, "classes", "2")),
+      [PREVIEW_COMMIT])
+check("a commit with no settings_applied", styles_failing(PREVIEW_STYLES, set_step(2, "applied", "0")), [PREVIEW_COMMIT])
+check("a preview step's line cut short", styles_failing(PREVIEW_STYLES, lambda launch, trial: launch.styles_steps[1].pop(
+    "preview_equal")), [STYLES_WHOLE, PREVIEW_BACK])
+
+# The panels trial's menu_preview (Y14): menupreview is panelsok with the plan's menu_preview and its line.
+MENU_PREVIEW = "menupreview.panels.r1.app.a1"
+MENU_CHECKS = ("The menu tracked", "The panel drew while the menu was open",
+               "The preview showed in the panel while the menu was open", "The panel came back as it was",
+               "The other panels didn't change", "Nothing was stored", "No preview session was left")
+menu_launches, menu_text = label_report("menupreview")
+for words in MENU_CHECKS:
+    check_true("menu preview passes: " + words, "| %s | pass |" % words in menu_text)
+check_true("menu preview: in order", "In order: open,highlight:7,apply:7:2,return,revert,apply_revert:-1:2,end:1." in menu_text)
+check("menu preview: the verdict", report.menu_preview_verdict(os.path.join(FIXTURES, MENU_PREVIEW)), "pass")
+check("menu preview: none asked", report.menu_preview_verdict(os.path.join(FIXTURES, "panelsok.panels.r1.app.a1")),
+      "fail: no menu preview in this launch")
+check_true("menu preview: in the summary", report.panels_summary(os.path.join(FIXTURES, MENU_PREVIEW)).endswith(
+    "; menu preview: pass"))
+check_true("menu preview: none in the plain panels report", "Menu preview" not in label_report("panelsok")[1])
+
+
+def menu_failing(change):
+    launches_of, _ = report.load_launches(FIXTURES, "menupreview")
+    launch = launches_of[0]
+    change(launch.menu_preview)
+    return report.menu_preview_failures(launch)
+
+
+check("no draw while it tracked (C2's fallback)", menu_failing(lambda m: m.update(draws_tracking="0")),
+      ["The panel drew while the menu was open"])
+check("the menu didn't track", menu_failing(lambda m: m.update(tracking="0")), ["The menu tracked"])
+check("the preview not in the render", menu_failing(lambda m: m.update(preview_shown="0")),
+      ["The preview showed in the panel while the menu was open"])
+check("not back as it was", menu_failing(lambda m: m.update(final_equal="0", final_diff_px="40")),
+      ["The panel came back as it was"])
+check("back, but didn't settle", menu_failing(lambda m: m.update(settle="timeout")), ["The panel came back as it was"])
+check("another panel changed", menu_failing(lambda m: m.update(others_unchanged="0", others_diff_px="12")),
+      ["The other panels didn't change"])
+check("no other panel: nothing to hold", menu_failing(lambda m: m.update(others="0", others_unchanged="-")), [])
+check("a config write", menu_failing(lambda m: m.update(config_writes="2")), ["Nothing was stored"])
+check("a session left", menu_failing(lambda m: m.update(active_after="1")), ["No preview session was left"])
+check("no line", menu_failing(lambda m: m.clear()), ["The menu preview ran"])
+check("no panel", menu_failing(lambda m: (m.clear(), m.update(status="no_panel"))), ["The menu preview ran"])
+undrawn = report.load_launches(FIXTURES, "menupreview")[0][0]
+undrawn.menu_preview.update(draws_tracking="0")
+check_true("flagged", "the menu preview, panels r1 app: The panel drew while the menu was open" in
+           report.build_report("menupreview", [undrawn], 0).split("## Flags")[1])
+for arguments, wanted in ((["--menu-preview-verdict", os.path.join(FIXTURES, MENU_PREVIEW)], (0, "pass")),
+                          (["--menu-preview-verdict", os.path.join(FIXTURES, "nothing-here")], (1, ""))):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          universal_newlines=True)
+    check("the command line: " + arguments[0], (done.returncode, done.stdout.strip()[:len(wanted[1])]), wanted)
+
 check("a span off main", styles_failing(OK_STYLES, refreshed([("span_bg_b", 0), ("span_bg_e", 0)])), [STYLES_REFRESH])
 check("the list taken again for a lookup", styles_failing(OK_STYLES, refreshed([("delta_handles_b", 0), ("delta_handles_e", 0)])),
       [STYLES_REFRESH])
