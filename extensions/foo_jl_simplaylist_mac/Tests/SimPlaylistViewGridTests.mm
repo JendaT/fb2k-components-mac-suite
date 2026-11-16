@@ -19,7 +19,8 @@
 //  badges, once their groups' decorations are prepared (prepareDecorationsForGroupRange:). Y12's drops through the fake
 //  NSDraggingInfo: the drop row a point gives (a gap: the next group's start; the open group's block: its rows'
 //  boundary; past the last tile: the end; over an estimated tile: the nearest real boundary), the index the delegate
-//  receives, and the caret's redraws and pixels. Art is at scale 1, as a view with no window has it. Run by Scripts/build.sh.
+//  receives, and the caret's redraws and pixels. The hint's track let go of at quit (-dropPress). Art is at scale 1, as a
+//  view with no window has it. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
@@ -165,6 +166,41 @@ NSString *rangesOf(NSIndexSet *set) {
     [_log addObject:[NSString stringWithFormat:@"drop %ld", (long)insertionIndex]];
 }
 
+@end
+
+// A track as a host's handle is held: a real object, not a tagged NSNumber, so a __weak reference to it says when the
+// last holder let go. Equal by its value, as PlaylistPressedTrack is by its playlist and track.
+@interface GridHeldTrack : NSObject
+@property (nonatomic, readonly) NSInteger value;
+- (instancetype)initWithValue:(NSInteger)value;
+@end
+
+@implementation GridHeldTrack
+- (instancetype)initWithValue:(NSInteger)value {
+    self = [super init];
+    if (self) _value = value;
+    return self;
+}
+- (BOOL)isEqual:(id)other {
+    return [other isKindOfClass:[GridHeldTrack class]] && ((GridHeldTrack *)other).value == _value;
+}
+- (NSUInteger)hash {
+    return (NSUInteger)_value;
+}
+@end
+
+// The input delegate with a new GridHeldTrack for each track asked for, the index plus trackShift, the last one given
+// kept weakly.
+@interface GridObjectTrackDelegate : GridInputDelegate
+@property (nonatomic, weak) id lastTrack;
+@end
+
+@implementation GridObjectTrackDelegate
+- (id)playlistView:(SimPlaylistView *)view pressedTrackAtIndex:(NSInteger)playlistIndex {
+    GridHeldTrack *track = [[GridHeldTrack alloc] initWithValue:playlistIndex + self.trackShift];
+    self.lastTrack = track;
+    return track;
+}
 @end
 
 // The view's own, not in its header (as SimPlaylistViewListGoldenTests declares it), and the drop row it holds.
@@ -1655,6 +1691,40 @@ void testEditAboveTheAnchor() {
     CHECK(after.found && after.index == 16 && after.offset == 0, "the capture: the hint, at the track's new index");
 }
 
+// Whether a weakly held object is still alive, read inside a pool so the read itself keeps nothing.
+BOOL stillHeld(__weak id const &object) {
+    BOOL alive = NO;
+    @autoreleasepool {
+        alive = object != nil;
+    }
+    return alive;
+}
+
+// At quit the view lets go of the tracks it holds (-dropPress, from the controller's -releaseTracksForQuit): the anchor
+// hint holds the track its index gave when it was taken, one of the host's handles, which mustn't outlive on_quit.
+void testQuitReleasesTheHintTrack() {
+    g_context = "quit lets go of the hint's track";
+    GridObjectTrackDelegate *delegate = [[GridObjectTrackDelegate alloc] init];
+    HostedView host = gridView(kVisible, gridSettings(), rawGroups(60, 5));
+    host.delegate = delegate;
+    host.view.delegate = delegate;
+    __weak id held = nil;
+    @autoreleasepool {
+        [host.view scrollToPlaylistIndex:40 pixelOffset:-10];
+        held = delegate.lastTrack;
+    }
+    CHECK(stillHeld(held), "the hint holds the track it took");
+    const Anchor hinted = anchorOf(host.view);
+    CHECK(hinted.found && hinted.index == 40 && hinted.offset == -10, "the capture: the hint");
+    @autoreleasepool {
+        [host.view dropPress];
+    }
+    CHECK(!stillHeld(held), "let go of at quit");
+    const Anchor after = anchorOf(host.view);
+    CHECK(after.found && after.offset <= 0, "a capture after it: GridLayout's own");
+    CHECK_EQ(after.index, expectedGrid(host.view, 400).anchorAt(clipOriginY(host)).index, "the first item at or below the top");
+}
+
 // A caption's badge (Y9) and the open block's header's (Y11) are the decoration cache's, which only a preparation fills:
 // Grid's model has no header rows, so the draw asks for the groups of the tiles it meets, detected ones only, one tile row
 // each way, and the open group with its header. The badge then shows; never before it's prepared, never with decorations
@@ -2128,6 +2198,7 @@ int main() {
         testCorrectionKeepsTheAnchorTrack();
         testWhatStillDropsTheHint();
         testEditAboveTheAnchor();
+        testQuitReleasesTheHintTrack();
         testCaptionBadges();
         testListRoundTripWithAGroupOpen();
         testDropBetweenTiles();

@@ -1660,6 +1660,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 - (void)dropPress {
     [_selection dropPress];
     _grid.pressedTileStart = _grid.toggledTileStart = -1;  // Grid's tile press and double-click's tile (Y11)
+    _grid.hint.valid = false;  // Grid's anchor hint and the track it took, one of the host's handles too (Y9)
+    _grid.hint.track = nil;
 }
 
 - (nullable id)trackAtPlaylistIndex:(NSInteger)playlistIndex {

@@ -93,7 +93,7 @@ look (D168, D189, D193).
 
 The view stays one class, SDK-free and the only writer of its frame. Rows and Grid live in their own category files; each
 List method that hands over gains one added line, either a first-line guard that returns or an inserted line that doesn't.
-This is what `SimPlaylistView.mm` holds against c624231 (87 lines added, none removed or changed).
+This is what `SimPlaylistView.mm` holds against c624231 (89 lines added, none removed or changed).
 
 | Entry point in `SimPlaylistView.mm` | Rows | Grid |
 |---|---|---|
@@ -114,7 +114,7 @@ This is what `SimPlaylistView.mm` holds against c624231 (87 lines added, none re
 | `configuredArtSize` | `rowsArtSide` | `gridCoverSide` |
 | `artColumnRectInView`, `markArtColumnOutsideView` | `rows_…`: `ArtColumnMarks` with the cell column | `grid_…`: the visible rect; the full width outside it |
 | `tracksMayHaveChanged` | — | 3 inserted lines: the tile press dropped with List's, a double-click's tile dropped, the anchor hint kept only while its index gives its track (D194, D196) |
-| `dropPress` | — | inserted: the tile press and the double-click's tile dropped |
+| `dropPress` | — | inserted: the tile press and the double-click's tile dropped; the anchor hint dropped and its track let go of, as the quit calls it (a host handle mustn't outlive `on_quit`) |
 | `setPlaylistToken:` | — | 2 inserted lines, in any style: the open group closed, the tile press and double-click's tile dropped |
 | `mouseDown:` | — | guard: tiles, the open header, estimated tiles. Open rows, gaps and a Ctrl+click fall through to List's body |
 | `mouseUp:` | — | inserted first line: a plain single click with no drag on a tile opens or closes it; List's body then commits a held click and sends a double-click's `activateIndex` |

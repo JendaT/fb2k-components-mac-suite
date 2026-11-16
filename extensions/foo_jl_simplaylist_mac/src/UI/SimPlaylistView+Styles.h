@@ -31,7 +31,8 @@ namespace simplaylist {
 // The Grid style's state in the view (p6-design sections 2.2 and 2.4). Plain data, read and written only by
 // SimPlaylistView+Grid.mm and SimPlaylistView.mm's one-line guards, which test clipDepth, close the open group on a
 // playlist switch and check it at a push, and drop the tile press where List's press goes (a playlist switch, a change
-// that took List's press, -dropPress), and the probe category's readout of the open group.
+// that took List's press, -dropPress) and the hint with its track at quit (-dropPress too), and the probe category's
+// readout of the open group.
 struct GridViewState {
     // The geometry, built lazily for what it was built from (built*): a change in the layout generation, the clip's
     // width, the tile size, the display size, the row height or the open group builds it again at its next use.
@@ -67,7 +68,8 @@ struct GridViewState {
     // after) keeps the anchored track at its place. Not the layout generation: a reload moves it on with nothing moved
     // (the open's last, after the restore), and a push that moves the item shows in its top. A change of the tracks
     // (-grid_tracksMayHaveChanged) keeps it only while its index still gives the track it gave when it was taken, so an
-    // edit with nothing applied after it can't leave it on another track at the same place.
+    // edit with nothing applied after it can't leave it on another track at the same place. At quit -dropPress drops it and
+    // lets go of its track, one of the host's handles, which mustn't outlive on_quit.
     struct Hint {
         bool valid = false;
         long index = -1;
