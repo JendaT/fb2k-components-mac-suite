@@ -20,7 +20,9 @@
 //  and keeps it while the viewport is where that switch left it (no scroll, no resize, no push between: ViewportMark). The
 //  next switch then re-bases from that first pin, not from a capture of the style in between, so List -> Rows light ->
 //  Rows none -> List comes back to the same track and offset, as a revert would. A fresh pin gives exactly the anchor the
-//  controller gave before D190.
+//  controller gave before D190. A Display Style menu's session whose menu names no track in view begins with the pin
+//  held (heldOr), and its commit holds that pin again, so switches chosen from the menu, alone or between switches set
+//  off through the config, re-base from the same first pin too.
 //
 //  Header-only, no SDK and no Foundation. Tested by Tests/StylePreviewTests.mm, which runs the D190 sequence on a view.
 //
@@ -222,6 +224,11 @@ public:
     bool holds(const ViewportMark &now) const {
         return m_pin && m_landed && sameViewport(*m_landed, now);
     }
+
+    // The pin a Display Style menu's session begins with when its menu names no track in view (the empty-space menu, or
+    // the column header menu with no selected track in view): the one held, while the viewport is where the last switch
+    // left it, else the capture. A right-clicked or selected track in view is the session's pin as it is (D179).
+    StylePin heldOr(const ViewportMark &now, const StylePin &capture) const { return holds(now) ? *m_pin : capture; }
 
     const std::optional<StylePin> &pin() const { return m_pin; }
 

@@ -16,7 +16,9 @@
 //  the anchor's apply. List -> Rows light -> Rows none -> List with no scroll comes back to the same track and offset, and
 //  the same clip origin, with a group header in view at the top and with a padded group's last track partly hidden;
 //  without the pin (each switch from its own capture, as before D190) the same sequence lands elsewhere; and a scroll
-//  between two switches lets the pin go. Run by Scripts/build.sh.
+//  between two switches lets the pin go. The same round trip chosen from the empty-space menu, every switch or the middle
+//  one between two config switches, comes back too: each session begins with the held pin (StyleSwitchPin::heldOr), and
+//  each from its own capture (the controller at Y14) lands elsewhere. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
@@ -357,6 +359,13 @@ void testSwitchPinTable() {
     CHECK(!held.pin().has_value() && !held.holds(landed), "dropped");
     held.hold(first, landed);
     CHECK(held.holds(landed) && held.pin()->anchor.index == 50, "a committed preview's pin held");
+
+    g_context = "switch pin: a menu session's pin";
+    CHECK_EQ(held.heldOr(landed, second).anchor.index, 50, "held: a session from the empty space begins with it");
+    CHECK_EQ(held.heldOr(landed, second).style, kDisplayStyleList, "as read, in the style it was read in");
+    CHECK_EQ(held.heldOr(scrolled, second).anchor.index, 49, "after a scroll: the capture");
+    held.drop();
+    CHECK_EQ(held.heldOr(landed, second).anchor.index, 49, "nothing held: the capture");
 }
 
 // --- D190 on a view ---
@@ -385,8 +394,11 @@ struct Panel {
     SimPlaylistSettings settings;
     StyleSwitchPin switchPin;
     bool usePin = true;
+    // A menu session begins with the held pin while it holds (StyleSwitchPin::heldOr); false is the controller before
+    // that, each session from its own capture.
+    bool menuGoesByHeldPin = true;
 
-    explicit Panel(bool pin) : usePin(pin) {
+    explicit Panel(bool pin, bool menuHeld = true) : usePin(pin), menuGoesByHeldPin(menuHeld) {
         settings = fixtures::settings();
         host = fixtures::hostedView(NSMakeSize(kRoot.width, kRoot.height - kHeader), settings);
         [host.view applyDisplayLayout:deriveDisplayLayout(raw, displayPolicy(settings), 0)];
@@ -411,14 +423,13 @@ struct Panel {
         return offset;
     }
 
-    void switchTo(const SimPlaylistSettings &next) {
-        const ScrollAnchor captured = capture();
-        ScrollAnchor anchor = captured;
-        if (isStyleSwitch(settings, next)) {
-            const StylePin fresh = pinOfCapture(captured, offsetOfTrackAfter(captured), settings.displayStyle, headerTop(settings));
-            const StylePin pin = usePin ? switchPin.pinFor(mark(), fresh) : fresh;
-            anchor = pinnedAnchor(pin, next.displayStyle, headerTop(next));
-        }
+    StylePin pinOf(const ScrollAnchor &captured) const {
+        return pinOfCapture(captured, offsetOfTrackAfter(captured), settings.displayStyle, headerTop(settings));
+    }
+
+    // -applySettings:classes:anchor:: a new style's group column and column header, the view's settings, the push's
+    // derive, and the anchor.
+    void applyAt(const SimPlaylistSettings &next, const ScrollAnchor &anchor) {
         const bool styleChanged = next.displayStyle != settings.displayStyle;
         settings = next;
         if (styleChanged) {
@@ -428,7 +439,36 @@ struct Panel {
         [host.view applySettings:styledViewSettings(next)];
         [host.view applyDisplayLayout:deriveDisplayLayout(raw, displayPolicy(next), 0)];
         [host.view scrollToPlaylistIndex:(NSInteger)anchor.index pixelOffset:anchor.offset];
+    }
+
+    // A switch through the config (Preferences, another panel's choice): -applySettings:classes:.
+    void switchTo(const SimPlaylistSettings &next) {
+        const ScrollAnchor captured = capture();
+        ScrollAnchor anchor = captured;
+        if (isStyleSwitch(settings, next)) {
+            const StylePin fresh = pinOf(captured);
+            const StylePin pin = usePin ? switchPin.pinFor(mark(), fresh) : fresh;
+            anchor = pinnedAnchor(pin, next.displayStyle, headerTop(next));
+        }
+        applyAt(next, anchor);
         if (usePin) switchPin.landed(mark());
+    }
+
+    // A choice from the empty-space menu, stepped as SimPlaylistController+Styles.mm steps it: the session begins with the
+    // capture, or the held pin while it holds; resting on the option shows it at that pin; the click commits what's shown,
+    // so nothing more applies, and its own SettingsChanged finds nothing (the config path's pin isn't reached); the switch
+    // pin then holds the session's pin where the commit left the viewport.
+    void chooseFromMenu(long choice) {
+        const StylePin fresh = pinOf(capture());
+        StylePreview preview;
+        preview.begin(menuGoesByHeldPin ? switchPin.heldOr(mark(), fresh) : fresh);
+        const SimPlaylistSettings stored = settings;
+        const StylePreviewStep shown = preview.preview(stored, choice, headerTop);
+        if (diffSettings(settings, shown.settings) != 0) applyAt(shown.settings, shown.anchor);
+        const std::optional<StylePreviewStep> chosen = preview.commit(stored, choice, headerTop);
+        CHECK(chosen && diffSettings(settings, chosen->settings) == 0, "the commit finds its choice shown");
+        switchPin.hold(preview.pin(), mark());
+        preview.end();
     }
 };
 
@@ -530,6 +570,77 @@ void testScrollLetsThePinGo() {
                    "the switch after the scroll goes from its own capture, as without the pin");
 }
 
+// --- D190 for switches chosen from the menu ---
+
+constexpr long kListAbove = 0;
+
+// How each of the round trip's three switches is made: through the config, or chosen from the empty-space menu.
+enum class Via { Config, Menu };
+
+// List -> Rows light -> Rows none -> List, each switch made as `via` says, with no scroll between.
+Where roundTripVia(const Via (&via)[3], bool menuGoesByHeldPin, CGFloat startY, Where *start) {
+    Panel panel(true, menuGoesByHeldPin);
+    fixtures::scrollTo(panel.host, startY);
+    if (start) *start = Where{fixtures::clipOriginY(panel.host), panel.capture()};
+    const long choices[3] = {kRowsLight, kRowsNone, kListAbove};
+    // List's choice writes the style and List's header style (choiceKeyWrites), so Rows' option stays as it was.
+    SimPlaylistSettings list = fixtures::settings();
+    list.rowsGroupHeaders = 0;
+    const SimPlaylistSettings targets[3] = {rowsSettings(1), rowsSettings(0), list};
+    for (int i = 0; i < 3; i++) {
+        if (via[i] == Via::Menu) {
+            panel.chooseFromMenu(choices[i]);
+        } else {
+            panel.switchTo(targets[i]);
+        }
+        CHECK(diffSettings(panel.settings, targets[i]) == 0, "each switch lands on its settings");
+    }
+    return Where{fixtures::clipOriginY(panel.host), panel.capture()};
+}
+
+// controlOff: whether the same round trip with each menu session from its own capture lands off from here. It does where
+// the style in between captures another track or offset than the first pin re-bases to.
+void testMenuRoundTrip(const char *name, CGFloat startY, const Via (&via)[3], const char *order, bool controlOff) {
+    Where start;
+    g_context = std::string("D190 from the menu, ") + order + ": " + name;
+    const Where pinned = roundTripVia(via, true, startY, &start);
+    CHECK_FLOAT_EQ(pinned.clipY, start.clipY, "the clip back where it was");
+    CHECK_ANCHOR(pinned.anchor, start.anchor.index, start.anchor.offset, "the same track and offset");
+    // Each menu session from its own capture, as the controller had it at Y14: the round trip compounds.
+    g_context = std::string("D190 from the menu, ") + order + ", each session from its capture (control): " + name;
+    const Where compounded = roundTripVia(via, false, startY, nullptr);
+    if (controlOff) CHECK(std::fabs(compounded.clipY - start.clipY) > 1, "it lands off");
+}
+
+void testMenuRoundTrips() {
+    Panel probe(true);
+    SimPlaylistView *view = probe.host.view;
+    const CGFloat headerAtTop = listRowTop([view rowForGroupHeader:2]);
+    const CGFloat partlyHidden = listRowTop([view rowForPlaylistIndex:11]) + 10;
+    const Via allMenu[3] = {Via::Menu, Via::Menu, Via::Menu};
+    const Via mixed[3] = {Via::Config, Via::Menu, Via::Config};
+    // Without the held pin: 28 points off (the header) every switch from the menu with a header at the top, 18 points
+    // off both ways with a padded group's last track partly hidden. A header at the top between config switches lands
+    // where it began either way: Rows light's capture there re-bases to the same place.
+    testMenuRoundTrip("a header at the top", headerAtTop, allMenu, "every switch", true);
+    testMenuRoundTrip("a header at the top", headerAtTop, mixed, "between config switches", false);
+    testMenuRoundTrip("a padded group's last track partly hidden", partlyHidden, allMenu, "every switch", true);
+    testMenuRoundTrip("a padded group's last track partly hidden", partlyHidden, mixed, "between config switches", true);
+
+    // A scroll after a menu switch lets its pin go: the next session begins with the capture.
+    g_context = "D190 from the menu: a scroll between";
+    Panel scrolled(true);
+    fixtures::scrollTo(scrolled.host, headerAtTop);
+    scrolled.chooseFromMenu(kRowsLight);
+    CHECK(scrolled.switchPin.holds(scrolled.mark()), "the commit holds its pin");
+    fixtures::scrollTo(scrolled.host, fixtures::clipOriginY(scrolled.host) + 5);
+    const StylePin capture = scrolled.pinOf(scrolled.capture());
+    const StylePin begun = scrolled.switchPin.heldOr(scrolled.mark(), capture);
+    CHECK_EQ(begun.anchor.index, capture.anchor.index, "the capture's track");
+    CHECK_FLOAT_EQ(begun.anchor.offset, capture.anchor.offset, "and offset");
+    CHECK_EQ(begun.style, kDisplayStyleRows, "read in Rows");
+}
+
 }  // namespace
 
 int main() {
@@ -544,6 +655,7 @@ int main() {
         testSwitchPinTable();
         testRoundTripsOnAView();
         testScrollLetsThePinGo();
+        testMenuRoundTrips();
     }
     TEST_MAIN_END();
 }

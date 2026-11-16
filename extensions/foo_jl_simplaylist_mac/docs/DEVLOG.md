@@ -3246,3 +3246,26 @@ P6-D. Nothing was launched: the repaint while a menu tracks is the sandbox's `me
 - **Gates**: all 68 suites (`check_sdk_free` 26 compiles, `check_list_paths` 18 unchanged and 5 additions only), the List
   goldens at 1x and 2x unchanged; the normal binary with no `spl_probe` symbol; the probe build; `--identity` 1fb6b587a552,
   `--identity --set styles` 47bf50e3c049; benchmark checksum 4419639474.
+
+## 2026-11-16: switches chosen from the menu keep D190's pin (Y14 fix)
+
+From Y14's review. D190 scheduled for Y14 that "the preview session's pin is kept across committed switches while the
+viewport hasn't scrolled". Y14 kept it only for switches posted through the config (Preferences, the probe, another panel's
+choice): those reach `-applySettings:classes:` and its `pinFor()`. A switch chosen from the menu doesn't: its commit shows
+the choice through `applySettings:classes:anchor:`, and its own SettingsChanged then finds nothing to apply in this panel.
+`-styleMenuBeginPreview` worked out whether a pin was held but began the session with `-stylePreviewPin`, a fresh capture
+whenever the menu named no track in view, and the commit's `hold()` replaced the held pin with it. So List -> Rows light ->
+Rows none -> List chosen from the empty-space menu compounded as before D190, and so did a menu switch between two config
+switches.
+
+- **Rule**: a session whose menu names no track in view (the empty-space menu, the column header menu with no selected
+  track in view) begins with the held pin while it holds (`StyleSwitchPin::heldOr`, `Core/StylePreview.h`), else with the
+  capture. Its commit holds that same pin again. A right-clicked track, or a selected one in view, is still the session's
+  pin (D179). With the held pin, a revert re-applies the anchor the last switch landed at, in the same layout, so it puts
+  the viewport back as before.
+- **Tests** (`StylePreviewTests`, 343 checks): `heldOr`'s table; on the view, List -> Rows light -> Rows none -> List
+  chosen from the menu, every switch or the middle one between two config switches, with a header at the top and with a
+  padded group's last track partly hidden, comes back to the same clip origin, track and offset. The control (each session
+  from its own capture, as at Y14) lands 28 pt off (header at the top, every switch from the menu) and 18 pt off (the
+  padded track, both orders). A header at the top between config switches lands where it began either way.
+- **Not verified in the host**: as Y14 (D190's viewport mark across a switch's own layout pass).

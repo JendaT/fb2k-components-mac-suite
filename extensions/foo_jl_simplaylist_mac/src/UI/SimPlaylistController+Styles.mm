@@ -65,7 +65,8 @@ auto headerTopOf(SimPlaylistController *controller) {
     }
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
     if (step) {
-        // A switch made by Preferences next, with no scroll between, re-bases from the item the preview kept (D190).
+        // A switch made by Preferences next, or chosen from a menu that names no track in view, with no scroll between,
+        // re-bases from the item the preview kept (D190), which is the held pin when the session began with it.
         _styleSwitchPin.hold(_stylePreview.pin(), [self viewportMark]);
         _stylePreview.end();
     }
@@ -151,7 +152,9 @@ auto headerTopOf(SimPlaylistController *controller) {
 #pragma mark - Helpers
 
 // What the preview keeps in place: the item its menu names (_stylePinFrom), where it is on screen, so it keeps its screen y;
-// else the viewport's capture; else, with no track in view, the first track at the top.
+// else the pin a committed switch still holds (D190: the viewport where that switch left it), so a switch chosen here
+// re-bases from the same first pin as one Preferences or another panel's choice sets off; else the viewport's capture;
+// else, with no track in view, the first track at the top. Called as the session begins, after _viewportAtPreview.
 - (simplaylist::StylePin)stylePreviewPin {
     const simplaylist::SimPlaylistSettings &shown = [self appliedSettings];
     const double headerTop = [self columnHeaderTopFor:shown];
@@ -164,7 +167,8 @@ auto headerTopOf(SimPlaylistController *controller) {
     }
     NSInteger top = 0;
     if ([_playlistView anchorIndex:&top offset:&offset]) {
-        return [self stylePinOfCapture:simplaylist::ScrollAnchor{(size_t)top, offset}];
+        return _styleSwitchPin.heldOr(_viewportAtPreview,
+                                      [self stylePinOfCapture:simplaylist::ScrollAnchor{(size_t)top, offset}]);
     }
     return simplaylist::pinOfItem(simplaylist::ScrollAnchor{}, shown.displayStyle, headerTop);
 }
