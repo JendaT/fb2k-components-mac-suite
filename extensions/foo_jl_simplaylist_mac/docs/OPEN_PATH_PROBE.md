@@ -522,15 +522,16 @@ In Grid (Y10, `SimPlaylistView+Grid.mm` under `SIMPLAYLIST_PROBE`) a model row i
   tile's cover and caption, by group) and `-probeGridArtWanted:visible:bytes:`, the art window Grid's draw gives the plan
   (`artGroupWindow`: half a screen each way within D175's 48 MiB), from the same inputs.
 - **The anchor's item** (`draw_r5`, from Y10's fix): a draw's top track (`draw_r2`, `-anchorIndex:offset:`) is in Grid the
-  hint while it holds, and once it lapses (a scroll, a new layout, a width, an open) the first track of the top tile row's
-  leftmost open tile (§2.4). That needn't be the anchor's track with its tile row exactly at the top, and a miss's real
-  groups taking the window's place change it with nothing moving, so a Grid hit or miss read "First paint at the anchor 0
-  of 3" and "Anchor shift, rows 22" where the view held. In Grid, while a cold or switch trial has an anchor track (a
-  switch's saved anchor, as its `trial_end` has it; a cold trial's plan's `anchor_seed`, as the panel's own can't be read
-  before it draws), each draw adds `draw_r5`: that track's own item, its top from the viewport's top in 1/100 pt
-  (`stylesItemY`, as the styles trial's width and open steps read it; `INT32_MIN` for no item), its height in 1/100 pt and
-  the track. List and Rows draws have none, and their rows read as before. Not verified in the host yet: no Grid timing
-  run has had it.
+  hint while it holds, and once it lapses (a scroll, a push that moves its item, a width, an open, or a change of the
+  tracks that leaves its index on another track; up to the Y9 fix after 027dfd8 also any reload, the open's last among
+  them) the first track of the top tile row's leftmost open tile (§2.4). That needn't be the anchor's track with its tile
+  row exactly at the top, and a miss's real groups taking the window's place changed it with nothing moving, so a Grid hit
+  or miss read "First paint at the anchor 0 of 3" and "Anchor shift, rows 22" where the view held. In Grid, while a cold
+  or switch trial has an anchor track (a switch's saved anchor, as its `trial_end` has it; a cold trial's plan's
+  `anchor_seed`, as the panel's own can't be read before it draws), each draw adds `draw_r5`: that track's own item, its
+  top from the viewport's top in 1/100 pt (`stylesItemY`, as the styles trial's width and open steps read it; `INT32_MIN`
+  for no item), its height in 1/100 pt and the track. List and Rows draws have none, and their rows read as before. Not
+  verified in the host yet: no Grid timing run has had it.
 
 Visible art, the flick's Last step to all art, the return trial's verdicts and the panels' art counts then read Grid as they
 read List. Not verified in the host: Grid's readouts were checked in a scratch build of the view as the probe compiles it

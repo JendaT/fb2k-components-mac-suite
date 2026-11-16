@@ -3065,3 +3065,50 @@ byte-identical. Untested in the host: nothing was launched.
 - **Gates**: all 65 suites (`OpenPathProbeCoreTests` 590 checks, `probe_report_check` 1,233, from 1,204); the self-test
   2,087 passed, 0 failed, in one run; the normal binary byte-identical to 9453030's, with no `spl_probe` symbol;
   `--identity` 1fb6b587a552, `--identity --set styles` 47bf50e3c049.
+
+## 2026-11-16: Grid keeps its anchor track across a correction that re-flows the tiles (Y9 fix)
+
+P6-C's rerun on 027dfd8 read Grid's anchor by its own item (`draw_r5`): on a first visit to the 50k fixture in Grid, the
+first draws had the anchor track's item at the top, and after the whole-list correction it was one tile row (218 pt)
+lower, 6 of 6 samples (the 50k launches' and the 10k launches' switch to it), `anchor_drift` 0. Untested in the host:
+nothing was launched.
+
+- **Cause.** The hint held while the layout generation was the one it was taken at, and every `-reloadData` moves it on.
+  A miss's open goes: the window's push (`sync_apply`), the saved anchor applied (`sync_restore`, which takes the hint),
+  the durations (`sync_dur`, which sets `groupDurations` and reloads nothing), then `PlaylistViewportSession::open`'s own
+  `m_sink.reload()` after `landed()` (`reload_b`/`reload_e`), a reload with no layout change. So at the correction
+  (`cont_merge`) the hint had lapsed and the capture was `anchorAt(top)`, the first track of the top tile row's leftmost
+  tile; the session held that track exactly (drift 0), and the real groups re-flowed the tile rows, which put the anchor's
+  track in the next row.
+- **Rule.** The hint no longer keys on the generation. It holds while the viewport's top, the width, the open group and
+  its item's top (`yOfIndex(index)`, kept when it's taken) are as they were: a reload, or a push that leaves its item where
+  it was, keeps it; a push that moves its item with no apply after it (a refresh the session leaves where it is) drops it.
+  The session captures before every push that moves rows and applies after it, which takes the hint again. The item's top
+  says directly whether the hint still describes the viewport, whatever moved the generation, so List's reload path needs
+  no Grid code.
+- **The index still names its track.** By geometry alone, an edit applied with nothing held (`commitEditedLayout` before
+  the restore) could leave the index on another track: one track in above, the anchor's group beside the one it went into,
+  and index 15 is the track before it, at the same item top. So the hint also keeps the delegate's track at its index
+  (`-trackAtPlaylistIndex:`, the press's `-playlistView:pressedTrackAtIndex:`), and `-tracksMayHaveChanged` (an open's
+  start, an edit's end) drops it unless its index still gives that track, as List's press does. An edit with the anchor
+  held through it (`holdPositionThrough`) applies the moved anchor before `editFinished`, so the hint is at the track's new
+  index and stays. At a switch the delegate gives no track (the playlist on screen isn't the active one), so a switch's
+  outgoing capture, and the anchor it saves, is still the tile row's first track (D177). One added line in
+  `SimPlaylistView.mm`; `PlaylistViewportSession` untouched.
+- **What else reads it.** The hint now outlives an open's and a correction's reloads, so until the user scrolls, a capture
+  for the position saved at quit or at a correction's or validation's store, a width change and a style switch out of Grid
+  get the anchored track rather than its tile row's first track. Both put the same tile row at the top in Grid.
+- **Tests** (`SimPlaylistViewGridTests`, 583 checks, from 548): the open and the correction by the session's calls at 400
+  and 800 points (the window's rows, the anchor applied, the durations, the open's reload; the capture, the whole list's
+  rows, the capture applied, the durations, the reload): the capture is the anchor and its item stays at the top, with the
+  preconditions checked (the reload moved the generation on, the anchor isn't its tile row's first track, the real groups
+  put that track in another row). A reload keeps the hint; a scroll, and a push that moves its item with nothing applied,
+  don't; a change of the tracks with no track at its index (a switch) gives the tile row's first track. An edit above the
+  anchor with nothing applied gives GridLayout's own anchor; held through it, the anchor at its new index. Controls:
+  against the view files as they were, 8 fail ("after it: the anchor's item still at the top: got 218, expected 0" at both
+  widths); without the `-tracksMayHaveChanged` line, 3 fail (the edit's capture got 15). The existing Grid tests pass
+  unchanged. "The hint, a new layout" re-pushes the same groups, so its capture is now the hint, which its check (an
+  offset of 0 or less) passes as GridLayout's own anchor did: at that top the two are the same anchor.
+- **Gates**: all 65 suites, the List goldens at 1x and 2x, `check_sdk_free`, `check_list_paths` (18 unchanged, 5
+  additions only); the normal binary with no `spl_probe` symbol; `--identity` 1fb6b587a552, `--identity --set styles`
+  47bf50e3c049; benchmark checksum 4419639474.

@@ -22,9 +22,10 @@
 //  - Selection: a 3-point accent ring around the cover when all of the group is selected, 1 point when part of it is.
 //    The playing group's cover carries a play badge, and the focused track's tile a focus ring inside its cover's edge.
 //  - Anchors (D177, section 2.4): a capture gives the hint, the place -scrollToPlaylistIndex:pixelOffset: last put the
-//    viewport, while nothing has moved since; else GridLayout::anchorAt, at an offset of 0 or less. A width change
-//    captures with the layout built for the old width and, if the column count changed, scrolls the anchor's item back
-//    to its screen y.
+//    viewport, while nothing has moved since (the top, the hint's item, the width, the open group; a reload that moves
+//    nothing isn't a move, so a correction keeps the anchored track) and its index still gives its track across a change
+//    of the tracks; else GridLayout::anchorAt, at an offset of 0 or less. A width change captures with the layout built
+//    for the old width and, if the column count changed, scrolls the anchor's item back to its screen y.
 //  - Art (section 2.5): the plan is GridLayout::artGroupWindow (half a screen each way, 48 MiB); a cover's arrival
 //    redraws the visible rect, and outside it the full width stays marked.
 //  - The open group (Y11, section 2.4): under its row of tiles a band (UIStyles' alternate row colour, none under glass)
@@ -272,11 +273,13 @@ constexpr unichar kEscapeCharacter = 0x1B;
 
 #pragma mark - The viewport
 
-// Whether the hint still says where the viewport is in this layout: nothing has scrolled it, rebuilt the rows,
-// changed the width or opened or closed a group since it was taken.
+// Whether the hint still says where the viewport is in this layout: nothing has scrolled it, moved its item, changed
+// the width or opened or closed a group since it was taken. A reload or a push that leaves its item where it was keeps
+// it: the session captures before a push that moves rows and applies after it, which takes the hint again.
 - (BOOL)grid_hint:(const simplaylist::GridViewState::Hint &)hint holdsIn:(const simplaylist::GridLayout &)grid top:(double)top {
-    return hint.valid && hint.generation == self.layoutGeneration && hint.width == grid.contentWidth() &&
-           hint.openGroup == grid.openGroup() && hint.top == top && hint.index >= 0 && hint.index < grid.itemCount();
+    return hint.valid && hint.index >= 0 && hint.index < grid.itemCount() && hint.top == top &&
+           hint.width == grid.contentWidth() && hint.openGroup == grid.openGroup() &&
+           grid.yOfIndex(hint.index) == hint.itemTop;
 }
 
 - (BOOL)grid_anchorIndex:(NSInteger *)outIndex offset:(double *)outOffset {
@@ -307,7 +310,16 @@ constexpr unichar kEscapeCharacter = 0x1B;
     hint.top = NSMinY(scrollView.contentView.bounds);
     hint.width = grid->contentWidth();
     hint.openGroup = grid->openGroup();
-    hint.generation = self.layoutGeneration;
+    hint.itemTop = grid->yOfIndex(index);
+    hint.track = [self trackAtPlaylistIndex:index];
+}
+
+- (void)grid_tracksMayHaveChanged {
+    simplaylist::GridViewState::Hint &hint = _grid.hint;
+    if (!hint.valid) return;
+    if (hint.track && [hint.track isEqual:[self trackAtPlaylistIndex:hint.index]]) return;
+    hint.valid = false;
+    hint.track = nil;
 }
 
 - (void)grid_clipFrameWillChange {

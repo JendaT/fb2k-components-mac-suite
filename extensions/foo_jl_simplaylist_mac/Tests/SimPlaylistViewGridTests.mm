@@ -31,6 +31,7 @@
 #import "ViewFixtures.h"
 #import "TestHarness.h"
 #import "../src/UI/SimPlaylistView+Styles.h"
+#import "../src/UI/SimPlaylistView+ListParts.h"
 #import "../src/Core/DecorationStore.h"
 #import "../../../shared/UIStyles.h"
 #include "../src/Core/DisplayStyle.h"
@@ -1494,6 +1495,166 @@ void testOpenBesideTheAnchorKeepsIt() {
     CHECK_EQ(own.index, in.grid().anchorAt(clipOriginY(in.host)).index, "the first item at or below the top");
 }
 
+#pragma mark - The hint across a correction (Y9 fix)
+
+// The whole list's groups for rawWideWindow's 200 tracks, which a correction puts in the window's place: before 80 five
+// groups of 16 where the window had eight estimated ones of 10, after 120 four of 20, so every tile from 80 on moves
+// back by three places and the tile rows re-flow.
+simplaylist::GroupLayout rawWholeOfWideWindow() {
+    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
+    NSMutableArray<NSString *> *headers = [NSMutableArray array];
+    const auto add = [&](long from, long to, long size) {
+        for (long start = from; start < to; start += size) {
+            [starts addObject:@(start)];
+            [headers addObject:[NSString stringWithFormat:@"Album %ld", start]];
+        }
+    };
+    add(0, 80, 16);
+    add(80, 120, 5);
+    add(120, 200, 20);
+    return simplaylist::makeGroupLayout(200, 200, starts, headers, @[], @[]);
+}
+
+// The session's push, as SimPlaylistPanelSide::push makes it: the rows Grid's settings derive from the groups.
+void pushLayout(const HostedView &host, const simplaylist::GroupLayout &raw, size_t estimatedK) {
+    const simplaylist::SimPlaylistSettings s = gridSettings();
+    [host.view applyDisplayLayout:simplaylist::deriveDisplayLayout(raw, simplaylist::displayPolicy(s), estimatedK)];
+}
+
+// The session's duration push (SimPlaylistPanelSide::pushDurations): three minutes a group.
+void pushDurations(const HostedView &host) {
+    NSMutableArray<NSNumber *> *durations = [NSMutableArray array];
+    for (NSUInteger g = 0; g < host.view.groupStarts.count; g++) [durations addObject:@180];
+    host.view.groupDurations = durations;
+}
+
+// A first visit's open in Grid, by the calls the session makes through SimPlaylistPanelSide (PlaylistViewportSession's
+// open, openWindow and continuationDidFinish): the window's rows, the saved anchor applied, the durations, the open's
+// reload; then the whole list's correction: the capture, the whole list's rows, the capture applied, the durations and
+// the reload. The open's reload moves the layout generation on with nothing moved, which took the hint away, so the
+// capture was GridLayout's own, the anchor's tile row's first track, which the real groups put a tile row above the
+// anchor's track: p6-c's Grid miss, track 40000's item 218 pt down after the correction, anchor_drift 0. The capture must
+// be the anchor applied, so its track's item stays at the top.
+void testCorrectionKeepsTheAnchorTrack() {
+    struct Case {
+        CGFloat width;
+        NSInteger anchor;
+    };
+    for (const Case c : {Case{400, 85}, Case{800, 95}}) {
+        g_context = "a correction that re-flows the tiles, width " + std::to_string((long)c.width);
+        HostedView host = hostedView(NSMakeSize(c.width, 300));
+        [host.view tracksMayHaveChanged];                      // openBegan
+        showGrid(host, gridSettings(), rawWideWindow(), 10);    // sync_apply
+        [host.view scrollToPlaylistIndex:c.anchor pixelOffset:0];  // sync_restore
+        pushDurations(host);                                    // sync_dur
+        const uint64_t generation = host.view.layoutGeneration;
+        [host.view reloadData];                                 // the open's reload
+        CHECK(host.view.layoutGeneration != generation, "the open's reload moved the layout generation on");
+        const GridLayout window = expectedGrid(host.view, c.width);
+        const double top = clipOriginY(host);
+        CHECK(top > 0, "a deep anchor");
+        CHECK_DOUBLE_EQ(window.yOfIndex(c.anchor) - top, 0, "the first draws: the anchor's item at the top");
+        const long rowFirst = window.anchorAt(top).index;
+        CHECK(rowFirst != c.anchor, "the anchor isn't its tile row's first track");
+
+        const Anchor captured = anchorOf(host.view);  // cont_merge
+        pushLayout(host, rawWholeOfWideWindow(), 0);
+        if (captured.found) [host.view scrollToPlaylistIndex:captured.index pixelOffset:captured.offset];  // cont_anchor
+        pushDurations(host);                                    // cont_dur
+        [host.view reloadData];                                 // cont_reload
+        const GridLayout whole = expectedGrid(host.view, c.width);
+        CHECK(whole.groupOf(rowFirst) / whole.columns() != whole.groupOf(c.anchor) / whole.columns(),
+              "the real groups put the window's tile row's first track in another row than the anchor's");
+        CHECK(captured.found && captured.index == c.anchor && captured.offset == 0, "the capture: the anchor applied");
+        CHECK_DOUBLE_EQ(whole.yOfIndex(c.anchor) - clipOriginY(host), 0, "after it: the anchor's item still at the top");
+        double offset = 1;
+        CHECK([host.view offsetOfPlaylistIndex:captured.index offset:&offset] && offset == captured.offset,
+              "the captured track where it was (anchor_drift 0)");
+        const Anchor next = anchorOf(host.view);
+        CHECK(next.found && next.index == c.anchor && next.offset == 0, "the next capture: the anchor still");
+    }
+}
+
+// A reload that moves nothing keeps the hint; a scroll, and a push that moves the hint's item with nothing applied after
+// it, still take it away, as does a change of the tracks with no track at its index (a switch: the playlist on screen
+// isn't the active one any more), so a switch's outgoing capture is still its tile row's first track (D177).
+void testWhatStillDropsTheHint() {
+    g_context = "a reload, then a scroll";
+    HostedView host = gridView(kVisible, gridSettings(), rawWideWindow(), 10);
+    [host.view scrollToPlaylistIndex:85 pixelOffset:0];
+    [host.view reloadData];
+    const Anchor kept = anchorOf(host.view);
+    CHECK(kept.found && kept.index == 85 && kept.offset == 0, "a reload that moves nothing: the hint");
+    scrollTo(host, clipOriginY(host) + 1);
+    const GridLayout window = expectedGrid(host.view, 400);
+    const Anchor scrolled = anchorOf(host.view);
+    CHECK(scrolled.found && scrolled.offset <= 0, "a scroll since: GridLayout's own");
+    CHECK_EQ(scrolled.index, window.anchorAt(clipOriginY(host)).index, "the first item at or below the new top");
+
+    g_context = "a push that moves the hint's item, nothing applied";
+    [host.view scrollToPlaylistIndex:85 pixelOffset:0];
+    const double top = clipOriginY(host);
+    pushLayout(host, rawWholeOfWideWindow(), 0);
+    const GridLayout whole = expectedGrid(host.view, 400);
+    CHECK_DOUBLE_EQ(clipOriginY(host), top, "the top where it was");
+    CHECK(whole.yOfIndex(85) != top, "the hint's item moved");
+    const Anchor moved = anchorOf(host.view);
+    CHECK(moved.found && moved.offset <= 0, "GridLayout's own");
+    CHECK_EQ(moved.index, whole.anchorAt(top).index, "the first item at or below the top");
+
+    g_context = "a switch: no track at the hint's index";
+    [host.view scrollToPlaylistIndex:90 pixelOffset:0];  // the fixture's delegate gives no track
+    const long rowFirst = whole.anchorAt(clipOriginY(host)).index;
+    CHECK(rowFirst != 90, "90 isn't its tile row's first track");
+    const Anchor before = anchorOf(host.view);
+    CHECK(before.found && before.index == 90, "the hint, before the change");
+    [host.view tracksMayHaveChanged];  // openBegan
+    const Anchor out = anchorOf(host.view);
+    CHECK(out.found && out.index == rowFirst && out.offset == 0, "the outgoing capture: its tile row's first track");
+}
+
+// An edit that puts a track in above the anchor: index 15 (group 3, beside group 2 in tile row 1 at two columns) then
+// names the track before it, at the same item top, as both are in group 2's tile. With nothing applied after the edit
+// (the session's commitEditedLayout with nothing held), the change of the tracks takes the hint away, as its index no
+// longer gives its track: the capture is GridLayout's own, never the old index. With the anchor held through the edit
+// (holdPositionThrough: captured before the rows change, moved through the edit, applied after), the hint is at the
+// track's new index and the change of the tracks keeps it.
+void testEditAboveTheAnchor() {
+    NSMutableArray<NSNumber *> *starts = [NSMutableArray arrayWithObject:@0];
+    NSMutableArray<NSString *> *headers = [NSMutableArray arrayWithObject:@"Album 0"];
+    for (NSInteger g = 1; g < 12; g++) {
+        [starts addObject:@(g * 5 + 1)];
+        [headers addObject:[NSString stringWithFormat:@"Album %ld", (long)g]];
+    }
+    const simplaylist::GroupLayout inserted = simplaylist::makeGroupLayout(61, 61, starts, headers, @[], @[]);
+
+    g_context = "an edit above the anchor, nothing applied after it";
+    GridInput loose = inputView(kVisible, rawGroups(12, 5));
+    CHECK_EQ(loose.grid().columns(), 2, "two columns");
+    [loose.view() scrollToPlaylistIndex:15 pixelOffset:0];
+    const double itemTop = loose.grid().yOfIndex(15);
+    loose.delegate.trackShift = -1;  // the host's list now: every track from index 3 on one later
+    pushLayout(loose.host, inserted, 0);
+    [loose.view() tracksMayHaveChanged];  // editFinished
+    CHECK_DOUBLE_EQ(loose.grid().yOfIndex(15), itemTop, "index 15 at the same item top");
+    CHECK_DOUBLE_EQ(clipOriginY(loose.host), itemTop, "and the top where it was");
+    const Anchor anchor = anchorOf(loose.view());
+    CHECK(anchor.found && anchor.index != 15, "the capture isn't the old index");
+    CHECK_EQ(anchor.index, loose.grid().anchorAt(clipOriginY(loose.host)).index, "GridLayout's own");
+
+    g_context = "an edit above the anchor, the anchor held through it";
+    GridInput held = inputView(kVisible, rawGroups(12, 5));
+    [held.view() scrollToPlaylistIndex:15 pixelOffset:0];
+    held.delegate.trackShift = -1;
+    const Anchor before = anchorOf(held.view());  // before the rows change
+    CHECK(before.found && before.index == 15 && before.offset == 0, "held: the hint");
+    pushLayout(held.host, inserted, 0);
+    [held.view() scrollToPlaylistIndex:before.index + 1 pixelOffset:before.offset];  // one track in above it
+    [held.view() tracksMayHaveChanged];
+    const Anchor after = anchorOf(held.view());
+    CHECK(after.found && after.index == 16 && after.offset == 0, "the capture: the hint, at the track's new index");
+}
+
 // A caption's badge (Y9) and the open block's header's (Y11) are the decoration cache's, which only a preparation fills:
 // Grid's model has no header rows, so the draw asks for the groups of the tiles it meets, detected ones only, one tile row
 // each way, and the open group with its header. The badge then shows; never before it's prepared, never with decorations
@@ -1964,6 +2125,9 @@ int main() {
         testOpenGroupAcrossPushesAndSwitches();
         testOpenBlockDraws();
         testOpenBesideTheAnchorKeepsIt();
+        testCorrectionKeepsTheAnchorTrack();
+        testWhatStillDropsTheHint();
+        testEditAboveTheAnchor();
         testCaptionBadges();
         testListRoundTripWithAGroupOpen();
         testDropBetweenTiles();

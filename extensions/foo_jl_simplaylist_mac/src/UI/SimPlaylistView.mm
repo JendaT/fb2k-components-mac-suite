@@ -1649,6 +1649,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     }];
     if (_selection.pressedPlaylistIndex < 0) _grid.pressedTileStart = -1;  // Grid's tile press: that press's index
     _grid.toggledTileStart = -1;  // a double-click's tile, by index with no track: it may be another group's now
+    [self grid_tracksMayHaveChanged];  // Grid's anchor hint, while its index still gives its track
 }
 
 - (void)dropPress {

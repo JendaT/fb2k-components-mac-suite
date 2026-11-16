@@ -62,8 +62,12 @@ struct GridViewState {
     // anywhere else needs no flag: in a closed group it's on the tile, at another track of the open group on its row.
     bool focusOnTile = true;
     // The anchor hint (section 2.4): the last -scrollToPlaylistIndex:pixelOffset: in Grid, which a capture gives back
-    // while the viewport's top, the width, the open group and the layout generation are as it left them, so a switch
-    // away and back with no scroll is exact.
+    // while the viewport's top, the width, the open group and its item's top are as it left them, so a switch away and
+    // back with no scroll is exact, and a correction that re-flows the tile rows (captured before its push, applied
+    // after) keeps the anchored track at its place. Not the layout generation: a reload moves it on with nothing moved
+    // (the open's last, after the restore), and a push that moves the item shows in its top. A change of the tracks
+    // (-grid_tracksMayHaveChanged) keeps it only while its index still gives the track it gave when it was taken, so an
+    // edit with nothing applied after it can't leave it on another track at the same place.
     struct Hint {
         bool valid = false;
         long index = -1;
@@ -71,7 +75,8 @@ struct GridViewState {
         double top = 0;
         double width = 0;
         long openGroup = -1;
-        uint64_t generation = 0;
+        double itemTop = 0;
+        id track = nil;  // the delegate's track at index when taken (-trackAtPlaylistIndex:), nil for none
     } hint;
     // A change of the clip's frame (section 2.4): how deep the calls are (a scroller showing or hiding changes the clip
     // again inside the first), and what the outermost captured with the layout still built for the old width.
@@ -149,6 +154,9 @@ struct GridViewState {
 - (BOOL)grid_anchorIndex:(NSInteger *)outIndex offset:(double *)outOffset;
 // The end of -scrollToPlaylistIndex:pixelOffset:, which scrolled: the hint, for the place the viewport then shows.
 - (void)grid_noteAppliedIndex:(NSInteger)index offset:(CGFloat)offset;
+// -tracksMayHaveChanged's (an open's start, an edit's end): the hint goes unless its index still gives its track, which
+// the delegate gives as for a press. At a switch it gives none, so a switch's outgoing capture is GridLayout's own.
+- (void)grid_tracksMayHaveChanged;
 // -clipFrameDidChange:, at its top and after it sized the document (section 2.4): the outermost call captures the anchor
 // with the layout built for the old width, and once the document has its new size scrolls the anchor's item back to its
 // screen y if the column count changed.
