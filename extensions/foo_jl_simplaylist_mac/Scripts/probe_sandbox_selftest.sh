@@ -79,14 +79,19 @@ while [ $# -gt 0 ]; do
     shift
 done
 env "${assignments[@]}" nohup "$app/Contents/MacOS/foobar2000" > /dev/null 2>&1 &
-echo "$!" >> "$SPL_FAKE/pids"
+# With its start time: a long run's pids come round, and another process can hold a fake's pid once it has ended.
+echo "$!|$(/bin/ps -o lstart= -p "$!" 2>/dev/null)" >> "$SPL_FAKE/pids"
 EOF
 
-    # Each live pid once: a long run can come round to a pid the file holds already, from a fake that has ended.
+    # Each live fake once: a long run can come round to a pid the file holds already, from a fake that has ended, and
+    # then another process may hold it (one launch saw a fake's pid and its neighbour's), which only its start time tells
+    # apart.
     cat > "$STUBS/pgrep" <<'EOF'
 #!/bin/bash
 [ -f "$SPL_FAKE/pids" ] || exit 1
-while read -r pid; do kill -0 "$pid" 2>/dev/null && echo "$pid"; done < "$SPL_FAKE/pids" | sort -u
+while IFS='|' read -r pid started; do
+    [ -n "$started" ] && kill -0 "$pid" 2>/dev/null && [ "$(/bin/ps -o lstart= -p "$pid" 2>/dev/null)" = "$started" ] && echo "$pid"
+done < "$SPL_FAKE/pids" | sort -u
 exit 0
 EOF
 
@@ -708,7 +713,9 @@ for index, trial in enumerate(plan["trials"]):
         # style the settings so far asked for (drawn as asked), the clip's width and Grid's columns and art.
         # styles_width_bad: a width step leaves Grid's columns as they were. From Y11 a step may be an open step, no
         # settings either: the group beside the anchor's, first track seed + 12, opens and the document grows by its
-        # block; every step's line says Grid's open group, kept to the end. styles_open_bad: back in Grid it's closed.
+        # block; every step's line says Grid's open group, kept to the end. styles_open_bad: back in Grid it's closed. From
+        # Y14 a step may be a preview step, no settings: a style_preview for each choice, a render of each, and the revert
+        # (or the commit, which stores its choice's two keys and has one settings_applied of classes 0), as the probe's.
         asked = -1
         clip = 1013
         open_start = -1
@@ -717,9 +724,20 @@ for index, trial in enumerate(plan["trials"]):
             redetect = bad and number == 1
             width = step.get("width")
             opening = "grid_open" in step
-            if opening:
+            previewing = "preview" in step
+            if opening or previewing:
                 width = None
-            if width is None and not opening:
+            commit = step.get("commit", -1) if previewing else -1
+            if previewing:
+                for choice in step["preview"]:
+                    ev("style_preview", 2, choice, 1)
+                    name = "styles-%d-%s-c%d.png" % (number, step["name"], choice)
+                    write_png(os.path.join(os.path.dirname(plan_path), name), 10 + number)
+                    lines.append("# styles_preview_png\t%d\tstatus=ok file=%s w=4 h=3" % (now, name))
+                ev("style_preview", 2, commit, 3 if commit >= 0 else 2)
+                if commit >= 0:
+                    ev("settings_applied", 0)
+            elif width is None and not opening:
                 asked = step["settings"].get("display_style", asked)
                 ev("settings_applied", 6 if redetect else 0 if number == 0 else 2)
                 if open_start >= 0 and asked != 2:
@@ -741,9 +759,11 @@ for index, trial in enumerate(plan["trials"]):
             if opening:
                 open_before = open_start
                 open_start = seed + 12
-            kind = "open" if opening else "settings" if width is None else "width"
+            kind = "open" if opening else "preview" if previewing else "settings" if width is None else "width"
+            parts = len(step["preview"]) + 1 if previewing else 0
             extra = " kind=%s applies=%d asked_style=%d clip_w=%d.00 columns=%d %s grid_open=%d" % (
-                kind, 0 if number == 0 or width is not None or opening else 1, asked, clip, columns, grid, open_start)
+                kind, parts if previewing else 0 if number == 0 or width is not None or opening else 1, asked, clip, columns,
+                grid, open_start)
             if width is not None:
                 extra += cut(" width_pt=%d.00 clip_w_before=%d.00 columns_before=%d anchor_index=%d anchor_y_before=28.00 anchor_y_after=28.00" % (
                     width, clip - width, before, seed))
@@ -751,10 +771,15 @@ for index, trial in enumerate(plan["trials"]):
                 doc = "1218652.00"
                 extra += cut(" open_target=%d toggled=1 grid_open_before=%d doc_h_before=1218344.00 anchor_index=%d anchor_y_before=28.00 anchor_y_after=28.00" % (
                     open_start, open_before, seed))
+            if previewing:
+                extra += (" preview_choices=%s commit=%d pin_index=%d previews=%d preview_classes=2 parts_settled=%d parts=%d config_writes=%d keys_written=%s preview_equal=1 preview_diff_px=0 preview_scroller_diff_px=0 previewing_after=0" % (
+                    ",".join(str(choice) for choice in step["preview"]), commit, seed + 12, parts, parts, parts,
+                    2 if commit >= 0 else 0, "display_style,header_display_style" if commit >= 0 else "-"))
             now += 1000000
             lines.append("# styles_step\t%d\tindex=%d step=%d name=%s settle=ok waited_ms=400 classes=%d applied=%d rebuilds=%d jobs=%d query_called=%d sync=%d dur_walk=%d apply_ms=0.245 first_draw_ms=4.10 art_settled_ms=212.50 draws=3 top_index=%d top_offset=0.00 art_bucket=296 style=%d doc_h=%s clip_h=772.00%s"
-                         % (now, index, number, step["name"], 0 if width is not None or opening else 6 if redetect else 0 if number == 0 else 2,
-                            0 if width is not None or opening else 1, 2 if redetect else 0,
+                         % (now, index, number, step["name"],
+                            0 if width is not None or opening else 6 if redetect else 0 if previewing or number == 0 else 2,
+                            (1 if commit >= 0 else 0) if previewing else 0 if width is not None or opening else 1, 2 if redetect else 0,
                             1 if redetect else 0, 2 if redetect else 0, 7 if redetect else 0, 1 if redetect else 0,
                             seed + (1 if bad and number > 0 else 0), max(asked, 0), doc, extra))
             name = "styles-%d-%s.png" % (number, step["name"])
@@ -1091,9 +1116,12 @@ clear_flags() {
 }
 
 kill_fakes() {
-    local pid
+    local pid started
     [ -f "$FAKE/pids" ] || return 0
-    while read -r pid; do /bin/kill "$pid" 2>/dev/null; done < "$FAKE/pids"
+    # Only a fake still holding its pid, by its start time: never another process that came round to it.
+    while IFS='|' read -r pid started; do
+        [ -n "$started" ] && [ "$(/bin/ps -o lstart= -p "$pid" 2>/dev/null)" = "$started" ] && /bin/kill "$pid" 2>/dev/null
+    done < "$FAKE/pids"
     rm -f "$FAKE/pids"
 }
 trap kill_fakes EXIT
@@ -3206,22 +3234,22 @@ expect_measure "it needs a label" 1 -- --styles
 output_has "says so" "--label is required"
 expect_measure "a dry run" 0 -- --styles --label ydry --dry-run
 output_has "three launches" "3 launches to run"
-output_has "the steps" "Steps: list (header_display_style=0,display_style=0,rows_group_headers=1,grid_tile_size=1), header2 (header_display_style=2), header0 (header_display_style=0), rows-light (display_style=1,rows_group_headers=1), rows-none (display_style=1,rows_group_headers=0), list (header_display_style=0,display_style=0,rows_group_headers=1), grid-m (display_style=2,grid_tile_size=1), grid-m-narrower (width=-200), grid-m-wider (width=200), grid-l (grid_tile_size=2), rows-light (display_style=1,rows_group_headers=1), grid-s (display_style=2,grid_tile_size=0), grid-s-open (grid_open=1), list-open (display_style=0), grid-s-back (display_style=2), list (header_display_style=0,display_style=0,rows_group_headers=1,grid_tile_size=1)."
+output_has "the steps" "Steps: list (header_display_style=0,display_style=0,rows_group_headers=1,grid_tile_size=1), preview (preview=4,7,3), preview-commit (preview=7,commit=0), header2 (header_display_style=2), header0 (header_display_style=0), rows-light (display_style=1,rows_group_headers=1), rows-none (display_style=1,rows_group_headers=0), list (header_display_style=0,display_style=0,rows_group_headers=1), grid-m (display_style=2,grid_tile_size=1), grid-m-narrower (width=-200), grid-m-wider (width=200), grid-l (grid_tile_size=2), rows-light (display_style=1,rows_group_headers=1), grid-s (display_style=2,grid_tile_size=0), grid-s-open (grid_open=1), list-open (display_style=0), grid-s-back (display_style=2), list (header_display_style=0,display_style=0,rows_group_headers=1,grid_tile_size=1)."
 output_has "a fresh copy" "probe_sandbox.sh reset"
 output_has "a first visiting launch" "ydry.prime.a1: quiet 10k prime prime, switch 10k prime prime, switch 50k prime prime"
-output_has "each fixture after a quiet trial on the other" "ydry.styles-10k.r1.app.a1: quiet 50k deep quiet, styles 10k deep styles, steps list header2 header0 rows-light rows-none list grid-m grid-m-narrower grid-m-wider grid-l rows-light grid-s grid-s-open list-open grid-s-back list"
-output_has "and the other" "ydry.styles-50k.r1.app.a1: quiet 10k deep quiet, styles 50k deep styles, steps list header2 header0 rows-light rows-none list grid-m grid-m-narrower grid-m-wider grid-l rows-light grid-s grid-s-open list-open grid-s-back list"
+output_has "each fixture after a quiet trial on the other" "ydry.styles-10k.r1.app.a1: quiet 50k deep quiet, styles 10k deep styles, steps list preview preview-commit header2 header0 rows-light rows-none list grid-m grid-m-narrower grid-m-wider grid-l rows-light grid-s grid-s-open list-open grid-s-back list"
+output_has "and the other" "ydry.styles-50k.r1.app.a1: quiet 10k deep quiet, styles 50k deep styles, steps list preview preview-commit header2 header0 rows-light rows-none list grid-m grid-m-narrower grid-m-wider grid-l rows-light grid-s grid-s-open list-open grid-s-back list"
 same "the first visit and the 50k launch with the 10k fixture active, the 10k launch with the 50k one, both deep each time" \
     "$(sed -n "s/^ *probe_sandbox.sh prepare-run --active \([0-9]*\) --anchor $GUID_10K 8000 0.0 --anchor $GUID_50K 40000 0.0 .*/\1/p" <<< "$OUTPUT" | tr '\n' ' ')" \
     "$(for guid in "$GUID_10K" "$GUID_50K" "$GUID_10K"; do grep -n -F "$guid:" "$BASE_LISTS/index.txt" | head -1 | awk -F: '{ printf "%d ", $1 - 1 }'; done)"
-output_has "the wait grows by a minute a step, 16 of them" "wait ydry.styles-10k.r1.app.a1 --timeout 1680"
+output_has "the wait grows by a minute a step, 18 of them" "wait ydry.styles-10k.r1.app.a1 --timeout 1800"
 output_has "the verdict" "probe_report.py --styles-verdict"
 same "with its layout files" "$(grep -c -- '--no-layouts' <<< "$OUTPUT")" "0"
 if printf '%s\n' "$OUTPUT" | grep -q -- '--decorator'; then bad "no provider: nothing here looks at one"; else ok; fi
 same "it writes nothing" "$(launch_folders ydry)" "0"
 expect_measure "a first visit, dry" 0 -- --styles --first-visit --label ydryf --dry-run
 output_has "says so" "each after its copy has lost its layout files"
-output_has "its rows" "ydryf.first-50k.r1.app.a1: quiet 10k deep quiet, styles 50k deep first, steps list header2 header0 rows-light rows-none list grid-m grid-m-narrower grid-m-wider grid-l rows-light grid-s grid-s-open list-open grid-s-back list"
+output_has "its rows" "ydryf.first-50k.r1.app.a1: quiet 10k deep quiet, styles 50k deep first, steps list preview preview-commit header2 header0 rows-light rows-none list grid-m grid-m-narrower grid-m-wider grid-l rows-light grid-s grid-s-open list-open grid-s-back list"
 same "both launches lose their layout files, the first visiting one doesn't" "$(grep -c 'prepare-run .*--no-layouts' <<< "$OUTPUT")" "2"
 
 expect_measure "the launches" 0 -- --styles --label y1
@@ -3229,15 +3257,19 @@ same "a first visiting launch and one per fixture" "$(launch_folders y1)" "3"
 same "on one fresh copy" "$(resets_in y1)" "1"
 exists "the first visiting launch" "$ROOT/out/y1.prime.a1/measure.done"
 same "a quiet trial on the other fixture, then the styles trial on this one, with its steps" \
-    "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print(p["matrix"], [(x["kind"], x["label"]) for x in t], t[1]["visit"], t[1]["expect"], t[1]["anchor_seed"], [(s["name"], s.get("settings", s.get("width", s.get("grid_open")))) for s in t[1]["steps"]])' "$ROOT/out/y1.styles-50k.r1.app.a1/plan.json")" \
-    "styles [('quiet', '10k'), ('styles', '50k')] styles hit 40000 [('list', {'header_display_style': 0, 'display_style': 0, 'rows_group_headers': 1, 'grid_tile_size': 1}), ('header2', {'header_display_style': 2}), ('header0', {'header_display_style': 0}), ('rows-light', {'display_style': 1, 'rows_group_headers': 1}), ('rows-none', {'display_style': 1, 'rows_group_headers': 0}), ('list', {'header_display_style': 0, 'display_style': 0, 'rows_group_headers': 1}), ('grid-m', {'display_style': 2, 'grid_tile_size': 1}), ('grid-m-narrower', -200), ('grid-m-wider', 200), ('grid-l', {'grid_tile_size': 2}), ('rows-light', {'display_style': 1, 'rows_group_headers': 1}), ('grid-s', {'display_style': 2, 'grid_tile_size': 0}), ('grid-s-open', 1), ('list-open', {'display_style': 0}), ('grid-s-back', {'display_style': 2}), ('list', {'header_display_style': 0, 'display_style': 0, 'rows_group_headers': 1, 'grid_tile_size': 1})]"
+    "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print(p["matrix"], [(x["kind"], x["label"]) for x in t], t[1]["visit"], t[1]["expect"], t[1]["anchor_seed"], [(s["name"], s.get("settings", s.get("width", s.get("grid_open", (s.get("preview"), s.get("commit")))))) for s in t[1]["steps"]])' "$ROOT/out/y1.styles-50k.r1.app.a1/plan.json")" \
+    "styles [('quiet', '10k'), ('styles', '50k')] styles hit 40000 [('list', {'header_display_style': 0, 'display_style': 0, 'rows_group_headers': 1, 'grid_tile_size': 1}), ('preview', ([4, 7, 3], None)), ('preview-commit', ([7], 0)), ('header2', {'header_display_style': 2}), ('header0', {'header_display_style': 0}), ('rows-light', {'display_style': 1, 'rows_group_headers': 1}), ('rows-none', {'display_style': 1, 'rows_group_headers': 0}), ('list', {'header_display_style': 0, 'display_style': 0, 'rows_group_headers': 1}), ('grid-m', {'display_style': 2, 'grid_tile_size': 1}), ('grid-m-narrower', -200), ('grid-m-wider', 200), ('grid-l', {'grid_tile_size': 2}), ('rows-light', {'display_style': 1, 'rows_group_headers': 1}), ('grid-s', {'display_style': 2, 'grid_tile_size': 0}), ('grid-s-open', 1), ('list-open', {'display_style': 0}), ('grid-s-back', {'display_style': 2}), ('list', {'header_display_style': 0, 'display_style': 0, 'rows_group_headers': 1, 'grid_tile_size': 1})]"
 same "a width step has a width and no settings" \
     "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"][1]; print([sorted(s) for s in t["steps"] if "width" in s])' "$ROOT/out/y1.styles-50k.r1.app.a1/plan.json")" \
     "[['name', 'width'], ['name', 'width']]"
 same "an open step has grid_open 1 and no settings" \
     "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"][1]; print([(sorted(s), s["grid_open"]) for s in t["steps"] if "grid_open" in s])' "$ROOT/out/y1.styles-50k.r1.app.a1/plan.json")" \
     "[(['grid_open', 'name'], 1)]"
-exists "the renders" "$ROOT/out/y1.styles-10k.r1.app.a1/styles-1-header2.png"
+same "a preview step has its choices, a commit maybe, and no settings" \
+    "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"][1]; print([(sorted(s), s["preview"], s.get("commit")) for s in t["steps"] if "preview" in s])' "$ROOT/out/y1.styles-50k.r1.app.a1/plan.json")" \
+    "[(['name', 'preview'], [4, 7, 3], None), (['commit', 'name', 'preview'], [7], 0)]"
+exists "the renders" "$ROOT/out/y1.styles-10k.r1.app.a1/styles-3-header2.png"
+exists "and each preview's" "$ROOT/out/y1.styles-10k.r1.app.a1/styles-1-preview-c7.png"
 output_has "the 10k verdict" "Styles styles-10k: pass"
 output_has "the 50k verdict" "Styles styles-50k: pass"
 if report_of y1 | grep -q '^## Styles'; then ok; else bad "no section in the report"; fi
@@ -3248,12 +3280,13 @@ for check in "Each width step changed Grid's column count" "Each width step kept
     "Each open step opened a group in Grid" "Each open step kept its anchor where it was" \
     "No open step applied settings, derived the rows or opened the list" \
     "The open group stayed open across another style and back to Grid, at the same anchor track" \
-    "Every step's line has the fields its kind needs"; do
+    "Every step's line has the fields its kind needs" "Each preview step came back as it was, with nothing stored" \
+    "Each committed preview stored its choice once and applied nothing more"; do
     if report_of y1 | grep -qF "$check | pass"; then ok; else bad "the report doesn't pass: $check"; fi
 done
-if report_of y1 | grep -qF "| 7 | grid-m-narrower | -200.00 | 1013.00 to 813.00 | 5 to 4 | 40000 | 28.00 | 28.00 | 0 | 0 | 0 |"; then ok; else bad "no width step's row in the report"; fi
+if report_of y1 | grep -qF "| 9 | grid-m-narrower | -200.00 | 1013.00 to 813.00 | 5 to 4 | 40000 | 28.00 | 28.00 | 0 | 0 | 0 |"; then ok; else bad "no width step's row in the report"; fi
 if report_of y1 | grep -qF "Wanted bytes: at most 17.6 MiB, within the 48.0 MiB cap."; then ok; else bad "no wanted bytes in the report"; fi
-if report_of y1 | grep -qF "| 12 | grid-s-open | 40012 | -1 to 40012 | 1218344.00 to 1218652.00 | 40000 | 28.00 | 28.00 | 0 | 0 | 0 |"; then ok; else bad "no open step's row in the report"; fi
+if report_of y1 | grep -qF "| 14 | grid-s-open | 40012 | -1 to 40012 | 1218344.00 to 1218652.00 | 40000 | 28.00 | 28.00 | 0 | 0 | 0 |"; then ok; else bad "no open step's row in the report"; fi
 same "and the matrix line" "$(sed -n 3p "$ROOT/out/y1.report.md" | cut -d. -f1)" "Matrix: styles"
 expect_measure "a rerun has nothing to do" 0 -- --styles --label y1
 same "no fourth launch" "$(launch_folders y1)" "3"
@@ -3278,11 +3311,11 @@ if report_of y4 | grep -qF "Each width step changed Grid's column count | FAIL |
 echo styles_open_bad > "$FAKE/app_mode"
 expect_measure "an open group closed back in Grid is a failure" 2 -- --styles --label y5
 output_has "says which" "Styles styles-10k: fail: The open group stayed open across another style and back to Grid, at the same anchor track"
-if report_of y5 | grep -qF "back in Grid at 14 (grid-s-back): open group -1"; then ok; else bad "the report doesn't say it closed"; fi
+if report_of y5 | grep -qF "back in Grid at 16 (grid-s-back): open group -1"; then ok; else bad "the report doesn't say it closed"; fi
 echo styles_cut > "$FAKE/app_mode"
 expect_measure "a step's line cut short is a failure" 2 -- --styles --label y6
 output_has "says which, first" "Styles styles-10k: fail: Every step's line has the fields its kind needs; Each width step kept its anchor's tile row where it was; Each open step kept its anchor where it was"
-if report_of y6 | grep -qF "Every step's line has the fields its kind needs | FAIL | 6 (grid-m, settings): grid_wanted_bytes 18, under its 25 tiles in view x 296 px^2 x 4, 8761600; 7 (grid-m-narrower, width): no anchor_index, anchor_y_before, anchor_y_after; grid_wanted_bytes 14"; then ok; else bad "the report doesn't fail the cut lines"; fi
+if report_of y6 | grep -qF "Every step's line has the fields its kind needs | FAIL | 8 (grid-m, settings): grid_wanted_bytes 18, under its 25 tiles in view x 296 px^2 x 4, 8761600; 9 (grid-m-narrower, width): no anchor_index, anchor_y_before, anchor_y_after; grid_wanted_bytes 14"; then ok; else bad "the report doesn't fail the cut lines"; fi
 echo styles_cache > "$FAKE/app_mode"
 expect_measure "an open that wasn't the cache case its plan says is a failure" 2 -- --styles --label y3
 output_has "says which" "Styles styles-10k: fail: The switch's open was the cache case its plan says"

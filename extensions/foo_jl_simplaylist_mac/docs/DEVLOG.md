@@ -3521,3 +3521,20 @@ only; the normal build doesn't compile any of it. Untested in the host: nothing 
   before this fix. mixedok and the self-test's fake have the bound panel at 5 from focus_bound on.
 - **For the negative control** (K1): this commit's archive has focus_bound as W5 and W6 will run it; on fcdab2cc's, the
   bound panel in bound-mixed comes to focus_bound with what the undo restored.
+
+## 2026-11-16: the self-test's styles trial has Y14's preview steps
+
+The self-test's 46 failures in "measure_open_path.sh: the styles trial", there since Y14 (f74e514f) put the preview steps in
+`STYLES_STEPS`: the fake app read a settings step's `settings` from every step that isn't a width or open step, so it stopped
+at the first preview step, and the expectations listed 16 steps. Self-test only.
+
+- **The fake** writes a preview step as the probe does: a `style_preview` and a `# styles_preview_png` per choice, then the
+  revert's, or the commit's with one `settings_applied` of classes 0, and a line of `kind=preview` with the parts, nothing
+  written for a revert and the choice's two keys once for a commit.
+- **The expectations**: 18 steps, the wait at 1800 s, the plan's preview steps (their choices, the commit, no settings), the
+  renders two places on (`styles-3-header2.png`, and a preview's `styles-1-preview-c7.png`), the two preview checks passing,
+  and the step numbers in the width, open and cut rows two on.
+- **Pids that come round**: the pgrep stub and `kill_fakes` go by a fake's pid and its start time (`ps -o lstart=`). A long run
+  comes round to a pid the file holds from an ended fake; one launch in each recent run then saw two "new" fakes (`more than
+  one new foobar2000 process`, two consecutive pids at bs3), a retry, and a failed count in a section nothing had changed, and
+  `kill_fakes` could have signalled a process that wasn't a fake.
