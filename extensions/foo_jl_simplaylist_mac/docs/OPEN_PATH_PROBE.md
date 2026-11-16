@@ -2678,8 +2678,8 @@ no `jl.browsing.*` key. The census is what shows it, from W1 on, on every kind o
 **Out of process**, `probe_sandbox.sh census <name> before|after`, with the run copy's process down: `before` once
 `prepare-run` is done and before `launch`, `after` once the process has ended. It refuses with the run copy's lock held, with
 the launch's pid still alive, `after` with no `before`, `before` once there's a launch, a census taken already, and a run
-copy outside the probe root. It reads only: index.txt, each `playlist-<guid>-props.sqlite` and `config.sqlite`, the seed
-note `run/.active_seed` (W2d, below), the databases
+copy or base outside the probe root. It reads only: index.txt, each `playlist-<guid>-props.sqlite` and `config.sqlite`, and
+base's index.txt and `config.sqlite` (W2d, below), the databases
 through SQLite's read-only URI (`file:...?mode=ro`, the census's only way into SQLite), which writes no journal and makes
 no file. A file that's a link, or has a journal beside it, isn't opened and reads `error` or `journal`. Names are read only to
 tell the fixtures (`FIXTURE_NAMES`) from the rest; none is written. Into `census-<when>.txt` in the launch's folder:
@@ -2690,23 +2690,22 @@ index   guids= set=<sha256 of the sorted GUIDs> order=<sha256 in index order> ba
 pl      i= gh=<FNV-1a 64 of the GUID> fixture=0|1 dump= props= keys= nkeys= markers= rest= size= mtime= content=
 orphans count= set=<sha256>
 config  jl_browsing=<total> configInts= configStrings= configBlobs= configReals= config=
-active  index=<n>|- gh=<FNV-1a 64>|- from=config|seed|config_unread|no_row|bad_seed_note|bad_index|out_of_range config=<n>|-
+active  index=<n>|- gh=<FNV-1a 64>|- from=base|base_unread|no_row|bad_index|out_of_range|not_listed base=<n>|- config=<n>|-
 ```
 
 - **`active`** (W2d, census version 3): the playlist active at launch, whose focus marker and playlist file the host saves
-  at quit in every K1 control. `config` is the `core.activePlaylistIndex` config.sqlite holds; `index` is the position in
-  index.txt the census takes, `gh` that playlist's hash. Where the index comes from: the host goes back at launch to the
-  playlist it remembers (D46, "Cold rows"), and in every K1 control that was the one at the index it had saved, never
-  `prepare-run --active`'s seed (listops seeds the 10k fixture, and the host still wrote base's). So
-  `prepare-run --active` notes what it writes over in `run/.active_seed`,
-  `before=<the host's index> seeded=<the seed> stamp=<config.sqlite's size>:<mtime ns>`, written last, once config.sqlite
-  is as the launch will find it. While config.sqlite still has that stamp and the seed,
-  the census takes the note's index (`from=seed`); once the host has written config.sqlite, or with no note, the index
-  config.sqlite holds (`from=config`). A `prepare-run` without `--active` keeps a note that still holds, with the new
-  stamp if it edits config.sqlite, and drops one that doesn't; a second seed before a launch keeps the host's index; a
-  reset drops the note with the copy. `gh=-` when it can't be sure, and `from` says why: config.sqlite unread, no
-  `core.activePlaylistIndex` row, a note that's a link or isn't one, index.txt with a line that isn't a GUID and a name or
-  a GUID twice (positions not sure), or an index past the list. The report reads only the census before's.
+  at quit in every K1 control. It's base's: the host goes back at launch to the playlist it remembers, by identity (D46,
+  "Cold rows"), and in every K1 control that was the one at the index base's config.sqlite holds, whatever the run copy's
+  config.sqlite held by then. Never `prepare-run --active`'s seed (listops seeds the 10k fixture, and the host still wrote
+  base's), nor what the host saved there at a launch before on the same copy (styles' second and third launches run on
+  the copy its first visiting launch left, and the host still wrote base's). So `base` is base's `core.activePlaylistIndex`,
+  `index` the position in the run copy's index.txt of the GUID on that line of base's, `gh` its hash, and `config` the run
+  copy's own `core.activePlaylistIndex`, for the record (a seed, or what the host saved). `gh=-` when it can't be sure,
+  and `from` says why: base's config.sqlite or index.txt unread (missing, a link, a journal beside it), no
+  `core.activePlaylistIndex` row in base's, a line that isn't a GUID and a name or a GUID twice in either index.txt
+  (positions not sure), base's index past base's list, or base's playlist not in the run copy's index.txt. prepare-run
+  notes nothing for it. Base stays frozen (`base` replaces it only with `--replace`), so every copy reset from it has the
+  same playlist active at launch. The report reads only the census before's.
 
 - **`content`** (K11, from W2, census version 2): the sha256 of the playlist's file itself, `playlist-<guid>.fplite`, the
   tracks in it, read as bytes; `none` with no file, `error` for one that's a link or can't be read. The report holds it for
@@ -2803,15 +2802,19 @@ read which, and write the host's into the host deltas file with why. The outcome
 the playlist file of one and the same user playlist, every time the one at the index base's config.sqlite holds, seeded
 or not; and `orphans` 2 -> 0 at the first launch on a fresh copy. No other delta: no property value, schema or other
 table on any playlist. In process (7fc54db): no lock and no jl.browsing key on any playlist. Those runs' census files,
-read again by W2d's report with the playlist at that index as `active` (a copy, version and line added by hand): the
-launches on W1's and W2's archives (listops, panels typed, bound-pair, bound-mixed, `--edits --bound`) come out untouched
-under the three lines, 7e6fc44's incomplete only for the in-process census that build hasn't got. With the seed's
-playlist as `active` instead, listops and `--edits --bound` come out `changed` on `markers:user` and `content:user`,
-which is why the census doesn't take the active playlist at `on_init`: there the host still has the seed's (D46).
+read again by W2d's report with the `active` line the census writes for each of them, base's playlist (a copy, version
+and line added by hand): the launches on W1's and W2's archives (listops, panels typed, bound-pair, bound-mixed,
+`--edits --bound`) come out untouched under the three lines, 7e6fc44's (smoke, listops, the three panels layouts, and
+styles' three launches, two of them on a copy the first had used) incomplete only for the in-process census that build
+hasn't got. With the seed's playlist as `active` instead, listops and `--edits --bound` come out `changed` on
+`markers:user` and `content:user`, which is why the census doesn't take the active playlist at `on_init`: there the host
+still has the seed's (D46). And with the index config.sqlite held before the seed, which W2d's first version took on a
+used copy, styles' second and third launches come out the same `changed`.
 
-**Not verified in the host:** whether a configStore write reaches config.sqlite before quit; whether the host's playlist
-at launch is still the one at the index it saved on a copy a launch has already used (app-cold, cold-hit, builder r2):
-the note then holds the index config.sqlite had before that launch's seed, which the host wrote at the last quit.
+**Not verified in the host:** whether a configStore write reaches config.sqlite before quit; where the host keeps the
+playlist it goes back to (D46), so whether any launch could move it off base's: none of K1's did, on a fresh copy or a
+used one (styles). The census of a launch that did would read the host's write as `markers:user` and `content:user`,
+`changed`, never untouched.
 
 ## Edits on a large list
 

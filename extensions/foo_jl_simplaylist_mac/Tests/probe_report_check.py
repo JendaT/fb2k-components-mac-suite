@@ -3042,7 +3042,7 @@ check("the probe's census threw", census_case(edit_file("events-1.tsv", lambda l
 # The host saves that one's focus marker and playlist file at quit in every K1 control, so the repo's host deltas file
 # allows those on it alone; on any other playlist they stay what they were, and with it unknown nothing can pass.
 USER_1 = "pl i=0 gh=1111111111111111"
-ACTIVE_LINE = "active index=0 gh=1111111111111111 from=config config=0"
+ACTIVE_LINE = "active index=0 gh=1111111111111111 from=base base=0 config=0"
 ALLOW_ACTIVE = "* markers:active\n* content:active\n* orphans\n"
 with open(report.DEFAULT_HOST_DELTAS, encoding="utf-8") as f:
     REPO_DELTAS = f.read()
@@ -3087,30 +3087,30 @@ check("K1's control with the repo's file: untouched",
 check("the same on another user playlist with the repo's file: changed",
       census_case(lambda folder: (OTHER_MARKERS(folder), OTHER_CONTENT(folder), ORPHANS_GONE(folder)), REPO_DELTAS),
       "changed: markers:user on 1 playlist; content:user on 1 playlist (host deltas allowed: orphans (2 before, 0 after))")
-FIXTURE_ACTIVE = active_is("active index=2 gh=aaaaaaaaaaaaaaaa from=seed config=3")
+FIXTURE_ACTIVE = active_is("active index=2 gh=aaaaaaaaaaaaaaaa from=base base=2 config=3")
 check("a fixture active at launch is the active class too",
       census_case(lambda folder: (FIXTURE_ACTIVE(folder), MARKERS(folder)), ALLOW_ACTIVE),
       "untouched (host deltas allowed: markers:active on 1 playlist)")
-check("and the user playlist the config named is the user class",
+check("and the user playlist that was censusok's active then is the user class",
       census_case(lambda folder: (FIXTURE_ACTIVE(folder), ACTIVE_MARKERS(folder)), ALLOW_ACTIVE), "changed: markers:user on 1 playlist")
 check("the census after's active line isn't what's read",
-      census_case(lambda folder: (edit_after(lambda lines: [l.replace(ACTIVE_LINE, "active index=1 gh=2222222222222222 from=config config=1")
+      census_case(lambda folder: (edit_after(lambda lines: [l.replace(ACTIVE_LINE, "active index=1 gh=2222222222222222 from=base base=1 config=1")
                                                             for l in lines])(folder), OTHER_CONTENT(folder)), ALLOW_ACTIVE),
       "changed: content:user on 1 playlist")
 UNKNOWN = "incomplete: the playlist active at launch isn't known "
-check("active unknown: incomplete", census_case(active_is("active index=- gh=- from=no_row config=-"), ALLOW_ACTIVE),
+check("active unknown: incomplete", census_case(active_is("active index=- gh=- from=no_row base=- config=-"), ALLOW_ACTIVE),
       UNKNOWN + "(from=no_row)")
-for source in ("config_unread", "out_of_range", "bad_index", "bad_seed_note"):
-    check("unknown, " + source, census_case(active_is("active index=- gh=- from=%s config=0" % source)), UNKNOWN + "(from=%s)" % source)
+for source in ("base_unread", "out_of_range", "bad_index", "not_listed"):
+    check("unknown, " + source, census_case(active_is("active index=- gh=- from=%s base=0 config=0" % source)), UNKNOWN + "(from=%s)" % source)
 check("no active line", census_case(active_is(None)), UNKNOWN + "(the census before has no active line)")
-check("a hash the census before hasn't got", census_case(active_is("active index=0 gh=cccccccccccccccc from=config config=0")),
+check("a hash the census before hasn't got", census_case(active_is("active index=0 gh=cccccccccccccccc from=base base=0 config=0")),
       UNKNOWN + "(the census before has no playlist with its hash)")
-check("a hash that isn't one", census_case(active_is("active index=0 gh=1111 from=config config=0")), UNKNOWN + "(from=config)")
+check("a hash that isn't one", census_case(active_is("active index=0 gh=1111 from=base base=0 config=0")), UNKNOWN + "(from=base)")
 check("unknown, its content is the user class and no active line allows it",
-      census_case(lambda folder: (active_is("active index=- gh=- from=no_row config=-")(folder), ACTIVE_CONTENT(folder)), REPO_DELTAS),
+      census_case(lambda folder: (active_is("active index=- gh=- from=no_row base=- config=-")(folder), ACTIVE_CONTENT(folder)), REPO_DELTAS),
       "changed: content:user on 1 playlist; not read: the playlist active at launch isn't known (from=no_row)")
 check("unknown, with only allowed deltas, still incomplete",
-      census_case(lambda folder: (active_is("active index=- gh=- from=no_row config=-")(folder), ORPHANS_GONE(folder)), REPO_DELTAS),
+      census_case(lambda folder: (active_is("active index=- gh=- from=no_row base=- config=-")(folder), ORPHANS_GONE(folder)), REPO_DELTAS),
       UNKNOWN + "(from=no_row) (host deltas allowed: orphans (2 before, 0 after))")
 check("what census_active reads", report.census_active(report.read_census(os.path.join(FIXTURES, CENSUS_OK, "census-before.txt"))),
       ("1111111111111111", ""))

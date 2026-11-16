@@ -3631,4 +3631,42 @@ the probe build compiles changes. Untested in the host: nothing was launched.
   that playlist is the one at the copy's index.
 - **Not verified in the host**: whether the host's playlist at launch is still the one at the index it saved on a copy a
   launch has used before (app-cold, cold-hit, builder r2), where the note holds what that copy's config.sqlite had before
-  the seed, written by the host at the last quit.
+  the seed, written by the host at the last quit. K1's styles launches had already answered it against the note: fixed in
+  the next entry.
+
+## 2026-11-16: the census's playlist active at launch is base's (W2d fix)
+
+Two findings on W2d, each confirmed by two reviewers and here on K1's census files. Probe scripts and tests only: nothing
+the normal build or the probe build compiles changes. Untested in the host: nothing was launched.
+
+- **What was wrong**: on a copy a launch had already used, W2d's census took the index the run copy's config.sqlite held.
+  The seed note stops holding once the host writes config.sqlite, which it does in every launch, so the next
+  `prepare-run --active` noted what that launch had left there, a fixture's index. K1's styles launches show the host's
+  write still landing on base's playlist on such a copy: styles' second and third launches, both on the copy the first
+  visiting launch left, change only the playlist at base's index. So every launch after the first on one copy (styles,
+  the hit matrix's rows after its prime, cold-hit, app-cold after its OS-cold launch, builder r2, `--reuse-run`) would
+  have read the host's own write as `markers:user` and `content:user`, `changed`. The self-test encoded it: the census
+  named the second seed's fixture once the fake host had written config.sqlite. The docs' re-read of K1's files used
+  base's index by hand for every launch, which the code didn't produce for those launches.
+- **Now**: the census takes base's `core.activePlaylistIndex`, the GUID on that line of base's index.txt, and its
+  position in the run copy's index.txt: `active index= gh= from=base base= config=`, with `config` the run copy's own index
+  for the record. No seed note: prepare-run is back to what it was before W2d. Unknown: `base_unread` (base's
+  config.sqlite or index.txt missing, a link, a journal beside it), `no_row`, `bad_index` (either index.txt), `out_of_range`,
+  `not_listed` (base's playlist not in the run copy's index.txt). The census refuses a base outside the probe root.
+  Census version stays 3: the probe's out folder has no census of W2d's first version.
+- **Checked on K1's census files** (scratch copies, version 3 and the line this census writes, base's playlist): all 13
+  launches come out untouched (W1's and 7fc54db's archives) or incomplete only for the in-process census 7e6fc44's build
+  hasn't got, styles' second and third launches included. With the fixture's index config.sqlite held before their seed
+  as `active`, those two come out `changed: markers:user on 1 playlist; content:user on 1 playlist`. The new census code
+  run on scratch copies of the run copy as K1's `--edits --bound` launch left it (the 50k fixture's index in its
+  config.sqlite) names base's playlist, `config` the fixture's.
+- **Tests**: the self-test's census cases now hold base's playlist over a seed and over what a launch saved on a used copy,
+  through a run copy with no row, base's playlist moved (found by its GUID) and not listed (incomplete with every
+  allowance), a GUID twice in the run copy's index.txt, and on base's side an index past its list, no row, a journal, a
+  link and a line that isn't one, base put back as it was; prepare-run leaves no note; a base outside the root refused.
+  The fake host's `census_host` and `census_other` also write config.sqlite as the host does, the plan's last playlist's
+  index in it, and a `--styles` run under `census_host` has all three launches on one copy untouched, the second's census
+  naming base's playlist over its seed. `probe_report_check.py`'s active lines and fixtures use the new words; the report
+  doesn't read them, so its checks are as they were.
+- **Not verified in the host**: where the host keeps the playlist it goes back to (D46), so whether a launch could move it
+  off base's; none of K1's did. A launch that did would come out `changed`, not untouched.
