@@ -285,6 +285,8 @@ with open(plan_path) as f:
 lists = os.path.join(home, "Library/foobar2000-v2/playlists-v2.0")
 lines = ["# spl_probe\t1", "# main_thread\t1", "t_ns\tevent\tthread\ta\tb\tc", "1000\tproc_start\t1\t0\t0\t0"]
 now = 2000000
+# An in-flight trial's quit in its query, which takes no in-process census (A1): the probe's quitInQuery doesn't.
+inflight_quit = False
 
 def ev(name, a=0, b=0, c=0):
     global now
@@ -452,6 +454,7 @@ for index, trial in enumerate(plan["trials"]):
             ev("query_returned", 5, 2, 64)
         ev("quit_requested", 5, 2)
         lines.append("# trial_end\t%d\tindex=%d kind=inflight status=quit_requested elapsed_ms=1 query=5" % (now, index))
+        inflight_quit = True
         ev("gate_closed")
         if not no_overlap:
             ev("query_returned", 5, 2, 64)
@@ -519,6 +522,7 @@ for index, trial in enumerate(plan["trials"]):
         if mode != "inflight_no_quit":
             ev("quit_requested", 1)
             lines.append("# trial_end\t%d\tindex=%d kind=inflight status=quit_requested elapsed_ms=1 query=1" % (now, index))
+            inflight_quit = True
         if mode != "inflight_no_on_quit":
             ev("gate_closed")
             if not no_overlap:
@@ -925,15 +929,16 @@ if mode == "census_browsing":
     db.commit()
     db.close()
 
-# The probe's census at the plan's end, as a build from W1 on writes it, but for census_old, a build from before: each
-# playlist by its GUID's hash, census_lock a lock on the first, and the store's jl.browsing keys.
+# The probe's census at the plan's end, as a build from W1 on writes it, but for census_old, a build from before, and an
+# in-flight quit, which takes none: each playlist by its GUID's hash, census_lock a lock on the first, and the store's
+# jl.browsing keys.
 def guid_hash(guid):
     value = 0xcbf29ce484222325
     for byte in guid.encode("ascii"):
         value = ((value ^ byte) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
     return "%016x" % value
 
-if mode != "census_old":
+if mode != "census_old" and not inflight_quit:
     for number, (guid, _) in enumerate(index_guids):
         locked = mode == "census_lock" and number == 0
         lines.append("# census_pl\t%d\ti=%d gh=%s lock=%d mask=0x%x lockname_hash=%s"
@@ -2872,6 +2877,10 @@ same "it writes nothing" "$(launch_folders idry)" "0"
 
 expect_measure "an overlap on the first try" 0 -- --inflight --label i1
 same "one launch" "$(launch_folders i1)" "1"
+same "a quit in its query takes no in-process census, so measure.done says incomplete" \
+    "$(sed -n 's/^census=//p' "$ROOT/out/i1.inflight.r1.app.a1/measure.done")" "incomplete"
+output_has "and its line says why" "census: incomplete: no in-process census: the in-flight trial quits in its query"
+same "with no census line from the probe" "$(cat "$ROOT"/out/i1.inflight.r1.app.a1/events-*.tsv | grep -c '^# census_')" "0"
 same "waits out the host's switch, then opens the fixture" \
     "$(python3 -I -c 'import json, sys; print([(t["kind"], t["label"]) for t in json.load(open(sys.argv[1]))["trials"]])' "$ROOT/out/i1.inflight.r1.app.a1/plan.json")" \
     "[('quiet', '10k'), ('inflight', '50k')]"

@@ -3453,8 +3453,9 @@ there is a baseline on 7e6fc44. Probe and scripts only: nothing in the normal bu
   count and hashes, names dropped), each playlist's props file in parts (the whole file, the `props` table, its property
   GUIDs, the `markers` table, the rest) keyed by the GUID's FNV-1a hash, the files index.txt doesn't name, and the
   `jl.browsing.*` rows of the five config tables. Read-only: SQLite's `mode=ro` URI is the census's only way in.
-- **In process**, at the plan's end and before both quits mid-trial: `# census_pl` per playlist (lock, mask, the lock name's
-  hash) and `# census_cfg` (`listDomainValues("jl.browsing")` on the real store).
+- **In process**, at the plan's end and before `quit_held`'s quit mid-trial: `# census_pl` per playlist (lock, mask, the
+  lock name's hash) and `# census_cfg` (`listDomainValues("jl.browsing")` on the real store). Not at the in-flight trial's
+  quit, which sits in the gap that trial times (moved out in the A1 lows below); that launch's verdict is incomplete.
 - **Verdict**: `probe_report.py`, untouched, changed or incomplete per launch, with each delta by the code
   `Scripts/census_host_deltas.txt` names. That file holds what a control run shows the host doing by itself; it can't allow a
   playlist added or removed, a property GUID, or a jl.browsing row or key, and it starts empty.
@@ -3468,9 +3469,11 @@ there is a baseline on 7e6fc44. Probe and scripts only: nothing in the normal bu
   driver's line and `measure.done` for a write, a jl.browsing key, a lock and a build from before W1);
   `OpenPathProbeCoreTests` (the census key, the same value the self-test holds the script to).
 
-**Control run on 7e6fc44's archive**: not run yet (the orchestrator's). To record here: whether props files are written again
-at quit, and with the same rows; the host's own deltas per trial kind, and what went into `census_host_deltas.txt`; whether
-the recycler leaves files in `playlists-v2.0`.
+**K1's two controls**: not run yet (the orchestrator's). Out of process on 7e6fc44's archive, which has no in-process lines,
+so it answers only for the files: whether props files and playlist files are written again at quit, and with the same rows
+or bytes; the host's own file deltas per trial kind; whether the recycler leaves files in `playlists-v2.0`. In process on
+W1's own archive: the locks the host keeps and the store's jl.browsing keys at the plan's end, which 7e6fc44's can't show.
+What went into `census_host_deltas.txt`, from both, to be recorded here.
 
 ## 2026-11-16: bound panels in the probe (W2)
 
@@ -3538,3 +3541,25 @@ at the first preview step, and the expectations listed 16 steps. Self-test only.
   comes round to a pid the file holds from an ended fake; one launch in each recent run then saw two "new" fakes (`more than
   one new foobar2000 process`, two consecutive pids at bs3), a retry, and a failed count in a section nothing had changed, and
   `kill_fakes` could have signalled a process that wasn't a fake.
+
+## 2026-11-16: the census leaves the in-flight trial's timed gap (W1, A1 lows)
+
+From W1's review, batch A1. Probe and scripts only: the normal build compiles none of it. Untested in the host: nothing was
+launched.
+
+- **The in-flight quit**: W1 put `noteCensus()` in `quitInQuery`, between `quit_requested` and `[NSApp terminate:nil]`, which
+  is the gap that trial times (to the gate, with its query still out): a playlist walk, the lines' writes and
+  `listDomainValues` on main. It's out. A census before the trial's own switch was the other way, and wasn't taken: it would
+  miss what the open itself does, so it couldn't stand for the plan's end. `quit_held`'s census stays: its verdict times
+  nothing between `quit_requested` and the gate (held, let go at the gate, the wait at quit from `on_quit`).
+- **Which launches have no in-process census**: every `--inflight` and `--builder-inflight` try that quits in a query. Their
+  verdict is incomplete and says why ("the in-flight trial quits in its query, and a census there would sit in the gap it
+  times"), where before it would have read as a build from before W1; the census after still holds their files. A try that
+  finds no query goes on to `endPlan` and its census, as before.
+- **K1's two controls**, in OPEN_PATH_PROBE.md "Census", the W1 entry above and `census_host_deltas.txt`: out of process on
+  7e6fc44's archive, which writes no in-process line and so answers for the files only; in process on W1's own archive, the
+  host's locks and the store's jl.browsing keys at the plan's end. The host deltas file's list of what a control may allow
+  gains `content:fixture` and `content:user` (K11), which `probe_report.py` already took.
+- **Tests**: `probe_report_check.py`: an in-flight launch with no in-process census is incomplete with that reason, alone and
+  beside a change out of process; one that found no query and has its census is untouched. The self-test's fake writes no
+  census at an in-flight quit, and the `--inflight` launch reads incomplete in `measure.done` and on its line.

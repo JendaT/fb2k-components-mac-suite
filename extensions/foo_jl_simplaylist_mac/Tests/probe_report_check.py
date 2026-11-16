@@ -2964,6 +2964,33 @@ check("a probe build from before W1", census_case(PRE_W1),
 check("which still says what changed out of process", census_case(lambda folder: (PRE_W1(folder), MARKERS(folder))),
       "changed: markers:fixture on 1 playlist; not read: no in-process census: a probe build from before W1, so the locks "
       "and the store's jl.browsing keys at the plan's end weren't read")
+
+
+def as_inflight(folder, quit=True):
+    """censusok as an in-flight launch: its plan's second trial in-flight, ended by the quit in its query, or with quit
+    False by finding no query, after which the plan goes on to its end (and its census) as any does."""
+    plan_path = os.path.join(folder, "plan.json")
+    with open(plan_path, encoding="utf-8") as f:
+        plan = json.load(f)
+    plan["trials"][1] = {"kind": "inflight", "label": "50k", "anchor": "none", "visit": "inflight", "expect": "miss"}
+    with open(plan_path, "w", encoding="utf-8") as f:
+        json.dump(plan, f)
+    end = ("# trial_end\t8000000000\tindex=1 kind=inflight status=quit_requested elapsed_ms=1 query=1" if quit else
+           "# trial_error\t8000000000\tindex=1 reason=no_query_in_flight")
+    edit_file("events-1.tsv", lambda lines: [l for l in lines if not l.startswith(("# census", "# plan_done"))] + [end] +
+              [l for l in lines if l.startswith(("# census", "# plan_done"))])(folder)
+
+
+INFLIGHT_UNREAD = ("no in-process census: the in-flight trial quits in its query, and a census there would sit in the gap "
+                   "it times, so the locks and the store's jl.browsing keys at the quit weren't read")
+# A1: the in-flight quit takes no in-process census, so its launch can't pass, nor fail on that alone.
+check("an in-flight quit: no in-process census, incomplete", census_case(lambda folder: (as_inflight(folder), PRE_W1(folder))),
+      "incomplete: " + INFLIGHT_UNREAD)
+check("which still says what changed out of process, too", census_case(lambda folder: (as_inflight(folder), PRE_W1(folder),
+                                                                                      MARKERS(folder))),
+      "changed: markers:fixture on 1 playlist; not read: " + INFLIGHT_UNREAD)
+check("an in-flight trial that found no query goes on to the plan's end and its census",
+      census_case(lambda folder: as_inflight(folder, quit=False)), "untouched")
 check("a journal beside a props file", census_case(edit_after(lambda lines: set_field(lines, USER_2, "dump", "journal"))),
       "incomplete: a user playlist's props file: read before, journal after")
 check("config.sqlite unread", census_case(edit_after(lambda lines: set_field(lines, "config", "jl_browsing", "journal"))),

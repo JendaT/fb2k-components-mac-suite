@@ -14,6 +14,8 @@
 #   markers:user       the same on a user playlist
 #   rest:fixture       the rest of a fixture's props file changed: its schema, another table, or the file came or went
 #   rest:user          the same on a user playlist
+#   content:fixture    a fixture's playlist file changed, its bytes (K11), where the launch's plan doesn't name it
+#   content:user       the same on a user playlist
 #   lock:<16 hex>:0x<mask>
 #                      a lock at the plan's end with that name hash and filter mask, as the verdict prints them
 #
@@ -21,4 +23,6 @@
 # config.sqlite or key in the store. A line that names one of those, or isn't a line of this form, keeps every verdict short
 # of untouched.
 #
-# Filled from the control run on 7e6fc44 (p7-design.md, W1). Nothing here until that run has been read.
+# Filled from K1's two controls (p7-design.md): out of process on 7e6fc44's archive, whose probe has no in-process
+# census, so the files only; in process on W1's own archive, the only one of the two that can show a lock the host keeps
+# at the plan's end. Nothing here until both have been read.

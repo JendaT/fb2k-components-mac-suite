@@ -2706,10 +2706,13 @@ config  jl_browsing=<total> configInts= configStrings= configBlobs= configReals=
 - **`config`**: the rows whose name starts `jl.browsing.` in each of the five config tables, `-` for a table that isn't
   there.
 
-**In process**, at the plan's end, before any quit (`endPlan`, and the two quits mid-trial: the in-flight trial's and
-`quit_held`'s), so a lock is read while its owner still keeps it: an owner lets go at `on_quit`. Reads only: the playlist
-manager's lock queries and configStore's `listDomainValues`, the real store, never the config overlay, so a pin (D183, D230)
-never shows here:
+**In process**, at the plan's end, before any quit (`endPlan`, and `quit_held`'s quit mid-trial, which times nothing between
+its `quit_requested` and the gate), so a lock is read while its owner still keeps it: an owner lets go at `on_quit`. Not at the
+in-flight trial's quit (`quitInQuery`): from its `quit_requested` to the gate is what that trial measures, with the query
+still out, and the census's playlist walk, its lines and `listDomainValues` on main would sit in that gap. So an in-flight
+launch that quits in its query has no in-process census, and its verdict says so (incomplete); the census after still holds
+its files, and the other launches of the same build cover the locks and keys. Reads only: the playlist manager's lock queries
+and configStore's `listDomainValues`, the real store, never the config overlay, so a pin (D183, D230) never shows here:
 
 ```
 # census_pl   <t_ns>  i= gh= lock=0|1 mask=0x<filter mask> lockname_hash=<FNV-1a 64 of the lock's name>|-
@@ -2733,7 +2736,8 @@ the census before. One word and what:
 - **incomplete**: nothing differs that could be read, and something couldn't: no census before or after, a census of another
   version, a props file or config.sqlite read as `error` or `journal`, a playlist file read as `error`, `# census_error`, the
   store unread, a line in the host
-  deltas file that isn't one a control may write, or no in-process census at all, which is a probe build from before W1.
+  deltas file that isn't one a control may write, or no in-process census at all: a probe build from before W1, or a launch
+  with an in-flight trial, whose quit takes none (above), which the text names.
 
 `measure_open_path.sh` takes the census around every launch of every mode, writes the word into `measure.done` as `census=`,
 puts it on the launch's line, and the whole verdict under it when it isn't untouched. It fails no launch. The report's
@@ -2751,16 +2755,23 @@ from the control run, by hand, with the reason. If the props dumps churn at quit
 `markers:<class>` (and `rest:<class>` if the schema moves) is the fallback to the set of property GUIDs per playlist, which
 stays held.
 
-**The control run** (orchestrator; agents never launch): on 7e6fc44's archive, which writes nothing and has no in-process
-census, so every verdict there is incomplete in process and says what changed out of process. Smoke, listops, panels with
-`shell-typed`, `shell-chrome` and `shell-tabs`, and styles. Each `changed` delta it shows is the host's own, or the trial's
-(listops' scratch playlists, the edits trial's put back): read which, and write the host's into the host deltas file with
-why. The outcome goes into `docs/DEVLOG.md`.
+**The control runs** (orchestrator; agents never launch), K1's two, across smoke, listops, panels with `shell-typed`,
+`shell-chrome` and `shell-tabs`, and styles:
+
+- **Out of process, on 7e6fc44's archive**, which writes nothing and has no in-process census: every verdict there is
+  incomplete in process and says what changed in the files. It answers whether props files and playlist files are written
+  again at quit and the host's own file deltas per trial kind. It can't answer what locks the host keeps or what keys the
+  store holds at the plan's end: that build writes no `# census_pl` or `# census_cfg`.
+- **In process, on W1's own archive**, whose probe writes both lines at the plan's end: the host's own locks
+  (`lock:<hash>:<mask>`) and the store's jl.browsing keys while the process is up.
+
+Each `changed` delta they show is the host's own, or the trial's (listops' scratch playlists, the edits trial's put back):
+read which, and write the host's into the host deltas file with why. The outcome goes into `docs/DEVLOG.md`.
 
 **Not verified in the host:** whether props files are written again at quit, and with the same rows; whether playlist files
 are, with the same bytes (K11's `content`); whether the recycler keeps a removed playlist's files in `playlists-v2.0`; what
 locks the host's own playlists hold at the plan's end; whether a configStore write reaches config.sqlite before quit. The
-control run answers the first four.
+out-of-process control on 7e6fc44's archive answers the first three, the in-process one on W1's archive the fourth.
 
 ## Edits on a large list
 

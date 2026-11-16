@@ -6414,9 +6414,12 @@ void panelsMenuPreview(PanelsRunPtr run) {
 //
 // Each playlist's lock and the store's jl.browsing keys, read and nothing written: the playlist manager's lock queries and
 // configStore's listDomainValues. At the plan's end, before any quit, as a lock lasts only while its owner keeps it and an
-// owner lets go at on_quit. The real store, not the config overlay, so a pin (D183, D230) never shows here. A playlist is
-// named by its GUID's hash as probe_sandbox.sh census names it, a lock by its name's hash. The files are the out-of-process
-// census's, read with the process down.
+// owner lets go at on_quit: endPlan, and quit_held's quit, which times nothing between its quit_requested and the gate.
+// Not the in-flight trial's quit: from its quit_requested to the gate is what that trial measures, with the query still
+// out, and a playlist walk, the lines' writes and listDomainValues on main would sit in it. That launch has no in-process
+// census, which its verdict says (incomplete); the census after still holds its files. The real store, not the config
+// overlay, so a pin (D183, D230) never shows here. A playlist is named by its GUID's hash as probe_sandbox.sh census names
+// it, a lock by its name's hash. The files are the out-of-process census's, read with the process down.
 void noteCensus() {
     const uint64_t startNs = nowNs();
     size_t playlists = 0;
@@ -6530,7 +6533,7 @@ void quitInQuery(int32_t query) {
     SPL_MARK(quit_requested, query, g_inflightKind.load(std::memory_order_acquire));
     note("trial_end", "index=%lu kind=inflight status=quit_requested elapsed_ms=%llu query=%d", (unsigned long)g_inflightIndex,
          (nowNs() - g_inflightStartNs) / NSEC_PER_MSEC, query);
-    noteCensus();
+    // No noteCensus() here: this is inside the gap the trial times (above noteCensus).
     note("plan_done", "trials=%lu then=quit", (unsigned long)g_trials.count);
     flush(nullptr);
     [NSApp terminate:nil];

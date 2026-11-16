@@ -5244,13 +5244,19 @@ def census_out_of_process(before, after, named=(frozenset(), False)):
     return deltas, unread, rewritten
 
 
-def census_in_process(launch, before):
+def census_in_process(launch, before, kinds=frozenset()):
     """What the probe read at the plan's end against the census before: the store's jl.browsing keys and every lock, as
-    (code, note); what couldn't be read; and how many playlists were locked."""
+    (code, note); what couldn't be read; and how many playlists were locked. kinds: the plan's trial kinds. An in-flight
+    trial that quits in its query takes no in-process census, as one there would sit in the gap it times (A1), so a launch
+    with one and no census says that, and is incomplete as a build from before W1 is."""
     deltas, unread = [], []
     if launch.census_cfg is None and not launch.census_pl:
-        unread.append("no in-process census: a probe build from before W1, so the locks and the store's jl.browsing keys at "
-                      "the plan's end weren't read")
+        if "inflight" in kinds:
+            unread.append("no in-process census: the in-flight trial quits in its query, and a census there would sit in the "
+                          "gap it times, so the locks and the store's jl.browsing keys at the quit weren't read")
+        else:
+            unread.append("no in-process census: a probe build from before W1, so the locks and the store's jl.browsing keys "
+                          "at the plan's end weren't read")
         return deltas, unread, 0
     unread += ["the probe's census said: " + error for error in launch.census_errors]
     live = (launch.census_cfg or {}).get("jl_browsing", "-")
@@ -5294,11 +5300,11 @@ def census_verdict_of(launch, host_deltas):
     entries, problems = host_deltas
     before = read_census(os.path.join(launch.folder, CENSUS_BEFORE))
     after = read_census(os.path.join(launch.folder, CENSUS_AFTER))
-    out_deltas, unread, rewritten = census_out_of_process(before, after, census_named(launch.plan))
-    in_deltas, in_unread, locks = census_in_process(launch, before)
-    unread += in_unread + ["the host deltas file's " + problem for problem in problems]
     trials = launch.plan.get("trials") if isinstance(launch.plan, dict) else None
     kinds = {t.get("kind") for t in trials or [] if isinstance(t, dict)}
+    out_deltas, unread, rewritten = census_out_of_process(before, after, census_named(launch.plan))
+    in_deltas, in_unread, locks = census_in_process(launch, before, kinds)
+    unread += in_unread + ["the host deltas file's " + problem for problem in problems]
     grouped, order = defaultdict(list), []
     for code, note in out_deltas + in_deltas:
         if code not in grouped:
