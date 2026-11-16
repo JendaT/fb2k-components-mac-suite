@@ -93,7 +93,7 @@ look (D168, D189, D193).
 
 The view stays one class, SDK-free and the only writer of its frame. Rows and Grid live in their own category files; each
 List method that hands over gains one added line, either a first-line guard that returns or an inserted line that doesn't.
-This is what `SimPlaylistView.mm` holds against c624231 (89 lines added, none removed or changed).
+This is what `SimPlaylistView.mm` holds against c624231 (91 lines added, none removed or changed).
 
 | Entry point in `SimPlaylistView.mm` | Rows | Grid |
 |---|---|---|
@@ -101,7 +101,7 @@ This is what `SimPlaylistView.mm` holds against c624231 (89 lines added, none re
 | `commonInit` | 2 inserted lines: `rowsTextCache`, count limit 1,000 | — |
 | `takeSettings:` | 2 appended lines: the style and the tile size | same |
 | `clipFrameDidChange:` | — | inserted at the top: `grid_clipFrameWillChange` (the outermost call captures the anchor with the layout built for the old width). Inserted after `updateDocumentSize`: `grid_clipFrameChangeEnded` (scrolls the anchor's item back if the column count changed) |
-| `applyDisplayLayout:` | — | inserted, in any style: the open group kept while a detected group still starts at its first track |
+| `applyDisplayLayout:` | — | inserted, in any style: the open group kept while a detected group still starts at its first track and that index still gives the track it opened on |
 | `clearFormattedValuesCache` | appended: `rowsTextCache` emptied | same |
 | `calculatedContentSize` | `{0, model height}`: the document is the clip's width | `grid_contentSize`: `{0, GridLayout height}` |
 | `yOffsetForRow:`, `rectForRow:`, `rowAtPoint:` | — | `grid_yOffsetForIndex:`, `grid_rectForIndex:`, `grid_indexAtPoint:` |
@@ -114,8 +114,8 @@ This is what `SimPlaylistView.mm` holds against c624231 (89 lines added, none re
 | `configuredArtSize` | `rowsArtSide` | `gridCoverSide` |
 | `artColumnRectInView`, `markArtColumnOutsideView` | `rows_…`: `ArtColumnMarks` with the cell column | `grid_…`: the visible rect; the full width outside it |
 | `tracksMayHaveChanged` | — | 3 inserted lines: the tile press dropped with List's, a double-click's tile dropped, the anchor hint kept only while its index gives its track (D194, D196) |
-| `dropPress` | — | inserted: the tile press and the double-click's tile dropped; the anchor hint dropped and its track let go of, as the quit calls it (a host handle mustn't outlive `on_quit`) |
-| `setPlaylistToken:` | — | 2 inserted lines, in any style: the open group closed, the tile press and double-click's tile dropped |
+| `dropPress` | — | inserted: the tile press and the double-click's tile dropped; the anchor hint dropped and its track let go of, and the open group's track, as the quit calls it (a host handle mustn't outlive `on_quit`) |
+| `setPlaylistToken:` | — | 3 inserted lines, in any style: the open group closed and its track let go of, the tile press and double-click's tile dropped |
 | `mouseDown:` | — | guard: tiles, the open header, estimated tiles. Open rows, gaps and a Ctrl+click fall through to List's body |
 | `mouseUp:` | — | inserted first line: a plain single click with no drag on a tile opens or closes it; List's body then commits a held click and sends a double-click's `activateIndex` |
 | `rightMouseDown:` | — | guard for detected tiles |
@@ -217,8 +217,11 @@ both size through `-updateDocumentSize`, and both keep the anchor. The session n
   row with header or padding rows after it can land up to that header and padding's height off, the track still in view
   (D190). Until the user scrolls, a capture in Grid gives the anchored track rather than its tile row's first track; the
   same tile row lands at the top (D196).
-- **The open group** is kept by a push while a detected group still starts at its first track, else closed; closed on a
-  playlist switch; kept across a switch to another style and back.
+- **The open group** is kept by a push while a detected group still starts at its first track and that index still
+  gives the track it opened on (the delegate's track, as a press holds one), else closed; closed on a playlist switch;
+  kept across a switch to another style and back. An edit moves no index: one that removes the open group, removes its
+  first track, or puts tracks in or takes them out before it closes it, and never shows the group now at that index
+  open. The open group isn't followed to its new index. A correction changes no track, so it keeps it.
 
 ## The picker, the preview and the pin
 

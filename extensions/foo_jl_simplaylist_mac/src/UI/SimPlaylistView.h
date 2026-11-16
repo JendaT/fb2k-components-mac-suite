@@ -123,7 +123,8 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // correction: that moves rows, and no track.
 - (void)tracksMayHaveChanged;
 // The press and the track it holds go: at quit, as a held track is one of the host's handles.
-// So do Grid's anchor hint and the track it took (Y9), whatever the style: only the quit calls this.
+// So do Grid's anchor hint and the track it took (Y9), and the open group's track, whatever the style: only the quit
+// calls this.
 - (void)dropPress;
 
 // Focus management

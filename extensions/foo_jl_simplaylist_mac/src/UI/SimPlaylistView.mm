@@ -1662,6 +1662,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     _grid.pressedTileStart = _grid.toggledTileStart = -1;  // Grid's tile press and double-click's tile (Y11)
     _grid.hint.valid = false;  // Grid's anchor hint and the track it took, one of the host's handles too (Y9)
     _grid.hint.track = nil;
+    _grid.openTrack = nil;  // and the open group's track: a push after this would close the group
 }
 
 - (nullable id)trackAtPlaylistIndex:(NSInteger)playlistIndex {
@@ -1704,6 +1705,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     if (_playlistToken != token && ![_playlistToken isEqualToString:token]) {
         _selection.anchorIndex = -1;
         _grid.openStart = -1;  // Grid's open group is the playlist's it was opened in, in any style (p6-design 2.4)
+        _grid.openTrack = nil;  // and the track it opened on, one of the host's handles
         _grid.pressedTileStart = _grid.toggledTileStart = -1;  // and its tile press and double-click's tile (Y11)
     }
     _playlistToken = [token copy];

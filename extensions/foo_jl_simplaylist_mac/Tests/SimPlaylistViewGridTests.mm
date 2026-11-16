@@ -19,7 +19,8 @@
 //  badges, once their groups' decorations are prepared (prepareDecorationsForGroupRange:). Y12's drops through the fake
 //  NSDraggingInfo: the drop row a point gives (a gap: the next group's start; the open group's block: its rows'
 //  boundary; past the last tile: the end; over an estimated tile: the nearest real boundary), the index the delegate
-//  receives, and the caret's redraws and pixels. The hint's track let go of at quit (-dropPress). Art is at scale 1, as a
+//  receives, and the caret's redraws and pixels. The open group across edits, kept only while its first index gives the
+//  track it opened on. The hint's and the open group's tracks let go of at quit (-dropPress). Art is at scale 1, as a
 //  view with no window has it. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
@@ -130,10 +131,12 @@ NSString *rangesOf(NSIndexSet *set) {
 
 // The delegate for Grid's input (Y11): what a double-click plays, the menus and the drags it's asked for, one line each,
 // in order. A press gets the index plus trackShift as its track, so a double-click has one to play, and a test can make
-// every index another track; no drag source.
+// every index another track; or with tracks set, that list's entry at the index, nil past its end, as the host's list
+// after an edit; no drag source.
 @interface GridInputDelegate : FakeViewDelegate
 @property (nonatomic, readonly) NSMutableArray<NSString *> *log;
 @property (nonatomic) NSInteger trackShift;
+@property (nonatomic, copy) NSArray<NSNumber *> *tracks;
 @end
 
 @implementation GridInputDelegate
@@ -149,6 +152,10 @@ NSString *rangesOf(NSIndexSet *set) {
 }
 
 - (id)playlistView:(SimPlaylistView *)view pressedTrackAtIndex:(NSInteger)playlistIndex {
+    if (_tracks) {
+        const bool inList = playlistIndex >= 0 && playlistIndex < (NSInteger)_tracks.count;
+        return inList ? _tracks[(NSUInteger)playlistIndex] : nil;
+    }
     return @(playlistIndex + _trackShift);
 }
 
@@ -190,16 +197,34 @@ NSString *rangesOf(NSIndexSet *set) {
 @end
 
 // The input delegate with a new GridHeldTrack for each track asked for, the index plus trackShift, the last one given
-// kept weakly.
+// kept weakly, and every one given in a weak list.
 @interface GridObjectTrackDelegate : GridInputDelegate
 @property (nonatomic, weak) id lastTrack;
+@property (nonatomic, readonly) NSPointerArray *given;
+// How many of the tracks given are still alive, read inside a pool so the read keeps none.
+- (NSUInteger)aliveCount;
 @end
 
 @implementation GridObjectTrackDelegate
+- (instancetype)init {
+    self = [super init];
+    if (self) _given = [NSPointerArray weakObjectsPointerArray];
+    return self;
+}
 - (id)playlistView:(SimPlaylistView *)view pressedTrackAtIndex:(NSInteger)playlistIndex {
     GridHeldTrack *track = [[GridHeldTrack alloc] initWithValue:playlistIndex + self.trackShift];
     self.lastTrack = track;
+    [_given addPointer:(__bridge void *)track];
     return track;
+}
+- (NSUInteger)aliveCount {
+    NSUInteger alive = 0;
+    @autoreleasepool {
+        for (NSUInteger i = 0; i < _given.count; i++) {
+            if ([_given pointerAtIndex:i]) alive++;
+        }
+    }
+    return alive;
 }
 @end
 
@@ -1691,6 +1716,103 @@ void testEditAboveTheAnchor() {
     CHECK(after.found && after.index == 16 && after.offset == 0, "the capture: the hint, at the track's new index");
 }
 
+// Track ids for the host's list by hand: count of them from first, one apart.
+NSMutableArray<NSNumber *> *trackIds(long first, long count) {
+    NSMutableArray<NSNumber *> *ids = [NSMutableArray array];
+    for (long track = first; track < first + count; track++) [ids addObject:@(track)];
+    return ids;
+}
+
+// The groups' starts for a list whose groups are these sizes, first to last, all detected.
+simplaylist::GroupLayout rawSized(const std::vector<long> &sizes) {
+    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
+    NSMutableArray<NSString *> *headers = [NSMutableArray array];
+    long start = 0;
+    for (long size : sizes) {
+        [starts addObject:@(start)];
+        [headers addObject:[NSString stringWithFormat:@"Album %ld", start]];
+        start += size;
+    }
+    return simplaylist::makeGroupLayout((size_t)start, (size_t)start, starts, headers, @[], @[]);
+}
+
+// The open group across an edit (D201): an edit moves no index, so the group open by its first index is kept only while
+// that index still gives the track it opened on. Twelve albums of five, tracks 0 to 59 by id, album 3 (15-19) open;
+// each row an edit as the session makes it: the host's list changed, the edit's push, then editFinished's change of
+// the tracks and reload. The open group's tracks gone, an album put in just before it, or an earlier album of the same
+// size gone leave another album at index 15: none of them is shown open, and the open one closes too (it isn't
+// followed to its new index). An edit after it, or one inside it past its first track, keeps it. So does a correction
+// or a push of the same groups, which changes no track. Its first track gone, it closes, though the album is still
+// there.
+void testOpenGroupAcrossEdits() {
+    struct Edit {
+        const char *name;
+        NSArray<NSNumber *> *tracks;  // the host's list after the edit, by id
+        simplaylist::GroupLayout raw;
+        long open;                    // the open group after it, -1 for none
+    };
+    NSMutableArray<NSNumber *> *removedOpen = trackIds(0, 15);
+    [removedOpen addObjectsFromArray:trackIds(20, 40)];
+    NSMutableArray<NSNumber *> *droppedBefore = trackIds(0, 15);
+    [droppedBefore addObjectsFromArray:trackIds(100, 5)];
+    [droppedBefore addObjectsFromArray:trackIds(15, 45)];
+    NSMutableArray<NSNumber *> *removedEarlier = trackIds(0, 5);
+    [removedEarlier addObjectsFromArray:trackIds(10, 50)];
+    NSMutableArray<NSNumber *> *removedAfter = trackIds(0, 30);
+    [removedAfter addObjectsFromArray:trackIds(35, 25)];
+    NSMutableArray<NSNumber *> *insertedInside = trackIds(0, 17);
+    [insertedInside addObject:@100];
+    [insertedInside addObjectsFromArray:trackIds(17, 43)];
+    NSMutableArray<NSNumber *> *removedFirst = trackIds(0, 15);
+    [removedFirst addObjectsFromArray:trackIds(16, 44)];
+    const Edit edits[] = {
+        {"the open album's tracks removed", removedOpen, rawGroups(11, 5), -1},
+        {"an album dropped in the gap just before the open one", droppedBefore, rawGroups(13, 5), -1},
+        {"an earlier album of the same size removed", removedEarlier, rawGroups(11, 5), -1},
+        {"an album after the open one removed", removedAfter, rawGroups(11, 5), 3},
+        {"a track put in inside the open album", insertedInside, rawSized({5, 5, 5, 6, 5, 5, 5, 5, 5, 5, 5, 5}), 3},
+        {"the open album's first track removed", removedFirst, rawSized({5, 5, 5, 4, 5, 5, 5, 5, 5, 5, 5, 5}), -1},
+        {"no edit: the same groups pushed again", trackIds(0, 60), rawGroups(12, 5), 3},
+    };
+    for (const Edit &edit : edits) {
+        g_context = std::string("the open group across an edit: ") + edit.name;
+        GridInput in = inputView(NSMakeSize(400, 600), rawGroups(12, 5));
+        in.delegate.tracks = trackIds(0, 60);
+        in.click(in.cover(3));
+        CHECK_EQ(in.open(), 3, "album 3 open");
+        in.delegate.tracks = edit.tracks;
+        pushLayout(in.host, edit.raw, 0);
+        [in.view() tracksMayHaveChanged];  // editFinished
+        [in.view() reloadData];
+        CHECK_EQ(in.open(), edit.open, "the open group after it");
+        CHECK_DOUBLE_EQ(NSHeight(in.view().frame), in.grid().totalHeight(), "the document as the layout has it");
+    }
+
+    g_context = "the open group across a correction";
+    {
+        // rawWideWindow's 200 tracks, a detected group open, then the whole list's groups in the window's place: no
+        // track changed, so the group starting at 85 stays open, now the sixth tile among the real groups.
+        GridInput in = inputView(NSMakeSize(400, 700), rawWideWindow(), 10);
+        scrollTo(in.host, in.grid().rowTop(4) - 20);
+        in.click(in.cover(9));
+        CHECK_EQ(in.open(), 9, "the group at 85 open");
+        pushLayout(in.host, rawWholeOfWideWindow(), 0);
+        CHECK_EQ(in.open(), 6, "kept, the same first track now the sixth tile");
+        CHECK_EQ(in.grid().groupStart(in.open()), 85, "at 85");
+    }
+
+    g_context = "the open group with no track to go by";
+    {
+        GridInput in = inputView(NSMakeSize(400, 600), rawGroups(12, 5));
+        in.delegate.tracks = @[];  // the delegate gives none, as with the rows not the active playlist's
+        in.click(in.cover(3));
+        CHECK_EQ(in.open(), 3, "opened all the same");
+        in.delegate.tracks = trackIds(0, 60);
+        pushLayout(in.host, rawGroups(12, 5), 0);
+        CHECK_EQ(in.open(), -1, "the next push closes it: nothing says it's the same group");
+    }
+}
+
 // Whether a weakly held object is still alive, read inside a pool so the read itself keeps nothing.
 BOOL stillHeld(__weak id const &object) {
     BOOL alive = NO;
@@ -1723,6 +1845,24 @@ void testQuitReleasesTheHintTrack() {
     const Anchor after = anchorOf(host.view);
     CHECK(after.found && after.offset <= 0, "a capture after it: GridLayout's own");
     CHECK_EQ(after.index, expectedGrid(host.view, 400).anchorAt(clipOriginY(host)).index, "the first item at or below the top");
+
+    g_context = "quit lets go of the open group's track";
+    GridInput in;
+    in.host = gridView(NSMakeSize(400, 600), gridSettings(), rawGroups(60, 5));
+    GridObjectTrackDelegate *opener = [[GridObjectTrackDelegate alloc] init];
+    in.delegate = opener;
+    in.host.delegate = opener;
+    in.host.view.delegate = opener;
+    @autoreleasepool {
+        in.click(in.cover(3));
+        [in.view() scrollToPlaylistIndex:12 pixelOffset:0];  // and a hint
+    }
+    CHECK_EQ(in.open(), 3, "a group open");
+    CHECK_EQ(opener.aliveCount, (NSUInteger)2, "the view holds two tracks: the open group's and the hint's");
+    @autoreleasepool {
+        [in.view() dropPress];
+    }
+    CHECK_EQ(opener.aliveCount, (NSUInteger)0, "none after the quit");
 }
 
 // A caption's badge (Y9) and the open block's header's (Y11) are the decoration cache's, which only a preparation fills:
@@ -2198,6 +2338,7 @@ int main() {
         testCorrectionKeepsTheAnchorTrack();
         testWhatStillDropsTheHint();
         testEditAboveTheAnchor();
+        testOpenGroupAcrossEdits();
         testQuitReleasesTheHintTrack();
         testCaptionBadges();
         testListRoundTripWithAGroupOpen();

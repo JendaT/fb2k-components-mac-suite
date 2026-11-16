@@ -49,8 +49,15 @@ struct GridViewState {
     uint64_t startsGeneration = 0;
     // The open group, by its first track; -1 for none (Y11, section 2.4). A plain click on a tile or Cmd+Down opens one,
     // a click on its tile again, Cmd+Up or Escape closes it. Kept in any style, so a switch to List or Rows and back
-    // finds it open; kept by a push while a detected group still starts there, else closed; closed on a playlist switch.
+    // finds it open; kept by a push while a detected group still starts there and that index still gives openTrack,
+    // else closed; closed on a playlist switch. An edit moves no index, so one that takes the group away, or puts
+    // tracks in or takes them out before it, leaves another group's first track, or none, at openStart: that closes it,
+    // and never opens the group that's there now. A correction changes no track, so it keeps it while a group starts
+    // there.
     long openStart = -1;
+    // The delegate's track at openStart when it opened (-trackAtPlaylistIndex:), nil for none or if the delegate gave
+    // none, which the next push then closes. One of the host's handles: let go of at quit (-dropPress) and on a switch.
+    id openTrack = nil;
     // A plain single click's press on a tile, by its group's first track, -1 for none: the mouse coming up with no drag
     // opens or closes that group. Dropped with List's press (the same index), and on a playlist switch.
     long pressedTileStart = -1;
@@ -195,7 +202,8 @@ struct GridViewState {
 // groups, for List's switch.
 - (BOOL)grid_keyDown:(NSEvent *)event;
 // -applyDisplayLayout:'s line after it took the groups (section 2.4): the open group stays open while a detected group
-// still starts at its first track, else it closes. In any style.
+// still starts at its first track and that index still gives the track it opened on (the delegate's, as for a press),
+// else it closes. In any style.
 - (void)grid_keepOpenGroupAcrossPush;
 // Drops (Y12, D181). -dropRowForInfo:'s first line: the insertion row GridLayout::dropTarget gives for the pointer, a row
 // being a playlist index: in a gap between tiles the next group's start, in the open group's block the boundary between

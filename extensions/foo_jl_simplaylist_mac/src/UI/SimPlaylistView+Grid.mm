@@ -723,6 +723,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
     const double hintItemY = hintHeld ? before->yOfIndex(hint.index) : 0;
 
     state.openStart = start;
+    state.openTrack = start >= 0 ? [self trackAtPlaylistIndex:start] : nil;  // what a push checks it by
     [self updateDocumentSize];  // builds the layout for the new open group and sizes the document
     const GridLayout *after = [self grid_layout];
     if (clip && keeps) {
@@ -757,7 +758,13 @@ constexpr unichar kEscapeCharacter = 0x1B;
                                    usingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
                                        return [a compare:b];
                                    }];
-    if (found == NSNotFound || ![self isGroupDetected:(NSInteger)found]) state.openStart = -1;
+    // And the track it opened on still at its first index: after an edit that took the group away or moved it, that
+    // index is another group's start, or none's, which mustn't be shown open in its place.
+    if (found == NSNotFound || ![self isGroupDetected:(NSInteger)found] || !state.openTrack ||
+        ![state.openTrack isEqual:[self trackAtPlaylistIndex:state.openStart]]) {
+        state.openStart = -1;
+        state.openTrack = nil;
+    }
 }
 
 // Whether the focus is on a tile: anywhere but the open group's tracks, and at the open group's first track only when
