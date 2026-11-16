@@ -22,7 +22,8 @@
 //  Rows none -> List comes back to the same track and offset, as a revert would. A fresh pin gives exactly the anchor the
 //  controller gave before D190. A Display Style menu's session whose menu names no track in view begins with the pin
 //  held (heldOr), and its commit holds that pin again, so switches chosen from the menu, alone or between switches set
-//  off through the config, re-base from the same first pin too.
+//  off through the config, re-base from the same first pin too. A pin read in one playlist is never held for another
+//  (holdCommitted, keepThroughRevert), and an edit to its playlist mid-session moves it with its tracks (movePinThrough).
 //
 //  Header-only, no SDK and no Foundation. Tested by Tests/StylePreviewTests.mm, which runs the D190 sequence on a view.
 //
@@ -140,6 +141,17 @@ public:
         return stepTo(overlay(stored), headerTop);
     }
 
+    // An edit to the playlist the pin was read in, while the session is under way: the pin follows the tracks it names,
+    // as the session's held position does (PlaylistViewportSession::holdPositionThrough), translate giving where a track
+    // is now (translateIndex through the edit's deltas for that playlist). The offsets stay, as the session keeps the
+    // viewport's track where it was on screen. Outside a session, nothing.
+    template <class Translate>
+    void movePinThrough(Translate &&translate) {
+        if (!m_active) return;
+        m_pin.anchor.index = translate(m_pin.anchor.index);
+        m_pin.across.index = translate(m_pin.across.index);
+    }
+
     // The session is over: after a commit's SettingsChanged, or a turn after the menu went away.
     void end() {
         m_active = false;
@@ -212,6 +224,30 @@ public:
     void hold(const StylePin &pin, const ViewportMark &mark) {
         m_pin = pin;
         m_landed = mark;
+    }
+
+    // A committed preview's pin, held (hold) while the playlist on screen is the one it was read in. After a switch to
+    // another while the menu was open, its index names another track there: it goes (drop), so no later menu session or
+    // switch applies it.
+    void holdCommitted(const StylePin &pin, const ViewportMark &mark, bool samePlaylist) {
+        if (samePlaylist) {
+            hold(pin, mark);
+        } else {
+            drop();
+        }
+    }
+
+    // A reverted preview that began with this pin held: kept where the revert left the viewport if that's where the
+    // preview found it, the layout's generation aside (the preview's own applies move it on), and the playlist on screen
+    // is still the one it was held in. Otherwise it goes.
+    void keepThroughRevert(const ViewportMark &atPreview, const ViewportMark &now, bool samePlaylist) {
+        ViewportMark before = atPreview;
+        before.generation = now.generation;
+        if (samePlaylist && sameViewport(before, now)) {
+            landed(now);
+        } else {
+            drop();
+        }
     }
 
     // Any other change: what it did to the viewport isn't a switch's.

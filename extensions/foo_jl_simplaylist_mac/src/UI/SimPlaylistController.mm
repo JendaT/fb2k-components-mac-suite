@@ -532,6 +532,11 @@
 // (PlaylistViewportSession::applyChanges).
 - (void)applyPlaylistChanges:(const simplaylist::PlaylistChangesPtr &)changes
                changedTracks:(const simplaylist::ChangedTracksPtr &)changedTracks {
+    // The edits the session holds its position through, where it applies them (the list on screen, the active one): a
+    // Display Style preview's pin moves through them too.
+    if (_stylePreview.active() && changes->touchesPlaylist() && [self resolveActivePlaylist:nullptr]) {
+        [self stylePreviewWillApplyChanges:*changes inPlaylist:*_session->current()];
+    }
     // A removal refreshed with implicit animations off, and still does. Anything else never did.
     const BOOL removed = changes->removals > 0;
     if (removed) {

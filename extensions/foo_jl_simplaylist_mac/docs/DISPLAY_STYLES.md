@@ -245,7 +245,11 @@ both size through `-updateDocumentSize`, and both keep the anchor. The session n
   start), read with `-offsetOfPlaylistIndex:offset:` so it keeps its screen y. From the column header menu, the first
   selected track in view.
   From the empty-space menu, or with no selected track in view, the held switch pin while it holds, else the capture
-  (`StyleSwitchPin::heldOr`). The preview never scrolls to a selection off screen. A revert applies the pin exactly.
+  (`StyleSwitchPin::heldOr`). The preview never scrolls to a selection off screen. A revert applies the pin exactly. An
+  edit to the pin's playlist while the menu is open moves the pin with its tracks, through the deltas the session holds
+  its position through (`StylePreview::movePinThrough`), and ends a held switch pin (an edit's refresh isn't a switch's).
+  After a switch to another playlist while the menu was open, a step applies no anchor, and neither the commit nor the
+  revert keeps the pin held for later switches (`holdCommitted`, `keepThroughRevert`): its index names another track.
 - **The columns.** A step from or to List hides or shows the group column, and the fit after it writes stretch widths for the
   new room. So the session holds the columns' widths as it found them, with their room, and puts them back after every step at
   that room (`ColumnFitter -holdWidthsAtRoom:`, `-restoreHeldWidthsAtRoom:`, Y14's fix). Resting on Rows or Grid and leaving

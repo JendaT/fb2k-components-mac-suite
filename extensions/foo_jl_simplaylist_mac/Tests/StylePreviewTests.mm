@@ -8,7 +8,10 @@
 //  capture's first track at or below the top); a session that begins, shows A, B and the stored settings with the anchors
 //  each should have, and reverts to the pin exactly; A -> B -> C -> A with no drift; a commit that shows its choice once,
 //  stores two keys once, and whose own SettingsChanged load applies nothing; a load from another panel mid-preview that
-//  keeps the preview; isStyleSwitch; the switch pin kept while the viewport stays put and dropped when it moves.
+//  keeps the preview; an edit to the pin's playlist mid-preview, which moves the pin with its tracks through the edit's
+//  deltas as the session's held position moves (an insert above, the pinned tracks removed, an insert below, no session);
+//  isStyleSwitch; the switch pin kept while the viewport stays put and dropped when it moves, and never held for another
+//  playlist than its own, after a commit or a revert.
 //
 //  Then D190 on a real view, window-less as the view suites are (Tests/ViewFixtures.h), stepped as the controller's
 //  -applySettings:classes: and -applySettings:classes:anchor: step it: the capture, the pin, the group column and the
@@ -24,7 +27,7 @@
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/GroupLayout.mm
-// TEST_DEPS: src/Core/SimPlaylistSettings.mm
+// TEST_DEPS: src/Core/SimPlaylistSettings.mm src/Core/PlaylistDelta.mm src/Core/DetectionCore.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore
 
 #import "ViewFixtures.h"
@@ -32,6 +35,7 @@
 #import "../../../shared/UIStyles.h"
 #include "../src/Core/DisplayStyle.h"
 #include "../src/Core/DisplayStyleOptions.h"
+#include "../src/Core/PlaylistDelta.h"
 #include "../src/Core/StylePreview.h"
 
 #include <map>
@@ -301,6 +305,71 @@ void testLoadMidPreview() {
     (void)previewed;
 }
 
+// An edit to the pin's playlist while the menu is open: the pin follows the tracks it names, through the edit's deltas
+// as the session's held position does (PlaylistViewportSession::holdPositionThrough), so a step and the revert still land
+// on them.
+void testEditMidPreview() {
+    const PlaylistRef list = *PlaylistRef::parse("00000000-0000-0000-0000-00000000000A");
+    const SimPlaylistSettings stored = storedDefaults();
+    // What the controller hands the session and the pin alike: the deltas for the playlist on screen.
+    auto through = [](const PlaylistDelta &delta) {
+        return [&delta](size_t index) { return translateIndex(std::vector<const PlaylistDelta *>{&delta}, index); };
+    };
+
+    g_context = "session: tracks inserted above the pin mid-preview";
+    {
+        StylePreview preview;
+        FakePanel panel;
+        // A capture of track 900 partly above the top: into another style from track 901.
+        preview.begin(pinOfCapture(ScrollAnchor{900, 6}, -16.0, kDisplayStyleList, kHeader));
+        panel.apply(preview.preview(stored, kRowsLight, headerTop));
+        CHECK_ANCHOR(panel.at, 901, -44, "Rows: from the capture's next track");
+        PlaylistChangeAccumulator changes;
+        changes.noteInserted(list, 100, 3, 2000);
+        const PlaylistDelta delta = changes.take();
+        CHECK_EQ(through(delta)(900), 903, "the session's own anchor moves three on");
+        preview.movePinThrough(through(delta));
+        CHECK_ANCHOR(preview.pin().anchor, 903, 6, "the pin: its track, at its offset");
+        CHECK_ANCHOR(preview.pin().across, 904, -16, "and the next track it goes by into another style");
+        panel.apply(preview.preview(stored, kGridMedium, headerTop));
+        CHECK_ANCHOR(panel.at, 904, -44, "Grid: the same track as Rows went by, moved with it");
+        const std::optional<StylePreviewStep> back = preview.revert(stored, headerTop);
+        if (back) panel.apply(*back);
+        CHECK_ANCHOR(panel.at, 903, 6, "the revert: the captured track, moved, exactly");
+    }
+
+    g_context = "session: the pinned track removed mid-preview";
+    {
+        StylePreview preview;
+        preview.begin(pinOfItem(ScrollAnchor{40, -120}, kDisplayStyleList, kHeader));
+        PlaylistChangeAccumulator changes;
+        changes.noteRemoved(list, {IndexRange{38, 41}}, 2000, 1997);
+        const PlaylistDelta delta = changes.take();
+        preview.movePinThrough(through(delta));
+        CHECK_ANCHOR(preview.pin().anchor, 38, -120, "its next survivor, at its offset, as the session's anchor goes");
+        CHECK_EQ(preview.pin().across.index, 38, "into another style too");
+    }
+
+    g_context = "session: tracks inserted below the pin mid-preview";
+    {
+        StylePreview preview;
+        preview.begin(pinOfItem(ScrollAnchor{40, -120}, kDisplayStyleList, kHeader));
+        PlaylistChangeAccumulator changes;
+        changes.noteInserted(list, 1500, 10, 2000);
+        const PlaylistDelta delta = changes.take();
+        preview.movePinThrough(through(delta));
+        CHECK_ANCHOR(preview.pin().anchor, 40, -120, "where it was");
+    }
+
+    g_context = "session: an edit with no session";
+    {
+        StylePreview none;
+        none.movePinThrough([](size_t index) { return index + 5; });
+        CHECK_EQ(none.pin().anchor.index, 0, "nothing moves");
+        CHECK(!none.active(), "and nothing begins");
+    }
+}
+
 void testIsStyleSwitch() {
     g_context = "isStyleSwitch";
     const SimPlaylistSettings list = storedDefaults();
@@ -366,6 +435,29 @@ void testSwitchPinTable() {
     CHECK_EQ(held.heldOr(scrolled, second).anchor.index, 49, "after a scroll: the capture");
     held.drop();
     CHECK_EQ(held.heldOr(landed, second).anchor.index, 49, "nothing held: the capture");
+
+    g_context = "switch pin: a commit after a switch to another playlist";
+    held.holdCommitted(first, landed, true);
+    CHECK(held.holds(landed) && held.pin()->anchor.index == 50, "the same playlist: held");
+    held.holdCommitted(first, landed, false);
+    CHECK(!held.pin().has_value() && !held.holds(landed), "another playlist: dropped, not held");
+    CHECK_EQ(held.heldOr(landed, second).anchor.index, 49, "the next menu session: its own capture");
+    CHECK_EQ(held.pinFor(landed, second).anchor.index, 49, "the next config switch: its fresh pin");
+
+    g_context = "switch pin: a revert";
+    ViewportMark after = landed;
+    after.generation += 3;  // the preview's own applies
+    held.hold(first, landed);
+    held.keepThroughRevert(landed, after, true);
+    CHECK(held.holds(after) && held.pin()->anchor.index == 50, "back where the preview found it: kept");
+    held.hold(first, landed);
+    held.keepThroughRevert(landed, after, false);
+    CHECK(!held.pin().has_value(), "another playlist on screen: dropped");
+    held.hold(first, landed);
+    ViewportMark elsewhere = after;
+    elsewhere.top += 15;
+    held.keepThroughRevert(landed, elsewhere, true);
+    CHECK(!held.pin().has_value(), "the viewport elsewhere: dropped");
 }
 
 // --- D190 on a view ---
@@ -651,6 +743,7 @@ int main() {
         testNoDrift();
         testCommit();
         testLoadMidPreview();
+        testEditMidPreview();
         testIsStyleSwitch();
         testSwitchPinTable();
         testRoundTripsOnAView();

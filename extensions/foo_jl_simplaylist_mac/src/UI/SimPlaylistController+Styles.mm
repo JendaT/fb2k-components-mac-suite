@@ -11,8 +11,13 @@
 #import "SimPlaylistView.h"
 #include "../Core/DisplayStyleOptions.h"
 #include "../Core/OpenPathTimers.h"
+#include "../Core/PlaylistChangeFlush.h"
+#include "../Core/PlaylistDelta.h"
+#include "../Core/PlaylistRef.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
+
+#include <vector>
 
 namespace {
 
@@ -51,8 +56,9 @@ auto headerTopOf(SimPlaylistController *controller) {
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
     if (step) {
         // A switch made by Preferences next, or chosen from a menu that names no track in view, with no scroll between,
-        // re-bases from the item the preview kept (D190), which is the held pin when the session began with it.
-        _styleSwitchPin.hold(_stylePreview.pin(), [self viewportMark]);
+        // re-bases from the item the preview kept (D190), which is the held pin when the session began with it. Not after
+        // a switch to another playlist while the menu was open: there the pin's index names another track.
+        _styleSwitchPin.holdCommitted(_stylePreview.pin(), [self viewportMark], [self stylePreviewInSamePlaylist]);
         _stylePreview.end();
         [_columnsController releaseColumnWidthsForPreview];
     }
@@ -89,16 +95,9 @@ auto headerTopOf(SimPlaylistController *controller) {
     [self applyStylePreviewStep:*step kind:simplaylist::StylePreviewKind::Revert choice:-1];
     [_columnsController releaseColumnWidthsForPreview];
     // The switch pin outlives a preview that left the viewport where it found it, though the applies moved the layout's
-    // generation on.
-    const simplaylist::ViewportMark now = [self viewportMark];
+    // generation on, in the playlist it was held in.
     if (_switchPinHeldAtPreview) {
-        simplaylist::ViewportMark before = _viewportAtPreview;
-        before.generation = now.generation;
-        if (simplaylist::sameViewport(before, now)) {
-            _styleSwitchPin.landed(now);
-        } else {
-            _styleSwitchPin.drop();
-        }
+        _styleSwitchPin.keepThroughRevert(_viewportAtPreview, [self viewportMark], [self stylePreviewInSamePlaylist]);
     }
     _switchPinHeldAtPreview = NO;
 }
@@ -122,6 +121,22 @@ auto headerTopOf(SimPlaylistController *controller) {
     _stylePinTrack = -1;
 }
 
+// The pin is a playlist index taken as the session began: an edit to that playlist moves it with its tracks, through the
+// deltas the session holds its position through (PlaylistViewportSession::holdPositionThrough), so a step or the revert
+// still lands on the track it named. An edit's refresh isn't a switch's (D190), so a switch pin the session began with
+// goes, whatever the revert finds.
+- (void)stylePreviewWillApplyChanges:(const simplaylist::PlaylistChanges &)changes
+                          inPlaylist:(const simplaylist::PlaylistRef &)playlist {
+    if (!_stylePreview.active() || ![self stylePreviewInSamePlaylist]) return;
+    std::vector<const simplaylist::PlaylistDelta *> deltas;
+    for (const simplaylist::PlaylistDelta &delta : changes.deltas) {
+        if (delta.ref == playlist) deltas.push_back(&delta);
+    }
+    if (deltas.empty()) return;
+    _stylePreview.movePinThrough([&deltas](size_t index) { return simplaylist::translateIndex(deltas, index); });
+    _switchPinHeldAtPreview = NO;
+}
+
 - (void)styleMenuTrackingDidReturn {
     SPL_MARK(style_menu, spl_probe::style_menu_return);
     _stylePinFrom = SimPlaylistStylePinFromSelection;
@@ -140,6 +155,12 @@ auto headerTopOf(SimPlaylistController *controller) {
 }
 
 #pragma mark - Helpers
+
+// The playlist on screen is the one the session's pin was read in (the view's playlistToken at its begin).
+- (BOOL)stylePreviewInSamePlaylist {
+    NSString *token = _playlistView.playlistToken;
+    return token == _stylePreviewToken || [token isEqualToString:_stylePreviewToken];
+}
 
 // What the preview keeps in place: the item its menu names (_stylePinFrom), where it is on screen, so it keeps its screen y;
 // else the pin a committed switch still holds (D190: the viewport where that switch left it), so a switch chosen here
@@ -192,11 +213,10 @@ auto headerTopOf(SimPlaylistController *controller) {
                        choice:(NSInteger)choice {
     const unsigned classes = simplaylist::diffSettings([self appliedSettings], step.settings);
     if (classes != 0) {
-        NSString *token = _playlistView.playlistToken;
-        const BOOL samePlaylist = token == _stylePreviewToken || [token isEqualToString:_stylePreviewToken];
         [self applySettings:step.settings
                     classes:classes
-                     anchor:samePlaylist ? std::optional<simplaylist::ScrollAnchor>(step.anchor) : std::nullopt];
+                     anchor:[self stylePreviewInSamePlaylist] ? std::optional<simplaylist::ScrollAnchor>(step.anchor)
+                                                              : std::nullopt];
         [_columnsController restoreColumnWidthsForPreview];
         [self.view.window displayIfNeeded];
         [CATransaction flush];
