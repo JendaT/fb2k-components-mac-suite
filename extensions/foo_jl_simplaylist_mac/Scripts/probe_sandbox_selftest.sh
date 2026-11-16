@@ -930,6 +930,12 @@ if mode == "census_browsing":
     db.execute("INSERT INTO configInts VALUES ('jl.browsing.mode', 1)")
     db.commit()
     db.close()
+# W2d: what the host does at quit in every K1 control, the playlist file of the playlist active at launch written (base's
+# index 0, the first user playlist, whatever the seed), and census_other the same on the second user playlist.
+if mode in ("census_host", "census_other"):
+    users = [guid for guid, name in index_guids if not name.startswith("probe ")]
+    with open(os.path.join(lists, "playlist-%s.fplite" % users[0 if mode == "census_host" else 1]), "a") as f:
+        f.write("saved at quit\n")
 
 # The probe's census at the plan's end, as a build from W1 on writes it, but for census_old, a build from before, and an
 # in-flight quit, which takes none: each playlist by its GUID's hash, census_lock a lock on the first, and the store's
@@ -2339,12 +2345,15 @@ output_has "says what it read" "census before: 8 playlists, 2 props files, jl.br
 same "the run copy as it was, times and all, and nothing new in it" "$(run_files)" "$RUN_FILES"
 CENSUS="$ROOT/out/cn1/census-before.txt"
 same "a line per playlist" "$(grep -c '^pl ' "$CENSUS")" "8"
-same "the GUID's hash is the probe's census key (OpenPathProbeCoreTests)" "$(grep -c ' gh=88892aa2cc21bd66 ' "$CENSUS")" "1"
-same "with its property read" "$(grep ' gh=88892aa2cc21bd66 ' "$CENSUS" | grep -c ' nkeys=1 ')" "1"
+same "the GUID's hash is the probe's census key (OpenPathProbeCoreTests)" "$(grep -c '^pl .* gh=88892aa2cc21bd66 ' "$CENSUS")" "1"
+same "with its property read" "$(grep '^pl .* gh=88892aa2cc21bd66 ' "$CENSUS" | grep -c ' nkeys=1 ')" "1"
 same "the fixtures marked as the probe's" "$(grep -c ' fixture=1 ' "$CENSUS")" "2"
 same "a playlist with no props file" "$(grep -c ' dump=none ' "$CENSUS")" "6"
 same "no GUID and no name in it" "$(grep -ciE '[0-9a-f]{8}-[0-9a-f]{4}-|probe 10k|:one|[[:space:]=](one|two|three|four|five|six)([[:space:]]|$)' "$CENSUS")" "0"
 same "the config's rows" "$(grep '^config ' "$CENSUS")" "config jl_browsing=0 configInts=0 configStrings=0 configBlobs=0 configReals=- config=-"
+# W2d: the playlist active at launch, here config.sqlite's index 0, USER_1, with no seed note.
+same "the playlist active at launch, from config.sqlite" "$(grep '^active ' "$CENSUS")" "active index=0 gh=88892aa2cc21bd66 from=config config=0"
+output_has "says which" "active at launch index 0 from config"
 expect "not twice" 1 -- census cn1 before
 mkdir -p "$ROOT/out/cn1y"
 echo 1 > "$ROOT/out/cn1y/launch.pid"
@@ -2383,7 +2392,7 @@ census_after_change() {
 census_after_change cn2 "/usr/bin/sqlite3 '$USER_PROPS' \"INSERT INTO props VALUES ('{DDDDDDDD-0000-0000-0000-000000000003}', x'03');\""
 same "a property added to a user playlist" "$(census_verdict cn2)" "changed: keys:user on 1 playlist"
 census_after_change cn3 "/usr/bin/sqlite3 '$USER_PROPS' \"UPDATE markers SET value = 4;\""
-same "the focus moved in it" "$(census_verdict cn3)" "changed: markers:user on 1 playlist"
+same "the focus moved in it, the playlist active at launch here (W2d)" "$(census_verdict cn3)" "changed: markers:active on 1 playlist"
 census_after_change cn4 "/usr/bin/sqlite3 '$ROOT/run/Library/foobar2000-v2/config.sqlite' \"INSERT INTO configInts VALUES ('jl.browsing.mode', 1);\""
 same "a jl.browsing row" "$(census_verdict cn4)" "changed: jl_browsing (rows in config.sqlite, 0 before, 1 after)"
 /usr/bin/sqlite3 "$ROOT/run/Library/foobar2000-v2/config.sqlite" "DELETE FROM configInts WHERE name = 'jl.browsing.mode';"
@@ -2393,7 +2402,7 @@ census_after_change cn6 "echo fplite > '$RUN_LISTS/playlist-CCCCCCCC-0000-0000-0
 same "a file index.txt doesn't name" "$(census_verdict cn6)" "changed: orphans (0 before, 1 after)"
 # K11 (W2): the playlist file itself, for each playlist.
 census_after_change cn10 "echo tracks > '$RUN_LISTS/playlist-$USER_1.fplite'"
-same "a user playlist's playlist file written" "$(census_verdict cn10)" "changed: content:user on 1 playlist"
+same "its playlist file written" "$(census_verdict cn10)" "changed: content:active on 1 playlist"
 census_after_change cn11 "echo more >> '$RUN_LISTS/playlist-$FIX_A.fplite'"
 same "a fixture's, with no plan naming it" "$(census_verdict cn11)" "changed: content:fixture on 1 playlist"
 same "the census says content for each playlist" "$(grep -c '^pl .* content=' "$ROOT/out/cn11/census-before.txt")" \
@@ -2406,6 +2415,95 @@ census_after_change cn8 "mv '$USER_PROPS' '$FAKE/props.aside' && ln -s '$FAKE/pr
 same "a link isn't opened" "$(census_verdict cn8)" "incomplete: a user playlist's props file: read before, error after"
 /bin/rm -f "$USER_PROPS"
 mv "$FAKE/props.aside" "$USER_PROPS"
+
+# W2d: prepare-run --active notes the index the host had saved, which the census takes while config.sqlite is as that
+# prepare-run left it; then the playlist active at launch is its own class, which an active line allows alone.
+SEED_NOTE="$ROOT/run/.active_seed"
+RUN_CONFIG="$ROOT/run/Library/foobar2000-v2/config.sqlite"
+census_active() { grep '^active ' "$ROOT/out/$1/census-before.txt"; }
+seed_note() { sed 's/ stamp=[0-9]*:[0-9]*$/ stamp=/' "$SEED_NOTE"; }
+census_verdict_with() { python3 -I -B "$(dirname "$DRIVER")/probe_report.py" --census-verdict "$ROOT/out/$1" --host-deltas "$2"; }
+printf '* markers:active\n* content:active\n* orphans\n' > "$FAKE/active_deltas"
+absent "no seed note with no seed" "$SEED_NOTE"
+expect "a seed" 0 -- prepare-run --active 2
+output_has "notes the host's index" "seed note: the host's index was 0"
+same "the note: the host's index, the seed and config.sqlite's stamp" "$(seed_note)" "before=0 seeded=2 stamp="
+same "the stamp is config.sqlite's as the seed left it" "$(sed 's/.* stamp=//' "$SEED_NOTE")" \
+    "$(python3 -I -c 'import os, sys; s = os.stat(sys.argv[1]); print("%d:%d" % (s.st_size, s.st_mtime_ns))' "$RUN_CONFIG")"
+expect "census before, seeded" 0 -- census cn12 before
+output_has "says so" "active at launch index 0 from seed"
+same "the host's index, not the seed" "$(census_active cn12)" "active index=0 gh=88892aa2cc21bd66 from=seed config=2"
+/usr/bin/sqlite3 "$USER_PROPS" "UPDATE markers SET value = 7;"
+census_launch cn12
+expect "census after, seeded" 0 -- census cn12 after
+same "the focus moved in the playlist active at launch" "$(census_verdict cn12)" "changed: markers:active on 1 playlist"
+same "which its line allows" "$(census_verdict_with cn12 "$FAKE/active_deltas")" "untouched (host deltas allowed: markers:active on 1 playlist)"
+census_after_change cn13 "echo again >> '$RUN_LISTS/playlist-$USER_1.fplite'"
+same "its playlist file, allowed" "$(census_verdict_with cn13 "$FAKE/active_deltas")" "untouched (host deltas allowed: content:active on 1 playlist)"
+census_after_change cn14 "echo other > '$RUN_LISTS/playlist-11111111-0000-0000-0000-000000000002.fplite'"
+same "another user playlist's file fails, with the allowance" "$(census_verdict_with cn14 "$FAKE/active_deltas")" "changed: content:user on 1 playlist"
+USER_2_PROPS="$RUN_LISTS/playlist-11111111-0000-0000-0000-000000000002-props.sqlite"
+/usr/bin/sqlite3 "$USER_2_PROPS" "PRAGMA journal_mode=DELETE;
+    CREATE TABLE props (key TEXT UNIQUE PRIMARY KEY NOT NULL, data BLOB);
+    CREATE TABLE markers (key TEXT UNIQUE PRIMARY KEY NOT NULL, value INTEGER NOT NULL);
+    INSERT INTO markers VALUES ('focus', 1);" > /dev/null
+census_after_change cn23 "/usr/bin/sqlite3 '$USER_2_PROPS' \"UPDATE markers SET value = 2;\""
+same "and its focus" "$(census_verdict_with cn23 "$FAKE/active_deltas")" "changed: markers:user on 1 playlist"
+expect "a later prepare-run with no seed that edits config.sqlite" 0 -- prepare-run --anchor "$GUID_10K" 1 0.0
+same "keeps the note, which still holds" "$(seed_note)" "before=0 seeded=2 stamp="
+same "with config.sqlite's new stamp" "$(sed 's/.* stamp=//' "$SEED_NOTE")" \
+    "$(python3 -I -c 'import os, sys; s = os.stat(sys.argv[1]); print("%d:%d" % (s.st_size, s.st_mtime_ns))' "$RUN_CONFIG")"
+expect "census before" 0 -- census cn15 before
+same "so the census still takes it" "$(census_active cn15)" "active index=0 gh=88892aa2cc21bd66 from=seed config=2"
+expect "a second seed before a launch" 0 -- prepare-run --active 3
+same "keeps the host's index, not the first seed" "$(seed_note)" "before=0 seeded=3 stamp="
+NOTE_BEFORE="$(cat "$SEED_NOTE")"
+: > "$ROOT/run/Library/foobar2000-v2/running"
+echo "$$" > "$FAKE/run_holder"
+expect "a refused prepare-run" 1 -- prepare-run --active 1
+clear_flags
+/bin/rm -f "$ROOT/run/Library/foobar2000-v2/running"
+same "leaves the note as it was" "$(cat "$SEED_NOTE")" "$NOTE_BEFORE"
+/usr/bin/sqlite3 "$RUN_CONFIG" "INSERT INTO configInts VALUES ('core.hostWrote', 1);"
+expect "census before, once the host has written config.sqlite" 0 -- census cn16 before
+same "the note no longer holds: config.sqlite's index" "$(census_active cn16)" \
+    "active index=3 $(awk '$1 == "pl" && $2 == "i=3" { print $3 }' "$ROOT/out/cn16/census-before.txt") from=config config=3"
+expect "a prepare-run with no seed" 0 -- prepare-run --no-art-store
+absent "drops a note that no longer holds" "$SEED_NOTE"
+/usr/bin/sqlite3 "$RUN_CONFIG" "UPDATE configInts SET value = 99 WHERE name = 'core.activePlaylistIndex';"
+expect "census before, an index past the list" 0 -- census cn17 before
+output_has "says so" "active at launch unknown, out_of_range"
+same "out of range" "$(census_active cn17)" "active index=99 gh=- from=out_of_range config=99"
+census_launch cn17
+expect "census after" 0 -- census cn17 after
+same "not known: incomplete, with every allowance" "$(census_verdict_with cn17 "$FAKE/active_deltas")" \
+    "incomplete: the playlist active at launch isn't known (from=out_of_range)"
+/usr/bin/sqlite3 "$RUN_CONFIG" "DELETE FROM configInts WHERE name = 'core.activePlaylistIndex';"
+expect "census before, no row" 0 -- census cn18 before
+same "no row" "$(census_active cn18)" "active index=- gh=- from=no_row config=-"
+/usr/bin/sqlite3 "$RUN_CONFIG" "INSERT INTO configInts VALUES ('core.activePlaylistIndex', 0); DELETE FROM configInts WHERE name = 'core.hostWrote';"
+ln -s "$FAKE/nowhere" "$SEED_NOTE"
+expect "census before, a note that's a link" 0 -- census cn19 before
+same "isn't followed" "$(census_active cn19)" "active index=- gh=- from=bad_seed_note config=0"
+RUN_SUM="$(shasum "$RUN_CONFIG")"
+expect "prepare-run refuses it" 1 -- prepare-run --active 1
+output_has "says so" "symlink in the path"
+same "before any change" "$(shasum "$RUN_CONFIG")" "$RUN_SUM"
+/bin/rm -f "$SEED_NOTE"
+echo garbage > "$SEED_NOTE"
+expect "census before, a note that isn't one" 0 -- census cn20 before
+same "isn't taken" "$(census_active cn20)" "active index=- gh=- from=bad_seed_note config=0"
+/bin/rm -f "$SEED_NOTE"
+printf '%s:seven\r\n' '11111111-0000-0000-0000-000000000001' >> "$RUN_LISTS/index.txt"
+expect "census before, a GUID twice in index.txt" 0 -- census cn21 before
+same "positions aren't sure" "$(census_active cn21)" "active index=0 gh=- from=bad_index config=0"
+python3 -I -c 'import sys; p = sys.argv[1]; t = open(p, "rb").read(); open(p, "wb").write(t[:t.rindex(b"11111111-0000-0000-0000-000000000001:seven")])' \
+    "$RUN_LISTS/index.txt"
+expect "census before, index.txt as it was" 0 -- census cn22 before
+same "and back" "$(census_active cn22)" "active index=0 gh=88892aa2cc21bd66 from=config config=0"
+expect "a seed, for the reset" 0 -- prepare-run --active 1
+expect "reset" 0 -- reset
+absent "drops the note with the copy" "$SEED_NOTE"
 reset_outside
 expect "refuses a run copy outside the root" 1 "SPL_PROBE_TEST_RUN=$OUTSIDE/canary" -- census cn9 before
 canary_check "census"
@@ -3055,6 +3153,8 @@ same "on a fresh copy" "$(resets_in l1)" "1"
 same "a census before it and after" "$(ls "$ROOT/out/l1.listops.r1.app.a1" | grep -cE '^census-(before|after)[.]txt$')" "2"
 same "untouched, in measure.done" "$(sed -n 's/^census=//p' "$ROOT/out/l1.listops.r1.app.a1/measure.done")" "untouched"
 output_has "and on its line" "census untouched"
+same "the census takes the host's index over the 10k fixture's seed (W2d)" \
+    "$(awk '$1 == "active" { print $2, $4 }' "$ROOT/out/l1.listops.r1.app.a1/census-before.txt")" "index=0 from=seed"
 if report_of l1 | grep -q '^## Profile census'; then ok; else bad "no census section in the report"; fi
 same "it waits out the host's switch, then works from the 10k fixture" \
     "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"]; print([(x["kind"], x["label"]) for x in t], t[1]["name"])' "$ROOT/out/l1.listops.r1.app.a1/plan.json")" \
@@ -3096,6 +3196,17 @@ output_has "says what" "census: changed: lock:5b3ff6d18de242a6:0x40 on 1 playlis
 echo census_old > "$FAKE/app_mode"
 expect_measure "a probe build from before W1" 0 -- --listops --label cs4
 same "is incomplete in process" "$(census_done cs4)" "incomplete"
+# W2d, with the repo's host deltas file: the host's write at quit on the playlist active at launch, not the seed's.
+echo census_host > "$FAKE/app_mode"
+expect_measure "the host saves the playlist active at launch" 0 -- --listops --label cs5
+same "untouched" "$(census_done cs5)" "untouched"
+output_has "and its line names what was allowed" "census untouched"
+same "the verdict says what" "$(python3 -I -B "$(dirname "$DRIVER")/probe_report.py" --census-verdict "$ROOT/out/cs5.listops.r1.app.a1")" \
+    "untouched (host deltas allowed: content:active on 1 playlist)"
+echo census_other > "$FAKE/app_mode"
+expect_measure "the same on another user playlist" 0 -- --listops --label cs6
+same "changed" "$(census_done cs6)" "changed"
+output_has "says what" "census: changed: content:user on 1 playlist"
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 

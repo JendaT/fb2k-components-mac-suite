@@ -45,7 +45,10 @@
 #                           without the fixtures or for any @...@ left after that ("Bound panels"). All
 #                           of it is checked before anything changes ("Shell run copy" in
 #                           docs/OPEN_PATH_PROBE.md). Other options can repeat; --layout and each
-#                           component come once.
+#                           component come once. --active notes the index the host had saved, which it
+#                           writes over, in run/.active_seed for the census (W2d); a prepare-run without
+#                           it keeps a note that still holds and drops one that doesn't, and a reset
+#                           drops it with the copy ("Census").
 #   reclone                 Replace the run copy by a fresh clone of itself, with its process down,
 #                           keeping all that its launches saved in it: each file is then a new file
 #                           to the OS cache, as in a fresh clone of base. For an OS-cold launch of a
@@ -77,7 +80,8 @@
 #                           run copy's lock.
 #   census <name> before|after
 #                           The profile census (W1), with the run copy's process down: index.txt's GUIDs,
-#                           each playlist's props file and playlist file (K11) and the config's jl.browsing.* rows, as hashes and
+#                           each playlist's props file and playlist file (K11), the config's jl.browsing.* rows and
+#                           the playlist active at launch (W2d), as hashes and
 #                           counts with no name, into census-before.txt or census-after.txt in <name>'s
 #                           folder. before comes after prepare-run and before launch, after once the
 #                           process has ended. It only reads, every database through SQLite's read-only
@@ -882,10 +886,12 @@ write_layout() {
 # took for the host's tables isn't so, and no launch should follow it. Every refusal comes before the first change.
 cmd_prepare_run() {
     local db="$RUN/$PROFILE_REL/config.sqlite" sql="" active="" count=0 key index offset cut=0 taken=0 no_art=0 no_layouts=0 layout layouts_gone=0
-    local layout_file="" layout_in="" adds=" " name shell_coming=0
+    local layout_file="" layout_in="" adds=" " name shell_coming=0 seed_before=""
     local -a checks=()
     assert_under_root "$RUN"
     assert_under_root "$db"
+    # The seed note (W2d), written at the end: a link there is refused here, before anything changes.
+    assert_under_root "$RUN/.active_seed"
     [ -f "$db" ] || die "no run copy; run: reset"
     assert_run_not_held
     [ ! -e "$db-journal" ] || die "a journal beside the run copy's config.sqlite"
@@ -957,6 +963,13 @@ cmd_prepare_run() {
         case "$adds" in *" foo_jl_shell "*) shell_coming=1 ;; esac
         check_layout "$layout_file" "$shell_coming"
     fi
+    # The census's playlist active at launch (W2d): the index the host saved, which --active writes over. Read before any
+    # change; a note from an earlier prepare-run that still holds says it instead, as the value now is that one's seed.
+    sql_ro "$db" "SELECT value FROM configInts WHERE name='core.activePlaylistIndex';"
+    seed_before="$(active_seed_before "$SQL_RESULT")"
+    if [ -n "$active" ] && [ -z "$seed_before" ]; then
+        seed_before="$SQL_RESULT"
+    fi
 
     if [ "$cut" = 1 ]; then
         # A second launch on a copy has none left, so it's base that says there was something to
@@ -1013,7 +1026,57 @@ cmd_prepare_run() {
         [ "$BOOKMARK_COUNT" = 0 ] || fail_exit "$BOOKMARK_COUNT volume bookmark rows after taking them out"
         say "volume bookmarks taken out: $taken"
     fi
+    # Last, once config.sqlite is as the launch will find it: the note holds its size and mtime.
+    write_active_seed "$seed_before"
     say "run copy prepared: $count edits"
+}
+
+# The seed note (W2d), run/.active_seed: "before=<index> seeded=<index> stamp=<size>:<mtime ns>". prepare-run --active
+# writes over core.activePlaylistIndex, the index the host saved, and the host goes back at launch to the playlist it
+# remembers (D46), which in every K1 control was the one at the index it saved, not the seed. So the census's playlist
+# active at launch is the note's before while config.sqlite is as the note's prepare-run left it, its stamp, with the seed
+# still in it; once the host has written config.sqlite, or with no note, it's the index config.sqlite holds. A reset drops
+# the note with the copy. "Census" in docs/OPEN_PATH_PROBE.md.
+
+# The before of a note that still holds, given the index config.sqlite holds now; nothing with none. Read-only.
+active_seed_before() {
+    python3 -I - "$RUN/.active_seed" "$RUN/$PROFILE_REL/config.sqlite" "$1" <<'PY'
+import os, re, sys
+
+note, db, value = sys.argv[1:4]
+if os.path.islink(note) or not os.path.isfile(note):
+    sys.exit(0)
+try:
+    with open(note, encoding="utf-8") as f:
+        fields = dict(word.split("=", 1) for word in f.read().split())
+    info = os.stat(db)
+except (OSError, ValueError):
+    sys.exit(0)
+before = fields.get("before", "")
+if (re.fullmatch(r"-?[0-9]+", before) and fields.get("seeded") == value.strip() and
+        fields.get("stamp") == "%d:%d" % (info.st_size, info.st_mtime_ns)):
+    print(before)
+PY
+}
+
+# Writes the note for a seed over before, or with none takes the note away, so a later census reads config.sqlite.
+write_active_seed() {
+    local note="$RUN/.active_seed" before="$1" stamp
+    assert_under_root "$note"
+    safe_rm_rf "$note.new"
+    if [ -z "$before" ]; then
+        safe_rm_rf "$note"
+        return 0
+    fi
+    case "$before" in
+        ''|*[!0-9-]*|?*-*) before=- ;;
+    esac
+    sql_ro "$RUN/$PROFILE_REL/config.sqlite" "SELECT value FROM configInts WHERE name='core.activePlaylistIndex';"
+    stamp="$(python3 -I -c 'import os, sys; s = os.stat(sys.argv[1]); print("%d:%d" % (s.st_size, s.st_mtime_ns))' \
+        "$RUN/$PROFILE_REL/config.sqlite")" || fail_exit "can't stat the run copy's config.sqlite for the seed note"
+    say "before=$before seeded=$SQL_RESULT stamp=$stamp" > "$note.new" || fail_exit "can't write the seed note"
+    mv "$note.new" "$note" || fail_exit "can't move the seed note in place"
+    say "seed note: the host's index was $before"
 }
 
 # Fixture lines of the run copy's index.txt, one "<guid>" per line, if it is base's index plus
@@ -1147,14 +1210,15 @@ cmd_manifest_diff() {
 # --- Per launch: the profile census (W1) ---
 
 # What the run copy's profile holds that a write by SimPlaylist would change, as hashes and counts with no name: index.txt's
-# GUIDs, each playlist's props file and the config's jl.browsing.* rows ("Census" in docs/OPEN_PATH_PROBE.md). It only
-# reads: every database through SQLite's read-only URI, which writes no journal and makes no file, and no file that's a
-# link or has a journal beside it is opened. Names are read only to tell the fixtures, the probe's own, from the rest.
+# GUIDs, each playlist's props file and the config's jl.browsing.* rows ("Census" in docs/OPEN_PATH_PROBE.md), and which
+# playlist is active at launch (W2d). It only reads: every database through SQLite's read-only URI, which writes no journal
+# and makes no file, and no file that's a link or has a journal beside it is opened. Names are read only to tell the
+# fixtures, the probe's own, from the rest.
 census_of() {
-    python3 -I - "$1" "$FIXTURE_NAMES" "$2" <<'PY'
+    python3 -I - "$1" "$FIXTURE_NAMES" "$2" "$RUN/.active_seed" <<'PY'
 import hashlib, os, re, sqlite3, sys, urllib.parse
 
-profile, fixture_names, when = sys.argv[1], set(sys.argv[2].split(":")), sys.argv[3]
+profile, fixture_names, when, seed_note = sys.argv[1], set(sys.argv[2].split(":")), sys.argv[3], sys.argv[4]
 lists = os.path.join(profile, "playlists-v2.0")
 GUID = r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"
 LINE = re.compile(r"(%s):(.*)" % GUID)
@@ -1162,6 +1226,7 @@ PLAYLIST_FILE = re.compile(r"playlist-(%s)(-props\.sqlite|\.fplite)" % GUID)
 JOURNALS = ("-journal", "-wal", "-shm")
 CONFIG_TABLES = ("configInts", "configStrings", "configBlobs", "configReals", "config")
 BROWSING = "jl.browsing."
+ACTIVE_KEY = "core.activePlaylistIndex"
 UNREAD = dict(dump="-", props="-", keys="-", nkeys="-", markers="-", rest="-", size="-", mtime="-")
 
 
@@ -1271,7 +1336,7 @@ with open(index_path, encoding="utf-8-sig", errors="replace", newline="") as f:
         if match.group(2) in fixture_names:
             fixtures.add(guid)
 
-print("census version=2 when=%s" % when)
+print("census version=3 when=%s" % when)
 print("index guids=%d set=%s order=%s bad_lines=%d duplicates=%d"
       % (len(guids), sha("\n".join(sorted(guids))), sha("\n".join(guids)), bad, len(guids) - len(set(guids))))
 for number, guid in enumerate(guids):
@@ -1292,6 +1357,7 @@ print("orphans count=%d set=%s" % (len(orphans), sha("\n".join(orphans))))
 config_path = os.path.join(profile, "config.sqlite")
 counts = dict.fromkeys(CONFIG_TABLES, "-")
 total = "-"
+saved = None
 if not plain_file(config_path):
     total = "error"
 elif journal_beside(config_path):
@@ -1308,11 +1374,61 @@ else:
                 counts[table] = db.execute("SELECT count(*) FROM %s WHERE substr(name, 1, %d) = ?"
                                            % (quoted(present[table.lower()]), len(BROWSING)), (BROWSING,)).fetchone()[0]
                 total += counts[table]
+            if "configints" in present:
+                row = db.execute("SELECT value FROM %s WHERE name = ?" % quoted(present["configints"]),
+                                 (ACTIVE_KEY,)).fetchone()
+                saved = row[0] if row else None
         finally:
             db.close()
     except sqlite3.Error:
         total = "error"
 print("config jl_browsing=%s %s" % (total, " ".join("%s=%s" % (table, counts[table]) for table in CONFIG_TABLES)))
+
+
+# W2d: the playlist active at launch, whose focus marker and playlist file the host saves at quit (K1). The host goes back
+# at launch to the playlist it remembers (D46), and in every K1 control that was the one at the index it had saved in
+# core.activePlaylistIndex, not prepare-run --active's seed. So: the seed note's before while config.sqlite is as that
+# prepare-run left it (from=seed), else the index config.sqlite holds (from=config), as a position in index.txt. With
+# none of that sure, gh=- and from= says why, which the report reads as unknown.
+def seed_before(value):
+    if not os.path.lexists(seed_note):
+        return None, None
+    if not plain_file(seed_note):
+        return None, "bad_seed_note"
+    try:
+        with open(seed_note, encoding="utf-8") as f:
+            fields = dict(word.split("=", 1) for word in f.read().split())
+        info = os.stat(config_path)
+    except (OSError, ValueError):
+        return None, "bad_seed_note"
+    if not re.fullmatch(r"-?[0-9]+", fields.get("before", "")) or not fields.get("stamp"):
+        return None, "bad_seed_note"
+    if fields.get("seeded") != str(value) or fields["stamp"] != "%d:%d" % (info.st_size, info.st_mtime_ns):
+        return None, None
+    return int(fields["before"]), None
+
+
+index, gh, source = "-", "-", "config"
+if total in ("error", "journal", "-"):
+    source = "config_unread"
+elif not isinstance(saved, int):
+    source = "no_row"
+else:
+    before, problem = seed_before(saved)
+    if problem:
+        source = problem
+    else:
+        if before is not None:
+            index, source = before, "seed"
+        else:
+            index = saved
+        if bad or len(guids) != len(set(guids)):
+            source = "bad_index"
+        elif 0 <= index < len(guids):
+            gh = guid_hash(guids[index])
+        else:
+            source = "out_of_range"
+print("active index=%s gh=%s from=%s config=%s" % (index, gh, source, saved if isinstance(saved, int) else "-"))
 PY
 }
 
@@ -1351,7 +1467,8 @@ cmd_census() {
         $1 == "index" { split($2, g, "="); playlists = g[2] }
         $1 == "pl" { for (i = 2; i <= NF; i++) if ($i ~ /^dump=/ && $i != "dump=none") files++ }
         $1 == "config" { split($2, b, "="); browsing = b[2] }
-        END { printf "%s playlists, %d props files, jl.browsing rows %s", playlists, files, browsing }' "$target")"
+        $1 == "active" { split($2, a, "="); split($3, g, "="); split($4, s, "="); active = (g[2] == "-" ? "unknown, " s[2] : "index " a[2] " from " s[2]) }
+        END { printf "%s playlists, %d props files, jl.browsing rows %s, active at launch %s", playlists, files, browsing, active }' "$target")"
 }
 
 cmd_prefs_before() {

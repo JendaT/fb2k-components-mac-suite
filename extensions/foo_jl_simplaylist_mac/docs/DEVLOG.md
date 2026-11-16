@@ -3469,11 +3469,17 @@ there is a baseline on 7e6fc44. Probe and scripts only: nothing in the normal bu
   driver's line and `measure.done` for a write, a jl.browsing key, a lock and a build from before W1);
   `OpenPathProbeCoreTests` (the census key, the same value the self-test holds the script to).
 
-**K1's two controls**: not run yet (the orchestrator's). Out of process on 7e6fc44's archive, which has no in-process lines,
-so it answers only for the files: whether props files and playlist files are written again at quit, and with the same rows
-or bytes; the host's own file deltas per trial kind; whether the recycler leaves files in `playlists-v2.0`. In process on
-W1's own archive: the locks the host keeps and the store's jl.browsing keys at the plan's end, which 7e6fc44's can't show.
-What went into `census_host_deltas.txt`, from both, to be recorded here.
+**K1's controls** (the orchestrator's, 2026-11-16; `p7-design.md`, "K1 outcomes"): on 7e6fc44's archive across smoke,
+listops, panels in its three layouts and styles (out of process only, as that build has no in-process lines), and on
+7fc54db's across listops, panels and the bound runs. The host deltas were the same in every run kind on both: the markers
+table (the focus) and the playlist file of one and the same user playlist, every time the one active at launch, which the
+host saves at quit; and `orphans` 2 -> 0 at the first launch on a fresh copy, two files base holds that index.txt doesn't
+name gone. No other delta: no property GUID or value, schema or other table on any playlist, no playlist added or
+removed. In process (7fc54db): no lock and no jl.browsing key on any playlist. A blanket `content:user` would hide the
+write K11 is there to catch, so W2d (below) gives the playlist active at launch a class of its own, and
+`census_host_deltas.txt` holds `* markers:active`, `* content:active` and `* orphans`, nothing else. Which playlist that
+is: in every control the one at the index base's config.sqlite holds, seeded or not (listops and `--edits --bound` seed a
+fixture as active, and the host still wrote that one), so the host's own index, not the seed.
 
 ## 2026-11-16: bound panels in the probe (W2)
 
@@ -3588,3 +3594,41 @@ host: nothing was launched.
   before the poll each fail the Properties check, which the report before this passed; the steps table's two columns).
   mixedok and boundok carry the fields; the self-test's fake writes them.
 - **For the negative control** (K1): bound-mixed on this commit's archive; 2ffd02fb's runs focus_bound without the poll.
+
+## 2026-11-16: census host deltas scoped to the playlist active at launch (W2d)
+
+From K1's outcomes (`p7-design.md`), the first step of batch A2. Probe scripts and tests only: nothing the normal build or
+the probe build compiles changes. Untested in the host: nothing was launched.
+
+- **Which playlist**: the census (version 3) adds `active index= gh= from= config=`, the playlist active at launch as a
+  position in index.txt and its hash. The brief's way in, the active playlist at the probe's `on_init`, would be the seed's:
+  the host honours `core.activePlaylistIndex` until its own switch back to the playlist it remembers (D46), about 270 ms
+  after `on_init` in W1's listops control, and in every K1 control the host's write landed on the playlist at base's index,
+  not the seed's. The profile after `prepare-run --active` doesn't say that index any more, so `prepare-run --active` notes
+  it in `run/.active_seed` (`before`, `seeded`, and config.sqlite's size and mtime once its edits are done), and the census
+  takes the note's index while config.sqlite is as that prepare-run left it (`from=seed`), else the index config.sqlite
+  holds (`from=config`). Unsure gives `gh=-` and why (`config_unread`, `no_row`, `bad_seed_note`, `bad_index`,
+  `out_of_range`).
+- **The verdict**: on that playlist, a markers or playlist-file delta is `markers:active` or `content:active`, fixture or
+  user; its other parts stay `fixture` or `user`. Any other user playlist's stay `markers:user` and `content:user`, which no
+  `active` line allows. With the playlist unknown, nothing is `active` and the verdict is incomplete at best, never
+  untouched. W1's and W2's census files (version 1 and 2) read as incomplete.
+- **`census_host_deltas.txt`**: `* markers:active`, `* content:active`, `* orphans`, each with K1's reason.
+- **Checked on K1's own census files** (copies, version and `active` line added by hand, the playlist at base's index): the
+  launches on W1's and W2's archives come out untouched; with the seed's playlist as `active`, listops and `--edits --bound`
+  come out `changed` on `markers:user` and `content:user`.
+- **Tests**: `probe_report_check.py` (content and markers on the active playlist allowed, not by a `user` line; on another
+  user playlist changed with every allowance; its other parts stay `user`; orphans allowed; K1's shape untouched under the
+  repo's file and changed on another playlist; a fixture as active; the census after's line not read; every way to unknown,
+  incomplete, and changed when a delta needs the class; version 2 incomplete; the repo's file holds exactly the three). The
+  self-test: the line on an unseeded copy; the note and its stamp; the census taking the host's index over a seed; a
+  markers and a file delta on the active playlist allowed, and both on another user playlist not; a later prepare-run
+  keeping a note that holds through its own config edit; a second seed keeping the host's index; a refusal leaving the
+  note; the host's write ending it; a prepare-run with no seed dropping a stale note; out of range, no row, a link, a bad
+  note and a GUID twice each unknown; prepare-run refusing a linked note before any change; a reset dropping the note;
+  through the driver, listops' census `from=seed` and, with the repo's file, the fake host's write on the active playlist
+  untouched and on another user playlist changed. W1's two cases on the copy's first user playlist now read `active`, as
+  that playlist is the one at the copy's index.
+- **Not verified in the host**: whether the host's playlist at launch is still the one at the index it saved on a copy a
+  launch has used before (app-cold, cold-hit, builder r2), where the note holds what that copy's config.sqlite had before
+  the seed, written by the host at the last quit.

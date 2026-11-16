@@ -2678,24 +2678,41 @@ no `jl.browsing.*` key. The census is what shows it, from W1 on, on every kind o
 **Out of process**, `probe_sandbox.sh census <name> before|after`, with the run copy's process down: `before` once
 `prepare-run` is done and before `launch`, `after` once the process has ended. It refuses with the run copy's lock held, with
 the launch's pid still alive, `after` with no `before`, `before` once there's a launch, a census taken already, and a run
-copy outside the probe root. It reads only: index.txt, each `playlist-<guid>-props.sqlite` and `config.sqlite`, the databases
+copy outside the probe root. It reads only: index.txt, each `playlist-<guid>-props.sqlite` and `config.sqlite`, the seed
+note `run/.active_seed` (W2d, below), the databases
 through SQLite's read-only URI (`file:...?mode=ro`, the census's only way into SQLite), which writes no journal and makes
 no file. A file that's a link, or has a journal beside it, isn't opened and reads `error` or `journal`. Names are read only to
 tell the fixtures (`FIXTURE_NAMES`) from the rest; none is written. Into `census-<when>.txt` in the launch's folder:
 
 ```
-census  version=2 when=before|after
+census  version=3 when=before|after
 index   guids= set=<sha256 of the sorted GUIDs> order=<sha256 in index order> bad_lines= duplicates=
 pl      i= gh=<FNV-1a 64 of the GUID> fixture=0|1 dump= props= keys= nkeys= markers= rest= size= mtime= content=
 orphans count= set=<sha256>
 config  jl_browsing=<total> configInts= configStrings= configBlobs= configReals= config=
+active  index=<n>|- gh=<FNV-1a 64>|- from=config|seed|config_unread|no_row|bad_seed_note|bad_index|out_of_range config=<n>|-
 ```
+
+- **`active`** (W2d, census version 3): the playlist active at launch, whose focus marker and playlist file the host saves
+  at quit in every K1 control. `config` is the `core.activePlaylistIndex` config.sqlite holds; `index` is the position in
+  index.txt the census takes, `gh` that playlist's hash. Where the index comes from: the host goes back at launch to the
+  playlist it remembers (D46, "Cold rows"), and in every K1 control that was the one at the index it had saved, never
+  `prepare-run --active`'s seed (listops seeds the 10k fixture, and the host still wrote base's). So
+  `prepare-run --active` notes what it writes over in `run/.active_seed`,
+  `before=<the host's index> seeded=<the seed> stamp=<config.sqlite's size>:<mtime ns>`, written last, once config.sqlite
+  is as the launch will find it. While config.sqlite still has that stamp and the seed,
+  the census takes the note's index (`from=seed`); once the host has written config.sqlite, or with no note, the index
+  config.sqlite holds (`from=config`). A `prepare-run` without `--active` keeps a note that still holds, with the new
+  stamp if it edits config.sqlite, and drops one that doesn't; a second seed before a launch keeps the host's index; a
+  reset drops the note with the copy. `gh=-` when it can't be sure, and `from` says why: config.sqlite unread, no
+  `core.activePlaylistIndex` row, a note that's a link or isn't one, index.txt with a line that isn't a GUID and a name or
+  a GUID twice (positions not sure), or an index past the list. The report reads only the census before's.
 
 - **`content`** (K11, from W2, census version 2): the sha256 of the playlist's file itself, `playlist-<guid>.fplite`, the
   tracks in it, read as bytes; `none` with no file, `error` for one that's a link or can't be read. The report holds it for
   each playlist the launch's plan doesn't name: not a user playlist whose GUID is anywhere in the plan (a `"guid"` field), and
   not the fixtures when the plan names one (a `"name"` of `probe 10k` or `probe 50k`), as a trial edits and puts back what it
-  names. W1's census is version 1, which the report reads as incomplete.
+  names. W1's census is version 1 and W2's version 2 (no `active`), which the report reads as incomplete.
 
 - **`pl`**, one per index.txt line. The props file in parts, each the sha256 of its rows sorted: `dump` all of it; `props`
   the `props` table (`key`, `data`), `keys` its keys, the property GUIDs, `nkeys` how many; `markers` the `markers` table,
@@ -2736,12 +2753,16 @@ the census before. One word and what:
   file, K11), `orphans`, `jl_browsing` (rows in
   config.sqlite), `jl_browsing_live` (keys in the store at the plan's end against the rows before), and
   `lock:<lockname_hash>:<mask>` (a lock at the plan's end, on a user playlist, a fixture, or one the census before hasn't
-  got). `<class>` is `fixture` or `user`.
+  got). `<class>` is `fixture` or `user`, and for `markers` and `content` also `active`: the playlist active at launch
+  (W2d), fixture or user. Its other parts stay `fixture` or `user`.
 - **incomplete**: nothing differs that could be read, and something couldn't: no census before or after, a census of another
   version, a props file or config.sqlite read as `error` or `journal`, a playlist file read as `error`, `# census_error`, the
   store unread, a line in the host
   deltas file that isn't one a control may write, or no in-process census at all: a probe build from before W1, or a launch
-  with an in-flight trial, whose quit takes none (above), which the text names.
+  with an in-flight trial, whose quit takes none (above), which the text names. And the playlist active at launch not
+  known (`gh=-`, no `active` line, or a hash the census before hasn't got): then nothing is the `active` class, its markers
+  and playlist file read as `user` or `fixture`, which no `active` line allows, and with nothing else the verdict is
+  incomplete, never untouched.
 
 `measure_open_path.sh` takes the census around every launch of every mode, writes the word into `measure.done` as `census=`,
 puts it on the launch's line, and the whole verdict under it when it isn't untouched. It fails no launch. The report's
@@ -2751,13 +2772,18 @@ before W1, has no such section. `probe_report.py --census-verdict <launch folder
 
 **Host deltas.** `Scripts/census_host_deltas.txt`, one per line, `<trial kind or *> <delta> [why]`: a launch whose plan has a
 trial of that kind may differ that way, and the verdict says it did. What a control may allow: `order`, `orphans`,
-`values:fixture`, `values:user`, `markers:fixture`, `markers:user`, `rest:fixture`, `rest:user`, `content:fixture`,
-`content:user`, and `lock:<16 hex>:0x<mask>`. Never a playlist added or removed, a property GUID, index.txt's other lines, or a jl.browsing row or
+`values:fixture`, `values:user`, `markers:fixture`, `markers:user`, `markers:active`, `rest:fixture`, `rest:user`,
+`content:fixture`, `content:user`, `content:active`, and `lock:<16 hex>:0x<mask>`. Never a playlist added or removed, a
+property GUID, index.txt's other lines, or a jl.browsing row or
 key: those are what SimPlaylist's own writes change, so no file can let them through. A line of another form keeps every
-verdict short of untouched, and `probe_report_check.py` fails on one in the tracked file. It starts empty: what goes in comes
-from the control run, by hand, with the reason. If the props dumps churn at quit, allowing `values:<class>` and
+verdict short of untouched, and `probe_report_check.py` fails on one in the tracked file. What goes in comes from the
+control run, by hand, with the reason. If the props dumps churn at quit, allowing `values:<class>` and
 `markers:<class>` (and `rest:<class>` if the schema moves) is the fallback to the set of property GUIDs per playlist, which
 stays held.
+
+What it holds, from K1's controls (W2d): `* markers:active`, `* content:active` and `* orphans`, and nothing else
+(`probe_report_check.py` holds it to those three). A blanket `content:user` would hide the very write K11 is there to
+catch, a write to any other user playlist, so the host's own write is allowed on the playlist active at launch alone.
 
 **The control runs** (orchestrator; agents never launch), K1's two, across smoke, listops, panels with `shell-typed`,
 `shell-chrome` and `shell-tabs`, and styles:
@@ -2772,10 +2798,20 @@ stays held.
 Each `changed` delta they show is the host's own, or the trial's (listops' scratch playlists, the edits trial's put back):
 read which, and write the host's into the host deltas file with why. The outcome goes into `docs/DEVLOG.md`.
 
-**Not verified in the host:** whether props files are written again at quit, and with the same rows; whether playlist files
-are, with the same bytes (K11's `content`); whether the recycler keeps a removed playlist's files in `playlists-v2.0`; what
-locks the host's own playlists hold at the plan's end; whether a configStore write reaches config.sqlite before quit. The
-out-of-process control on 7e6fc44's archive answers the first three, the in-process one on W1's archive the fourth.
+**What they showed** (2026-11-16, on 7e6fc44's archive across smoke, listops, the three panels layouts and styles, and on
+7fc54db's across listops, panels and the bound runs): the same in every run kind. Out of process, the markers table and
+the playlist file of one and the same user playlist, every time the one at the index base's config.sqlite holds, seeded
+or not; and `orphans` 2 -> 0 at the first launch on a fresh copy. No other delta: no property value, schema or other
+table on any playlist. In process (7fc54db): no lock and no jl.browsing key on any playlist. Those runs' census files,
+read again by W2d's report with the playlist at that index as `active` (a copy, version and line added by hand): the
+launches on W1's and W2's archives (listops, panels typed, bound-pair, bound-mixed, `--edits --bound`) come out untouched
+under the three lines, 7e6fc44's incomplete only for the in-process census that build hasn't got. With the seed's
+playlist as `active` instead, listops and `--edits --bound` come out `changed` on `markers:user` and `content:user`,
+which is why the census doesn't take the active playlist at `on_init`: there the host still has the seed's (D46).
+
+**Not verified in the host:** whether a configStore write reaches config.sqlite before quit; whether the host's playlist
+at launch is still the one at the index it saved on a copy a launch has already used (app-cold, cold-hit, builder r2):
+the note then holds the index config.sqlite had before that launch's seed, which the host wrote at the last quit.
 
 ## Edits on a large list
 

@@ -53,9 +53,10 @@ mixes styles, or a launch whose probe noted no pin where its plan asked for one,
 The profile census (W1, probe_sandbox.sh census, and the probe's "# census_pl" and "# census_cfg" at the plan's end) is held
 launch by launch: after against before, and the locks and the store's jl.browsing keys at the plan's end against the census
 before, apart from the host deltas a control run showed, which census_host_deltas.txt lists (--host-deltas for another file).
-A launch is untouched, changed or incomplete, and the report's "Profile census" says which and what; anything but untouched is
-flagged. --census-verdict prints one launch's, for the driver. A label with no census, as every label from before W1, has no
-such section.
+The playlist active at launch (W2d) is a class of its own for its markers and playlist file; with it unknown a launch can't be
+untouched. A launch is untouched, changed or incomplete, and the report's "Profile census" says which and what; anything but
+untouched is flagged. --census-verdict prints one launch's, for the driver. A label with no census, as every label from
+before W1, has no such section.
 
 The output holds labels and counts only, never a playlist name, a GUID or a path, so it can be
 pasted into docs/DEVLOG.md. Tests/probe_report_check.py runs it on fixtures. Python 3.9: this is
@@ -5103,17 +5104,22 @@ def style_flags(launches):
 # probe read in process at the plan's end ("# census_pl", "# census_cfg"). After equals before, but for what a control run
 # showed the host doing by itself, which census_host_deltas.txt lists. docs/OPEN_PATH_PROBE.md, "Census".
 CENSUS_BEFORE, CENSUS_AFTER = "census-before.txt", "census-after.txt"
-# 2 from K11 (W2): each playlist's playlist file, content=.
-CENSUS_VERSION = "2"
+# 2 from K11 (W2): each playlist's playlist file, content=. 3 from W2d: the playlist active at launch, the active line.
+CENSUS_VERSION = "3"
 DEFAULT_HOST_DELTAS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "census_host_deltas.txt")
 # What a control may allow, per trial kind: the playlists' order, files index.txt doesn't name, and on a fixture or a user
 # playlist its property values (the same property GUIDs), its markers table, the rest of its props file (the schema,
-# another table, the file coming or going), or its playlist file's bytes (K11); and a lock by its name's hash and its mask.
-# Never a playlist added or removed, a property GUID, index.txt's lines, or a jl.browsing row or key: those are what
-# SimPlaylist's own writes change.
+# another table, the file coming or going), or its playlist file's bytes (K11); the markers table and the playlist file
+# of the playlist active at launch (W2d), which the host saves at quit (K1), as their own class; and a lock by its name's
+# hash and its mask. Never a playlist added or removed, a property GUID, index.txt's lines, or a jl.browsing row or key:
+# those are what SimPlaylist's own writes change.
 CENSUS_PARTS = ("values", "markers", "rest", "content")
 CENSUS_CLASSES = ("fixture", "user")
-CENSUS_ALLOWABLE = ("order", "orphans") + tuple("%s:%s" % (part, kind) for part in CENSUS_PARTS for kind in CENSUS_CLASSES)
+# W2d: only these two take the active class. Its other parts stay fixture or user, and an active line allows nothing on
+# any other playlist.
+CENSUS_ACTIVE_PARTS = ("markers", "content")
+CENSUS_ALLOWABLE = (("order", "orphans") + tuple("%s:%s" % (part, kind) for part in CENSUS_PARTS for kind in CENSUS_CLASSES) +
+                    tuple("%s:active" % part for part in CENSUS_ACTIVE_PARTS))
 CENSUS_LOCK = re.compile(r"lock:[0-9a-f]{16}:0x[0-9a-f]+")
 # A props file the census couldn't read: not a plain file, or a journal beside it.
 CENSUS_UNREAD = ("-", "error", "journal")
@@ -5155,11 +5161,11 @@ def census_named(plan):
 
 
 def read_census(path):
-    """A census file: "head", "index", "orphans" and "config" as fields, "playlists" by GUID hash and "order" of them, or
-    None with no file."""
+    """A census file: "head", "index", "orphans", "config" and "active" as fields, "playlists" by GUID hash and "order" of
+    them, or None with no file."""
     if not os.path.exists(path):
         return None
-    census = {"head": {}, "index": {}, "orphans": {}, "config": {}, "playlists": {}, "order": []}
+    census = {"head": {}, "index": {}, "orphans": {}, "config": {}, "active": {}, "playlists": {}, "order": []}
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             word, _, rest = line.strip().partition(" ")
@@ -5168,7 +5174,7 @@ def read_census(path):
                 gh = fields.get("gh", "-")
                 census["playlists"][gh] = fields
                 census["order"].append(gh)
-            elif word in ("census", "index", "orphans", "config"):
+            elif word in ("census", "index", "orphans", "config", "active"):
                 census["head" if word == "census" else word] = fields
     return census
 
@@ -5199,10 +5205,26 @@ def census_taken(launch):
             any(os.path.exists(os.path.join(launch.folder, name)) for name in (CENSUS_BEFORE, CENSUS_AFTER)))
 
 
+def census_active(before):
+    """The GUID hash of the playlist active at launch (W2d), from the census before's active line, and None with what's
+    missing when it isn't known: then nothing is the active class, and the verdict can't be untouched."""
+    line = before.get("active") or {}
+    gh = line.get("gh", "-")
+    if not line:
+        return None, "the census before has no active line"
+    if not re.fullmatch(r"[0-9a-f]{16}", gh):
+        return None, "from=%s" % line.get("from", "-")
+    if gh not in before["playlists"]:
+        return None, "the census before has no playlist with its hash"
+    return gh, ""
+
+
 def census_out_of_process(before, after, named=(frozenset(), False)):
     """What differs between a launch's two censuses, as (code, note) with one per playlist for a playlist's; what couldn't be
     read; and how many props files were written again with the same content, which isn't a delta. named is census_named's:
-    the playlists whose playlist file isn't held (K11)."""
+    the playlists whose playlist file isn't held (K11). The markers and playlist file of the playlist active at launch are
+    the active class (W2d), whether it's a fixture or a user playlist; with that playlist unknown there's no active class,
+    and the launch is incomplete at best."""
     deltas, unread, rewritten = [], [], 0
     named_hashes, named_fixtures = named
     if before is None or after is None:
@@ -5213,6 +5235,9 @@ def census_out_of_process(before, after, named=(frozenset(), False)):
             unread.append("the census %s is version %s, not %s" % (when, census["head"].get("version", "none"), CENSUS_VERSION))
     if unread:
         return deltas, unread, rewritten
+    active, why = census_active(before)
+    if active is None:
+        unread.append("the playlist active at launch isn't known (%s)" % why)
     was_lists, now_lists = before["playlists"], after["playlists"]
     deltas += [("added", "")] * len(set(now_lists) - set(was_lists))
     deltas += [("removed", "")] * len(set(was_lists) - set(now_lists))
@@ -5237,7 +5262,7 @@ def census_out_of_process(before, after, named=(frozenset(), False)):
         elif was["props"] != now["props"]:
             deltas.append(("values:" + kind, ""))
         if was["markers"] != now["markers"]:
-            deltas.append(("markers:" + kind, ""))
+            deltas.append(("markers:" + ("active" if gh == active else kind), ""))
         if was["rest"] != now["rest"]:
             deltas.append(("rest:" + kind, ""))
         if was["dump"] == now["dump"] and (was.get("size"), was.get("mtime")) != (now.get("size"), now.get("mtime")):
@@ -5250,7 +5275,7 @@ def census_out_of_process(before, after, named=(frozenset(), False)):
                 kind, "read" if was.get("content", "-") not in CENSUS_CONTENT_UNREAD else was.get("content", "-"),
                 "read" if now.get("content", "-") not in CENSUS_CONTENT_UNREAD else now.get("content", "-")))
         elif was["content"] != now["content"]:
-            deltas.append(("content:" + kind, ""))
+            deltas.append(("content:" + ("active" if gh == active else kind), ""))
     if any(before["orphans"].get(key) != after["orphans"].get(key) for key in ("count", "set")):
         deltas.append(("orphans", "%s before, %s after" % (before["orphans"].get("count", "-"), after["orphans"].get("count", "-"))))
     was_rows, now_rows = before["config"].get("jl_browsing", "-"), after["config"].get("jl_browsing", "-")
