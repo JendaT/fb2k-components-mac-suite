@@ -74,7 +74,7 @@ This also delivers the master design's fast full replace (§10.4), restated by D
 
 ### 3.3 Display styles (opt-in)
 
-A style is a `DisplayPolicy` variant feeding the review's `deriveDisplayLayout` (step 5): one raw group model, several derived layouts and renderers. Switching styles never re-detects.
+A style is a `DisplayPolicy` variant feeding the review's `deriveDisplayLayout` (step 5): one raw group model, several derived layouts and renderers. Switching styles never re-detects. State after phase 6's build (2026-11-16), and what was deferred: `docs/DISPLAY_STYLES.md`.
 
 - **List**, today's style: stays the default.
 - **Rows**, experimental, mainly for comparison: streaming-style wide track rows with album art in every row, two-line title and artist, duration on the right, lighter or no group headers.
@@ -93,7 +93,7 @@ A style is a `DisplayPolicy` variant feeding the review's `deriveDisplayLayout` 
 
 See master design §4, §5 and §10.
 
-**Prerequisite outside this worktree:** master design phase A: `JLPlayRouter.h` (roles, fork-on-play) and `jl_pasteboard.h` (drag contract) in `shared/`, adopted by TIDAL and Cloud. SimPlaylist consumes them but doesn't own them. Owner to be decided (§5).
+**Prerequisite:** master design phase A: `JLPlayRouter.h` (roles, fork-on-play) and `jl_pasteboard.h` (drag contract) in `shared/`, adopted by TIDAL and Cloud. Owner decided (§5 question 7, D192): both are built on `dev/simplaylist` in phase 7, with SimPlaylist as their first consumer; TIDAL and Cloud adopt them in their own branches, outside this worktree.
 
 ### 3.5 Welcome sheet and migration
 
@@ -155,13 +155,13 @@ Once phase 4 lands, the view can draw a model slice offscreen with a fake delega
 
 ## 5. Open questions
 
-1. **Grid:** what a track-level action means in a tile (play the album from track N? select the whole group?), and whether tiles can be groups other than albums.
-2. **Rows:** keep group headers, or art per row only? Decide after the prototype.
-3. **Style scope:** per playlist, per panel, or global?
+1. **Grid:** decided (D167, phase 6): a tile is a group the active preset makes (album, artist, folder…), never a forced album, which would be a grouping change that detects again. A click selects the group (Cmd toggles, Shift extends) and opens or closes its track list under its row of tiles, one group open at a time; a double-click plays from the group's first track in place, as List's double-click does, until phase 7's play routing; inside the open list every track action is List's; a right-click gives the menu for the group's tracks; a drag drags the group. `docs/DISPLAY_STYLES.md` has the result.
+2. **Rows:** decided (D168, phase 6): light group headers by default, none as an option (`rows_group_headers`), the group's cover in every track row. Provisional until the hands-on look, so both stay available.
+3. **Style scope:** decided (D166, phase 6): global, one configStore key `display_style`, default List. A per-panel override (`jl_style`, a read-only layout parameter) waits for phase 7, with two panels side by side; per playlist, if it ever comes, as configStore rows keyed by GUID, never in the layout file.
 4. **New installs:** Classic or Browsing preselected in the welcome sheet?
 5. **Layout cache:** decided: one profile file per playlist, JSON v2 (D4). Still open: its size budget at 200k items.
 6. **Already chosen in the master design:** Now Playing is replaced on Play (with undo); our own Browser playlist rather than the core's Library Viewer Selection.
-7. **Owner of master design phase A** (play router and drag contract in `shared/`, TIDAL and Cloud adoption): its own worktree and worker, or sequenced inside the TIDAL branch?
+7. **Owner of master design phase A** (play router and drag contract in `shared/`, TIDAL and Cloud adoption): decided by the user 2026-11-15 (D192): `shared/JLPlayRouter.h` and `shared/jl_pasteboard.h` are built on `dev/simplaylist` in phase 7, with SimPlaylist as their first consumer. TIDAL and Cloud switching to them is work in those components' own branches; phase 7 records what they need.
 8. **GUID identity:** settled (§3.6). Still open only for autoplaylists and TIDAL-sync playlists, which weren't tested.
 
 ## 6. Decisions taken for phases 0–5

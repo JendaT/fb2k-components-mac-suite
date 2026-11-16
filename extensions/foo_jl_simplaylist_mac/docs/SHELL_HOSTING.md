@@ -13,7 +13,7 @@ Where the code is:
 |---|---|
 | `Core/PanelHostParams.{h,mm}` | Parses the parameters once; `panelBackground`, `settingsForView`, `showsHeader`, `headerAccent` |
 | `Core/ColumnFitter.{h,mm}` | The stored column list, the display list the header and the view draw, and the fill |
-| `UI/SimPlaylistController.mm` | `-initWithParameters:`, `-applyBackground`, `-layoutHeaderAndScrollView` |
+| `UI/SimPlaylistController.mm` | `-initWithParameters:`, `-applyBackground`, `-layoutHeaderAndScrollView` (the header also goes by the display style: hidden in Rows and Grid) |
 | `UI/SimPlaylistColumnsController.mm` | Hands the display list to the header and the view, locks the fill column's handle, refills per drag tick |
 | `UI/SimPlaylistHeaderBar.mm` | `lockedColumnIndex`; the header's fill through `fb2k_ui::headerBackgroundColorForGlass` |
 
@@ -149,6 +149,26 @@ With `none`:
 
 [measured 2026-11-15, P5-3, D160] The `none` panel prints `header_hidden=1` with the scroll view at the panel's full
 height at every step, Column Header Size included; the `minimal` panel `header_hidden=0` and `header_accent=0`.
+
+### The header is hidden in Rows and Grid
+
+The column header shows only where `showsHeader(host)` and the display style both allow it: `-showsColumnHeaderFor:` is
+`showsHeader(_hostParams) && styleShowsColumnHeader(style)`, and only List shows a column header (`Core/DisplayStyle.h`, D173).
+So in Rows and Grid every panel, classic or shell, `full`, `minimal` or `none`, lays out as `none` does: the header is hidden
+and the list starts at the panel's top.
+
+- **A switch lays the panel out again.** A change of style that shows or hides the header calls `-layoutHeaderAndScrollView`
+  before the view takes the new settings, and the session's settings change counts the moved viewport top as a resize, so the
+  anchor's track keeps its screen y where it can (`anchorAcrossStyles`, D177). Back in List, `jl_chrome` decides again.
+- **What goes with the header** is as for `none`: no column menu, and no resize or reorder of the columns there. The group
+  column is shown as 0 in Rows and Grid, never stored, and takes no gesture, so Ctrl+scroll does nothing there
+  (`Core/GroupColumnShown.h`). The Display Style submenu, which List has last in the column menu, stays reachable from the
+  track menu and, in Rows and Grid, from a right-click on empty space with nothing selected (D180).
+- **The columns.** The group column's 0 fits the columns again, as any group column width does (`-applyGroupColumnWidth:`),
+  to the room with no group column; in the shell the fill column takes the spare width there, for display only, as ever.
+  Rows draws no columns; Grid's open group draws its tracks as List's rows across the width, with the user's columns.
+
+[measured 2026-11-15, P6-B, D191] The panels trial in Rows prints `style=1` and `header_hidden=1` for both panels.
 
 ## A typed jl_host=shell in a classic layout
 

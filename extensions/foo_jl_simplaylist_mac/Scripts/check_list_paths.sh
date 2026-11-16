@@ -14,16 +14,18 @@
 # nothing to compare with, and the suite prints "skipped" and passes.
 #
 # The ids were recorded with `git rev-parse c624231:<path>`. Moving the base (re-recording an id) or retiring a file takes
-# a logged decision. Y16, phase 6's exit, takes this suite out of run_tests.sh, so phases 7-8 and bug fixes can edit
-# List's code; the script may stay, as the record of phase 6's guard. The golden checksums of
-# Tests/SimPlaylistViewListGoldenTests.mm stay as ordinary tests.
+# a logged decision. Y16, phase 6's exit, took this suite out of run_tests.sh, so phases 7-8 and bug fixes can edit
+# List's code; the script stays, as the record of phase 6's guard (docs/DISPLAY_STYLES.md, "The L-rule"). The golden
+# checksums of Tests/SimPlaylistViewListGoldenTests.mm stay as ordinary tests.
 #
 # A negative control runs first, every time: the diff parser has to count the removals in a canned diff that has some
 # (one of them a line starting "--", which reads like a header), find none in one with additions only, and count the
 # removals in what this machine's `diff -U0` writes for two scratch files in build/tests. If it doesn't, the check
 # fails.
 #
-# Run by run_tests.sh as the suite check_list_paths, so build.sh and build_probe.sh run it on every build.
+# Run by run_tests.sh as the suite check_list_paths from Y2 to Y15, so build.sh and build_probe.sh ran it on every
+# build. Since Y16 it runs by hand only, from the component directory: ./Scripts/check_list_paths.sh. Once a later phase
+# edits a guarded file it fails, as it should: List's code is no longer phase 6's.
 #
 # Usage: check_list_paths.sh
 # Exits non-zero if the control fails, a recorded blob is missing, a zero-diff file differs or a file is gone, or an

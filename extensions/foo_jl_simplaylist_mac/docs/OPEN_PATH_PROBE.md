@@ -530,12 +530,15 @@ In Grid (Y10, `SimPlaylistView+Grid.mm` under `SIMPLAYLIST_PROBE`) a model row i
   or switch trial has an anchor track (a switch's saved anchor, as its `trial_end` has it; a cold trial's plan's
   `anchor_seed`, as the panel's own can't be read before it draws), each draw adds `draw_r5`: that track's own item, its
   top from the viewport's top in 1/100 pt (`stylesItemY`, as the styles trial's width and open steps read it; `INT32_MIN`
-  for no item), its height in 1/100 pt and the track. List and Rows draws have none, and their rows read as before. Not
-  verified in the host yet: no Grid timing run has had it.
+  for no item), its height in 1/100 pt and the track. List and Rows draws have none, and their rows read as before. Run in
+  the host at the P6-C tip (D195, D196): Grid hit and miss at the anchor in every column, shift 0 px. In the cold trial
+  `draw_r5` has no item for the seed after the correction (`INT32_MIN`) while the cold column still reads at the anchor; not
+  investigated, readout only (D196).
 
 Visible art, the flick's Last step to all art, the return trial's verdicts and the panels' art counts then read Grid as they
-read List. Not verified in the host: Grid's readouts were checked in a scratch build of the view as the probe compiles it
-(DEVLOG, Y10), not in a launch.
+read List. Grid's readouts were first checked in a scratch build of the view as the probe compiles it (DEVLOG, Y10); the P6-C
+tip gates ran them in the host (D195, D196), where two readout faults turned up and were fixed in 027dfd8 (a width or open
+step's fields cut at 63 characters, and the anchor read from the top track rather than the anchor's own item).
 
 ### Volume cut
 
@@ -1996,14 +1999,15 @@ switch, a step of a second or more each (sixteen from Y11, eighteen from Y14, a 
 each), the renders and their PNGs, the plan's end waiting for art loads (up to 60 s), the quit. The driver's wait grows by
 60 s a step, so 1,080 s on top for Y14's eighteen.
 
-**Not verified in the host.** Whether `header_display_style` 0 to 2 and back draws a cover at the same size both times, which the
-round trip needs (the art bucket changes with style 2, 308 to 296 px in the probe profile); whether overlay scrollers stay out of
-a render of the real panel, which a shot avoids by removing them; and the step times themselves. From Y10: whether the scroll
-view's frame change reaches the view in the host as it does window-less (`SimPlaylistViewGridTests` and the scratch check
-change the same frame), whether a legacy scroller showing or hiding on the way moves the clip's width by other than the step,
-and whether the round trip still comes back to the same track through Grid and Rows (§2.4: the hint, then the re-base). From
-Y11: whether the group beside the anchor's opens with no scroll in the sandbox panel (a longer group than the fixtures' would
-scroll), and whether the view keeps its hint across it in the host as it does window-less (`SimPlaylistViewGridTests`).
+**Verified in the host** at the batch tips (decisions.md D187, D191, D195, D196). `header_display_style` 0 to 2 and back comes
+back to the same render and track (P6-A). Overlay scrollers do show in a render of the real panel: at P6-A a knob's fade state
+differed (D187), so the round trip leaves the scroller rects out. The width steps reach the view through the scroll view's
+frame change and keep the anchor's item (4, 3, then 4 columns, the item at 28.00 pt before and after); the open step opens the
+group beside the anchor's with no scroll in the sandbox panel, and the view keeps its hint; the round trip through Rows and
+Grid comes back to the same track and offset with the same document height, on 10k and 50k, with a layout file and on a first
+visit (P6-C, 92f9131). **Not verified in the host:** whether a legacy scroller showing or hiding on the way moves the clip's
+width by other than a width step's points, and the preview steps (Y14), which the P6-D tip runs first. The step times are in
+each run's report; phase 6's exit entry in `docs/DEVLOG.md` tabulates the P6-D tip's.
 
 **An old build.** A probe from before Y10 refuses a plan with width steps, one from before Y11 a plan with open steps, and
 one from before Y14 a plan with preview steps (`# trial_error ... reason=bad_steps`), and the driver stops with "a trial

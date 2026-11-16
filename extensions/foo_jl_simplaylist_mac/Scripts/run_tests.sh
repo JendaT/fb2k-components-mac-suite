@@ -33,9 +33,10 @@
 # and drops with compile with no SDK, plain and as the probe build, after a negative
 # control that shows the SDK can't be reached.
 #
-# Scripts/check_list_paths.sh is phase 6's List guard, the suite check_list_paths: List's
-# model files are as they were at c624231 and its view files only gain lines, by blob id,
-# after a negative control of its diff parser. Phase 6's exit (Y16) takes it out of here.
+# Scripts/check_list_paths.sh, phase 6's List guard, was a suite here from Y2 to Y15. Phase 6's
+# exit (Y16, p6-design correction C1) took it out, so phases 7-8 and bug fixes can edit List's
+# code; the script stays as the record of that guard and runs by hand. List's golden checksums
+# (Tests/SimPlaylistViewListGoldenTests.mm) stay here as an ordinary suite.
 #
 # Usage: run_tests.sh [--coverage]
 #   --coverage  Recompile with llvm source coverage instead of sanitizers and
@@ -194,14 +195,6 @@ if "$SCRIPT_DIR/check_sdk_free.sh"; then
     echo "PASS check_sdk_free"
 else
     fail_suite check_sdk_free
-fi
-
-echo "==> Checking List's files against phase 6's base..."
-SUITE_COUNT=$((SUITE_COUNT + 1))
-if "$SCRIPT_DIR/check_list_paths.sh"; then
-    echo "PASS check_list_paths"
-else
-    fail_suite check_list_paths
 fi
 
 if [ "$COVERAGE" = "1" ] && [ "${#BINARIES[@]}" -gt 0 ]; then

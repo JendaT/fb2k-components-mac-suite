@@ -3,7 +3,7 @@
 How a cover gets from the track to the screen. Code: `Core/AlbumArtCache.mm`, `Core/ArtRequestQueue.h`,
 `Core/ArtBudget.h`, `Core/ArtSize.h`, `Core/ArtNegatives.h`, and the Album Art part of
 `UI/SimPlaylistRowProvider.mm`, the panel's side, which was the controller's until phase 4. The local store has
-`docs/ART_STORE.md`.
+`docs/ART_STORE.md`. What the Rows and Grid display styles ask for is under "Sizes per display style".
 
 ## The flow
 
@@ -39,6 +39,8 @@ so a draw of it goes through the same rows and groups as a full draw and paints 
 | 1, art aligned | Art, and the start of the header text, at the art's left edge, which may run on past the column | The rest of that text and its line, all other rows |
 | 2, inline | Art, beside the rows | All rows, header text too |
 | 3, under art | Art, and the title under it | All rows |
+
+These are List's header styles. The Rows and Grid display styles redraw rects of their own: see "Sizes per display style".
 
 A draw that stays in the column lays out no row but style 1's headers: laying out every cell for a clip that holds none of them is
 most of a full draw. Those headers are clipped at the column's edge, a whole device pixel, so nothing at the edge is blended in twice.
@@ -124,6 +126,41 @@ that small and is drawn up.
   them.
 - **The budget** is 128 MB and 4,096 covers, and whichever binds first drives eviction, least recently used first. The bytes
   bind from 91 px up: 2,048 at 128 px, 353 at 308 px, 128 at 512 px. One that's evicted is a read from the store, not a fetch.
+
+## Sizes per display style
+
+Phase 6 (`docs/DISPLAY_STYLES.md`). Every style draws the group's cover, by the group's first track (D174): no per-track keys,
+no change to the store's format, key or caps. A panel still has one decode size, `-artPixels` from `-configuredArtSize`, which
+in Rows and Grid is the style's own and ignores Album Art Size and Header Style.
+
+| Style | Drawn at | At 2x | At 1x | Plan: groups wanted | A cover's arrival redraws |
+|---|---|---|---|---|---|
+| List | Album Art Size (inline: whole rows) | as before (308 px in the probe profile) | as before | in view and a screen each way, behind the group column's gate | the group column in view (`ArtColumnMarks`) |
+| Rows | `rowsArtSide`: 32, 40, 48 pt by display size | 64, 80, 96 px | 32, 40, 48 px | List's, without the gate: in view and a screen each way | the covers' cell column, `rowsArtSide` + 2 × 6 pt wide, through the same `ArtColumnMarks` functions; outside the view it stays marked |
+| Grid | `gridCoverSide`: 120, 160, 200 pt by tile size | 240, 320, 400 px | 120, 160, 200 px | `GridLayout::artGroupWindow`: in view and half a screen each way, within 48 MiB | the visible rect; outside it the full width above and below stays marked (per-tile marks deferred) |
+
+- **Every size is within the store's 512 px copy,** so covers already in the store need no network after a switch, and a Grid
+  resize never changes the decode size (D175): no 150 ms hold and no decode while resizing.
+- **A switch changes the panel's decode size.** The 150 ms hold shows covers held at other sizes as stand-ins, then the plan
+  reads the new size from the store, about 2.8 ms a cover on the serial lane. Measured in the sandbox at the P6-C tip (D195):
+  Grid's covers in view after a switch were all drawn 0.16-0.2 s after the post when the store had them; when many groups'
+  covers had never been fetched, 1-11 s, as each is a fetch on the serial lane (`BACKLOG.md`, a user decision).
+- **Rows looks a group's cover up once a draw**, however many of its track rows show it, and never for an estimated group or
+  an ungrouped playlist, which has no cells. One key per group in view (the design counted 2-3 a screen at 48 pt rows). At
+  64 and 80 px the
+  4,096-count budget binds before the bytes; at 96 px the bytes do, as above.
+- **Grid looks a cover up only for a detected tile whose cover the draw meets.** An estimated tile is an outline and plans
+  nothing. The design counted 16 tiles a screen in the sandbox panel and about 77 at full screen with medium tiles.
+- **Grid's 48 MiB cap** (`kGridArtMaxBytes`, 48 × 1024 × 1024 bytes, D175). The wanted groups are those in view and half a
+  screen each way, detected only, as many as keep `pixels² × 4` bytes each within the cap: 122 covers at 320 px (medium at 2x),
+  78 at 400 px, 218 at 240 px. What's in view comes first and is always wanted. The room left over goes to the overscan,
+  the larger half below the view and the rest above, and what one side can't use goes to the other. The design estimated
+  full screen with a whole screen of overscan at about 89-94 MB of the shared 128 MB, hence half a screen and the cap.
+- **Over the cap** (D193): when what's in view alone is over 48 MiB, all of it is still wanted, and the overscan is dropped:
+  the wanted bytes are then the view's own, over the cap, rather than placeholders on screen. Large tiles on a 6K panel at 2x
+  are 104 tiles, 66.6 MB. `GridLayoutTests` holds both cases; the styles trial logs each Grid step's `grid_wanted_bytes`, at
+  most 14.1 MiB in the sandbox panel (D195).
+- **Grid's open group** draws no cover (D174): its rows are List's rows with no group column.
 
 ## Rules worth knowing
 

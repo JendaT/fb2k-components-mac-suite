@@ -3332,3 +3332,111 @@ was not opened in the host: nothing was launched.
 - **Gates**: all 68 suites, the List goldens at 1x and 2x unchanged, `check_sdk_free` (26 compiles), `check_list_paths`
   (18 unchanged, 5 additions only; no guarded file touched); the normal binary with no `spl_probe` symbol; the probe build;
   `--identity` 1fb6b587a552, `--identity --set styles` 47bf50e3c049; benchmark checksum 4419639474.
+
+## 2026-11-16: Phase 6: display styles (Y16)
+
+The plan's phase 6 (`V2_PLAN.md` §3.3), built from `code-reviews/2026-11-05-v2/p6-design.md` (D185) with its corrections C1
+and C2. 29 commits, 420b347 to 723e9f0, and this one, in four batches, each ended by sandbox gates the orchestrator ran with no
+agent running. `docs/DISPLAY_STYLES.md` describes the result: one global Display Style setting, List (the default and today's
+look), Rows (experimental) and Grid (prototype), switched without detecting again.
+
+**The batches.**
+
+- **P6-A** (420b347..830d42f, Y1-Y3): the guards first. The styles trial and the shots' `classes=`, `rebuilds=` and `style=`;
+  List's view geometry and input pinned as golden checksums at 1x and 2x, recorded on c624231; `check_list_paths`; the
+  display style setting with List the only accepted value, the styled derive and the probe's run-wide List pin (D186, D187).
+- **P6-B** (a3bc57b..020022f, Y4-Y7): Rows. No column header and no group column outside List, anchors re-based across
+  styles, Rows' text, Rows' own draw, Rows in the probe, `--style` and the styles shot set (D189-D191).
+- **P6-C** (8ae302d..92f9131, Y8-Y12): Grid. `GridLayout`, the tiles, Grid in the probe, the open group and its input, the
+  drops, then the review's fixes and the anchor fix the tip gates found (D193-D196).
+- **P6-D** (6d993a4..723e9f0, Y13-Y15, and this commit): the picker. The Display Style menu in three places, the live preview
+  in the panel with the switch pin kept across menu switches and List's columns put back after a hover, the Preferences box,
+  and these docs. C1 here: `check_list_paths` is out of the build's suite list, so phases 7-8 can edit List's code; the script
+  stays as phase 6's record, and List's goldens stay as ordinary tests.
+
+| Lines | At c624231 | At this commit |
+|---|---|---|
+| `SimPlaylistController.mm` | 705 | 814, plus `SimPlaylistController+Styles.mm` 208 |
+| `SimPlaylistView.mm` | 2,358 | 2,445 (87 added, none removed or changed) |
+| `SimPlaylistView+Rows.mm`, `SimPlaylistView+Grid.mm` | - | 435, 1,061 |
+| `Core/GridLayout.h` | - | 708 |
+| `build.sh` suites | 58 | 67 (68 from Y14 to Y15; `check_list_paths` out at Y16) |
+| `check_sdk_free` compiles | 18 | 26 |
+
+The controller is past phase 4's 800-line target by 14: two host items and the empty-space pop had to stay in the main file
+(`-Wprotocol`, DEVLOG Y13).
+
+**Against the exit** ("styles switch without re-detection", p6-design §4).
+
+1. **Units** (this commit's `build.sh`): the session's row (`PlaylistViewportSessionTests`, Y3: three kLayout changes in a
+   row each land once, with no open, no detection and nothing read); `DisplayStyleOptionsTests` (no menu choice and no
+   Preferences item reaches kGrouping, over 810 stored states); the List identity (`DisplayStyleTests`: `styledViewSettings`
+   of List equals its input field by field); List's goldens at 1x and 2x unchanged since c624231; List's bytes the same after
+   a round trip through Rows and through Grid in one process. All pass. `check_list_paths`, run by hand at this commit: 18 files
+   unchanged, 5 additions only.
+
+2. **Sandbox: the styles verdict.** Every step: classes within kLayout, rebuilds 0, `query_called` 0, no job, sync,
+   `dur_walk`, delta or span event, the open group and anchor held; one detection job in a first-visit run.
+
+| Run | At P6-C's tip, 92f9131 (D196): 16 steps | At P6-D's tip: 18 steps, with the two preview steps |
+|---|---|---|
+| 10k, layout file | pass: every check, width and open anchors at 28.00 pt, renders equal outside the scrollers, document heights equal, anchor back | [P6-D tip: to be filled] |
+| 50k, layout file | pass, as 10k | [P6-D tip: to be filled] |
+| 10k, first visit | pass, one detection job | [P6-D tip: to be filled] |
+| 50k, first visit | pass, one detection job | [P6-D tip: to be filled] |
+| Preview steps: revert equal, 0 config writes; commit writes 2 keys once, classes 0 | - (Y14) | [P6-D tip: to be filled] |
+| `menu_preview`: draws during tracking, final render equal, second panel unchanged | - (Y14) | [P6-D tip: to be filled] |
+
+   Per step, from the P6-D tip's styles runs (median over the four runs, and the worst):
+
+| Step kind | Apply ms | Post to first draw ms | Post to art settled ms |
+|---|---|---|---|
+| List header style | [P6-D tip: to be filled] | [P6-D tip: to be filled] | [P6-D tip: to be filled] |
+| Into or within Rows | [P6-D tip: to be filled] | [P6-D tip: to be filled] | [P6-D tip: to be filled] |
+| Into or within Grid | [P6-D tip: to be filled] | [P6-D tip: to be filled] | [P6-D tip: to be filled] |
+| Back to List | [P6-D tip: to be filled] | [P6-D tip: to be filled] | [P6-D tip: to be filled] |
+| Width (Grid) | 0 (no apply) | [P6-D tip: to be filled] | [P6-D tip: to be filled] |
+| Open (Grid) | 0 (no apply) | [P6-D tip: to be filled] | [P6-D tip: to be filled] |
+
+3. **The classic set,** at every tip.
+
+| Tip | Result |
+|---|---|
+| P6-A, 830d42f (D187) | `--listops` the same as p4-base; shots 29 of 29 against s18-tip, primed, manifests equal; estimated every check; edits as D164; knob 8 of 8; hit and miss at the anchor every row, shift 0 (84-92 ms cold); t1 and cut as p5-x; return and flick the same shape (6.5 / 7.5 ms); smoke; shell 10 of 10; panels 4 of 4 settled; crash count 3. One flake, an overlay scroller's knob in a first-visit round trip, taken out of the comparison (D187) |
+| P6-B, 020022f (D191) | as P6-A, flick 7.0 / 6.7 ms; crash count 3 |
+| P6-C, 92f9131 (D195, D196) | as P6-A, flick 6.6 / 7.0 ms; crash count 4, the new one Album Art's at the sandbox's quit with no SimPlaylist frame (D139) |
+| P6-D, this commit | [P6-D tip: to be filled] |
+
+**Performance** (p6-design §5). The baselines are the design's.
+
+| Measure | Baseline | Target | At the batch tips | At P6-D's tip |
+|---|---|---|---|---|
+| Style switch apply (derive, model, frame) | kLayout 0.53 ms at 1,011 groups; 1.31 ms (max 2.31) at 6,877 | the same per switch | not tabulated | [P6-D tip: to be filled] |
+| Switch to first draw | List full draw 2.5-8.4 ms | apply plus one draw | not tabulated | [P6-D tip: to be filled] |
+| Rows flick, longest draw (10k / 50k) | List 7.0 / 7.2 ms at p5-x | ≤ 8.3 ms | 2.7 / 2.6 ms against List 6.9 / 5.6 in the same sitting (P6-B, D191) | [P6-D tip: to be filled, if run] |
+| Grid flick, longest draw (10k / 50k) | - | ≤ 8.3 ms in the sandbox panel | 2.7 / 3.7 ms against List 6.5 / 8.2 in the same sitting (P6-C, D195) | [P6-D tip: to be filled, if run] |
+| Grid covers in view after a switch | 2.8 ms a store read | about 45 ms in the sandbox panel; ≤ 300 ms | 0.16-0.2 s from the store; 1-11 s when never fetched (P6-C, D195; `BACKLOG.md`) | [P6-D tip: to be filled] |
+| Grid wanted bytes | budget 128 MB shared | ≤ 48 MiB | at most 14.1 MiB in the sandbox panel (P6-C, D195) | [P6-D tip: to be filled] |
+| Grid first paint on a hit | List 77-95 ms | ≤ 100 ms | at the anchor in every column, shift 0 px (P6-C, D196); ms not logged | [P6-D tip: to be filled] |
+| Grid miss: estimated tiles in the first screen | - | 0 | not reported | [P6-D tip: to be filled] |
+| Rows art loads per screen | List's in the same mode | no more than List's | equal to List's: in view 0 / 3, overscan 4 / 5; `art_plan` visible never more than one over the covers in view (P6-B, D191) | - |
+| Live resize in Grid | List 59 fps before the fill | the hands-on 55 fps check | not run | hands-on |
+
+**Also at the exit.** The styles shot sets: `p6-b-styles-set` (Rows' 9, identity 7f8d6640f2b6, stable and primed, D191) and
+`p6-c-styles-set` (19, identity 47bf50e3c049, its Rows 9 equal to P6-B's, D195). The panels trial in Rows: `style=1` and
+`header_hidden=1` in both panels (D191). The classic identity is still 1fb6b587a552. Benchmark checksum 4419639474; `nm` on
+the normal binary: no `spl_probe`.
+
+**Cross-model review:** [P6-D tip: to be filled], as at D165.
+
+**What a user sees,** in both changelogs (Y13-Y15), untested in the app: the Display Style submenu in the track and column
+header menus with List, Rows (Experimental) and Grid (Prototype); Rows' tall rows with the album cover in each; Grid's album
+tiles, a click opening the album's tracks under its row of tiles and a double-click playing it from its first track; the
+live preview while resting on an option; the Preferences box and the empty-space menu in Rows and Grid. An updated install has
+no `display_style` key and draws List as before.
+
+**Not done, waiting on an install and the hands-on look:** the menus' look, the repaint while a menu tracks (C2: if
+`menu_preview` shows no draw, choosing applies and resting previews nothing, for the user's review), keyboard highlights,
+the Preferences box, Rows' and Grid's look values (D168, D189, D193), Grid's live resize at 55 fps, Grid at full screen, and
+a switch chosen from a menu in the host. Design §9's defaults stand until the user says otherwise; Grid's cold covers load
+serially, a user decision (`BACKLOG.md`).
