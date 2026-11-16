@@ -3414,7 +3414,8 @@ BOUND_SELECTED = 5
 BOUND_QUEUED = 5
 # A bound step's record, as the steps table's columns.
 BOUND_STEP_COLUMNS = ("step", "settle", "driven", "why", "via", "active", "s_count", "f10k_count", "f50k_count", "f10k_order",
-                      "f50k_order", "f10k_undo", "queue", "queue_f10k", "queue_f50k", "queue_s", "selection", "restored")
+                      "f50k_order", "f10k_undo", "queue", "queue_f10k", "queue_f50k", "queue_s", "selection", "restored",
+                      "pre_sel", "pre_selection")
 # What each panel shows, as the bound panels table's columns.
 BOUND_PANEL_COLUMNS = ("step", "i", "bind", "bind_form", "bind_ref", "ref", "count", "top_index", "active", "sel", "focus",
                        "opens", "rows_hash", "text_ok", "s_differs", "draws", "band", "band_h")
@@ -3594,7 +3595,10 @@ def bound_checks(launch):
 def mixed_checks(launch):
     """The mixed verdict (W2), for bound-mixed.txt: the Active panel never reopens on bound edits, and Properties follow
     first responder. The second half is W6's (K6): its check says so. It holds the bound panel's selection at focus_bound
-    to the 5 rows the probe selected before it, so a bound panel that sets an empty selection can't pass on an empty one."""
+    to the 5 rows the probe selected before it, so a bound panel that sets an empty selection can't pass on an empty one,
+    and (A1) holds the step's line to those 5 having reached the bound panel a poll before the focus change (pre_sel) with
+    Properties not showing them yet (pre_selection), so it's the first responder change that moved Properties, not the
+    selection's arrival."""
     if not launch.bound_steps:
         return [("The bound steps ran", False, "no bound_step line: a probe build from before W2, or no bound_steps in "
                                                "the plan")]
@@ -3629,17 +3633,28 @@ def mixed_checks(launch):
     bound_focus, active_focus = bound_step_record(launch, "focus_bound"), bound_step_record(launch, "focus_active")
     bound_sel, active_sel = field("focus_bound", a, "sel"), field("focus_active", active, "sel")
     known = bound_sel == str(BOUND_SELECTED)
-    follows = bound_focus.get("driven") == "1" and active_focus.get("driven") == "1" and known and \
+    pre_sel, pre_selection = bound_focus.get("pre_sel", "-"), bound_focus.get("pre_selection", "-")
+    heard = pre_sel == str(BOUND_SELECTED)
+    moved = pre_selection.isdigit() and pre_selection != bound_sel
+    follows = bound_focus.get("driven") == "1" and active_focus.get("driven") == "1" and known and heard and moved and \
         bound_focus.get("selection") == bound_sel and active_focus.get("selection") == active_sel and bound_sel != active_sel
     if not known:
         caveat = "; the bound panel's selection isn't the %d rows focus_bound selects, so this tells nothing" % BOUND_SELECTED
+    elif not heard:
+        caveat = ("; the %d rows hadn't reached the bound panel before the focus change, so this can't tell the focus change "
+                  "from their arrival" % BOUND_SELECTED)
+    elif not moved:
+        caveat = ("; Properties already showed %s before the focus change, so the focus change didn't move it" % pre_selection
+                  if pre_selection.isdigit() else "; Properties before the focus change wasn't read")
     elif bound_sel == active_sel:
         caveat = "; the two selections are the same size, so this tells nothing"
     else:
         caveat = ""
     checks.append(("Properties follow first responder (W6)", follows,
-                   "with the bound panel first responder, Properties %s and its selection %s; with the Active one, %s and %s%s" % (
-                       bound_focus.get("selection", "-"), bound_sel, active_focus.get("selection", "-"), active_sel, caveat)))
+                   "before the focus change, the bound panel's selection %s and Properties %s; with the bound panel first "
+                   "responder, Properties %s and its selection %s; with the Active one, %s and %s%s" % (
+                       pre_sel, pre_selection, bound_focus.get("selection", "-"), bound_sel,
+                       active_focus.get("selection", "-"), active_sel, caveat)))
     return checks
 
 
@@ -3727,9 +3742,11 @@ def bound_lines(launches):
     lines = ["## Bound panels", "",
              "Panels bound to a playlist by jl_bind=guid against the active playlist (W2, \"Bound panels\" in "
              "docs/OPEN_PATH_PROBE.md). A panel plays its part by what its jl_bind names (bind_ref), read from the text the "
-             "host passed (bind_form: braces kept, or bare). ref is the playlist it shows, by class; text_ok its first "
-             "column's text against the title format on its own playlist; s_differs whether S has other tracks than its "
-             "own at the rows in view (K7). band and band_h are W7's.", ""]
+             "host passed (bind_form: braces kept, or bare). ref is the playlist it shows, by class; text_ok its columns' "
+             "text (each title format with something in its pattern) against the title format on its own playlist, - with "
+             "no text compared; s_differs whether S has other tracks than its own at the rows in view both have (K7), - "
+             "with none. pre_sel and pre_selection, at bound-mixed's focus_bound, are what the bound panel and Properties "
+             "held before the focus change. band and band_h are W7's.", ""]
     for launch in panels:
         layout = bound_layout_of(launch) or "-"
         lines.extend(["### %s, layout %s" % (launch.describe(), layout), ""])

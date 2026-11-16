@@ -326,10 +326,12 @@ def bound_lines(trial):
         queued = 5 if step in ("queue_bound", "focus_bound", "focus_active") and not mixed else 0
         driven, why = (0, "no_panel") if step == "focus_active" and not mixed else (1, "-")
         selection = {"focus_bound": 5, "focus_active": 3 if mixed else 5}.get(step, 3 if active == "scratch" and step not in ("switch", "edit_active", "edit_bound") else 0)
+        pre = ("3" if follow else "5", "3") if mixed and step == "focus_bound" else ("-", "-")
         lines.append("# panels_step\t%d\tstep=%s settle=ok waited_ms=1100 panels=2" % (now, step))
-        lines.append("# bound_step\t%d\tstep=%s settle=ok driven=%d why=%s via=-1 active=%s s_count=%s f10k_count=%d f10k_order=%s f10k_undo=0 f50k_count=%d f50k_order=%s f50k_undo=0 queue=%d queue_f10k=0 queue_f50k=%d queue_s=0 selection=%d restored=%d"
+        lines.append("# bound_step\t%d\tstep=%s settle=ok driven=%d why=%s via=-1 active=%s s_count=%s f10k_count=%d f10k_order=%s f10k_undo=0 f50k_count=%d f50k_order=%s f50k_undo=0 queue=%d queue_f10k=0 queue_f50k=%d queue_s=0 selection=%d restored=%d pre_sel=%s pre_selection=%s"
                      % (now, step, driven, why, active, s_count.get(step, "21"), record["f10k_count"], record["f10k_order"],
-                        record["f50k_count"], record["f50k_order"], queued, queued, selection, 1 if follow and step == "put_back" else 0))
+                        record["f50k_count"], record["f50k_order"], queued, queued, selection, 1 if follow and step == "put_back" else 0,
+                        pre[0], pre[1]))
         for i in (0, 1):
             plain = mixed and i == 0
             ref = active if plain or follow else ("f10k" if mixed or i == 0 else "f50k")

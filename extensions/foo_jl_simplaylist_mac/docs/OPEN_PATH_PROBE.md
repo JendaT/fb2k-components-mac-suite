@@ -1796,11 +1796,11 @@ GUIDs take over 64 KiB, is refused, and the file goes with the refusal. A refusa
 | `active` | 1 if the playlist it shows is the active one |
 | `opens` | The session's opens so far (`Counts::opens`): an edit applied as an edit leaves it, a reopen adds one |
 | `rows_hash` | FNV over the location hashes of the rows in view, from the playlist it shows; `-` with none |
-| `text_ok` | For each row in view, the data source's text in the first column that's a title format against `playlist_item_format_title` on the panel's own playlist: the one its jl_bind names, or the active one. `-` with no row in view |
+| `text_ok` | For each row in view, the data source's text in every column that's a title format with something in its pattern against `playlist_item_format_title` with that pattern on the panel's own playlist: the one its jl_bind names, or the active one. Not the queue column, nor Playing, whose empty pattern formats to "" for every track, so compared alone any playlist passed. 0 on a cell not the same or a row past the own playlist's end; `-` with no row in view, no such column, or no compared cell with any text, which fails like 0 |
 | `band`, `band_h` | The band's (W7): `-` until then |
 | `bind_form` | jl_bind's text as the host passed it, with no GUID: `braces` (`guid:{…}`), `bare` (`guid:…`, the braces lost on the way), `guid` (other `guid:` text), `role`, `active`, `other`, `-` for none. `bind=` (the parse) says only `guid` or `unknown` |
 | `bind_ref` | What jl_bind's GUID names: `f10k`, `f50k`, `other`, `-` with no GUID. A panel plays its part in the steps by this, read from the text, so the steps hold on a build that doesn't act on jl_bind |
-| `s_differs` | K7: 1 if S has another track than the panel's own playlist at one of the rows in view at least (so `text_ok` can fail when a panel shows S), `-` with no S |
+| `s_differs` | K7: 1 if S has another track than the panel's own playlist at one of the rows in view at least (so `text_ok` can fail when a panel shows S). Only an index both lists have is compared, as S has 20 tracks and a view of more rows isn't a difference by itself; `-` with no S or no index both have, which fails |
 
 **The bound steps**, with the plan's `"bound_steps": 1`, after glass0, glass1, header and resize and before the menu preview,
 on the run copy's fixtures and a scratch playlist S, never starting playback. Panel A is the visible one bound to the 10k
@@ -1817,7 +1817,7 @@ in its jl_bind.
 | `select_bound` | B scrolled to its top, then a click on row 0 and a shift-click on row 4, through the view's own `mouseDown:` and `mouseUp:` |
 | `undo_bound` | A first responder, then ⌘Z through its `performKeyEquivalent:` |
 | `queue_bound` | Q through B's `keyDown:`, with its rows 0-4 selected (in bound-mixed, where B is A, with what undo_bound restored) |
-| `focus_bound` | B first responder. Where B is A (bound-mixed), undo_bound restored the undo point's selection and left A first responder, so first the Active panel is made first responder and the 10k fixture's rows 0-4 are selected through the host: A then becomes first responder holding 5 |
+| `focus_bound` | B first responder. Where B is A (bound-mixed), undo_bound restored the undo point's selection and left A first responder, so first the Active panel is made first responder and the 10k fixture's rows 0-4 are selected through the host. A selection reaches a panel a main-queue hop later (`dispatchToControllers`), so A becomes first responder only a poll (100 ms) after that, once it has heard the 5 while not first responder: `pre_sel` and `pre_selection` on the step's line are A's selected count and Properties' count just before the focus change |
 | `focus_active` | The Active panel first responder; `driven=0 why=no_panel` in a layout with none (bound-pair) |
 | `put_back` | The queue flushed, S removed, the 10k fixture's track taken out if no undo did (`restored=1`), both fixtures' selection and focus as at bound_start, the playlist active then active again, the first responder back |
 
@@ -1828,11 +1828,13 @@ Each settles as a panels step does (`isPanelsStepReady`), with no note waiting f
 ```
 # bound_step  <t_ns>  step= settle=ok|timeout driven=0|1 why=<reason>|- via=<panel i>|-1 active=<class> s_count=<n>|gone
                       f10k_count= f10k_order= f10k_undo=0|1 f50k_count= f50k_order= f50k_undo=0|1 queue= queue_f10k= queue_f50k=
-                      queue_s= selection=<ui_selection_manager's count>|- restored=0|1
+                      queue_s= selection=<ui_selection_manager's count>|- restored=0|1 pre_sel=<n>|- pre_selection=<n>|-
 ```
 
 `active` is the active playlist's class; `*_order` an order hash over each fixture's tracks (FNV, as listops'); `queue_*` the
-queue's entries by the playlist each names (`m_playlist`); `selection` what Properties would show, as a count.
+queue's entries by the playlist each names (`m_playlist`); `selection` what Properties would show, as a count; `pre_sel` and
+`pre_selection` only at bound-mixed's `focus_bound`, `-` elsewhere: the bound panel's selected count and Properties' count
+before the focus change, a poll after the selection.
 
 **The verdicts** (`probe_report.py --bound-verdict` and `--mixed-verdict <launch folder>`, which the driver prints for
 bound-pair and bound-mixed and exits 2 on; the report's "Bound panels" has each check and what it rests on, and Flags each
@@ -1850,7 +1852,9 @@ failure):
   panel never reopens on bound edits (its `opens` the same across `edit_bound`, `select_bound`, `undo_bound` and `queue_bound`,
   with the 10k fixture really edited); and "Properties follow first responder (W6)": `selection` at `focus_bound` is the bound
   panel's `sel`, which is 5 (the rows focus_bound selected, so an empty selection can't pass as 0 and 0), at `focus_active`
-  the Active one's, and the two differ. K6: W5 gates the checks before the last, W6 the last.
+  the Active one's, and the two differ; and at `focus_bound` the 5 had reached the bound panel before the focus change
+  (`pre_sel=5`) while Properties didn't show them yet (`pre_selection` a count, not 5), so it was the first responder change
+  that moved Properties, not the selection's arrival. K6: W5 gates the checks before the last, W6 the last.
 
 **`--edits --bound`**: one launch on a fresh run copy with `bound-one.txt`, the 50k fixture active (`prepare-run --active`)
 and both fixtures at their deep anchors; a quiet trial, then the edits trial with `"bound": 1`, its target the 10k fixture by

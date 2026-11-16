@@ -22,8 +22,10 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace spl_probe {
@@ -690,6 +692,50 @@ inline const char *bindForm(const std::string &text) {
     if (startsWithAsciiCaseless(text, "role:")) return "role";
     if (text.size() == 6 && startsWithAsciiCaseless(text, "active")) return "active";
     return "other";
+}
+
+// text_ok's columns (W2): each column that's a title format with something in its pattern. Not the queue column, whose
+// text isn't a title format, nor the Playing column, whose empty pattern formats to "" for every track and so can't tell
+// one playlist from another. by column: (is the queue column, its pattern).
+inline std::vector<size_t> textOkColumns(const std::vector<std::pair<bool, std::string>> &columns) {
+    std::vector<size_t> out;
+    for (size_t i = 0; i < columns.size(); i++) {
+        const std::string &pattern = columns[i].second;
+        if (!columns[i].first && pattern.find_first_not_of(" \t") != std::string::npos) out.push_back(i);
+    }
+    return out;
+}
+
+// One cell text_ok compares: what the panel's data source gives, and what the column's pattern formats to on the panel's
+// own playlist at that index. missing: the index is past the own playlist's end, or the data source gave no value there.
+struct TextOkCell {
+    bool missing = false;
+    std::string shown;
+    std::string wanted;
+};
+
+// text_ok over the cells of the rows in view: "0" on a cell missing or not the same, "-" with no cell or none with any
+// text (nothing that could tell the panel's own playlist from another), otherwise "1".
+inline const char *textOkOf(const std::vector<TextOkCell> &cells) {
+    bool anyText = false;
+    for (const TextOkCell &cell : cells) {
+        if (cell.missing || cell.shown != cell.wanted) return "0";
+        if (!cell.shown.empty()) anyText = true;
+    }
+    return anyText ? "1" : "-";
+}
+
+// s_differs (K7) over the indices in view: by index, S's location hash and the panel's own playlist's, nullopt where that
+// list has none. Only an index both have is compared: "1" if S has another track at one at least, "0" if none differs, "-"
+// with none compared, so a view that reaches past S's end can't make it 1 by itself.
+inline const char *scratchDiffersOf(const std::vector<std::pair<std::optional<uint64_t>, std::optional<uint64_t>>> &atIndices) {
+    size_t compared = 0;
+    for (const auto &[inScratch, inOwn] : atIndices) {
+        if (!inScratch || !inOwn) continue;
+        if (*inScratch != *inOwn) return "1";
+        compared++;
+    }
+    return compared > 0 ? "0" : "-";
 }
 
 // Its pixels. Every image here is 8-bit RGBA, 4 bytes a pixel with alpha last, and its first row at the top.

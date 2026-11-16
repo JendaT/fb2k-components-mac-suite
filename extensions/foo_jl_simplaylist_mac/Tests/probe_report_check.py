@@ -3116,6 +3116,8 @@ check("bound: a panel showing S at the switch", bound_failing(BOUND_OK, "bound",
 check("bound: a panel with no line at a step", bound_failing(BOUND_OK, "bound", lambda launch: launch.panel_lines.remove(
     next(l for l in launch.panel_lines if l.get("step") == "queue_bound" and l.get("i") == "1"))), [B_SHOWN])
 check("bound: text_ok 0 at one step", bound_failing(BOUND_OK, "bound", panel_set("focus_bound", 1, text_ok="0")), [B_SHOWN])
+check("bound: text_ok - (no compared text, as the Playing column alone gave) at one step",
+      bound_failing(BOUND_OK, "bound", panel_set("switch", 0, text_ok="-")), [B_SHOWN])
 check("bound: the switch changing a panel's count", bound_failing(BOUND_OK, "bound", panel_set("switch", 1, count="20")), [B_SWITCH])
 check("bound: its top", bound_failing(BOUND_OK, "bound", panel_set("switch", 0, top_index="0")), [B_SWITCH])
 check("bound: an edit of the active playlist moving a panel's rows", bound_failing(BOUND_OK, "bound",
@@ -3136,6 +3138,8 @@ check("bound: Cmd+Z reaching S", bound_failing(BOUND_OK, "bound", bound_set("und
 check("bound: Q queueing S's tracks", bound_failing(BOUND_OK, "bound", bound_set("queue_bound", queue_f50k="0", queue_s="5")), [B_QUEUE])
 check("bound: or four", bound_failing(BOUND_OK, "bound", bound_set("queue_bound", queue="4", queue_f50k="4")), [B_QUEUE])
 check("bound: S the same as a panel's rows (K7)", bound_failing(BOUND_OK, "bound", panel_set("switch", 0, s_differs="0")), [B_K7])
+check("bound: no index S and a panel both have, so nothing compared (K7)",
+      bound_failing(BOUND_OK, "bound", panel_set("switch", 1, s_differs="-")), [B_K7])
 check("bound: a fixture not put back", bound_failing(BOUND_OK, "bound", bound_set("put_back", f10k_order="ff" * 8)), [B_PUT_BACK])
 check("bound: S left", bound_failing(BOUND_OK, "bound", bound_set("put_back", s_count="21")), [B_PUT_BACK])
 check("bound: no window image after put_back", bound_failing(BOUND_OK, "bound", lambda launch: launch.panels_pngs.pop()), [B_PUT_BACK])
@@ -3188,6 +3192,16 @@ check("mixed: nor another count than focus_bound's 5", bound_failing(MIXED_OK, "
     panel_set("focus_bound", 1, sel="4"), bound_set("focus_bound", selection="4"))), [M_PROPERTIES])
 check("mixed: focus_active must run", bound_failing(MIXED_OK, "mixed", bound_set("focus_active", driven="0", why="no_panel")),
       [B_RAN, M_PROPERTIES])
+# A1: the 5 must have reached the bound panel before the focus change, with Properties not showing them yet, or the check
+# can't tell the first responder change from the selection's arrival.
+check("mixed: the selection not yet in the bound panel at the focus change", bound_failing(MIXED_OK, "mixed", bound_set(
+    "focus_bound", pre_sel="3")), [M_PROPERTIES])
+check("mixed: Properties showing the 5 before the focus change (set while not first responder)", bound_failing(
+    MIXED_OK, "mixed", bound_set("focus_bound", pre_selection="5")), [M_PROPERTIES])
+check("mixed: Properties before the focus change unread", bound_failing(MIXED_OK, "mixed", bound_set(
+    "focus_bound", pre_selection="-")), [M_PROPERTIES])
+check("mixed: a probe from before the poll, with neither recorded", bound_failing(MIXED_OK, "mixed", lambda launch: [
+    r.pop(k, None) for r in launch.bound_steps for k in ("pre_sel", "pre_selection")]), [M_PROPERTIES])
 check("mixed: the negative control fails on what the panels show",
       bound_failing(MIXED_OK, "mixed", follows_active)[:1], [M_SHOWN])
 check("the bound verdict on the mixed layout", report.bound_verdict(os.path.join(FIXTURES, MIXED_OK), "bound")[:5], "fail:")
@@ -3209,7 +3223,10 @@ check_true("bound: the section", "## Bound panels" in bound_text and "### panels
 check_true("bound: its verdict", "The bound verdict: pass." in bound_text)
 check_true("bound: a check's row", "| %s | pass | s_differs at switch: panel 0 1, panel 1 1 |" % B_K7 in bound_text)
 check_true("bound: the steps table", "| queue_bound | ok | 1 | - | 1 | scratch | 21 | 10000 | 50000 | 1010101010101010 | "
-           "5050505050505050 | 0 | 5 | 0 | 5 | 0 | 3 | 0 |" in bound_text)
+           "5050505050505050 | 0 | 5 | 0 | 5 | 0 | 3 | 0 | - | - |" in bound_text)
+check_true("mixed: the steps table has what the bound panel and Properties held before the focus change",
+           "| focus_bound | ok | 1 | - | 1 | scratch | 21 | 10000 | 50000 | 1010101010101010 | 5050505050505050 | 0 | 0 | 0 | 0 | "
+           "0 | 5 | 0 | 5 | 3 |" in label_report("mixedok")[1])
 check_true("bound: the panels table", "| edit_bound | 0 | guid | braces | f10k | f10k | 10001 | 8001 | 0 | 0 | -1 | 1 | "
            "a0a0a0a0a0a0a0a0 | 1 | 1 | 1 | - | - |" in bound_text)
 check_true("bound: the panels trial's own flags have none for the bound steps", "## Flags\n\nNone." in bound_text)

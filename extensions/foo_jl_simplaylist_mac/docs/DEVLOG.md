@@ -3515,10 +3515,11 @@ selection would pass, and a fixture saved with 3 selected would fail a correct W
 only; the normal build doesn't compile any of it. Untested in the host: nothing was launched.
 
 - **focus_bound**, where B is A: the Active panel first responder, the 10k fixture's rows 0-4 selected through the host
-  while A isn't first responder, then A first responder. So the 5 reach Properties through D209's set_selection on
-  becoming first responder: a bound panel that sets it only after its own selection changes, and only while first
-  responder (K10), leaves Properties at the Active panel's 3 and fails. bound-pair is unchanged: B keeps select_bound's 5
-  and focus_bound moves the first responder from A to it.
+  while A isn't first responder, then A first responder. As this commit built it, the selection and the focus change ran in
+  one main-queue turn, while a selection reaches a panel a dispatch_async hop later, so A heard the 5 only once it was
+  first responder and the check couldn't tell the focus change from the selection's arrival. The A1 lows below put a poll
+  between them and record what A and Properties held before the focus change. bound-pair is unchanged: B keeps
+  select_bound's 5 and focus_bound moves the first responder from A to it.
 - **The check** also holds the bound panel's `sel` at focus_bound to 5 (`BOUND_SELECTED`). Three new
   `probe_report_check.py` cases: Properties 0 with the panel at 5, both 0, both 4. The last two pass the report from
   before this fix. mixedok and the self-test's fake have the bound panel at 5 from focus_bound on.
@@ -3563,3 +3564,27 @@ launched.
 - **Tests**: `probe_report_check.py`: an in-flight launch with no in-process census is incomplete with that reason, alone and
   beside a change out of process; one that found no query and has its census is untouched. The self-test's fake writes no
   census at an in-flight quit, and the `--inflight` launch reads incomplete in `measure.done` and on its line.
+
+## 2026-11-16: W2's bound fields can fail (A1 lows)
+
+From the review of W2 and its fix, batch A1. Probe and scripts only: the normal build compiles none of it. Untested in the
+host: nothing was launched.
+
+- **`s_differs`** (K7): an index in view past S's 20 tracks counted as a difference, so with more than about 21 rows in view
+  it was always 1. Only an index both S and the panel's own playlist have is compared now (`scratchDiffersOf`), and with none
+  it's `-`, which the bound verdict fails.
+- **`text_ok`**: it compared the first column that isn't the queue's, which in the default set is Playing, whose empty
+  pattern formats to "" for every track, so any playlist passed. It compares every title-format column with something in its
+  pattern now (`textOkColumns`: the first such and the rest), and is `-`, which fails, when no compared cell has any text
+  (`textOkOf`).
+- **focus_bound in bound-mixed**: the selection and the focus change ran in one main-queue turn, while a selection reaches a
+  panel a dispatch_async hop later (`dispatchToControllers`), so A heard the 5 only once it was first responder. A becomes
+  first responder a poll (100 ms) after the selection now (`boundFocusAfterTurn`), and the step's line records `pre_sel` (A's
+  selected count) and `pre_selection` (Properties' count) just before the focus change. The mixed verdict's Properties check
+  holds `pre_sel` to 5 and `pre_selection` to a count other than the bound panel's: the 5 arrived first, and the focus
+  change, not their arrival, moved Properties. A W6 that sets the selection while not first responder (K10) fails it.
+- **Tests**: `OpenPathProbeCoreTests` (`textOkColumns`, `textOkOf`, `scratchDiffersOf`); `probe_report_check.py` (`text_ok=-`
+  and `s_differs=-` fail; the selection not yet in the panel, Properties already at 5, Properties unread, and a probe from
+  before the poll each fail the Properties check, which the report before this passed; the steps table's two columns).
+  mixedok and boundok carry the fields; the self-test's fake writes them.
+- **For the negative control** (K1): bound-mixed on this commit's archive; 2ffd02fb's runs focus_bound without the poll.

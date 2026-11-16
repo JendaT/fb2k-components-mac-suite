@@ -10,7 +10,10 @@
 #include "TestHarness.h"
 
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using spl_probe::alphaZeroPercent;
@@ -38,6 +41,9 @@ using spl_probe::isPanelsStepReady;
 using spl_probe::isPanelsStepSettled;
 using spl_probe::bindForm;
 using spl_probe::bindGuidText;
+using spl_probe::scratchDiffersOf;
+using spl_probe::textOkColumns;
+using spl_probe::textOkOf;
 using spl_probe::kPanelsQuietNs;
 using spl_probe::medianRgbWhere;
 using spl_probe::mostCommonPixel;
@@ -901,6 +907,37 @@ void testBindForm() {
     CHECK(bindGuidText("").empty(), "none from nothing");
 }
 
+// W2's text_ok: which columns it compares, and its verdict over the cells. The default column set starts with Playing,
+// whose empty pattern formats to "" for every track: compared alone, any playlist passed.
+void testTextOk() {
+    g_context = "text_ok";
+    const std::vector<std::pair<bool, std::string>> defaults = {
+        {false, ""}, {false, "%tracknumber%"}, {false, "%title%"}, {false, "%artist%"}, {false, "%length%"}};
+    CHECK((textOkColumns(defaults) == std::vector<size_t>{1, 2, 3, 4}), "the default set: all but Playing");
+    CHECK((textOkColumns({{true, "$queue()"}, {false, " "}, {false, "%title%"}}) == std::vector<size_t>{2}),
+          "not the queue column, nor a pattern of spaces");
+    CHECK(textOkColumns({{false, ""}, {true, ""}}).empty(), "none: Playing and the queue");
+    CHECK(std::string(textOkOf({})) == "-", "no cell");
+    CHECK(std::string(textOkOf({{false, "", ""}, {false, "", ""}})) == "-", "only empty text, as Playing gives: can't fail");
+    CHECK(std::string(textOkOf({{false, "", ""}, {false, "A", "A"}})) == "1", "one cell with text, all the same");
+    CHECK(std::string(textOkOf({{false, "A", "A"}, {false, "B", "C"}})) == "0", "another playlist's text");
+    CHECK(std::string(textOkOf({{false, "", ""}, {false, "", "C"}})) == "0", "empty against text");
+    CHECK(std::string(textOkOf({{false, "A", "A"}, {true, "", ""}})) == "0", "an index past the own playlist's end");
+}
+
+// W2's s_differs (K7): only an index both S and the panel's own playlist have is compared, and one at least must be. A view
+// past S's 20 tracks made it 1 before, whatever was compared.
+void testScratchDiffers() {
+    g_context = "s_differs";
+    using At = std::pair<std::optional<uint64_t>, std::optional<uint64_t>>;
+    CHECK(std::string(scratchDiffersOf({})) == "-", "no index in view");
+    CHECK(std::string(scratchDiffersOf({At{1, 1}, At{2, 2}, At{std::nullopt, 3}, At{std::nullopt, 4}})) == "0",
+          "the same where both have one, S ending in view: not 1");
+    CHECK(std::string(scratchDiffersOf({At{std::nullopt, 3}, At{5, std::nullopt}})) == "-", "none both have");
+    CHECK(std::string(scratchDiffersOf({At{1, 1}, At{7, 2}, At{std::nullopt, 3}})) == "1", "another track at one");
+    CHECK(std::string(scratchDiffersOf({At{7, 2}})) == "1", "one compared, differing");
+}
+
 // A step of the styles trial: its settings applied, a draw since, nothing it set off out, every cover in view in at the
 // size it asks for, then the usual quiet.
 void testStylesStepSettled() {
@@ -1424,6 +1461,8 @@ int main() {
     testConfigOverlayPin();
     testPanelsStepSettled();
     testBindForm();
+    testTextOk();
+    testScratchDiffers();
     testPanelsPixels();
     testStylesStepSettled();
     testStylesAnchorBack();

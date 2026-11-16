@@ -4337,6 +4337,12 @@ struct BoundRun {
     bool responderTaken = false;
     NSInteger eventNumber = 0;
     bool restored10k = false;  // put_back took the edit_bound track out itself: no undo had
+    // focus_bound where B is A: the panel to make first responder once a poll has passed since the selection, nil for none;
+    // and what it held then, before the focus change, for the step's line: its selected count (whether the host's
+    // selection had reached it) and Properties' count, "-" at every other step.
+    SimPlaylistController *focusAfterTurn = nil;
+    std::string preSel = "-";
+    std::string preSelection = "-";
 };
 
 struct PanelsRun {
@@ -4411,44 +4417,56 @@ std::string panelRowsHash(const std::vector<size_t> &indices, size_t current) {
     return formatted("%016llx", (unsigned long long)orderHash(locations));
 }
 
-// text_ok: the data source's text in the first column that's a title format, for each row in view, against
-// playlist_item_format_title on the panel's own playlist at that index. "-" with no row in view or no such column.
+// text_ok: for each row in view, the data source's text in every column textOkColumns names (each title format with
+// something in its pattern: not the queue column, nor Playing, whose empty pattern gives "" for every track) against the
+// column's pattern on the panel's own playlist at that index, as playlist_item_format_title formats it. textOkOf: "0" on any
+// cell not the same, "-" with no row in view, no such column, or no compared cell with any text, otherwise "1".
 std::string panelTextOk(SimPlaylistView *view, const std::vector<size_t> &indices, size_t own) {
-    if (!view || indices.empty()) return "-";
+    if (!view || indices.empty() || !view.dataSource) return "-";
     NSArray<ColumnDefinition *> *columns = view.columns;
-    NSUInteger column = NSNotFound;
-    for (NSUInteger i = 0; i < columns.count; i++) {
-        if (columns[i].kind != ColumnKindQueuePosition) {
-            column = i;
-            break;
-        }
+    std::vector<std::pair<bool, std::string>> described;
+    described.reserve(columns.count);
+    for (ColumnDefinition *column in columns) {
+        described.emplace_back(column.kind == ColumnKindQueuePosition, column.pattern.UTF8String ?: "");
     }
-    if (column == NSNotFound || !view.dataSource) return "-";
-    titleformat_object::ptr script = simplaylist::TitleFormatHelper::compile(columns[column].pattern.UTF8String ?: "");
+    const std::vector<size_t> compared = textOkColumns(described);
+    if (compared.empty()) return "-";
+    std::vector<titleformat_object::ptr> scripts;
+    scripts.reserve(compared.size());
+    for (size_t column : compared) scripts.push_back(simplaylist::TitleFormatHelper::compile(described[column].second.c_str()));
     auto manager = playlist_manager::get();
     const size_t ownCount = own == SIZE_MAX ? 0 : manager->playlist_get_item_count(own);
+    std::vector<TextOkCell> cells;
+    cells.reserve(indices.size() * compared.size());
     for (size_t index : indices) {
-        if (index >= ownCount) return "0";
-        NSArray<NSString *> *values = [view.dataSource playlistView:view columnValuesForIndex:(NSInteger)index];
-        if (values.count <= column) return "0";
-        const std::string wanted = simplaylist::TitleFormatHelper::formatWithPlaylistContext(own, index, script);
-        NSString *expected = [NSString stringWithUTF8String:wanted.c_str()] ?: @"";
-        if (![values[column] isEqualToString:expected]) return "0";
+        NSArray<NSString *> *values = index < ownCount ? [view.dataSource playlistView:view columnValuesForIndex:(NSInteger)index]
+                                                       : nil;
+        for (size_t k = 0; k < compared.size(); k++) {
+            TextOkCell cell;
+            if (index >= ownCount || values.count <= compared[k]) {
+                cell.missing = true;
+            } else {
+                cell.shown = values[compared[k]].UTF8String ?: "";
+                // Through NSString as the data source does, which gives "" for text that isn't UTF-8.
+                const std::string wanted = simplaylist::TitleFormatHelper::formatWithPlaylistContext(own, index, scripts[k]);
+                cell.wanted = ([NSString stringWithUTF8String:wanted.c_str()] ?: @"").UTF8String ?: "";
+            }
+            cells.push_back(std::move(cell));
+        }
     }
-    return "1";
+    return textOkOf(cells);
 }
 
-// s_differs (K7): whether S, at the indices in view, has another track than the panel's own playlist at one of them at
-// least, so text_ok can fail when a panel shows S in place of its own. "-" with no S.
+// s_differs (K7): whether S has another track than the panel's own playlist at one of the indices in view that both have,
+// so text_ok can fail when a panel shows S in place of its own. scratchDiffersOf compares only those: S has 20 tracks, and an
+// index past its end isn't a difference. "-" with no S, no row in view, or no index both have.
 std::string panelScratchDiffers(const BoundRefs &refs, const std::vector<size_t> &indices, size_t own) {
     const size_t scratch = playlistIndexOfGuidText(refs.scratch);
     if (scratch == SIZE_MAX || indices.empty()) return "-";
-    for (size_t index : indices) {
-        const std::optional<uint64_t> inScratch = locationHashAt(scratch, index);
-        const std::optional<uint64_t> inOwn = locationHashAt(own, index);
-        if (!inScratch || !inOwn || *inScratch != *inOwn) return "1";
-    }
-    return "0";
+    std::vector<std::pair<std::optional<uint64_t>, std::optional<uint64_t>>> atIndices;
+    atIndices.reserve(indices.size());
+    for (size_t index : indices) atIndices.emplace_back(locationHashAt(scratch, index), locationHashAt(own, index));
+    return scratchDiffersOf(atIndices);
 }
 
 // A width that may be -1 for none, which stays -1.
@@ -4784,7 +4802,8 @@ void runPanelsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
 //   undo_bound     Cmd+Z through A's performKeyEquivalent:, A first responder
 //   queue_bound    Q through B's keyDown:, with B's rows 0-4 selected (where B is A, with what undo_bound restored)
 //   focus_bound    B first responder; where B is A (bound-mixed), the Active panel first responder and the 10k
-//                  fixture's rows 0-4 selected through the host first (boundSelectBeforeFocus)
+//                  fixture's rows 0-4 selected through the host first (boundSelectBeforeFocus), and A first responder
+//                  a poll later, once the selection has reached it (boundFocusAfterTurn: pre_sel, pre_selection)
 //   focus_active   the Active panel first responder; none in a layout with no Active panel
 //   put_back       the queue flushed, S removed, the 10k fixture's track taken out if it's still in, both fixtures'
 //                  selection and focus as at bound_start, the playlist active then active again, the first responder back
@@ -4904,10 +4923,13 @@ SimPlaylistController *boundPanelAt(NSArray<SimPlaylistController *> *panels, lo
 // focus_bound's first part where B is A (no panel bound to the 50k fixture: bound-mixed). undo_bound restored the undo
 // point's selection, so select_bound's 5 are gone, and it left A first responder, so focus_bound alone would neither change
 // the first responder nor give B a known selection: the mixed verdict's Properties check would compare what the run
-// copy's fixture happened to hold with itself. The Active panel first responder, then the 10k fixture's rows 0-4
-// selected through the host while A isn't, so focus_bound then makes A first responder holding 5: the 5 reach Properties
-// through D209's set_selection on becoming first responder, as K10 has a bound panel set none while it isn't first
-// responder. Its checks come before it does anything.
+// copy's fixture happened to hold with itself. So the Active panel first responder, then the 10k fixture's rows 0-4
+// selected through the host while A isn't first responder. That selection reaches a panel through a main-queue hop
+// (dispatchToControllers in PlaylistCallbacks.mm, and W4's bound callback the same way), so A becomes first responder
+// only a poll later (boundFocusAfterTurn): by then A has heard the 5 while not first responder, and the step's line says so
+// (pre_sel, A's selected count before the focus change, and pre_selection, Properties' then). The 5 reach Properties
+// through D209's set_selection on becoming first responder, as K10 has a bound panel set none while it isn't, which
+// pre_selection shows. Its checks come before it does anything.
 std::string boundSelectBeforeFocus(BoundRun &bound, NSArray<SimPlaylistController *> *panels, const BoundPanels &parts,
                                    size_t f10k) {
     auto manager = playlist_manager::get();
@@ -5064,6 +5086,9 @@ std::string boundRunStep(PanelsRun &run, NSArray<SimPlaylistController *> *panel
         if (name == "focus_bound" && parts.b == parts.a) {
             const std::string why = boundSelectBeforeFocus(bound, panels, parts, f10k);
             if (!why.empty()) return why;
+            // The focus change itself a poll later: boundFocusAfterTurn.
+            bound.focusAfterTurn = controller;
+            return "";
         }
         return boundFirstResponder(bound, controller.playlistView);
     }
@@ -5111,12 +5136,13 @@ void boundNoteStep(const PanelsRun &run, const char *settle) {
         if (playlist == scratch) inScratch++;
     }
     note("bound_step",
-         "step=%s settle=%s driven=%d why=%s via=%ld active=%s s_count=%s %s %s queue=%lu queue_f10k=%lu queue_f50k=%lu queue_s=%lu selection=%s restored=%d",
+         "step=%s settle=%s driven=%d why=%s via=%ld active=%s s_count=%s %s %s queue=%lu queue_f10k=%lu queue_f50k=%lu queue_s=%lu selection=%s restored=%d pre_sel=%s pre_selection=%s",
          kBoundSteps[bound.step], settle, bound.why.empty() ? 1 : 0, bound.why.empty() ? "-" : bound.why.c_str(), bound.via,
          boundRefClassOf(run.refs, manager->get_active_playlist()),
          scratch == SIZE_MAX ? "gone" : formatted("%lu", (unsigned long)manager->playlist_get_item_count(scratch)).c_str(),
          boundFixtureFields("f10k", f10k).c_str(), boundFixtureFields("f50k", f50k).c_str(),
-         (unsigned long)queue.get_count(), in10k, in50k, inScratch, boundSelectionCount().c_str(), bound.restored10k ? 1 : 0);
+         (unsigned long)queue.get_count(), in10k, in50k, inScratch, boundSelectionCount().c_str(), bound.restored10k ? 1 : 0,
+         bound.preSel.c_str(), bound.preSelection.c_str());
 }
 
 void boundRecordStep(PanelsRunPtr run, const char *settle) {
@@ -5187,6 +5213,30 @@ void boundWaitForStep(PanelsRunPtr run) {
     }
 }
 
+// focus_bound's second part where B is A, a poll after boundSelectBeforeFocus: at least one main-queue turn, so the
+// host's selection has reached the panel (a dispatch_async hop) while it isn't first responder. What it holds then goes
+// into the step's line, then the focus change, then the step settles as any does.
+void boundFocusAfterTurn(PanelsRunPtr run) {
+    try {
+        BoundRun &bound = run->bound;
+        SimPlaylistController *controller = bound.focusAfterTurn;
+        bound.focusAfterTurn = nil;
+        SimPlaylistView *view = controller.playlistView;
+        if (!view) {
+            bound.why = "no_panel";
+        } else {
+            bound.preSel = formatted("%lu", (unsigned long)view.selectedIndices.count);
+            bound.preSelection = boundSelectionCount();
+            bound.why = boundFirstResponder(bound, view);
+        }
+        afterMs(kPanelsPollMs, ^{
+            boundWaitForStep(run);
+        });
+    } catch (const std::exception &e) {
+        boundAbort(run, e.what());
+    }
+}
+
 void boundStartStep(PanelsRunPtr run) {
     try {
         NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
@@ -5196,7 +5246,15 @@ void boundStartStep(PanelsRunPtr run) {
         for (SimPlaylistController *controller in panels) {
             run->drawsAtStart[(__bridge const void *)controller.playlistView] = panelDraws(controller.playlistView);
         }
+        run->bound.preSel = "-";
+        run->bound.preSelection = "-";
         run->bound.why = boundRunStep(*run, panels);
+        if (run->bound.focusAfterTurn) {
+            afterMs(kPanelsPollMs, ^{
+                boundFocusAfterTurn(run);
+            });
+            return;
+        }
         afterMs(kPanelsPollMs, ^{
             boundWaitForStep(run);
         });
