@@ -9,9 +9,10 @@
 //  included; one check mark after any choice; and the key writes themselves. Preferences' Display Style box (Y15): each
 //  pop-up's items, titles and key writes, the menu's; over the sweep, the item the stored settings select, which the loader
 //  reads back after that item's write; an option item's write, with its style showing, is the menu's choice of that option;
-//  the option pop-ups enabled with their own style only. The loader here does what
-//  Integration/SimPlaylistSettingsLoader.mm does for these keys, with its row heights (shared/UIStyles.h). Compiled
-//  standalone (no SDK); gating phase of Scripts/build.sh.
+//  the option pop-ups enabled with their own style only. What a right-click pops (D180): the track menu for tracks named in
+//  the active playlist, else the Display Style menu on its own in Rows and Grid, whatever the panel shows, and nothing in
+//  List. The loader here does what Integration/SimPlaylistSettingsLoader.mm does for these keys, with its row heights
+//  (shared/UIStyles.h). Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/SimPlaylistSettings.mm
 // TEST_FRAMEWORKS: AppKit
@@ -409,6 +410,33 @@ void testPrefsEnabled() {
     }
 }
 
+// D180: Rows and Grid stay switchable from a right-click whatever the panel shows; List's right-click is as before.
+void testRightClickMenu() {
+    for (long style = -1; style <= 3; style++) {
+        for (bool active : {false, true}) {
+            for (std::size_t tracks : {std::size_t(0), std::size_t(1), std::size_t(7)}) {
+                g_context = "right-click, style " + std::to_string(style) + (active ? ", active" : ", not active") +
+                            ", " + std::to_string(tracks) + " tracks";
+                const RightClickMenu menu = rightClickMenu(style, active, tracks);
+                if (active && tracks > 0) {
+                    CHECK(menu == RightClickMenu::Tracks, "tracks named in the active playlist: the track menu");
+                } else if (style == kDisplayStyleList) {
+                    CHECK(menu == RightClickMenu::None, "List: nothing, as before");
+                } else {
+                    CHECK(menu == RightClickMenu::DisplayStyle, "Rows and Grid: the Display Style menu on its own");
+                }
+            }
+        }
+    }
+    g_context = "right-click, the cases named";
+    CHECK(rightClickMenu(kDisplayStyleRows, false, 0) == RightClickMenu::DisplayStyle,
+          "Rows with no playlist on screen, or not the active one");
+    CHECK(rightClickMenu(kDisplayStyleGrid, false, 0) == RightClickMenu::DisplayStyle, "Grid too");
+    CHECK(rightClickMenu(kDisplayStyleGrid, true, 0) == RightClickMenu::DisplayStyle, "Grid, empty space");
+    CHECK(rightClickMenu(kDisplayStyleList, false, 0) == RightClickMenu::None, "List, not the active playlist");
+    CHECK(rightClickMenu(kDisplayStyleList, true, 0) == RightClickMenu::None, "List, empty space");
+}
+
 }  // namespace
 
 int main() {
@@ -420,6 +448,7 @@ int main() {
         testPrefsItems();
         testPrefsSweep();
         testPrefsEnabled();
+        testRightClickMenu();
     }
     TEST_MAIN_END();
 }

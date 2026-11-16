@@ -22,6 +22,7 @@
 #import "../Core/ConfigHelper.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "../Core/DisplayStyle.h"
+#include "../Core/DisplayStyleOptions.h"
 #include "../Core/FocusEcho.h"
 #import "../Core/GroupLayout.h"
 #include "../Core/OpenPathTimers.h"
@@ -628,40 +629,47 @@
 }
 
 - (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)playlistIndices atPoint:(NSPoint)point {
+    // The tracks only from the playlist on screen while it's the active one.
     t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return;
-
-    auto pm = playlist_manager::get();
-    t_size itemCount = pm->playlist_get_item_count(activePlaylist);
-
-    // Collect indices to array first (can't modify C++ objects in blocks)
-    NSMutableArray<NSNumber *> *indices = [NSMutableArray array];
-    [playlistIndices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
-        if (idx < itemCount) {
-            [indices addObject:@(idx)];
-        }
-    }];
-
-    // Now collect handles
+    const BOOL active = [self resolveActivePlaylist:&activePlaylist];
     metadb_handle_list handles;
-    for (NSNumber *num in indices) {
-        metadb_handle_ptr handle;
-        if (pm->playlist_get_item_handle(handle, activePlaylist, (t_size)[num integerValue])) {
-            handles.add_item(handle);
+    if (active) {
+        auto pm = playlist_manager::get();
+        t_size itemCount = pm->playlist_get_item_count(activePlaylist);
+
+        // Collect indices to array first (can't modify C++ objects in blocks)
+        NSMutableArray<NSNumber *> *indices = [NSMutableArray array];
+        [playlistIndices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
+            if (idx < itemCount) {
+                [indices addObject:@(idx)];
+            }
+        }];
+
+        // Now collect handles
+        for (NSNumber *num in indices) {
+            metadb_handle_ptr handle;
+            if (pm->playlist_get_item_handle(handle, activePlaylist, (t_size)[num integerValue])) {
+                handles.add_item(handle);
+            }
         }
     }
 
-    if (handles.get_count() == 0) {
-        // Empty space with nothing selected: in Rows and Grid, which have no column header to right-click, the Display
-        // Style menu on its own (p6-design D180). List shows nothing here, as before. Its live preview keeps the
-        // viewport's capture in place, as nothing was right-clicked.
-        if (_settings.displayStyle != simplaylist::kDisplayStyleList) {
+    // No tracks (empty space with nothing selected, or no active playlist on screen): in Rows and Grid, which have no
+    // column header to right-click, the Display Style menu on its own, whatever the panel shows (p6-design D180). List
+    // shows nothing here, as before (Core/DisplayStyleOptions.h, rightClickMenu).
+    switch (simplaylist::rightClickMenu(_settings.displayStyle, active, handles.get_count())) {
+        case simplaylist::RightClickMenu::None:
+            return;
+        case simplaylist::RightClickMenu::DisplayStyle: {
+            // Its live preview keeps the viewport's capture in place, as nothing was right-clicked.
             const NSPoint screenPoint = [view.window convertPointToScreen:[view convertPoint:point toView:nil]];
             [self pinStylePreviewToCapture];
             [[_styleMenu standaloneMenu] popUpMenuPositioningItem:nil atLocation:screenPoint inView:nil];
             [self styleMenuTrackingDidReturn];
+            return;
         }
-        return;
+        case simplaylist::RightClickMenu::Tracks:
+            break;
     }
 
     // Build context menu. Its Display Style submenu's live preview keeps the right-clicked track in place.

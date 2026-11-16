@@ -95,6 +95,22 @@ constexpr bool choiceMatches(const SimPlaylistSettings &settings, const DisplayS
     }
 }
 
+// What a right-click in the list pops (D180, the controller's -playlistView:contextMenuForIndices:atPoint:).
+enum class RightClickMenu {
+    None,          // nothing
+    Tracks,        // the track menu, its Display Style submenu included
+    DisplayStyle,  // the Display Style menu on its own
+};
+
+// The track menu for the tracks the click names, read from the panel's playlist while it's the active one. With none
+// (empty space with nothing selected, no playlist on screen, or one that isn't the active one): in Rows and Grid the
+// Display Style menu on its own, as they have no column header to right-click, so they stay switchable whatever the
+// panel shows; in List nothing, as before.
+constexpr RightClickMenu rightClickMenu(long displayStyle, bool playlistIsActive, std::size_t tracks) {
+    if (playlistIsActive && tracks > 0) return RightClickMenu::Tracks;
+    return displayStyle == kDisplayStyleList ? RightClickMenu::None : RightClickMenu::DisplayStyle;
+}
+
 // The key of a write, which the loader maps to its config key (storeDisplayStyleKeyWrite; Core/ConfigHelper.h needs the
 // SDK).
 enum class DisplayStyleKey {
