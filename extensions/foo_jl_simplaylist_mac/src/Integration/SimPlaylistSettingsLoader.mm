@@ -6,11 +6,35 @@
 #import "SimPlaylistSettingsLoader.h"
 #import "../Core/ConfigHelper.h"
 #include "../Core/DisplayStyle.h"
+#include "../Core/DisplayStyleOptions.h"
 #import "../Core/GroupPreset.h"
 #import "../Core/GroupPresetStore.h"
 #import "../../../../shared/UIStyles.h"
 
 namespace simplaylist {
+
+namespace {
+
+// The config key of a display style key write.
+const char *configKeyFor(DisplayStyleKey key) {
+    switch (key) {
+        case DisplayStyleKey::DisplayStyle:
+            return simplaylist_config::kDisplayStyle;
+        case DisplayStyleKey::HeaderStyle:
+            return simplaylist_config::kHeaderDisplayStyle;
+        case DisplayStyleKey::RowsGroupHeaders:
+            return simplaylist_config::kRowsGroupHeaders;
+        case DisplayStyleKey::GridTileSize:
+            return simplaylist_config::kGridTileSize;
+    }
+    return simplaylist_config::kDisplayStyle;
+}
+
+}  // namespace
+
+void storeDisplayStyleKeyWrite(const DisplayStyleKeyWrite &write) {
+    simplaylist_config::setConfigInt(configKeyFor(write.key), write.value);
+}
 
 double loadGroupColumnWidth() {
     return simplaylist_config::getConfigInt(simplaylist_config::kGroupColumnWidth,

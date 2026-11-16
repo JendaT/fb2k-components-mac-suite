@@ -9,8 +9,12 @@
 //
 //  What a choice does to the settings, applyChoice, is what the loader reads after its key writes, choiceKeyWrites:
 //  Integration/SimPlaylistSettingsLoader.mm recomputes headerHeight from the header style the same way. choiceMatches is
-//  the check mark. UI/SimPlaylistStyleMenu.mm builds the menu from this table; the controller writes the keys
-//  (SimPlaylistController+Styles.mm).
+//  the check mark. UI/SimPlaylistStyleMenu.mm builds the menu from this table; the controller stores a choice's writes
+//  (SimPlaylistController+Styles.mm) through the loader's storeDisplayStyleKeyWrite.
+//
+//  Preferences' Display Style box (Y15) shows the same options as three pop-ups, one key each: the prefs* functions at the
+//  end, from this table, with the menu's titles and values. UI/SimPlaylistPreferences.mm builds the box from them and
+//  stores an item's write through storeDisplayStyleKeyWrite too.
 //
 //  Header-only, no SDK and no Foundation. Tested by Tests/DisplayStyleOptionsTests.mm.
 //
@@ -23,6 +27,7 @@
 #include <array>
 #include <cstddef>
 #include <iterator>
+#include <optional>
 
 namespace simplaylist {
 
@@ -90,7 +95,8 @@ constexpr bool choiceMatches(const SimPlaylistSettings &settings, const DisplayS
     }
 }
 
-// The key of a write, which the controller maps to its config key (Core/ConfigHelper.h needs the SDK).
+// The key of a write, which the loader maps to its config key (storeDisplayStyleKeyWrite; Core/ConfigHelper.h needs the
+// SDK).
 enum class DisplayStyleKey {
     DisplayStyle,      // display_style
     HeaderStyle,       // header_display_style, the key Preferences' Header Display writes
@@ -114,6 +120,113 @@ constexpr std::array<DisplayStyleKeyWrite, 2> choiceKeyWrites(const DisplayStyle
         default:
             return {{{DisplayStyleKey::DisplayStyle, choice.style}, {DisplayStyleKey::HeaderStyle, choice.headerStyle}}};
     }
+}
+
+// Preferences' Display Style box (Y15): three pop-ups, each storing one key. The Style pop-up's items are the three styles,
+// titled as the menu's sections; the Rows and Grid pop-ups' items are that style's options from the table, in menu order,
+// with the menu's titles. An item's write is the matching menu choice's own key write, so the box and the menu store the
+// same values: a style item, the style write every choice of that style starts with; an option item, its choice's option
+// write, which leaves the stored style as it is. An option's pop-up is enabled only while its style is the one selected,
+// so what it shows is what the panels draw, and a choice there is the menu's choice of the same option.
+enum class DisplayStylePrefsControl {
+    Style,             // display_style: List, Rows (Experimental), Grid (Prototype)
+    RowsGroupHeaders,  // rows_group_headers: Rows' options
+    GridTileSize,      // grid_tile_size: Grid's options
+};
+
+// The Style pop-up's items, in order.
+inline constexpr DisplayStyle kDisplayStylePrefsStyles[] = {kDisplayStyleList, kDisplayStyleRows, kDisplayStyleGrid};
+inline constexpr std::size_t kDisplayStylePrefsStyleCount = std::size(kDisplayStylePrefsStyles);
+
+namespace display_style_prefs_detail {
+
+// The style an option pop-up's items belong to.
+constexpr DisplayStyle optionStyle(DisplayStylePrefsControl control) {
+    return control == DisplayStylePrefsControl::RowsGroupHeaders ? kDisplayStyleRows : kDisplayStyleGrid;
+}
+
+// The table's first choice of a style: its key writes start with the style's.
+constexpr const DisplayStyleChoice *firstChoiceOf(DisplayStyle style) {
+    for (const DisplayStyleChoice &choice : kDisplayStyleChoices) {
+        if (choice.style == style) return &choice;
+    }
+    return nullptr;
+}
+
+// An option pop-up's item: the item-th choice of its style, in table order. Null for the Style pop-up, whose items are no
+// choices, and for an item outside the options.
+constexpr const DisplayStyleChoice *optionChoice(DisplayStylePrefsControl control, long item) {
+    if (control == DisplayStylePrefsControl::Style || item < 0) return nullptr;
+    const DisplayStyle style = optionStyle(control);
+    for (const DisplayStyleChoice &choice : kDisplayStyleChoices) {
+        if (choice.style != style) continue;
+        if (item == 0) return &choice;
+        item--;
+    }
+    return nullptr;
+}
+
+// The value of an option pop-up's own option, in a choice or in the settings.
+constexpr long optionValue(DisplayStylePrefsControl control, const DisplayStyleChoice &choice) {
+    return control == DisplayStylePrefsControl::RowsGroupHeaders ? choice.rowsGroupHeaders : choice.gridTileSize;
+}
+constexpr long optionValue(DisplayStylePrefsControl control, const SimPlaylistSettings &settings) {
+    return control == DisplayStylePrefsControl::RowsGroupHeaders ? settings.rowsGroupHeaders : settings.gridTileSize;
+}
+
+}  // namespace display_style_prefs_detail
+
+// How many items a pop-up has.
+constexpr std::size_t prefsItemCount(DisplayStylePrefsControl control) {
+    if (control == DisplayStylePrefsControl::Style) return kDisplayStylePrefsStyleCount;
+    std::size_t count = 0;
+    while (display_style_prefs_detail::optionChoice(control, (long)count)) count++;
+    return count;
+}
+
+// An item's title; null outside the pop-up's items.
+constexpr const char *prefsItemTitle(DisplayStylePrefsControl control, long item) {
+    if (control == DisplayStylePrefsControl::Style) {
+        if (item < 0 || item >= (long)kDisplayStylePrefsStyleCount) return nullptr;
+        return displayStyleSectionTitle(kDisplayStylePrefsStyles[item]);
+    }
+    const DisplayStyleChoice *choice = display_style_prefs_detail::optionChoice(control, item);
+    return choice ? choice->title : nullptr;
+}
+
+// What choosing an item stores: one key write, the menu choice's (see above). None outside the pop-up's items.
+constexpr std::optional<DisplayStyleKeyWrite> prefsItemKeyWrite(DisplayStylePrefsControl control, long item) {
+    if (control == DisplayStylePrefsControl::Style) {
+        if (item < 0 || item >= (long)kDisplayStylePrefsStyleCount) return std::nullopt;
+        const DisplayStyleChoice *first = display_style_prefs_detail::firstChoiceOf(kDisplayStylePrefsStyles[item]);
+        if (!first) return std::nullopt;
+        return choiceKeyWrites(*first)[0];
+    }
+    const DisplayStyleChoice *choice = display_style_prefs_detail::optionChoice(control, item);
+    if (!choice) return std::nullopt;
+    return choiceKeyWrites(*choice)[1];
+}
+
+// The item the settings select: the style, or the style's option, whichever style is showing. -1 for a value no item has,
+// which the loader never gives (it accepts the style and clamps the options, DisplayStyle.h).
+constexpr long prefsSelectedItem(DisplayStylePrefsControl control, const SimPlaylistSettings &settings) {
+    if (control == DisplayStylePrefsControl::Style) {
+        for (std::size_t item = 0; item < kDisplayStylePrefsStyleCount; item++) {
+            if (settings.displayStyle == kDisplayStylePrefsStyles[item]) return (long)item;
+        }
+        return -1;
+    }
+    const long value = display_style_prefs_detail::optionValue(control, settings);
+    for (long item = 0; const DisplayStyleChoice *choice = display_style_prefs_detail::optionChoice(control, item); item++) {
+        if (display_style_prefs_detail::optionValue(control, *choice) == value) return item;
+    }
+    return -1;
+}
+
+// Whether a pop-up is enabled with this style selected: the Style pop-up always, an option's only with its own style.
+constexpr bool prefsControlEnabled(DisplayStylePrefsControl control, long displayStyle) {
+    if (control == DisplayStylePrefsControl::Style) return true;
+    return displayStyle == display_style_prefs_detail::optionStyle(control);
 }
 
 }  // namespace simplaylist

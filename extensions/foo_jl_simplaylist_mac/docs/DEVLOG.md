@@ -3294,3 +3294,41 @@ menu changed List's columns, and the next drag end or reorder stored them. Befor
   column change, a release and no hold restore nothing. The controller's wiring needs the SDK and has no unit test.
 - **Not verified in the host**: the columns after a hover in a panel whose fixed columns are wider than it, and after a
   column drag.
+
+## 2026-11-16: Display Style in Preferences (Y15)
+
+From `code-reviews/2026-11-05-v2/p6-design.md` §3 (Y15), batch P6-D. The Preferences page gets a Display Style box. The page
+was not opened in the host: nothing was launched.
+
+- **The box** (`UI/SimPlaylistPreferences.mm`): in the right column under the pattern help text, x 500, y 470, 320 × 150 pt,
+  beside Display Settings; no existing control moved. Three pop-ups, Style (List / Rows (Experimental) / Grid (Prototype)),
+  Rows (With / Without Group Headers) and Grid (Small / Medium / Large Tiles), the menu's titles, and a one-line note,
+  "For List, see Header Display in Display Settings." The design's 200 pt height had empty room under the note.
+- **Enabled only with their style.** The Rows pop-up is enabled while Style is Rows, the Grid pop-up while it is Grid, their
+  labels dimmed with them; the Style pop-up always. Chosen over "always enabled" because it reads which options apply now,
+  and an option chosen there is then exactly the menu's choice of that option.
+- **One key per pop-up.** Each item's write is the menu choice's own key write (`choiceKeyWrites`, Y13): a Style item the
+  style write every choice of that style starts with, an option item its choice's option write, which leaves the stored
+  style alone. So the box and the menu store the same values, and an option chosen while the page is stale (a style switched
+  from a panel's menu since it opened) can't switch the style back. Each write goes through the new
+  `storeDisplayStyleKeyWrite` in `Integration/SimPlaylistSettingsLoader.mm`, the key mapping that was the controller's
+  (`SimPlaylistController+Styles.mm` now calls it too), then `SimPlaylistSettingsChangedNotification`, as Header Display
+  posts, so every panel applies the kLayout difference and none detects. No hover preview. The controls read the values
+  through `loadSettings()` when the page opens, as the panels read them (style accepted, options clamped); the page doesn't
+  refresh while open, as none of its other controls do.
+- **The pure part** (`Core/DisplayStyleOptions.h`, the `prefs*` functions): each pop-up's items, titles and key writes from
+  the menu's table, the item the settings select, and which pop-up is enabled.
+- **Tests** (`DisplayStyleOptionsTests`, 133,820 checks, from 77,046): the items, titles and writes by value (Rows' first
+  item writes 1, its second 0), nothing outside the items, and each write equal to a menu choice's; over the 810 stored
+  states, the item the loader's settings select, the selected item's write changes nothing, every item's write is read back
+  as that item at kLayout at most (never kGrouping, 0 for the selected one) with the other pop-ups and List's header style
+  kept, and an option item with its style showing gives the settings `applyChoice` gives for the menu choice of that title,
+  checked in the menu; a value no item has selects -1; enabled per style. Negative controls on a scratch copy of the header:
+  options always enabled (5,408 failures), an option item writing the style key (9,733), Rows reading Grid's value (4,320),
+  the Style items reversed (4).
+- **Not verified in the host**: the box's look on the page, the pop-ups' enabling as Style changes, and a choice applying in
+  every panel. The box's frames were drawn offscreen in a scratch harness with the same constants (labels and pop-ups fit,
+  the note on one line); that harness is not the page.
+- **Gates**: all 68 suites, the List goldens at 1x and 2x unchanged, `check_sdk_free` (26 compiles), `check_list_paths`
+  (18 unchanged, 5 additions only; no guarded file touched); the normal binary with no `spl_probe` symbol; the probe build;
+  `--identity` 1fb6b587a552, `--identity --set styles` 47bf50e3c049; benchmark checksum 4419639474.

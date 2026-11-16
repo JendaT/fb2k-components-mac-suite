@@ -12,6 +12,7 @@
 #import "../Core/GroupPreset.h"
 #import "../Core/GroupPresetStore.h"
 #import "../Core/ColumnDefinition.h"
+#include "../Core/DisplayStyleOptions.h"
 #import "../Core/TitleFormatHelper.h"
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
@@ -63,6 +64,11 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSTextField *librarySortPatternField;
 @property (nonatomic, strong) NSTextField *librarySortNote;  // shows a pattern warning instead when there is one
 @property (nonatomic, strong) NSPopUpButton *queueDisplayStylePopup;
+@property (nonatomic, strong) NSPopUpButton *displayStylePopup;
+@property (nonatomic, strong) NSTextField *rowsGroupHeadersLabel;
+@property (nonatomic, strong) NSPopUpButton *rowsGroupHeadersPopup;  // enabled in Rows only
+@property (nonatomic, strong) NSTextField *gridTileSizeLabel;
+@property (nonatomic, strong) NSPopUpButton *gridTileSizePopup;  // enabled in Grid only
 @property (nonatomic, strong) NSPopUpButton *finderOpenBehaviorPopup;
 @property (nonatomic, strong) NSPopUpButton *finderOpenTargetPopup;
 @property (nonatomic, assign) NSRect finderOpenTargetPopupFrame;
@@ -563,6 +569,62 @@ static const double kNoArtDrag = -1;
     helpText.textColor = [NSColor secondaryLabelColor];
     [container addSubview:helpText];
 
+    // ==================== DISPLAY STYLE (side box, under the help text) ====================
+    // The Display Style menu's options (p6-design Y15), one pop-up per key, from Core/DisplayStyleOptions.h. An option's
+    // pop-up is enabled while its style is selected. Each stores its key and posts SettingsChanged, as Header Display does.
+    {
+        CGFloat styleX = leftMargin + 460 + 20;
+        CGFloat styleW = 320;
+        CGFloat styleBoxY = helpTextY + 180 + 12;  // below the help text
+        NSBox *styleBox = [[NSBox alloc] initWithFrame:NSMakeRect(styleX, styleBoxY, styleW, 150)];
+        styleBox.title = @"Display Style";
+        styleBox.titlePosition = NSAtTop;
+        [container addSubview:styleBox];
+
+        NSView *styleContent = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, styleW - 20, 130)];
+        styleBox.contentView = styleContent;
+
+        CGFloat sy = 8;
+        CGFloat sMargin = 10;
+        CGFloat sLabelW = 50;
+        CGFloat sW = styleW - 20 - 2 * sMargin;
+        CGFloat sPopupW = sW - sLabelW;
+
+        NSTextField *styleLabel = [NSTextField labelWithString:@"Style:"];
+        styleLabel.frame = NSMakeRect(sMargin, sy + 3, sLabelW, 20);
+        [styleContent addSubview:styleLabel];
+        _displayStylePopup = [self displayStylePopupFor:simplaylist::DisplayStylePrefsControl::Style
+                                                  frame:NSMakeRect(sMargin + sLabelW, sy, sPopupW, 26)
+                                                 action:@selector(displayStyleChanged:)];
+        [styleContent addSubview:_displayStylePopup];
+        sy += rowHeight + 4;
+
+        _rowsGroupHeadersLabel = [NSTextField labelWithString:@"Rows:"];
+        _rowsGroupHeadersLabel.frame = NSMakeRect(sMargin, sy + 3, sLabelW, 20);
+        [styleContent addSubview:_rowsGroupHeadersLabel];
+        _rowsGroupHeadersPopup = [self displayStylePopupFor:simplaylist::DisplayStylePrefsControl::RowsGroupHeaders
+                                                      frame:NSMakeRect(sMargin + sLabelW, sy, sPopupW, 26)
+                                                     action:@selector(rowsGroupHeadersChanged:)];
+        [styleContent addSubview:_rowsGroupHeadersPopup];
+        sy += rowHeight + 4;
+
+        _gridTileSizeLabel = [NSTextField labelWithString:@"Grid:"];
+        _gridTileSizeLabel.frame = NSMakeRect(sMargin, sy + 3, sLabelW, 20);
+        [styleContent addSubview:_gridTileSizeLabel];
+        _gridTileSizePopup = [self displayStylePopupFor:simplaylist::DisplayStylePrefsControl::GridTileSize
+                                                  frame:NSMakeRect(sMargin + sLabelW, sy, sPopupW, 26)
+                                                 action:@selector(gridTileSizeChanged:)];
+        [styleContent addSubview:_gridTileSizePopup];
+        sy += rowHeight + 8;
+
+        NSTextField *styleNote = [NSTextField wrappingLabelWithString:
+            @"For List, see Header Display in Display Settings."];
+        styleNote.frame = NSMakeRect(sMargin, sy, sW, 16);
+        styleNote.font = [NSFont systemFontOfSize:10];
+        styleNote.textColor = [NSColor secondaryLabelColor];
+        [styleContent addSubview:styleNote];
+    }
+
     // Load current settings
     [self loadSettings];
 }
@@ -725,6 +787,16 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
         simplaylist_config::kFinderOpenBehavior,
         simplaylist_config::kDefaultFinderOpenBehavior);
     selectClampedItem(_finderOpenBehaviorPopup, finderBehavior);
+
+    // Load the display style and its options as the panels read them (the loader accepts the style, clamps the options)
+    const simplaylist::SimPlaylistSettings styleSettings = simplaylist::loadSettings();
+    selectClampedItem(_displayStylePopup,
+                      simplaylist::prefsSelectedItem(simplaylist::DisplayStylePrefsControl::Style, styleSettings));
+    selectClampedItem(_rowsGroupHeadersPopup,
+                      simplaylist::prefsSelectedItem(simplaylist::DisplayStylePrefsControl::RowsGroupHeaders, styleSettings));
+    selectClampedItem(_gridTileSizePopup,
+                      simplaylist::prefsSelectedItem(simplaylist::DisplayStylePrefsControl::GridTileSize, styleSettings));
+    [self updateDisplayStyleOptionsForStyle:styleSettings.displayStyle];
 
     // Target playlist picker is currently disabled — see BACKLOG.md.
     // The config value is still respected by the override; just no UI to edit it.
@@ -1245,6 +1317,52 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     int64_t style = [_queueDisplayStylePopup indexOfSelectedItem];
     simplaylist_config::setConfigInt(simplaylist_config::kQueueDisplayStyle, style);
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistRedrawNeededNotification object:nil];
+}
+
+// A pop-up of the Display Style box, with its control's items (Core/DisplayStyleOptions.h).
+- (NSPopUpButton *)displayStylePopupFor:(simplaylist::DisplayStylePrefsControl)control frame:(NSRect)frame action:(SEL)action {
+    NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:frame pullsDown:NO];
+    const long count = (long)simplaylist::prefsItemCount(control);
+    for (long item = 0; item < count; item++) {
+        [popup addItemWithTitle:@(simplaylist::prefsItemTitle(control, item))];
+    }
+    popup.target = self;
+    popup.action = action;
+    return popup;
+}
+
+// The Rows and Grid pop-ups are enabled only while their style is selected, their labels dimmed with them.
+- (void)updateDisplayStyleOptionsForStyle:(long)style {
+    const BOOL rows = simplaylist::prefsControlEnabled(simplaylist::DisplayStylePrefsControl::RowsGroupHeaders, style);
+    const BOOL grid = simplaylist::prefsControlEnabled(simplaylist::DisplayStylePrefsControl::GridTileSize, style);
+    _rowsGroupHeadersPopup.enabled = rows;
+    _rowsGroupHeadersLabel.textColor = rows ? [NSColor labelColor] : [NSColor disabledControlTextColor];
+    _gridTileSizePopup.enabled = grid;
+    _gridTileSizeLabel.textColor = grid ? [NSColor labelColor] : [NSColor disabledControlTextColor];
+}
+
+// The chosen item's one key write (Core/DisplayStyleOptions.h), stored as the Display Style menu stores its choices, then
+// SettingsChanged, as Header Display posts, so every panel applies it. A style or an option is a kLayout change: no panel
+// detects again. No preview here: a choice applies at once.
+- (void)storeDisplayStyleItemOf:(NSPopUpButton *)popup control:(simplaylist::DisplayStylePrefsControl)control {
+    const std::optional<simplaylist::DisplayStyleKeyWrite> write =
+        simplaylist::prefsItemKeyWrite(control, (long)popup.indexOfSelectedItem);
+    if (!write) return;
+    simplaylist::storeDisplayStyleKeyWrite(*write);
+    if (control == simplaylist::DisplayStylePrefsControl::Style) [self updateDisplayStyleOptionsForStyle:write->value];
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+}
+
+- (void)displayStyleChanged:(id)sender {
+    [self storeDisplayStyleItemOf:_displayStylePopup control:simplaylist::DisplayStylePrefsControl::Style];
+}
+
+- (void)rowsGroupHeadersChanged:(id)sender {
+    [self storeDisplayStyleItemOf:_rowsGroupHeadersPopup control:simplaylist::DisplayStylePrefsControl::RowsGroupHeaders];
+}
+
+- (void)gridTileSizeChanged:(id)sender {
+    [self storeDisplayStyleItemOf:_gridTileSizePopup control:simplaylist::DisplayStylePrefsControl::GridTileSize];
 }
 
 - (void)finderOpenBehaviorChanged:(id)sender {

@@ -6,7 +6,10 @@
 //  own style's option only, List's four titles and values as Preferences' Header Display has them, every style one the
 //  loader accepts); over a sweep of stored settings, every choice costs kLayout at most, never kGrouping, and nothing when
 //  it is the checked one; what applyChoice gives is what the loader reads after the choice's key writes, headerHeight
-//  included; one check mark after any choice; and the key writes themselves. The loader here does what
+//  included; one check mark after any choice; and the key writes themselves. Preferences' Display Style box (Y15): each
+//  pop-up's items, titles and key writes, the menu's; over the sweep, the item the stored settings select, which the loader
+//  reads back after that item's write; an option item's write, with its style showing, is the menu's choice of that option;
+//  the option pop-ups enabled with their own style only. The loader here does what
 //  Integration/SimPlaylistSettingsLoader.mm does for these keys, with its row heights (shared/UIStyles.h). Compiled
 //  standalone (no SDK); gating phase of Scripts/build.sh.
 //
@@ -17,6 +20,7 @@
 #include "../src/Core/DisplayStyleOptions.h"
 #import "TestHarness.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -67,24 +71,28 @@ SimPlaylistSettings loaded(const Store &store) {
     return s;
 }
 
+// The store after one key write.
+Store afterWrite(Store store, const DisplayStyleKeyWrite &write) {
+    switch (write.key) {
+        case DisplayStyleKey::DisplayStyle:
+            store.displayStyle = write.value;
+            break;
+        case DisplayStyleKey::HeaderStyle:
+            store.headerStyle = write.value;
+            break;
+        case DisplayStyleKey::RowsGroupHeaders:
+            store.rowsGroupHeaders = write.value;
+            break;
+        case DisplayStyleKey::GridTileSize:
+            store.gridTileSize = write.value;
+            break;
+    }
+    return store;
+}
+
 // The store after a choice's key writes.
 Store afterWrites(Store store, const DisplayStyleChoice &choice) {
-    for (const DisplayStyleKeyWrite &write : choiceKeyWrites(choice)) {
-        switch (write.key) {
-            case DisplayStyleKey::DisplayStyle:
-                store.displayStyle = write.value;
-                break;
-            case DisplayStyleKey::HeaderStyle:
-                store.headerStyle = write.value;
-                break;
-            case DisplayStyleKey::RowsGroupHeaders:
-                store.rowsGroupHeaders = write.value;
-                break;
-            case DisplayStyleKey::GridTileSize:
-                store.gridTileSize = write.value;
-                break;
-        }
-    }
+    for (const DisplayStyleKeyWrite &write : choiceKeyWrites(choice)) store = afterWrite(store, write);
     return store;
 }
 
@@ -250,6 +258,157 @@ void testKeyWrites() {
           "Large Tiles: display_style 2, grid_tile_size 2");
 }
 
+const DisplayStylePrefsControl kPrefsControls[] = {DisplayStylePrefsControl::Style,
+                                                   DisplayStylePrefsControl::RowsGroupHeaders,
+                                                   DisplayStylePrefsControl::GridTileSize};
+
+const char *prefsName(DisplayStylePrefsControl control) {
+    switch (control) {
+        case DisplayStylePrefsControl::Style:
+            return "Style";
+        case DisplayStylePrefsControl::RowsGroupHeaders:
+            return "Rows";
+        case DisplayStylePrefsControl::GridTileSize:
+            return "Grid";
+    }
+    return "?";
+}
+
+// A pop-up's items, by value: titles, and each item's one write, the key and the value it stores.
+void testPrefsItems() {
+    g_context = "prefs: Style";
+    CHECK_EQ(prefsItemCount(DisplayStylePrefsControl::Style), 3, "List, Rows, Grid");
+    const char *styleTitles[] = {"List", "Rows (Experimental)", "Grid (Prototype)"};
+    for (long item = 0; item < 3; item++) {
+        CHECK_STR(prefsItemTitle(DisplayStylePrefsControl::Style, item), styleTitles[item], "the menu's section title");
+        const std::optional<DisplayStyleKeyWrite> write = prefsItemKeyWrite(DisplayStylePrefsControl::Style, item);
+        CHECK(write && write->key == DisplayStyleKey::DisplayStyle, "writes display_style");
+        CHECK_EQ(write ? write->value : -1, item, "List 0, Rows 1, Grid 2");
+    }
+
+    g_context = "prefs: Rows";
+    CHECK_EQ(prefsItemCount(DisplayStylePrefsControl::RowsGroupHeaders), 2, "with, without");
+    CHECK_STR(prefsItemTitle(DisplayStylePrefsControl::RowsGroupHeaders, 0), "With Group Headers", "first");
+    CHECK_STR(prefsItemTitle(DisplayStylePrefsControl::RowsGroupHeaders, 1), "Without Group Headers", "second");
+    const long rowsValues[] = {1, 0};  // light first, as the menu lists it; none second
+    for (long item = 0; item < 2; item++) {
+        const std::optional<DisplayStyleKeyWrite> write = prefsItemKeyWrite(DisplayStylePrefsControl::RowsGroupHeaders, item);
+        CHECK(write && write->key == DisplayStyleKey::RowsGroupHeaders, "writes rows_group_headers only");
+        CHECK_EQ(write ? write->value : -1, rowsValues[item], "With 1, Without 0");
+    }
+
+    g_context = "prefs: Grid";
+    CHECK_EQ(prefsItemCount(DisplayStylePrefsControl::GridTileSize), 3, "small, medium, large");
+    const char *gridTitles[] = {"Small Tiles", "Medium Tiles", "Large Tiles"};
+    for (long item = 0; item < 3; item++) {
+        CHECK_STR(prefsItemTitle(DisplayStylePrefsControl::GridTileSize, item), gridTitles[item], "the menu's title");
+        const std::optional<DisplayStyleKeyWrite> write = prefsItemKeyWrite(DisplayStylePrefsControl::GridTileSize, item);
+        CHECK(write && write->key == DisplayStyleKey::GridTileSize, "writes grid_tile_size only");
+        CHECK_EQ(write ? write->value : -1, item, "Small 0, Medium 1, Large 2");
+    }
+
+    for (DisplayStylePrefsControl control : kPrefsControls) {
+        g_context = std::string("prefs: outside the items, ") + prefsName(control);
+        const long count = (long)prefsItemCount(control);
+        CHECK(prefsItemTitle(control, -1) == nullptr && prefsItemTitle(control, count) == nullptr, "no title");
+        CHECK(!prefsItemKeyWrite(control, -1) && !prefsItemKeyWrite(control, count), "no write");
+    }
+
+    // Each write is the menu's: a style item's is the style write each of that style's choices starts with; an option
+    // item's is the option write of the choice with that title.
+    for (DisplayStylePrefsControl control : kPrefsControls) {
+        for (long item = 0; item < (long)prefsItemCount(control); item++) {
+            g_context = std::string("prefs: the menu's write, ") + prefsName(control) + " " + prefsItemTitle(control, item);
+            const DisplayStyleKeyWrite write = *prefsItemKeyWrite(control, item);
+            int matched = 0;
+            for (const DisplayStyleChoice &choice : kDisplayStyleChoices) {
+                const auto menu = choiceKeyWrites(choice);
+                if (control == DisplayStylePrefsControl::Style) {
+                    if (menu[0].value != write.value) continue;
+                    CHECK(menu[0].key == write.key, "the choice's style write");
+                    matched++;
+                } else if (std::string(choice.title) == prefsItemTitle(control, item)) {
+                    CHECK(menu[1].key == write.key && menu[1].value == write.value, "the choice's option write");
+                    matched++;
+                }
+            }
+            CHECK(matched >= 1, "a menu choice writes the same");
+        }
+    }
+}
+
+// Over the sweep: the item the stored settings select, the round trip through each item's write, and an option's write with
+// its style showing against the menu's choice.
+void testPrefsSweep() {
+    int combinations = 0;
+    for (const Store &store : sweep()) {
+        const SimPlaylistSettings before = loaded(store);
+        for (DisplayStylePrefsControl control : kPrefsControls) {
+            g_context = std::string("prefs sweep ") + prefsName(control) + " size=" + std::to_string(store.displaySize) +
+                        " spacing=" + std::to_string(store.spacing) + " header=" + std::to_string(store.headerStyle) +
+                        " style=" + std::to_string(store.displayStyle) + " rows=" + std::to_string(store.rowsGroupHeaders) +
+                        " tile=" + std::to_string(store.gridTileSize);
+            const long selected = prefsSelectedItem(control, before);
+            CHECK(selected >= 0 && selected < (long)prefsItemCount(control), "an item for what the loader reads");
+            // Choosing the selected item stores what is stored.
+            const std::optional<DisplayStyleKeyWrite> same = prefsItemKeyWrite(control, selected);
+            CHECK(same.has_value(), "the selected item writes");
+            if (same) CHECK_EQ(diffSettings(before, loaded(afterWrite(store, *same))), 0, "the selected item changes nothing");
+
+            for (long item = 0; item < (long)prefsItemCount(control); item++) {
+                const DisplayStyleKeyWrite write = *prefsItemKeyWrite(control, item);
+                const SimPlaylistSettings after = loaded(afterWrite(store, write));
+                CHECK_EQ(prefsSelectedItem(control, after), item, "the loader reads the item back");
+                const unsigned classes = diffSettings(before, after);
+                CHECK((classes & ~(unsigned)kLayout) == 0, "kLayout at most");
+                CHECK((classes & kGrouping) == 0, "never kGrouping");
+                CHECK_EQ(classes, item == selected ? 0u : (unsigned)kLayout, "kLayout, and nothing for the selected item");
+                for (DisplayStylePrefsControl other : kPrefsControls) {
+                    if (other != control) {
+                        CHECK_EQ(prefsSelectedItem(other, after), prefsSelectedItem(other, before), "the others kept");
+                    }
+                }
+                CHECK_EQ(after.headerStyle, before.headerStyle, "List's header style kept");
+                // An option item with its style showing, the only way it's enabled, stores what the menu's choice of
+                // the same title gives.
+                if (control != DisplayStylePrefsControl::Style && prefsControlEnabled(control, before.displayStyle)) {
+                    int matched = 0;
+                    for (const DisplayStyleChoice &choice : kDisplayStyleChoices) {
+                        if (std::string(choice.title) != prefsItemTitle(control, item)) continue;
+                        CHECK_EQ(diffSettings(applyChoice(before, choice), after), 0, "the menu's choice");
+                        CHECK(choiceMatches(after, choice), "checked in the menu");
+                        matched++;
+                    }
+                    CHECK_EQ(matched, 1, "one menu choice of that title");
+                }
+                combinations++;
+            }
+        }
+    }
+    g_context = "prefs sweep";
+    CHECK_EQ(combinations, 3 * 3 * 5 * 3 * 2 * 3 * (3 + 2 + 3), "every store, every item");
+
+    g_context = "prefs: a value no item has";
+    SimPlaylistSettings odd = loaded(Store{});
+    odd.displayStyle = 7;
+    odd.rowsGroupHeaders = 5;
+    odd.gridTileSize = -1;
+    CHECK_EQ(prefsSelectedItem(DisplayStylePrefsControl::Style, odd), -1, "style");
+    CHECK_EQ(prefsSelectedItem(DisplayStylePrefsControl::RowsGroupHeaders, odd), -1, "Rows");
+    CHECK_EQ(prefsSelectedItem(DisplayStylePrefsControl::GridTileSize, odd), -1, "Grid");
+}
+
+void testPrefsEnabled() {
+    for (long style = -1; style <= 3; style++) {
+        g_context = "prefs enabled, style " + std::to_string(style);
+        CHECK(prefsControlEnabled(DisplayStylePrefsControl::Style, style), "Style always");
+        CHECK_EQ(prefsControlEnabled(DisplayStylePrefsControl::RowsGroupHeaders, style), style == kDisplayStyleRows,
+                 "Rows' options in Rows only");
+        CHECK_EQ(prefsControlEnabled(DisplayStylePrefsControl::GridTileSize, style), style == kDisplayStyleGrid,
+                 "Grid's options in Grid only");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -258,6 +417,9 @@ int main() {
         testSweep();
         testCheckMark();
         testKeyWrites();
+        testPrefsItems();
+        testPrefsSweep();
+        testPrefsEnabled();
     }
     TEST_MAIN_END();
 }

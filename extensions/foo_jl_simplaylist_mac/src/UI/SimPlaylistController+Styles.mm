@@ -9,28 +9,12 @@
 #import "SimPlaylistController+Private.h"
 #import "SimPlaylistColumnsController.h"
 #import "SimPlaylistView.h"
-#import "../Core/ConfigHelper.h"
 #include "../Core/DisplayStyleOptions.h"
 #include "../Core/OpenPathTimers.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
 
 namespace {
-
-// The config key of a choice's write (Core/DisplayStyleOptions.h).
-const char *configKeyFor(simplaylist::DisplayStyleKey key) {
-    switch (key) {
-        case simplaylist::DisplayStyleKey::DisplayStyle:
-            return simplaylist_config::kDisplayStyle;
-        case simplaylist::DisplayStyleKey::HeaderStyle:
-            return simplaylist_config::kHeaderDisplayStyle;
-        case simplaylist::DisplayStyleKey::RowsGroupHeaders:
-            return simplaylist_config::kRowsGroupHeaders;
-        case simplaylist::DisplayStyleKey::GridTileSize:
-            return simplaylist_config::kGridTileSize;
-    }
-    return simplaylist_config::kDisplayStyle;
-}
 
 // The column header's height above the list under any settings, for the pin's re-base across styles: a callable for
 // StylePreview's steps, used at once.
@@ -62,7 +46,7 @@ auto headerTopOf(SimPlaylistController *controller) {
         _stylePreview.commit(simplaylist::loadSettings(), (long)choice, headerTopOf(self));
     if (step) [self applyStylePreviewStep:*step kind:simplaylist::StylePreviewKind::Commit choice:choice];
     for (const simplaylist::DisplayStyleKeyWrite &write : simplaylist::choiceKeyWrites(simplaylist::kDisplayStyleChoices[choice])) {
-        simplaylist_config::setConfigInt(configKeyFor(write.key), write.value);
+        simplaylist::storeDisplayStyleKeyWrite(write);
     }
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
     if (step) {
