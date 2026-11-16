@@ -6059,6 +6059,46 @@ void tableBound() {
         CHECK_EQ(active.opens, 1, "unflagged: the refresh it always was");
     }
 
+    // FX5's gap beside a bound panel: the host away from A and back in one turn, an edit to A in between that nobody
+    // noted, and an edit to B that the bound callback did. That flush comes ahead of the switch handler and has nothing
+    // of A's, so the panel on A hasn't heard every change to it: the mark stays for the switch handler, as with no flush.
+    g_context = "bound: a bound-only flush ahead of the switch handler leaves an edit nobody heard to the panel on A";
+    {
+        FakeTarget target;
+        Rig r;
+        Rig active(r.shared);
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        const PlaylistRef c = r.add("C");
+        target.ref = b;
+        r.session.setTarget(&target);
+        r.shared.watched = {b};
+        r.host.activate(a);
+        r.settle();
+        active.settle();
+        active.probe.userScrollToTrack(1503, 7);
+        r.resetCounts();
+        active.resetCounts();
+
+        r.host.activate(c);
+        r.host.replaceTracks(a, 12, fakeAlbumTracks(1, 1, "unheard"));
+        r.host.insertTracks(b, 0, fakeAlbumTracks(1, 1, "watched"));
+        r.host.activate(a);
+        r.pump();
+        CHECK_EQ(r.shared.flushes, 1, "B's flush went first");
+        CHECK(active.lastFlush && active.lastFlush->boundNotes == 1 && !active.lastFlush->touchesActivePlaylist(),
+              "with B's bound note only");
+        CHECK_EQ(r.edits, 1, "the bound panel applied it");
+        CHECK(isCurrent(active, a), "the panel on A never left it");
+        CHECK_EQ(active.opens, 1, "and the switch handler still opened A again");
+        CHECK(active.validationOut(), "validated");
+        CHECK_TOP(active, 1503, 7, "the viewport where it was");
+        r.completeEverything();
+        active.completeEverything();
+        CHECK(sameAsWholeList(active, a), "A's groups");
+        CHECK(sameAsWholeList(r, b), "B's groups");
+    }
+
     g_context = "bound: B going active keeps applying notes";
     {
         FakeTarget target;

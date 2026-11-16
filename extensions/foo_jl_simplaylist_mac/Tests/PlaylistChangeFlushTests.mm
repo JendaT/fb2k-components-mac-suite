@@ -138,6 +138,7 @@ void testWhatOneFlushHolds() {
         const PlaylistChangesPtr changes = h.flush.take();
         CHECK(changes != nullptr, "something to take");
         CHECK(!changes->touchesPlaylist(), "no playlist event");
+        CHECK(!changes->touchesActivePlaylist(), "the active one's neither");
         CHECK(changes->deltas.empty(), "and no delta");
     }
 
@@ -162,6 +163,7 @@ void testWhatOneFlushHolds() {
         CHECK_EQ(changes->reorders, 1, "and counts, as a panel refreshed for it before");
         CHECK(changes->deltas.empty(), "with no edit");
         CHECK(changes->touchesPlaylist(), "it's the playlist's");
+        CHECK(changes->touchesActivePlaylist(), "heard by the panels' own callback");
     }
 
     g_context = "a reorder";
@@ -192,6 +194,7 @@ void testBoundNotes() {
         CHECK_EQ(changes->insertions + changes->removals + changes->modifications + changes->reorders, 0,
                  "none by kind, which the h_* marks count");
         CHECK(changes->touchesPlaylist(), "a playlist's events");
+        CHECK(!changes->touchesActivePlaylist(), "but none the panels' own callback heard");
         CHECK_EQ(changes->deltas.size(), 1, "one delta");
         CHECK(changes->deltas[0].bound, "flagged");
         CHECK(changes->deltas[0].ref == kOtherList, "for the watched playlist");

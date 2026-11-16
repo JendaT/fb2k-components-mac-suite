@@ -44,7 +44,9 @@ struct PlaylistChanges {
     // active. Counted apart, so the h_* marks stay what they were.
     size_t boundNotes = 0;
 
-    bool touchesPlaylist() const { return insertions + removals + reorders + modifications + boundNotes > 0; }
+    // The panels' own callback heard an item event: on the playlist active then.
+    bool touchesActivePlaylist() const { return insertions + removals + reorders + modifications > 0; }
+    bool touchesPlaylist() const { return touchesActivePlaylist() || boundNotes > 0; }
 };
 using PlaylistChangesPtr = std::shared_ptr<const PlaylistChanges>;
 

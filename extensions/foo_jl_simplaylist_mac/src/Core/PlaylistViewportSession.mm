@@ -842,7 +842,14 @@ void PlaylistViewportSession::applyChanges(const PlaylistChanges &changes, const
         // another playlist was active, if the host switched back before this: it's marked as this flush's are, and
         // the marks can't tell the two apart. What's left to catch that one is the host's check of a patched list
         // (SdkPlaylistHost::snapshotPatched), which can miss it.
-        m_heardMarks = m_layouts.markSequence();
+        //
+        // In a panel that follows the active playlist, only a flush with an event on its playlist or with the panels'
+        // own callback's notes says so. One with nothing but the bound callback's notes for another list doesn't:
+        // that one can come ahead of the switch handler while an edit nobody heard is the only mark there, and
+        // openIfDifferent needs that mark (FX5).
+        if (!followsActive() || !mine.empty() || changes.touchesActivePlaylist()) {
+            m_heardMarks = m_layouts.markSequence();
+        }
     }
     // Unless that opened the list again, which read it after the change and dropped every decoration.
     if (changedTracks && find.openGeneration == m_openGeneration) {

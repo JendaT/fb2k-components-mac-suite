@@ -3713,3 +3713,24 @@ a target until W5 reads `jl_bind=guid`, so every panel runs today's path. Untest
   through the map. Each new session and commands check was seen to fail with its piece of the change taken out.
 - **Checked**: `build.sh` 67 suites, the probe build, `nm` on the normal binary 0 `spl_probe`, benchmark checksum
   4419639474 (unchanged: the model isn't touched).
+
+## 2026-11-16: a bound-only flush keeps an unheard mark for the panel on the active playlist (W3 fix)
+
+W3 put `boundNotes` in `PlaylistChanges::touchesPlaylist()`, so a flush with nothing but the bound callback's notes now
+reaches the end of `applyChanges` in a panel that follows the active playlist, which moved `m_heardMarks` forward there
+though the flush had nothing of its playlist's. The host away from A and back in one turn, with an edit to A nobody
+noted and an edit to a watched B the bound callback did, then left FX5's switch handler no mark to reopen A for, and no
+`snapshotPatched` backstop, as nothing was applied. Latent until W4 notes bound edits and W5 binds panels; classic has no
+bound notes. Untested in the host: nothing was launched.
+
+- **Fix**: `PlaylistChanges::touchesActivePlaylist()`, the panels' own callback's notes (insertions, removals, reorders,
+  modifications), and `touchesPlaylist()` is that or `boundNotes`. A panel that follows the active playlist moves
+  `m_heardMarks` only when the flush has a delta for its playlist or such a note; a bound panel as before, as the bound
+  callback hears every event on its playlist while another is active (p7-design 3.1). With no bound notes the condition
+  is always true, so classic moves it exactly as before.
+- **Left as is**: a bound note that changed nothing (a reorder that moved nothing) on the active panel's playlist, while
+  it wasn't active, gives no delta, so that panel keeps the mark and its switch handler refreshes the list once. Rare, and
+  a refresh, not a stale list.
+- **Tests**: `tableBound` "a bound-only flush ahead of the switch handler leaves an edit nobody heard to the panel on A"
+  (seen to fail before the fix: no open, A's groups stale); `PlaylistChangeFlushTests` checks `touchesActivePlaylist()`
+  for metadb notes alone, a reorder that moved nothing and flagged notes.
