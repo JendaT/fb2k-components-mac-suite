@@ -2968,8 +2968,41 @@ check("a journal beside a props file", census_case(edit_after(lambda lines: set_
       "incomplete: a user playlist's props file: read before, journal after")
 check("config.sqlite unread", census_case(edit_after(lambda lines: set_field(lines, "config", "jl_browsing", "journal"))),
       "incomplete: config.sqlite's jl.browsing rows: 0 before, journal after")
-check("another census version", census_case(edit_after(lambda lines: set_field(lines, "census", "version", "2"))),
-      "incomplete: the census after is version 2, not 1")
+check("another census version", census_case(edit_after(lambda lines: set_field(lines, "census", "version", "3"))),
+      "incomplete: the census after is version 3, not 2")
+check("W1's census, before K11's playlist files", census_case(edit_after(lambda lines: set_field(lines, "census", "version", "1"))),
+      "incomplete: the census after is version 1, not 2")
+# K11 (W2): each playlist's playlist file, for those the plan doesn't name. censusok's plan names neither a GUID nor a fixture.
+check("a user playlist's playlist file changed", census_case(edit_after(lambda lines: set_field(lines, USER_2, "content", "0" * 64))),
+      "changed: content:user on 1 playlist")
+check("a fixture's, with no fixture in the plan", census_case(edit_after(lambda lines: set_field(lines, FIXTURE_1, "content", "0" * 64))),
+      "changed: content:fixture on 1 playlist")
+NAMES_FIXTURE = edit_file("plan.json", lambda lines: [lines[0].replace('"label": "10k"}, {"kind": "listops"',
+                                                                         '"label": "10k", "name": "probe 10k"}, {"kind": "listops"')])
+check("not a fixture's when the plan names one", census_case(lambda folder: (
+    NAMES_FIXTURE(folder), edit_after(lambda lines: set_field(lines, FIXTURE_1, "content", "0" * 64))(folder))), "untouched")
+check("but a user playlist's still", census_case(lambda folder: (
+    NAMES_FIXTURE(folder), edit_after(lambda lines: set_field(lines, USER_2, "content", "0" * 64))(folder))),
+      "changed: content:user on 1 playlist")
+check("one that can't be read", census_case(edit_after(lambda lines: set_field(lines, USER_2, "content", "error"))),
+      "incomplete: a user playlist's playlist file: read before, error after")
+check("a control may allow it", census_case(edit_after(lambda lines: set_field(lines, USER_2, "content", "0" * 64)),
+                                            "listops content:user  the host writes it at quit\n"),
+      "untouched (host deltas allowed: content:user on 1 playlist)")
+check("what a plan names: its GUIDs' hashes, and whether a fixture's name",
+      report.census_named({"trials": [{"kind": "switch", "guid": "11111111-0000-0000-0000-000000000001", "index": 3},
+                                      {"kind": "edits", "replace_with": {"name": "probe 50k"}}]}),
+      ({"88892aa2cc21bd66"}, True))
+check("a GUID in lower case hashes as the host prints it",
+      report.census_named({"trials": [{"guid": "11111111-0000-0000-0000-00000000000a"}]})[0],
+      report.census_named({"trials": [{"guid": "11111111-0000-0000-0000-00000000000A"}]})[0])
+check("nothing named", report.census_named({"trials": [{"kind": "smoke"}, {"name": "something else"}]}), (set(), False))
+census_before = report.read_census(os.path.join(FIXTURES, CENSUS_OK, "census-before.txt"))
+census_after = report.read_census(os.path.join(FIXTURES, CENSUS_OK, "census-after.txt"))
+census_after["playlists"]["2222222222222222"] = dict(census_after["playlists"]["2222222222222222"], content="0" * 64)
+check("a playlist the plan names by GUID isn't held",
+      report.census_out_of_process(census_before, census_after, ({"2222222222222222"}, False))[0], [])
+check("one it doesn't name is", report.census_out_of_process(census_before, census_after)[0], [("content:user", "")])
 check("the probe couldn't read the store", census_case(edit_file("events-1.tsv", lambda lines: [
     line.replace("jl_browsing=0", "jl_browsing=-") for line in lines])),
       "incomplete: the store's jl.browsing keys at the plan's end: -")
@@ -2994,6 +3027,224 @@ for arguments, wanted in ((["--census-verdict", os.path.join(FIXTURES, CENSUS_OK
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           universal_newlines=True)
     check("the command line: " + " ".join(a[-24:] for a in arguments), (done.returncode, done.stdout.strip()), wanted)
+
+# The panels trial's bound steps (W2): boundok is bound-pair.txt's launch passing every check of the bound verdict, mixedok
+# bound-mixed.txt's passing the mixed verdict's. Each failing case is a copy with one condition broken, as p7-design.md
+# lists them (section 4, W2); the negative control's shape, panels that follow the active playlist, fails on what they show.
+BOUND_OK = "boundok.panels.r1.app.a1"
+MIXED_OK = "mixedok.panels.r1.app.a1"
+BOUND_EDITS_OK = "boundedits.bound-10k.r1.app.a1"
+B_LAYOUT = "Two visible panels side by side, bound to the 10k and the 50k fixture"
+B_RAN = "Every bound step ran and settled"
+B_SHOWN = "Each panel shows the playlist its jl_bind names, with text_ok 1, at every bound step"
+B_SWITCH = "The switch and an edit of the active playlist leave both panels as they were"
+B_EDIT = "An edit of the 10k fixture reaches only its panel, as an edit"
+B_SELECT = "A selection in the active playlist changes neither panel's; one through the 50k fixture's panel only its own"
+B_UNDO = "Cmd+Z in the 10k fixture's panel undoes its edit, and not the active playlist's"
+B_QUEUE = "Q in the 50k fixture's panel queues its own tracks"
+B_K7 = "S differs from each bound panel's rows in view, so text_ok can fail (K7)"
+B_PUT_BACK = "Put back: the fixtures as they were, S gone, the window's image kept"
+M_LAYOUT = "Two visible panels side by side, one Active and one bound to the 10k fixture"
+M_SHOWN = "Each panel shows its own playlist, with text_ok 1, at every bound step"
+M_REOPEN = "The Active panel never reopens on bound edits"
+M_PROPERTIES = "Properties follow first responder (W6)"
+
+
+def bound_failing(folder, kind, change):
+    launch = report.verdict_launch(os.path.join(FIXTURES, folder))
+    change(launch)
+    return report.bound_failures(launch, kind)
+
+
+def panel_set(step, i, **fields):
+    def change(launch):
+        next(l for l in launch.panel_lines if l.get("step") == step and l.get("i") == str(i)).update(fields)
+    return change
+
+
+def bound_set(step, **fields):
+    def change(launch):
+        next(r for r in launch.bound_steps if r.get("step") == step).update(fields)
+    return change
+
+
+def both(*changes):
+    def change(launch):
+        for one in changes:
+            one(launch)
+    return change
+
+
+check("bound: the verdict", report.bound_verdict(os.path.join(FIXTURES, BOUND_OK), "bound"), "pass")
+check("bound: every check is there", [w for w, _, _ in report.bound_checks(report.verdict_launch(os.path.join(FIXTURES, BOUND_OK)))],
+      [B_LAYOUT, B_RAN, B_SHOWN, B_SWITCH, B_EDIT, B_SELECT, B_UNDO, B_QUEUE, B_K7, B_PUT_BACK])
+check("bound: side by side, not stacked", bound_failing(BOUND_OK, "bound", panel_set("bound_start", 1, frame_px="0,1324,2056,1276")),
+      [B_LAYOUT])
+check("bound: a panel hidden, which plays no part then", bound_failing(BOUND_OK, "bound", panel_set("bound_start", 1, hidden="1")),
+      [B_LAYOUT, "Each panel shows the playlist its jl_bind names"])
+check("bound: both bound to one fixture", bound_failing(BOUND_OK, "bound", panel_set("bound_start", 1, bind_ref="f10k"))[:2],
+      [B_LAYOUT, "Each panel shows the playlist its jl_bind names"])
+check("bound: a panel showing S at the switch", bound_failing(BOUND_OK, "bound", panel_set("switch", 0, ref="scratch")),
+      [B_SHOWN, B_SWITCH])
+check("bound: a panel with no line at a step", bound_failing(BOUND_OK, "bound", lambda launch: launch.panel_lines.remove(
+    next(l for l in launch.panel_lines if l.get("step") == "queue_bound" and l.get("i") == "1"))), [B_SHOWN])
+check("bound: text_ok 0 at one step", bound_failing(BOUND_OK, "bound", panel_set("focus_bound", 1, text_ok="0")), [B_SHOWN])
+check("bound: the switch changing a panel's count", bound_failing(BOUND_OK, "bound", panel_set("switch", 1, count="20")), [B_SWITCH])
+check("bound: its top", bound_failing(BOUND_OK, "bound", panel_set("switch", 0, top_index="0")), [B_SWITCH])
+check("bound: an edit of the active playlist moving a panel's rows", bound_failing(BOUND_OK, "bound",
+                                                                                  panel_set("edit_active", 0, rows_hash="ff" * 8)), [B_SWITCH])
+check("bound: or opening it again", bound_failing(BOUND_OK, "bound", panel_set("edit_active", 1, opens="2")), [B_SWITCH])
+check("bound: S never made active", bound_failing(BOUND_OK, "bound", bound_set("switch", active="other")), [B_SWITCH])
+check("bound: the 10k fixture's edit not in its panel", bound_failing(BOUND_OK, "bound", panel_set("edit_bound", 0, count="10000")),
+      [B_EDIT])
+check("bound: in the other panel too", bound_failing(BOUND_OK, "bound", panel_set("edit_bound", 1, count="50001")), [B_EDIT])
+check("bound: as a reopen, not an edit", bound_failing(BOUND_OK, "bound", panel_set("edit_bound", 0, opens="2")), [B_EDIT])
+check("bound: with no draw", bound_failing(BOUND_OK, "bound", panel_set("edit_bound", 0, draws="0")), [B_EDIT])
+check("bound: a selection in S reaching a panel", bound_failing(BOUND_OK, "bound", panel_set("select_active", 1, sel="3")), [B_SELECT])
+check("bound: the 50k fixture's panel selecting 4", bound_failing(BOUND_OK, "bound", panel_set("select_bound", 1, sel="4")), [B_SELECT])
+check("bound: and the other panel with it", bound_failing(BOUND_OK, "bound", panel_set("select_bound", 0, sel="5")), [B_SELECT])
+check("bound: Cmd+Z leaving the 10k fixture's edit", bound_failing(BOUND_OK, "bound", panel_set("undo_bound", 0, count="10001")),
+      [B_UNDO])
+check("bound: Cmd+Z reaching S", bound_failing(BOUND_OK, "bound", bound_set("undo_bound", s_count="20")), [B_UNDO])
+check("bound: Q queueing S's tracks", bound_failing(BOUND_OK, "bound", bound_set("queue_bound", queue_f50k="0", queue_s="5")), [B_QUEUE])
+check("bound: or four", bound_failing(BOUND_OK, "bound", bound_set("queue_bound", queue="4", queue_f50k="4")), [B_QUEUE])
+check("bound: S the same as a panel's rows (K7)", bound_failing(BOUND_OK, "bound", panel_set("switch", 0, s_differs="0")), [B_K7])
+check("bound: a fixture not put back", bound_failing(BOUND_OK, "bound", bound_set("put_back", f10k_order="ff" * 8)), [B_PUT_BACK])
+check("bound: S left", bound_failing(BOUND_OK, "bound", bound_set("put_back", s_count="21")), [B_PUT_BACK])
+check("bound: no window image after put_back", bound_failing(BOUND_OK, "bound", lambda launch: launch.panels_pngs.pop()), [B_PUT_BACK])
+check("bound: a step not driven", bound_failing(BOUND_OK, "bound", bound_set("edit_active", driven="0", why="no_scratch")), [B_RAN])
+check("bound: one that didn't settle", bound_failing(BOUND_OK, "bound", bound_set("queue_bound", settle="timeout")), [B_RAN])
+check("bound: one missing", bound_failing(BOUND_OK, "bound", lambda launch: launch.bound_steps.pop(3))[:1], [B_RAN])
+check("bound: focus_active may find no Active panel, and only that", bound_failing(BOUND_OK, "bound",
+                                                                                  bound_set("focus_active", why="not_first_responder")),
+      [B_RAN])
+check("bound: a probe from before W2", bound_failing(BOUND_OK, "bound", lambda launch: launch.bound_steps.clear()),
+      ["The bound steps ran"])
+
+
+def follows_active(launch):
+    """The negative control's shape (K1): a build with the bound steps and no binding, whose panels show the active playlist."""
+    counts = {"bound_start": "4000", "put_back": "4000"}
+    for line in launch.panel_lines:
+        if line.get("step") not in report.BOUND_STEPS:
+            continue
+        record = report.bound_step_record(launch, line["step"])
+        line.update(ref=record.get("active", "-"), text_ok="0", count=counts.get(line["step"], record.get("s_count", "-")),
+                    rows_hash="dd" * 8)
+
+
+negative = bound_failing(BOUND_OK, "bound", follows_active)
+check_true("bound: the negative control fails on what the panels show", B_SHOWN in negative and B_SWITCH in negative)
+check_true("bound: on the switch, and the edit's", B_EDIT in negative and B_UNDO in negative)
+check("mixed: the verdict", report.bound_verdict(os.path.join(FIXTURES, MIXED_OK), "mixed"), "pass")
+check("mixed: every check is there", [w for w, _, _ in report.mixed_checks(report.verdict_launch(os.path.join(FIXTURES, MIXED_OK)))],
+      [M_LAYOUT, B_RAN, M_SHOWN, M_REOPEN, M_PROPERTIES])
+check("mixed: both panels bound", bound_failing(MIXED_OK, "mixed", panel_set("bound_start", 0, bind_ref="f10k"))[:1], [M_LAYOUT])
+check("mixed: the Active panel not following the switch", bound_failing(MIXED_OK, "mixed", panel_set("switch", 0, ref="other")),
+      [M_SHOWN])
+check("mixed: the bound panel following it", bound_failing(MIXED_OK, "mixed", panel_set("switch", 1, ref="scratch")), [M_SHOWN])
+check("mixed: the Active panel reopening on the 10k fixture's edit",
+      bound_failing(MIXED_OK, "mixed", both(*[panel_set(step, 0, opens="3") for step in report.BOUND_STEPS[3:10]])), [M_REOPEN])
+check("mixed: or on its undo", bound_failing(MIXED_OK, "mixed", both(*[panel_set(step, 0, opens="3")
+                                                                        for step in report.BOUND_STEPS[6:10]])), [M_REOPEN])
+check("mixed: no edit to reopen on", bound_failing(MIXED_OK, "mixed", bound_set("edit_bound", f10k_count="10000")), [M_REOPEN])
+check("mixed: Properties staying with the Active panel", bound_failing(MIXED_OK, "mixed", bound_set("focus_bound", selection="3")),
+      [M_PROPERTIES])
+check("mixed: two selections of one size tell nothing", bound_failing(MIXED_OK, "mixed", both(
+    panel_set("focus_bound", 1, sel="3"), bound_set("focus_bound", selection="3"))), [M_PROPERTIES])
+check("mixed: focus_active must run", bound_failing(MIXED_OK, "mixed", bound_set("focus_active", driven="0", why="no_panel")),
+      [B_RAN, M_PROPERTIES])
+check("mixed: the negative control fails on what the panels show",
+      bound_failing(MIXED_OK, "mixed", follows_active)[:1], [M_SHOWN])
+check("the bound verdict on the mixed layout", report.bound_verdict(os.path.join(FIXTURES, MIXED_OK), "bound")[:5], "fail:")
+check("no panels trial", report.bound_verdict(os.path.join(FIXTURES, "knobok.knob.r1.app.a1"), "bound"),
+      "fail: no panels trial in this launch")
+check("a panels launch from before W2", report.bound_verdict(os.path.join(FIXTURES, "panelsok.panels.r1.app.a1"), "bound"),
+      "fail: The bound steps ran")
+check_true("the summary's binds and bound steps", report.panels_summary(os.path.join(FIXTURES, BOUND_OK)).endswith(
+    "; bound steps: 11 of 11 settled; binds: 0 guid/braces/f10k, 1 guid/braces/f50k"))
+check("the summary's binds, mixed", report.panels_summary(os.path.join(FIXTURES, MIXED_OK)).split("; binds: ")[1],
+      "0 active/-/-, 1 guid/braces/f10k")
+check_true("no binds in a classic launch's summary", "binds" not in report.panels_summary(os.path.join(FIXTURES, "panelsok.panels.r1.app.a1")))
+old_binds = report.verdict_launch(os.path.join(FIXTURES, "panelsok.panels.r1.app.a1"))
+for line in old_binds.panel_lines:
+    line["bind"] = "unknown"
+check("a 7e6fc44 probe's binds, braces lost: only bind=", report.panels_binds_text(old_binds), "0 unknown, 1 unknown")
+bound_launches, bound_text = label_report("boundok")
+check_true("bound: the section", "## Bound panels" in bound_text and "### panels r1 app, layout pair" in bound_text)
+check_true("bound: its verdict", "The bound verdict: pass." in bound_text)
+check_true("bound: a check's row", "| %s | pass | s_differs at switch: panel 0 1, panel 1 1 |" % B_K7 in bound_text)
+check_true("bound: the steps table", "| queue_bound | ok | 1 | - | 1 | scratch | 21 | 10000 | 50000 | 1010101010101010 | "
+           "5050505050505050 | 0 | 5 | 0 | 5 | 0 | 3 | 0 |" in bound_text)
+check_true("bound: the panels table", "| edit_bound | 0 | guid | braces | f10k | f10k | 10001 | 8001 | 0 | 0 | -1 | 1 | "
+           "a0a0a0a0a0a0a0a0 | 1 | 1 | 1 | - | - |" in bound_text)
+check_true("bound: the panels trial's own flags have none for the bound steps", "## Flags\n\nNone." in bound_text)
+broken = bound_launches[0]
+panel_set("switch", 0, ref="scratch")(broken)
+check_true("bound: a failing check is flagged", "the bound verdict, panels r1 app: %s" % B_SHOWN in
+           report.build_report("boundok", [broken], 0).split("## Flags")[1])
+check_true("mixed: the section", "The mixed verdict: pass." in label_report("mixedok")[1])
+
+# --edits --bound (W2): boundedits passes; each failing case breaks one thing.
+BE_RAN = "The trial ran to its end, every step settled"
+BE_PANEL = "The panel showed the 10k fixture, and all of it, with the 50k fixture active throughout"
+BE_X1 = "The full replace held X1's rule (D11)"
+BE_BACK = "Each put back left the list as it was"
+
+
+def bound_edits_failing(change):
+    launch = report.verdict_launch(os.path.join(FIXTURES, BOUND_EDITS_OK))
+    report.analyse_launch(launch)
+    trial = report.bound_edits_trial_of(launch)
+    change(trial)
+    return [what for what, passed, _ in report.bound_edits_checks(launch, trial) if not passed]
+
+
+check("bound edits: the verdict", report.bound_edits_verdict(os.path.join(FIXTURES, BOUND_EDITS_OK)), "pass")
+check("bound edits: nothing failing", bound_edits_failing(lambda trial: None), [])
+check("bound edits: the panel showing the active playlist", bound_edits_failing(
+    lambda trial: trial.edits_bound[2].update(panel_ref="f50k", panel_count="50000", target_count="50000")), [BE_PANEL])
+check("bound edits: the target made active", bound_edits_failing(lambda trial: trial.edits_bound[0].update(active="f10k")),
+      [BE_PANEL])
+check("bound edits: the panel behind its playlist", bound_edits_failing(lambda trial: trial.edits_bound[1].update(panel_count="10000")),
+      [BE_PANEL])
+check("bound edits: a probe from before W2", bound_edits_failing(lambda trial: trial.edits_bound.clear()), [BE_PANEL])
+check("bound edits: the replace grouped too late", bound_edits_failing(lambda trial: trial.edit_steps[0].update(to_grouped=60.0)),
+      [BE_X1])
+check("bound edits: no flush took it", bound_edits_failing(lambda trial: [trial.edit_steps[0].pop(k) for k in
+                                                                         ("to_flush", "to_grouped", "to_whole")]), [BE_X1])
+check("bound edits: a put back not as it was", bound_edits_failing(lambda trial: trial.put_backs[1].update(same="0")), [BE_BACK])
+check("bound edits: one missing", bound_edits_failing(lambda trial: trial.put_backs.pop()), [BE_BACK])
+check("bound edits: a step that timed out", bound_edits_failing(lambda trial: trial.end_fields.update(status="timeout")), [BE_RAN])
+check("bound edits: none in a launch", report.bound_edits_checks(report.verdict_launch(os.path.join(FIXTURES, BOUND_OK)))[0][:2],
+      ("The bound edits ran", False))
+bound_edits_launches, bound_edits_text = label_report("boundedits")
+check_true("bound edits: the section", "### bound-10k r1 app, the bound edits" in bound_edits_text and
+           "The bound edits verdict: pass." in bound_edits_text)
+check_true("bound edits: the other replaces shown, not judged", any(
+    line.startswith("| bound-10k | replace through playlist_update_content | 1 | 10000 to 50000 |") and line.endswith("| not judged |")
+    for line in bound_edits_text.splitlines()))
+check_true("bound edits: the same count's", any(
+    line.startswith("| bound-10k | replace with as many tracks | 1 | 10000 to 10000 |") and line.endswith("| not judged |")
+    for line in bound_edits_text.splitlines()))
+check_true("bound edits: three put backs, one trial", "| bound-10k | put it back | 3 |" in bound_edits_text and
+           "Put back as it was, track for track: 1 of 1 trials." in bound_edits_text)
+check_true("bound edits: the full replace judged", any(
+    line.startswith("| bound-10k | replace the whole list | 1 | 10000 to 50000 |") and line.endswith("| 1 of 1 |")
+    for line in bound_edits_text.splitlines()))
+check_true("bound edits: nothing flagged", "## Flags\n\nNone." in bound_edits_text)
+for arguments, wanted in ((["--bound-verdict", os.path.join(FIXTURES, BOUND_OK)], (0, "pass")),
+                          (["--mixed-verdict", os.path.join(FIXTURES, MIXED_OK)], (0, "pass")),
+                          (["--mixed-verdict", os.path.join(FIXTURES, BOUND_OK)], (0, "fail: " + M_LAYOUT)),
+                          (["--bound-edits-verdict", os.path.join(FIXTURES, BOUND_EDITS_OK)], (0, "pass")),
+                          (["--bound-verdict", os.path.join(FIXTURES, "nothing-here")], (1, "")),
+                          (["--bound-edits-verdict", os.path.join(FIXTURES, "nothing-here")], (1, ""))):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          universal_newlines=True)
+    check("the command line: %s %s" % (arguments[0], arguments[1][-24:]),
+          (done.returncode, done.stdout.strip()[:len(wanted[1])]), wanted)
+check("the bound edits' steps' names", (report.EDIT_STEPS[8], report.EDIT_STEPS[9]),
+      ("replace through playlist_update_content", "replace with as many tracks"))
 
 # The command line.
 with tempfile.TemporaryDirectory() as folder:

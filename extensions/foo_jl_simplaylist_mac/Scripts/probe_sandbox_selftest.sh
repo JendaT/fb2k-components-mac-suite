@@ -299,6 +299,50 @@ def write_png(path, red):
         f.write(chunk(b"IDAT", zlib.compress(raw)))
         f.write(chunk(b"IEND", b""))
 
+# W2's bound steps, as a build that acts on jl_bind would write them, and with mode bound_follow as one that doesn't: its
+# panels show the active playlist (the negative control's shape). pair: panel 0 bound to the 10k fixture, panel 1 to the
+# 50k one; mixed: panel 0 Active, panel 1 bound to the 10k fixture.
+BOUND_STEPS = ("bound_start", "switch", "edit_active", "edit_bound", "select_active", "select_bound", "undo_bound",
+               "queue_bound", "focus_bound", "focus_active", "put_back")
+
+def bound_lines(trial):
+    global now
+    mixed = trial.get("bound_layout") == "mixed"
+    follow = mode == "bound_follow"
+    host = {"f10k_count": 10000, "f10k_order": "1010101010101010", "f50k_count": 50000, "f50k_order": "5050505050505050"}
+    s_count = {"bound_start": "gone", "switch": "20", "put_back": "gone"}
+    for step in BOUND_STEPS:
+        now += 1000000
+        active = "other" if step in ("bound_start", "put_back") else "scratch"
+        edited = step in ("edit_bound", "select_active", "select_bound")
+        record = dict(host, f10k_count=10001 if edited else 10000, f10k_order="1011101110111011" if edited else "1010101010101010")
+        queued = 5 if step in ("queue_bound", "focus_bound", "focus_active") and not mixed else 0
+        driven, why = (0, "no_panel") if step == "focus_active" and not mixed else (1, "-")
+        selection = {"focus_bound": 0 if mixed else 5, "focus_active": 3 if mixed else 5}.get(step, 3 if active == "scratch" and step not in ("switch", "edit_active", "edit_bound") else 0)
+        lines.append("# panels_step\t%d\tstep=%s settle=ok waited_ms=1100 panels=2" % (now, step))
+        lines.append("# bound_step\t%d\tstep=%s settle=ok driven=%d why=%s via=-1 active=%s s_count=%s f10k_count=%d f10k_order=%s f10k_undo=0 f50k_count=%d f50k_order=%s f50k_undo=0 queue=%d queue_f10k=0 queue_f50k=%d queue_s=0 selection=%d restored=%d"
+                     % (now, step, driven, why, active, s_count.get(step, "21"), record["f10k_count"], record["f10k_order"],
+                        record["f50k_count"], record["f50k_order"], queued, queued, selection, 1 if follow and step == "put_back" else 0))
+        for i in (0, 1):
+            plain = mixed and i == 0
+            ref = active if plain or follow else ("f10k" if mixed or i == 0 else "f50k")
+            tens = (mixed and i == 1) or (not mixed and i == 0)
+            count = 10001 if tens and edited else (10000 if tens else 50000)
+            sel = 5 if step in ("select_bound", "undo_bound", "queue_bound", "focus_bound", "focus_active") and not mixed and i == 1 else 0
+            if mixed and i == 1 and step == "select_bound":
+                sel = 5
+            if plain:
+                count, sel = (4000 if active == "other" else 21), (3 if step in BOUND_STEPS[4:10] else 0)
+            opens = (1 if step == "bound_start" else 4 if step == "put_back" else 2) if plain else 1
+            lines.append("# panel\t%d\tstep=%s i=%d host=0 slot=- chrome=full bind=%s hidden=0 frame_px=%d,56,8,4 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=28.00 scroll_h=602.00 clip_w=1028.00 content_w=1000.00 band_pt=28.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=4 art_held=4 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=%d style=0 ref=%s count=%d top_index=0 active=%d sel=%d focus=-1 opens=%d rows_hash=%s text_ok=%d band=- band_h=- bind_form=%s bind_ref=%s s_differs=%s"
+                         % (now, step, i, "active" if plain else "guid", i * 4, 1 if step == "edit_bound" and tens else 0, ref,
+                            count, 1 if plain else 0, sel, opens, "a0a0a0a0a0a0a0a0" if tens else "b0b0b0b0b0b0b0b0",
+                            0 if follow else 1, "-" if plain else "braces", "-" if plain else ("f10k" if tens else "f50k"),
+                            "-" if active == "other" else "1"))
+        name = "panels-%s.png" % step
+        write_png(os.path.join(os.path.dirname(plan_path), name), 40)
+        lines.append("# panels_png\t%d\tstatus=ok file=%s w=4 h=3" % (now, name))
+
 def flags(name):
     """A flag file's "<shot> <value>" lines."""
     path = os.path.join(fake, name)
@@ -477,6 +521,41 @@ for index, trial in enumerate(plan["trials"]):
             lines.append("# trial\tquit\tloadavg=0 0 0")
             ev("quit_wait_e", 0)
         continue
+    if kind == "edits" and trial.get("bound") == 1:
+        # W2's bound edits: the full replace, through playlist_update_content and with as many tracks, each put back, on
+        # the 10k fixture with the 50k fixture active. bound_follow: the panel shows the 50k fixture, and no flush comes.
+        now += 1000000
+        lines.append("# trial_begin\t%d\tindex=%d kind=edits label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
+                     % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
+        follow = mode == "bound_follow"
+        panel = ("f50k", 200) if follow else ("f10k", 100)
+        lines.append("# edits_bound\t%d\tindex=%d step=0 panel_ref=%s panel_count=%d panel_opens=1 active=f50k target_count=100" % (now, index, panel[0], panel[1]))
+        for step, before, after in ((6, 100, 200), (7, 200, 100), (8, 100, 200), (7, 200, 100), (9, 100, 100), (7, 100, 100)):
+            ev("edit_b", step, after, before)
+            if not follow:
+                ev("h_removed", 1, 1)
+                ev("h_added", 1, 1)
+                ev("delta_b")
+                ev("rebuild_b")
+                ev("sync_b")
+                ev("sync_e", 40, 4, after)
+                ev("rebuild_e")
+                ev("delta_e", 1, 0, after)
+                ev("draw_b")
+                ev("draw_e")
+                ev("draw_r1", 0, 30, 4)
+                ev("draw_r2", 0, 0, 40)
+                ev("draw_r3", 0, 3, 8192)
+                ev("groups_complete", 1)
+            ev("edit_e", step, 0 if follow else 1, after)
+            lines.append("# edits_bound\t%d\tindex=%d step=%d panel_ref=%s panel_count=%d panel_opens=1 active=f50k target_count=%d"
+                         % (now, index, step, panel[0], 200 if follow else after, after))
+            if step == 7:
+                lines.append("# edits_put_back\t%d\tindex=%d same=1 count=100 focus_same=1 top=50 offset=0.00 top_before=50 offset_before=0.00 at_start=1 timed=1" % (now, index))
+        now += 1000000
+        lines.append("# trial_end\t%d\tindex=%d kind=edits status=%s elapsed_ms=1 steps=6 timeouts=%d skipped=0 active_ok=1"
+                     % (now, index, "timeout" if follow else "settled", 6 if follow else 0))
+        continue
     if kind == "edits":
         now += 1000000
         lines.append("# trial_begin\t%d\tindex=%d kind=edits label=%s anchor=%s visit=%s expect=%s target=1 items=100 resolved_by=name\tloadavg=1.00 1.00 1.00"
@@ -588,6 +667,8 @@ for index, trial in enumerate(plan["trials"]):
             name = "panels-%s.png" % step
             write_png(os.path.join(os.path.dirname(plan_path), name), 10 + number)
             lines.append("# panels_png\t%d\tstatus=ok file=%s w=4 h=3" % (now, name))
+        if trial.get("bound_steps") == 1:
+            bound_lines(trial)
         if trial["hold_s"] > 0:
             lines.append("# panels_hold\t%d\twindow=77 s=%d" % (now, trial["hold_s"]))
         now += 1000000
@@ -897,7 +978,7 @@ case "$mode" in
 esac
 [ "$mode" != lose_mount ] || /bin/rmdir "$SPL_FAKE/mount"
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles)"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     sleep 0.2
     exit 0
@@ -1877,8 +1958,19 @@ for name in shell-tabs shell-typed shell-chrome; do
     exists "the template $name" "$LAYOUTS/$name.txt"
 done
 same "only the tabs template names the shell" "$(grep -l jl_shell "$LAYOUTS"/*.txt | xargs -n1 basename)" "shell-tabs.txt"
-same "each is stacked: one splitter, two panels" \
-    "$(for f in "$LAYOUTS"/*.txt; do printf '%s %s\n' "$(grep -c '^splitter horizontal' "$f")" "$(grep -c '^ [^ ]' "$f")"; done | sort -u)" "1 2"
+same "each shell template is stacked: one splitter, two panels" \
+    "$(for f in "$LAYOUTS"/shell-*.txt; do printf '%s %s\n' "$(grep -c '^splitter horizontal' "$f")" "$(grep -c '^ [^ ]' "$f")"; done | sort -u)" "1 2"
+# W2's bound templates: placeholders for the fixtures' GUIDs, and never a GUID or a name.
+for name in bound-pair bound-mixed bound-one; do
+    exists "the template $name" "$LAYOUTS/$name.txt"
+    same "$name names the 10k fixture by its placeholder" "$(grep -c 'jl_bind=guid:{@F10K@}' "$LAYOUTS/$name.txt")" "1"
+done
+same "no GUID in any template" "$(cat "$LAYOUTS"/*.txt | grep -cE '[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-')" "0"
+same "the pair side by side, two panels, each bound" \
+    "$(grep -c '^splitter vertical' "$LAYOUTS/bound-pair.txt") $(grep -c '^ simplaylist jl_bind=guid:{@F[15]0K@}$' "$LAYOUTS/bound-pair.txt")" "1 2"
+same "the mixed one: a plain panel beside a bound one" \
+    "$(grep -c '^splitter vertical' "$LAYOUTS/bound-mixed.txt") $(grep -c '^ simplaylist$' "$LAYOUTS/bound-mixed.txt")" "1 1"
+same "one panel in bound-one" "$(grep -c '^ [^ ]' "$LAYOUTS/bound-one.txt")" "1"
 
 expect "reset" 0 -- reset
 absent "a fresh run copy has no shell" "$SHELL_RUN"
@@ -2024,6 +2116,17 @@ absent "and recorded nothing" "$EXTRA"
 same "the daily files are unchanged" "$(daily_fingerprint)" "$FINGERPRINT"
 xattr -d com.apple.quarantine "$SHELL_BIN"
 
+# W2: a bound layout's placeholders need base's fixtures, which this base hasn't got yet (promote-fixtures comes below).
+RUN_SUMS="$(sums_of "$ROOT/run")"
+expect "a bound layout with no fixtures in base" 1 -- prepare-run --layout "$LAYOUTS/bound-pair.txt"
+output_has "says which" "base has no 'probe 10k' fixture"
+expect "bound-one, the same" 1 -- prepare-run --layout "$LAYOUTS/bound-one.txt" --no-art-store
+printf 'splitter vertical style=thin\n simplaylist\n simplaylist jl_bind=guid:{@SOMEONE@}\n' > "$FAKE/layout-placeholder.txt"
+expect "a placeholder this script doesn't fill in" 1 -- prepare-run --layout "$FAKE/layout-placeholder.txt"
+output_has "says which" "a placeholder left that this script doesn't fill in: @SOMEONE@"
+same "the refused ones changed nothing in the run copy, and left no file" "$(sums_of "$ROOT/run")" "$RUN_SUMS"
+absent "no filled-in layout" "$ROOT/run/.layout.txt"
+
 touch "$FAKE/cmp_fail"
 expect "a layout that doesn't read back" 2 -- prepare-run --layout "$LAYOUTS/shell-typed.txt"
 output_has "says so" "doesn't read back"
@@ -2126,6 +2229,39 @@ output_has "status" "fixtures in base: yes"
 expect "a new run copy has them" 0 -- reset
 exists "in the run copy" "$RUN_LISTS/playlist-$FIX_B.fplite"
 
+section "prepare-run: bound layouts (W2)"
+LAYOUTS="$(dirname "$DRIVER")/layouts"
+RP="$ROOT/run/Library/foobar2000-v2"
+filled() { sed -e "s/@F10K@/$FIX_A/g" -e "s/@F50K@/$FIX_B/g" "$1"; }
+for name in bound-pair bound-mixed bound-one; do
+    TEMPLATE_SUM="$(shasum < "$LAYOUTS/$name.txt")"
+    expect "$name" 0 -- prepare-run --layout "$LAYOUTS/$name.txt"
+    output_has "$name: filled in" "layout placeholders filled in from base's fixtures: $name.txt"
+    output_has "$name: written, by the template's name" "layout written: $name.txt"
+    same "$name: the run copy's layout is the template with base's GUIDs" "$(cat "$RP/UI-Layout.txt")" "$(filled "$LAYOUTS/$name.txt")"
+    same "$name: no placeholder left in it" "$(grep -c '@' "$RP/UI-Layout.txt")" "0"
+    same "$name: the filled-in file under the run root is what went in" "$(shasum < "$ROOT/run/.layout.txt")" "$(shasum < "$RP/UI-Layout.txt")"
+    same "$name: the template is as it was" "$(shasum < "$LAYOUTS/$name.txt")" "$TEMPLATE_SUM"
+done
+same "the pair names both fixtures" "$(grep -c "jl_bind=guid:{$FIX_A}" "$RP/UI-Layout.txt") $(grep -c "jl_bind=guid:{$FIX_B}" "$RP/UI-Layout.txt")" "1 0"
+expect "the pair again" 0 -- prepare-run --layout "$LAYOUTS/bound-pair.txt"
+same "both fixtures, each once" "$(grep -c "jl_bind=guid:{$FIX_A}" "$RP/UI-Layout.txt") $(grep -c "jl_bind=guid:{$FIX_B}" "$RP/UI-Layout.txt")" "1 1"
+# Refused, and nothing changes: a placeholder left over, beside the fixtures' ones, and a layout the GUIDs take over the limit.
+RUN_SUMS="$(sums_of "$ROOT/run")"
+printf 'splitter vertical style=thin\n simplaylist jl_bind=guid:{@F10K@}\n simplaylist jl_bind=guid:{@F20K@}\n' > "$FAKE/layout-leftover.txt"
+expect "a placeholder left beside the fixtures' ones" 1 -- prepare-run --layout "$FAKE/layout-leftover.txt"
+output_has "says which" "a placeholder left that this script doesn't fill in: @F20K@"
+{ printf 'splitter horizontal style=thin\n simplaylist jl_bind=guid:{@F10K@}\n'; head -c $((65536 - 64)) /dev/zero | tr '\0' ' '; } > "$FAKE/layout-bound-limit.txt"
+expect "a layout the GUIDs take over the limit" 1 -- prepare-run --layout "$FAKE/layout-bound-limit.txt"
+output_has "says so" "over 65536"
+same "the refused ones changed nothing in the run copy" "$(sums_of "$ROOT/run")" "$RUN_SUMS"
+same "and the layout is the pair's still" "$(cat "$RP/UI-Layout.txt")" "$(filled "$LAYOUTS/bound-pair.txt")"
+expect "a plain layout after a bound one" 0 -- prepare-run --layout "$LAYOUTS/shell-typed.txt"
+if /usr/bin/cmp -s "$LAYOUTS/shell-typed.txt" "$RP/UI-Layout.txt"; then ok; else bad "the plain layout isn't the template"; fi
+if grep -q 'placeholders filled in' <<< "$OUTPUT"; then bad "a plain layout has nothing to fill in"; else ok; fi
+expect "reset" 0 -- reset
+absent "a reset takes the filled-in file" "$ROOT/run/.layout.txt"
+
 section "census"
 # What the copy has now: base's six playlists and the two fixtures, FIX_A with a props file of one table. The first user
 # playlist gets one as the host writes it: a property and the focus marker.
@@ -2219,6 +2355,14 @@ census_after_change cn5 "printf '%s:a new one\r\n' 'CCCCCCCC-0000-0000-0000-0000
 same "a new playlist" "$(census_verdict cn5)" "changed: added: 1 playlist"
 census_after_change cn6 "echo fplite > '$RUN_LISTS/playlist-CCCCCCCC-0000-0000-0000-000000000009.fplite'"
 same "a file index.txt doesn't name" "$(census_verdict cn6)" "changed: orphans (0 before, 1 after)"
+# K11 (W2): the playlist file itself, for each playlist.
+census_after_change cn10 "echo tracks > '$RUN_LISTS/playlist-$USER_1.fplite'"
+same "a user playlist's playlist file written" "$(census_verdict cn10)" "changed: content:user on 1 playlist"
+census_after_change cn11 "echo more >> '$RUN_LISTS/playlist-$FIX_A.fplite'"
+same "a fixture's, with no plan naming it" "$(census_verdict cn11)" "changed: content:fixture on 1 playlist"
+same "the census says content for each playlist" "$(grep -c '^pl .* content=' "$ROOT/out/cn11/census-before.txt")" \
+    "$(grep -c '^pl ' "$ROOT/out/cn11/census-before.txt")"
+same "a fixture's as the hash of its bytes" "$(grep -c " content=$(printf 'fplite\n' | shasum -a 256 | awk '{ print $1 }')$" "$ROOT/out/cn11/census-before.txt")" "2"
 census_after_change cn7 ": > '$USER_PROPS-journal'"
 same "a journal beside a props file: not read" "$(census_verdict cn7)" "incomplete: a user playlist's props file: read before, journal after"
 /bin/rm -f "$USER_PROPS-journal"
@@ -2977,6 +3121,72 @@ echo panels_timeout > "$FAKE/app_mode"
 expect_measure "a step that ran out of time is in the record, not a failed launch" 0 -- --panels --label p2 --layout "$PL/shell-typed.txt"
 output_has "the summary says it" "failed: step header didn't settle in 30 s"
 if report_of p2 | grep -q "the panels trial, panels r1 app: step header didn't settle in 30 s"; then ok; else bad "the report doesn't flag it"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: bound panels (W2)"
+BOUND_10K="AAAAAAAA-0000-0000-0000-000000000000"
+plan_bound() { python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"][0]; print(t.get("bound_steps"), t.get("bound_layout"), t["f10k"], t["f50k"])' "$1"; }
+expect_measure "a dry run of the pair" 0 -- --panels --label pbdry --layout "$PL/bound-pair.txt" --dry-run
+output_has "the bound steps in its line" "pbdry.panels.r1.app.a1: panels, held 0 s, then the bound steps"
+output_has "the template to prepare-run, which fills it in" "probe_sandbox.sh prepare-run --layout $PL/bound-pair.txt"
+same "it writes nothing" "$(launch_folders pbdry)" "0"
+cp "$PL/bound-pair.txt" "$FAKE/bound-other.txt"
+expect_measure "a layout with placeholders under another name" 1 -- --panels --label pb0 --layout "$FAKE/bound-other.txt"
+output_has "says so" "bound-pair.txt, bound-mixed.txt or bound-one.txt"
+expect_measure "the pair" 0 -- --panels --label pb1 --layout "$PL/bound-pair.txt"
+same "the plan asks for the bound steps, and names the fixtures" "$(plan_bound "$ROOT/out/pb1.panels.r1.app.a1/plan.json")" \
+    "1 pair {'name': 'probe 10k'} {'name': 'probe 50k'}"
+same "the run copy's layout has base's GUIDs" "$(grep -c "jl_bind=guid:{$BOUND_10K}" "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt")" "1"
+output_has "its verdict" "Bound panels, the bound verdict: pass"
+output_has "the binds in the summary" "binds: 0 guid/braces/f10k, 1 guid/braces/f50k"
+if report_of pb1 | grep -q '^The bound verdict: pass\.$'; then ok; else bad "no bound verdict in the report"; fi
+expect_measure "the mixed one" 0 -- --panels --label pb2 --layout "$PL/bound-mixed.txt"
+output_has "its verdict" "Bound panels, the mixed verdict: pass"
+expect_measure "bound-one as a panels launch: the steps, no verdict" 0 -- --panels --label pb3 --layout "$PL/bound-one.txt"
+same "the plan says one" "$(plan_bound "$ROOT/out/pb3.panels.r1.app.a1/plan.json" | cut -d' ' -f1-2)" "1 one"
+if grep -q 'Bound panels, the' <<< "$OUTPUT"; then bad "bound-one has no verdict"; else ok; fi
+expect_measure "a plain layout asks for no bound steps, and names the fixtures for ref" 0 -- --panels --label pb4 --layout "$PL/shell-typed.txt"
+same "its plan" "$(plan_bound "$ROOT/out/pb4.panels.r1.app.a1/plan.json")" "None None {'name': 'probe 10k'} {'name': 'probe 50k'}"
+echo bound_follow > "$FAKE/app_mode"
+expect_measure "panels that show the active playlist fail the pair (the negative control's shape)" 2 -- --panels --label pb5 --layout "$PL/bound-pair.txt"
+output_has "on what they show" "Bound panels, the bound verdict: fail: Each panel shows the playlist its jl_bind names, with text_ok 1, at every bound step"
+output_has "and exits" "a check of the bound verdict failed"
+expect_measure "and the mixed one" 2 -- --panels --label pb6 --layout "$PL/bound-mixed.txt"
+output_has "on what they show" "Each panel shows its own playlist, with text_ok 1, at every bound step"
+if report_of pb5 | grep -q '^- the bound verdict, panels r1 app: '; then ok; else bad "the report doesn't flag the failed verdict"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: the bound edits (W2)"
+expect_measure "--bound alone" 1 -- --bound --label be0
+output_has "says so" "--bound goes with --edits"
+expect_measure "not with a matrix" 1 -- --edits --bound --matrix hit --label be0
+output_has "says so" "--edits --bound takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor the panels" 1 -- --edits --bound --panels --layout "$PL/bound-one.txt" --label be0
+expect_measure "it needs a label" 1 -- --edits --bound
+expect_measure "a dry run" 0 -- --edits --bound --label bedry --dry-run
+output_has "one launch" "One launch on a fresh run copy with bound-one.txt and the 50k fixture active"
+output_has "bound-one's layout, the 50k fixture active, both at their deep anchors" \
+    "probe_sandbox.sh prepare-run --layout $PL/bound-one.txt --active 7 --anchor $GUID_10K 8000 0.0 --anchor $GUID_50K 40000 0.0"
+output_has "the launch" "bedry.bound-10k.r1.app.a1: quiet 50k, edits bound-10k"
+output_has "the verdict to come" "probe_report.py --bound-edits-verdict"
+same "it writes nothing" "$(launch_folders bedry)" "0"
+expect_measure "the launch" 0 -- --edits --bound --label be1
+same "the plan: a quiet trial, then the bound edits on the 10k fixture with the 50k one active" \
+    "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print([x["kind"] for x in t], t[1]["name"], t[1]["bound"], t[1]["active"], t[1]["replace_with"], p["matrix"])' "$ROOT/out/be1.bound-10k.r1.app.a1/plan.json")" \
+    "['quiet', 'edits'] probe 10k 1 {'name': 'probe 50k'} {'name': 'probe 50k'} bound-edits"
+output_has "its verdict" "Bound edits: pass"
+same "the run copy's layout has base's GUIDs" "$(grep -c "jl_bind=guid:{$BOUND_10K}" "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt")" "1"
+if report_of be1 | grep -q '^The bound edits verdict: pass\.$'; then ok; else bad "no bound edits verdict in the report"; fi
+same "the other replaces shown, not judged" "$(report_of be1 | grep -cE '^\| bound-10k \| replace (through playlist_update_content|with as many tracks) \| 1 \| .* \| not judged \|$')" "2"
+expect_measure "a rerun has nothing to do" 0 -- --edits --bound --label be1
+same "no second launch" "$(launch_folders be1)" "1"
+expect_measure "no timing on that copy, which holds bound-one's layout" 1 -- --matrix hit --label be1x --reuse-run
+output_has "says so" "a run copy a --panels launch had (or --edits --bound)"
+echo bound_follow > "$FAKE/app_mode"
+expect_measure "a panel that shows the active playlist fails it" 2 -- --edits --bound --label be2
+output_has "says which" "Bound edits: fail: The trial ran to its end, every step settled; The panel showed the 10k fixture, and all of it, with the 50k fixture active throughout; The full replace held X1's rule (D11)"
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 

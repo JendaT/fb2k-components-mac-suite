@@ -3471,3 +3471,33 @@ there is a baseline on 7e6fc44. Probe and scripts only: nothing in the normal bu
 **Control run on 7e6fc44's archive**: not run yet (the orchestrator's). To record here: whether props files are written again
 at quit, and with the same rows; the host's own deltas per trial kind, and what went into `census_host_deltas.txt`; whether
 the recycler leaves files in `playlists-v2.0`.
+
+## 2026-11-16: bound panels in the probe (W2)
+
+From `code-reviews/2026-11-05-v2/p7-design.md` §4 (W2), batch A1, with K1, K7 and K11. The phase 7 exit's tooling, built
+before the binding (W3-W6) so it has a negative control. Probe and scripts only: nothing in the normal build changes.
+
+- **Layouts**: `Scripts/layouts/bound-pair.txt`, `bound-mixed.txt` and `bound-one.txt`, with `@F10K@` and `@F50K@` and no
+  GUID. `prepare-run --layout` fills them in from base's index.txt (`base_fixture_guid`, refusing a base without the
+  fixtures) into `run/.layout.txt`, holds that with `check_layout` and writes it with `write_layout`; any `@...@` left over is
+  refused. The pair and the mixed one are side by side (`splitter vertical`), as the verdicts' first check needs two x.
+- **The panel line** gains, after `style=`: `ref`, `count`, `top_index`, `active`, `sel`, `focus`, `opens`, `rows_hash`,
+  `text_ok`, `band=-`, `band_h=-` (W7's), and three the design doesn't list: `bind_form` (the jl_bind text's shape, so the
+  braces question has an answer beyond `bind=unknown`), `bind_ref` (which fixture the text names: a panel plays its part by
+  it, so the steps hold on a build that ignores jl_bind) and `s_differs` (K7's assertion).
+- **Bound steps** (`"bound_steps": 1`): bound_start, switch, edit_active, edit_bound, select_active, select_bound,
+  undo_bound, queue_bound, focus_bound, focus_active, put_back, each with `# bound_step`. bound_start, a record point before
+  the switch, isn't in the design's list; the checks hold the switch against it. select_active selects 3 rows of S, not 5, so
+  the mixed verdict's Properties check can tell the panels apart.
+- **Verdicts**: `probe_report.py --bound-verdict`, `--mixed-verdict` and `--bound-edits-verdict`, which the driver prints and
+  exits 2 on. The mixed verdict's last check, Properties following first responder, is named W6's (K6).
+- **`--edits --bound`**: bound-one, the 50k fixture active, X1's replace and put back on the 10k fixture by GUID, then
+  `playlist_update_content` and a same-count replace (EditStep 8 and 9), each put back, `# edits_bound` after each step.
+- **K11**: the census, now version 2, hashes each playlist's `.fplite` (`content=`), held for the playlists the plan doesn't
+  name. W1's fixtures were moved to version 2.
+- **For W4**: a bound flush marks `b_edits`, which `g_flushMarks` and the report's `FLUSH_MARKS` don't count yet; W4 adds it
+  to both, or `--edits --bound` can't settle a step on a build with the bound callback.
+
+**Negative control** (the orchestrator's, K1): not run yet. To record here: bound-pair, bound-mixed and `--edits --bound` on
+W2's own archive, each verdict failing on what the panels show; and from bound-pair on 7e6fc44's archive, the panels' `bind=`
+(`guid` if the host keeps a layout value's braces, `unknown` if not).

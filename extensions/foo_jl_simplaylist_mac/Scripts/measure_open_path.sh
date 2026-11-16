@@ -20,6 +20,8 @@
 #       [--hold <seconds>] [--menu-preview] [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --styles --label <name> [--first-visit] [--component <archived .component>] [--dry-run]
 #       [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --edits --bound --label <name> [--component <archived .component>] [--dry-run]
+#       [--no-daily-ok]
 #
 #   Every mode but --fixtures and --styles also takes --style list|rows|grid.
 #
@@ -68,6 +70,12 @@
 #                  and the window's image, panels-<step>.png, in the launch's folder: it shows the library. Every check of
 #                  a launch applies, and its quit is checked. Not a timing trial: the run copy is marked as this label's,
 #                  and no --reuse-run runs on it. See "Panels" in docs/OPEN_PATH_PROBE.md.
+#                  A bound layout (Scripts/layouts/bound-pair.txt, bound-mixed.txt, bound-one.txt: placeholders for the
+#                  fixtures' GUIDs, which prepare-run fills in from base) adds the bound steps after the four (W2): a
+#                  scratch playlist S made active, edits, selections, an undo and a queue through the bound panels, first
+#                  responder moved, then all put back. The driver then prints the verdict, bound for bound-pair and mixed
+#                  for bound-mixed (probe_report.py --bound-verdict, --mixed-verdict), and exits 2 if it fails. See
+#                  "Bound panels" in docs/OPEN_PATH_PROBE.md.
 #   --layout       --panels: the run copy's UI-Layout.txt, one of Scripts/layouts/. prepare-run checks it.
 #   --add-component
 #                  --panels: a component prepare-run clones from the daily profile into the run copy only, foo_jl_shell.
@@ -154,6 +162,13 @@
 #                  the replace when the rows in view were grouped against D11's 50 ms. Not with --flick or --return, which
 #                  start from the anchor too. A probe from before the edits trial (S20) can't run it. See "Edits on a
 #                  large list" in docs/OPEN_PATH_PROBE.md.
+#   --bound        With --edits and a label, and nothing else (W2): one launch on a fresh run copy with
+#                  Scripts/layouts/bound-one.txt, one panel bound to the 10k fixture, and the 50k fixture active. X1's full
+#                  replace and its put back run on the 10k fixture by GUID, then the same through playlist_update_content
+#                  and with as many tracks as it has, each put back. The verdict is probe_report.py --bound-edits-verdict:
+#                  the panel showed the 10k fixture throughout with the 50k fixture active, the replace held X1's rule
+#                  (judged), the other two are reported, and every put back left the list as it was. Exits 2 if it fails.
+#                  See "Bound panels" in docs/OPEN_PATH_PROBE.md.
 #   --style        The display style every launch of the run draws in (D183, Y7): list, the default, rows (light group
 #                  headers) or grid (medium tiles), which a build from before Y9 reads as list. Each plan gets pin_settings
 #                  {"display_style": 0|1|2, "rows_group_headers": 1}, and grid's "grid_tile_size": 1 too (Y10), the
@@ -286,6 +301,10 @@ PANELS_LAYOUT=""
 PANELS_ADD=()
 PANELS_HOLD=""
 PANELS_MENU_PREVIEW=0
+# A bound layout's (W2): pair, mixed or one, from its name, empty for any other layout.
+PANELS_BOUND=""
+# --edits --bound (W2).
+BOUND_EDITS=0
 STYLES=0
 FIRST_VISIT=0
 # The plan's background_builder field for the next launch, empty for none: the probe keeps the builder off without it.
@@ -417,7 +436,7 @@ preflight() {
         problems=1
     fi
     if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
-        say "--reuse-run on a run copy a --panels launch had: no timing runs on its layout. A run without --reuse-run resets it."
+        say "--reuse-run on a run copy a --panels launch had (or --edits --bound): no timing runs on its layout. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -964,12 +983,12 @@ set_run_owner() {
     say "$1$(owner_suffix)" > "$RUN/.measure_owner" || fail_exit "can't write in the run copy"
 }
 
-# A copy a --panels launch had holds that layout, and maybe the shell, till a reset.
+# A copy a --panels launch had holds that layout, and maybe the shell, till a reset; so does one --edits --bound had (W2).
 run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
     case "${owner%% *}" in
-        *.panels) return 0 ;;
+        *.panels|*.bound-10k) return 0 ;;
     esac
     return 1
 }
@@ -1693,8 +1712,9 @@ panels_attempt() {
     [ "$NO_ART_STORE" = 0 ] || prepare+=(--no-art-store)
     sandbox prepare-run "${prepare[@]}" || return $?
     set_run_owner "$LABEL.panels"
-    TRIALS_JSON="{\"kind\": \"panels\", \"hold_s\": $PANELS_HOLD$([ "$PANELS_MENU_PREVIEW" = 0 ] || printf ', \"menu_preview\": 1')}"
-    TRIALS_TEXT="panels, held $PANELS_HOLD s$([ "$PANELS_MENU_PREVIEW" = 0 ] || printf ', then the menu preview')"
+    # The fixtures by name, for every panel line's ref (W2), and the bound steps for a bound layout.
+    TRIALS_JSON="{\"kind\": \"panels\", \"hold_s\": $PANELS_HOLD$([ "$PANELS_MENU_PREVIEW" = 0 ] || printf ', \"menu_preview\": 1'), \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}$([ -z "$PANELS_BOUND" ] || printf ', \"bound_steps\": 1, \"bound_layout\": \"%s\"' "$PANELS_BOUND")}"
+    TRIALS_TEXT="panels, held $PANELS_HOLD s$([ -z "$PANELS_BOUND" ] || printf ', then the bound steps')$([ "$PANELS_MENU_PREVIEW" = 0 ] || printf ', then the menu preview')"
     ART_EXPECT=any
     QUIT_CHECK=1
     LAUNCH_EXTRA_WAIT="$PANELS_HOLD"
@@ -1706,6 +1726,15 @@ panels_summary() {
     for dir in "$OUTS/$1".a*/; do
         [ -f "${dir}measure.done" ] || continue
         "$REPORT" --panels-summary "${dir%/}" || fail_exit "the report couldn't read $dir"
+    done
+}
+
+# What a finished launch's bound steps came to (W2): the bound verdict for bound-pair, mixed for bound-mixed.
+bound_verdict() {
+    local dir
+    for dir in "$OUTS/$1".a*/; do
+        [ -f "${dir}measure.done" ] || continue
+        "$REPORT" "--$2-verdict" "${dir%/}" || fail_exit "the report couldn't read $dir"
     done
 }
 
@@ -1738,13 +1767,71 @@ run_panels() {
     fi
     say "Panels: $(panels_summary "$LABEL.panels.r1.app")"
     say "The window's images: $(ls -d "$OUTS/$LABEL".panels.r1.app.a*/ | tail -1)panels-*.png"
+    local failed=""
     if [ "$PANELS_MENU_PREVIEW" = 1 ]; then
         local verdict
         verdict="$(menu_preview_verdict "$LABEL.panels.r1.app")"
         say "Menu preview: $verdict"
         say "Its renders: $(ls -d "$OUTS/$LABEL".panels.r1.app.a*/ | tail -1)menu_preview-*.png"
-        [ "${verdict%%:*}" = pass ] || fail_exit "a check of the menu preview failed. See the report's \"Panels\"."
+        [ "${verdict%%:*}" = pass ] || failed="a check of the menu preview failed. See the report's \"Panels\"."
     fi
+    case "$PANELS_BOUND" in
+        pair|mixed)
+            local which bound
+            which="$([ "$PANELS_BOUND" = pair ] && say bound || say mixed)"
+            bound="$(bound_verdict "$LABEL.panels.r1.app" "$which")"
+            say "Bound panels, the $which verdict: $bound"
+            [ "${bound%%:*}" = pass ] || failed="${failed:+$failed }a check of the $which verdict failed. See the report's \"Bound panels\"."
+            ;;
+    esac
+    [ -z "$failed" ] || fail_exit "$failed"
+}
+
+# ------------------------------------------------------------------------------ the bound edits
+
+# W2: X1's replace on a playlist a bound panel shows while another is active. One launch on a fresh copy with bound-one.txt,
+# the 50k fixture active and both fixtures at their deep anchors; a quiet trial, then the edits trial's bound variant, which
+# makes the 50k fixture active itself if the host's own switch went elsewhere.
+bound_edits_attempt() {
+    local guid_10k guid_50k
+    reset_run || return $?
+    guid_10k="$(name_guid "probe 10k")"
+    guid_50k="$(name_guid "probe 50k")"
+    sandbox prepare-run --layout "$SCRIPT_DIR/layouts/bound-one.txt" --active "$(target_index 50k | grep . || echo 0)" \
+        --anchor "${guid_10k:-00000000-0000-0000-0000-000000000000}" "$ANCHOR_DEEP_10K" 0.0 \
+        --anchor "${guid_50k:-00000000-0000-0000-0000-000000000000}" "$ANCHOR_DEEP_50K" 0.0 || return $?
+    set_run_owner "$LABEL.bound-10k"
+    ART_EXPECT=any
+    TRIALS_JSON="{\"kind\": \"quiet\", \"label\": \"50k\", \"anchor\": \"deep\", \"visit\": \"quiet\", \"expect\": \"any\", \"expect_art\": \"any\", $(target_fields 50k)}, {\"kind\": \"edits\", \"label\": \"bound-10k\", \"anchor\": \"deep\", \"visit\": \"edits\", \"expect\": \"any\", \"expect_art\": \"any\", $(target_fields 10k), \"bound\": 1, \"active\": {$(target_fields 50k)}, \"replace_with\": {$(target_fields 50k)}}"
+    TRIALS_TEXT="quiet 50k, edits bound-10k: replace, update_content and same count, each put back"
+    run_launch "$LABEL.bound-10k.r1.app" bound-10k 1 app
+}
+
+run_bound_edits() {
+    local dir verdict
+    preflight
+    LAUNCHES_LEFT=1
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    if launch_done "$LABEL.bound-10k.r1.app"; then
+        say "Nothing to run."
+    else
+        say "One launch on a fresh run copy with bound-one.txt and the 50k fixture active. Estimate: about 4 min, not measured yet."
+        with_retry bound_edits_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --bound-edits-verdict $OUTS/$LABEL.bound-10k.r1.app.a<n>"
+        return 0
+    fi
+    for dir in "$OUTS/$LABEL".bound-10k.r1.app.a*/; do
+        [ -f "${dir}measure.done" ] || continue
+        verdict="$("$REPORT" --bound-edits-verdict "${dir%/}")" || fail_exit "the report couldn't read $dir"
+    done
+    say "Bound edits: $verdict"
+    [ "${verdict%%:*}" = pass ] || fail_exit "a check of the bound edits failed. See the report's \"Bound panels\"."
 }
 
 # ---------------------------------------------------------------------------------- the styles
@@ -2032,6 +2119,7 @@ main() {
                 ;;
             --hold) [ $# -ge 2 ] || die "--hold needs seconds"; PANELS_HOLD="$2"; shift ;;
             --menu-preview) PANELS_MENU_PREVIEW=1 ;;
+            --bound) BOUND_EDITS=1 ;;
             --matrix) [ $# -ge 2 ] || die "--matrix needs a value"; MATRIX="$2"; shift ;;
             --label) [ $# -ge 2 ] || die "--label needs a value"; LABEL="$2"; shift ;;
             --rows) [ $# -ge 2 ] || die "--rows needs a value"; ROWS_FILTER="$2"; shift ;;
@@ -2064,6 +2152,23 @@ main() {
     done
 
     local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT + PANELS + STYLES))
+    # --edits --bound (W2) is a mode of its own: a label and nothing else.
+    if [ "$BOUND_EDITS" = 1 ]; then
+        [ "$EDITS_TRIAL" = 1 ] || die "--bound goes with --edits"
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--edits --bound takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=bound-edits
+        run_bound_edits
+        return
+    fi
     [ "$FIRST_VISIT" = 0 ] || [ "$STYLES" = 1 ] || die "--first-visit goes with --styles"
     # Every launch of the run in one display style, through the probe's pin (D183): the plans' pin_settings.
     if [ -n "$STYLE" ]; then
@@ -2099,6 +2204,15 @@ main() {
             [ -z "$MATRIX$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
                 die "--panels takes a label, --layout, --add-component, --no-art-store and --hold, and no matrix, rows, --reuse-run, --no-volume, --art-fault, --flick, --return, --edits or --sample-load-view"
             [ -n "$PANELS_LAYOUT" ] || die "--panels needs --layout <file>: one of Scripts/layouts/"
+            # A layout with the fixtures' placeholders is one of the bound layouts, by its name (W2).
+            if [ -f "$PANELS_LAYOUT" ] && grep -q -e '@F10K@' -e '@F50K@' "$PANELS_LAYOUT"; then
+                case "$(basename "$PANELS_LAYOUT")" in
+                    bound-pair.txt) PANELS_BOUND=pair ;;
+                    bound-mixed.txt) PANELS_BOUND=mixed ;;
+                    bound-one.txt) PANELS_BOUND=one ;;
+                    *) die "a layout with the fixtures' placeholders is bound-pair.txt, bound-mixed.txt or bound-one.txt: '$PANELS_LAYOUT'" ;;
+                esac
+            fi
             case "${PANELS_HOLD:-0}" in
                 *[!0-9]*) die "--hold takes whole seconds: '$PANELS_HOLD'" ;;
             esac

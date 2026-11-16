@@ -39,8 +39,11 @@
 #                           version and binary sha256 to run/.extra_components; a reset drops both.
 #                           --layout writes the file as the copy's UI-Layout.txt in one write and reads
 #                           it back: a plain file of at most 64 KiB, with none of the panels base takes
-#                           out, and naming jl_shell only with foo_jl_shell in the copy. Both are
-#                           checked before anything changes ("Shell run copy" in
+#                           out, and naming jl_shell only with foo_jl_shell in the copy. A layout with
+#                           @F10K@ or @F50K@ (Scripts/layouts/bound-*.txt) gets base's fixture GUIDs in
+#                           their place, written to run/.layout.txt first, and is refused for a base
+#                           without the fixtures or for any @...@ left after that ("Bound panels"). All
+#                           of it is checked before anything changes ("Shell run copy" in
 #                           docs/OPEN_PATH_PROBE.md). Other options can repeat; --layout and each
 #                           component come once.
 #   reclone                 Replace the run copy by a fresh clone of itself, with its process down,
@@ -74,7 +77,7 @@
 #                           run copy's lock.
 #   census <name> before|after
 #                           The profile census (W1), with the run copy's process down: index.txt's GUIDs,
-#                           each playlist's props file and the config's jl.browsing.* rows, as hashes and
+#                           each playlist's props file and playlist file (K11) and the config's jl.browsing.* rows, as hashes and
 #                           counts with no name, into census-before.txt or census-after.txt in <name>'s
 #                           folder. before comes after prepare-run and before launch, after once the
 #                           process has ended. It only reads, every database through SQLite's read-only
@@ -750,6 +753,83 @@ add_extra_component() {
     say "component added: $name version=$version sha256=$sha bytes=$bytes"
 }
 
+# The GUID base's index.txt gives a fixture, by its name on FIXTURE_NAMES, as the host prints it: upper case, no braces.
+# Refuses a base without that fixture, and prints no other playlist's name.
+base_fixture_guid() {
+    local name="$1" index="$BASE/$PROFILE_REL/playlists-v2.0/index.txt" guid
+    case ":$FIXTURE_NAMES:" in
+        *":$name:"*) ;;
+        *) die "not a fixture's name: '$name'" ;;
+    esac
+    [ -f "$index" ] || die "no base; run: base"
+    guid="$(python3 -I - "$index" "$name" <<'PY'
+import re, sys
+
+with open(sys.argv[1], encoding="utf-8-sig", errors="replace", newline="") as f:
+    for line in f.read().splitlines():
+        match = re.fullmatch(r"([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}):(.*)", line)
+        if match and match.group(2) == sys.argv[2]:
+            print(match.group(1).upper())
+            break
+PY
+)" || die "can't read base's index.txt"
+    [ -n "$guid" ] || die "base has no '$name' fixture, which the layout's placeholders need: run measure_open_path.sh --fixtures"
+    assert_playlist_guid "$guid"
+    printf '%s\n' "$guid"
+}
+
+# A bound layout's placeholders, @F10K@ and @F50K@, given base's fixture GUIDs, in a new file under the run root,
+# run/.layout.txt, which check_layout then holds as it does a template. The template stays as it is, and only that file
+# reaches the run copy; the next reset takes it with the rest of the run root. Sets LAYOUT_SUBSTITUTED to it, or to the
+# file itself when it has no placeholder. Refuses a base without the fixtures, a layout with any @...@ left after that, or
+# one the GUIDs take over the limit. Called after every other check, so a refusal here is still before the run copy
+# changes: it's written as .layout.txt.new and moved in only once every check has passed, and a refusal takes the .new
+# away and leaves a .layout.txt from before as it was.
+substitute_layout() {
+    local file="$1" shell_coming="$2" target="$RUN/.layout.txt" fresh="$RUN/.layout.txt.new" f10k="" f50k="" message left
+    LAYOUT_SUBSTITUTED="$file"
+    if grep -q -e '@F10K@' -e '@F50K@' "$file"; then
+        ! grep -q '@F10K@' "$file" || f10k="$(base_fixture_guid "probe 10k")" || exit "$EXIT_REFUSED"
+        ! grep -q '@F50K@' "$file" || f50k="$(base_fixture_guid "probe 50k")" || exit "$EXIT_REFUSED"
+        assert_under_root "$target"
+        assert_under_root "$fresh"
+        safe_rm_rf "$fresh"
+        message="$(python3 -I - "$file" "$fresh" "$f10k" "$f50k" "$MAX_LAYOUT_BYTES" <<'PY' 2>&1
+import os, sys
+
+source, target, f10k, f50k, limit = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5])
+with open(source, "rb") as f:
+    data = f.read(limit + 1)
+if f10k:
+    data = data.replace(b"@F10K@", f10k.encode("ascii"))
+if f50k:
+    data = data.replace(b"@F50K@", f50k.encode("ascii"))
+if len(data) > limit:
+    sys.exit("with the GUIDs in, the layout is %d bytes, over %d" % (len(data), limit))
+fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+try:
+    os.write(fd, data)
+finally:
+    os.close(fd)
+PY
+)" || { safe_rm_rf "$fresh"; die "can't fill in the layout's placeholders: $message"; }
+        LAYOUT_SUBSTITUTED="$fresh"
+    fi
+    if grep -Eq '@[A-Za-z0-9_]+@' "$LAYOUT_SUBSTITUTED"; then
+        left="$(grep -Eo '@[A-Za-z0-9_]+@' "$LAYOUT_SUBSTITUTED" | sort -u | tr '\n' ' ')"
+        [ "$LAYOUT_SUBSTITUTED" = "$file" ] || safe_rm_rf "$LAYOUT_SUBSTITUTED"
+        die "the layout has a placeholder left that this script doesn't fill in: $left"
+    fi
+    [ "$LAYOUT_SUBSTITUTED" != "$file" ] || return 0
+    if ! (check_layout "$LAYOUT_SUBSTITUTED" "$shell_coming"); then
+        safe_rm_rf "$LAYOUT_SUBSTITUTED"
+        exit "$EXIT_REFUSED"
+    fi
+    mv "$fresh" "$target" || { safe_rm_rf "$fresh"; fail_exit "can't move the filled-in layout in place"; }
+    LAYOUT_SUBSTITUTED="$target"
+    say "layout placeholders filled in from base's fixtures: $(basename "$file")"
+}
+
 # Before anything changes. shell_coming is 1 when this call adds foo_jl_shell.
 check_layout() {
     local file="$1" shell_coming="$2" size
@@ -786,22 +866,23 @@ if written != len(data):
 PY
 }
 
+# file is what goes in; named, what the line says it is (the template, for a layout with its placeholders filled in).
 write_layout() {
-    local file="$1" target="$RUN/$PROFILE_REL/UI-Layout.txt" message
+    local file="$1" named="${2:-$1}" target="$RUN/$PROFILE_REL/UI-Layout.txt" message
     assert_under_root "$target"
     assert_under_root "$target.new"
     safe_rm_rf "$target.new"
     message="$(write_in_one "$file" "$target.new" 2>&1)" || { safe_rm_rf "$target.new"; fail_exit "can't write the layout: $message"; }
     mv "$target.new" "$target" || fail_exit "can't move the layout in place"
     cmp -s "$file" "$target" || fail_exit "the run copy's UI-Layout.txt doesn't read back as $file"
-    say "layout written: $(basename "$file"), $(stat -f %z "$target") bytes, read back"
+    say "layout written: $(basename "$named"), $(stat -f %z "$target") bytes, read back"
 }
 
 # With the process down. Whole or not at all, read back after. A failure means what the design
 # took for the host's tables isn't so, and no launch should follow it. Every refusal comes before the first change.
 cmd_prepare_run() {
     local db="$RUN/$PROFILE_REL/config.sqlite" sql="" active="" count=0 key index offset cut=0 taken=0 no_art=0 no_layouts=0 layout layouts_gone=0
-    local layout_file="" adds=" " name shell_coming=0
+    local layout_file="" layout_in="" adds=" " name shell_coming=0
     local -a checks=()
     assert_under_root "$RUN"
     assert_under_root "$db"
@@ -888,11 +969,17 @@ cmd_prepare_run() {
         taken="$BOOKMARK_COUNT"
     fi
 
+    # The last check: a bound layout's placeholders filled in, in a file of the run root's (Bound panels).
+    if [ -n "$layout_file" ]; then
+        substitute_layout "$layout_file" "$shell_coming"
+        layout_in="$LAYOUT_SUBSTITUTED"
+    fi
+
     # The first changes. A refusal on the way takes its own copy out, so it still leaves nothing done.
     for name in $adds; do
         add_extra_component "$name"
     done
-    [ -z "$layout_file" ] || write_layout "$layout_file"
+    [ -z "$layout_file" ] || write_layout "$layout_in" "$layout_file"
     if [ "$no_art" = 1 ]; then
         safe_rm_rf "$RUN/$PROFILE_REL/simplaylist_layout/art"
     fi
@@ -1149,6 +1236,24 @@ def props_census(path):
                 size=info.st_size, mtime=info.st_mtime_ns)
 
 
+# K11: the playlist file itself, the tracks in it, as the sha256 of its bytes: none with no file, error for one that's a link
+# or can't be read. Read as bytes, and nothing of it is written. The report holds it for the playlists the launch's plan
+# doesn't name.
+def content_census(path):
+    if not os.path.lexists(path):
+        return "none"
+    if not plain_file(path):
+        return "error"
+    digest = hashlib.sha256()
+    try:
+        with open(path, "rb") as f:
+            for block in iter(lambda: f.read(1 << 20), b""):
+                digest.update(block)
+    except OSError:
+        return "error"
+    return digest.hexdigest()
+
+
 index_path = os.path.join(lists, "index.txt")
 guids, fixtures, bad = [], set(), 0
 if not plain_file(index_path):
@@ -1166,14 +1271,15 @@ with open(index_path, encoding="utf-8-sig", errors="replace", newline="") as f:
         if match.group(2) in fixture_names:
             fixtures.add(guid)
 
-print("census version=1 when=%s" % when)
+print("census version=2 when=%s" % when)
 print("index guids=%d set=%s order=%s bad_lines=%d duplicates=%d"
       % (len(guids), sha("\n".join(sorted(guids))), sha("\n".join(guids)), bad, len(guids) - len(set(guids))))
 for number, guid in enumerate(guids):
     fields = props_census(os.path.join(lists, "playlist-%s-props.sqlite" % guid))
-    print("pl i=%d gh=%s fixture=%d dump=%s props=%s keys=%s nkeys=%s markers=%s rest=%s size=%s mtime=%s"
+    print("pl i=%d gh=%s fixture=%d dump=%s props=%s keys=%s nkeys=%s markers=%s rest=%s size=%s mtime=%s content=%s"
           % (number, guid_hash(guid), 1 if guid in fixtures else 0, fields["dump"], fields["props"], fields["keys"],
-             fields["nkeys"], fields["markers"], fields["rest"], fields["size"], fields["mtime"]))
+             fields["nkeys"], fields["markers"], fields["rest"], fields["size"], fields["mtime"],
+             content_census(os.path.join(lists, "playlist-%s.fplite" % guid))))
 
 listed = set(guids)
 orphans = []

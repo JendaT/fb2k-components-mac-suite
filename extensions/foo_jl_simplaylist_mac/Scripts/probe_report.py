@@ -106,10 +106,14 @@ EDIT_STEPS = {
     5: "tag update, no write",
     6: "replace the whole list",
     7: "put it back",
+    8: "replace through playlist_update_content",
+    9: "replace with as many tracks",
 }
-# The full replace and its put back (X1): each reads the whole list by design, so that's never flagged for them.
-EDIT_REPLACE, EDIT_PUT_BACK = 6, 7
-FULL_REPLACE_STEPS = (EDIT_REPLACE, EDIT_PUT_BACK)
+# The full replace and its put back (X1), and from W2 the bound edits' two other replaces (--edits --bound): each reads the
+# whole list by design, so that's never flagged for them. Only the full replace is judged.
+EDIT_REPLACE, EDIT_PUT_BACK, EDIT_UPDATE_CONTENT, EDIT_SAME_COUNT = 6, 7, 8, 9
+FULL_REPLACE_STEPS = (EDIT_REPLACE, EDIT_PUT_BACK, EDIT_UPDATE_CONTENT, EDIT_SAME_COUNT)
+REPLACES = (EDIT_REPLACE, EDIT_UPDATE_CONTENT, EDIT_SAME_COUNT)
 # D11: the visible region replaced and regrouped in under this, from the edit; the whole list follows with no movement.
 REPLACE_TARGET_MS = 50
 
@@ -382,7 +386,9 @@ class Trial:
         self.off_target = False  # a cold trial whose first rebuild was on another playlist
         self.mark_us = []        # a flick trial's art_mark spans
         self.edit_steps = []     # an edits trial's steps: see analyse_edits
-        self.put_back = None     # an edits trial's "# edits_put_back", after its full replace (X1)
+        self.put_back = None     # an edits trial's "# edits_put_back", after its full replace (X1): the last one
+        self.put_backs = []      # each of them, in order: the bound edits have one after each replace (W2)
+        self.edits_bound = []    # the bound edits' "# edits_bound", in order (W2)
         self.builder_at_switch = None  # a switch during a build: the fields of "# builder_at_switch"
         self.screen = None       # its launch's screen, short: see screen_short (X1)
 
@@ -427,6 +433,7 @@ class Launch:
         self.panels_resize = {}       # of "# panels_resize"
         self.panels_pngs = []         # each "# panels_png" as (the step it came after, its fields)
         self.panels_hold = {}         # the fields of "# panels_hold"
+        self.bound_steps = []         # of each "# bound_step", in order (W2)
         self.styles_open = {}         # the fields of "# styles_open"
         self.styles_steps = []        # of each "# styles_step", in order
         self.menu_preview = {}        # the fields of "# menu_preview" (Y14)
@@ -562,6 +569,12 @@ def read_events(launch):
                 elif tag == "edits_put_back" and len(parts) > 2:
                     fields = key_values(parts[2])
                     trial_at(to_int(fields.get("index"), -1)).put_back = fields
+                    trial_at(to_int(fields.get("index"), -1)).put_backs.append(fields)
+                elif tag == "edits_bound" and len(parts) > 2:
+                    fields = key_values(parts[2])
+                    trial_at(to_int(fields.get("index"), -1)).edits_bound.append(fields)
+                elif tag == "bound_step" and len(parts) > 2:
+                    launch.bound_steps.append(key_values(parts[2]))
                 elif tag == "builder_at_switch" and len(parts) > 2:
                     fields = key_values(parts[2])
                     trial_at(to_int(fields.get("index"), -1)).builder_at_switch = fields
@@ -1507,27 +1520,32 @@ def plan_trial(launch, trial):
 
 
 def put_back_problems(launch, trial, begins):
-    """Whether an edits trial put its list back as it was after the full replace (X1), and asked for one if its plan did."""
-    replaced = any(b.a == EDIT_REPLACE for b in begins)
-    if not replaced:
+    """Whether an edits trial put its list back as it was after the full replace (X1), and asked for one if its plan did.
+    The bound edits (W2) put back after each of their three replaces, and each put back is held the same way."""
+    replaces = sum(1 for b in begins if b.a in REPLACES)
+    if not replaces:
         # A probe from X1 on counts the replace and its put back among its steps, made or skipped; one from before has 5.
         if "replace_with" in plan_trial(launch, trial) and 0 < to_int(trial.end_fields.get("steps"), 0) <= 5:
             return ["the plan asked for a full replace, and the probe has no such step: a build from before X1"]
         return []
-    fields = trial.put_back
-    if fields is None:
-        return ["no word that the list was put back after the full replace"]
+    put_backs = trial.put_backs or ([trial.put_back] if trial.put_back else [])
+    if len(put_backs) < replaces:
+        return ["no word that the list was put back after the full replace" +
+                ("" if replaces == 1 else " (%d of %d replaces)" % (replaces - len(put_backs), replaces))]
     problems = []
-    if fields.get("same") != "1":
-        problems.append("the list wasn't put back as it was after the full replace%s" % (
-            ": " + fields["error"] if fields.get("error") else ""))
-    if fields.get("timed") == "0":
-        problems.append("the list was put back on the way out, not as a step")
-    if "at_start" in fields and fields.get("at_start") != "1":
-        problems.append("the view wasn't back where the full replace found it: top %s at %s px, from %s at %s" % (
-            fields.get("top", "?"), fields.get("offset", "?"), fields.get("top_before", "?"), fields.get("offset_before", "?")))
-    if "focus_same" in fields and fields.get("focus_same") != "1":
-        problems.append("the focus wasn't put back after the full replace")
+    for number, fields in enumerate(put_backs, 1):
+        which = "" if len(put_backs) == 1 else " (put back %d of %d)" % (number, len(put_backs))
+        if fields.get("same") != "1":
+            problems.append("the list wasn't put back as it was after the full replace%s%s" % (
+                ": " + fields["error"] if fields.get("error") else "", which))
+        if fields.get("timed") == "0":
+            problems.append("the list was put back on the way out, not as a step" + which)
+        if "at_start" in fields and fields.get("at_start") != "1":
+            problems.append("the view wasn't back where the full replace found it: top %s at %s px, from %s at %s%s" % (
+                fields.get("top", "?"), fields.get("offset", "?"), fields.get("top_before", "?"),
+                fields.get("offset_before", "?"), which))
+        if "focus_same" in fields and fields.get("focus_same") != "1":
+            problems.append("the focus wasn't put back after the full replace" + which)
     return problems
 
 
@@ -2103,9 +2121,17 @@ def replace_lines(rows, launches):
             ", ".join(str(row) for row in landed) or "-", moved_cell, paths.most_common(1)[0][0], verdict))
     trials = [t for l in launches for t in l.trials if t.fields.get("kind") == "edits" and
               any(s["step"] == EDIT_REPLACE for s in t.edit_steps)]
+    if any(k[1] in (EDIT_UPDATE_CONTENT, EDIT_SAME_COUNT) for k in keys):
+        lines.extend(["", "The bound edits (W2, --edits --bound) add two replaces on the playlist a bound panel shows while "
+                      "another is active, each put back: through playlist_update_content, the host's own diff, and with as "
+                      "many of the other list's tracks as it has, the count kept. Shown, not judged."])
     if trials:
-        back = sum(1 for t in trials if t.put_back and t.put_back.get("same") == "1")
-        at_start = sum(1 for t in trials if t.put_back and t.put_back.get("at_start") == "1")
+        def all_put_back(t, field):
+            put_backs = t.put_backs or ([t.put_back] if t.put_back else [])
+            return bool(put_backs) and all(p.get(field) == "1" for p in put_backs)
+
+        back = sum(1 for t in trials if all_put_back(t, "same"))
+        at_start = sum(1 for t in trials if all_put_back(t, "at_start"))
         lines.extend(["", "Put back as it was, track for track: %d of %d trials%s. The view back where the replace found it: %d of %d%s." % (
             back, len(trials), "" if back == len(trials) else " FLAG", at_start, len(trials), "" if at_start == len(trials) else " FLAG")])
     lines.append("")
@@ -3230,15 +3256,39 @@ def panels_summary(folder):
     panels = sorted({to_int(line.get("i"), -1) for line in launch.panel_lines})
     hosts = ", ".join("%d host=%s" % (i, next(line.get("host", "-") for line in launch.panel_lines if to_int(line.get("i"), -1) == i))
                       for i in panels)
-    settled = sum(1 for step in launch.panels_steps if step.get("settle") == "ok")
-    captured = sum(1 for _, fields in launch.panels_pngs if fields.get("status") == "ok")
+    settled = sum(1 for step in launch.panels_steps if step.get("settle") == "ok" and step.get("step") in PANELS_STEPS)
+    captured = sum(1 for step, fields in launch.panels_pngs if fields.get("status") == "ok" and step in PANELS_STEPS)
     text = "%d panels (%s); %d of %d steps settled; %d window captures; resize: %s; ended %s" % (
         len(panels), hosts or "none", settled, len(PANELS_STEPS), captured, panels_resize_text(launch) or "none",
         trial.end_fields.get("status") or "unfinished")
+    if launch.bound_steps:
+        text += "; bound steps: %d of %d settled" % (sum(1 for step in launch.bound_steps if step.get("settle") == "ok"),
+                                                    len(BOUND_STEPS))
     if menu_preview_asked(launch):
         text += "; menu preview: " + menu_preview_verdict(folder)
+    binds = panels_binds_text(launch)
+    if binds:
+        text += "; binds: " + binds
     failed = panels_failures(launch)
     return text if not failed else text + "; failed: " + "; ".join(failed)
+
+
+def panels_binds_text(launch):
+    """Each panel's jl_bind as it parsed it, and from W2 the text's form and what it names, from its first line: whether the
+    host keeps a layout line's braces (bind=guid, bind_form=braces) or not (bind=unknown, bind_form=bare). Empty when every
+    panel is plainly active."""
+    first = {}
+    for line in launch.panel_lines:
+        first.setdefault(to_int(line.get("i"), -1), line)
+    # A W2 probe's lines all have bind_form; the first such line for each panel, where there is one.
+    for line in launch.panel_lines:
+        i = to_int(line.get("i"), -1)
+        if "bind_form" in line and "bind_form" not in first[i]:
+            first[i] = line
+    if all(line.get("bind", "active") == "active" and line.get("bind_form", "-") in ("-", "active") for line in first.values()):
+        return ""
+    return ", ".join("%d %s" % (i, "/".join(v for v in (line.get("bind", "-"), line.get("bind_form"), line.get("bind_ref"))
+                                            if v is not None)) for i, line in sorted(first.items()))
 
 
 def panels_lines(launches):
@@ -3350,6 +3400,384 @@ def menu_preview_lines(launch):
         lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
     lines.extend(["", "In order: %s." % launch.menu_preview.get("order", "-"), ""])
     return lines
+
+
+# The panels trial's bound steps (W2, "Bound panels"): bound panels against the active playlist. The verdicts are the
+# phase 7 exit's (p7-design.md section 4, W2): bound for bound-pair.txt, mixed for bound-mixed.txt. A panel plays its part
+# by what its jl_bind names (bind_ref), which the probe reads from the text the host passed, so a build that doesn't act on
+# jl_bind yet fails them on what its panels show, not on missing fields.
+BOUND_STEPS = ("bound_start", "switch", "edit_active", "edit_bound", "select_active", "select_bound", "undo_bound",
+               "queue_bound", "focus_bound", "focus_active", "put_back")
+# select_bound's rows 0-4, and what Q queues from them.
+BOUND_SELECTED = 5
+BOUND_QUEUED = 5
+# A bound step's record, as the steps table's columns.
+BOUND_STEP_COLUMNS = ("step", "settle", "driven", "why", "via", "active", "s_count", "f10k_count", "f50k_count", "f10k_order",
+                      "f50k_order", "f10k_undo", "queue", "queue_f10k", "queue_f50k", "queue_s", "selection", "restored")
+# What each panel shows, as the bound panels table's columns.
+BOUND_PANEL_COLUMNS = ("step", "i", "bind", "bind_form", "bind_ref", "ref", "count", "top_index", "active", "sel", "focus",
+                       "opens", "rows_hash", "text_ok", "s_differs", "draws", "band", "band_h")
+BOUND_CHECK_STEPS = ("ref", "count", "top_index", "rows_hash", "opens")
+
+
+def bound_layout_of(launch):
+    """The plan's bound_layout for the panels trial: pair, mixed, one, or None with no bound steps asked for."""
+    trial = panels_trial_of(launch)
+    spec = plan_trial(launch, trial) if trial is not None else {}
+    if spec.get("bound_steps") != 1:
+        return None
+    return spec.get("bound_layout") or "-"
+
+
+def bound_panel_lines(launch):
+    """The panel lines of the bound steps, as {step: {i: fields}}."""
+    lines = defaultdict(dict)
+    for line in launch.panel_lines:
+        if line.get("step") in BOUND_STEPS:
+            lines[line["step"]][to_int(line.get("i"), -1)] = line
+    return lines
+
+
+def bound_step_record(launch, name):
+    return next((step for step in launch.bound_steps if step.get("step") == name), {})
+
+
+def bound_parts(launch):
+    """Which panel plays which part, from bound_start's lines: the visible ones, the one bound to the 10k fixture, the one
+    bound to the 50k fixture, and the first with no GUID in its jl_bind (the Active one)."""
+    start = bound_panel_lines(launch).get("bound_start", {})
+    visible = [i for i, line in sorted(start.items()) if line.get("hidden") == "0"]
+    a = next((i for i in visible if start[i].get("bind_ref") == "f10k"), None)
+    b = next((i for i in visible if start[i].get("bind_ref") == "f50k"), None)
+    active = next((i for i in visible if start[i].get("bind_ref") == "-"), None)
+    return visible, a, b, active
+
+
+def frame_x(line):
+    return (line.get("frame_px") or "-").split(",")[0]
+
+
+def bound_steps_ran(launch, optional=()):
+    """Every bound step has its record and settled, and was driven but for those in optional, which may say no_panel."""
+    problems = []
+    for name in BOUND_STEPS:
+        record = bound_step_record(launch, name)
+        if not record:
+            problems.append("no step %s" % name)
+            continue
+        if record.get("settle") != "ok":
+            problems.append("%s didn't settle" % name)
+        if record.get("driven") != "1" and not (name in optional and record.get("why") == "no_panel"):
+            problems.append("%s wasn't driven: %s" % (name, record.get("why", "-")))
+    return problems
+
+
+def bound_field(lines, step, i, field):
+    return lines.get(step, {}).get(i, {}).get(field)
+
+
+def bound_layout_check(launch, want):
+    """Two visible panels side by side, with the binds the layout gives them: (passed, evidence)."""
+    lines = bound_panel_lines(launch)
+    start = lines.get("bound_start", {})
+    visible, a, b, active = bound_parts(launch)
+    said = "; ".join("panel %d at x %s, bind=%s, its jl_bind %s, naming %s" % (
+        i, frame_x(start[i]), start[i].get("bind", "-"), start[i].get("bind_form", "-"), start[i].get("bind_ref", "-"))
+        for i in visible) or "no visible panel at bound_start"
+    side_by_side = len(visible) == 2 and frame_x(start[visible[0]]) != frame_x(start[visible[1]])
+    if want == "pair":
+        return side_by_side and a is not None and b is not None, said
+    return side_by_side and a is not None and active is not None, said
+
+
+def bound_shown_check(launch, expect):
+    """Each panel shows what expect says at every bound step, with text_ok 1: (passed, evidence). expect: [(i, ref or
+    None for the active playlist's class)]."""
+    lines = bound_panel_lines(launch)
+    problems = []
+    for name in BOUND_STEPS:
+        active = bound_step_record(launch, name).get("active")
+        for i, ref in expect:
+            line = lines.get(name, {}).get(i)
+            if line is None:
+                problems.append("panel %d has no line at %s" % (i, name))
+                continue
+            wanted = ref if ref is not None else active
+            if line.get("ref") != wanted:
+                problems.append("panel %d showed %s at %s, not %s" % (i, line.get("ref", "-"), name, wanted))
+            if line.get("text_ok") != "1":
+                problems.append("panel %d's text_ok %s at %s" % (i, line.get("text_ok", "-"), name))
+    return not problems, "; ".join(problems[:4]) + (" and %d more" % (len(problems) - 4) if len(problems) > 4 else "") \
+        if problems else "every bound step, each panel its own playlist, text_ok 1"
+
+
+def bound_checks(launch):
+    """The bound verdict, the phase 7 exit (W2): (what, passed, what it rests on), for bound-pair.txt."""
+    if not launch.bound_steps:
+        return [("The bound steps ran", False, "no bound_step line: a probe build from before W2, or no bound_steps in "
+                                               "the plan")]
+    lines = bound_panel_lines(launch)
+    _, a, b, _ = bound_parts(launch)
+    checks = []
+    passed, said = bound_layout_check(launch, "pair")
+    checks.append(("Two visible panels side by side, bound to the 10k and the 50k fixture", passed, said))
+    ran = bound_steps_ran(launch, optional=("focus_active",))
+    checks.append(("Every bound step ran and settled", not ran, "; ".join(ran) or "all %d" % len(BOUND_STEPS)))
+    if a is None or b is None:
+        checks.append(("Each panel shows the playlist its jl_bind names", False, "no panel bound to each fixture"))
+        return checks
+    passed, said = bound_shown_check(launch, [(a, "f10k"), (b, "f50k")])
+    checks.append(("Each panel shows the playlist its jl_bind names, with text_ok 1, at every bound step", passed, said))
+
+    def field(step, i, name):
+        return bound_field(lines, step, i, name)
+
+    def num(step, i, name):
+        return to_int(field(step, i, name))
+
+    moved = ["panel %d's %s at %s: %s, at bound_start %s" % (i, name, step, field(step, i, name), field("bound_start", i, name))
+             for step in ("switch", "edit_active") for i in (a, b) for name in BOUND_CHECK_STEPS
+             if field(step, i, name) != field("bound_start", i, name)]
+    switched = bound_step_record(launch, "switch").get("active") == "scratch"
+    checks.append(("The switch and an edit of the active playlist leave both panels as they were",
+                   switched and not moved, ("S wasn't made active; " if not switched else "") +
+                   ("; ".join(moved) if moved else "ref, count, top_index, rows_hash and opens as at bound_start")))
+    rose = num("edit_bound", a, "count") is not None and num("edit_active", a, "count") is not None and \
+        num("edit_bound", a, "count") == num("edit_active", a, "count") + 1
+    others = field("edit_bound", b, "count") == field("edit_active", b, "count")
+    as_edit = field("edit_bound", a, "opens") == field("edit_active", a, "opens")
+    drew = (num("edit_bound", a, "draws") or 0) >= 1
+    checks.append(("An edit of the 10k fixture reaches only its panel, as an edit", rose and others and as_edit and drew,
+                   "panel %d's count %s to %s, opens %s to %s, %s draws; panel %d's count %s to %s" % (
+                       a, field("edit_active", a, "count"), field("edit_bound", a, "count"), field("edit_active", a, "opens"),
+                       field("edit_bound", a, "opens"), field("edit_bound", a, "draws"), b,
+                       field("edit_active", b, "count"), field("edit_bound", b, "count"))))
+    active_kept = all(field("select_active", i, "sel") == field("edit_bound", i, "sel") for i in (a, b))
+    bound_sel = num("select_bound", b, "sel") == BOUND_SELECTED and \
+        field("select_bound", a, "sel") == field("select_active", a, "sel")
+    checks.append(("A selection in the active playlist changes neither panel's; one through the 50k fixture's panel only "
+                   "its own", active_kept and bound_sel,
+                   "select_active: panel %d sel %s to %s, panel %d %s to %s; select_bound: panel %d sel %s (%d wanted), "
+                   "panel %d %s to %s" % (
+                       a, field("edit_bound", a, "sel"), field("select_active", a, "sel"), b, field("edit_bound", b, "sel"),
+                       field("select_active", b, "sel"), b, field("select_bound", b, "sel"), BOUND_SELECTED, a,
+                       field("select_active", a, "sel"), field("select_bound", a, "sel"))))
+    undo = bound_step_record(launch, "undo_bound")
+    before = bound_step_record(launch, "select_bound")
+    back = num("undo_bound", a, "count") is not None and num("undo_bound", a, "count") == num("bound_start", a, "count")
+    s_kept = undo.get("s_count") is not None and undo.get("s_count") == before.get("s_count")
+    checks.append(("Cmd+Z in the 10k fixture's panel undoes its edit, and not the active playlist's", back and s_kept,
+                   "panel %d's count %s, at bound_start %s; S's count %s, before it %s" % (
+                       a, field("undo_bound", a, "count"), field("bound_start", a, "count"), undo.get("s_count", "-"),
+                       before.get("s_count", "-"))))
+    queued = bound_step_record(launch, "queue_bound")
+    added = (to_int(queued.get("queue"), 0) - to_int(undo.get("queue"), 0),
+             to_int(queued.get("queue_f50k"), 0) - to_int(undo.get("queue_f50k"), 0))
+    checks.append(("Q in the 50k fixture's panel queues its own tracks", added == (BOUND_QUEUED, BOUND_QUEUED),
+                   "%d entries added, %d naming the 50k fixture (%d wanted)" % (added[0], added[1], BOUND_QUEUED)))
+    differs = [i for i in (a, b) if field("switch", i, "s_differs") != "1"]
+    checks.append(("S differs from each bound panel's rows in view, so text_ok can fail (K7)", not differs,
+                   "s_differs at switch: %s" % ", ".join("panel %d %s" % (i, field("switch", i, "s_differs")) for i in (a, b))))
+    start, end = bound_step_record(launch, "bound_start"), bound_step_record(launch, "put_back")
+    orders = all(end.get(k) is not None and end.get(k) == start.get(k) for k in ("f10k_order", "f50k_order"))
+    png = any(step == "put_back" and fields.get("status") == "ok" for step, fields in launch.panels_pngs)
+    checks.append(("Put back: the fixtures as they were, S gone, the window's image kept",
+                   orders and end.get("s_count") == "gone" and png,
+                   "order hashes %s; S %s; panels-put_back.png %s%s" % (
+                       "as at bound_start" if orders else "changed", end.get("s_count", "-"), "kept" if png else "missing",
+                       "; the 10k fixture's track was taken out by put_back, as no undo had" if end.get("restored") == "1"
+                       else "")))
+    return checks
+
+
+def mixed_checks(launch):
+    """The mixed verdict (W2), for bound-mixed.txt: the Active panel never reopens on bound edits, and Properties follow
+    first responder. The second half is W6's (K6): its check says so."""
+    if not launch.bound_steps:
+        return [("The bound steps ran", False, "no bound_step line: a probe build from before W2, or no bound_steps in "
+                                               "the plan")]
+    lines = bound_panel_lines(launch)
+    _, a, _, active = bound_parts(launch)
+    checks = []
+    passed, said = bound_layout_check(launch, "mixed")
+    checks.append(("Two visible panels side by side, one Active and one bound to the 10k fixture", passed, said))
+    ran = bound_steps_ran(launch)
+    checks.append(("Every bound step ran and settled", not ran, "; ".join(ran) or "all %d" % len(BOUND_STEPS)))
+    if a is None or active is None:
+        checks.append(("Each panel shows its own playlist", False, "no Active panel and one bound to the 10k fixture"))
+        return checks
+    passed, said = bound_shown_check(launch, [(a, "f10k"), (active, None)])
+    checks.append(("Each panel shows its own playlist, with text_ok 1, at every bound step", passed, said))
+
+    def field(step, i, name):
+        return bound_field(lines, step, i, name)
+
+    pairs = (("edit_active", "edit_bound"), ("select_active", "select_bound"), ("select_bound", "undo_bound"),
+             ("undo_bound", "queue_bound"))
+    reopened = ["%s %s to %s" % (after, field(before, active, "opens"), field(after, active, "opens"))
+                for before, after in pairs if field(after, active, "opens") != field(before, active, "opens")]
+    edited = bound_step_record(launch, "edit_bound")
+    previous = bound_step_record(launch, "edit_active")
+    really = edited.get("driven") == "1" and to_int(edited.get("f10k_count")) is not None and \
+        to_int(edited.get("f10k_count")) == (to_int(previous.get("f10k_count"), -2) + 1)
+    checks.append(("The Active panel never reopens on bound edits", really and not reopened,
+                   ("the 10k fixture wasn't edited; " if not really else "") +
+                   ("panel %d's opens moved at %s" % (active, ", ".join(reopened)) if reopened else
+                    "panel %d's opens %s from edit_active to queue_bound" % (active, field("queue_bound", active, "opens")))))
+    bound_focus, active_focus = bound_step_record(launch, "focus_bound"), bound_step_record(launch, "focus_active")
+    bound_sel, active_sel = field("focus_bound", a, "sel"), field("focus_active", active, "sel")
+    follows = bound_focus.get("driven") == "1" and active_focus.get("driven") == "1" and \
+        bound_focus.get("selection") == bound_sel and active_focus.get("selection") == active_sel and bound_sel != active_sel
+    checks.append(("Properties follow first responder (W6)", follows,
+                   "with the bound panel first responder, Properties %s and its selection %s; with the Active one, %s and %s%s" % (
+                       bound_focus.get("selection", "-"), bound_sel, active_focus.get("selection", "-"), active_sel,
+                       "; the two selections are the same size, so this tells nothing" if bound_sel == active_sel else "")))
+    return checks
+
+
+def bound_failures(launch, kind):
+    checks = bound_checks(launch) if kind == "bound" else mixed_checks(launch)
+    return [what for what, passed, _ in checks if not passed]
+
+
+def verdict_launch(folder):
+    """A launch read from its folder with its plan, for the verdicts that need both."""
+    launch = Launch(os.path.basename(folder), "", 0, "", 0, folder)
+    plan_path = os.path.join(folder, "plan.json")
+    if os.path.exists(plan_path):
+        try:
+            with open(plan_path, encoding="utf-8") as f:
+                launch.plan = json.load(f)
+        except ValueError:
+            launch.plan = {}
+    read_events(launch)
+    return launch
+
+
+def bound_verdict(folder, kind):
+    """bound or mixed: pass, or fail and which checks."""
+    launch = verdict_launch(folder)
+    if panels_trial_of(launch) is None:
+        return "fail: no panels trial in this launch"
+    failed = bound_failures(launch, kind)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def bound_edits_trial_of(launch):
+    """The bound edits' trial (--edits --bound): the edits trial whose plan says bound."""
+    return next((t for t in launch.trials if t.fields.get("kind") == "edits" and plan_trial(launch, t).get("bound") == 1), None)
+
+
+def bound_edits_checks(launch, trial=None):
+    """The bound edits' checks (W2): (what, passed, what it rests on). X1's rule on the full replace is the gate; the other
+    two replaces are reported in "Edits on a large list"."""
+    trial = trial or bound_edits_trial_of(launch)
+    if trial is None:
+        return [("The bound edits ran", False, "no edits trial with bound in its plan")]
+    checks = []
+    status = trial.end_fields.get("status")
+    skipped = to_int(trial.end_fields.get("skipped"), 0)
+    checks.append(("The trial ran to its end, every step settled", status == "settled" and not skipped,
+                   "ended %s, %s steps, %d skipped" % (status or "unfinished", trial.end_fields.get("steps", "-"), skipped)))
+    wrong = ["step %s: the panel showed %s with %s active, %s tracks against the playlist's %s" % (
+        line.get("step", "-"), line.get("panel_ref", "-"), line.get("active", "-"), line.get("panel_count", "-"),
+        line.get("target_count", "-")) for line in trial.edits_bound
+        if line.get("panel_ref") != "f10k" or line.get("active") != "f50k" or line.get("panel_count") != line.get("target_count")]
+    checks.append(("The panel showed the 10k fixture, and all of it, with the 50k fixture active throughout",
+                   bool(trial.edits_bound) and not wrong,
+                   "; ".join(wrong[:3]) if wrong else "%d records" % len(trial.edits_bound) if trial.edits_bound else
+                   "no edits_bound line: a probe build from before W2"))
+    replace = next((step for step in trial.edit_steps if step["step"] == EDIT_REPLACE), None)
+    if replace is None:
+        checks.append(("The full replace held X1's rule (D11)", False, "no full replace"))
+    else:
+        problems = replace_problems(replace)
+        if "to_flush" not in replace:
+            problems.insert(0, "no flush took it")
+        checks.append(("The full replace held X1's rule (D11)", not problems, "; ".join(problems) or
+                       "grouped %.1f ms after the edit, nothing in view moved, the whole list grouped" % replace["to_grouped"]))
+    put_backs = trial.put_backs
+    bad = [number for number, fields in enumerate(put_backs, 1) if fields.get("same") != "1"]
+    checks.append(("Each put back left the list as it was", len(put_backs) == 3 and not bad,
+                   "%d of 3 put backs%s" % (len(put_backs), "; not as it was: %s" % ", ".join(map(str, bad)) if bad else "")))
+    return checks
+
+
+def bound_edits_verdict(folder):
+    launch = verdict_launch(folder)
+    analyse_launch(launch)
+    failed = [what for what, passed, _ in bound_edits_checks(launch) if not passed]
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def bound_lines(launches):
+    """The bound steps and the bound edits (W2), launch by launch, or nothing with neither."""
+    panels = [l for l in launches if bound_layout_of(l) or l.bound_steps]
+    edits = [l for l in launches if bound_edits_trial_of(l) is not None]
+    if not panels and not edits:
+        return []
+    lines = ["## Bound panels", "",
+             "Panels bound to a playlist by jl_bind=guid against the active playlist (W2, \"Bound panels\" in "
+             "docs/OPEN_PATH_PROBE.md). A panel plays its part by what its jl_bind names (bind_ref), read from the text the "
+             "host passed (bind_form: braces kept, or bare). ref is the playlist it shows, by class; text_ok its first "
+             "column's text against the title format on its own playlist; s_differs whether S has other tracks than its "
+             "own at the rows in view (K7). band and band_h are W7's.", ""]
+    for launch in panels:
+        layout = bound_layout_of(launch) or "-"
+        lines.extend(["### %s, layout %s" % (launch.describe(), layout), ""])
+        binds = panels_binds_text(launch)
+        if binds:
+            lines.extend(["Binds, as each panel parsed its jl_bind, its form and what it names: %s." % binds, ""])
+        kind = {"pair": "bound", "mixed": "mixed"}.get(layout)
+        if kind:
+            checks = bound_checks(launch) if kind == "bound" else mixed_checks(launch)
+            lines.extend(["The %s verdict: %s." % (kind, "pass" if all(p for _, p, _ in checks) else "FAIL"), "",
+                          "| Check | Result | What it rests on |", "|---|---|---|"])
+            for what, passed, evidence in checks:
+                lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+            lines.append("")
+        if launch.bound_steps:
+            lines.extend(["| %s |" % " | ".join(BOUND_STEP_COLUMNS), "|%s" % ("---|" * len(BOUND_STEP_COLUMNS))])
+            for record in launch.bound_steps:
+                lines.append("| %s |" % " | ".join(record.get(column, "-") for column in BOUND_STEP_COLUMNS))
+            lines.append("")
+        shown = [line for line in launch.panel_lines if "ref" in line]
+        if shown:
+            order = PANELS_STEPS + BOUND_STEPS
+            lines.extend(["| %s |" % " | ".join(BOUND_PANEL_COLUMNS), "|%s" % ("---|" * len(BOUND_PANEL_COLUMNS))])
+            for line in sorted(shown, key=lambda l: (order.index(l.get("step")) if l.get("step") in order else len(order),
+                                                     to_int(l.get("i"), 0))):
+                lines.append("| %s |" % " | ".join(line.get(column, "-") for column in BOUND_PANEL_COLUMNS))
+            lines.append("")
+    for launch in edits:
+        trial = bound_edits_trial_of(launch)
+        checks = bound_edits_checks(launch, trial)
+        lines.extend(["### %s, the bound edits" % launch.describe(), "",
+                      "X1's full replace and its put back on the 10k fixture, which one panel bound to it shows while the 50k "
+                      "fixture is active, then through playlist_update_content and with as many tracks, each put back. Each "
+                      "step's times are in \"Edits on a large list\", under %s." % trial.fields.get("label", "-"), "",
+                      "The bound edits verdict: %s." % ("pass" if all(p for _, p, _ in checks) else "FAIL"), "",
+                      "| Check | Result | What it rests on |", "|---|---|---|"])
+        for what, passed, evidence in checks:
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+        lines.extend(["", "| step | panel_ref | panel_count | panel_opens | active | target_count |", "|---|---|---|---|---|---|"])
+        for line in trial.edits_bound:
+            lines.append("| %s |" % " | ".join(line.get(column, "-") for column in
+                                               ("step", "panel_ref", "panel_count", "panel_opens", "active", "target_count")))
+        lines.append("")
+    return lines
+
+
+def bound_flags(launches):
+    flags = []
+    for launch in launches:
+        kind = {"pair": "bound", "mixed": "mixed"}.get(bound_layout_of(launch))
+        if kind:
+            flags.extend("the %s verdict, %s: %s" % (kind, launch.describe(), what) for what in bound_failures(launch, kind))
+        if bound_edits_trial_of(launch) is not None:
+            flags.extend("the bound edits, %s: %s" % (launch.describe(), what)
+                         for what, passed, _ in bound_edits_checks(launch) if not passed)
+    return flags
 
 
 # The styles trial (measure_open_path.sh --styles). A settings change's classes, as settings_applied gives them
@@ -4650,19 +5078,55 @@ def style_flags(launches):
 # probe read in process at the plan's end ("# census_pl", "# census_cfg"). After equals before, but for what a control run
 # showed the host doing by itself, which census_host_deltas.txt lists. docs/OPEN_PATH_PROBE.md, "Census".
 CENSUS_BEFORE, CENSUS_AFTER = "census-before.txt", "census-after.txt"
-CENSUS_VERSION = "1"
+# 2 from K11 (W2): each playlist's playlist file, content=.
+CENSUS_VERSION = "2"
 DEFAULT_HOST_DELTAS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "census_host_deltas.txt")
 # What a control may allow, per trial kind: the playlists' order, files index.txt doesn't name, and on a fixture or a user
-# playlist its property values (the same property GUIDs), its markers table, or the rest of its props file (the schema,
-# another table, the file coming or going); and a lock by its name's hash and its mask. Never a playlist added or removed,
-# a property GUID, index.txt's lines, or a jl.browsing row or key: those are what SimPlaylist's own writes change.
-CENSUS_PARTS = ("values", "markers", "rest")
+# playlist its property values (the same property GUIDs), its markers table, the rest of its props file (the schema,
+# another table, the file coming or going), or its playlist file's bytes (K11); and a lock by its name's hash and its mask.
+# Never a playlist added or removed, a property GUID, index.txt's lines, or a jl.browsing row or key: those are what
+# SimPlaylist's own writes change.
+CENSUS_PARTS = ("values", "markers", "rest", "content")
 CENSUS_CLASSES = ("fixture", "user")
 CENSUS_ALLOWABLE = ("order", "orphans") + tuple("%s:%s" % (part, kind) for part in CENSUS_PARTS for kind in CENSUS_CLASSES)
 CENSUS_LOCK = re.compile(r"lock:[0-9a-f]{16}:0x[0-9a-f]+")
 # A props file the census couldn't read: not a plain file, or a journal beside it.
 CENSUS_UNREAD = ("-", "error", "journal")
 CENSUS_HASHES = ("dump", "props", "keys", "markers", "rest")
+# A playlist file the census couldn't read (K11): a link, or unreadable.
+CENSUS_CONTENT_UNREAD = ("-", "error")
+# The fixtures' names (probe_sandbox.sh's FIXTURE_NAMES): a plan that names one names the fixtures for the content check.
+CENSUS_FIXTURE_NAMES = ("probe 10k", "probe 50k")
+CENSUS_GUID = re.compile(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}")
+
+
+def census_guid_hash(guid):
+    """FNV-1a, 64 bits, over the GUID as the host prints it, upper case with no braces: the census's gh."""
+    value = 0xcbf29ce484222325
+    for byte in guid.upper().encode("ascii"):
+        value = ((value ^ byte) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+    return "%016x" % value
+
+
+def census_named(plan):
+    """What a launch's plan names (K11): the GUID hashes of every "guid" in it, and whether a "name" in it is a fixture's.
+    The content check holds only the playlists it doesn't name: a trial edits, and puts back, what it names."""
+    hashes, fixtures = set(), [False]
+
+    def walk(value):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if key == "guid" and isinstance(item, str) and CENSUS_GUID.fullmatch(item):
+                    hashes.add(census_guid_hash(item))
+                elif key == "name" and item in CENSUS_FIXTURE_NAMES:
+                    fixtures[0] = True
+                walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+
+    walk(plan if isinstance(plan, dict) else {})
+    return hashes, fixtures[0]
 
 
 def read_census(path):
@@ -4710,10 +5174,12 @@ def census_taken(launch):
             any(os.path.exists(os.path.join(launch.folder, name)) for name in (CENSUS_BEFORE, CENSUS_AFTER)))
 
 
-def census_out_of_process(before, after):
+def census_out_of_process(before, after, named=(frozenset(), False)):
     """What differs between a launch's two censuses, as (code, note) with one per playlist for a playlist's; what couldn't be
-    read; and how many props files were written again with the same content, which isn't a delta."""
+    read; and how many props files were written again with the same content, which isn't a delta. named is census_named's:
+    the playlists whose playlist file isn't held (K11)."""
     deltas, unread, rewritten = [], [], 0
+    named_hashes, named_fixtures = named
     if before is None or after is None:
         unread.append("no census %s the launch" % ("before" if before is None else "after"))
         return deltas, unread, rewritten
@@ -4751,6 +5217,15 @@ def census_out_of_process(before, after):
             deltas.append(("rest:" + kind, ""))
         if was["dump"] == now["dump"] and (was.get("size"), was.get("mtime")) != (now.get("size"), now.get("mtime")):
             rewritten += 1
+        # K11: the playlist file, the tracks in it, for each playlist the plan doesn't name.
+        if gh in named_hashes or (kind == "fixture" and named_fixtures):
+            continue
+        if was.get("content", "-") in CENSUS_CONTENT_UNREAD or now.get("content", "-") in CENSUS_CONTENT_UNREAD:
+            unread.append("a %s playlist's playlist file: %s before, %s after" % (
+                kind, "read" if was.get("content", "-") not in CENSUS_CONTENT_UNREAD else was.get("content", "-"),
+                "read" if now.get("content", "-") not in CENSUS_CONTENT_UNREAD else now.get("content", "-")))
+        elif was["content"] != now["content"]:
+            deltas.append(("content:" + kind, ""))
     if any(before["orphans"].get(key) != after["orphans"].get(key) for key in ("count", "set")):
         deltas.append(("orphans", "%s before, %s after" % (before["orphans"].get("count", "-"), after["orphans"].get("count", "-"))))
     was_rows, now_rows = before["config"].get("jl_browsing", "-"), after["config"].get("jl_browsing", "-")
@@ -4800,7 +5275,7 @@ def census_text(code, count, notes):
     said = " (%s)" % "; ".join(notes) if notes else ""
     if code in ("added", "removed"):
         return "%s: %s" % (code, plural(count, "playlist"))
-    if code.startswith(("keys:", "values:", "markers:", "rest:", "lock:")):
+    if code.startswith(("keys:", "values:", "markers:", "rest:", "content:", "lock:")):
         return "%s on %s%s" % (code, plural(count, "playlist"), said)
     return code + said
 
@@ -4811,7 +5286,7 @@ def census_verdict_of(launch, host_deltas):
     entries, problems = host_deltas
     before = read_census(os.path.join(launch.folder, CENSUS_BEFORE))
     after = read_census(os.path.join(launch.folder, CENSUS_AFTER))
-    out_deltas, unread, rewritten = census_out_of_process(before, after)
+    out_deltas, unread, rewritten = census_out_of_process(before, after, census_named(launch.plan))
     in_deltas, in_unread, locks = census_in_process(launch, before)
     unread += in_unread + ["the host deltas file's " + problem for problem in problems]
     trials = launch.plan.get("trials") if isinstance(launch.plan, dict) else None
@@ -4980,13 +5455,15 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(knob_lines(launches))
     lines.extend(listops_lines(launches, compared))
     lines.extend(panels_lines(launches))
+    lines.extend(bound_lines(launches))
     lines.extend(styles_lines(launches))
     lines.extend(builder_lines(launches))
     lines.extend(builder_switch_lines(launches))
     lines.extend(census_lines(all_launches, host_deltas))
 
     flags = (shadow_flags(launches) + miss_flags(launches) + cold_hit_flags(launches) + estimated_flags(launches) +
-             knob_flags(launches) + listops_flags(launches, compared) + panels_flags(launches) + styles_flags(launches) +
+             knob_flags(launches) + listops_flags(launches, compared) + panels_flags(launches) + bound_flags(launches) +
+             styles_flags(launches) +
              builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
@@ -5056,6 +5533,9 @@ def main():
     parser.add_argument("--panels-summary", metavar="FOLDER", help="prints one panels launch's panels, steps and captures in a line")
     parser.add_argument("--styles-verdict", metavar="FOLDER", help="prints what one styles launch's checks came to: pass, or fail and which")
     parser.add_argument("--menu-preview-verdict", metavar="FOLDER", help="prints what one panels launch's menu preview came to: pass, or fail and which")
+    parser.add_argument("--bound-verdict", metavar="FOLDER", help="prints what one bound-pair panels launch's bound steps came to (W2): pass, or fail and which")
+    parser.add_argument("--mixed-verdict", metavar="FOLDER", help="prints what one bound-mixed panels launch's bound steps came to (W2): pass, or fail and which")
+    parser.add_argument("--bound-edits-verdict", metavar="FOLDER", help="prints what one --edits --bound launch came to (W2): pass, or fail and which")
     parser.add_argument("--census-verdict", metavar="FOLDER", help="prints one launch's profile census: untouched, changed or "
                         "incomplete, and what")
     parser.add_argument("--host-deltas", metavar="FILE", default=DEFAULT_HOST_DELTAS,
@@ -5105,6 +5585,17 @@ def main():
         if not os.path.isdir(args.menu_preview_verdict):
             sys.exit("no such folder: " + args.menu_preview_verdict)
         print(menu_preview_verdict(args.menu_preview_verdict))
+        return
+    for folder, kind in ((args.bound_verdict, "bound"), (args.mixed_verdict, "mixed")):
+        if folder:
+            if not os.path.isdir(folder):
+                sys.exit("no such folder: " + folder)
+            print(bound_verdict(folder, kind))
+            return
+    if args.bound_edits_verdict:
+        if not os.path.isdir(args.bound_edits_verdict):
+            sys.exit("no such folder: " + args.bound_edits_verdict)
+        print(bound_edits_verdict(args.bound_edits_verdict))
         return
     if not args.out or not args.label:
         parser.error("an out folder and --label are required")

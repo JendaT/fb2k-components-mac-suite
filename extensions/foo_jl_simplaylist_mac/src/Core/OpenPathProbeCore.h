@@ -638,15 +638,58 @@ struct PanelsStepProgress {
     uint64_t panels = 0;            // the panels the settings went to: a mark each
     uint64_t unanswered = 0;        // covers in view of the visible panels with no answer in memory
     bool artRedrawPending = false;  // an answer has come that a visible panel hasn't drawn yet
+    // W2's bound steps ("Bound panels"), which edit, select and queue: a host note still waiting for its flush, and a
+    // panel's work out (a job, an edit's span, a lookup). The four steps before them leave both false.
+    bool changesPending = false;
+    bool workPending = false;
 };
 
 inline bool isPanelsStepReady(const PanelsStepProgress &p) {
-    return (!p.settingsStep || p.settingsApplied >= p.panels) && p.unanswered == 0 && !p.artRedrawPending;
+    return (!p.settingsStep || p.settingsApplied >= p.panels) && p.unanswered == 0 && !p.artRedrawPending &&
+           !p.changesPending && !p.workPending;
 }
 
 // readyForNs: how long isPanelsStepReady has held, with no break.
 inline bool isPanelsStepSettled(bool ready, uint64_t readyForNs, uint64_t sinceLastDrawNs) {
     return ready && readyForNs >= kPanelsQuietNs && sinceLastDrawNs >= kPanelsQuietNs;
+}
+
+// What a panel's jl_bind text looks like, with no GUID in it, for the panels trial's bind_form (W2): "-" with none,
+// "braces" for guid:{8-4-4-4-12} as the bound layouts write it, "bare" for guid:8-4-4-4-12, which is that with the braces
+// taken off on the way, "guid" for any other guid: text, "role" for role:..., "active", and "other". guid:, role: and
+// active compare in any ASCII case, as PanelHostParams.h's parse takes them. This answers whether the host keeps the
+// braces of a layout line's value: the panel's own bind= says only guid or unknown.
+inline bool startsWithAsciiCaseless(const std::string &text, const char *prefix) {
+    const size_t size = strlen(prefix);
+    if (text.size() < size) return false;
+    for (size_t i = 0; i < size; i++) {
+        const char a = (text[i] >= 'A' && text[i] <= 'Z') ? (char)(text[i] - 'A' + 'a') : text[i];
+        if (a != prefix[i]) return false;
+    }
+    return true;
+}
+
+// The GUID inside a guid: bind, with its braces or bare, or empty for anything else.
+inline std::string bindGuidText(const std::string &text) {
+    if (!startsWithAsciiCaseless(text, "guid:")) return "";
+    const std::string rest = text.substr(5);
+    if (rest.size() == 38 && rest.front() == '{' && rest.back() == '}' && isGuidText(rest.substr(1, 36))) {
+        return rest.substr(1, 36);
+    }
+    if (isGuidText(rest)) return rest;
+    return "";
+}
+
+inline const char *bindForm(const std::string &text) {
+    if (text.empty()) return "-";
+    if (startsWithAsciiCaseless(text, "guid:")) {
+        const std::string rest = text.substr(5);
+        if (bindGuidText(text).empty()) return "guid";
+        return rest.front() == '{' ? "braces" : "bare";
+    }
+    if (startsWithAsciiCaseless(text, "role:")) return "role";
+    if (text.size() == 6 && startsWithAsciiCaseless(text, "active")) return "active";
+    return "other";
 }
 
 // Its pixels. Every image here is 8-bit RGBA, 4 bytes a pixel with alpha last, and its first row at the top.

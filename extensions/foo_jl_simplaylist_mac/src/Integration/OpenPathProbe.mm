@@ -42,6 +42,7 @@
 #import "../UI/SimPlaylistMenuSearch.h"
 #import "../UI/SimPlaylistView.h"
 #import "../Core/AlbumArtCache.h"
+#import "../Core/ColumnDefinition.h"
 #import "../Core/PlaylistCommands.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "PlaylistCallbacks.h"
@@ -49,6 +50,8 @@
 #include "../Core/DisplayStyle.h"
 #include "../Core/DisplayStyleOptions.h"
 #include "../Core/OpenPathProbeCore.h"
+#include "../Core/PlaylistRef.h"
+#include "../Core/TitleFormatHelper.h"
 #include "BackgroundLayoutBuilder.h"
 #include "../Core/ShutdownGate.h"
 #include "../Core/SimPlaylistSettings.h"
@@ -71,6 +74,7 @@
 #include <memory>
 #include <mutex>
 #include <numeric>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -2630,6 +2634,48 @@ void runFlickTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) 
     });
 }
 
+// --- Which playlist is which, by class (W2): the panels trial's bound fields and the edits trial's bound variant. ---
+//
+// GUIDs as text, upper case with no braces (PlaylistRef::toString, pfc::print_guid's form), empty for none. Only the class
+// reaches the events file, never a GUID or a name.
+struct BoundRefs {
+    std::string f10k;     // the plan's f10k, the 10k fixture; the bound edits' target
+    std::string f50k;     // and f50k; the bound edits' active playlist
+    std::string scratch;  // S, the bound steps' scratch playlist, while it's there
+};
+
+// A playlist's GUID as text, upper case with no braces, or empty for none.
+std::string playlistGuidText(size_t playlist) {
+    playlist_manager_v5::ptr manager;
+    if (playlist == SIZE_MAX || !playlist_manager_v5::tryGet(manager) || playlist >= manager->get_playlist_count()) return "";
+    return simplaylist::PlaylistRef::fromGuid(manager->playlist_get_guid(playlist)).toString();
+}
+
+// Where a playlist is now, by its GUID's text: SIZE_MAX for none or gone.
+size_t playlistIndexOfGuidText(const std::string &text) {
+    playlist_manager_v5::ptr manager;
+    if (!isGuidText(text) || !playlist_manager_v5::tryGet(manager)) return SIZE_MAX;
+    return manager->find_playlist_by_guid(pfc::GUID_from_text(text.c_str()));
+}
+
+bool sameGuidText(const std::string &a, const std::string &b) {
+    return !a.empty() && a.size() == b.size() && strcasecmp(a.c_str(), b.c_str()) == 0;
+}
+
+// What a playlist is to the bound steps: f10k, f50k, S (scratch), another one, or none. browser and nowplaying, the
+// design's other two, come with the router's role property (W12): until then such a playlist reads other.
+const char *boundRefClass(const BoundRefs &refs, const std::string &guidText) {
+    if (guidText.empty()) return "none";
+    if (sameGuidText(guidText, refs.f10k)) return "f10k";
+    if (sameGuidText(guidText, refs.f50k)) return "f50k";
+    if (sameGuidText(guidText, refs.scratch)) return "scratch";
+    return "other";
+}
+
+const char *boundRefClassOf(const BoundRefs &refs, size_t playlist) {
+    return playlist == SIZE_MAX ? "none" : boundRefClass(refs, playlistGuidText(playlist));
+}
+
 // --- Trial kind "edits": what an edit of a large list costs on main, and whether the whole list is read (S20). ---
 //
 // On the target at its anchor, after the last revisit, in the run copy only. A copy of the last track's handle is
@@ -2649,9 +2695,19 @@ void runFlickTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) 
 
 const EditStep kEditSteps[] = {edit_add_end, edit_remove_end, edit_add_middle, edit_remove_middle, edit_refresh,
                                edit_replace_all, edit_put_back};
+// W2's bound variant (the spec's "bound": 1, measure_open_path.sh --edits --bound): X1's replace and its put back on a
+// playlist a bound panel shows while the spec's "active" is the active one, then the same through playlist_update_content
+// and with as many tracks as the list has, each put back. docs/OPEN_PATH_PROBE.md, "Bound panels".
+const EditStep kBoundEditSteps[] = {edit_replace_all, edit_put_back, edit_update_content, edit_put_back, edit_same_count,
+                                    edit_put_back};
 
 struct EditsTrial {
     TimedTrial timed;
+    // The bound variant: the target and the playlist that stays active, by GUID, as indices can move.
+    bool bound = false;
+    GUID targetGuid = {};
+    GUID activeGuid = {};
+    BoundRefs refs;  // f10k the target, f50k the active one, for "# edits_bound"
     size_t step = 0;
     size_t added = SIZE_MAX;  // where the last copy went, and only that is removed
     uint64_t stepNs = 0;
@@ -2675,9 +2731,42 @@ struct EditsTrial {
 
 void runEditStep(std::shared_ptr<EditsTrial> trial, dispatch_block_t next);
 
+size_t editStepCount(const EditsTrial &trial) {
+    return trial.bound ? sizeof(kBoundEditSteps) / sizeof(kBoundEditSteps[0]) : sizeof(kEditSteps) / sizeof(kEditSteps[0]);
+}
+
+EditStep editStepAt(const EditsTrial &trial, size_t step) {
+    return trial.bound ? kBoundEditSteps[step] : kEditSteps[step];
+}
+
+size_t playlistByGuid(const GUID &guid) {
+    playlist_manager_v5::ptr manager;
+    return playlist_manager_v5::tryGet(manager) ? manager->find_playlist_by_guid(guid) : SIZE_MAX;
+}
+
+// The bound variant's playlist that stays active, or for the rest the target.
+size_t editsActiveWanted(const EditsTrial &trial) {
+    return trial.bound ? playlistByGuid(trial.activeGuid) : trial.timed.target;
+}
+
+// "# edits_bound", the bound variant's: what the panel showed after each step (step 0 before the first), and what was
+// active, by class (f10k the target, f50k the active one).
+void noteEditsBound(const EditsTrial &trial, int step) {
+    SimPlaylistController *controller = g_controller;
+    NSDictionary<NSString *, id> *summary = [controller probePanelSummary];
+    const std::string current = [summary[@"current"] UTF8String] ?: "";
+    auto manager = playlist_manager::get();
+    const size_t target = playlistByGuid(trial.targetGuid);
+    note("edits_bound", "index=%lu step=%d panel_ref=%s panel_count=%ld panel_opens=%ld active=%s target_count=%ld",
+         (unsigned long)trial.timed.index, step, controller ? boundRefClass(trial.refs, current) : "none",
+         controller ? (long)controller.playlistView.itemCount : -1L, (long)[summary[@"opens"] integerValue],
+         boundRefClassOf(trial.refs, manager->get_active_playlist()),
+         target == SIZE_MAX ? -1L : (long)manager->playlist_get_item_count(target));
+}
+
 void endEdits(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
     const uint64_t endNs = nowNs();
-    const bool activeOk = trial->timed.target == playlist_manager::get()->get_active_playlist();
+    const bool activeOk = editsActiveWanted(*trial) == playlist_manager::get()->get_active_playlist();
     flush(nullptr);
     noteAt("trial_end", endNs, "index=%lu kind=edits status=%s elapsed_ms=%llu steps=%lu timeouts=%u skipped=%u active_ok=%d",
            (unsigned long)trial->timed.index, trial->timeouts == 0 ? "settled" : "timeout",
@@ -2757,6 +2846,13 @@ void waitForPutBack(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
         if (settled || now - trial->scrollNs >= kTrialTimeoutNs) {
             if (!settled) trial->timeouts++;
             notePutBack(*trial, true);
+            // The bound variant puts back after each of its replaces, and goes on from there.
+            if (trial->step < editStepCount(*trial)) {
+                afterMs(kBetweenTrialsMs, ^{
+                    runEditStep(trial, next);
+                });
+                return;
+            }
             endEdits(trial, next);
             return;
         }
@@ -2815,6 +2911,7 @@ void waitForEditStep(std::shared_ptr<EditsTrial> trial, EditStep step, dispatch_
             if (!settled) trial->timeouts++;
             const auto count = (int32_t)playlist_manager::get()->playlist_get_item_count(trial->timed.target);
             SPL_MARK(edit_e, (int32_t)step, settled ? 1 : 0, count);
+            if (trial->bound) noteEditsBound(*trial, (int)step);
             trial->step++;
             afterMs(kBetweenTrialsMs, ^{
                 if (step == edit_put_back) {
@@ -2837,21 +2934,24 @@ void waitForEditStep(std::shared_ptr<EditsTrial> trial, EditStep step, dispatch_
 
 void runEditStep(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
     try {
-        constexpr size_t kSteps = sizeof(kEditSteps) / sizeof(kEditSteps[0]);
-        if (trial->step >= kSteps) {
+        if (trial->step >= editStepCount(*trial)) {
             endEdits(trial, next);
             return;
         }
         auto manager = playlist_manager::get();
+        if (trial->bound) trial->timed.target = playlistByGuid(trial->targetGuid);
         const size_t playlist = trial->timed.target;
-        if (manager->get_active_playlist() != playlist || playlist == SIZE_MAX) {
-            note("trial_error", "index=%lu reason=target_not_active step=%lu", (unsigned long)trial->timed.index,
-                 (unsigned long)trial->step);
+        // The bound variant's target is never the active one: the panel bound to it shows it whatever is.
+        const size_t wanted = editsActiveWanted(*trial);
+        if (manager->get_active_playlist() != wanted || playlist == SIZE_MAX || wanted == SIZE_MAX ||
+            (trial->bound && wanted == playlist)) {
+            note("trial_error", "index=%lu reason=%s step=%lu", (unsigned long)trial->timed.index,
+                 trial->bound ? "bound_active_moved" : "target_not_active", (unsigned long)trial->step);
             putBackIfReplaced(trial);
             endEdits(trial, next);
             return;
         }
-        const EditStep step = kEditSteps[trial->step];
+        const EditStep step = editStepAt(*trial, trial->step);
         const size_t count = manager->playlist_get_item_count(playlist);
         size_t index = SIZE_MAX;
         metadb_handle_ptr handle;
@@ -2875,14 +2975,24 @@ void runEditStep(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
                 if (at < count && manager->playlist_get_item_handle(handle, playlist, at)) index = at;
                 break;
             }
-            case edit_replace_all: {
-                // Another playlist's tracks, by the spec, and never the target's own: that would be no replace.
+            case edit_replace_all:
+            case edit_update_content:
+            case edit_same_count: {
+                // Another playlist's tracks, by the spec, and never the target's own: that would be no replace. The
+                // same count takes as many of them as the target has, and none if there aren't that many.
                 id with = trial->timed.spec[@"replace_with"];
                 std::string resolvedBy;
                 const size_t source = [with isKindOfClass:[NSDictionary class]] ? resolvePlaylist(with, &resolvedBy) : SIZE_MAX;
+                trial->replacement.remove_all();
                 if (count > 0 && source != SIZE_MAX && source != playlist) {
-                    trial->replacement.remove_all();
                     manager->playlist_get_all_items(source, trial->replacement);
+                    if (step == edit_same_count) {
+                        if (trial->replacement.get_count() >= count) {
+                            trial->replacement.remove_from_idx(count, trial->replacement.get_count() - count);
+                        } else {
+                            trial->replacement.remove_all();
+                        }
+                    }
                 }
                 if (trial->replacement.get_count() > 0) {
                     manager->playlist_get_all_items(playlist, trial->before);
@@ -2926,10 +3036,16 @@ void runEditStep(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
                 metadb_io::get()->dispatch_refresh(handle);
                 break;
             case edit_replace_all:
+            case edit_same_count:
                 // Emptied and filled in this one block, so one flush: a replaceAll, which planRefresh can't build on.
                 trial->replaced = true;
                 manager->playlist_clear(playlist);
                 manager->playlist_add_items(playlist, trial->replacement, pfc::bit_array_false());
+                break;
+            case edit_update_content:
+                // The host's own diff of the two lists, with no undo point (W2: reported, not judged).
+                trial->replaced = true;
+                manager->playlist_update_content(playlist, trial->replacement, false);
                 break;
             case edit_put_back:
                 putListBack(*trial);
@@ -2943,24 +3059,66 @@ void runEditStep(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
     }
 }
 
+void beginEdits(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
+    try {
+        double load[3] = {};
+        getloadavg(load, 3);
+        flush(nullptr);
+        trial->timed.startNs = nowNs();
+        writeTrialBegin(trial->timed, trial->timed.startNs, load);
+        if (trial->bound) noteEditsBound(*trial, 0);
+        runEditStep(trial, next);
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)trial->timed.index, e.what());
+        next();
+    }
+}
+
 void runEditsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     waitForFirstDraw(^{
         try {
             auto trial = std::make_shared<EditsTrial>();
             trial->timed.index = index;
             trial->timed.spec = spec;
-            trial->timed.target = playlist_manager::get()->get_active_playlist();
-            if (!g_controller || trial->timed.target == SIZE_MAX) {
-                note("trial_error", "index=%lu reason=nothing_to_edit", (unsigned long)index);
+            NSInteger bound = 0;
+            trial->bound = integerField(spec, @"bound", &bound) && bound == 1;
+            if (!trial->bound) {
+                trial->timed.target = playlist_manager::get()->get_active_playlist();
+                if (!g_controller || trial->timed.target == SIZE_MAX) {
+                    note("trial_error", "index=%lu reason=nothing_to_edit", (unsigned long)index);
+                    next();
+                    return;
+                }
+                beginEdits(trial, next);
+                return;
+            }
+            // The bound variant: the spec's playlist is the target, by GUID from here, and its "active" made active if
+            // it isn't, with the panel let go quiet after that before the first step.
+            playlist_manager_v5::ptr manager5;
+            std::string resolvedBy;
+            const size_t target = resolvePlaylist(spec, &trial->timed.resolvedBy);
+            id activeSpec = spec[@"active"];
+            const size_t active = [activeSpec isKindOfClass:[NSDictionary class]] ? resolvePlaylist(activeSpec, &resolvedBy) : SIZE_MAX;
+            if (!g_controller || target == SIZE_MAX || active == SIZE_MAX || target == active ||
+                !playlist_manager_v5::tryGet(manager5)) {
+                note("trial_error", "index=%lu reason=bound_nothing_to_edit", (unsigned long)index);
                 next();
                 return;
             }
-            double load[3] = {};
-            getloadavg(load, 3);
-            flush(nullptr);
-            trial->timed.startNs = nowNs();
-            writeTrialBegin(trial->timed, trial->timed.startNs, load);
-            runEditStep(trial, next);
+            trial->timed.target = target;
+            trial->targetGuid = manager5->playlist_get_guid(target);
+            trial->activeGuid = manager5->playlist_get_guid(active);
+            trial->refs.f10k = playlistGuidText(target);
+            trial->refs.f50k = playlistGuidText(active);
+            auto manager = playlist_manager::get();
+            if (manager->get_active_playlist() == active) {
+                beginEdits(trial, next);
+                return;
+            }
+            manager->set_active_playlist(active);
+            waitForPanelQuiet(nowNs(), ^{
+                beginEdits(trial, next);
+            });
         } catch (const std::exception &e) {
             note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
             next();
@@ -4158,6 +4316,29 @@ NSBitmapImageRep *renderPanelOffscreen(NSView *root, CGFloat scale) {
     return rep;
 }
 
+// What the bound steps took and left (W2, "Bound panels" in docs/OPEN_PATH_PROBE.md).
+struct BoundFixture {
+    bool taken = false;
+    size_t count = 0;
+    uint64_t order = 0;
+    std::vector<bool> selected;
+    size_t focus = SIZE_MAX;
+};
+
+struct BoundRun {
+    bool on = false;      // the plan's bound_steps
+    size_t step = 0;
+    std::string why;      // the step's: empty once it has done what it does
+    long via = -1;        // the panel it went through, -1 for none
+    bool hasStart = false;
+    GUID start = {};      // the playlist active at bound_start
+    BoundFixture f10k, f50k;
+    NSResponder *responderBefore = nil;
+    bool responderTaken = false;
+    NSInteger eventNumber = 0;
+    bool restored10k = false;  // put_back took the edit_bound track out itself: no undo had
+};
+
 struct PanelsRun {
     NSUInteger index = 0;
     NSInteger holdS = 0;
@@ -4171,6 +4352,8 @@ struct PanelsRun {
     NSUInteger panels = 0;    // the most seen at a step
     NSInteger windowNumber = 0;  // the window last captured
     bool menuPreview = false;    // the plan's menu_preview: the live style preview in a real menu, after the steps (Y14)
+    BoundRefs refs;              // from the plan's f10k and f50k, and S once the bound steps make it
+    BoundRun bound;
     dispatch_block_t next = nil;
 };
 using PanelsRunPtr = std::shared_ptr<PanelsRun>;
@@ -4178,6 +4361,95 @@ using PanelsRunPtr = std::shared_ptr<PanelsRun>;
 void panelsStartStep(PanelsRunPtr run);
 void panelsMenuPreview(PanelsRunPtr run);
 void panelsFinish(PanelsRunPtr run);
+void boundStartStep(PanelsRunPtr run);
+
+// The playlist a panel's jl_bind names, by class: f10k, f50k, other, or "-" with no GUID in it.
+std::string panelBindRef(NSDictionary<NSString *, id> *summary, const BoundRefs &refs) {
+    const std::string guid = bindGuidText([summary[@"bind_text"] UTF8String] ?: "");
+    if (guid.empty()) return "-";
+    if (sameGuidText(guid, refs.f10k)) return "f10k";
+    if (sameGuidText(guid, refs.f50k)) return "f50k";
+    return "other";
+}
+
+// The playlist a panel should show: the one its jl_bind names, or the active one.
+size_t panelOwnPlaylist(NSDictionary<NSString *, id> *summary) {
+    const std::string guid = bindGuidText([summary[@"bind_text"] UTF8String] ?: "");
+    if (!guid.empty()) return playlistIndexOfGuidText(guid);
+    return playlist_manager::get()->get_active_playlist();
+}
+
+// The playlist indices of the rows in view, in order: List's and Rows' track rows, Grid's tiles and open tracks.
+std::vector<size_t> panelIndicesInView(SimPlaylistView *view) {
+    std::vector<size_t> indices;
+    if (!view) return indices;
+    NSInteger first = 0;
+    NSInteger last = -1;
+    [view probeRowsInRect:view.visibleRect first:&first last:&last];
+    const bool grid = [view probeDisplayStyle] == simplaylist::kDisplayStyleGrid;
+    for (NSInteger row = first; row <= last; row++) {
+        const NSInteger index = grid ? row : [view playlistIndexForRow:row];
+        if (index >= 0 && index < view.itemCount) indices.push_back((size_t)index);
+    }
+    return indices;
+}
+
+// A playlist's location hash at an index, or none past its end.
+std::optional<uint64_t> locationHashAt(size_t playlist, size_t index) {
+    metadb_handle_ptr handle;
+    if (playlist == SIZE_MAX || !playlist_manager::get()->playlist_get_item_handle(handle, playlist, index)) return std::nullopt;
+    const playable_location &location = handle->get_location();
+    return locationHash(location.get_path(), location.get_subsong());
+}
+
+// rows_hash: FNV over the location hashes of the rows in view, from the playlist on screen. "-" with none.
+std::string panelRowsHash(const std::vector<size_t> &indices, size_t current) {
+    if (indices.empty() || current == SIZE_MAX) return "-";
+    std::vector<uint64_t> locations;
+    locations.reserve(indices.size());
+    for (size_t index : indices) locations.push_back(locationHashAt(current, index).value_or(0));
+    return formatted("%016llx", (unsigned long long)orderHash(locations));
+}
+
+// text_ok: the data source's text in the first column that's a title format, for each row in view, against
+// playlist_item_format_title on the panel's own playlist at that index. "-" with no row in view or no such column.
+std::string panelTextOk(SimPlaylistView *view, const std::vector<size_t> &indices, size_t own) {
+    if (!view || indices.empty()) return "-";
+    NSArray<ColumnDefinition *> *columns = view.columns;
+    NSUInteger column = NSNotFound;
+    for (NSUInteger i = 0; i < columns.count; i++) {
+        if (columns[i].kind != ColumnKindQueuePosition) {
+            column = i;
+            break;
+        }
+    }
+    if (column == NSNotFound || !view.dataSource) return "-";
+    titleformat_object::ptr script = simplaylist::TitleFormatHelper::compile(columns[column].pattern.UTF8String ?: "");
+    auto manager = playlist_manager::get();
+    const size_t ownCount = own == SIZE_MAX ? 0 : manager->playlist_get_item_count(own);
+    for (size_t index : indices) {
+        if (index >= ownCount) return "0";
+        NSArray<NSString *> *values = [view.dataSource playlistView:view columnValuesForIndex:(NSInteger)index];
+        if (values.count <= column) return "0";
+        const std::string wanted = simplaylist::TitleFormatHelper::formatWithPlaylistContext(own, index, script);
+        NSString *expected = [NSString stringWithUTF8String:wanted.c_str()] ?: @"";
+        if (![values[column] isEqualToString:expected]) return "0";
+    }
+    return "1";
+}
+
+// s_differs (K7): whether S, at the indices in view, has another track than the panel's own playlist at one of them at
+// least, so text_ok can fail when a panel shows S in place of its own. "-" with no S.
+std::string panelScratchDiffers(const BoundRefs &refs, const std::vector<size_t> &indices, size_t own) {
+    const size_t scratch = playlistIndexOfGuidText(refs.scratch);
+    if (scratch == SIZE_MAX || indices.empty()) return "-";
+    for (size_t index : indices) {
+        const std::optional<uint64_t> inScratch = locationHashAt(scratch, index);
+        const std::optional<uint64_t> inOwn = locationHashAt(own, index);
+        if (!inScratch || !inOwn || *inScratch != *inOwn) return "1";
+    }
+    return "0";
+}
 
 // A width that may be -1 for none, which stays -1.
 std::string widthText(double width) {
@@ -4185,7 +4457,7 @@ std::string widthText(double width) {
 }
 
 // One panel's line, once its step has settled. window and capture are what was captured, empty if nothing was.
-void notePanel(const PanelsRun &run, NSUInteger i, SimPlaylistController *controller, NSWindow *window,
+void notePanel(const PanelsRun &run, const char *step, NSUInteger i, SimPlaylistController *controller, NSWindow *window,
                const RgbaImage &capture) {
     NSDictionary<NSString *, id> *summary = [controller probePanelSummary];
     // Before the render below, which draws the same covers from memory.
@@ -4240,32 +4512,44 @@ void notePanel(const PanelsRun &run, NSUInteger i, SimPlaylistController *contro
     // The display style the panel's view took (DisplayStyle.h), -1 with no view. header_hidden above follows it: Rows and
     // Grid hide the column header as jl_chrome=none does.
     const long long style = view ? (long long)[view probeDisplayStyle] : -1;
+    // W2's fields: which playlist the panel shows and what of it, and what its jl_bind names. band and band_h are the
+    // band's, which comes at W7: "-" until then.
+    const std::string current = [summary[@"current"] UTF8String] ?: "";
+    const size_t currentIndex = playlistIndexOfGuidText(current);
+    const size_t active = playlist_manager::get()->get_active_playlist();
+    const size_t ownPlaylist = panelOwnPlaylist(summary);
+    NSInteger top = -1;
+    double topOffset = 0;
+    if (![controller probeAnchorIndex:&top offset:&topOffset]) top = -1;
+    const std::vector<size_t> inView = panelIndicesInView(view);
+    const std::string bindText = [summary[@"bind_text"] UTF8String] ?: "";
     note("panel",
-         "step=%s i=%lu %s hidden=%d frame_px=%s fill=%s blur=%d header_hidden=%d header_accent=%ld scroll_top=%.2f scroll_h=%.2f clip_w=%.2f content_w=%.2f band_pt=%.2f fill_index=%ld stored_fill_w=%s alpha0_pct=%s bg_rgb=%s art_in_view=%d art_held=%d art_noart=%d art_unanswered=%d art_held_placeholder=%d draws=%llu style=%lld",
-         kPanelsSteps[run.step], (unsigned long)i, [summary[@"params"] UTF8String] ?: "-", hidden ? 1 : 0, framePx.c_str(),
+         "step=%s i=%lu %s hidden=%d frame_px=%s fill=%s blur=%d header_hidden=%d header_accent=%ld scroll_top=%.2f scroll_h=%.2f clip_w=%.2f content_w=%.2f band_pt=%.2f fill_index=%ld stored_fill_w=%s alpha0_pct=%s bg_rgb=%s art_in_view=%d art_held=%d art_noart=%d art_unanswered=%d art_held_placeholder=%d draws=%llu style=%lld ref=%s count=%ld top_index=%ld active=%d sel=%lu focus=%ld opens=%ld rows_hash=%s text_ok=%s band=- band_h=- bind_form=%s bind_ref=%s s_differs=%s",
+         step, (unsigned long)i, [summary[@"params"] UTF8String] ?: "-", hidden ? 1 : 0, framePx.c_str(),
          fill, [summary[@"blur"] boolValue] ? 1 : 0, [summary[@"header_hidden"] boolValue] ? 1 : 0,
          (long)[summary[@"header_accent"] integerValue], [summary[@"scroll_top"] doubleValue],
          [summary[@"scroll_h"] doubleValue], clipWidth, contentWidth, clipWidth - contentWidth,
          (long)[summary[@"fill_index"] integerValue], widthText([summary[@"stored_fill_w"] doubleValue]).c_str(),
          alpha0.c_str(), background.c_str(), art.inView, art.held, art.noArt, art.unanswered, art.heldPlaceholder,
-         (unsigned long long)draws, style);
+         (unsigned long long)draws, style, boundRefClass(run.refs, current), view ? (long)view.itemCount : -1L, (long)top,
+         currentIndex != SIZE_MAX && currentIndex == active ? 1 : 0, view ? (unsigned long)view.selectedIndices.count : 0UL,
+         view ? (long)view.focusIndex : -1L, (long)[summary[@"opens"] integerValue],
+         panelRowsHash(inView, currentIndex).c_str(), panelTextOk(view, inView, ownPlaylist).c_str(), bindForm(bindText),
+         panelBindRef(summary, run.refs).c_str(), panelScratchDiffers(run.refs, inView, ownPlaylist).c_str());
 }
 
 void panelsEnd(const PanelsRunPtr &run) {
-    note("trial_end", "index=%lu kind=panels status=%s elapsed_ms=%llu steps=%zu timeouts=%u panels=%lu",
+    note("trial_end", "index=%lu kind=panels status=%s elapsed_ms=%llu steps=%zu timeouts=%u panels=%lu bound_steps=%zu",
          (unsigned long)run->index, run->timeouts == 0 ? "ok" : "timeout", (nowNs() - run->startNs) / NSEC_PER_MSEC,
-         run->step, run->timeouts, (unsigned long)run->panels);
+         run->step, run->timeouts, (unsigned long)run->panels, run->bound.step);
     flush(nullptr);
     afterMs(kBetweenTrialsMs, run->next);
 }
 
-// The records of a step, once it has settled or run out of time, and the next step, or the end.
-void panelsRecordStep(PanelsRunPtr run, const char *settle) {
+// What follows a step, after its "# panels_step" (and a bound step's "# bound_step"): the window's image, a "# panel" line
+// per panel, then the image as panels-<step>.png.
+void panelsRecordLines(PanelsRun &run, const char *step) {
     NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
-    run->panels = MAX(run->panels, panels.count);
-    const char *step = kPanelsSteps[run->step];
-    note("panels_step", "step=%s settle=%s waited_ms=%llu panels=%lu", step, settle,
-         (nowNs() - run->stepStartNs) / NSEC_PER_MSEC, (unsigned long)panels.count);
     // The first visible panel's window, or failing that the first panel's that has one.
     NSWindow *window = nil;
     for (SimPlaylistController *controller in panels) {
@@ -4280,13 +4564,34 @@ void panelsRecordStep(PanelsRunPtr run, const char *settle) {
     }
     CGImageRef image = captureWindowImage(window, "panels_png");
     const RgbaImage capture = image ? rgbaOf(image) : RgbaImage();
-    if (window) run->windowNumber = window.windowNumber;
-    for (NSUInteger i = 0; i < panels.count; i++) notePanel(*run, i, panels[i], image ? window : nil, capture);
+    if (window) run.windowNumber = window.windowNumber;
+    for (NSUInteger i = 0; i < panels.count; i++) notePanel(run, step, i, panels[i], image ? window : nil, capture);
     if (image) {
         const std::string name = std::string("panels-") + step + ".png";
         writeImagePng(image, name.c_str(), "panels_png");
         CGImageRelease(image);
     }
+}
+
+// After the four steps, and the bound steps if the plan has them: the menu trial if it has that, else the hold and the end.
+void panelsAfterSteps(PanelsRunPtr run) {
+    if (run->menuPreview) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            panelsMenuPreview(run);
+        });
+        return;
+    }
+    panelsFinish(run);
+}
+
+// The records of a step, once it has settled or run out of time, and the next step, or the end.
+void panelsRecordStep(PanelsRunPtr run, const char *settle) {
+    NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+    run->panels = MAX(run->panels, panels.count);
+    const char *step = kPanelsSteps[run->step];
+    note("panels_step", "step=%s settle=%s waited_ms=%llu panels=%lu", step, settle,
+         (nowNs() - run->stepStartNs) / NSEC_PER_MSEC, (unsigned long)panels.count);
+    panelsRecordLines(*run, step);
     flush(nullptr);
     run->step++;
     if (run->step < kPanelsStepCount) {
@@ -4295,13 +4600,13 @@ void panelsRecordStep(PanelsRunPtr run, const char *settle) {
         });
         return;
     }
-    if (run->menuPreview) {
+    if (run->bound.on) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            panelsMenuPreview(run);
+            boundStartStep(run);
         });
         return;
     }
-    panelsFinish(run);
+    panelsAfterSteps(run);
 }
 
 // After the last step, and the menu trial if the plan has it: the hold, then the end.
@@ -4432,8 +4737,17 @@ void startPanels(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     if (integerField(spec, @"hold_s", &hold)) run->holdS = MAX((NSInteger)0, MIN(hold, kPanelsHoldMaxS));
     NSInteger menuPreview = 0;
     run->menuPreview = integerField(spec, @"menu_preview", &menuPreview) && menuPreview == 1;
-    note("trial_begin", "index=%lu kind=panels label=- hold_s=%ld panels=%lu menu_preview=%d", (unsigned long)index,
-         (long)run->holdS, (unsigned long)panels.count, run->menuPreview ? 1 : 0);
+    // W2: the fixtures by the plan's names, for every panel line's ref, and the bound steps if it asks for them.
+    std::string resolvedBy;
+    id f10k = spec[@"f10k"];
+    id f50k = spec[@"f50k"];
+    if ([f10k isKindOfClass:[NSDictionary class]]) run->refs.f10k = playlistGuidText(resolvePlaylist(f10k, &resolvedBy));
+    if ([f50k isKindOfClass:[NSDictionary class]]) run->refs.f50k = playlistGuidText(resolvePlaylist(f50k, &resolvedBy));
+    NSInteger boundSteps = 0;
+    run->bound.on = integerField(spec, @"bound_steps", &boundSteps) && boundSteps == 1;
+    note("trial_begin", "index=%lu kind=panels label=- hold_s=%ld panels=%lu menu_preview=%d bound=%d f10k=%d f50k=%d",
+         (unsigned long)index, (long)run->holdS, (unsigned long)panels.count, run->menuPreview ? 1 : 0,
+         run->bound.on ? 1 : 0, run->refs.f10k.empty() ? 0 : 1, run->refs.f50k.empty() ? 0 : 1);
     // On before the first step's settings, and on to the end of the process.
     configOverlay().setOn(true);
     panelsStartStep(run);
@@ -4451,6 +4765,418 @@ void runPanelsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
             }
         });
     });
+}
+
+// --- The panels trial's bound steps (W2): bound panels against the active playlist. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Bound panels". With the plan's bound_steps, after the four steps and before the menu preview,
+// on the run copy's fixtures and a scratch playlist S, and never starting playback. A panel's part goes by what its
+// jl_bind names, which the probe reads from the text the host passed, so it holds on a build that doesn't act on jl_bind
+// yet (W2's negative control): A is the panel bound to the 10k fixture, B the one bound to the 50k fixture or, in a
+// layout with none, A; the Active panel is the first visible one with no GUID in its jl_bind.
+//
+//   bound_start    nothing: what each panel shows before, the fixtures' selection and focus kept for put_back
+//   switch         S made from the 50k fixture's last 20 tracks, reversed (K7), and made active
+//   edit_active    S's last track added at its top
+//   edit_bound     playlist_undo_backup on the 10k fixture, then its first track added at its top
+//   select_active  rows 0-2 of S selected, through the host
+//   select_bound   B to its top, then a click on row 0 and a shift-click on row 4
+//   undo_bound     Cmd+Z through A's performKeyEquivalent:, A first responder
+//   queue_bound    Q through B's keyDown:, with B's rows 0-4 selected
+//   focus_bound    B first responder
+//   focus_active   the Active panel first responder; none in a layout with no Active panel
+//   put_back       the queue flushed, S removed, the 10k fixture's track taken out if it's still in, both fixtures'
+//                  selection and focus as at bound_start, the playlist active then active again, the first responder back
+//
+// Each step settles as a panels step does (isPanelsStepReady, with nothing it set off still out), or after
+// kPanelsStepCapNs, then "# panels_step", "# bound_step" and the panel lines, as the four steps write them.
+
+constexpr const char *kBoundSteps[] = {"bound_start", "switch", "edit_active", "edit_bound", "select_active", "select_bound",
+                                       "undo_bound", "queue_bound", "focus_bound", "focus_active", "put_back"};
+constexpr size_t kBoundStepCount = sizeof(kBoundSteps) / sizeof(kBoundSteps[0]);
+constexpr size_t kBoundScratchTracks = 20;
+constexpr size_t kBoundSelectActive = 3;   // S's rows 0-2: another count than B's 5, so focus_* can tell them apart
+constexpr NSInteger kBoundSelectLast = 4;  // B's rows 0-4
+const char *const kBoundScratchName = "spl bound S";
+
+// Defined with the list-operations trial below.
+NSEvent *listopsKeyEvent(SimPlaylistView *view, NSString *characters, unsigned short keyCode, NSEventModifierFlags flags);
+std::string listopsTrackPoint(SimPlaylistView *view, NSInteger playlistIndex, bool top, NSPoint *outInWindow);
+
+void boundWaitForStep(PanelsRunPtr run);
+
+// The panels by the part they play, by place in the probe's list, -1 for none.
+struct BoundPanels {
+    long a = -1;       // bound to the 10k fixture
+    long b = -1;       // bound to the 50k fixture, else A
+    long active = -1;  // the first visible panel with no GUID in its jl_bind
+};
+
+BoundPanels boundPanels(const PanelsRun &run, NSArray<SimPlaylistController *> *panels) {
+    BoundPanels out;
+    long fifty = -1;
+    for (NSUInteger i = 0; i < panels.count; i++) {
+        if (panelHidden(panels[i])) continue;
+        NSDictionary<NSString *, id> *summary = [panels[i] probePanelSummary];
+        const std::string ref = panelBindRef(summary, run.refs);
+        if (ref == "f10k" && out.a < 0) out.a = (long)i;
+        if (ref == "f50k" && fifty < 0) fifty = (long)i;
+        if (ref == "-" && out.active < 0) out.active = (long)i;
+    }
+    out.b = fifty >= 0 ? fifty : out.a;
+    return out;
+}
+
+BoundFixture boundFixtureNow(size_t playlist) {
+    BoundFixture fixture;
+    if (playlist == SIZE_MAX) return fixture;
+    auto manager = playlist_manager::get();
+    fixture.taken = true;
+    fixture.count = manager->playlist_get_item_count(playlist);
+    metadb_handle_list items;
+    manager->playlist_get_all_items(playlist, items);
+    std::vector<uint64_t> locations;
+    locations.reserve(items.get_count());
+    for (size_t i = 0; i < items.get_count(); i++) {
+        const playable_location &location = items[i]->get_location();
+        locations.push_back(locationHash(location.get_path(), location.get_subsong()));
+    }
+    fixture.order = orderHash(locations);
+    pfc::bit_array_bittable mask(fixture.count);
+    manager->playlist_get_selection_mask(playlist, mask);
+    fixture.selected.resize(fixture.count);
+    for (size_t i = 0; i < fixture.count; i++) fixture.selected[i] = mask.get(i);
+    fixture.focus = manager->playlist_get_focus_item(playlist);
+    return fixture;
+}
+
+// A list's order hash after its first item, for put_back: whether the 10k fixture is what it was plus edit_bound's track.
+uint64_t orderHashFrom(size_t playlist, size_t first) {
+    metadb_handle_list items;
+    playlist_manager::get()->playlist_get_all_items(playlist, items);
+    std::vector<uint64_t> locations;
+    for (size_t i = first; i < items.get_count(); i++) {
+        const playable_location &location = items[i]->get_location();
+        locations.push_back(locationHash(location.get_path(), location.get_subsong()));
+    }
+    return orderHash(locations);
+}
+
+NSEvent *boundMouseEvent(BoundRun &bound, SimPlaylistView *view, NSEventType type, NSPoint inWindow, NSEventModifierFlags flags) {
+    return [NSEvent mouseEventWithType:type
+                              location:inWindow
+                         modifierFlags:flags
+                             timestamp:NSProcessInfo.processInfo.systemUptime
+                          windowNumber:view.window.windowNumber
+                               context:nil
+                           eventNumber:++bound.eventNumber
+                            clickCount:1
+                              pressure:1.0];
+}
+
+// A click on a track's row through the view's own mouseDown: and mouseUp:, as the list-operations trial clicks.
+std::string boundClick(BoundRun &bound, SimPlaylistView *view, NSInteger playlistIndex, NSEventModifierFlags flags) {
+    NSPoint inWindow = NSZeroPoint;
+    const std::string why = listopsTrackPoint(view, playlistIndex, false, &inWindow);
+    if (!why.empty()) return why;
+    [view mouseDown:boundMouseEvent(bound, view, NSEventTypeLeftMouseDown, inWindow, flags)];
+    [view mouseUp:boundMouseEvent(bound, view, NSEventTypeLeftMouseUp, inWindow, flags)];
+    return "";
+}
+
+// The view first responder, what held that first kept for put_back.
+std::string boundFirstResponder(BoundRun &bound, SimPlaylistView *view) {
+    NSWindow *window = view.window;
+    if (!window) return "no_window";
+    if (!bound.responderTaken) {
+        bound.responderBefore = window.firstResponder;
+        bound.responderTaken = true;
+    }
+    if (window.firstResponder != view) [window makeFirstResponder:view];
+    return window.firstResponder == view ? "" : "not_first_responder";
+}
+
+SimPlaylistController *boundPanelAt(NSArray<SimPlaylistController *> *panels, long place) {
+    return place >= 0 && (NSUInteger)place < panels.count ? panels[(NSUInteger)place] : nil;
+}
+
+// put_back's part, and every way out's: nothing of the steps left in the run copy that can be taken out.
+void boundPutBack(PanelsRun &run) {
+    auto manager = playlist_manager::get();
+    BoundRun &bound = run.bound;
+    manager->queue_flush();
+    const size_t scratch = playlistIndexOfGuidText(run.refs.scratch);
+    if (scratch != SIZE_MAX) manager->remove_playlist(scratch);
+    run.refs.scratch.clear();
+    const size_t f10k = playlistIndexOfGuidText(run.refs.f10k);
+    if (f10k != SIZE_MAX && bound.f10k.taken && manager->playlist_get_item_count(f10k) == bound.f10k.count + 1 &&
+        orderHashFrom(f10k, 1) == bound.f10k.order) {
+        manager->playlist_remove_items(f10k, pfc::bit_array_one(0));
+        bound.restored10k = true;
+    }
+    const std::pair<size_t, const BoundFixture *> fixtures[] = {{f10k, &bound.f10k},
+                                                               {playlistIndexOfGuidText(run.refs.f50k), &bound.f50k}};
+    for (const auto &[playlist, fixture] : fixtures) {
+        if (playlist == SIZE_MAX || !fixture->taken || manager->playlist_get_item_count(playlist) != fixture->count) continue;
+        pfc::bit_array_bittable mask(fixture->count);
+        for (size_t i = 0; i < fixture->count; i++) mask.set(i, fixture->selected[i]);
+        manager->playlist_set_selection(playlist, pfc::bit_array_true(), mask);
+        if (fixture->focus != SIZE_MAX) manager->playlist_set_focus_item(playlist, fixture->focus);
+    }
+    playlist_manager_v5::ptr manager5;
+    if (bound.hasStart && playlist_manager_v5::tryGet(manager5)) {
+        const size_t start = manager5->find_playlist_by_guid(bound.start);
+        if (start != SIZE_MAX) manager->set_active_playlist(start);
+    }
+    if (bound.responderTaken) {
+        for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+            NSWindow *window = controller.view.window;
+            if (window && window.firstResponder == controller.playlistView) {
+                [window makeFirstResponder:bound.responderBefore];
+                break;
+            }
+        }
+        bound.responderTaken = false;
+        bound.responderBefore = nil;
+    }
+}
+
+// What the step does: empty once it has done it, or why it couldn't, and then it has done nothing.
+std::string boundRunStep(PanelsRun &run, NSArray<SimPlaylistController *> *panels) {
+    auto manager = playlist_manager::get();
+    BoundRun &bound = run.bound;
+    const BoundPanels parts = boundPanels(run, panels);
+    const std::string name = kBoundSteps[bound.step];
+    const size_t f10k = playlistIndexOfGuidText(run.refs.f10k);
+    const size_t f50k = playlistIndexOfGuidText(run.refs.f50k);
+    const size_t scratch = playlistIndexOfGuidText(run.refs.scratch);
+    bound.via = -1;
+    if (name == "bound_start") {
+        if (f10k == SIZE_MAX || f50k == SIZE_MAX) return "no_fixture";
+        playlist_manager_v5::ptr manager5;
+        const size_t active = manager->get_active_playlist();
+        if (active != SIZE_MAX && playlist_manager_v5::tryGet(manager5)) {
+            bound.start = manager5->playlist_get_guid(active);
+            bound.hasStart = true;
+        }
+        bound.f10k = boundFixtureNow(f10k);
+        bound.f50k = boundFixtureNow(f50k);
+        return "";
+    }
+    if (name == "switch") {
+        if (f50k == SIZE_MAX) return "no_fixture";
+        const size_t count = manager->playlist_get_item_count(f50k);
+        if (count < kBoundScratchTracks) return "fixture_too_short";
+        metadb_handle_list part;
+        for (size_t k = 0; k < kBoundScratchTracks; k++) {
+            metadb_handle_ptr handle;
+            if (!manager->playlist_get_item_handle(handle, f50k, count - 1 - k)) return "no_track";
+            part.add_item(handle);
+        }
+        const size_t made = manager->create_playlist(kBoundScratchName, pfc_infinite, pfc_infinite);
+        if (made == SIZE_MAX) return "create_failed";
+        run.refs.scratch = playlistGuidText(made);
+        manager->playlist_add_items(made, part, pfc::bit_array_false());
+        manager->set_active_playlist(made);
+        return "";
+    }
+    if (name == "edit_active") {
+        if (scratch == SIZE_MAX) return "no_scratch";
+        const size_t count = manager->playlist_get_item_count(scratch);
+        metadb_handle_ptr handle;
+        if (count == 0 || !manager->playlist_get_item_handle(handle, scratch, count - 1)) return "no_track";
+        manager->playlist_insert_items(scratch, 0, pfc::list_single_ref_t<metadb_handle_ptr>(handle), pfc::bit_array_false());
+        return "";
+    }
+    if (name == "edit_bound") {
+        if (f10k == SIZE_MAX) return "no_fixture";
+        metadb_handle_ptr handle;
+        if (!manager->playlist_get_item_handle(handle, f10k, 0)) return "no_track";
+        manager->playlist_undo_backup(f10k);
+        manager->playlist_insert_items(f10k, 0, pfc::list_single_ref_t<metadb_handle_ptr>(handle), pfc::bit_array_false());
+        return "";
+    }
+    if (name == "select_active") {
+        if (scratch == SIZE_MAX) return "no_scratch";
+        if (manager->playlist_get_item_count(scratch) < kBoundSelectActive) return "too_short";
+        manager->playlist_set_selection(scratch, pfc::bit_array_true(), pfc::bit_array_range(0, kBoundSelectActive));
+        return "";
+    }
+    if (name == "select_bound") {
+        SimPlaylistController *controller = boundPanelAt(panels, parts.b);
+        if (!controller) return "no_panel";
+        bound.via = parts.b;
+        [controller probeScrollToTop];
+        SimPlaylistView *view = controller.playlistView;
+        NSPoint unused = NSZeroPoint;
+        std::string why = listopsTrackPoint(view, 0, false, &unused);
+        if (why.empty()) why = listopsTrackPoint(view, kBoundSelectLast, false, &unused);
+        if (!why.empty()) return why;
+        boundClick(bound, view, 0, 0);
+        return boundClick(bound, view, kBoundSelectLast, NSEventModifierFlagShift);
+    }
+    if (name == "undo_bound") {
+        SimPlaylistController *controller = boundPanelAt(panels, parts.a);
+        if (!controller) return "no_panel";
+        bound.via = parts.a;
+        SimPlaylistView *view = controller.playlistView;
+        const std::string why = boundFirstResponder(bound, view);
+        if (!why.empty()) return why;
+        NSEvent *event = listopsKeyEvent(view, @"z", 6, NSEventModifierFlagCommand);
+        return [view performKeyEquivalent:event] ? "" : "key_not_taken";
+    }
+    if (name == "queue_bound") {
+        SimPlaylistController *controller = boundPanelAt(panels, parts.b);
+        if (!controller) return "no_panel";
+        bound.via = parts.b;
+        SimPlaylistView *view = controller.playlistView;
+        if (!view.window) return "no_window";
+        [view keyDown:listopsKeyEvent(view, @"q", 12, 0)];
+        return "";
+    }
+    if (name == "focus_bound" || name == "focus_active") {
+        const long place = name == "focus_bound" ? parts.b : parts.active;
+        SimPlaylistController *controller = boundPanelAt(panels, place);
+        if (!controller) return "no_panel";
+        bound.via = place;
+        return boundFirstResponder(bound, controller.playlistView);
+    }
+    if (name == "put_back") {
+        boundPutBack(run);
+        return "";
+    }
+    return "unknown_step";
+}
+
+// ui_selection_manager's selection, what Properties shows, as a count: "-" if it can't be read.
+std::string boundSelectionCount() {
+    try {
+        metadb_handle_list selection;
+        ui_selection_manager::get()->get_selection(selection);
+        return formatted("%lu", (unsigned long)selection.get_count());
+    } catch (const std::exception &) {
+        return "-";
+    }
+}
+
+std::string boundFixtureFields(const char *prefix, size_t playlist) {
+    if (playlist == SIZE_MAX) return formatted("%s_count=gone %s_order=- %s_undo=-", prefix, prefix, prefix);
+    const BoundFixture now = boundFixtureNow(playlist);
+    return formatted("%s_count=%lu %s_order=%016llx %s_undo=%d", prefix, (unsigned long)now.count, prefix,
+                     (unsigned long long)now.order, prefix, playlist_manager::get()->playlist_is_undo_available(playlist) ? 1 : 0);
+}
+
+// "# bound_step": what the step did and what the host holds once it has settled. queue_* count the queue's entries by
+// the playlist each names (m_playlist).
+void boundNoteStep(const PanelsRun &run, const char *settle) {
+    auto manager = playlist_manager::get();
+    const BoundRun &bound = run.bound;
+    const size_t f10k = playlistIndexOfGuidText(run.refs.f10k);
+    const size_t f50k = playlistIndexOfGuidText(run.refs.f50k);
+    const size_t scratch = playlistIndexOfGuidText(run.refs.scratch);
+    pfc::list_t<t_playback_queue_item> queue;
+    manager->queue_get_contents(queue);
+    unsigned long in10k = 0, in50k = 0, inScratch = 0;
+    for (size_t i = 0; i < queue.get_count(); i++) {
+        const size_t playlist = queue[i].m_playlist;
+        if (playlist == SIZE_MAX) continue;
+        if (playlist == f10k) in10k++;
+        if (playlist == f50k) in50k++;
+        if (playlist == scratch) inScratch++;
+    }
+    note("bound_step",
+         "step=%s settle=%s driven=%d why=%s via=%ld active=%s s_count=%s %s %s queue=%lu queue_f10k=%lu queue_f50k=%lu queue_s=%lu selection=%s restored=%d",
+         kBoundSteps[bound.step], settle, bound.why.empty() ? 1 : 0, bound.why.empty() ? "-" : bound.why.c_str(), bound.via,
+         boundRefClassOf(run.refs, manager->get_active_playlist()),
+         scratch == SIZE_MAX ? "gone" : formatted("%lu", (unsigned long)manager->playlist_get_item_count(scratch)).c_str(),
+         boundFixtureFields("f10k", f10k).c_str(), boundFixtureFields("f50k", f50k).c_str(),
+         (unsigned long)queue.get_count(), in10k, in50k, inScratch, boundSelectionCount().c_str(), bound.restored10k ? 1 : 0);
+}
+
+void boundRecordStep(PanelsRunPtr run, const char *settle) {
+    NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+    run->panels = MAX(run->panels, panels.count);
+    const char *step = kBoundSteps[run->bound.step];
+    note("panels_step", "step=%s settle=%s waited_ms=%llu panels=%lu", step, settle,
+         (nowNs() - run->stepStartNs) / NSEC_PER_MSEC, (unsigned long)panels.count);
+    boundNoteStep(*run, settle);
+    panelsRecordLines(*run, step);
+    flush(nullptr);
+    run->bound.step++;
+    if (run->bound.step < kBoundStepCount) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            boundStartStep(run);
+        });
+        return;
+    }
+    panelsAfterSteps(run);
+}
+
+// A trial error on the way: what the steps left taken out at once, then on to what comes after them.
+void boundAbort(PanelsRunPtr run, const char *reason) {
+    note("trial_error", "index=%lu reason=%s step=%s", (unsigned long)run->index, reason,
+         run->bound.step < kBoundStepCount ? kBoundSteps[run->bound.step] : "-");
+    try {
+        boundPutBack(*run);
+    } catch (const std::exception &) {
+        note("trial_error", "index=%lu reason=bound_put_back_failed", (unsigned long)run->index);
+    }
+    run->next();
+}
+
+void boundWaitForStep(PanelsRunPtr run) {
+    try {
+        NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+        PanelsStepProgress progress;
+        progress.panels = panels.count;
+        progress.artRedrawPending = g_artRedrawAwaitingDraw;
+        progress.changesPending = SimPlaylistCallbackManager::instance().changesPending();
+        for (SimPlaylistController *controller in panels) {
+            if ([controller probeEditWorkPending]) progress.workPending = true;
+            if (panelHidden(controller)) continue;
+            if ([controller probeArtRedrawScheduled]) progress.artRedrawPending = true;
+            progress.unanswered += (uint64_t)panelArtOf(controller).unanswered;
+        }
+        const uint64_t now = nowNs();
+        const bool ready = isPanelsStepReady(progress);
+        if (!ready) {
+            run->readySinceNs = 0;
+        } else if (run->readySinceNs == 0) {
+            run->readySinceNs = now;
+        }
+        if (isPanelsStepSettled(ready, ready ? now - run->readySinceNs : 0, now - g_lastDrawNs)) {
+            boundRecordStep(run, "ok");
+            return;
+        }
+        if (now - run->stepStartNs >= kPanelsStepCapNs) {
+            run->timeouts++;
+            boundRecordStep(run, "timeout");
+            return;
+        }
+        afterMs(kPanelsPollMs, ^{
+            boundWaitForStep(run);
+        });
+    } catch (const std::exception &e) {
+        boundAbort(run, e.what());
+    }
+}
+
+void boundStartStep(PanelsRunPtr run) {
+    try {
+        NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+        run->stepStartNs = nowNs();
+        run->readySinceNs = 0;
+        run->drawsAtStart.clear();
+        for (SimPlaylistController *controller in panels) {
+            run->drawsAtStart[(__bridge const void *)controller.playlistView] = panelDraws(controller.playlistView);
+        }
+        run->bound.why = boundRunStep(*run, panels);
+        afterMs(kPanelsPollMs, ^{
+            boundWaitForStep(run);
+        });
+    } catch (const std::exception &e) {
+        boundAbort(run, e.what());
+    }
 }
 
 // --- Trial kind "styles": settings steps that change the layout and nothing else, and what each one cost. ---

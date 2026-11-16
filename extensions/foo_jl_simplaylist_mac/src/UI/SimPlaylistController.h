@@ -118,6 +118,8 @@ NS_ASSUME_NONNULL_BEGIN
 // the column that fills the width, the columns controller's fitter's: -1 in classic (forceFill NO) and with no columns,
 // a shell panel's fill column otherwise; stored_fill_w: that column's width in the stored layout, -1 with no fill
 // column. scroll_x, scroll_top, scroll_w, scroll_h: the scroll view's rect in the root, in points from its top left.
+// W2's: current (NSString), the playlist on screen as its GUID's text, upper case with no braces, empty for none; opens,
+// the session's opens so far; bind_text (NSString), jl_bind's value as the host passed it, empty with none.
 - (NSDictionary<NSString *, id> *)probePanelSummary;
 // Drives the columns controller's header delegate as a drag of a column's divider would: the first column that is neither
 // locked nor the fill column, to its width plus points over steps calls, the header bar marked for display after each as

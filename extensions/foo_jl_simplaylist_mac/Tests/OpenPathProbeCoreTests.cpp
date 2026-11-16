@@ -36,6 +36,8 @@ using spl_probe::isShotLayoutSettled;
 using spl_probe::isStylesStepSettled;
 using spl_probe::isPanelsStepReady;
 using spl_probe::isPanelsStepSettled;
+using spl_probe::bindForm;
+using spl_probe::bindGuidText;
 using spl_probe::kPanelsQuietNs;
 using spl_probe::medianRgbWhere;
 using spl_probe::mostCommonPixel;
@@ -865,6 +867,38 @@ void testPanelsStepSettled() {
     CHECK(!isPanelsStepSettled(true, kPanelsQuietNs, kPanelsQuietNs - 1), "a draw in the last second");
     CHECK(isPanelsStepSettled(true, kPanelsQuietNs, kPanelsQuietNs), "a second of both");
     CHECK(isPanelsStepSettled(true, 60 * kPanelsQuietNs, 3600 * kPanelsQuietNs), "an hour with no draw at all");
+    // W2's bound steps: nothing they set off still out.
+    PanelsStepProgress bound;
+    bound.panels = 2;
+    bound.changesPending = true;
+    CHECK(!isPanelsStepReady(bound), "a note waiting for its flush");
+    bound.changesPending = false;
+    bound.workPending = true;
+    CHECK(!isPanelsStepReady(bound), "a panel's work out");
+    bound.workPending = false;
+    CHECK(isPanelsStepReady(bound), "neither");
+}
+
+// W2: what a panel's jl_bind text looks like, and the GUID in it, with or without its braces.
+void testBindForm() {
+    g_context = "bind form";
+    const std::string guid = "0123ABCD-0000-4000-8000-00000000000F";
+    CHECK(std::string(bindForm("")) == "-", "none");
+    CHECK(std::string(bindForm("guid:{" + guid + "}")) == "braces", "as the layout writes it");
+    CHECK(std::string(bindForm("GUID:{" + guid + "}")) == "braces", "the key in any case");
+    CHECK(std::string(bindForm("guid:" + guid)) == "bare", "the braces taken off");
+    CHECK(std::string(bindForm("guid:{" + guid)) == "guid", "one brace");
+    CHECK(std::string(bindForm("guid:{" + guid.substr(1) + "}")) == "guid", "a digit short");
+    CHECK(std::string(bindForm("guid:")) == "guid", "nothing after the key");
+    CHECK(std::string(bindForm("role:browser")) == "role", "a role");
+    CHECK(std::string(bindForm("Active")) == "active", "active, in any case");
+    CHECK(std::string(bindForm("actively")) == "other", "a longer word");
+    CHECK(std::string(bindForm("{" + guid + "}")) == "other", "no key");
+    CHECK(bindGuidText("guid:{" + guid + "}") == guid, "the GUID inside braces");
+    CHECK(bindGuidText("guid:" + guid) == guid, "and bare");
+    CHECK(bindGuidText("guid:{" + guid).empty(), "none from one brace");
+    CHECK(bindGuidText("role:" + guid).empty(), "none from another key");
+    CHECK(bindGuidText("").empty(), "none from nothing");
 }
 
 // A step of the styles trial: its settings applied, a draw since, nothing it set off out, every cover in view in at the
@@ -1389,6 +1423,7 @@ int main() {
     testConfigOverlay();
     testConfigOverlayPin();
     testPanelsStepSettled();
+    testBindForm();
     testPanelsPixels();
     testStylesStepSettled();
     testStylesAnchorBack();

@@ -272,7 +272,9 @@ enum EditStep : int32_t {
     edit_remove_middle = 4, // that one removed
     edit_refresh = 5,       // metadb_io::dispatch_refresh on the track at the top of the view: no file is written
     edit_replace_all = 6,   // from X1: the whole list for another's tracks, emptied and filled in one block on main
-    edit_put_back = 7       // the list as it was, the same way, with its selection
+    edit_put_back = 7,      // the list as it was, the same way, with its selection
+    edit_update_content = 8,  // from W2, --edits --bound only: playlist_update_content with another's tracks, no undo point
+    edit_same_count = 9       // and the list for as many of another's tracks as it has, emptied and filled in one block
 };
 
 // Which way applyFinderOpenOverride went, on finder_exit's a (BT1). Each return is one, and so is a throw.

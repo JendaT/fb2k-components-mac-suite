@@ -119,7 +119,14 @@
     // The scroll view is the root's own subview, so its frame is in the root's coordinates.
     const NSRect scroll = _scrollView.frame;
     const CGFloat scrollTop = root.isFlipped ? NSMinY(scroll) : NSHeight(root.bounds) - NSMaxY(scroll);
+    // W2's bound fields: the playlist on screen, as its GUID's text (empty for none), the session's opens, and jl_bind as
+    // the host passed it, which the probe reads for its form and which playlist it names and writes neither.
+    const std::optional<simplaylist::PlaylistRef> &current = _session->current();
+    NSString *bindText = [NSString stringWithUTF8String:_hostParams.bindText.c_str()] ?: @"";
     return @{
+        @"current": current ? @(current->toString().c_str()) : @"",
+        @"opens": @(_session->counts().opens),
+        @"bind_text": bindText,
         @"params": @(params.c_str()),
         @"scroll_draws_background": @(_scrollView.drawsBackground),
         @"header_glass": @(_headerBar.glassBackground),

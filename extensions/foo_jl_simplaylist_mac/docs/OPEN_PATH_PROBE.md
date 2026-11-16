@@ -230,6 +230,13 @@ Templates in `Scripts/layouts/`, generic and tracked:
 | `shell-tabs.txt` | `simplaylist`; `jl_shell mode=tabs pages=simplaylist,albumlist` | the shell's tabs page, with a classic twin in the same window. Needs `--add-component foo_jl_shell` |
 | `shell-typed.txt` | `simplaylist`; `simplaylist jl_host=shell jl_slot=main` | SimPlaylist's side of the shell's parameters in the real host, without the shell |
 | `shell-chrome.txt` | `simplaylist jl_host=shell jl_slot=main jl_chrome=none`; the same with `jl_chrome=minimal` | `jl_chrome` in the real host |
+| `bound-pair.txt` | side by side: `simplaylist jl_bind=guid:{@F10K@}`; `simplaylist jl_bind=guid:{@F50K@}` | W2's bound verdict, the phase 7 exit ("Bound panels") |
+| `bound-mixed.txt` | side by side: `simplaylist`; `simplaylist jl_bind=guid:{@F10K@}` | W2's mixed verdict |
+| `bound-one.txt` | `simplaylist jl_bind=guid:{@F10K@}`, alone in a splitter | `--edits --bound` |
+
+The bound templates hold placeholders, never a GUID: `prepare-run --layout` fills them in from base's index.txt ("Bound
+panels"). They set their two panels side by side (`splitter vertical`), so each has a different x, the verdicts' first check;
+each then has half the window's width.
 
 - **Stacked, not side by side**, so each panel gets the window's full width. Half of a window of about 2,056 pt is
   narrower than the 1,192 pt of stored columns and group column, and no classic band would show.
@@ -1640,16 +1647,22 @@ library and stays in the launch's folder (`# panels_png`). After the last step, 
 window=<number> s=<n>`, then the wait. Then `trial_end`.
 
 ```
-# trial_begin    <t_ns>  index= kind=panels label=- hold_s= panels= menu_preview=0|1
+# trial_begin    <t_ns>  index= kind=panels label=- hold_s= panels= menu_preview=0|1 bound=0|1 f10k=0|1 f50k=0|1
 # panels_resize  <t_ns>  step=resize i= column= width_before= width_after= stored_before= stored_after= ticks=4 points=40
-# panels_step    <t_ns>  step=glass0|glass1|header|resize settle=ok|timeout waited_ms= panels=
+# panels_step    <t_ns>  step=glass0|glass1|header|resize|<a bound step> settle=ok|timeout waited_ms= panels=
 # panel          <t_ns>  step= i= host= slot= chrome= bind= hidden= frame_px= fill= blur= header_hidden= header_accent=
                          scroll_top= scroll_h= clip_w= content_w= band_pt= fill_index= stored_fill_w= alpha0_pct= bg_rgb=
                          art_in_view= art_held= art_noart= art_unanswered= art_held_placeholder= draws= style=
+                         ref= count= top_index= active=0|1 sel= focus= opens= rows_hash= text_ok=0|1|- band=- band_h=-
+                         bind_form= bind_ref= s_differs=0|1|-
 # panels_png     <t_ns>  status=ok file=panels-<step>.png w= h= | status=failed reason=no_window|no_function|no_image|no_file
 # panels_hold    <t_ns>  window= s=
-# trial_end      <t_ns>  index= kind=panels status=ok|timeout elapsed_ms= steps= timeouts= panels=
+# trial_end      <t_ns>  index= kind=panels status=ok|timeout elapsed_ms= steps= timeouts= panels= bound_steps=
 ```
+
+From W2 (`code-reviews/2026-11-05-v2/p7-design.md`), the trial_begin says whether the plan asked for the bound steps and named
+each fixture, the trial_end how many bound steps it recorded, and each `# panel` line has what "Bound panels" below reads, in
+every step: the fields after `style=`, and the bound steps' lines take the same form.
 
 | Field | What |
 |---|---|
@@ -1669,6 +1682,7 @@ window=<number> s=<n>`, then the wait. Then `trial_end`.
 | `art_held_placeholder` | Covers in view that are held, were drawn in this layout, and aren't shown as that cover all the way down their rect in view: the placeholder, in whole or in part. A cover not drawn since the layout's last reload isn't counted |
 | `draws` | The panel's draws since the step began, the trial's own renders left out |
 | `style` | The display style the panel's view took (`-probeDisplayStyle`): 0 List, 1 Rows, 2 Grid, -1 with no view. Appended at Y4; a line from an older probe has none, and the report shows `-`. The run-wide pin (D183) keeps it 0 in this trial, as the trial writes no style key |
+| `ref` ... `s_differs` | W2's, under "Bound panels" below. Appended after `style=` as Y4 did; a line from an older probe has none |
 
 The render offscreen draws what memory has, so it folds nothing and counts as no draw; the art fields are read before it.
 
@@ -1749,6 +1763,126 @@ previews nothing. Since the preview's apply ends with `[window displayIfNeeded]`
 **Not shown here.** The submenu's own `menuWillOpen:` and `menuDidClose:` from AppKit (the pointer never reaches it, so the probe
 opens it through its delegate and AppKit closes only the top menu; the controller's end a turn after the return puts the panel
 back), an option's action from a real click, and whether `menu:willHighlightItem:` comes for keyboard navigation: a hands-on check.
+
+## Bound panels
+
+Phase 7's exit (W2, `code-reviews/2026-11-05-v2/p7-design.md` section 4, K1, K7): panels bound by `jl_bind=guid:{…}` show
+their own playlist whichever is active, and selection, edits, ⌘Z and Q act on that playlist. The probe and the scripts land
+before the binding does (W3-W6), so W2's own archive, with the steps and fields and no binding, is the negative control:
+there the panels show the active playlist, and the verdicts must fail on what they show, not on missing fields.
+
+```bash
+M=./Scripts/measure_open_path.sh
+L=./Scripts/layouts
+A=~/Projects/Foobar2000-probe/components/<commit>.component
+$M --panels --layout $L/bound-pair.txt --label <name> --component $A      # the bound verdict
+$M --panels --layout $L/bound-mixed.txt --label <name> --component $A     # the mixed verdict
+$M --edits --bound --label <name> --component $A                         # X1's replace on a bound panel's playlist
+```
+
+**The layouts' GUIDs.** The templates (`Scripts/layouts/bound-*.txt`, under "Shell run copy") carry `@F10K@` and `@F50K@` and
+no GUID, so none lands in the repo. `prepare-run --layout` fills them in after every other check: `base_fixture_guid` reads the
+fixture's GUID from base's index.txt by its name on `FIXTURE_NAMES` (upper case, as the host prints it) and refuses a base
+without it; the result goes to `run/.layout.txt`, a file of the run root's that the next reset takes, `check_layout` holds it as
+it holds a template, and `write_layout` writes it, its line naming the template. Any `@…@` left after that, or a layout the
+GUIDs take over 64 KiB, is refused, and the file goes with the refusal. A refusal leaves the run copy as it was.
+
+**The panel line's fields** (every step, from W2):
+
+| Field | What |
+|---|---|
+| `ref` | The playlist the panel shows (the session's current), by class: `f10k`, `f50k`, `scratch` (S, below), `other`, `none`. `browser` and `nowplaying` come with the router's role property (W12): until then such a playlist reads `other` |
+| `count`, `top_index`, `sel`, `focus` | The view's tracks, the anchor's index (-1 for none), its selected count and its focus |
+| `active` | 1 if the playlist it shows is the active one |
+| `opens` | The session's opens so far (`Counts::opens`): an edit applied as an edit leaves it, a reopen adds one |
+| `rows_hash` | FNV over the location hashes of the rows in view, from the playlist it shows; `-` with none |
+| `text_ok` | For each row in view, the data source's text in the first column that's a title format against `playlist_item_format_title` on the panel's own playlist: the one its jl_bind names, or the active one. `-` with no row in view |
+| `band`, `band_h` | The band's (W7): `-` until then |
+| `bind_form` | jl_bind's text as the host passed it, with no GUID: `braces` (`guid:{…}`), `bare` (`guid:…`, the braces lost on the way), `guid` (other `guid:` text), `role`, `active`, `other`, `-` for none. `bind=` (the parse) says only `guid` or `unknown` |
+| `bind_ref` | What jl_bind's GUID names: `f10k`, `f50k`, `other`, `-` with no GUID. A panel plays its part in the steps by this, read from the text, so the steps hold on a build that doesn't act on jl_bind |
+| `s_differs` | K7: 1 if S has another track than the panel's own playlist at one of the rows in view at least (so `text_ok` can fail when a panel shows S), `-` with no S |
+
+**The bound steps**, with the plan's `"bound_steps": 1`, after glass0, glass1, header and resize and before the menu preview,
+on the run copy's fixtures and a scratch playlist S, never starting playback. Panel A is the visible one bound to the 10k
+fixture, B the one bound to the 50k fixture or, in a layout with none, A; the Active panel the first visible one with no GUID
+in its jl_bind.
+
+| Step | What it does |
+|---|---|
+| `bound_start` | Nothing: what each panel shows before. The fixtures' selection and focus, and the active playlist, kept for put_back |
+| `switch` | S made from the 50k fixture's last 20 tracks, reversed (K7: its rows differ from both panels'), and made active |
+| `edit_active` | S's last track added at its top, through the host |
+| `edit_bound` | `playlist_undo_backup` on the 10k fixture, then its first track added at its top |
+| `select_active` | S's rows 0-2 selected through the host: 3, so `focus_*` can tell it from B's 5 |
+| `select_bound` | B scrolled to its top, then a click on row 0 and a shift-click on row 4, through the view's own `mouseDown:` and `mouseUp:` |
+| `undo_bound` | A first responder, then ⌘Z through its `performKeyEquivalent:` |
+| `queue_bound` | Q through B's `keyDown:`, with its rows 0-4 selected |
+| `focus_bound` | B first responder |
+| `focus_active` | The Active panel first responder; `driven=0 why=no_panel` in a layout with none (bound-pair) |
+| `put_back` | The queue flushed, S removed, the 10k fixture's track taken out if no undo did (`restored=1`), both fixtures' selection and focus as at bound_start, the playlist active then active again, the first responder back |
+
+Each settles as a panels step does (`isPanelsStepReady`), with no note waiting for its flush and no panel's work out
+(`changesPending`, `workPending`), or after 30 s, then `# panels_step`, `# bound_step`, the panel lines and
+`panels-<step>.png`. A trial error on the way puts back at once.
+
+```
+# bound_step  <t_ns>  step= settle=ok|timeout driven=0|1 why=<reason>|- via=<panel i>|-1 active=<class> s_count=<n>|gone
+                      f10k_count= f10k_order= f10k_undo=0|1 f50k_count= f50k_order= f50k_undo=0|1 queue= queue_f10k= queue_f50k=
+                      queue_s= selection=<ui_selection_manager's count>|- restored=0|1
+```
+
+`active` is the active playlist's class; `*_order` an order hash over each fixture's tracks (FNV, as listops'); `queue_*` the
+queue's entries by the playlist each names (`m_playlist`); `selection` what Properties would show, as a count.
+
+**The verdicts** (`probe_report.py --bound-verdict` and `--mixed-verdict <launch folder>`, which the driver prints for
+bound-pair and bound-mixed and exits 2 on; the report's "Bound panels" has each check and what it rests on, and Flags each
+failure):
+
+- **bound** (the exit): two visible panels side by side (different `frame_px` x), bound to the 10k and the 50k fixture;
+  every bound step ran and settled (`focus_active` may find no panel); each panel shows the playlist its jl_bind names, with
+  `text_ok=1`, at every bound step; `switch` and `edit_active` leave both panels' `ref`, `count`, `top_index`, `rows_hash`
+  and `opens` as at bound_start, with S active; `edit_bound` raises only A's count, by 1, with its opens unchanged and a draw;
+  `select_active` changes neither panel's `sel`, `select_bound` only B's, to 5; `undo_bound` brings A's count back and leaves
+  S's; `queue_bound` adds 5 entries naming the 50k fixture; `s_differs=1` for both at the switch (K7); after `put_back` both
+  fixtures' order hashes are as at bound_start, S is gone and `panels-put_back.png` is kept.
+- **mixed**: two visible panels side by side, one Active and one bound to the 10k fixture; every bound step ran and settled;
+  each shows its own playlist (the Active one the active playlist's class) with `text_ok=1` at every bound step; the Active
+  panel never reopens on bound edits (its `opens` the same across `edit_bound`, `select_bound`, `undo_bound` and `queue_bound`,
+  with the 10k fixture really edited); and "Properties follow first responder (W6)": `selection` at `focus_bound` is the bound
+  panel's `sel`, at `focus_active` the Active one's, and the two differ. K6: W5 gates the checks before the last, W6 the last.
+
+**`--edits --bound`**: one launch on a fresh run copy with `bound-one.txt`, the 50k fixture active (`prepare-run --active`)
+and both fixtures at their deep anchors; a quiet trial, then the edits trial with `"bound": 1`, its target the 10k fixture by
+GUID and `active` the 50k fixture, which it makes active itself (and waits for the panel's quiet) if the host's own switch went
+elsewhere. Its steps: X1's full replace (`edit_replace_all`) and put back, then `edit_update_content`
+(`playlist_update_content` with the 50k fixture's tracks, no undo point) and put back, then `edit_same_count` (cleared and
+filled with as many of the 50k fixture's tracks as the target has) and put back. After each step `# edits_bound`:
+
+```
+# edits_bound  <t_ns>  index= step=<EditStep, 0 before the first> panel_ref= panel_count= panel_opens= active= target_count=
+```
+
+Its verdict, `probe_report.py --bound-edits-verdict`, which the driver prints and exits 2 on: the trial ran to its end with
+every step settled; the panel showed the 10k fixture, all of it (`panel_count` equals `target_count`), with the 50k fixture
+active, at every record; the full replace held X1's rule (D11: grouped in view in under 50 ms, nothing in view moving after,
+the whole list grouped); each of the three put backs left the list as it was. The other two replaces are shown in "Edits on a
+large list", not judged.
+
+**The flush a bound edit makes** is W4's: `b_edits`, which neither `g_flushMarks` (what an edits step waits for) nor
+`FLUSH_MARKS` (where the report finds a step's flush) counts at W2. W4 adds it to both, or `--edits --bound` can't settle or
+time a step on a build with the bound callback.
+
+**The negative control** (orchestrator; agents never launch, K1): bound-pair, bound-mixed and `--edits --bound` on W2's own
+archive, which has the steps and fields and no binding. Its panels show the active playlist, so bound fails on what they show
+(`ref`, `text_ok`) and on the switch's and edits' checks; mixed on what the bound panel shows; the bound edits on the panel and
+on X1's rule, with no flush reaching the panel and every step out of time. And bound-pair on 7e6fc44's archive, whose probe has
+neither the steps nor the fields, for one thing only: its panel lines' `bind=` (`guid` if the host keeps the braces, `unknown`
+if not; the driver's summary lists each panel's). If the braces are lost, W5 accepts a bare 36-character `guid:` with a test.
+The outcome goes into `docs/DEVLOG.md`.
+
+**Not verified in the host:** whether the host passes `{…}` in a layout line's value; whether a splitter with one child
+(bound-one) or side-by-side panels lay out as the templates mean; whether `ui_selection_manager` follows a panel that isn't
+the active playlist's; how long the steps take (about 20 s more a launch, a guess).
 
 ## Trial kind styles
 
@@ -2376,6 +2510,8 @@ Kinds:
 - `shots`: under "Reference shots". `capture_refshots.sh` writes it.
 - `flick`: under "Flick". `measure_open_path.sh --flick` writes it.
 - `edits`: under "Edits on a large list". `measure_open_path.sh --edits` writes it. It edits the run copy's list and puts it back.
+  With `"bound": 1` (W2, `--edits --bound`) its target is the playlist the spec names, by GUID from the trial's start, while
+  the spec's `active` stays active: "Bound panels".
 - `return`: under "Art after a return". `measure_open_path.sh --return` writes it.
 - `shadow`: under "Shadow check". `measure_open_path.sh --shadow` writes it.
 - `inflight`: under "In-flight shutdown". `measure_open_path.sh --inflight` writes it. It ends the process itself, with `then` never reached.
@@ -2386,8 +2522,10 @@ Kinds:
 - `knob`: under "Knob held". `measure_open_path.sh --knob` writes it.
 - `listops`: under "List operations". `measure_open_path.sh --listops` writes it. It makes three scratch playlists in the run copy,
   edits them through the panel, and removes them.
-- `panels`: under "Panels". `measure_open_path.sh --panels` writes it, with `hold_s`. It sets settings in the config overlay and
-  drags a column of one panel, whose layout goes to the overlay too.
+- `panels`: under "Panels". `measure_open_path.sh --panels` writes it, with `hold_s`, and from W2 `f10k` and `f50k` (each
+  `{"name": ...}`, the fixtures, for every panel line's `ref`), and for a bound layout `"bound_steps": 1` and `bound_layout`
+  (`pair`, `mixed` or `one`): "Bound panels". It sets settings in the config overlay and drags a column of one panel, whose
+  layout goes to the overlay too; the bound steps edit, select and queue in the run copy and put all of it back.
 - `styles`: under "Trial kind styles". `measure_open_path.sh --styles` writes it, with its `steps`. It switches to its playlist and
   sets each step's settings in the config overlay, or for a width step (Y10) changes the panel's scroll view's width, or for an
   open step (Y11) clicks the Grid tile beside the anchor's.
@@ -2541,12 +2679,18 @@ no file. A file that's a link, or has a journal beside it, isn't opened and read
 tell the fixtures (`FIXTURE_NAMES`) from the rest; none is written. Into `census-<when>.txt` in the launch's folder:
 
 ```
-census  version=1 when=before|after
+census  version=2 when=before|after
 index   guids= set=<sha256 of the sorted GUIDs> order=<sha256 in index order> bad_lines= duplicates=
-pl      i= gh=<FNV-1a 64 of the GUID> fixture=0|1 dump= props= keys= nkeys= markers= rest= size= mtime=
+pl      i= gh=<FNV-1a 64 of the GUID> fixture=0|1 dump= props= keys= nkeys= markers= rest= size= mtime= content=
 orphans count= set=<sha256>
 config  jl_browsing=<total> configInts= configStrings= configBlobs= configReals= config=
 ```
+
+- **`content`** (K11, from W2, census version 2): the sha256 of the playlist's file itself, `playlist-<guid>.fplite`, the
+  tracks in it, read as bytes; `none` with no file, `error` for one that's a link or can't be read. The report holds it for
+  each playlist the launch's plan doesn't name: not a user playlist whose GUID is anywhere in the plan (a `"guid"` field), and
+  not the fixtures when the plan names one (a `"name"` of `probe 10k` or `probe 50k`), as a trial edits and puts back what it
+  names. W1's census is version 1, which the report reads as incomplete.
 
 - **`pl`**, one per index.txt line. The props file in parts, each the sha256 of its rows sorted: `dump` all of it; `props`
   the `props` table (`key`, `data`), `keys` its keys, the property GUIDs, `nkeys` how many; `markers` the `markers` table,
@@ -2580,12 +2724,14 @@ the census before. One word and what:
 - **untouched**: nothing differs, apart from host deltas `Scripts/census_host_deltas.txt` allows, which the text names.
 - **changed**: something else differs. Each delta by its code first, as the host deltas file would name it: `added` and
   `removed` (playlists), `order`, `index` (index.txt's other lines), `keys:<class>` (a property GUID added or removed),
-  `values:<class>` (property values, the same GUIDs), `markers:<class>`, `rest:<class>`, `orphans`, `jl_browsing` (rows in
+  `values:<class>` (property values, the same GUIDs), `markers:<class>`, `rest:<class>`, `content:<class>` (the playlist
+  file, K11), `orphans`, `jl_browsing` (rows in
   config.sqlite), `jl_browsing_live` (keys in the store at the plan's end against the rows before), and
   `lock:<lockname_hash>:<mask>` (a lock at the plan's end, on a user playlist, a fixture, or one the census before hasn't
   got). `<class>` is `fixture` or `user`.
 - **incomplete**: nothing differs that could be read, and something couldn't: no census before or after, a census of another
-  version, a props file or config.sqlite read as `error` or `journal`, `# census_error`, the store unread, a line in the host
+  version, a props file or config.sqlite read as `error` or `journal`, a playlist file read as `error`, `# census_error`, the
+  store unread, a line in the host
   deltas file that isn't one a control may write, or no in-process census at all, which is a probe build from before W1.
 
 `measure_open_path.sh` takes the census around every launch of every mode, writes the word into `measure.done` as `census=`,
@@ -2596,8 +2742,8 @@ before W1, has no such section. `probe_report.py --census-verdict <launch folder
 
 **Host deltas.** `Scripts/census_host_deltas.txt`, one per line, `<trial kind or *> <delta> [why]`: a launch whose plan has a
 trial of that kind may differ that way, and the verdict says it did. What a control may allow: `order`, `orphans`,
-`values:fixture`, `values:user`, `markers:fixture`, `markers:user`, `rest:fixture`, `rest:user`, and
-`lock:<16 hex>:0x<mask>`. Never a playlist added or removed, a property GUID, index.txt's other lines, or a jl.browsing row or
+`values:fixture`, `values:user`, `markers:fixture`, `markers:user`, `rest:fixture`, `rest:user`, `content:fixture`,
+`content:user`, and `lock:<16 hex>:0x<mask>`. Never a playlist added or removed, a property GUID, index.txt's other lines, or a jl.browsing row or
 key: those are what SimPlaylist's own writes change, so no file can let them through. A line of another form keeps every
 verdict short of untouched, and `probe_report_check.py` fails on one in the tracked file. It starts empty: what goes in comes
 from the control run, by hand, with the reason. If the props dumps churn at quit, allowing `values:<class>` and
@@ -2610,9 +2756,10 @@ census, so every verdict there is incomplete in process and says what changed ou
 (listops' scratch playlists, the edits trial's put back): read which, and write the host's into the host deltas file with
 why. The outcome goes into `docs/DEVLOG.md`.
 
-**Not verified in the host:** whether props files are written again at quit, and with the same rows; whether the recycler
-keeps a removed playlist's files in `playlists-v2.0`; what locks the host's own playlists hold at the plan's end; whether a
-configStore write reaches config.sqlite before quit. The control run answers the first three.
+**Not verified in the host:** whether props files are written again at quit, and with the same rows; whether playlist files
+are, with the same bytes (K11's `content`); whether the recycler keeps a removed playlist's files in `playlists-v2.0`; what
+locks the host's own playlists hold at the plan's end; whether a configStore write reaches config.sqlite before quit. The
+control run answers the first four.
 
 ## Edits on a large list
 
@@ -2690,6 +2837,9 @@ $M --matrix hit --label s20-edits --rows 10k-deep,50k-deep --edits
   (D125), and the list stays the trial's. An exit that acted (`finder_acted`, or `finder_cleared` with send) changed the list under the
   trial, and is flagged by step. With the override off a clear reads "not armed". A label from before BT1 has a line that says it has
   no marks.
+- **On a bound panel's playlist** (W2): `--edits --bound` runs the full replace and its put back on the 10k fixture while one
+  panel bound to it shows it and the 50k fixture is active, then two more replaces, `edit_update_content` (8) and
+  `edit_same_count` (9), each put back, shown in these tables and not judged: "Bound panels".
 - **Not with `--flick` or `--return`**, which start from the anchor too: give each its own label. The driver waits 480 s longer for such a
   launch, seven steps and the put back at their 60 s timeout. A `prime` launch has none.
 
