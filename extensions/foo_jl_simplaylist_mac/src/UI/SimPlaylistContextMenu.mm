@@ -81,7 +81,7 @@ struct ReloadOperation {
 
         [self appendReloadSectionToMenu:menu];
 
-        [self appendSortSubmenuToMenu:menu selectedCount:handles.get_count()];
+        [self appendSortAndStyleSectionToMenu:menu selectedCount:handles.get_count()];
 
         [self buildNSMenu:menu fromMenuItem:root contextManager:_contextMenuManager];
 
@@ -106,7 +106,7 @@ struct ReloadOperation {
     [self appendReloadSectionToMenu:menu];
 
     // _contextMenuHandles was set by the caller before falling back here.
-    [self appendSortSubmenuToMenu:menu selectedCount:_contextMenuHandles.get_count()];
+    [self appendSortAndStyleSectionToMenu:menu selectedCount:_contextMenuHandles.get_count()];
 
     [self buildNSMenuFromNode:menu parentNode:root contextManager:cmm baseID:0];
 
@@ -199,14 +199,24 @@ static const NSInteger kSortSelectionOnlyFlag = 1 << 16;
     return item;
 }
 
+// The Sort submenu, then the host's Display Style submenu (p6-design D180), then a separator: a section of the
+// two, or of whichever there is.
+- (void)appendSortAndStyleSectionToMenu:(NSMenu *)menu selectedCount:(NSUInteger)selectedCount {
+    NSMenuItem *sortItem = [self sortItemForSelectedCount:selectedCount];
+    NSMenuItem *styleItem = [_host contextMenuDisplayStyleItem];
+    if (sortItem) [menu addItem:sortItem];
+    if (styleItem) [menu addItem:styleItem];
+    if (sortItem || styleItem) [menu addItem:[NSMenuItem separatorItem]];
+}
+
 // With two or more tracks selected the user means "sort these", so the item
 // reads "Sort Selection" and every entry acts on the selection only — the
 // same split the host makes with its two Sort groups. Otherwise it sorts the
 // whole playlist.
-- (void)appendSortSubmenuToMenu:(NSMenu *)menu selectedCount:(NSUInteger)selectedCount {
+- (nullable NSMenuItem *)sortItemForSelectedCount:(NSUInteger)selectedCount {
     // Hidden with nothing to order; disabled under a lock that forbids reordering.
     const PlaylistSortMenu sortMenu = [_commands sortMenu];
-    if (sortMenu == PlaylistSortMenuHidden) return;
+    if (sortMenu == PlaylistSortMenuHidden) return nil;
 
     const BOOL selectionOnly = (selectedCount > 1);
     const BOOL enabled = (sortMenu == PlaylistSortMenuEnabled);
@@ -245,8 +255,7 @@ static const NSInteger kSortSelectionOnlyFlag = 1 << 16;
                                                       action:nil
                                                keyEquivalent:@""];
     sortItem.submenu = submenu;
-    [menu addItem:sortItem];
-    [menu addItem:[NSMenuItem separatorItem]];
+    return sortItem;
 }
 
 // Ask for a title-formatting pattern, remembering the last one used.

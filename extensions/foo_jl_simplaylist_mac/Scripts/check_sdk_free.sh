@@ -1,7 +1,7 @@
 #!/bin/bash
 #
 # check_sdk_free.sh - The view, and what it draws and drops with, compile with no foobar2000 SDK, and so do the column
-# header bar, the column fitter and the controller's two headers.
+# header bar, the column fitter, the Display Style menu and the controller's three headers.
 #
 # Each file below is compiled -fsyntax-only with no -I and no prefix header, so an include that reaches
 # src/fb2k_sdk.h or the SDK fails it. Twice per file: plain, and with -DSIMPLAYLIST_PROBE=1, because the probe
@@ -34,11 +34,13 @@ fi
 
 # Project-relative. SimPlaylistView.mm covers SimPlaylistView.h and SimPlaylistView+Styles.h (and through it
 # Core/GridLayout.h); SimPlaylistView+Rows.mm, the Rows style's category, covers SimPlaylistView+ListParts.h and
-# SimPlaylistViewDrawing.h; SimPlaylistView+Grid.mm is the Grid style's category. The controller's .mm files
-# are the SDK side, so its headers are checked alone, through CONTROLLER_HEADER and CONTROLLER_PRIVATE_HEADER (what the
-# probe category reads): one line each, written below as the control is.
+# SimPlaylistViewDrawing.h; SimPlaylistView+Grid.mm is the Grid style's category. SimPlaylistStyleMenu.mm covers
+# SimPlaylistStyleMenu.h and Core/DisplayStyleOptions.h. The controller's .mm files are the SDK side, so its headers are
+# checked alone, through CONTROLLER_HEADER, CONTROLLER_PRIVATE_HEADER (what the probe category reads) and
+# CONTROLLER_STYLES_HEADER (the display style glue's category): one line each, written below as the control is.
 CONTROLLER_HEADER=build/tests/check_sdk_free_controller_header.mm
 CONTROLLER_PRIVATE_HEADER=build/tests/check_sdk_free_controller_private_header.mm
+CONTROLLER_STYLES_HEADER=build/tests/check_sdk_free_controller_styles_header.mm
 FILES=(
     src/UI/SimPlaylistView.mm
     src/UI/SimPlaylistView+Rows.mm
@@ -47,10 +49,12 @@ FILES=(
     src/UI/SimPlaylistDragItem.mm
     src/UI/AlbumArtPlaceholder.mm
     src/UI/SimPlaylistHeaderBar.mm
+    src/UI/SimPlaylistStyleMenu.mm
     src/Core/ColumnFitter.mm
     src/Core/PlaylistCommands.mm
     "$CONTROLLER_HEADER"
     "$CONTROLLER_PRIVATE_HEADER"
+    "$CONTROLLER_STYLES_HEADER"
 )
 
 FLAGS=(-x objective-c++ -std=gnu++20 -mmacosx-version-min=12.0 -fobjc-arc -fsyntax-only -Wall)
@@ -64,6 +68,7 @@ CONTROL="$TEST_BUILD_DIR/check_sdk_free_control.mm"
 printf '#include "../../src/fb2k_sdk.h"\n' > "$CONTROL"
 printf '#import "../../src/UI/SimPlaylistController.h"\n' > "$PROJECT_DIR/$CONTROLLER_HEADER"
 printf '#import "../../src/UI/SimPlaylistController+Private.h"\n' > "$PROJECT_DIR/$CONTROLLER_PRIVATE_HEADER"
+printf '#import "../../src/UI/SimPlaylistController+Styles.h"\n' > "$PROJECT_DIR/$CONTROLLER_STYLES_HEADER"
 
 failures=0
 compiles=0

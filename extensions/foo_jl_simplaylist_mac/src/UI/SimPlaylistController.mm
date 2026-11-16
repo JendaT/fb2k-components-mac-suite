@@ -10,6 +10,7 @@
 
 #import "SimPlaylistController.h"
 #import "SimPlaylistController+Private.h"
+#import "SimPlaylistController+Styles.h"
 #include "../fb2k_sdk.h"
 #import "SimPlaylistView.h"
 #import "SimPlaylistHeaderBar.h"
@@ -54,6 +55,9 @@
     // Held for the panel's lifetime: menu items target it, and execute_by_id needs its
     // stored manager after the menu has closed. Made in -initWithParameters:, after the commands its Sort goes through.
     SimPlaylistContextMenu *_contextMenu;
+    // The Display Style menu's items (SimPlaylistController+Styles.h is its host), for the track menu, the column menu
+    // and empty space in Rows and Grid. Held for the panel's lifetime, as its items target it. Made in -initWithParameters:.
+    SimPlaylistStyleMenu *_styleMenu;
     // The settings as last loaded, in -loadView and -handleSettingsChanged:. A detection job
     // gets what it needs from it by value, so no worker reads config. glass is the stored
     // preference, read only by -applyBackground: the view gets settingsForView's copy.
@@ -122,6 +126,7 @@
         // Nothing calls the panel side before this: the session's constructor only keeps it.
         _panel.bind(_session.get(), _host.get(), _commands, _knobWatcher, &_settings, &_selectionHolder);
         _contextMenu = [[SimPlaylistContextMenu alloc] initWithHost:self commands:_commands];
+        _styleMenu = [[SimPlaylistStyleMenu alloc] initWithHost:self];
     }
     return self;
 }
@@ -601,7 +606,15 @@
         }
     }
 
-    if (handles.get_count() == 0) return;
+    if (handles.get_count() == 0) {
+        // Empty space with nothing selected: in Rows and Grid, which have no column header to right-click, the Display
+        // Style menu on its own (p6-design D180). List shows nothing here, as before.
+        if (_settings.displayStyle != simplaylist::kDisplayStyleList) {
+            const NSPoint screenPoint = [view.window convertPointToScreen:[view convertPoint:point toView:nil]];
+            [[_styleMenu standaloneMenu] popUpMenuPositioningItem:nil atLocation:screenPoint inView:nil];
+        }
+        return;
+    }
 
     // Build context menu
     [_contextMenu showForHandles:handles atPoint:point inView:view];
@@ -666,6 +679,10 @@
     return _rows.decorationCoordinator;
 }
 
+- (NSMenuItem *)contextMenuDisplayStyleItem {
+    return [_styleMenu displayStyleItem];
+}
+
 #pragma mark - SimPlaylistColumnsHost
 
 - (void)columnsControllerDidChangeColumns:(SimPlaylistColumnsController *)controller {
@@ -675,6 +692,10 @@
 
 - (NSInteger)columnsControllerCurrentPlaylist:(SimPlaylistColumnsController *)controller {
     return _panel.currentPlaylistIndex();
+}
+
+- (NSMenuItem *)columnsControllerDisplayStyleItem:(SimPlaylistColumnsController *)controller {
+    return [_styleMenu displayStyleItem];
 }
 
 // Queued through the commands, in the playlist on screen while it's the active one; indices past the end are left

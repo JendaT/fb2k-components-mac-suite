@@ -3112,3 +3112,57 @@ nothing was launched.
 - **Gates**: all 65 suites, the List goldens at 1x and 2x, `check_sdk_free`, `check_list_paths` (18 unchanged, 5
   additions only); the normal binary with no `spl_probe` symbol; `--identity` 1fb6b587a552, `--identity --set styles`
   47bf50e3c049; benchmark checksum 4419639474.
+
+## 2026-11-16: a Display Style menu (Y13)
+
+From `code-reviews/2026-11-05-v2/p6-design.md` §3 (Y13) with §2.7 and D180, batch P6-D. Rows and Grid are now reachable
+from a menu, so the three changelog lines land here. The menu was not opened in the host: nothing was launched.
+
+- **The options** (`Core/DisplayStyleOptions.h`, header-only, no SDK): one table of nine choices in menu order, each
+  `{style, headerStyle, rowsGroupHeaders, gridTileSize, title}` with only its own style's option set. List's four are
+  Preferences' Header Display titles at the same values (`header_display_style` 0-3); Rows has With / Without Group Headers
+  (`rows_group_headers` 1 / 0); Grid Small / Medium / Large Tiles (`grid_tile_size` 0-2). `applyChoice` sets the style and
+  its option, and for a List choice recomputes `headerHeight` with `groupHeaderHeight()` from the settings' row height and
+  spacing, as the loader does; the other styles' options are kept. `choiceMatches` is the check mark: the style and its own
+  option, so a stored header style outside List's four checks nothing in List. `choiceKeyWrites` is the style, then its
+  option, as keys the controller maps to `ConfigHelper.h`'s names (that header needs the SDK).
+- **The menu** (`UI/SimPlaylistStyleMenu.{h,mm}`, SDK-free, in `check_sdk_free`): a "Display Style" item with the submenu,
+  a new one each call, and a standalone menu with the same items. Three sections, a separator between two, each a disabled
+  title item (macOS 12 target: no `sectionHeaderWithTitle:`) with its options at indentation level 1;
+  `autoenablesItems` off. An option targets the menu object, its `representedObject` the choice's index; choosing it calls
+  the host's `-styleMenuCommitChoice:` once. The host protocol has `-styleMenuCurrentSettings` and
+  `-styleMenuCommitChoice:` only: the preview's `beginPreview`, `previewChoice:` and `revertPreview` come with Y14, which
+  calls them.
+- **Where it shows** (D180): the track menu, right after the Sort submenu in the v2 and v1 builders (Sort, Display Style,
+  then the section's separator; with Sort hidden, Display Style alone in that section); the column header menu, last,
+  after a separator (the header shows only in List); and in Rows and Grid, a right-click on empty space with nothing
+  selected (`-playlistView:contextMenuForIndices:atPoint:` with no handles) pops the standalone menu. List keeps nothing
+  there, as before.
+- **The commit** (`SimPlaylistController+Styles.mm`): the two keys written with `setConfigInt`, the path Preferences
+  writes with, then `SimPlaylistSettingsChangedNotification`, as Preferences' Header Display does; every panel, this one
+  included, loads the settings and applies the kLayout difference, and no panel detects. The check mark goes by
+  `loadSettings()`, the stored settings, as Preferences' controls read them, which is also what Y14's preview takes as its
+  base. Synchronous from the item's action: after a menu returns, neither the view's right-click nor the header bar's reads
+  any state the switch changes.
+- **Where the glue is.** The design put the two host items (`-contextMenuDisplayStyleItem`,
+  `-columnsControllerDisplayStyleItem:`) in the new category. Clang's `-Wprotocol`, an error in the controller, wants a
+  protocol's methods in the class that adopts it, and the main class extension adopts both hosts (a category's
+  declaration doesn't count, checked with a scratch file), so they are two one-line methods in `SimPlaylistController.mm`,
+  as is the empty-space pop, which needs the controller's `_styleMenu`. The category (`SimPlaylistController+Styles.h`,
+  checked SDK-free as the controller's third header) is the style menu's host: the key writes and the post. The main file is
+  764 lines.
+- **Tests:** `DisplayStyleOptionsTests` (77,046 checks): the table; over 810 stored states (display size, spacing, header
+  style 0-4, style, both options) and every choice, the diff is within kLayout | kAppearance, never kGrouping, and is exactly
+  kLayout, or 0 for the checked option; the loader's reading of the store after the key writes (its row heights from
+  `shared/UIStyles.h`) equals `applyChoice`, `headerHeight` included; one check mark after any choice, on that choice; the
+  other styles' options kept; the key writes. `SimPlaylistStyleMenuTests` (137 checks, window-less, a fake host): the item
+  order with the separators, disabled title items with no action, options enabled, indented, targeting the menu with their
+  index; one check mark per choice, none for a header style of 4 and none with the host gone; a new "Display Style" item and
+  submenu each call; each option through `-[NSMenu performActionForItemAtIndex:]` tells the host once with its index, and a
+  represented object out of range or not a number tells it nothing.
+- **Not verified in the host:** the menus' look, the check mark and indentation in the track and column menus, the
+  standalone menu's position on empty space, and a switch chosen from a menu (the commit path is the one the styles trial
+  drives through the config overlay).
+- **Gates**: all 67 suites, the List goldens at 1x and 2x unchanged, `check_sdk_free` (26 compiles), `check_list_paths`
+  (18 unchanged, 5 additions only; no guarded file touched); the normal binary with no `spl_probe` symbol; the probe build;
+  `--identity` 1fb6b587a552, `--identity --set styles` 47bf50e3c049; benchmark checksum 4419639474.

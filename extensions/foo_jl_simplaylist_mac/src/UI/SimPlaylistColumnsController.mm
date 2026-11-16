@@ -563,6 +563,14 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
     editCustomItem.target = self;
     [menu addItem:editCustomItem];
 
+    // Last, the panel's Display Style submenu (p6-design D180). The header shows only in List, so this is where List
+    // switches from without a track to right-click.
+    NSMenuItem *styleItem = [_host columnsControllerDisplayStyleItem:self];
+    if (styleItem) {
+        [menu addItem:[NSMenuItem separatorItem]];
+        [menu addItem:styleItem];
+    }
+
     [menu popUpMenuPositioningItem:nil atLocation:screenPoint inView:nil];
 }
 

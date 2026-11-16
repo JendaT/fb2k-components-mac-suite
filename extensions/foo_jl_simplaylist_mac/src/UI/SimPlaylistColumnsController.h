@@ -24,6 +24,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)columnsControllerDidChangeColumns:(SimPlaylistColumnsController *)controller;
 // The playlist the panel shows, -1 for none. The queue map is built for it.
 - (NSInteger)columnsControllerCurrentPlaylist:(SimPlaylistColumnsController *)controller;
+// The Display Style submenu's item (UI/SimPlaylistStyleMenu.h), a new one each call; the column menu ends with it, after
+// a separator. nil for none.
+- (nullable NSMenuItem *)columnsControllerDisplayStyleItem:(SimPlaylistColumnsController *)controller;
 @end
 
 @interface SimPlaylistColumnsController : NSObject <SimPlaylistHeaderBarDelegate>
