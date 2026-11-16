@@ -71,8 +71,8 @@
     // isn't the host (-applyBackground). A subview of the controller's permanent root view — see
     // -updateGlassEffectView: for why the root is never replaced.
     NSVisualEffectView *_glassEffectView;
-    // Selection holder — drives Selection Properties (sections=metadata) panel. Acquired and told to track by the
-    // panel side's refreshSelectionTracking.
+    // Selection holder — drives Selection Properties (sections=metadata) panel. Acquired and told to track, or a bound
+    // panel's own tracks, by the panel side's followSelection (Core/SelectionHolderPolicy.h).
     ui_selection_holder::ptr _selectionHolder;
     // Per panel: there can be several at once, and one's rebuild mustn't cancel another's
     // detection. What it's running doesn't keep this controller alive.
@@ -273,8 +273,9 @@
     // Initial data load
     [self rebuildFromPlaylist];
 
-    // Start selection tracking so Selection Properties (sections=metadata) reflects this view
-    _panel.refreshSelectionTracking();
+    // Start selection tracking so Selection Properties (sections=metadata) reflects this view; a bound panel's holder
+    // waits for its view to become first responder (D209, K10).
+    _panel.followSelection(simplaylist::SelectionMoment::Loaded);
 
     // Auto-resize columns to fit view
     [_columnsController refit];
@@ -619,6 +620,8 @@
     // no-ops because pm already holds exactly what the view shows.
     _panel.syncSelectionFromPlaylist();
     [_playlistView setNeedsDisplay:YES];
+    // A bound panel whose view is first responder sets its tracks again (D209); tracking follows the active playlist.
+    _panel.followSelection(simplaylist::SelectionMoment::SelectionChanged);
 }
 
 - (void)handleFocusChanged:(NSInteger)fromPlaylistIndex
@@ -661,7 +664,9 @@
     // column) are re-evaluated for the new track rather than showing stale results.
     [_playlistView clearFormattedValuesCache];
     _panel.updatePlayingIndicator();
-    _panel.refreshSelectionTracking();
+    // Tracking taken back, as another component's set may have ended it; not by a bound panel, nor while a bound panel's
+    // view is first responder, which sets its own tracks again then (K10).
+    _panel.followSelection(simplaylist::SelectionMoment::NewTrack);
 }
 
 - (void)handlePlaybackStopped {
@@ -791,6 +796,15 @@
 // already have. The view sizes its document after this.
 - (void)playlistView:(SimPlaylistView *)view visibleWidthDidChange:(CGFloat)width {
     [_columnsController refitIfClipWidthChanged];
+}
+
+// Selection Properties follows the first responder (D209): a bound panel sets its own tracks, a panel on the active
+// playlist takes tracking back while a bound panel exists; with none, nothing. Inside AppKit's -makeFirstResponder:, so
+// guarded.
+- (void)playlistViewDidBecomeFirstResponder:(SimPlaylistView *)view {
+    simplaylist::runGuarded("Selection holder", ^{
+        self->_panel.followSelection(simplaylist::SelectionMoment::BecameFirstResponder);
+    });
 }
 
 #pragma mark - SimPlaylistContextMenuHost

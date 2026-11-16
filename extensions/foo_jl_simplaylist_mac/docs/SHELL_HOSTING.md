@@ -28,7 +28,7 @@ jl_slot=main`), or what the shell passes. foobar2000 wraps them as an `NSDiction
 | `jl_host` | `shell` | The background (below) and the column fill (below). Anything else, or no key: classic |
 | `jl_slot` | any text, kept verbatim | Parsed and kept; nothing reads it yet |
 | `jl_chrome` | `full`, `minimal`, `none` | The column header (below). Any other value: `full` |
-| `jl_bind` | `active`, `role:browser`, `role:nowplaying`, `guid:{8-4-4-4-12 hex}` | `guid:{…}` shows that playlist whichever one is active, and selection, focus, edits, drags, ⌘Z and the panel's commands act on it; once it's removed the panel shows an empty list (phase 7 W5, D205, D206). `active`, the role binds (until W14) and anything else follow the active playlist. A malformed `guid:`, a bare GUID with no braces among them (the host keeps the braces, p7-design K1), gives Unknown, which follows the active playlist and logs one console line; any other value Active |
+| `jl_bind` | `active`, `role:browser`, `role:nowplaying`, `guid:{8-4-4-4-12 hex}` | `guid:{…}` shows that playlist whichever one is active, and selection, focus, edits, drags, ⌘Z and the panel's commands act on it; once it's removed the panel shows an empty list (phase 7 W5, D205, D206). Selection Properties shows its selection while its list has focus (W6, D209). `active`, the role binds (until W14) and anything else follow the active playlist. A malformed `guid:`, a bare GUID with no braces among them (the host keeps the braces, p7-design K1), gives Unknown, which follows the active playlist and logs one console line; any other value Active |
 
 - Anything that isn't a dictionary gives the defaults: a classic panel.
 - Keys match exactly; unknown keys are ignored. A key or value that isn't a string is skipped.

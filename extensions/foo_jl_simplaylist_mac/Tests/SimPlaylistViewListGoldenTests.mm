@@ -157,6 +157,10 @@ NSString *rangesOf(NSIndexSet *set) {
     [_log addObject:[NSString stringWithFormat:@"visibleWidth %.17g", (double)width]];
 }
 
+- (void)playlistViewDidBecomeFirstResponder:(SimPlaylistView *)view {
+    [_log addObject:@"becameFirstResponder"];
+}
+
 @end
 
 // The view's next responder: a key the view passes up goes into the same log, and no further (so no NSBeep).

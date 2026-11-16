@@ -10,7 +10,9 @@
 //  sees, the answer is NO and the delegate hears nothing. The modifier rules behind the gate need a first responder,
 //  and so a window: not reached here. The cases B6b couldn't add while the view reached the SDK. Rows (p6-design Y6)
 //  takes List's key code at its own metrics: Down moves one track and PageDown the visible height over 48 points, light
-//  headers or none, where List's 22-point rows page by 13. Run by Scripts/build.sh.
+//  headers or none, where List's 22-point rows page by 13. And the first-responder delegate (D209): sent once each time
+//  -becomeFirstResponder accepts, never by a resign, and with no delegate the view still accepts. Run by
+//  Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
@@ -187,6 +189,28 @@ void testRowsArrowAndPageKeys() {
     CHECK_EQ(keys.host.view.focusIndex, 12, "to track 12");
 }
 
+// -becomeFirstResponder, called as a window calls it in -makeFirstResponder: (with no window, by hand): it accepts and
+// tells the delegate once, a resign tells it nothing, and with no delegate it accepts all the same.
+void testBecomeFirstResponder() {
+    g_context = "becoming first responder";
+    KeyView keys = keyView();
+    CHECK([keys.host.view becomeFirstResponder], "accepted: YES");
+    CHECK_EQ(keys.host.delegate.firstResponderChanges, 1, "the delegate is told once");
+    CHECK_EQ(keys.host.delegate.selectionChanges, 0, "and of nothing else: no selection change");
+    CHECK_EQ(keys.host.delegate.playPauseRequests + keys.host.delegate.undoRequests + keys.host.delegate.redoRequests +
+                 keys.host.delegate.searchRequests,
+             0, "no request");
+    CHECK([keys.host.view resignFirstResponder], "a resign is accepted too");
+    CHECK_EQ(keys.host.delegate.firstResponderChanges, 1, "and tells it nothing");
+    [keys.host.view becomeFirstResponder];
+    CHECK_EQ(keys.host.delegate.firstResponderChanges, 2, "becoming it again tells it again, once");
+
+    g_context = "becoming first responder with no delegate";
+    keys.host.view.delegate = nil;
+    CHECK([keys.host.view becomeFirstResponder], "accepted: YES");
+    CHECK_EQ(keys.host.delegate.firstResponderChanges, 2, "the fake, no longer the delegate, hears nothing");
+}
+
 }  // namespace
 
 int main() {
@@ -196,6 +220,7 @@ int main() {
         testSpaceWithNoDelegate();
         testKeyEquivalentsWithNoWindow();
         testRowsArrowAndPageKeys();
+        testBecomeFirstResponder();
     }
     TEST_MAIN_END();
 }

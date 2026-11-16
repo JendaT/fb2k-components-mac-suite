@@ -3858,3 +3858,53 @@ writes a `jl.browsing` key. Untested in the host: nothing was launched; the prob
   2340 passed, 0 failed. Each new unit check seen to fail with its piece taken out, in a scratch copy: bindRef never set,
   the D220 rule always YES, `archivesIndices` ignored, GuidTarget ignoring a removal, the commands ignoring the target;
   and the report's drag check and `UNGATED_CHECKS`.
+
+## 2026-11-16: Selection Properties follow a bound panel (W6)
+
+p7-design W6 (3.4, D209, K10, K6). Until this a bound panel told its selection holder to track the active playlist's
+selection at its load and at every new track, like any panel, and never set its own, so Selection Properties showed the
+active playlist's selection while the user selected in a bound panel. Untested in the host: nothing was launched; the
+mixed verdict and the new-track case are the orchestrator's.
+
+- **The rule** (`Core/SelectionHolderPolicy.h`, SDK-free): at five moments (load, a panel on the active playlist opening
+  another, a new track, the view becoming first responder, the panel's own selection changing) and a scene (bound or not,
+  its view first responder, a bound panel exists, a bound panel's view is first responder) the holder hears nothing,
+  `set_playlist_selection_tracking` or `set_selection` with the panel's own selected tracks. A bound panel never tracks
+  (K10, at load and at a new track included) and sets its tracks as its view becomes first responder, then on a change of
+  its selection or a new track while it is first responder. A panel on the active playlist tracks at load, switch and new
+  track as before, except while a bound panel's view is first responder; and, since a set on any holder ends tracking
+  (ui.h), it takes tracking back as its view becomes first responder while a bound panel exists.
+- **The view**: `-playlistViewDidBecomeFirstResponder:`, the delegate's fifteenth method, sent from `-becomeFirstResponder`
+  once each time it accepts. `@required`, not optional as 3.4 says: VIEW_BOUNDARY.md's "required means required" (every
+  delegate turns `-Wprotocol` into an error) is the code's rule. The view stays SDK-free.
+- **The panel side**: `followSelection(moment)` reads the scene and runs the rule with itself as the holder
+  (`trackPlaylistSelection`, the old `refreshSelectionTracking` body; `setOwnSelection`, the playlist on screen's selected
+  tracks while it is the panel's target, an empty selection included, nothing when it shows no playlist). The bound panels'
+  sides are in a main-thread list (`bind` adds a panel whose session has a target, `detach` takes it out); with the list
+  empty the scene is all false and no view is read. Moments: `-loadView` (Loaded), `activeOpened` (ActiveOpened),
+  `-handlePlaybackNewTrack` (NewTrack), the new delegate method (BecameFirstResponder, guarded, as it runs inside AppKit's
+  `-makeFirstResponder:`), `-handleSelectionChangedInPlaylist:bound:` and `editFinished` (SelectionChanged: an edit can
+  change which tracks are selected).
+- **Beyond D209's text**: D209 names only the per-track reclaim as skipped while a bound view is first responder. The
+  rule skips the load and switch reclaims too: a switch made with a bound panel's view still first responder (a menu
+  command, the core's playlist picker) would otherwise move Properties to the active playlist while focus stays in the
+  bound panel, the bug the per-track skip exists for. A bound panel's new-track set is its reclaim. No bound panel, no
+  difference.
+- **Report (K6)**: the mixed verdict's "Properties follow first responder (W6)" gates now: `UNGATED_CHECKS` is empty, kept
+  with its "fail, not gated yet" mark for a later step's check. `probe_report_check.py` runs the Properties cases through
+  the verdict, checks the failing row reads FAIL and is flagged, and still checks the ungated mark with the check put back
+  in the list for one report. The probe's `focus_*` steps are W2's, unchanged.
+- **Tests**: `SelectionHolderPolicyTests` (new suite): a table of moments and scenes over a fake holder with K10's
+  new-track rows, every scene with no bound panel against today's calls, every bound scene for no tracking and nothing
+  while not first responder but at becoming it, and two panels through focus changes and new tracks against a fake
+  Properties where a set ends tracking. `SimPlaylistViewKeyTests`: `-becomeFirstResponder` by hand tells the delegate
+  once, a resign nothing, again once more, and with no delegate it accepts. Seen to fail, in scratch copies: the bound
+  new track tracking (23 failures), a bound set while not first responder (10), the Active new track ignoring a bound
+  first responder (6), no reclaim at first responder (5), a reclaim with no bound panel (3), a bound panel tracking at
+  load (9), no set at first responder (8), and the view without its delegate call (4).
+- **Classic**: with no bound panel the list is empty, the scene is all false, and the calls are today's: tracking at load,
+  switch and new track, nothing at first responder or on a selection change or edit. The new delegate method then does
+  nothing.
+- **Checked**: `build.sh --regenerate` 68 suites PASS (the new one; `probe_report_check` 1503 checks), the probe build,
+  `nm` on the normal binary 0 `spl_probe`, `probe_sandbox.sh --self-test` 2340 passed, 0 failed. No benchmark: the model
+  and the session's model path aren't touched.

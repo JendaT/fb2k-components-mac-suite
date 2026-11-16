@@ -3165,7 +3165,7 @@ def bound_failing(folder, kind, change):
 
 
 def mixed_failing_all(change):
-    """Every mixed check that fails, gated or not (K6: the Properties half is shown and gated from W6)."""
+    """Every mixed check that fails, gated or not: from W6 the same as the verdict's (K6's Properties half is gated)."""
     launch = report.verdict_launch(os.path.join(FIXTURES, MIXED_OK))
     change(launch)
     return [what for what, passed, _ in report.mixed_checks(launch) if not passed]
@@ -3288,35 +3288,35 @@ check("mixed: the Active panel reopening on the 10k fixture's edit",
 check("mixed: or on its undo", bound_failing(MIXED_OK, "mixed", both(*[panel_set(step, 0, opens="3")
                                                                         for step in report.BOUND_STEPS[6:10]])), [M_REOPEN])
 check("mixed: no edit to reopen on", bound_failing(MIXED_OK, "mixed", bound_set("edit_bound", f10k_count="10000")), [M_REOPEN])
-# K6: the Properties half is W6's. Until then the verdict shows it and doesn't gate on it: each case below fails that check
-# (mixed_failing_all) and leaves the verdict passing (bound_failing).
-check("mixed: Properties staying with the Active panel", mixed_failing_all(bound_set("focus_bound", selection="3")),
+# K6: the Properties half is W6's, and from W6 the verdict gates on it: each case below fails that check and the verdict
+# (bound_failing), and nothing is left ungated.
+check("mixed: Properties staying with the Active panel", bound_failing(MIXED_OK, "mixed", bound_set("focus_bound",
+                                                                                                    selection="3")),
       [M_PROPERTIES])
-check("mixed: which the verdict doesn't gate on until W6 (K6)",
-      (bound_failing(MIXED_OK, "mixed", bound_set("focus_bound", selection="3")),
-       report.UNGATED_CHECKS), ([], (M_PROPERTIES,)))
-check("mixed: two selections of one size tell nothing", mixed_failing_all(both(
+check("mixed: which the verdict gates on from W6 (K6): no check left ungated", report.UNGATED_CHECKS, ())
+check("mixed: Properties staying with the Active panel, every check", mixed_failing_all(bound_set("focus_bound",
+                                                                                                 selection="3")),
+      [M_PROPERTIES])
+check("mixed: two selections of one size tell nothing", bound_failing(MIXED_OK, "mixed", both(
     panel_set("focus_bound", 1, sel="3"), bound_set("focus_bound", selection="3"))), [M_PROPERTIES])
-check("mixed: the bound panel setting an empty selection", mixed_failing_all(bound_set("focus_bound", selection="0")),
-      [M_PROPERTIES])
+check("mixed: the bound panel setting an empty selection", bound_failing(MIXED_OK, "mixed", bound_set(
+    "focus_bound", selection="0")), [M_PROPERTIES])
 check("mixed: nothing selected in it and nothing in Properties tells nothing (as undo_bound leaves it)",
-      mixed_failing_all(both(panel_set("focus_bound", 1, sel="0"), bound_set("focus_bound", selection="0"))),
+      bound_failing(MIXED_OK, "mixed", both(panel_set("focus_bound", 1, sel="0"), bound_set("focus_bound", selection="0"))),
       [M_PROPERTIES])
-check("mixed: nor another count than focus_bound's 5", mixed_failing_all(both(
+check("mixed: nor another count than focus_bound's 5", bound_failing(MIXED_OK, "mixed", both(
     panel_set("focus_bound", 1, sel="4"), bound_set("focus_bound", selection="4"))), [M_PROPERTIES])
-check("mixed: focus_active must run", mixed_failing_all(bound_set("focus_active", driven="0", why="no_panel")),
-      [B_RAN, M_PROPERTIES])
-check("mixed: and the verdict gates on its running", bound_failing(MIXED_OK, "mixed", bound_set("focus_active", driven="0",
-                                                                                               why="no_panel")), [B_RAN])
+check("mixed: focus_active must run, and the verdict gates on its running and on Properties",
+      bound_failing(MIXED_OK, "mixed", bound_set("focus_active", driven="0", why="no_panel")), [B_RAN, M_PROPERTIES])
 # A1: the 5 must have reached the bound panel before the focus change, with Properties not showing them yet, or the check
 # can't tell the first responder change from the selection's arrival.
-check("mixed: the selection not yet in the bound panel at the focus change", mixed_failing_all(bound_set(
+check("mixed: the selection not yet in the bound panel at the focus change", bound_failing(MIXED_OK, "mixed", bound_set(
     "focus_bound", pre_sel="3")), [M_PROPERTIES])
-check("mixed: Properties showing the 5 before the focus change (set while not first responder)", mixed_failing_all(
-    bound_set("focus_bound", pre_selection="5")), [M_PROPERTIES])
-check("mixed: Properties before the focus change unread", mixed_failing_all(bound_set(
+check("mixed: Properties showing the 5 before the focus change (set while not first responder, K10)", bound_failing(
+    MIXED_OK, "mixed", bound_set("focus_bound", pre_selection="5")), [M_PROPERTIES])
+check("mixed: Properties before the focus change unread", bound_failing(MIXED_OK, "mixed", bound_set(
     "focus_bound", pre_selection="-")), [M_PROPERTIES])
-check("mixed: a probe from before the poll, with neither recorded", mixed_failing_all(lambda launch: [
+check("mixed: a probe from before the poll, with neither recorded", bound_failing(MIXED_OK, "mixed", lambda launch: [
     r.pop(k, None) for r in launch.bound_steps for k in ("pre_sel", "pre_selection")]), [M_PROPERTIES])
 check("mixed: a drag step not driven fails the steps' check", bound_failing(MIXED_OK, "mixed", bound_set(
     "drag_bound_active", driven="0", why="no_window")), [B_RAN])
@@ -3359,10 +3359,21 @@ check_true("mixed: the section", "The mixed verdict: pass." in label_report("mix
 mixed_broken = label_report("mixedok")[0][0]
 bound_set("focus_bound", selection="3")(mixed_broken)
 mixed_broken_text = report.build_report("mixedok", [mixed_broken], 0)
-check_true("mixed: the Properties half failing, not gated yet: the verdict passes and says why the row isn't gated",
-           "The mixed verdict: pass." in mixed_broken_text and
-           "| %s | fail, not gated yet |" % M_PROPERTIES in mixed_broken_text)
-check_true("mixed: and nothing flagged for it", "the mixed verdict, panels r1 app" not in mixed_broken_text.split("## Flags")[1])
+check_true("mixed: the Properties half failing (W6 gates it): the verdict fails, and the row says FAIL",
+           "The mixed verdict: FAIL." in mixed_broken_text and "| %s | FAIL |" % M_PROPERTIES in mixed_broken_text)
+check_true("mixed: and it's flagged", "the mixed verdict, panels r1 app: %s" % M_PROPERTIES in
+           mixed_broken_text.split("## Flags")[1])
+# The ungated mark itself, for a later step's check: with Properties ungated again, as from W5 to W6, the verdict passes,
+# the row says why, and nothing is flagged.
+saved_ungated = report.UNGATED_CHECKS
+report.UNGATED_CHECKS = (M_PROPERTIES,)
+try:
+    ungated_text = report.build_report("mixedok", [mixed_broken], 0)
+    check_true("an ungated check failing: the verdict passes and says why the row isn't gated",
+               "The mixed verdict: pass." in ungated_text and "| %s | fail, not gated yet |" % M_PROPERTIES in ungated_text)
+    check_true("and nothing flagged for it", "the mixed verdict, panels r1 app" not in ungated_text.split("## Flags")[1])
+finally:
+    report.UNGATED_CHECKS = saved_ungated
 
 # --edits --bound (W2): boundedits passes; each failing case breaks one thing.
 BE_RAN = "The trial ran to its end, every step settled"

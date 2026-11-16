@@ -54,7 +54,7 @@ decorations. In the app it's the panel's `SimPlaylistRowProvider`, which the con
 
 ## The delegate
 
-`SimPlaylistViewDelegate`, fourteen methods, all `@required`. Every index is a playlist index. With no delegate the view still
+`SimPlaylistViewDelegate`, fifteen methods, all `@required`. Every index is a playlist index. With no delegate the view still
 selects, focuses and scrolls, starts no drag, and passes Space and the key equivalents it would take to super. In the app it's
 the controller, which sets it in `-loadView`.
 
@@ -73,6 +73,7 @@ the controller, which sets it in `-loadView`.
 | `playlistViewRequestsPlayPause:` | Space, once a press | `SdkPlaylistHost::togglePlayPause` |
 | `playlistViewRequestsSearch:` | Cmd+F, while the view is first responder | The main menu's first search item, by `SimPlaylistMenuSearch.h`; NO lets the menu bar try |
 | `playlistView:visibleWidthDidChange:` | The clip shows a new width, once a change, never for height alone (below) | The columns' `-refitIfClipWidthChanged` |
+| `playlistViewDidBecomeFirstResponder:` | Once each time `-becomeFirstResponder` accepts, before the window holds the view as its first responder; never for a resign (phase 7, W6) | The panel side's `followSelection`: Selection Properties follows the first responder (`Core/SelectionHolderPolicy.h`, D209, K10) |
 
 What the protocols leave out, on purpose (design section 1, correction 6):
 
@@ -315,7 +316,8 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
   before the sizing and never for height alone) and the viewport API.
 - **`SimPlaylistViewKeyTests`**: Space with and without a delegate, and the key equivalents stopping at the first-responder gate. A
   view with no window is never first responder, so the modifier rules behind that gate aren't reached. In Rows (Y6), List's
-  key code at Rows' metrics: Down moves one track and PageDown the visible height over 48 points.
+  key code at Rows' metrics: Down moves one track and PageDown the visible height over 48 points. `-becomeFirstResponder`
+  called by hand (W6): it accepts and tells the delegate once, a resign tells it nothing, and with no delegate it accepts.
 - **`SimPlaylistViewRowsTests`** (phase 6, Y6): the Rows style's draw, window-less, from Rows' styled settings, the group column
   at 0 and the styled derive's layout: the group's cover in each track row's cell for detected groups and none for estimated
   groups or an ungrouped playlist (whose text starts at x 8); covers looked up by group start, once a draw; the title and

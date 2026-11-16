@@ -335,6 +335,8 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 
 - (BOOL)becomeFirstResponder {
     [self setNeedsDisplay:YES];
+    // What Selection Properties shows follows the first responder (D209).
+    [_delegate playlistViewDidBecomeFirstResponder:self];
     return YES;
 }
 

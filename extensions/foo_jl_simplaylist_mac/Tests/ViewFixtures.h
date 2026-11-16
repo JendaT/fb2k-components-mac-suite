@@ -97,9 +97,9 @@ inline void startAppKitWithNoWindow() {
 
 @end
 
-// The view's delegate (SimPlaylistViewDelegate): the selection changes and the four key requests counted, search
-// saying it took the key, and each new visible width counted with the document's size when it came; the rest does
-// nothing, and gives no pressed track and no drag.
+// The view's delegate (SimPlaylistViewDelegate): the selection changes, the four key requests and the times it became
+// first responder counted, search saying it took the key, and each new visible width counted with the document's size
+// when it came; the rest does nothing, and gives no pressed track and no drag.
 @interface FakeViewDelegate : NSObject <SimPlaylistViewDelegate>
 @property (nonatomic) NSInteger selectionChanges;
 @property (nonatomic) NSInteger playPauseRequests;
@@ -109,6 +109,7 @@ inline void startAppKitWithNoWindow() {
 @property (nonatomic) NSInteger visibleWidthChanges;
 @property (nonatomic) CGFloat lastVisibleWidth;
 @property (nonatomic) NSSize documentSizeAtVisibleWidthChange;  // The view's frame size as the last one came
+@property (nonatomic) NSInteger firstResponderChanges;
 @end
 
 @implementation FakeViewDelegate
@@ -164,6 +165,10 @@ inline void startAppKitWithNoWindow() {
     _visibleWidthChanges++;
     _lastVisibleWidth = width;
     _documentSizeAtVisibleWidthChange = view.frame.size;
+}
+
+- (void)playlistViewDidBecomeFirstResponder:(SimPlaylistView *)view {
+    _firstResponderChanges++;
 }
 
 @end

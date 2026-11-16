@@ -1863,9 +1863,10 @@ failure):
   panel's `sel`, which is 5 (the rows focus_bound selected, so an empty selection can't pass as 0 and 0), at `focus_active`
   the Active one's, and the two differ; and at `focus_bound` the 5 had reached the bound panel before the focus change
   (`pre_sel=5`) while Properties didn't show them yet (`pre_selection` a count, not 5), so it was the first responder change
-  that moved Properties, not the selection's arrival. K6: W5 gates the checks before the last, W6 the last. Until W6 the
-  report shows that check's row as `fail, not gated yet` when it fails (`UNGATED_CHECKS` in `probe_report.py`), and the
-  verdict, the driver's exit and the Flags leave it out.
+  that moved Properties, not the selection's arrival. K6: W5 gated the checks before the last, W6 the last. From W5 to W6
+  the report showed that check's row as `fail, not gated yet` when it failed (`UNGATED_CHECKS` in `probe_report.py`), and the
+  verdict, the driver's exit and the Flags left it out; from W6 every check gates, and `UNGATED_CHECKS` is empty, kept for a
+  later step's check that waits for its step.
 
 **`--edits --bound`**: one launch on a fresh run copy with `bound-one.txt`, the 50k fixture active (`prepare-run --active`)
 and both fixtures at their deep anchors; a quiet trial, then the edits trial with `"bound": 1`, its target the 10k fixture by

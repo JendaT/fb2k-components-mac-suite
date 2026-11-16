@@ -292,6 +292,10 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // the columns to the new width comes first.
 - (void)playlistView:(SimPlaylistView *)view visibleWidthDidChange:(CGFloat)width;
 
+// The view is becoming its window's first responder: once each time, from -becomeFirstResponder, which accepts. The
+// window holds it as its first responder only once that returns, so view.window.firstResponder doesn't name it yet.
+- (void)playlistViewDidBecomeFirstResponder:(SimPlaylistView *)view;
+
 @end
 
 #if SIMPLAYLIST_PROBE

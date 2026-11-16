@@ -20,6 +20,8 @@
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SdkPlaylistHost.h"
 
+#include <algorithm>
+
 // =============================================================================
 // THE KNOB WATCH
 // =============================================================================
@@ -147,6 +149,14 @@
 // THE SESSION'S SIDE OF THE PANEL
 // =============================================================================
 
+// The bound panels' sides, for what every panel reads of them when it tells its selection holder something
+// (selectionScene). Main thread, as bind() and detach() are. Made once and never destroyed, so a panel let go of at exit
+// still finds it. Empty with no bound panel.
+static std::vector<const SimPlaylistPanelSide *> &boundPanelSides() {
+    static auto *sides = new std::vector<const SimPlaylistPanelSide *>();
+    return *sides;
+}
+
 void SimPlaylistPanelSide::bind(SimPlaylistController *controller, simplaylist::PlaylistViewportSession *session,
                                 simplaylist::SdkPlaylistHost *host, PlaylistCommands *commands,
                                 SimPlaylistKnobWatcher *knobWatcher, const simplaylist::SimPlaylistSettings *settings,
@@ -158,6 +168,9 @@ void SimPlaylistPanelSide::bind(SimPlaylistController *controller, simplaylist::
     m_knobWatcher = knobWatcher;
     m_settings = settings;
     m_selectionHolder = selectionHolder;
+    // The controller sets a bound panel's target on the session before this (-bindTarget), and never changes it.
+    m_bound = !session->followsActive();
+    if (m_bound) boundPanelSides().push_back(this);
 }
 
 void SimPlaylistPanelSide::attach(SimPlaylistView *view, SimPlaylistRowProvider *rows) {
@@ -167,6 +180,11 @@ void SimPlaylistPanelSide::attach(SimPlaylistView *view, SimPlaylistRowProvider 
 
 void SimPlaylistPanelSide::detach() {
     m_alive.reset();
+    if (m_bound) {
+        std::vector<const SimPlaylistPanelSide *> &sides = boundPanelSides();
+        sides.erase(std::remove(sides.begin(), sides.end(), this), sides.end());
+        m_bound = false;
+    }
 }
 
 std::optional<simplaylist::ScrollAnchor> SimPlaylistPanelSide::capture() {
@@ -329,11 +347,12 @@ void SimPlaylistPanelSide::scheduleSecondRun(const simplaylist::PlaylistRef &tar
 void SimPlaylistPanelSide::activeOpened(const std::optional<simplaylist::PlaylistRef> &left) {
     [PlaylistCommands forgetPushedFocusIn:left];
     [PlaylistCommands forgetPushedFocusIn:m_session->current()];
-    refreshSelectionTracking();
+    followSelection(simplaylist::SelectionMoment::ActiveOpened);
 }
 
 // What every edit's refresh does after its layout, as an open's tail does: rows may name other tracks, so what's kept by
-// row or by index goes.
+// row or by index goes. The tracks selected may be others now: a bound panel whose view is first responder sets them
+// again (D209); a panel on the active playlist, whose holder tracks it, is told nothing.
 void SimPlaylistPanelSide::editFinished() {
     [m_view tracksMayHaveChanged];
     [m_rows editFinished];
@@ -341,6 +360,7 @@ void SimPlaylistPanelSide::editFinished() {
     m_view.focusIndex = [m_commands hostFocus];
     updatePlayingIndicator();
     [m_view reloadData];
+    followSelection(simplaylist::SelectionMoment::SelectionChanged);
 }
 
 void SimPlaylistPanelSide::tracksChanged(const simplaylist::TrackList &tracks,
@@ -389,20 +409,64 @@ void SimPlaylistPanelSide::updatePlayingIndicator() {
     }
 }
 
-void SimPlaylistPanelSide::refreshSelectionTracking() {
-    // Acquire holder lazily (once), then restart tracking each time.
-    // set_playlist_selection_tracking() auto-follows the active playlist's selection,
-    // keeping Selection Properties (sections=metadata) in sync after playlist switches.
-    // Tracking can end if another component calls a set method on its own holder, so we
-    // re-call here on every playlist switch and new-track event to reclaim it.
-    ui_selection_holder::ptr &selectionHolder = *m_selectionHolder;
+// The holder, acquired at its first call and kept for the panel's life.
+static ui_selection_holder::ptr &acquiredSelectionHolder(ui_selection_holder::ptr &selectionHolder) {
     if (!selectionHolder.is_valid()) {
         auto mgr = ui_selection_manager::tryGet();
         if (mgr.is_valid()) {
             selectionHolder = mgr->acquire();
         }
     }
+    return selectionHolder;
+}
+
+void SimPlaylistPanelSide::trackPlaylistSelection() {
+    // Acquire holder lazily (once), then restart tracking each time.
+    // set_playlist_selection_tracking() auto-follows the active playlist's selection,
+    // keeping Selection Properties (sections=metadata) in sync after playlist switches.
+    // Tracking can end if another component calls a set method on its own holder, so we
+    // re-call here on every playlist switch and new-track event to reclaim it.
+    ui_selection_holder::ptr &selectionHolder = acquiredSelectionHolder(*m_selectionHolder);
     if (selectionHolder.is_valid()) {
         selectionHolder->set_playlist_selection_tracking();
     }
+}
+
+// A bound panel's own tracks (D209): those selected in the playlist on screen while it's the panel's target, none
+// selected included, as tracking shows an empty selection. Nothing while it shows no playlist, or another one for a
+// moment before its reopen.
+void SimPlaylistPanelSide::setOwnSelection() {
+    const std::optional<simplaylist::PlaylistRef> &current = m_session->current();
+    if (!current || m_session->target() != current) return;
+    const t_size index = m_host->indexOf(*current);
+    if (index == SIZE_MAX) return;
+    metadb_handle_list selected;
+    playlist_manager::get()->playlist_get_selected_items(index, selected);
+    ui_selection_holder::ptr &selectionHolder = acquiredSelectionHolder(*m_selectionHolder);
+    if (selectionHolder.is_valid()) {
+        selectionHolder->set_selection(selected);
+    }
+}
+
+bool SimPlaylistPanelSide::viewIsFirstResponder() const {
+    NSWindow *window = m_view.window;
+    return window != nil && window.firstResponder == m_view;
+}
+
+// With no bound panel this reads no view: every answer is then today's whatever the first responder is.
+simplaylist::SelectionScene SimPlaylistPanelSide::selectionScene() const {
+    simplaylist::SelectionScene scene;
+    const std::vector<const SimPlaylistPanelSide *> &sides = boundPanelSides();
+    if (sides.empty()) return scene;
+    scene.bound = m_bound;
+    scene.firstResponder = viewIsFirstResponder();
+    scene.boundPanels = true;
+    scene.boundFirstResponder = std::any_of(sides.begin(), sides.end(), [](const SimPlaylistPanelSide *side) {
+        return side->viewIsFirstResponder();
+    });
+    return scene;
+}
+
+void SimPlaylistPanelSide::followSelection(simplaylist::SelectionMoment moment) {
+    simplaylist::followSelection(moment, selectionScene(), *this);
 }

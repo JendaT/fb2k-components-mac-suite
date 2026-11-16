@@ -9,7 +9,8 @@
 //  the same marks. The controller owns this, the watcher and everything either holds, and sets what they hold once.
 //
 //  Uses the SDK (the playing item, the selection holder), so it has no unit tests; the session's side of these
-//  interfaces is tested with fakes in Tests/PlaylistViewportSessionTests.mm.
+//  interfaces is tested with fakes in Tests/PlaylistViewportSessionTests.mm, and what the holder is told when
+//  (Core/SelectionHolderPolicy.h) over a fake holder in Tests/SelectionHolderPolicyTests.cpp.
 //
 
 #pragma once
@@ -17,6 +18,7 @@
 #import <Cocoa/Cocoa.h>
 #include "../fb2k_sdk.h"
 #include "../Core/PlaylistViewportSession.h"
+#include "../Core/SelectionHolderPolicy.h"
 
 #include <memory>
 #include <optional>
@@ -63,7 +65,8 @@ struct SimPlaylistSettings;
 // controller's, set once and never retained here; nothing calls this once the controller's -dealloc has run.
 class SimPlaylistPanelSide final : public simplaylist::ViewportProbe,
                                    public simplaylist::LayoutSink,
-                                   public simplaylist::PanelHooks {
+                                   public simplaylist::PanelHooks,
+                                   public simplaylist::SelectionHolderPort {
 public:
     // From -initWithParameters:, once the session, the host, the commands and the knob watcher exist. controller: the
     // panel, by which the callbacks know what a bound panel shows (showing).
@@ -112,13 +115,22 @@ public:
     void flushNoted() override;
     void watchKnobRelease() override;
 
+    // SelectionHolderPort: the panel's selection holder, acquired at its first call.
+    void trackPlaylistSelection() override;
+    void setOwnSelection() override;
+
     // What the controller's handlers call too.
     NSInteger currentPlaylistIndex();
     void syncSelectionFromPlaylist();
     void updatePlayingIndicator();
-    void refreshSelectionTracking();
+    // What the selection holder is told at this moment (Core/SelectionHolderPolicy.h, D209, K10), from what this panel
+    // and the bound panels read now.
+    void followSelection(simplaylist::SelectionMoment moment);
 
 private:
+    bool viewIsFirstResponder() const;
+    simplaylist::SelectionScene selectionScene() const;
+
     __unsafe_unretained SimPlaylistController *m_controller = nil;
     simplaylist::PlaylistViewportSession *m_session = nullptr;
     simplaylist::SdkPlaylistHost *m_host = nullptr;
@@ -130,4 +142,7 @@ private:
     __unsafe_unretained SimPlaylistRowProvider *m_rows = nil;
     // What a block queued for a later turn checks before it reaches this: reset by detach().
     std::shared_ptr<char> m_alive = std::make_shared<char>(0);
+    // This panel shows a playlist by jl_bind (its session has a target): set by bind(), which then counts it among the
+    // bound panels every panel's selectionScene() reads, until detach().
+    bool m_bound = false;
 };

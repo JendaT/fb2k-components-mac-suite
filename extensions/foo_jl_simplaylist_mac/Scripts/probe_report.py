@@ -3420,9 +3420,10 @@ BOUND_DRAGGED = 5
 BOUND_STEP_COLUMNS = ("step", "settle", "driven", "why", "via", "active", "s_count", "f10k_count", "f50k_count", "f10k_order",
                       "f50k_order", "f10k_undo", "queue", "queue_f10k", "queue_f50k", "queue_s", "selection", "restored",
                       "pre_sel", "pre_selection", "drag_indices", "drag_source", "drag_ref", "drag_paths", "drag_active")
-# Checks a verdict shows and doesn't gate yet, as the step that makes them pass comes later (K6: mixed's Properties half is
-# W6's). The report marks a failing one "fail, not gated yet"; the verdict, the driver's exit and the flags leave it out.
-UNGATED_CHECKS = ("Properties follow first responder (W6)",)
+# Checks a verdict shows and doesn't gate yet, as the step that makes them pass comes later. The report marks a failing
+# one "fail, not gated yet"; the verdict, the driver's exit and the flags leave it out. None now: mixed's Properties half
+# (K6) was the one, and W6 gates it.
+UNGATED_CHECKS = ()
 
 
 def gated_failures(checks):
@@ -3630,8 +3631,7 @@ def bound_checks(launch):
 
 def mixed_checks(launch):
     """The mixed verdict (W2), for bound-mixed.txt: the Active panel never reopens on bound edits, and Properties follow
-    first responder. The second half is W6's (K6): its check says so, and until W6 it's shown and not gated
-    (UNGATED_CHECKS). It holds the bound panel's selection at focus_bound
+    first responder. The second half is W6's (K6), which gates it. It holds the bound panel's selection at focus_bound
     to the 5 rows the probe selected before it, so a bound panel that sets an empty selection can't pass on an empty one,
     and (A1) holds the step's line to those 5 having reached the bound panel a poll before the focus change (pre_sel) with
     Properties not showing them yet (pre_selection), so it's the first responder change that moved Properties, not the
@@ -3785,7 +3785,7 @@ def bound_lines(launches):
              "with none. pre_sel and pre_selection, at bound-mixed's focus_bound, are what the bound panel and Properties "
              "held before the focus change. drag_* are drag_bound's and drag_bound_active's: what the drag's archived "
              "payload read back as (D220, K6). band and band_h are W7's. A check marked \"fail, not gated yet\" is "
-             "shown and left out of the verdict until the step it waits for (K6: W6 for Properties).", ""]
+             "shown and left out of the verdict until the step it waits for (none now: W6 gates K6's Properties half).", ""]
     for launch in panels:
         layout = bound_layout_of(launch) or "-"
         lines.extend(["### %s, layout %s" % (launch.describe(), layout), ""])
