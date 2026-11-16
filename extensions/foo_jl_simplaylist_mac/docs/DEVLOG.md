@@ -3380,23 +3380,25 @@ The controller is past phase 4's 800-line target by 14: two host items and the e
 
 | Run | At P6-C's tip, 92f9131 (D196): 16 steps | At P6-D's tip: 18 steps, with the two preview steps |
 |---|---|---|
-| 10k, layout file | pass: every check, width and open anchors at 28.00 pt, renders equal outside the scrollers, document heights equal, anchor back | [P6-D tip: to be filled] |
-| 50k, layout file | pass, as 10k | [P6-D tip: to be filled] |
-| 10k, first visit | pass, one detection job | [P6-D tip: to be filled] |
-| 50k, first visit | pass, one detection job | [P6-D tip: to be filled] |
-| Preview steps: revert equal, 0 config writes; commit writes 2 keys once, classes 0 | - (Y14) | [P6-D tip: to be filled] |
-| `menu_preview`: draws during tracking, final render equal, second panel unchanged | - (Y14) | [P6-D tip: to be filled] |
+| 10k, layout file | pass: every check, width and open anchors at 28.00 pt, renders equal outside the scrollers, document heights equal, anchor back | pass at 428f20c (D200): every check, width and open anchors at 28.00 pt, renders equal outside the scrollers, document heights equal, anchor back |
+| 50k, layout file | pass, as 10k | pass, as 10k |
+| 10k, first visit | pass, one detection job | pass, one detection job |
+| 50k, first visit | pass, one detection job | pass, one detection job |
+| Preview steps: revert equal, 0 config writes; commit writes 2 keys once, classes 0 | - (Y14) | pass in all four runs: Rows, Grid and List header style 3 previewed and back, 0 px apart outside the scrollers, 0 config writes, no session left; the commit wrote `display_style` and `header_display_style` once, this panel's classes 0 |
+| `menu_preview`: draws during tracking, final render equal, second panel unchanged | - (Y14) | pass: 3 draws while the menu tracked, the preview shown, the final render 0 px from the first, the other panel 0 px, 0 config writes. The draws are the ones the preview apply forces; repaint under a real hover is a hands-on check (D198) |
 
    Per step, from the P6-D tip's styles runs (median over the four runs, and the worst):
 
 | Step kind | Apply ms | Post to first draw ms | Post to art settled ms |
 |---|---|---|---|
-| List header style | [P6-D tip: to be filled] | [P6-D tip: to be filled] | [P6-D tip: to be filled] |
-| Into or within Rows | [P6-D tip: to be filled] | [P6-D tip: to be filled] | [P6-D tip: to be filled] |
-| Into or within Grid | [P6-D tip: to be filled] | [P6-D tip: to be filled] | [P6-D tip: to be filled] |
-| Back to List | [P6-D tip: to be filled] | [P6-D tip: to be filled] | [P6-D tip: to be filled] |
-| Width (Grid) | 0 (no apply) | [P6-D tip: to be filled] | [P6-D tip: to be filled] |
-| Open (Grid) | 0 (no apply) | [P6-D tip: to be filled] | [P6-D tip: to be filled] |
+| List header style | 0.37 / 0.65 | 3.96 / 8.48 | 161.7 / 167.9 |
+| Into or within Rows | 0.25 / 0.45 | 5.50 / 9.25 | 158.1 / 168.6 |
+| Into or within Grid | 0.30 / 0.65 | 7.69 / 10.17 | 184.3 / 444.0 |
+| Back to List | 0.34 / 0.58 | 5.55 / 9.19 | 167.6 / 173.9 |
+| Width (Grid) | 0 (no apply) | 5.09 / 7.83 | 5.09 / 7.83 |
+| Open (Grid) | 0 (no apply) | 4.72 / 7.80 | 4.72 / 7.80 |
+| Preview (4 parts) | 1.94 / 2.75 | 1.64 / 1.82 | 3245 / 4331: Grid's cold covers, `BACKLOG.md` |
+| Preview, then commit | 0.58 / 0.93 | 1.46 / 1.66 | 796 / 823 |
 
 3. **The classic set,** at every tip.
 
@@ -3405,20 +3407,20 @@ The controller is past phase 4's 800-line target by 14: two host items and the e
 | P6-A, 830d42f (D187) | `--listops` the same as p4-base; shots 29 of 29 against s18-tip, primed, manifests equal; estimated every check; edits as D164; knob 8 of 8; hit and miss at the anchor every row, shift 0 (84-92 ms cold); t1 and cut as p5-x; return and flick the same shape (6.5 / 7.5 ms); smoke; shell 10 of 10; panels 4 of 4 settled; crash count 3. One flake, an overlay scroller's knob in a first-visit round trip, taken out of the comparison (D187) |
 | P6-B, 020022f (D191) | as P6-A, flick 7.0 / 6.7 ms; crash count 3 |
 | P6-C, 92f9131 (D195, D196) | as P6-A, flick 6.6 / 7.0 ms; crash count 4, the new one Album Art's at the sandbox's quit with no SimPlaylist frame (D139) |
-| P6-D, this commit | [P6-D tip: to be filled] |
+| P6-D, 428f20c (D200) | as P6-A: `--listops` the same as p4-base; shots 29 of 29, primed; estimated; edits; knob; hit and miss at the anchor 9 of 9, shift 0; t1 and cut; return; flick 6.1 / 6.1 ms; smoke; shell 10 of 10; panels typed, chrome and tabs; crash count 5, the new one Album Art's at the sandbox's quit with no SimPlaylist frame (D139) |
 
 **Performance** (p6-design §5). The baselines are the design's.
 
 | Measure | Baseline | Target | At the batch tips | At P6-D's tip |
 |---|---|---|---|---|
-| Style switch apply (derive, model, frame) | kLayout 0.53 ms at 1,011 groups; 1.31 ms (max 2.31) at 6,877 | the same per switch | not tabulated | [P6-D tip: to be filled] |
-| Switch to first draw | List full draw 2.5-8.4 ms | apply plus one draw | not tabulated | [P6-D tip: to be filled] |
-| Rows flick, longest draw (10k / 50k) | List 7.0 / 7.2 ms at p5-x | ≤ 8.3 ms | 2.7 / 2.6 ms against List 6.9 / 5.6 in the same sitting (P6-B, D191) | [P6-D tip: to be filled, if run] |
-| Grid flick, longest draw (10k / 50k) | - | ≤ 8.3 ms in the sandbox panel | 2.7 / 3.7 ms against List 6.5 / 8.2 in the same sitting (P6-C, D195) | [P6-D tip: to be filled, if run] |
-| Grid covers in view after a switch | 2.8 ms a store read | about 45 ms in the sandbox panel; ≤ 300 ms | 0.16-0.2 s from the store; 1-11 s when never fetched (P6-C, D195; `BACKLOG.md`) | [P6-D tip: to be filled] |
-| Grid wanted bytes | budget 128 MB shared | ≤ 48 MiB | at most 14.1 MiB in the sandbox panel (P6-C, D195) | [P6-D tip: to be filled] |
-| Grid first paint on a hit | List 77-95 ms | ≤ 100 ms | at the anchor in every column, shift 0 px (P6-C, D196); ms not logged | [P6-D tip: to be filled] |
-| Grid miss: estimated tiles in the first screen | - | 0 | not reported | [P6-D tip: to be filled] |
+| Style switch apply (derive, model, frame) | kLayout 0.53 ms at 1,011 groups; 1.31 ms (max 2.31) at 6,877 | the same per switch | not tabulated | 0.25-0.37 ms median, 0.65 ms worst, over 4 runs at 10k and 50k |
+| Switch to first draw | List full draw 2.5-8.4 ms | apply plus one draw | not tabulated | 4.0-7.7 ms median, 10.2 ms worst |
+| Rows flick, longest draw (10k / 50k) | List 7.0 / 7.2 ms at p5-x | ≤ 8.3 ms | 2.7 / 2.6 ms against List 6.9 / 5.6 in the same sitting (P6-B, D191) | not rerun, see P6-B (P6-D changed no drawing path) |
+| Grid flick, longest draw (10k / 50k) | - | ≤ 8.3 ms in the sandbox panel | 2.7 / 3.7 ms against List 6.5 / 8.2 in the same sitting (P6-C, D195) | not rerun, see P6-C |
+| Grid covers in view after a switch | 2.8 ms a store read | about 45 ms in the sandbox panel; ≤ 300 ms | 0.16-0.2 s from the store; 1-11 s when never fetched (P6-C, D195; `BACKLOG.md`) | into Grid art settled 184 ms median, 444 ms worst (styles runs, covers from the store) |
+| Grid wanted bytes | budget 128 MB shared | ≤ 48 MiB | at most 14.1 MiB in the sandbox panel (P6-C, D195) | at most 14.1 MiB |
+| Grid first paint on a hit | List 77-95 ms | ≤ 100 ms | at the anchor in every column, shift 0 px (P6-C, D196); ms not logged | not rerun, see P6-C |
+| Grid miss: estimated tiles in the first screen | - | 0 | not reported | not reported |
 | Rows art loads per screen | List's in the same mode | no more than List's | equal to List's: in view 0 / 3, overscan 4 / 5; `art_plan` visible never more than one over the covers in view (P6-B, D191) | - |
 | Live resize in Grid | List 59 fps before the fill | the hands-on 55 fps check | not run | hands-on |
 
@@ -3427,7 +3429,7 @@ The controller is past phase 4's 800-line target by 14: two host items and the e
 `header_hidden=1` in both panels (D191). The classic identity is still 1fb6b587a552. Benchmark checksum 4419639474; `nm` on
 the normal binary: no `spl_probe`.
 
-**Cross-model review:** [P6-D tip: to be filled], as at D165.
+**Cross-model review** (D201), as at D165, over the 38 product files c624231..428f20c (probe, tests, scripts and docs out). GPT (gpt-6-astra, 3 passes, 3 of 3 ok): 2 high, one bug reported from both ends: Grid's anchor hint kept one of the host's tracks past on_quit (the quit path dropped the press, not the hint); fixed in the commits after this one. 2 medium, accepted: Grid copies its group starts again on a column-fit reload (a copy of the starts per live-resize step, microseconds at 10k groups); a committed preview doesn't check that the config writes took (no other writer here does). Claude (one reviewer; GridLayout fuzzed over 200k random layouts with no failure): 3 low: Grid's open group kept by index across edits (fixed after this commit); a tile press replaced a multi-selection before a drag could carry it (fixed after this commit); the open block's columns past the right edge can't be reached, with no horizontal scroll in Grid (`BACKLOG.md`, Grid prototype). No finding from both.
 
 **What a user sees,** in both changelogs (Y13-Y15), untested in the app: the Display Style submenu in the track and column
 header menus with List, Rows (Experimental) and Grid (Prototype); Rows' tall rows with the album cover in each; Grid's album
