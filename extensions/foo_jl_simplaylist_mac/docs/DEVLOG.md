@@ -3734,3 +3734,53 @@ bound notes. Untested in the host: nothing was launched.
 - **Tests**: `tableBound` "a bound-only flush ahead of the switch handler leaves an edit nobody heard to the panel on A"
   (seen to fail before the fix: no open, A's groups stale); `PlaylistChangeFlushTests` checks `touchesActivePlaylist()`
   for metadb notes alone, a reorder that moved nothing and flagged notes.
+
+## 2026-11-16: the bound callback and per-playlist routing (W4)
+
+`p7-design.md` 3.2 and section 4's W4 (D207), with nothing that calls it yet: W5's `SimPlaylistPanelSide::showing` is
+what will tell the callbacks which playlist a bound panel shows, so until then nothing is watched, no bound callback
+exists and every panel runs today's path. Untested in the host: nothing was launched.
+
+- **`SimPlaylistCallbackManager::setWatched(controller, ref)`**: the playlist each bound panel shows, by panel, and how
+  many panels show each. The first watched playlist makes `simplaylist_bound_playlist_callback` (a
+  `playlist_callback_impl_base`, held by pointer), the last one's going deletes it, and `shutdownCallbacks` deletes it
+  with the panels' own callback and forgets every watch; nothing is made once on_quit has begun. A panel's watch goes
+  with it in `unregisterController`. The watch tables are made once and never destroyed, as the focus pushes are.
+- **The bound callback**: items added, reordered, removed, modified and replaced, selection and focus. An event on a
+  watched playlist that isn't the active one (the active one's are the panels' own callback's, so none is heard
+  twice) is noted flagged bound in the one accumulator (`g_changes`), so a turn's events keep their order when a
+  watched playlist becomes active; its selection and focus changes go to every panel, marked bound, through
+  `dispatchToControllers`' flush-first fan-out. Only reads inside, as the SDK asks (`playlist.h`,
+  `playlist_callback`). Renames aren't subscribed: what one refreshes is the band, which is W7's, so W7 adds the flag
+  with it.
+- **Selection and focus carry the playlist**: `-handleSelectionChangedInPlaylist:bound:` and
+  `-handleFocusChanged:to:inPlaylist:bound:`. The panels' own callback's pass the active playlist's ref only while the
+  bound callback exists (no call is made otherwise), the bound callback's their playlist. Who takes one is
+  `PlaylistViewportSession::takesChangeIn(ref, bound)`: a panel that follows the active playlist takes every one of its
+  own callback's, as always, and none of the bound callback's; a bound panel takes either only in the playlist it shows.
+  After that check the Active branch is the old handler line for line, `h_focus` included; a bound panel's focus echo
+  looks in the playlist the change is in (D208).
+- **Marks**: `flushMarkCounts` (`PlaylistChangeFlush.h`): `h_added`, `h_removed`, `h_reordered` and `h_modified` from
+  the panels' own callback's notes, as before, and the new point `b_edits` from the bound callback's, of any kind,
+  once a flush with the count in `a`. `PlaylistChanges::boundRemovals`, so a bound panel's refresh of its own playlist's
+  removal runs with implicit animations off, as an Active panel's does (the Active condition is unchanged).
+- **Tooling, same commit**: the probe counts `b_edits` in `g_flushMarks` (what an edits step waits for) and
+  `g_perturbations`; `probe_report.py` in `FLUSH_MARKS` and `PERTURBING`. The W2 bound edits fixture's flushes are now
+  `b_edits`, as a W4 build marks a bound list's, and `probe_report_check.py` holds that the step's flush is found by
+  `b_edits` alone. `OPEN_PATH_PROBE.md`: the bound edits' flush, Perturbed and the shots' `perturbed`.
+- **Tests**: `PlaylistChangeFlushTests`: the mark counts (the active playlist's notes as before with no `b_edits`, a
+  bound replace as `b_edits` 2 and no `h_*`, every bound kind, both callbacks in one flush) and `boundRemovals`.
+  `FakePlaylistHost` gains `watched`: a watched playlist's item, selection and focus events while another is active
+  are queued bound with their playlist, `pumpHeard` hands every event on with where it was heard, `pump` leaves the
+  bound ones out, `hostEventIn` fires a selection or focus event in a playlist; `PlaylistHostTests` "bound events".
+  The viewport rig delivers through `pumpHeard`, with the panels' own callback's ref only while something is watched,
+  and its panels act on a selection or focus change only when their session takes it, as the controller does; the
+  watched set moved from the rig to the fake host. New `tableBoundRouting`: B's changes reach only the bound panel on
+  B and A's only the panel on A; B made active, both panels on B take its changes; nothing watched, every Active panel
+  as before; flush first for a bound change queued before a bound edit; a removal that takes B's focus. Each new check
+  was seen to fail with its piece taken out (the take rule three ways, `b_edits`, `boundRemovals`, the fake's bound
+  events, `pump` leaving them out, the rig's ref, the report's `FLUSH_MARKS`).
+- **Classic**: nothing calls `setWatched` until W5, so there is no bound callback, no extra SDK call on a selection or
+  focus change, no `b_edits`, and the h_* marks count what they counted.
+- **Checked**: `build.sh` 67 suites, the probe build, `nm` on the normal binary 0 `spl_probe`, benchmark checksum
+  4419639474 (unchanged: the model isn't touched), `probe_sandbox.sh --self-test` 2340 passed.

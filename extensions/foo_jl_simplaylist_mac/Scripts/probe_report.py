@@ -193,11 +193,12 @@ GRID_NO_ITEM = -2147483648
 # What the design asks of a correction's drift on both fixtures, in px.
 ANCHOR_DRIFT_EXIT = 0.0
 
-# What a flush marks once it has the panels' changes in hand.
-FLUSH_MARKS = ("h_metadb", "h_modified", "h_added", "h_removed", "h_reordered")
+# What a flush marks once it has the panels' changes in hand. b_edits from W4: the bound callback's item events, a
+# playlist a bound panel shows while another is active (D207), which no h_* mark counts.
+FLUSH_MARKS = ("h_metadb", "h_modified", "h_added", "h_removed", "h_reordered", "b_edits")
 
 # Anything here in a trial's window marks it perturbed (design, Points).
-PERTURBING = ("h_metadb", "h_modified", "h_added", "h_removed", "h_reordered", "orphan_sweep")
+PERTURBING = ("h_metadb", "h_modified", "h_added", "h_removed", "h_reordered", "b_edits", "orphan_sweep")
 
 # What redraws the whole view, and in a return's window would pass for a return's draw. The orphan sweep isn't
 # one: it can move a timed row's numbers, and marks no view.

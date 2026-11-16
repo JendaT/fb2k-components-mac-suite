@@ -43,12 +43,37 @@ struct PlaylistChanges {
     // The bound callback's item notes, of any kind (PlaylistDelta::bound, D207): a watched playlist's while another was
     // active. Counted apart, so the h_* marks stay what they were.
     size_t boundNotes = 0;
+    // Of those, the removals: a bound panel refreshes a removal of its own playlist's with implicit animations off, as
+    // a panel on the active playlist does one the panels' own callback heard.
+    size_t boundRemovals = 0;
 
     // The panels' own callback heard an item event: on the playlist active then.
     bool touchesActivePlaylist() const { return insertions + removals + reorders + modifications > 0; }
     bool touchesPlaylist() const { return touchesActivePlaylist() || boundNotes > 0; }
 };
 using PlaylistChangesPtr = std::shared_ptr<const PlaylistChanges>;
+
+// The marks a flush makes once it has the panels' changes in hand (Integration/PlaylistCallbacks.mm, flushPendingNow),
+// each with how many notes it stands for, none at 0. h_added, h_removed, h_reordered and h_modified: the panels' own
+// callback's notes by kind, the active playlist's, as before the bound callback. b_edits: the bound callback's, of any
+// kind (D207). A bound edit marks no h_*, so with no bound panel the marks and listops are what they were.
+struct FlushMarkCounts {
+    size_t added = 0;
+    size_t removed = 0;
+    size_t reordered = 0;
+    size_t modified = 0;
+    size_t boundEdits = 0;
+};
+
+inline FlushMarkCounts flushMarkCounts(const PlaylistChanges &changes) {
+    FlushMarkCounts counts;
+    counts.added = changes.insertions;
+    counts.removed = changes.removals;
+    counts.reordered = changes.reorders;
+    counts.modified = changes.modifications;
+    counts.boundEdits = changes.boundNotes;
+    return counts;
+}
 
 class PlaylistChangeFlush {
 public:
@@ -67,6 +92,7 @@ public:
     void noteRemoved(const PlaylistRef &ref, std::vector<IndexRange> removed, size_t oldCount, size_t newCount,
                      bool bound = false) {
         m_accumulator.noteRemoved(ref, std::move(removed), oldCount, newCount, bound);
+        if (bound) m_changes.boundRemovals++;
         heard(m_changes.removals, bound);
     }
     void noteModified(const PlaylistRef &ref, std::vector<IndexRange> ranges, size_t count, bool bound = false) {

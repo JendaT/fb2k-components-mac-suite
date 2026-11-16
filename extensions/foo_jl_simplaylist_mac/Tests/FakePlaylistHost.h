@@ -11,7 +11,10 @@
 //  sees the state after the whole mutation, whichever event it is handling. The order is the
 //  SDK's: remove_playlist_switch removes and then activates (playlist.cpp), and a created
 //  playlist exists before anything can activate it. Item events fire for the active playlist
-//  only, as playlist_callback_single does.
+//  only, as playlist_callback_single does, and with watched set for those playlists too while
+//  another is active: item, selection and focus events, queued marked bound with their playlist, as
+//  the bound callback hears them (D207). pump() leaves those out; pumpHeard() hands on every event
+//  with where it was heard.
 //
 //  What a callback does inside the mutation, before any hop, goes to onItemChange and
 //  onTracksChanged: the payloads the host's masks and orders give only there, for every playlist,
@@ -175,6 +178,16 @@ enum class FakeEvent {
     QueueChanged,
 };
 
+// An event as pumpHeard hands it on, with where it was heard. bound: the bound callback's (D207), an item, selection
+// or focus event on a watched playlist while another was active, and ref is that playlist. Otherwise
+// playlist_callback_single's for the active playlist, or a set, playback or queue event, and ref is the playlist active
+// when it was queued, if any.
+struct FakeHeard {
+    FakeEvent event = FakeEvent::QueueChanged;
+    bool bound = false;
+    std::optional<simplaylist::PlaylistRef> ref;
+};
+
 // What a playlist callback is told about items, inside the mutation.
 struct FakeItemChange {
     enum Kind {
@@ -278,6 +291,13 @@ public:
     std::function<void(const FakeItemChange &)> onItemChange;
     // metadb_io_callback's on_changed_sorted, with the tracks by path.
     std::function<void(const std::vector<std::string> &paths)> onTracksChanged;
+    // The playlists bound panels show, which simplaylist_bound_playlist_callback watches (D207): while one isn't the
+    // active playlist, its item, selection and focus events are queued too, marked bound. Empty, as with no bound
+    // panel: none are.
+    std::vector<simplaylist::PlaylistRef> watched;
+    bool watches(const simplaylist::PlaylistRef &ref) const {
+        return std::find(watched.begin(), watched.end(), ref) != watched.end();
+    }
 
     // --- PlaylistHost ---
     // activePlaylist, itemCount and focusItem are PlaylistEditHost's too: one override serves both.
@@ -852,9 +872,14 @@ public:
 
     // One of the events that change nothing here, as the host fires it for the active playlist.
     void hostEvent(FakeEvent event) { queue(event); }
+    // The same in that playlist, as another component's selection or focus write there is heard: the active playlist's,
+    // a bound one while it's watched and another is active, or nothing.
+    void hostEventIn(const simplaylist::PlaylistRef &ref, FakeEvent event) { itemEvent(ref, event); }
 
     // dispatch_async to main, from a callback or a handler: it runs after what's queued now.
-    void post(std::function<void()> block) { m_events.push_back({FakeEvent::QueueChanged, std::move(block)}); }
+    void post(std::function<void()> block) {
+        m_events.push_back({FakeEvent::QueueChanged, std::move(block), false, std::nullopt});
+    }
 
     void setFocus(const simplaylist::PlaylistRef &ref, std::optional<size_t> focus) {
         if (Playlist *playlist = find(ref)) playlist->focus = focus;
@@ -876,21 +901,16 @@ public:
     bool hasPendingEvents() const { return !m_events.empty(); }
 
     // Delivers what's queued, in order, including what a handler's own mutations queue, and runs
-    // posted blocks in their places. Returns how many events went out.
+    // posted blocks in their places. Returns how many events went out. The bound callback's events
+    // aren't among them: only with watched set are there any, and pumpHeard hands those on.
     size_t pump(const std::function<void(FakeEvent)> &deliver) {
-        size_t delivered = 0;
-        while (!m_events.empty()) {
-            Queued queued = std::move(m_events.front());
-            m_events.erase(m_events.begin());
-            if (queued.block) {
-                queued.block();
-                continue;
-            }
-            delivered++;
-            deliver(queued.event);
-        }
-        return delivered;
+        return pumpHeard([&](const FakeHeard &heard) {
+            if (!heard.bound) deliver(heard.event);
+        }, false);
     }
+
+    // The same with every event and where it was heard, the bound callback's included.
+    size_t pumpHeard(const std::function<void(const FakeHeard &)> &deliver) { return pumpHeard(deliver, true); }
 
 private:
     // What undoBackup keeps: the tracks, their selection and the focus, which an undo or a redo puts back, as p4-base's
@@ -1117,17 +1137,41 @@ private:
     struct Queued {
         FakeEvent event;              // unused for a block
         std::function<void()> block;  // set for a posted block, which isn't an event
+        bool bound = false;           // the bound callback's (FakeHeard)
+        std::optional<simplaylist::PlaylistRef> ref;
     };
 
-    void queue(FakeEvent event) { m_events.push_back({event, nullptr}); }
+    // countBound: whether the bound callback's events count among those that went out.
+    size_t pumpHeard(const std::function<void(const FakeHeard &)> &deliver, bool countBound) {
+        size_t delivered = 0;
+        while (!m_events.empty()) {
+            Queued queued = std::move(m_events.front());
+            m_events.erase(m_events.begin());
+            if (queued.block) {
+                queued.block();
+                continue;
+            }
+            if (countBound || !queued.bound) delivered++;
+            deliver(FakeHeard{queued.event, queued.bound, queued.ref});
+        }
+        return delivered;
+    }
+
+    void queue(FakeEvent event) { m_events.push_back({event, nullptr, false, m_active}); }
 
     // Tracks the host is given carry their tags, which are then what the metadb has for them.
     void know(const std::vector<FakeTrack> &tracks) {
         for (const FakeTrack &track : tracks) (*m_metadb)[track.path] = track;
     }
 
+    // playlist_callback_single's for the active playlist; the bound callback's for a watched one while another is
+    // active.
     void itemEvent(const simplaylist::PlaylistRef &ref, FakeEvent event) {
-        if (m_active == ref) queue(event);
+        if (m_active == ref) {
+            queue(event);
+        } else if (watches(ref)) {
+            m_events.push_back({event, nullptr, true, ref});
+        }
     }
 
     FakeItemChange changeOf(FakeItemChange::Kind kind, const simplaylist::PlaylistRef &ref, size_t count) const {

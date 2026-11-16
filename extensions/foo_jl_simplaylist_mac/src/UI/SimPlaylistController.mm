@@ -537,8 +537,9 @@
     if (_stylePreview.active() && changes->touchesPlaylist() && [self resolveActivePlaylist:nullptr]) {
         [self stylePreviewWillApplyChanges:*changes inPlaylist:*_session->current()];
     }
-    // A removal refreshed with implicit animations off, and still does. Anything else never did.
-    const BOOL removed = changes->removals > 0;
+    // A removal refreshed with implicit animations off, and still does: the panels' own callback's, and in a bound
+    // panel the bound callback's too (D207). Anything else never did.
+    const BOOL removed = changes->removals > 0 || (!_session->followsActive() && changes->boundRemovals > 0);
     if (removed) {
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
@@ -547,7 +548,10 @@
     if (removed) [CATransaction commit];
 }
 
-- (void)handleSelectionChanged {
+// A panel on the active playlist takes every change the panels' own callback reports, as it always has, and none of the
+// bound callback's; a bound panel takes one only in the playlist it shows (PlaylistViewportSession::takesChangeIn).
+- (void)handleSelectionChangedInPlaylist:(const std::optional<simplaylist::PlaylistRef> &)ref bound:(BOOL)bound {
+    if (!_session->takesChangeIn(ref, bound)) return;
     // Always sync from the SDK. A previous generation-counter optimization
     // skipped "our own" changes here, but it leaked: pushing a selection that
     // matches pm's current state fires NO callback, leaving a generation
@@ -559,7 +563,12 @@
     [_playlistView setNeedsDisplay:YES];
 }
 
-- (void)handleFocusChanged:(NSInteger)fromPlaylistIndex to:(NSInteger)toPlaylistIndex {
+- (void)handleFocusChanged:(NSInteger)fromPlaylistIndex
+                        to:(NSInteger)toPlaylistIndex
+                inPlaylist:(const std::optional<simplaylist::PlaylistRef> &)ref
+                     bound:(BOOL)bound {
+    // As the selection's: a change this panel doesn't take neither marks nor moves anything.
+    if (!_session->takesChangeIn(ref, bound)) return;
     SPL_MARK(h_focus, (int32_t)toPlaylistIndex);
     // A panel's focus push echoes back here, in every panel. The panel that pushed
     // ignores it: the echo is late, so under key repeat the view is already ahead
@@ -568,8 +577,11 @@
     // stay put. Any other index came from outside (another component, Delete, a
     // drop), so forget the push and reveal it; panels later in this fan-out then
     // see nothing pushed, which they treat the same way. The commands keep the push
-    // and forget it for an index from outside.
-    const simplaylist::FocusEchoAction action = [_commands focusEchoFor:toPlaylistIndex];
+    // and forget it for an index from outside. One push a playlist (D208): a panel on the active playlist looks in the
+    // playlist on screen, as before; a bound panel in the playlist the change is in, which is the one it shows.
+    const simplaylist::FocusEchoAction action = _session->followsActive()
+                                                    ? [_commands focusEchoFor:toPlaylistIndex]
+                                                    : [_commands focusEchoFor:toPlaylistIndex inPlaylist:ref];
     if (action == simplaylist::FocusEchoAction::Ignore) return;
 
     _playlistView.focusIndex = toPlaylistIndex;

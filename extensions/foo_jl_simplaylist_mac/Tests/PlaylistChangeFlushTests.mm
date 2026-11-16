@@ -4,9 +4,11 @@
 //
 //  The flush's hop and what one flush holds: one hop per burst, a take before the hop leaving the hop
 //  nothing, a burst of one-by-one notes as one edit, metadb notes counted beside the playlist's, and
-//  the bound callback's notes (D207) counted apart, with a delta of their own. Then the helpers the
-//  callbacks turn the host's masks and orders with, against a plain walk. The order the panels see it
-//  in is the viewport tables' (Tests/PlaylistViewportSessionTests.mm, q and r, and the bound ones).
+//  the bound callback's notes (D207) counted apart, with a delta of their own; and the marks a flush
+//  makes (flushMarkCounts: h_* for the panels' own callback's notes, b_edits for the bound one's).
+//  Then the helpers the callbacks turn the host's masks and orders with, against a plain walk. The
+//  order the panels see it in is the viewport tables' (Tests/PlaylistViewportSessionTests.mm, q and
+//  r, and the bound ones).
 //
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
@@ -17,6 +19,7 @@
 #include "../src/Core/PlaylistChangeFlush.h"
 #import "TestHarness.h"
 
+#include <functional>
 #include <optional>
 #include <random>
 #include <vector>
@@ -253,6 +256,88 @@ void testBoundNotes() {
         CHECK(!changes->deltas[0].bound, "the panels' own callback's");
         CHECK_EQ(changes->boundNotes, 0, "none apart");
     }
+
+    g_context = "bound: removals counted apart too";
+    {
+        Hops h;
+        h.flush.noteRemoved(kOtherList, {{0, 1}}, 20, 19, true);
+        h.flush.noteRemoved(kOtherList, {{0, 1}}, 19, 18, true);
+        h.flush.noteInserted(kOtherList, 0, 1, 18, true);
+        h.flush.noteRemoved(kList, {{0, 1}}, 10, 9);
+        const PlaylistChangesPtr changes = h.flush.take();
+        CHECK_EQ(changes->boundRemovals, 2, "the watched playlist's two");
+        CHECK_EQ(changes->boundNotes, 3, "among its three notes");
+        CHECK_EQ(changes->removals, 1, "the active playlist's apart");
+    }
+}
+
+FlushMarkCounts marksOf(const std::function<void(PlaylistChangeFlush &)> &notes) {
+    Hops h;
+    notes(h.flush);
+    const PlaylistChangesPtr changes = h.flush.take();
+    return changes ? flushMarkCounts(*changes) : FlushMarkCounts();
+}
+
+bool sameMarks(const FlushMarkCounts &got, size_t added, size_t removed, size_t reordered, size_t modified,
+               size_t boundEdits) {
+    return got.added == added && got.removed == removed && got.reordered == reordered && got.modified == modified &&
+           got.boundEdits == boundEdits;
+}
+
+// What a flush marks (PlaylistCallbacks.mm, flushPendingNow): the h_* item marks the panels' own callback's notes,
+// b_edits the bound callback's (D207). With no bound note, b_edits is 0 and the h_* marks are what they were before W4.
+void testFlushMarks() {
+    g_context = "marks: the active playlist's notes, as before";
+    {
+        const FlushMarkCounts marks = marksOf([](PlaylistChangeFlush &flush) {
+            flush.noteInserted(kList, 0, 1, 10);
+            flush.noteInserted(kList, 0, 1, 11);
+            flush.noteRemoved(kList, {{0, 1}}, 12, 11);
+            flush.noteReordered(kList, IndexRange{0, 2}, 11);
+            flush.noteReordered(kList, std::nullopt, 11);
+            flush.noteModified(kList, {{3, 4}}, 11);
+            flush.noteTracksChanged();
+        });
+        CHECK(sameMarks(marks, 2, 1, 2, 1, 0), "h_added 2, h_removed 1, h_reordered 2, h_modified 1, no b_edits");
+    }
+
+    g_context = "marks: a bound replace";
+    {
+        // X1's clear and add on a watched playlist while another is active: two notes, one b_edits, no h_*.
+        const FlushMarkCounts marks = marksOf([](PlaylistChangeFlush &flush) {
+            flush.noteRemoved(kOtherList, {{0, 10000}}, 10000, 0, true);
+            flush.noteInserted(kOtherList, 0, 50000, 0, true);
+        });
+        CHECK(sameMarks(marks, 0, 0, 0, 0, 2), "b_edits 2 and nothing else");
+    }
+
+    g_context = "marks: every kind of bound note";
+    {
+        const FlushMarkCounts marks = marksOf([](PlaylistChangeFlush &flush) {
+            flush.noteInserted(kOtherList, 0, 1, 20, true);
+            flush.noteRemoved(kOtherList, {{0, 1}}, 21, 20, true);
+            flush.noteReordered(kOtherList, IndexRange{1, 3}, 20, true);
+            flush.noteReordered(kOtherList, std::nullopt, 20, true);
+            flush.noteModified(kOtherList, {{0, 1}}, 20, true);
+        });
+        CHECK(sameMarks(marks, 0, 0, 0, 0, 5), "b_edits counts each, a reorder that moved nothing among them");
+    }
+
+    g_context = "marks: both callbacks' in one flush";
+    {
+        const FlushMarkCounts marks = marksOf([](PlaylistChangeFlush &flush) {
+            flush.noteModified(kList, {{0, 1}}, 10);
+            flush.noteModified(kOtherList, {{0, 1}}, 20, true);
+            flush.noteInserted(kList, 0, 1, 10);
+        });
+        CHECK(sameMarks(marks, 1, 0, 0, 1, 1), "each counted by its own mark");
+    }
+
+    g_context = "marks: metadb notes alone";
+    {
+        const FlushMarkCounts marks = marksOf([](PlaylistChangeFlush &flush) { flush.noteTracksChanged(); });
+        CHECK(sameMarks(marks, 0, 0, 0, 0, 0), "no item mark: h_metadb is the flush's own, from its tracks");
+    }
 }
 
 // A mask as the host's bit_array is, with find_first as its default does it, counting reads.
@@ -348,6 +433,7 @@ int main(void) {
         testOneHopPerBurst();
         testWhatOneFlushHolds();
         testBoundNotes();
+        testFlushMarks();
         testRangesOfMask();
         testReorderedSpan();
     }

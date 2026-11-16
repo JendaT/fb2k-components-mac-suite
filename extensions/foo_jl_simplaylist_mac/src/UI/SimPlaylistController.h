@@ -42,8 +42,16 @@ NS_ASSUME_NONNULL_BEGIN
 // A playlist was created, removed or the tab order rearranged. Numbers have moved, and the active
 // playlist may be another one by now.
 - (void)handlePlaylistSetChanged;
-- (void)handleSelectionChanged;
-- (void)handleFocusChanged:(NSInteger)from to:(NSInteger)to;
+// The host's selection or focus changed in a playlist (D207). bound NO: the panels' own callback's, in the active
+// playlist, ref its GUID while a bound panel shows a playlist and nullopt otherwise; a panel that follows the active
+// playlist takes it as it always has. bound YES: the bound callback's, in ref, a playlist a bound panel shows, while
+// another was active. A bound panel takes either only in the playlist it shows
+// (PlaylistViewportSession::takesChangeIn).
+- (void)handleSelectionChangedInPlaylist:(const std::optional<simplaylist::PlaylistRef> &)ref bound:(BOOL)bound;
+- (void)handleFocusChanged:(NSInteger)from
+                        to:(NSInteger)to
+                inPlaylist:(const std::optional<simplaylist::PlaylistRef> &)ref
+                     bound:(BOOL)bound;
 
 // Playback event handlers
 - (void)handlePlaybackNewTrack;

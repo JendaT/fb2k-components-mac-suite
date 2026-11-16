@@ -282,6 +282,15 @@ public:
     std::optional<PlaylistRef> target();
     // No target: the panel shows the active playlist, as every panel did before the seam.
     bool followsActive() const { return m_target == nullptr; }
+    // Whether the panel takes a selection or focus change the host reported in ref (D207, p7-design 3.2). bound: the
+    // bound callback's, in a playlist a bound panel shows while another was active. Otherwise the panels' own
+    // callback's, in the playlist active then, ref nullopt while no bound panel shows a playlist, as only a bound panel
+    // reads it. A panel that follows the active playlist takes every one of its own callback's, as every panel did
+    // before, and none of the bound callback's; a bound panel takes either only in the playlist on screen.
+    bool takesChangeIn(const std::optional<PlaylistRef> &ref, bool bound) const {
+        if (followsActive()) return !bound;
+        return ref && ref == m_current;
+    }
 
     // The panel's playlist, opened: a switch if it's another one, otherwise a refresh of the one on screen.
     // captureAnchor false keeps what's held for the playlist on screen: the caller took it before the viewport

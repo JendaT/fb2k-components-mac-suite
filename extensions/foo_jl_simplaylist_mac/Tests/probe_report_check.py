@@ -3346,6 +3346,22 @@ check("bound edits: no flush took it", bound_edits_failing(lambda trial: [trial.
 check("bound edits: a put back not as it was", bound_edits_failing(lambda trial: trial.put_backs[1].update(same="0")), [BE_BACK])
 check("bound edits: one missing", bound_edits_failing(lambda trial: trial.put_backs.pop()), [BE_BACK])
 check("bound edits: a step that timed out", bound_edits_failing(lambda trial: trial.end_fields.update(status="timeout")), [BE_RAN])
+
+
+# W4: a bound edit's flush marks b_edits and no h_* mark (D207). The fixture's flushes are b_edits only, so the step's
+# flush, and with it X1's timing, is found by b_edits alone.
+def bound_edits_without(name):
+    launch = report.verdict_launch(os.path.join(FIXTURES, BOUND_EDITS_OK))
+    launch.events = [e for e in launch.events if e.name != name]
+    report.analyse_launch(launch)
+    return [what for what, passed, _ in report.bound_edits_checks(launch) if not passed]
+
+
+check("bound edits: the fixture's flushes are b_edits only", sorted({e.name for e in report.verdict_launch(
+    os.path.join(FIXTURES, BOUND_EDITS_OK)).events if e.name in report.FLUSH_MARKS}), ["b_edits"])
+check("bound edits: with no b_edits no flush took the replace", bound_edits_without("b_edits"), [BE_X1])
+check_true("b_edits perturbs a trial and redraws the view as an item mark does",
+           "b_edits" in report.PERTURBING and "b_edits" in report.REDRAWS_WHOLE_VIEW)
 check("bound edits: none in a launch", report.bound_edits_checks(report.verdict_launch(os.path.join(FIXTURES, BOUND_OK)))[0][:2],
       ("The bound edits ran", False))
 bound_edits_launches, bound_edits_text = label_report("boundedits")

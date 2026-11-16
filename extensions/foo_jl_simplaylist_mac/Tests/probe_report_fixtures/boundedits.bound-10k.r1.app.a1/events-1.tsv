@@ -10,8 +10,7 @@ t_ns	event	thread	a	b	c
 # trial_begin	2000000000	index=1 kind=edits label=bound-10k anchor=deep visit=edits expect=any expect_art=any target=7 items=10000 resolved_by=name	loadavg=1.00 1.00 1.00
 # edits_bound	2000000000	index=1 step=0 panel_ref=f10k panel_count=10000 panel_opens=1 active=f50k target_count=10000
 3000000000	edit_b	259	6	50000	10000
-3001000000	h_removed	259	1	0	0
-3001000000	h_added	259	1	0	0
+3001000000	b_edits	259	2	0	0
 3001000000	delta_b	259	0	0	0
 3001100000	delta_plan_b	259	0	0	0
 3001200000	delta_plan_e	259	0	0	0
@@ -44,8 +43,7 @@ t_ns	event	thread	a	b	c
 3700000000	edit_e	259	6	1	50000
 # edits_bound	3700000000	index=1 step=6 panel_ref=f10k panel_count=50000 panel_opens=1 active=f50k target_count=50000
 5000000000	edit_b	259	7	10000	50000
-5001000000	h_removed	259	1	0	0
-5001000000	h_added	259	1	0	0
+5001000000	b_edits	259	2	0	0
 5001000000	delta_b	259	0	0	0
 5001100000	delta_plan_b	259	0	0	0
 5001200000	delta_plan_e	259	0	0	0
@@ -79,8 +77,7 @@ t_ns	event	thread	a	b	c
 # edits_bound	5700000000	index=1 step=7 panel_ref=f10k panel_count=10000 panel_opens=1 active=f50k target_count=10000
 # edits_put_back	6500000000	index=1 same=1 count=10000 focus_same=1 top=8000 offset=0.00 top_before=8000 offset_before=0.00 at_start=1 timed=1
 7000000000	edit_b	259	8	50000	10000
-7001000000	h_removed	259	1	0	0
-7001000000	h_added	259	1	0	0
+7001000000	b_edits	259	2	0	0
 7001000000	delta_b	259	0	0	0
 7001100000	delta_plan_b	259	0	0	0
 7001200000	delta_plan_e	259	0	0	0
@@ -113,8 +110,7 @@ t_ns	event	thread	a	b	c
 7700000000	edit_e	259	8	1	50000
 # edits_bound	7700000000	index=1 step=8 panel_ref=f10k panel_count=50000 panel_opens=1 active=f50k target_count=50000
 9000000000	edit_b	259	7	10000	50000
-9001000000	h_removed	259	1	0	0
-9001000000	h_added	259	1	0	0
+9001000000	b_edits	259	2	0	0
 9001000000	delta_b	259	0	0	0
 9001100000	delta_plan_b	259	0	0	0
 9001200000	delta_plan_e	259	0	0	0
@@ -148,8 +144,7 @@ t_ns	event	thread	a	b	c
 # edits_bound	9700000000	index=1 step=7 panel_ref=f10k panel_count=10000 panel_opens=1 active=f50k target_count=10000
 # edits_put_back	10500000000	index=1 same=1 count=10000 focus_same=1 top=8000 offset=0.00 top_before=8000 offset_before=0.00 at_start=1 timed=1
 11000000000	edit_b	259	9	10000	10000
-11001000000	h_removed	259	1	0	0
-11001000000	h_added	259	1	0	0
+11001000000	b_edits	259	2	0	0
 11001000000	delta_b	259	0	0	0
 11001100000	delta_plan_b	259	0	0	0
 11001200000	delta_plan_e	259	0	0	0
@@ -180,8 +175,7 @@ t_ns	event	thread	a	b	c
 11700000000	edit_e	259	9	1	10000
 # edits_bound	11700000000	index=1 step=9 panel_ref=f10k panel_count=10000 panel_opens=1 active=f50k target_count=10000
 13000000000	edit_b	259	7	10000	10000
-13001000000	h_removed	259	1	0	0
-13001000000	h_added	259	1	0	0
+13001000000	b_edits	259	2	0	0
 13001000000	delta_b	259	0	0	0
 13001100000	delta_plan_b	259	0	0	0
 13001200000	delta_plan_e	259	0	0	0

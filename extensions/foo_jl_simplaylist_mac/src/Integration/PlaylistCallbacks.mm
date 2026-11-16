@@ -23,6 +23,8 @@
 #endif
 #import <chrono>
 #import <mutex>
+#include <optional>
+#include <unordered_map>
 #include <vector>
 
 // Global controller storage - NSHashTable with weak memory properly supports ARC zeroing
@@ -56,6 +58,31 @@ static simplaylist::PlaylistChangeFlush g_changes([] {
         SimPlaylistCallbackManager::instance().flushPendingNow();
     });
 });
+
+// The bound callback (D207), defined below: made with the first playlist a bound panel shows and deleted with the last
+// one, and in shutdownCallbacks, so it exists only while a bound panel shows a playlist. Main thread.
+class simplaylist_bound_playlist_callback;
+static simplaylist_bound_playlist_callback *g_bound_playlist_callback = nullptr;
+
+// What setWatched has been told: the playlist each bound panel shows, by panel, and how many panels show each one. Main
+// thread, as setWatched and the callbacks are. Made once and never destroyed, so a panel let go of at exit still finds
+// it.
+struct WatchedPlaylists {
+    std::unordered_map<const void *, simplaylist::PlaylistRef> byPanel;
+    std::unordered_map<simplaylist::PlaylistRef, size_t, simplaylist::PlaylistRefHash> panels;
+};
+static WatchedPlaylists &watchedPlaylists() {
+    static WatchedPlaylists *watched = new WatchedPlaylists();
+    return *watched;
+}
+
+// The active playlist, for a selection or focus change the panels' own callback heard: only a bound panel reads it, to
+// know the change is in the playlist it shows, so with no bound callback, and no bound panel showing a playlist, it's
+// none, and no call is made. Reads only.
+static std::optional<simplaylist::PlaylistRef> activeRefForBoundPanels() {
+    if (!g_bound_playlist_callback) return std::nullopt;
+    return simplaylist::SdkPlaylistHost().activePlaylist();
+}
 
 // Shared fan-out for every event forwarder below: skip the main-queue hop
 // when no panel exists, then run the per-controller block against a strong
@@ -99,8 +126,12 @@ void SimPlaylistCallbackManager::registerController(SimPlaylistController* contr
 }
 
 void SimPlaylistCallbackManager::unregisterController(SimPlaylistController* controller) {
-    std::lock_guard<std::mutex> lock(g_controllersMutex);
-    [g_controllers removeObject:controller];
+    {
+        std::lock_guard<std::mutex> lock(g_controllersMutex);
+        [g_controllers removeObject:controller];
+    }
+    // Outside the lock: the last watch's going deletes the bound callback.
+    setWatched(controller, std::nullopt);
 }
 
 void SimPlaylistCallbackManager::onPlaylistSwitched() {
@@ -171,11 +202,14 @@ void SimPlaylistCallbackManager::flushPendingNow() {
     if (panels.count == 0) return;
     // Once a flush, ahead of every panel's refresh and lookup of the changed tracks, as each panel's
     // handler marked them ahead of its own before. a = how many events of that kind this flush took; h_metadb's a is the
-    // tracks in all its notes, and b the notes.
-    if (changes->insertions > 0) SPL_MARK(h_added, (int32_t)changes->insertions);
-    if (changes->removals > 0) SPL_MARK(h_removed, (int32_t)changes->removals);
-    if (changes->reorders > 0) SPL_MARK(h_reordered, (int32_t)changes->reorders);
-    if (changes->modifications > 0) SPL_MARK(h_modified, (int32_t)changes->modifications);
+    // tracks in all its notes, and b the notes. The h_* item marks count the panels' own callback's notes, the bound
+    // callback's are b_edits (D207, flushMarkCounts).
+    [[maybe_unused]] const simplaylist::FlushMarkCounts marks = simplaylist::flushMarkCounts(*changes);
+    if (marks.added > 0) SPL_MARK(h_added, (int32_t)marks.added);
+    if (marks.removed > 0) SPL_MARK(h_removed, (int32_t)marks.removed);
+    if (marks.reordered > 0) SPL_MARK(h_reordered, (int32_t)marks.reordered);
+    if (marks.modified > 0) SPL_MARK(h_modified, (int32_t)marks.modified);
+    if (marks.boundEdits > 0) SPL_MARK(b_edits, (int32_t)marks.boundEdits);
     if (changedTracks) SPL_MARK(h_metadb, (int32_t)changedTracks->get_count(), (int32_t)changes->trackChanges);
     // The metadb's tracks as Core sees them, made once for every panel: never changed once made, so they can share it
     // (only the sets mergeChangedTracks makes grow in place).
@@ -190,16 +224,34 @@ void SimPlaylistCallbackManager::flushPendingNow() {
 }
 
 void SimPlaylistCallbackManager::onSelectionChanged() {
+    const std::optional<simplaylist::PlaylistRef> ref = activeRefForBoundPanels();
     dispatchToControllers(^(SimPlaylistController *c) {
-        [c handleSelectionChanged];
+        [c handleSelectionChangedInPlaylist:ref bound:NO];
     });
 }
 
 void SimPlaylistCallbackManager::onFocusChanged(t_size from, t_size to) {
     NSInteger f = (from == SIZE_MAX) ? -1 : from;
     NSInteger t = (to == SIZE_MAX) ? -1 : to;
+    const std::optional<simplaylist::PlaylistRef> ref = activeRefForBoundPanels();
     dispatchToControllers(^(SimPlaylistController *c) {
-        [c handleFocusChanged:f to:t];
+        [c handleFocusChanged:f to:t inPlaylist:ref bound:NO];
+    });
+}
+
+void SimPlaylistCallbackManager::onBoundSelectionChanged(const simplaylist::PlaylistRef &ref) {
+    const std::optional<simplaylist::PlaylistRef> captured = ref;
+    dispatchToControllers(^(SimPlaylistController *c) {
+        [c handleSelectionChangedInPlaylist:captured bound:YES];
+    });
+}
+
+void SimPlaylistCallbackManager::onBoundFocusChanged(const simplaylist::PlaylistRef &ref, t_size from, t_size to) {
+    NSInteger f = (from == SIZE_MAX) ? -1 : from;
+    NSInteger t = (to == SIZE_MAX) ? -1 : to;
+    const std::optional<simplaylist::PlaylistRef> captured = ref;
+    dispatchToControllers(^(SimPlaylistController *c) {
+        [c handleFocusChanged:f to:t inPlaylist:captured bound:YES];
     });
 }
 
@@ -377,6 +429,108 @@ public:
 
 static simplaylist_playlist_set_callback* g_playlist_set_callback = nullptr;
 
+// The playlist a bound callback event is about, if a bound panel shows it and it isn't the active one: the active
+// playlist's events are the panels' own callback's, so none is heard twice. Reads only.
+static std::optional<simplaylist::PlaylistRef> boundRefOf(t_size playlist) {
+    if (playlist == playlist_manager::get()->get_active_playlist()) return std::nullopt;
+    const std::optional<simplaylist::PlaylistRef> ref = simplaylist::SdkPlaylistHost().refAt(playlist);
+    if (!ref) return std::nullopt;
+    const auto &panels = watchedPlaylists().panels;
+    return panels.find(*ref) != panels.end() ? ref : std::nullopt;
+}
+
+// The playlists bound panels show (D207, p7-design 3.2), while another one is active. Their item events are noted for
+// the next flush, flagged bound, as the panels' own callback notes the active playlist's, in the same accumulator, so a
+// turn's events keep their order when a watched playlist becomes active; the flush counts them in b_edits and in no h_*
+// mark. Their selection and focus changes go to every panel, marked bound, through the same flush-first fan-out, and
+// only a bound panel showing that playlist takes them (PlaylistViewportSession::takesChangeIn). Only reads inside, as
+// the SDK asks of every playlist callback (playlist.h, playlist_callback). Made and deleted by setWatched, deleted in
+// shutdownCallbacks: no bound panel showing a playlist, no callback. A rename isn't heard: what it refreshes is a bound
+// panel's band, which comes with the band (p7-design W7).
+class simplaylist_bound_playlist_callback : public playlist_callback_impl_base {
+public:
+    simplaylist_bound_playlist_callback() : playlist_callback_impl_base(
+        flag_on_items_added |
+        flag_on_items_reordered |
+        flag_on_items_removed |
+        flag_on_items_modified |
+        flag_on_items_replaced |
+        flag_on_items_selection_change |
+        flag_on_item_focus_change
+    ) {}
+
+    void on_items_added(t_size p_playlist, t_size p_start, metadb_handle_list_cref p_data, const bit_array& p_selection) override {
+        const std::optional<simplaylist::PlaylistRef> ref = boundRefOf(p_playlist);
+        if (!ref) return;
+        const t_size count = p_data.get_count();
+        const t_size now = playlist_manager::get()->playlist_get_item_count(p_playlist);
+        g_changes.noteInserted(*ref, p_start, count, now >= count ? now - count : 0, true);
+    }
+
+    void on_items_reordered(t_size p_playlist, const t_size* p_order, t_size p_count) override {
+        const std::optional<simplaylist::PlaylistRef> ref = boundRefOf(p_playlist);
+        if (!ref) return;
+        g_changes.noteReordered(*ref, simplaylist::reorderedSpan(p_order, p_count), p_count, true);
+    }
+
+    void on_items_removed(t_size p_playlist, const bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {
+        const std::optional<simplaylist::PlaylistRef> ref = boundRefOf(p_playlist);
+        if (!ref) return;
+        g_changes.noteRemoved(*ref, rangesOf(p_mask, p_old_count), p_old_count, p_new_count, true);
+    }
+
+    void on_items_modified(t_size p_playlist, const bit_array& p_mask) override {
+        noteModified(p_playlist, p_mask);
+    }
+
+    // Other tracks in the same places: a modify, as far as groups go, as the panels' own callback takes it.
+    void on_items_replaced(t_size p_playlist, const bit_array& p_mask, const pfc::list_base_const_t<t_on_items_replaced_entry>& p_data) override {
+        noteModified(p_playlist, p_mask);
+    }
+
+    void on_items_selection_change(t_size p_playlist, const bit_array& p_affected, const bit_array& p_state) override {
+        const std::optional<simplaylist::PlaylistRef> ref = boundRefOf(p_playlist);
+        if (ref) SimPlaylistCallbackManager::instance().onBoundSelectionChanged(*ref);
+    }
+
+    void on_item_focus_change(t_size p_playlist, t_size p_from, t_size p_to) override {
+        const std::optional<simplaylist::PlaylistRef> ref = boundRefOf(p_playlist);
+        if (ref) SimPlaylistCallbackManager::instance().onBoundFocusChanged(*ref, p_from, p_to);
+    }
+
+private:
+    static void noteModified(t_size playlist, const bit_array &mask) {
+        const std::optional<simplaylist::PlaylistRef> ref = boundRefOf(playlist);
+        if (!ref) return;
+        const t_size count = playlist_manager::get()->playlist_get_item_count(playlist);
+        g_changes.noteModified(*ref, rangesOf(mask, count), count, true);
+    }
+};
+
+void SimPlaylistCallbackManager::setWatched(SimPlaylistController *controller,
+                                            const std::optional<simplaylist::PlaylistRef> &ref) {
+    WatchedPlaylists &watched = watchedPlaylists();
+    const void *panel = (__bridge const void *)controller;
+    const auto held = watched.byPanel.find(panel);
+    if (held != watched.byPanel.end()) {
+        if (ref && held->second == *ref) return;
+        const auto shown = watched.panels.find(held->second);
+        if (shown != watched.panels.end() && --shown->second == 0) watched.panels.erase(shown);
+        watched.byPanel.erase(held);
+    }
+    // Once on_quit has begun nothing new is watched: shutdownCallbacks has deleted the callback, or is about to.
+    if (ref && !simplaylist::hostIsShuttingDown()) {
+        watched.byPanel.emplace(panel, *ref);
+        watched.panels[*ref]++;
+    }
+    if (!watched.panels.empty() && !g_bound_playlist_callback) {
+        g_bound_playlist_callback = new simplaylist_bound_playlist_callback();
+    } else if (watched.panels.empty() && g_bound_playlist_callback) {
+        delete g_bound_playlist_callback;
+        g_bound_playlist_callback = nullptr;
+    }
+}
+
 void SimPlaylistCallbackManager::onPlaylistSetChanged() {
     dispatchToControllers(^(SimPlaylistController *c) {
         [c handlePlaylistSetChanged];
@@ -448,6 +602,12 @@ void SimPlaylistCallbackManager::shutdownCallbacks() {
     simplaylist::stopFinderOpenPolicy();
     delete g_playlist_callback;
     g_playlist_callback = nullptr;
+    // The bound panels' callback with the panels' own, and what it watched: a panel let go of later has no watch left,
+    // and setWatched makes nothing from here on.
+    delete g_bound_playlist_callback;
+    g_bound_playlist_callback = nullptr;
+    watchedPlaylists().byPanel.clear();
+    watchedPlaylists().panels.clear();
     delete g_metadb_callback;
     g_metadb_callback = nullptr;
     // With the callbacks gone nothing more is noted. A hop still queued finds nothing, and the

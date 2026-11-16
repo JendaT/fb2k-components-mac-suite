@@ -916,7 +916,7 @@ without ("Cold rows"), and `(2 of 3)` beside a number says how many of the cell'
 | Cache | Hit and miss counts against the row's label, with `FLAG` on any mismatch. The label `any` is for what can go either way, and is never flagged |
 | Art store, in view | What the lane found for each key in view, against `expect_art` ("Art store"). Only where there were any |
 | Art store, read and decode, summed | `art_store`, the same reads with overscan's |
-| Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered`, `orphan_sweep` or a second rebuild in the window, which for a cold trial ends at the host's switch. Only from `switch_req` (or `load_view_b`) on since FX4, as a switch during a build writes `trial_begin` before it waits for the builder's chunk; in every other trial nothing comes between the two. From S19 an item or metadb mark is once a flush, with the events it took in `a` (`h_metadb`: tracks in `a`, notes in `b`), where it was once an event in each panel, and a burst, a tag edit's two events among them, is one rebuild: the flag says the same, its counts are smaller. From S20 a flush on the list on screen is a `delta` span and no rebuild, unless it has to open the list again, so a perturbed trial's "rebuilds" can read 1 where it read 2: the item mark still flags it |
+| Perturbed | `h_metadb`, `h_modified`, `h_added`, `h_removed`, `h_reordered`, `b_edits` (W4: a bound panel's playlist's flush, none in classic), `orphan_sweep` or a second rebuild in the window, which for a cold trial ends at the host's switch. Only from `switch_req` (or `load_view_b`) on since FX4, as a switch during a build writes `trial_begin` before it waits for the builder's chunk; in every other trial nothing comes between the two. From S19 an item or metadb mark is once a flush, with the events it took in `a` (`h_metadb`: tracks in `a`, notes in `b`), where it was once an event in each panel, and a burst, a tag edit's two events among them, is one rebuild: the flag says the same, its counts are smaller. From S20 a flush on the list on screen is a `delta` span and no rebuild, unless it has to open the list again, so a perturbed trial's "rebuilds" can read 1 where it read 2: the item mark still flags it |
 
 What's on screen (`draw_r4`, with `ArtRectShown`'s table tests) is worked out in the probe, draw by draw, as no single draw need
 show it: a cover's arrival redraws only the art column, and a scroll only the strip it brings in. For each group a draw looks up, it
@@ -1873,9 +1873,13 @@ active, at every record; the full replace held X1's rule (D11: grouped in view i
 the whole list grouped); each of the three put backs left the list as it was. The other two replaces are shown in "Edits on a
 large list", not judged.
 
-**The flush a bound edit makes** is W4's: `b_edits`, which neither `g_flushMarks` (what an edits step waits for) nor
-`FLUSH_MARKS` (where the report finds a step's flush) counts at W2. W4 adds it to both, or `--edits --bound` can't settle or
-time a step on a build with the bound callback.
+**The flush a bound edit makes** is `b_edits` (W4, D207): the bound callback's item events, on a playlist a bound panel shows
+while another is active, once a flush with the events in `a`, and in no `h_*` mark, which count the panels' own callback's
+events, the active playlist's, as before. `g_flushMarks` (what an edits step waits for) and `FLUSH_MARKS` (where the report
+finds a step's flush) count it, so `--edits --bound` settles and times its steps by it; so do `g_perturbations` (a shot's
+`perturbed`) and `PERTURBING` (a trial's perturbed flag), as a flush that reaches a panel. With no bound panel showing a
+playlist there is no bound callback and no `b_edits`, so classic runs mark what they did. Until W5 binds a panel nothing is
+watched, so W4's archive still fails the bound verdicts as W2's does.
 
 **The negative control** (orchestrator; agents never launch, K1): bound-pair, bound-mixed and `--edits --bound` on W2's own
 archive, which has the steps and fields and no binding. Its panels show the active playlist, so bound fails on what they show
@@ -2629,7 +2633,8 @@ detached, the second says what the shot panel made of the plan's `panel_params` 
 `-` when there is none, with a space or control character in it as `_`. `no_image` counts groups whose art load ended with no image,
 `loading` those still on the placeholder, `art` those with art, all in the last render. `perturbed`
 counts the `h_metadb`, `h_modified`, `h_added`, `h_removed` and `h_reordered` marks during the shot: since S19 one a flush
-for each kind of change it carries, not one a handler, so a burst of events counts as few. From Y1 the line ends with three
+for each kind of change it carries, not one a handler, so a burst of events counts as few. From W4 `b_edits` too, a bound
+panel's playlist's flush (D207), which no classic run has. From Y1 the line ends with three
 more, which the manifest appends as its last columns: `classes`, what the shot's settings step's `settings_applied` said
 (kAppearance 1, kLayout 2, kGrouping 4, ORed; 0 for a shot that changed no setting); `rebuilds`, the `rebuild_b` and
 `job_compile_b` marks from that step to the shot's end, the opens of the list and the detection jobs started and never a

@@ -166,7 +166,7 @@ std::atomic<uint32_t> g_settingsClassesSeen{0};
 // rebuilds= counts: an open of the list (rebuild_b) and a detection job's start, never a derive. Not an edit's refresh
 // that doesn't open the list (PlaylistViewportSession::applyEdits) nor a span read on main (detectSpanNow).
 std::atomic<uint64_t> g_jobsBegun{0};
-std::atomic<uint64_t> g_flushMarks{0};  // item and metadb marks: a flush has reached the panels
+std::atomic<uint64_t> g_flushMarks{0};  // item, b_edits (W4) and metadb marks: a flush has reached the panels
 std::atomic<uint64_t> g_finderActs{0};  // finder_exit marks that changed a list: finder_acted, finder_cleared
 // move_readback marks (BT3f): a cross-playlist Move's read-back of its insert found the tracks, or didn't.
 std::atomic<uint64_t> g_readbacksFound{0};
@@ -3541,7 +3541,7 @@ struct ShotDrawNote {
 };
 ShotDrawNote g_shotDraw;
 __unsafe_unretained SimPlaylistView *g_shotView = nil;  // cleared before the panel goes
-unsigned g_perturbations = 0;                           // h_metadb and the item marks: one a flush for each kind it carries
+unsigned g_perturbations = 0;  // h_metadb, the item marks and b_edits (W4): one a flush for each kind it carries
 
 // Never freed: a background save can still write while static destructors run at exit.
 ConfigOverlay &configOverlay() {
@@ -8972,6 +8972,7 @@ void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
         case h_added:
         case h_removed:
         case h_reordered:
+        case b_edits:  // a bound panel's playlist's flush (D207): an edits step on it waits for it as for any other
             g_perturbations++;
             g_flushMarks.fetch_add(1, std::memory_order_relaxed);
             break;

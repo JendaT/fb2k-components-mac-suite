@@ -34,7 +34,10 @@
 //
 //  Phase 7's binding seam (p7-design 3.1, D205): a panel given a FakeTarget shows the playlist it names whichever one
 //  is active, and Shared notes a watched playlist's item events while another is active with the bound flag, as the
-//  bound callback does (D207). The bound tables are the panel with a target; every other table has none.
+//  bound callback does (D207). The bound tables are the panel with a target; every other table has none. A selection
+//  or focus change goes to every panel with where it was heard, and a panel acts on it only if its session takes it
+//  (takesChangeIn), as the controller's handlers do; the panels' own callback's carries the active playlist only while
+//  a playlist is watched, as PlaylistCallbacks.mm reads it only while the bound callback exists.
 //
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
@@ -151,9 +154,6 @@ struct Shared {
     // simplaylist_finder_open_policy, when a table has one. It hears every playlist.
     std::function<void(const FakeItemChange &)> policy;
     bool policyFirst = false;
-    // The playlists bound panels show, which the bound callback watches (D207). Empty but in the bound tables.
-    std::vector<PlaylistRef> watched;
-
     PlaylistChangeFlush changes{[this] {
         host.post([this] {
             changes.hopArrived();
@@ -171,9 +171,8 @@ struct Shared {
             // simplaylist_playlist_callback: the active playlist only, and nothing with no panel.
             if (change.active && !panels.empty()) note(change);
             // simplaylist_bound_playlist_callback: a watched playlist that isn't active, flagged.
-            if (!change.active && std::find(watched.begin(), watched.end(), change.ref) != watched.end()) {
-                note(change, true);
-            }
+            // The playlists it watches are the fake host's (watched): empty but in the bound tables.
+            if (!change.active && host.watches(change.ref)) note(change, true);
             if (!policyFirst && policy) policy(change);
         };
         host.onTracksChanged = [this](const std::vector<std::string> &paths) {
@@ -248,8 +247,8 @@ struct Shared {
     void flushNow();
 
     // dispatchToControllers: the flush first, then the handler in each panel. Item events don't come
-    // here: the flush has them, armed by the first note.
-    void deliver(FakeEvent event);
+    // here: the flush has them, armed by the first note, the bound callback's too.
+    void deliver(const FakeHeard &heard);
 
 private:
     std::vector<std::string> m_changedTracks;
@@ -579,11 +578,12 @@ public:
     // The hops to main, in order: each event goes where PlaylistCallbacks.mm sends it, and posted
     // blocks, the flush's among them, run in their places.
     void pump() {
-        host.pump([this](FakeEvent event) { shared.deliver(event); });
+        host.pumpHeard([this](const FakeHeard &heard) { shared.deliver(heard); });
     }
 
-    // A handler's part for one event, in this panel.
-    void handle(FakeEvent event) {
+    // A handler's part for one event, in this panel. ref: where a selection or focus change was heard, as the fan-out
+    // passes it (Shared::deliver).
+    void handle(FakeEvent event, const std::optional<PlaylistRef> &ref = std::nullopt, bool bound = false) {
         switch (event) {
             case FakeEvent::PlaylistCreated:
             case FakeEvent::PlaylistsRemoved:
@@ -594,6 +594,10 @@ public:
                 break;
             case FakeEvent::SelectionChanged:
             case FakeEvent::FocusChanged:
+                // -handleSelectionChangedInPlaylist:bound: and -handleFocusChanged:to:inPlaylist:bound:, which act only
+                // on a change the session takes (D207).
+                if (!session.takesChangeIn(ref, bound)) break;
+                [[fallthrough]];
             case FakeEvent::PlaybackNewTrack:
             case FakeEvent::PlaybackStopped:
             case FakeEvent::QueueChanged:
@@ -742,8 +746,8 @@ void checkDriftAt(const Rig &rig, int count, int32_t drift, Correction kind, boo
     }
 }
 
-void Shared::deliver(FakeEvent event) {
-    switch (event) {
+void Shared::deliver(const FakeHeard &heard) {
+    switch (heard.event) {
         case FakeEvent::ItemsAdded:
         case FakeEvent::ItemsRemoved:
         case FakeEvent::ItemsReordered:
@@ -754,8 +758,11 @@ void Shared::deliver(FakeEvent event) {
             break;
     }
     if (panels.empty()) return;
+    // The bound callback's carries its playlist; the panels' own callback's the active one only while the bound
+    // callback exists (activeRefForBoundPanels), which it does while a playlist is watched.
+    const std::optional<PlaylistRef> ref = heard.bound || !host.watched.empty() ? heard.ref : std::nullopt;
     flushNow();
-    for (Rig *panel : std::vector<Rig *>(panels)) panel->handle(event);
+    for (Rig *panel : std::vector<Rig *>(panels)) panel->handle(heard.event, ref, heard.bound);
 }
 
 void checkTopAt(const Rig &rig, size_t index, double offset, const char *what, const char *file, int line) {
@@ -5010,7 +5017,7 @@ void tableClean() {
             b = both.b;
         }
         replaceInsideAGroup(shared.host, a);
-        shared.host.pump([&shared](FakeEvent event) { shared.deliver(event); });
+        shared.host.pumpHeard([&shared](const FakeHeard &heard) { shared.deliver(heard); });
         CHECK(!shared.clean(a), "marked with no panel at all");
         CHECK(shared.clean(b), "and only A");
         shared.host.tracksChanged({"file://in no list"});
@@ -5966,7 +5973,7 @@ void tableBound() {
         const PlaylistRef b = r.add("B");
         target.ref = b;
         r.session.setTarget(&target);
-        r.shared.watched = {b};
+        r.host.watched = {b};
         r.host.activate(a);
         r.settle();
         r.probe.userScrollToTrack(1000, 3);
@@ -6001,7 +6008,7 @@ void tableBound() {
         const PlaylistRef b = r.add("B");
         target.ref = b;
         r.session.setTarget(&target);
-        r.shared.watched = {b};
+        r.host.watched = {b};
         r.host.activate(a);
         r.settle();
         r.probe.userScrollToTrack(1000, 3);
@@ -6029,7 +6036,7 @@ void tableBound() {
         const PlaylistRef b = r.add("B");
         target.ref = b;
         r.session.setTarget(&target);
-        r.shared.watched = {b};
+        r.host.watched = {b};
         r.host.activate(a);
         r.settle();
         active.settle();
@@ -6072,7 +6079,7 @@ void tableBound() {
         const PlaylistRef c = r.add("C");
         target.ref = b;
         r.session.setTarget(&target);
-        r.shared.watched = {b};
+        r.host.watched = {b};
         r.host.activate(a);
         r.settle();
         active.settle();
@@ -6107,7 +6114,7 @@ void tableBound() {
         const PlaylistRef b = r.add("B");
         target.ref = b;
         r.session.setTarget(&target);
-        r.shared.watched = {b};
+        r.host.watched = {b};
         r.host.activate(a);
         r.settle();
         r.probe.userScrollToTrack(1000, 3);
@@ -6150,7 +6157,7 @@ void tableBound() {
         const PlaylistRef b = r.add("B");
         target.ref = b;
         r.session.setTarget(&target);
-        r.shared.watched = {b};
+        r.host.watched = {b};
         r.host.activate(a);
         r.settle();
         r.resetCounts();
@@ -6244,6 +6251,157 @@ void tableBound() {
     }
 }
 
+// W4's routing (p7-design 3.2, D207): a watched playlist's selection and focus changes while another is active come
+// from the bound callback, marked bound, and only the bound panel showing it takes them; the panels' own callback's go
+// to the panels on the active playlist, as always, and to a bound panel only in its own playlist.
+void tableBoundRouting() {
+    g_context = "bound routing: B's selection and focus reach only the bound panel on B";
+    {
+        FakeTarget target;
+        Rig r;
+        Rig active(r.shared);
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        target.ref = b;
+        r.session.setTarget(&target);
+        r.host.watched = {b};
+        r.host.activate(a);
+        r.settle();
+        active.settle();
+        r.resetCounts();
+        active.resetCounts();
+
+        r.host.setSelection(b, {{0, 5}});
+        r.host.setFocusItem(b, 3);
+        r.settle();
+        CHECK_EQ(r.rowsSeen.size(), 2, "the bound panel took both");
+        CHECK(active.rowsSeen.empty(), "the panel on A neither");
+
+        r.resetCounts();
+        active.resetCounts();
+        r.host.setSelection(a, {{0, 2}});
+        r.host.setFocusItem(a, 1);
+        r.settle();
+        CHECK_EQ(active.rowsSeen.size(), 2, "A's: the panel on A took both");
+        CHECK(r.rowsSeen.empty(), "the bound panel neither");
+
+        // Another component's write in a playlist nobody watches or shows: nothing is heard.
+        const PlaylistRef c = r.add("C");
+        r.settle();
+        r.resetCounts();
+        active.resetCounts();
+        r.host.setSelection(c, {{0, 1}});
+        r.settle();
+        CHECK(r.rowsSeen.empty() && active.rowsSeen.empty(), "C's isn't heard");
+    }
+
+    g_context = "bound routing: B made active, the panels' own callback's reach both panels on B";
+    {
+        FakeTarget target;
+        Rig r;
+        Rig active(r.shared);
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        target.ref = b;
+        r.session.setTarget(&target);
+        r.host.watched = {b};
+        r.host.activate(a);
+        r.settle();
+        active.settle();
+        r.host.activate(b);
+        r.settle();
+        active.settle();
+        CHECK(isCurrent(active, b) && isCurrent(r, b), "both on B");
+        r.resetCounts();
+        active.resetCounts();
+
+        r.host.setSelection(b, {{2, 4}});
+        r.host.setFocusItem(b, 2);
+        r.settle();
+        CHECK_EQ(active.rowsSeen.size(), 2, "the panel on the active playlist took both");
+        CHECK_EQ(r.rowsSeen.size(), 2, "and so did the bound one, its own playlist's");
+
+        // A made active again: A's go to the panel following it, B's to the bound one, each once.
+        r.host.activate(a);
+        r.settle();
+        active.settle();
+        r.resetCounts();
+        active.resetCounts();
+        r.host.setFocusItem(a, 5);
+        r.host.setFocusItem(b, 6);
+        r.settle();
+        CHECK_EQ(active.rowsSeen.size(), 1, "A's focus, once");
+        CHECK_EQ(r.rowsSeen.size(), 1, "B's focus, once");
+    }
+
+    g_context = "bound routing: nothing watched, the panels' own callback's as before";
+    {
+        Rig r;
+        Rig other(r.shared);
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        r.openSettled(a);
+        other.settle();
+        r.resetCounts();
+        other.resetCounts();
+        r.host.setSelection(a, {{0, 3}});
+        r.host.setFocusItem(a, 2);
+        r.host.setSelection(b, {{0, 3}});
+        r.settle();
+        other.settle();
+        CHECK_EQ(r.rowsSeen.size(), 2, "every panel on the active playlist takes its changes");
+        CHECK_EQ(other.rowsSeen.size(), 2, "the other one too");
+        CHECK(r.session.takesChangeIn(std::nullopt, false), "with no ref, as the fan-out passes none, nothing watched");
+        CHECK(!r.session.takesChangeIn(a, true), "and never a bound one");
+    }
+
+    g_context = "bound routing: flush first, a bound change queued before a bound edit in its turn";
+    for (const FakeEvent event : {FakeEvent::SelectionChanged, FakeEvent::FocusChanged}) {
+        FakeTarget target;
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        target.ref = b;
+        r.session.setTarget(&target);
+        r.host.watched = {b};
+        r.host.activate(a);
+        r.settle();
+        r.resetCounts();
+
+        r.host.hostEventIn(b, event);
+        r.host.insertTracks(b, kTracks, fakeAlbumTracks(5, kGroupSize, "new"));
+        r.pump();
+        CHECK_EQ(r.rowsSeen.size(), 1, "handled once");
+        CHECK_EQ(r.rowsSeen.empty() ? 0 : r.rowsSeen[0], kTracks + 5, "on the rows after the edit");
+        CHECK_STR(logOf(r.shared, {"flush", "open", "edit", fakeEventName(event)}),
+                  std::string("flush edit ") + fakeEventName(event), "its flush first");
+        CHECK_EQ(r.edits, 1, "and the hop after it had nothing left");
+        r.completeEverything();
+    }
+
+    g_context = "bound routing: a removal that takes B's focus";
+    {
+        FakeTarget target;
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        target.ref = b;
+        r.session.setTarget(&target);
+        r.host.watched = {b};
+        r.host.activate(a);
+        r.host.setFocus(b, 4);
+        r.settle();
+        r.resetCounts();
+
+        r.host.removeTracks(b, 3, 6);
+        r.pump();
+        CHECK(r.lastFlush && r.lastFlush->boundRemovals == 1 && r.lastFlush->removals == 0, "a bound removal");
+        CHECK_EQ(r.rowsSeen.size(), 1, "the focus change taken");
+        CHECK_EQ(r.rowsSeen.empty() ? 0 : r.rowsSeen[0], kTracks - 3, "on the rows after the removal");
+        r.completeEverything();
+    }
+}
+
 int main(void) {
     @autoreleasepool {
         tableA();
@@ -6283,6 +6441,7 @@ int main(void) {
         tableWiredProperties();
         tableClean();
         tableBound();
+        tableBoundRouting();
         testClassifyOpen();
         testLandingPrecedence();
         testCenterLifetime();

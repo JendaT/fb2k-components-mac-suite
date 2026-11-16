@@ -27,11 +27,16 @@
 //                      a flush of the item callbacks took events of that kind, before any panel's refresh
 //                      for it. Once a flush, not per panel. a = events of that kind it took. h_modified
 //                      counts replaced items too. Before S19 each panel marked each event as it handled it.
-//                      From S20 the refresh of the list on screen is a delta span, a rebuild only if it opens again
+//                      From S20 the refresh of the list on screen is a delta span, a rebuild only if it opens again.
+//                      From W4 they count the panels' own callback's events only, the active playlist's
+//   b_edits            a flush took the bound callback's item events (D207): a playlist a bound panel shows, while
+//                      another was active. Once a flush, before any panel's refresh. a = those events, of any kind.
+//                      None with no bound panel
 //   h_metadb           a flush took metadb notes, before any panel's lookup of them. Once a flush, not per panel.
 //                      a = tracks in all its notes, b = notes. Before S19 each panel marked each note, a = its tracks.
 //                      From S20 the lookup is off main, find_bg, where it was a scan of the list on main
-//   h_focus            a = the index a focus change on the active playlist went to, -1 for none
+//   h_focus            a = the index a focus change a panel takes went to, -1 for none: on the active playlist, or from
+//                      W4 a bound panel's own playlist (D207). Per panel
 //   settings_applied   a = the SettingsClass bits that differed, 0 if none did
 //   groups_complete    a = CompletionPath
 //   art_req            a load started for a key in view
@@ -115,6 +120,7 @@
     X(schema_run) X(orphan_sweep)                                                  \
     X(switch_req) X(switch_ret) X(cb_switch) X(h_switch)                           \
     X(h_metadb) X(h_modified) X(h_added) X(h_removed) X(h_reordered) X(h_focus)    \
+    X(b_edits)                                                                     \
     X(groups_complete) X(settings_applied) X(mark_ns)                              \
     X(draw_r1) X(draw_r2) X(draw_r3) X(draw_r4) X(draw_r5)                         \
     X(art_req) X(art_req_over) X(art_op) X(art_done) X(art_done_over)              \

@@ -6,8 +6,9 @@
 //  wrong order or kept a number stable, those tables would be proving nothing. Then track
 //  identity, and the fake as a PlaylistEditHost, which the list operations' commands will be
 //  tested on: selection, focus, locks, undo and redo, scattered removal, permutation reorder,
-//  insert, sort, the queue and its replay, default actions, imports and the call log. Compiled
-//  standalone (no SDK); gating phase of Scripts/build.sh.
+//  insert, sort, the queue and its replay, default actions, imports and the call log. And the bound
+//  callback's events, for a watched playlist while another is active (D207). Compiled standalone (no
+//  SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/PlaylistDelta.mm src/Core/GroupLayout.mm src/Core/DetectionCore.mm
 // TEST_DEPS: src/Core/PlaylistActionPlan.cpp
@@ -34,6 +35,18 @@ std::string pumped(FakePlaylistHost &host) {
     host.pump([&](FakeEvent event) {
         if (!out.empty()) out += " ";
         out += fakeEventName(event);
+    });
+    return out;
+}
+
+// pumpHeard's: each event with where it was heard, "name@playlist" ("name" with none), "+" for the bound callback's.
+std::string heard(FakePlaylistHost &host) {
+    std::string out;
+    host.pumpHeard([&](const FakeHeard &heard) {
+        if (!out.empty()) out += " ";
+        out += fakeEventName(heard.event);
+        if (heard.ref) out += "@" + host.nameOf(*heard.ref);
+        if (heard.bound) out += "+";
     });
     return out;
 }
@@ -573,6 +586,69 @@ int main(void) {
                   "setFocusItem A 4; setFocusItem A 4; setFocusItem A 6; setFocusItem A 1; setFocusItem A none; "
                   "setFocusItem B 2",
                   "each write as it was asked, the mutators' edits not at all");
+    }
+
+    {
+        // D207: with watched set, the bound callback's events too, for a watched playlist while another is active.
+        g_context = "bound events";
+        FakePlaylistHost host;
+        const PlaylistRef a = host.createPlaylist("A", fakeAlbumTracks(8, 1, "t"));
+        const PlaylistRef b = host.createPlaylist("B", fakeAlbumTracks(8, 1, "u"));
+        const PlaylistRef c = host.createPlaylist("C", fakeAlbumTracks(8, 1, "v"));
+        host.activate(a);
+        pumped(host);
+
+        host.setSelection(b, {{0, 1}});
+        host.setFocusItem(b, 1);
+        host.insertTracks(b, 0, fakeAlbumTracks(1, 1, "new"));
+        CHECK_STR(heard(host), "", "nothing watched: another playlist's isn't heard, as before");
+
+        host.watched = {b};
+        host.setSelection(b, {{0, 2}});
+        host.setFocusItem(b, 5);
+        host.insertTracks(b, 0, fakeAlbumTracks(1, 1, "new"));
+        host.removeTracks(b, 0, 1);
+        host.moveTracks(b, 0, 2, 3);
+        host.retag(b, 0, 1, "x");
+        host.replaceTracks(b, 0, fakeAlbumTracks(1, 1, "other"));
+        host.hostEventIn(b, FakeEvent::FocusChanged);
+        CHECK_STR(heard(host),
+                  "selection@B+ focus@B+ items_added@B+ items_removed@B+ items_reordered@B+ items_modified@B+ "
+                  "items_modified@B+ focus@B+",
+                  "B watched, A active: B's item, selection and focus events, bound, with B");
+        host.setSelection(b, {{0, 3}});
+        CHECK_STR(pumped(host), "", "pump leaves them out");
+
+        host.setSelection(c, {{0, 1}});
+        host.hostEventIn(c, FakeEvent::SelectionChanged);
+        CHECK_STR(heard(host), "", "C isn't watched: nothing");
+
+        host.setSelection(a, {{0, 1}});
+        host.hostEvent(FakeEvent::QueueChanged);
+        CHECK_STR(heard(host), "selection@A queue@A", "the active playlist's as before, with the active one");
+
+        host.activate(b);
+        host.setSelection(b, {{0, 1}});
+        host.setFocusItem(b, 0);
+        CHECK_STR(heard(host), "switched@B selection@B focus@B", "B made active: its events are the active playlist's");
+        host.setSelection(a, {{0, 2}});
+        CHECK_STR(heard(host), "", "and A, not watched, is heard no more");
+
+        host.activate(std::nullopt);
+        host.setFocusItem(b, 4);
+        CHECK_STR(heard(host), "switched focus@B+", "nothing active: B's are bound");
+
+        // Counted as events by pumpHeard; pump counts only those it hands on.
+        host.activate(a);
+        pumped(host);
+        host.setFocusItem(b, 5);
+        host.setFocusItem(a, 3);
+        size_t handed = 0;
+        CHECK_EQ(host.pumpHeard([&](const FakeHeard &) { handed++; }), 2, "pumpHeard counts both");
+        CHECK_EQ(handed, 2, "and hands both on");
+        host.setFocusItem(b, 6);
+        host.setFocusItem(a, 4);
+        CHECK_EQ(host.pump([](FakeEvent) {}), 1, "pump only A's");
     }
 
     {
