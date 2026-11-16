@@ -572,6 +572,8 @@ static const double kNoArtDrag = -1;
     // ==================== DISPLAY STYLE (side box, under the help text) ====================
     // The Display Style menu's options (p6-design Y15), one pop-up per key, from Core/DisplayStyleOptions.h. An option's
     // pop-up is enabled while its style is selected. Each stores its key and posts SettingsChanged, as Header Display does.
+    // Read from the keys when the page opens (-loadSettings); not refreshed while it's open, so a choice from a panel's
+    // Display Style menu shows here only after the page is opened again.
     {
         CGFloat styleX = leftMargin + 460 + 20;
         CGFloat styleW = 320;

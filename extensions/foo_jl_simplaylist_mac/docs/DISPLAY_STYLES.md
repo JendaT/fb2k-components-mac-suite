@@ -321,5 +321,8 @@ At Y16, from the batches' commits and the tip gates:
   Preferences box's look and enabling (Y13, Y15).
 - D190's viewport mark across a switch's own layout pass in the host, and the columns after a hover in a panel whose fixed
   columns are wider than it or after a column drag (Y14 fixes).
+- The P6-D review's low fixes, after Y16: the empty-space menu with no active playlist, the pins across a playlist switch
+  or an edit while the menu is open, the revert with legacy scrollers (checked on a real view in a scratch harness only)
+  and List's horizontal scroll, and a menu reopened before the last one's end.
 - Grid's live resize rate (the design's 55 fps hands-on check), Grid at full screen (draw time, art time), and Rows' three
   titleformat scripts on a first draw.

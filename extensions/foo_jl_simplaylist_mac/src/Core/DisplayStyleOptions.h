@@ -143,7 +143,8 @@ constexpr std::array<DisplayStyleKeyWrite, 2> choiceKeyWrites(const DisplayStyle
 // with the menu's titles. An item's write is the matching menu choice's own key write, so the box and the menu store the
 // same values: a style item, the style write every choice of that style starts with; an option item, its choice's option
 // write, which leaves the stored style as it is. An option's pop-up is enabled only while its style is the one selected,
-// so what it shows is what the panels draw, and a choice there is the menu's choice of the same option.
+// and a choice there is the menu's choice of the same option. The page reads the keys when it opens and doesn't refresh
+// while open: it shows what the panels draw until a panel's menu stores another choice.
 enum class DisplayStylePrefsControl {
     Style,             // display_style: List, Rows (Experimental), Grid (Prototype)
     RowsGroupHeaders,  // rows_group_headers: Rows' options
