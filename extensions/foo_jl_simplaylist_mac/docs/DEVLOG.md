@@ -3784,3 +3784,17 @@ exists and every panel runs today's path. Untested in the host: nothing was laun
   focus change, no `b_edits`, and the h_* marks count what they counted.
 - **Checked**: `build.sh` 67 suites, the probe build, `nm` on the normal binary 0 `spl_probe`, benchmark checksum
   4419639474 (unchanged: the model isn't touched), `probe_sandbox.sh --self-test` 2340 passed.
+
+## 2026-11-16: two bound panels in the routing tables (W4 fix)
+
+From W4's review. Every bound selection and focus change goes to every panel (`dispatchToControllers`), so in a bound
+panel the playlist comparison in `PlaylistViewportSession::takesChangeIn` is all that keeps another bound playlist's
+change out. Every bound table had one target, so no bound change ever reached a bound panel on another playlist: taking
+every bound change (`return bound || (ref && ref == m_current)`) passed every suite. With two bound panels (W5's exit
+layout) that would put the other playlist's focus row in a panel, with a scroll for a change from outside. Code
+unchanged: the comparison was right, untested. Untested in the host: nothing was launched.
+
+- **Tests**: `tableBoundRouting` "two bound panels, B's and C's each reach only their own": panels on B and C, A active,
+  B and C watched. B's selection and focus reach only the panel on B, C's only the panel on C; one turn with each
+  playlist's focus reaches each panel once; C made active, B's bound focus reaches only the panel on B and C's reaches
+  both panels on C. Seen to fail with that mutation (5 checks, all in the new table).

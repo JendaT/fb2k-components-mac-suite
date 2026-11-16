@@ -6334,6 +6334,78 @@ void tableBoundRouting() {
         CHECK_EQ(r.rowsSeen.size(), 1, "B's focus, once");
     }
 
+    // The exit's layout: two bound panels on two playlists, neither active. Every bound change goes to every panel, so
+    // only the playlist comparison in takesChangeIn keeps one playlist's from the panel on the other.
+    g_context = "bound routing: two bound panels, B's and C's each reach only their own";
+    {
+        FakeTarget onB;
+        FakeTarget onC;
+        Rig r;
+        Rig other(r.shared);
+        Rig active(r.shared);
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        const PlaylistRef c = r.add("C");
+        onB.ref = b;
+        onC.ref = c;
+        r.session.setTarget(&onB);
+        other.session.setTarget(&onC);
+        r.host.watched = {b, c};
+        r.host.activate(a);
+        r.settle();
+        other.settle();
+        active.settle();
+        CHECK(isCurrent(r, b) && isCurrent(other, c) && isCurrent(active, a), "B, C and A on screen, A active");
+        r.resetCounts();
+        other.resetCounts();
+        active.resetCounts();
+
+        r.host.setSelection(b, {{0, 5}});
+        r.host.setFocusItem(b, 3);
+        r.settle();
+        CHECK_EQ(r.rowsSeen.size(), 2, "B's: the panel on B took both");
+        CHECK(other.rowsSeen.empty(), "the panel on C neither");
+        CHECK(active.rowsSeen.empty(), "nor the panel on A");
+
+        r.resetCounts();
+        other.resetCounts();
+        active.resetCounts();
+        r.host.setSelection(c, {{2, 6}});
+        r.host.setFocusItem(c, 4);
+        r.settle();
+        CHECK_EQ(other.rowsSeen.size(), 2, "C's: the panel on C took both");
+        CHECK(r.rowsSeen.empty(), "the panel on B neither");
+        CHECK(active.rowsSeen.empty(), "nor the panel on A");
+
+        // One turn, each playlist's focus: each once, in its own panel.
+        r.resetCounts();
+        other.resetCounts();
+        active.resetCounts();
+        r.host.setFocusItem(c, 7);
+        r.host.setFocusItem(b, 8);
+        r.host.setFocusItem(a, 9);
+        r.settle();
+        CHECK_EQ(r.rowsSeen.size(), 1, "one turn: B's once");
+        CHECK_EQ(other.rowsSeen.size(), 1, "C's once");
+        CHECK_EQ(active.rowsSeen.size(), 1, "A's once");
+
+        // C made active: its changes come from the panels' own callback now, B's still from the bound one.
+        r.host.activate(c);
+        r.settle();
+        other.settle();
+        active.settle();
+        CHECK(isCurrent(active, c) && isCurrent(other, c) && isCurrent(r, b), "C active, the panel on B still on B");
+        r.resetCounts();
+        other.resetCounts();
+        active.resetCounts();
+        r.host.setFocusItem(b, 10);
+        r.host.setFocusItem(c, 11);
+        r.settle();
+        CHECK_EQ(r.rowsSeen.size(), 1, "C active: B's focus, once, in the panel on B");
+        CHECK_EQ(other.rowsSeen.size(), 1, "C's in the bound panel on C");
+        CHECK_EQ(active.rowsSeen.size(), 1, "and in the panel following it");
+    }
+
     g_context = "bound routing: nothing watched, the panels' own callback's as before";
     {
         Rig r;
