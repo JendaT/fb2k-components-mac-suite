@@ -61,6 +61,10 @@ struct GridViewState {
     // A plain single click's press on a tile, by its group's first track, -1 for none: the mouse coming up with no drag
     // opens or closes that group. Dropped with List's press (the same index), and on a playlist switch.
     long pressedTileStart = -1;
+    // That press found its group all selected with more selected besides, and kept the selection, so a drag carries all
+    // of it: the mouse coming up with no drag selects the group alone (List's rule for a track in a multi-selection).
+    // Read only while pressedTileStart is 0 or more; set and cleared by the press and the mouse coming up.
+    bool tileClickHeld = false;
     // The group that mouse-up opened or closed, by its first track, -1 for none: a double-click's second press goes to
     // that tile wherever the open moved it, so it plays the group the first press was on (D167), and opens it again if
     // the first click closed it. Dropped on a playlist switch and whenever the tracks may have changed, as an index alone
@@ -185,12 +189,14 @@ struct GridViewState {
 - (CGFloat)grid_windowPointsPerTrack;
 // Input (Y11, sections 2.2 and 2.3, D167). -mouseDown:'s first line: a press on a detected tile selects its group by
 // List's group click (Cmd toggles, Shift extends) and holds its first track for a double-click, whose second press opens
-// the group again if the first click closed it; on the open group's header it selects the group; on an estimated tile it
-// takes the press and selects nothing. YES when it took the press; NO for an open row, a gap, a Ctrl+click and a playlist
-// with no groups, which List's body takes.
+// the group again if the first click closed it; a plain single press on a tile whose group is all selected, with more
+// selected besides, keeps the selection for a drag, as List's press on a track in a multi-selection does; on the open
+// group's header it selects the group; on an estimated tile it takes the press and selects nothing. YES when it took
+// the press; NO for an open row, a gap, a Ctrl+click and a playlist with no groups, which List's body takes.
 - (BOOL)grid_mouseDown:(NSEvent *)event;
-// -mouseUp:'s first line, which returns nothing: a plain single click on a tile, with no drag, opens its group or closes
-// it if it's the open one. List's body goes on to commit a held click and send a double-click's activateIndex.
+// -mouseUp:'s first line, which returns nothing: a plain single click on a tile, with no drag, selects its group alone
+// if its press kept the selection, then opens it or closes it if it's the open one. List's body goes on to commit a
+// held click and send a double-click's activateIndex.
 - (void)grid_mouseUp:(NSEvent *)event;
 // -rightMouseDown:'s first line: on a detected tile, its group selected unless all of it is, then the delegate's menu
 // for the selection. NO anywhere else, for List's body.

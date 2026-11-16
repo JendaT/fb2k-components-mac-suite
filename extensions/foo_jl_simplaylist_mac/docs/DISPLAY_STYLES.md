@@ -80,7 +80,7 @@ List's column-value cache is kept; Rows' text has its own cache (`rowsTextCache`
 | Group header | as before | light: header text, duration and badge, a one-device-pixel rule above (none at the document's top). None: no header rows | caption under each tile; the open group's header row |
 | Selection | by index | by index, fills from x 0 | by index; a 3 pt accent ring round the cover when all of the group is selected, 1 pt when part is |
 | Keys | as before | List's (Page = visible height over the row height) | Left/Right: the previous or next group. Up/Down: a column up or down, through the open group's tracks a track at a time. Page, Home, End. Cmd+Down opens the focused group, Cmd+Up or Escape closes it. Every other key is List's |
-| Click | as before | List's | selects the group (Cmd toggles, Shift extends); a plain click with no drag opens or closes it. A double-click plays from the group's first track (`activateIndex`) and leaves it open |
+| Click | as before | List's | selects the group (Cmd toggles, Shift extends); a plain click with no drag opens or closes it. A plain press on a tile whose group is all selected, with more selected besides, keeps the selection so a drag carries all of it, and selects the group alone as the mouse comes up with no drag (List's rule for a track). A double-click plays from the group's first track (`activateIndex`) and leaves it open |
 | Right-click | as before | as before | on a tile: its group selected unless all of it is, then the menu for the selection |
 | Drop | ±32-row boundary scan | the same, bar from x 0 | in a gap: before the next group (a vertical caret); in the open list: List's boundary (a bar); past the last tile: the end |
 | Ungrouped playlist | as before | no cells, text from x 8 | every track as a List row, no tiles |
@@ -117,7 +117,7 @@ This is what `SimPlaylistView.mm` holds against c624231 (91 lines added, none re
 | `dropPress` | — | inserted: the tile press and the double-click's tile dropped; the anchor hint dropped and its track let go of, and the open group's track, as the quit calls it (a host handle mustn't outlive `on_quit`) |
 | `setPlaylistToken:` | — | 3 inserted lines, in any style: the open group closed and its track let go of, the tile press and double-click's tile dropped |
 | `mouseDown:` | — | guard: tiles, the open header, estimated tiles. Open rows, gaps and a Ctrl+click fall through to List's body |
-| `mouseUp:` | — | inserted first line: a plain single click with no drag on a tile opens or closes it; List's body then commits a held click and sends a double-click's `activateIndex` |
+| `mouseUp:` | — | inserted first line: a plain single click with no drag on a tile selects its group alone if its press kept a multi-selection, then opens or closes it; List's body then commits a held click and sends a double-click's `activateIndex` |
 | `rightMouseDown:` | — | guard for detected tiles |
 | `keyDown:` | — | guard: arrows, Page, Home, End, Cmd+Down, Cmd+Up, Escape; with no groups, none of them |
 | `invalidateDropIndicatorAtRow:`, `dropRowForInfo:` | — | `grid_invalidateDropIndicatorAtRow:`, `grid_dropRowForInfo:` (`GridLayout::dropTarget`) |

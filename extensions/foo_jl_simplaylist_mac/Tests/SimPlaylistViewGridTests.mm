@@ -15,7 +15,8 @@
 //  tile's first track or nothing. With no groups every track is a List row. The art plan, the arrival rect and its
 //  marks, and the detection window's points per track (D178). And List's bytes the same after a round trip through
 //  Grid in the same process. Y11's open group and input, with keys on estimated tiles, a tile's press across a
-//  playlist switch or a change of the tracks, and a double-click on an open tile. The captions' and the open header's
+//  playlist switch or a change of the tracks, a double-click on an open tile, and a press on a tile in a
+//  multi-selection, which keeps it for a drag. The captions' and the open header's
 //  badges, once their groups' decorations are prepared (prepareDecorationsForGroupRange:). Y12's drops through the fake
 //  NSDraggingInfo: the drop row a point gives (a gap: the next group's start; the open group's block: its rows'
 //  boundary; past the last tile: the end; over an estimated tile: the nearest real boundary), the index the delegate
@@ -1162,6 +1163,93 @@ void testDragStartAsksForTheGroup() {
     in.press(at);
     in.release(NSMakePoint(at.x + 3, at.y));
     CHECK_EQ(in.open(), 2, "is a click: it opens");
+}
+
+// List's rule for a press on a track in a multi-selection, on tiles: a plain press on a tile whose group is all
+// selected, with more selected besides, keeps the selection, so a drag from it carries every selected group; the mouse
+// coming up with no drag selects the group alone and opens it, as any plain click. A press on a tile not all selected,
+// or one that is the whole selection, selects at once as before; Cmd and Shift presses as before; a double-click as
+// before.
+void testPressInAMultiSelection() {
+    g_context = "a press on a selected tile, then a drag";
+    GridInput in = inputView(NSMakeSize(400, 600), rawGroups(60, 5));
+    in.click(in.cover(1), kCmd);
+    in.click(in.cover(3), kCmd);
+    in.click(in.cover(4), kCmd);
+    CHECK_TEXT(in.selection(), @"5-9,15-24", "three groups selected");
+    const NSInteger focus = in.view().focusIndex;
+    const NSPoint at = in.cover(3);
+    in.press(at);
+    CHECK_TEXT(in.selection(), @"5-9,15-24", "the press keeps the selection");
+    CHECK_EQ(in.view().focusIndex, focus, "and the focus");
+    const NSPoint moved = NSMakePoint(at.x + 20, at.y + 5);
+    [in.view() mouseDragged:mouseEvent(NSEventTypeLeftMouseDragged, rootPointFor(in.host, moved), 0, 1)];
+    CHECK_TEXT(in.lastLog(), @"drag 5-9,15-24", "the drag asks for every selected group");
+    in.release(moved);
+    CHECK_TEXT(in.selection(), @"5-9,15-24", "the mouse coming up after the drag leaves the selection");
+    CHECK_EQ(in.open(), -1, "and opens nothing");
+
+    g_context = "a press and release on a selected tile, no drag";
+    in.press(in.cover(3));
+    in.release(NSMakePoint(in.cover(3).x + 3, in.cover(3).y));  // under the drag threshold
+    CHECK_TEXT(in.selection(), @"15-19", "the group alone");
+    CHECK_EQ(in.view().focusIndex, 15, "the focus at its first track");
+    CHECK_EQ(in.open(), 3, "and opened, as by any plain click");
+
+    g_context = "a press on a tile that is the whole selection";
+    in.press(in.cover(3));
+    CHECK_TEXT(in.selection(), @"15-19", "still that group");
+    in.release(in.cover(3));
+    CHECK_EQ(in.open(), -1, "the click closes it");
+
+    g_context = "a press on a tile not selected";
+    in.click(in.cover(1), kCmd);
+    CHECK_TEXT(in.selection(), @"5-9,15-19", "two groups");
+    in.press(in.cover(6));
+    CHECK_TEXT(in.selection(), @"30-34", "selected at once, as before");
+    CHECK_EQ(in.view().focusIndex, 30, "focused at once");
+    in.release(in.cover(6));
+    CHECK_EQ(in.open(), 6, "opened");
+
+    g_context = "a press on a tile partly selected";
+    in.click(in.row(31));
+    in.click(in.cover(1), kCmd);
+    CHECK_TEXT(in.selection(), @"5-9,31", "one track of the open group and another group");
+    in.press(in.cover(6));
+    CHECK_TEXT(in.selection(), @"30-34", "selected at once, as before");
+    in.release(in.cover(6));
+    CHECK_EQ(in.open(), -1, "the click closes it");
+
+    g_context = "Cmd and Shift presses on a selected tile in a multi-selection";
+    {
+        GridInput mod = inputView(NSMakeSize(400, 600), rawGroups(60, 5));
+        mod.click(mod.cover(0));
+        mod.click(mod.cover(0));  // opened and closed again: the anchor at 0
+        mod.click(mod.cover(3), kCmd);
+        CHECK_TEXT(mod.selection(), @"0-4,15-19", "two groups");
+        mod.press(mod.cover(3), kCmd);
+        CHECK_TEXT(mod.selection(), @"0-4", "Cmd takes the group away at once, as before");
+        mod.release(mod.cover(3), kCmd);
+        mod.click(mod.cover(3), kCmd);
+        mod.press(mod.cover(3), kShift);
+        CHECK_TEXT(mod.selection(), @"0-19", "Shift extends from the anchor at once, as before");
+        mod.release(mod.cover(3), kShift);
+        CHECK_EQ(mod.open(), -1, "and neither opens anything");
+    }
+
+    g_context = "a double-click on a selected tile in a multi-selection";
+    {
+        GridInput dbl = inputView(NSMakeSize(400, 600), rawGroups(60, 5));
+        dbl.click(dbl.cover(1), kCmd);
+        dbl.click(dbl.cover(3), kCmd);
+        dbl.click(dbl.cover(4), kCmd);
+        CHECK_TEXT(dbl.selection(), @"5-9,15-24", "three groups");
+        dbl.doubleClick(dbl.cover(3));
+        CHECK_TEXT(dbl.lastLog(), @"activate 15", "plays the group from its first track");
+        CHECK_EQ(dbl.delegate.log.count, (NSUInteger)1, "once");
+        CHECK_EQ(dbl.open(), 3, "and leaves it open");
+        CHECK_TEXT(dbl.selection(), @"15-19", "the group alone selected");
+    }
 }
 
 // An estimated tile takes no click: nothing selected, nothing taken away. The open group's header selects the group,
@@ -2328,6 +2416,7 @@ int main() {
         testCmdAndShiftTileClicks();
         testRightClick();
         testDragStartAsksForTheGroup();
+        testPressInAMultiSelection();
         testEstimatedTileAndOpenHeader();
         testKeys();
         testKeysOnEstimatedTiles();

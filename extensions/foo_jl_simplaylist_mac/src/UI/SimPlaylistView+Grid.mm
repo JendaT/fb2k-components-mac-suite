@@ -34,9 +34,12 @@
 //    Opening or closing keeps the clicked tile row at its screen y; an open whose block would end below the view
 //    scrolls down only as far as keeps that tile row in view. One group open at a time.
 //  - Input (Y11, sections 2.2 and 2.3, D167): a click on a tile selects its group by List's group click (Cmd toggles,
-//    Shift extends) and, plain and with no drag, opens or closes it as the mouse comes up; a double-click plays the
-//    group from its first track through List's activateIndex, and leaves it open (its second press opens it again if
-//    the first closed it); a click on the open group's header selects the group; an estimated tile takes no click. A
+//    Shift extends) and, plain and with no drag, opens or closes it as the mouse comes up. A plain press on a tile
+//    whose group is all selected, with more selected besides, keeps the selection, so a drag carries all of it, and
+//    selects the group alone as the mouse comes up with no drag, as List's press on a track in a multi-selection. A
+//    double-click plays the group from its first track through List's activateIndex, and leaves it open (its second
+//    press opens it again if the first closed it); a click on the open group's header selects the group; an estimated
+//    tile takes no click. A
 //    click on an open track or in a gap is List's, on rows that are playlist indices with no group column. A right-click
 //    on a tile selects its group unless all of it is, then asks for the menu. Keys move between tiles and through the
 //    open group's tracks (GridLayout::moveFocus): a detected tile selects its group, Shift extending by whole detected
@@ -783,6 +786,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
     const long toggled = state.toggledTileStart;
     state.pressedTileStart = -1;
     state.toggledTileStart = -1;
+    state.tileClickHeld = false;
     // The secondary click is List's to send to -rightMouseDown:, and a list with no groups is List's rows.
     if (event.modifierFlags & NSEventModifierFlagControl) return NO;
     const GridLayout *grid = [self grid_layout];
@@ -822,6 +826,14 @@ constexpr unichar kEscapeCharacter = 0x1B;
         [selection pressPlaylistIndex:(NSInteger)range.location track:[self trackAtPlaylistIndex:(NSInteger)range.location]];
         if (!command && !shift && clicks == 1) state.pressedTileStart = (long)range.location;
     }
+    // List's rule for a press on a track in a multi-selection: a plain press on a tile whose group is all selected,
+    // with more selected besides, leaves the selection as it is, so a drag from here carries all of it. The mouse
+    // coming up with no drag selects the group alone (-grid_mouseUp:). The focus stays till then, as List's does.
+    NSIndexSet *selected = self.selectedIndices;
+    if (state.pressedTileStart >= 0 && selected.count > range.length && [selected containsIndexesInRange:range]) {
+        state.tileClickHeld = true;
+        return YES;
+    }
     [selection clickGroupRange:range commandKey:command shiftKey:shift];
     // A plain double-click leaves its group open (D167): the first click's mouse-up opened it, or, on the open group's
     // tile, closed it, which this opens again, its tile row kept.
@@ -838,7 +850,9 @@ constexpr unichar kEscapeCharacter = 0x1B;
 - (void)grid_mouseUp:(NSEvent *)event {
     simplaylist::GridViewState &state = _grid;
     const long start = state.pressedTileStart;
+    const bool held = state.tileClickHeld;
     state.pressedTileStart = -1;
+    state.tileClickHeld = false;
     if (start < 0 || event.clickCount != 1 || self.isDragging) return;
     const NSPoint down = self.dragStartInWindow;
     const CGFloat dx = event.locationInWindow.x - down.x;
@@ -847,6 +861,13 @@ constexpr unichar kEscapeCharacter = 0x1B;
     const GridLayout *grid = [self grid_layout];
     const long group = [self grid_groupStartingAt:start];  // a push with the mouse down may have moved the groups
     if (group < 0 || !grid->isDetected(group)) return;
+    if (held) {
+        // The press kept a multi-selection for a drag, and none came: the group alone, as the press would have.
+        [self.selection clickGroupRange:rangeOfGroup(*grid, group) commandKey:NO shiftKey:NO];
+        state.focusOnTile = true;
+        [self notifySelectionChanged];
+        [self setNeedsDisplay:YES];
+    }
     [self grid_toggleGroup:group];
     state.toggledTileStart = start;
 }
