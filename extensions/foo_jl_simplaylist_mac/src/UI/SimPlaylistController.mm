@@ -39,6 +39,7 @@
 #include "../Integration/GroupDetectionService.h"
 #include "../Integration/LayoutCache.h"
 #import "../Integration/DecorationCoordinator.h"
+#include "../Integration/PanelTargets.h"
 #import "../Integration/PlaylistCallbacks.h"
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SdkPlaylistHost.h"
@@ -48,6 +49,8 @@
 #endif
 #import "../../../../shared/UIStyles.h"
 
+#include <algorithm>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -87,6 +90,10 @@
     // the context menu's sort, reverse and randomize, and a drag's capture and its drop in this process. Made in
     // -initWithParameters:, after the session it asks for the playlist.
     PlaylistCommands *_commands;
+    // The playlist a jl_bind=guid panel shows whichever is active (D205, Integration/PanelTargets.h), set on the session in
+    // -initWithParameters: and never changed; null for every other panel, which shows the active playlist as before. The
+    // session holds it by pointer and goes first (SimPlaylistController+Private.h's ivars are destroyed before these).
+    std::unique_ptr<simplaylist::PlaylistTarget> _target;
 }
 @property (nonatomic, strong) SimPlaylistView *playlistView;
 @property (nonatomic, strong) SimPlaylistHeaderBar *headerBar;
@@ -113,24 +120,52 @@
         _host = std::make_shared<simplaylist::SdkPlaylistHost>();
         _session = std::make_unique<simplaylist::PlaylistViewportSession>(*_host, _anchorStore, _layoutStore, _detector,
                                                                           _panel, _panel, _panel);
+        [self bindTarget];
         _knobWatcher = [[SimPlaylistKnobWatcher alloc] initWithSession:_session.get()];
         __weak SimPlaylistController *weakSelf = self;
+        // A bound panel's commands act on its target (D206); every other panel's on the active playlist, as before.
+        std::optional<simplaylist::PlaylistRef> (^target)(void) = nil;
+        if (_target) {
+            target = ^std::optional<simplaylist::PlaylistRef> {
+                SimPlaylistController *strongSelf = weakSelf;
+                if (!strongSelf) return std::nullopt;
+                return strongSelf->_session->target();
+            };
+        }
         _commands = [[PlaylistCommands alloc] initWithHost:_host
             playlist:^std::optional<simplaylist::PlaylistRef> {
                 SimPlaylistController *strongSelf = weakSelf;
                 if (!strongSelf) return std::nullopt;
                 return strongSelf->_session->current();
             }
+            target:target
             hop:nil
             log:^(NSString *line) {
                 console::info(line.UTF8String);
             }];
         // Nothing calls the panel side before this: the session's constructor only keeps it.
-        _panel.bind(_session.get(), _host.get(), _commands, _knobWatcher, &_settings, &_selectionHolder);
+        _panel.bind(self, _session.get(), _host.get(), _commands, _knobWatcher, &_settings, &_selectionHolder);
         _contextMenu = [[SimPlaylistContextMenu alloc] initWithHost:self commands:_commands];
         _styleMenu = [[SimPlaylistStyleMenu alloc] initWithHost:self];
     }
     return self;
+}
+
+// jl_bind's playlist (D205): a guid bind gets a GuidTarget, so the panel shows that playlist whichever is active, and an
+// empty list once it's gone. A role bind shows the active playlist until the router's role panels (W14). One that doesn't
+// parse (Unknown) shows the active playlist too, as before, and says so once, here. Before the first open.
+- (void)bindTarget {
+    if (_hostParams.bind == simplaylist::PanelBindKind::Guid && _hostParams.bindRef) {
+        _target = std::make_unique<simplaylist::GuidTarget>(*_host, *_hostParams.bindRef);
+        _session->setTarget(_target.get());
+    } else if (_hostParams.bind == simplaylist::PanelBindKind::Unknown) {
+        // What was typed, cut short at a character's start: a layout line is the user's own text.
+        const std::string &typed = _hostParams.bindText;
+        size_t cut = std::min<size_t>(typed.size(), 64);
+        while (cut > 0 && cut < typed.size() && ((unsigned char)typed[cut] & 0xC0) == 0x80) cut--;
+        FB2K_console_formatter() << "[SimPlaylist] jl_bind=" << typed.substr(0, cut).c_str()
+                                 << " isn't guid:{8-4-4-4-12 hex}; the panel shows the active playlist";
+    }
 }
 
 - (void)loadView {
@@ -218,8 +253,9 @@
                                                  session:_session.get()
                                           activePlaylist:^BOOL(t_size *outPlaylist) {
                                               typeof(self) strongSelf = weakSelf;
-                                              return strongSelf ? [strongSelf resolveActivePlaylist:outPlaylist] : NO;
-                                          }];
+                                              return strongSelf ? [strongSelf resolvePanelPlaylist:outPlaylist] : NO;
+                                          }
+                                            textPlaylist:[self textPlaylistBlock]];
     // Nothing calls the panel side between the view's making and this: the first is the open below.
     _panel.attach(_playlistView, _rows);
     _playlistView.dataSource = _rows;
@@ -511,20 +547,42 @@
     _session->openIfDifferent();
 }
 
-// Resolve the playlist a user action should act on.
+// Resolve the playlist a user action should act on: the panel's playlist (the active one, or a bound panel's target),
+// while it's the one on screen, with the host's number for it.
 //
 // A user action arrives from AppKit rather than the SDK, so it can land in the window between the
 // active playlist changing and this controller being told. Every mutating delegate resolves
-// through here and does nothing when the playlist on screen isn't the active one: its rows aren't
+// through here and does nothing when the playlist on screen isn't the panel's: its rows aren't
 // that playlist's, so applying the action would mutate the wrong tracks. A rebuild is already on
-// its way in that case.
-- (BOOL)resolveActivePlaylist:(t_size *)outPlaylist {
+// its way in that case. A panel that follows the active playlist reads it exactly as before the seam.
+- (BOOL)resolvePanelPlaylist:(t_size *)outPlaylist {
     const std::optional<simplaylist::PlaylistRef> &current = _session->current();
     if (!current) return NO;
-    t_size active = playlist_manager::get()->get_active_playlist();
-    if (_host->refAt(active) != current) return NO;
-    if (outPlaylist) *outPlaylist = active;
+    if (_session->followsActive()) {
+        t_size active = playlist_manager::get()->get_active_playlist();
+        if (_host->refAt(active) != current) return NO;
+        if (outPlaylist) *outPlaylist = active;
+        return YES;
+    }
+    if (_session->target() != current) return NO;
+    const t_size index = _host->indexOf(*current);
+    if (index == SIZE_MAX) return NO;
+    if (outPlaylist) *outPlaylist = index;
     return YES;
+}
+
+// The playlist the rows' column and Rows text is formatted in, for the row provider: nil for a panel that follows the
+// active playlist, which keeps the provider's own get_active_playlist(); a bound panel's, the host's number for the
+// playlist on screen, SIZE_MAX for none.
+- (nullable t_size (^)(void))textPlaylistBlock {
+    if (_session->followsActive()) return nil;
+    __weak typeof(self) weakSelf = self;
+    return ^t_size {
+        typeof(self) strongSelf = weakSelf;
+        if (!strongSelf) return SIZE_MAX;
+        const NSInteger index = strongSelf->_panel.currentPlaylistIndex();
+        return index < 0 ? SIZE_MAX : (t_size)index;
+    };
 }
 
 // One flush of the item and metadb callbacks (PlaylistCallbacks.mm, flushPendingNow): a turn's adds,
@@ -534,7 +592,7 @@
                changedTracks:(const simplaylist::ChangedTracksPtr &)changedTracks {
     // The edits the session holds its position through, where it applies them (the list on screen, the active one): a
     // Display Style preview's pin moves through them too.
-    if (_stylePreview.active() && changes->touchesPlaylist() && [self resolveActivePlaylist:nullptr]) {
+    if (_stylePreview.active() && changes->touchesPlaylist() && [self resolvePanelPlaylist:nullptr]) {
         [self stylePreviewWillApplyChanges:*changes inPlaylist:*_session->current()];
     }
     // A removal refreshed with implicit animations off, and still does: the panels' own callback's, and in a bound
@@ -646,9 +704,9 @@
 }
 
 - (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)playlistIndices atPoint:(NSPoint)point {
-    // The tracks only from the playlist on screen while it's the active one.
+    // The tracks only from the playlist on screen while it's the panel's (the active one, or a bound panel's).
     t_size activePlaylist;
-    const BOOL active = [self resolveActivePlaylist:&activePlaylist];
+    const BOOL active = [self resolvePanelPlaylist:&activePlaylist];
     metadb_handle_list handles;
     if (active) {
         auto pm = playlist_manager::get();
@@ -745,9 +803,23 @@
 - (void)contextMenuCenterPlaylistIndex:(NSInteger)index inPlaylist:(t_size)playlist {
     const std::optional<simplaylist::PlaylistRef> target = _host->refAt(playlist);
     if (!target) return;
+    // A bound panel centres only its own playlist, on screen, and never makes another one active (p7-design 3.3): the
+    // menu offers it nothing else (-contextMenuMayFocusPlayingIn:).
+    if (!_session->followsActive()) {
+        if (target == _session->current()) _session->requestCenter(*target, (size_t)index);
+        return;
+    }
     // Centred at once if it's on screen, otherwise once the target playlist has opened, ahead of its saved anchor.
     // The index is the playing item's, which the menu has checked is in the list.
     if (_session->requestCenter(*target, (size_t)index)) playlist_manager::get()->set_active_playlist(playlist);
+}
+
+// Focus Playing Now: in a panel that follows the active playlist, whichever playlist plays, as before; in a bound panel only
+// while it plays the playlist on screen.
+- (BOOL)contextMenuMayFocusPlayingIn:(t_size)playlist {
+    if (_session->followsActive()) return YES;
+    t_size own = SIZE_MAX;
+    return [self resolvePanelPlaylist:&own] && own == playlist;
 }
 
 - (DecorationCoordinator *)contextMenuDecorationCoordinator {
@@ -823,9 +895,10 @@
 }
 
 // What a drag of these indices carries (DragSourceBuilder.h): the capture, taken at drag start through the commands, the
-// tracks, their indices and the playlist on screen, while it's the active one (PlaylistCommands), as by the drop the
+// tracks, their indices and the playlist on screen, while it's the panel's (PlaylistCommands), as by the drop the
 // indices may name other tracks or another playlist; the paths and stats are those tracks'. The payload names the
-// playlist on screen by the host's number for it now and by its ref.
+// playlist on screen by the host's number for it now and by its ref, and its indices, but as an empty array from a bound
+// panel whose playlist isn't active (D220).
 - (nullable SimPlaylistDragSource *)playlistView:(SimPlaylistView *)view dragSourceForIndices:(NSIndexSet *)indices {
     __block SimPlaylistDragCapture *capture = nil;
     simplaylist::runGuarded("Drag snapshot", ^{
@@ -833,7 +906,8 @@
     });
     const std::optional<simplaylist::PlaylistRef> &current = _session->current();
     NSString *sourceRef = current ? @(current->toString().c_str()) : nil;
-    return simplaylist::buildDragSource(indices, capture, _panel.currentPlaylistIndex(), sourceRef, _settings.debugRendering);
+    return simplaylist::buildDragSource(indices, capture, _panel.currentPlaylistIndex(), sourceRef,
+                                        [_commands dragIndicesNameActivePlaylist], _settings.debugRendering);
 }
 
 @end

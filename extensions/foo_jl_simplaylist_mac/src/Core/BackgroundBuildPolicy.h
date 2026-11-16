@@ -81,7 +81,7 @@ struct BackgroundBuildLimits {
 enum class BuildSkip : int32_t {
     None = 0,
     Gone = 1,     // not in the host any more
-    Shown = 2,    // the active playlist, which every panel shows: their own detection saves it
+    Shown = 2,    // on screen: the active playlist, or one a bound panel shows; their own detection saves it
     Held = 3,     // the store holds an entry: opened this session, saved by the store's own rules. S21's clean ones are these
     HasFile = 4,  // a file is there already, for whatever spec: it's validated when opened, and a spec's miss writes over it
     Short = 5,    // minTracks or fewer, an empty list among them

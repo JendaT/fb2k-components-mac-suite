@@ -116,15 +116,31 @@ static BOOL readFb2kLocations(NSPasteboard *pb, NSMutableArray<NSString *> *path
                                    sourceRef:(NSString *)sourceRef
                                      indices:(NSIndexSet *)indices
                                        paths:(NSArray<NSString *> *)paths {
+    return [self dragDataWithSourcePlaylist:sourcePlaylist
+                                  sourceRef:sourceRef
+                                    indices:indices
+                                      paths:paths
+                            archivesIndices:YES];
+}
+
++ (NSDictionary *)dragDataWithSourcePlaylist:(NSInteger)sourcePlaylist
+                                   sourceRef:(NSString *)sourceRef
+                                     indices:(NSIndexSet *)indices
+                                       paths:(NSArray<NSString *> *)paths
+                             archivesIndices:(BOOL)archivesIndices {
     NSMutableDictionary *dragData = [NSMutableDictionary dictionary];
     dragData[@"sourcePlaylist"] = @(sourcePlaylist);
     // The same playlist by identity, for a reader that holds it past the next tab change.
     if (sourceRef) dragData[@"sourceRef"] = sourceRef;
 
+    // D220: an empty array, the key kept, from a bound panel whose playlist isn't active, as plorg reads indices against the
+    // active playlist.
     NSMutableArray<NSNumber *> *rowNumbers = [NSMutableArray array];
-    [indices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
-        [rowNumbers addObject:@(idx)];
-    }];
+    if (archivesIndices) {
+        [indices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
+            [rowNumbers addObject:@(idx)];
+        }];
+    }
     dragData[@"indices"] = rowNumbers;
 
     if (paths && paths.count > 0) {

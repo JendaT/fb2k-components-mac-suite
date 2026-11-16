@@ -326,9 +326,11 @@ static const NSInteger kSortSelectionOnlyFlag = 1 << 16;
                                                 keyEquivalent:@""];
     focusItem.target = self;
 
-    // Enabled only while a track with a known playlist location is playing
+    // Enabled only while a track with a known playlist location is playing, and in a bound panel only while that's the
+    // playlist it shows (the host says).
     t_size playingPlaylist = SIZE_MAX, playingItem = SIZE_MAX;
-    focusItem.enabled = playlist_manager::get()->get_playing_item_location(&playingPlaylist, &playingItem);
+    focusItem.enabled = playlist_manager::get()->get_playing_item_location(&playingPlaylist, &playingItem) &&
+                        [_host contextMenuMayFocusPlayingIn:playingPlaylist];
 
     [menu addItem:focusItem];
 }
@@ -344,6 +346,8 @@ static const NSInteger kSortSelectionOnlyFlag = 1 << 16;
 
         t_size count = pm->playlist_get_item_count(playingPlaylist);
         if (playingItem >= count) return;
+        // As the menu was built: a bound panel's own playlist only, which may have stopped playing since.
+        if (![_host contextMenuMayFocusPlayingIn:playingPlaylist]) return;
 
         // Focus + select the playing track (valid on non-active playlists too);
         // the playlist callbacks propagate this into the view.

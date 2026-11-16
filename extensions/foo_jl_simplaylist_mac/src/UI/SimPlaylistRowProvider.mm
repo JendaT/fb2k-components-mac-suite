@@ -51,6 +51,7 @@ struct ArtPlanInputs {
     std::shared_ptr<simplaylist::SdkPlaylistHost> _host;
     const simplaylist::PlaylistViewportSession *_session;
     BOOL (^_activePlaylist)(t_size *outPlaylist);
+    t_size (^_textPlaylist)(void);  // nil: the active playlist
     // -detach has run: every hop, delayed perform, answer and decoration callback checks it.
     BOOL _detached;
 
@@ -73,7 +74,8 @@ struct ArtPlanInputs {
                      columns:(SimPlaylistColumnsController *)columns
                         host:(std::shared_ptr<simplaylist::SdkPlaylistHost>)host
                      session:(const simplaylist::PlaylistViewportSession *)session
-              activePlaylist:(BOOL (^)(t_size *outPlaylist))activePlaylist {
+              activePlaylist:(BOOL (^)(t_size *outPlaylist))activePlaylist
+                textPlaylist:(t_size (^)(void))textPlaylist {
     self = [super init];
     if (self) {
         _view = view;
@@ -81,6 +83,7 @@ struct ArtPlanInputs {
         _host = std::move(host);
         _session = session;
         _activePlaylist = [activePlaylist copy];
+        _textPlaylist = [textPlaylist copy];
 
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(artDidChange:)
@@ -116,10 +119,17 @@ struct ArtPlanInputs {
     _host.reset();
     _session = nullptr;
     _activePlaylist = nil;
+    _textPlaylist = nil;
+}
+
+// The playlist the rows' text is formatted in: a bound panel's, through its block, or the active one, the expression every
+// panel used before the seam.
+- (t_size)textPlaylist {
+    return _textPlaylist ? _textPlaylist() : playlist_manager::get()->get_active_playlist();
 }
 
 // The panel's gate, as its controller has it: NO once detached.
-- (BOOL)resolveActivePlaylist:(t_size *)outPlaylist {
+- (BOOL)resolvePanelPlaylist:(t_size *)outPlaylist {
     return _activePlaylist ? _activePlaylist(outPlaylist) : NO;
 }
 
@@ -206,7 +216,7 @@ static BOOL isRemotePath(const char *path) {
 - (NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtIndex:(NSInteger)playlistIndex {
     if (playlistIndex < 0) return nil;
     t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return nil;
+    if (![self resolvePanelPlaylist:&activePlaylist]) return nil;
 
     auto pm = playlist_manager::get();
 
@@ -280,7 +290,7 @@ static BOOL isRemotePath(const char *path) {
 
     // Nothing to work from until the rebuild that's on its way.
     t_size activePlaylist = 0;
-    if (groups.length > 0 && ![self resolveActivePlaylist:&activePlaylist]) return;
+    if (groups.length > 0 && ![self resolvePanelPlaylist:&activePlaylist]) return;
 
     SPL_BEGIN(art_plan);
     auto pm = playlist_manager::get();
@@ -390,7 +400,7 @@ static BOOL isRemotePath(const char *path) {
     // throwing row isn't formatted and thrown again on every frame.
     try {
         // Lazy load column values for a track - only called when drawing visible rows
-        t_size activePlaylist = playlist_manager::get()->get_active_playlist();
+        t_size activePlaylist = [self textPlaylist];
         if (activePlaylist == SIZE_MAX) return nil;
 
         // The view caches this setting (refreshed on settings-changed notification);
@@ -408,12 +418,12 @@ static BOOL isRemotePath(const char *path) {
 
 #pragma mark - Rows text
 
-// The Rows style's title, artist and length (p6-design Y5), in the column values' shape: the active playlist, a plain
-// try, and on a throw an answer the view caches (three empty strings), so a throwing row isn't formatted and thrown
-// again on every frame.
+// The Rows style's title, artist and length (p6-design Y5), in the column values' shape: the panel's text playlist (the
+// active one, or a bound panel's), a plain try, and on a throw an answer the view caches (three empty strings), so a
+// throwing row isn't formatted and thrown again on every frame.
 - (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view rowsTextForIndex:(NSInteger)playlistIndex {
     try {
-        t_size activePlaylist = playlist_manager::get()->get_active_playlist();
+        t_size activePlaylist = [self textPlaylist];
         if (activePlaylist == SIZE_MAX) return nil;
         return [_columns rowsTextForIndex:playlistIndex inPlaylist:activePlaylist];
     } catch (const std::exception &e) {
@@ -528,7 +538,7 @@ static BOOL isRemotePath(const char *path) {
     *outNoArt = NO;
     NSArray<NSNumber *> *starts = _view.groupStarts;
     t_size playlist = 0;
-    if (group < 0 || group >= (NSInteger)starts.count || ![self resolveActivePlaylist:&playlist]) return;
+    if (group < 0 || group >= (NSInteger)starts.count || ![self resolvePanelPlaylist:&playlist]) return;
     metadb_handle_ptr handle;
     if (!playlist_manager::get()->playlist_get_item_handle(handle, playlist, (t_size)starts[group].integerValue)) return;
     const char *path = handle->get_path();

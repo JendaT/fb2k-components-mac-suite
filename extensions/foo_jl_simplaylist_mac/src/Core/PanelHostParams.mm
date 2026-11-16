@@ -33,12 +33,13 @@ bool startsWithIgnoringAsciiCase(const std::string &value, const char *prefix) {
     return value.size() >= length && equalsIgnoringAsciiCase(value.substr(0, length), prefix);
 }
 
-// guid:{8-4-4-4-12 hex}, either case. PlaylistRef::parse takes exactly the 36 characters between the braces.
-bool isGuidBind(const std::string &value) {
+// guid:{8-4-4-4-12 hex}, either case: the playlist it names, or none for any other text. PlaylistRef::parse takes exactly
+// the 36 characters between the braces.
+std::optional<PlaylistRef> guidBindRef(const std::string &value) {
     static const size_t kPrefix = 5;  // "guid:"
-    if (value.size() != kPrefix + 38) return false;
-    if (value[kPrefix] != '{' || value.back() != '}') return false;
-    return PlaylistRef::parse(value.substr(kPrefix + 1, 36)).has_value();
+    if (value.size() != kPrefix + 38) return std::nullopt;
+    if (value[kPrefix] != '{' || value.back() != '}') return std::nullopt;
+    return PlaylistRef::parse(value.substr(kPrefix + 1, 36));
 }
 
 void applyHost(PanelHostParams &params, const std::string &value) {
@@ -57,6 +58,7 @@ void applyChrome(PanelHostParams &params, const std::string &value) {
 
 void applyBind(PanelHostParams &params, const std::string &value) {
     params.bindText = value;
+    params.bindRef.reset();
     if (equalsIgnoringAsciiCase(value, "active")) {
         params.bind = PanelBindKind::Active;
     } else if (equalsIgnoringAsciiCase(value, "role:browser")) {
@@ -64,7 +66,8 @@ void applyBind(PanelHostParams &params, const std::string &value) {
     } else if (equalsIgnoringAsciiCase(value, "role:nowplaying")) {
         params.bind = PanelBindKind::NowPlaying;
     } else if (startsWithIgnoringAsciiCase(value, "guid:")) {
-        params.bind = isGuidBind(value) ? PanelBindKind::Guid : PanelBindKind::Unknown;
+        params.bindRef = guidBindRef(value);
+        params.bind = params.bindRef ? PanelBindKind::Guid : PanelBindKind::Unknown;
     } else {
         params.bind = PanelBindKind::Active;
     }

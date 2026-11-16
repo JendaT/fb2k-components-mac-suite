@@ -67,6 +67,15 @@ typedef NS_ENUM(NSInteger, SimPlaylistDropKind) {
                                    sourceRef:(nullable NSString *)sourceRef
                                      indices:(NSIndexSet *)indices
                                        paths:(nullable NSArray<NSString *> *)paths;
+// The same, with archivesIndices NO giving indices as an empty array and every other key as above (D220): a drag from a
+// bound panel whose playlist isn't the active one (-[PlaylistCommands dragIndicesNameActivePlaylist]). plorg reads the
+// indices against the active playlist and takes nothing from an empty array; the queue manager takes nothing either, until
+// it reads sourceRef. YES is the four-argument form, byte for byte.
++ (NSDictionary *)dragDataWithSourcePlaylist:(NSInteger)sourcePlaylist
+                                   sourceRef:(nullable NSString *)sourceRef
+                                     indices:(NSIndexSet *)indices
+                                       paths:(nullable NSArray<NSString *> *)paths
+                             archivesIndices:(BOOL)archivesIndices;
 
 // That payload archived for the pasteboard, under SimPlaylistPasteboardType. nil, with the error, if it doesn't archive.
 + (nullable NSData *)internalDataForDragData:(NSDictionary *)dragData error:(NSError *_Nullable *_Nullable)error;

@@ -4,7 +4,8 @@
 //
 //  The track context menu: Reload Info and its progress rows, Remove, the Sort
 //  submenu, the host's Display Style submenu, the host's commands, decorator
-//  actions and Focus Playing Now. The Sort submenu's state and its entries go
+//  actions and Focus Playing Now, which a bound panel offers only for its own
+//  playlist. The Sort submenu's state and its entries go
 //  through the panel's PlaylistCommands.
 //
 
@@ -20,8 +21,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 @protocol SimPlaylistContextMenuHost <NSObject>
 - (void)contextMenuRemoveSelection;
-// Center this track, switching to its playlist first if another one is on screen.
+// Center this track, switching to its playlist first if another one is on screen. A bound panel centres only its own
+// playlist and switches to none.
 - (void)contextMenuCenterPlaylistIndex:(NSInteger)index inPlaylist:(t_size)playlist;
+// Whether Focus Playing Now may go to the track playing in this playlist from this panel: always for a panel that follows
+// the active playlist, and for a bound panel only while the playlist on screen is that one (p7-design 3.3).
+- (BOOL)contextMenuMayFocusPlayingIn:(t_size)playlist;
 @property (nonatomic, readonly, nullable) DecorationCoordinator *contextMenuDecorationCoordinator;
 // The Display Style submenu's item (UI/SimPlaylistStyleMenu.h), a new one each call; it goes after the Sort submenu.
 // nil for none.

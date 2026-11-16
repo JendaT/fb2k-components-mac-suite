@@ -5,8 +5,9 @@
 //  The layout parameters' parse (PanelHostParams.h): what isn't a dictionary, keys and values that aren't strings
 //  (a typed-in layout can't make one, but the parse mustn't send UTF8String to a number), each form of jl_host,
 //  jl_chrome and jl_bind in any case, unknown values and keys, malformed guid: binds, jl_slot kept verbatim, and the
-//  probe's describe line. Then what jl_host does: panelBackground's table and the view's settings, settingsForView.
-//  And what jl_chrome does: showsHeader and headerAccent.
+//  probe's describe line. A guid bind's bindRef, the playlist it names (W5), set for that form alone: a bare GUID with no
+//  braces stays Unknown, as the host keeps the braces (p7-design K1 outcomes). Then what jl_host does: panelBackground's
+//  table and the view's settings, settingsForView. And what jl_chrome does: showsHeader and headerAccent.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/SimPlaylistSettings.mm
@@ -33,9 +34,15 @@ namespace {
 
 const char kGuidUpper[] = "{4FA6D2C1-0B3E-4C5D-8E7F-112233445566}";
 
+const char kGuidText[] = "4FA6D2C1-0B3E-4C5D-8E7F-112233445566";
+
 bool isDefault(const PanelHostParams &params) {
     return !params.shell && params.slot.empty() && params.chrome == PanelChrome::Full &&
-           params.bind == PanelBindKind::Active && params.bindText.empty();
+           params.bind == PanelBindKind::Active && params.bindText.empty() && !params.bindRef;
+}
+
+std::string refText(const std::optional<PlaylistRef> &ref) {
+    return ref ? ref->toString() : std::string("none");
 }
 
 PanelHostParams parseOne(NSString *key, NSString *value) {
@@ -159,6 +166,9 @@ int main() {
                 CHECK(parsed.bind == c.kind, c.value.UTF8String);
                 CHECK_STR(parsed.bindText, c.value.UTF8String, "kept verbatim");
                 CHECK(!parsed.shell && parsed.chrome == PanelChrome::Full && parsed.slot.empty(), "nothing else moves");
+                // bindRef: the playlist a guid bind names, in either case, and none for the other forms.
+                CHECK_STR(refText(parsed.bindRef), c.kind == PanelBindKind::Guid ? kGuidText : "none",
+                          c.value.UTF8String);
             }
 
             // A value starting guid: that isn't the whole form.
@@ -173,7 +183,11 @@ int main() {
                 const PanelHostParams parsed = parseOne(@"jl_bind", value);
                 CHECK(parsed.bind == PanelBindKind::Unknown, value.UTF8String);
                 CHECK_STR(parsed.bindText, value.UTF8String, "kept verbatim");
+                CHECK(!parsed.bindRef, "no bindRef: Unknown shows the active playlist");
             }
+            // The bare 36 characters, which a host that lost the braces would pass: Unknown (K1: the host keeps them).
+            CHECK(parseOne(@"jl_bind", [@"guid:" stringByAppendingString:@(kGuidText)]).bind == PanelBindKind::Unknown,
+                  "a bare guid: Unknown");
 
             // Anything else is the default.
             for (NSString *value : @[ @"", @"browser", @"role:", @"role:library", @"nowplaying", @"playing", @" active",
@@ -181,7 +195,12 @@ int main() {
                 const PanelHostParams parsed = parseOne(@"jl_bind", value);
                 CHECK(parsed.bind == PanelBindKind::Active, value.UTF8String);
                 CHECK_STR(parsed.bindText, value.UTF8String, "kept verbatim");
+                CHECK(!parsed.bindRef, "no bindRef");
             }
+
+            // No jl_bind, or one that isn't a string: no bindRef.
+            CHECK(!parsePanelHostParams(@{@"jl_host" : @"shell"}).bindRef, "no jl_bind");
+            CHECK(!parsePanelHostParams(@{@"jl_bind" : @7}).bindRef, "a number");
         }
 
         {
@@ -209,6 +228,7 @@ int main() {
             CHECK(all.chrome == PanelChrome::Minimal, "chrome");
             CHECK(all.bind == PanelBindKind::Guid, "bind");
             CHECK_STR(all.bindText, guidBind.UTF8String, "bind text");
+            CHECK_STR(refText(all.bindRef), kGuidText, "bind ref");
 
             NSMutableDictionary *mutableParams = [NSMutableDictionary dictionary];
             mutableParams[@"jl_host"] = [NSMutableString stringWithString:@"shell"];
@@ -228,7 +248,7 @@ int main() {
             CHECK_STR(describe(parseOne(@"jl_bind", @"role:nowplaying")), "shell=0 slot=- chrome=full bind=nowplaying",
                       "nowplaying");
             CHECK_STR(describe(parseOne(@"jl_bind", [@"guid:" stringByAppendingString:@(kGuidUpper)])),
-                      "shell=0 slot=- chrome=full bind=guid", "guid");
+                      "shell=0 slot=- chrome=full bind=guid", "guid, with no GUID in the line though bindRef has it");
             CHECK_STR(describe(parseOne(@"jl_bind", @"guid:nope")), "shell=0 slot=- chrome=full bind=unknown",
                       "unknown");
 

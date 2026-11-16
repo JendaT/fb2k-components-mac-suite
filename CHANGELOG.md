@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **JL Shell**: Hosted by JL Shell, or with `jl_host=shell` on its layout line, the list draws no background of its own, nor does the column header unless Header Accent is Tinted or the system's Reduce transparency is on (then it keeps a translucent fill), and Glass background adds no blur, so the shell shows through; untested in the shell.
 - **JL Shell**: Hosted by JL Shell, or with `jl_host=shell`, the columns fill the panel's width; the widest left-aligned column takes the spare room for display only, so saved widths stay as they are; untested in the shell.
 - **Layout parameter `jl_chrome`**: `none` hides the column header; `minimal` keeps it without the accent tint; untested in the app.
+- **Layout parameter `jl_bind=guid:{…}`**: a panel shows that playlist whichever is active; selection, edits, drags and ⌘Z act on it; untested in the app.
 - **Column menu**: Right-click a column header and choose Stretch “<column>” to Fill to have that column follow the panel's width, sharing the spare width with any other stretch columns in proportion to their widths, saved with the layout; untested in the app.
 - **Display Style**: New Display Style submenu in the track and column header menus: List (default), Rows (Experimental) and Grid (Prototype); untested in the app.
 - **Rows (Experimental)**: Tall rows with the album cover in each, title over artist and the duration on the right; light or no group headers.

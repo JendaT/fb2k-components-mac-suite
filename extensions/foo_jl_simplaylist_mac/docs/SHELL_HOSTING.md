@@ -28,7 +28,7 @@ jl_slot=main`), or what the shell passes. foobar2000 wraps them as an `NSDiction
 | `jl_host` | `shell` | The background (below) and the column fill (below). Anything else, or no key: classic |
 | `jl_slot` | any text, kept verbatim | Parsed and kept; nothing reads it yet |
 | `jl_chrome` | `full`, `minimal`, `none` | The column header (below). Any other value: `full` |
-| `jl_bind` | `active`, `role:browser`, `role:nowplaying`, `guid:{8-4-4-4-12 hex}` | Parsed; nothing acts on it yet, and the panel follows the active playlist (phase 7). A malformed `guid:` gives Unknown, any other value Active |
+| `jl_bind` | `active`, `role:browser`, `role:nowplaying`, `guid:{8-4-4-4-12 hex}` | `guid:{…}` shows that playlist whichever one is active, and selection, focus, edits, drags, ⌘Z and the panel's commands act on it; once it's removed the panel shows an empty list (phase 7 W5, D205, D206). `active`, the role binds (until W14) and anything else follow the active playlist. A malformed `guid:`, a bare GUID with no braces among them (the host keeps the braces, p7-design K1), gives Unknown, which follows the active playlist and logs one console line; any other value Active |
 
 - Anything that isn't a dictionary gives the defaults: a classic panel.
 - Keys match exactly; unknown keys are ignored. A key or value that isn't a string is skipped.
@@ -181,7 +181,8 @@ panel.
 ## Not done yet
 
 - `jl_slot`: parsed, no presentation per slot.
-- `jl_bind`: parsed, the panel follows the active playlist; binding is phase 7.
+- `jl_bind`: `guid:{…}` binds a panel (W5). The role binds follow the active playlist until W14; there is no band naming
+  the playlist until W7, and no way to see a playlist's GUID in the app until W7's layout-line helper.
 - `jl_theme`: no theme service exists. When one lands, the title and subgroup text attribute dictionaries in
   `SimPlaylistView.mm`, static today and correct because they hold dynamic system colours, have to be rebuilt per view on
   a palette change (KB 15 §5 has the theme owner's notes).

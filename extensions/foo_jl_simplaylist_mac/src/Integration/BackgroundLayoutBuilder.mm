@@ -328,7 +328,8 @@ void startTurn(const GroupSpec &spec) {
         const t_size index = host.indexOf(*ref);
         BuildCandidate candidate;
         candidate.exists = index != SIZE_MAX;
-        candidate.shown = active == ref;
+        // On screen: the active playlist, or one a bound panel shows (p7-design 3.3), whose own detection saves it.
+        candidate.shown = active == ref || SimPlaylistCallbackManager::instance().isWatched(*ref);
         candidate.held = store.holds(*ref);
         candidate.hasFile = candidate.exists && !candidate.shown && !candidate.held && store.hasFile(*ref);
         candidate.count = candidate.exists ? manager->playlist_get_item_count(index) : 0;

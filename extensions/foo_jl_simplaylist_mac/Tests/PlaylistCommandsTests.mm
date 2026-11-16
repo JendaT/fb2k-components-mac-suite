@@ -17,7 +17,8 @@
 //  is today's behaviour, moved from the controller, the menu or the view, quirks included. Then a bound panel's
 //  commands (p7-design 3.3, D206): the gate, the push, the host's selection and focus, undo and redo by the target
 //  while another playlist is active, the focus echo one push a playlist (D208), and a nil target doing what the
-//  commands with none do.
+//  commands with none do. And W5's: whether a drag's payload carries its indices (D220), the drops into a bound panel
+//  whose playlist isn't active, and a Move between two bound panels (M5's rows).
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/PlaylistDelta.mm src/Core/GroupLayout.mm src/Core/DetectionCore.mm
@@ -907,6 +908,115 @@ int main(void) {
                   "gate A; sel [1,3) focus -1; echo ignore; trailing gate none; sel none focus 1; "
                   "none active: sel nil focus -1",
                   "and that's the active playlist's");
+    }
+
+    {
+        g_context = "target: a drag's indices name the active playlist only while it's active (D220)";
+        Rig rig;
+        const auto bound = std::make_shared<PanelState>();
+        bound->showing = rig.b;
+        bound->target = rig.b;
+        PlaylistCommands *commands = makeTargetCommands(rig.host, bound);
+        CHECK(![commands dragIndicesNameActivePlaylist], "B on screen, A active: an empty indices array");
+        CHECK([rig.commands dragIndicesNameActivePlaylist], "the commands with no target: their indices");
+        rig.host->activate(rig.b);
+        CHECK([commands dragIndicesNameActivePlaylist], "B made active: its indices, which plorg reads against B");
+        rig.state->showing = rig.a;
+        CHECK([rig.commands dragIndicesNameActivePlaylist],
+              "with no target, a panel trailing the active playlist keeps today's payload");
+        rig.host->activate(std::nullopt);
+        CHECK(![commands dragIndicesNameActivePlaylist], "nothing active: none");
+        CHECK([rig.commands dragIndicesNameActivePlaylist], "and with no target, today's");
+        bound->showing = std::nullopt;
+        rig.host->activate(rig.b);
+        CHECK(![commands dragIndicesNameActivePlaylist], "nothing on screen: none");
+        PlaylistCommands *nilTarget = makeTargetCommands(rig.host, bound, false);
+        CHECK([nilTarget dragIndicesNameActivePlaylist], "the target initializer given nil: today's");
+        CHECK_STR(rig.host->callLog(), "", "no host write");
+    }
+
+    {
+        // A bound panel on B while A is active (D206): each drop lands in B, found by ref, and A is left alone.
+        g_context = "target: drops into a bound panel";
+        Rig rig;
+        rig.host->logLockReads = true;
+        const auto bound = std::make_shared<PanelState>();
+        bound->showing = rig.b;
+        bound->target = rig.b;
+        PlaylistCommands *commands = makeTargetCommands(rig.host, bound);
+
+        [commands insertPaths:@[@"file:///m/b/02.flac"] atInsertionIndex:1];
+        [commands importURLs:@[[NSURL URLWithString:@"tidal://track/2"]] atInsertionIndex:-1 keepOrder:YES];
+        CHECK_STR(rig.host->callLog(), "lockMask B -> 0; importPaths B at=1 n=1; lockMask B -> 0; importURLs B at=end n=1 keepOrder=1",
+                  "paths and URLs: B's add lock, then the imports for B");
+        CHECK_EQ(rig.host->pendingImports.size(), 2, "two imports wait");
+        for (const FakeImport &import : rig.host->pendingImports) CHECK(import.ref == rig.b, "each for B, by ref");
+
+        rig.host->calls.clear();
+        [commands insertLocations:@[@"file://x0", @"file://x1"] subsongs:@[@0, @2] atInsertionIndex:2];
+        CHECK_STR(rig.host->callLog(),
+                  "lockMask B -> 0; undoBackup B; setSelection B none; insertTracks B at=2 n=2 select=1 -> 2; "
+                  "setFocusItem B 2",
+                  "locations: inserted into B as they are, with B's undo point");
+        CHECK_STR(listedWithSubsongs(*rig.host, rig.b, 2, 2), "file://x0#0 file://x1#2", "in B, exact");
+
+        // A capture from the panel on A, copied into the bound panel on B.
+        rig.host->logLockReads = false;
+        rig.host->calls.clear();
+        SimPlaylistDragCapture *capture = [rig.commands captureIndices:indicesOf({0, 1})];
+        CHECK(capture != nil, "the panel on A's capture");
+        if (capture) [commands receiveCapture:capture atInsertionIndex:0 move:NO];
+        CHECK_STR(rig.host->callLog(), "undoBackup B; setSelection B none; insertTracks B at=0 n=2 select=1 -> 0; setFocusItem B 0",
+                  "a copy from the panel on A into B");
+        CHECK_STR(listed(*rig.host, rig.b), "a0 a1 b0 b1 x0 x1 b2 b3 b4 b5", "at B's top");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "A as it was");
+        CHECK(rig.host->activePlaylist() == std::optional<PlaylistRef>(rig.a), "A still active");
+        CHECK(bound->logged.empty(), "nothing logged");
+
+        // The rows on screen aren't the target's: every drop does nothing.
+        rig.host->calls.clear();
+        bound->showing = rig.a;
+        [commands insertPaths:@[@"file:///m/b/03.flac"] atInsertionIndex:0];
+        [commands insertLocations:@[@"file://x2"] subsongs:@[@0] atInsertionIndex:0];
+        if (capture) [commands receiveCapture:capture atInsertionIndex:0 move:NO];
+        CHECK_STR(rig.host->callLog(), "", "A on screen, the target B: no host call");
+    }
+
+    {
+        // M5's Move between two panels, both bound, while a third playlist is active: one panel's capture dropped through
+        // the other's commands goes into C and out of B, by ref, and A, the active one, is left alone.
+        g_context = "target: a Move between two bound panels";
+        Rig rig;
+        const PlaylistRef c = rig.host->createPlaylist("C", fakeAlbumTracks(4, 2, "c"));
+        pumped(*rig.host);
+        const auto onB = std::make_shared<PanelState>();
+        onB->showing = rig.b;
+        onB->target = rig.b;
+        const auto onC = std::make_shared<PanelState>();
+        onC->showing = c;
+        onC->target = c;
+        PlaylistCommands *commandsB = makeTargetCommands(rig.host, onB);
+        PlaylistCommands *commandsC = makeTargetCommands(rig.host, onC);
+        rig.host->calls.clear();
+        rig.host->logLockReads = true;
+
+        SimPlaylistDragCapture *capture = [commandsB captureIndices:indicesOf({1, 4})];
+        CHECK_STR(captureText(*rig.host, capture), "B at 1 4: b1 b4", "B's tracks, with A active");
+        if (capture) [commandsC receiveCapture:capture atInsertionIndex:1 move:YES];
+        CHECK_STR(rig.host->callLog(),
+                  "lockMask C -> 0; lockMask C -> 0; undoBackup C; setSelection C none; insertTracks C at=1 n=2 select=1 -> 1; "
+                  "setFocusItem C 1; lockMask B -> 0; undoBackup B; removeItems B [1,2) [4,5)",
+                  "the plan's lock read, the insert into C, then B's remove lock, undo point and removal");
+        CHECK_STR(listed(*rig.host, c), "c0 b1 b4 c1 c2 c3", "into C");
+        CHECK_STR(listed(*rig.host, rig.b), "b0 b2 b3 b5", "out of B");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "A, the active one, as it was");
+        CHECK(rig.host->activePlaylist() == std::optional<PlaylistRef>(rig.a), "A still active");
+        CHECK(onB->logged.empty() && onC->logged.empty(), "nothing logged");
+
+        CHECK(rig.host->undoRestore(c), "an undo point on C");
+        CHECK_STR(listed(*rig.host, c), "c0 c1 c2 c3", "which takes the insert back");
+        CHECK(rig.host->undoRestore(rig.b), "and one on B");
+        CHECK_STR(listed(*rig.host, rig.b), "b0 b1 b2 b3 b4 b5", "which puts the tracks back");
     }
 
     {

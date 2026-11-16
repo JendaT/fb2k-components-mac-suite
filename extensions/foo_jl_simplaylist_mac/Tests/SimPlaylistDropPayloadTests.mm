@@ -7,7 +7,8 @@
 //  several types on one pasteboard; each fall-through, and the drops taken with nothing to do; the console lines, word
 //  for word, a web URL's with its scheme only; TIDAL's order; the payload's hostile shapes. And the payload a drag
 //  carries: encoded, archived, read back and checked, its type string as the queue manager and plorg hard-code it, and
-//  the keys those readers read. Compiled standalone (no SDK); gating phase of Scripts/build.sh.
+//  the keys those readers read. A bound panel's drag off the active playlist (D220, W5): indices an empty array, the other
+//  keys kept, validated and read as its paths. Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistDropPayload.mm
 // TEST_FRAMEWORKS: AppKit
@@ -165,6 +166,64 @@ void testRoundTrip() {
     CHECK_EQ(drop.kind, SimPlaylistDropKindNothing, "taken, with nothing to do");
     checkArray(drop.notes, @[], "nothing printed");
     checkArray(drop.debugNotes, @[@"[SimPlaylist] DROP without snapshot: paths=0"], "but with debug rendering");
+}
+
+// D220: a drag from a bound panel whose playlist isn't the active one archives indices as an empty array, the key kept and
+// every other key as it is, so plorg, which reads indices against the active playlist, takes nothing. The writer's side,
+// then what a reader in another process gets from it.
+void testBoundPanelOffActive() {
+    g_context = "a bound panel off the active playlist: the writer (D220)";
+    NSMutableIndexSet *indices = [NSMutableIndexSet indexSet];
+    for (NSUInteger i : {0, 1, 4}) [indices addIndex:i];
+    NSArray<NSString *> *paths = @[@"/tmp/drop/a.flac", @"/tmp/drop/b.flac", @"/tmp/drop/c.flac"];
+    NSDictionary *payload = [SimPlaylistDropPayload dragDataWithSourcePlaylist:5
+                                                                     sourceRef:@"{ref}"
+                                                                       indices:indices
+                                                                         paths:paths
+                                                               archivesIndices:NO];
+    checkArray([payload.allKeys sortedArrayUsingSelector:@selector(compare:)], @[@"indices", @"paths", @"sourcePlaylist", @"sourceRef"],
+               "the four keys, indices kept");
+    checkArray(payload[@"indices"], @[], "indices an empty array");
+    CHECK([payload[@"indices"] isKindOfClass:[NSArray class]], "an array, not a missing key");
+    CHECK([payload[@"sourcePlaylist"] isEqual:@5], "the source's number as it is");
+    CHECK([payload[@"sourceRef"] isEqual:@"{ref}"], "its identity as it is");
+    checkArray(payload[@"paths"], paths, "the paths as they are");
+    NSDictionary *active = [SimPlaylistDropPayload dragDataWithSourcePlaylist:5 sourceRef:@"{ref}" indices:indices paths:paths
+                                                              archivesIndices:YES];
+    CHECK([active isEqual:[SimPlaylistDropPayload dragDataWithSourcePlaylist:5 sourceRef:@"{ref}" indices:indices paths:paths]],
+          "YES is the four-argument form");
+    checkArray(active[@"indices"], @[@0, @1, @4], "with the indices as given");
+    NSData *activeData = [SimPlaylistDropPayload internalDataForDragData:active error:nil];
+    NSData *todayData = [SimPlaylistDropPayload
+        internalDataForDragData:[SimPlaylistDropPayload dragDataWithSourcePlaylist:5 sourceRef:@"{ref}" indices:indices paths:paths]
+                          error:nil];
+    CHECK(activeData && [activeData isEqual:todayData], "archived byte for byte the same");
+
+    g_context = "a bound panel off the active playlist: the reader (D220)";
+    NSError *error = nil;
+    NSData *data = [SimPlaylistDropPayload internalDataForDragData:payload error:&error];
+    CHECK(data != nil && error == nil, "archives");
+    id back = unarchived(data);
+    CHECK([back isEqual:payload], "reads back as the payload");
+    CHECK([[SimPlaylistDropPayload validatedInternalData:back] isEqual:payload],
+          "sourcePlaylist with an empty indices passes the check");
+    SimPlaylistDropPayload *drop = read(boardWith(@[SimPlaylistPasteboardType], @[data]));
+    CHECK_EQ(drop.kind, SimPlaylistDropKindPaths, "on a pasteboard, with no capture: its paths");
+    checkArray(drop.paths, paths, "all of them");
+    checkArray(drop.notes, @[], "nothing printed");
+
+    g_context = "a bound panel off the active playlist: the readers' contract (D220)";
+    // plorg returns NO for an empty indices array; the queue manager reads sourcePlaylist with indices, and finds none.
+    id read = back[@"indices"];
+    CHECK([read isKindOfClass:[NSArray class]] && [(NSArray *)read count] == 0, "indices is an empty array");
+    CHECK([back[@"sourcePlaylist"] isKindOfClass:[NSNumber class]], "sourcePlaylist is still a number");
+
+    g_context = "a bound panel off the active playlist, nothing given";
+    NSDictionary *none = [SimPlaylistDropPayload dragDataWithSourcePlaylist:-1 sourceRef:nil indices:[NSIndexSet indexSet]
+                                                                      paths:nil archivesIndices:NO];
+    checkArray([none.allKeys sortedArrayUsingSelector:@selector(compare:)], @[@"indices", @"sourcePlaylist"],
+               "no sourceRef, no paths, as the four-argument form leaves them out");
+    checkArray(none[@"indices"], @[], "indices empty");
 }
 
 void testCapture() {
@@ -457,6 +516,7 @@ int main(void) {
         testTypeStrings();
         testEncoder();
         testRoundTrip();
+        testBoundPanelOffActive();
         testCapture();
         testLocalDragData();
         testEachKind();

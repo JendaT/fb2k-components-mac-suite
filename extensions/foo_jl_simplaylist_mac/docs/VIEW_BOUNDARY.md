@@ -126,7 +126,8 @@ It's made with:
 **The gate** (`-gatedPlaylist`): the playlist on screen, while it's the panel's playlist (the target, the active one with
 none); nothing otherwise. A user action comes from
 AppKit, not the host, so it can land between the active playlist changing and the panel hearing of it, and then the rows on
-screen aren't the active playlist's. It's the controller's `-resolveActivePlaylist:` rule: the panel's ref equals the active ref.
+screen aren't the active playlist's. It's the controller's `-resolvePanelPlaylist:` rule: the panel's ref equals the active ref
+(a bound panel's, its target's).
 The push checks it again after its hop, with the count; remove checks it again after committing the selection; the drops read
 it, and the add lock, when they land.
 

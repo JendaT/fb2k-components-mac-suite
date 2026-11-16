@@ -172,6 +172,12 @@ typedef NS_ENUM(NSInteger, PlaylistSortMenu) {
 // end are left out. nil when the gate fails or nothing is left. No host write.
 - (nullable SimPlaylistDragCapture *)captureIndices:(NSIndexSet *)indices;
 
+// Whether a drag's archived payload may carry its indices (D220): YES with no target, which is today's payload whatever is
+// active; with a target, only while the playlist on screen is the active one. plorg reads the indices against the active
+// playlist, so a drag from a bound panel whose playlist isn't active archives an empty array, its other keys as they are,
+// and plorg then takes nothing from it. No host write.
+- (BOOL)dragIndicesNameActivePlaylist;
+
 // A drop of a capture from a panel in this process, before the track at insertionIndex, or at the end when it's
 // negative or past the end. move: the drag's operation is Move, not copy. In order: nothing for a capture with no
 // tracks; the gate; planLocalDrop (PlaylistActionPlan.h) on the destination's lock, the source compared by ref.

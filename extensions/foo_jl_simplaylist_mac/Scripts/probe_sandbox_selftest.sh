@@ -308,9 +308,12 @@ def write_png(path, red):
 
 # W2's bound steps, as a build that acts on jl_bind would write them, and with mode bound_follow as one that doesn't: its
 # panels show the active playlist (the negative control's shape). pair: panel 0 bound to the 10k fixture, panel 1 to the
-# 50k one; mixed: panel 0 Active, panel 1 bound to the 10k fixture.
+# 50k one; mixed: panel 0 Active, panel 1 bound to the 10k fixture. W5's drag steps (K6): drag_bound reads the drag of the
+# panel bound to the 50k fixture (in mixed, the bound one) with S active, then makes the 10k fixture active, and
+# drag_bound_active reads the drag of the panel bound to it.
 BOUND_STEPS = ("bound_start", "switch", "edit_active", "edit_bound", "select_active", "select_bound", "undo_bound",
-               "queue_bound", "focus_bound", "focus_active", "put_back")
+               "queue_bound", "focus_bound", "focus_active", "drag_bound", "drag_bound_active", "put_back")
+DRAG_STEPS = ("drag_bound", "drag_bound_active")
 
 def bound_lines(trial):
     global now
@@ -320,30 +323,36 @@ def bound_lines(trial):
     s_count = {"bound_start": "gone", "switch": "20", "put_back": "gone"}
     for step in BOUND_STEPS:
         now += 1000000
-        active = "other" if step in ("bound_start", "put_back") else "scratch"
+        active = "other" if step in ("bound_start", "put_back") else "f10k" if step in DRAG_STEPS else "scratch"
         edited = step in ("edit_bound", "select_active", "select_bound")
         record = dict(host, f10k_count=10001 if edited else 10000, f10k_order="1011101110111011" if edited else "1010101010101010")
-        queued = 5 if step in ("queue_bound", "focus_bound", "focus_active") and not mixed else 0
+        queued = 5 if step in ("queue_bound", "focus_bound", "focus_active") + DRAG_STEPS and not mixed else 0
         driven, why = (0, "no_panel") if step == "focus_active" and not mixed else (1, "-")
         selection = {"focus_bound": 5, "focus_active": 3 if mixed else 5}.get(step, 3 if active == "scratch" and step not in ("switch", "edit_active", "edit_bound") else 0)
         pre = ("3" if follow else "5", "3") if mixed and step == "focus_bound" else ("-", "-")
+        drag = ("-",) * 5
+        if step in DRAG_STEPS:
+            first = step == "drag_bound"
+            # What the dragged panel shows: its own playlist, or with bound_follow the active one (S, then the 10k fixture).
+            source = ("scratch" if first else "f10k") if follow else ("f50k" if first and not mixed else "f10k")
+            drag = ("5" if follow or not first else "0", source, source, "5", "scratch" if first else "f10k")
         lines.append("# panels_step\t%d\tstep=%s settle=ok waited_ms=1100 panels=2" % (now, step))
-        lines.append("# bound_step\t%d\tstep=%s settle=ok driven=%d why=%s via=-1 active=%s s_count=%s f10k_count=%d f10k_order=%s f10k_undo=0 f50k_count=%d f50k_order=%s f50k_undo=0 queue=%d queue_f10k=0 queue_f50k=%d queue_s=0 selection=%d restored=%d pre_sel=%s pre_selection=%s"
-                     % (now, step, driven, why, active, s_count.get(step, "21"), record["f10k_count"], record["f10k_order"],
-                        record["f50k_count"], record["f50k_order"], queued, queued, selection, 1 if follow and step == "put_back" else 0,
-                        pre[0], pre[1]))
+        lines.append("# bound_step\t%d\tstep=%s settle=ok driven=%d why=%s via=-1 active=%s s_count=%s f10k_count=%d f10k_order=%s f10k_undo=0 f50k_count=%d f50k_order=%s f50k_undo=0 queue=%d queue_f10k=0 queue_f50k=%d queue_s=0 selection=%d restored=%d pre_sel=%s pre_selection=%s drag_indices=%s drag_source=%s drag_ref=%s drag_paths=%s drag_active=%s"
+                     % ((now, step, driven, why, active, s_count.get(step, "21"), record["f10k_count"], record["f10k_order"],
+                         record["f50k_count"], record["f50k_order"], queued, queued, selection, 1 if follow and step == "put_back" else 0,
+                         pre[0], pre[1]) + drag))
         for i in (0, 1):
             plain = mixed and i == 0
             ref = active if plain or follow else ("f10k" if mixed or i == 0 else "f50k")
             tens = (mixed and i == 1) or (not mixed and i == 0)
             count = 10001 if tens and edited else (10000 if tens else 50000)
-            sel = 5 if step in ("select_bound", "undo_bound", "queue_bound", "focus_bound", "focus_active") and not mixed and i == 1 else 0
+            sel = 5 if step in ("select_bound", "undo_bound", "queue_bound", "focus_bound", "focus_active") + DRAG_STEPS and not mixed and i == 1 else 0
             # In mixed, B is A: undo_bound takes select_bound's 5 back and focus_bound selects them again.
             if mixed and i == 1 and step in ("select_bound", "focus_bound", "focus_active"):
                 sel = 5
             if plain:
-                count, sel = (4000 if active == "other" else 21), (3 if step in BOUND_STEPS[4:10] else 0)
-            opens = (1 if step == "bound_start" else 4 if step == "put_back" else 2) if plain else 1
+                count, sel = (4000 if active == "other" else 10000 if active == "f10k" else 21), (3 if step in BOUND_STEPS[4:10] else 0)
+            opens = (1 if step == "bound_start" else 4 if step == "put_back" else 3 if step in DRAG_STEPS else 2) if plain else 1
             lines.append("# panel\t%d\tstep=%s i=%d host=0 slot=- chrome=full bind=%s hidden=0 frame_px=%d,56,8,4 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=28.00 scroll_h=602.00 clip_w=1028.00 content_w=1000.00 band_pt=28.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=4 art_held=4 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=%d style=0 ref=%s count=%d top_index=0 active=%d sel=%d focus=-1 opens=%d rows_hash=%s text_ok=%d band=- band_h=- bind_form=%s bind_ref=%s s_differs=%s"
                          % (now, step, i, "active" if plain else "guid", i * 4, 1 if step == "edit_bound" and tens else 0, ref,
                             count, 1 if plain else 0, sel, opens, "a0a0a0a0a0a0a0a0" if tens else "b0b0b0b0b0b0b0b0",

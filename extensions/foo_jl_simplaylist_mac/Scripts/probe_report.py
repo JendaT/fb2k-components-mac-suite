@@ -3409,15 +3409,34 @@ def menu_preview_lines(launch):
 # by what its jl_bind names (bind_ref), which the probe reads from the text the host passed, so a build that doesn't act on
 # jl_bind yet fails them on what its panels show, not on missing fields.
 BOUND_STEPS = ("bound_start", "switch", "edit_active", "edit_bound", "select_active", "select_bound", "undo_bound",
-               "queue_bound", "focus_bound", "focus_active", "put_back")
+               "queue_bound", "focus_bound", "focus_active", "drag_bound", "drag_bound_active", "put_back")
 # select_bound's rows 0-4, and what Q queues from them; also what B holds at focus_bound (in bound-mixed, where B is A,
 # focus_bound selects them again through the host, as undo_bound took them back).
 BOUND_SELECTED = 5
 BOUND_QUEUED = 5
+# What drag_bound and drag_bound_active drag: a panel's rows 0-4 (W5, K6).
+BOUND_DRAGGED = 5
 # A bound step's record, as the steps table's columns.
 BOUND_STEP_COLUMNS = ("step", "settle", "driven", "why", "via", "active", "s_count", "f10k_count", "f50k_count", "f10k_order",
                       "f50k_order", "f10k_undo", "queue", "queue_f10k", "queue_f50k", "queue_s", "selection", "restored",
-                      "pre_sel", "pre_selection")
+                      "pre_sel", "pre_selection", "drag_indices", "drag_source", "drag_ref", "drag_paths", "drag_active")
+# Checks a verdict shows and doesn't gate yet, as the step that makes them pass comes later (K6: mixed's Properties half is
+# W6's). The report marks a failing one "fail, not gated yet"; the verdict, the driver's exit and the flags leave it out.
+UNGATED_CHECKS = ("Properties follow first responder (W6)",)
+
+
+def gated_failures(checks):
+    """The checks a verdict fails on: those not passed, but for UNGATED_CHECKS."""
+    return [what for what, passed, _ in checks if not passed and what not in UNGATED_CHECKS]
+
+
+def check_result(what, passed):
+    """A check's Result cell: pass, FAIL, or for an ungated one that fails, what says it isn't gated."""
+    if passed:
+        return "pass"
+    return "fail, not gated yet" if what in UNGATED_CHECKS else "FAIL"
+
+
 # What each panel shows, as the bound panels table's columns.
 BOUND_PANEL_COLUMNS = ("step", "i", "bind", "bind_form", "bind_ref", "ref", "count", "top_index", "active", "sel", "focus",
                        "opens", "rows_hash", "text_ok", "s_differs", "draws", "band", "band_h")
@@ -3582,6 +3601,21 @@ def bound_checks(launch):
     differs = [i for i in (a, b) if field("switch", i, "s_differs") != "1"]
     checks.append(("S differs from each bound panel's rows in view, so text_ok can fail (K7)", not differs,
                    "s_differs at switch: %s" % ", ".join("panel %d %s" % (i, field("switch", i, "s_differs")) for i in (a, b))))
+    # K6: D220's writer side. drag_bound reads B's drag back with S active, drag_bound_active A's once its playlist is.
+    first, then = bound_step_record(launch, "drag_bound"), bound_step_record(launch, "drag_bound_active")
+    dragged = str(BOUND_DRAGGED)
+
+    def drag_text(name, record):
+        return "%s with %s active: %s indices, sourcePlaylist %s, sourceRef %s, %s paths" % (
+            name, record.get("drag_active", "-"), record.get("drag_indices", "-"), record.get("drag_source", "-"),
+            record.get("drag_ref", "-"), record.get("drag_paths", "-"))
+    off_active = first.get("drag_active") == "scratch" and first.get("drag_indices") == "0" and \
+        first.get("drag_source") == "f50k" and first.get("drag_ref") == "f50k" and first.get("drag_paths") == dragged
+    on_active = then.get("drag_active") == "f10k" and then.get("drag_indices") == dragged and \
+        then.get("drag_source") == "f10k" and then.get("drag_ref") == "f10k" and then.get("drag_paths") == dragged
+    checks.append(("A drag from the 50k fixture's panel, S active, archives no indices but its source and ref; one from the "
+                   "10k fixture's, its playlist active, its indices (D220)", off_active and on_active,
+                   "%s; %s" % (drag_text("drag_bound", first), drag_text("drag_bound_active", then))))
     start, end = bound_step_record(launch, "bound_start"), bound_step_record(launch, "put_back")
     orders = all(end.get(k) is not None and end.get(k) == start.get(k) for k in ("f10k_order", "f50k_order"))
     png = any(step == "put_back" and fields.get("status") == "ok" for step, fields in launch.panels_pngs)
@@ -3596,7 +3630,8 @@ def bound_checks(launch):
 
 def mixed_checks(launch):
     """The mixed verdict (W2), for bound-mixed.txt: the Active panel never reopens on bound edits, and Properties follow
-    first responder. The second half is W6's (K6): its check says so. It holds the bound panel's selection at focus_bound
+    first responder. The second half is W6's (K6): its check says so, and until W6 it's shown and not gated
+    (UNGATED_CHECKS). It holds the bound panel's selection at focus_bound
     to the 5 rows the probe selected before it, so a bound panel that sets an empty selection can't pass on an empty one,
     and (A1) holds the step's line to those 5 having reached the bound panel a poll before the focus change (pre_sel) with
     Properties not showing them yet (pre_selection), so it's the first responder change that moved Properties, not the
@@ -3662,7 +3697,7 @@ def mixed_checks(launch):
 
 def bound_failures(launch, kind):
     checks = bound_checks(launch) if kind == "bound" else mixed_checks(launch)
-    return [what for what, passed, _ in checks if not passed]
+    return gated_failures(checks)
 
 
 def verdict_launch(folder):
@@ -3748,7 +3783,9 @@ def bound_lines(launches):
              "text (each title format with something in its pattern) against the title format on its own playlist, - with "
              "no text compared; s_differs whether S has other tracks than its own at the rows in view both have (K7), - "
              "with none. pre_sel and pre_selection, at bound-mixed's focus_bound, are what the bound panel and Properties "
-             "held before the focus change. band and band_h are W7's.", ""]
+             "held before the focus change. drag_* are drag_bound's and drag_bound_active's: what the drag's archived "
+             "payload read back as (D220, K6). band and band_h are W7's. A check marked \"fail, not gated yet\" is "
+             "shown and left out of the verdict until the step it waits for (K6: W6 for Properties).", ""]
     for launch in panels:
         layout = bound_layout_of(launch) or "-"
         lines.extend(["### %s, layout %s" % (launch.describe(), layout), ""])
@@ -3758,10 +3795,10 @@ def bound_lines(launches):
         kind = {"pair": "bound", "mixed": "mixed"}.get(layout)
         if kind:
             checks = bound_checks(launch) if kind == "bound" else mixed_checks(launch)
-            lines.extend(["The %s verdict: %s." % (kind, "pass" if all(p for _, p, _ in checks) else "FAIL"), "",
+            lines.extend(["The %s verdict: %s." % (kind, "FAIL" if gated_failures(checks) else "pass"), "",
                           "| Check | Result | What it rests on |", "|---|---|---|"])
             for what, passed, evidence in checks:
-                lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+                lines.append("| %s | %s | %s |" % (what, check_result(what, passed), evidence))
             lines.append("")
         if launch.bound_steps:
             lines.extend(["| %s |" % " | ".join(BOUND_STEP_COLUMNS), "|%s" % ("---|" * len(BOUND_STEP_COLUMNS))])

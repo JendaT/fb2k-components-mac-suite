@@ -147,10 +147,11 @@
 // THE SESSION'S SIDE OF THE PANEL
 // =============================================================================
 
-void SimPlaylistPanelSide::bind(simplaylist::PlaylistViewportSession *session, simplaylist::SdkPlaylistHost *host,
-                                PlaylistCommands *commands, SimPlaylistKnobWatcher *knobWatcher,
-                                const simplaylist::SimPlaylistSettings *settings,
+void SimPlaylistPanelSide::bind(SimPlaylistController *controller, simplaylist::PlaylistViewportSession *session,
+                                simplaylist::SdkPlaylistHost *host, PlaylistCommands *commands,
+                                SimPlaylistKnobWatcher *knobWatcher, const simplaylist::SimPlaylistSettings *settings,
                                 ui_selection_holder::ptr *selectionHolder) {
+    m_controller = controller;
     m_session = session;
     m_host = host;
     m_commands = commands;
@@ -279,8 +280,12 @@ void SimPlaylistPanelSide::rowsMayHaveMoved() {
     [m_rows rowsMayHaveMoved];
 }
 
-// The view's shift-selection anchor belongs to the playlist it was set in (-[SimPlaylistView setPlaylistToken:]).
+// The view's shift-selection anchor belongs to the playlist it was set in (-[SimPlaylistView setPlaylistToken:]). A bound
+// panel tells the callbacks which playlist it shows (D207), none included, so the bound callback hears that playlist's
+// item, selection and focus events while another is active, and exists only while a bound panel shows a playlist. A
+// panel that follows the active playlist tells them nothing: the panels' own callback hears the active playlist.
 void SimPlaylistPanelSide::showing(const std::optional<simplaylist::PlaylistRef> &ref) {
+    if (!m_session->followsActive()) SimPlaylistCallbackManager::instance().setWatched(m_controller, ref);
     if (!ref) {
         m_view.playlistToken = nil;
         return;

@@ -464,6 +464,13 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
     return [[SimPlaylistDragCapture alloc] initWithCapture:std::move(capture)];
 }
 
+- (BOOL)dragIndicesNameActivePlaylist {
+    // No target: today's payload, whatever is active.
+    if (!_target) return YES;
+    const std::optional<PlaylistRef> current = _playlist();
+    return current && current == _host->activePlaylist();
+}
+
 - (void)receiveCapture:(SimPlaylistDragCapture *)box atInsertionIndex:(NSInteger)insertionIndex move:(BOOL)move {
     const DragCapture &capture = box.capture;
     if (!capture.tracks || capture.tracks->count() == 0) return;

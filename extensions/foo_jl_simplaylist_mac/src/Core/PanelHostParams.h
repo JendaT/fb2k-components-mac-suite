@@ -10,17 +10,19 @@
 //    jl_host   shell                                              hosted by the shell; absent is the layout editor
 //    jl_slot   any text, kept verbatim                            where in the shell; nothing reads it yet
 //    jl_chrome none, minimal, full                                the panel's own header and borders
-//    jl_bind   active, role:browser, role:nowplaying, guid:{...}  which playlist; phase 7 acts on it
+//    jl_bind   active, role:browser, role:nowplaying, guid:{...}  which playlist: guid:{...} shows that one (W5)
 //
 //  Parsing:
 //  - Anything that isn't an NSDictionary gives the defaults.
 //  - Keys match exactly. A key or value that isn't an NSString is skipped, checked before any UTF8String is sent.
 //  - Keyword values compare ASCII case-insensitively.
-//  - guid: has to be guid:{8-4-4-4-12 hex}, braces included, or the bind is Unknown.
+//  - guid: has to be guid:{8-4-4-4-12 hex}, braces included, or the bind is Unknown. The host keeps the braces in a layout
+//    line's value (p7-design K1 outcomes), so a bare guid:8-4-4-4-12 stays Unknown.
 //  - Any other value gives the key's default. Unknown keys are ignored.
 //
 //  What the panel does with them: panelBackground and settingsForView below (jl_host), showsHeader and headerAccent
-//  (jl_chrome).
+//  (jl_chrome), and bindRef (jl_bind=guid), the playlist the panel shows whichever is active (p7-design D205, D206). The
+//  role binds and Unknown show the active playlist, as with no jl_bind (role panels come with W14).
 //
 //  No SDK here: the parse is under __OBJC__ and needs only Foundation, and SimPlaylistSettings.h is SDK-free too.
 //  Tested by Tests/PanelHostParamsTests.mm.
@@ -28,8 +30,10 @@
 
 #pragma once
 
+#include "PlaylistRef.h"
 #include "SimPlaylistSettings.h"
 
+#include <optional>
 #include <string>
 
 namespace simplaylist {
@@ -41,8 +45,9 @@ struct PanelHostParams {
     bool shell = false;                          // jl_host=shell
     std::string slot;                            // jl_slot verbatim; nothing reads it yet
     PanelChrome chrome = PanelChrome::Full;      // jl_chrome
-    PanelBindKind bind = PanelBindKind::Active;  // jl_bind; phase 7 acts on it
+    PanelBindKind bind = PanelBindKind::Active;  // jl_bind
     std::string bindText;                        // jl_bind verbatim
+    std::optional<PlaylistRef> bindRef;          // the playlist a guid bind names; set exactly when bind is Guid
 };
 
 // One line for the probe's notes: "shell=1 slot=main chrome=full bind=active". The slot is '-' when empty, and a

@@ -55,7 +55,8 @@ NSArray<NSString *> *dragPathsOf(const simplaylist::DragCapture &capture, std::v
 }  // namespace
 
 SimPlaylistDragSource *simplaylist::buildDragSource(NSIndexSet *indices, SimPlaylistDragCapture *capture,
-                                                    NSInteger sourcePlaylist, NSString *sourceRef, bool debugRendering) {
+                                                    NSInteger sourcePlaylist, NSString *sourceRef, bool archivesIndices,
+                                                    bool debugRendering) {
     // Capture file paths for Finder and for readers of the archived payload, and what the host keeps for each file
     std::vector<simplaylist::HostFileStats> hostStats;
     NSArray<NSString *> *paths = capture ? dragPathsOf([capture capture], hostStats) : nil;
@@ -65,11 +66,13 @@ SimPlaylistDragSource *simplaylist::buildDragSource(NSIndexSet *indices, SimPlay
                                  << ", paths=" << (paths ? paths.count : 0);
     }
 
-    // The selected row indices, the source playlist, AND the file paths (SimPlaylistDropPayload).
+    // The selected row indices, the source playlist, AND the file paths (SimPlaylistDropPayload). The indices as an empty
+    // array from a bound panel off the active playlist (D220).
     NSDictionary *dragData = [SimPlaylistDropPayload dragDataWithSourcePlaylist:sourcePlaylist
                                                                       sourceRef:sourceRef
                                                                         indices:indices
-                                                                          paths:paths];
+                                                                          paths:paths
+                                                                archivesIndices:archivesIndices];
 
     // Build file URLs for Finder compatibility. This loop walks the entire selection on the main
     // thread, and a share that isn't answering doesn't let a stat come back, so nothing here touches

@@ -28,6 +28,7 @@ struct SimPlaylistSettings;
 }  // namespace simplaylist
 
 @class PlaylistCommands;
+@class SimPlaylistController;
 @class SimPlaylistRowProvider;
 @class SimPlaylistView;
 
@@ -58,16 +59,17 @@ struct SimPlaylistSettings;
 @end
 
 // The controller's side of its PlaylistViewportSession. The controller holds this and the session, and hands this what
-// it reads: its view, rows, commands, settings, host, selection holder and knob watcher. They are the controller's, set
-// once and never retained here; nothing calls this once the controller's -dealloc has run.
+// it reads: itself, its view, rows, commands, settings, host, selection holder and knob watcher. They are the
+// controller's, set once and never retained here; nothing calls this once the controller's -dealloc has run.
 class SimPlaylistPanelSide final : public simplaylist::ViewportProbe,
                                    public simplaylist::LayoutSink,
                                    public simplaylist::PanelHooks {
 public:
-    // From -initWithParameters:, once the session, the host, the commands and the knob watcher exist.
-    void bind(simplaylist::PlaylistViewportSession *session, simplaylist::SdkPlaylistHost *host, PlaylistCommands *commands,
-              SimPlaylistKnobWatcher *knobWatcher, const simplaylist::SimPlaylistSettings *settings,
-              ui_selection_holder::ptr *selectionHolder);
+    // From -initWithParameters:, once the session, the host, the commands and the knob watcher exist. controller: the
+    // panel, by which the callbacks know what a bound panel shows (showing).
+    void bind(SimPlaylistController *controller, simplaylist::PlaylistViewportSession *session,
+              simplaylist::SdkPlaylistHost *host, PlaylistCommands *commands, SimPlaylistKnobWatcher *knobWatcher,
+              const simplaylist::SimPlaylistSettings *settings, ui_selection_holder::ptr *selectionHolder);
     // From -loadView, once the view and the rows exist. Nil before, as the controller's properties were.
     void attach(SimPlaylistView *view, SimPlaylistRowProvider *rows);
     // First in the controller's -dealloc: what was queued for a later turn finds this gone from then on, as it found the
@@ -117,6 +119,7 @@ public:
     void refreshSelectionTracking();
 
 private:
+    __unsafe_unretained SimPlaylistController *m_controller = nil;
     simplaylist::PlaylistViewportSession *m_session = nullptr;
     simplaylist::SdkPlaylistHost *m_host = nullptr;
     __unsafe_unretained PlaylistCommands *m_commands = nil;

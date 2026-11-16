@@ -37,7 +37,8 @@
 //  bound callback does (D207). The bound tables are the panel with a target; every other table has none. A selection
 //  or focus change goes to every panel with where it was heard, and a panel acts on it only if its session takes it
 //  (takesChangeIn), as the controller's handlers do; the panels' own callback's carries the active playlist only while
-//  a playlist is watched, as PlaylistCallbacks.mm reads it only while the bound callback exists.
+//  a playlist is watched, as PlaylistCallbacks.mm reads it only while the bound callback exists. One table drives W5's
+//  GuidTarget (Integration/PanelTargets.h), the real class, on the fake host.
 //
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
@@ -53,6 +54,7 @@
 #include "../src/Core/PlaylistTarget.h"
 #include "../src/Core/PlaylistViewportSession.h"
 #include "../src/Core/SimPlaylistSettings.h"
+#include "../src/Integration/PanelTargets.h"
 #include "FakePlaylistHost.h"
 #import "TestHarness.h"
 
@@ -6172,6 +6174,43 @@ void tableBound() {
         CHECK(r.session.established(), "established");
         CHECK_EQ(r.detector.pendingJobs(), 0, "no detection");
         CHECK_EQ(r.activeOpens, 0, "no activeOpened");
+    }
+
+    // W5's GuidTarget (Integration/PanelTargets.h), what a jl_bind=guid panel is given: the playlist while the host has
+    // it, and an empty list once it's removed, with nothing reopened by the flushes after (K9).
+    g_context = "bound: a GuidTarget, its playlist removed";
+    {
+        Rig r;
+        Rig active(r.shared);
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        GuidTarget target(r.host, b);
+        r.session.setTarget(&target);
+        r.host.watched = {b};
+        r.host.activate(a);
+        r.settle();
+        active.settle();
+        CHECK(isCurrent(r, b), "B on screen, A active");
+        CHECK(r.session.target() == std::optional<PlaylistRef>(b), "the target names B while it's there");
+        CHECK_EQ(r.probe.itemCount(), kTracks, "B's rows");
+        r.resetCounts();
+
+        r.host.removePlaylist(b);
+        r.settle();
+        active.settle();
+        CHECK(!r.session.target().has_value(), "B removed: the target names none");
+        CHECK_EQ(r.opens, 1, "one open");
+        CHECK(!r.session.current().has_value(), "to nothing");
+        CHECK_EQ(r.probe.itemCount(), 0, "an empty list");
+        CHECK_EQ(r.activeOpens, 0, "no activeOpened");
+        CHECK(isCurrent(active, a), "beside it the panel on A as it was");
+
+        r.resetCounts();
+        r.host.insertTracks(a, 0, fakeAlbumTracks(kGroupSize, kGroupSize, "new"));
+        r.settle();
+        active.settle();
+        CHECK_EQ(r.opens, 0, "an edit of the active playlist opens nothing in it (K9)");
+        CHECK_EQ(r.probe.itemCount(), 0, "still empty");
     }
 
     g_context = "bound: a target that names none, nothing on screen: a flush opens nothing (K9)";

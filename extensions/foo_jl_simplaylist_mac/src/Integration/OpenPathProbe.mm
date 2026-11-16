@@ -1478,7 +1478,7 @@ NSArray<id<NSPasteboardWriting>> *dragSourceWriters(const DragPathList &list) {
     for (size_t i = 0; i < count; i++) capture.indices.push_back(i);
     SimPlaylistDragCapture *box = [[SimPlaylistDragCapture alloc] initWithCapture:std::move(capture)];
     // No playlist and no ref: the payload's, which the sample doesn't read. No console line.
-    return simplaylist::buildDragSource([NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, count)], box, -1, nil,
+    return simplaylist::buildDragSource([NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, count)], box, -1, nil, true,
                                         false).fileWriters;
 }
 
@@ -4343,6 +4343,15 @@ struct BoundRun {
     SimPlaylistController *focusAfterTurn = nil;
     std::string preSel = "-";
     std::string preSelection = "-";
+    // drag_bound and drag_bound_active (W5, K6): what the drag's archived payload, the internal data a reader in another
+    // process gets, read back as, "-" at every other step: its indices' count ("none" with no array), the playlists its
+    // sourcePlaylist and sourceRef name by class ("none" with neither), its paths' count, and the active playlist's class
+    // when the drag was taken.
+    std::string dragIndices = "-";
+    std::string dragSource = "-";
+    std::string dragRef = "-";
+    std::string dragPaths = "-";
+    std::string dragActive = "-";
 };
 
 struct PanelsRun {
@@ -4805,14 +4814,19 @@ void runPanelsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
 //                  fixture's rows 0-4 selected through the host first (boundSelectBeforeFocus), and A first responder
 //                  a poll later, once the selection has reached it (boundFocusAfterTurn: pre_sel, pre_selection)
 //   focus_active   the Active panel first responder; none in a layout with no Active panel
+//   drag_bound     a drag of B's rows 0-4 begun and ended with no session, its archived payload read back (K6: D220's
+//                  empty indices, S active), then A's playlist, the 10k fixture, made active
+//   drag_bound_active  a drag of A's rows 0-4 the same way, its playlist active now: its indices
 //   put_back       the queue flushed, S removed, the 10k fixture's track taken out if it's still in, both fixtures'
 //                  selection and focus as at bound_start, the playlist active then active again, the first responder back
 //
 // Each step settles as a panels step does (isPanelsStepReady, with nothing it set off still out), or after
 // kPanelsStepCapNs, then "# panels_step", "# bound_step" and the panel lines, as the four steps write them.
 
-constexpr const char *kBoundSteps[] = {"bound_start", "switch", "edit_active", "edit_bound", "select_active", "select_bound",
-                                       "undo_bound", "queue_bound", "focus_bound", "focus_active", "put_back"};
+constexpr const char *kBoundSteps[] = {"bound_start",  "switch",       "edit_active", "edit_bound",
+                                       "select_active", "select_bound", "undo_bound",  "queue_bound",
+                                       "focus_bound",  "focus_active", "drag_bound",  "drag_bound_active",
+                                       "put_back"};
 constexpr size_t kBoundStepCount = sizeof(kBoundSteps) / sizeof(kBoundSteps[0]);
 constexpr size_t kBoundScratchTracks = 20;
 constexpr size_t kBoundSelectActive = 3;   // S's rows 0-2: another count than B's 5, so focus_* can tell them apart
@@ -4822,6 +4836,7 @@ const char *const kBoundScratchName = "spl bound S";
 // Defined with the list-operations trial below.
 NSEvent *listopsKeyEvent(SimPlaylistView *view, NSString *characters, unsigned short keyCode, NSEventModifierFlags flags);
 std::string listopsTrackPoint(SimPlaylistView *view, NSInteger playlistIndex, bool top, NSPoint *outInWindow);
+NSData *listopsInternalData(SimPlaylistDragStart *start);
 
 void boundWaitForStep(PanelsRunPtr run);
 
@@ -4985,6 +5000,37 @@ void boundPutBack(PanelsRun &run) {
     }
 }
 
+// drag_bound's and drag_bound_active's drag (W5, K6): the panel's rows 0-4, begun as -mouseDragged: begins one, with no
+// session (-probeBeginDrag:, as the list-operations trial's), and ended at once. Its archived payload, the internal data
+// a reader in another process gets, unarchived and checked as a drop does, into the step's drag_* fields: D220 has a
+// bound panel whose playlist isn't active archive its indices as an empty array, the other keys as they are.
+std::string boundReadDrag(PanelsRun &run, SimPlaylistView *view) {
+    BoundRun &bound = run.bound;
+    bound.dragActive = boundRefClassOf(run.refs, playlist_manager::get()->get_active_playlist());
+    if (!view.window) return "no_window";
+    if (view.itemCount <= kBoundSelectLast) return "too_short";
+    SimPlaylistDragStart *start = [view probeBeginDrag:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, kBoundSelectLast + 1)]];
+    if (!start) return "no_drag_start";
+    NSData *internal = listopsInternalData(start);
+    [view probeEndDrag];
+    if (!internal) return "no_internal_data";
+    id unarchived = [NSKeyedUnarchiver unarchivedObjectOfClasses:[NSSet setWithObjects:[NSDictionary class], [NSArray class],
+                                                                                        [NSNumber class], [NSString class], nil]
+                                                        fromData:internal
+                                                           error:nil];
+    NSDictionary *payload = [SimPlaylistDropPayload validatedInternalData:unarchived];
+    if (!payload) return "payload_unread";
+    id indices = payload[@"indices"];
+    id source = payload[@"sourcePlaylist"];
+    id ref = payload[@"sourceRef"];
+    id paths = payload[@"paths"];
+    bound.dragIndices = [indices isKindOfClass:[NSArray class]] ? formatted("%lu", (unsigned long)[(NSArray *)indices count]) : "none";
+    bound.dragSource = [source isKindOfClass:[NSNumber class]] ? boundRefClassOf(run.refs, (size_t)[source integerValue]) : "none";
+    bound.dragRef = [ref isKindOfClass:[NSString class]] ? boundRefClass(run.refs, [(NSString *)ref UTF8String] ?: "") : "none";
+    bound.dragPaths = formatted("%lu", [paths isKindOfClass:[NSArray class]] ? (unsigned long)[(NSArray *)paths count] : 0UL);
+    return "";
+}
+
 // What the step does: empty once it has done it, or why it couldn't, and then it has done nothing.
 std::string boundRunStep(PanelsRun &run, NSArray<SimPlaylistController *> *panels) {
     auto manager = playlist_manager::get();
@@ -4995,6 +5041,7 @@ std::string boundRunStep(PanelsRun &run, NSArray<SimPlaylistController *> *panel
     const size_t f50k = playlistIndexOfGuidText(run.refs.f50k);
     const size_t scratch = playlistIndexOfGuidText(run.refs.scratch);
     bound.via = -1;
+    bound.dragIndices = bound.dragSource = bound.dragRef = bound.dragPaths = bound.dragActive = "-";
     if (name == "bound_start") {
         if (f10k == SIZE_MAX || f50k == SIZE_MAX) return "no_fixture";
         playlist_manager_v5::ptr manager5;
@@ -5092,6 +5139,23 @@ std::string boundRunStep(PanelsRun &run, NSArray<SimPlaylistController *> *panel
         }
         return boundFirstResponder(bound, controller.playlistView);
     }
+    if (name == "drag_bound" || name == "drag_bound_active") {
+        // B's drag with S active, then A's once its playlist is: panel 2's and panel 1's in bound-pair (K6). Where B is A
+        // (bound-mixed), A's both times.
+        const bool first = name == "drag_bound";
+        const long place = first ? parts.b : parts.a;
+        SimPlaylistController *controller = boundPanelAt(panels, place);
+        if (!controller) return "no_panel";
+        bound.via = place;
+        const std::string why = boundReadDrag(run, controller.playlistView);
+        if (!why.empty()) return why;
+        // A's playlist made active for drag_bound_active, whose drag waits for this step to settle.
+        if (first) {
+            if (f10k == SIZE_MAX) return "no_fixture";
+            manager->set_active_playlist(f10k);
+        }
+        return "";
+    }
     if (name == "put_back") {
         boundPutBack(run);
         return "";
@@ -5136,13 +5200,14 @@ void boundNoteStep(const PanelsRun &run, const char *settle) {
         if (playlist == scratch) inScratch++;
     }
     note("bound_step",
-         "step=%s settle=%s driven=%d why=%s via=%ld active=%s s_count=%s %s %s queue=%lu queue_f10k=%lu queue_f50k=%lu queue_s=%lu selection=%s restored=%d pre_sel=%s pre_selection=%s",
+         "step=%s settle=%s driven=%d why=%s via=%ld active=%s s_count=%s %s %s queue=%lu queue_f10k=%lu queue_f50k=%lu queue_s=%lu selection=%s restored=%d pre_sel=%s pre_selection=%s drag_indices=%s drag_source=%s drag_ref=%s drag_paths=%s drag_active=%s",
          kBoundSteps[bound.step], settle, bound.why.empty() ? 1 : 0, bound.why.empty() ? "-" : bound.why.c_str(), bound.via,
          boundRefClassOf(run.refs, manager->get_active_playlist()),
          scratch == SIZE_MAX ? "gone" : formatted("%lu", (unsigned long)manager->playlist_get_item_count(scratch)).c_str(),
          boundFixtureFields("f10k", f10k).c_str(), boundFixtureFields("f50k", f50k).c_str(),
          (unsigned long)queue.get_count(), in10k, in50k, inScratch, boundSelectionCount().c_str(), bound.restored10k ? 1 : 0,
-         bound.preSel.c_str(), bound.preSelection.c_str());
+         bound.preSel.c_str(), bound.preSelection.c_str(), bound.dragIndices.c_str(), bound.dragSource.c_str(),
+         bound.dragRef.c_str(), bound.dragPaths.c_str(), bound.dragActive.c_str());
 }
 
 void boundRecordStep(PanelsRunPtr run, const char *settle) {

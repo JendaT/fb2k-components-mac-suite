@@ -531,6 +531,11 @@ void SimPlaylistCallbackManager::setWatched(SimPlaylistController *controller,
     }
 }
 
+bool SimPlaylistCallbackManager::isWatched(const simplaylist::PlaylistRef &ref) const {
+    const auto &panels = watchedPlaylists().panels;
+    return panels.find(ref) != panels.end();
+}
+
 void SimPlaylistCallbackManager::onPlaylistSetChanged() {
     dispatchToControllers(^(SimPlaylistController *c) {
         [c handlePlaylistSetChanged];

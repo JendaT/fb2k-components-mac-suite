@@ -36,14 +36,18 @@ NS_ASSUME_NONNULL_BEGIN
 
 // view and columns: the panel's, held weakly. host: the panel's, for the number of the playlist on screen. session: the
 // panel's, which its controller owns: read for the playlist on screen and whether a restore is pending, never written.
-// activePlaylist: the panel's gate (the controller's -resolveActivePlaylist:), YES with the host's number for the
-// playlist on screen while it's the active one, NO when there's none or it isn't active.
+// activePlaylist: the panel's gate (the controller's -resolvePanelPlaylist:), YES with the host's number for the
+// playlist on screen while it's the panel's (the active one, or a bound panel's target), NO when there's none or it isn't.
+// textPlaylist: the host's number for the playlist the column values and the Rows text are formatted in, SIZE_MAX for
+// none: a bound panel's (p7-design 3.3). nil, as for every other panel: the active playlist, get_active_playlist(), as
+// before.
 // Starts hearing the art cache's answers (SimPlaylistArtChangedNotification), then makes the decorator coordinator.
 - (instancetype)initWithView:(SimPlaylistView *)view
                      columns:(SimPlaylistColumnsController *)columns
                         host:(std::shared_ptr<simplaylist::SdkPlaylistHost>)host
                      session:(const simplaylist::PlaylistViewportSession *)session
-              activePlaylist:(BOOL (^)(t_size *outPlaylist))activePlaylist NS_DESIGNATED_INITIALIZER;
+              activePlaylist:(BOOL (^)(t_size *outPlaylist))activePlaylist
+                textPlaylist:(nullable t_size (^)(void))textPlaylist NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 
 // The panel is going: the first call in its controller's dealloc. Its delayed redraws are cancelled, it stops hearing

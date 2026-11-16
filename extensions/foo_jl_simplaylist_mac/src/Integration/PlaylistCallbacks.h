@@ -29,6 +29,8 @@ public:
     // callback (simplaylist_bound_playlist_callback), the last to stop deletes it; with no bound panel there is none.
     // Nothing is made once on_quit has begun. Main thread.
     void setWatched(SimPlaylistController *controller, const std::optional<simplaylist::PlaylistRef> &ref);
+    // A bound panel shows this playlist now (setWatched). Main thread.
+    bool isWatched(const simplaylist::PlaylistRef &ref) const;
 
     // Playlist event dispatch
     void onPlaylistSwitched();

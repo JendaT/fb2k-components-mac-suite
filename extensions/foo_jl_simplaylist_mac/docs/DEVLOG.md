@@ -3798,3 +3798,63 @@ unchanged: the comparison was right, untested. Untested in the host: nothing was
   B and C watched. B's selection and focus reach only the panel on B, C's only the panel on C; one turn with each
   playlist's focus reaches each panel once; C made active, B's bound focus reaches only the panel on B and C's reaches
   both panels on C. Seen to fail with that mutation (5 checks, all in the new table).
+
+## 2026-11-16: jl_bind=guid shows that playlist (W5)
+
+p7-design W5 (D205, D206, D220, K1, K6). A layout line `simplaylist jl_bind=guid:{…}` makes a bound panel: it shows that
+playlist whichever one is active, and selection, focus, edits, drags, ⌘Z, Q and its own commands act on it. Batch A2's
+seam (W3) and callback (W4) were inert until this; nothing here creates a playlist, sets a property, installs a lock or
+writes a `jl.browsing` key. Untested in the host: nothing was launched; the probe verdicts are the orchestrator's.
+
+- **The parse**: `PanelHostParams::bindRef`, the playlist a guid bind names, set exactly when `bind` is Guid
+  (`guidBindRef`, which the Guid/Unknown decision now goes through). K1's outcome (the host keeps the braces) leaves the
+  bare `guid:8-4-4-4-12` Unknown, with a test. `describe` is unchanged: no GUID reaches the probe's notes.
+- **The target**: `Integration/PanelTargets.h`'s `GuidTarget`, the ref while the host has it, otherwise none, asked of the
+  host at each resolve (no cache, so a removal shows at the next open, switch or set change). SDK-free over
+  `PlaylistHost`, so the session's table drives the real class. The controller makes one in `-bindTarget` for a Guid bind
+  and sets it on the session before the first open; the role binds stay Active until W14. Unknown follows the active
+  playlist and prints one console line at the panel's making, the typed value cut at 64 bytes on a character's start. The
+  commands get a target block (the session's `target()`) only with a target, so an Active panel's are built as before.
+- **`-resolvePanelPlaylist:`** replaces `-resolveActivePlaylist:`: a panel that follows the active playlist runs the old
+  body line for line; a bound one passes while its target is the playlist on screen, with the host's number for it. Its
+  callers: the row provider's art and decoration gate, the style preview's pin through edits, the context menu's tracks.
+- **The row provider's text**: `textPlaylist`, a block from the controller for a bound panel (the host's number for the
+  playlist on screen); nil for every other panel, which keeps `get_active_playlist()`, the old expression, for the column
+  values and the Rows text.
+- **The callbacks**: `SimPlaylistPanelSide::showing` tells `setWatched` what a bound panel shows, none included, so the
+  bound callback (W4) exists while one shows a playlist. The panel side now holds its controller (unretained) as the key.
+- **Focus Playing Now**: a bound panel offers it only while the playing playlist is the one it shows
+  (`-contextMenuMayFocusPlayingIn:`, checked again at the click), centres there and never calls `set_active_playlist`.
+  An Active panel's menu and click are as before.
+- **The background builder**: "shown" is the active playlist or one a bound panel shows
+  (`SimPlaylistCallbackManager::isWatched`), as that panel's own detection saves it.
+- **D220**: `-[PlaylistCommands dragIndicesNameActivePlaylist]` (YES with no target; with one, only while the playlist on
+  screen is active) goes through `buildDragSource` to the new
+  `+dragDataWithSourcePlaylist:sourceRef:indices:paths:archivesIndices:`, which archives `indices` as an empty array, the key
+  and every other key kept. The four-argument form is the YES case, byte for byte. In-process drops read the capture, so
+  they're unchanged.
+- **Probe and report (K6)**: two bound steps before put_back. `drag_bound` begins and ends a drag of B's rows 0-4 with no
+  session (`-probeBeginDrag:`), unarchives and validates its internal data as a drop does, and records `drag_indices`,
+  `drag_source`, `drag_ref`, `drag_paths` and `drag_active` on its `# bound_step`; then it makes the 10k fixture active.
+  `drag_bound_active` does the same through A. The bound verdict gains "A drag from the 50k fixture's panel, S active,
+  archives no indices but its source and ref; one from the 10k fixture's, its playlist active, its indices (D220)". The
+  mixed verdict's Properties check is W6's: `UNGATED_CHECKS` shows its row as "fail, not gated yet" and leaves it out of
+  the verdict, the driver's exit and the Flags. Fixtures (boundok, mixedok, 13 steps) and the self-test's fake have the
+  drag steps; `probe_report_check.py` has a failing case for each condition of the drag check and holds the ungated row.
+- **Tests**: `PanelHostParamsTests` (bindRef for each form, none for Active, roles, Unknown, a bare GUID, no key; describe
+  unchanged). `PlaylistViewportSessionTests` "bound: a GuidTarget, its playlist removed" (the real class: B on screen
+  with A active, then an empty list, no activeOpened, and K9 after). `PlaylistCommandsTests`: D220's rule; drops into a
+  bound panel off the active playlist (paths, URLs, locations, a copy from the Active panel), and none while the rows
+  aren't the target's; M5's Move between two bound panels with a third playlist active, with both undo points.
+  `SimPlaylistDropPayloadTests`: the writer with `archivesIndices:NO` (four keys, indices empty, the rest kept; YES
+  archives byte for byte as today) and the reader (validates, reads as Paths, plorg's and the queue manager's contract).
+- **Classic**: a panel with no jl_bind or `jl_bind=active` gets no target, registers no bound callback and runs today's
+  code: the same commands initializer argument (nil), the same resolver body, the same text expression, the same drag
+  payload, the same Focus Playing Now. The builder's extra check is a lookup in an empty map.
+- **Left for W6**: bound panels still call `set_playlist_selection_tracking` (at load and on a new track) and set no
+  selection of their own (K10, D209).
+- **Checked**: `build.sh --regenerate` 67 suites PASS (`probe_report_check` 1501 checks), the probe build, `nm` on the
+  normal binary 0 `spl_probe`, benchmark checksum 4419639474 (the model isn't touched), `probe_sandbox.sh --self-test`
+  2340 passed, 0 failed. Each new unit check seen to fail with its piece taken out, in a scratch copy: bindRef never set,
+  the D220 rule always YES, `archivesIndices` ignored, GuidTarget ignoring a removal, the commands ignoring the target;
+  and the report's drag check and `UNGATED_CHECKS`.

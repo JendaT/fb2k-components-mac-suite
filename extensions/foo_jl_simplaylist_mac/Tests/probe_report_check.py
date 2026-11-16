@@ -3149,6 +3149,8 @@ B_SELECT = "A selection in the active playlist changes neither panel's; one thro
 B_UNDO = "Cmd+Z in the 10k fixture's panel undoes its edit, and not the active playlist's"
 B_QUEUE = "Q in the 50k fixture's panel queues its own tracks"
 B_K7 = "S differs from each bound panel's rows in view, so text_ok can fail (K7)"
+B_DRAG = ("A drag from the 50k fixture's panel, S active, archives no indices but its source and ref; one from the 10k "
+          "fixture's, its playlist active, its indices (D220)")
 B_PUT_BACK = "Put back: the fixtures as they were, S gone, the window's image kept"
 M_LAYOUT = "Two visible panels side by side, one Active and one bound to the 10k fixture"
 M_SHOWN = "Each panel shows its own playlist, with text_ok 1, at every bound step"
@@ -3160,6 +3162,13 @@ def bound_failing(folder, kind, change):
     launch = report.verdict_launch(os.path.join(FIXTURES, folder))
     change(launch)
     return report.bound_failures(launch, kind)
+
+
+def mixed_failing_all(change):
+    """Every mixed check that fails, gated or not (K6: the Properties half is shown and gated from W6)."""
+    launch = report.verdict_launch(os.path.join(FIXTURES, MIXED_OK))
+    change(launch)
+    return [what for what, passed, _ in report.mixed_checks(launch) if not passed]
 
 
 def panel_set(step, i, **fields):
@@ -3183,7 +3192,7 @@ def both(*changes):
 
 check("bound: the verdict", report.bound_verdict(os.path.join(FIXTURES, BOUND_OK), "bound"), "pass")
 check("bound: every check is there", [w for w, _, _ in report.bound_checks(report.verdict_launch(os.path.join(FIXTURES, BOUND_OK)))],
-      [B_LAYOUT, B_RAN, B_SHOWN, B_SWITCH, B_EDIT, B_SELECT, B_UNDO, B_QUEUE, B_K7, B_PUT_BACK])
+      [B_LAYOUT, B_RAN, B_SHOWN, B_SWITCH, B_EDIT, B_SELECT, B_UNDO, B_QUEUE, B_K7, B_DRAG, B_PUT_BACK])
 check("bound: side by side, not stacked", bound_failing(BOUND_OK, "bound", panel_set("bound_start", 1, frame_px="0,1324,2056,1276")),
       [B_LAYOUT])
 check("bound: a panel hidden, which plays no part then", bound_failing(BOUND_OK, "bound", panel_set("bound_start", 1, hidden="1")),
@@ -3219,6 +3228,27 @@ check("bound: or four", bound_failing(BOUND_OK, "bound", bound_set("queue_bound"
 check("bound: S the same as a panel's rows (K7)", bound_failing(BOUND_OK, "bound", panel_set("switch", 0, s_differs="0")), [B_K7])
 check("bound: no index S and a panel both have, so nothing compared (K7)",
       bound_failing(BOUND_OK, "bound", panel_set("switch", 1, s_differs="-")), [B_K7])
+# K6, D220's writer side: the 50k fixture's panel's drag with S active archives no indices, but its source and ref; the 10k
+# fixture's, once its playlist is active, its indices.
+check("bound: the drag off the active playlist keeping its indices (D220)",
+      bound_failing(BOUND_OK, "bound", bound_set("drag_bound", drag_indices="5")), [B_DRAG])
+check("bound: or with no indices array at all", bound_failing(BOUND_OK, "bound", bound_set("drag_bound", drag_indices="none")),
+      [B_DRAG])
+check("bound: or without its sourceRef", bound_failing(BOUND_OK, "bound", bound_set("drag_bound", drag_ref="none")), [B_DRAG])
+check("bound: or naming S as its source (a panel showing the active playlist)",
+      bound_failing(BOUND_OK, "bound", bound_set("drag_bound", drag_source="scratch", drag_ref="scratch")), [B_DRAG])
+check("bound: or taken with its own playlist active", bound_failing(BOUND_OK, "bound", bound_set("drag_bound", drag_active="f50k")),
+      [B_DRAG])
+check("bound: or with no paths", bound_failing(BOUND_OK, "bound", bound_set("drag_bound", drag_paths="0")), [B_DRAG])
+check("bound: the 10k fixture's drag, its playlist active, with no indices",
+      bound_failing(BOUND_OK, "bound", bound_set("drag_bound_active", drag_indices="0")), [B_DRAG])
+check("bound: or taken while it wasn't active", bound_failing(BOUND_OK, "bound", bound_set("drag_bound_active", drag_active="scratch")),
+      [B_DRAG])
+check("bound: a probe from before W5, with no drag_* fields", bound_failing(BOUND_OK, "bound", lambda launch: [
+    r.pop(k, None) for r in launch.bound_steps for k in ("drag_indices", "drag_source", "drag_ref", "drag_paths", "drag_active")]),
+      [B_DRAG])
+check("bound: nor the drag steps", bound_failing(BOUND_OK, "bound", lambda launch: launch.bound_steps.__setitem__(
+    slice(None), [r for r in launch.bound_steps if not r.get("step", "").startswith("drag_")]))[:2], [B_RAN, B_DRAG])
 check("bound: a fixture not put back", bound_failing(BOUND_OK, "bound", bound_set("put_back", f10k_order="ff" * 8)), [B_PUT_BACK])
 check("bound: S left", bound_failing(BOUND_OK, "bound", bound_set("put_back", s_count="21")), [B_PUT_BACK])
 check("bound: no window image after put_back", bound_failing(BOUND_OK, "bound", lambda launch: launch.panels_pngs.pop()), [B_PUT_BACK])
@@ -3258,29 +3288,38 @@ check("mixed: the Active panel reopening on the 10k fixture's edit",
 check("mixed: or on its undo", bound_failing(MIXED_OK, "mixed", both(*[panel_set(step, 0, opens="3")
                                                                         for step in report.BOUND_STEPS[6:10]])), [M_REOPEN])
 check("mixed: no edit to reopen on", bound_failing(MIXED_OK, "mixed", bound_set("edit_bound", f10k_count="10000")), [M_REOPEN])
-check("mixed: Properties staying with the Active panel", bound_failing(MIXED_OK, "mixed", bound_set("focus_bound", selection="3")),
+# K6: the Properties half is W6's. Until then the verdict shows it and doesn't gate on it: each case below fails that check
+# (mixed_failing_all) and leaves the verdict passing (bound_failing).
+check("mixed: Properties staying with the Active panel", mixed_failing_all(bound_set("focus_bound", selection="3")),
       [M_PROPERTIES])
-check("mixed: two selections of one size tell nothing", bound_failing(MIXED_OK, "mixed", both(
+check("mixed: which the verdict doesn't gate on until W6 (K6)",
+      (bound_failing(MIXED_OK, "mixed", bound_set("focus_bound", selection="3")),
+       report.UNGATED_CHECKS), ([], (M_PROPERTIES,)))
+check("mixed: two selections of one size tell nothing", mixed_failing_all(both(
     panel_set("focus_bound", 1, sel="3"), bound_set("focus_bound", selection="3"))), [M_PROPERTIES])
-check("mixed: the bound panel setting an empty selection", bound_failing(MIXED_OK, "mixed", bound_set("focus_bound", selection="0")),
+check("mixed: the bound panel setting an empty selection", mixed_failing_all(bound_set("focus_bound", selection="0")),
       [M_PROPERTIES])
 check("mixed: nothing selected in it and nothing in Properties tells nothing (as undo_bound leaves it)",
-      bound_failing(MIXED_OK, "mixed", both(panel_set("focus_bound", 1, sel="0"), bound_set("focus_bound", selection="0"))),
+      mixed_failing_all(both(panel_set("focus_bound", 1, sel="0"), bound_set("focus_bound", selection="0"))),
       [M_PROPERTIES])
-check("mixed: nor another count than focus_bound's 5", bound_failing(MIXED_OK, "mixed", both(
+check("mixed: nor another count than focus_bound's 5", mixed_failing_all(both(
     panel_set("focus_bound", 1, sel="4"), bound_set("focus_bound", selection="4"))), [M_PROPERTIES])
-check("mixed: focus_active must run", bound_failing(MIXED_OK, "mixed", bound_set("focus_active", driven="0", why="no_panel")),
+check("mixed: focus_active must run", mixed_failing_all(bound_set("focus_active", driven="0", why="no_panel")),
       [B_RAN, M_PROPERTIES])
+check("mixed: and the verdict gates on its running", bound_failing(MIXED_OK, "mixed", bound_set("focus_active", driven="0",
+                                                                                               why="no_panel")), [B_RAN])
 # A1: the 5 must have reached the bound panel before the focus change, with Properties not showing them yet, or the check
 # can't tell the first responder change from the selection's arrival.
-check("mixed: the selection not yet in the bound panel at the focus change", bound_failing(MIXED_OK, "mixed", bound_set(
+check("mixed: the selection not yet in the bound panel at the focus change", mixed_failing_all(bound_set(
     "focus_bound", pre_sel="3")), [M_PROPERTIES])
-check("mixed: Properties showing the 5 before the focus change (set while not first responder)", bound_failing(
-    MIXED_OK, "mixed", bound_set("focus_bound", pre_selection="5")), [M_PROPERTIES])
-check("mixed: Properties before the focus change unread", bound_failing(MIXED_OK, "mixed", bound_set(
+check("mixed: Properties showing the 5 before the focus change (set while not first responder)", mixed_failing_all(
+    bound_set("focus_bound", pre_selection="5")), [M_PROPERTIES])
+check("mixed: Properties before the focus change unread", mixed_failing_all(bound_set(
     "focus_bound", pre_selection="-")), [M_PROPERTIES])
-check("mixed: a probe from before the poll, with neither recorded", bound_failing(MIXED_OK, "mixed", lambda launch: [
+check("mixed: a probe from before the poll, with neither recorded", mixed_failing_all(lambda launch: [
     r.pop(k, None) for r in launch.bound_steps for k in ("pre_sel", "pre_selection")]), [M_PROPERTIES])
+check("mixed: a drag step not driven fails the steps' check", bound_failing(MIXED_OK, "mixed", bound_set(
+    "drag_bound_active", driven="0", why="no_window")), [B_RAN])
 check("mixed: the negative control fails on what the panels show",
       bound_failing(MIXED_OK, "mixed", follows_active)[:1], [M_SHOWN])
 check("the bound verdict on the mixed layout", report.bound_verdict(os.path.join(FIXTURES, MIXED_OK), "bound")[:5], "fail:")
@@ -3289,7 +3328,7 @@ check("no panels trial", report.bound_verdict(os.path.join(FIXTURES, "knobok.kno
 check("a panels launch from before W2", report.bound_verdict(os.path.join(FIXTURES, "panelsok.panels.r1.app.a1"), "bound"),
       "fail: The bound steps ran")
 check_true("the summary's binds and bound steps", report.panels_summary(os.path.join(FIXTURES, BOUND_OK)).endswith(
-    "; bound steps: 11 of 11 settled; binds: 0 guid/braces/f10k, 1 guid/braces/f50k"))
+    "; bound steps: 13 of 13 settled; binds: 0 guid/braces/f10k, 1 guid/braces/f50k"))
 check("the summary's binds, mixed", report.panels_summary(os.path.join(FIXTURES, MIXED_OK)).split("; binds: ")[1],
       "0 active/-/-, 1 guid/braces/f10k")
 check_true("no binds in a classic launch's summary", "binds" not in report.panels_summary(os.path.join(FIXTURES, "panelsok.panels.r1.app.a1")))
@@ -3302,10 +3341,13 @@ check_true("bound: the section", "## Bound panels" in bound_text and "### panels
 check_true("bound: its verdict", "The bound verdict: pass." in bound_text)
 check_true("bound: a check's row", "| %s | pass | s_differs at switch: panel 0 1, panel 1 1 |" % B_K7 in bound_text)
 check_true("bound: the steps table", "| queue_bound | ok | 1 | - | 1 | scratch | 21 | 10000 | 50000 | 1010101010101010 | "
-           "5050505050505050 | 0 | 5 | 0 | 5 | 0 | 3 | 0 | - | - |" in bound_text)
+           "5050505050505050 | 0 | 5 | 0 | 5 | 0 | 3 | 0 | - | - | - | - | - | - | - |" in bound_text)
+check_true("bound: the steps table has what each drag read back",
+           "| drag_bound | ok | 1 | - | 1 | f10k | 21 | 10000 | 50000 | 1010101010101010 | 5050505050505050 | 0 | 5 | 0 | 5 | "
+           "0 | 0 | 0 | - | - | 0 | f50k | f50k | 5 | scratch |" in bound_text)
 check_true("mixed: the steps table has what the bound panel and Properties held before the focus change",
            "| focus_bound | ok | 1 | - | 1 | scratch | 21 | 10000 | 50000 | 1010101010101010 | 5050505050505050 | 0 | 0 | 0 | 0 | "
-           "0 | 5 | 0 | 5 | 3 |" in label_report("mixedok")[1])
+           "0 | 5 | 0 | 5 | 3 | - | - | - | - | - |" in label_report("mixedok")[1])
 check_true("bound: the panels table", "| edit_bound | 0 | guid | braces | f10k | f10k | 10001 | 8001 | 0 | 0 | -1 | 1 | "
            "a0a0a0a0a0a0a0a0 | 1 | 1 | 1 | - | - |" in bound_text)
 check_true("bound: the panels trial's own flags have none for the bound steps", "## Flags\n\nNone." in bound_text)
@@ -3314,6 +3356,13 @@ panel_set("switch", 0, ref="scratch")(broken)
 check_true("bound: a failing check is flagged", "the bound verdict, panels r1 app: %s" % B_SHOWN in
            report.build_report("boundok", [broken], 0).split("## Flags")[1])
 check_true("mixed: the section", "The mixed verdict: pass." in label_report("mixedok")[1])
+mixed_broken = label_report("mixedok")[0][0]
+bound_set("focus_bound", selection="3")(mixed_broken)
+mixed_broken_text = report.build_report("mixedok", [mixed_broken], 0)
+check_true("mixed: the Properties half failing, not gated yet: the verdict passes and says why the row isn't gated",
+           "The mixed verdict: pass." in mixed_broken_text and
+           "| %s | fail, not gated yet |" % M_PROPERTIES in mixed_broken_text)
+check_true("mixed: and nothing flagged for it", "the mixed verdict, panels r1 app" not in mixed_broken_text.split("## Flags")[1])
 
 # --edits --bound (W2): boundedits passes; each failing case breaks one thing.
 BE_RAN = "The trial ran to its end, every step settled"

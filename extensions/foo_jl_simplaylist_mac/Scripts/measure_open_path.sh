@@ -73,9 +73,9 @@
 #                  A bound layout (Scripts/layouts/bound-pair.txt, bound-mixed.txt, bound-one.txt: placeholders for the
 #                  fixtures' GUIDs, which prepare-run fills in from base) adds the bound steps after the four (W2): a
 #                  scratch playlist S made active, edits, selections, an undo and a queue through the bound panels, first
-#                  responder moved, then all put back. The driver then prints the verdict, bound for bound-pair and mixed
-#                  for bound-mixed (probe_report.py --bound-verdict, --mixed-verdict), and exits 2 if it fails. See
-#                  "Bound panels" in docs/OPEN_PATH_PROBE.md.
+#                  responder moved, two drags read back (W5), then all put back. The driver then prints the verdict, bound
+#                  for bound-pair and mixed for bound-mixed (probe_report.py --bound-verdict, --mixed-verdict), and exits 2
+#                  if it fails. See "Bound panels" in docs/OPEN_PATH_PROBE.md.
 #   --layout       --panels: the run copy's UI-Layout.txt, one of Scripts/layouts/. prepare-run checks it.
 #   --add-component
 #                  --panels: a component prepare-run clones from the daily profile into the run copy only, foo_jl_shell.

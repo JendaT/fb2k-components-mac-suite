@@ -1767,9 +1767,10 @@ back), an option's action from a real click, and whether `menu:willHighlightItem
 ## Bound panels
 
 Phase 7's exit (W2, `code-reviews/2026-11-05-v2/p7-design.md` section 4, K1, K7): panels bound by `jl_bind=guid:{…}` show
-their own playlist whichever is active, and selection, edits, ⌘Z and Q act on that playlist. The probe and the scripts land
-before the binding does (W3-W6), so W2's own archive, with the steps and fields and no binding, is the negative control:
-there the panels show the active playlist, and the verdicts must fail on what they show, not on missing fields.
+their own playlist whichever is active, and selection, edits, ⌘Z, Q and drags act on that playlist. The probe and the
+scripts landed before the binding (W2), so W2's own archive, with the steps and fields and no binding, is the negative
+control: there the panels show the active playlist, and the verdicts fail on what they show, not on missing fields. W5 binds
+`jl_bind=guid:{…}` panels and adds the two drag steps (K6).
 
 ```bash
 M=./Scripts/measure_open_path.sh
@@ -1819,6 +1820,8 @@ in its jl_bind.
 | `queue_bound` | Q through B's `keyDown:`, with its rows 0-4 selected (in bound-mixed, where B is A, with what undo_bound restored) |
 | `focus_bound` | B first responder. Where B is A (bound-mixed), undo_bound restored the undo point's selection and left A first responder, so first the Active panel is made first responder and the 10k fixture's rows 0-4 are selected through the host. A selection reaches a panel a main-queue hop later (`dispatchToControllers`), so A becomes first responder only a poll (100 ms) after that, once it has heard the 5 while not first responder: `pre_sel` and `pre_selection` on the step's line are A's selected count and Properties' count just before the focus change |
 | `focus_active` | The Active panel first responder; `driven=0 why=no_panel` in a layout with none (bound-pair) |
+| `drag_bound` | W5, K6: a drag of B's rows 0-4 begun as `-mouseDragged:` begins one, with no session (`-probeBeginDrag:`, as listops'), and ended at once; its archived payload, the internal data a reader in another process gets, unarchived and checked as a drop does, into the step's `drag_*` fields. S is active, so D220 has it archive `indices` as an empty array. Then A's playlist, the 10k fixture, made active |
+| `drag_bound_active` | The same drag of A's rows 0-4, its playlist active now and the step before settled: its `indices` |
 | `put_back` | The queue flushed, S removed, the 10k fixture's track taken out if no undo did (`restored=1`), both fixtures' selection and focus as at bound_start, the playlist active then active again, the first responder back |
 
 Each settles as a panels step does (`isPanelsStepReady`), with no note waiting for its flush and no panel's work out
@@ -1829,12 +1832,16 @@ Each settles as a panels step does (`isPanelsStepReady`), with no note waiting f
 # bound_step  <t_ns>  step= settle=ok|timeout driven=0|1 why=<reason>|- via=<panel i>|-1 active=<class> s_count=<n>|gone
                       f10k_count= f10k_order= f10k_undo=0|1 f50k_count= f50k_order= f50k_undo=0|1 queue= queue_f10k= queue_f50k=
                       queue_s= selection=<ui_selection_manager's count>|- restored=0|1 pre_sel=<n>|- pre_selection=<n>|-
+                      drag_indices=<n>|none|- drag_source=<class>|none|- drag_ref=<class>|none|- drag_paths=<n>|-
+                      drag_active=<class>|-
 ```
 
 `active` is the active playlist's class; `*_order` an order hash over each fixture's tracks (FNV, as listops'); `queue_*` the
 queue's entries by the playlist each names (`m_playlist`); `selection` what Properties would show, as a count; `pre_sel` and
 `pre_selection` only at bound-mixed's `focus_bound`, `-` elsewhere: the bound panel's selected count and Properties' count
-before the focus change, a poll after the selection.
+before the focus change, a poll after the selection. `drag_*` only at the two drag steps, `-` elsewhere (and absent from a
+probe before W5): the payload's `indices` count (`none` with no array), the playlists its `sourcePlaylist` and `sourceRef`
+name by class (`none` with neither), its `paths` count, and the active playlist's class when the drag was taken.
 
 **The verdicts** (`probe_report.py --bound-verdict` and `--mixed-verdict <launch folder>`, which the driver prints for
 bound-pair and bound-mixed and exits 2 on; the report's "Bound panels" has each check and what it rests on, and Flags each
@@ -1845,8 +1852,10 @@ failure):
   `text_ok=1`, at every bound step; `switch` and `edit_active` leave both panels' `ref`, `count`, `top_index`, `rows_hash`
   and `opens` as at bound_start, with S active; `edit_bound` raises only A's count, by 1, with its opens unchanged and a draw;
   `select_active` changes neither panel's `sel`, `select_bound` only B's, to 5; `undo_bound` brings A's count back and leaves
-  S's; `queue_bound` adds 5 entries naming the 50k fixture; `s_differs=1` for both at the switch (K7); after `put_back` both
-  fixtures' order hashes are as at bound_start, S is gone and `panels-put_back.png` is kept.
+  S's; `queue_bound` adds 5 entries naming the 50k fixture; `s_differs=1` for both at the switch (K7); D220's writer side
+  (K6): `drag_bound`, taken with S active, reads back `drag_indices=0` with `drag_source` and `drag_ref` the 50k fixture and
+  5 paths, and `drag_bound_active`, taken with the 10k fixture active, `drag_indices=5` with both the 10k fixture; after
+  `put_back` both fixtures' order hashes are as at bound_start, S is gone and `panels-put_back.png` is kept.
 - **mixed**: two visible panels side by side, one Active and one bound to the 10k fixture; every bound step ran and settled;
   each shows its own playlist (the Active one the active playlist's class) with `text_ok=1` at every bound step; the Active
   panel never reopens on bound edits (its `opens` the same across `edit_bound`, `select_bound`, `undo_bound` and `queue_bound`,
@@ -1854,7 +1863,9 @@ failure):
   panel's `sel`, which is 5 (the rows focus_bound selected, so an empty selection can't pass as 0 and 0), at `focus_active`
   the Active one's, and the two differ; and at `focus_bound` the 5 had reached the bound panel before the focus change
   (`pre_sel=5`) while Properties didn't show them yet (`pre_selection` a count, not 5), so it was the first responder change
-  that moved Properties, not the selection's arrival. K6: W5 gates the checks before the last, W6 the last.
+  that moved Properties, not the selection's arrival. K6: W5 gates the checks before the last, W6 the last. Until W6 the
+  report shows that check's row as `fail, not gated yet` when it fails (`UNGATED_CHECKS` in `probe_report.py`), and the
+  verdict, the driver's exit and the Flags leave it out.
 
 **`--edits --bound`**: one launch on a fresh run copy with `bound-one.txt`, the 50k fixture active (`prepare-run --active`)
 and both fixtures at their deep anchors; a quiet trial, then the edits trial with `"bound": 1`, its target the 10k fixture by
@@ -1878,8 +1889,9 @@ while another is active, once a flush with the events in `a`, and in no `h_*` ma
 events, the active playlist's, as before. `g_flushMarks` (what an edits step waits for) and `FLUSH_MARKS` (where the report
 finds a step's flush) count it, so `--edits --bound` settles and times its steps by it; so do `g_perturbations` (a shot's
 `perturbed`) and `PERTURBING` (a trial's perturbed flag), as a flush that reaches a panel. With no bound panel showing a
-playlist there is no bound callback and no `b_edits`, so classic runs mark what they did. Until W5 binds a panel nothing is
-watched, so W4's archive still fails the bound verdicts as W2's does.
+playlist there is no bound callback and no `b_edits`, so classic runs mark what they did. Until W5 bound a panel nothing was
+watched, so W4's archive fails the bound verdicts as W2's does; from W5 a bound panel's `showing` tells the callbacks which
+playlist it shows (`setWatched`), and the bound callback exists while one does.
 
 **The negative control** (orchestrator; agents never launch, K1): bound-pair, bound-mixed and `--edits --bound` on W2's own
 archive, which has the steps and fields and no binding. Its panels show the active playlist, so bound fails on what they show
@@ -1889,9 +1901,10 @@ neither the steps nor the fields, for one thing only: its panel lines' `bind=` (
 if not; the driver's summary lists each panel's). If the braces are lost, W5 accepts a bare 36-character `guid:` with a test.
 The outcome goes into `docs/DEVLOG.md`.
 
-**Not verified in the host:** whether the host passes `{…}` in a layout line's value; whether a splitter with one child
-(bound-one) or side-by-side panels lay out as the templates mean; whether `ui_selection_manager` follows a panel that isn't
-the active playlist's; how long the steps take (about 20 s more a launch, a guess).
+**Measured (K1 outcomes, 2026-11-16):** the host keeps the braces in a layout line's value (`bind_form=braces`), so W5 takes
+only the braced form; bound-pair's two panels lay out side by side. **Not verified in the host:** whether a splitter with
+one child (bound-one) lays out as the template means; whether `ui_selection_manager` follows a panel that isn't the active
+playlist's; how long the steps take (about 20 s more a launch, a guess).
 
 ## Trial kind styles
 
