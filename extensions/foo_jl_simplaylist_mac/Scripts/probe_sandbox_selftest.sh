@@ -318,7 +318,7 @@ def bound_lines(trial):
         record = dict(host, f10k_count=10001 if edited else 10000, f10k_order="1011101110111011" if edited else "1010101010101010")
         queued = 5 if step in ("queue_bound", "focus_bound", "focus_active") and not mixed else 0
         driven, why = (0, "no_panel") if step == "focus_active" and not mixed else (1, "-")
-        selection = {"focus_bound": 0 if mixed else 5, "focus_active": 3 if mixed else 5}.get(step, 3 if active == "scratch" and step not in ("switch", "edit_active", "edit_bound") else 0)
+        selection = {"focus_bound": 5, "focus_active": 3 if mixed else 5}.get(step, 3 if active == "scratch" and step not in ("switch", "edit_active", "edit_bound") else 0)
         lines.append("# panels_step\t%d\tstep=%s settle=ok waited_ms=1100 panels=2" % (now, step))
         lines.append("# bound_step\t%d\tstep=%s settle=ok driven=%d why=%s via=-1 active=%s s_count=%s f10k_count=%d f10k_order=%s f10k_undo=0 f50k_count=%d f50k_order=%s f50k_undo=0 queue=%d queue_f10k=0 queue_f50k=%d queue_s=0 selection=%d restored=%d"
                      % (now, step, driven, why, active, s_count.get(step, "21"), record["f10k_count"], record["f10k_order"],
@@ -329,7 +329,8 @@ def bound_lines(trial):
             tens = (mixed and i == 1) or (not mixed and i == 0)
             count = 10001 if tens and edited else (10000 if tens else 50000)
             sel = 5 if step in ("select_bound", "undo_bound", "queue_bound", "focus_bound", "focus_active") and not mixed and i == 1 else 0
-            if mixed and i == 1 and step == "select_bound":
+            # In mixed, B is A: undo_bound takes select_bound's 5 back and focus_bound selects them again.
+            if mixed and i == 1 and step in ("select_bound", "focus_bound", "focus_active"):
                 sel = 5
             if plain:
                 count, sel = (4000 if active == "other" else 21), (3 if step in BOUND_STEPS[4:10] else 0)

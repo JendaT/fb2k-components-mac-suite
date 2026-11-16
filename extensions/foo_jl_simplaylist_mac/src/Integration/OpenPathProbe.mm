@@ -4782,8 +4782,9 @@ void runPanelsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
 //   select_active  rows 0-2 of S selected, through the host
 //   select_bound   B to its top, then a click on row 0 and a shift-click on row 4
 //   undo_bound     Cmd+Z through A's performKeyEquivalent:, A first responder
-//   queue_bound    Q through B's keyDown:, with B's rows 0-4 selected
-//   focus_bound    B first responder
+//   queue_bound    Q through B's keyDown:, with B's rows 0-4 selected (where B is A, with what undo_bound restored)
+//   focus_bound    B first responder; where B is A (bound-mixed), the Active panel first responder and the 10k
+//                  fixture's rows 0-4 selected through the host first (boundSelectBeforeFocus)
 //   focus_active   the Active panel first responder; none in a layout with no Active panel
 //   put_back       the queue flushed, S removed, the 10k fixture's track taken out if it's still in, both fixtures'
 //                  selection and focus as at bound_start, the playlist active then active again, the first responder back
@@ -4898,6 +4899,27 @@ std::string boundFirstResponder(BoundRun &bound, SimPlaylistView *view) {
 
 SimPlaylistController *boundPanelAt(NSArray<SimPlaylistController *> *panels, long place) {
     return place >= 0 && (NSUInteger)place < panels.count ? panels[(NSUInteger)place] : nil;
+}
+
+// focus_bound's first part where B is A (no panel bound to the 50k fixture: bound-mixed). undo_bound restored the undo
+// point's selection, so select_bound's 5 are gone, and it left A first responder, so focus_bound alone would neither change
+// the first responder nor give B a known selection: the mixed verdict's Properties check would compare what the run
+// copy's fixture happened to hold with itself. The Active panel first responder, then the 10k fixture's rows 0-4
+// selected through the host while A isn't, so focus_bound then makes A first responder holding 5: the 5 reach Properties
+// through D209's set_selection on becoming first responder, as K10 has a bound panel set none while it isn't first
+// responder. Its checks come before it does anything.
+std::string boundSelectBeforeFocus(BoundRun &bound, NSArray<SimPlaylistController *> *panels, const BoundPanels &parts,
+                                   size_t f10k) {
+    auto manager = playlist_manager::get();
+    if (f10k == SIZE_MAX) return "no_fixture";
+    if (manager->playlist_get_item_count(f10k) <= (size_t)kBoundSelectLast) return "too_short";
+    SimPlaylistController *active = boundPanelAt(panels, parts.active);
+    if (active) {
+        const std::string why = boundFirstResponder(bound, active.playlistView);
+        if (!why.empty()) return why;
+    }
+    manager->playlist_set_selection(f10k, pfc::bit_array_true(), pfc::bit_array_range(0, (size_t)kBoundSelectLast + 1));
+    return "";
 }
 
 // put_back's part, and every way out's: nothing of the steps left in the run copy that can be taken out.
@@ -5039,6 +5061,10 @@ std::string boundRunStep(PanelsRun &run, NSArray<SimPlaylistController *> *panel
         SimPlaylistController *controller = boundPanelAt(panels, place);
         if (!controller) return "no_panel";
         bound.via = place;
+        if (name == "focus_bound" && parts.b == parts.a) {
+            const std::string why = boundSelectBeforeFocus(bound, panels, parts, f10k);
+            if (!why.empty()) return why;
+        }
         return boundFirstResponder(bound, controller.playlistView);
     }
     if (name == "put_back") {

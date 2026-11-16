@@ -3152,6 +3152,13 @@ check("mixed: Properties staying with the Active panel", bound_failing(MIXED_OK,
       [M_PROPERTIES])
 check("mixed: two selections of one size tell nothing", bound_failing(MIXED_OK, "mixed", both(
     panel_set("focus_bound", 1, sel="3"), bound_set("focus_bound", selection="3"))), [M_PROPERTIES])
+check("mixed: the bound panel setting an empty selection", bound_failing(MIXED_OK, "mixed", bound_set("focus_bound", selection="0")),
+      [M_PROPERTIES])
+check("mixed: nothing selected in it and nothing in Properties tells nothing (as undo_bound leaves it)",
+      bound_failing(MIXED_OK, "mixed", both(panel_set("focus_bound", 1, sel="0"), bound_set("focus_bound", selection="0"))),
+      [M_PROPERTIES])
+check("mixed: nor another count than focus_bound's 5", bound_failing(MIXED_OK, "mixed", both(
+    panel_set("focus_bound", 1, sel="4"), bound_set("focus_bound", selection="4"))), [M_PROPERTIES])
 check("mixed: focus_active must run", bound_failing(MIXED_OK, "mixed", bound_set("focus_active", driven="0", why="no_panel")),
       [B_RAN, M_PROPERTIES])
 check("mixed: the negative control fails on what the panels show",

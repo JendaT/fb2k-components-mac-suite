@@ -1816,8 +1816,8 @@ in its jl_bind.
 | `select_active` | S's rows 0-2 selected through the host: 3, so `focus_*` can tell it from B's 5 |
 | `select_bound` | B scrolled to its top, then a click on row 0 and a shift-click on row 4, through the view's own `mouseDown:` and `mouseUp:` |
 | `undo_bound` | A first responder, then ⌘Z through its `performKeyEquivalent:` |
-| `queue_bound` | Q through B's `keyDown:`, with its rows 0-4 selected |
-| `focus_bound` | B first responder |
+| `queue_bound` | Q through B's `keyDown:`, with its rows 0-4 selected (in bound-mixed, where B is A, with what undo_bound restored) |
+| `focus_bound` | B first responder. Where B is A (bound-mixed), undo_bound restored the undo point's selection and left A first responder, so first the Active panel is made first responder and the 10k fixture's rows 0-4 are selected through the host: A then becomes first responder holding 5 |
 | `focus_active` | The Active panel first responder; `driven=0 why=no_panel` in a layout with none (bound-pair) |
 | `put_back` | The queue flushed, S removed, the 10k fixture's track taken out if no undo did (`restored=1`), both fixtures' selection and focus as at bound_start, the playlist active then active again, the first responder back |
 
@@ -1849,7 +1849,8 @@ failure):
   each shows its own playlist (the Active one the active playlist's class) with `text_ok=1` at every bound step; the Active
   panel never reopens on bound edits (its `opens` the same across `edit_bound`, `select_bound`, `undo_bound` and `queue_bound`,
   with the 10k fixture really edited); and "Properties follow first responder (W6)": `selection` at `focus_bound` is the bound
-  panel's `sel`, at `focus_active` the Active one's, and the two differ. K6: W5 gates the checks before the last, W6 the last.
+  panel's `sel`, which is 5 (the rows focus_bound selected, so an empty selection can't pass as 0 and 0), at `focus_active`
+  the Active one's, and the two differ. K6: W5 gates the checks before the last, W6 the last.
 
 **`--edits --bound`**: one launch on a fresh run copy with `bound-one.txt`, the 50k fixture active (`prepare-run --active`)
 and both fixtures at their deep anchors; a quiet trial, then the edits trial with `"bound": 1`, its target the 10k fixture by

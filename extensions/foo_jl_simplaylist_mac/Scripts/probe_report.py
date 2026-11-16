@@ -3408,7 +3408,8 @@ def menu_preview_lines(launch):
 # jl_bind yet fails them on what its panels show, not on missing fields.
 BOUND_STEPS = ("bound_start", "switch", "edit_active", "edit_bound", "select_active", "select_bound", "undo_bound",
                "queue_bound", "focus_bound", "focus_active", "put_back")
-# select_bound's rows 0-4, and what Q queues from them.
+# select_bound's rows 0-4, and what Q queues from them; also what B holds at focus_bound (in bound-mixed, where B is A,
+# focus_bound selects them again through the host, as undo_bound took them back).
 BOUND_SELECTED = 5
 BOUND_QUEUED = 5
 # A bound step's record, as the steps table's columns.
@@ -3592,7 +3593,8 @@ def bound_checks(launch):
 
 def mixed_checks(launch):
     """The mixed verdict (W2), for bound-mixed.txt: the Active panel never reopens on bound edits, and Properties follow
-    first responder. The second half is W6's (K6): its check says so."""
+    first responder. The second half is W6's (K6): its check says so. It holds the bound panel's selection at focus_bound
+    to the 5 rows the probe selected before it, so a bound panel that sets an empty selection can't pass on an empty one."""
     if not launch.bound_steps:
         return [("The bound steps ran", False, "no bound_step line: a probe build from before W2, or no bound_steps in "
                                                "the plan")]
@@ -3626,12 +3628,18 @@ def mixed_checks(launch):
                     "panel %d's opens %s from edit_active to queue_bound" % (active, field("queue_bound", active, "opens")))))
     bound_focus, active_focus = bound_step_record(launch, "focus_bound"), bound_step_record(launch, "focus_active")
     bound_sel, active_sel = field("focus_bound", a, "sel"), field("focus_active", active, "sel")
-    follows = bound_focus.get("driven") == "1" and active_focus.get("driven") == "1" and \
+    known = bound_sel == str(BOUND_SELECTED)
+    follows = bound_focus.get("driven") == "1" and active_focus.get("driven") == "1" and known and \
         bound_focus.get("selection") == bound_sel and active_focus.get("selection") == active_sel and bound_sel != active_sel
+    if not known:
+        caveat = "; the bound panel's selection isn't the %d rows focus_bound selects, so this tells nothing" % BOUND_SELECTED
+    elif bound_sel == active_sel:
+        caveat = "; the two selections are the same size, so this tells nothing"
+    else:
+        caveat = ""
     checks.append(("Properties follow first responder (W6)", follows,
                    "with the bound panel first responder, Properties %s and its selection %s; with the Active one, %s and %s%s" % (
-                       bound_focus.get("selection", "-"), bound_sel, active_focus.get("selection", "-"), active_sel,
-                       "; the two selections are the same size, so this tells nothing" if bound_sel == active_sel else "")))
+                       bound_focus.get("selection", "-"), bound_sel, active_focus.get("selection", "-"), active_sel, caveat)))
     return checks
 
 

@@ -3501,3 +3501,23 @@ before the binding (W3-W6) so it has a negative control. Probe and scripts only:
 **Negative control** (the orchestrator's, K1): not run yet. To record here: bound-pair, bound-mixed and `--edits --bound` on
 W2's own archive, each verdict failing on what the panels show; and from bound-pair on 7e6fc44's archive, the panels' `bind=`
 (`guid` if the host keeps a layout value's braces, `unknown` if not).
+
+## 2026-11-16: the mixed verdict's Properties check holds a known selection (W2 fix)
+
+From W2's review. In bound-mixed no panel is bound to the 50k fixture, so B is A. undo_bound restores the undo point's
+selection (as listops measured at p4-base), which takes select_bound's 5 rows back, and it leaves A first responder, so
+focus_bound neither changed the first responder nor gave the bound panel a selection any step controls. The check then
+compared what the run copy's fixture held with itself: 0 and 0 in the fixture, which a W6 whose bound panel sets an empty
+selection would pass, and a fixture saved with 3 selected would fail a correct W6 as "the same size". Probe and scripts
+only; the normal build doesn't compile any of it. Untested in the host: nothing was launched.
+
+- **focus_bound**, where B is A: the Active panel first responder, the 10k fixture's rows 0-4 selected through the host
+  while A isn't first responder, then A first responder. So the 5 reach Properties through D209's set_selection on
+  becoming first responder: a bound panel that sets it only after its own selection changes, and only while first
+  responder (K10), leaves Properties at the Active panel's 3 and fails. bound-pair is unchanged: B keeps select_bound's 5
+  and focus_bound moves the first responder from A to it.
+- **The check** also holds the bound panel's `sel` at focus_bound to 5 (`BOUND_SELECTED`). Three new
+  `probe_report_check.py` cases: Properties 0 with the panel at 5, both 0, both 4. The last two pass the report from
+  before this fix. mixedok and the self-test's fake have the bound panel at 5 from focus_bound on.
+- **For the negative control** (K1): this commit's archive has focus_bound as W5 and W6 will run it; on fcdab2cc's, the
+  bound panel in bound-mixed comes to focus_bound with what the undo restored.
