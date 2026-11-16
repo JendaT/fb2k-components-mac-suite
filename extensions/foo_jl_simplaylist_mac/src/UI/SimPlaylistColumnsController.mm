@@ -52,6 +52,9 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
     // The group column's rules (Core/GroupColumnShown.h): whether the style hides it, and whether a header drag or
     // a Ctrl+scroll has moved it and hasn't ended, so the view holds a width that isn't stored yet.
     simplaylist::GroupColumnShown _groupColumn;
+    // A Display Style preview's hold of List's horizontal scroll (-holdHorizontalOriginForPreview).
+    BOOL _holdsPreviewOriginX;
+    CGFloat _previewOriginX;
 }
 // The stored layout, with any hidden columns in their places. It and columns share their
 // objects, so a width set through one is in the other.
@@ -169,19 +172,38 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
     [_fitter holdWidthsAtRoom:[self columnRoomInClipWidth:_scrollView.contentView.bounds.size.width]];
 }
 
-- (void)restoreColumnWidthsForPreview {
-    if (!_scrollView) return;
+- (BOOL)restoreColumnWidthsForPreview {
+    if (!_scrollView) return NO;
     const CGFloat clipWidth = _scrollView.contentView.bounds.size.width;
-    if (![_fitter restoreHeldWidthsAtRoom:[self columnRoomInClipWidth:clipWidth]]) return;
+    if (![_fitter restoreHeldWidthsAtRoom:[self columnRoomInClipWidth:clipWidth]]) return NO;
     // The widths are this room's again, as fitted to this clip.
     _fittedClipWidth = clipWidth;
     // Unconditional, as after a fit that moved them: the document's width follows.
     [_playlistView reloadData];
     [_headerBar setNeedsDisplay:YES];
+    return YES;
 }
 
 - (void)releaseColumnWidthsForPreview {
     [_fitter releaseHeldWidths];
+    _holdsPreviewOriginX = NO;
+}
+
+- (void)holdHorizontalOriginForPreview {
+    if (!_scrollView) return;
+    _previewOriginX = _scrollView.contentView.bounds.origin.x;
+    _holdsPreviewOriginX = YES;
+}
+
+- (void)restoreHorizontalOriginForPreview {
+    if (!_holdsPreviewOriginX || !_scrollView) return;
+    NSClipView *clip = _scrollView.contentView;
+    NSRect bounds = clip.bounds;
+    if (bounds.origin.x == _previewOriginX) return;
+    bounds.origin.x = _previewOriginX;
+    // The vertical position as it is. The bounds notification moves the header with it (-scrollViewDidScroll:).
+    [clip scrollToPoint:[clip constrainBoundsRect:bounds].origin];
+    [_scrollView reflectScrolledClipView:clip];
 }
 
 // The one path for a change to the column set or order, from a user's edit, another

@@ -236,7 +236,9 @@ both size through `-updateDocumentSize`, and both keep the anchor. The session n
 - **The live preview** (D179, Y14) runs in the panel itself. `SimPlaylistStyleMenu` is the delegate of every menu it builds:
   `menuWillOpen:` begins or resumes the session and cancels a pending revert; a highlight asks for the preview after 80 ms
   in the run loop's common modes, a later highlight replacing a waiting one; `menuDidClose:` asks for the revert a run-loop
-  turn later, which an action or a reopening cancels. A step is the stored settings with the choice taken
+  turn later, which an action or a reopening cancels. The controller's return from a menu it popped asks the style menu
+  for the session's end a turn later (`-menuTrackingDidReturn`), which a reopening cancels too, so a menu opened again at
+  once keeps its preview. A step is the stored settings with the choice taken
   (`StylePreview::preview`), through `applySettings:classes:anchor:` with the pin's anchor: no config write, no notification,
   so no other panel moves. It marks `SPL_MARK(style_preview, ...)` instead of `settings_applied`, and ends with
   `[window displayIfNeeded]` and `[CATransaction flush]`, C2's fallback, in from the start. A load from another panel
@@ -252,8 +254,11 @@ both size through `-updateDocumentSize`, and both keep the anchor. The session n
   revert keeps the pin held for later switches (`holdCommitted`, `keepThroughRevert`): its index names another track.
 - **The columns.** A step from or to List hides or shows the group column, and the fit after it writes stretch widths for the
   new room. So the session holds the columns' widths as it found them, with their room, and puts them back after every step at
-  that room (`ColumnFitter -holdWidthsAtRoom:`, `-restoreHeldWidthsAtRoom:`, Y14's fix). Resting on Rows or Grid and leaving
-  the menu leaves List's columns as they were.
+  that room (`ColumnFitter -holdWidthsAtRoom:`, `-restoreHeldWidthsAtRoom:`, Y14's fix). Putting them back can bring back a
+  horizontal scroller the fit removed (legacy scrollers), which shortens the clip after the anchor was applied; the step
+  then applies the anchor again. A session that begins in List holds its horizontal scroll too, which Rows and Grid take
+  to 0, and puts it back whenever a step, the revert or a commit lands in List; the header follows. Resting on Rows or
+  Grid and leaving the menu leaves List's columns, its viewport and its horizontal scroll as they were.
 - **Preferences** (Y15): a Display Style box with a Style pop-up and the Rows and Grid option pop-ups, each enabled only
   while Style is its style, and a note pointing to Display Settings for List's Header Display. Each pop-up writes one key,
   the menu choice's own write, then posts SettingsChanged. No hover preview.

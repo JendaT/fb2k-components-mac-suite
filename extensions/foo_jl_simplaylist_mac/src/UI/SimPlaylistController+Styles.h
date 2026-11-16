@@ -87,8 +87,9 @@ typedef NS_ENUM(NSInteger, SimPlaylistStylePinFrom) {
 - (void)stylePreviewWillApplyChanges:(const simplaylist::PlaylistChanges &)changes
                           inPlaylist:(const simplaylist::PlaylistRef &)playlist;
 // After a menu with the Display Style items, popped by the controller, has returned: the pin goes back to the column
-// header menu's rule, and the preview session ends a turn later, putting the panel back if nothing was chosen. The
-// submenu's own close has asked for that already; this is for a close it didn't hear.
+// header menu's rule, and the preview session ends a turn later (SimPlaylistStyleMenu -menuTrackingDidReturn), putting
+// the panel back if nothing was chosen, unless a menu of the items opens before then. The submenu's own close has asked
+// for that already; this is for a close it didn't hear.
 - (void)styleMenuTrackingDidReturn;
 
 @end

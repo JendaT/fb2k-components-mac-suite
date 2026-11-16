@@ -13,8 +13,10 @@
 //  (80 ms, in the run loop's common modes, so it fires while the menu tracks) asks the host to show it, a title or nothing
 //  highlighted the settings as stored; a highlight before that replaces the one waiting, so a pass over the options
 //  previews only where it stops. Its closing asks the host to put the panel back a run-loop turn later, which an option's
-//  action in the meantime makes a no-op on the host's side, and a reopening cancels. The host does it all on the panel
-//  itself: nothing is stored until an option is chosen.
+//  action in the meantime makes a no-op on the host's side, and a reopening cancels. The host's return from a menu it
+//  popped with these items asks for the session's end a turn later too (menuTrackingDidReturn), which a reopening also
+//  cancels, so a menu opened again at once keeps its live preview. The host does it all on the panel itself: nothing is
+//  stored until an option is chosen.
 //
 //  SDK-free (Scripts/check_sdk_free.sh), and tested window-less by Tests/SimPlaylistStyleMenuTests.mm.
 //
@@ -38,6 +40,9 @@ NS_ASSUME_NONNULL_BEGIN
 // A menu built here closed, a run-loop turn ago, and none has opened since: put the panel back, unless an option was
 // chosen meanwhile.
 - (void)styleMenuRevertPreview;
+// The host's menu with these items returned a run-loop turn ago (-menuTrackingDidReturn), after the revert its close asked
+// for, and none built here has opened since: the session is over, the panel put back if it still shows an option.
+- (void)styleMenuEndPreview;
 @end
 
 // The delegate of every menu it builds: AppKit calls menuWillOpen:, menu:willHighlightItem: and menuDidClose:.
@@ -60,6 +65,11 @@ NS_ASSUME_NONNULL_BEGIN
 // The preview a highlight is waiting to ask for, asked now if there is one: what the delay would do, without the wait.
 // Whether one was waiting.
 - (BOOL)flushPendingPreview;
+
+// The host popped a menu with these items (the track menu, the empty-space menu) and it has returned: the host's session
+// ends a run-loop turn later (styleMenuEndPreview), after the revert the close asked for, in the common modes. A menu
+// built here that opens before then cancels it, as it cancels that revert, so a quick reopen isn't ended under it.
+- (void)menuTrackingDidReturn;
 
 // The last menu built here, while it lives: the submenu of the last item, or the last menu of its own. For the probe's
 // menu trial, which drives its highlight.

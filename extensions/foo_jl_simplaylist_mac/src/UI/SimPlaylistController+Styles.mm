@@ -76,6 +76,10 @@ auto headerTopOf(SimPlaylistController *controller) {
     _stylePreviewToken = [_playlistView.playlistToken copy];
     _stylePreview.begin([self stylePreviewPin]);
     [_columnsController holdColumnWidthsForPreview];
+    // List scrolls sideways; Rows and Grid, as wide as the clip, take x to 0. A step back in List puts it back.
+    if ([self appliedSettings].displayStyle == simplaylist::kDisplayStyleList) {
+        [_columnsController holdHorizontalOriginForPreview];
+    }
 }
 
 // Resting on an option: the stored settings with it taken, at the pin; a title or nothing, the stored settings.
@@ -141,12 +145,12 @@ auto headerTopOf(SimPlaylistController *controller) {
     SPL_MARK(style_menu, spl_probe::style_menu_return);
     _stylePinFrom = SimPlaylistStylePinFromSelection;
     _stylePinTrack = -1;
-    [self performSelector:@selector(endStylePreviewAfterMenu) withObject:nil afterDelay:0 inModes:@[NSRunLoopCommonModes]];
+    [[self displayStyleMenu] menuTrackingDidReturn];
 }
 
-// A turn after the menu returned, after the revert its submenu's close asked for: a session still showing an option is put
-// back, then it's over.
-- (void)endStylePreviewAfterMenu {
+// A turn after the menu returned, after the revert its submenu's close asked for, with no menu of the items opened since
+// (SimPlaylistStyleMenu cancels this then): a session still showing an option is put back, then it's over.
+- (void)styleMenuEndPreview {
     const BOOL reverting = _stylePreview.active() && !_stylePreview.committed();
     if (reverting) [self styleMenuRevertPreview];
     _stylePreview.end();
@@ -206,18 +210,25 @@ auto headerTopOf(SimPlaylistController *controller) {
 // no other panel moves, and nothing detects again (every choice is kLayout, DisplayStyleOptions.h). With another playlist
 // on screen than the pin was read in (a switch while the menu was open), no anchor: the pin's index names another track.
 // Back at the room the columns had when the session began, their widths as they were then: the group column's hiding and
-// showing refits them, and the fit back isn't always the identity. Drawn before this returns: the menu tracks in a run
-// loop mode of its own, and the panel shows the step while it's open (C2).
+// showing refits them, and the fit back isn't always the identity. Putting them back can bring back a horizontal scroller
+// the fit took away (legacy scrollers), which shortens the clip after the anchor was applied, at the end of the list
+// clamped to the taller clip: the anchor again then, at the clip as it is. Back in List, its horizontal scroll as the
+// session found it. Drawn before this returns: the menu tracks in a run loop mode of its own, and the panel shows the step
+// while it's open (C2).
 - (void)applyStylePreviewStep:(const simplaylist::StylePreviewStep &)step
                          kind:(simplaylist::StylePreviewKind)kind
                        choice:(NSInteger)choice {
     const unsigned classes = simplaylist::diffSettings([self appliedSettings], step.settings);
     if (classes != 0) {
-        [self applySettings:step.settings
-                    classes:classes
-                     anchor:[self stylePreviewInSamePlaylist] ? std::optional<simplaylist::ScrollAnchor>(step.anchor)
-                                                              : std::nullopt];
-        [_columnsController restoreColumnWidthsForPreview];
+        const std::optional<simplaylist::ScrollAnchor> anchor =
+            [self stylePreviewInSamePlaylist] ? std::optional<simplaylist::ScrollAnchor>(step.anchor) : std::nullopt;
+        [self applySettings:step.settings classes:classes anchor:anchor];
+        if ([_columnsController restoreColumnWidthsForPreview] && anchor) {
+            [_playlistView scrollToPlaylistIndex:(NSInteger)anchor->index pixelOffset:anchor->offset];
+        }
+        if (step.settings.displayStyle == simplaylist::kDisplayStyleList) {
+            [_columnsController restoreHorizontalOriginForPreview];
+        }
         [self.view.window displayIfNeeded];
         [CATransaction flush];
     }

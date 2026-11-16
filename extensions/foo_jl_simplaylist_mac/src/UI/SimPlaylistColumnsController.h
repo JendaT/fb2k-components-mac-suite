@@ -93,10 +93,16 @@ NS_ASSUME_NONNULL_BEGIN
 // hold keeps the columns' widths as the preview found them, for the room they had. After each step, back at that room,
 // -restoreColumnWidthsForPreview puts them back and redraws, so leaving the menu leaves the columns as they were and no
 // later save stores what the preview fitted. A step at another room keeps that room's fit. A column change (another
-// panel's, the editor's) lets the hold go.
+// panel's, the editor's) lets the hold go. The restore says whether a width moved: the document's width followed, which
+// can show or hide a horizontal scroller and so change the clip's height.
 - (void)holdColumnWidthsForPreview;
-- (void)restoreColumnWidthsForPreview;
+- (BOOL)restoreColumnWidthsForPreview;
 - (void)releaseColumnWidthsForPreview;
+// List's horizontal scroll, for a preview that begins in List: Rows and Grid are as wide as the clip, so a step there
+// takes x to 0. Held as it is; put back, within what the document allows, when a step lands in List again, and the header
+// follows through the clip's bounds notification as after any scroll; let go with the widths.
+- (void)holdHorizontalOriginForPreview;
+- (void)restoreHorizontalOriginForPreview;
 
 @end
 

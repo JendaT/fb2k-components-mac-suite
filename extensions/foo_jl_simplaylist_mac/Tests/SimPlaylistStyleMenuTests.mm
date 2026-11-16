@@ -13,7 +13,9 @@
 //  one preview of the last, which a synchronous flush asks for at once and the run loop asks for once the delay has
 //  passed; a title or nothing previews the stored settings (-1); a close asks the host to revert a run-loop turn later,
 //  which an opening within that turn cancels, and so does an option's action, which also drops a highlight still
-//  waiting. Run by Scripts/build.sh.
+//  waiting; the host's return from its menu asks for the session's end a turn later, after the revert, which an opening
+//  before then cancels, so a quick reopen keeps its preview. The run loop turns in NSEventTrackingRunLoopMode, as a menu's
+//  tracking turns it, so a delay, revert or end scheduled in the default mode only fails. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistStyleMenu.mm
 // TEST_FRAMEWORKS: AppKit
@@ -36,7 +38,7 @@ using namespace simplaylist;
 @public
     SimPlaylistSettings _settings;
     std::vector<NSInteger> _commits;
-    // What the menu asked of the live preview, in order: "begin", "preview <choice>", "revert".
+    // What the menu asked of the live preview, in order: "begin", "preview <choice>", "revert", "end".
     std::vector<std::string> _preview;
 }
 
@@ -59,6 +61,10 @@ using namespace simplaylist;
 
 - (void)styleMenuRevertPreview {
     _preview.push_back("revert");
+}
+
+- (void)styleMenuEndPreview {
+    _preview.push_back("end");
 }
 
 @end
@@ -237,12 +243,12 @@ void testCommit() {
     CHECK_EQ(host->_commits.size(), 0, "nothing told");
 }
 
-// The run loop turned for this long, as the menu's tracking turns it: in the common modes, where the delay and the
-// revert are scheduled.
+// The run loop turned for this long, as the menu's tracking turns it: in NSEventTrackingRunLoopMode, one of the common
+// modes the delay, the revert and the end are scheduled in. One scheduled in the default mode only never runs here.
 void spin(double seconds) {
     NSDate *until = [NSDate dateWithTimeIntervalSinceNow:seconds];
     while ([until timeIntervalSinceNow] > 0) {
-        [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:until];
+        [[NSRunLoop currentRunLoop] runMode:NSEventTrackingRunLoopMode beforeDate:until];
     }
 }
 
@@ -338,6 +344,45 @@ void testCloseAndRevert() {
     if (!host->_commits.empty()) CHECK_EQ(host->_commits[0], 6, "Small Tiles");
 }
 
+void testEndAfterReturn() {
+    FakeStyleMenuHost *host = [[FakeStyleMenuHost alloc] init];
+    SimPlaylistStyleMenu *styleMenu = [[SimPlaylistStyleMenu alloc] initWithHost:host];
+    NSMenu *menu = [styleMenu standaloneMenu];
+    const std::vector<NSMenuItem *> options = optionsOf(menu);
+
+    g_context = "preview: the host's return ends the session a turn later";
+    [styleMenu menuWillOpen:menu];
+    [styleMenu menuDidClose:menu];
+    [styleMenu menuTrackingDidReturn];
+    CHECK_STR(joined(host->_preview), "begin", "not at once");
+    spin(0.05);
+    CHECK_STR(joined(host->_preview), "begin, revert, end", "the revert, then the end");
+
+    g_context = "preview: a reopen before the end";
+    host->_preview.clear();
+    [styleMenu menuWillOpen:menu];
+    [styleMenu menuDidClose:menu];
+    [styleMenu menuTrackingDidReturn];
+    // The next right-click's menu, opened before the run loop turned.
+    [styleMenu menuWillOpen:menu];
+    spin(0.05);
+    CHECK_STR(joined(host->_preview), "begin, begin", "neither the revert nor the end under the new menu");
+    [styleMenu menu:menu willHighlightItem:options[7]];
+    spin(0.2);
+    CHECK_STR(joined(host->_preview), "begin, begin, preview 7", "and it keeps its live preview");
+    [styleMenu menuDidClose:menu];
+    [styleMenu menuTrackingDidReturn];
+    spin(0.05);
+    CHECK_STR(joined(host->_preview), "begin, begin, preview 7, revert, end", "its own close and return end it");
+
+    g_context = "preview: two returns, one end";
+    host->_preview.clear();
+    [styleMenu menuTrackingDidReturn];
+    [styleMenu menuTrackingDidReturn];
+    spin(0.05);
+    CHECK_STR(joined(host->_preview), "end", "once");
+}
+
 }  // namespace
 
 int main() {
@@ -351,6 +396,7 @@ int main() {
         testDelegate();
         testDebounce();
         testCloseAndRevert();
+        testEndAfterReturn();
     }
     TEST_MAIN_END();
 }

@@ -99,8 +99,10 @@ static NSInteger choiceOfItem(NSMenuItem *_Nullable item) {
 #pragma mark - The live preview
 
 - (void)menuWillOpen:(NSMenu *)menu {
-    // A close a moment ago, then this: the same preview goes on, and isn't put back first.
+    // A close a moment ago, or the return of the host's menu, then this: the same preview goes on, and isn't put back or
+    // ended under this menu.
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(revertAfterClose) object:nil];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(endAfterReturn) object:nil];
     SPL_MARK(style_menu, spl_probe::style_menu_open);
     [_host styleMenuBeginPreview];
 }
@@ -135,6 +137,16 @@ static NSInteger choiceOfItem(NSMenuItem *_Nullable item) {
 - (void)revertAfterClose {
     SPL_MARK(style_menu, spl_probe::style_menu_revert);
     [_host styleMenuRevertPreview];
+}
+
+- (void)menuTrackingDidReturn {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(endAfterReturn) object:nil];
+    // A turn later, after the revert the close asked for; in the common modes, as a menu opened again may be tracking.
+    [self performSelector:@selector(endAfterReturn) withObject:nil afterDelay:0 inModes:@[NSRunLoopCommonModes]];
+}
+
+- (void)endAfterReturn {
+    [_host styleMenuEndPreview];
 }
 
 - (void)cancelWaitingPreview {
