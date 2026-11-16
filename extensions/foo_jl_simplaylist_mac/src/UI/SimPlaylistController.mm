@@ -688,17 +688,17 @@
     [_commands removeIndices:indices];
 }
 
-// Cmd+Z and Cmd+Shift+Z: the active playlist's undo and redo through the commands, with no gate, whatever is on screen
-// (PlaylistCommands).
+// Cmd+Z and Cmd+Shift+Z: the panel's playlist's undo and redo through the commands (the active playlist's, with no
+// target), with no gate, whatever is on screen (PlaylistCommands).
 - (void)playlistViewRequestsUndo:(SimPlaylistView *)view {
     simplaylist::runGuarded("Undo/redo", ^{
-        [self->_commands undoActivePlaylist];
+        [self->_commands undoPanelPlaylist];
     });
 }
 
 - (void)playlistViewRequestsRedo:(SimPlaylistView *)view {
     simplaylist::runGuarded("Undo/redo", ^{
-        [self->_commands redoActivePlaylist];
+        [self->_commands redoPanelPlaylist];
     });
 }
 

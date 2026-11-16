@@ -9,6 +9,12 @@
 
 #pragma once
 
+#include "PlaylistRef.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <unordered_map>
+
 namespace simplaylist {
 
 // Nothing is pushed. Not -1: the host reports "no focus" as -1, which would then
@@ -28,5 +34,46 @@ inline FocusEchoAction focusEchoAction(long pushed, bool isOrigin, long to) {
     if (to != pushed) return FocusEchoAction::SetAndScroll;
     return isOrigin ? FocusEchoAction::Ignore : FocusEchoAction::Set;
 }
+
+// A panel that pushes focus, by a number no other panel is ever given, so a closed panel's push can't be taken for a
+// panel made later at its address (D40). kNoFocusPusher is no panel.
+using FocusPusher = uint64_t;
+constexpr FocusPusher kNoFocusPusher = 0;
+
+// The focus each playlist was last pushed to and the panel that pushed it, one push a playlist (D208): two panels on
+// two playlists don't overwrite or forget each other's, and an echo is told apart by the playlist it comes back in.
+// With one playlist pushed to at a time, as when every panel shows the active playlist, it decides as one value for
+// all panels did. Main thread only.
+class FocusEchoPushes {
+public:
+    // A push of index in ref, replacing the one there.
+    void pushed(const PlaylistRef &ref, long index, FocusPusher pusher) { m_pushes[ref] = Push{index, pusher}; }
+
+    // What asker does with the host's focus change to `to` in ref: focusEchoAction against ref's push, or against
+    // nothing pushed. A change from outside forgets ref's push, so the panels after it in the fan-out see nothing
+    // pushed there, which they treat the same way.
+    FocusEchoAction actionFor(const PlaylistRef &ref, FocusPusher asker, long to) {
+        const auto push = m_pushes.find(ref);
+        const long pushedIndex = push == m_pushes.end() ? kNoPushedFocus : push->second.index;
+        const bool isOrigin = push != m_pushes.end() && asker != kNoFocusPusher && push->second.pusher == asker;
+        const FocusEchoAction action = focusEchoAction(pushedIndex, isOrigin, to);
+        if (action == FocusEchoAction::SetAndScroll && push != m_pushes.end()) m_pushes.erase(push);
+        return action;
+    }
+
+    // Nothing pushed in ref from here on: a switch away from it or to it, or a focus about to be set there that has to
+    // read as external.
+    void forget(const PlaylistRef &ref) { m_pushes.erase(ref); }
+    void forgetAll() { m_pushes.clear(); }
+
+    size_t size() const { return m_pushes.size(); }
+
+private:
+    struct Push {
+        long index = kNoPushedFocus;
+        FocusPusher pusher = kNoFocusPusher;
+    };
+    std::unordered_map<PlaylistRef, Push, PlaylistRefHash> m_pushes;
+};
 
 }  // namespace simplaylist

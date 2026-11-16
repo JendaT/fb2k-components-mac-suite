@@ -318,10 +318,12 @@ void SimPlaylistPanelSide::scheduleSecondRun(const simplaylist::PlaylistRef &tar
     });
 }
 
-// Another playlist has opened from a host event or a flush. A pushed index means nothing in it, and selection tracking
-// follows the active playlist.
-void SimPlaylistPanelSide::activeOpened() {
-    [PlaylistCommands forgetPushedFocus];
+// Another playlist has opened from a host event or a flush. A pushed index means nothing in the playlist left or in the
+// one opened, and selection tracking follows the active playlist. A push in a playlist this panel never showed is
+// another panel's, a bound one's (D208).
+void SimPlaylistPanelSide::activeOpened(const std::optional<simplaylist::PlaylistRef> &left) {
+    [PlaylistCommands forgetPushedFocusIn:left];
+    [PlaylistCommands forgetPushedFocusIn:m_session->current()];
     refreshSelectionTracking();
 }
 

@@ -89,6 +89,10 @@ PlaylistViewportSession::PlaylistViewportSession(PlaylistHost &host, AnchorStore
 // OPENING
 // =============================================================================
 
+std::optional<PlaylistRef> PlaylistViewportSession::target() {
+    return m_target ? m_target->resolve() : m_host.activePlaylist();
+}
+
 void PlaylistViewportSession::open(bool captureAnchor) {
     m_hooks.openWillBegin();
     SPL_SCOPE(rebuild);
@@ -106,15 +110,17 @@ void PlaylistViewportSession::open(bool captureAnchor) {
     // What goes up from here isn't known right at any epoch, or past any mark, until the path it takes says so.
     m_rawEpoch = kNoMetadbEpoch;
     m_rawMarks = 0;
-    const std::optional<PlaylistRef> activeRef = m_host.activePlaylist();
+    // The active playlist, or the one the target names (D205).
+    const std::optional<PlaylistRef> targetRef = target();
     // Every change to a playlist comes through here or applyEdits, and a correction through neither, as it
     // changes no track.
-    m_hooks.openBegan(activeRef);
+    m_hooks.openBegan(targetRef);
 
     // A switch or a refresh of the same playlist. Numbers can't tell: a removal can give the next playlist the
-    // same one.
+    // same one. A hover's switch is the active playlist's: a bound panel keeps its outgoing position through a drag.
     const bool currentExists = m_current && m_host.exists(*m_current);
-    const OpenTransition transition = classifyOpen(m_current, activeRef, currentExists, m_probe.isDragSession());
+    const OpenTransition transition =
+        classifyOpen(m_current, targetRef, currentExists, m_probe.isDragSession() && followsActive());
     const bool switching = transition.switching;
 
     // Gone for good: a restored or duplicated playlist gets a new GUID.
@@ -155,7 +161,7 @@ void PlaylistViewportSession::open(bool captureAnchor) {
         m_established = false;
         // A restore still waiting on the outgoing playlist dies with it, and so does a center aimed elsewhere.
         m_restoreRef.reset();
-        if (m_pendingCenter && m_pendingCenter->ref != *activeRef) m_pendingCenter.reset();
+        if (m_pendingCenter && m_pendingCenter->ref != *targetRef) m_pendingCenter.reset();
         m_hooks.leftPlaylist();
     }
 
@@ -164,7 +170,7 @@ void PlaylistViewportSession::open(bool captureAnchor) {
     cancelDetection();
     m_hooks.rowsMayHaveMoved();
 
-    if (!activeRef) {
+    if (!targetRef) {
         applyRawLayout(flatLayout(0));
         m_current.reset();
         m_hooks.showing(std::nullopt);
@@ -173,20 +179,20 @@ void PlaylistViewportSession::open(bool captureAnchor) {
         return;
     }
 
-    m_current = activeRef;
-    m_hooks.showing(activeRef);
-    const size_t itemCount = m_host.itemCount(*activeRef);
+    m_current = targetRef;
+    m_hooks.showing(targetRef);
+    const size_t itemCount = m_host.itemCount(*targetRef);
     // The list kept from when it was left, for a clean open to take back. Out of what's kept whatever the path, so on
     // any other it goes as this open ends (E1).
-    std::optional<Parked> arriving = switching ? unpark(*activeRef) : std::nullopt;
+    std::optional<Parked> arriving = switching ? unpark(*targetRef) : std::nullopt;
 
     // Cold start or first visit this session: the anchor is seeded from its own row, which ungrouped playlists
     // have too and a deleted layout file doesn't take. What's held wins.
-    if (!heldAnchor(*activeRef)) {
+    if (!heldAnchor(*targetRef)) {
         SPL_BEGIN(anchor_load);
-        const std::optional<ScrollAnchor> persisted = m_anchors.load(*activeRef);
+        const std::optional<ScrollAnchor> persisted = m_anchors.load(*targetRef);
         SPL_END(anchor_load);
-        if (persisted) m_held[*activeRef] = *persisted;
+        if (persisted) m_held[*targetRef] = *persisted;
     }
 
     if (itemCount == 0) {
@@ -201,7 +207,7 @@ void PlaylistViewportSession::open(bool captureAnchor) {
 
     const GroupSpec spec = m_hooks.groupSpec();
     // Read before anything lands: a landing spends it.
-    const bool wantsPendingCenter = m_pendingCenter && m_pendingCenter->ref == *activeRef;
+    const bool wantsPendingCenter = m_pendingCenter && m_pendingCenter->ref == *targetRef;
 
     if (spec.grouped()) {
         // The cache is for opening a playlist, cold start included. A refresh of the one on screen never goes
@@ -211,13 +217,13 @@ void PlaylistViewportSession::open(bool captureAnchor) {
         if (switching) {
             int32_t freshness = 0;
             SPL_BEGIN(cache);
-            cacheHit = openCached(*activeRef, itemCount, spec, &freshness, arriving);
+            cacheHit = openCached(*targetRef, itemCount, spec, &freshness, arriving);
             SPL_END(cache, cacheHit ? 1 : 0, freshness);
         }
 
         if (cacheHit) {
             // Usable now, and validation is on its way.
-            restoreBeforeFirstDraw(*activeRef);
+            restoreBeforeFirstDraw(*targetRef);
         } else if (!switching && showsFullLayout(itemCount, spec)) {
             // Same list length, same spec, with the whole list's groups up. They stay until validation says
             // otherwise, so no window and nothing detected on main. Since S20 only an edit applyDelta can't build
@@ -227,13 +233,13 @@ void PlaylistViewportSession::open(bool captureAnchor) {
             m_rawDirty = IndexRange{0, itemCount};
             validate();
         } else {
-            openWindow(*activeRef, itemCount, spec);
+            openWindow(*targetRef, itemCount, spec);
         }
     } else {
         applyRawLayout(flatLayout(itemCount));
         SPL_DETECTED_UPTO(itemCount);
         SPL_MARK(groups_complete, spl_probe::complete_ungrouped);
-        if (switching) restoreBeforeFirstDraw(*activeRef);
+        if (switching) restoreBeforeFirstDraw(*targetRef);
     }
 
     m_hooks.landed();
@@ -245,8 +251,8 @@ void PlaylistViewportSession::open(bool captureAnchor) {
     // frame goes once more on the next turn. Until then a draw there asks for no art, which that run does. A
     // refresh keeps its viewport.
     if (openNeedsSecondRun(switching, wantsPendingCenter, m_probe.frameIsReal())) {
-        m_restoreRef = activeRef;
-        m_hooks.scheduleSecondRun(*activeRef);
+        m_restoreRef = targetRef;
+        m_hooks.scheduleSecondRun(*targetRef);
     }
 }
 
@@ -254,7 +260,7 @@ void PlaylistViewportSession::openIfDifferent() {
     // A set change comes here, a removal among them, whichever playlist is on screen: what's kept for one that's gone goes
     // now, not at quit. The open below drops the one on screen's if it went.
     dropParkedOfRemoved();
-    if (m_host.activePlaylist() == m_current) {
+    if (target() == m_current) {
         // The playlist on screen, marked since the session last heard every change to it: an item event no flush brought.
         // Every item event on the active playlist is noted as well as marked, and the handler's flush came first, so this
         // one was made while the host had another playlist active, and it switched back before this handler ran: nothing
@@ -264,8 +270,9 @@ void PlaylistViewportSession::openIfDifferent() {
         if (m_current && m_layouts.markedSince(*m_current, m_heardMarks)) open();
         return;
     }
+    const std::optional<PlaylistRef> left = m_current;
     open();
-    m_hooks.activeOpened();
+    if (followsActive()) m_hooks.activeOpened(left);
 }
 
 void PlaylistViewportSession::secondRun(const PlaylistRef &target) {
@@ -795,7 +802,12 @@ void PlaylistViewportSession::putLayout(const PlaylistRef &ref) {
 
 void PlaylistViewportSession::applyChanges(const PlaylistChanges &changes, const ChangedTracksPtr &changedTracks) {
     if (!changes.touchesPlaylist() && !changedTracks) return;
-    if (m_host.activePlaylist() != m_current) {
+    const std::optional<PlaylistRef> targetRef = target();
+    // A target that names no playlist, with nothing on screen: nothing to open, and opening it on every flush would be
+    // the "Playlist not found" panel reopening for every other playlist's edit (K9). A panel that follows the active
+    // playlist opens as it did, as one with nothing active always has.
+    if (!followsActive() && !targetRef && !m_current) return;
+    if (targetRef != m_current) {
         openIfDifferent();
         return;
     }
@@ -816,17 +828,20 @@ void PlaylistViewportSession::applyChanges(const PlaylistChanges &changes, const
         }
         if (!mine.empty()) {
             applyEdits(mine, changedTracks != nullptr);
-        } else if (!changes.deltas.empty()) {
+        } else if (followsActive() && std::any_of(changes.deltas.begin(), changes.deltas.end(),
+                                                  [](const PlaylistDelta &delta) { return !delta.bound; })) {
             // Notes that name another list, which the flush-first rule should have kept from happening: as a
-            // refresh did before.
+            // refresh did before. Not for a bound delta, which names a playlist another panel watches, nor in a bound
+            // panel, whose playlist's notes this flush would have if it had any (D207).
             open();
         }
         // With no delta at all the events changed nothing: a reorder that moved nothing, an add of none.
         //
-        // Every item event on the playlist on screen while it was active is in this flush, so every mark on it so far
-        // has been heard. Not one made while another playlist was active, if the host switched back before this: it's
-        // marked as this flush's are, and the marks can't tell the two apart. What's left to catch that one is the host's
-        // check of a patched list (SdkPlaylistHost::snapshotPatched), which can miss it.
+        // Every item event on the playlist on screen while it was active (or, for a bound panel, watched by the
+        // bound callback: D207) is in this flush, so every mark on it so far has been heard. Not one made while
+        // another playlist was active, if the host switched back before this: it's marked as this flush's are, and
+        // the marks can't tell the two apart. What's left to catch that one is the host's check of a patched list
+        // (SdkPlaylistHost::snapshotPatched), which can miss it.
         m_heardMarks = m_layouts.markSequence();
     }
     // Unless that opened the list again, which read it after the change and dropped every decoration.

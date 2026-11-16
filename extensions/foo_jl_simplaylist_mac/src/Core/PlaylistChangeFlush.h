@@ -30,17 +30,21 @@ namespace simplaylist {
 
 // One flush: the same for every panel, and nobody changes it once it's taken.
 struct PlaylistChanges {
-    std::vector<PlaylistDelta> deltas;  // oldest first, a new one each time the notes change playlist
+    std::vector<PlaylistDelta> deltas;  // oldest first, a new one each time the notes change playlist or bound flag
 
     // Callbacks heard, by kind. A note the accumulator found nothing in still counts here: the
-    // event came, and a panel refreshes for it as it did for each event.
+    // event came, and a panel refreshes for it as it did for each event. The panels' own callback's
+    // notes only, the active playlist's, which the h_* marks count.
     size_t insertions = 0;
     size_t removals = 0;
     size_t reorders = 0;
     size_t modifications = 0;  // items modified or replaced
     size_t trackChanges = 0;   // metadb notes, whatever playlist their tracks are in
+    // The bound callback's item notes, of any kind (PlaylistDelta::bound, D207): a watched playlist's while another was
+    // active. Counted apart, so the h_* marks stay what they were.
+    size_t boundNotes = 0;
 
-    bool touchesPlaylist() const { return insertions + removals + reorders + modifications > 0; }
+    bool touchesPlaylist() const { return insertions + removals + reorders + modifications + boundNotes > 0; }
 };
 using PlaylistChangesPtr = std::shared_ptr<const PlaylistChanges>;
 
@@ -53,26 +57,24 @@ public:
     PlaylistChangeFlush(const PlaylistChangeFlush &) = delete;
     PlaylistChangeFlush &operator=(const PlaylistChangeFlush &) = delete;
 
-    void noteInserted(const PlaylistRef &ref, size_t at, size_t count, size_t oldCount) {
-        m_accumulator.noteInserted(ref, at, count, oldCount);
-        m_changes.insertions++;
-        noted();
+    // bound: the bound callback's note (PlaylistDelta::bound), counted in boundNotes and not by its kind.
+    void noteInserted(const PlaylistRef &ref, size_t at, size_t count, size_t oldCount, bool bound = false) {
+        m_accumulator.noteInserted(ref, at, count, oldCount, bound);
+        heard(m_changes.insertions, bound);
     }
-    void noteRemoved(const PlaylistRef &ref, std::vector<IndexRange> removed, size_t oldCount, size_t newCount) {
-        m_accumulator.noteRemoved(ref, std::move(removed), oldCount, newCount);
-        m_changes.removals++;
-        noted();
+    void noteRemoved(const PlaylistRef &ref, std::vector<IndexRange> removed, size_t oldCount, size_t newCount,
+                     bool bound = false) {
+        m_accumulator.noteRemoved(ref, std::move(removed), oldCount, newCount, bound);
+        heard(m_changes.removals, bound);
     }
-    void noteModified(const PlaylistRef &ref, std::vector<IndexRange> ranges, size_t count) {
-        m_accumulator.noteModified(ref, std::move(ranges), count);
-        m_changes.modifications++;
-        noted();
+    void noteModified(const PlaylistRef &ref, std::vector<IndexRange> ranges, size_t count, bool bound = false) {
+        m_accumulator.noteModified(ref, std::move(ranges), count, bound);
+        heard(m_changes.modifications, bound);
     }
     // A span from the first track that moved to the last, empty if none did.
-    void noteReordered(const PlaylistRef &ref, std::optional<IndexRange> moved, size_t count) {
-        if (moved) m_accumulator.noteReordered(ref, moved->begin, moved->end, count);
-        m_changes.reorders++;
-        noted();
+    void noteReordered(const PlaylistRef &ref, std::optional<IndexRange> moved, size_t count, bool bound = false) {
+        if (moved) m_accumulator.noteReordered(ref, moved->begin, moved->end, count, bound);
+        heard(m_changes.reorders, bound);
     }
     // Which tracks is the caller's to keep: a metadb handle isn't for Core.
     void noteTracksChanged() {
@@ -102,6 +104,12 @@ public:
     }
 
 private:
+    // An item note: counted by its kind, or as a bound one.
+    void heard(size_t &kind, bool bound) {
+        (bound ? m_changes.boundNotes : kind)++;
+        noted();
+    }
+
     // The pattern the playing-playlist guard's and the library sort's deferred checks use
     // (Integration/PlayingPlaylistGuard.mm, LibrarySelectionSort.mm): one test-and-set, so two notes
     // can't both see it unarmed and schedule two hops.

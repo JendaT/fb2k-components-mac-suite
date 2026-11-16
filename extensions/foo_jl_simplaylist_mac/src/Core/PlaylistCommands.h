@@ -12,6 +12,10 @@
 //  Foundation only, no SDK and no view, so Tests/PlaylistCommandsTests.mm drives it against
 //  Tests/FakePlaylistHost.h.
 //
+//  The panel's playlist is its target (p7-design 3.3, D206): a bound panel's names a playlist whichever one is
+//  active, and acts on it by identity. With no target, which is every panel but a bound one, it's the active
+//  playlist, and every command reads and does exactly what it did before the seam.
+//
 //  Main thread only. One a panel, owned by its controller.
 //
 
@@ -62,19 +66,28 @@ typedef NS_ENUM(NSInteger, PlaylistSortMenu) {
 // host: held for as long as these commands are. No hop holds it: the selection push's reaches it through a weak self.
 // playlist: the playlist on screen, which the panel's session holds: asked each time, so no second copy has to be
 // kept in step. nullopt when there's none.
+// target: the panel's playlist, asked each time: a bound panel's session's target() (D205), nullopt when it names
+// none. nil: the active playlist, which is what every panel but a bound one passes.
 // hop: runs a block on main one turn later. nil: dispatch_async to the main queue. The selection push's hop block
 // holds these commands weakly, so once they've gone it does nothing. A queue replay's holds only the saved queue, so
 // it runs even then.
 // log: a line for the console, as written. nil: nothing is logged.
 - (instancetype)initWithHost:(std::shared_ptr<simplaylist::PlaylistEditHost>)host
                     playlist:(std::optional<simplaylist::PlaylistRef> (^)(void))playlist
+                      target:(nullable std::optional<simplaylist::PlaylistRef> (^)(void))target
                          hop:(nullable void (^)(dispatch_block_t block))hop
                          log:(nullable void (^)(NSString *line))log NS_DESIGNATED_INITIALIZER;
+// With no target: the active playlist's commands.
+- (instancetype)initWithHost:(std::shared_ptr<simplaylist::PlaylistEditHost>)host
+                    playlist:(std::optional<simplaylist::PlaylistRef> (^)(void))playlist
+                         hop:(nullable void (^)(dispatch_block_t block))hop
+                         log:(nullable void (^)(NSString *line))log;
 - (instancetype)init NS_UNAVAILABLE;
 
-// The gate every command passes first: the playlist on screen, while it's the active one. A user action arrives
-// from AppKit rather than the host, so it can land between the active playlist changing and the panel being told,
-// and the rows on screen aren't the active playlist's then. nullopt when there's none on screen or it isn't active.
+// The gate every command passes first: the playlist on screen, while it's the panel's playlist, the target (the
+// active one with none). A user action arrives from AppKit rather than the host, so it can land between the active
+// playlist changing and the panel being told, and the rows on screen aren't the active playlist's then. nullopt when
+// there's none on screen or it isn't the panel's playlist.
 - (std::optional<simplaylist::PlaylistRef>)gatedPlaylist;
 
 // The view's selection, pushed to the host one hop later, and the view's focus with it, or the next open reads the
@@ -82,15 +95,23 @@ typedef NS_ENUM(NSInteger, PlaylistSortMenu) {
 // gate, the playlist and its count are checked again (a switch or an add or remove in between means the indices name
 // other tracks; a same-count edit isn't seen, a quirk kept), indices past the end are left out, and focus is read
 // then through the block, as Cmd+click sets it only after notifying. A focus that's in range and isn't the host's
-// already is pushed first, and remembered as this panel's push for -focusEchoFor:.
+// already is pushed first, and remembered as this panel's push in that playlist for -focusEchoFor:inPlaylist:.
 - (void)pushSelection:(NSIndexSet *)indices focusAfterHop:(NSInteger (^)(void))focus;
 
-// What a panel does with a focus change the host reports, to: its own push coming back is ignored (the echo is late,
-// so under key repeat the view is already ahead of it, and it mustn't scroll); another panel's push is taken without
-// scrolling; any other index came from outside, which forgets the push and is taken and revealed. The push is one
-// value and its pusher, held weakly, for all panels (D40).
+// What a panel does with a focus change the host reports in a playlist, to: its own push coming back is ignored (the
+// echo is late, so under key repeat the view is already ahead of it, and it mustn't scroll); another panel's push is
+// taken without scrolling; any other index came from outside, which forgets that playlist's push and is taken and
+// revealed. One push a playlist and its pusher, shared by all panels (D40, D208: FocusEchoPushes, FocusEcho.h), so a
+// closed panel's push is never taken for another panel's. nullopt: nothing pushed, from outside.
+- (simplaylist::FocusEchoAction)focusEchoFor:(NSInteger)to
+                                   inPlaylist:(const std::optional<simplaylist::PlaylistRef> &)ref;
+// The same in the playlist on screen, which every focus change the panels' own callback reports is in while the panel
+// shows the active playlist.
 - (simplaylist::FocusEchoAction)focusEchoFor:(NSInteger)to;
-// Nothing is pushed: another playlist opened, or a focus about to be set has to read as external.
+// Nothing is pushed in that playlist: a panel left it or opened it, or a focus about to be set there has to read as
+// external. nullopt forgets nothing.
++ (void)forgetPushedFocusIn:(const std::optional<simplaylist::PlaylistRef> &)ref;
+// Nothing is pushed anywhere.
 + (void)forgetPushedFocus;
 
 // What a press holds to know its track again after the playlist changes: the playlist and its track at that index,
@@ -99,15 +120,17 @@ typedef NS_ENUM(NSInteger, PlaylistSortMenu) {
 // ends and at quit.
 - (nullable id)pressedTrackAt:(NSInteger)playlistIndex;
 
-// The active playlist's selection, a new set the caller keeps. nil when no playlist is active.
+// The panel's playlist's selection (the target's, the active one with none), a new set the caller keeps. nil when
+// there's no such playlist.
 - (nullable NSMutableIndexSet *)hostSelection;
-// The active playlist's focus, -1 when it has none or no playlist is active.
+// The panel's playlist's focus, -1 when it has none or there's no such playlist.
 - (NSInteger)hostFocus;
 
-// Cmd+Z and Cmd+Shift+Z: the host's undo or redo on the active playlist, with no gate, whatever is on screen (a quirk,
-// kept: M8, D45). Nothing when no playlist is active, or when it has nothing to undo or redo.
-- (void)undoActivePlaylist;
-- (void)redoActivePlaylist;
+// Cmd+Z and Cmd+Shift+Z: the host's undo or redo on the panel's playlist (the target, the active one with none), with
+// no gate, whatever is on screen (a quirk, kept: M8, D45). Nothing when there's no such playlist, or when it has
+// nothing to undo or redo.
+- (void)undoPanelPlaylist;
+- (void)redoPanelPlaylist;
 
 // The double click: the host's default action on the track at that index. Nothing when the gate fails or the index
 // is negative. preserveQueue is the setting, which the controller reads: with it on and a queue that isn't empty,
@@ -144,7 +167,7 @@ typedef NS_ENUM(NSInteger, PlaylistSortMenu) {
 // selected ones, the first swapping with the last and so on inward, the others where they are.
 - (void)reverseSelectionOnly:(BOOL)selectionOnly;
 
-// A drag start: the tracks at these indices in the playlist on screen, while it's the active one, with their indices
+// A drag start: the tracks at these indices in the playlist on screen, while the gate holds, with their indices
 // and the playlist, taken now, as by the drop the indices may name other tracks or another playlist. Indices past the
 // end are left out. nil when the gate fails or nothing is left. No host write.
 - (nullable SimPlaylistDragCapture *)captureIndices:(NSIndexSet *)indices;

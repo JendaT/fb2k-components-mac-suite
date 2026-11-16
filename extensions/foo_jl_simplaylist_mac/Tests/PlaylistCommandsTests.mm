@@ -14,7 +14,10 @@
 //  fails, a read-back that misses), each held to the order of its host calls; and the drops from elsewhere (foobar2000
 //  paths, locations and URLs): the gate and the add lock read when the drop lands, a negative index as the end
 //  (nullopt), keepOrder passed through, the URLs as their absoluteString, the locations inserted as they are. Each case
-//  is today's behaviour, moved from the controller, the menu or the view, quirks included.
+//  is today's behaviour, moved from the controller, the menu or the view, quirks included. Then a bound panel's
+//  commands (p7-design 3.3, D206): the gate, the push, the host's selection and focus, undo and redo by the target
+//  while another playlist is active, the focus echo one push a playlist (D208), and a nil target doing what the
+//  commands with none do.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/PlaylistDelta.mm src/Core/GroupLayout.mm src/Core/DetectionCore.mm
@@ -76,9 +79,10 @@ Class reusableClass() {
     } while (0)
 
 // What a panel's controller would give its commands: the playlist its session shows, and the view's focus, which the
-// push reads after its hop.
+// push reads after its hop. A bound panel's target too.
 struct PanelState {
     std::optional<PlaylistRef> showing;
+    std::optional<PlaylistRef> target;
     NSInteger viewFocus = -1;
     int focusReads = 0;
     std::vector<std::string> logged;
@@ -101,6 +105,29 @@ PlaylistCommands *commandsFrom(PlaylistCommands *allocated, const std::shared_pt
 
 PlaylistCommands *makeCommands(const std::shared_ptr<FakePlaylistHost> &host, const std::shared_ptr<PanelState> &state) {
     return commandsFrom([PlaylistCommands alloc], host, state);
+}
+
+// A bound panel's commands: its playlist is state's target, whichever one is active (D206). withTarget false gives the
+// target initializer a nil target, which is the active playlist's commands.
+PlaylistCommands *makeTargetCommands(const std::shared_ptr<FakePlaylistHost> &host,
+                                     const std::shared_ptr<PanelState> &state, bool withTarget = true) {
+    std::optional<PlaylistRef> (^target)(void) = nil;
+    if (withTarget) {
+        target = ^std::optional<PlaylistRef> {
+            return state->target;
+        };
+    }
+    return [[PlaylistCommands alloc] initWithHost:host
+        playlist:^std::optional<PlaylistRef> {
+            return state->showing;
+        }
+        target:target
+        hop:^(dispatch_block_t block) {
+            host->post([block] { block(); });
+        }
+        log:^(NSString *line) {
+            state->logged.push_back(line.UTF8String);
+        }];
 }
 
 // ReusableCommands built in the memory a released one left at bytes: zero-filled first, as objc_constructInstance asks.
@@ -605,18 +632,18 @@ int main(void) {
         rig.host->undoBackup(rig.a);
         rig.host->removeItems(rig.a, {{0, 2}});
         rig.host->calls.clear();
-        [rig.commands undoActivePlaylist];
+        [rig.commands undoPanelPlaylist];
         CHECK_STR(rig.host->callLog(), "undoRestore A", "the active playlist's undo, the one host call");
         CHECK_EQ(rig.host->itemCount(rig.a), 10, "the two back");
         CHECK_EQ(rig.host->redoDepth(rig.a), 1, "and redo there");
         rig.host->calls.clear();
-        [rig.commands redoActivePlaylist];
+        [rig.commands redoPanelPlaylist];
         CHECK_STR(rig.host->callLog(), "redoRestore A", "the active playlist's redo, the one host call");
         CHECK_EQ(rig.host->itemCount(rig.a), 8, "the two gone again");
         CHECK_EQ(rig.host->undoDepth(rig.a), 1, "with the undo point back");
 
         rig.host->calls.clear();
-        [rig.commands redoActivePlaylist];
+        [rig.commands redoPanelPlaylist];
         CHECK_STR(rig.host->callLog(), "redoRestore A -> none", "nothing to redo: asked, and nothing changes");
         CHECK_EQ(rig.host->itemCount(rig.a), 8, "as it was");
         CHECK(rig.state->logged.empty(), "nothing logged");
@@ -633,26 +660,253 @@ int main(void) {
         pumped(*rig.host);
         rig.host->calls.clear();
         CHECK(![rig.commands gatedPlaylist], "the panel trails the active playlist: the gate fails");
-        [rig.commands undoActivePlaylist];
+        [rig.commands undoPanelPlaylist];
         CHECK_STR(rig.host->callLog(), "undoRestore B", "the active playlist's undo all the same, not the one on screen");
         CHECK_EQ(rig.host->itemCount(rig.b), 6, "B's track back");
         CHECK_EQ(rig.host->itemCount(rig.a), 9, "A as it was");
         rig.host->calls.clear();
-        [rig.commands redoActivePlaylist];
+        [rig.commands redoPanelPlaylist];
         CHECK_STR(rig.host->callLog(), "redoRestore B", "and its redo");
         CHECK_EQ(rig.host->itemCount(rig.b), 5, "B's track gone again");
 
         rig.state->showing = std::nullopt;
         rig.host->calls.clear();
-        [rig.commands undoActivePlaylist];
+        [rig.commands undoPanelPlaylist];
         CHECK_STR(rig.host->callLog(), "undoRestore B", "nothing on screen: the active playlist's undo all the same");
 
         rig.host->activate(std::nullopt);
         rig.host->calls.clear();
-        [rig.commands undoActivePlaylist];
-        [rig.commands redoActivePlaylist];
+        [rig.commands undoPanelPlaylist];
+        [rig.commands redoPanelPlaylist];
         CHECK_STR(rig.host->callLog(), "", "nothing active: no host call");
         CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "target: the gate";
+        Rig rig;
+        const auto bound = std::make_shared<PanelState>();
+        bound->showing = rig.b;
+        bound->target = rig.b;
+        PlaylistCommands *commands = makeTargetCommands(rig.host, bound);
+        CHECK([commands gatedPlaylist] == std::optional<PlaylistRef>(rig.b), "B on screen and the target, A active: B");
+        rig.host->activate(rig.b);
+        CHECK([commands gatedPlaylist] == std::optional<PlaylistRef>(rig.b), "B active too: still B");
+        rig.host->activate(rig.a);
+        bound->showing = rig.a;
+        CHECK(![commands gatedPlaylist], "A on screen and active, the target B: none, the rows aren't the target's");
+        bound->showing = rig.b;
+        bound->target = std::nullopt;
+        CHECK(![commands gatedPlaylist], "a target that names none: none");
+        bound->target = rig.b;
+        bound->showing = std::nullopt;
+        CHECK(![commands gatedPlaylist], "nothing on screen: none");
+
+        rig.state->showing = rig.b;
+        CHECK(![rig.commands gatedPlaylist], "beside it, the commands with no target keep the active playlist's gate");
+        CHECK_STR(rig.host->callLog(), "", "no host call");
+    }
+
+    {
+        g_context = "target: selection and focus";
+        Rig rig;
+        rig.host->setSelection(rig.a, {{1, 3}});
+        rig.host->setFocusItem(rig.a, 5);
+        rig.host->setSelection(rig.b, {{0, 2}, {4, 5}});
+        rig.host->setFocusItem(rig.b, 4);
+        const auto bound = std::make_shared<PanelState>();
+        bound->showing = rig.b;
+        bound->target = rig.b;
+        PlaylistCommands *commands = makeTargetCommands(rig.host, bound);
+        CHECK_STR(runsOf([commands hostSelection]), "[0,2) [4,5)", "B's, with A active");
+        CHECK_EQ([commands hostFocus], 4, "B's focus");
+        CHECK_STR(runsOf([rig.commands hostSelection]), "[1,3)", "the commands with no target read A's, as today");
+        CHECK_EQ([rig.commands hostFocus], 5, "and A's focus");
+
+        bound->showing = rig.a;
+        CHECK_STR(runsOf([commands hostSelection]), "[0,2) [4,5)", "the target's, whatever is on screen");
+
+        bound->target = std::nullopt;
+        CHECK([commands hostSelection] == nil, "a target that names none: nil, and the view keeps its selection");
+        CHECK_EQ([commands hostFocus], -1, "and -1");
+    }
+
+    {
+        g_context = "target: the push";
+        Rig rig;
+        const auto bound = std::make_shared<PanelState>();
+        bound->showing = rig.b;
+        bound->target = rig.b;
+        PlaylistCommands *commands = makeTargetCommands(rig.host, bound);
+        bound->viewFocus = 2;
+        [commands pushSelection:indicesOf({2}) focusAfterHop:focusOf(bound)];
+        CHECK_STR(rig.host->callLog(), "", "nothing before the hop");
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "setFocusItem B 2; setSelection B [2,3)", "into B, with A active");
+
+        // The active playlist moving isn't a switch for a bound panel: its rows are still the target's.
+        rig.host->calls.clear();
+        bound->viewFocus = 3;
+        [commands pushSelection:indicesOf({3}) focusAfterHop:focusOf(bound)];
+        rig.host->activate(rig.b);
+        rig.host->activate(rig.a);
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "setFocusItem B 3; setSelection B [3,4)", "pushed through the switches");
+
+        // The target moving is.
+        rig.host->calls.clear();
+        [commands pushSelection:indicesOf({1}) focusAfterHop:focusOf(bound)];
+        bound->target = rig.a;
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "", "the target moved in between: no push");
+        CHECK(bound->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "target: undo and redo";
+        Rig rig;
+        rig.host->undoBackup(rig.b);
+        rig.host->removeItems(rig.b, {{0, 2}});
+        rig.host->undoBackup(rig.a);
+        rig.host->removeItems(rig.a, {{0, 1}});
+        rig.host->calls.clear();
+        const auto bound = std::make_shared<PanelState>();
+        bound->showing = rig.b;
+        bound->target = rig.b;
+        PlaylistCommands *commands = makeTargetCommands(rig.host, bound);
+        [commands undoPanelPlaylist];
+        CHECK_STR(rig.host->callLog(), "undoRestore B", "B's undo, with A active");
+        CHECK_EQ(rig.host->itemCount(rig.b), 6, "B's two back");
+        CHECK_EQ(rig.host->itemCount(rig.a), 9, "A as it was");
+        rig.host->calls.clear();
+        [commands redoPanelPlaylist];
+        CHECK_STR(rig.host->callLog(), "redoRestore B", "and B's redo");
+        CHECK_EQ(rig.host->itemCount(rig.b), 4, "B's two gone again");
+
+        // No gate, as with no target: the target's, whatever is on screen.
+        bound->showing = rig.a;
+        rig.host->calls.clear();
+        [commands undoPanelPlaylist];
+        CHECK_STR(rig.host->callLog(), "undoRestore B", "A on screen: B's all the same");
+
+        bound->target = std::nullopt;
+        rig.host->calls.clear();
+        [commands undoPanelPlaylist];
+        [commands redoPanelPlaylist];
+        CHECK_STR(rig.host->callLog(), "", "a target that names none: no host call");
+
+        rig.host->calls.clear();
+        [rig.commands undoPanelPlaylist];
+        CHECK_STR(rig.host->callLog(), "undoRestore A", "the commands with no target undo A, the active one, as today");
+        CHECK(bound->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "target: the focus echo, one push a playlist";
+        [PlaylistCommands forgetPushedFocus];
+        Rig rig;
+        const auto bound = std::make_shared<PanelState>();
+        bound->showing = rig.b;
+        bound->target = rig.b;
+        PlaylistCommands *commands = makeTargetCommands(rig.host, bound);
+
+        rig.state->viewFocus = 4;
+        [rig.commands pushSelection:indicesOf({4}) focusAfterHop:focusOf(rig.state)];
+        bound->viewFocus = 2;
+        [commands pushSelection:indicesOf({2}) focusAfterHop:focusOf(bound)];
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "setFocusItem A 4; setSelection A [4,5); setFocusItem B 2; setSelection B [2,3)",
+                  "both pushed, each in its own playlist");
+
+        CHECK_STR(actionName([rig.commands focusEchoFor:4 inPlaylist:rig.a]), "ignore",
+                  "A's echo: its pusher ignores it");
+        CHECK_STR(actionName([commands focusEchoFor:4 inPlaylist:rig.a]), "set", "the bound panel takes it, no scroll");
+        CHECK_STR(actionName([commands focusEchoFor:2 inPlaylist:rig.b]), "ignore", "B's echo: the bound panel's own");
+        CHECK_STR(actionName([rig.commands focusEchoFor:2 inPlaylist:rig.b]), "set", "the other panel takes it");
+        CHECK_STR(actionName([commands focusEchoFor:2]), "ignore", "with no playlist named, the one on screen: B");
+
+        // The Active panel's switch forgets what it left and what it opened (activeOpened), not B's.
+        [PlaylistCommands forgetPushedFocusIn:rig.a];
+        [PlaylistCommands forgetPushedFocusIn:std::nullopt];
+        CHECK_STR(actionName([rig.commands focusEchoFor:4 inPlaylist:rig.a]), "scroll", "A's push forgotten");
+        CHECK_STR(actionName([commands focusEchoFor:2 inPlaylist:rig.b]), "ignore", "B's kept");
+
+        // A change from outside in B forgets B's alone.
+        rig.state->viewFocus = 6;
+        [rig.commands pushSelection:indicesOf({6}) focusAfterHop:focusOf(rig.state)];
+        pumped(*rig.host);
+        CHECK_STR(actionName([commands focusEchoFor:5 inPlaylist:rig.b]), "scroll", "another value in B: from outside");
+        CHECK_STR(actionName([commands focusEchoFor:2 inPlaylist:rig.b]), "scroll", "B's push forgotten");
+        CHECK_STR(actionName([rig.commands focusEchoFor:6 inPlaylist:rig.a]), "ignore", "A's new push kept");
+        CHECK_STR(actionName([commands focusEchoFor:6 inPlaylist:std::nullopt]), "scroll", "no playlist: from outside");
+    }
+
+    {
+        g_context = "target: remove forgets only its playlist's push";
+        [PlaylistCommands forgetPushedFocus];
+        Rig rig;
+        const auto bound = std::make_shared<PanelState>();
+        bound->showing = rig.b;
+        bound->target = rig.b;
+        PlaylistCommands *commands = makeTargetCommands(rig.host, bound);
+        rig.state->viewFocus = 3;
+        [rig.commands pushSelection:indicesOf({3}) focusAfterHop:focusOf(rig.state)];
+        bound->viewFocus = 2;
+        [commands pushSelection:indicesOf({2}) focusAfterHop:focusOf(bound)];
+        pumped(*rig.host);
+        rig.host->calls.clear();
+
+        [commands removeIndices:indicesOf({2})];
+        CHECK_STR(rig.host->callLog(), "setSelection B [2,3); undoBackup B; removeItems B [2,3); setFocusItem B 2; "
+                                       "setSelection B [2,3)",
+                  "B's tracks, with A active, in today's order");
+        CHECK_EQ(rig.host->itemCount(rig.b), 5, "one gone from B");
+        CHECK_EQ(rig.host->itemCount(rig.a), 10, "none from A");
+        CHECK_STR(actionName([commands focusEchoFor:2 inPlaylist:rig.b]), "scroll", "B's focus reads as external");
+        CHECK_STR(actionName([rig.commands focusEchoFor:3 inPlaylist:rig.a]), "ignore", "A's push kept");
+    }
+
+    {
+        // The same script through the commands with no target and through the target initializer given nil: the same
+        // host calls, reads and log, which are today's.
+        g_context = "target: a nil target equals today";
+        const auto transcript = [](bool targetInitializer) {
+            [PlaylistCommands forgetPushedFocus];
+            Rig rig;
+            PlaylistCommands *commands =
+                targetInitializer ? makeTargetCommands(rig.host, rig.state, false) : makeCommands(rig.host, rig.state);
+            std::string out;
+            rig.host->setSelection(rig.a, {{1, 3}});
+            rig.host->setFocusItem(rig.b, 2);
+            out += "gate " + std::string([commands gatedPlaylist] ? "A" : "none");
+            out += "; sel " + runsOf([commands hostSelection]) + " focus " + std::to_string([commands hostFocus]);
+            rig.state->viewFocus = 4;
+            [commands pushSelection:indicesOf({4}) focusAfterHop:focusOf(rig.state)];
+            pumped(*rig.host);
+            out += std::string("; echo ") + actionName([commands focusEchoFor:4]);
+            [commands removeIndices:indicesOf({0})];
+            rig.host->undoBackup(rig.b);
+            rig.host->removeItems(rig.b, {{0, 1}});
+            rig.host->activate(rig.b);
+            pumped(*rig.host);
+            out += "; trailing gate " + std::string([commands gatedPlaylist] ? "B" : "none");
+            out += "; sel " + runsOf([commands hostSelection]) + " focus " + std::to_string([commands hostFocus]);
+            [commands undoPanelPlaylist];
+            [commands redoPanelPlaylist];
+            rig.host->activate(std::nullopt);
+            out += "; none active: sel " + runsOf([commands hostSelection]) + " focus " +
+                   std::to_string([commands hostFocus]);
+            [commands undoPanelPlaylist];
+            out += " | " + rig.host->callLog();
+            for (const std::string &line : rig.state->logged) out += " | " + line;
+            return out;
+        };
+        const std::string today = transcript(false);
+        CHECK_STR(transcript(true), today, "the same as with no target");
+        CHECK_STR(today.substr(0, today.find(" | ")),
+                  "gate A; sel [1,3) focus -1; echo ignore; trailing gate none; sel none focus 1; "
+                  "none active: sel nil focus -1",
+                  "and that's the active playlist's");
     }
 
     {

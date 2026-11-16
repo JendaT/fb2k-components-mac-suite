@@ -320,17 +320,18 @@ size_t PlaylistDelta::translateIndex(size_t index) const {
     return index;
 }
 
-PlaylistDelta &PlaylistChangeAccumulator::deltaFor(const PlaylistRef &ref) {
-    if (m_pending.empty() || m_pending.back().ref != ref) {
+PlaylistDelta &PlaylistChangeAccumulator::deltaFor(const PlaylistRef &ref, bool bound) {
+    if (m_pending.empty() || m_pending.back().ref != ref || m_pending.back().bound != bound) {
         PlaylistDelta delta;
         delta.ref = ref;
+        delta.bound = bound;
         m_pending.push_back(std::move(delta));
     }
     return m_pending.back();
 }
 
-void PlaylistChangeAccumulator::note(const PlaylistRef &ref, PlaylistEdit edit, bool valid) {
-    PlaylistDelta &delta = deltaFor(ref);
+void PlaylistChangeAccumulator::note(const PlaylistRef &ref, PlaylistEdit edit, bool valid, bool bound) {
+    PlaylistDelta &delta = deltaFor(ref, bound);
     const bool started = delta.replaceAll || !delta.edits.empty();
     const bool followsOn = !started || edit.oldCount == delta.newCount;
     const bool refilled = delta.emptied && edit.kind == PlaylistEdit::Insert;
@@ -350,18 +351,19 @@ void PlaylistChangeAccumulator::note(const PlaylistRef &ref, PlaylistEdit edit, 
     if (wideReorder || delta.edits.size() > kMaxDeltaEdits) startOver(delta);
 }
 
-void PlaylistChangeAccumulator::noteInserted(const PlaylistRef &ref, size_t at, size_t count, size_t oldCount) {
+void PlaylistChangeAccumulator::noteInserted(const PlaylistRef &ref, size_t at, size_t count, size_t oldCount,
+                                             bool bound) {
     if (count == 0) return;
     PlaylistEdit edit;
     edit.kind = PlaylistEdit::Insert;
     edit.oldCount = oldCount;
     edit.newCount = oldCount + count;
     edit.ranges.push_back({at, at + count});
-    note(ref, std::move(edit), at <= oldCount);
+    note(ref, std::move(edit), at <= oldCount, bound);
 }
 
 void PlaylistChangeAccumulator::noteRemoved(const PlaylistRef &ref, std::vector<IndexRange> removed, size_t oldCount,
-                                            size_t newCount) {
+                                            size_t newCount, bool bound) {
     const bool sensible = normalized(removed, oldCount);
     if (sensible && removed.empty() && oldCount == newCount) return;
     PlaylistEdit edit;
@@ -370,10 +372,11 @@ void PlaylistChangeAccumulator::noteRemoved(const PlaylistRef &ref, std::vector<
     edit.newCount = newCount;
     const bool valid = sensible && !removed.empty() && removedTotal(removed) == oldCount - newCount;
     edit.ranges = std::move(removed);
-    note(ref, std::move(edit), valid);
+    note(ref, std::move(edit), valid, bound);
 }
 
-void PlaylistChangeAccumulator::noteModified(const PlaylistRef &ref, std::vector<IndexRange> ranges, size_t count) {
+void PlaylistChangeAccumulator::noteModified(const PlaylistRef &ref, std::vector<IndexRange> ranges, size_t count,
+                                             bool bound) {
     const bool valid = normalized(ranges, count);
     if (valid && ranges.empty()) return;
     PlaylistEdit edit;
@@ -381,17 +384,18 @@ void PlaylistChangeAccumulator::noteModified(const PlaylistRef &ref, std::vector
     edit.oldCount = count;
     edit.newCount = count;
     edit.ranges = std::move(ranges);
-    note(ref, std::move(edit), valid);
+    note(ref, std::move(edit), valid, bound);
 }
 
-void PlaylistChangeAccumulator::noteReordered(const PlaylistRef &ref, size_t first, size_t lastPlusOne, size_t count) {
+void PlaylistChangeAccumulator::noteReordered(const PlaylistRef &ref, size_t first, size_t lastPlusOne, size_t count,
+                                              bool bound) {
     if (first >= lastPlusOne) return;
     PlaylistEdit edit;
     edit.kind = PlaylistEdit::Reorder;
     edit.oldCount = count;
     edit.newCount = count;
     edit.ranges.push_back({first, lastPlusOne});
-    note(ref, std::move(edit), lastPlusOne <= count);
+    note(ref, std::move(edit), lastPlusOne <= count, bound);
 }
 
 PlaylistDelta PlaylistChangeAccumulator::take() {

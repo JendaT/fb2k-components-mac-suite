@@ -32,6 +32,10 @@
 //  that's clean takes no snapshot and starts no validation. Marks are in order, and a put clears only those
 //  from before the read it went by, as the store's do.
 //
+//  Phase 7's binding seam (p7-design 3.1, D205): a panel given a FakeTarget shows the playlist it names whichever one
+//  is active, and Shared notes a watched playlist's item events while another is active with the bound flag, as the
+//  bound callback does (D207). The bound tables are the panel with a target; every other table has none.
+//
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/DetectionCore.mm src/Core/GroupLayout.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistDelta.mm
@@ -43,6 +47,7 @@
 #include "../src/Core/GroupCacheStore.h"
 #include "../src/Core/PlaylistChangeFlush.h"
 #include "../src/Core/PlaylistDelta.h"
+#include "../src/Core/PlaylistTarget.h"
 #include "../src/Core/PlaylistViewportSession.h"
 #include "../src/Core/SimPlaylistSettings.h"
 #include "FakePlaylistHost.h"
@@ -146,6 +151,8 @@ struct Shared {
     // simplaylist_finder_open_policy, when a table has one. It hears every playlist.
     std::function<void(const FakeItemChange &)> policy;
     bool policyFirst = false;
+    // The playlists bound panels show, which the bound callback watches (D207). Empty but in the bound tables.
+    std::vector<PlaylistRef> watched;
 
     PlaylistChangeFlush changes{[this] {
         host.post([this] {
@@ -163,6 +170,10 @@ struct Shared {
             markFor(change);
             // simplaylist_playlist_callback: the active playlist only, and nothing with no panel.
             if (change.active && !panels.empty()) note(change);
+            // simplaylist_bound_playlist_callback: a watched playlist that isn't active, flagged.
+            if (!change.active && std::find(watched.begin(), watched.end(), change.ref) != watched.end()) {
+                note(change, true);
+            }
             if (!policyFirst && policy) policy(change);
         };
         host.onTracksChanged = [this](const std::vector<std::string> &paths) {
@@ -174,25 +185,25 @@ struct Shared {
         };
     }
 
-    // What the callbacks turn the host's payload into, while it's good.
-    void note(const FakeItemChange &change) {
+    // What the callbacks turn the host's payload into, while it's good. bound: the bound callback's note.
+    void note(const FakeItemChange &change, bool bound = false) {
         switch (change.kind) {
             case FakeItemChange::Removing:
                 break;  // not subscribed
             case FakeItemChange::Removed:
-                changes.noteRemoved(change.ref, change.ranges, change.oldCount, change.newCount);
+                changes.noteRemoved(change.ref, change.ranges, change.oldCount, change.newCount, bound);
                 break;
             case FakeItemChange::Added:
                 changes.noteInserted(change.ref, change.ranges[0].begin, change.ranges[0].end - change.ranges[0].begin,
-                                     change.oldCount);
+                                     change.oldCount, bound);
                 break;
             case FakeItemChange::Reordered:
                 changes.noteReordered(change.ref, reorderedSpan(change.order.data(), change.order.size()),
-                                      change.newCount);
+                                      change.newCount, bound);
                 break;
             case FakeItemChange::Modified:
             case FakeItemChange::Replaced:
-                changes.noteModified(change.ref, change.ranges, change.newCount);
+                changes.noteModified(change.ref, change.ranges, change.newCount, bound);
                 break;
         }
     }
@@ -434,6 +445,8 @@ public:
     std::vector<PlaylistRef> secondRuns;
     int landings = 0;       // opens that landed: where the controller reads the host's selection, focus and playing row
     size_t landedRows = 0;  // the rows up when the last of them landed, which those reads go by
+    int activeOpens = 0;    // activeOpened: another active playlist opened, in a panel that follows it
+    std::optional<PlaylistRef> lastLeft;  // the playlist the last of them left
 
     RigViewport(FakeProbe &probe, FakeDetector &detector, Shared &shared)
         : m_probe(probe), m_detector(detector), m_shared(shared) {}
@@ -473,7 +486,10 @@ public:
     }
     void restoreEnded() override {}
     void scheduleSecondRun(const PlaylistRef &target) override { secondRuns.push_back(target); }
-    void activeOpened() override {}
+    void activeOpened(const std::optional<PlaylistRef> &left) override {
+        activeOpens++;
+        lastLeft = left;
+    }
     void editFinished() override { m_shared.log.push_back("edit"); }
     void tracksChanged(const TrackList &, const std::vector<IndexRange> &positions, bool) override {
         trackFilterHits++;
@@ -530,6 +546,8 @@ public:
     const std::vector<IndexRange> &lastFound = m_viewport.lastFound;
     const int &landings = m_viewport.landings;
     const size_t &landedRows = m_viewport.landedRows;
+    const int &activeOpens = m_viewport.activeOpens;
+    const std::optional<PlaylistRef> &lastLeft = m_viewport.lastLeft;
     // And what the session counted.
     const int &opens = session.counts().opens;
     const int &edits = session.counts().edits;
@@ -673,6 +691,7 @@ public:
         m_viewport.trackFilterHits = 0;
         m_viewport.landings = 0;
         m_viewport.landedRows = 0;
+        m_viewport.activeOpens = 0;
         rowsSeen.clear();
         detector.headerCalls = 0;
         detector.windowReads = 0;
@@ -904,6 +923,18 @@ private:
     Shared &m_shared;
     std::vector<FakeTrack> m_previous;
     FinderOpenDetector m_detector;
+};
+
+// A bound panel's target (PlaylistTarget.h): the playlist the table names, none included, as a jl_bind=guid panel's
+// names its playlist while it exists.
+class FakeTarget final : public PlaylistTarget {
+public:
+    std::optional<PlaylistRef> ref;
+    int resolves = 0;
+    std::optional<PlaylistRef> resolve() override {
+        resolves++;
+        return ref;
+    }
 };
 
 // --- The tables ---
@@ -5883,6 +5914,296 @@ void propertyP5() {
 
 }  // namespace
 
+// Phase 7's binding seam (p7-design 3.1, W3): a panel with a FakeTarget on B while the host's active playlist is A. The
+// tables without one are every table above, which pass as they did.
+void tableBound() {
+    g_context = "bound: a switch doesn't reopen";
+    {
+        FakeTarget target;
+        Rig r;
+        Rig active(r.shared);
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        const PlaylistRef c = r.add("C");
+        target.ref = b;
+        r.session.setTarget(&target);
+        CHECK(!r.session.followsActive() && active.session.followsActive(), "the target makes the panel a bound one");
+        r.host.activate(a);
+        r.settle();
+        active.settle();
+        CHECK(isCurrent(r, b), "B on screen, A active");
+        CHECK(isCurrent(active, a), "beside a panel on A");
+        CHECK(r.session.target() == std::optional<PlaylistRef>(b), "target() is the target's");
+        CHECK(active.session.target() == std::optional<PlaylistRef>(a), "and the active one with none");
+        CHECK_EQ(r.probe.itemCount(), kTracks, "B's rows");
+        r.probe.userScrollToTrack(1000, 3);
+        r.resetCounts();
+        active.resetCounts();
+
+        r.host.activate(c);
+        r.settle();
+        active.settle();
+        CHECK_EQ(r.opens, 0, "no open in the bound panel");
+        CHECK(isCurrent(r, b), "still B");
+        CHECK_TOP(r, 1000, 3, "where it was");
+        CHECK_EQ(r.activeOpens, 0, "no activeOpened in a bound panel");
+        CHECK_EQ(active.opens, 1, "the other panel switched");
+        CHECK(isCurrent(active, c), "to C");
+        CHECK_EQ(active.activeOpens, 1, "with activeOpened");
+        CHECK(active.lastLeft == std::optional<PlaylistRef>(a), "naming the playlist it left");
+
+        r.host.activate(std::nullopt);
+        r.settle();
+        CHECK_EQ(r.opens, 0, "nothing active: still no open");
+        CHECK(isCurrent(r, b), "still B");
+    }
+
+    g_context = "bound: B's deltas apply";
+    {
+        FakeTarget target;
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        target.ref = b;
+        r.session.setTarget(&target);
+        r.shared.watched = {b};
+        r.host.activate(a);
+        r.settle();
+        r.probe.userScrollToTrack(1000, 3);
+        r.resetCounts();
+
+        r.host.insertTracks(b, 0, fakeAlbumTracks(kGroupSize, kGroupSize, "new"));
+        r.settle();
+        CHECK(r.lastFlush && r.lastFlush->boundNotes == 1 && r.lastFlush->insertions == 0, "one bound note");
+        CHECK(r.lastFlush && r.lastFlush->deltas.size() == 1 && r.lastFlush->deltas[0].bound &&
+                  r.lastFlush->deltas[0].ref == b,
+              "flagged, for B");
+        CHECK_EQ(r.edits, 1, "applied as an edit");
+        CHECK_EQ(r.opens, 0, "not an open");
+        CHECK_EQ(r.probe.itemCount(), kTracks + kGroupSize, "with the new tracks");
+        CHECK_TOP(r, 1000 + kGroupSize, 3, "the track on top stays still as tracks come above it");
+        CHECK(sameAsWholeList(r, b), "B's groups");
+
+        r.resetCounts();
+        r.host.removeTracks(b, 0, kGroupSize);
+        r.settle();
+        CHECK_EQ(r.edits, 1, "a removal too");
+        CHECK_EQ(r.opens, 0, "with no open");
+        CHECK_EQ(r.probe.itemCount(), kTracks, "back to B's count");
+        CHECK_TOP(r, 1000, 3, "the same track on top");
+    }
+
+    g_context = "bound: an A-only flush is ignored";
+    {
+        FakeTarget target;
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        target.ref = b;
+        r.session.setTarget(&target);
+        r.shared.watched = {b};
+        r.host.activate(a);
+        r.settle();
+        r.probe.userScrollToTrack(1000, 3);
+        r.resetCounts();
+
+        r.host.insertTracks(a, 0, fakeAlbumTracks(kGroupSize, kGroupSize, "new"));
+        r.host.removeTracks(a, 100, 110);
+        r.settle();
+        CHECK(r.lastFlush && r.lastFlush->insertions == 1 && r.lastFlush->removals == 1 && r.lastFlush->boundNotes == 0,
+              "the bound panel was handed A's flush");
+        CHECK_EQ(r.opens, 0, "and opened nothing for it");
+        CHECK_EQ(r.edits, 0, "nor edited anything");
+        CHECK(isCurrent(r, b), "still B");
+        CHECK_EQ(r.probe.itemCount(), kTracks, "B's count");
+        CHECK_TOP(r, 1000, 3, "where it was");
+        CHECK_EQ(r.snapshots, 0, "and read nothing of B");
+    }
+
+    g_context = "bound: a bound-only flush doesn't reopen a null-target session";
+    {
+        FakeTarget target;
+        Rig r;
+        Rig active(r.shared);
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        target.ref = b;
+        r.session.setTarget(&target);
+        r.shared.watched = {b};
+        r.host.activate(a);
+        r.settle();
+        active.settle();
+        r.resetCounts();
+        active.resetCounts();
+
+        r.host.insertTracks(b, 0, fakeAlbumTracks(kGroupSize, kGroupSize, "new"));
+        r.settle();
+        active.settle();
+        CHECK(active.lastFlush && active.lastFlush->boundNotes == 1, "the panel on A was handed B's bound delta");
+        CHECK_EQ(active.opens, 0, "and didn't open A again for it");
+        CHECK_EQ(active.edits, 0, "nor edit A");
+        CHECK(isCurrent(active, a), "still A");
+        CHECK_EQ(r.edits, 1, "the bound panel applied it");
+
+        // The same delta unflagged names another list, which the flush-first rule should have kept from happening: the
+        // panel on A opens again, as before the seam. Flagged, it doesn't.
+        const auto deltaFor = [&](bool bound) {
+            PlaylistChangeFlush flush([] {});
+            flush.noteInserted(b, 0, 1, kTracks + kGroupSize, bound);
+            return flush.take();
+        };
+        active.resetCounts();
+        active.session.applyChanges(*deltaFor(true), nullptr);
+        CHECK_EQ(active.opens, 0, "flagged: no open");
+        active.session.applyChanges(*deltaFor(false), nullptr);
+        CHECK_EQ(active.opens, 1, "unflagged: the refresh it always was");
+    }
+
+    g_context = "bound: B going active keeps applying notes";
+    {
+        FakeTarget target;
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        target.ref = b;
+        r.session.setTarget(&target);
+        r.shared.watched = {b};
+        r.host.activate(a);
+        r.settle();
+        r.probe.userScrollToTrack(1000, 3);
+        r.resetCounts();
+
+        r.host.activate(b);
+        r.settle();
+        CHECK_EQ(r.opens, 0, "B made active: no open, it's on screen already");
+        CHECK_EQ(r.activeOpens, 0, "nor activeOpened");
+        CHECK_TOP(r, 1000, 3, "where it was");
+
+        r.host.insertTracks(b, 0, fakeAlbumTracks(kGroupSize, kGroupSize, "new"));
+        r.settle();
+        CHECK(r.lastFlush && r.lastFlush->insertions == 1 && r.lastFlush->boundNotes == 0,
+              "the panels' own callback's note now, unflagged");
+        CHECK_EQ(r.edits, 1, "applied as an edit");
+        CHECK_EQ(r.opens, 0, "with no open");
+        CHECK_EQ(r.probe.itemCount(), kTracks + kGroupSize, "the tracks in");
+
+        // In one turn: an edit while B is active, A made active, an edit while it isn't. One flush, two deltas for B.
+        r.resetCounts();
+        r.host.insertTracks(b, 0, fakeAlbumTracks(1, 1, "one"));
+        r.host.activate(a);
+        r.host.insertTracks(b, 0, fakeAlbumTracks(1, 1, "two"));
+        r.settle();
+        CHECK(r.lastFlush && r.lastFlush->deltas.size() == 2 && !r.lastFlush->deltas[0].bound &&
+                  r.lastFlush->deltas[1].bound,
+              "the active one's delta, then the bound one's");
+        CHECK_EQ(r.edits, 1, "both applied as one edit");
+        CHECK_EQ(r.opens, 0, "with no open, and none for the switch");
+        CHECK_EQ(r.probe.itemCount(), kTracks + kGroupSize + 2, "both tracks in");
+        CHECK(sameAsWholeList(r, b), "B's groups");
+    }
+
+    g_context = "bound: the target going to nullopt gives an empty layout";
+    {
+        FakeTarget target;
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        target.ref = b;
+        r.session.setTarget(&target);
+        r.shared.watched = {b};
+        r.host.activate(a);
+        r.settle();
+        r.resetCounts();
+
+        // A guid target whose playlist is gone names none.
+        r.host.removePlaylist(b);
+        target.ref = std::nullopt;
+        r.settle();
+        CHECK_EQ(r.opens, 1, "one open");
+        CHECK(!r.session.current().has_value(), "to nothing");
+        CHECK_EQ(r.probe.itemCount(), 0, "flat and empty");
+        CHECK(r.session.established(), "established");
+        CHECK_EQ(r.detector.pendingJobs(), 0, "no detection");
+        CHECK_EQ(r.activeOpens, 0, "no activeOpened");
+    }
+
+    g_context = "bound: a target that names none, nothing on screen: a flush opens nothing (K9)";
+    {
+        FakeTarget target;
+        Rig r;
+        Rig active(r.shared);
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef c = r.add("C");
+        r.session.setTarget(&target);
+        r.host.activate(a);
+        r.settle();
+        active.settle();
+        CHECK(!r.session.current().has_value(), "nothing on screen");
+        r.resetCounts();
+        active.resetCounts();
+
+        r.host.insertTracks(a, 0, fakeAlbumTracks(kGroupSize, kGroupSize, "new"));
+        r.host.tracksChanged({pathAt(r, a, 7)});
+        r.host.activate(c);
+        r.host.insertTracks(c, 0, fakeAlbumTracks(1, 1, "one"));
+        r.settle();
+        active.settle();
+        CHECK(r.shared.flushes > 0, "flushes came");
+        CHECK_EQ(r.opens, 0, "and the panel opened nothing for any of them");
+        CHECK_EQ(r.probe.itemCount(), 0, "still empty");
+        CHECK_EQ(active.opens, 1, "beside it the panel on A followed the switch");
+
+        // With nothing active, the panel that follows it opens on a flush as it always has; the bound one doesn't.
+        r.host.activate(std::nullopt);
+        r.settle();
+        active.settle();
+        r.resetCounts();
+        active.resetCounts();
+        r.host.tracksChanged({pathAt(r, a, 7)});
+        r.settle();
+        active.settle();
+        CHECK_EQ(active.opens, 1, "nothing active: the panel that follows it opens, as before the seam");
+        CHECK_EQ(r.opens, 0, "the bound one doesn't");
+    }
+
+    g_context = "bound: no drag-switch";
+    {
+        FakeTarget target;
+        Rig r;
+        const PlaylistRef a = r.add("A");
+        const PlaylistRef b = r.add("B");
+        const PlaylistRef c = r.add("C");
+        r.store.landed[c] = {300, 5};
+        target.ref = b;
+        r.session.setTarget(&target);
+        r.host.activate(a);
+        r.settle();
+        r.probe.userScrollToTrack(100, 2);
+        r.resetCounts();
+
+        // A drag hovering a tab activates it: nothing for a bound panel.
+        r.dragging = true;
+        r.probe.userScrollToTrack(1503, 7);  // autoscroll
+        r.host.activate(c);
+        r.pump();
+        CHECK_EQ(r.opens, 0, "the hover's switch is the active playlist's");
+        CHECK(isCurrent(r, b), "still B");
+        CHECK_TOP(r, 1503, 7, "the viewport as the drag left it");
+
+        // The target itself moving during a drag is a switch of the panel's own, not a hover: the outgoing viewport is
+        // kept, as for any switch outside a drag.
+        const int savesOfBBefore = r.store.savesFor(b);
+        target.ref = c;
+        r.host.createPlaylist("D", {});
+        r.pump();
+        CHECK(isCurrent(r, c), "the panel follows its target");
+        CHECK_ANCHOR(r.session.anchorFor(b), 1503, 7, "B's viewport kept as its position");
+        CHECK_EQ(r.store.savesFor(b), savesOfBBefore + 1, "and stored");
+        CHECK_TOP(r, 300, 5, "C opens where it was");
+        r.dragging = false;
+    }
+}
+
 int main(void) {
     @autoreleasepool {
         tableA();
@@ -5921,6 +6242,7 @@ int main(void) {
         tablePatchedLists();
         tableWiredProperties();
         tableClean();
+        tableBound();
         testClassifyOpen();
         testLandingPrecedence();
         testCenterLifetime();

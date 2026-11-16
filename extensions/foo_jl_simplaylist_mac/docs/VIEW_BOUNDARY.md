@@ -69,7 +69,7 @@ the controller, which sets it in `-loadView`.
 | `playlistView:didReceiveDrop:atInsertionIndex:` | Every drop the view reads, as `SimPlaylistDropPayload` read it, a Refused one too (the view then returns NO); -1 for the end | Prints the drop's notes, then the command for its kind (below) |
 | `playlistView:dragSourceForIndices:` | A drag start past its threshold, before any session or event; nil, no drag | `-captureIndices:`, then `buildDragSource` from that capture (`DragSourceBuilder.h`) |
 | `playlistView:didChangeGroupColumnWidth:` | Ctrl+scroll asks for a width | The columns controller, which writes `groupColumnWidth` back |
-| `playlistViewRequestsUndo:`, `playlistViewRequestsRedo:` | Cmd+Z, Cmd+Shift+Z, while the view is first responder | `-undoActivePlaylist`, `-redoActivePlaylist` |
+| `playlistViewRequestsUndo:`, `playlistViewRequestsRedo:` | Cmd+Z, Cmd+Shift+Z, while the view is first responder | `-undoPanelPlaylist`, `-redoPanelPlaylist` |
 | `playlistViewRequestsPlayPause:` | Space, once a press | `SdkPlaylistHost::togglePlayPause` |
 | `playlistViewRequestsSearch:` | Cmd+F, while the view is first responder | The main menu's first search item, by `SimPlaylistMenuSearch.h`; NO lets the menu bar try |
 | `playlistView:visibleWidthDidChange:` | The clip shows a new width, once a change, never for height alone (below) | The columns' `-refitIfClipWidthChanged` |
@@ -116,12 +116,15 @@ It's made with:
 - **the host**, as `std::shared_ptr<PlaylistEditHost>`, held by the commands; no hop holds it (the selection push's reaches it
   through a weak self);
 - **the playlist on screen**, a block that asks the panel's session each time, so there's no second copy to keep in step;
+- **a target**, the panel's playlist, a block asked each time, nil for every panel but a bound one: with nil the panel's
+  playlist is the active one, and every command reads and does what it did before phase 7's seam (p7-design 3.3, D206);
 - **a hop**, one main-queue turn (`dispatch_async` by default). Hop blocks capture by value: a weak self or the saved queue,
   never a C++ reference. The selection push's holds the commands weakly, so it does nothing once they've gone; a queue
   replay's holds only the saved queue (`QueueSnapshot`), so it runs even after the panel has closed;
 - **a log**, a console line as written (`console::info` in the app).
 
-**The gate** (`-gatedPlaylist`): the playlist on screen, while it's the active one; nothing otherwise. A user action comes from
+**The gate** (`-gatedPlaylist`): the playlist on screen, while it's the panel's playlist (the target, the active one with
+none); nothing otherwise. A user action comes from
 AppKit, not the host, so it can land between the active playlist changing and the panel hearing of it, and then the rows on
 screen aren't the active playlist's. It's the controller's `-resolveActivePlaylist:` rule: the panel's ref equals the active ref.
 The push checks it again after its hop, with the count; remove checks it again after committing the selection; the drops read
@@ -129,9 +132,9 @@ it, and the add lock, when they land.
 
 What doesn't pass the gate, kept as it was:
 
-- **Undo and redo** act on the active playlist whatever is on screen (M8, D45).
-- **`-hostSelection` and `-hostFocus`** read the active playlist, for the view after an open or an edit and on the host's
-  selection events.
+- **Undo and redo** act on the panel's playlist (the active one with no target) whatever is on screen (M8, D45).
+- **`-hostSelection` and `-hostFocus`** read the panel's playlist (the active one with no target), for the view after an
+  open or an edit and on the host's selection events.
 - **A queue replay** needs no panel and no gate: an entry goes back at its saved place only while that holds the same track
   (`decideQueueReplay`).
 
@@ -139,12 +142,12 @@ Where each user action lands:
 
 | From | Command |
 |---|---|
-| Click, Cmd+click, Shift+click, arrows | `-pushSelection:focusAfterHop:`; a focus the host reports comes back through `-focusEchoFor:` |
+| Click, Cmd+click, Shift+click, arrows | `-pushSelection:focusAfterHop:`; a focus the host reports comes back through `-focusEchoFor:` (one push a playlist, D208) |
 | Double-click, Return, Enter | `-activateIndex:preserveQueue:` |
 | Q | `-queueIndices:` |
 | Delete keys, context menu Remove | `-removeIndices:` |
 | Context menu Sort submenu | `-sortMenu` as it's built; `-sortPattern:selectionOnly:` (nil randomizes), `-reverseSelectionOnly:` |
-| Cmd+Z, Cmd+Shift+Z | `-undoActivePlaylist`, `-redoActivePlaylist` |
+| Cmd+Z, Cmd+Shift+Z | `-undoPanelPlaylist`, `-redoPanelPlaylist` |
 | Drag start | `-captureIndices:`, a `SimPlaylistDragCapture` the view keeps opaque |
 | Drop of a capture | `-receiveCapture:atInsertionIndex:move:`: nothing, a reorder, or an insert then the source's removal (`planLocalDrop`) |
 | Drop of a payload with no capture (another process's panel) | `-insertPaths:atInsertionIndex:`, copy only |

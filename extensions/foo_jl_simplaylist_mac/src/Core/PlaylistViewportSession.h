@@ -3,10 +3,14 @@
 //  foo_simplaylist_mac
 //
 //  A panel's list: which playlist it shows, the groups up for it, and where its viewport lands. It opens
-//  the active playlist (first load, switch, a change of identity in set-changed), commits a window and its
+//  the panel's playlist (first load, switch, a change of identity in set-changed), commits a window and its
 //  correction, applies a flush's deltas and the metadb's changed tracks (S20), and decides what's captured
 //  and re-anchored around each commit (speed design, step 9). Where a list lands is decided before
 //  detection starts, so the order detection finishes in can't change it (M2).
+//
+//  The panel's playlist is target(): the active one, unless a PlaylistTarget is set (p7-design 3.1, D205),
+//  which names the playlist whichever one is active. With none set every read is the host's activePlaylist(),
+//  as before the seam.
 //
 //  While the scroller's knob is held, what detection sends back waits for the live scroll's end, and is taken
 //  then with the viewport captured then (S23, speed design 5, "While the knob is held"): a knob maps where it
@@ -33,6 +37,7 @@
 #include "PlaylistDelta.h"
 #include "PlaylistHost.h"
 #include "PlaylistRef.h"
+#include "PlaylistTarget.h"
 #include "ScrollAnchorCodec.h"
 
 #include <cmath>
@@ -87,16 +92,17 @@ size_t windowTracksAfter(double viewportHeight, double screenHeight, double rowH
 // and a focus, which centres on the placeholder's clip height until then, what's first drawn isn't where it stays.
 bool openNeedsSecondRun(bool switching, bool centered, bool frameIsReal);
 
-// What the active playlist being looked at again means for the one on screen.
+// What the panel's playlist being looked at again means for the one on screen.
 struct OpenTransition {
     bool firstLoad = false;     // nothing was on screen
-    bool switching = false;     // another playlist is active
+    bool switching = false;     // the panel's playlist is another one
     bool keepOutgoing = false;  // the one on screen may still have its position kept
 };
 
 // A switch during a drag is the drag hovering a tab: the viewport may hold a mid-drag autoscroll,
 // which isn't a position. A refresh during a drag is the drop landing, and that viewport is the
-// one to keep. A playlist that's gone has nothing to keep.
+// one to keep. A playlist that's gone has nothing to keep. dragSession is a panel that follows the
+// active playlist's: a bound panel doesn't switch when a hover activates a tab.
 OpenTransition classifyOpen(const std::optional<PlaylistRef> &current, const std::optional<PlaylistRef> &active,
                             bool currentExists, bool dragSession);
 
@@ -198,7 +204,8 @@ public:
     virtual GroupSpec groupSpec() = 0;
     // An open is about to begin, before anything reads a position (D19).
     virtual void openWillBegin() = 0;
-    // An open has begun, for the active playlist: rows may name other tracks from here on.
+    // An open has begun, for the panel's playlist (the active one, unless a target names another): rows may name
+    // other tracks from here on.
     virtual void openBegan(const std::optional<PlaylistRef> &active) = 0;
     // The open is a switch: what was asked for the outgoing playlist is no use now.
     virtual void leftPlaylist() = 0;
@@ -212,9 +219,10 @@ public:
     virtual void restoreEnded() = 0;
     // On the next turn, secondRun(target).
     virtual void scheduleSecondRun(const PlaylistRef &target) = 0;
-    // Another playlist was active and has been opened, from a host event or a flush: a focus pushed for the one
-    // before means nothing now, and selection tracking follows.
-    virtual void activeOpened() = 0;
+    // Another playlist was active and has been opened, from a host event or a flush: a focus pushed in left, the
+    // playlist on screen before, or in the one opened means nothing now, and selection tracking follows. Only for a
+    // panel that follows the active playlist.
+    virtual void activeOpened(const std::optional<PlaylistRef> &left) = 0;
     // An edit's layout is up: what every edit's refresh does after it, as an open's tail does.
     virtual void editFinished() = 0;
     // Changed tracks are at these positions in tracks, none empty. byTrack: no edit has dropped every
@@ -267,20 +275,32 @@ public:
 
     // --- What the panel asks ---
 
-    // The active playlist, opened: a switch if another one is, otherwise a refresh of the one on screen.
+    // The playlist this panel shows (D205): the target's, set before the first open and not owned, or with none, which
+    // is the default, the active playlist. Main thread.
+    void setTarget(PlaylistTarget *target) { m_target = target; }
+    // What the panel's playlist is now: the target's resolve(), or the host's activePlaylist() with no target.
+    std::optional<PlaylistRef> target();
+    // No target: the panel shows the active playlist, as every panel did before the seam.
+    bool followsActive() const { return m_target == nullptr; }
+
+    // The panel's playlist, opened: a switch if it's another one, otherwise a refresh of the one on screen.
     // captureAnchor false keeps what's held for the playlist on screen: the caller took it before the viewport
     // stopped being the user's position.
     void open(bool captureAnchor = true);
-    // The active playlist, opened if it isn't the one on screen: a switch, or a set change that made another one
-    // active. Both events come here, so whichever comes first opens it and the other finds nothing to do. Lists kept
-    // for playlists that are gone are let go of here too, whatever's on screen. The one on screen is opened again,
-    // as a refresh, if the store has marked it since the session last heard every change to it: the host switched
-    // away and back before this ran, with an edit to it in between that no callback noted (m_heardMarks).
+    // The panel's playlist, opened if it isn't the one on screen: a switch, or a set change that made another one
+    // active or took the target's away. Both events come here, so whichever comes first opens it and the other finds
+    // nothing to do. Lists kept for playlists that are gone are let go of here too, whatever's on screen. The one on
+    // screen is opened again, as a refresh, if the store has marked it since the session last heard every change to it:
+    // the host switched away and back before this ran, with an edit to it in between that no callback noted
+    // (m_heardMarks). activeOpened only for a panel that follows the active playlist.
     void openIfDifferent();
-    // One flush of the host's item and metadb callbacks (PlaylistCallbacks.mm). If another playlist is active by
-    // now, this is that switch, so it doesn't matter whether this or the switch's own event comes first.
+    // One flush of the host's item and metadb callbacks (PlaylistCallbacks.mm). If the panel's playlist is another
+    // one by now, this is that switch, so it doesn't matter whether this or the switch's own event comes first.
     // Otherwise the list's deltas are applied where they can be (S20), only what they can't build on opens the
-    // list again, and the metadb's tracks are looked for off main. changedTracks is null with no metadb note.
+    // list again, and the metadb's tracks are looked for off main. changedTracks is null with no metadb note. A panel
+    // with a target that names no playlist and nothing on screen does nothing (K9). Notes that name only other lists
+    // open the list again only in a panel that follows the active playlist, and only for unflagged ones: a bound
+    // delta is another panel's (D207).
     void applyChanges(const PlaylistChanges &changes, const ChangedTracksPtr &changedTracks);
     // Focus Playing Now. True when that playlist isn't on screen: the caller makes it active, and it opens
     // centred there. Otherwise it's centred at once.
@@ -427,6 +447,8 @@ private:
     ViewportProbe &m_probe;
     LayoutSink &m_sink;
     PanelHooks &m_hooks;
+    // The playlist a bound panel shows, not owned; null for a panel that follows the active playlist (D205).
+    PlaylistTarget *m_target = nullptr;
 
     // The playlist on screen, by identity. Its number can come to mean another playlist.
     std::optional<PlaylistRef> m_current;

@@ -23,6 +23,8 @@
 
 using simplaylist::DragCapture;
 using simplaylist::FocusEchoAction;
+using simplaylist::FocusEchoPushes;
+using simplaylist::FocusPusher;
 using simplaylist::IndexRange;
 using simplaylist::InsertionPoint;
 using simplaylist::LocalDropAction;
@@ -92,12 +94,19 @@ static bool tracksInPlace(PlaylistEditHost &host, const PlaylistRef &ref, const 
 
 @end
 
-// The focus index a panel last pushed to the host, and the panel's commands that pushed it, for telling the echo
-// apart in -focusEchoFor:. Set at the push, cleared by the first focus change that differs. One value and no count
-// of pending echoes: a count stays pending when a push fires no callback, and then swallows the next external
-// change. __weak so a closed panel can't match a new panel allocated at the same address. Main thread only.
-static NSInteger g_lastPushedFocus = simplaylist::kNoPushedFocus;
-static __weak PlaylistCommands *g_lastFocusPusher = nil;
+// The focus index a panel last pushed to the host in each playlist, and the panel's commands that pushed it, for
+// telling the echo apart in -focusEchoFor:inPlaylist: (D208). Set at the push, cleared by the first focus change there
+// that differs. One value a playlist and no count of pending echoes: a count stays pending when a push fires no
+// callback, and then swallows the next external change. The pusher by a number no other commands are ever given, so a
+// closed panel can't match a new panel allocated at the same address. Made once and never destroyed, so nothing at exit
+// tears it down under a late call. Main thread only.
+static FocusEchoPushes &focusPushes() {
+    static FocusEchoPushes *pushes = new FocusEchoPushes();
+    return *pushes;
+}
+
+// The last number given to commands as their pusher. Main thread only, as commands are made there.
+static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
 
 // A track as a press holds it, to know it again after the playlist changes: the playlist and the track, one of the
 // host's own lists. Opaque to the view, which only compares two.
@@ -123,18 +132,30 @@ static __weak PlaylistCommands *g_lastFocusPusher = nil;
 @implementation PlaylistCommands {
     std::shared_ptr<simplaylist::PlaylistEditHost> _host;
     std::optional<PlaylistRef> (^_playlist)(void);
+    std::optional<PlaylistRef> (^_target)(void);  // nil: the active playlist
     void (^_hop)(dispatch_block_t);
     void (^_log)(NSString *);
+    FocusPusher _pusher;
 }
 
 - (instancetype)initWithHost:(std::shared_ptr<simplaylist::PlaylistEditHost>)host
                     playlist:(std::optional<PlaylistRef> (^)(void))playlist
                          hop:(void (^)(dispatch_block_t))hop
                          log:(void (^)(NSString *))log {
+    return [self initWithHost:std::move(host) playlist:playlist target:nil hop:hop log:log];
+}
+
+- (instancetype)initWithHost:(std::shared_ptr<simplaylist::PlaylistEditHost>)host
+                    playlist:(std::optional<PlaylistRef> (^)(void))playlist
+                      target:(std::optional<PlaylistRef> (^)(void))target
+                         hop:(void (^)(dispatch_block_t))hop
+                         log:(void (^)(NSString *))log {
     self = [super init];
     if (self) {
         _host = std::move(host);
         _playlist = [playlist copy];
+        _target = [target copy];
+        _pusher = ++g_lastFocusPusher;
         if (hop) {
             _hop = [hop copy];
         } else {
@@ -147,10 +168,15 @@ static __weak PlaylistCommands *g_lastFocusPusher = nil;
     return self;
 }
 
+// The panel's playlist: the target's, or with none the active one, as every read here was before the seam (D205).
+- (std::optional<PlaylistRef>)panelPlaylist {
+    return _target ? _target() : _host->activePlaylist();
+}
+
 - (std::optional<PlaylistRef>)gatedPlaylist {
     const std::optional<PlaylistRef> current = _playlist();
     if (!current) return std::nullopt;
-    if (_host->activePlaylist() != current) return std::nullopt;
+    if ([self panelPlaylist] != current) return std::nullopt;
     return current;
 }
 
@@ -191,8 +217,7 @@ static __weak PlaylistCommands *g_lastFocusPusher = nil;
         const NSInteger focusIndex = focusAfterHop();
         if (focusIndex >= 0 && (size_t)focusIndex < itemCount &&
             strongSelf->_host->focusItem(selectedIn) != std::optional<size_t>((size_t)focusIndex)) {
-            g_lastPushedFocus = focusIndex;
-            g_lastFocusPusher = strongSelf;
+            focusPushes().pushed(selectedIn, focusIndex, strongSelf->_pusher);
             strongSelf->_host->setFocusItem(selectedIn, (size_t)focusIndex);
         }
 
@@ -202,15 +227,22 @@ static __weak PlaylistCommands *g_lastFocusPusher = nil;
 
 #pragma mark - The focus echo
 
+- (FocusEchoAction)focusEchoFor:(NSInteger)to inPlaylist:(const std::optional<PlaylistRef> &)ref {
+    // From outside: panels later in this fan-out then see nothing pushed there, which they treat the same way.
+    if (!ref) return simplaylist::focusEchoAction(simplaylist::kNoPushedFocus, false, to);
+    return focusPushes().actionFor(*ref, _pusher, to);
+}
+
 - (FocusEchoAction)focusEchoFor:(NSInteger)to {
-    const FocusEchoAction action = simplaylist::focusEchoAction(g_lastPushedFocus, g_lastFocusPusher == self, to);
-    // From outside: panels later in this fan-out then see nothing pushed, which they treat the same way.
-    if (action == FocusEchoAction::SetAndScroll) g_lastPushedFocus = simplaylist::kNoPushedFocus;
-    return action;
+    return [self focusEchoFor:to inPlaylist:_playlist()];
+}
+
++ (void)forgetPushedFocusIn:(const std::optional<PlaylistRef> &)ref {
+    if (ref) focusPushes().forget(*ref);
 }
 
 + (void)forgetPushedFocus {
-    g_lastPushedFocus = simplaylist::kNoPushedFocus;
+    focusPushes().forgetAll();
 }
 
 #pragma mark - The press
@@ -233,33 +265,34 @@ static __weak PlaylistCommands *g_lastFocusPusher = nil;
 #pragma mark - The host's selection and focus
 
 - (NSMutableIndexSet *)hostSelection {
-    const std::optional<PlaylistRef> active = _host->activePlaylist();
-    if (!active) return nil;
+    const std::optional<PlaylistRef> playlist = [self panelPlaylist];
+    if (!playlist) return nil;
     // One run a stretch of selected tracks, so select-all on a large playlist
     // is one addIndexesInRange: and not one message per selected index.
     NSMutableIndexSet *selection = [NSMutableIndexSet indexSet];
-    for (const IndexRange &run : _host->selection(*active)) {
+    for (const IndexRange &run : _host->selection(*playlist)) {
         [selection addIndexesInRange:NSMakeRange((NSUInteger)run.begin, (NSUInteger)(run.end - run.begin))];
     }
     return selection;
 }
 
 - (NSInteger)hostFocus {
-    const std::optional<PlaylistRef> active = _host->activePlaylist();
-    if (!active) return -1;
-    const std::optional<size_t> focus = _host->focusItem(*active);
+    const std::optional<PlaylistRef> playlist = [self panelPlaylist];
+    if (!playlist) return -1;
+    const std::optional<size_t> focus = _host->focusItem(*playlist);
     return focus ? (NSInteger)*focus : -1;
 }
 
 #pragma mark - Undo and redo
 
-// The active playlist, as the SDK's activeplaylist_undo_restore and activeplaylist_redo_restore take it.
-- (void)undoActivePlaylist {
-    if (const std::optional<PlaylistRef> active = _host->activePlaylist()) _host->undoRestore(*active);
+// The panel's playlist: with no target the active one, as the SDK's activeplaylist_undo_restore and
+// activeplaylist_redo_restore take it; a bound panel's own by identity (D206).
+- (void)undoPanelPlaylist {
+    if (const std::optional<PlaylistRef> playlist = [self panelPlaylist]) _host->undoRestore(*playlist);
 }
 
-- (void)redoActivePlaylist {
-    if (const std::optional<PlaylistRef> active = _host->activePlaylist()) _host->redoRestore(*active);
+- (void)redoPanelPlaylist {
+    if (const std::optional<PlaylistRef> playlist = [self panelPlaylist]) _host->redoRestore(*playlist);
 }
 
 #pragma mark - Play, queue and remove
@@ -351,7 +384,7 @@ static __weak PlaylistCommands *g_lastFocusPusher = nil;
 
     // The focus set below can equal the last pushed index, and it has to read as
     // external so the list scrolls to it.
-    [PlaylistCommands forgetPushedFocus];
+    [PlaylistCommands forgetPushedFocusIn:ref];
 
     // Remove items
     _host->removeItems(ref, plan.runs);

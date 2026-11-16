@@ -3670,3 +3670,46 @@ the normal build or the probe build compiles changes. Untested in the host: noth
   doesn't read them, so its checks are as they were.
 - **Not verified in the host**: where the host keeps the playlist it goes back to (D46), so whether a launch could move it
   off base's; none of K1's did. A launch that did would come out `changed`, not untouched.
+
+## 2026-11-16: a panel's target playlist in Core (W3)
+
+The binding seam of `p7-design.md` 3.1 and 3.3 (D205, D206, D208, K9), in Core with nothing that sets it yet: no panel has
+a target until W5 reads `jl_bind=guid`, so every panel runs today's path. Untested in the host: nothing was launched.
+
+- **`PlaylistTarget.h`**: `resolve()`, the playlist a bound panel shows, nullopt for none.
+- **`PlaylistViewportSession`**: `setTarget` (not owned, null by default), `target()` (the target's `resolve()`, or the
+  host's `activePlaylist()` with none) and `followsActive()`. `open()`, `openIfDifferent()` and `applyChanges()` read
+  `target()` where they read `activePlaylist()`, once each as before, so a panel with no target makes the same host calls
+  in the same order. The drag-switch rule (a hover's switch keeps no outgoing position) applies only to a panel that
+  follows the active playlist. `activeOpened` comes only in such a panel, and now names the playlist it left. K9:
+  `applyChanges` returns early when a target names no playlist and nothing is on screen, so a "Playlist not found" panel
+  doesn't open again on every flush. The "notes name another list" refresh opens only in a panel that follows the active
+  playlist and only for an unflagged delta.
+- **Flags**: `PlaylistDelta::bound`; `PlaylistChanges::boundNotes` counts flagged notes apart from the kinds the `h_*`
+  marks count, and `touchesPlaylist()` includes it; `PlaylistChangeFlush::note*(…, bound)` with a new delta on a flag
+  change, as on a playlist change. Nothing notes a flagged change until W4's bound callback.
+- **`PlaylistCommands`**: `-initWithHost:playlist:target:hop:log:` (the old initializer passes nil). The gate is the
+  playlist on screen while it's the target (the active one with nil); `-hostSelection`, `-hostFocus` and Cmd+Z read the
+  target, and `-undoActivePlaylist`/`-redoActivePlaylist` are `-undoPanelPlaylist`/`-redoPanelPlaylist`. The focus echo
+  keeps one push a playlist (`FocusEchoPushes`, `FocusEcho.h`): `-focusEchoFor:inPlaylist:`, `+forgetPushedFocusIn:`,
+  and `-focusEchoFor:` looks in the playlist on screen, which is where every focus change the panels' own callback
+  reports lands while a panel follows the active playlist. The pusher is a number no other commands are given, in place
+  of the weak pointer, so a panel made at a closed one's address still isn't taken for it. An Active panel's
+  `activeOpened` forgets the pushes in the playlist it left and the one it opened (before: every push); a removal forgets
+  its playlist's (before: every push). With every push made in the active playlist, as in classic, the map holds at most
+  that one push and decides as the one value did. It could differ only after a switch that skipped `activeOpened` (a
+  settings change landing between a switch and its handler) and an echo equal to the stale index: the old value then
+  compared against the other playlist's push.
+- **Tests**: `PlaylistViewportSessionTests` keeps every table and adds `tableBound` with a `FakeTarget` on B while A is
+  active (a switch doesn't reopen; B's deltas apply as edits; an A-only flush is ignored; a bound-only flush doesn't
+  reopen a panel with no target, while the same delta unflagged still does; B going active keeps applying notes, a flush
+  with both flags in one turn as one edit; the target going to none gives an empty layout; K9; no drag-switch, and a
+  target change during a drag keeps the outgoing position). The rig's `Shared` notes a watched playlist's events flagged,
+  as W4's callback will, and its hooks count `activeOpened`. `PlaylistChangeFlushTests`: flagged notes counted apart, a
+  flag change splits deltas. `PlaylistCommandsTests`: the gate, the push, selection, focus, undo and redo by target with
+  another playlist active; the echo one push a playlist; a removal forgetting only its playlist's push; a nil target
+  through the new initializer giving today's transcript. The existing undo tables call the renamed methods; their
+  expectations are unchanged. `FocusEchoTests`: panel A's switch doesn't clear panel B's push, and the decision table
+  through the map. Each new session and commands check was seen to fail with its piece of the change taken out.
+- **Checked**: `build.sh` 67 suites, the probe build, `nm` on the normal binary 0 `spl_probe`, benchmark checksum
+  4419639474 (unchanged: the model isn't touched).

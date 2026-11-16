@@ -52,6 +52,11 @@ struct PlaylistDelta {
     bool emptied = false;
     // How many tracks the list has after all this.
     size_t newCount = 0;
+    // Noted by the bound callback: an item event on a playlist a bound panel watches while another one was
+    // active (D207). The panels' own callback notes the active playlist's, unflagged. Only what reaches the
+    // panels differs: a session's "notes name another list" refresh goes by unflagged deltas alone
+    // (PlaylistViewportSession::applyChanges).
+    bool bound = false;
 
     // Where a track now is, through inserts and removes. A reorder keeps the index, as a span
     // doesn't say where a track went. A removed track gives its next survivor, or the last track
@@ -66,22 +71,24 @@ struct PlaylistDelta {
 // an insert that lands in or next to it.
 //
 // Notes that change nothing are ignored. Notes for another playlist start a delta of their own,
-// since a flush is meant to come first and a missed one mustn't lose or mix up anything.
+// since a flush is meant to come first and a missed one mustn't lose or mix up anything. So do
+// notes with the other bound flag (PlaylistDelta::bound), as when a watched playlist becomes active.
 class PlaylistChangeAccumulator {
 public:
-    void noteInserted(const PlaylistRef &ref, size_t at, size_t count, size_t oldCount);
+    void noteInserted(const PlaylistRef &ref, size_t at, size_t count, size_t oldCount, bool bound = false);
     // removed is in the positions the tracks had before this removal.
-    void noteRemoved(const PlaylistRef &ref, std::vector<IndexRange> removed, size_t oldCount, size_t newCount);
-    void noteModified(const PlaylistRef &ref, std::vector<IndexRange> ranges, size_t count);
-    void noteReordered(const PlaylistRef &ref, size_t first, size_t lastPlusOne, size_t count);
+    void noteRemoved(const PlaylistRef &ref, std::vector<IndexRange> removed, size_t oldCount, size_t newCount,
+                     bool bound = false);
+    void noteModified(const PlaylistRef &ref, std::vector<IndexRange> ranges, size_t count, bool bound = false);
+    void noteReordered(const PlaylistRef &ref, size_t first, size_t lastPlusOne, size_t count, bool bound = false);
 
     bool hasPending() const { return !m_pending.empty(); }
     // The oldest delta. An empty one, with no edits, if nothing's pending.
     PlaylistDelta take();
 
 private:
-    PlaylistDelta &deltaFor(const PlaylistRef &ref);
-    void note(const PlaylistRef &ref, PlaylistEdit edit, bool valid);
+    PlaylistDelta &deltaFor(const PlaylistRef &ref, bool bound);
+    void note(const PlaylistRef &ref, PlaylistEdit edit, bool valid, bool bound);
 
     std::vector<PlaylistDelta> m_pending;
 };

@@ -3,9 +3,10 @@
 //  foo_simplaylist_mac
 //
 //  The flush's hop and what one flush holds: one hop per burst, a take before the hop leaving the hop
-//  nothing, a burst of one-by-one notes as one edit, metadb notes counted beside the playlist's. Then
-//  the helpers the callbacks turn the host's masks and orders with, against a plain walk. The order
-//  the panels see it in is the viewport tables' (Tests/PlaylistViewportSessionTests.mm, q and r).
+//  nothing, a burst of one-by-one notes as one edit, metadb notes counted beside the playlist's, and
+//  the bound callback's notes (D207) counted apart, with a delta of their own. Then the helpers the
+//  callbacks turn the host's masks and orders with, against a plain walk. The order the panels see it
+//  in is the viewport tables' (Tests/PlaylistViewportSessionTests.mm, q and r, and the bound ones).
 //
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
@@ -175,6 +176,82 @@ void testWhatOneFlushHolds() {
     }
 }
 
+// The bound callback's notes (D207): a watched playlist's item events while another is active.
+void testBoundNotes() {
+    g_context = "bound: flagged notes counted apart";
+    {
+        Hops h;
+        h.flush.noteInserted(kOtherList, 0, 2, 20, true);
+        h.flush.noteRemoved(kOtherList, {{0, 1}}, 22, 21, true);
+        h.flush.noteModified(kOtherList, {{3, 4}}, 21, true);
+        h.flush.noteReordered(kOtherList, IndexRange{4, 6}, 21, true);
+        h.flush.noteReordered(kOtherList, std::nullopt, 21, true);
+        CHECK_EQ(h.armed, 1, "they arm the one hop as any note does");
+        const PlaylistChangesPtr changes = h.flush.take();
+        CHECK_EQ(changes->boundNotes, 5, "every one, a reorder that moved nothing among them");
+        CHECK_EQ(changes->insertions + changes->removals + changes->modifications + changes->reorders, 0,
+                 "none by kind, which the h_* marks count");
+        CHECK(changes->touchesPlaylist(), "a playlist's events");
+        CHECK_EQ(changes->deltas.size(), 1, "one delta");
+        CHECK(changes->deltas[0].bound, "flagged");
+        CHECK(changes->deltas[0].ref == kOtherList, "for the watched playlist");
+        CHECK_EQ(changes->deltas[0].newCount, 21, "with what's there after");
+    }
+
+    g_context = "bound: beside the active playlist's";
+    {
+        Hops h;
+        h.flush.noteInserted(kList, 0, 1, 10);
+        h.flush.noteInserted(kOtherList, 0, 1, 20, true);
+        h.flush.noteTracksChanged();
+        const PlaylistChangesPtr changes = h.flush.take();
+        CHECK_EQ(changes->insertions, 1, "the active playlist's insert");
+        CHECK_EQ(changes->boundNotes, 1, "and the watched one's apart");
+        CHECK_EQ(changes->trackChanges, 1, "the metadb note");
+        CHECK_EQ(changes->deltas.size(), 2, "a delta each");
+        CHECK(!changes->deltas[0].bound && changes->deltas[1].bound, "only the watched one's flagged");
+    }
+
+    g_context = "bound: a flag change splits deltas";
+    {
+        // The watched playlist becomes active between two notes: the bound callback's first, then the panels' own.
+        Hops h;
+        h.flush.noteInserted(kOtherList, 0, 1, 20, true);
+        h.flush.noteInserted(kOtherList, 0, 1, 21);
+        h.flush.noteInserted(kOtherList, 0, 1, 22, true);
+        const PlaylistChangesPtr changes = h.flush.take();
+        CHECK_EQ(changes->deltas.size(), 3, "a delta each time the flag changes, on one playlist");
+        CHECK(changes->deltas[0].bound && !changes->deltas[1].bound && changes->deltas[2].bound, "oldest first");
+        CHECK(changes->deltas[0].ref == kOtherList && changes->deltas[1].ref == kOtherList &&
+                  changes->deltas[2].ref == kOtherList,
+              "all the same playlist");
+        CHECK_EQ(changes->deltas[0].newCount, 21, "each from the count the one before left");
+        CHECK_EQ(changes->deltas[1].newCount, 22, "the next");
+        CHECK_EQ(changes->deltas[2].newCount, 23, "and the last");
+        CHECK_EQ(changes->insertions, 1, "one by kind");
+        CHECK_EQ(changes->boundNotes, 2, "two apart");
+    }
+
+    g_context = "bound: one flag keeps one delta";
+    {
+        Hops h;
+        for (size_t i = 0; i < 10; i++) h.flush.noteRemoved(kOtherList, {{0, 1}}, 100 - i, 99 - i, true);
+        const PlaylistChangesPtr changes = h.flush.take();
+        CHECK_EQ(changes->deltas.size(), 1, "one delta");
+        CHECK_EQ(changes->deltas[0].edits.size(), 1, "the burst as one removal, as unflagged notes merge");
+        CHECK_EQ(changes->deltas[0].newCount, 90, "leaving 90");
+    }
+
+    g_context = "bound: unflagged by default";
+    {
+        Hops h;
+        h.flush.noteModified(kList, {{0, 1}}, 10);
+        const PlaylistChangesPtr changes = h.flush.take();
+        CHECK(!changes->deltas[0].bound, "the panels' own callback's");
+        CHECK_EQ(changes->boundNotes, 0, "none apart");
+    }
+}
+
 // A mask as the host's bit_array is, with find_first as its default does it, counting reads.
 struct Mask {
     std::vector<bool> bits;
@@ -267,6 +344,7 @@ int main(void) {
     @autoreleasepool {
         testOneHopPerBurst();
         testWhatOneFlushHolds();
+        testBoundNotes();
         testRangesOfMask();
         testReorderedSpan();
     }

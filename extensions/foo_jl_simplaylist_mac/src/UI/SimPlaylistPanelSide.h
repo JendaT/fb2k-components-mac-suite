@@ -103,7 +103,7 @@ public:
     void landed() override;
     void restoreEnded() override;
     void scheduleSecondRun(const simplaylist::PlaylistRef &target) override;
-    void activeOpened() override;
+    void activeOpened(const std::optional<simplaylist::PlaylistRef> &left) override;
     void editFinished() override;
     void tracksChanged(const simplaylist::TrackList &tracks, const std::vector<simplaylist::IndexRange> &positions,
                        bool byTrack) override;
