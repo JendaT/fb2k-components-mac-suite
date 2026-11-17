@@ -4168,9 +4168,11 @@ Commit 1 of `code-reviews/2026-11-05-v2/grid-art-design.md` (D242), no change in
 ## 2026-11-17: eight cover loads at once, overscan held to four (G2)
 
 Commit 2 of `code-reviews/2026-11-05-v2/grid-art-design.md` (D242), on G1's mechanism. `kArtLoadSlots` goes from `{4, 4}`
-to `{8, 4}`: up to 8 cover loads out at once, and of those no more than 4 background (overscan, or a key that left the view
-while its load ran). A key in view takes any free slot; overscan starts only once everything in view has started, as
-before. Only timing changes: the plan, the keys, the fetch, `artEncode`, `artDecode`, the store, the negatives, the abort
+to `{8, 4}`: up to 8 cover loads out at once; overscan starts only once everything in view has started, as before, and
+only while fewer than 4 of the loads out are background (overscan, or a key that left the view while its load ran). A key in
+view takes any free slot. (Corrected in BC-F: this entry first said "of those no more than 4 background", but the 4 gates
+overscan and caps nothing else; a load whose key left the view keeps its slot to its end, D64, so all 8 can be
+background.) Only timing changes: the plan, the keys, the fetch, `artEncode`, `artDecode`, the store, the negatives, the abort
 and quit rules, D64 (a started load runs to its end) and Grid's 48 MiB and the 128 MB / 4,096 budget are as they were, so
 List, Rows and Grid draw the same pixels once their art is in.
 
@@ -4937,3 +4939,15 @@ the app: nothing was launched, and the sandbox re-gates are the orchestrator's.
   has it on its "doesn't count" line and in the report, and isn't done. `probe_report_check`: a left-out attempt's new mount
   is flagged, a `same` one isn't, in the flags too. Self-test 2602 passed, 0 failed; `probe_report_check` 1776. The old
   census would read the gone-mount case as `new:/Volumes/fakephotos` (reasoned from its code, not run).
+- **What the art slots hold back** (G2). G2's texts said that of the 8 loads no more than 4 are background, but the code
+  checks `backgroundCount() < 4` only before it starts an overscan key: a key in view takes any free slot, and a load whose
+  key leaves the view keeps its slot to its end (D64), so all 8 can be background. Corrected: `ArtRequestQueue.h`'s
+  `ArtLoadSlots` and `kArtLoadSlots` comments, `AlbumArtCache.h`'s header and `setWantedVisible` comment, ART_LOADING (flow
+  step 5, "What it costs"), ART_STORE's threads table, OPEN_PATH_PROBE (the flick cost, `--art-slots`, the return trial),
+  `measure_open_path.sh` (`--art-slots` help, the run's "Art load slots" line, the `RETURN_SETTLE_MS` comment),
+  `OpenPathProbe.mm`'s return-trial hold, and G2's own entry above. The return trial at `{8, 4}`: with at most 5 covers in
+  view, all 5 start in the 30 ms hold and `popNext` starts up to 3 of R's overscan keys with them, which land while the list
+  is away; one of R's covers is withdrawn only with 4 or more slots still held when it starts (at 4,4 each slot held
+  withdraws one). `static_assert(kArtLoadSlots.background < kArtLoadSlots.total)`, and `ArtRequestQueueTests`' "the shipped
+  slots" reads `kArtLoadSlots` itself: `{8, 4}`, five in view and then three overscan, all eight background once the view is
+  left. G2's A/B placeholders and changelog line are left for the orchestrator's A/B.

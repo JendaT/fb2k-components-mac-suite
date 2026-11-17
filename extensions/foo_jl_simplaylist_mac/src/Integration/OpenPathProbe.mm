@@ -3153,9 +3153,10 @@ void runEditsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) 
 
 // Against a fetch that the label's delay makes much longer than this: the store's reads have come back and
 // the first loads have started, and none has answered. So what started lands while it's away, and what hadn't
-// is withdrawn. With the slots free that's kArtLoadSlots.total loads, 8 (4 under a plan's art_slots of 4,4), in view
-// first, so what's withdrawn is overscan, and a cover in view only past the 8th. The report reads the plan after the
-// return for what's asked for again.
+// is withdrawn. With the slots free that's up to kArtLoadSlots.total loads, 8 (4 under a plan's art_slots of 4,4), in
+// view first, then overscan while fewer than 4 are background: with 5 in view, up to 3 of R's overscan keys start and
+// land (BC-F). What's withdrawn is the rest of R's overscan, and a cover in view only past the 8th. The report reads
+// the plan after the return for what's asked for again.
 constexpr NSInteger kReturnHoldMs = 30;
 constexpr int64_t kReturnDrawPollMs = 1;
 

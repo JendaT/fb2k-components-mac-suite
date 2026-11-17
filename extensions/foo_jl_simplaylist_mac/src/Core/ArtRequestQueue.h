@@ -51,19 +51,23 @@ enum class ArtTier {
     Overscan,  // Within a screen of the view
 };
 
-// How many loads go out at once, and how many of those may be for keys no panel has in view: started near
-// the view, or whose key has left it while they run (background). A key in view takes any free slot.
+// How many loads go out at once, and how many loads for keys no panel has in view (started near the view, or whose
+// key has left it while they run: background) hold further overscan back. A key in view takes any free slot. Not a
+// cap on background: a load whose key leaves the view keeps its slot to its end (D64).
 struct ArtLoadSlots {
     size_t total;
-    size_t background;
+    size_t background;  // overscan starts only while fewer loads than this are background
 };
 
-// Eight at once, and no more than four of those background, so a new view has four free whenever only overscan
-// runs. A cover's fetch is round trips more than bandwidth: up to five at once measured no slower each than one,
-// and eight halves the waves of a cold Grid view (code-reviews/2026-11-05-v2/grid-art-design.md, D242). Loads for a
-// view that's been left still run to their end, and can hold all eight for up to one fetch after a far flick.
-// AlbumArtCache's pumpLoads and its load queue's width go by this.
+// Eight at once. Overscan starts only once everything in view has, and only while fewer than four loads are
+// background, so overscan alone never holds more than four and a new view has four free whenever only overscan runs.
+// A load for a view that's been left runs to its end and counts as background, so all eight can be background: after
+// a far flick they can hold every slot for up to one fetch. A cover's fetch is round trips more than bandwidth: up to
+// five at once measured no slower each than one, and eight halves the waves of a cold Grid view
+// (code-reviews/2026-11-05-v2/grid-art-design.md, D242). AlbumArtCache's pumpLoads and its load queue's width go by
+// this; ArtRequestQueueTests reads it.
 inline constexpr ArtLoadSlots kArtLoadSlots{8, 4};
+static_assert(kArtLoadSlots.background < kArtLoadSlots.total, "overscan alone must leave a new view's keys a free slot");
 
 template <typename Payload>
 class ArtRequestQueue {

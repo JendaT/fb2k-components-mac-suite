@@ -2970,7 +2970,7 @@ output_has "says what it takes" "--art-slots is <loads>,<background>, two whole 
 expect_measure "background past loads" 1 -- --matrix hit --label dry --art-slots 4,5 --dry-run
 output_has "says so" "--art-slots: 1 <= background <= loads <= 16"
 expect_measure "a matrix takes it" 0 -- --matrix hit --label dry --art-slots 8,4 --dry-run
-output_has "and says so" "Art load slots: 8 at once, 4 of them for keys not in view, in every launch's plan as art_slots."
+output_has "and says so" "Art load slots: 8 at once, overscan held back at 4 background, in every launch's plan as art_slots."
 expect_measure "as many as it may" 0 -- --matrix hit --label dry --art-slots 16,16 --dry-run
 expect_measure "--fixtures doesn't take it" 1 -- --fixtures --art-slots 8,4
 expect_measure "nor a mode of its own but --styles" 1 -- --knob --label k0 --art-slots 8,4
@@ -3913,7 +3913,7 @@ same "it writes nothing" "$(launch_folders ydry)" "0"
 expect_measure "the covers fetched again, dry (G1)" 0 -- --styles --label ydryn --no-art-store --art-slots 8,4 --dry-run
 same "each styles launch's copy loses the art store" "$(grep -c 'probe_sandbox.sh prepare-run .*--no-art-store' <<< "$OUTPUT")" "2"
 same "and the first visiting launch's keeps it" "$(grep -B1 'ydryn.prime.a1' <<< "$OUTPUT" | grep -c -- '--no-art-store')" "0"
-output_has "the slots" "Art load slots: 8 at once, 4 of them for keys not in view"
+output_has "the slots" "Art load slots: 8 at once, overscan held back at 4 background"
 expect_measure "a first visit, dry" 0 -- --styles --first-visit --label ydryf --dry-run
 output_has "says so" "each after its copy has lost its layout files"
 output_has "its rows" "ydryf.first-50k.r1.app.a1: quiet 10k deep quiet, styles 50k deep first, steps list preview preview-commit header2 header0 rows-light rows-none list grid-m grid-m-narrower grid-m-wider grid-l rows-light grid-s grid-s-open list-open grid-s-back list"

@@ -797,6 +797,24 @@ int main() {
     }
 
     {
+        // G2's one change, pinned by the constant itself rather than a literal (BC-F): eight at once, overscan held back
+        // at four background. The return trial's case: with five keys in view, all five start and the free slots take
+        // three overscan keys; and once the view is left, all eight run on as background (D64), as no cap holds them.
+        g_context = "the shipped slots";
+        CHECK_EQ(kArtLoadSlots.total, 8, "eight loads at once (G2, D242)");
+        CHECK_EQ(kArtLoadSlots.background, 4, "overscan waits once four loads are background");
+        Queue queue;
+        queue.setWanted(kA, wants(numbered("v", 1, 5)), wants(numbered("o", 1, 10)));
+        Names expected = numbered("v", 1, 5);
+        for (const std::string &key : numbered("o", 1, 3)) expected.push_back(key);
+        CHECK(drainSlots(queue, kArtLoadSlots) == expected, "five in view, then three overscan in the slots left");
+        CHECK_EQ(queue.backgroundCount(), 3, "three background");
+        queue.setWanted(kA, {}, {});
+        CHECK_EQ(queue.backgroundCount(), 8, "the view left: all eight background, each keeping its slot");
+        CHECK(!queue.popNext(kArtLoadSlots), "and nothing more starts");
+    }
+
+    {
         g_context = "{4, 4} equals today";
         // Today's pumpLoads: popNext() while fewer than four are out. Two queues take the same random wants, answers and
         // closes, and start the same keys at every pump, or this counts where they part.

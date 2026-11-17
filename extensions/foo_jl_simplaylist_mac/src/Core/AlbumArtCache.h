@@ -7,8 +7,8 @@
 //  Panels say what they want: what's in view and what's near it, with -setWantedVisible:overscan:forPanel:.
 //  A draw only looks up. A serial lane reads wanted keys from the store, and nothing on the way to the screen
 //  touches the network then. Only what the store hasn't got goes to the workers, in view first, up to eight at
-//  once, of which no more than four for keys no panel has in view (ArtRequestQueue.h's kArtLoadSlots), and what
-//  they fetch goes into the store. A cover read from the store is fetched once a session too, in the background, in
+//  once, a key near the view only while fewer than four of them are for keys no panel has in view
+//  (ArtRequestQueue.h's kArtLoadSlots), and what they fetch goes into the store. A cover read from the store is fetched once a session too, in the background, in
 //  case it's changed. When an answer comes, SimPlaylistArtChangedNotification says so, and each panel showing
 //  that cover redraws. See docs/ART_LOADING.md and docs/ART_STORE.md.
 //
@@ -58,7 +58,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Replaces what this panel wants, each list in the order it wants them. Nothing that's in memory and
 // up to date, or known to have no image, belongs here. A load that's running and that no panel wants now
-// runs to its end, as what it finds is kept, and holds one of the four slots for keys not in view until then.
+// runs to its end, as what it finds is kept, and holds its slot until then, counted as background: overscan waits while
+// four such loads run, and all eight can be such loads.
 // What's wanted goes to the store's lane at once.
 - (void)setWantedVisible:(std::vector<ArtWant>)visible
                 overscan:(std::vector<ArtWant>)overscan

@@ -19,10 +19,11 @@ How a cover gets from the track to the screen. Code: `Core/AlbumArtCache.mm`, `C
    in its own order, panels taking turns.
 4. **The store's lane reads each key first,** up to 8 out at once, with nothing touching the network. A hit is done
    here. A worker can be stuck in a host call and hold no read up.
-5. **Only what the store hasn't got is fetched,** up to 8 at once, and what's fetched goes into the store. Of
-   those 8, no more than 4 are background: overscan, or a key that left the view while its load ran
-   (`kArtLoadSlots` in `Core/ArtRequestQueue.h`, D242). A key in view takes any free slot. Before G2 it was 4 at
-   once, whatever they were for.
+5. **Only what the store hasn't got is fetched,** up to 8 at once, and what's fetched goes into the store. A key
+   in view takes any free slot; overscan starts only while fewer than 4 of the loads out are background (overscan,
+   or a key that left the view while its load ran: `kArtLoadSlots` in `Core/ArtRequestQueue.h`, D242). That holds
+   overscan back and caps nothing else: a started load keeps its slot to its end (D64), so after a far flick all 8
+   can be background. Before G2 it was 4 at once, whatever they were for.
 6. **A draw only looks up.** Image at the panel's size, or the same cover at another size, or nil if
    there's none, or the placeholder while it's coming.
 7. **An answer goes out to every panel** as `SimPlaylistArtChangedNotification`, image or not, by cover. A panel
@@ -230,8 +231,8 @@ on_quit's wait covers it. A lane block returns at once on the flag, which gives 
 ## What it costs
 
 - **A load can't be stopped once it's started** (D64). It keeps its slot until it's back, so a fast flick over a slow mount can
-  delay the first sight of what's in view. Once its key has left the view it counts as background, as overscan does, so it holds
-  one of the 4 background slots and keeps further overscan back. After a far flick up to 8 such loads can still fill every slot,
+  delay the first sight of what's in view. Once its key has left the view it counts as background, as overscan does, and with 4
+  or more background no overscan starts; its slot is one of the 8 all the same. After a far flick up to 8 such loads can still fill every slot,
   for up to one fetch: the same kind of wait as with 4 slots, and twice as many start once they're back. Store hits don't use a
   slot. The flick trial shows how much.
 - **Overscan is real network reads** the first time: up to two more screens of covers, last in line, and never more than 4

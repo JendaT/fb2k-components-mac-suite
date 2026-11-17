@@ -62,7 +62,7 @@ view comes over the network again. With the volume away those stay on placeholde
 |---|---|---|---|
 | Main | n/a | Memory lookups, the request queue, delivery, the notification | No |
 | Store lane: serial | 1, user-initiated | Every `ArtStore` call, hit decode, `decideArtAction`, `_checked`, `_coversRead`, `_seenThisSession`, `_rechecksWaiting` | No. It never calls the host for art |
-| `_loadQueue` | 8, user-initiated (`kArtLoadSlots.total`; no more than 4 for keys not in view) | First-sight fetch, encode, decode | Yes |
+| `_loadQueue` | 8, user-initiated (`kArtLoadSlots.total`; overscan starts only while fewer than 4 are for keys not in view, and all 8 can be once a view is left) | First-sight fetch, encode, decode | Yes |
 | `_recheckQueue` | 1, utility | Recheck | Yes |
 | `ArtStore`'s deletes | any, utility | A clear's trash, a sweep's trash and evictions, polling the quit flag | No. It has no host call |
 

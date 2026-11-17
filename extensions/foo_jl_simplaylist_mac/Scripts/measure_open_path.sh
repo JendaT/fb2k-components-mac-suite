@@ -160,8 +160,9 @@
 #   --art-fault    What a fetch does in the samples, not in a first visiting launch. A comma list of
 #                  delay_ms=<n>, answer=io|noart|hang and recheck=false. See "Art store" in
 #                  docs/OPEN_PATH_PROBE.md.
-#   --art-slots    <loads>,<background>: how many cover loads go out at once, and of those how many for keys no panel
-#                  has in view (G1), for every launch of the run, its first visiting one too: the plans' art_slots. Whole
+#   --art-slots    <loads>,<background>: how many cover loads go out at once, and how many background loads (keys no
+#                  panel has in view) hold further overscan back (G1), for every launch of the run, its first visiting
+#                  one too: the plans' art_slots. Whole
 #                  numbers, 1 <= background <= loads <= 16. Without it the build's own slots run. With --matrix or
 #                  --styles. For an A/B of slots on one build: give each arm its own label. See "Art store" in
 #                  docs/OPEN_PATH_PROBE.md.
@@ -310,8 +311,10 @@ readonly EST_EDITS_SECONDS=20
 # Much longer than leaving a place takes, and it's what makes a return's covers land while it's away.
 readonly RETURN_DELAY_MS=1000
 # What overscan from the visits before it gets to finish in before a return starts, with that delay: 4 at a
-# time, as overscan never holds more than 4 slots (kArtLoadSlots' background, and under --art-slots 4,4), so 60
-# keys. A slot still taken when it starts leaves one of R's covers to be withdrawn and not to land.
+# time, as overscan starts only while fewer than 4 loads are background (kArtLoadSlots' background, and under
+# --art-slots 4,4), so 60 keys. At {8, 4}, with up to 5 of R's covers in view, one of them is withdrawn and doesn't
+# land only with 4 or more slots still held when it starts; fewer held leave less of R's overscan to start in the
+# hold. Under --art-slots 4,4 each slot still held withdraws one more of R's covers.
 readonly RETURN_SETTLE_MS=15000
 # How many launches an in-flight trial may take to show a quit overlapping a query.
 readonly INFLIGHT_TRIES=3
@@ -771,7 +774,7 @@ parse_art_slots() {
     [ "$background" -ge 1 ] && [ "$background" -le "$loads" ] && [ "$loads" -le "$ART_SLOTS_MAX" ] ||
         die "--art-slots: 1 <= background <= loads <= $ART_SLOTS_MAX: '$ART_SLOTS'"
     ART_SLOTS_JSON="{\"loads\": $loads, \"background\": $background}"
-    say "Art load slots: $loads at once, $background of them for keys not in view, in every launch's plan as art_slots."
+    say "Art load slots: $loads at once, overscan held back at $background background, in every launch's plan as art_slots."
 }
 
 # Sets SEED: what prepare-run gets for a row.
