@@ -1,0 +1,308 @@
+//
+//  SimPlaylistTrackMenuTests.mm
+//  foo_simplaylist_mac
+//
+//  The track context menu's own items (SimPlaylistTrackMenu.h), window-less, with a fake source standing in for
+//  SimPlaylistContextMenu, its commands and its host, and a block for the host's commands and a decorator's action.
+//  The mode-0 snapshot (p7-design W16): with Browsing off the titles, separators and order are the ones 7e6fc44's
+//  SimPlaylistContextMenu.mm built, the Sort submenu's titles, tags and patterns with them, in each of its shapes (one
+//  track or a selection, Sort enabled, disabled or hidden, with and without the Display Style item, with reload progress
+//  rows, Focus Playing Now enabled or not, no host command); the source is read in 7e6fc44's order, each once, Focus
+//  Playing Now after the host's commands. With Browsing on (W16, K14) the same menu under Show in Browser and a
+//  separator, the item showing Option+Return; each item's action reaches the source. Run by Scripts/build.sh.
+//
+// TEST_DEPS: src/UI/SimPlaylistTrackMenu.mm
+// TEST_FRAMEWORKS: AppKit
+
+#import <AppKit/AppKit.h>
+#import "../src/UI/SimPlaylistTrackMenu.h"
+#import "TestHarness.h"
+
+#include <string>
+#include <vector>
+
+@interface FakeTrackMenuSource : NSObject <SimPlaylistTrackMenuSource>
+@property (nonatomic) BOOL showsShowInBrowser;
+@property (nonatomic, copy) NSArray<NSString *> *progress;
+@property (nonatomic) PlaylistSortMenu sortMenu;
+@property (nonatomic) BOOL hasStyleItem;
+@property (nonatomic) BOOL focusEnabled;
+@end
+
+@implementation FakeTrackMenuSource {
+@public
+    std::vector<std::string> _reads;   // what the menu asked, in order
+    std::vector<std::string> _clicks;  // the actions that reached the source, in order
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _progress = @[];
+        _sortMenu = PlaylistSortMenuEnabled;
+        _hasStyleItem = YES;
+        _focusEnabled = YES;
+    }
+    return self;
+}
+
+- (BOOL)trackMenuShowsShowInBrowser {
+    _reads.push_back("show");
+    return _showsShowInBrowser;
+}
+
+- (NSArray<NSString *> *)trackMenuReloadProgressTitles {
+    _reads.push_back("progress");
+    return _progress;
+}
+
+- (PlaylistSortMenu)trackMenuSortMenu {
+    _reads.push_back("sort");
+    return _sortMenu;
+}
+
+- (NSMenuItem *)trackMenuDisplayStyleItem {
+    _reads.push_back("style");
+    if (!_hasStyleItem) return nil;
+    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"Display Style" action:nil keyEquivalent:@""];
+    item.submenu = [[NSMenu alloc] initWithTitle:@"Display Style"];
+    return item;
+}
+
+- (BOOL)trackMenuFocusPlayingNowEnabled {
+    _reads.push_back("focus");
+    return _focusEnabled;
+}
+
+- (void)showInBrowserClicked:(NSMenuItem *)sender {
+    _clicks.push_back("show");
+}
+
+- (void)reloadInfoClicked:(NSMenuItem *)sender {
+    _clicks.push_back("reload");
+}
+
+- (void)removeSelectedTracksClicked:(NSMenuItem *)sender {
+    _clicks.push_back("remove");
+}
+
+- (void)sortMenuItemClicked:(NSMenuItem *)sender {
+    _clicks.push_back("sort " + std::to_string((long)sender.tag));
+}
+
+- (void)focusPlayingNowClicked:(NSMenuItem *)sender {
+    _clicks.push_back("focus");
+}
+
+@end
+
+namespace {
+
+#define CHECK_STR(actual, expected, what)                                        \
+    do {                                                                         \
+        g_checks++;                                                              \
+        const std::string chk_a = (actual), chk_e = (expected);                  \
+        if (chk_a != chk_e) {                                                    \
+            FAIL_AT(__FILE__, __LINE__, "%s: got \"%s\", expected \"%s\"", what, \
+                    chk_a.c_str(), chk_e.c_str());                               \
+        }                                                                        \
+    } while (0)
+
+// The items as titles joined by " | ", a separator as "-".
+std::string titlesOf(NSMenu *menu) {
+    std::string joined;
+    for (NSMenuItem *item in menu.itemArray) {
+        if (!joined.empty()) joined += " | ";
+        joined += item.isSeparatorItem ? "-" : item.title.UTF8String;
+    }
+    return joined;
+}
+
+std::string joined(const std::vector<std::string> &parts) {
+    std::string out;
+    for (const std::string &part : parts) {
+        if (!out.empty()) out += " ";
+        out += part;
+    }
+    return out;
+}
+
+// What the host's commands and a decorator's action put in the menu, in place of the SDK's.
+void hostCommands(NSMenu *menu) {
+    [menu addItem:[[NSMenuItem alloc] initWithTitle:@"Host A" action:nil keyEquivalent:@""]];
+    [menu addItem:[NSMenuItem separatorItem]];
+    [menu addItem:[[NSMenuItem alloc] initWithTitle:@"Host B" action:nil keyEquivalent:@""]];
+    [menu addItem:[[NSMenuItem alloc] initWithTitle:@"Decorator C" action:nil keyEquivalent:@""]];
+}
+
+NSMenu *build(FakeTrackMenuSource *source, NSUInteger selectedCount) {
+    return [SimPlaylistTrackMenu menuWithSource:source
+                                  selectedCount:selectedCount
+                                   hostCommands:^(NSMenu *menu) {
+        source->_reads.push_back("host");
+        hostCommands(menu);
+    }];
+}
+
+NSMenuItem *itemTitled(NSMenu *menu, NSString *title) {
+    for (NSMenuItem *item in menu.itemArray) {
+        if ([item.title isEqualToString:title]) return item;
+    }
+    return nil;
+}
+
+// The titles 7e6fc44's SimPlaylistContextMenu.mm built around the host's commands: its reload section, its Sort and
+// Display Style section, the host's commands and the decorators', then Focus Playing Now. With the host block above.
+const char *const k7e6fc44Menu =
+    "Reload Info | Remove | - | Sort | Display Style | - | Host A | - | Host B | Decorator C | - | Focus Playing Now";
+const char *const k7e6fc44SortTitles =
+    "Sort by disc and track number | Sort by... | Randomize | Reverse | Sort by album | Sort by artist | "
+    "Sort by file path | Sort by title | Sort by track number";
+// Each Sort entry's action and pattern, as 7e6fc44 tagged them.
+struct SortEntry {
+    NSInteger action;
+    const char *pattern;  // nullptr for none
+};
+const SortEntry k7e6fc44SortEntries[] = {
+    {kSortActionPattern, "$num(%discnumber%,3)$num(%tracknumber%,4)"},
+    {kSortActionPrompt, nullptr},
+    {kSortActionRandomize, nullptr},
+    {kSortActionReverse, nullptr},
+    {kSortActionPattern, "%album%"},
+    {kSortActionPattern, "%artist%"},
+    {kSortActionPattern, "%path%"},
+    {kSortActionPattern, "%title%"},
+    {kSortActionPattern, "%tracknumber%"},
+};
+
+// The Sort submenu's entries against 7e6fc44's: titles, then each one's tag (with the selection flag when selectionOnly),
+// pattern, enabled state, target and action.
+void checkSortSubmenu(NSMenuItem *sortItem, FakeTrackMenuSource *source, BOOL selectionOnly, BOOL enabled) {
+    CHECK(sortItem.submenu != nil, "the Sort item has a submenu");
+    NSMenu *submenu = sortItem.submenu;
+    CHECK_STR(titlesOf(submenu), k7e6fc44SortTitles, "the Sort entries, 7e6fc44's");
+    CHECK(!submenu.autoenablesItems, "no autoenabling in the submenu");
+    const size_t count = sizeof(k7e6fc44SortEntries) / sizeof(k7e6fc44SortEntries[0]);
+    CHECK_EQ(submenu.numberOfItems, (NSInteger)count, "nine entries");
+    for (size_t i = 0; i < count && (NSInteger)i < submenu.numberOfItems; i++) {
+        NSMenuItem *entry = [submenu itemAtIndex:(NSInteger)i];
+        const SortEntry &want = k7e6fc44SortEntries[i];
+        CHECK_EQ(entry.tag, want.action | (selectionOnly ? kSortSelectionOnlyFlag : 0), "its tag");
+        NSString *pattern = [entry.representedObject isKindOfClass:[NSString class]] ? entry.representedObject : nil;
+        CHECK_STR(pattern ? pattern.UTF8String : "(none)", want.pattern ? want.pattern : "(none)", "its pattern");
+        CHECK(entry.enabled == enabled, "enabled as the Sort state says");
+        CHECK(entry.target == source && entry.action == @selector(sortMenuItemClicked:), "it reaches the source's sort action");
+    }
+}
+
+void testMode0Snapshot() {
+    g_context = "Browsing off: 7e6fc44's menu";
+    FakeTrackMenuSource *source = [[FakeTrackMenuSource alloc] init];
+    NSMenu *menu = build(source, 1);
+    CHECK_STR(titlesOf(menu), k7e6fc44Menu, "titles, separators and order as 7e6fc44's");
+    CHECK(!menu.autoenablesItems, "no autoenabling");
+    CHECK_STR(joined(source->_reads), "show progress sort style host focus",
+              "read in 7e6fc44's order, each once (the Browsing read first, new), Focus Playing Now after the host's commands");
+    NSMenuItem *reload = itemTitled(menu, @"Reload Info");
+    NSMenuItem *remove = itemTitled(menu, @"Remove");
+    NSMenuItem *focus = itemTitled(menu, @"Focus Playing Now");
+    CHECK(reload.target == source && reload.action == @selector(reloadInfoClicked:) && reload.enabled, "Reload Info");
+    CHECK(remove.target == source && remove.action == @selector(removeSelectedTracksClicked:) && remove.enabled, "Remove");
+    CHECK(focus.target == source && focus.action == @selector(focusPlayingNowClicked:) && focus.enabled,
+          "Focus Playing Now, enabled as the source says");
+    for (NSMenuItem *item in menu.itemArray) {
+        CHECK(item.keyEquivalent.length == 0, "no key equivalent on any item");
+    }
+    checkSortSubmenu(itemTitled(menu, @"Sort"), source, NO, YES);
+    CHECK(itemTitled(menu, @"Show in Browser") == nil, "no Show in Browser");
+
+    g_context = "Browsing off: a selection";
+    FakeTrackMenuSource *selection = [[FakeTrackMenuSource alloc] init];
+    NSMenu *selected = build(selection, 2);
+    CHECK_STR(titlesOf(selected),
+              "Reload Info | Remove | - | Sort Selection | Display Style | - | Host A | - | Host B | Decorator C | - | "
+              "Focus Playing Now",
+              "two tracks: Sort Selection");
+    checkSortSubmenu(itemTitled(selected, @"Sort Selection"), selection, YES, YES);
+
+    g_context = "Browsing off: Sort disabled";
+    FakeTrackMenuSource *locked = [[FakeTrackMenuSource alloc] init];
+    locked.sortMenu = PlaylistSortMenuDisabled;
+    NSMenu *lockedMenu = build(locked, 1);
+    CHECK_STR(titlesOf(lockedMenu), k7e6fc44Menu, "the same titles");
+    checkSortSubmenu(itemTitled(lockedMenu, @"Sort"), locked, NO, NO);
+
+    g_context = "Browsing off: Sort hidden, with and without the Display Style item";
+    FakeTrackMenuSource *hidden = [[FakeTrackMenuSource alloc] init];
+    hidden.sortMenu = PlaylistSortMenuHidden;
+    CHECK_STR(titlesOf(build(hidden, 1)),
+              "Reload Info | Remove | - | Display Style | - | Host A | - | Host B | Decorator C | - | Focus Playing Now",
+              "the style item alone, with its separator");
+    hidden.hasStyleItem = NO;
+    CHECK_STR(titlesOf(build(hidden, 1)), "Reload Info | Remove | - | Host A | - | Host B | Decorator C | - | Focus Playing Now",
+              "neither: no section and no separator");
+    FakeTrackMenuSource *noStyle = [[FakeTrackMenuSource alloc] init];
+    noStyle.hasStyleItem = NO;
+    CHECK_STR(titlesOf(build(noStyle, 1)),
+              "Reload Info | Remove | - | Sort | - | Host A | - | Host B | Decorator C | - | Focus Playing Now",
+              "Sort alone, with its separator");
+
+    g_context = "Browsing off: reload progress, Focus Playing Now disabled, no host command";
+    FakeTrackMenuSource *busy = [[FakeTrackMenuSource alloc] init];
+    busy.progress = @[@"Reloading: 1 / 4", @"Reloading: 0 / 2"];
+    busy.focusEnabled = NO;
+    NSMenu *busyMenu = [SimPlaylistTrackMenu menuWithSource:busy selectedCount:1 hostCommands:^(NSMenu *) {
+    }];
+    CHECK_STR(titlesOf(busyMenu),
+              "Reload Info | Remove | Reloading: 1 / 4 | Reloading: 0 / 2 | - | Sort | Display Style | - | - | Focus Playing Now",
+              "a row for each reload after Remove; with no host command the two separators meet, as at 7e6fc44");
+    NSMenuItem *row = itemTitled(busyMenu, @"Reloading: 1 / 4");
+    CHECK(row && !row.enabled && row.action == nil, "a progress row is disabled and does nothing");
+    CHECK(!itemTitled(busyMenu, @"Focus Playing Now").enabled, "Focus Playing Now disabled, as the source says");
+}
+
+void testMode1() {
+    g_context = "Browsing on: Show in Browser first";
+    FakeTrackMenuSource *source = [[FakeTrackMenuSource alloc] init];
+    source.showsShowInBrowser = YES;
+    NSMenu *menu = build(source, 3);
+    const std::string selectionMenu =
+        "Reload Info | Remove | - | Sort Selection | Display Style | - | Host A | - | Host B | Decorator C | - | "
+        "Focus Playing Now";
+    CHECK_STR(titlesOf(menu), "Show in Browser | - | " + selectionMenu, "Show in Browser and a separator, then the rest");
+    CHECK_STR(joined(source->_reads), "show progress sort style host focus", "read in the same order");
+    NSMenuItem *show = [menu itemAtIndex:0];
+    CHECK(show.target == source && show.action == @selector(showInBrowserClicked:), "it reaches the source's Show action");
+    CHECK(show.enabled, "enabled");
+    CHECK_STR(show.keyEquivalent.UTF8String, "\r", "it shows Return");
+    CHECK_EQ((long)(show.keyEquivalentModifierMask & NSEventModifierFlagDeviceIndependentFlagsMask),
+             (long)NSEventModifierFlagOption, "with Option alone");
+    checkSortSubmenu(itemTitled(menu, @"Sort Selection"), source, YES, YES);
+}
+
+void testActions() {
+    g_context = "each item's action reaches the source";
+    FakeTrackMenuSource *source = [[FakeTrackMenuSource alloc] init];
+    source.showsShowInBrowser = YES;
+    NSMenu *menu = build(source, 1);
+    for (NSString *title in @[@"Show in Browser", @"Reload Info", @"Remove", @"Focus Playing Now"]) {
+        NSMenuItem *item = itemTitled(menu, title);
+        CHECK([NSApp sendAction:item.action to:item.target from:item], "sent");
+    }
+    NSMenuItem *reverse = [itemTitled(menu, @"Sort").submenu itemAtIndex:3];
+    CHECK([NSApp sendAction:reverse.action to:reverse.target from:reverse], "sent");
+    CHECK_STR(joined(source->_clicks), "show reload remove focus sort 3", "in order, Reverse with its tag");
+}
+
+}  // namespace
+
+int main() {
+    @autoreleasepool {
+        // The actions go through NSApp, as a chosen item's do.
+        [NSApplication sharedApplication];
+        testMode0Snapshot();
+        testMode1();
+        testActions();
+    }
+    TEST_MAIN_END();
+}

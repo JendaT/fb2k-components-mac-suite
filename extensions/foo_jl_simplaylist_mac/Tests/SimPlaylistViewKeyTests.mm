@@ -11,7 +11,9 @@
 //  and so a window: not reached here. The cases B6b couldn't add while the view reached the SDK. Rows (p6-design Y6)
 //  takes List's key code at its own metrics: Down moves one track and PageDown the visible height over 48 points, light
 //  headers or none, where List's 22-point rows page by 13. And the first-responder delegate (D209): sent once each time
-//  -becomeFirstResponder accepts, never by a resign, and with no delegate the view still accepts. Run by
+//  -becomeFirstResponder accepts, never by a resign, and with no delegate the view still accepts. And Option+Return
+//  (W16, K14): with the delegate answering NO, as with Browsing off, it activates exactly as Return does; answering YES,
+//  as Show in Browser with it on, the delegate has it and nothing is activated; no other modifier is asked about. Run by
 //  Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
@@ -25,6 +27,16 @@
 #include "../src/Core/DisplayStyle.h"
 
 using namespace fixtures;
+
+#define CHECK_STR(actual, expected, what)                                        \
+    do {                                                                         \
+        g_checks++;                                                              \
+        const std::string chk_a = (actual), chk_e = (expected);                  \
+        if (chk_a != chk_e) {                                                    \
+            FAIL_AT(__FILE__, __LINE__, "%s: got \"%s\", expected \"%s\"", what, \
+                    chk_a.c_str(), chk_e.c_str());                               \
+        }                                                                        \
+    } while (0)
 
 // The next responder: counts the key-downs passed up to it and passes none further.
 @interface KeyDownRecorder : NSResponder
@@ -58,6 +70,8 @@ const unsigned short kKeyCodePageDown = 121;
 const unsigned short kKeyCodeDown = 125;
 const unsigned short kKeyCodeUp = 126;
 const unsigned short kKeyCodePageUp = 116;
+const unsigned short kKeyCodeReturn = 36;
+const unsigned short kKeyCodeKeypadEnter = 76;
 
 NSEvent *keyDown(NSString *characters, NSString *ignoringModifiers, NSEventModifierFlags modifiers, BOOL repeat,
                  unsigned short keyCode) {
@@ -211,6 +225,90 @@ void testBecomeFirstResponder() {
     CHECK_EQ(keys.host.delegate.firstResponderChanges, 2, "the fake, no longer the delegate, hears nothing");
 }
 
+NSEvent *returnKey(NSEventModifierFlags modifiers, BOOL repeat) {
+    return keyDown(@"\r", @"\r", modifiers, repeat, kKeyCodeReturn);
+}
+
+NSString *activationsText(FakeViewDelegate *delegate) {
+    return delegate.activations ? [delegate.activations componentsJoinedByString:@" "] : @"";
+}
+
+// Option+Return (p7-design 3.8, W16, K14). Today's log first: plain Return activates the focus and asks nothing. With a
+// delegate that answers NO, as the controller does with Browsing off (mode 0), Option+Return and Option+keypad Enter
+// are asked about once each and then activate exactly as Return does, which is all they did before W16. With one that
+// answers YES (Browsing on: Show in Browser), the delegate is asked with the modifiers and the focus and nothing is
+// activated. Shift+Return, Cmd+Option+Return and Ctrl+Option+Return aren't asked about (K14), nor is a repeat; with no
+// focus a NO activates nothing, as Return with no focus; with no delegate the keys do what Return does there: nothing.
+void testOptionReturn() {
+    g_context = "Return, today's log";
+    KeyView keys = keyView();
+    keys.host.view.focusIndex = 5;
+    [keys.host.view keyDown:returnKey(0, NO)];
+    CHECK_STR(activationsText(keys.host.delegate).UTF8String, "5", "Return activates the focus");
+    CHECK_EQ(keys.host.delegate.returnRequests, 0, "and asks nothing");
+    NSString *const today = activationsText(keys.host.delegate);
+
+    g_context = "Option+Return, the delegate answering NO (mode 0)";
+    KeyView mode0 = keyView();
+    mode0.host.view.focusIndex = 5;
+    [mode0.host.view keyDown:returnKey(NSEventModifierFlagOption, NO)];
+    CHECK_STR(activationsText(mode0.host.delegate).UTF8String, today.UTF8String, "the same activation as Return");
+    CHECK_EQ(mode0.host.delegate.returnRequests, 1, "asked once first");
+    CHECK_EQ((long)(mode0.host.delegate.lastReturnModifiers & NSEventModifierFlagDeviceIndependentFlagsMask),
+             (long)NSEventModifierFlagOption, "with Option");
+    CHECK_EQ(mode0.host.delegate.lastReturnFocus, 5, "and the focus");
+    [mode0.host.view keyDown:keyDown([NSString stringWithFormat:@"%C", (unichar)NSEnterCharacter],
+                                     [NSString stringWithFormat:@"%C", (unichar)NSEnterCharacter],
+                                     NSEventModifierFlagOption | NSEventModifierFlagNumericPad, NO, kKeyCodeKeypadEnter)];
+    CHECK_STR(activationsText(mode0.host.delegate).UTF8String, "5 5", "Option+keypad Enter: the same again");
+    CHECK_EQ(mode0.host.delegate.returnRequests, 2, "asked about too");
+    CHECK_EQ(mode0.host.delegate.selectionChanges, 0, "no selection change");
+    CHECK_EQ(mode0.next.keyDowns, 0, "and nothing passed up");
+
+    g_context = "Option+Return, the delegate answering YES (mode 1)";
+    KeyView mode1 = keyView();
+    mode1.host.delegate.handlesReturn = YES;
+    mode1.host.view.focusIndex = 7;
+    [mode1.host.view keyDown:returnKey(NSEventModifierFlagOption, NO)];
+    CHECK_EQ(mode1.host.delegate.returnRequests, 1, "the delegate is asked");
+    CHECK_EQ(mode1.host.delegate.lastReturnFocus, 7, "with the focus");
+    CHECK_STR(activationsText(mode1.host.delegate).UTF8String, "", "it took the key: nothing activated");
+    CHECK_EQ(mode1.next.keyDowns, 0, "nothing passed up");
+    [mode1.host.view keyDown:returnKey(NSEventModifierFlagOption, YES)];
+    CHECK_EQ(mode1.host.delegate.returnRequests, 1, "a key repeat isn't asked about");
+    CHECK_STR(activationsText(mode1.host.delegate).UTF8String, "", "nor activates");
+
+    g_context = "Return with other modifiers, the delegate answering YES";
+    const NSEventModifierFlags others[] = {
+        NSEventModifierFlagShift,
+        NSEventModifierFlagCommand | NSEventModifierFlagOption,
+        NSEventModifierFlagControl | NSEventModifierFlagOption,
+        NSEventModifierFlagShift | NSEventModifierFlagOption,
+    };
+    for (NSEventModifierFlags modifiers : others) {
+        [mode1.host.view keyDown:returnKey(modifiers, NO)];
+    }
+    CHECK_EQ(mode1.host.delegate.returnRequests, 1, "none of them asked about (K14)");
+    CHECK_STR(activationsText(mode1.host.delegate).UTF8String, "7 7 7 7", "each activates, as Return");
+
+    g_context = "Option+Return with no focus";
+    KeyView none = keyView();
+    none.host.view.focusIndex = -1;
+    [none.host.view keyDown:returnKey(NSEventModifierFlagOption, NO)];
+    CHECK_EQ(none.host.delegate.returnRequests, 1, "asked, with no focus");
+    CHECK_EQ(none.host.delegate.lastReturnFocus, -1, "focus -1");
+    CHECK_STR(activationsText(none.host.delegate).UTF8String, "", "NO: nothing activated, as Return with no focus");
+
+    g_context = "Option+Return with no delegate";
+    KeyView alone = keyView();
+    alone.host.view.focusIndex = 5;
+    alone.host.view.delegate = nil;
+    [alone.host.view keyDown:returnKey(NSEventModifierFlagOption, NO)];
+    CHECK_EQ(alone.host.delegate.returnRequests, 0, "the fake, no longer the delegate, hears nothing");
+    CHECK_STR(activationsText(alone.host.delegate).UTF8String, "", "nothing activated");
+    CHECK_EQ(alone.next.keyDowns, 0, "and the key goes no further, as Return");
+}
+
 }  // namespace
 
 int main() {
@@ -221,6 +319,7 @@ int main() {
         testKeyEquivalentsWithNoWindow();
         testRowsArrowAndPageKeys();
         testBecomeFirstResponder();
+        testOptionReturn();
     }
     TEST_MAIN_END();
 }

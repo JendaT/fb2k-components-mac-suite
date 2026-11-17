@@ -6,7 +6,7 @@
 //  (shared/JLPlayRouter.h), started a main-queue hop after on_init and stopped first in on_quit. Its config goes through
 //  simplaylist_config's shared keys (ConfigHelper.h), so the probe's overlay and pin reach it. In mode 0 the router
 //  registers one configStore notify and reads the mode, and does nothing else (3.12); W14's Preferences switch writes the
-//  mode, and W15's Play and Q in the role playlists go through the verbs below.
+//  mode, and W15's Play and Q in the role playlists and W16's Show in Browser go through the verbs below.
 //
 //  In a probe build the router's start hook is a recorder, "# router_start playlist=<role|other> item=", so the sandbox
 //  never starts playback through it (D230, K2). The lock's install and every property write mark router_lock and
@@ -71,6 +71,13 @@ bool playFromBrowserAt(size_t browser, size_t item);
 // past the end are left out. False in mode 0 or with none left. Main.
 bool queueTracksAt(size_t playlist, const std::vector<size_t> &positions);
 
+// W16's Show in Browser (K12, K18): the tracks at these places in the playlist, in the order given, into the router's
+// Browser, which the router makes at the end if there is none, after one undo point there; the origin names SimPlaylist,
+// kind "playlist", and the playlist's name as its label. The Browser is never made active. Places past the end are left
+// out. False in mode 0, for the Browser itself (K15: the resolved owner), with no place left, or when the router refuses
+// (a Browser locked against adds or removes). Main.
+bool showTracksAt(size_t playlist, const std::vector<size_t> &positions);
+
 // W14's role panels take SimPlaylist's own types here, never the router's: a parameter of a jl_router type would put the
 // router's namespace into an exported symbol's mangled name, which D218's nm gate holds to none.
 
@@ -109,6 +116,8 @@ struct RouterProbeCounts {
     bool lastEventOn = false;
     unsigned lockInstalls = 0;          // router_lock with a = 1 (installed), whether or not the manager took it
     unsigned propertyWrites = 0;        // router_prop
+    unsigned shows = 0;                 // W16: SimPlaylist's own Shows that reached the router (showTracksAt)
+    int lastShowResult = -1;            // that Show's jl_router::Result
 };
 RouterProbeCounts routerProbeCounts();
 

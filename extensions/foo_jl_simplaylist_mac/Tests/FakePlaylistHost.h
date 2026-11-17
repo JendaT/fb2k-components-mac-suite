@@ -25,7 +25,7 @@
 //  a focus, a lock mask and undo and redo stacks; there is a queue, and a record of default actions,
 //  play/pause and imports waiting to be completed, and the play router's side as a test sets it
 //  (Browsing on or off, each role's playlist) with a record of its Plays from the Browser and queue
-//  adds by handle (W15). A lock refuses the writes its mask names. Every
+//  adds by handle (W15) and its Shows (W16). A lock refuses the writes its mask names. Every
 //  PlaylistEditHost write goes into calls, in order, with its playlist, arguments and outcome, and so
 //  do saveQueue, the queue adds a replay makes and where a completed import's writes start, so a test
 //  can hold a command to the order of its host calls. The other reads aren't logged (a lock read is, when
@@ -632,6 +632,24 @@ public:
         }
         logCall("queueTracks", ref, args);
     }
+    // Recorded in browserShows, with the places inside the playlist, when the router would show them (W16): mode 1, not
+    // from the Browser, at least one place inside, and refuseShows unset. Logged as written, with " -> refused" when not.
+    // Nothing else changes: the Browser's own list is the router's to fill, tested with it (JLPlayRouterTests.cpp).
+    bool show(const simplaylist::PlaylistRef &ref, const std::vector<size_t> &positions) override {
+        const Playlist *playlist = find(ref);
+        std::string args;
+        std::vector<size_t> inside;
+        for (size_t position : positions) {
+            if (!args.empty()) args += ",";
+            args += std::to_string(position);
+            if (playlist && position < playlist->tracks.size()) inside.push_back(position);
+        }
+        const bool shown =
+            browsing && !refuseShows && roleOf(ref) != simplaylist::PlaylistRole::Browser && !inside.empty();
+        if (shown) browserShows.emplace_back(ref, inside);
+        logCall("show", ref, args + (shown ? "" : " -> refused"));
+        return shown;
+    }
 
     // --- The edit host's record, and what a test sets ---
 
@@ -642,6 +660,9 @@ public:
     std::vector<std::pair<simplaylist::PlaylistRef, size_t>> browserPlays;
     // playFromBrowser refused as the router refuses a fork with no Now Playing or one locked against adds or removes.
     bool refuseBrowserPlays = false;
+    // What show took, and show refused as the router refuses a Browser locked against adds or removes (W16).
+    std::vector<std::pair<simplaylist::PlaylistRef, std::vector<size_t>>> browserShows;
+    bool refuseShows = false;
 
     std::vector<FakeCall> calls;
     bool logLockReads = false;  // lockMask goes into calls too

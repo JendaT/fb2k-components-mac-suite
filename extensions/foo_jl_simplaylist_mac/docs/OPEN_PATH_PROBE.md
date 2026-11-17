@@ -2890,6 +2890,7 @@ as 0 or 1, the recorder's last call as `<role>:<item>`, never a name, a GUID or 
 | `start_only` | the same call again | the recorder again, Now Playing as it was; one `playlist_undo_restore` on it empties it (no second undo point), `playlist_redo_restore` puts the list back |
 | `fork2` | `show` the 50k fixture (a new generation), the lock's call at 7 | Now Playing holds the 50k list at that generation; its undo gives show1's 10k list, redo the 50k one (master phase A's undo exit) |
 | `browser_undo` | the Browser made active, Cmd+Z then Cmd+Shift+Z through a visible panel showing it, by its `performKeyEquivalent:` (K18) | Cmd+Z gives the first Show's list while the origin still names the second and doesn't hold it (`band=plain`: the band reads plain "Browser", never the second's label, W14/W17); Cmd+Shift+Z gives the second, which it holds |
+| `key_show` | W16: first `# menu_keys opt_return= titles=`, the main menu's items at any depth whose key equivalent is Return or keypad Enter with Option alone of the four modifiers (K14), their titles joined by `,` (spaces, tabs, `=` and `,` in a title as `_`), `-` for none. Then the 10k fixture made active, a visible panel showing it first responder, scrolled to its top, rows 2-4 clicked (a click, a shift-click), Option+Return through the view's `keyDown:`; then one `playlist_undo_restore` and one `playlist_redo_restore` on the Browser | SimPlaylist's own Show reached the router once (`shows=1`, `RouterProbeCounts.shows`) and took: the Browser holds those 3 tracks in order (`same=1`) at a new generation, its origin of kind `playlist` labelled with the fixture's name (`label=1`, compared in process, never printed) and holding the list; the fixture still active and the Browser not (K12); the fixture's own list as it was; the undo gives back the Browser's list before the Show and the redo the 3 (one undo point, K18); no Play recorded, nothing playing; `menu_keys=0` |
 | `finder` | `finder_open_behavior` 1, then 2 with the target, through the overlay: (a) Now Playing active, a Show and a fork into it; (b) the Browser active and a Show | from W13 (D217): the Finder-open policy changed no list (`acts_*=0`, from `finder_exit` acted or cleared) and kept each part's clear of the active role playlist from its detector (`skips_*=1`, from `finder_role_skip`). On W12's archive it acts in each part and skips none: the negative control. The target playlist isn't made from W13 (`target_made=0`, reported) |
 | `queue` | the queue flushed, `addToQueue` 3 tracks, `playNext` 1 | 3 entries, all by handle (`m_playlist` infinite); then 4, the new one first and the 3 after in their order |
 | `mode_off` | the pin to 0, `browsingChanged` | an event with `on=0`, `browsing_on=0`, our lock off the Browser, the playlist count and both tags as they were, `roleOfIndex` none |
@@ -2903,8 +2904,10 @@ Then `# trial_end index= kind=router status=done|error|exception elapsed_ms= ste
 ran each step, each step's `ok`, nothing played (no `# guard`, `playing=0` and `guard_stops=0` at every step and at the end),
 every `# router_start` at Now Playing (at least 3), and no `# default_action` or `# play_pause`. From W13 the Finder step is
 gated, on its record and on the marks under it: at least 4 `finder_role_skip` and no `finder_exit` acted or cleared in the
-launch (`ROUTER_UNGATED` is empty). The report's "Router" section has the checks and the forks' times on main; a failing
-launch is flagged. The driver exits 2 when the verdict fails.
+launch (`ROUTER_UNGATED` is empty). From W16 `key_show` is gated on its record and on the record's `menu_keys=0`, whatever
+its `ok` says: a main-menu item on Option+Return would take the key before the view's `keyDown:` sees it, which the trial,
+calling `keyDown:` itself, can't tell otherwise. The report's "Router" section has the checks and the forks' times on main; a
+failing launch is flagged. The driver exits 2 when the verdict fails.
 
 **Not verified in the host** (W12: nothing here has run in the app yet): whether `create_playlist` leaves the active playlist
 as it is; whether the host fires `on_playlist_created` for a playlist it restores from the recycler (K3, the roles trial's `restore`
@@ -2947,7 +2950,9 @@ tracks, each on a row. The driver prints `Router:` and `Router with role-pair.tx
 "Router" section names the second launch `(with role-pair.txt's panels)`.
 
 **Not verified in the host** (W15): what the core does with `playlist_execute_default_action` on a Now Playing that isn't
-active (the design's section 11 item 4: a hands-on check); Space and Return with real playback.
+active (the design's section 11 item 4: a hands-on check); Space and Return with real playback. (W16): Option+Return as the
+window delivers it, through the menu bar first (`key_show` reads the menu's key equivalents instead), and the context menu's
+Show in Browser item, which no step opens.
 
 ## Roles
 

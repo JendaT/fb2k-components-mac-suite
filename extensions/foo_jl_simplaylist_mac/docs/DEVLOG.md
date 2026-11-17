@@ -4688,3 +4688,72 @@ play, so Space did nothing where it used to start playback (`play_or_unpause`, f
   577 after this), BUILD SUCCEEDED; `build_probe.sh` BUILD SUCCEEDED; `nm` 0 `spl_probe`, `nm -gU -C` 0 `jl_router`/`jl_pb`
   on the normal binary; `capture_refshots.sh --identity` 1fb6b587a552 and `--set styles` 47bf50e3c049, unchanged. No model
   or drawing code changed, so the benchmark wasn't run. Not run (the orchestrator's): any launch.
+
+## 2026-11-17: Show in Browser (W16)
+
+p7-design W16 as K14 and K12 cut it (3.8, D222; K14, K12, K15, K18). With Browsing on, Option+Return in any panel but the
+Browser's, or the track menu's new Show in Browser item, puts the view's selection in the router's Browser: one undo point
+there first (the router's, W11), the origin labelled with the source playlist's name, and the Browser never made active, so
+the result shows in a Browser panel's band. It is the only way to fill the Browser in phase 7. Play Next, Add to Current
+Playlist, the menu section's Save and Shift+Return stay in the router core with their tests until TIDAL adopts the router
+(K14). With Browsing off, every install's state in phase 7, the key and the menu are as they were. Untested in the app.
+
+- **`PlaylistEditHost::show(ref, positions)`**: the router's `show`, false in mode 0, from the Browser (K15), with no place
+  left, or when the router refuses. `SdkPlaylistHost` answers false in mode 0 before it looks the playlist up, then
+  `PlayRouterService::showTracksAt`: the handles at those places, the playlist's name (one `playlist_get_name`), an origin
+  `{source: foo_jl_simplaylist, kind: playlist, label: <name>}`, `router.show` (which makes the Browser at the end if there
+  is none, and never activates it). `RouterProbeCounts` gains `shows` and `lastShowResult`.
+- **`PlaylistCommands`**: `-mayShowInBrowser` (Browsing on, the gate, and the gated playlist not the Browser; in mode 0 only
+  the mode is read) and `-showIndices:` (the indices past the end left out, ascending, one host call; no undo point, no
+  selection push or other write of its own).
+- **The view**: Return or keypad Enter with Option alone of Cmd, Shift, Option and Control asks the new
+  `-playlistView:handleReturnWithModifiers:focusIndex:` first, once a press; YES ends it, NO goes on as Return, which is all
+  the key did before. No other modifier is asked about (K14: Shift+Return waits). `@required`, as every delegate method is
+  (VIEW_BOUNDARY), not the design's optional: the controller and both test delegates implement it. The controller answers
+  YES when `-mayShowInBrowser` holds and shows the view's selection; otherwise NO.
+- **The track menu**: SimPlaylist's own items and their order moved, as they were, from `SimPlaylistContextMenu.mm` into
+  the new SDK-free `UI/SimPlaylistTrackMenu.{h,mm}`, which reads what they need from a source protocol in the old order
+  (the reload rows after compaction, the Sort state, the Display Style item, Focus Playing Now's state after the host's
+  commands) and takes the host's commands and the decorators' actions as a block at their place. `SimPlaylistContextMenu`
+  is the source and keeps the SDK side: the contextmenu managers, the reload, the sort prompt and the actions. New first
+  section: Show in Browser (shown with Option+Return) and a separator, only while `-mayShowInBrowser` holds, so never with
+  Browsing off and never in a Browser panel. The click shows the view's selection through the host
+  (`-contextMenuShowSelectionInBrowser`). `check_sdk_free` compiles the new file.
+- **Tests**: `PlaylistCommandsTests`: Show from a user playlist (one call, ascending, past the end left out, no lock read,
+  no undo point, the active playlist, the source's selection and undo as they were, nothing played or queued), from Now
+  Playing, nothing for no indices or all past the end; never from the Browser, an Active panel on it or a panel bound to it,
+  a panel bound to a user playlist while the Browser is active shows by its ref, nothing past the gate; a refusal the
+  router's; Browsing off, no host call whatever roles the host would give. `SimPlaylistViewKeyTests`: Return's log, then
+  Option+Return and Option+keypad Enter with the delegate answering NO (mode 0) activate exactly as Return, asked once each
+  with Option and the focus; answering YES (mode 1) nothing is activated; a repeat isn't asked; Shift, Cmd+Option,
+  Ctrl+Option and Shift+Option with Return aren't asked and activate; no focus; no delegate. New
+  `SimPlaylistTrackMenuTests`, the mode-0 snapshot: titles, separators and order equal 7e6fc44's (checked against
+  `git show 7e6fc44:` of the context menu), the Sort submenu's nine titles, tags and patterns, in each shape (a selection,
+  Sort disabled or hidden, no Display Style item, reload rows, Focus Playing Now disabled, no host command), the source read
+  in 7e6fc44's order; with Browsing on the same menu under Show in Browser and a separator, the item showing Option+Return;
+  each action reaching the source.
+- **Probe**: launch 1 of `--router` gains `key_show` after `browser_undo`: `# menu_keys opt_return= titles=` (the main
+  menu's items on Option+Return, K14), then the 10k fixture active, a panel showing it first responder, rows 2-4 clicked,
+  Option+Return through its `keyDown:`: one Show of SimPlaylist's own, the Browser holding the 3 tracks at a new
+  generation, the origin of kind playlist labelled with the fixture's name (compared, not printed) and holding them, one
+  undo point (undo gives the list before, redo the 3), the fixture active and the Browser not, the fixture's list unchanged,
+  nothing recorded or playing, `menu_keys=0`. `routerListOf` compares a slice of the fixture.
+- **Scripts**: `probe_report.py` adds the step and gates it on its record's `menu_keys=0` too; `measure_open_path.sh`'s
+  launch text; the self-test's fake app writes the step and its `# menu_keys` line, and `router_menu_keys` (an item on the
+  key) fails the verdict with exit 2. `probe_report_check.py`: the fixture `routerok.router.r1.app.a1` with the step, and
+  failing copies (its record says no, `menu_keys=1` under `ok=1`, no `menu_keys`, no record).
+- **Deviations from the design**: the delegate method is `@required` (above); the view asks only about Option+Return (K14),
+  so Shift+Return isn't routed through the delegate yet; the menu item is the single item K14 leaves, its key shown; the
+  snapshot test runs on the SDK-free builder the menu's own items moved into, since the context menu's SDK half can't build
+  in a suite. `key_show` runs in launch 1, which has a panel following the active playlist; launch 2's two panels are both
+  role panels. Decided here: with Browsing on, outside the Browser, Option+Return with nothing selected shows nothing and
+  doesn't fall back to playing the focus; in a Browser panel it plays as Return does (the delegate answers NO there).
+- **Not verified in the host**: Option+Return as the window delivers it (through the menu bar first; `key_show` reads the
+  key equivalents instead), the context menu's item (no step opens the menu), and the band after a Show in the app.
+- **Checked**: `build.sh --regenerate`, then `build.sh` on the final tree: 75 suites PASS (one added,
+  `SimPlaylistTrackMenuTests` 199 checks; `PlaylistCommandsTests` 620, `SimPlaylistViewKeyTests` 79, `probe_report_check`
+  1759), BUILD SUCCEEDED; `build_probe.sh` BUILD SUCCEEDED; `nm` 0 `spl_probe`, `nm -gU -C` 0 `jl_router`/`jl_pb` on the
+  normal binary; `probe_sandbox.sh --self-test` 2550 passed, 0 failed; `measure_open_path.sh --router --dry-run` prints the
+  two launches, launch 1 with Option+Return's Show; `capture_refshots.sh --identity` 1fb6b587a552 and `--set styles`
+  47bf50e3c049, unchanged. No model or drawing code changed, so the benchmark wasn't run. Not run (the orchestrator's): any
+  launch, so `key_show`, the menu's key equivalents and the classic gates at this tip are untested in the host.

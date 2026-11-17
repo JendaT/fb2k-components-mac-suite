@@ -2102,6 +2102,15 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         case '\r':  // Return - execute default action on focused track
         case NSEnterCharacter:  // Keypad Enter
             if (event.isARepeat) break;  // Holding the key must not restart the track
+            // W16, K14: Option alone of the four modifiers goes to the delegate first (Show in Browser with Browsing on);
+            // its NO is the Return below, as every modifier always was.
+            if ((modifiers & (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption |
+                              NSEventModifierFlagControl)) == NSEventModifierFlagOption &&
+                [_delegate playlistView:self
+                    handleReturnWithModifiers:(modifiers & NSEventModifierFlagDeviceIndependentFlagsMask)
+                                   focusIndex:_selection.focusIndex]) {
+                break;
+            }
             if (_selection.focusIndex >= 0) {
                 NSInteger row = [self rowForPlaylistIndex:_selection.focusIndex];
                 if (row >= 0) {

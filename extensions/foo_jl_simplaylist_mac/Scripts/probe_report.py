@@ -68,7 +68,9 @@ one launch's, pass or fail and which, for the driver; the report's "Router" sect
 is gated (the Finder-open policy keeps off the role playlists); on W12's archive it fails, the negative control. From W15 a
 second launch runs with role-pair.txt (trial_begin's panels=1) and its own steps: Return and Space in the Browser panel play
 through SimPlaylist's own fork into Now Playing, Cmd+Z goes back in each panel, and Q queues by handle, with the queue
-column's map naming the rows (queue_map).
+column's map naming the rows (queue_map). From W16 the first launch's key_show step sends Option+Return through a panel
+showing the fixture: Show in Browser fills the Browser with the selection, labelled, with one undo point and the Browser
+not made active; its record also holds the count of main-menu items bound to Option+Return ("# menu_keys"), which must be 0.
 
 The roles trial (W13, measure_open_path.sh --roles) checks the role playlists across a restart, two launches on one run copy:
 --roles-verdict prints the pair's, pass or fail and which, for the driver, with the census between them; the report's "Roles"
@@ -5468,8 +5470,8 @@ def style_flags(launches):
 # Show, undo and queue verbs in mode 1, with no playback. Each step's record says ok=0|1 and what it rests on; the checks
 # below are those, plus what the whole launch shows. ROUTER_UNGATED would be shown and left out of the verdict until the
 # step they wait for: none since W13, whose skip gates the Finder step (on W12's archive it fails, the negative control).
-ROUTER_STEPS = ("start", "census", "ensure", "show1", "fork1", "start_only", "fork2", "browser_undo", "finder", "queue",
-                "mode_off", "cleanup")
+ROUTER_STEPS = ("start", "census", "ensure", "show1", "fork1", "start_only", "fork2", "browser_undo", "key_show", "finder",
+                "queue", "mode_off", "cleanup")
 ROUTER_STEP_CHECKS = {
     "start": "The router started at its hop with Browsing on, and said so (K4)",
     "census": "Before: no playlist carried the role or origin property, nor the router's lock",
@@ -5482,6 +5484,9 @@ ROUTER_STEP_CHECKS = {
     "fork2": "A second Show and a fork at 7: Now Playing's undo gives the first list, redo the second (phase A's undo)",
     "browser_undo": "Cmd+Z in a panel showing the Browser gave the first Show's list, whose origin no longer holds (plain band); "
                     "Cmd+Shift+Z the second (K18)",
+    "key_show": "Option+Return in a panel showing the fixture: SimPlaylist's own Show put the 3 selected tracks in the Browser, "
+                "labelled with the fixture's name, with one undo point, the Browser not made active; no main-menu item bound "
+                "to Option+Return (W16, K12, K14, K18)",
     "finder": "The Finder-open policy left the role playlists alone: a role skip in each part, no list changed (W13, D217)",
     "queue": "addToQueue queued 3 by handle; playNext put the new one first and the 3 after",
     "mode_off": "Mode 0 and browsingChanged: an event with on=0, the lock off, the playlists and tags as they were",
@@ -5574,6 +5579,9 @@ def router_checks(launch):
             mapped = queue_map_marks_of(launch)
             passed = passed and mapped > 0
             evidence += "; marks: %d queue_map with the %d tracks" % (mapped, ROUTER_QUEUE_MAP_TRACKS)
+        elif step == "key_show":
+            # W16: the step's record, which must also say no main-menu item is bound to Option+Return (K14).
+            passed = passed and record.get("menu_keys") == "0"
         checks.append((texts[step], passed, evidence))
     playing = [r.get("step", "-") for r in launch.router_steps if r.get("playing") != "0" or r.get("guard_stops") != "0"]
     checks.append(("Nothing played: no guard stop, nothing playing at any step (K2)",
@@ -5634,7 +5642,8 @@ def router_lines(launches):
              "called through the router's own pointer (K2), the recorder in place of a start, Show's undo point (K18), and "
              "from W13 the Finder-open policy kept off the role playlists (D217). From W15 a second launch with role-pair.txt: "
              "Return and Space in the Browser panel play through SimPlaylist's own fork, Cmd+Z in each panel, Q by handle "
-             "(D216, D222, D223).", ""]
+             "(D216, D222, D223). From W16 Option+Return's Show in Browser in the first launch, and no main-menu item on its "
+             "key (K14).", ""]
     for launch in routed:
         checks = router_checks(launch)
         failed = gated_failures_of(checks, ROUTER_UNGATED)

@@ -194,7 +194,9 @@
 #                  router trial makes Browser and Now Playing (ensure), fills the Browser (show), forks it into Now Playing
 #                  through the router's own lock (K2: the lock's execute_default_action, never the core's default action, and
 #                  the start a recorder), checks Show's and the fork's undo points, Cmd+Z in a panel showing the Browser
-#                  (K18), the Finder-open policy against both (gated from W13: it keeps off the role playlists; on W12's
+#                  (K18), from W16 Option+Return's Show in Browser through a panel showing the fixture (its selection into
+#                  the Browser, one undo point, the Browser not made active, no main-menu item on the key), the Finder-open
+#                  policy against both (gated from W13: it keeps off the role playlists; on W12's
 #                  archive it acts, the negative control), the queue verbs and mode 0, then removes what it made. From W15 a
 #                  second launch on its own fresh copy with Scripts/layouts/role-pair.txt: its role panels make Browser and
 #                  Now Playing, then Return and Space in the Browser panel play through SimPlaylist's own fork (recorded),
@@ -1964,7 +1966,7 @@ router_attempt() {
     ART_EXPECT=any
     STYLE_PIN_JSON='{"jl.browsing.mode": 1}'
     TRIALS_JSON="{\"kind\": \"router\", \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
-    TRIALS_TEXT="router: ensure, show, forks through the lock, undo, the Finder step, the queue verbs, mode 0, cleanup"
+    TRIALS_TEXT="router: ensure, show, forks through the lock, undo, Option+Return's Show in a panel, the Finder step, the queue verbs, mode 0, cleanup"
     run_launch "$LABEL.router.r1.app" router 1 app
 }
 

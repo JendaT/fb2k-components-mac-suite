@@ -629,6 +629,13 @@ void SdkPlaylistHost::queueTracks(const PlaylistRef &ref, const std::vector<size
     queueTracksAt(index, positions);
 }
 
+bool SdkPlaylistHost::show(const PlaylistRef &ref, const std::vector<size_t> &positions) {
+    if (!simplaylist::browsingOn()) return false;
+    const t_size index = indexOf(ref);
+    if (index == SIZE_MAX) return false;
+    return showTracksAt(index, positions);
+}
+
 t_size SdkPlaylistHost::indexOf(const PlaylistRef &ref) {
     playlist_manager_v5::ptr manager;
     if (!playlist_manager_v5::tryGet(manager)) return SIZE_MAX;

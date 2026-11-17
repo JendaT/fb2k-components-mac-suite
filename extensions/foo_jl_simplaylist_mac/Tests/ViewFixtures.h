@@ -99,9 +99,16 @@ inline void startAppKitWithNoWindow() {
 
 // The view's delegate (SimPlaylistViewDelegate): the selection changes, the four key requests and the times it became
 // first responder counted, search saying it took the key, and each new visible width counted with the document's size
-// when it came; the rest does nothing, and gives no pressed track and no drag.
+// when it came; each activation's index kept, and Option+Return's asks counted with their modifiers and focus, answered
+// with handlesReturn (NO unless a test sets it, as the controller answers with Browsing off, W16); the rest does nothing,
+// and gives no pressed track and no drag.
 @interface FakeViewDelegate : NSObject <SimPlaylistViewDelegate>
 @property (nonatomic) NSInteger selectionChanges;
+@property (nonatomic, readonly) NSMutableArray<NSNumber *> *activations;
+@property (nonatomic) NSInteger returnRequests;
+@property (nonatomic) NSEventModifierFlags lastReturnModifiers;
+@property (nonatomic) NSInteger lastReturnFocus;
+@property (nonatomic) BOOL handlesReturn;
 @property (nonatomic) NSInteger playPauseRequests;
 @property (nonatomic) NSInteger undoRequests;
 @property (nonatomic) NSInteger redoRequests;
@@ -119,6 +126,8 @@ inline void startAppKitWithNoWindow() {
 }
 
 - (void)playlistView:(SimPlaylistView *)view activateIndex:(NSInteger)playlistIndex {
+    if (!_activations) _activations = [NSMutableArray array];
+    [_activations addObject:@(playlistIndex)];
 }
 
 - (id)playlistView:(SimPlaylistView *)view pressedTrackAtIndex:(NSInteger)playlistIndex {
@@ -146,6 +155,15 @@ inline void startAppKitWithNoWindow() {
 
 - (void)playlistViewRequestsPlayPause:(SimPlaylistView *)view {
     _playPauseRequests++;
+}
+
+- (BOOL)playlistView:(SimPlaylistView *)view
+    handleReturnWithModifiers:(NSEventModifierFlags)modifiers
+                   focusIndex:(NSInteger)focusIndex {
+    _returnRequests++;
+    _lastReturnModifiers = modifiers;
+    _lastReturnFocus = focusIndex;
+    return _handlesReturn;
 }
 
 - (void)playlistViewRequestsUndo:(SimPlaylistView *)view {

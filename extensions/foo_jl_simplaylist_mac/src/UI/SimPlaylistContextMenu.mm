@@ -6,6 +6,7 @@
 //
 
 #import "SimPlaylistContextMenu.h"
+#import "SimPlaylistTrackMenu.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/PlaylistCommands.h"
 #import "../Integration/DecorationCoordinator.h"
@@ -25,7 +26,7 @@ struct ReloadOperation {
     bool completed;
 };
 
-@interface SimPlaylistContextMenu () {
+@interface SimPlaylistContextMenu () <SimPlaylistTrackMenuSource> {
     __weak id<SimPlaylistContextMenuHost> _host;
     __weak PlaylistCommands *_commands;
     // Context menu manager - must be stored for execute_by_id to work
@@ -75,20 +76,15 @@ struct ReloadOperation {
 
         if (!root.is_valid()) return;
 
-        // Build NSMenu from menu_tree_item
-        NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
-        [menu setAutoenablesItems:NO];
+        // Build NSMenu: SimPlaylist's own items around the host's, from menu_tree_item (SimPlaylistTrackMenu.h)
+        NSMenu *menu = [SimPlaylistTrackMenu menuWithSource:self
+                                              selectedCount:handles.get_count()
+                                               hostCommands:^(NSMenu *into) {
+            [self buildNSMenu:into fromMenuItem:root contextManager:_contextMenuManager];
 
-        [self appendReloadSectionToMenu:menu];
-
-        [self appendSortAndStyleSectionToMenu:menu selectedCount:handles.get_count()];
-
-        [self buildNSMenu:menu fromMenuItem:root contextManager:_contextMenuManager];
-
-        // Decorator provider actions (e.g. intake propose/approve)
-        [_host.contextMenuDecorationCoordinator appendContextActionsToMenu:menu forHandles:_contextMenuHandles];
-
-        [self appendFocusPlayingNowItemToMenu:menu];
+            // Decorator provider actions (e.g. intake propose/approve)
+            [_host.contextMenuDecorationCoordinator appendContextActionsToMenu:into forHandles:_contextMenuHandles];
+        }];
 
         // Show menu
         NSPoint screenPoint = [view.window convertPointToScreen:[view convertPoint:point toView:nil]];
@@ -100,163 +96,69 @@ struct ReloadOperation {
     contextmenu_node *root = cmm->get_root();
     if (!root) return;
 
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
-    [menu setAutoenablesItems:NO];
-
-    [self appendReloadSectionToMenu:menu];
-
     // _contextMenuHandles was set by the caller before falling back here.
-    [self appendSortAndStyleSectionToMenu:menu selectedCount:_contextMenuHandles.get_count()];
+    NSMenu *menu = [SimPlaylistTrackMenu menuWithSource:self
+                                          selectedCount:_contextMenuHandles.get_count()
+                                           hostCommands:^(NSMenu *into) {
+        [self buildNSMenuFromNode:into parentNode:root contextManager:cmm baseID:0];
 
-    [self buildNSMenuFromNode:menu parentNode:root contextManager:cmm baseID:0];
-
-    // Decorator provider actions (e.g. intake propose/approve)
-    [_host.contextMenuDecorationCoordinator appendContextActionsToMenu:menu forHandles:_contextMenuHandles];
-
-    [self appendFocusPlayingNowItemToMenu:menu];
+        // Decorator provider actions (e.g. intake propose/approve)
+        [_host.contextMenuDecorationCoordinator appendContextActionsToMenu:into forHandles:_contextMenuHandles];
+    }];
 
     NSPoint screenPoint = [view.window convertPointToScreen:[view convertPoint:point toView:nil]];
     [menu popUpMenuPositioningItem:nil atLocation:screenPoint inView:nil];
 }
 
-// Shared context-menu preamble (v2 and v1 builders): the "Reload Info" item,
-// progress rows for in-flight reload operations, and a trailing separator.
-// Completed operations are compacted out before display.
-- (void)appendReloadSectionToMenu:(NSMenu *)menu {
-    NSMenuItem *reloadItem = [[NSMenuItem alloc] initWithTitle:@"Reload Info"
-                                                        action:@selector(reloadInfoClicked:)
-                                                 keyEquivalent:@""];
-    reloadItem.target = self;
-    [menu addItem:reloadItem];
+#pragma mark - SimPlaylistTrackMenuSource
 
-    // "Remove" - deletes the selected tracks from the playlist, matching the
-    // native playlist UI and foobar2000's "Edit / Selection / Remove" command.
-    NSMenuItem *removeItem = [[NSMenuItem alloc] initWithTitle:@"Remove"
-                                                       action:@selector(removeSelectedTracksClicked:)
-                                                keyEquivalent:@""];
-    removeItem.target = self;
-    [menu addItem:removeItem];
+// W16: Show in Browser applies here (Browsing on, not the Browser); NO with Browsing off, with nothing read past the mode.
+- (BOOL)trackMenuShowsShowInBrowser {
+    return [_commands mayShowInBrowser];
+}
 
-    // Show progress for any active reload operations
+// The rows for in-flight reload operations, completed operations compacted out first.
+- (NSArray<NSString *> *)trackMenuReloadProgressTitles {
     _reloadOperations.erase(
         std::remove_if(_reloadOperations.begin(), _reloadOperations.end(),
             [](const ReloadOperation& op) { return op.completed; }),
         _reloadOperations.end());
 
+    NSMutableArray<NSString *> *titles = [NSMutableArray arrayWithCapacity:_reloadOperations.size()];
     for (size_t i = 0; i < _reloadOperations.size(); i++) {
         const auto& op = _reloadOperations[i];
         NSString *progressText = [NSString stringWithFormat:@"Reloading: %zu / %zu",
                                   op.processedCount, op.totalCount];
-        NSMenuItem *progressItem = [[NSMenuItem alloc] initWithTitle:progressText
-                                                              action:nil
-                                                       keyEquivalent:@""];
-        progressItem.enabled = NO;  // Non-selectable
-        [menu addItem:progressItem];
+        [titles addObject:progressText];
     }
+    return titles;
+}
 
-    [menu addItem:[NSMenuItem separatorItem]];
+// Hidden with nothing to order; disabled under a lock that forbids reordering.
+- (PlaylistSortMenu)trackMenuSortMenu {
+    return [_commands sortMenu];
+}
+
+- (nullable NSMenuItem *)trackMenuDisplayStyleItem {
+    return [_host contextMenuDisplayStyleItem];
+}
+
+// Enabled only while a track with a known playlist location is playing, and in a bound panel only while that's the
+// playlist it shows (the host says).
+- (BOOL)trackMenuFocusPlayingNowEnabled {
+    t_size playingPlaylist = SIZE_MAX, playingItem = SIZE_MAX;
+    return playlist_manager::get()->get_playing_item_location(&playingPlaylist, &playingItem) &&
+           [_host contextMenuMayFocusPlayingIn:playingPlaylist];
+}
+
+// The view's selection at the click into the router's Browser, as Option+Return shows it (W16).
+- (void)showInBrowserClicked:(NSMenuItem *)sender {
+    [_host contextMenuShowSelectionInBrowser];
 }
 
 #pragma mark - Sort submenu
 
-// The Sort submenu (GitHub issue #20) sorts through the documented
-// playlist_manager API rather than proxying the host's own Sort commands.
-//
-// The host does register Sort under edit_part2_sort and
-// edit_part2_selection_sort, as one dynamic mainmenu command per group that
-// expands to exactly these eight entries. But it reports every entry disabled
-// unless its own playlist view is the context: a startup dump with foobar2000
-// frontmost and an ordinary unlocked 8,732-item playlist active showed all of
-// them — and Remove duplicates — flagged disabled. SimPlaylist can never be
-// that context, so a proxied submenu is permanently greyed out, and executing
-// entries the host marks disabled would rely on undocumented behaviour.
-//
-// Labels and order match the host's menu, plus disc-and-track first. The field sorts use the field the
-// label names; each entry runs through the panel's PlaylistCommands: a null
-// pattern is the SDK's randomize, and Reverse is planned by the tested
-// simplaylist::planReverse.
-enum : NSInteger {
-    kSortActionPrompt = 1,   // "Sort by..." — ask for a title-formatting pattern
-    kSortActionRandomize,
-    kSortActionReverse,
-    kSortActionPattern,      // representedObject holds the pattern
-};
-
-// Entries on menu items carry the action in the tag and "sort only the
-// selection" in the high bit, so a click acts on what the menu was built for.
-static const NSInteger kSortSelectionOnlyFlag = 1 << 16;
-
-- (NSMenuItem *)sortItemWithTitle:(NSString *)title action:(NSInteger)action
-                          pattern:(NSString *)pattern selectionOnly:(BOOL)selectionOnly
-                          enabled:(BOOL)enabled {
-    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title
-                                                  action:@selector(sortMenuItemClicked:)
-                                           keyEquivalent:@""];
-    item.target = self;
-    item.tag = action | (selectionOnly ? kSortSelectionOnlyFlag : 0);
-    item.representedObject = pattern;
-    item.enabled = enabled;
-    return item;
-}
-
-// The Sort submenu, then the host's Display Style submenu (p6-design D180), then a separator: a section of the
-// two, or of whichever there is.
-- (void)appendSortAndStyleSectionToMenu:(NSMenu *)menu selectedCount:(NSUInteger)selectedCount {
-    NSMenuItem *sortItem = [self sortItemForSelectedCount:selectedCount];
-    NSMenuItem *styleItem = [_host contextMenuDisplayStyleItem];
-    if (sortItem) [menu addItem:sortItem];
-    if (styleItem) [menu addItem:styleItem];
-    if (sortItem || styleItem) [menu addItem:[NSMenuItem separatorItem]];
-}
-
-// With two or more tracks selected the user means "sort these", so the item
-// reads "Sort Selection" and every entry acts on the selection only — the
-// same split the host makes with its two Sort groups. Otherwise it sorts the
-// whole playlist.
-- (nullable NSMenuItem *)sortItemForSelectedCount:(NSUInteger)selectedCount {
-    // Hidden with nothing to order; disabled under a lock that forbids reordering.
-    const PlaylistSortMenu sortMenu = [_commands sortMenu];
-    if (sortMenu == PlaylistSortMenuHidden) return nil;
-
-    const BOOL selectionOnly = (selectedCount > 1);
-    const BOOL enabled = (sortMenu == PlaylistSortMenuEnabled);
-
-    NSMenu *submenu = [[NSMenu alloc] initWithTitle:@"Sort"];
-    [submenu setAutoenablesItems:NO];
-    // First, and not in the host's menu: restoring an album's running order is
-    // the sort people reach for most, and needs both fields. Zero-padded so
-    // disc 10 follows disc 9 and a missing disc number sorts as disc 0; ties
-    // keep their order. Across several albums it interleaves them, as the
-    // host's track-number sort does — it is meant for one album's tracks.
-    [submenu addItem:[self sortItemWithTitle:@"Sort by disc and track number" action:kSortActionPattern
-                                     pattern:@"$num(%discnumber%,3)$num(%tracknumber%,4)"
-                               selectionOnly:selectionOnly enabled:enabled]];
-    [submenu addItem:[self sortItemWithTitle:@"Sort by..." action:kSortActionPrompt
-                                     pattern:nil selectionOnly:selectionOnly enabled:enabled]];
-    [submenu addItem:[self sortItemWithTitle:@"Randomize" action:kSortActionRandomize
-                                     pattern:nil selectionOnly:selectionOnly enabled:enabled]];
-    [submenu addItem:[self sortItemWithTitle:@"Reverse" action:kSortActionReverse
-                                     pattern:nil selectionOnly:selectionOnly enabled:enabled]];
-    static NSArray<NSArray<NSString *> *> *const kFieldSorts = @[
-        @[@"Sort by album", @"%album%"],
-        @[@"Sort by artist", @"%artist%"],
-        @[@"Sort by file path", @"%path%"],
-        @[@"Sort by title", @"%title%"],
-        @[@"Sort by track number", @"%tracknumber%"],
-    ];
-    for (NSArray<NSString *> *entry in kFieldSorts) {
-        [submenu addItem:[self sortItemWithTitle:entry[0] action:kSortActionPattern
-                                         pattern:entry[1] selectionOnly:selectionOnly enabled:enabled]];
-    }
-
-    // Named for what it will do, so sorting a selection is never a surprise
-    // on a playlist too long to see all of.
-    NSMenuItem *sortItem = [[NSMenuItem alloc] initWithTitle:(selectionOnly ? @"Sort Selection" : @"Sort")
-                                                      action:nil
-                                               keyEquivalent:@""];
-    sortItem.submenu = submenu;
-    return sortItem;
-}
+// The Sort entries (SimPlaylistTrackMenu.mm builds them) run through the panel's PlaylistCommands.
 
 // Ask for a title-formatting pattern, remembering the last one used.
 // Returns nil if the user cancels or enters nothing.
@@ -314,25 +216,6 @@ static const NSInteger kSortSelectionOnlyFlag = 1 << 16;
                 break;
         }
     });
-}
-
-// Append the custom "Focus Playing Now" navigation item at the very bottom of
-// the context menu (both the v2 and v1 menu builders call this last).
-- (void)appendFocusPlayingNowItemToMenu:(NSMenu *)menu {
-    [menu addItem:[NSMenuItem separatorItem]];
-
-    NSMenuItem *focusItem = [[NSMenuItem alloc] initWithTitle:@"Focus Playing Now"
-                                                       action:@selector(focusPlayingNowClicked:)
-                                                keyEquivalent:@""];
-    focusItem.target = self;
-
-    // Enabled only while a track with a known playlist location is playing, and in a bound panel only while that's the
-    // playlist it shows (the host says).
-    t_size playingPlaylist = SIZE_MAX, playingItem = SIZE_MAX;
-    focusItem.enabled = playlist_manager::get()->get_playing_item_location(&playingPlaylist, &playingItem) &&
-                        [_host contextMenuMayFocusPlayingIn:playingPlaylist];
-
-    [menu addItem:focusItem];
 }
 
 // Select + focus the currently playing track and scroll it to the vertical

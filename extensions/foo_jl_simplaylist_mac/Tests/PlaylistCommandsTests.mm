@@ -22,7 +22,9 @@
 //  the router's Browser is its fork, never the default action, with the queue's replay still after it, whichever panel
 //  shows the Browser (D216); Space there when stopped plays the focus, the first selected or the first track, and
 //  toggles otherwise (D222); Q in Browser and Now Playing queues by handle, elsewhere by position (D223); and with
-//  Browsing off every call as today, whatever roles the host would give.
+//  Browsing off every call as today, whatever roles the host would give. And W16's Show in Browser: the selection, past
+//  the end left out, in one host call from any playlist but the Browser (K15), only past the gate, the active playlist
+//  and the source's selection and undo as they were (K12), a refusal the router's, and nothing at all in mode 0.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/PlaylistDelta.mm src/Core/GroupLayout.mm src/Core/DetectionCore.mm
@@ -1423,6 +1425,115 @@ int main(void) {
         CHECK_STR(rig.host->callLog(), "togglePlayPause", "Space toggles, stopped or not");
         CHECK(rig.host->browserPlays.empty(), "no fork");
         CHECK_EQ(rig.host->playPauseToggles, 1, "one toggle");
+    }
+
+    // --- W16: Show in Browser (p7-design 3.8, K12, K14, K15, K18) ---
+
+    {
+        g_context = "show: the selection into the Browser, from a user playlist (W16)";
+        Rig rig;
+        const PlaylistRef browser = rig.host->createPlaylist("Browser", fakeAlbumTracks(3, 3, "x"));
+        rig.host->browsing = true;
+        rig.host->roles = {{browser, PlaylistRole::Browser}, {rig.b, PlaylistRole::NowPlaying}};
+        rig.host->logLockReads = true;
+        rig.host->setSelection(rig.a, {{2, 3}});
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        CHECK([rig.commands mayShowInBrowser], "A, a user playlist on screen and active: Show applies");
+        NSMutableIndexSet *picked = [indicesOf({1, 4, 12}) mutableCopy];
+        [picked addIndexesInRange:NSMakeRange(7, 5)];
+        CHECK([rig.commands showIndices:picked], "shown");
+        CHECK_STR(rig.host->callLog(), "show A 1,4,7,8,9",
+                  "one call, ascending, past the end left out: no lock read, no selection push, no undo point here");
+        CHECK(rig.host->browserShows.size() == 1 && rig.host->browserShows[0].first == rig.a &&
+                  rig.host->browserShows[0].second == std::vector<size_t>({1, 4, 7, 8, 9}),
+              "the tracks at those places of A");
+        CHECK(rig.host->activePlaylist() == std::optional<PlaylistRef>(rig.a), "A still active: the Browser isn't (K12)");
+        CHECK_EQ(rig.host->undoDepth(rig.a), 0, "no undo point in A: Show takes from it and writes nothing there");
+        CHECK_STR(fakeRunsText(rig.host->selection(rig.a)), "[2,3)", "A's selection as it was");
+        CHECK(rig.host->defaultActions.empty() && rig.host->browserPlays.empty(), "nothing played");
+        CHECK_EQ(rig.host->playPauseToggles, 0, "no toggle");
+        CHECK_EQ(rig.host->queueCount(), 0, "nothing queued");
+
+        showActive(rig, rig.b);
+        CHECK([rig.commands mayShowInBrowser], "Now Playing on screen: Show applies, it isn't the Browser");
+        CHECK([rig.commands showIndices:indicesOf({0, 2})], "shown");
+        CHECK_STR(rig.host->callLog(), "show B 0,2", "from Now Playing too");
+
+        rig.host->calls.clear();
+        CHECK(![rig.commands showIndices:indicesOf({6, 9})], "every index past B's end: nothing");
+        CHECK(![rig.commands showIndices:[NSIndexSet indexSet]], "no indices: nothing");
+        CHECK(![rig.commands showIndices:nil], "nil: nothing");
+        CHECK_STR(rig.host->callLog(), "", "no host call for any of them");
+        CHECK(rig.host->browserShows.size() == 2, "the two Shows above, no more");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "show: never from the Browser, and only past the gate (W16, K15)";
+        Rig rig;
+        const PlaylistRef c = rig.host->createPlaylist("C", fakeAlbumTracks(4, 4, "c"));
+        rig.host->browsing = true;
+        rig.host->roles = {{rig.a, PlaylistRole::Browser}, {rig.b, PlaylistRole::NowPlaying}};
+        CHECK(![rig.commands mayShowInBrowser], "the Browser on screen: Show doesn't apply");
+        CHECK(![rig.commands showIndices:indicesOf({0, 1})], "nothing shown");
+
+        const auto onBrowser = std::make_shared<PanelState>();
+        onBrowser->showing = rig.a;
+        onBrowser->target = rig.a;
+        PlaylistCommands *boundBrowser = makeTargetCommands(rig.host, onBrowser);
+        rig.host->activate(c);
+        pumped(*rig.host);
+        CHECK(![boundBrowser mayShowInBrowser], "a panel bound to the Browser, with C active: no Show");
+        CHECK(![boundBrowser showIndices:indicesOf({0})], "nothing shown");
+
+        const auto onC = std::make_shared<PanelState>();
+        onC->showing = c;
+        onC->target = c;
+        PlaylistCommands *boundC = makeTargetCommands(rig.host, onC);
+        rig.host->activate(rig.a);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        CHECK([boundC mayShowInBrowser], "a panel bound to C, with the Browser active: Show applies");
+        CHECK([boundC showIndices:indicesOf({1, 3})], "shown");
+        CHECK_STR(rig.host->callLog(), "show C 1,3", "C's tracks, by C's ref");
+        CHECK(rig.host->activePlaylist() == std::optional<PlaylistRef>(rig.a), "the active playlist unchanged");
+
+        rig.host->activate(c);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        CHECK(![rig.commands mayShowInBrowser], "the Active panel trails C: the gate, no Show");
+        CHECK(![rig.commands showIndices:indicesOf({0})], "nothing shown");
+        onC->showing = std::nullopt;
+        CHECK(![boundC showIndices:indicesOf({0})], "nothing on screen in the bound panel: nothing shown");
+        CHECK_STR(rig.host->callLog(), "", "no host call");
+        CHECK(rig.host->browserShows.size() == 1, "only C's Show");
+        CHECK(rig.state->logged.empty() && onBrowser->logged.empty() && onC->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "show: a refusal is the router's (W16)";
+        Rig rig;
+        rig.host->browsing = true;
+        rig.host->roles = {{rig.b, PlaylistRole::Browser}};
+        rig.host->refuseShows = true;
+        CHECK([rig.commands mayShowInBrowser], "Show applies in A");
+        CHECK(![rig.commands showIndices:indicesOf({0, 3})], "the router refused: NO");
+        CHECK_STR(rig.host->callLog(), "show A 0,3 -> refused", "one call, refused, nothing more");
+        CHECK(rig.host->browserShows.empty(), "nothing shown");
+        CHECK(rig.state->logged.empty(), "nothing logged");
+    }
+
+    {
+        g_context = "show, browsing off: nothing, whatever roles the host would give (mode 0)";
+        Rig rig;
+        rig.host->roles = {{rig.b, PlaylistRole::Browser}, {rig.a, PlaylistRole::NowPlaying}};
+        rig.host->logLockReads = true;
+        CHECK(![rig.commands mayShowInBrowser], "no Show");
+        CHECK(![rig.commands showIndices:indicesOf({0, 1, 2})], "nothing shown");
+        CHECK_STR(rig.host->callLog(), "", "no host call");
+        CHECK(rig.host->browserShows.empty(), "no Show");
+        CHECK(rig.state->logged.empty(), "nothing logged");
     }
 
     {

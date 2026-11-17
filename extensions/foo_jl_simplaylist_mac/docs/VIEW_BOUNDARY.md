@@ -54,7 +54,7 @@ decorations. In the app it's the panel's `SimPlaylistRowProvider`, which the con
 
 ## The delegate
 
-`SimPlaylistViewDelegate`, fifteen methods, all `@required`. Every index is a playlist index. With no delegate the view still
+`SimPlaylistViewDelegate`, sixteen methods, all `@required`. Every index is a playlist index. With no delegate the view still
 selects, focuses and scrolls, starts no drag, and passes Space and the key equivalents it would take to super. In the app it's
 the controller, which sets it in `-loadView`.
 
@@ -71,6 +71,7 @@ the controller, which sets it in `-loadView`.
 | `playlistView:didChangeGroupColumnWidth:` | Ctrl+scroll asks for a width | The columns controller, which writes `groupColumnWidth` back |
 | `playlistViewRequestsUndo:`, `playlistViewRequestsRedo:` | Cmd+Z, Cmd+Shift+Z, while the view is first responder | `-undoPanelPlaylist`, `-redoPanelPlaylist` |
 | `playlistViewRequestsPlayPause:` | Space, once a press | `SdkPlaylistHost::togglePlayPause` |
+| `playlistView:handleReturnWithModifiers:focusIndex:` | Option+Return or Option+keypad Enter (Option alone of Cmd, Shift, Option and Control), once a press, before the view's Return; never for another modifier (phase 7, W16, K14) | `-mayShowInBrowser`, then `-showIndices:` with the view's selection and YES (Show in Browser); NO with Browsing off or in the Browser, and the view goes on as for Return, which is all the key did before |
 | `playlistViewRequestsSearch:` | Cmd+F, while the view is first responder | The main menu's first search item, by `SimPlaylistMenuSearch.h`; NO lets the menu bar try |
 | `playlistView:visibleWidthDidChange:` | The clip shows a new width, once a change, never for height alone (below) | The columns' `-refitIfClipWidthChanged` |
 | `playlistViewDidBecomeFirstResponder:` | Once each time `-becomeFirstResponder` accepts, before the window holds the view as its first responder; never for a resign (phase 7, W6) | The panel side's `followSelection`: Selection Properties follows the first responder (`Core/SelectionHolderPolicy.h`, D209, K10) |

@@ -582,7 +582,8 @@ for index, trial in enumerate(plan["trials"]):
         # router_finder: W12's Finder step, the policy acting in each part and nothing skipped. From W15 the second launch
         # (the plan's "panels": 1, role-pair.txt) has its own steps, each key's Play recorded and the Q step's queue_map
         # mark; router_panels_bad: Return in the Browser panel reaches the default action instead (a recorded
-        # default_action), with its record still saying ok.
+        # default_action), with its record still saying ok. From W16 the first launch's key_show step, after its
+        # "# menu_keys" line; router_menu_keys: a main-menu item bound to Option+Return, which fails the step.
         now += 1000000
         panels = trial.get("panels") == 1
         lines.append("# trial_begin\t%d\tindex=%d kind=router f10k=1 f50k=1 playlists=6 mode=%d panels=%d"
@@ -590,8 +591,8 @@ for index, trial in enumerate(plan["trials"]):
         passed = 0
         router_steps = (("start", "panels", "show1", "key_return", "key_space", "key_return2", "np_undo", "browser_undo",
                          "key_queue", "cleanup") if panels else
-                        ("start", "census", "ensure", "show1", "fork1", "start_only", "fork2", "browser_undo", "finder", "queue",
-                         "mode_off", "cleanup"))
+                        ("start", "census", "ensure", "show1", "fork1", "start_only", "fork2", "browser_undo", "key_show",
+                         "finder", "queue", "mode_off", "cleanup"))
         for step in router_steps:
             if step in ("fork1", "start_only", "fork2", "key_return", "key_space", "key_return2"):
                 item = {"fork2": 7, "key_return2": 7, "key_return": 3, "key_space": 3}.get(step, 37)
@@ -610,10 +611,15 @@ for index, trial in enumerate(plan["trials"]):
                         ev("finder_exit", 1, 1 + part // 2)
                     else:
                         ev("finder_role_skip", 2 - part % 2, 7 - part % 2)
-            ok = 0 if finder_acts or (mode == "router_bad" and step == "fork1") else 1
+            if step == "key_show":
+                lines.append("# menu_keys\t%d\topt_return=%d titles=%s"
+                             % (now, 1 if mode == "router_menu_keys" else 0, "Fake_item" if mode == "router_menu_keys" else "-"))
+            menu_bound = step == "key_show" and mode == "router_menu_keys"
+            ok = 0 if finder_acts or menu_bound or (mode == "router_bad" and step == "fork1") else 1
             passed += ok
-            lines.append("# router_step\t%d\tindex=%d step=%s ok=%d why=%s playing=0 guard_stops=0"
-                         % (now, index, step, ok, "policy_acted" if finder_acts else "-"))
+            lines.append("# router_step\t%d\tindex=%d step=%s ok=%d why=%s playing=0 guard_stops=0%s"
+                         % (now, index, step, ok, "policy_acted" if finder_acts else "menu_keys" if menu_bound else "-",
+                            (" menu_keys=%d" % (1 if menu_bound else 0)) if step == "key_show" else ""))
         now += 1000000
         lines.append("# trial_end\t%d\tindex=%d kind=router status=done elapsed_ms=1 steps=%d passed=%d guard_stops=0"
                      % (now, index, len(router_steps), passed))
@@ -3729,6 +3735,11 @@ echo router_panels_bad > "$FAKE/app_mode"
 expect_measure "Return in the Browser panel reaching the default action fails it (W15)" 2 -- --router --label ro4
 output_has "launch 1 passes" "Router: pass"
 output_has "says which" "Router with role-pair.txt: fail: Every Play the router made was recorded, never started, and at Now Playing; No default action or play/pause of SimPlaylist's own reached the host"
+output_has "and exits" "a check of the router trial failed"
+echo router_menu_keys > "$FAKE/app_mode"
+expect_measure "a main-menu item on Option+Return fails key_show (W16)" 2 -- --router --label ro5
+output_has "says which" "Router: fail: Option+Return in a panel showing the fixture"
+output_has "launch 2 passes" "Router with role-pair.txt: pass"
 output_has "and exits" "a check of the router trial failed"
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"

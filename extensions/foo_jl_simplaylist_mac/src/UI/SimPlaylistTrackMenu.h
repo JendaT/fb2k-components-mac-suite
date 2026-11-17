@@ -1,0 +1,73 @@
+//
+//  SimPlaylistTrackMenu.h
+//  foo_simplaylist_mac
+//
+//  The track context menu's own items and their order, around the host's commands, which UI/SimPlaylistContextMenu.mm
+//  appends from the SDK where they go:
+//  - with Browsing on, outside the Browser, Show in Browser and a separator first (p7-design W16, K14);
+//  - Reload Info, Remove, a disabled row for each reload still running, a separator;
+//  - the Sort submenu ("Sort", or "Sort Selection" with two or more tracks selected) and the Display Style item, then a
+//    separator after whichever there is;
+//  - the host's commands and the decorators' actions;
+//  - a separator and Focus Playing Now.
+//  With Browsing off, every install's state in phase 7, the items, their titles and their order are 7e6fc44's. Moved from
+//  SimPlaylistContextMenu.mm as it was, with what it read from the SDK, the commands and its host asked of the source
+//  instead, in the same order.
+//
+//  SDK-free (Scripts/check_sdk_free.sh), so Tests/SimPlaylistTrackMenuTests.mm builds it window-less.
+//
+
+#pragma once
+
+#import <Cocoa/Cocoa.h>
+
+#import "../Core/PlaylistCommands.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+// A Sort entry's tag: its action, with kSortSelectionOnlyFlag when it sorts only the selection, so a click acts on what
+// the menu was built for. A pattern entry's pattern is its representedObject.
+enum : NSInteger {
+    kSortActionPrompt = 1,  // "Sort by..." - ask for a title-formatting pattern
+    kSortActionRandomize,
+    kSortActionReverse,
+    kSortActionPattern,  // representedObject holds the pattern
+};
+inline constexpr NSInteger kSortSelectionOnlyFlag = 1 << 16;
+
+// What the menu is built from, and where its items' actions go.
+@protocol SimPlaylistTrackMenuSource <NSObject>
+// Each read once a build, in this order.
+// Show in Browser applies in this panel (PlaylistCommands' -mayShowInBrowser): NO with Browsing off.
+- (BOOL)trackMenuShowsShowInBrowser;
+// The reload operations' progress rows' titles, the completed ones dropped first.
+- (NSArray<NSString *> *)trackMenuReloadProgressTitles;
+// The Sort submenu's state (PlaylistCommands' -sortMenu).
+- (PlaylistSortMenu)trackMenuSortMenu;
+// The Display Style item, a new one each call; nil for none.
+- (nullable NSMenuItem *)trackMenuDisplayStyleItem;
+// Focus Playing Now's enabled state, read after the host's commands are in.
+- (BOOL)trackMenuFocusPlayingNowEnabled;
+
+// The items' actions, each sent to the source.
+- (void)showInBrowserClicked:(NSMenuItem *)sender;
+- (void)reloadInfoClicked:(NSMenuItem *)sender;
+- (void)removeSelectedTracksClicked:(NSMenuItem *)sender;
+- (void)sortMenuItemClicked:(NSMenuItem *)sender;
+- (void)focusPlayingNowClicked:(NSMenuItem *)sender;
+@end
+
+@interface SimPlaylistTrackMenu : NSObject
+
+// A new menu with no autoenabling, its items' targets the source (held by the items weakly, as an NSMenuItem holds its
+// target). selectedCount is how many tracks the menu is for: two or more make it "Sort Selection". hostCommands appends
+// the host's commands and the decorators' actions at their place, before Focus Playing Now's separator.
++ (NSMenu *)menuWithSource:(id<SimPlaylistTrackMenuSource>)source
+             selectedCount:(NSUInteger)selectedCount
+              hostCommands:(void(NS_NOESCAPE ^)(NSMenu *menu))hostCommands;
+
+- (instancetype)init NS_UNAVAILABLE;
+
+@end
+
+NS_ASSUME_NONNULL_END

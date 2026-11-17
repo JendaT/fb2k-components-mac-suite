@@ -6657,6 +6657,13 @@ void panelsMenuPreview(PanelsRunPtr run) {
 //                 performKeyEquivalent: gives the first Show's list back while the origin still names the second, which
 //                 no longer holds (so the band reads plain "Browser", never the second's label); Cmd+Shift+Z gives the
 //                 second list back, which its origin holds again
+//   key_show      W16: "# menu_keys" first, the main menu's items bound to Option+Return (K14), none expected. Then the
+//                 10k fixture made active, a panel showing it first responder, its rows 2-4 selected (a click and a
+//                 shift-click) and Option+Return through its keyDown:: SimPlaylist's own Show (shows=1) puts those 3
+//                 tracks in the Browser at a new generation, its origin of kind playlist labelled with the fixture's name
+//                 (compared, not printed) and holding them; one undo point (K18): undo gives back the list before, redo
+//                 the 3; the fixture still active and the Browser not (K12), the fixture's list as it was, nothing
+//                 recorded or playing
 //   finder        finder_open_behavior 1, then 2 with the target named, through the overlay: (a) Now Playing active, a new
 //                 Show and a fork into it; (b) the Browser active and a Show. acts_* is how often the Finder-open policy
 //                 changed a list (finder_exit acted or cleared), skips_* how often a role playlist's clear was kept from
@@ -6706,6 +6713,8 @@ constexpr NSInteger kRouterKeyItem = 3;    // W15: the Browser panel's row Retur
 constexpr NSInteger kRouterKeyItem2 = 7;   // and the second Return's
 constexpr NSInteger kRouterQueueLast = 4;  // Q in the Browser panel takes its rows 0-4
 constexpr NSInteger kRouterNpQueueLast = 1;  // and in the Now Playing panel its rows 0-1
+constexpr NSInteger kRouterShowFirst = 2;    // W16: key_show selects the fixture panel's rows 2-4, near the top
+constexpr NSInteger kRouterShowLast = 4;
 const char *const kRouterFinderTarget = "spl router finder";
 const char *const kRouterLabel1 = "probe show 1";
 const char *const kRouterLabel2 = "probe show 2";
@@ -6746,11 +6755,9 @@ struct RouterList {
     uint64_t routerOrder = jl_router::kOrderHashEmpty;
 };
 
-RouterList routerList(size_t playlist) {
+// A list of tracks as RouterList has it: a playlist's (routerList), or W16's key_show's slice of a fixture.
+RouterList routerListOf(const metadb_handle_list &items) {
     RouterList list;
-    if (playlist == SIZE_MAX) return list;
-    metadb_handle_list items;
-    playlist_manager::get()->playlist_get_all_items(playlist, items);
     std::vector<uint64_t> locations;
     locations.reserve(items.get_count());
     for (size_t i = 0; i < items.get_count(); i++) {
@@ -6763,6 +6770,14 @@ RouterList routerList(size_t playlist) {
     list.count = items.get_count();
     list.order = orderHash(locations);
     return list;
+}
+
+// The playlist's at this number; not found for SIZE_MAX.
+RouterList routerList(size_t playlist) {
+    if (playlist == SIZE_MAX) return RouterList();
+    metadb_handle_list items;
+    playlist_manager::get()->playlist_get_all_items(playlist, items);
+    return routerListOf(items);
 }
 
 bool sameList(const RouterList &a, const RouterList &b) {
@@ -7485,6 +7500,124 @@ void routerStepKeyQueue(RouterRunPtr run) {
     });
 }
 
+// --- W16: Show in Browser through a panel's keys (the first launch). ---
+
+// The first visible panel showing the 10k fixture, once it has the fixture's whole list laid out from its top; nil until
+// then.
+SimPlaylistController *routerFixturePanelReady(const RouterRun &run) {
+    SimPlaylistController *panel = routerPanelShowing(run.f10k);
+    if (!panel) return nil;
+    const size_t fixture = playlistByGuid(run.f10k);
+    if (fixture == SIZE_MAX) return nil;
+    SimPlaylistView *view = panel.playlistView;
+    const size_t count = playlist_manager::get()->playlist_get_item_count(fixture);
+    if (count == 0 || (size_t)view.itemCount != count || [view rowForPlaylistIndex:0] < 0) return nil;
+    return panel;
+}
+
+// The main menu's items, at any depth, whose key equivalent is Return or keypad Enter with Option alone of the four
+// modifiers (K14): the menu bar would take Option+Return before the view's keyDown: saw it. Their titles, with spaces,
+// tabs, '=' and ',' as '_' so the note's fields and the list's entries stay apart.
+void routerOptionReturnItems(NSMenu *menu, std::vector<std::string> &titles) {
+    const NSEventModifierFlags four = NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption |
+                                      NSEventModifierFlagControl;
+    for (NSMenuItem *item in menu.itemArray) {
+        if (item.submenu) routerOptionReturnItems(item.submenu, titles);
+        NSString *key = item.keyEquivalent;
+        if (key.length != 1) continue;
+        const unichar c = [key characterAtIndex:0];
+        if (c != '\r' && c != '\n' && c != NSEnterCharacter) continue;
+        if ((item.keyEquivalentModifierMask & four) != NSEventModifierFlagOption) continue;
+        std::string title = item.title.UTF8String ?: "";
+        for (char &ch : title) {
+            if (ch == ' ' || ch == '\t' || ch == '=' || ch == ',') ch = '_';
+        }
+        titles.push_back(title.empty() ? "(untitled)" : title);
+    }
+}
+
+// W16 (K12, K14, K18): Option+Return through the fixture panel's keyDown:, the panel first responder and its rows 2-4
+// selected (a click and a shift-click), the fixture made active: Show in Browser, SimPlaylist's own (shows=1). The Browser
+// holds those 3 tracks in order, at a new generation, its origin of kind playlist with the fixture's name as its label
+// (compared in process, never printed) and holding the list; one undo point: undo gives back the Browser's list before,
+// redo the 3; the fixture still active, the Browser not, the fixture's own list unchanged; nothing recorded or playing.
+// First "# menu_keys": the main menu's items bound to Option+Return, none expected (the host would take the key first).
+void routerStepKeyShow(RouterRunPtr run) {
+    std::vector<std::string> bound;
+    routerOptionReturnItems([NSApp mainMenu], bound);
+    std::string titles;
+    for (const std::string &title : bound) titles += (titles.empty() ? "" : ",") + title;
+    note("menu_keys", "opt_return=%zu titles=%s", bound.size(), titles.empty() ? "-" : titles.c_str());
+    const size_t fixture = playlistByGuid(run->f10k);
+    if (fixture == SIZE_MAX) {
+        routerDone(run, "key_show", false, "no_fixture", formatted("panel=0 menu_keys=%zu", bound.size()));
+        return;
+    }
+    playlist_manager::get()->set_active_playlist(fixture);
+    routerWait(run, nowNs(), kRouterPanelWaitNs, ^bool {
+        return routerFixturePanelReady(*run) != nil;
+    }, ^(bool came) {
+        SimPlaylistController *panel = came ? routerFixturePanelReady(*run) : nil;
+        if (!panel) {
+            routerDone(run, "key_show", false, "no_panel", formatted("panel=0 menu_keys=%zu", bound.size()));
+            return;
+        }
+        SimPlaylistView *view = panel.playlistView;
+        const NSInteger picked = kRouterShowLast - kRouterShowFirst + 1;
+        std::string why = routerFocusRow(*run, panel, kRouterShowFirst);
+        if (why.empty()) why = routerClick(*run, view, kRouterShowLast, NSEventModifierFlagShift);
+        if (why.empty() && (NSInteger)view.selectedIndices.count != picked) why = "not_selected";
+        if (!why.empty()) {
+            routerRestoreResponder(*run);
+            routerDone(run, "key_show", false, why.c_str(), formatted("panel=1 menu_keys=%zu", bound.size()));
+            return;
+        }
+        auto pm = playlist_manager::get();
+        const size_t browser = routerBrowser(*run);
+        const RouterList before = routerList(browser);
+        const std::optional<jl_router::Origin> originBefore = routerOrigin(browser);
+        const RouterList fixtureBefore = routerList(playlistByGuid(run->f10k));
+        const RouterList want = routerListOf(routerFirst(routerFixtureItems(run->f10k), (size_t)kRouterShowFirst, (size_t)picked));
+        const simplaylist::RouterProbeCounts at = simplaylist::routerProbeCounts();
+        [view keyDown:listopsKeyEvent(view, @"\r", 36, NSEventModifierFlagOption)];
+        const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+        const RouterList shown = routerList(routerBrowser(*run));
+        const std::optional<jl_router::Origin> origin = routerOrigin(routerBrowser(*run));
+        const size_t fixtureNow = playlistByGuid(run->f10k);
+        pfc::string8 name;
+        if (fixtureNow != SIZE_MAX) pm->playlist_get_name(fixtureNow, name);
+        const bool label = origin && fixtureNow != SIZE_MAX && origin->label == name.c_str();
+        const bool kind = origin && origin->kind == "playlist";
+        const bool genNew = origin && origin->gen != 0 && origin->gen != run->g1 && origin->gen != run->g2 &&
+                            (!originBefore || origin->gen != originBefore->gen);
+        const bool holds = routerHolds(origin, shown);
+        const size_t active = pm->get_active_playlist();
+        const bool fixtureActive = fixtureNow != SIZE_MAX && active == fixtureNow;
+        const bool browserActive = routerBrowser(*run) != SIZE_MAX && active == routerBrowser(*run);
+        const bool fixtureSame = sameList(routerList(fixtureNow), fixtureBefore);
+        const unsigned shows = counts.shows - at.shows;
+        const unsigned starts = counts.starts - at.starts;
+        const size_t browserNow = routerBrowser(*run);
+        const bool undone = browserNow != SIZE_MAX && pm->playlist_undo_restore(browserNow);
+        const RouterList afterUndo = routerList(browserNow);
+        const bool redone = browserNow != SIZE_MAX && pm->playlist_redo_restore(browserNow);
+        const RouterList afterRedo = routerList(browserNow);
+        routerRestoreResponder(*run);
+        const bool ok = shows == 1 && counts.lastShowResult == (int)jl_router::Result::Done && sameList(shown, want) && label &&
+                        kind && genNew && holds && fixtureActive && !browserActive && fixtureSame && undone &&
+                        sameList(afterUndo, before) && redone && sameList(afterRedo, want) && starts == 0 && bound.empty() &&
+                        !routerPlaying() && g_guardStops == 0;
+        routerDone(run, "key_show", ok, !bound.empty() ? "menu_keys" : shows == 0 ? "key_not_taken" : "",
+                   formatted("panel=1 selected=%ld shows=%u result=%d count=%zu same=%d label=%d kind=%d gen_new=%d holds=%d "
+                             "fixture_active=%d browser_active=%d fixture_same=%d undo_ok=%d undo_before=%d redo_ok=%d "
+                             "redo_shown=%d starts_delta=%u menu_keys=%zu",
+                             (long)picked, shows, counts.lastShowResult, shown.count, sameList(shown, want) ? 1 : 0, label ? 1 : 0,
+                             kind ? 1 : 0, genNew ? 1 : 0, holds ? 1 : 0, fixtureActive ? 1 : 0, browserActive ? 1 : 0,
+                             fixtureSame ? 1 : 0, undone ? 1 : 0, sameList(afterUndo, before) ? 1 : 0, redone ? 1 : 0,
+                             sameList(afterRedo, want) ? 1 : 0, starts, bound.size()));
+    });
+}
+
 // What one Finder part saw: how often the policy changed a list (finder_exit acted or cleared), and how often a role
 // playlist's clear was kept from its detector (finder_role_skip, W13).
 struct RouterFinderSeen {
@@ -7657,8 +7790,9 @@ void routerStepCleanup(RouterRunPtr run) {
 const std::pair<const char *, void (*)(RouterRunPtr)> kRouterSteps[] = {
     {"start", routerStepStart},         {"census", routerStepCensus},     {"ensure", routerStepEnsure},
     {"show1", routerStepShow1},         {"fork1", routerStepFork1},       {"start_only", routerStepStartOnly},
-    {"fork2", routerStepFork2},         {"browser_undo", routerStepBrowserUndo}, {"finder", routerStepFinder},
-    {"queue", routerStepQueue},         {"mode_off", routerStepModeOff},  {"cleanup", routerStepCleanup},
+    {"fork2", routerStepFork2},         {"browser_undo", routerStepBrowserUndo}, {"key_show", routerStepKeyShow},
+    {"finder", routerStepFinder},       {"queue", routerStepQueue},       {"mode_off", routerStepModeOff},
+    {"cleanup", routerStepCleanup},
 };
 constexpr size_t kRouterStepCount = sizeof(kRouterSteps) / sizeof(kRouterSteps[0]);
 

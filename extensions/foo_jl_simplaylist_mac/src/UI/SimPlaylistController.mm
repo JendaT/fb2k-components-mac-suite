@@ -837,6 +837,22 @@
     });
 }
 
+// Option+Return (W16, K14): Show in Browser, the view's selection into the router's Browser, when it applies in this panel
+// (Browsing on, not the Browser: PlaylistCommands). Otherwise NO, with nothing read past the mode in mode 0, and the view
+// plays the focus as Return does, as before.
+- (BOOL)playlistView:(SimPlaylistView *)view
+    handleReturnWithModifiers:(NSEventModifierFlags)modifiers
+                   focusIndex:(NSInteger)focusIndex {
+    NSIndexSet *selection = [view.selectedIndices copy];
+    __block BOOL taken = NO;
+    simplaylist::runGuarded("Show in Browser", ^{
+        if (![self->_commands mayShowInBrowser]) return;
+        taken = YES;
+        [self->_commands showIndices:selection];
+    });
+    return taken;
+}
+
 // Cmd+F: the first search item in foobar2000's main menu, its action sent (SimPlaylistMenuSearch.h). NO if there's none
 // or nothing took the action, and then the menu bar gets its turn.
 - (BOOL)playlistViewRequestsSearch:(SimPlaylistView *)view {
@@ -865,6 +881,14 @@
 // The view's selection at the click, removed through the commands, as the Delete key does.
 - (void)contextMenuRemoveSelection {
     [_commands removeIndices:_playlistView.selectedIndices];
+}
+
+// The menu's Show in Browser (W16): the view's selection at the click, as Option+Return shows it.
+- (void)contextMenuShowSelectionInBrowser {
+    NSIndexSet *selection = [_playlistView.selectedIndices copy];
+    simplaylist::runGuarded("Show in Browser", ^{
+        [self->_commands showIndices:selection];
+    });
 }
 
 - (void)contextMenuCenterPlaylistIndex:(NSInteger)index inPlaylist:(t_size)playlist {

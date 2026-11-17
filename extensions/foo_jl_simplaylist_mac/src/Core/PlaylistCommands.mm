@@ -392,6 +392,38 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
     }];
 }
 
+#pragma mark - Show in Browser
+
+// The playlist Show takes its tracks from, when Show applies: the gated one, unless it's the Browser. Read in this order,
+// each only when the one before holds: in mode 0 nothing past the mode, and the role reads every playlist's tag.
+- (std::optional<PlaylistRef>)showSource {
+    if (!_host->browsingOn()) return std::nullopt;
+    const std::optional<PlaylistRef> gated = [self gatedPlaylist];
+    if (!gated || _host->roleOf(*gated) == simplaylist::PlaylistRole::Browser) return std::nullopt;
+    return gated;
+}
+
+- (BOOL)mayShowInBrowser {
+    return [self showSource].has_value();
+}
+
+- (BOOL)showIndices:(NSIndexSet *)indices {
+    const std::optional<PlaylistRef> source = [self showSource];
+    if (!source || indices.count == 0) return NO;
+    // The view's selection can be stale against the playlist: places past the end are left out, ascending, in one call.
+    const size_t itemCount = _host->itemCount(*source);
+    __block std::vector<size_t> positions;
+    [indices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
+        if (idx >= itemCount) {
+            *stop = YES;
+            return;
+        }
+        positions.push_back((size_t)idx);
+    }];
+    if (positions.empty()) return NO;
+    return _host->show(*source, positions);
+}
+
 // Removal is performed directly against the playlist (reliable across UI ports); the view's selection is also
 // committed to the host first so foobar2000's own "Edit / Selection / Remove" command and its shortcut operate on
 // exactly the same tracks when invoked.

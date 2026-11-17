@@ -17,8 +17,8 @@
 //  playlist, and every command reads and does exactly what it did before the seam.
 //
 //  With Browsing on (p7-design W15, D216, D222, D223), Play and Space in the router's Browser play through its fork into
-//  Now Playing, and Q in either role playlist queues the tracks themselves. In mode 0 the host's role reads none, and
-//  each makes today's host calls.
+//  Now Playing, and Q in either role playlist queues the tracks themselves; Show in Browser (W16) fills the Browser from
+//  any other playlist. In mode 0 the host's role reads none, Show doesn't apply, and each makes today's host calls.
 //
 //  Main thread only. One a panel, owned by its controller.
 //
@@ -161,6 +161,17 @@ typedef NS_ENUM(NSInteger, PlaylistSortMenu) {
 // end are left out: the view's selection can be stale against the playlist. In a role playlist with Browsing on, by
 // handle (queueTracks, D223), as Browser and Now Playing are replaced under position entries; elsewhere by position.
 - (void)queueIndices:(NSIndexSet *)indices;
+
+// Show in Browser (p7-design W16, K14): whether it applies in this panel now. YES with Browsing on, the playlist on screen
+// passing the gate, and that playlist not the router's Browser (K15: its resolved owner), which it would fill from itself.
+// In mode 0 NO, with nothing read but the mode.
+- (BOOL)mayShowInBrowser;
+
+// Show in Browser: the tracks at these indices of the playlist on screen, in ascending order, put in the router's Browser
+// in place of what it held, after one undo point there (K18), with this playlist's name as the label; the Browser is never
+// made active (K12), so the result shows in a Browser panel's band. Nothing when -mayShowInBrowser says NO, for no indices,
+// or when every index is past the end (the view's selection can be stale). YES only when the Browser took the tracks.
+- (BOOL)showIndices:(nullable NSIndexSet *)indices;
 
 // The Delete key and the context menu's Remove: the tracks at these indices, the view's selection at the time,
 // removed. In order: nothing for nil or no indices (no push, no undo point); the gate; the indices committed to the

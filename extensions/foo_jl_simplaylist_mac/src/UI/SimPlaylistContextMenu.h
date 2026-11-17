@@ -2,10 +2,13 @@
 //  SimPlaylistContextMenu.h
 //  foo_simplaylist_mac
 //
-//  The track context menu: Reload Info and its progress rows, Remove, the Sort
-//  submenu, the host's Display Style submenu, the host's commands, decorator
-//  actions and Focus Playing Now, which a bound panel offers only for its own
-//  playlist. The Sort submenu's state and its entries go
+//  The track context menu: with Browsing on, Show in Browser (W16); Reload Info
+//  and its progress rows, Remove, the Sort submenu, the host's Display Style
+//  submenu, the host's commands, decorator actions and Focus Playing Now, which
+//  a bound panel offers only for its own playlist. SimPlaylist's own items and
+//  their order are UI/SimPlaylistTrackMenu.h's, SDK-free; this object reads
+//  what they need, appends the host's commands from the SDK and runs their
+//  actions. The Sort submenu's state and its entries, and Show in Browser, go
 //  through the panel's PlaylistCommands.
 //
 
@@ -21,6 +24,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @protocol SimPlaylistContextMenuHost <NSObject>
 - (void)contextMenuRemoveSelection;
+// Show in Browser (W16): the view's selection at the click into the router's Browser, through the commands. The menu
+// offers it only while the commands' -mayShowInBrowser holds.
+- (void)contextMenuShowSelectionInBrowser;
 // Center this track, switching to its playlist first if another one is on screen. A bound panel centres only its own
 // playlist and switches to none.
 - (void)contextMenuCenterPlaylistIndex:(NSInteger)index inPlaylist:(t_size)playlist;

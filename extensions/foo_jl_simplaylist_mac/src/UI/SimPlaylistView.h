@@ -283,6 +283,15 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // responder chain.
 - (void)playlistViewRequestsPlayPause:(SimPlaylistView *)view;
 
+// Option+Return or Option+keypad Enter, once a press, before the view plays the focus as Return does (p7-design 3.8, W16;
+// K14: no other modifier is asked about in phase 7): modifiers are the event's device-independent flags, focusIndex the
+// view's focus, -1 for none. YES: the delegate took the key, and the view does nothing more. NO: the view goes on as for
+// Return, which is all it did with the key before W16 (the controller answers NO with Browsing off, and YES for Show in
+// Browser with it on).
+- (BOOL)playlistView:(SimPlaylistView *)view
+    handleReturnWithModifiers:(NSEventModifierFlags)modifiers
+                   focusIndex:(NSInteger)focusIndex;
+
 // Cmd+F, while the view is its window's first responder. NO when nothing took it: the menu bar then gets its turn. With
 // no delegate the key goes to the rest of the view tree and the menu bar.
 - (BOOL)playlistViewRequestsSearch:(SimPlaylistView *)view;

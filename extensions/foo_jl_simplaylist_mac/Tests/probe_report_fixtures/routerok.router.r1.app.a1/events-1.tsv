@@ -32,6 +32,9 @@ t_ns	event	thread	a	b	c
 3540000000	router_fork_e	259	0	7	0
 # router_step	3600000000	index=0 step=fork2 ok=1 why=- playing=0 guard_stops=0 result=0 gen_new=1 took=1 start=nowplaying:7 np_count=50000 np_same=1 np_gen=1 undo_ok=1 undo_first=1 redo_ok=1 redo_second=1 fork_us=40000
 # router_step	4000000000	index=0 step=browser_undo ok=1 why=- playing=0 guard_stops=0 panel=1 key_undo=1 undo_first=1 label_second=1 holds_after_undo=0 band=plain key_redo=1 redo_second=1 holds_after_redo=1
+# menu_keys	4100000000	opt_return=0 titles=-
+4200000000	router_prop	259	1	6	0
+# router_step	4300000000	index=0 step=key_show ok=1 why=- playing=0 guard_stops=0 panel=1 selected=3 shows=1 result=0 count=3 same=1 label=1 kind=1 gen_new=1 holds=1 fixture_active=1 browser_active=0 fixture_same=1 undo_ok=1 undo_before=1 redo_ok=1 redo_shown=1 starts_delta=0 menu_keys=0
 5000000000	router_prop	259	1	6	0
 5001000000	router_fork_b	259	0	0	0
 5001500000	finder_role_skip	259	2	7	0
@@ -53,7 +56,7 @@ t_ns	event	thread	a	b	c
 7200000000	router_lock	259	2	1	6
 # router_step	7300000000	index=0 step=mode_off ok=1 why=- playing=0 guard_stops=0 event=1 last_on=0 browsing_on=0 lock=0 count_same=1 browser_tag=1 np_tag=1 role_none=1
 # router_step	7400000000	index=0 step=cleanup ok=1 why=- playing=0 guard_stops=0 removed=3 count_back=1 active_back=1 queue=0
-# trial_end	7500000000	index=0 kind=router status=done elapsed_ms=5500 steps=12 passed=12 guard_stops=0
+# trial_end	7500000000	index=0 kind=router status=done elapsed_ms=5500 steps=13 passed=13 guard_stops=0
 # census_pl	9000000000	i=0 gh=1111111111111111 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
 # census_pl	9000000001	i=1 gh=2222222222222222 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
 # census_pl	9000000002	i=2 gh=aaaaaaaaaaaaaaaa lock=0 mask=0x0 lockname_hash=- role=0 origin=0

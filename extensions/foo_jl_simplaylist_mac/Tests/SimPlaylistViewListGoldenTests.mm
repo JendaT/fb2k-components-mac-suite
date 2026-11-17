@@ -140,6 +140,14 @@ NSString *rangesOf(NSIndexSet *set) {
     [_log addObject:@"playPause"];
 }
 
+// Answers NO, as the controller does with Browsing off, so the view goes on as for Return.
+- (BOOL)playlistView:(SimPlaylistView *)view
+    handleReturnWithModifiers:(NSEventModifierFlags)modifiers
+                   focusIndex:(NSInteger)focusIndex {
+    [_log addObject:[NSString stringWithFormat:@"handleReturn 0x%lx focus %ld", (unsigned long)modifiers, (long)focusIndex]];
+    return NO;
+}
+
 - (void)playlistViewRequestsUndo:(SimPlaylistView *)view {
     [_log addObject:@"undo"];
 }

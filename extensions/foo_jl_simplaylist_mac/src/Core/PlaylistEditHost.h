@@ -3,8 +3,9 @@
 //  foo_simplaylist_mac
 //
 //  What the panel's list operations ask of the host and do to it, by identity: selection, focus,
-//  locks, undo, edits, imports, playback and the queue, and with Browsing on the play router's two
-//  verbs a panel's Play and Q use in its role playlists (p7-design W15). A sibling of PlaylistHost.h, not more of
+//  locks, undo, edits, imports, playback and the queue, and with Browsing on the play router's
+//  verbs a panel's Play and Q use in its role playlists (p7-design W15) and its Show in Browser
+//  (W16). A sibling of PlaylistHost.h, not more of
 //  it, so what only reads a playlist (the viewport session and its test rig) needn't carry the
 //  rest. activePlaylist, itemCount and focusItem are the same on both, so a host that is both has
 //  one of each. No SDK here, so the commands can be tested against Tests/FakePlaylistHost.h.
@@ -135,6 +136,12 @@ public:
     // The tracks at these places queued by handle (queue_add_item, D223), in the order given: the role playlists are
     // replaced under position entries. Places past the end are left out. Nothing in mode 0.
     virtual void queueTracks(const PlaylistRef &ref, const std::vector<size_t> &positions) = 0;
+    // Show in Browser (W16, K18): the tracks at these places, in the order given, put in the router's Browser in place of
+    // what it held, after one undo point there, with an origin labelled with this playlist's name. The router makes the
+    // Browser at the end if there is none; it never makes it active (K12). Places past the end are left out. Nothing in
+    // mode 0, from the Browser itself (K15: its resolved owner), with no place left, or when the router refuses (a
+    // Browser locked against adds or removes). True only when the Browser took the tracks.
+    virtual bool show(const PlaylistRef &ref, const std::vector<size_t> &positions) = 0;
 };
 
 }  // namespace simplaylist

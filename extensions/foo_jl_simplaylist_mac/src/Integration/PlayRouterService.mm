@@ -11,6 +11,7 @@
 #include "../Core/ConfigHelper.h"
 #include "../Core/OpenPathTimers.h"
 #import "../Core/SimPlaylistNotifications.h"
+#include "ComponentInfo.h"
 #if SIMPLAYLIST_PROBE
 #import "OpenPathProbe.h"
 #endif
@@ -213,6 +214,34 @@ bool queueTracksAt(size_t playlist, const std::vector<size_t> &positions) {
         if (position < count && manager->playlist_get_item_handle(handle, playlist, position)) tracks.add_item(handle);
     }
     return instance().router().addToQueue(tracks) == jl_router::Result::Done;
+}
+
+bool showTracksAt(size_t playlist, const std::vector<size_t> &positions) {
+    if (!browsingOn()) return false;
+    auto manager = playlist_manager::get();
+    if (playlist >= manager->get_playlist_count()) return false;
+    auto &router = instance().router();
+    // K15: never from the Browser itself, which the router would clear before adding its own tracks back.
+    if (router.roleOf(playlist) == jl_router::Role::Browser) return false;
+    const size_t count = manager->playlist_get_item_count(playlist);
+    metadb_handle_list tracks;
+    for (size_t position : positions) {
+        metadb_handle_ptr handle;
+        if (position < count && manager->playlist_get_item_handle(handle, playlist, position)) tracks.add_item(handle);
+    }
+    if (tracks.get_count() == 0) return false;
+    pfc::string8 name;
+    manager->playlist_get_name(playlist, name);
+    jl_router::Origin origin;
+    origin.source = JL_COMPONENT_FILE;
+    origin.kind = "playlist";
+    origin.label = name.c_str();
+    const jl_router::Result result = router.show(tracks, origin);
+#if SIMPLAYLIST_PROBE
+    g_probeCounts.shows++;
+    g_probeCounts.lastShowResult = (int)result;
+#endif
+    return result == jl_router::Result::Done;
 }
 
 std::optional<size_t> findRole(PanelRole role) {

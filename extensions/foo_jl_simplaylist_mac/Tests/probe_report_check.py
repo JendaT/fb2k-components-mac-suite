@@ -3775,6 +3775,22 @@ check("router: a probe build from before W12 pins no mode", router_case(router_e
       "fail: The plan pinned Browsing on (jl.browsing.mode 1)")
 check("router: a launch with no router trial", report.router_verdict(os.path.join(FIXTURES, BOUND_EDITS_OK)),
       "fail: The router trial ran")
+# W16: Option+Return's Show in Browser, launch 1's key_show, after browser_undo; its record also counts the main-menu items
+# on Option+Return (K14), which must be none whatever the record says.
+ROUTER_KEY_SHOW = report.ROUTER_STEP_CHECKS["key_show"]
+check("router: key_show comes after browser_undo, before the Finder step (W16)",
+      report.ROUTER_STEPS[report.ROUTER_STEPS.index("browser_undo") + 1:report.ROUTER_STEPS.index("finder")], ("key_show",))
+check("router: key_show passes in routerok", router_results[ROUTER_KEY_SHOW], True)
+check("router: a Show that didn't happen", router_case(router_step_field("key_show", "ok", "0")), "fail: " + ROUTER_KEY_SHOW)
+check("router: a main-menu item on Option+Return fails key_show, whatever its record says",
+      router_case(router_step_field("key_show", "menu_keys", "1")), "fail: " + ROUTER_KEY_SHOW)
+check("router: a key_show record with no menu_keys fails it", router_case(router_events(
+    lambda lines: [l.replace(" menu_keys=0", "") if l.startswith("# router_step") and "step=key_show " in l else l
+                   for l in lines])),
+      "fail: " + ROUTER_KEY_SHOW)
+check("router: no key_show record", router_case(router_events(
+    lambda lines: [l for l in lines if not (l.startswith("# router_step") and "step=key_show " in l)])),
+      "fail: The trial ran each of its steps; " + ROUTER_KEY_SHOW)
 router_launches, router_text = label_report("routerok")
 check_true("router: the report's section", "## Router" in router_text and "The router verdict: pass." in router_text)
 check_true("router: the Finder step gated, passing, with its marks",

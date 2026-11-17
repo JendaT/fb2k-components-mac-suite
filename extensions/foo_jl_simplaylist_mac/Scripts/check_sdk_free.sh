@@ -1,7 +1,8 @@
 #!/bin/bash
 #
 # check_sdk_free.sh - The view, and what it draws and drops with, compile with no foobar2000 SDK, and so do the column
-# header bar, the band (W7), the column fitter, the Display Style menu and the controller's four headers; and the shared
+# header bar, the band (W7), the column fitter, the Display Style menu, the track menu's own items (W16) and the
+# controller's four headers; and the shared
 # play router core, shared/JLPlayRouterCore.h (W11), compiles as plain C++: no SDK, no Foundation, no Objective-C.
 #
 # Each file below is compiled -fsyntax-only with no -I and no prefix header, so an include that reaches
@@ -40,7 +41,8 @@ fi
 # Project-relative. SimPlaylistView.mm covers SimPlaylistView.h and SimPlaylistView+Styles.h (and through it
 # Core/GridLayout.h); SimPlaylistView+Rows.mm, the Rows style's category, covers SimPlaylistView+ListParts.h and
 # SimPlaylistViewDrawing.h; SimPlaylistView+Grid.mm is the Grid style's category. SimPlaylistStyleMenu.mm covers
-# SimPlaylistStyleMenu.h and Core/DisplayStyleOptions.h. SimPlaylistRoleBand.mm, the band (W7), covers its header. The
+# SimPlaylistStyleMenu.h and Core/DisplayStyleOptions.h. SimPlaylistRoleBand.mm, the band (W7), covers its header, and
+# SimPlaylistTrackMenu.mm, the track menu's own items (W16), its header and Core/PlaylistCommands.h. The
 # controller's .mm files are the SDK side, so its headers are checked alone, through CONTROLLER_HEADER,
 # CONTROLLER_PRIVATE_HEADER (what the probe category reads, Core/RoleBandText.h through it), CONTROLLER_STYLES_HEADER (the
 # display style glue's category) and CONTROLLER_BINDING_HEADER (the binding glue's, W7): one line each, written below as
@@ -60,6 +62,7 @@ FILES=(
     src/UI/SimPlaylistHeaderBar.mm
     src/UI/SimPlaylistRoleBand.mm
     src/UI/SimPlaylistStyleMenu.mm
+    src/UI/SimPlaylistTrackMenu.mm
     src/Core/ColumnFitter.mm
     src/Core/PlaylistCommands.mm
     "$CONTROLLER_HEADER"

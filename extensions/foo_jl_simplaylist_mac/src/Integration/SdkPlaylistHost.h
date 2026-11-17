@@ -121,6 +121,8 @@ public:
     bool playFromBrowser(const PlaylistRef &ref, size_t item) override;
     // queueTracksAt, by ref.
     void queueTracks(const PlaylistRef &ref, const std::vector<size_t> &positions) override;
+    // showTracksAt, by ref: false in mode 0 before anything is looked up, and for a gone playlist.
+    bool show(const PlaylistRef &ref, const std::vector<size_t> &positions) override;
 
     // The same by a number just looked up. Never null: a number past the end is an empty list.
     TrackListPtr snapshotAt(t_size index);
