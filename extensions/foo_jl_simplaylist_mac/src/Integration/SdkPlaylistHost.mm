@@ -12,6 +12,10 @@
 #import "../Core/ImportURLString.h"
 #include "../Core/PlaylistActionPlan.h"
 #include "../Core/PlaylistDelta.h"
+#if SIMPLAYLIST_PROBE
+#import "OpenPathProbe.h"
+#include "PlayRouterService.h"
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -538,11 +542,32 @@ void SdkPlaylistHost::importPaths(const PlaylistRef &ref, std::optional<size_t> 
     importFb2kPathsAsync(ref, at, list);
 }
 
+#if SIMPLAYLIST_PROBE
+// K2: what an armed probe build writes down instead of starting playback. The playlist by the router's role only, never
+// a name.
+static const char *probeRoleWord(t_size index) {
+    switch (roleOfIndex(index)) {
+        case jl_router::Role::Browser: return "browser";
+        case jl_router::Role::NowPlaying: return "nowplaying";
+        case jl_router::Role::None: break;
+    }
+    return "other";
+}
+#endif
+
 void SdkPlaylistHost::executeDefaultAction(const PlaylistRef &ref, size_t item) {
     const t_size index = indexOf(ref);
     if (index == SIZE_MAX) return;
     auto pm = playlist_manager::get();
-    if (item < pm->playlist_get_item_count(index)) pm->playlist_execute_default_action(index, item);
+    if (item >= pm->playlist_get_item_count(index)) return;
+#if SIMPLAYLIST_PROBE
+    // K2: the sandbox never starts playback, so in an armed probe build the default action is recorded, not made.
+    if (SPL_PROBE_ARMED()) {
+        spl_probe::noteRecorded("default_action", std::string("playlist=") + probeRoleWord(index) + " item=" + std::to_string(item));
+        return;
+    }
+#endif
+    pm->playlist_execute_default_action(index, item);
 }
 
 size_t SdkPlaylistHost::queueCount() {
@@ -562,6 +587,14 @@ void SdkPlaylistHost::queueItem(const PlaylistRef &ref, size_t item) {
 
 void SdkPlaylistHost::togglePlayPause() {
     auto pc = playback_control::get();
+#if SIMPLAYLIST_PROBE
+    // K2: recorded, never made, in an armed probe build.
+    if (SPL_PROBE_ARMED()) {
+        spl_probe::noteRecorded("play_pause", std::string("playing=") + (pc->is_playing() ? "1" : "0") +
+                                                  " paused=" + (pc->is_paused() ? "1" : "0"));
+        return;
+    }
+#endif
     if (pc->is_playing() || pc->is_paused()) {
         pc->toggle_pause();
     } else {

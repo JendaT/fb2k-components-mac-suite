@@ -115,6 +115,11 @@
 //                      c = simplaylist::StylePreviewKind (Core/StylePreview.h): 1 a choice, 2 the revert, 3 a commit
 //   style_menu         what the Display Style menu and its host did, in the order they did it (Y14), for the probe's
 //                      menu trial: a = StyleMenuEvent, b = the choice for a highlight, a preview or an action, else 0
+//   router_lock        the play router's lock (W12, K11; shared/JLPlayRouter.h through PlayRouterService.mm): a = 1 it called
+//                      playlist_lock_install, 2 playlist_lock_uninstall; b = 1 if the playlist manager took it; c = the
+//                      playlist, -1 for one already gone. Never in mode 0: every mode-0 run gates it at 0
+//   router_prop        the router wrote a playlist property (playlist_set_property, K11): a = 0 the role tag, 1 the origin;
+//                      b = the playlist. Never in mode 0, gated at 0 there as router_lock is
 #define SPL_PROBE_POINTS(X)                                                        \
     X(proc_start) X(comp_loaded) X(init_stage) X(on_init) X(instantiate)           \
     X(schema_run) X(orphan_sweep)                                                  \
@@ -133,7 +138,8 @@
     X(finder_arm) X(finder_detect) X(finder_exit) X(move_readback)                 \
     X(bld_pass) X(bld_wait) X(bld_skip) X(bld_yield) X(bld_resume) X(bld_write)    \
     X(bld_done)                                                                    \
-    X(rl) X(win_note) X(style_preview) X(style_menu)
+    X(rl) X(win_note) X(style_preview) X(style_menu)                               \
+    X(router_lock) X(router_prop)
 
 // Spans: <name>_b and <name>_e. A span whose code returns early has no _e. Logged
 // integers go on the _e:
@@ -207,6 +213,9 @@
 //   bld_read           that build's reads, on the builder's thread, from its first chunk to its last or its stop.
 //                      a = tracks read, b = how often it waited, c = that thread's CPU time in us
 //   bld_hop            the build's answer on main: what's checked and the store's write queued. a = BuildOutcome
+//   router_fork        the play router's fork from the Browser into Now Playing on main (W12, D214): the lock's hop,
+//                      around forkFromBrowser, the start hook's recorder included. a = jl_router::Result (0 done, 1 refused,
+//                      2 no role, 3 locked), b = the item
 #define SPL_PROBE_SPANS(X)                                                         \
     X(load_view)                                                                   \
     X(rebuild) X(out_save) X(anchor_load)                                          \
@@ -229,7 +238,8 @@
     X(delta_plan) X(delta_store) X(delta_finish) X(span_compile) X(span_print)     \
     X(find_bg) X(find_hop)                                                         \
     X(frame_cb) X(win_order) X(win_layout) X(win_display)                          \
-    X(bld_handles) X(bld_read) X(bld_hop)
+    X(bld_handles) X(bld_read) X(bld_hop)                                          \
+    X(router_fork)
 
 namespace spl_probe {
 

@@ -17,6 +17,7 @@
 #include "../Core/PlaylistChangeFlush.h"
 #include "../Core/ShutdownGate.h"
 #include "PlayingPlaylistGuard.h"
+#include "PlayRouterService.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
 #if SIMPLAYLIST_PROBE
@@ -573,6 +574,8 @@ void SimPlaylistCallbackManager::initCallbacks() {
     }
     simplaylist::startLibrarySelectionSort();
     simplaylist::startFinderOpenPolicy();
+    // Its work is one main-queue hop later, after every on_init, the probe's pin among them (D230).
+    simplaylist::startPlayRouter();
 }
 
 void SimPlaylistCallbackManager::onShutdown() {
@@ -606,7 +609,9 @@ void SimPlaylistCallbackManager::onShutdown() {
 static const std::chrono::milliseconds kWorkerDrainTimeout{1000};
 
 void SimPlaylistCallbackManager::shutdownCallbacks() {
-    // First: nothing started from here on reaches the host from a worker. The saves
+    // Before anything else, the play router: its lock comes off the Browser and no hop of its runs from here on (K8).
+    simplaylist::stopPlayRouter();
+    // Then: nothing started from here on reaches the host from a worker. The saves
     // in onShutdown are synchronous and don't go through the gate.
     auto &gate = simplaylist::hostShutdownGate();
     gate.beginShutdown();

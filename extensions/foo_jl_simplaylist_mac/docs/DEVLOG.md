@@ -4365,3 +4365,62 @@ there, so W17's band would read "Playing from" the second list while the first p
   origin with no list. `testFork`'s Browser origin now records its list, as `show` writes it.
 - **Checked**: `build.sh` 72 suites PASS (`JLPlayRouterTests` 262 checks), BUILD SUCCEEDED; `build_probe.sh` BUILD
   SUCCEEDED; `nm` 0 `spl_probe`, `nm -gU -C` 0 `jl_router`/`jl_pb`. No model or drawing code changed.
+
+## 2026-11-17: JLPlayRouter.h; SimPlaylist starts its router (W12)
+
+p7-design W12 (3.6, 3.7, 3.14, D210, D213, D214, D216, D230; K2, K3, K4, K8, K11, K15, K18). The play router's SDK binding as a
+shared header, and SimPlaylist's one router, started a main-queue hop after `on_init`. No user path writes
+`jl.browsing.mode` yet, so outside the probe Browsing stays off: in mode 0 the router registers one configStore notify and
+reads the mode, and nothing else (3.12). Untested in the app: nothing here was launched by the agent that wrote it.
+
+- **`shared/JLPlayRouter.h`** (D218's hygiene: hidden visibility, `jl_router::v1`, no mutable inline or static state, no
+  Objective-C): the role and origin property GUIDs (fresh, `uuidgen`); `SdkHost`, the core's host concept on
+  `playlist_manager` (v2 properties, v5 GUIDs) and configStore, one SDK call a method; `BrowserLock` (mask
+  `filter_default_action` only, every query allowed, name `JL Browser: plays in Now Playing (router 1)`): its
+  `execute_default_action` returns false when quitting, in mode 0, with the Browser gone or the item past its end, and
+  otherwise reads the Browser's tracks and origin, returns true and forks one hop later; `Instance`: `start()` (the hop:
+  the notify, then the mode applied), `browsingChanged()` (any thread, hops to main, idempotent, K4: then `Hooks::changed`,
+  from the start hop too), `stop()` (K8: our lock off by pointer, the notify and the callback let go of), a
+  `playlist_callback_impl_base` made with `new` in mode 1 only (created, removing, removed, reorder) that feeds K3's
+  `noteRemoved`/`noteCreated` as they come and schedules one refresh hop (find both roles, then the lock), and `syncLock`
+  (ours on the Browser unless it has another lock, logged once; ours anywhere else off). Hooks for config, start, log,
+  marks and changes. Hops use `dispatch_async_f`, so the header compiles as plain C++ too (checked in scratch with the SDK
+  and `-Wall -Wextra -Wconversion -Wcomma`: no warning from the header).
+- **`src/Integration/PlayRouterService.{h,mm}`**: the one `Instance` (heap, never freed), `startPlayRouter` last in
+  `initCallbacks`, `stopPlayRouter` first in `shutdownCallbacks`; `browsingOn()` (a cached atomic set on main by the
+  changed hook), `browsingChanged()`, `roleOfIndex`, `originOfIndex` (none in mode 0 with nothing read). Config through new
+  `simplaylist_config::getSharedConfigInt/String/Guid` and `setSharedConfigString/Guid` (`ConfigHelper.h`): no `kPrefix`,
+  overlay and pin aware in probe builds. The changed hook posts `SimPlaylistBrowsingChangedNotification`, which W14's role
+  panels observe.
+- **K2**: in every probe build the router's start hook is the recorder `# router_start playlist=<role|other> item=` (D230);
+  in an armed probe build `SdkPlaylistHost::executeDefaultAction` and `togglePlayPause` write `# default_action` and
+  `# play_pause` and start nothing. No existing trial sends Return, Space or a double-click, so no trial's record changes.
+- **K11**: marks `router_lock` (install, uninstall) and `router_prop` (each property write), and the span `router_fork`
+  (OpenPathTimers.h). The census verdict holds both marks to none in a launch whose pin says mode 0: `router_marks`,
+  which no host delta can allow. `# census_pl` gains `role=0|1 origin=0|1` (`playlist_have_property`), and the census row
+  names role tags and origins at the plan's end beside the locks when any carried one.
+- **D230**: the pin answers `jl.browsing.mode = 0` in every run unless the plan's `pin_settings` gives it;
+  `# pin_settings` logs it. The report reads a `pin_settings` with none of the style keys (`--router`'s) as no style pin.
+- **The `--router` trial** (`measure_open_path.sh --router`, `probe_report.py --router-verdict`, "Router" in
+  OPEN_PATH_PROBE.md): start, census, ensure (with the lock a hop later), show1, fork1 and start_only through the
+  installed lock's `execute_default_action` (K2, never the core's `playlist_execute_default_action`), fork2 with Now
+  Playing's undo and redo, browser_undo (K18: two Shows, Cmd+Z through a panel showing the Browser gives the first list
+  and its origin stops holding, Cmd+Shift+Z the second), the Finder step (W13's negative control, shown and not gated),
+  the queue verbs, mode_off, cleanup. Nothing in it starts playback; every check of nothing playing is gated.
+- **Deviations from the design**: step 4 tests the fork through the lock directly (K2), so the design's question whether the
+  core routes its own default action through a bit-6 lock (section 11 item 2), and whether the core flushes the queue then
+  (item 3), aren't answered by the trial: both are hands-on with the user's go-ahead. The K18 band check reads the
+  Browser's origin against its list (`holdsList`), as the band's role states come with W14 and W17. The trial makes the
+  Browser active for its Cmd+Z step and for the Finder step (the router itself never activates it, K12). 3.6 registers
+  the notify in `start()`; it's registered in the start hop, as 3.12 and D230 have it.
+- **Tests**: `probe_report_check.py` (the router fixture `routerok`, its verdict, 9 failing copies and a launch with no
+  router trial, the report's section and flags, a pin of the mode alone pinning no display style, the command line;
+  K11's census cases: mode 0 with and without router marks, mode 1, a build from before W12, role tags beside the
+  locks); each new check seen to fail with its piece of `probe_report.py` taken out (five mutations in a scratch copy). `OpenPathProbeCoreTests`: `router` waits for loads at the plan's end. The self-test's fake
+  app writes the router trial and the mode in its pin line; new cases for `--router`'s refusals, dry run, launch, rerun,
+  the copy refused for `--reuse-run`, and a failing fork.
+- **Checked**: `build.sh --regenerate` then `build.sh`: 72 suites PASS (`probe_report_check` 1605 checks), BUILD SUCCEEDED;
+  `build_probe.sh` BUILD SUCCEEDED; `nm` 0 `spl_probe`, `nm -gU -C` 0 `jl_router`/`jl_pb` on the normal binary;
+  `probe_sandbox.sh --self-test` 2464 passed, 0 failed; `measure_open_path.sh --router --dry-run` prints the one launch
+  and writes nothing. No model or drawing code changed: the benchmark and the shot sets weren't run. Not run (the
+  orchestrator's, at the run's tip): the `--router` trial and the mode-0 census on smoke, listops, panels and styles.

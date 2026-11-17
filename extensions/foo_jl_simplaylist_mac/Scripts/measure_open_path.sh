@@ -23,6 +23,7 @@
 #       [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --edits --bound --label <name> [--component <archived .component>] [--dry-run]
 #       [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --router --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #
 #   Every mode but --fixtures and --styles also takes --style list|rows|grid.
 #
@@ -178,6 +179,16 @@
 #                  the panel showed the 10k fixture throughout with the 50k fixture active, the replace held X1's rule
 #                  (judged), the other two are reported, and every put back left the list as it was. Exits 2 if it fails.
 #                  See "Bound panels" in docs/OPEN_PATH_PROBE.md.
+#   --router       The play router with no playback (W12): one launch on a fresh run copy with the 10k fixture active, whose
+#                  plan pins jl.browsing.mode to 1 (pin_settings; every other plan leaves the probe's pin at 0, D230). The
+#                  router trial makes Browser and Now Playing (ensure), fills the Browser (show), forks it into Now Playing
+#                  through the router's own lock (K2: the lock's execute_default_action, never the core's default action, and
+#                  the start a recorder), checks Show's and the fork's undo points, Cmd+Z in a panel showing the Browser
+#                  (K18), the Finder-open policy against both (W13's negative control: it acts until W13, which the verdict
+#                  shows without gating), the queue verbs and mode 0, then removes what it made. The run copy keeps the
+#                  owner keys, so the copy is this label's and no --reuse-run runs on it; its census reads changed. The
+#                  verdict is probe_report.py --router-verdict, and the driver exits 2 if it fails. A label, --component,
+#                  --dry-run and --no-daily-ok, nothing else. See "Router" in docs/OPEN_PATH_PROBE.md.
 #   --style        The display style every launch of the run draws in (D183, Y7): list, the default, rows (light group
 #                  headers) or grid (medium tiles), which a build from before Y9 reads as list. Each plan gets pin_settings
 #                  {"display_style": 0|1|2, "rows_group_headers": 1}, and grid's "grid_tile_size": 1 too (Y10), the
@@ -322,6 +333,8 @@ PANELS_MENU_PREVIEW=0
 PANELS_BOUND=""
 # --edits --bound (W2).
 BOUND_EDITS=0
+# --router (W12).
+ROUTER=0
 STYLES=0
 FIRST_VISIT=0
 # The plan's background_builder field for the next launch, empty for none: the probe keeps the builder off without it.
@@ -456,7 +469,7 @@ preflight() {
         problems=1
     fi
     if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
-        say "--reuse-run on a run copy a --panels launch had (or --edits --bound): no timing runs on its layout. A run without --reuse-run resets it."
+        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, or --router): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -1026,12 +1039,13 @@ set_run_owner() {
     say "$1$(owner_suffix)" > "$RUN/.measure_owner" || fail_exit "can't write in the run copy"
 }
 
-# A copy a --panels launch had holds that layout, and maybe the shell, till a reset; so does one --edits --bound had (W2).
+# A copy a --panels launch had holds that layout, and maybe the shell, till a reset; so does one --edits --bound had (W2), and
+# one --router had holds the router's owner keys (W12).
 run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
     case "${owner%% *}" in
-        *.panels|*.bound-10k) return 0 ;;
+        *.panels|*.bound-10k|*.router) return 0 ;;
     esac
     return 1
 }
@@ -1877,6 +1891,51 @@ run_bound_edits() {
     [ "${verdict%%:*}" = pass ] || fail_exit "a check of the bound edits failed. See the report's \"Bound panels\"."
 }
 
+# ---------------------------------------------------------------------------------- the router
+
+# W12: the play router in mode 1 with no playback, one launch on a fresh copy with the 10k fixture active. The plan pins
+# jl.browsing.mode to 1 through pin_settings, the probe's run-wide pin (D230), which every other plan leaves at 0. Owned at
+# once: the trial writes the router's owner keys into the copy's config.
+router_attempt() {
+    local index
+    reset_run || return $?
+    index="$(target_index 10k)"
+    sandbox prepare-run --active "${index:-0}" || return $?
+    set_run_owner "$LABEL.router"
+    ART_EXPECT=any
+    STYLE_PIN_JSON='{"jl.browsing.mode": 1}'
+    TRIALS_JSON="{\"kind\": \"router\", \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
+    TRIALS_TEXT="router: ensure, show, forks through the lock, undo, the Finder step, the queue verbs, mode 0, cleanup"
+    run_launch "$LABEL.router.r1.app" router 1 app
+}
+
+run_router() {
+    local dir verdict=""
+    preflight
+    LAUNCHES_LEFT=1
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    if launch_done "$LABEL.router.r1.app"; then
+        say "Nothing to run."
+    else
+        say "One launch on a fresh run copy with the 10k fixture active and Browsing pinned on. Estimate: about 2 min, not measured yet."
+        with_retry router_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --router-verdict $OUTS/$LABEL.router.r1.app.a<n>"
+        return 0
+    fi
+    for dir in "$OUTS/$LABEL".router.r1.app.a*/; do
+        [ -f "${dir}measure.done" ] || continue
+        verdict="$("$REPORT" --router-verdict "${dir%/}")" || fail_exit "the report couldn't read $dir"
+    done
+    say "Router: $verdict"
+    [ "${verdict%%:*}" = pass ] || fail_exit "a check of the router trial failed. See the report's \"Router\"."
+}
+
 # ---------------------------------------------------------------------------------- the styles
 
 # The styles trial's steps, in order: a name, then the settings the step writes through the probe's config overlay, as
@@ -2164,6 +2223,7 @@ main() {
             --hold) [ $# -ge 2 ] || die "--hold needs seconds"; PANELS_HOLD="$2"; shift ;;
             --menu-preview) PANELS_MENU_PREVIEW=1 ;;
             --bound) BOUND_EDITS=1 ;;
+            --router) ROUTER=1 ;;
             --matrix) [ $# -ge 2 ] || die "--matrix needs a value"; MATRIX="$2"; shift ;;
             --label) [ $# -ge 2 ] || die "--label needs a value"; LABEL="$2"; shift ;;
             --rows) [ $# -ge 2 ] || die "--rows needs a value"; ROWS_FILTER="$2"; shift ;;
@@ -2197,6 +2257,23 @@ main() {
     done
 
     local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT + PANELS + STYLES))
+    # --router (W12) is a mode of its own: a label and nothing else.
+    if [ "$ROUTER" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--router takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=router
+        run_router
+        return
+    fi
     # --edits --bound (W2) is a mode of its own: a label and nothing else.
     if [ "$BOUND_EDITS" = 1 ]; then
         [ "$EDITS_TRIAL" = 1 ] || die "--bound goes with --edits"

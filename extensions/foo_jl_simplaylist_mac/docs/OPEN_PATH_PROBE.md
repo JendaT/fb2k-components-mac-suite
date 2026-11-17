@@ -48,6 +48,7 @@ nm "$BIN" | grep -c spl_probe                                # 0
 nm "$BIN" | grep -c 'SimPlaylistController(OpenPathProbe)'   # 0: the category's file isn't compiled
 otool -arch arm64 -s __TEXT __text "$BIN" | shasum -a 256    # same with and without the macros
 nm -u "$BIN" | grep -cE 'CFRunLoopObserverCreate|posix_spawn$' # 0: no observers and no sample in a normal build
+nm -gU -C "$BIN" | grep -cE 'jl_router|jl_pb'                # 0: the shared headers export nothing (D218, from W12)
 ```
 
 ## Arming and the interlock
@@ -2574,10 +2575,14 @@ unstable.txt      Failed it: the shots comparisons skip.
 `# art_slots_error reason=not_a_dictionary|not_whole_numbers|out_of_range` for what it refused, with the build's own slots
 kept; the report flags that. `pin_settings` is optional, a dictionary of
 `display_style`, `rows_group_headers` and `grid_tile_size` to whole numbers, under "Settings: the config overlay" (the style
-pin): any key it leaves out keeps List's value. The probe logs `# pin_settings from=plan|default display_style= rows_group_headers=
-grid_tile_size=` at the plan's start, in every armed launch, and `# pin_error reason=not_a_dictionary|unknown_key|not_a_whole_number
+pin): any key it leaves out keeps List's value. From W12 (D230) it also takes `jl.browsing.mode`, the suite's Browsing switch,
+which the probe pins to 0 (Browsing off) unless the plan gives it, by its full configStore name as SimPlaylist's shared
+config reads ask for it (`simplaylist_config::getSharedConfigInt`): the sandbox clones the daily profile, and whatever that
+holds, a run is in mode 0. The probe logs `# pin_settings from=plan|default display_style= rows_group_headers=
+grid_tile_size= jl.browsing.mode=` at the plan's start, in every armed launch, and `# pin_error reason=not_a_dictionary|unknown_key|not_a_whole_number
 key=` for what it refused, which keeps its default; `probe_report.py` lists each under Flags, whatever the launch's trials.
-`measure_open_path.sh --style` writes it, into every plan of the run ("Display style" under Timing); nothing else does.
+`measure_open_path.sh --style` writes it, into every plan of the run ("Display style" under Timing), and `--router` writes
+`{"jl.browsing.mode": 1}` into its one plan ("Router"); nothing else does.
 `sample_load_view` is optional, and under "The
 gap before the first draw": it makes the launch useless for timing. `background_builder` is optional, `true` or `{"first": "<name>"}`
 with the name of the probe's own playlist to build first, and under "Background builder": without it the builder is off in an armed
@@ -2641,6 +2646,14 @@ Kinds:
 An unknown kind logs `# trial_error` and is skipped. Whatever the trials, the playback guard
 stops playback at arming if it's playing, and stops any later start, and logs each.
 
+From W12 nothing in a probe build should need it (K2): the guard stops a start only after the host has made it, so what would
+start playback is written down instead. The play router's start hook is a recorder in every probe build,
+`# router_start playlist=browser|nowplaying|other item=` (D230, `PlayRouterService.mm`); in an armed build
+`SdkPlaylistHost::executeDefaultAction`, what a double-click, Return or Grid's group double-click reach, writes
+`# default_action playlist=browser|nowplaying|other item=` and starts nothing, and `togglePlayPause`, the Space key's,
+writes `# play_pause playing=0|1 paused=0|1` and does nothing. The playlist is named by the router's role only. Every
+trial from W12 on gates `guard_stops == 0`.
+
 ## Output
 
 All next to the plan file:
@@ -2667,7 +2680,7 @@ and what this process's window and split views hold, which `prefs-diff` compares
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# art_slots`,
 `# art_slots_error`, `# shots`, `# shot`,
-`# shot_error`, `# pin_settings`, `# pin_error`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, `# census_pl`, `# census_cfg`, `# census_error`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# pin_settings`, `# pin_error`, `# router_step`, `# router_start`, `# default_action`, `# play_pause`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, `# census_pl`, `# census_cfg`, `# census_error`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
@@ -2763,6 +2776,62 @@ torn, even with nothing dropped: `# ring_wrapped` says the launch got that far, 
 The largest launch on record wrote under 3,000 lines, before `rl`. `mark_ns` is the measured
 cost of one mark, timed off main at startup, about 340 ms before `loadView` in the smoke launches.
 
+## Router
+
+The play router in mode 1 with no playback (W12, `code-reviews/2026-11-05-v2/p7-design.md` 3.6, 3.7, D213, D214, D230, with
+K2, K3, K4, K8, K11 and K18). `shared/JLPlayRouter.h` binds the router's core to the SDK; SimPlaylist's one `Instance` is in
+`src/Integration/PlayRouterService.mm`, started a main-queue hop after `on_init` and stopped first in `on_quit`. Nothing
+outside the probe writes `jl.browsing.mode` in W12, so in every other run it is the probe's pin, 0.
+
+```bash
+./Scripts/measure_open_path.sh --router --label <name> [--component <archived .component>] [--dry-run]
+```
+
+One launch on a fresh run copy (`prepare-run --active` the 10k fixture), its plan `{"kind": "router", "f10k": {...},
+"f50k": {...}}` with `pin_settings` `{"jl.browsing.mode": 1}`. The config overlay stays off but for the Finder step. Only
+playlists the trial makes are written: Browser and Now Playing, which `ensure` makes, and the Finder step's target, `spl
+router finder`, which the Finder-open policy makes; the cleanup removes all three. The run copy keeps the owner keys
+(`jl.browsing.owner.*`), so it is this label's: no `--reuse-run` runs on it, and its census reads `changed`
+(`jl_browsing`), which is the trial's own. Playback never starts: the router's start hook is the recorder, and the fork is
+reached through the installed lock's `execute_default_action`, called by the trial through the `Instance`'s pointer, never
+through the core's `playlist_execute_default_action` (K2). So whether the core routes its own default action through a
+bit-6 lock, and what it does with the queue then (the design's section 11, items 2 and 3), aren't asked here: a hands-on
+check, with the user's go-ahead.
+
+Each step writes `# router_step index= step= ok=0|1 why=<reason>|- playing=0|1 guard_stops= <fields>`: counts, comparisons
+as 0 or 1, the recorder's last call as `<role>:<item>`, never a name, a GUID or a path. The steps, in order:
+
+| Step | What it does | ok when |
+|---|---|---|
+| `start` | reads what the start hop left | `browsing_on=1`, an event with `on=1` (K4), both fixtures found |
+| `census` | every playlist's two properties and lock | `tagged=0 origins=0 ours=0` |
+| `ensure` | `ensure(Browser)`, `ensure(NowPlaying)` (UserAsked), then a hop | 2 playlists more, at the end, named Browser and Now Playing, tags read back, owner keys written; our lock on the Browser with mask 0x40 and `(router 1)` in its name, none on Now Playing |
+| `show1` | `show` the 10k fixture's tracks | the Browser holds them (count, order), its origin has a generation and the label and holds its list, undo on the Browser (K18) |
+| `fork1` | 3 tracks queued by handle, the lock's `execute_default_action(37)`, its hop | the lock said it forks; the recorder at `nowplaying:37`; Now Playing holds the Browser's list with an origin via the Browser at show1's generation that holds it; the Browser and the fixture as they were; undo on Now Playing. The queue's count after is reported |
+| `start_only` | the same call again | the recorder again, Now Playing as it was; one `playlist_undo_restore` on it empties it (no second undo point), `playlist_redo_restore` puts the list back |
+| `fork2` | `show` the 50k fixture (a new generation), the lock's call at 7 | Now Playing holds the 50k list at that generation; its undo gives show1's 10k list, redo the 50k one (master phase A's undo exit) |
+| `browser_undo` | the Browser made active, Cmd+Z then Cmd+Shift+Z through a visible panel showing it, by its `performKeyEquivalent:` (K18) | Cmd+Z gives the first Show's list while the origin still names the second and doesn't hold it (`band=plain`: the band reads plain "Browser", never the second's label, W14/W17); Cmd+Shift+Z gives the second, which it holds |
+| `finder` | `finder_open_behavior` 1, then 2 with the target, through the overlay: (a) Now Playing active, a Show and a fork into it; (b) the Browser active and a Show | the Finder-open policy changed no list (`acts_*=0`, from `finder_exit` acted or cleared). W13's negative control: until W13's skip it acts, and the verdict shows the check as "fail, not gated yet" |
+| `queue` | the queue flushed, `addToQueue` 3 tracks, `playNext` 1 | 3 entries, all by handle (`m_playlist` infinite); then 4, the new one first and the 3 after in their order |
+| `mode_off` | the pin to 0, `browsingChanged` | an event with `on=0`, `browsing_on=0`, our lock off the Browser, the playlist count and both tags as they were, `roleOfIndex` none |
+| `cleanup` | the playlist active at the start active again, the trial's playlists removed, the queue flushed | the playlist count as at the start |
+
+Then `# trial_end index= kind=router status=done|error|exception elapsed_ms= steps= passed= guard_stops=`. The
+`router_fork` span times each fork on main (fork1 at 10k, fork2 at 50k, and the Finder step's), and `router_lock` and
+`router_prop` mark the lock and every property write (K11), in every run: in a mode-0 run the census holds both to none.
+
+**The verdict**, `probe_report.py --router-verdict <launch folder>`, pass or fail and which: the plan pinned mode 1, the trial
+ran each step, each step's `ok`, nothing played (no `# guard`, `playing=0` and `guard_stops=0` at every step and at the end),
+every `# router_start` at Now Playing (at least 3), and no `# default_action` or `# play_pause`. The Finder step's check is
+left out of the verdict until W13 (`ROUTER_UNGATED`). The report's "Router" section has the checks and the forks' times on
+main; a failing launch is flagged. The driver exits 2 when the verdict fails.
+
+**Not verified in the host** (W12: nothing here has run in the app yet): whether `create_playlist` leaves the active playlist
+as it is; whether the host fires `on_playlist_created` for a playlist it restores from the recycler (K3, W13 measures it);
+whether `playlist_undo_restore` on the Browser leaves its properties (the origin) as they were, which `browser_undo`'s
+`label_second` answers; whether a configStore notify fires for a write in process (`browsingChanged` is called directly
+anyway).
+
 ## Census
 
 Whether a launch left the profile as it found it (W1, `code-reviews/2026-11-05-v2/p7-design.md`, D230 and §3.12). Phase 7's
@@ -2825,11 +2894,13 @@ its `quit_requested` and the gate), so a lock is read while its owner still keep
 in-flight trial's quit (`quitInQuery`): from its `quit_requested` to the gate is what that trial measures, with the query
 still out, and the census's playlist walk, its lines and `listDomainValues` on main would sit in that gap. So an in-flight
 launch that quits in its query has no in-process census, and its verdict says so (incomplete); the census after still holds
-its files, and the other launches of the same build cover the locks and keys. Reads only: the playlist manager's lock queries
-and configStore's `listDomainValues`, the real store, never the config overlay, so a pin (D183, D230) never shows here:
+its files, and the other launches of the same build cover the locks and keys. Reads only: the playlist manager's lock queries,
+from W12 its `playlist_have_property` for the play router's two properties (`role`, `origin`: `jl_router::kRoleProperty` and
+`kOriginProperty`, shared/JLPlayRouter.h), and configStore's `listDomainValues`, the real store, never the config overlay,
+so a pin (D183, D230) never shows here:
 
 ```
-# census_pl   <t_ns>  i= gh= lock=0|1 mask=0x<filter mask> lockname_hash=<FNV-1a 64 of the lock's name>|-
+# census_pl   <t_ns>  i= gh= lock=0|1 mask=0x<filter mask> lockname_hash=<FNV-1a 64 of the lock's name>|- role=0|1 origin=0|1
 # census_cfg  <t_ns>  jl_browsing=<listDomainValues("jl.browsing") count>|- playlists= us=
 # census_error <t_ns> reason=playlists_threw|store_threw
 ```
@@ -2847,7 +2918,10 @@ the census before. One word and what:
   config.sqlite), `jl_browsing_live` (keys in the store at the plan's end against the rows before), and
   `lock:<lockname_hash>:<mask>` (a lock at the plan's end, on a user playlist, a fixture, or one the census before hasn't
   got). `<class>` is `fixture` or `user`, and for `markers` and `content` also `active`: the playlist active at launch
-  (W2d), fixture or user. Its other parts stay `fixture` or `user`.
+  (W2d), fixture or user. Its other parts stay `fixture` or `user`. From W12, `router_marks` (K11): in a launch whose
+  `# pin_settings` says `jl.browsing.mode=0`, every run but the router trial's, any `router_lock` or `router_prop` mark,
+  the play router installing a lock or writing a playlist property with Browsing off, whatever the files say. No control
+  can allow it. A launch from before W12, whose pin line has no `jl.browsing.mode`, isn't held to it.
 - **incomplete**: nothing differs that could be read, and something couldn't: no census before or after, a census of another
   version, a props file or config.sqlite read as `error` or `journal`, a playlist file read as `error`, `# census_error`, the
   store unread, a line in the host
@@ -2860,7 +2934,7 @@ the census before. One word and what:
 `measure_open_path.sh` takes the census around every launch of every mode, writes the word into `measure.done` as `census=`,
 puts it on the launch's line, and the whole verdict under it when it isn't untouched. It fails no launch. The report's
 "Profile census" has a row per launch (playlists before and after, props files written again with the same content, locks
-at the plan's end, the verdict) and flags every launch that isn't untouched. A label with no census, as every label from
+at the plan's end, with from W12 how many playlists carried the router's role tag and origin there when any did, the verdict) and flags every launch that isn't untouched. A label with no census, as every label from
 before W1, has no such section. `probe_report.py --census-verdict <launch folder> [--host-deltas <file>]` prints one launch's.
 
 **Host deltas.** `Scripts/census_host_deltas.txt`, one per line, `<trial kind or *> <delta> [why]`: a launch whose plan has a

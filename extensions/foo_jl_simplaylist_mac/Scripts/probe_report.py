@@ -11,6 +11,7 @@ Usage:
     probe_report.py --styles-verdict <a launch's folder>
     probe_report.py --menu-preview-verdict <a launch's folder>
     probe_report.py --census-verdict <a launch's folder> [--host-deltas <file>]
+    probe_report.py --router-verdict <a launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -56,7 +57,13 @@ before, apart from the host deltas a control run showed, which census_host_delta
 The playlist active at launch (W2d) is a class of its own for its markers and playlist file; with it unknown a launch can't be
 untouched. A launch is untouched, changed or incomplete, and the report's "Profile census" says which and what; anything but
 untouched is flagged. --census-verdict prints one launch's, for the driver. A label with no census, as every label from
-before W1, has no such section.
+before W1, has no such section. From W12 a launch whose probe pinned jl.browsing.mode to 0 (D230, every run but the router
+trial's) is changed if the play router installed a lock or wrote a playlist property in it (router_lock, router_prop: K11),
+whatever the files say; each playlist's census line says whether it carries the router's role and origin properties.
+
+The router trial (W12, measure_open_path.sh --router) checks the play router's steps with no playback: --router-verdict prints
+one launch's, pass or fail and which, for the driver; the report's "Router" section holds its steps. Its Finder step is W13's
+negative control, shown and left out of the verdict until W13.
 
 The output holds labels and counts only, never a playlist name, a GUID or a path, so it can be
 pasted into docs/DEVLOG.md. Tests/probe_report_check.py runs it on fixtures. Python 3.9: this is
@@ -197,6 +204,11 @@ ANCHOR_DRIFT_EXIT = 0.0
 # What a flush marks once it has the panels' changes in hand. b_edits from W4: the bound callback's item events, a
 # playlist a bound panel shows while another is active (D207), which no h_* mark counts.
 FLUSH_MARKS = ("h_metadb", "h_modified", "h_added", "h_removed", "h_reordered", "b_edits")
+# What a probe build writes down where playback would start (K2, D230): the play router's start hook in every probe build,
+# SdkPlaylistHost's default action and play/pause in an armed one.
+RECORDERS = ("router_start", "default_action", "play_pause")
+# The play router's marks that every mode-0 run gates at 0 (K11, W12): its lock's install or uninstall, a property written.
+ROUTER_WRITE_MARKS = ("router_lock", "router_prop")
 
 # Anything here in a trial's window marks it perturbed (design, Points).
 PERTURBING = ("h_metadb", "h_modified", "h_added", "h_removed", "h_reordered", "b_edits", "orphan_sweep")
@@ -447,6 +459,8 @@ class Launch:
         self.census_cfg = None        # of "# census_cfg", None with none: a probe build from before W1
         self.census_errors = []       # the text of each "# census_error"
         self.art_slots = None         # the fields of "# art_slots", the plan's (G1), None for the build's own
+        self.router_steps = []        # the fields of each "# router_step", in order (W12)
+        self.recorded = []            # each recorder's line, (tag, its fields): router_start, default_action, play_pause (K2)
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -539,6 +553,10 @@ def read_events(launch):
                     launch.census_errors.append(parts[2] if len(parts) > 2 else "")
                 elif tag == "art_slots" and len(parts) > 2:
                     launch.art_slots = key_values(parts[2])
+                elif tag == "router_step" and len(parts) > 2:
+                    launch.router_steps.append(key_values(parts[2]))
+                elif tag in RECORDERS and len(parts) > 2:
+                    launch.recorded.append((tag, key_values(parts[2])))
                 elif tag == "art_slots_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's art_slots, %s: the build's own slots ran" % parts[2])
                 elif tag == "pin_error" and len(parts) > 2:
@@ -5351,11 +5369,16 @@ def style_name(pin):
     return name
 
 
+# The style keys of a plan's pin_settings (D183). From W12 a pin may hold jl.browsing.mode alone (--router), which pins no
+# style.
+STYLE_PIN_KEYS = ("display_style", "rows_group_headers", "grid_tile_size")
+
+
 def pinned_style(launch):
     """The display style the launch's plan pinned (measure_open_path.sh --style, D183) in words, or None for a plan with no
-    pin_settings, which the probe pins to List."""
+    pin_settings, or one that pins none of the style keys, which the probe pins to List."""
     pin = launch.plan.get("pin_settings")
-    if not isinstance(pin, dict):
+    if not isinstance(pin, dict) or not any(key in pin for key in STYLE_PIN_KEYS):
         return None
     return style_name(pin)
 
@@ -5388,7 +5411,7 @@ def style_flags(launches):
                          "own label" % len(names))
     for launch in launches:
         pin = launch.plan.get("pin_settings")
-        if not isinstance(pin, dict):
+        if not isinstance(pin, dict) or not any(key in pin for key in STYLE_PIN_KEYS):
             continue
         if launch.pin_note is None:
             flags.append("%s: the plan pinned the display style and the probe noted no pin: a build from before Y3, which "
@@ -5396,6 +5419,148 @@ def style_flags(launches):
         elif to_int(launch.pin_note.get("display_style")) != pin.get("display_style", 0):
             flags.append("%s: the plan pinned display_style %s and the probe pinned %s" % (
                 launch.describe(), pin.get("display_style", 0), launch.pin_note.get("display_style")))
+    return flags
+
+
+# The router trial (W12, measure_open_path.sh --router, "Router" in docs/OPEN_PATH_PROBE.md): the play router's lock, fork,
+# Show, undo and queue verbs in mode 1, with no playback. Each step's record says ok=0|1 and what it rests on; the checks
+# below are those, plus what the whole launch shows. ROUTER_UNGATED are shown and left out of the verdict until the step
+# they wait for: the Finder step is W13's negative control (the Finder-open policy acts on a role playlist until W13's skip).
+ROUTER_STEPS = ("start", "census", "ensure", "show1", "fork1", "start_only", "fork2", "browser_undo", "finder", "queue",
+                "mode_off", "cleanup")
+ROUTER_STEP_CHECKS = {
+    "start": "The router started at its hop with Browsing on, and said so (K4)",
+    "census": "Before: no playlist carried the role or origin property, nor the router's lock",
+    "ensure": "ensure made Browser and Now Playing at the end, tagged, owner keys written; the lock on the Browser only "
+              "(mask 0x40, router 1)",
+    "show1": "show filled the Browser with the 10k fixture, with a generation and an undo point (K18)",
+    "fork1": "The lock's default action forked a hop later: recorder at (nowplaying, 37), Now Playing the Browser's list "
+             "via the Browser, undo there, the Browser and the fixture unchanged (K2)",
+    "start_only": "The same call again started only: one undo empties Now Playing, redo puts the list back",
+    "fork2": "A second Show and a fork at 7: Now Playing's undo gives the first list, redo the second (phase A's undo)",
+    "browser_undo": "Cmd+Z in a panel showing the Browser gave the first Show's list, whose origin no longer holds (plain band); "
+                    "Cmd+Shift+Z the second (K18)",
+    "finder": "The Finder-open policy left the role playlists alone (finder)",
+    "queue": "addToQueue queued 3 by handle; playNext put the new one first and the 3 after",
+    "mode_off": "Mode 0 and browsingChanged: an event with on=0, the lock off, the playlists and tags as they were",
+    "cleanup": "Cleanup removed the trial's playlists and made the playlist active at the start active again",
+}
+ROUTER_UNGATED = (ROUTER_STEP_CHECKS["finder"],)
+# A step record's fields that aren't what it rests on.
+ROUTER_RECORD_KEYS = ("index", "step", "ok", "why")
+
+
+def router_trial_of(launch):
+    """The router trial (W12), or None."""
+    return next((t for t in launch.trials if t.fields.get("kind") == "router"), None)
+
+
+def router_records(launch):
+    """Each step's record by its name, the last of a name kept."""
+    return {record.get("step"): record for record in launch.router_steps}
+
+
+def router_evidence(record):
+    """What a step rests on, from its record: why when it says one, then its fields, which are counts and 0 or 1."""
+    if record is None:
+        return "no record"
+    fields = " ".join("%s=%s" % (k, v) for k, v in record.items() if k not in ROUTER_RECORD_KEYS)
+    why = record.get("why", "-")
+    return ("why=%s; " % why if why != "-" else "") + fields
+
+
+def router_checks(launch):
+    """The router trial's checks: (what, passed, what it rests on)."""
+    trial = router_trial_of(launch)
+    if trial is None:
+        return [("The router trial ran", False, "no router trial in this launch")]
+    checks = []
+    mode = census_mode(launch)
+    checks.append(("The plan pinned Browsing on (jl.browsing.mode 1)", mode == "1",
+                   "the probe pinned %s" % (mode if mode is not None else "no jl.browsing.mode: a probe build from before W12")))
+    records = router_records(launch)
+    missing = [step for step in ROUTER_STEPS if step not in records]
+    status = trial.end_fields.get("status")
+    checks.append(("The trial ran each of its steps", status == "done" and not missing,
+                   "ended %s, %d of %d steps%s" % (status or "unfinished", len(ROUTER_STEPS) - len(missing), len(ROUTER_STEPS),
+                                                   "; no %s" % ", ".join(missing) if missing else "")))
+    for step in ROUTER_STEPS:
+        record = records.get(step)
+        checks.append((ROUTER_STEP_CHECKS[step], record is not None and record.get("ok") == "1", router_evidence(record)))
+    playing = [r.get("step", "-") for r in launch.router_steps if r.get("playing") != "0" or r.get("guard_stops") != "0"]
+    checks.append(("Nothing played: no guard stop, nothing playing at any step (K2)",
+                   launch.guard_stops == 0 and not playing and trial.end_fields.get("guard_stops") == "0",
+                   "%d guard stops%s" % (launch.guard_stops, "; playing or stopped at %s" % ", ".join(playing) if playing else "")))
+    starts = [fields for tag, fields in launch.recorded if tag == "router_start"]
+    elsewhere = [fields.get("playlist", "-") for fields in starts if fields.get("playlist") != "nowplaying"]
+    checks.append(("Every Play the router made was recorded, never started, and at Now Playing", len(starts) >= 3 and not elsewhere,
+                   "%d router_start lines%s" % (len(starts), "; at %s" % ", ".join(elsewhere) if elsewhere else "")))
+    host = [tag for tag, _ in launch.recorded if tag != "router_start"]
+    checks.append(("No default action or play/pause of SimPlaylist's own reached the host", not host,
+                   "%d recorded" % len(host) if host else "none recorded"))
+    return checks
+
+
+def router_forks(launch):
+    """Each router_fork span's time on main, in ms, with its result and item, in order."""
+    forks, began = [], None
+    for event in launch.events:
+        if event.name == "router_fork_b":
+            began = event.t
+        elif event.name == "router_fork_e" and began is not None:
+            forks.append(((event.t - began) / 1e6, event.a, event.b))
+            began = None
+    return forks
+
+
+def router_verdict(folder):
+    """One router launch: pass, or fail and which checks."""
+    launch = verdict_launch(folder)
+    failed = gated_failures_of(router_checks(launch), ROUTER_UNGATED)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def gated_failures_of(checks, ungated):
+    """The checks a verdict fails on: those not passed, but for the ungated ones."""
+    return [what for what, passed, _ in checks if not passed and what not in ungated]
+
+
+def router_lines(launches):
+    """The router trial, launch by launch, or nothing for a label with none."""
+    routed = [l for l in launches if router_trial_of(l) is not None]
+    if not routed:
+        return []
+    lines = ["## Router", "",
+             "The play router in mode 1 with no playback (W12, \"Router\" in docs/OPEN_PATH_PROBE.md): the lock's default action "
+             "called through the router's own pointer (K2), the recorder in place of a start, Show's undo point (K18). A check "
+             "marked \"fail, not gated yet\" is shown and left out of the verdict until the step it waits for: the Finder "
+             "step until W13.", ""]
+    for launch in routed:
+        checks = router_checks(launch)
+        failed = gated_failures_of(checks, ROUTER_UNGATED)
+        lines.extend(["### %s" % launch.describe(), "", "The router verdict: %s." % ("FAIL" if failed else "pass"), "",
+                      "| Check | Result | What it rests on |", "|---|---|---|"])
+        for what, passed, evidence in checks:
+            result = "pass" if passed else "fail, not gated yet" if what in ROUTER_UNGATED else "FAIL"
+            lines.append("| %s | %s | %s |" % (what, result, evidence))
+        lines.append("")
+        forks = router_forks(launch)
+        if forks:
+            lines.append("Forks on main (router_fork): %s." % ", ".join(
+                "%.1f ms (result %d, item %d)" % fork for fork in forks))
+            lines.append("")
+    return lines
+
+
+def router_flags(launches):
+    """A router launch whose verdict fails."""
+    flags = []
+    for launch in launches:
+        if router_trial_of(launch) is None:
+            continue
+        failed = gated_failures_of(router_checks(launch), ROUTER_UNGATED)
+        if failed:
+            flags.append("%s: the router verdict fails: %s" % (launch.describe(), "; ".join(failed)))
     return flags
 
 
@@ -5636,6 +5801,33 @@ def census_in_process(launch, before, kinds=frozenset()):
     return deltas, unread, locks
 
 
+def census_mode(launch):
+    """The jl.browsing.mode the probe pinned for the run, as its "# pin_settings" says (D230, W12), or None: a probe build from
+    before W12, which has no router."""
+    return (launch.pin_note or {}).get("jl.browsing.mode")
+
+
+def census_router_marks(launch):
+    """K11: in a launch the probe ran in mode 0, the play router's lock installs and property writes, which must be none
+    (router_lock, router_prop), as (code, note). Nothing for a launch in mode 1, the router trial's, nor for one from before
+    W12."""
+    if census_mode(launch) != "0":
+        return []
+    counts = Counter(e.name for e in launch.events if e.name in ROUTER_WRITE_MARKS)
+    if not counts:
+        return []
+    return [("router_marks", "%d router_lock, %d router_prop with Browsing off" % (counts["router_lock"], counts["router_prop"]))]
+
+
+def census_roles(launch):
+    """How many playlists carried the router's role and origin properties at the plan's end (W12's census fields), None
+    for a launch whose census lines don't say."""
+    if not any("role" in line for line in launch.census_pl):
+        return None
+    return (sum(1 for line in launch.census_pl if line.get("role") == "1"),
+            sum(1 for line in launch.census_pl if line.get("origin") == "1"))
+
+
 def plural(count, word, words=None):
     return "%d %s" % (count, word if count == 1 else words or word + "s")
 
@@ -5659,6 +5851,7 @@ def census_verdict_of(launch, host_deltas):
     kinds = census_kinds(launch.plan)
     out_deltas, unread, rewritten = census_out_of_process(before, after, census_named(launch.plan))
     in_deltas, in_unread, locks = census_in_process(launch, before, kinds)
+    in_deltas += census_router_marks(launch)
     unread += in_unread + ["the host deltas file's " + problem for problem in problems]
     grouped, order = defaultdict(list), []
     for code, note in out_deltas + in_deltas:
@@ -5684,7 +5877,13 @@ def census_verdict_of(launch, host_deltas):
     if allowed:
         text += " (host deltas allowed: %s)" % "; ".join(allowed)
     recorded = launch.census_cfg is not None or bool(launch.census_pl)
-    return {"word": word, "text": text, "rewritten": rewritten, "locks": locks if recorded else None,
+    roles = census_roles(launch)
+    locks_text = None
+    if recorded:
+        locks_text = str(locks)
+        if roles and any(roles):
+            locks_text += " (role tags %d, origins %d)" % roles
+    return {"word": word, "text": text, "rewritten": rewritten, "locks": locks_text,
             "before": before["index"].get("guids", "-") if before else "-",
             "after": after["index"].get("guids", "-") if after else "-"}
 
@@ -5831,11 +6030,12 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(styles_lines(launches))
     lines.extend(builder_lines(launches))
     lines.extend(builder_switch_lines(launches))
+    lines.extend(router_lines(launches))
     lines.extend(census_lines(all_launches, host_deltas))
 
     flags = (shadow_flags(launches) + miss_flags(launches) + cold_hit_flags(launches) + estimated_flags(launches) +
              knob_flags(launches) + listops_flags(launches, compared) + panels_flags(launches) + bound_flags(launches) +
-             styles_flags(launches) +
+             styles_flags(launches) + router_flags(launches) +
              builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
@@ -5911,6 +6111,8 @@ def main():
     parser.add_argument("--bound-edits-verdict", metavar="FOLDER", help="prints what one --edits --bound launch came to (W2): pass, or fail and which")
     parser.add_argument("--census-verdict", metavar="FOLDER", help="prints one launch's profile census: untouched, changed or "
                         "incomplete, and what")
+    parser.add_argument("--router-verdict", metavar="FOLDER", help="prints what one --router launch came to (W12): pass, or fail "
+                        "and which")
     parser.add_argument("--host-deltas", metavar="FILE", default=DEFAULT_HOST_DELTAS,
                         help="the host deltas a control run showed (default: census_host_deltas.txt beside this script)")
     parser.add_argument("--compare", metavar="LABEL", help="holds the label's list-operations record against this label's, field for field: "
@@ -5969,6 +6171,11 @@ def main():
         if not os.path.isdir(args.bound_edits_verdict):
             sys.exit("no such folder: " + args.bound_edits_verdict)
         print(bound_edits_verdict(args.bound_edits_verdict))
+        return
+    if args.router_verdict:
+        if not os.path.isdir(args.router_verdict):
+            sys.exit("no such folder: " + args.router_verdict)
+        print(router_verdict(args.router_verdict))
         return
     if not args.out or not args.label:
         parser.error("an out folder and --label are required")

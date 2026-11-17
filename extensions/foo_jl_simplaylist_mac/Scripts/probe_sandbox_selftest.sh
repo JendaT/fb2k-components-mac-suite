@@ -442,11 +442,13 @@ def run_shots(index, trial):
                      % (name, statuses.get(name, "ok"), no_image.get(name, "0"), style, 0 if "grid_open" in shot else -1))
     lines.append("# trial_end\t1\tindex=%d kind=shots status=ok shots=%d written=%d failed=0" % (index, len(shots), len(shots)))
 
-# The style pin, as the probe notes it from Y3: the plan's pin_settings over List's values (D183).
+# The style pin, as the probe notes it from Y3: the plan's pin_settings over List's values (D183), and from W12 the suite
+# switch jl.browsing.mode, 0 unless the plan pins it (D230).
 pin = plan.get("pin_settings") if isinstance(plan.get("pin_settings"), dict) else None
-pinned = dict({"display_style": 0, "rows_group_headers": 1, "grid_tile_size": 1}, **(pin or {}))
-lines.append("# pin_settings\t1\tfrom=%s display_style=%d rows_group_headers=%d grid_tile_size=%d"
-             % ("plan" if pin else "default", pinned["display_style"], pinned["rows_group_headers"], pinned["grid_tile_size"]))
+pinned = dict({"display_style": 0, "rows_group_headers": 1, "grid_tile_size": 1, "jl.browsing.mode": 0}, **(pin or {}))
+lines.append("# pin_settings\t1\tfrom=%s display_style=%d rows_group_headers=%d grid_tile_size=%d jl.browsing.mode=%d"
+             % ("plan" if pin else "default", pinned["display_style"], pinned["rows_group_headers"], pinned["grid_tile_size"],
+                pinned["jl.browsing.mode"]))
 
 # The screen, as the probe notes it from X1 (screen_mode: none for a probe from before, external for a 60 fps one).
 screen_mode = open(os.path.join(fake, "screen_mode")).read().strip() if os.path.exists(os.path.join(fake, "screen_mode")) else "built-in"
@@ -573,6 +575,26 @@ for index, trial in enumerate(plan["trials"]):
             ev("quit_wait_b")
             lines.append("# trial\tquit\tloadavg=0 0 0")
             ev("quit_wait_e", 0)
+        continue
+    if kind == "router":
+        # W12's router trial, as the probe writes it: each step's record, a recorder's line for each Play, a fork span; the
+        # Finder step failing as W13's negative control does. router_bad: the first fork fails.
+        now += 1000000
+        lines.append("# trial_begin\t%d\tindex=%d kind=router f10k=1 f50k=1 playlists=6 mode=%d" % (now, index, pinned["jl.browsing.mode"]))
+        passed = 0
+        for step in ("start", "census", "ensure", "show1", "fork1", "start_only", "fork2", "browser_undo", "finder", "queue",
+                     "mode_off", "cleanup"):
+            if step in ("fork1", "start_only", "fork2"):
+                item = 7 if step == "fork2" else 37
+                ev("router_fork_b")
+                lines.append("# router_start\t%d\tplaylist=nowplaying item=%d" % (now, item))
+                ev("router_fork_e", 0, item)
+            ok = 0 if step == "finder" or (mode == "router_bad" and step == "fork1") else 1
+            passed += ok
+            lines.append("# router_step\t%d\tindex=%d step=%s ok=%d why=%s playing=0 guard_stops=0"
+                         % (now, index, step, ok, "policy_acted" if step == "finder" else "-"))
+        now += 1000000
+        lines.append("# trial_end\t%d\tindex=%d kind=router status=done elapsed_ms=1 steps=12 passed=%d guard_stops=0" % (now, index, passed))
         continue
     if kind == "edits" and trial.get("bound") == 1:
         # W2's bound edits: the full replace, through playlist_update_content and with as many tracks, each put back, on
@@ -1071,7 +1093,7 @@ esac
 # A mount the launch makes, for the mount census (K19).
 [ ! -f "$SPL_FAKE/app_add_mount" ] || cat "$SPL_FAKE/app_add_mount" >> "$SPL_FAKE/mount_smb"
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits)"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     sleep 0.2
     exit 0
@@ -3542,10 +3564,43 @@ same "the other replaces shown, not judged" "$(report_of be1 | grep -cE '^\| bou
 expect_measure "a rerun has nothing to do" 0 -- --edits --bound --label be1
 same "no second launch" "$(launch_folders be1)" "1"
 expect_measure "no timing on that copy, which holds bound-one's layout" 1 -- --matrix hit --label be1x --reuse-run
-output_has "says so" "a run copy a --panels launch had (or --edits --bound)"
+output_has "says so" "a run copy a --panels launch had (or --edits --bound, or --router)"
 echo bound_follow > "$FAKE/app_mode"
 expect_measure "a panel that shows the active playlist fails it" 2 -- --edits --bound --label be2
 output_has "says which" "Bound edits: fail: The trial ran to its end, every step settled; The panel showed the 10k fixture, and all of it, with the 50k fixture active throughout; The full replace held X1's rule (D11)"
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: the router (W12)"
+expect_measure "not with a matrix" 1 -- --router --matrix hit --label ro0
+output_has "says so" "--router takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor the bound edits" 1 -- --router --edits --bound --label ro0
+expect_measure "nor the panels" 1 -- --router --panels --layout "$PL/bound-one.txt" --label ro0
+expect_measure "nor a reused copy" 1 -- --router --reuse-run --label ro0
+expect_measure "nor a style" 1 -- --router --style grid --label ro0
+expect_measure "it needs a label" 1 -- --router
+expect_measure "a dry run" 0 -- --router --label rodry --dry-run
+output_has "one launch" "One launch on a fresh run copy with the 10k fixture active and Browsing pinned on"
+output_has "the 10k fixture made active, and nothing else prepared" "probe_sandbox.sh prepare-run --active"
+if printf '%s\n' "$OUTPUT" | grep -q -e '--anchor' -e '--layout'; then bad "no anchor and no layout for the router"; else ok; fi
+output_has "the launch" "rodry.router.r1.app.a1: router: ensure, show, forks through the lock"
+output_has "the verdict to come" "probe_report.py --router-verdict"
+same "it writes nothing" "$(launch_folders rodry)" "0"
+expect_measure "the launch" 0 -- --router --label ro1
+same "the plan: the router trial with the fixtures by name, Browsing pinned on and nothing else pinned" \
+    "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print([x["kind"] for x in t], t[0]["f10k"], t[0]["f50k"], p["pin_settings"], p["matrix"])' "$ROOT/out/ro1.router.r1.app.a1/plan.json")" \
+    "['router'] {'name': 'probe 10k'} {'name': 'probe 50k'} {'jl.browsing.mode': 1} router"
+output_has "its verdict, the Finder step shown but not gated" "Router: pass"
+if report_of ro1 | grep -q '^The router verdict: pass\.$'; then ok; else bad "no router verdict in the report"; fi
+same "the Finder step, not gated before W13" "$(report_of ro1 | grep -c '| fail, not gated yet | why=policy_acted')" "1"
+expect_measure "a rerun has nothing to do" 0 -- --router --label ro1
+same "no second launch" "$(launch_folders ro1)" "1"
+expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label ro1x --reuse-run
+output_has "says so" "or --router): no timing runs on its layout or with its keys"
+echo router_bad > "$FAKE/app_mode"
+expect_measure "a fork that fails fails it" 2 -- --router --label ro2
+output_has "says which" "Router: fail: The lock's default action forked a hop later"
+output_has "and exits" "a check of the router trial failed"
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 

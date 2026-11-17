@@ -18,6 +18,7 @@
 #include "../Core/OpenPathTimers.h"
 
 #include <functional>
+#include <string>
 
 @class SimPlaylistView;
 
@@ -50,6 +51,12 @@ void onScroll(SimPlaylistView *view);
 // Appends what the ring holds to the events file. Main queue. trialHeader, if not
 // null, is written first, with the load average beside it.
 void flush(const char *trialHeader);
+
+// A "# <tag>\t<t_ns>\t<text>" line, written at once, once the interlock has passed: what the recorders write that stand
+// in for playback in a probe build (K2, D230): the play router's start hook (router_start), and in an armed build
+// SdkPlaylistHost's default action (default_action) and play/pause (play_pause). text holds no name and no path. Main
+// thread.
+void noteRecorded(const char *tag, const std::string &text);
 
 }  // namespace spl_probe
 

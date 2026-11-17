@@ -11,6 +11,7 @@
 #include "ConfigRead.h"
 #include <cstring>
 #include <exception>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -329,6 +330,75 @@ inline std::vector<std::string> listConfigKeys(const char* domain) {
         keys.clear();
     }
     return keys;
+}
+
+// Suite keys every JL component shares (p7-design D210, 3.7: jl.browsing.mode and the play router's owner record), under
+// their full configStore name, with no kPrefix. In probe builds they go through the config overlay and its pin as
+// SimPlaylist's own keys do, by that full name: the overlay holds SimPlaylist's keys without kPrefix, and none of those
+// begins with "jl.", so the two can't meet. As getConfigString, a stored empty string reads as missing.
+inline int64_t getSharedConfigInt(const char* key, int64_t defaultValue) {
+#if SIMPLAYLIST_PROBE
+    int64_t overlaid;
+    if (spl_probe::configOverlayReadInt(key, &overlaid)) return overlaid;
+#endif
+    try {
+        auto store = fb2k::configStore::get();
+        if (store.is_valid()) return store->getConfigInt(key, defaultValue);
+    } catch (const std::exception& e) {
+        FB2K_console_formatter() << "[SimPlaylist] Config read error for key: " << key << ": " << e.what();
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Config read error for key: " << key;
+    }
+    return defaultValue;
+}
+
+inline std::string getSharedConfigString(const char* key, const char* defaultValue) {
+    const std::string fallback = defaultValue ? defaultValue : "";
+#if SIMPLAYLIST_PROBE
+    std::string overlaid;
+    if (spl_probe::configOverlayReadString(key, &overlaid)) return overlaid.empty() ? fallback : overlaid;
+#endif
+    try {
+        auto store = fb2k::configStore::get();
+        if (!store.is_valid()) return fallback;
+        fb2k::stringRef result = store->getConfigString(key, nullptr);
+        if (!result.is_valid() || result.get_ptr() == nullptr) return fallback;
+        const char* cstr = result->c_str();
+        if (cstr != nullptr && cstr[0] != '\0') return std::string(cstr);
+    } catch (const std::exception& e) {
+        FB2K_console_formatter() << "[SimPlaylist] Config read error for key: " << key << ": " << e.what();
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Config read error for key: " << key;
+    }
+    return fallback;
+}
+
+inline void setSharedConfigString(const char* key, const char* value) {
+#if SIMPLAYLIST_PROBE
+    if (spl_probe::configOverlayWriteString(key, value)) return;
+#endif
+    try {
+        auto store = fb2k::configStore::get();
+        if (store.is_valid()) store->setConfigString(key, value ? value : "");
+    } catch (const std::exception& e) {
+        FB2K_console_formatter() << "[SimPlaylist] Config write error for key: " << key << ": " << e.what();
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Config write error for key: " << key;
+    }
+}
+
+// A GUID as configStore's getConfigGUID and setConfigGUID keep one, as text: 8-4-4-4-12 hex digits, no braces. Missing,
+// or text that isn't one GUID, reads as none; so does the null GUID, which is what getConfigGUID answers for either.
+inline std::optional<GUID> getSharedConfigGuid(const char* key) {
+    const std::string text = getSharedConfigString(key, "");
+    if (text.size() != 36) return std::nullopt;
+    const GUID guid = pfc::GUID_from_text(text.c_str());
+    if (guid == pfc::guid_null) return std::nullopt;
+    return guid;
+}
+
+inline void setSharedConfigGuid(const char* key, const GUID& value) {
+    setSharedConfigString(key, pfc::print_guid(value).c_str());
 }
 
 // Default group presets JSON

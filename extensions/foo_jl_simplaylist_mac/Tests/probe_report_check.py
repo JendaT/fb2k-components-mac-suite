@@ -3680,6 +3680,135 @@ for arguments, wanted in ((["--bound-verdict", os.path.join(FIXTURES, BOUND_OK)]
 check("the bound edits' steps' names", (report.EDIT_STEPS[8], report.EDIT_STEPS[9]),
       ("replace through playlist_update_content", "replace with as many tracks"))
 
+# The router trial (W12, measure_open_path.sh --router): routerok passes every gated check, with its Finder step failing
+# as W13's negative control does until W13. Each failing case is a copy of it with one thing broken.
+ROUTER_OK = "routerok.router.r1.app.a1"
+ROUTER_FINDER = report.ROUTER_STEP_CHECKS["finder"]
+
+
+def router_case(change=None):
+    """The router verdict of a copy of routerok after change(folder)."""
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, ROUTER_OK)
+        shutil.copytree(os.path.join(FIXTURES, ROUTER_OK), copied)
+        if change:
+            change(copied)
+        return report.router_verdict(copied)
+
+
+def router_events(edit):
+    return edit_file("events-1.tsv", edit)
+
+
+def router_step_field(step, field, value):
+    """routerok with field= set to value on that step's record."""
+    def edit(lines):
+        return [" ".join(field + "=" + value if word.startswith(field + "=") else word for word in line.split(" "))
+                if line.startswith("# router_step") and ("step=%s " % step) in line else line for line in lines]
+    return router_events(edit)
+
+
+router_launch = report.verdict_launch(os.path.join(FIXTURES, ROUTER_OK))
+router_results = {what: passed for what, passed, _ in report.router_checks(router_launch)}
+check("router: the verdict", router_case(), "pass")
+check("router: every step's record read", [r.get("step") for r in router_launch.router_steps], list(report.ROUTER_STEPS))
+check("router: the recorders' lines", [(tag, fields.get("playlist"), fields.get("item")) for tag, fields in router_launch.recorded],
+      [("router_start", "nowplaying", "37"), ("router_start", "nowplaying", "37"), ("router_start", "nowplaying", "7"),
+       ("router_start", "nowplaying", "0"), ("router_start", "nowplaying", "0")])
+check("router: the Finder step fails, as W13's negative control does", router_results[ROUTER_FINDER], False)
+check("router: and isn't gated before W13", report.ROUTER_UNGATED, (ROUTER_FINDER,))
+check("router: every other check passes", [what for what, passed in router_results.items() if not passed], [ROUTER_FINDER])
+check("router: the forks on main, from router_fork", report.router_forks(router_launch),
+      [(12.0, 0, 37), (3.0, 0, 37), (40.0, 0, 7), (12.0, 0, 0), (12.0, 0, 0)])
+check("router: the Finder step passing passes too", router_case(router_step_field("finder", "ok", "1")), "pass")
+check("router: a step that failed", router_case(router_step_field("fork1", "ok", "0")),
+      "fail: " + report.ROUTER_STEP_CHECKS["fork1"])
+check("router: a step with no record", router_case(router_events(
+    lambda lines: [l for l in lines if not (l.startswith("# router_step") and "step=cleanup " in l)])),
+      "fail: The trial ran each of its steps; " + report.ROUTER_STEP_CHECKS["cleanup"])
+check("router: a trial that didn't end", router_case(router_events(lambda lines: [l for l in lines if not l.startswith("# trial_end")])),
+      "fail: The trial ran each of its steps; Nothing played: no guard stop, nothing playing at any step (K2)")
+check("router: a guard stop", router_case(router_events(
+    lambda lines: lines + ["# guard\t8000000000\tstop why=starting"])),
+      "fail: Nothing played: no guard stop, nothing playing at any step (K2)")
+check("router: something playing at a step", router_case(router_step_field("queue", "playing", "1")),
+      "fail: Nothing played: no guard stop, nothing playing at any step (K2)")
+check("router: a Play recorded at the Browser", router_case(router_events(
+    lambda lines: [l.replace("playlist=nowplaying item=7", "playlist=browser item=7") for l in lines])),
+      "fail: Every Play the router made was recorded, never started, and at Now Playing")
+check("router: a default action of SimPlaylist's own", router_case(router_events(
+    lambda lines: lines + ["# default_action\t8000000000\tplaylist=browser item=3"])),
+      "fail: No default action or play/pause of SimPlaylist's own reached the host")
+check("router: the plan's pin not Browsing on", router_case(router_events(
+    lambda lines: [l.replace("jl.browsing.mode=1", "jl.browsing.mode=0") for l in lines])),
+      "fail: The plan pinned Browsing on (jl.browsing.mode 1)")
+check("router: a probe build from before W12 pins no mode", router_case(router_events(
+    lambda lines: [l.replace(" jl.browsing.mode=1", "") for l in lines])),
+      "fail: The plan pinned Browsing on (jl.browsing.mode 1)")
+check("router: a launch with no router trial", report.router_verdict(os.path.join(FIXTURES, BOUND_EDITS_OK)),
+      "fail: The router trial ran")
+router_launches, router_text = label_report("routerok")
+check_true("router: the report's section", "## Router" in router_text and "The router verdict: pass." in router_text)
+check_true("router: the Finder step shown, not gated",
+           "| %s | fail, not gated yet | why=policy_acted; " % ROUTER_FINDER in router_text)
+check_true("router: the forks' times", "Forks on main (router_fork): 12.0 ms (result 0, item 37), 3.0 ms (result 0, item 37), "
+           "40.0 ms (result 0, item 7)" in router_text)
+check_true("router: no router flag for a passing launch", "the router verdict fails" not in router_text)
+check_true("router: its pin of the mode pins no display style", "Display style, pinned" not in router_text and
+           report.pinned_style(router_launches[0]) is None)
+check("router: a launch with no router trial isn't flagged",
+      report.router_flags([report.verdict_launch(os.path.join(FIXTURES, BOUND_EDITS_OK))]), [])
+with tempfile.TemporaryDirectory() as folder:
+    copied = os.path.join(folder, ROUTER_OK)
+    shutil.copytree(os.path.join(FIXTURES, ROUTER_OK), copied)
+    router_step_field("fork1", "ok", "0")(copied)
+    check("router: a failing launch is flagged", report.router_flags([report.verdict_launch(copied)]),
+          [" r0 : the router verdict fails: " + report.ROUTER_STEP_CHECKS["fork1"]])
+for arguments, wanted in ((["--router-verdict", os.path.join(FIXTURES, ROUTER_OK)], (0, "pass")),
+                          (["--router-verdict", os.path.join(FIXTURES, "nothing-here")], (1, ""))):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          universal_newlines=True)
+    check("the command line: %s %s" % (arguments[0], arguments[1][-24:]), (done.returncode, done.stdout.strip()), wanted)
+
+# K11 (W12): a launch the probe ran in mode 0 is changed by any router_lock or router_prop mark, whatever its files say;
+# one in mode 1 (the router trial's) or from before W12 isn't held to it. Copies of censusok, whose plan pins nothing.
+MODE_0 = "# pin_settings\t500000000\tfrom=default display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=%s"
+
+
+def census_pinned(mode, marks=()):
+    def change(folder):
+        def edit(lines):
+            out = [lines[0], MODE_0 % mode] + lines[1:] if mode is not None else list(lines)
+            at = next(i for i, l in enumerate(out) if l.startswith("1000000000"))
+            return out[:at + 1] + ["%d\t%s\t259\t1\t1\t3" % (2000000000 + i, name) for i, name in enumerate(marks)] + out[at + 1:]
+        edit_file("events-1.tsv", edit)(folder)
+    return change
+
+
+check("census: mode 0 and no router mark", census_case(census_pinned("0")), "untouched")
+check("census: mode 0 and a lock installed", census_case(census_pinned("0", ("router_lock",))),
+      "changed: router_marks (1 router_lock, 0 router_prop with Browsing off)")
+check("census: mode 0 and a property written", census_case(census_pinned("0", ("router_prop", "router_prop"))),
+      "changed: router_marks (0 router_lock, 2 router_prop with Browsing off)")
+check("census: which no control can allow", census_case(census_pinned("0", ("router_lock",)), "* router_marks\n"),
+      "changed: router_marks (1 router_lock, 0 router_prop with Browsing off); not read: the host deltas file's line 1: "
+      "router_marks isn't a delta a control may allow")
+check("census: mode 1 isn't held to it", census_case(census_pinned("1", ("router_lock", "router_prop"))), "untouched")
+check("census: nor a build from before W12", census_case(census_pinned(None, ("router_lock",))), "untouched")
+ROLE_LINES = router_events(lambda lines: [l.replace("i=4 gh=3333333333333333 lock=0 mask=0x0 lockname_hash=- role=0 origin=0",
+                                                    "i=4 gh=3333333333333333 lock=1 mask=0x40 lockname_hash=5b3ff6d18de242a6 role=1 origin=1")
+                                          for l in lines])
+with tempfile.TemporaryDirectory() as folder:
+    copied = os.path.join(folder, ROUTER_OK)
+    shutil.copytree(os.path.join(FIXTURES, ROUTER_OK), copied)
+    ROLE_LINES(copied)
+    roles_launch = report.verdict_launch(copied)
+    check("census: role tags and origins at the plan's end", report.census_roles(roles_launch), (1, 1))
+    check("census: they go beside the locks", report.census_verdict_of(roles_launch, ([], []))["locks"], "1 (role tags 1, origins 1)")
+check("census: none, nothing beside the locks", report.census_verdict_of(router_launch, ([], []))["locks"], "0")
+check("census: a census from before W12 says nothing of roles", report.census_roles(
+    report.verdict_launch(os.path.join(FIXTURES, CENSUS_OK))), None)
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

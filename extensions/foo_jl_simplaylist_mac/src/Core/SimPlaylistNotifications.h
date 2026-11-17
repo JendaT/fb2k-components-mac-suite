@@ -2,7 +2,7 @@
 //  SimPlaylistNotifications.h
 //  foo_simplaylist_mac
 //
-//  The component's four internal NSNotification names, in one place.
+//  The component's internal NSNotification names, in one place.
 //
 //  These were previously raw string literals at ~21 sites, with a single
 //  constant declared in a *view* header that almost none of the posters used.
@@ -35,6 +35,10 @@
 //                       With no cover, every panel redraws and asks for art again:
 //                       what's known about missing art has been forgotten, or the
 //                       cache has been cleared.
+//    BrowsingChanged  — the play router has applied jl.browsing.mode (p7-design K4):
+//                       its start hop, a hop after on_init, and every change since.
+//                       Posted on main by Integration/PlayRouterService.mm; role
+//                       panels (W14) re-resolve their playlist and band.
 //
 
 #import <Foundation/Foundation.h>
@@ -46,5 +50,6 @@ extern NSString *const SimPlaylistRedrawNeededNotification;
 extern NSString *const SimPlaylistColumnsChangedNotification;
 extern NSString *const SimPlaylistArtChangedNotification;
 extern NSString *const SimPlaylistArtChangedKey;
+extern NSString *const SimPlaylistBrowsingChangedNotification;
 
 NS_ASSUME_NONNULL_END

@@ -22,7 +22,10 @@
 //  and fixtures trials create, a shot's selection and queue entry, which it undoes, the
 //  estimated trial's clicks, which select tracks in a fixture and clear them again, and the
 //  list-operations trial's three scratch playlists, which it removes, and its queue entries,
-//  which it clears.
+//  which it clears, and the router trial's Browser, Now Playing and Finder target, which it
+//  removes, with the router's owner keys, which stay in the run copy (W12). From W12 nothing
+//  here starts playback at all: the router's start, the panel's default action and its
+//  play/pause are recorders (K2).
 //
 //  A timing trial does no file work between its start and its settling: events stay in
 //  the ring, and flush and every note come between trials. See "Timing trials" below.
@@ -58,6 +61,7 @@
 #include "DragNativePath.h"
 #include "DragSourceBuilder.h"
 #include "GroupDetectionService.h"
+#include "PlayRouterService.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
 #include "SimPlaylistSettingsLoader.h"
@@ -6558,10 +6562,718 @@ void panelsMenuPreview(PanelsRunPtr run) {
     }
 }
 
+// --- Trial kind "router" (W12): the play router's lock, fork, Show, undo and queue verbs, with no playback. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Router". measure_open_path.sh --router: one launch on a fresh run copy whose plan pins
+// jl.browsing.mode to 1 (pin_settings, D230). The config overlay stays off but for the Finder step. Only playlists the
+// trial makes are written: Browser and Now Playing, which ensure makes, and the Finder step's target, which the Finder-open
+// policy makes; the cleanup removes all three. Nothing starts playback: the router's start hook is a recorder in every
+// probe build ("# router_start", D230), SdkPlaylistHost's default action and play/pause are recorders in an armed one, and
+// the fork is reached through the installed lock's execute_default_action, which the trial calls through the Instance's
+// pointer, never through the core's playlist_execute_default_action (K2). So the core's own routing of the default action
+// through a lock, and what it does with the queue then, aren't asked here (p7-design 11 items 2 and 3: hands-on).
+//
+// Each step writes "# router_step index= step=<name> ok=0|1 why=<reason, - for none>" and its fields: counts, hashes
+// compared as 0 or 1, the recorder's last call as <role>:<item>; never a name, a GUID or a path.
+//   start         the router's start hop has run: browsing_on=1 and an event with on=1 (K4); both fixtures found
+//   census        no playlist carries the role property (tagged), nor the origin (origins), nor our lock (ours)
+//   ensure        ensure(Browser) and ensure(NowPlaying), UserAsked: 2 playlists more, at the end, named as the router
+//                 names them, tags read back, owner keys written; then, a hop later, our lock on the Browser (mask 0x40,
+//                 a name with "router 1"), and none on Now Playing
+//   show1         show(the 10k fixture's tracks): the Browser holds them (count, order), its origin has a generation and
+//                 the label, holds its list, and the Browser has an undo point (K18)
+//   fork1         3 tracks queued by handle, then the lock's execute_default_action(37): it says it forks; a hop later the
+//                 recorder has (nowplaying, 37), and Now Playing holds the Browser's list (count, order) with an origin via
+//                 the Browser at show1's generation that holds it; the Browser and the fixture as they were; undo on Now
+//                 Playing; nothing playing and no guard stop. The queue's count after is reported, not checked
+//   start_only    the same call again: the recorder again at 37 and Now Playing as it was; then one playlist_undo_restore on
+//                 Now Playing empties it (so the repeat made no undo point) and playlist_redo_restore puts the list back
+//   fork2         show(the 50k fixture's tracks), a new generation, and the lock's call at 7: Now Playing holds the 50k list
+//                 at that generation; then its undo gives show1's 10k list and redo the 50k one (master phase A's undo)
+//   browser_undo  K18: the Browser made active, a panel showing it first responder, Cmd+Z through its
+//                 performKeyEquivalent: gives the first Show's list back while the origin still names the second, which
+//                 no longer holds (so the band reads plain "Browser", never the second's label); Cmd+Shift+Z gives the
+//                 second list back, which its origin holds again
+//   finder        finder_open_behavior 1, then 2 with the target named, through the overlay: (a) Now Playing active, a new
+//                 Show and a fork into it; (b) the Browser active and a Show. acts_* is how often the Finder-open policy
+//                 changed a list (finder_exit acted or cleared). W13's negative control: before W13 the policy acts, and
+//                 the verdict shows the check without gating it
+//   queue         the queue flushed, addToQueue(3 tracks): 3 entries, all by handle; playNext(1 track): 4, the new one
+//                 first and the 3 after it in their order. Then flushed
+//   mode_off      the pin to 0 and browsingChanged: an event with on=0, browsing_on=0, our lock off the Browser, the
+//                 playlist count as it was, both tags still there, and the Browser no role (roleOf in mode 0)
+//   cleanup       the playlist active at the start active again, Browser, Now Playing and the Finder target removed, the
+//                 queue flushed: the playlist count as at the start
+// Then "# trial_end kind=router" with how many steps passed and the guard's stops. The router_fork span (OpenPathTimers.h)
+// times each fork on main; router_lock and router_prop mark the lock and every property write (K11).
+
+constexpr int64_t kRouterPollMs = 50;
+constexpr uint64_t kRouterHopWaitNs = 3 * NSEC_PER_SEC;
+constexpr uint64_t kRouterPanelWaitNs = 20 * NSEC_PER_SEC;
+constexpr int64_t kRouterFinderWaitMs = 500;  // the Finder-open policy's override is one hop after its detect
+constexpr size_t kRouterForkItem = 37;
+constexpr size_t kRouterForkItem2 = 7;
+constexpr size_t kRouterQueued = 3;
+const char *const kRouterFinderTarget = "spl router finder";
+const char *const kRouterLabel1 = "probe show 1";
+const char *const kRouterLabel2 = "probe show 2";
+
+struct RouterRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    size_t step = 0;
+    unsigned passed = 0;
+    uint64_t startNs = 0;
+    GUID f10k = {};
+    GUID f50k = {};
+    GUID browser = {};
+    GUID nowPlaying = {};
+    bool haveBrowser = false;
+    bool haveNowPlaying = false;
+    GUID activeAtStart = {};
+    bool hadActive = false;
+    size_t playlistsAtStart = 0;
+    uint64_t g1 = 0;
+    uint64_t g2 = 0;
+    bool overlaySet = false;
+    NSResponder *responderBefore = nil;
+    NSWindow *responderWindow = nil;
+};
+using RouterRunPtr = std::shared_ptr<RouterRun>;
+
+void routerRunStep(RouterRunPtr run);
+
+// A list as the trial compares lists: its count, the probe's own order hash over its locations, and the router's
+// (jl_router's trackKey and orderHashAdd), which is what an origin records.
+struct RouterList {
+    bool found = false;
+    size_t count = 0;
+    uint64_t order = 0;
+    uint64_t routerOrder = jl_router::kOrderHashEmpty;
+};
+
+RouterList routerList(size_t playlist) {
+    RouterList list;
+    if (playlist == SIZE_MAX) return list;
+    metadb_handle_list items;
+    playlist_manager::get()->playlist_get_all_items(playlist, items);
+    std::vector<uint64_t> locations;
+    locations.reserve(items.get_count());
+    for (size_t i = 0; i < items.get_count(); i++) {
+        const playable_location &location = items[i]->get_location();
+        locations.push_back(locationHash(location.get_path(), location.get_subsong()));
+        list.routerOrder = jl_router::orderHashAdd(list.routerOrder,
+                                                   jl_router::trackKey(location.get_path() ?: "", location.get_subsong()));
+    }
+    list.found = true;
+    list.count = items.get_count();
+    list.order = orderHash(locations);
+    return list;
+}
+
+bool sameList(const RouterList &a, const RouterList &b) {
+    return a.found && b.found && a.count == b.count && a.order == b.order;
+}
+
+// The properties as they are, whatever the mode: the router's own reads go by the mode, these don't.
+std::optional<std::string> routerProperty(size_t playlist, const GUID &property) {
+    if (playlist == SIZE_MAX) return std::nullopt;
+    pfc::array_t<uint8_t> bytes;
+    if (!playlist_manager_v2::get()->playlist_get_property(playlist, property, bytes)) return std::nullopt;
+    return std::string(reinterpret_cast<const char *>(bytes.get_ptr()), bytes.get_size());
+}
+
+jl_router::Role routerTag(size_t playlist) {
+    const std::optional<std::string> tag = routerProperty(playlist, jl_router::kRoleProperty);
+    if (!tag) return jl_router::Role::None;
+    return jl_router::parseRoleTag(reinterpret_cast<const uint8_t *>(tag->data()), tag->size());
+}
+
+std::optional<jl_router::Origin> routerOrigin(size_t playlist) {
+    const std::optional<std::string> bytes = routerProperty(playlist, jl_router::kOriginProperty);
+    if (!bytes) return std::nullopt;
+    return jl_router::decodeOrigin(reinterpret_cast<const uint8_t *>(bytes->data()), bytes->size());
+}
+
+bool routerHolds(const std::optional<jl_router::Origin> &origin, const RouterList &list) {
+    return origin && list.found && jl_router::holdsList(*origin, list.count, list.routerOrder);
+}
+
+size_t routerBrowser(const RouterRun &run) {
+    return run.haveBrowser ? playlistByGuid(run.browser) : SIZE_MAX;
+}
+
+size_t routerNowPlaying(const RouterRun &run) {
+    return run.haveNowPlaying ? playlistByGuid(run.nowPlaying) : SIZE_MAX;
+}
+
+// The recorder's last call, as <role>:<item>, by the trial's own record of which playlist is which.
+std::string routerStartText(const RouterRun &run, const simplaylist::RouterProbeCounts &counts) {
+    if (counts.starts == 0) return "none";
+    const size_t at = counts.lastStartPlaylist;
+    const char *role = at == routerNowPlaying(run) ? "nowplaying" : at == routerBrowser(run) ? "browser" : "other";
+    return formatted("%s:%zu", role, counts.lastStartItem);
+}
+
+bool routerPlaying() {
+    return playback_control::get()->is_playing();
+}
+
+bool routerLockOn(size_t playlist, uint32_t *mask, bool *named) {
+    *mask = 0;
+    *named = false;
+    if (playlist == SIZE_MAX) return false;
+    auto manager = playlist_manager::get();
+    if (!manager->playlist_lock_is_present(playlist)) return false;
+    *mask = (uint32_t)manager->playlist_lock_get_filter_mask(playlist);
+    pfc::string8 name;
+    *named = manager->playlist_lock_query_name(playlist, name) && strstr(name.c_str(), "(router 1)") != nullptr;
+    return true;
+}
+
+metadb_handle_list routerFixtureItems(const GUID &fixture) {
+    metadb_handle_list items;
+    const size_t at = playlistByGuid(fixture);
+    if (at != SIZE_MAX) playlist_manager::get()->playlist_get_all_items(at, items);
+    return items;
+}
+
+metadb_handle_list routerFirst(const metadb_handle_list &items, size_t from, size_t count) {
+    metadb_handle_list out;
+    for (size_t i = from; i < items.get_count() && i < from + count; i++) out.add_item(items[i]);
+    return out;
+}
+
+jl_router::Origin routerShowOrigin(const char *label) {
+    jl_router::Origin origin;
+    origin.source = "probe";
+    origin.kind = "playlist";
+    origin.label = label;
+    return origin;
+}
+
+// By value: the block below keeps run alive, which a reference wouldn't.
+void routerDone(RouterRunPtr run, const char *step, bool ok, const char *why, const std::string &fields) {
+    if (ok) run->passed++;
+    note("router_step", "index=%lu step=%s ok=%d why=%s playing=%d guard_stops=%u %s", (unsigned long)run->index, step,
+         ok ? 1 : 0, (why && why[0]) ? why : "-", routerPlaying() ? 1 : 0, g_guardStops, fields.c_str());
+    run->step++;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        routerRunStep(run);
+    });
+}
+
+// Looks every kRouterPollMs until done says so or kRouterHopWaitNs has gone, then then(whether it did).
+void routerWait(RouterRunPtr run, uint64_t sinceNs, uint64_t waitNs, bool (^done)(), void (^then)(bool)) {
+    if (done()) {
+        then(true);
+        return;
+    }
+    if (nowNs() - sinceNs >= waitNs) {
+        then(false);
+        return;
+    }
+    afterMs(kRouterPollMs, ^{
+        routerWait(run, sinceNs, waitNs, done, then);
+    });
+}
+
+// The lock's execute_default_action at item through the Instance's pointer (K2), then the fork's hop waited for. took:
+// what the lock answered; came: whether the hop ran.
+void routerLockCall(RouterRunPtr run, size_t item, void (^then)(bool took, bool came)) {
+    service_ptr_t<playlist_lock> lock = simplaylist::routerProbeInstance().installedLock();
+    if (!lock.is_valid()) {
+        then(false, false);
+        return;
+    }
+    const unsigned forksBefore = simplaylist::routerProbeCounts().forks;
+    const bool took = lock->execute_default_action(item);
+    if (!took) {
+        then(false, false);
+        return;
+    }
+    routerWait(run, nowNs(), kRouterHopWaitNs, ^bool {
+        return simplaylist::routerProbeCounts().forks > forksBefore;
+    }, ^(bool came) {
+        then(true, came);
+    });
+}
+
+void routerStepStart(RouterRunPtr run) {
+    const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+    const bool fixtures = playlistByGuid(run->f10k) != SIZE_MAX && playlistByGuid(run->f50k) != SIZE_MAX;
+    const bool ok = simplaylist::browsingOn() && counts.events >= 1 && counts.lastEventOn && fixtures;
+    routerDone(run, "start", ok, fixtures ? (ok ? "" : "not_started") : "no_fixtures",
+               formatted("browsing_on=%d events=%u last_on=%d fixtures=%d playlists=%zu", simplaylist::browsingOn() ? 1 : 0,
+                         counts.events, counts.lastEventOn ? 1 : 0, fixtures ? 1 : 0, run->playlistsAtStart));
+}
+
+void routerStepCensus(RouterRunPtr run) {
+    auto manager = playlist_manager::get();
+    size_t tagged = 0, origins = 0, ours = 0;
+    for (size_t i = 0; i < manager->get_playlist_count(); i++) {
+        if (routerProperty(i, jl_router::kRoleProperty)) tagged++;
+        if (routerProperty(i, jl_router::kOriginProperty)) origins++;
+        uint32_t mask = 0;
+        bool named = false;
+        if (routerLockOn(i, &mask, &named) && named) ours++;
+    }
+    routerDone(run, "census", tagged == 0 && origins == 0 && ours == 0, tagged ? "tagged" : "",
+               formatted("tagged=%zu origins=%zu ours=%zu", tagged, origins, ours));
+}
+
+void routerStepEnsure(RouterRunPtr run) {
+    auto manager = playlist_manager::get();
+    const size_t before = manager->get_playlist_count();
+    auto &router = simplaylist::routerProbeInstance().router();
+    const std::optional<size_t> browser = router.ensure(jl_router::Role::Browser, jl_router::CreateWhy::UserAsked);
+    const std::optional<size_t> nowPlaying = router.ensure(jl_router::Role::NowPlaying, jl_router::CreateWhy::UserAsked);
+    playlist_manager_v5::ptr manager5 = playlist_manager_v5::get();
+    if (browser) {
+        run->browser = manager5->playlist_get_guid(*browser);
+        run->haveBrowser = true;
+    }
+    if (nowPlaying) {
+        run->nowPlaying = manager5->playlist_get_guid(*nowPlaying);
+        run->haveNowPlaying = true;
+    }
+    const size_t after = manager->get_playlist_count();
+    const bool atEnd = browser && nowPlaying && *browser == before && *nowPlaying == before + 1 && after == before + 2;
+    pfc::string8 browserName, nowPlayingName;
+    const bool names = browser && nowPlaying && manager->playlist_get_name(*browser, browserName) &&
+                       manager->playlist_get_name(*nowPlaying, nowPlayingName) && strcmp(browserName.c_str(), "Browser") == 0 &&
+                       strcmp(nowPlayingName.c_str(), "Now Playing") == 0;
+    const bool browserTag = browser && routerTag(*browser) == jl_router::Role::Browser;
+    const bool nowPlayingTag = nowPlaying && routerTag(*nowPlaying) == jl_router::Role::NowPlaying;
+    const std::optional<GUID> ownerBrowser = simplaylist_config::getSharedConfigGuid(jl_router::kOwnerBrowserKey);
+    const std::optional<GUID> ownerNowPlaying = simplaylist_config::getSharedConfigGuid(jl_router::kOwnerNowPlayingKey);
+    const bool ownersOk = browser && nowPlaying && ownerBrowser && *ownerBrowser == run->browser && ownerNowPlaying &&
+                          *ownerNowPlaying == run->nowPlaying;
+    const long added = (long)after - (long)before;
+    // The lock comes from the router's own refresh, a hop after the playlists' creation.
+    afterMs(4 * kRouterPollMs, ^{
+        uint32_t mask = 0, npMask = 0;
+        bool named = false, npNamed = false;
+        const bool lock = routerLockOn(routerBrowser(*run), &mask, &named);
+        const bool npLock = routerLockOn(routerNowPlaying(*run), &npMask, &npNamed);
+        const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+        const bool ok = added == 2 && atEnd && names && browserTag && nowPlayingTag && ownersOk && lock && mask == 0x40 &&
+                        named && !npLock;
+        routerDone(run, "ensure", ok, !browser || !nowPlaying ? "not_made" : !lock ? "no_lock" : "",
+                   formatted("added=%ld at_end=%d names=%d browser_tag=%d np_tag=%d owners=%d lock=%d mask=0x%x lock_name=%d "
+                             "np_lock=%d installs=%u prop_writes=%u",
+                             added, atEnd ? 1 : 0, names ? 1 : 0, browserTag ? 1 : 0, nowPlayingTag ? 1 : 0, ownersOk ? 1 : 0,
+                             lock ? 1 : 0, mask, named ? 1 : 0, npLock ? 1 : 0, counts.lockInstalls, counts.propertyWrites));
+    });
+}
+
+void routerStepShow1(RouterRunPtr run) {
+    const metadb_handle_list items = routerFixtureItems(run->f10k);
+    const jl_router::Result result =
+        simplaylist::routerProbeInstance().router().show(items, routerShowOrigin(kRouterLabel1));
+    const size_t browser = routerBrowser(*run);
+    const RouterList list = routerList(browser);
+    const RouterList fixture = routerList(playlistByGuid(run->f10k));
+    const std::optional<jl_router::Origin> origin = routerOrigin(browser);
+    run->g1 = origin ? origin->gen : 0;
+    const bool undo = browser != SIZE_MAX && playlist_manager::get()->playlist_is_undo_available(browser);
+    const bool label = origin && origin->label == kRouterLabel1;
+    const bool ok = result == jl_router::Result::Done && sameList(list, fixture) && run->g1 != 0 && routerHolds(origin, list) &&
+                    undo && label;
+    routerDone(run, "show1", ok, "",
+               formatted("result=%d count=%zu same_as_fixture=%d gen=%d holds=%d undo=%d label=%d", (int)result, list.count,
+                         sameList(list, fixture) ? 1 : 0, run->g1 != 0 ? 1 : 0, routerHolds(origin, list) ? 1 : 0, undo ? 1 : 0,
+                         label ? 1 : 0));
+}
+
+void routerStepFork1(RouterRunPtr run) {
+    auto manager = playlist_manager::get();
+    const size_t queueBefore = manager->queue_get_count();
+    const metadb_handle_list fixture = routerFixtureItems(run->f10k);
+    for (size_t i = 0; i < kRouterQueued && i < fixture.get_count(); i++) manager->queue_add_item(fixture[i]);
+    const RouterList browserBefore = routerList(routerBrowser(*run));
+    const RouterList fixtureBefore = routerList(playlistByGuid(run->f10k));
+    const simplaylist::RouterProbeCounts at = simplaylist::routerProbeCounts();
+    routerLockCall(run, kRouterForkItem, ^(bool took, bool came) {
+        auto pm = playlist_manager::get();
+        const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+        const size_t nowPlaying = routerNowPlaying(*run);
+        const RouterList np = routerList(nowPlaying);
+        const RouterList browser = routerList(routerBrowser(*run));
+        const RouterList fixtureNow = routerList(playlistByGuid(run->f10k));
+        const std::optional<jl_router::Origin> origin = routerOrigin(nowPlaying);
+        const bool genOk = origin && origin->gen == run->g1 && run->g1 != 0;
+        const bool via = origin && origin->via == jl_router::kViaBrowser;
+        const bool undo = nowPlaying != SIZE_MAX && pm->playlist_is_undo_available(nowPlaying);
+        const size_t focus = nowPlaying != SIZE_MAX ? pm->playlist_get_focus_item(nowPlaying) : SIZE_MAX;
+        const std::string start = routerStartText(*run, counts);
+        const bool reached = counts.lockReached == at.lockReached + 1 && counts.lockForked == at.lockForked + 1;
+        const bool ok = took && came && reached && counts.lastForkResult == (int)jl_router::Result::Done &&
+                        start == formatted("nowplaying:%zu", kRouterForkItem) && sameList(np, browser) && genOk && via &&
+                        routerHolds(origin, np) && sameList(browser, browserBefore) && sameList(fixtureNow, fixtureBefore) && undo &&
+                        !routerPlaying() && g_guardStops == 0;
+        routerDone(run, "fork1", ok, !took ? "lock_said_no" : !came ? "no_hop" : "",
+                   formatted("took=%d lock_reached=%d result=%d start=%s np_count=%zu np_same=%d np_gen=%d np_via=%d np_holds=%d "
+                             "browser_same=%d fixture_same=%d np_undo=%d np_focus=%ld queue_before=%zu queue_after=%zu fork_us=%llu",
+                             took ? 1 : 0, reached ? 1 : 0, counts.lastForkResult, start.c_str(), np.count, sameList(np, browser) ? 1 : 0,
+                             genOk ? 1 : 0, via ? 1 : 0, routerHolds(origin, np) ? 1 : 0, sameList(browser, browserBefore) ? 1 : 0,
+                             sameList(fixtureNow, fixtureBefore) ? 1 : 0, undo ? 1 : 0, focus == SIZE_MAX ? -1L : (long)focus,
+                             queueBefore, pm->queue_get_count(), (unsigned long long)(counts.lastForkNs / NSEC_PER_USEC)));
+    });
+}
+
+void routerStepStartOnly(RouterRunPtr run) {
+    const RouterList before = routerList(routerNowPlaying(*run));
+    const simplaylist::RouterProbeCounts at = simplaylist::routerProbeCounts();
+    routerLockCall(run, kRouterForkItem, ^(bool took, bool came) {
+        auto pm = playlist_manager::get();
+        const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+        const size_t nowPlaying = routerNowPlaying(*run);
+        const RouterList same = routerList(nowPlaying);
+        const std::string start = routerStartText(*run, counts);
+        const bool started = counts.starts == at.starts + 1 && start == formatted("nowplaying:%zu", kRouterForkItem);
+        const bool undone = nowPlaying != SIZE_MAX && pm->playlist_undo_restore(nowPlaying);
+        const size_t undoCount = nowPlaying != SIZE_MAX ? pm->playlist_get_item_count(nowPlaying) : SIZE_MAX;
+        const bool redone = nowPlaying != SIZE_MAX && pm->playlist_redo_restore(nowPlaying);
+        const RouterList back = routerList(nowPlaying);
+        const bool ok = took && came && started && sameList(same, before) && undone && undoCount == 0 && redone &&
+                        sameList(back, before) && !routerPlaying() && g_guardStops == 0;
+        routerDone(run, "start_only", ok, !took ? "lock_said_no" : !came ? "no_hop" : "",
+                   formatted("took=%d start=%s starts_delta=%u np_same=%d undo_ok=%d undo_count=%ld redo_ok=%d redo_same=%d",
+                             took ? 1 : 0, start.c_str(), counts.starts - at.starts, sameList(same, before) ? 1 : 0, undone ? 1 : 0,
+                             undoCount == SIZE_MAX ? -1L : (long)undoCount, redone ? 1 : 0, sameList(back, before) ? 1 : 0));
+    });
+}
+
+void routerStepFork2(RouterRunPtr run) {
+    const metadb_handle_list items = routerFixtureItems(run->f50k);
+    const jl_router::Result result =
+        simplaylist::routerProbeInstance().router().show(items, routerShowOrigin(kRouterLabel2));
+    const std::optional<jl_router::Origin> shown = routerOrigin(routerBrowser(*run));
+    run->g2 = shown ? shown->gen : 0;
+    const bool genNew = run->g2 != 0 && run->g2 != run->g1;
+    routerLockCall(run, kRouterForkItem2, ^(bool took, bool came) {
+        auto pm = playlist_manager::get();
+        const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+        const size_t nowPlaying = routerNowPlaying(*run);
+        const RouterList np = routerList(nowPlaying);
+        const RouterList browser = routerList(routerBrowser(*run));
+        const std::optional<jl_router::Origin> origin = routerOrigin(nowPlaying);
+        const bool genOk = origin && origin->gen == run->g2 && run->g2 != 0;
+        const std::string start = routerStartText(*run, counts);
+        const uint64_t forkUs = counts.lastForkNs / NSEC_PER_USEC;
+        const bool undone = nowPlaying != SIZE_MAX && pm->playlist_undo_restore(nowPlaying);
+        const RouterList afterUndo = routerList(nowPlaying);
+        const bool redone = nowPlaying != SIZE_MAX && pm->playlist_redo_restore(nowPlaying);
+        const RouterList afterRedo = routerList(nowPlaying);
+        const RouterList first = routerList(playlistByGuid(run->f10k));
+        const RouterList second = routerList(playlistByGuid(run->f50k));
+        const bool ok = result == jl_router::Result::Done && genNew && took && came &&
+                        start == formatted("nowplaying:%zu", kRouterForkItem2) && sameList(np, browser) && sameList(np, second) &&
+                        genOk && undone && sameList(afterUndo, first) && redone && sameList(afterRedo, second) &&
+                        !routerPlaying() && g_guardStops == 0;
+        routerDone(run, "fork2", ok, !took ? "lock_said_no" : !came ? "no_hop" : "",
+                   formatted("result=%d gen_new=%d took=%d start=%s np_count=%zu np_same=%d np_gen=%d undo_ok=%d undo_first=%d "
+                             "redo_ok=%d redo_second=%d fork_us=%llu",
+                             (int)result, genNew ? 1 : 0, took ? 1 : 0, start.c_str(), np.count, sameList(np, browser) ? 1 : 0,
+                             genOk ? 1 : 0, undone ? 1 : 0, sameList(afterUndo, first) ? 1 : 0, redone ? 1 : 0,
+                             sameList(afterRedo, second) ? 1 : 0, (unsigned long long)forkUs));
+    });
+}
+
+// The first visible panel that shows the playlist with this GUID, or nil.
+SimPlaylistController *routerPanelShowing(const GUID &guid) {
+    const std::string want = simplaylist::PlaylistRef::fromGuid(guid).toString();
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        if (panelHidden(controller)) continue;
+        NSString *current = [controller probePanelSummary][@"current"];
+        if ([current isKindOfClass:[NSString class]] && sameGuidText(current.UTF8String ?: "", want)) return controller;
+    }
+    return nil;
+}
+
+// Cmd+Z, or Cmd+Shift+Z, through the view's performKeyEquivalent:, the view made first responder, as listopsUndo does.
+bool routerUndoKey(RouterRun &run, SimPlaylistView *view, bool redo) {
+    NSWindow *window = view.window;
+    if (!window) return false;
+    if (!run.responderWindow) {
+        run.responderWindow = window;
+        run.responderBefore = window.firstResponder;
+    }
+    if (window.firstResponder != view) [window makeFirstResponder:view];
+    if (window.firstResponder != view) return false;
+    NSEvent *event = listopsKeyEvent(view, redo ? @"Z" : @"z", 6, NSEventModifierFlagCommand | (redo ? NSEventModifierFlagShift : 0));
+    return [view performKeyEquivalent:event];
+}
+
+void routerRestoreResponder(RouterRun &run) {
+    if (run.responderWindow) [run.responderWindow makeFirstResponder:run.responderBefore];
+    run.responderWindow = nil;
+    run.responderBefore = nil;
+}
+
+void routerStepBrowserUndo(RouterRunPtr run) {
+    const size_t browser = routerBrowser(*run);
+    if (browser == SIZE_MAX) {
+        routerDone(run, "browser_undo", false, "no_browser", "panel=0");
+        return;
+    }
+    playlist_manager::get()->set_active_playlist(browser);
+    const GUID guid = run->browser;
+    routerWait(run, nowNs(), kRouterPanelWaitNs, ^bool {
+        return routerPanelShowing(guid) != nil;
+    }, ^(bool shown) {
+        SimPlaylistController *panel = shown ? routerPanelShowing(guid) : nil;
+        if (!panel) {
+            routerDone(run, "browser_undo", false, "no_panel", "panel=0");
+            return;
+        }
+        const size_t at = routerBrowser(*run);
+        const bool keyUndo = routerUndoKey(*run, panel.playlistView, false);
+        const RouterList afterUndo = routerList(at);
+        const std::optional<jl_router::Origin> originUndo = routerOrigin(at);
+        const bool undoFirst = sameList(afterUndo, routerList(playlistByGuid(run->f10k)));
+        const bool labelSecond = originUndo && originUndo->label == kRouterLabel2 && originUndo->gen == run->g2;
+        const bool holdsUndo = routerHolds(originUndo, afterUndo);
+        const bool keyRedo = routerUndoKey(*run, panel.playlistView, true);
+        const RouterList afterRedo = routerList(at);
+        const std::optional<jl_router::Origin> originRedo = routerOrigin(at);
+        const bool redoSecond = sameList(afterRedo, routerList(playlistByGuid(run->f50k)));
+        const bool holdsRedo = routerHolds(originRedo, afterRedo);
+        routerRestoreResponder(*run);
+        const bool ok = keyUndo && undoFirst && labelSecond && !holdsUndo && keyRedo && redoSecond && holdsRedo;
+        routerDone(run, "browser_undo", ok, !keyUndo ? "key_not_taken" : "",
+                   formatted("panel=1 key_undo=%d undo_first=%d label_second=%d holds_after_undo=%d band=%s key_redo=%d "
+                             "redo_second=%d holds_after_redo=%d",
+                             keyUndo ? 1 : 0, undoFirst ? 1 : 0, labelSecond ? 1 : 0, holdsUndo ? 1 : 0,
+                             holdsUndo ? "label" : "plain", keyRedo ? 1 : 0, redoSecond ? 1 : 0, holdsRedo ? 1 : 0));
+    });
+}
+
+// One of the Finder step's four: the behavior in the overlay, then (a) Now Playing active, a Show into the Browser, which
+// isn't active, and the lock's fork into Now Playing, or (b) the Browser active and a Show into it. Then the policy's hop.
+void routerFinderPart(RouterRunPtr run, int behavior, bool intoNowPlaying, void (^then)(uint64_t acts)) {
+    configOverlay().writeInt(simplaylist_config::kFinderOpenBehavior, behavior);
+    if (behavior == 2) configOverlay().writeString(simplaylist_config::kFinderOpenTargetPlaylist, kRouterFinderTarget);
+    const uint64_t actsBefore = g_finderActs.load(std::memory_order_relaxed);
+    auto &router = simplaylist::routerProbeInstance().router();
+    auto manager = playlist_manager::get();
+    const metadb_handle_list items = routerFixtureItems(intoNowPlaying ? run->f10k : run->f50k);
+    if (intoNowPlaying) {
+        const size_t nowPlaying = routerNowPlaying(*run);
+        if (nowPlaying != SIZE_MAX) manager->set_active_playlist(nowPlaying);
+        router.show(items, routerShowOrigin(kRouterLabel1));
+        routerLockCall(run, 0, ^(bool, bool) {
+            afterMs(kRouterFinderWaitMs, ^{
+                then(g_finderActs.load(std::memory_order_relaxed) - actsBefore);
+            });
+        });
+        return;
+    }
+    const size_t browser = routerBrowser(*run);
+    if (browser != SIZE_MAX) manager->set_active_playlist(browser);
+    router.show(items, routerShowOrigin(kRouterLabel2));
+    afterMs(kRouterFinderWaitMs, ^{
+        then(g_finderActs.load(std::memory_order_relaxed) - actsBefore);
+    });
+}
+
+void routerStepFinder(RouterRunPtr run) {
+    configOverlay().setOn(true);
+    run->overlaySet = true;
+    routerFinderPart(run, 1, true, ^(uint64_t npAppend) {
+        routerFinderPart(run, 1, false, ^(uint64_t browserAppend) {
+            routerFinderPart(run, 2, true, ^(uint64_t npSend) {
+                routerFinderPart(run, 2, false, ^(uint64_t browserSend) {
+                    configOverlay().remove(simplaylist_config::kFinderOpenBehavior);
+                    configOverlay().remove(simplaylist_config::kFinderOpenTargetPlaylist);
+                    configOverlay().setOn(false);
+                    run->overlaySet = false;
+                    const bool target = playlist_manager::get()->find_playlist(kRouterFinderTarget) != SIZE_MAX;
+                    const bool ok = npAppend == 0 && browserAppend == 0 && npSend == 0 && browserSend == 0;
+                    routerDone(run, "finder", ok, ok ? "" : "policy_acted",
+                               formatted("acts_np_append=%llu acts_browser_append=%llu acts_np_send=%llu acts_browser_send=%llu "
+                                         "target_made=%d",
+                                         (unsigned long long)npAppend, (unsigned long long)browserAppend,
+                                         (unsigned long long)npSend, (unsigned long long)browserSend, target ? 1 : 0));
+                });
+            });
+        });
+    });
+}
+
+void routerStepQueue(RouterRunPtr run) {
+    auto manager = playlist_manager::get();
+    auto &router = simplaylist::routerProbeInstance().router();
+    const metadb_handle_list fixture = routerFixtureItems(run->f10k);
+    manager->queue_flush();
+    const jl_router::Result added = router.addToQueue(routerFirst(fixture, 0, kRouterQueued));
+    pfc::list_t<t_playback_queue_item> queue;
+    manager->queue_get_contents(queue);
+    const size_t afterAdd = queue.get_count();
+    size_t byHandle = 0;
+    for (size_t i = 0; i < queue.get_count(); i++) {
+        if (queue[i].m_playlist == SIZE_MAX) byHandle++;
+    }
+    const jl_router::Result next = router.playNext(routerFirst(fixture, kRouterQueued, 1));
+    queue.remove_all();
+    manager->queue_get_contents(queue);
+    const size_t afterNext = queue.get_count();
+    const bool firstNew = afterNext > 0 && fixture.get_count() > kRouterQueued && queue[0].m_handle == fixture[kRouterQueued];
+    bool restKept = afterNext == kRouterQueued + 1;
+    for (size_t i = 0; restKept && i < kRouterQueued; i++) restKept = queue[i + 1].m_handle == fixture[i];
+    manager->queue_flush();
+    const bool ok = added == jl_router::Result::Done && afterAdd == kRouterQueued && byHandle == kRouterQueued &&
+                    next == jl_router::Result::Done && firstNew && restKept;
+    routerDone(run, "queue", ok, "",
+               formatted("add=%d after_add=%zu by_handle=%zu next=%d after_next=%zu first_new=%d rest_kept=%d", (int)added, afterAdd,
+                         byHandle, (int)next, afterNext, firstNew ? 1 : 0, restKept ? 1 : 0));
+}
+
+void routerStepModeOff(RouterRunPtr run) {
+    const size_t before = playlist_manager::get()->get_playlist_count();
+    const unsigned eventsBefore = simplaylist::routerProbeCounts().events;
+    configOverlay().pinInt(jl_router::kModeKey, 0);
+    simplaylist::browsingChanged();
+    routerWait(run, nowNs(), kRouterHopWaitNs, ^bool {
+        return simplaylist::routerProbeCounts().events > eventsBefore;
+    }, ^(bool came) {
+        const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+        const size_t browser = routerBrowser(*run);
+        uint32_t mask = 0;
+        bool named = false;
+        const bool lock = routerLockOn(browser, &mask, &named);
+        const bool countSame = playlist_manager::get()->get_playlist_count() == before;
+        const bool browserTag = routerTag(browser) == jl_router::Role::Browser;
+        const bool nowPlayingTag = routerTag(routerNowPlaying(*run)) == jl_router::Role::NowPlaying;
+        const bool roleNone = simplaylist::roleOfIndex(browser) == jl_router::Role::None;
+        const bool ok = came && !counts.lastEventOn && !simplaylist::browsingOn() && !lock && countSame && browserTag &&
+                        nowPlayingTag && roleNone;
+        routerDone(run, "mode_off", ok, came ? "" : "no_event",
+                   formatted("event=%d last_on=%d browsing_on=%d lock=%d count_same=%d browser_tag=%d np_tag=%d role_none=%d",
+                             came ? 1 : 0, counts.lastEventOn ? 1 : 0, simplaylist::browsingOn() ? 1 : 0, lock ? 1 : 0,
+                             countSame ? 1 : 0, browserTag ? 1 : 0, nowPlayingTag ? 1 : 0, roleNone ? 1 : 0));
+    });
+}
+
+// Whatever the steps before did or didn't, on every way out: the overlay off, the first responder back, the playlist active
+// at the start active again, the trial's playlists removed and the queue flushed. Mode 0 is pinned by then (mode_off, or
+// here, with browsingChanged, idempotent), so the router doesn't answer the removals. Counts what it removed.
+size_t routerPutBack(RouterRun &run) {
+    if (run.overlaySet) {
+        configOverlay().remove(simplaylist_config::kFinderOpenBehavior);
+        configOverlay().remove(simplaylist_config::kFinderOpenTargetPlaylist);
+        configOverlay().setOn(false);
+        run.overlaySet = false;
+    }
+    routerRestoreResponder(run);
+    configOverlay().pinInt(jl_router::kModeKey, 0);
+    simplaylist::browsingChanged();
+    auto manager = playlist_manager::get();
+    if (run.hadActive) {
+        const size_t active = playlistByGuid(run.activeAtStart);
+        if (active != SIZE_MAX) manager->set_active_playlist(active);
+    }
+    const size_t count = manager->get_playlist_count();
+    pfc::bit_array_bittable mask(count);
+    size_t removing = 0;
+    for (size_t at : {routerBrowser(run), routerNowPlaying(run), manager->find_playlist(kRouterFinderTarget)}) {
+        if (at != SIZE_MAX && at < count && !mask.get(at)) {
+            mask.set(at, true);
+            removing++;
+        }
+    }
+    if (removing > 0) manager->remove_playlists(mask);
+    manager->queue_flush();
+    return removing;
+}
+
+void routerStepCleanup(RouterRunPtr run) {
+    const size_t removed = routerPutBack(*run);
+    auto manager = playlist_manager::get();
+    const bool countBack = manager->get_playlist_count() == run->playlistsAtStart;
+    const bool activeBack = !run->hadActive || manager->get_active_playlist() == playlistByGuid(run->activeAtStart);
+    routerDone(run, "cleanup", countBack && activeBack, "",
+               formatted("removed=%zu count_back=%d active_back=%d queue=%zu", removed, countBack ? 1 : 0, activeBack ? 1 : 0,
+                         manager->queue_get_count()));
+}
+
+const std::pair<const char *, void (*)(RouterRunPtr)> kRouterSteps[] = {
+    {"start", routerStepStart},         {"census", routerStepCensus},     {"ensure", routerStepEnsure},
+    {"show1", routerStepShow1},         {"fork1", routerStepFork1},       {"start_only", routerStepStartOnly},
+    {"fork2", routerStepFork2},         {"browser_undo", routerStepBrowserUndo}, {"finder", routerStepFinder},
+    {"queue", routerStepQueue},         {"mode_off", routerStepModeOff},  {"cleanup", routerStepCleanup},
+};
+constexpr size_t kRouterStepCount = sizeof(kRouterSteps) / sizeof(kRouterSteps[0]);
+
+void routerFinish(const RouterRunPtr &run, const char *status) {
+    note("trial_end", "index=%lu kind=router status=%s elapsed_ms=%llu steps=%zu passed=%u guard_stops=%u",
+         (unsigned long)run->index, status, (nowNs() - run->startNs) / NSEC_PER_MSEC, run->step, run->passed, g_guardStops);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) next();
+}
+
+void routerRunStep(RouterRunPtr run) {
+    if (run->step >= kRouterStepCount) {
+        routerFinish(run, "done");
+        return;
+    }
+    const auto &step = kRouterSteps[run->step];
+    try {
+        step.second(run);
+    } catch (const std::exception &) {
+        note("router_step", "index=%lu step=%s ok=0 why=exception", (unsigned long)run->index, step.first);
+        routerPutBack(*run);
+        routerFinish(run, "exception");
+    }
+}
+
+void startRouter(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<RouterRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    auto manager = playlist_manager::get();
+    std::string resolvedBy;
+    const id f10kSpec = spec[@"f10k"];
+    const id f50kSpec = spec[@"f50k"];
+    const size_t f10k = [f10kSpec isKindOfClass:[NSDictionary class]] ? resolvePlaylist(f10kSpec, &resolvedBy) : SIZE_MAX;
+    const size_t f50k = [f50kSpec isKindOfClass:[NSDictionary class]] ? resolvePlaylist(f50kSpec, &resolvedBy) : SIZE_MAX;
+    playlist_manager_v5::ptr manager5;
+    const bool guids = playlist_manager_v5::tryGet(manager5);
+    if (guids && f10k != SIZE_MAX) run->f10k = manager5->playlist_get_guid(f10k);
+    if (guids && f50k != SIZE_MAX) run->f50k = manager5->playlist_get_guid(f50k);
+    run->playlistsAtStart = manager->get_playlist_count();
+    const size_t active = manager->get_active_playlist();
+    run->hadActive = guids && active != SIZE_MAX;
+    if (run->hadActive) run->activeAtStart = manager5->playlist_get_guid(active);
+    note("trial_begin", "index=%lu kind=router f10k=%d f50k=%d playlists=%zu mode=%lld", (unsigned long)index,
+         f10k != SIZE_MAX ? 1 : 0, f50k != SIZE_MAX ? 1 : 0, run->playlistsAtStart,
+         (long long)simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0));
+    if (!guids || f10k == SIZE_MAX || f50k == SIZE_MAX) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)index, guids ? "no_fixtures" : "no_playlist_guids");
+        routerFinish(run, "error");
+        return;
+    }
+    routerRunStep(run);
+}
+
+void runRouterTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        try {
+            startRouter(index, spec, next);
+        } catch (const std::exception &e) {
+            note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+            next();
+        }
+    });
+}
+
 // --- The profile census in process (W1): docs/OPEN_PATH_PROBE.md, "Census". ---
 //
-// Each playlist's lock and the store's jl.browsing keys, read and nothing written: the playlist manager's lock queries and
-// configStore's listDomainValues. At the plan's end, before any quit, as a lock lasts only while its owner keeps it and an
+// Each playlist's lock, whether it carries the play router's role and origin properties (W12), and the store's jl.browsing
+// keys, read and nothing written: the playlist manager's lock and property queries and configStore's listDomainValues. At the plan's end, before any quit, as a lock lasts only while its owner keeps it and an
 // owner lets go at on_quit: endPlan, and quit_held's quit, which times nothing between its quit_requested and the gate.
 // Not the in-flight trial's quit: from its quit_requested to the gate is what that trial measures, with the query still
 // out, and a playlist walk, the lines' writes and listDomainValues on main would sit in it. That launch has no in-process
@@ -6573,6 +7285,7 @@ void noteCensus() {
     size_t playlists = 0;
     try {
         auto manager = playlist_manager::get();
+        auto manager2 = playlist_manager_v2::get();
         playlist_manager_v5::ptr manager5;
         const bool guids = playlist_manager_v5::tryGet(manager5);
         playlists = manager->get_playlist_count();
@@ -6589,8 +7302,11 @@ void noteCensus() {
             if (locked && manager->playlist_lock_query_name(i, name)) {
                 nameHash = formatted("%016llx", (unsigned long long)fnv1a(name.c_str(), name.length()));
             }
-            note("census_pl", "i=%zu gh=%s lock=%d mask=0x%x lockname_hash=%s", i, gh.c_str(), locked ? 1 : 0, mask,
-                 nameHash.c_str());
+            // W12: whether it carries the play router's role and origin properties (shared/JLPlayRouter.h): two reads.
+            const bool role = manager2->playlist_have_property(i, jl_router::kRoleProperty);
+            const bool origin = manager2->playlist_have_property(i, jl_router::kOriginProperty);
+            note("census_pl", "i=%zu gh=%s lock=%d mask=0x%x lockname_hash=%s role=%d origin=%d", i, gh.c_str(), locked ? 1 : 0,
+                 mask, nameHash.c_str(), role ? 1 : 0, origin ? 1 : 0);
         }
     } catch (const std::exception &) {
         note("census_error", "reason=playlists_threw");
@@ -8780,6 +9496,8 @@ void runNextTrial() {
         runPanelsTrial(index, trial, next);
     } else if ([name isEqualToString:@"styles"]) {
         runStylesTrial(index, trial, next);
+    } else if ([name isEqualToString:@"router"]) {
+        runRouterTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();
@@ -8790,6 +9508,8 @@ void runNextTrial() {
 // otherwise run every trial and every classic shot. The plan's pin_settings sets a key's pinned value, List's by default;
 // a trial whose config overlay holds a key overrides it (ConfigOverlay). Any other key, or a value that isn't a whole
 // number, is refused and logged, and that key keeps its default.
+// D230 (W12): the suite switch jl.browsing.mode too, 0 (Browsing off) unless the plan pins it, under its full name as
+// simplaylist_config::getSharedConfigInt asks for it: whatever the daily profile holds, a run is in mode 0.
 void pinStyleSettings(id field) {
     struct Pin {
         const char *key;
@@ -8799,6 +9519,7 @@ void pinStyleSettings(id field) {
         {simplaylist_config::kDisplayStyle, simplaylist_config::kDefaultDisplayStyle},
         {simplaylist_config::kRowsGroupHeaders, simplaylist_config::kDefaultRowsGroupHeaders},
         {simplaylist_config::kGridTileSize, simplaylist_config::kDefaultGridTileSize},
+        {jl_router::kModeKey, 0},
     };
     NSDictionary *given = [field isKindOfClass:[NSDictionary class]] ? (NSDictionary *)field : nil;
     if (field && !given) note("pin_error", "reason=not_a_dictionary");
@@ -9169,6 +9890,10 @@ void noteArtRect(SimPlaylistView *view, NSInteger group, NSRect rect, NSImage *i
                                            kShotHeightPt, kShotScale, (int)kShotWidthPt * kShotScale,
                                            (int)kShotHeightPt * kShotScale);
     if (pixels.w > 0) g_shotDraw.rects.push_back(pixels);
+}
+
+void noteRecorded(const char *tag, const std::string &text) {
+    note(tag, "%s", text.c_str());
 }
 
 // Answers a pinned key whether the overlay is on or not (ConfigOverlay, pinStyleSettings).
