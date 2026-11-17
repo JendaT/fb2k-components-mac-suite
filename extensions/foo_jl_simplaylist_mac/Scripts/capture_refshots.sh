@@ -49,9 +49,10 @@
 #                  with the ones it has, and says which it left out; --only naming a shot it hasn't is
 #                  refused, as the comparison would count it as extra.
 #
-# Before the launch it checks local.conf and the music mount, and after it the prefs and the daily
-# files, as measure_open_path.sh does. A crash or hang gets one retry, then exits 2 (the two-attempt
-# rule). A lost mount, or one that has stopped answering, is a retry for the caller, not a result: it
+# Before the launch it checks local.conf and the music mount, and after it the prefs, the daily
+# files and the playback guard (K2: a stop exits 2 at once), as measure_open_path.sh does. A crash or
+# hang gets one retry, then exits 2 (the two-attempt rule). A lost mount, or one that has stopped
+# answering, is a retry for the caller, not a result: it
 # exits 2 and stores nothing.
 #
 # Exit codes: 0 ok; 1 refused; 2 a capture failed, or a shot in it isn't ok, or the stability gate
@@ -541,6 +542,12 @@ capture_attempt() {
     pid="$(cat "$OUTS/$name/launch.pid")"
     events="$OUTS/$name/events-$pid.tsv"
     warn_plan_end "$events" "$name"
+    # K2 (D233), as measure_open_path.sh holds every launch to it: a "# guard" line, the playback guard stopping playback
+    # at arming or a later start, fails the capture.
+    if grep -q $'^# guard\t' "$events"; then
+        grep $'^# guard\t' "$events"
+        fail_exit "the playback guard stopped playback in the sandbox: $name. Nothing in a probe build may start it (K2)."
+    fi
     if grep -q '^# trial_error' "$events"; then
         grep '^# trial_error' "$events"
         if grep -q 'unknown_kind=shots' "$events"; then

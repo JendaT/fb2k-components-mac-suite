@@ -65,6 +65,10 @@ The router trial (W12, measure_open_path.sh --router) checks the play router's s
 one launch's, pass or fail and which, for the driver; the report's "Router" section holds its steps. Its Finder step is W13's
 negative control, shown and left out of the verdict until W13.
 
+Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router) fails a launch with a
+"# guard" line, whatever its own checks say: K2's guard_stops == 0, in every trial (D233). measure_open_path.sh fails any
+launch with one before its verdict, and the report flags it.
+
 The output holds labels and counts only, never a playlist name, a GUID or a path, so it can be
 pasted into docs/DEVLOG.md. Tests/probe_report_check.py runs it on fixtures. Python 3.9: this is
 what the Command Line Tools have.
@@ -3128,7 +3132,7 @@ def estimated_verdict(folder):
     checks = estimated_checks(launch)
     if not checks:
         return "fail: no estimated trial in this launch"
-    failed = [what for what, passed, _ in checks if not passed]
+    failed = [what for what, passed, _ in checks if not passed] + guard_failures(launch)
     return "pass" if not failed else "fail: " + "; ".join(failed)
 
 
@@ -3280,7 +3284,7 @@ def knob_verdict(folder):
     read_events(launch)
     if knob_trial_of(launch) is None:
         return "fail: no knob trial in this launch"
-    failed = knob_failures(launch)
+    failed = knob_failures(launch) + guard_failures(launch)
     return "pass" if not failed else "fail: " + "; ".join(failed)
 
 
@@ -3517,7 +3521,7 @@ def menu_preview_verdict(folder):
     read_events(launch)
     if not menu_preview_asked(launch):
         return "fail: no menu preview in this launch"
-    failed = menu_preview_failures(launch)
+    failed = menu_preview_failures(launch) + guard_failures(launch)
     return "pass" if not failed else "fail: " + "; ".join(failed)
 
 
@@ -3557,6 +3561,12 @@ BOUND_STEP_COLUMNS = ("step", "settle", "driven", "why", "via", "active", "s_cou
 # one "fail, not gated yet"; the verdict, the driver's exit and the flags leave it out. None now: mixed's Properties half
 # (K6) was the one, and W6 gates it.
 UNGATED_CHECKS = ()
+
+
+def guard_failures(launch):
+    """K2's gate, in every verdict (D233): a launch with any "# guard" line fails, whatever its own checks say. The probe
+    writes one for each stop of playback, at arming or a later start, and for a guard that couldn't check or stop."""
+    return ["the playback guard stopped playback %d times (K2)" % launch.guard_stops] if launch.guard_stops else []
 
 
 def gated_failures(checks):
@@ -3994,7 +4004,7 @@ def bound_verdict(folder, kind):
     launch = verdict_launch(folder)
     if panels_trial_of(launch) is None:
         return "fail: no panels trial in this launch"
-    failed = bound_failures(launch, kind)
+    failed = bound_failures(launch, kind) + guard_failures(launch)
     return "pass" if not failed else "fail: " + "; ".join(failed)
 
 
@@ -4041,7 +4051,7 @@ def bound_edits_checks(launch, trial=None):
 def bound_edits_verdict(folder):
     launch = verdict_launch(folder)
     analyse_launch(launch)
-    failed = [what for what, passed, _ in bound_edits_checks(launch) if not passed]
+    failed = [what for what, passed, _ in bound_edits_checks(launch) if not passed] + guard_failures(launch)
     return "pass" if not failed else "fail: " + "; ".join(failed)
 
 
@@ -4606,7 +4616,7 @@ def styles_verdict(folder):
     read_events(launch)
     if styles_trial_of(launch) is None:
         return "fail: no styles trial in this launch"
-    failed = styles_failures(launch)
+    failed = styles_failures(launch) + guard_failures(launch)
     return "pass" if not failed else "fail: " + "; ".join(failed)
 
 

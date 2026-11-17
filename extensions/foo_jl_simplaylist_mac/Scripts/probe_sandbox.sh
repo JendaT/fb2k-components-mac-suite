@@ -2079,7 +2079,10 @@ cmd_smoke_check() {
         if [ "$value" = "$expected" ]; then pass "playlist count $value"; else fail "playlist count '$value', expected $expected"; fi
         value="$(smoke_value is_playing "$events")"
         if [ "$value" = "0" ]; then pass "not playing"; else fail "is_playing: '$value'"; fi
-        info "playback guard stops: $(smoke_value guard_stops "$events")"
+        # K2 (D233): every trial gates guard_stops == 0. Counted from the launch's "# guard" lines, one per stop at arming or
+        # of a later start, as the smoke line's guard_stops is taken once, in the smoke trial.
+        value="$(grep -c $'^# guard\t' "$events")"
+        if [ "$value" = "0" ]; then pass "no playback guard stop"; else fail "the playback guard stopped playback: $value # guard lines (K2)"; fi
 
         # 4. drawRect: and occlusion.
         value="$(smoke_value draw_fired "$events")"

@@ -2652,7 +2652,18 @@ start playback is written down instead. The play router's start hook is a record
 `SdkPlaylistHost::executeDefaultAction`, what a double-click, Return or Grid's group double-click reach, writes
 `# default_action playlist=browser|nowplaying|other item=` and starts nothing, and `togglePlayPause`, the Space key's,
 writes `# play_pause playing=0|1 paused=0|1` and does nothing. The playlist is named by the router's role only. Every
-trial from W12 on gates `guard_stops == 0`.
+trial gates `guard_stops == 0` (D233), counted from the launch's `# guard` lines, one per stop at arming or of a later start
+and one for a guard that couldn't check or stop:
+
+- `measure_open_path.sh` fails any launch of any mode with one before its verdict (exit 2, the line printed, no retry, no
+  `measure.done`), and `capture_refshots.sh` a capture the same way.
+- Each pass-or-fail verdict of `probe_report.py` (`--estimated-verdict`, `--knob-verdict`, `--menu-preview-verdict`,
+  `--bound-verdict`, `--mixed-verdict`, `--bound-edits-verdict`, `--styles-verdict`) adds `the playback guard stopped
+  playback N times (K2)` to its failures for a folder read on its own; `--router-verdict` has its own check, which also
+  reads `playing` and `guard_stops` at each step.
+- `smoke-check` FAILs on one.
+
+The report flags a launch with one, as before.
 
 ## Output
 

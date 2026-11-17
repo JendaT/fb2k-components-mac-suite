@@ -4424,3 +4424,27 @@ reads the mode, and nothing else (3.12). Untested in the app: nothing here was l
   `probe_sandbox.sh --self-test` 2464 passed, 0 failed; `measure_open_path.sh --router --dry-run` prints the one launch
   and writes nothing. No model or drawing code changed: the benchmark and the shot sets weren't run. Not run (the
   orchestrator's, at the run's tip): the `--router` trial and the mode-0 census on smoke, listops, panels and styles.
+
+## 2026-11-17: every trial gates the playback guard (W12 review)
+
+Review finding on W12 (K2, D233: `guard_stops == 0` in every trial). Only the router verdict read `launch.guard_stops`; the
+estimated, knob, menu preview, bound, mixed, bound edits and styles verdicts, the driver and `smoke-check` (an INFO line)
+passed a launch whose guard had stopped playback, which showed only as a line under the report's Flags. W12's
+OPEN_PATH_PROBE.md line said every trial gated it.
+
+- **Fix**: `measure_open_path.sh`'s `check_trials` fails any launch of any mode with a `# guard` line, before its verdict
+  and before a host-first rerun could hide it (exit 2, the lines printed, no retry, no `measure.done`), so trials with no
+  verdict of their own (timing rows, listops, panels, in-flight, census) gate it too. `capture_refshots.sh` fails a capture
+  the same way. Each pass-or-fail verdict of `probe_report.py` adds `the playback guard stopped playback N times (K2)` for a
+  folder read on its own (`guard_failures`); the router's own check is unchanged. `smoke-check` FAILs on one, counted from
+  the launch's `# guard` lines rather than the smoke line's count, which is taken once in the smoke trial. The report's
+  sections and flags are unchanged.
+- **Tests**: `probe_report_check.py`: each of the seven verdicts on its passing fixture with no guard line, a stop at
+  arming and two later stops (21 checks), a failing knob launch naming its own checks first, the router's own check on a
+  guard line; the new checks fail on W12's `probe_report.py` (15 of them, in a scratch copy). The self-test's fake app
+  writes a `# guard` line with `app_guard`: `smoke-check` FAILs on it and passes the clean run's gate, a `--listops`
+  launch exits 2 with no `measure.done` and no second try, a capture exits 2 with no retry and nothing stored.
+- **Checked**: `build.sh` 72 suites PASS (`probe_report_check` 1628 checks), BUILD SUCCEEDED; `build_probe.sh` BUILD
+  SUCCEEDED; `nm` 0 `spl_probe`, `nm -gU -C` 0 `jl_router`/`jl_pb` on the normal binary; `probe_sandbox.sh --self-test`
+  2476 passed, 0 failed. Tooling only: no source, model or drawing code changed, so the benchmark and the shot sets
+  weren't run. Not run (the orchestrator's): any launch.

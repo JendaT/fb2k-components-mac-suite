@@ -3770,7 +3770,37 @@ for arguments, wanted in ((["--router-verdict", os.path.join(FIXTURES, ROUTER_OK
                           universal_newlines=True)
     check("the command line: %s %s" % (arguments[0], arguments[1][-24:]), (done.returncode, done.stdout.strip()), wanted)
 
-# K11 (W12): a launch the probe ran in mode 0 is changed by any router_lock or router_prop mark, whatever its files say;
+# K2 (D233): every pass-or-fail verdict fails a launch with a "# guard" line, whatever its own checks say, as the router's
+# does through its own check. Copies of each verdict's passing fixture with one added: a stop at arming, or a later start.
+GUARD_FAILED = "fail: the playback guard stopped playback %d times (K2)"
+
+
+def guarded(name, verdict, lines):
+    """The verdict of a copy of the fixture name with lines added to its events."""
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, name)
+        shutil.copytree(os.path.join(FIXTURES, name), copied)
+        edit_file("events-1.tsv", lambda events: events + lines)(copied)
+        return verdict(copied)
+
+
+for name, verdict in (("estimatedok.estimated.r1.app.a1", report.estimated_verdict),
+                      ("knobok.knob.r1.app.a1", report.knob_verdict),
+                      (MENU_PREVIEW, report.menu_preview_verdict),
+                      (BOUND_OK, lambda folder: report.bound_verdict(folder, "bound")),
+                      (MIXED_OK, lambda folder: report.bound_verdict(folder, "mixed")),
+                      (BOUND_EDITS_OK, report.bound_edits_verdict),
+                      (OK_STYLES, report.styles_verdict)):
+    check("K2: %s passes with no guard line" % name, guarded(name, verdict, []), "pass")
+    check("K2: %s fails on a stop at arming" % name, guarded(name, verdict, ["# guard\t100\tstop why=arm"]), GUARD_FAILED % 1)
+    check("K2: %s fails on two later stops" % name, guarded(name, verdict, [
+        "# guard\t8000000000\tstop why=starting", "# guard\t8000000001\tstop why=new_track"]), GUARD_FAILED % 2)
+check("K2: a failing verdict names its own checks first", guarded("knobbad.knob.r1.app.a1", report.knob_verdict, [
+    "# guard\t100\tstop why=arm"]).endswith("; the playback guard stopped playback 1 times (K2)"), True)
+check("K2: the router's own check, not this one", guarded(ROUTER_OK, report.router_verdict, ["# guard\t100\tstop why=arm"]),
+      "fail: Nothing played: no guard stop, nothing playing at any step (K2)")
+
+# K11 (W12):a launch the probe ran in mode 0 is changed by any router_lock or router_prop mark, whatever its files say;
 # one in mode 1 (the router trial's) or from before W12 isn't held to it. Copies of censusok, whose plan pins nothing.
 MODE_0 = "# pin_settings\t500000000\tfrom=default display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=%s"
 

@@ -1095,6 +1095,8 @@ esac
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
 if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
+    # The playback guard stepping in on a start (K2).
+    [ ! -f "$SPL_FAKE/app_guard" ] || printf '# guard\t9000000000\tstop why=starting\n' >> "$events"
     sleep 0.2
     exit 0
 fi
@@ -1107,6 +1109,8 @@ touch "$HOME/Library/foobar2000-v2/new-file"
     printf '# smoke\t1\thome=%s\n' "$HOME"
     printf '# smoke\t1\tplaylists=%s\n' "$(cat "$SPL_FAKE/app_playlists" 2>/dev/null || echo 2)"
     printf '# smoke\t1\tis_playing=0\n# smoke\t1\tguard_stops=0\n'
+    # The playback guard stepping in after the smoke line's count was taken (K2).
+    [ ! -f "$SPL_FAKE/app_guard" ] || printf '# guard\t1\tstop why=starting\n'
     printf '# smoke\t1\tdraw_fired=%s\n' "$(cat "$SPL_FAKE/app_draw" 2>/dev/null || echo 1)"
     printf '# smoke\t1\tordered_front=0\n# smoke\t1\tocclusion_state=8194\n# smoke\t1\tmodal=0\n'
     if [ ! -f "$SPL_FAKE/app_no_quit_wait" ]; then
@@ -1201,7 +1205,7 @@ clear_flags() {
         "$FAKE/app_quit_left" "$FAKE/app_no_quit_wait" "$FAKE/app_promise_read_back" \
         "$FAKE/shots_status" "$FAKE/shots_no_image" "$FAKE/shots_no_image_variant2" "$FAKE/second_seen" \
         "$FAKE/variant_shots" "$FAKE/mount_hang" "$FAKE/app_drag_cut" "$FAKE/app_drag_sample" "$FAKE/app_lifetime" \
-        "$FAKE/cmp_fail" "$FAKE/app_add_mount" "$FAKE/mount_fail"
+        "$FAKE/cmp_fail" "$FAKE/app_add_mount" "$FAKE/mount_fail" "$FAKE/app_guard"
 }
 
 kill_fakes() {
@@ -1707,6 +1711,7 @@ output_has "smoke" "PASS  lsof showed the run copy's metadb.sqlite"
 output_has "smoke" "PASS  profile path is the clone's"
 output_has "smoke" "PASS  playlist count 2"
 output_has "smoke" "PASS  drawRect: fired"
+output_has "smoke" "PASS  no playback guard stop"
 output_has "smoke" "on_init"
 output_has "smoke" "INFO  wait at quit: 2.5 ms, 0 still in"
 output_has "smoke" "PASS  the drag source's promises: 20 of 20 tracks with a text path have one from the drag source, 0 with stats that aren't the track's"
@@ -1728,6 +1733,7 @@ echo 2 > "$FAKE/app_quit_left"
 echo '19 of 20' > "$FAKE/app_promise_read_back"
 echo 'stopped at its deadline, 19 tracks not read' > "$FAKE/app_drag_cut"
 echo '1 of 20 tracks read, the first track of 1 of 2 volumes' > "$FAKE/app_drag_sample"
+touch "$FAKE/app_guard"
 expect "launch" 0 -- launch l2
 expect "wait" 0 -- wait l2 --timeout 30
 expect "prefs-diff" 0 -- prefs-diff l2
@@ -1735,6 +1741,8 @@ expect "manifest-diff" 0 -- manifest-diff l2
 expect "wrong playlist count and no draw fail" 2 -- smoke-check l2
 output_has "smoke fail" "FAIL  playlist count '3', expected 2"
 output_has "smoke fail" "FAIL  drawRect: didn't fire"
+output_has "a guard stop after the smoke line's count, from the launch's guard lines (K2)" \
+    "FAIL  the playback guard stopped playback: 1 # guard lines (K2)"
 output_has "who the wait at quit left" "INFO  wait at quit: 2.5 ms, 2 still in"
 output_has "a promise off the resolver" "FAIL  promise read back: 19 of 20 equal the resolver"
 output_has "a promise off the resolver" "INFO  the first promise that differs: /Volumes/a/x against /Volumes/a-1/x"
@@ -3381,6 +3389,15 @@ output_has "which" "reason=not_settled"
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 
+touch "$FAKE/app_guard"
+expect_measure "a guard stop fails a launch with no verdict of its own (K2)" 2 -- --listops --label l4
+output_has "says so" "the playback guard stopped playback in the sandbox: l4.listops.r1.app.a1"
+output_has "with its line" "stop why=starting"
+same "and the launch doesn't count" "$(ls "$ROOT/out/l4.listops.r1.app.a1" | grep -c '^measure[.]done$')" "0"
+same "no second try" "$(launch_folders l4)" "1"
+/bin/rm -f "${FAKE:?}/app_guard"
+/bin/rm -rf "${ROOT:?}/run"
+
 section "measure_open_path.sh: the census"
 census_done() { sed -n 's/^census=//p' "$ROOT/out/$1.listops.r1.app.a1/measure.done"; }
 echo census_prop > "$FAKE/app_mode"
@@ -4426,6 +4443,14 @@ printf '%s blank\n' "$ONE_SHOT" > "$FAKE/shots_status"
 expect_capture "a shot that isn't ok" 2 -- --label s4 --only "$ONE_SHOT"
 output_has "says which" "$ONE_SHOT: blank"
 exists "the set is kept to look at" "$SETS_DIR/s4/$ONE_SHOT.png"
+clear_flags
+
+touch "$FAKE/app_guard"
+expect_capture "a guard stop fails the capture (K2)" 2 -- --label s4g --only "$ONE_SHOT"
+output_has "says so" "the playback guard stopped playback in the sandbox: shots.s4g.a1"
+output_has "with its line" "stop why=starting"
+same "no retry" "$(shot_launches s4g)" "1"
+absent "nothing stored" "$SETS_DIR/s4g"
 clear_flags
 
 echo crash > "$FAKE/app_mode"

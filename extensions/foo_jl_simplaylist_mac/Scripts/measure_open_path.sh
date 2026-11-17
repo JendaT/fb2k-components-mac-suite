@@ -222,6 +222,10 @@
 # line when it isn't same: mounts=new:<point> for a mount that wasn't there before (on a failed launch's line too). It fails
 # no launch, and nothing is unmounted.
 #
+# Every launch, of every mode, fails on the playback guard (K2, D233): a "# guard" line in its events, a stop at arming or
+# of a later start, prints that line and exits 2 before any verdict, and the launch doesn't count. Each pass-or-fail verdict
+# of probe_report.py holds a launch to the same, for a folder read on its own.
+#
 # Exit codes: 0 ok; 1 refused; 2 the test failed; 3 stop launches.
 #
 # Personal mapping comes from <probe root>/local.conf. See docs/OPEN_PATH_PROBE.md for the keys.
@@ -856,6 +860,13 @@ check_trials() {
     local name="$1" events pid timed
     pid="$(cat "$OUTS/$name/launch.pid")"
     events="$OUTS/$name/events-$pid.tsv"
+    # K2 (D233): nothing in the sandbox plays, so any trial the playback guard had to step in on fails, with or without a
+    # verdict of its own, and before a host-first rerun could hide it. The probe writes a "# guard" line for each stop, at
+    # arming or a later start, and for a guard that couldn't check or stop.
+    if grep -q $'^# guard\t' "$events"; then
+        grep $'^# guard\t' "$events"
+        fail_exit "the playback guard stopped playback in the sandbox: $name. Nothing in a probe build may start it (K2)."
+    fi
     if grep -q '^# trial_error' "$events"; then
         grep '^# trial_error' "$events"
         fail_exit "a trial couldn't run: $name. Check local.conf and the plan."
