@@ -24,6 +24,7 @@
     NSTextField *_statusLabel;
     NSTextField *_urlsLabel;
     NSImageView *_qrView;
+    NSButton    *_newCodeButton;
     id           _statusObserver;
 }
 @end
@@ -41,7 +42,7 @@
 - (NSString *)preferencesTitle { return @"LAN Remote"; }
 
 - (void)loadView {
-    RemoteFlippedView *view = [[RemoteFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 460, 470)];
+    RemoteFlippedView *view = [[RemoteFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 460, 506)];
     self.view = view;
     [self buildUI];
 
@@ -119,6 +120,14 @@
     [self.view addSubview:_qrView];
     y += 190;
 
+    _newCodeButton = [NSButton buttonWithTitle:@"New pairing code" target:self action:@selector(newPairingCode:)];
+    _newCodeButton.frame = NSMakeRect(labelX + 4, y, 150, 28);
+    [self.view addSubview:_newCodeButton];
+    NSTextField *newCodeNote = JLCreateHelperText(@"Signs out every paired phone.");
+    newCodeNote.frame = NSMakeRect(labelX + 162, y + 8, 270, 14);
+    [self.view addSubview:newCodeNote];
+    y += 36;
+
     NSTextField *helper = JLCreateHelperText(
         @"The phone must be on the same Wi-Fi as this Mac. Only devices on the local\n"
         @"network can connect. In Chrome, use ⋮ > Add to Home screen for an app icon.\n"
@@ -134,12 +143,16 @@
     _enabledCheckbox.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
     if (_portField.currentEditor == nil) _portField.integerValue = remote_config::port();
     _portField.enabled = enabled;
+    _newCodeButton.enabled = enabled;
     _statusLabel.stringValue = server.statusText;
 
     NSArray<NSString *> *urls = server.isListening ? [server localURLs] : @[];
     if (urls.count > 0) {
         _urlsLabel.stringValue = [urls componentsJoinedByString:@"\n"];
         _qrView.image = [self qrImageForString:urls.firstObject];
+    } else if (!enabled) {
+        _urlsLabel.stringValue = @"Turn on remote control to get the link and QR code";
+        _qrView.image = nil;
     } else {
         _urlsLabel.stringValue = server.isListening ? @"No local network connection found" : @"—";
         _qrView.image = nil;
@@ -166,6 +179,11 @@
 - (void)enabledChanged:(id)sender {
     remote_config::setEnabled(_enabledCheckbox.state == NSControlStateValueOn);
     [[RemoteServer shared] applyConfig];
+    [self refresh];
+}
+
+- (void)newPairingCode:(id)sender {
+    [[RemoteServer shared] resetPairingToken];
     [self refresh];
 }
 

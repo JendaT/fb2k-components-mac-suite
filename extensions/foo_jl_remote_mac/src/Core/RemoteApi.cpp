@@ -8,6 +8,7 @@
 
 #include <cerrno>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 
 namespace remote_api {
@@ -44,11 +45,21 @@ Decision fail(int status) {
     return d;
 }
 
+bool isApiPath(const std::string& path) {
+    return path.compare(0, 5, "/api/") == 0;
+}
+
 } // namespace
 
-Decision decide(const remote_http::Request& request, const std::string& clientIp) {
+Decision decide(const remote_http::Request& request, const std::string& clientIp,
+                const std::string& expectedToken) {
     if (!remote_policy::isLocalNetworkAddress(clientIp)) return fail(403);
     if (!remote_policy::isAllowedHost(request.header("host"))) return fail(403);
+    // Before routing, so a client without the token cannot probe API paths.
+    if (isApiPath(request.path)
+        && (expectedToken.empty() || !constantTimeEquals(request.header(kClientHeader), expectedToken))) {
+        return fail(401);
+    }
 
     bool pathKnown = false;
     for (const RouteEntry& entry : kRoutes) {
@@ -56,12 +67,52 @@ Decision decide(const remote_http::Request& request, const std::string& clientIp
         pathKnown = true;
         if (request.method != entry.method) continue;
 
-        if (request.method == "POST" && request.header(kClientHeader).empty()) return fail(403);
         Decision d;
         d.route = entry.route;
         return d;
     }
     return fail(pathKnown ? 405 : 404);
+}
+
+std::string encodeBase64Url(const unsigned char* data, size_t size) {
+    static const char kAlphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    std::string out;
+    out.reserve((size * 4 + 2) / 3);
+    for (size_t i = 0; i < size; i += 3) {
+        const size_t n = size - i < 3 ? size - i : 3;
+        uint32_t v = (uint32_t)data[i] << 16;
+        if (n > 1) v |= (uint32_t)data[i + 1] << 8;
+        if (n > 2) v |= (uint32_t)data[i + 2];
+        out += kAlphabet[(v >> 18) & 63];
+        out += kAlphabet[(v >> 12) & 63];
+        if (n > 1) out += kAlphabet[(v >> 6) & 63];
+        if (n > 2) out += kAlphabet[v & 63];
+    }
+    return out;
+}
+
+std::string generateToken() {
+    unsigned char bytes[kTokenBytes];
+    arc4random_buf(bytes, sizeof(bytes));
+    return encodeBase64Url(bytes, sizeof(bytes));
+}
+
+bool isWellFormedToken(const std::string& token) {
+    if (token.empty() || token.size() > kMaxTokenLength) return false;
+    for (char c : token) {
+        const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+                        || c == '-' || c == '_';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+bool constantTimeEquals(const std::string& a, const std::string& b) {
+    if (a.size() != b.size()) return false;
+    unsigned char diff = 0;
+    for (size_t i = 0; i < a.size(); ++i) diff |= (unsigned char)(a[i] ^ b[i]);
+    return diff == 0;
 }
 
 double clampVolumeDb(double db) {

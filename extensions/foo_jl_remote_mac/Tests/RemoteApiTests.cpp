@@ -10,25 +10,33 @@
 using namespace remote_api;
 using remote_http::Request;
 
-static Request makeRequest(const std::string& method, const std::string& path, bool clientHeader) {
+static const std::string kToken = "AAECAwQFBgcICQoLDA0ODw";
+
+// token: the X-Fb2k-Remote value to send; empty sends no header.
+static Request makeRequest(const std::string& method, const std::string& path,
+                           const std::string& token = kToken) {
     Request r;
     r.method = method;
     r.path = path;
     r.headers["host"] = "192.168.1.5:8890";
-    if (clientHeader) r.headers[kClientHeader] = "1";
+    if (!token.empty()) r.headers[kClientHeader] = token;
     return r;
+}
+
+static Decision decide(const Request& request, const std::string& clientIp) {
+    return remote_api::decide(request, clientIp, kToken);
 }
 
 static void testRouting() {
     g_context = "routing";
     const std::string phone = "192.168.1.20";
 
-    Decision d = decide(makeRequest("GET", "/", false), phone);
+    Decision d = decide(makeRequest("GET", "/", ""), phone);
     CHECK(d.errorStatus == 0 && d.route == Route::Index, "index");
-    d = decide(makeRequest("GET", "/index.html", false), phone);
+    d = decide(makeRequest("GET", "/index.html", ""), phone);
     CHECK(d.errorStatus == 0 && d.route == Route::Index, "index.html");
-    d = decide(makeRequest("GET", "/api/state", false), phone);
-    CHECK(d.errorStatus == 0 && d.route == Route::State, "state needs no client header");
+    d = decide(makeRequest("GET", "/api/state"), phone);
+    CHECK(d.errorStatus == 0 && d.route == Route::State, "state");
 
     struct { const char* path; Route route; } posts[] = {
         { "/api/play_pause", Route::PlayPause }, { "/api/play", Route::Play },
@@ -40,39 +48,117 @@ static void testRouting() {
     };
     for (const auto& p : posts) {
         g_context = std::string("routing ") + p.path;
-        d = decide(makeRequest("POST", p.path, true), phone);
+        d = decide(makeRequest("POST", p.path), phone);
         CHECK(d.errorStatus == 0 && d.route == p.route, "POST routes");
-        CHECK_EQ(decide(makeRequest("GET", p.path, true), phone).errorStatus, 405, "GET not allowed");
+        CHECK_EQ(decide(makeRequest("GET", p.path), phone).errorStatus, 405, "GET not allowed");
     }
 
     g_context = "routing playlists";
-    d = decide(makeRequest("GET", "/api/playlists", false), phone);
+    d = decide(makeRequest("GET", "/api/playlists"), phone);
     CHECK(d.errorStatus == 0 && d.route == Route::Playlists, "playlists is a GET");
-    d = decide(makeRequest("GET", "/api/playlist_items", false), phone);
+    d = decide(makeRequest("GET", "/api/playlist_items"), phone);
     CHECK(d.errorStatus == 0 && d.route == Route::PlaylistItems, "playlist_items is a GET");
-    CHECK_EQ(decide(makeRequest("POST", "/api/playlists", true), phone).errorStatus, 405, "POST to playlists");
+    CHECK_EQ(decide(makeRequest("POST", "/api/playlists"), phone).errorStatus, 405, "POST to playlists");
 
     g_context = "routing errors";
-    CHECK_EQ(decide(makeRequest("GET", "/nope", false), phone).errorStatus, 404, "unknown path");
-    CHECK_EQ(decide(makeRequest("POST", "/api/state", true), phone).errorStatus, 405, "POST to GET route");
-    CHECK_EQ(decide(makeRequest("GET", "/../etc/passwd", false), phone).errorStatus, 404, "no file serving");
+    CHECK_EQ(decide(makeRequest("GET", "/nope", ""), phone).errorStatus, 404, "unknown path");
+    CHECK_EQ(decide(makeRequest("POST", "/api/state"), phone).errorStatus, 405, "POST to GET route");
+    CHECK_EQ(decide(makeRequest("GET", "/../etc/passwd", ""), phone).errorStatus, 404, "no file serving");
 }
 
 static void testAccess() {
     g_context = "access";
-    CHECK_EQ(decide(makeRequest("GET", "/", false), "8.8.8.8").errorStatus, 403, "public client");
-    CHECK_EQ(decide(makeRequest("POST", "/api/next", false), "192.168.1.20").errorStatus, 403, "POST without client header");
+    CHECK_EQ(decide(makeRequest("GET", "/", ""), "8.8.8.8").errorStatus, 403, "public client");
 
-    Request rebinding = makeRequest("POST", "/api/next", true);
+    Request rebinding = makeRequest("POST", "/api/next");
     rebinding.headers["host"] = "evil.example.com";
     CHECK_EQ(decide(rebinding, "192.168.1.20").errorStatus, 403, "foreign Host");
 
-    Request noHost = makeRequest("GET", "/api/state", false);
+    Request noHost = makeRequest("GET", "/api/state");
     noHost.headers.erase("host");
     CHECK_EQ(decide(noHost, "192.168.1.20").errorStatus, 403, "missing Host");
 
     // Access is checked before routing, so outsiders cannot probe paths.
-    CHECK_EQ(decide(makeRequest("GET", "/nope", false), "8.8.8.8").errorStatus, 403, "403 before 404");
+    CHECK_EQ(decide(makeRequest("GET", "/nope", ""), "8.8.8.8").errorStatus, 403, "403 before 404");
+    CHECK_EQ(decide(makeRequest("GET", "/api/state", ""), "8.8.8.8").errorStatus, 403, "403 before 401");
+}
+
+static void testPairingToken() {
+    g_context = "pairing token";
+    const std::string phone = "192.168.1.20";
+
+    CHECK_EQ(decide(makeRequest("GET", "/api/state", ""), phone).errorStatus, 401, "GET without token");
+    CHECK_EQ(decide(makeRequest("POST", "/api/next", ""), phone).errorStatus, 401, "POST without token");
+    CHECK_EQ(decide(makeRequest("GET", "/api/state", "1"), phone).errorStatus, 401, "old fixed header value");
+    CHECK_EQ(decide(makeRequest("GET", "/api/state", "AAECAwQFBgcICQoLDA0ODx"), phone).errorStatus, 401,
+             "wrong last character");
+    CHECK_EQ(decide(makeRequest("GET", "/api/state", kToken + "A"), phone).errorStatus, 401, "token plus extra");
+    CHECK_EQ(decide(makeRequest("GET", "/api/state", "aaecawqfbgcicqolda0odw"), phone).errorStatus, 401,
+             "case matters");
+    CHECK_EQ(decide(makeRequest("GET", "/api/state"), phone).errorStatus, 0, "right token");
+    CHECK_EQ(decide(makeRequest("POST", "/api/next"), phone).errorStatus, 0, "right token on POST");
+
+    // Checked before routing: no probing of API paths without the token.
+    CHECK_EQ(decide(makeRequest("GET", "/api/nope", ""), phone).errorStatus, 401, "401 before 404");
+    CHECK_EQ(decide(makeRequest("GET", "/api/next", ""), phone).errorStatus, 401, "401 before 405");
+    CHECK_EQ(decide(makeRequest("GET", "/api/nope"), phone).errorStatus, 404, "404 with token");
+
+    // The page itself is open: it holds no player data.
+    CHECK(decide(makeRequest("GET", "/", ""), phone).route == Route::Index, "page without token");
+    CHECK_EQ(decide(makeRequest("GET", "/", "wrong"), phone).errorStatus, 0, "page with a wrong token");
+
+    // No expected token (none stored yet): every API request is refused.
+    CHECK_EQ(remote_api::decide(makeRequest("GET", "/api/state", ""), phone, "").errorStatus, 401,
+             "empty expected, no header");
+    Request emptyHeader = makeRequest("GET", "/api/state", "");
+    emptyHeader.headers[kClientHeader] = "";
+    CHECK_EQ(remote_api::decide(emptyHeader, phone, "").errorStatus, 401, "empty expected, empty header");
+    CHECK_EQ(remote_api::decide(makeRequest("GET", "/api/state"), phone, "").errorStatus, 401,
+             "empty expected, some token");
+    CHECK_EQ(remote_api::decide(makeRequest("GET", "/", ""), phone, "").errorStatus, 0,
+             "empty expected, page still served");
+}
+
+static void testConstantTimeEquals() {
+    g_context = "constantTimeEquals";
+    CHECK(constantTimeEquals("abc", "abc"), "equal");
+    CHECK(constantTimeEquals("", ""), "both empty");
+    CHECK(!constantTimeEquals("abc", "abd"), "last differs");
+    CHECK(!constantTimeEquals("abc", "xbc"), "first differs");
+    CHECK(!constantTimeEquals("abc", "ab"), "prefix");
+    CHECK(!constantTimeEquals("", "a"), "empty vs one");
+    CHECK(!constantTimeEquals(std::string("a\0b", 3), std::string("a\0c", 3)), "past a NUL byte");
+}
+
+static void testTokenFormat() {
+    g_context = "base64url";
+    const unsigned char f[] = { 'f', 'o', 'o' };
+    CHECK(encodeBase64Url(f, 0) == "", "empty");
+    CHECK(encodeBase64Url(f, 1) == "Zg", "one byte, no padding");
+    CHECK(encodeBase64Url(f, 2) == "Zm8", "two bytes, no padding");
+    CHECK(encodeBase64Url(f, 3) == "Zm9v", "three bytes");
+    const unsigned char urlChars[] = { 0xfb, 0xff, 0xfe };
+    CHECK(encodeBase64Url(urlChars, 3) == "-__-", "- and _ instead of + and /");
+    unsigned char seq[16];
+    for (int i = 0; i < 16; ++i) seq[i] = (unsigned char)i;
+    CHECK(encodeBase64Url(seq, 16) == kToken, "16 bytes");
+
+    g_context = "generateToken";
+    const std::string a = generateToken(), b = generateToken();
+    CHECK_EQ(a.size(), 22, "128 bits are 22 characters");
+    CHECK(isWellFormedToken(a) && isWellFormedToken(b), "well formed");
+    CHECK(a != b, "random");
+
+    g_context = "isWellFormedToken";
+    CHECK(isWellFormedToken(kToken), "generated shape");
+    CHECK(isWellFormedToken("test-token_1"), "short hand-set token");
+    CHECK(isWellFormedToken(std::string(kMaxTokenLength, 'a')), "longest");
+    CHECK(!isWellFormedToken(std::string(kMaxTokenLength + 1, 'a')), "too long");
+    CHECK(!isWellFormedToken(""), "empty");
+    CHECK(!isWellFormedToken("abc def"), "space");
+    CHECK(!isWellFormedToken("abc+/"), "standard base64 characters");
+    CHECK(!isWellFormedToken("abc="), "padding");
+    CHECK(!isWellFormedToken("abc#k"), "fragment character");
 }
 
 static void testParseNumber() {
@@ -196,6 +282,9 @@ static void testPageRange() {
 int main() {
     testRouting();
     testAccess();
+    testPairingToken();
+    testConstantTimeEquals();
+    testTokenFormat();
     testParseNumber();
     testVolume();
     testSeek();
