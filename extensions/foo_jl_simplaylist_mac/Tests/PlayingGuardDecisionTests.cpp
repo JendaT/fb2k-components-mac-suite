@@ -51,6 +51,16 @@ const Row kRows[] = {
     // The two rows whose wrong target would be SIZE_MAX, which only has_value() tells from none.
     {{true, kNone, 1, 5},     kNoTarget, "a location of none is out of range"},
     {{true, kNone, kNone, 5}, kNoTarget, "none and none are equal"},
+
+    // D217: continuation goes to Now Playing with Browsing on (playingIsNowPlaying), so it's left alone.
+    // {hasLocation, itemPlaylist, playingPlaylist, playlistCount, playingIsNowPlaying}
+    {{true, 0, 3, 5, true},     kNoTarget, "to Now Playing from another playlist: a Play from the Browser, left alone"},
+    {{true, 4, 3, 5, true},     kNoTarget, "the same from the last playlist"},
+    {{true, 0, 3, 5, false},    0,         "the same playlists, not Now Playing (Browsing off or a copy): restored"},
+    {{true, 3, 3, 5, true},     kNoTarget, "Now Playing plays and continues there: nothing to do either way"},
+    {{false, kNone, 3, 5, true}, kNoTarget, "nothing playing from a playlist, with continuation in Now Playing"},
+    {{true, 5, 3, 5, true},     kNoTarget, "out of range stays no target"},
+    {{true, 3, 0, 5, false},    3,         "the track plays from Now Playing, continuation redirected away: restored there"},
 };
 
 }  // namespace

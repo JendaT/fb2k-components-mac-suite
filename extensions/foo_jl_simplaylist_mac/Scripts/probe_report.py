@@ -12,6 +12,7 @@ Usage:
     probe_report.py --menu-preview-verdict <a launch's folder>
     probe_report.py --census-verdict <a launch's folder> [--host-deltas <file>]
     probe_report.py --router-verdict <a launch's folder>
+    probe_report.py --roles-verdict <part 1's folder> <part 2's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -62,10 +63,14 @@ trial's) is changed if the play router installed a lock or wrote a playlist prop
 whatever the files say; each playlist's census line says whether it carries the router's role and origin properties.
 
 The router trial (W12, measure_open_path.sh --router) checks the play router's steps with no playback: --router-verdict prints
-one launch's, pass or fail and which, for the driver; the report's "Router" section holds its steps. Its Finder step is W13's
-negative control, shown and left out of the verdict until W13.
+one launch's, pass or fail and which, for the driver; the report's "Router" section holds its steps. From W13 its Finder step
+is gated (the Finder-open policy keeps off the role playlists); on W12's archive it fails, the negative control.
 
-Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router) fails a launch with a
+The roles trial (W13, measure_open_path.sh --roles) checks the role playlists across a restart, two launches on one run copy:
+--roles-verdict prints the pair's, pass or fail and which, for the driver, with the census between them; the report's "Roles"
+section holds its steps.
+
+Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles) fails a launch with a
 "# guard" line, whatever its own checks say: K2's guard_stops == 0, in every trial (D233). measure_open_path.sh fails any
 launch with one before its verdict, and the report flags it.
 
@@ -146,6 +151,8 @@ FINDER_LOCKED = 4
 # Those that change a list: in a trial, under it.
 FINDER_ACTED = (1, 7)
 FINDER_MODES = {1: "append", 2: "send to a playlist"}
+# From W13 (D217): a clear of the active role playlist, kept from the Finder-open detector with Browsing on. a: the role.
+FINDER_ROLE_SKIP = "finder_role_skip"
 
 # delta_plan's a: PlaylistDelta.h, RefreshPlan::Kind.
 PLAN_KINDS = {0: "Redetect", 1: "Unchanged", 2: "ShiftWindow", 3: "Span"}
@@ -464,6 +471,9 @@ class Launch:
         self.census_errors = []       # the text of each "# census_error"
         self.art_slots = None         # the fields of "# art_slots", the plan's (G1), None for the build's own
         self.router_steps = []        # the fields of each "# router_step", in order (W12)
+        self.roles_steps = []         # of each "# roles_step", in order (W13)
+        self.roles_lines = []         # of each "# roles", in order (W13)
+        self.first_state = None       # of the first "# state", written at on_init: the playlists the host had loaded then
         self.recorded = []            # each recorder's line, (tag, its fields): router_start, default_action, play_pause (K2)
 
     def describe(self):
@@ -559,6 +569,13 @@ def read_events(launch):
                     launch.art_slots = key_values(parts[2])
                 elif tag == "router_step" and len(parts) > 2:
                     launch.router_steps.append(key_values(parts[2]))
+                elif tag == "roles_step" and len(parts) > 2:
+                    launch.roles_steps.append(key_values(parts[2]))
+                elif tag == "roles" and len(parts) > 2:
+                    launch.roles_lines.append(key_values(parts[2]))
+                elif tag == "state" and len(parts) > 2:
+                    if launch.first_state is None:
+                        launch.first_state = key_values(" ".join(parts[2:]))
                 elif tag in RECORDERS and len(parts) > 2:
                     launch.recorded.append((tag, key_values(parts[2])))
                 elif tag == "art_slots_error" and len(parts) > 2:
@@ -5434,8 +5451,8 @@ def style_flags(launches):
 
 # The router trial (W12, measure_open_path.sh --router, "Router" in docs/OPEN_PATH_PROBE.md): the play router's lock, fork,
 # Show, undo and queue verbs in mode 1, with no playback. Each step's record says ok=0|1 and what it rests on; the checks
-# below are those, plus what the whole launch shows. ROUTER_UNGATED are shown and left out of the verdict until the step
-# they wait for: the Finder step is W13's negative control (the Finder-open policy acts on a role playlist until W13's skip).
+# below are those, plus what the whole launch shows. ROUTER_UNGATED would be shown and left out of the verdict until the
+# step they wait for: none since W13, whose skip gates the Finder step (on W12's archive it fails, the negative control).
 ROUTER_STEPS = ("start", "census", "ensure", "show1", "fork1", "start_only", "fork2", "browser_undo", "finder", "queue",
                 "mode_off", "cleanup")
 ROUTER_STEP_CHECKS = {
@@ -5450,12 +5467,12 @@ ROUTER_STEP_CHECKS = {
     "fork2": "A second Show and a fork at 7: Now Playing's undo gives the first list, redo the second (phase A's undo)",
     "browser_undo": "Cmd+Z in a panel showing the Browser gave the first Show's list, whose origin no longer holds (plain band); "
                     "Cmd+Shift+Z the second (K18)",
-    "finder": "The Finder-open policy left the role playlists alone (finder)",
+    "finder": "The Finder-open policy left the role playlists alone: a role skip in each part, no list changed (W13, D217)",
     "queue": "addToQueue queued 3 by handle; playNext put the new one first and the 3 after",
     "mode_off": "Mode 0 and browsingChanged: an event with on=0, the lock off, the playlists and tags as they were",
     "cleanup": "Cleanup removed the trial's playlists and made the playlist active at the start active again",
 }
-ROUTER_UNGATED = (ROUTER_STEP_CHECKS["finder"],)
+ROUTER_UNGATED = ()
 # A step record's fields that aren't what it rests on.
 ROUTER_RECORD_KEYS = ("index", "step", "ok", "why")
 
@@ -5494,9 +5511,16 @@ def router_checks(launch):
     checks.append(("The trial ran each of its steps", status == "done" and not missing,
                    "ended %s, %d of %d steps%s" % (status or "unfinished", len(ROUTER_STEPS) - len(missing), len(ROUTER_STEPS),
                                                    "; no %s" % ", ".join(missing) if missing else "")))
+    skips, acted = finder_marks_of(launch)
     for step in ROUTER_STEPS:
         record = records.get(step)
-        checks.append((ROUTER_STEP_CHECKS[step], record is not None and record.get("ok") == "1", router_evidence(record)))
+        passed = record is not None and record.get("ok") == "1"
+        evidence = router_evidence(record)
+        if step == "finder":
+            # W13: the step's own record, and the marks under it: a role skip in each of its 4 parts, and no act.
+            passed = passed and skips >= ROUTER_FINDER_PARTS and acted == 0
+            evidence += "; marks: %d %s, %d finder_exit acted or cleared" % (skips, FINDER_ROLE_SKIP, acted)
+        checks.append((ROUTER_STEP_CHECKS[step], passed, evidence))
     playing = [r.get("step", "-") for r in launch.router_steps if r.get("playing") != "0" or r.get("guard_stops") != "0"]
     checks.append(("Nothing played: no guard stop, nothing playing at any step (K2)",
                    launch.guard_stops == 0 and not playing and trial.end_fields.get("guard_stops") == "0",
@@ -5509,6 +5533,17 @@ def router_checks(launch):
     checks.append(("No default action or play/pause of SimPlaylist's own reached the host", not host,
                    "%d recorded" % len(host) if host else "none recorded"))
     return checks
+
+
+# The router trial's Finder step has four parts (append and send, each with Now Playing and the Browser active).
+ROUTER_FINDER_PARTS = 4
+
+
+def finder_marks_of(launch):
+    """The launch's finder_role_skip marks, and its finder_exit marks that changed a list (acted or cleared)."""
+    skips = sum(1 for e in launch.events if e.name == FINDER_ROLE_SKIP)
+    acted = sum(1 for e in launch.events if e.name == "finder_exit" and e.a in FINDER_ACTED)
+    return skips, acted
 
 
 def router_forks(launch):
@@ -5542,9 +5577,8 @@ def router_lines(launches):
         return []
     lines = ["## Router", "",
              "The play router in mode 1 with no playback (W12, \"Router\" in docs/OPEN_PATH_PROBE.md): the lock's default action "
-             "called through the router's own pointer (K2), the recorder in place of a start, Show's undo point (K18). A check "
-             "marked \"fail, not gated yet\" is shown and left out of the verdict until the step it waits for: the Finder "
-             "step until W13.", ""]
+             "called through the router's own pointer (K2), the recorder in place of a start, Show's undo point (K18), and "
+             "from W13 the Finder-open policy kept off the role playlists (D217).", ""]
     for launch in routed:
         checks = router_checks(launch)
         failed = gated_failures_of(checks, ROUTER_UNGATED)
@@ -5572,6 +5606,236 @@ def router_flags(launches):
         if failed:
             flags.append("%s: the router verdict fails: %s" % (launch.describe(), "; ".join(failed)))
     return flags
+
+
+# The roles trial (W13, measure_open_path.sh --roles, "Roles" in docs/OPEN_PATH_PROBE.md): the router's role playlists
+# across a restart, two launches on one run copy, each in mode 1, with no playback. Part 1 makes Browser and Now Playing,
+# a copy of the Browser made as a user's duplicate is, removes the Browser and restores it from the recycler (K3's
+# re-link), and quits with all of it in the copy; part 2 checks the router's startup scan, K3's copy made with Browsing
+# off, K15's Finder rule, and removes what the trial made. Each step's record says ok=0|1 and what it rests on; the checks
+# below are those, plus what the two launches and the census between them show.
+ROLES_STEPS = {
+    1: ("start", "census", "ensure", "show1", "duplicate", "show2", "remove", "restore", "roles"),
+    2: ("start", "scan", "k3_off", "k3_on", "k3_show", "copy_finder", "cleanup"),
+}
+ROLES_STEP_CHECKS = {
+    (1, "start"): "Part 1: the router started at its hop with Browsing on; both fixtures found",
+    (1, "census"): "Part 1: before, no playlist carried the role or origin property, nor the router's lock",
+    (1, "ensure"): "Part 1: ensure made Browser and Now Playing at the end, tagged, owner keys written; the lock on the Browser "
+                   "only (mask 0x40)",
+    (1, "show1"): "Part 1: show filled the Browser with the 10k fixture",
+    (1, "duplicate"): "Part 1: a duplicate of the Browser made with its side info carries the tag, is recorded as a copy, has "
+                      "no role (K15) and no lock, with no router write",
+    (1, "show2"): "Part 1: the next show filled the Browser and left the copy's count and properties as they were",
+    (1, "remove"): "Part 1: the Browser removed took its lock with it; no Browser found, the owner key not rewritten",
+    (1, "restore"): "Part 1: the Browser restored from the recycler kept its tag and was re-linked, the owner key updated and "
+                    "the lock back on it (K3)",
+    (1, "roles"): "Part 1: the roles line: the Browser, Now Playing and one copy, the copy's properties as made",
+    (2, "start"): "Part 2: the router started at its hop with Browsing on; both fixtures found",
+    (2, "scan"): "Part 2: the startup scan found a tagged Browser and Now Playing, one copy that is still a copy, and the start "
+                 "hop put the lock (0x40) on the Browser",
+    (2, "k3_off"): "Part 2: with Browsing off, a duplicate of the Browser made and the Browser removed, with no router write "
+                   "and no key written (K3)",
+    (2, "k3_on"): "Part 2: Browsing on again re-linked nothing: no Browser found, the owner key unchanged, both copies "
+                  "recorded, no lock (K3)",
+    (2, "k3_show"): "Part 2: the next show made a fresh Browser at the end with the lock; both copies' counts and properties "
+                    "unchanged (K3)",
+    (2, "copy_finder"): "Part 2: the Finder-open policy read the tagged copy and skipped the Browser, changing neither (K15, "
+                        "D217)",
+    (2, "cleanup"): "Part 2: cleanup removed the trial's 4 playlists and made the playlist active at the start active again",
+}
+ROLES_RECORD_KEYS = ("index", "part", "step", "ok", "why")
+# The fields of a roles line the startup scan must find as part 1 left them.
+ROLES_KEPT = ("browser", "nowplaying", "copy", "copies", "playlists", "browser_count", "copy_props")
+
+
+def roles_trial_of(launch):
+    """The roles trial (W13), or None."""
+    return next((t for t in launch.trials if t.fields.get("kind") == "roles"), None)
+
+
+def roles_part_of(launch):
+    trial = roles_trial_of(launch)
+    return to_int(trial.fields.get("part")) if trial is not None else None
+
+
+def roles_records(launch):
+    """Each step's record by its name, the last of a name kept."""
+    return {record.get("step"): record for record in launch.roles_steps}
+
+
+def roles_evidence(record):
+    if record is None:
+        return "no record"
+    fields = " ".join("%s=%s" % (k, v) for k, v in record.items() if k not in ROLES_RECORD_KEYS)
+    why = record.get("why", "-")
+    return ("why=%s; " % why if why != "-" else "") + fields
+
+
+def roles_line(launch):
+    """The launch's roles line (part 1's last step, part 2's scan), or {}."""
+    return launch.roles_lines[-1] if launch.roles_lines else {}
+
+
+def roles_launch_checks(launch, part):
+    """One launch's own checks: its pin, its steps, nothing played, nothing recorded."""
+    checks = []
+    trial = roles_trial_of(launch)
+    if trial is None or roles_part_of(launch) != part:
+        return [("Part %d: the roles trial ran" % part, False,
+                 "no roles trial in this launch" if trial is None else "the launch ran part %s" % trial.fields.get("part", "-"))]
+    mode = census_mode(launch)
+    checks.append(("Part %d: the plan pinned Browsing on (jl.browsing.mode 1)" % part, mode == "1",
+                   "the probe pinned %s" % (mode if mode is not None else "no jl.browsing.mode")))
+    records = roles_records(launch)
+    missing = [step for step in ROLES_STEPS[part] if step not in records]
+    status = trial.end_fields.get("status")
+    checks.append(("Part %d: the trial ran each of its steps" % part, status == "done" and not missing,
+                   "ended %s, %d of %d steps%s" % (status or "unfinished", len(ROLES_STEPS[part]) - len(missing),
+                                                   len(ROLES_STEPS[part]), "; no %s" % ", ".join(missing) if missing else "")))
+    skips, acted = finder_marks_of(launch)
+    detects = sum(1 for e in launch.events if e.name == "finder_detect" and e.a == 1)
+    for step in ROLES_STEPS[part]:
+        record = records.get(step)
+        passed = record is not None and record.get("ok") == "1"
+        evidence = roles_evidence(record)
+        if step == "copy_finder":
+            # K15: the marks under it too: the copy's replace detected, the Browser's skipped, no list changed.
+            passed = passed and skips >= 1 and detects >= 1 and acted == 0
+            evidence += "; marks: %d %s, %d finder_detect, %d finder_exit acted or cleared" % (skips, FINDER_ROLE_SKIP, detects,
+                                                                                               acted)
+        checks.append((ROLES_STEP_CHECKS[(part, step)], passed, evidence))
+    playing = [r.get("step", "-") for r in launch.roles_steps if r.get("playing") != "0" or r.get("guard_stops") != "0"]
+    checks.append(("Part %d: nothing played: no guard stop, nothing playing at any step (K2)" % part,
+                   launch.guard_stops == 0 and not playing and trial.end_fields.get("guard_stops") == "0",
+                   "%d guard stops%s" % (launch.guard_stops, "; playing or stopped at %s" % ", ".join(playing) if playing else "")))
+    checks.append(("Part %d: no Play recorded, and no default action or play/pause of SimPlaylist's own reached the host" % part,
+                   not launch.recorded, "%d recorded" % len(launch.recorded) if launch.recorded else "none recorded"))
+    return checks
+
+
+def roles_census_between(first, second):
+    """Between the launches, from the census: (index.txt has 3 new GUIDs, the roles line's, each with a props file), and
+    (the copy's props file as part 1 left it), each as (passed, what it rests on)."""
+    line = roles_line(first)
+    named = [line.get(key, "-") for key in ("browser", "nowplaying", "copy")]
+    before = read_census(os.path.join(first.folder, CENSUS_BEFORE))
+    after = read_census(os.path.join(first.folder, CENSUS_AFTER))
+    if before is None or after is None:
+        new = (False, "no census %s part 1" % ("before" if before is None else "after"))
+    else:
+        added = [gh for gh in after["order"] if gh not in before["playlists"]]
+        count = (to_int(after["index"].get("guids"), 0) or 0) - (to_int(before["index"].get("guids"), 0) or 0)
+        files = [gh for gh in added if after["playlists"][gh].get("dump") not in ("none",) + CENSUS_UNREAD]
+        passed = count == 3 and sorted(added) == sorted(named) and len(files) == 3
+        new = (passed, "index.txt %+d GUIDs; %d new, %d of them the roles line's, %d with a props file" % (
+            count, len(added), len([gh for gh in added if gh in named]), len(files)))
+    copy = line.get("copy", "-")
+    left = read_census(os.path.join(second.folder, CENSUS_BEFORE))
+    if after is None or left is None:
+        kept = (False, "no census %s" % ("after part 1" if after is None else "before part 2"))
+    else:
+        dump_after = after["playlists"].get(copy, {}).get("dump", "none")
+        dump_left = left["playlists"].get(copy, {}).get("dump", "none")
+        kept = (dump_after not in ("none",) + CENSUS_UNREAD and dump_after == dump_left,
+                "the copy's props dump %s after part 1, %s before part 2" % (dump_after[:12], dump_left[:12]))
+    return new, kept
+
+
+def roles_checks(first, second):
+    """The roles trial's checks over its two launches: (what, passed, what it rests on)."""
+    checks = roles_launch_checks(first, 1) + roles_launch_checks(second, 2)
+    new, kept = roles_census_between(first, second)
+    checks.append(("Between the launches: index.txt has 3 new GUIDs, the Browser's, Now Playing's and the copy's, each with "
+                   "its props file", new[0], new[1]))
+    checks.append(("Between the launches: the copy's props file as part 1 left it", kept[0], kept[1]))
+    left, found = roles_line(first), roles_line(second)
+    differ = [key for key in ROLES_KEPT if left.get(key) is None or left.get(key) != found.get(key)]
+    checks.append(("Part 2's startup scan found what part 1 left: the same Browser, Now Playing and copy, the copy's "
+                   "properties, the Browser's count and the playlist count", bool(left) and bool(found) and not differ,
+                   "no roles line in part %d" % (1 if not left else 2) if not left or not found else
+                   "differ: %s" % ", ".join("%s %s/%s" % (k, left.get(k, "-"), found.get(k, "-")) for k in differ) if differ
+                   else "browser %s, nowplaying %s, copy %s, %s playlists" % (found.get("browser"), found.get("nowplaying"),
+                                                                              found.get("copy"), found.get("playlists"))))
+    trial1, cleanup = roles_trial_of(first), roles_records(second).get("cleanup") or {}
+    start_count = trial1.fields.get("playlists") if trial1 is not None else None
+    checks.append(("Part 2's cleanup left the playlist count part 1 started with",
+                   start_count is not None and cleanup.get("count") == start_count,
+                   "%s at part 1's start, %s after the cleanup" % (start_count or "-", cleanup.get("count", "-"))))
+    return checks
+
+
+def roles_notes(first, second):
+    """What the trial measures and doesn't gate: whether the recycler kept the role tag (p7-design 11 item 7), and whether
+    the host had loaded the playlists at on_init (item 5)."""
+    notes = []
+    restore = roles_records(first).get("restore") or {}
+    if restore:
+        notes.append("The recycler kept the role tag on the restored Browser (p7-design 11 item 7): %s." % (
+            "yes" if restore.get("restored_tag") == "1" else "no"))
+    state, line = second.first_state or {}, roles_line(second)
+    at_init, scanned = to_int(state.get("playlists")), to_int(line.get("playlists"))
+    if at_init is not None and scanned is not None:
+        notes.append("Playlists loaded at on_init in part 2 (p7-design 11 item 5): %s, %d at on_init, %d at the scan." % (
+            "yes" if at_init == scanned else "no", at_init, scanned))
+    return notes
+
+
+def roles_pair(launches):
+    """The label's two roles launches, part 1's and part 2's, each None when missing."""
+    parts = {}
+    for launch in launches:
+        part = roles_part_of(launch)
+        if part in (1, 2):
+            parts[part] = launch
+    return parts.get(1), parts.get(2)
+
+
+def roles_failures(first, second):
+    if first is None or second is None:
+        return ["The roles trial ran in both launches"]
+    return [what for what, passed, _ in roles_checks(first, second) if not passed]
+
+
+def roles_verdict(first_folder, second_folder):
+    """The two roles launches: pass, or fail and which checks."""
+    failed = roles_failures(verdict_launch(first_folder), verdict_launch(second_folder))
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def roles_lines(launches):
+    """The roles trial, or nothing for a label with none."""
+    first, second = roles_pair(launches)
+    if first is None and second is None:
+        return []
+    lines = ["## Roles", "",
+             "The router's role playlists across a restart (W13, \"Roles\" in docs/OPEN_PATH_PROBE.md), two launches on one "
+             "run copy in mode 1 with no playback: a copy of the Browser made as a user's duplicate is, the Browser removed "
+             "and restored from the recycler (K3's re-link), the startup scan, a copy made with Browsing off (K3), and the "
+             "Finder-open policy on a tagged copy and on the Browser (K15).", ""]
+    if first is None or second is None:
+        lines.extend(["Only part %d ran, so there's no verdict." % (1 if second is None else 2), ""])
+        return lines
+    checks = roles_checks(first, second)
+    failed = [what for what, passed, _ in checks if not passed]
+    lines.extend(["The roles verdict: %s." % ("FAIL" if failed else "pass"), "",
+                  "| Check | Result | What it rests on |", "|---|---|---|"])
+    for what, passed, evidence in checks:
+        lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+    lines.append("")
+    notes = roles_notes(first, second)
+    if notes:
+        lines.extend(notes + [""])
+    return lines
+
+
+def roles_flags(launches):
+    """A label whose roles verdict fails."""
+    first, second = roles_pair(launches)
+    if first is None and second is None:
+        return []
+    failed = roles_failures(first, second)
+    return ["the roles verdict fails: %s" % "; ".join(failed)] if failed else []
 
 
 # The profile census (W1): what the run copy held before a launch and after it (probe_sandbox.sh census), and what the
@@ -6041,11 +6305,12 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(builder_lines(launches))
     lines.extend(builder_switch_lines(launches))
     lines.extend(router_lines(launches))
+    lines.extend(roles_lines(launches))
     lines.extend(census_lines(all_launches, host_deltas))
 
     flags = (shadow_flags(launches) + miss_flags(launches) + cold_hit_flags(launches) + estimated_flags(launches) +
              knob_flags(launches) + listops_flags(launches, compared) + panels_flags(launches) + bound_flags(launches) +
-             styles_flags(launches) + router_flags(launches) +
+             styles_flags(launches) + router_flags(launches) + roles_flags(launches) +
              builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
@@ -6123,6 +6388,8 @@ def main():
                         "incomplete, and what")
     parser.add_argument("--router-verdict", metavar="FOLDER", help="prints what one --router launch came to (W12): pass, or fail "
                         "and which")
+    parser.add_argument("--roles-verdict", metavar="FOLDER", nargs=2, help="prints what a --roles pair of launches came to "
+                        "(W13), part 1's folder then part 2's: pass, or fail and which")
     parser.add_argument("--host-deltas", metavar="FILE", default=DEFAULT_HOST_DELTAS,
                         help="the host deltas a control run showed (default: census_host_deltas.txt beside this script)")
     parser.add_argument("--compare", metavar="LABEL", help="holds the label's list-operations record against this label's, field for field: "
@@ -6186,6 +6453,12 @@ def main():
         if not os.path.isdir(args.router_verdict):
             sys.exit("no such folder: " + args.router_verdict)
         print(router_verdict(args.router_verdict))
+        return
+    if args.roles_verdict:
+        for folder in args.roles_verdict:
+            if not os.path.isdir(folder):
+                sys.exit("no such folder: " + folder)
+        print(roles_verdict(*args.roles_verdict))
         return
     if not args.out or not args.label:
         parser.error("an out folder and --label are required")

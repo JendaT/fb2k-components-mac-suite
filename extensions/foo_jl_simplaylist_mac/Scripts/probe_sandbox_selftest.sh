@@ -577,8 +577,9 @@ for index, trial in enumerate(plan["trials"]):
             ev("quit_wait_e", 0)
         continue
     if kind == "router":
-        # W12's router trial, as the probe writes it: each step's record, a recorder's line for each Play, a fork span; the
-        # Finder step failing as W13's negative control does. router_bad: the first fork fails.
+        # W12's router trial, as the probe writes it: each step's record, a recorder's line for each Play, a fork span; from
+        # W13 the Finder step passing with a role skip in each of its 4 parts. router_bad: the first fork fails;
+        # router_finder: W12's Finder step, the policy acting in each part and nothing skipped.
         now += 1000000
         lines.append("# trial_begin\t%d\tindex=%d kind=router f10k=1 f50k=1 playlists=6 mode=%d" % (now, index, pinned["jl.browsing.mode"]))
         passed = 0
@@ -589,12 +590,77 @@ for index, trial in enumerate(plan["trials"]):
                 ev("router_fork_b")
                 lines.append("# router_start\t%d\tplaylist=nowplaying item=%d" % (now, item))
                 ev("router_fork_e", 0, item)
-            ok = 0 if step == "finder" or (mode == "router_bad" and step == "fork1") else 1
+            finder_acts = step == "finder" and mode == "router_finder"
+            if step == "finder":
+                for part in range(4):
+                    if finder_acts:
+                        ev("finder_exit", 1, 1 + part // 2)
+                    else:
+                        ev("finder_role_skip", 2 - part % 2, 7 - part % 2)
+            ok = 0 if finder_acts or (mode == "router_bad" and step == "fork1") else 1
             passed += ok
             lines.append("# router_step\t%d\tindex=%d step=%s ok=%d why=%s playing=0 guard_stops=0"
-                         % (now, index, step, ok, "policy_acted" if step == "finder" else "-"))
+                         % (now, index, step, ok, "policy_acted" if finder_acts else "-"))
         now += 1000000
         lines.append("# trial_end\t%d\tindex=%d kind=router status=done elapsed_ms=1 steps=12 passed=%d guard_stops=0" % (now, index, passed))
+        continue
+    if kind == "roles":
+        # W13's roles trial, as the probe writes it, and what the host writes that the census between its launches sees:
+        # part 1 adds three playlists (Now Playing, a copy, the restored Browser) to index.txt with their props files,
+        # part 2 finds them and its cleanup takes them out. roles_bad: part 2's K3 re-links.
+        part = trial["part"]
+        roles_guids = ["EEEEEEEE-0000-0000-0000-00000000000%d" % n for n in (1, 2, 3)]
+        index_path = os.path.join(lists, "index.txt")
+
+        def roles_index():
+            with open(index_path, encoding="utf-8-sig") as f:
+                return [line for line in f.read().splitlines() if line]
+
+        def roles_hash(guid):
+            value = 0xcbf29ce484222325
+            for byte in guid.encode("ascii"):
+                value = ((value ^ byte) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+            return "%016x" % value
+
+        now += 1000000
+        lines.append("# trial_begin\t%d\tindex=%d kind=roles part=%d f10k=1 f50k=1 playlists=%d mode=%d lock_installs=%d"
+                     % (now, index, part, len(roles_index()), pinned["jl.browsing.mode"], part - 1))
+        steps = (("start", "census", "ensure", "show1", "duplicate", "show2", "remove", "restore", "roles") if part == 1 else
+                 ("start", "scan", "k3_off", "k3_on", "k3_show", "copy_finder", "cleanup"))
+        roles_line = ("browser=%s nowplaying=%s copy=%s copies=1 playlists=%%d browser_count=50000 copy_props=0123456789abcdef"
+                      % (roles_hash(roles_guids[2]), roles_hash(roles_guids[0]), roles_hash(roles_guids[1])))
+        passed = 0
+        for step in steps:
+            fields = ""
+            if step == "restore":
+                for number, guid in enumerate(roles_guids):
+                    with open(index_path, "ab") as f:
+                        f.write(("%s:spl roles %d\r\n" % (guid, number)).encode())
+                    db = sqlite3.connect(os.path.join(lists, "playlist-%s-props.sqlite" % guid))
+                    db.execute("CREATE TABLE props (key TEXT UNIQUE PRIMARY KEY NOT NULL, data BLOB)")
+                    db.execute("INSERT INTO props VALUES ('{EEEEEEEE-0000-0000-0000-0000000000AA}', x'01')")
+                    db.commit()
+                    db.close()
+                fields = "restored=1 restored_tag=1"
+            if step in ("roles", "scan"):
+                lines.append("# roles\t%d\tindex=%d part=%d %s" % (now, index, part, roles_line % len(roles_index())))
+            if step == "copy_finder":
+                ev("finder_detect", 1, 0, 100)
+                ev("finder_role_skip", 1, 7)
+            if step == "cleanup":
+                kept = [line for line in roles_index() if line.split(":")[0].upper() not in roles_guids]
+                with open(index_path, "w", encoding="utf-8-sig", newline="") as f:
+                    f.write("".join(line + "\r\n" for line in kept))
+                for guid in roles_guids:
+                    os.remove(os.path.join(lists, "playlist-%s-props.sqlite" % guid))
+                fields = "removed=4 count=%d" % len(kept)
+            ok = 0 if mode == "roles_bad" and step == "k3_on" else 1
+            passed += ok
+            lines.append("# roles_step\t%d\tindex=%d part=%d step=%s ok=%d why=%s playing=0 guard_stops=0 %s"
+                         % (now, index, part, step, ok, "relinked" if not ok else "-", fields))
+        now += 1000000
+        lines.append("# trial_end\t%d\tindex=%d kind=roles part=%d status=done elapsed_ms=1 steps=%d passed=%d guard_stops=0"
+                     % (now, index, part, len(steps), passed))
         continue
     if kind == "edits" and trial.get("bound") == 1:
         # W2's bound edits: the full replace, through playlist_update_content and with as many tracks, each put back, on
@@ -1093,7 +1159,7 @@ esac
 # A mount the launch makes, for the mount census (K19).
 [ ! -f "$SPL_FAKE/app_add_mount" ] || cat "$SPL_FAKE/app_add_mount" >> "$SPL_FAKE/mount_smb"
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router)"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     # The playback guard stepping in on a start (K2).
     [ ! -f "$SPL_FAKE/app_guard" ] || printf '# guard\t9000000000\tstop why=starting\n' >> "$events"
@@ -3581,7 +3647,7 @@ same "the other replaces shown, not judged" "$(report_of be1 | grep -cE '^\| bou
 expect_measure "a rerun has nothing to do" 0 -- --edits --bound --label be1
 same "no second launch" "$(launch_folders be1)" "1"
 expect_measure "no timing on that copy, which holds bound-one's layout" 1 -- --matrix hit --label be1x --reuse-run
-output_has "says so" "a run copy a --panels launch had (or --edits --bound, or --router)"
+output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router or --roles)"
 echo bound_follow > "$FAKE/app_mode"
 expect_measure "a panel that shows the active playlist fails it" 2 -- --edits --bound --label be2
 output_has "says which" "Bound edits: fail: The trial ran to its end, every step settled; The panel showed the 10k fixture, and all of it, with the 50k fixture active throughout; The full replace held X1's rule (D11)"
@@ -3607,17 +3673,54 @@ expect_measure "the launch" 0 -- --router --label ro1
 same "the plan: the router trial with the fixtures by name, Browsing pinned on and nothing else pinned" \
     "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print([x["kind"] for x in t], t[0]["f10k"], t[0]["f50k"], p["pin_settings"], p["matrix"])' "$ROOT/out/ro1.router.r1.app.a1/plan.json")" \
     "['router'] {'name': 'probe 10k'} {'name': 'probe 50k'} {'jl.browsing.mode': 1} router"
-output_has "its verdict, the Finder step shown but not gated" "Router: pass"
+output_has "its verdict, the Finder step gated (W13)" "Router: pass"
 if report_of ro1 | grep -q '^The router verdict: pass\.$'; then ok; else bad "no router verdict in the report"; fi
-same "the Finder step, not gated before W13" "$(report_of ro1 | grep -c '| fail, not gated yet | why=policy_acted')" "1"
+same "nothing left ungated (W13)" "$(report_of ro1 | grep -c 'not gated yet')" "0"
 expect_measure "a rerun has nothing to do" 0 -- --router --label ro1
 same "no second launch" "$(launch_folders ro1)" "1"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label ro1x --reuse-run
-output_has "says so" "or --router): no timing runs on its layout or with its keys"
+output_has "says so" "--router or --roles): no timing runs on its layout or with its keys"
 echo router_bad > "$FAKE/app_mode"
 expect_measure "a fork that fails fails it" 2 -- --router --label ro2
 output_has "says which" "Router: fail: The lock's default action forked a hop later"
 output_has "and exits" "a check of the router trial failed"
+echo router_finder > "$FAKE/app_mode"
+expect_measure "W12's Finder step, the policy acting on a role playlist, fails it (W13)" 2 -- --router --label ro3
+output_has "says which" "Router: fail: The Finder-open policy left the role playlists alone"
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: the roles trial (W13)"
+expect_measure "not with a matrix" 1 -- --roles --matrix hit --label rl0
+output_has "says so" "--roles takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor the router" 1 -- --roles --router --label rl0
+expect_measure "nor a reused copy" 1 -- --roles --reuse-run --label rl0
+expect_measure "nor a style" 1 -- --roles --style grid --label rl0
+expect_measure "it needs a label" 1 -- --roles
+expect_measure "a dry run" 0 -- --roles --label rldry --dry-run
+output_has "two launches" "Two launches on one run copy, the first fresh, each with the 10k fixture active and Browsing pinned on"
+output_has "the 10k fixture made active, and nothing else prepared" "probe_sandbox.sh prepare-run --active"
+if printf '%s\n' "$OUTPUT" | grep -q -e '--anchor' -e '--layout'; then bad "no anchor and no layout for the roles trial"; else ok; fi
+output_has "part 1" "rldry.roles.r1.app.a1: roles, part 1: ensure, show, a copy of the Browser"
+output_has "part 2" "rldry.roles.r2.app.a1: roles, part 2: the startup scan"
+output_has "the verdict to come" "probe_report.py --roles-verdict"
+same "it writes nothing" "$(launch_folders rldry)" "0"
+expect_measure "the two launches" 0 -- --roles --label rl1
+same "the plans: each the roles trial with its part, the fixtures by name, Browsing pinned on and nothing else pinned" \
+    "$(for part in 1 2; do python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print([x["kind"] for x in t], t[0]["part"], t[0]["f10k"], t[0]["f50k"], p["pin_settings"], p["matrix"])' "$ROOT/out/rl1.roles.r$part.app.a1/plan.json"; done)" \
+    "$(printf "%s\n%s" "['roles'] 1 {'name': 'probe 10k'} {'name': 'probe 50k'} {'jl.browsing.mode': 1} roles" "['roles'] 2 {'name': 'probe 10k'} {'name': 'probe 50k'} {'jl.browsing.mode': 1} roles")"
+output_has "its verdict" "Roles: pass"
+if report_of rl1 | grep -q '^The roles verdict: pass\.$'; then ok; else bad "no roles verdict in the report"; fi
+same "the census between them saw part 1's three playlists" \
+    "$(report_of rl1 | grep -c '| Between the launches: index.txt has 3 new GUIDs, the Browser.s, Now Playing.s and the copy.s, each with its props file | pass |')" "1"
+same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "rl1.roles"
+expect_measure "a rerun has nothing to do" 0 -- --roles --label rl1
+same "no third launch" "$(launch_folders rl1)" "2"
+expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label rl1x --reuse-run
+echo roles_bad > "$FAKE/app_mode"
+expect_measure "K3 re-linking fails it" 2 -- --roles --label rl2
+output_has "says which" "Roles: fail: Part 2: Browsing on again re-linked nothing"
+output_has "and exits" "a check of the roles trial failed"
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 

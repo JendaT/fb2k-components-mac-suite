@@ -2822,7 +2822,7 @@ as 0 or 1, the recorder's last call as `<role>:<item>`, never a name, a GUID or 
 | `start_only` | the same call again | the recorder again, Now Playing as it was; one `playlist_undo_restore` on it empties it (no second undo point), `playlist_redo_restore` puts the list back |
 | `fork2` | `show` the 50k fixture (a new generation), the lock's call at 7 | Now Playing holds the 50k list at that generation; its undo gives show1's 10k list, redo the 50k one (master phase A's undo exit) |
 | `browser_undo` | the Browser made active, Cmd+Z then Cmd+Shift+Z through a visible panel showing it, by its `performKeyEquivalent:` (K18) | Cmd+Z gives the first Show's list while the origin still names the second and doesn't hold it (`band=plain`: the band reads plain "Browser", never the second's label, W14/W17); Cmd+Shift+Z gives the second, which it holds |
-| `finder` | `finder_open_behavior` 1, then 2 with the target, through the overlay: (a) Now Playing active, a Show and a fork into it; (b) the Browser active and a Show | the Finder-open policy changed no list (`acts_*=0`, from `finder_exit` acted or cleared). W13's negative control: until W13's skip it acts, and the verdict shows the check as "fail, not gated yet" |
+| `finder` | `finder_open_behavior` 1, then 2 with the target, through the overlay: (a) Now Playing active, a Show and a fork into it; (b) the Browser active and a Show | from W13 (D217): the Finder-open policy changed no list (`acts_*=0`, from `finder_exit` acted or cleared) and kept each part's clear of the active role playlist from its detector (`skips_*=1`, from `finder_role_skip`). On W12's archive it acts in each part and skips none: the negative control. The target playlist isn't made from W13 (`target_made=0`, reported) |
 | `queue` | the queue flushed, `addToQueue` 3 tracks, `playNext` 1 | 3 entries, all by handle (`m_playlist` infinite); then 4, the new one first and the 3 after in their order |
 | `mode_off` | the pin to 0, `browsingChanged` | an event with `on=0`, `browsing_on=0`, our lock off the Browser, the playlist count and both tags as they were, `roleOfIndex` none |
 | `cleanup` | the playlist active at the start active again, the trial's playlists removed, the queue flushed | the playlist count as at the start |
@@ -2833,15 +2833,75 @@ Then `# trial_end index= kind=router status=done|error|exception elapsed_ms= ste
 
 **The verdict**, `probe_report.py --router-verdict <launch folder>`, pass or fail and which: the plan pinned mode 1, the trial
 ran each step, each step's `ok`, nothing played (no `# guard`, `playing=0` and `guard_stops=0` at every step and at the end),
-every `# router_start` at Now Playing (at least 3), and no `# default_action` or `# play_pause`. The Finder step's check is
-left out of the verdict until W13 (`ROUTER_UNGATED`). The report's "Router" section has the checks and the forks' times on
-main; a failing launch is flagged. The driver exits 2 when the verdict fails.
+every `# router_start` at Now Playing (at least 3), and no `# default_action` or `# play_pause`. From W13 the Finder step is
+gated, on its record and on the marks under it: at least 4 `finder_role_skip` and no `finder_exit` acted or cleared in the
+launch (`ROUTER_UNGATED` is empty). The report's "Router" section has the checks and the forks' times on main; a failing
+launch is flagged. The driver exits 2 when the verdict fails.
 
 **Not verified in the host** (W12: nothing here has run in the app yet): whether `create_playlist` leaves the active playlist
-as it is; whether the host fires `on_playlist_created` for a playlist it restores from the recycler (K3, W13 measures it);
+as it is; whether the host fires `on_playlist_created` for a playlist it restores from the recycler (K3, the roles trial's `restore`
+measures it);
 whether `playlist_undo_restore` on the Browser leaves its properties (the origin) as they were, which `browser_undo`'s
 `label_second` answers; whether a configStore notify fires for a write in process (`browsingChanged` is called directly
 anyway).
+
+## Roles
+
+The router's role playlists across a restart, with no playback (W13, `code-reviews/2026-11-05-v2/p7-design.md` section 4 W13,
+D211, D212 as K3 replaces it, D217, K15). Two launches on one run copy:
+
+```bash
+./Scripts/measure_open_path.sh --roles --label <name> [--component <archived .component>] [--dry-run]
+```
+
+Each launch has the 10k fixture active (`prepare-run --active`) and its plan `{"kind": "roles", "part": 1|2, "f10k": {...},
+"f50k": {...}}` with `pin_settings` `{"jl.browsing.mode": 1}`. Part 1 runs on a fresh copy and quits with what it made in
+it; part 2 runs on the same copy and removes it. A failed launch of either runs the pair again from a fresh copy. Only
+playlists the trial makes are written: Browser and Now Playing (`ensure`, and in part 2 the Browser a Show makes), two
+copies of the Browser made as a user's duplicate is (`playlist_get_sideinfo`, then `create_playlist_ex` with it, which
+copies the properties: TIDAL's GUID findings of 2026-11-05), named `spl roles copy`, and the recycler's restore of the
+Browser. The owner keys stay in the copy, so it is this label's: no `--reuse-run` runs on it. The config overlay stays off
+but for `copy_finder`'s `finder_open_behavior`. Nothing starts playback.
+
+Each step writes `# roles_step index= part= step= ok=0|1 why=<reason>|- playing=0|1 guard_stops= <fields>`. A playlist is
+named by its GUID's census hash (`gh`, as `# census_pl` and `probe_sandbox.sh census` name it), its properties by an FNV hash
+of its side info, which holds its properties and nothing else. `# roles index= part= browser= nowplaying= copy= copies=
+playlists= browser_count= copy_props=` is what part 2 and the census between the launches are held against.
+
+| Part | Step | What it does | ok when |
+|---|---|---|---|
+| 1 | `start` | reads what the start hop left | `browsing_on=1`, an event with `on=1`, both fixtures |
+| 1 | `census` | every playlist's two properties and lock | none tagged, no origin, no lock of ours |
+| 1 | `ensure` | `ensure` both (UserAsked), then a hop | 2 playlists more at the end, tagged, owner keys written; our lock on the Browser (0x40), none on Now Playing |
+| 1 | `show1` | `show` the 10k fixture's tracks | the Browser holds them |
+| 1 | `duplicate` | the Browser duplicated with its side info, then a hop | the copy carries the tag with the Browser's side info; the router has it in `jl.browsing.owner.copies`; `roleOfIndex` none (K15); no lock on it; the Browser keeps its role and our lock; no `router_prop` |
+| 1 | `show2` | `show` the 50k fixture's tracks | the Browser holds them; the copy's count and side info as made |
+| 1 | `remove` | the Browser removed | our lock went with it (none anywhere, the `Instance` let go), `find` names no Browser, the owner key not rewritten, one recycler entry more (its id kept) |
+| 1 | `restore` | that entry restored by its id (`recycler_restore_by_id`), then a hop | a new GUID at the end with the role tag (`restored_tag`, p7-design 11 item 7); the router re-linked it (K3: created after the owner's removal, in this session and mode): `find` and the owner key name it, our lock on it (0x40); the copy still a copy |
+| 1 | `roles` | `# roles` | the three found, one live recorded copy, its side info as made |
+| 2 | `start` | as part 1's | as part 1's |
+| 2 | `scan` | what the router's start hop found; `# roles` again | our lock on the Browser before the trial began (`lock_installs` at `trial_begin`), a tagged Browser and Now Playing, one live recorded copy, tagged, `roleOfIndex` none, no lock |
+| 2 | `k3_off` | K3: mode 0 pinned and `browsingChanged`; the Browser duplicated (a second copy, made with Browsing off) and removed | the event with `on=0`, no lock of ours; the copy tagged; no `router_prop`; the copies and owner keys as they were |
+| 2 | `k3_on` | mode 1 pinned and `browsingChanged` | no re-link: `find` names no Browser, the owner key still the removed one; both copies recorded, `roleOfIndex` none for both; no lock of ours anywhere |
+| 2 | `k3_show` | `show` the 10k fixture's tracks, then a hop | a fresh Browser at the end, tagged, the owner key naming it, our lock on it; both copies' counts and side info as they were |
+| 2 | `copy_finder` | K15: `finder_open_behavior` 1 through the overlay; the second copy made active, cleared and filled with its own tracks, as a Finder open replaces the active playlist; then the same with the Browser | the policy read the copy (`finder_detect` 1, no `finder_role_skip`) and kept the Browser's clear from its detector (a `finder_role_skip`, no detect); neither list changed (no undo point, so the copy's override is refused: `copy_undo` is reported) |
+| 2 | `cleanup` | mode 0, the overlay off, the playlist active at the start active again, the trial's playlists removed, the queue flushed | 4 removed, the playlist count part 1 started with |
+
+Then `# trial_end index= kind=roles part= status= elapsed_ms= steps= passed= guard_stops=`.
+
+**The verdict**, `probe_report.py --roles-verdict <part 1's folder> <part 2's folder>`, pass or fail and which: for each part,
+the pin, every step and its `ok` (`copy_finder` also on its marks: a `finder_role_skip`, a `finder_detect` with a = 1, no
+`finder_exit` acted or cleared), nothing played (no `# guard`, `playing=0 guard_stops=0` everywhere) and nothing recorded (no
+`# router_start`, `# default_action` or `# play_pause`); then across the two: part 1's census after holds 3 GUIDs more than
+before, the roles line's three, each with its props file; the copy's props file is the same after part 1 and before part 2;
+part 2's roles line equals part 1's (`browser`, `nowplaying`, `copy`, `copies`, `playlists`, `browser_count`, `copy_props`);
+part 2's cleanup leaves the count part 1 began with. Reported, not gated: whether the recycler kept the role tag (11 item 7)
+and whether the playlists were loaded at `on_init` in part 2 (11 item 5: part 2's first `# state` line against the scan's
+count). The report's "Roles" section holds the checks and those two notes; a failing pair is flagged; the driver exits 2.
+
+**Not verified in the host** (W13: nothing here has run in the app yet): that the host fires `on_playlist_created` for a
+recycler restore before the router's refresh, which the `restore` step needs; whether a duplicate made with
+`create_playlist_ex` gets an undo point (`copy_undo`).
 
 ## Census
 

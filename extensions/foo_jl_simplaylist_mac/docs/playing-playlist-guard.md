@@ -83,3 +83,20 @@ guard stays idle. Continued browsing after that eventually removes the playing
 item from the mirror, making `get_playing_item_location` return false — the
 guard also stays idle, preserving stock behavior for play-from-browser
 sessions.
+
+## With Browsing on (phase 7, W13)
+
+Browsing's Play from the Browser copies the Browser into Now Playing and starts it there
+(`code-reviews/2026-11-05-v2/p7-design.md` D214). Between the copy and the new track's
+start, the old track still plays from wherever it was while the playing playlist already
+points at Now Playing: the mismatch the guard repairs. So with Browsing on, a mismatch
+whose playing playlist is Now Playing is left alone (D217): `PlayingGuardInput`'s
+`playingIsNowPlaying`, table-tested in `Tests/PlayingGuardDecisionTests.cpp`.
+
+- **Now Playing is the router's resolved owner** (K15, `simplaylist::roleOfIndex`), never a
+  playlist that merely carries the role tag: a user's duplicate of Now Playing is guarded
+  like any other playlist.
+- **Read only when needed.** The role is read only after the rest of the decision has found a
+  target, and only while Browsing is on (a cached flag), so a tick with nothing to restore,
+  and every tick with Browsing off (every install in phase 7), reads no playlist property.
+- **Untested with real playback**: the sandbox never plays (K2), so only the table covers it.

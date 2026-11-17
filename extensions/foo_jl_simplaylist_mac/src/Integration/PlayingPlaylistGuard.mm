@@ -12,6 +12,7 @@
 #import "../Core/ConfigHelper.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/PlayingGuardDecision.h"
+#include "PlayRouterService.h"
 
 #include <atomic>
 #include <optional>
@@ -32,6 +33,14 @@
 // (callbacks may only read playlist state), so checks are deferred to the
 // main queue. A low-frequency timer backstops redirects that don't touch
 // playlist contents (e.g. re-clicking the same ReFacets selection).
+//
+// With Browsing on (p7-design D217), continuation pointed at Now Playing is left
+// alone: a Play from the Browser copies it there and starts it, so for a moment
+// the old track still plays elsewhere while continuation already goes to Now
+// Playing. Now Playing is the play router's resolved owner (K15): a playlist that
+// only carries the role tag, a user's duplicate, is guarded as any other. The
+// role is read only for a redirect the guard would undo, and Browsing is a cached
+// flag, so with Browsing off (every install in phase 7) nothing more is read.
 
 static std::atomic<bool> g_playingGuardActive{false};
 static std::atomic<bool> g_playingGuardCheckPending{false};
@@ -54,8 +63,12 @@ static void runPlayingPlaylistGuardCheck() {
         t_size itemPlaylist = SIZE_MAX, itemIndex = SIZE_MAX;
         const bool hasLocation = pm->get_playing_item_location(&itemPlaylist, &itemIndex);
         t_size playingPlaylist = pm->get_playing_playlist();
-        const std::optional<size_t> target = simplaylist::playingGuardTarget(
-            {hasLocation, itemPlaylist, playingPlaylist, pm->get_playlist_count()});
+        simplaylist::PlayingGuardInput input{hasLocation, itemPlaylist, playingPlaylist, pm->get_playlist_count()};
+        // D217: a read of the router's roles, only for a redirect it would undo and only with Browsing on.
+        if (simplaylist::playingGuardTarget(input) && simplaylist::browsingOn()) {
+            input.playingIsNowPlaying = simplaylist::roleOfIndex(playingPlaylist) == jl_router::Role::NowPlaying;
+        }
+        const std::optional<size_t> target = simplaylist::playingGuardTarget(input);
         if (!target) return;
 
         pfc::string8 thief = "<none>";

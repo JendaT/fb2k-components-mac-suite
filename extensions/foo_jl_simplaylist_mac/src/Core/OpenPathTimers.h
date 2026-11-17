@@ -120,6 +120,9 @@
 //                      playlist, -1 for one already gone. Never in mode 0: every mode-0 run gates it at 0
 //   router_prop        the router wrote a playlist property (playlist_set_property, K11): a = 0 the role tag, 1 the origin;
 //                      b = the playlist. Never in mode 0, gated at 0 there as router_lock is
+//   finder_role_skip   a clear of the active playlist didn't reach the Finder-open detector because Browsing is on and the
+//                      playlist is a role playlist, the router's resolved owner (W13, D217, K15): a = jl_router::Role,
+//                      1 Browser, 2 Now Playing; b = the playlist. Never in mode 0, which reads no role
 #define SPL_PROBE_POINTS(X)                                                        \
     X(proc_start) X(comp_loaded) X(init_stage) X(on_init) X(instantiate)           \
     X(schema_run) X(orphan_sweep)                                                  \
@@ -139,7 +142,7 @@
     X(bld_pass) X(bld_wait) X(bld_skip) X(bld_yield) X(bld_resume) X(bld_write)    \
     X(bld_done)                                                                    \
     X(rl) X(win_note) X(style_preview) X(style_menu)                               \
-    X(router_lock) X(router_prop)
+    X(router_lock) X(router_prop) X(finder_role_skip)
 
 // Spans: <name>_b and <name>_e. A span whose code returns early has no _e. Logged
 // integers go on the _e:

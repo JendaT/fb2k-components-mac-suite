@@ -1,0 +1,1 @@
+{"matrix": "roles", "label": "rolesok", "row": "roles", "rep": 2, "phase": "app", "reuse_run": false, "launch": 2, "pin_settings": {"jl.browsing.mode": 1}, "trials": [{"kind": "roles", "part": 2, "f10k": {"name": "probe 10k"}, "f50k": {"name": "probe 50k"}}], "then": "quit"}

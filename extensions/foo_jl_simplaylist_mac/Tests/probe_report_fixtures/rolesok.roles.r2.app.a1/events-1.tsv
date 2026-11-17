@@ -1,0 +1,37 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# state	900000000	playlists=7	is_playing=0
+t_ns	event	thread	a	b	c
+# pin_settings	500000000	from=plan display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=1
+950000000	router_lock	259	1	1	6
+1000000000	instantiate	259	0	0	0
+# trial	index=0 kind=roles	loadavg=1.00 1.00 1.00
+# trial_begin	2000000000	index=0 kind=roles part=2 f10k=1 f50k=1 playlists=7 mode=1 lock_installs=1
+# roles_step	2000000001	index=0 part=2 step=start ok=1 why=- playing=0 guard_stops=0 browsing_on=1 events=1 last_on=1 fixtures=1 playlists=7
+# roles	2100000000	index=0 part=2 browser=b2b2b2b2b2b2b2b2 nowplaying=dddddddddddddddd copy=cccccccccccccccc copies=1 playlists=7 browser_count=50000 copy_props=0123456789abcdef
+# roles_step	2100000001	index=0 part=2 step=scan ok=1 why=- playing=0 guard_stops=0 browser=b2b2b2b2b2b2b2b2 nowplaying=dddddddddddddddd copy=cccccccccccccccc tags=1 copies=1 copy_tagged=1 copy_role_none=1 lock=1 copy_lock=0 lock_installs=1 browser_count=50000
+2200000000	router_lock	259	2	1	6
+# roles_step	2300000000	index=0 part=2 step=k3_off ok=1 why=- playing=0 guard_stops=0 event=1 off=1 copy=c2c2c2c2c2c2c2c2 count=50000 tagged=1 removed=1 no_write=1 keys_same=1
+# roles_step	2400000000	index=0 part=2 step=k3_on ok=1 why=- playing=0 guard_stops=0 event=1 on=1 found=0 owner_kept=1 recorded=1 roles_none=1 ours=0
+2500000000	router_prop	259	0	7	0
+2500000001	router_prop	259	1	7	0
+2600000000	router_lock	259	1	1	7
+# roles_step	2700000000	index=0 part=2 step=k3_show ok=1 why=- playing=0 guard_stops=0 result=0 holds=1 fresh=1 at_end=1 tagged=1 owner=1 lock=1 copy1_same=1 copy2_same=1
+2800000000	finder_arm	259	1	6	0
+2800000001	finder_detect	259	1	0	50000
+2800000002	finder_exit	259	3	1	0
+3300000000	finder_role_skip	259	1	7	0
+3300000001	finder_arm	259	0	7	0
+# roles_step	3800000000	index=0 part=2 step=copy_finder ok=1 why=- playing=0 guard_stops=0 copy_detects=1 copy_skips=0 copy_acts=0 copy_undo=0 copy_same=1 owner_detects=0 owner_skips=1 owner_acts=0 owner_same=1
+3900000000	router_lock	259	2	1	7
+# roles_step	4000000000	index=0 part=2 step=cleanup ok=1 why=- playing=0 guard_stops=0 removed=4 count=4 count_back=1 active_back=1 queue=0
+# trial_end	4100000000	index=0 kind=roles part=2 status=done elapsed_ms=2100 steps=7 passed=7 guard_stops=0
+# census_pl	9000000000	i=0 gh=1111111111111111 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	9000000001	i=1 gh=2222222222222222 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	9000000002	i=2 gh=aaaaaaaaaaaaaaaa lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	9000000003	i=3 gh=bbbbbbbbbbbbbbbb lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_cfg	9000000010	jl_browsing=3 playlists=4 us=150
+# plan_done	9000000011	trials=1 then=quit

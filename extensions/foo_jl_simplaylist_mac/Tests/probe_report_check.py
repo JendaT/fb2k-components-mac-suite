@@ -3680,8 +3680,8 @@ for arguments, wanted in ((["--bound-verdict", os.path.join(FIXTURES, BOUND_OK)]
 check("the bound edits' steps' names", (report.EDIT_STEPS[8], report.EDIT_STEPS[9]),
       ("replace through playlist_update_content", "replace with as many tracks"))
 
-# The router trial (W12, measure_open_path.sh --router): routerok passes every gated check, with its Finder step failing
-# as W13's negative control does until W13. Each failing case is a copy of it with one thing broken.
+# The router trial (W12, measure_open_path.sh --router): routerok passes every check, its Finder step in W13's shape (a
+# finder_role_skip in each part, no act). Each failing case is a copy of it with one thing broken, W12's Finder step too.
 ROUTER_OK = "routerok.router.r1.app.a1"
 ROUTER_FINDER = report.ROUTER_STEP_CHECKS["finder"]
 
@@ -3715,12 +3715,40 @@ check("router: every step's record read", [r.get("step") for r in router_launch.
 check("router: the recorders' lines", [(tag, fields.get("playlist"), fields.get("item")) for tag, fields in router_launch.recorded],
       [("router_start", "nowplaying", "37"), ("router_start", "nowplaying", "37"), ("router_start", "nowplaying", "7"),
        ("router_start", "nowplaying", "0"), ("router_start", "nowplaying", "0")])
-check("router: the Finder step fails, as W13's negative control does", router_results[ROUTER_FINDER], False)
-check("router: and isn't gated before W13", report.ROUTER_UNGATED, (ROUTER_FINDER,))
-check("router: every other check passes", [what for what, passed in router_results.items() if not passed], [ROUTER_FINDER])
+check("router: the Finder step passes from W13", router_results[ROUTER_FINDER], True)
+check("router: nothing left ungated since W13", report.ROUTER_UNGATED, ())
+check("router: every check passes", [what for what, passed in router_results.items() if not passed], [])
+check("router: the Finder step's marks", report.finder_marks_of(router_launch), (4, 0))
 check("router: the forks on main, from router_fork", report.router_forks(router_launch),
       [(12.0, 0, 37), (3.0, 0, 37), (40.0, 0, 7), (12.0, 0, 0), (12.0, 0, 0)])
-check("router: the Finder step passing passes too", router_case(router_step_field("finder", "ok", "1")), "pass")
+
+
+def router_w12_finder(lines):
+    """W12's Finder step, the negative control: the policy acts in each part and nothing skips."""
+    out = []
+    for line in lines:
+        fields = line.split("\t")
+        if len(fields) == 6 and fields[1] == "finder_role_skip":
+            out.append("\t".join([fields[0], "finder_exit", fields[2], "1", "1", "0"]))
+        elif line.startswith("# router_step") and "step=finder " in line:
+            out.append(line.split(" ok=")[0] + " ok=0 why=policy_acted playing=0 guard_stops=0 acts_np_append=1 "
+                       "acts_browser_append=1 acts_np_send=1 acts_browser_send=1 target_made=1")
+        else:
+            out.append(line)
+    return out
+
+
+check("router: W12's Finder step, the policy acting on the role playlists, fails it now", router_case(router_events(router_w12_finder)),
+      "fail: " + ROUTER_FINDER)
+check("router: a Finder record that passes with the policy acting under it fails", router_case(router_events(
+    lambda lines: [l.replace("ok=0 why=policy_acted", "ok=1 why=-") if l.startswith("# router_step") and "step=finder " in l
+                   else l for l in router_w12_finder(lines)])),
+      "fail: " + ROUTER_FINDER)
+check("router: a Finder record that passes with a part not skipped fails", router_case(router_events(
+    lambda lines: [l for l in lines if not (l.split("\t")[1:2] == ["finder_role_skip"] and l.startswith("6499500000"))])),
+      "fail: " + ROUTER_FINDER)
+check("router: a Finder record that says no fails, whatever the marks", router_case(router_step_field("finder", "ok", "0")),
+      "fail: " + ROUTER_FINDER)
 check("router: a step that failed", router_case(router_step_field("fork1", "ok", "0")),
       "fail: " + report.ROUTER_STEP_CHECKS["fork1"])
 check("router: a step with no record", router_case(router_events(
@@ -3749,8 +3777,10 @@ check("router: a launch with no router trial", report.router_verdict(os.path.joi
       "fail: The router trial ran")
 router_launches, router_text = label_report("routerok")
 check_true("router: the report's section", "## Router" in router_text and "The router verdict: pass." in router_text)
-check_true("router: the Finder step shown, not gated",
-           "| %s | fail, not gated yet | why=policy_acted; " % ROUTER_FINDER in router_text)
+check_true("router: the Finder step gated, passing, with its marks",
+           "| %s | pass | playing=0 guard_stops=0 acts_np_append=0 " % ROUTER_FINDER in router_text and
+           "target_made=0; marks: 4 finder_role_skip, 0 finder_exit acted or cleared |" in router_text)
+check_true("router: nothing shown as not gated", "fail, not gated yet" not in router_text)
 check_true("router: the forks' times", "Forks on main (router_fork): 12.0 ms (result 0, item 37), 3.0 ms (result 0, item 37), "
            "40.0 ms (result 0, item 7)" in router_text)
 check_true("router: no router flag for a passing launch", "the router verdict fails" not in router_text)
@@ -3769,6 +3799,147 @@ for arguments, wanted in ((["--router-verdict", os.path.join(FIXTURES, ROUTER_OK
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           universal_newlines=True)
     check("the command line: %s %s" % (arguments[0], arguments[1][-24:]), (done.returncode, done.stdout.strip()), wanted)
+
+# The roles trial (W13, measure_open_path.sh --roles): rolesok is a passing pair, part 1 then part 2, with the census
+# between them. Each failing case is a copy of the pair with one thing broken in one of the two.
+ROLES_FIRST, ROLES_SECOND = "rolesok.roles.r1.app.a1", "rolesok.roles.r2.app.a1"
+
+
+def roles_case(first_change=None, second_change=None, swap=False):
+    """The roles verdict of a copy of rolesok after the changes."""
+    with tempfile.TemporaryDirectory() as folder:
+        copies = []
+        for name, change in ((ROLES_FIRST, first_change), (ROLES_SECOND, second_change)):
+            copied = os.path.join(folder, name)
+            shutil.copytree(os.path.join(FIXTURES, name), copied)
+            if change:
+                change(copied)
+            copies.append(copied)
+        if swap:
+            copies.reverse()
+        return report.roles_verdict(*copies)
+
+
+def roles_step_field(step, field, value):
+    """A roles launch with field= set to value on that step's record."""
+    def edit(lines):
+        return [" ".join(field + "=" + value if word.startswith(field + "=") else word for word in line.split(" "))
+                if line.startswith("# roles_step") and ("step=%s " % step) in line else line for line in lines]
+    return edit_file("events-1.tsv", edit)
+
+
+def roles_check_text(part, step):
+    return report.ROLES_STEP_CHECKS[(part, step)]
+
+
+roles_first = report.verdict_launch(os.path.join(FIXTURES, ROLES_FIRST))
+roles_second = report.verdict_launch(os.path.join(FIXTURES, ROLES_SECOND))
+roles_results = report.roles_checks(roles_first, roles_second)
+check("roles: the verdict", roles_case(), "pass")
+check("roles: every check passes", [what for what, passed, _ in roles_results if not passed], [])
+check("roles: the checks, both parts' steps and the four across them", len(roles_results),
+      4 * 2 + len(report.ROLES_STEPS[1]) + len(report.ROLES_STEPS[2]) + 4)
+check("roles: each part's records read", ([r.get("step") for r in roles_first.roles_steps],
+                                           [r.get("step") for r in roles_second.roles_steps]),
+      (list(report.ROLES_STEPS[1]), list(report.ROLES_STEPS[2])))
+check("roles: the roles lines", (len(roles_first.roles_lines), roles_second.roles_lines[0].get("copy")), (1, "c" * 16))
+check("roles: the first state line", roles_second.first_state, {"playlists": "7", "is_playing": "0"})
+check("roles: what it notes, not gated", report.roles_notes(roles_first, roles_second),
+      ["The recycler kept the role tag on the restored Browser (p7-design 11 item 7): yes.",
+       "Playlists loaded at on_init in part 2 (p7-design 11 item 5): yes, 7 at on_init, 7 at the scan."])
+check("roles: a step that failed in part 1, the restore untagged", roles_case(
+    first_change=lambda folder: (roles_step_field("restore", "ok", "0")(folder),
+                                 roles_step_field("restore", "restored_tag", "0")(folder))),
+      "fail: " + roles_check_text(1, "restore"))
+check("roles: K3's re-link in part 2", roles_case(second_change=roles_step_field("k3_on", "ok", "0")),
+      "fail: " + roles_check_text(2, "k3_on"))
+check("roles: a copy_finder record that passes with no detect under it fails", roles_case(second_change=edit_file(
+    "events-1.tsv", lambda lines: [l for l in lines if "\tfinder_detect\t" not in l])),
+      "fail: " + roles_check_text(2, "copy_finder"))
+check("roles: nor with no role skip under it", roles_case(second_change=edit_file(
+    "events-1.tsv", lambda lines: [l for l in lines if "\tfinder_role_skip\t" not in l])),
+      "fail: " + roles_check_text(2, "copy_finder"))
+check("roles: nor with the policy acting", roles_case(second_change=edit_file(
+    "events-1.tsv", lambda lines: [l.replace("\tfinder_exit\t259\t3\t", "\tfinder_exit\t259\t1\t") for l in lines])),
+      "fail: " + roles_check_text(2, "copy_finder"))
+check("roles: a step with no record", roles_case(second_change=edit_file(
+    "events-1.tsv", lambda lines: [l for l in lines if not (l.startswith("# roles_step") and "step=k3_show " in l)])),
+      "fail: Part 2: the trial ran each of its steps; " + roles_check_text(2, "k3_show"))
+check("roles: a part that didn't end", roles_case(first_change=edit_file(
+    "events-1.tsv", lambda lines: [l for l in lines if not l.startswith("# trial_end")])),
+      "fail: Part 1: the trial ran each of its steps; Part 1: nothing played: no guard stop, nothing playing at any step (K2)")
+check("roles: a guard stop in part 2", roles_case(second_change=edit_file(
+    "events-1.tsv", lambda lines: lines + ["# guard\t8000000000\tstop why=starting"])),
+      "fail: Part 2: nothing played: no guard stop, nothing playing at any step (K2)")
+check("roles: something playing at a step", roles_case(first_change=roles_step_field("show2", "playing", "1")),
+      "fail: Part 1: nothing played: no guard stop, nothing playing at any step (K2)")
+check("roles: a Play recorded", roles_case(first_change=edit_file(
+    "events-1.tsv", lambda lines: lines + ["# router_start\t8000000000\tplaylist=nowplaying item=0"])),
+      "fail: Part 1: no Play recorded, and no default action or play/pause of SimPlaylist's own reached the host")
+check("roles: part 2's pin not Browsing on", roles_case(second_change=edit_file(
+    "events-1.tsv", lambda lines: [l.replace("jl.browsing.mode=1", "jl.browsing.mode=0") for l in lines])),
+      "fail: Part 2: the plan pinned Browsing on (jl.browsing.mode 1)")
+check("roles: the launches the other way round", roles_case(swap=True).split("; ")[:2],
+      ["fail: Part 1: the roles trial ran", "Part 2: the roles trial ran"])
+check("roles: a launch with no roles trial", report.roles_verdict(os.path.join(FIXTURES, ROUTER_OK), os.path.join(FIXTURES, ROLES_SECOND)).split("; ")[0],
+      "fail: Part 1: the roles trial ran")
+check("roles: the startup scan found another Browser", roles_case(second_change=edit_file(
+    "events-1.tsv", lambda lines: [l.replace("browser=b2b2b2b2b2b2b2b2 nowplaying", "browser=b3b3b3b3b3b3b3b3 nowplaying")
+                                   if l.startswith("# roles\t") else l for l in lines])),
+      "fail: Part 2's startup scan found what part 1 left: the same Browser, Now Playing and copy, the copy's properties, "
+      "the Browser's count and the playlist count")
+check("roles: or the copy's properties changed across the restart", roles_case(second_change=edit_file(
+    "events-1.tsv", lambda lines: [l.replace("copy_props=0123456789abcdef", "copy_props=fedcba9876543210")
+                                   if l.startswith("# roles\t") else l for l in lines])),
+      "fail: Part 2's startup scan found what part 1 left: the same Browser, Now Playing and copy, the copy's properties, "
+      "the Browser's count and the playlist count")
+ROLES_NEW = "Between the launches: index.txt has 3 new GUIDs, the Browser's, Now Playing's and the copy's, each with its props file"
+ROLES_KEPT_CHECK = "Between the launches: the copy's props file as part 1 left it"
+check("roles: the census after part 1 missing the copy", roles_case(first_change=edit_after(
+    lambda lines: [l.replace("guids=7", "guids=6") for l in lines if " gh=" + "c" * 16 + " " not in l])),
+      "fail: " + ROLES_NEW + "; " + ROLES_KEPT_CHECK)
+check("roles: a new playlist with no props file", roles_case(first_change=edit_after(
+    lambda lines: [l.replace("dump=" + "e1" * 32, "dump=none") for l in lines])),
+      "fail: " + ROLES_NEW)
+check("roles: a new playlist the roles line doesn't name", roles_case(first_change=edit_after(
+    lambda lines: [l.replace("gh=" + "d" * 16, "gh=" + "9" * 16) for l in lines])),
+      "fail: " + ROLES_NEW)
+check("roles: the copy's props file changed between the launches", roles_case(second_change=edit_file(
+    "census-before.txt", lambda lines: [l.replace("dump=" + "f1" * 32, "dump=" + "f9" * 32) for l in lines])),
+      "fail: " + ROLES_KEPT_CHECK)
+check("roles: no census after part 1", roles_case(first_change=lambda folder: os.remove(os.path.join(folder, "census-after.txt"))),
+      "fail: " + ROLES_NEW + "; " + ROLES_KEPT_CHECK)
+check("roles: cleanup left another count", roles_case(second_change=roles_step_field("cleanup", "count", "5")),
+      "fail: Part 2's cleanup left the playlist count part 1 started with")
+with tempfile.TemporaryDirectory() as folder:
+    copied = os.path.join(folder, ROLES_FIRST)
+    shutil.copytree(os.path.join(FIXTURES, ROLES_FIRST), copied)
+    roles_step_field("restore", "restored_tag", "0")(copied)
+    check("roles: and says no when it didn't", report.roles_notes(report.verdict_launch(copied), roles_second)[0],
+          "The recycler kept the role tag on the restored Browser (p7-design 11 item 7): no.")
+roles_launches, roles_text = label_report("rolesok")
+check_true("roles: the report's section", "## Roles" in roles_text and "The roles verdict: pass." in roles_text)
+check_true("roles: its notes", "Playlists loaded at on_init in part 2 (p7-design 11 item 5): yes" in roles_text)
+check_true("roles: no flag for a passing pair", "the roles verdict fails" not in roles_text)
+check("roles: the pair from the label's launches", [l.name for l in report.roles_pair(roles_launches)], [ROLES_FIRST, ROLES_SECOND])
+check("roles: a label with none has no section", report.roles_lines(router_launches), [])
+check("roles: nor a flag", report.roles_flags(router_launches), [])
+check("roles: only part 1 has no verdict", report.roles_lines([roles_first])[-2], "Only part 1 ran, so there's no verdict.")
+check("roles: and is flagged", report.roles_flags([roles_first]), ["the roles verdict fails: The roles trial ran in both launches"])
+with tempfile.TemporaryDirectory() as folder:
+    for name in (ROLES_FIRST, ROLES_SECOND):
+        shutil.copytree(os.path.join(FIXTURES, name), os.path.join(folder, name))
+    roles_step_field("k3_show", "ok", "0")(os.path.join(folder, ROLES_SECOND))
+    failing = [report.verdict_launch(os.path.join(folder, name)) for name in (ROLES_FIRST, ROLES_SECOND)]
+    check("roles: a failing pair is flagged", report.roles_flags(failing),
+          ["the roles verdict fails: " + roles_check_text(2, "k3_show")])
+for arguments, wanted in ((["--roles-verdict", os.path.join(FIXTURES, ROLES_FIRST), os.path.join(FIXTURES, ROLES_SECOND)], (0, "pass")),
+                          (["--roles-verdict", os.path.join(FIXTURES, ROLES_FIRST), os.path.join(FIXTURES, "nothing-here")], (1, ""))):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          universal_newlines=True)
+    check("the command line: %s %s" % (arguments[0], arguments[2][-24:]), (done.returncode, done.stdout.strip()), wanted)
+for marker in ("SENTINEL", "/Users/", "playlist-", "probe 10k"):
+    check_true("roles: the report doesn't hold '%s'" % marker, marker not in roles_text)
 
 # K2 (D233): every pass-or-fail verdict fails a launch with a "# guard" line, whatever its own checks say, as the router's
 # does through its own check. Copies of each verdict's passing fixture with one added: a stop at arming, or a later start.

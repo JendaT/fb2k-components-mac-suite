@@ -578,7 +578,7 @@ void testPutBackSettled() {
 // is the only exposure to a crash at quit that anything checks.
 void testPlanEndWaitsForLoads() {
     for (const char *kind : {"cold", "switch", "flick", "return", "shots", "shadow", "estimated", "edits", "builder", "knob", "listops",
-                             "panels", "styles", "router"}) {
+                             "panels", "styles", "router", "roles"}) {
         CHECK(planEndWaitsForLoads(kind), kind);
     }
     for (const char *kind : {"smoke", "probes", "fixtures", "inflight", "", "unknown"}) {

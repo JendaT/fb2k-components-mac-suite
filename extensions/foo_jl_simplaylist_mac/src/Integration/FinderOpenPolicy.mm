@@ -12,6 +12,7 @@
 #include "../Core/FinderOpenDetector.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/PlaylistActionPlan.h"
+#include "PlayRouterService.h"
 #include "SdkPlaylistHost.h"
 
 #include <atomic>
@@ -41,6 +42,14 @@
 // Modifying a playlist isn't allowed inside its callbacks, so the override runs
 // a hop later on the main queue. Its own events are suppressed during that run
 // and for one more hop, as its playlist_undo_restore raises them too.
+//
+// With Browsing on (p7-design D217), a clear of a role playlist never reaches
+// the detector: the play router fills the Browser and Now Playing with a clear
+// and an add, the same shape as a Finder open, and the override would undo a
+// Play or a Show and move its tracks elsewhere. A role playlist is the router's
+// resolved owner (K15), so a user's duplicate that carries the tag keeps the
+// override like any playlist. Browsing is a cached flag: with it off the role
+// is never read.
 
 static simplaylist::FinderOpenDetector g_finderOpenDetector;
 static std::atomic<bool> g_finderOpenPolicyActive{false};
@@ -194,6 +203,14 @@ public:
         // playlist with the override on can lead anywhere, and with no note a clear doesn't arm.
         auto pm = playlist_manager::get();
         if (p_playlist != pm->get_active_playlist() || finderOpenBehavior() == 0) return;
+        // D217: reads only (the router's roles), and only with Browsing on.
+        if (simplaylist::browsingOn()) {
+            const jl_router::Role role = simplaylist::roleOfIndex(p_playlist);
+            if (role != jl_router::Role::None) {
+                SPL_MARK(finder_role_skip, (int32_t)role, (int32_t)p_playlist);
+                return;
+            }
+        }
         g_finderOpenDetector.noteRemoving(p_playlist, pm->playlist_is_redo_available(p_playlist));
     }
 

@@ -4448,3 +4448,54 @@ OPEN_PATH_PROBE.md line said every trial gated it.
   SUCCEEDED; `nm` 0 `spl_probe`, `nm -gU -C` 0 `jl_router`/`jl_pb` on the normal binary; `probe_sandbox.sh --self-test`
   2476 passed, 0 failed. Tooling only: no source, model or drawing code changed, so the benchmark and the shot sets
   weren't run. Not run (the orchestrator's): any launch.
+
+## 2026-11-17: Finder-open and the playing guard leave role playlists alone (W13)
+
+p7-design W13 (3.7 policies, D217, with K3 and K15). With Browsing on, the play router fills the Browser and Now Playing with
+a clear and an add, the shape of a Finder open, and points continuation at Now Playing before its track starts, the shape of
+a ReFacets redirect. Both policies now keep off the role playlists. With Browsing off (every install in phase 7) each reads
+one cached flag and does what it did. Untested in the app.
+
+- **Finder-open** (`FinderOpenPolicy.mm`, `on_items_removing`, after the behaviour and active checks): with Browsing on and
+  the playlist a role playlist, the clear never reaches the detector, so nothing arms; probe mark `finder_role_skip` (a =
+  the role, b = the playlist). K15: the role is `simplaylist::roleOfIndex`, the router's resolved owner, so a user's
+  duplicate that carries the tag keeps the override as any playlist does.
+- **Playing guard** (`PlayingPlaylistGuard.mm`, `PlayingGuardDecision.h`): `PlayingGuardInput` gains `playingIsNowPlaying`
+  (default false), and `playingGuardTarget` finds no target with it set. The guard reads the role only after the rest of
+  the decision found a target, and only with Browsing on, so a tick with nothing to restore reads no property. Now
+  Playing is the resolved owner (K15) here too.
+- **Reads only, of playlists**: `roleOfIndex` runs the router's `find`, which in mode 1 may record a newly met copy in
+  `jl.browsing.owner.copies` (or write the owner key on a K3 re-link), as every `find` does; no playlist is written, and in
+  mode 0 nothing is read. Called inside the Finder policy's playlist callback, where reads and configStore writes are allowed.
+- **Tests**: `PlayingGuardDecisionTests` 7 new rows (Now Playing with Browsing on left alone from another playlist, the same
+  playlists without the flag restored, Now Playing itself guarded when continuation leaves it, the out-of-range and
+  nothing-playing rows unchanged by the flag); `FinderOpenDetectorTests` unchanged.
+- **The router trial's Finder step is gated** (W12's negative control): each of its 4 parts must keep its clear from the
+  detector (`skips_*=1`) and change no list (`acts_*=0`); the report also holds it to the marks (at least 4
+  `finder_role_skip`, no `finder_exit` acted or cleared). `ROUTER_UNGATED` is empty. On W12's archive it fails.
+- **The roles trial** (`measure_open_path.sh --roles`, `probe_report.py --roles-verdict`, "Roles" in OPEN_PATH_PROBE.md): two
+  launches on one copy, mode 1 pinned. Part 1: ensure, show, a duplicate of the Browser made with its side info (a copy:
+  tagged, recorded, no role, no lock, untouched by the next show), the Browser removed (its lock goes) and restored from the
+  recycler by the id its removal added (re-linked, owner key updated, lock back; `restored_tag` re-measures item 7), then
+  `# roles` and quit. Between the launches, from part 1's census: 3 new GUIDs, the roles line's, each with a props file, and
+  the copy's props file the same before part 2. Part 2: the startup scan (same hashes, the copy still a copy, the lock back
+  from the start hop, the counts), K3's case (mode 0: a second duplicate made and the Browser removed; mode 1: no re-link;
+  the next show makes a fresh Browser, both copies unchanged), K15's Finder case (a tagged copy's Finder-like replace reaches
+  the detector, the Browser's doesn't), cleanup. Reported, not gated: item 7 (the recycler keeps the tag) and item 5
+  (playlists loaded at `on_init`: part 2's first `# state` line against the scan).
+- **Deviations from the design**: K3's "the duplicate's props dump unchanged" is checked in process, as a hash of the
+  router's two properties and the side info's size, because that duplicate is made and removed within part 2 and the
+  out-of-process census never sees it; the launch-1 copy is held both ways (in process across the restart, and its props
+  file between the launches). "Clean up, reset": part 2 removes what the trial made; the copy is then the label's and the
+  next run without `--reuse-run` resets it, as with `--router`. The trial adds a K15 step the design doesn't list
+  (`copy_finder`), since K15 is what makes a tagged copy keep the override.
+- **Not verified in the host**: that `on_playlist_created` fires for a recycler restore before the router's refresh (the
+  `restore` step needs it); whether `create_playlist_ex` leaves an undo point (`copy_undo`, reported); the guard skip in real
+  playback (table tests only, K2).
+- **Checked**: `build.sh` 72 suites PASS (`PlayingGuardDecisionTests` 27 checks, each new row seen to fail with the flag's
+  check taken out in a scratch copy; `probe_report_check` 1677 checks, the new checks each seen to fail with their piece of
+  `probe_report.py` taken out, eight mutations in a scratch copy), BUILD SUCCEEDED; `build_probe.sh` BUILD SUCCEEDED; `nm`
+  0 `spl_probe`, `nm -gU -C` 0 `jl_router`/`jl_pb` on the normal binary; `probe_sandbox.sh --self-test` 2504 passed, 0
+  failed; `measure_open_path.sh --roles --dry-run` prints the two launches and writes nothing. No model or drawing code
+  changed: the benchmark and the shot sets weren't run. Not run (the orchestrator's): any launch, so the `--router` Finder
+  step, its negative control on W12's archive and the `--roles` pair are untested in the host.

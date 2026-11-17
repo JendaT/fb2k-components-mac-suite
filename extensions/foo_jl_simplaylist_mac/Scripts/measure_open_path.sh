@@ -24,6 +24,7 @@
 #   ./Scripts/measure_open_path.sh --edits --bound --label <name> [--component <archived .component>] [--dry-run]
 #       [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --router --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --roles --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #
 #   Every mode but --fixtures and --styles also takes --style list|rows|grid.
 #
@@ -184,11 +185,21 @@
 #                  router trial makes Browser and Now Playing (ensure), fills the Browser (show), forks it into Now Playing
 #                  through the router's own lock (K2: the lock's execute_default_action, never the core's default action, and
 #                  the start a recorder), checks Show's and the fork's undo points, Cmd+Z in a panel showing the Browser
-#                  (K18), the Finder-open policy against both (W13's negative control: it acts until W13, which the verdict
-#                  shows without gating), the queue verbs and mode 0, then removes what it made. The run copy keeps the
+#                  (K18), the Finder-open policy against both (gated from W13: it keeps off the role playlists; on W12's
+#                  archive it acts, the negative control), the queue verbs and mode 0, then removes what it made. The run copy keeps the
 #                  owner keys, so the copy is this label's and no --reuse-run runs on it; its census reads changed. The
 #                  verdict is probe_report.py --router-verdict, and the driver exits 2 if it fails. A label, --component,
 #                  --dry-run and --no-daily-ok, nothing else. See "Router" in docs/OPEN_PATH_PROBE.md.
+#   --roles        The router's role playlists across a restart (W13), with no playback: two launches on one run copy, the
+#                  first on a fresh one, each with the 10k fixture active and jl.browsing.mode pinned to 1. Part 1 makes
+#                  Browser and Now Playing, a copy of the Browser as a user's duplicate is made, removes the Browser and
+#                  restores it from the recycler (K3's re-link), and quits with all of it in the copy. Part 2 checks what
+#                  the router's startup scan found, K3's copy made with Browsing off (no re-link, a new Browser on the next
+#                  Show), K15's Finder rule (a tagged copy keeps the Finder-open override, the Browser doesn't), and
+#                  removes what the trial made. The run copy keeps the owner keys, so it is this label's and no
+#                  --reuse-run runs on it. The verdict is probe_report.py --roles-verdict on the two launches, with the
+#                  census between them, and the driver exits 2 if it fails. A failed launch runs both again. A label,
+#                  --component, --dry-run and --no-daily-ok, nothing else. See "Roles" in docs/OPEN_PATH_PROBE.md.
 #   --style        The display style every launch of the run draws in (D183, Y7): list, the default, rows (light group
 #                  headers) or grid (medium tiles), which a build from before Y9 reads as list. Each plan gets pin_settings
 #                  {"display_style": 0|1|2, "rows_group_headers": 1}, and grid's "grid_tile_size": 1 too (Y10), the
@@ -339,6 +350,8 @@ PANELS_BOUND=""
 BOUND_EDITS=0
 # --router (W12).
 ROUTER=0
+# --roles (W13).
+ROLES=0
 STYLES=0
 FIRST_VISIT=0
 # The plan's background_builder field for the next launch, empty for none: the probe keeps the builder off without it.
@@ -473,7 +486,7 @@ preflight() {
         problems=1
     fi
     if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
-        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, or --router): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
+        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router or --roles): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -1051,12 +1064,12 @@ set_run_owner() {
 }
 
 # A copy a --panels launch had holds that layout, and maybe the shell, till a reset; so does one --edits --bound had (W2), and
-# one --router had holds the router's owner keys (W12).
+# one --router (W12) or --roles (W13) had holds the router's owner keys.
 run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
     case "${owner%% *}" in
-        *.panels|*.bound-10k|*.router) return 0 ;;
+        *.panels|*.bound-10k|*.router|*.roles) return 0 ;;
     esac
     return 1
 }
@@ -1947,6 +1960,70 @@ run_router() {
     [ "${verdict%%:*}" = pass ] || fail_exit "a check of the router trial failed. See the report's \"Router\"."
 }
 
+# ---------------------------------------------------------------------------------- the roles
+
+# W13: the router's role playlists across a restart, with no playback. Each launch has the 10k fixture active and pins
+# jl.browsing.mode to 1 through pin_settings (D230); the plan's part says which half of the trial it runs.
+roles_launch() {
+    local part="$1" index
+    index="$(target_index 10k)"
+    sandbox prepare-run --active "${index:-0}" || return $?
+    ART_EXPECT=any
+    STYLE_PIN_JSON='{"jl.browsing.mode": 1}'
+    TRIALS_JSON="{\"kind\": \"roles\", \"part\": $part, \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
+    if [ "$part" = 1 ]; then
+        TRIALS_TEXT="roles, part 1: ensure, show, a copy of the Browser, the Browser removed and restored from the recycler, then quit with them"
+    else
+        TRIALS_TEXT="roles, part 2: the startup scan, K3's copy made with Browsing off, K15's Finder rule, cleanup"
+    fi
+    run_launch "$LABEL.roles.r$part.app" roles "$part" app
+}
+
+# Both launches, the first on a fresh copy, owned at once: part 2 reads what part 1 left in it, so a failed launch of
+# either runs the pair again from a fresh copy.
+roles_attempt() {
+    reset_run || return $?
+    set_run_owner "$LABEL.roles"
+    roles_launch 1 || return $?
+    roles_launch 2
+}
+
+# A launch's newest attempt that finished (measure.done), or nothing.
+roles_latest() {
+    local dir found=""
+    for dir in "$OUTS/$1".a*/; do
+        [ -f "${dir}measure.done" ] && found="${dir%/}"
+    done
+    say "$found"
+}
+
+run_roles() {
+    local first second verdict
+    preflight
+    LAUNCHES_LEFT=2
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    if launch_done "$LABEL.roles.r1.app" && launch_done "$LABEL.roles.r2.app"; then
+        say "Nothing to run."
+    else
+        say "Two launches on one run copy, the first fresh, each with the 10k fixture active and Browsing pinned on. Estimate: about 2 min each, not measured yet."
+        with_retry roles_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --roles-verdict $OUTS/$LABEL.roles.r1.app.a<n> $OUTS/$LABEL.roles.r2.app.a<n>"
+        return 0
+    fi
+    first="$(roles_latest "$LABEL.roles.r1.app")"
+    second="$(roles_latest "$LABEL.roles.r2.app")"
+    [ -n "$first" ] && [ -n "$second" ] || fail_exit "no finished pair of roles launches for $LABEL"
+    verdict="$("$REPORT" --roles-verdict "$first" "$second")" || fail_exit "the report couldn't read $first and $second"
+    say "Roles: $verdict"
+    [ "${verdict%%:*}" = pass ] || fail_exit "a check of the roles trial failed. See the report's \"Roles\"."
+}
+
 # ---------------------------------------------------------------------------------- the styles
 
 # The styles trial's steps, in order: a name, then the settings the step writes through the probe's config overlay, as
@@ -2235,6 +2312,7 @@ main() {
             --menu-preview) PANELS_MENU_PREVIEW=1 ;;
             --bound) BOUND_EDITS=1 ;;
             --router) ROUTER=1 ;;
+            --roles) ROLES=1 ;;
             --matrix) [ $# -ge 2 ] || die "--matrix needs a value"; MATRIX="$2"; shift ;;
             --label) [ $# -ge 2 ] || die "--label needs a value"; LABEL="$2"; shift ;;
             --rows) [ $# -ge 2 ] || die "--rows needs a value"; ROWS_FILTER="$2"; shift ;;
@@ -2268,6 +2346,23 @@ main() {
     done
 
     local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT + PANELS + STYLES))
+    # --roles (W13) is a mode of its own: a label and nothing else.
+    if [ "$ROLES" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--roles takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=roles
+        run_roles
+        return
+    fi
     # --router (W12) is a mode of its own: a label and nothing else.
     if [ "$ROUTER" = 1 ]; then
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] &&

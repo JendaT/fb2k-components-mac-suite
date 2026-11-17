@@ -23,7 +23,8 @@
 //  estimated trial's clicks, which select tracks in a fixture and clear them again, and the
 //  list-operations trial's three scratch playlists, which it removes, and its queue entries,
 //  which it clears, and the router trial's Browser, Now Playing and Finder target, which it
-//  removes, with the router's owner keys, which stay in the run copy (W12). From W12 nothing
+//  removes, with the router's owner keys, which stay in the run copy (W12), and the roles trial's
+//  Browser, Now Playing and copies of the Browser, which its second launch removes (W13). From W12 nothing
 //  here starts playback at all: the router's start, the panel's default action and its
 //  play/pause are recorders (K2).
 //
@@ -172,6 +173,8 @@ std::atomic<uint32_t> g_settingsClassesSeen{0};
 std::atomic<uint64_t> g_jobsBegun{0};
 std::atomic<uint64_t> g_flushMarks{0};  // item, b_edits (W4) and metadb marks: a flush has reached the panels
 std::atomic<uint64_t> g_finderActs{0};  // finder_exit marks that changed a list: finder_acted, finder_cleared
+std::atomic<uint64_t> g_finderDetects{0};    // finder_detect marks with a = 1: an add the detector read as a Finder open
+std::atomic<uint64_t> g_finderRoleSkips{0};  // finder_role_skip marks (W13): a role playlist's clear kept from the detector
 // move_readback marks (BT3f): a cross-playlist Move's read-back of its insert found the tracks, or didn't.
 std::atomic<uint64_t> g_readbacksFound{0};
 std::atomic<uint64_t> g_readbacksMissing{0};
@@ -6596,8 +6599,9 @@ void panelsMenuPreview(PanelsRunPtr run) {
 //                 second list back, which its origin holds again
 //   finder        finder_open_behavior 1, then 2 with the target named, through the overlay: (a) Now Playing active, a new
 //                 Show and a fork into it; (b) the Browser active and a Show. acts_* is how often the Finder-open policy
-//                 changed a list (finder_exit acted or cleared). W13's negative control: before W13 the policy acts, and
-//                 the verdict shows the check without gating it
+//                 changed a list (finder_exit acted or cleared), skips_* how often a role playlist's clear was kept from
+//                 its detector (finder_role_skip). From W13 (D217) it passes with no act and a skip in each part; before
+//                 W13 (W12's archive, the negative control) the policy acts in each and nothing skips
 //   queue         the queue flushed, addToQueue(3 tracks): 3 entries, all by handle; playNext(1 track): 4, the new one
 //                 first and the 3 after it in their order. Then flushed
 //   mode_off      the pin to 0 and browsingChanged: an event with on=0, browsing_on=0, our lock off the Browser, the
@@ -7050,12 +7054,24 @@ void routerStepBrowserUndo(RouterRunPtr run) {
     });
 }
 
+// What one Finder part saw: how often the policy changed a list (finder_exit acted or cleared), and how often a role
+// playlist's clear was kept from its detector (finder_role_skip, W13).
+struct RouterFinderSeen {
+    uint64_t acts = 0;
+    uint64_t skips = 0;
+};
+
 // One of the Finder step's four: the behavior in the overlay, then (a) Now Playing active, a Show into the Browser, which
 // isn't active, and the lock's fork into Now Playing, or (b) the Browser active and a Show into it. Then the policy's hop.
-void routerFinderPart(RouterRunPtr run, int behavior, bool intoNowPlaying, void (^then)(uint64_t acts)) {
+void routerFinderPart(RouterRunPtr run, int behavior, bool intoNowPlaying, void (^then)(RouterFinderSeen seen)) {
     configOverlay().writeInt(simplaylist_config::kFinderOpenBehavior, behavior);
     if (behavior == 2) configOverlay().writeString(simplaylist_config::kFinderOpenTargetPlaylist, kRouterFinderTarget);
     const uint64_t actsBefore = g_finderActs.load(std::memory_order_relaxed);
+    const uint64_t skipsBefore = g_finderRoleSkips.load(std::memory_order_relaxed);
+    RouterFinderSeen (^seen)() = ^RouterFinderSeen {
+        return RouterFinderSeen{g_finderActs.load(std::memory_order_relaxed) - actsBefore,
+                                g_finderRoleSkips.load(std::memory_order_relaxed) - skipsBefore};
+    };
     auto &router = simplaylist::routerProbeInstance().router();
     auto manager = playlist_manager::get();
     const metadb_handle_list items = routerFixtureItems(intoNowPlaying ? run->f10k : run->f50k);
@@ -7065,7 +7081,7 @@ void routerFinderPart(RouterRunPtr run, int behavior, bool intoNowPlaying, void 
         router.show(items, routerShowOrigin(kRouterLabel1));
         routerLockCall(run, 0, ^(bool, bool) {
             afterMs(kRouterFinderWaitMs, ^{
-                then(g_finderActs.load(std::memory_order_relaxed) - actsBefore);
+                then(seen());
             });
         });
         return;
@@ -7074,28 +7090,37 @@ void routerFinderPart(RouterRunPtr run, int behavior, bool intoNowPlaying, void 
     if (browser != SIZE_MAX) manager->set_active_playlist(browser);
     router.show(items, routerShowOrigin(kRouterLabel2));
     afterMs(kRouterFinderWaitMs, ^{
-        then(g_finderActs.load(std::memory_order_relaxed) - actsBefore);
+        then(seen());
     });
 }
 
+// W13: each part's clear of the active role playlist is kept from the detector (a role skip in each), and the policy
+// changes no list. Before W13 (W12's negative control) the policy acts in each and no part skips.
 void routerStepFinder(RouterRunPtr run) {
     configOverlay().setOn(true);
     run->overlaySet = true;
-    routerFinderPart(run, 1, true, ^(uint64_t npAppend) {
-        routerFinderPart(run, 1, false, ^(uint64_t browserAppend) {
-            routerFinderPart(run, 2, true, ^(uint64_t npSend) {
-                routerFinderPart(run, 2, false, ^(uint64_t browserSend) {
+    routerFinderPart(run, 1, true, ^(RouterFinderSeen npAppend) {
+        routerFinderPart(run, 1, false, ^(RouterFinderSeen browserAppend) {
+            routerFinderPart(run, 2, true, ^(RouterFinderSeen npSend) {
+                routerFinderPart(run, 2, false, ^(RouterFinderSeen browserSend) {
                     configOverlay().remove(simplaylist_config::kFinderOpenBehavior);
                     configOverlay().remove(simplaylist_config::kFinderOpenTargetPlaylist);
                     configOverlay().setOn(false);
                     run->overlaySet = false;
                     const bool target = playlist_manager::get()->find_playlist(kRouterFinderTarget) != SIZE_MAX;
-                    const bool ok = npAppend == 0 && browserAppend == 0 && npSend == 0 && browserSend == 0;
-                    routerDone(run, "finder", ok, ok ? "" : "policy_acted",
+                    const bool acted = npAppend.acts != 0 || browserAppend.acts != 0 || npSend.acts != 0 || browserSend.acts != 0;
+                    const bool skipped = npAppend.skips != 0 && browserAppend.skips != 0 && npSend.skips != 0 &&
+                                         browserSend.skips != 0;
+                    const bool ok = !acted && skipped;
+                    routerDone(run, "finder", ok, acted ? "policy_acted" : !skipped ? "no_role_skip" : "",
                                formatted("acts_np_append=%llu acts_browser_append=%llu acts_np_send=%llu acts_browser_send=%llu "
-                                         "target_made=%d",
-                                         (unsigned long long)npAppend, (unsigned long long)browserAppend,
-                                         (unsigned long long)npSend, (unsigned long long)browserSend, target ? 1 : 0));
+                                         "skips_np_append=%llu skips_browser_append=%llu skips_np_send=%llu "
+                                         "skips_browser_send=%llu target_made=%d",
+                                         (unsigned long long)npAppend.acts, (unsigned long long)browserAppend.acts,
+                                         (unsigned long long)npSend.acts, (unsigned long long)browserSend.acts,
+                                         (unsigned long long)npAppend.skips, (unsigned long long)browserAppend.skips,
+                                         (unsigned long long)npSend.skips, (unsigned long long)browserSend.skips,
+                                         target ? 1 : 0));
                 });
             });
         });
@@ -7263,6 +7288,710 @@ void runRouterTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
     waitForFirstDraw(^{
         try {
             startRouter(index, spec, next);
+        } catch (const std::exception &e) {
+            note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
+            next();
+        }
+    });
+}
+
+// --- Trial kind "roles" (W13): the role playlists across a restart, K3's copies and K15's Finder rule, with no playback. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Roles". measure_open_path.sh --roles: two launches on one run copy, the first on a fresh one,
+// each with the 10k fixture active and jl.browsing.mode pinned to 1 (pin_settings, D230); the plan's "part" says which.
+// Only playlists the trial makes are written: Browser and Now Playing (ensure, and in part 2 the Browser a Show makes),
+// two copies of the Browser made as a user's duplicate is (playlist_get_sideinfo, then create_playlist_ex with it, which
+// copies the properties), and the recycler's restore of the Browser. Part 1 leaves them in the run copy for part 2, which
+// removes them all; the router's owner keys stay in the copy. Nothing starts playback: the router's start hook is a
+// recorder in every probe build, and nothing here plays.
+//
+// Each step writes "# roles_step index= part= step=<name> ok=0|1 why=<reason, - for none> playing= guard_stops=" and its
+// fields; a playlist is named by its GUID's census hash (gh, as probe_sandbox.sh census and "# census_pl" name it), its
+// properties by an FNV hash of its side info, which holds its properties and nothing else (measured on the host, TIDAL's
+// GUID findings of 2026-11-05). Never a name, a GUID or a path.
+// Part 1, on a fresh copy:
+//   start        the router's start hop ran with Browsing on (an event with on=1); both fixtures found
+//   census       no playlist carries the role or origin property, nor our lock
+//   ensure       ensure(Browser) and ensure(NowPlaying), UserAsked: 2 playlists more at the end, tagged, the owner keys
+//                written; a hop later our lock on the Browser (mask 0x40), none on Now Playing
+//   show1        show(the 10k fixture's tracks): the Browser holds them
+//   duplicate    the Browser duplicated with its side info, at the end: the copy carries the role tag; a hop later the
+//                router has it in jl.browsing.owner.copies, roleOf says none (K15), it has no lock, the Browser keeps its
+//                role and our lock, and no router write came with it
+//   show2        show(the 50k fixture's tracks): the Browser holds them; the copy's count and side info as at its making
+//   remove       the Browser removed: our lock went with it, roleOf finds no Browser, the owner key not rewritten, and the
+//                recycler has one entry more
+//   restore      that entry restored (by its id): a new GUID at the end, the role tag kept (p7-design 11 item 7, measured
+//                again); a hop later the router re-linked it (K3: created after the owner's removal, in this session and
+//                mode): find names it, the owner key names it, our lock is on it (0x40); the copy still a copy
+//   roles        "# roles" with the Browser's, Now Playing's and the copy's hashes, the live copies recorded, the playlist
+//                count, the Browser's count and the copy's side info hash, which part 2 and the census between the two
+//                launches are held against. Then the plan quits
+// Part 2, on the same copy after the restart:
+//   start        as part 1's
+//   scan         what the router's own start hop found: our lock on the Browser before the trial began (lock_installs),
+//                find names a tagged Browser and Now Playing, one live recorded copy whose roleOf is none and which has no
+//                lock; "# roles" again, for the report to hold against part 1's
+//   k3_off       K3: mode 0 pinned and browsingChanged (our lock comes off), the Browser duplicated (a second copy, made
+//                while Browsing is off) and removed; no router write, no key written
+//   k3_on        mode 1 pinned and browsingChanged: no re-link (find names no Browser, the owner key still the removed one),
+//                the second copy recorded as a copy, roleOf none for both copies, no lock of ours anywhere
+//   k3_show      show(the 10k fixture's tracks): a new Browser at the end, tagged, the owner key naming it, our lock on it a
+//                hop later; both copies' counts and side info as they were
+//   copy_finder  K15: finder_open_behavior 1 through the overlay. The second copy active, cleared and filled with its own
+//                tracks as a Finder open does: the policy reads it (a detect) and skips nothing, as for any playlist. Then
+//                the Browser active, the same: a role skip and no detect (D217). Neither list changes (count and order)
+//   cleanup      mode 0, the overlay off, the playlist active at the start active again, every playlist the trial made
+//                removed and the queue flushed: 4 removed, the count part 1 started with
+// Then "# trial_end kind=roles part=" with how many steps passed and the guard's stops.
+
+constexpr uint64_t kRolesHopWaitNs = 3 * NSEC_PER_SEC;
+constexpr int64_t kRolesFinderWaitMs = 500;  // the Finder-open policy's override is one hop after its detect
+const char *const kRolesCopyName = "spl roles copy";
+const char *const kRolesLabel1 = "probe roles 1";
+const char *const kRolesLabel2 = "probe roles 2";
+
+struct RolesRun {
+    NSUInteger index = 0;
+    int part = 0;
+    dispatch_block_t next = nil;
+    size_t step = 0;
+    unsigned passed = 0;
+    uint64_t startNs = 0;
+    GUID f10k = {};
+    GUID f50k = {};
+    GUID activeAtStart = {};
+    bool hadActive = false;
+    size_t playlistsAtStart = 0;
+    unsigned lockInstallsAtStart = 0;
+    std::optional<GUID> browser;     // the Browser as the trial last knew it
+    std::optional<GUID> nowPlaying;
+    std::optional<GUID> copy1;       // part 1's duplicate
+    std::optional<GUID> copy2;       // part 2's, made in mode 0 (K3)
+    std::optional<GUID> removedBrowser;
+    std::optional<uint32_t> recyclerId;  // the recycler entry part 1's removal added
+    uint64_t copy1Props = 0;         // its side info hash when it was made (part 1) or found (part 2)
+    size_t copy1Count = 0;
+    uint64_t copy2Props = 0;
+    size_t copy2Count = 0;
+    bool overlaySet = false;
+};
+using RolesRunPtr = std::shared_ptr<RolesRun>;
+
+void rolesRunStep(RolesRunPtr run);
+
+size_t rolesIndex(const std::optional<GUID> &guid) {
+    return guid ? playlistByGuid(*guid) : SIZE_MAX;
+}
+
+std::string rolesHash(const std::optional<GUID> &guid) {
+    if (!guid) return "-";
+    const pfc::string8 text = pfc::print_guid(*guid);
+    return formatted("%016llx", (unsigned long long)censusGuidHash(text.c_str()));
+}
+
+std::optional<GUID> rolesGuidAt(size_t playlist) {
+    playlist_manager_v5::ptr manager;
+    if (playlist == SIZE_MAX || !playlist_manager_v5::tryGet(manager) || playlist >= manager->get_playlist_count()) {
+        return std::nullopt;
+    }
+    return manager->playlist_get_guid(playlist);
+}
+
+// The playlist's properties as one FNV hash, 0 for none: the router's two (role and origin), each as present or not and its
+// bytes, and the size of its side info, which holds every property and nothing else. Neither part hangs on the order the
+// host lists its properties in, which a restart may change; a property the router doesn't know of changes the size.
+uint64_t rolesProps(size_t playlist) {
+    playlist_manager_v4::ptr manager;
+    if (playlist == SIZE_MAX || !playlist_manager_v4::tryGet(manager) || playlist >= manager->get_playlist_count()) return 0;
+    stream_writer_buffer_simple writer;
+    manager->playlist_get_sideinfo(playlist, &writer, fb2k::noAbort);
+    uint64_t hash = fnv1aWord(writer.m_buffer.get_size(), kFnvOffset);
+    for (const GUID &property : {jl_router::kRoleProperty, jl_router::kOriginProperty}) {
+        const std::optional<std::string> bytes = routerProperty(playlist, property);
+        hash = fnv1aWord(bytes ? bytes->size() + 1 : 0, hash);
+        if (bytes) hash = fnv1a(bytes->data(), bytes->size(), hash);
+    }
+    return hash;
+}
+
+// A duplicate of the playlist as a user's is made with its side info: its tracks and properties, at the end, under the
+// trial's own name. Its GUID, or none.
+std::optional<GUID> rolesDuplicate(size_t source) {
+    playlist_manager_v5::ptr manager;
+    if (source == SIZE_MAX || !playlist_manager_v5::tryGet(manager) || source >= manager->get_playlist_count()) {
+        return std::nullopt;
+    }
+    stream_writer_buffer_simple writer;
+    manager->playlist_get_sideinfo(source, &writer, fb2k::noAbort);
+    metadb_handle_list items;
+    manager->playlist_get_all_items(source, items);
+    stream_reader_memblock_ref reader(writer.m_buffer.get_ptr(), writer.m_buffer.get_size());
+    const size_t at = manager->create_playlist_ex(kRolesCopyName, strlen(kRolesCopyName), SIZE_MAX, items, &reader,
+                                                  fb2k::noAbort);
+    return rolesGuidAt(at);
+}
+
+std::vector<uint32_t> rolesRecyclerIds() {
+    std::vector<uint32_t> ids;
+    playlist_manager_v3::ptr manager;
+    if (!playlist_manager_v3::tryGet(manager)) return ids;
+    for (size_t i = 0; i < manager->recycler_get_count(); i++) ids.push_back(manager->recycler_get_id(i));
+    return ids;
+}
+
+// The copies the router has recorded (jl.browsing.owner.copies) that the host still has.
+std::vector<GUID> rolesLiveCopies() {
+    std::vector<GUID> live;
+    for (const jl_router::Id &id : jl_router::decodeCopies(simplaylist_config::getSharedConfigString(jl_router::kOwnerCopiesKey, ""))) {
+        const GUID guid = jl_router::guidOfId(id);
+        if (playlistByGuid(guid) != SIZE_MAX) live.push_back(guid);
+    }
+    return live;
+}
+
+bool rolesRecorded(const std::optional<GUID> &guid) {
+    if (!guid) return false;
+    for (const GUID &copy : rolesLiveCopies()) {
+        if (copy == *guid) return true;
+    }
+    return false;
+}
+
+std::optional<GUID> rolesOwner(const char *key) {
+    return simplaylist_config::getSharedConfigGuid(key);
+}
+
+// Whether any playlist has our lock on it.
+size_t rolesOurLocks() {
+    size_t ours = 0;
+    auto manager = playlist_manager::get();
+    for (size_t i = 0; i < manager->get_playlist_count(); i++) {
+        uint32_t mask = 0;
+        bool named = false;
+        if (routerLockOn(i, &mask, &named) && named) ours++;
+    }
+    return ours;
+}
+
+bool rolesOurLockOn(size_t playlist) {
+    uint32_t mask = 0;
+    bool named = false;
+    return routerLockOn(playlist, &mask, &named) && named && mask == playlist_lock::filter_default_action;
+}
+
+void rolesDone(RolesRunPtr run, const char *step, bool ok, const char *why, const std::string &fields) {
+    if (ok) run->passed++;
+    note("roles_step", "index=%lu part=%d step=%s ok=%d why=%s playing=%d guard_stops=%u %s", (unsigned long)run->index,
+         run->part, step, ok ? 1 : 0, (why && why[0]) ? why : "-", routerPlaying() ? 1 : 0, g_guardStops, fields.c_str());
+    run->step++;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        rolesRunStep(run);
+    });
+}
+
+// Looks every kRouterPollMs until done says so or waitNs has gone, then then(whether it did).
+void rolesWait(RolesRunPtr run, uint64_t sinceNs, uint64_t waitNs, bool (^done)(), void (^then)(bool)) {
+    if (done()) {
+        then(true);
+        return;
+    }
+    if (nowNs() - sinceNs >= waitNs) {
+        then(false);
+        return;
+    }
+    afterMs(kRouterPollMs, ^{
+        rolesWait(run, sinceNs, waitNs, done, then);
+    });
+}
+
+// The mode pinned and browsingChanged, then the router's event for it waited for.
+void rolesSetMode(RolesRunPtr run, int mode, void (^then)(bool came)) {
+    const unsigned eventsBefore = simplaylist::routerProbeCounts().events;
+    configOverlay().pinInt(jl_router::kModeKey, mode);
+    simplaylist::browsingChanged();
+    rolesWait(run, nowNs(), kRolesHopWaitNs, ^bool {
+        return simplaylist::routerProbeCounts().events > eventsBefore;
+    }, then);
+}
+
+// The roles line: what part 2 and the census between the launches are held against.
+void rolesNoteRoles(const RolesRun &run, size_t copies) {
+    note("roles", "index=%lu part=%d browser=%s nowplaying=%s copy=%s copies=%zu playlists=%zu browser_count=%zu copy_props=%016llx",
+         (unsigned long)run.index, run.part, rolesHash(run.browser).c_str(), rolesHash(run.nowPlaying).c_str(),
+         rolesHash(run.copy1).c_str(), copies, playlist_manager::get()->get_playlist_count(),
+         routerList(rolesIndex(run.browser)).count, (unsigned long long)rolesProps(rolesIndex(run.copy1)));
+}
+
+void rolesStepStart(RolesRunPtr run) {
+    const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+    const bool fixtures = playlistByGuid(run->f10k) != SIZE_MAX && playlistByGuid(run->f50k) != SIZE_MAX;
+    const bool ok = simplaylist::browsingOn() && counts.events >= 1 && counts.lastEventOn && fixtures;
+    rolesDone(run, "start", ok, fixtures ? (ok ? "" : "not_started") : "no_fixtures",
+              formatted("browsing_on=%d events=%u last_on=%d fixtures=%d playlists=%zu", simplaylist::browsingOn() ? 1 : 0,
+                        counts.events, counts.lastEventOn ? 1 : 0, fixtures ? 1 : 0, run->playlistsAtStart));
+}
+
+void rolesStepCensus(RolesRunPtr run) {
+    auto manager = playlist_manager::get();
+    size_t tagged = 0, origins = 0;
+    for (size_t i = 0; i < manager->get_playlist_count(); i++) {
+        if (routerProperty(i, jl_router::kRoleProperty)) tagged++;
+        if (routerProperty(i, jl_router::kOriginProperty)) origins++;
+    }
+    const size_t ours = rolesOurLocks();
+    rolesDone(run, "census", tagged == 0 && origins == 0 && ours == 0, tagged ? "tagged" : "",
+              formatted("tagged=%zu origins=%zu ours=%zu", tagged, origins, ours));
+}
+
+void rolesStepEnsure(RolesRunPtr run) {
+    auto manager = playlist_manager::get();
+    const size_t before = manager->get_playlist_count();
+    auto &router = simplaylist::routerProbeInstance().router();
+    const std::optional<size_t> browser = router.ensure(jl_router::Role::Browser, jl_router::CreateWhy::UserAsked);
+    const std::optional<size_t> nowPlaying = router.ensure(jl_router::Role::NowPlaying, jl_router::CreateWhy::UserAsked);
+    run->browser = browser ? rolesGuidAt(*browser) : std::nullopt;
+    run->nowPlaying = nowPlaying ? rolesGuidAt(*nowPlaying) : std::nullopt;
+    const bool added = manager->get_playlist_count() == before + 2;
+    const bool atEnd = browser && nowPlaying && *browser >= before && *nowPlaying >= before;
+    const bool tags = browser && nowPlaying && routerTag(*browser) == jl_router::Role::Browser &&
+                      routerTag(*nowPlaying) == jl_router::Role::NowPlaying;
+    const bool owners = run->browser && run->nowPlaying && rolesOwner(jl_router::kOwnerBrowserKey) == run->browser &&
+                        rolesOwner(jl_router::kOwnerNowPlayingKey) == run->nowPlaying;
+    // The lock comes from the router's own refresh, a hop after the playlists' creation.
+    rolesWait(run, nowNs(), kRolesHopWaitNs, ^bool {
+        return rolesOurLockOn(rolesIndex(run->browser));
+    }, ^(bool lock) {
+        const bool npLock = rolesOurLockOn(rolesIndex(run->nowPlaying));
+        const bool ok = added && atEnd && tags && owners && lock && !npLock;
+        rolesDone(run, "ensure", ok, !browser || !nowPlaying ? "not_made" : !lock ? "no_lock" : "",
+                  formatted("added=%d at_end=%d tags=%d owners=%d lock=%d np_lock=%d", added ? 1 : 0, atEnd ? 1 : 0,
+                            tags ? 1 : 0, owners ? 1 : 0, lock ? 1 : 0, npLock ? 1 : 0));
+    });
+}
+
+// show(a fixture's tracks) and whether the Browser, as find names it, holds them.
+bool rolesShow(RolesRun &run, const GUID &fixture, const char *label, jl_router::Result *result) {
+    auto &router = simplaylist::routerProbeInstance().router();
+    *result = router.show(routerFixtureItems(fixture), routerShowOrigin(label));
+    const std::optional<size_t> browser = router.find(jl_router::Role::Browser);
+    if (browser) run.browser = rolesGuidAt(*browser);
+    return *result == jl_router::Result::Done && browser && sameList(routerList(*browser), routerList(playlistByGuid(fixture)));
+}
+
+void rolesStepShow1(RolesRunPtr run) {
+    jl_router::Result result = jl_router::Result::Refused;
+    const bool holds = rolesShow(*run, run->f10k, kRolesLabel1, &result);
+    rolesDone(run, "show1", holds, "",
+              formatted("result=%d holds=%d count=%zu", (int)result, holds ? 1 : 0, routerList(rolesIndex(run->browser)).count));
+}
+
+void rolesStepDuplicate(RolesRunPtr run) {
+    const unsigned writesBefore = simplaylist::routerProbeCounts().propertyWrites;
+    const size_t browser = rolesIndex(run->browser);
+    run->copy1 = rolesDuplicate(browser);
+    const size_t copy = rolesIndex(run->copy1);
+    run->copy1Props = rolesProps(copy);
+    run->copy1Count = routerList(copy).count;
+    const bool tagged = routerTag(copy) == jl_router::Role::Browser;
+    // The side info copied every property: the same role tag, the same origin, as many bytes.
+    const bool sameProps = run->copy1Props != 0 && run->copy1Props == rolesProps(browser);
+    // The router records it as a copy in its refresh, a hop after the creation.
+    rolesWait(run, nowNs(), kRolesHopWaitNs, ^bool {
+        return rolesRecorded(run->copy1);
+    }, ^(bool recorded) {
+        const size_t copyNow = rolesIndex(run->copy1);
+        const size_t browserNow = rolesIndex(run->browser);
+        const bool roleNone = copyNow != SIZE_MAX && simplaylist::roleOfIndex(copyNow) == jl_router::Role::None;
+        const bool browserRole = browserNow != SIZE_MAX && simplaylist::roleOfIndex(browserNow) == jl_router::Role::Browser;
+        uint32_t mask = 0;
+        bool named = false;
+        const bool copyLock = routerLockOn(copyNow, &mask, &named);
+        const bool browserLock = rolesOurLockOn(browserNow);
+        const bool noWrite = simplaylist::routerProbeCounts().propertyWrites == writesBefore;
+        const bool ok = run->copy1 && tagged && sameProps && recorded && roleNone && browserRole && !copyLock && browserLock &&
+                        noWrite;
+        rolesDone(run, "duplicate", ok, !run->copy1 ? "not_made" : !tagged ? "untagged" : !recorded ? "not_recorded" : "",
+                  formatted("copy=%s count=%zu tagged=%d same_props=%d recorded=%d role_none=%d browser_role=%d copy_lock=%d "
+                            "browser_lock=%d no_write=%d",
+                            rolesHash(run->copy1).c_str(), run->copy1Count, tagged ? 1 : 0, sameProps ? 1 : 0,
+                            recorded ? 1 : 0, roleNone ? 1 : 0, browserRole ? 1 : 0, copyLock ? 1 : 0, browserLock ? 1 : 0,
+                            noWrite ? 1 : 0));
+    });
+}
+
+void rolesStepShow2(RolesRunPtr run) {
+    jl_router::Result result = jl_router::Result::Refused;
+    const bool holds = rolesShow(*run, run->f50k, kRolesLabel2, &result);
+    const size_t copy = rolesIndex(run->copy1);
+    const bool copyCount = copy != SIZE_MAX && routerList(copy).count == run->copy1Count;
+    const bool copyProps = rolesProps(copy) == run->copy1Props;
+    const bool notCopy = run->browser && run->copy1 && *run->browser != *run->copy1;
+    const bool ok = holds && copyCount && copyProps && notCopy;
+    rolesDone(run, "show2", ok, "",
+              formatted("result=%d holds=%d count=%zu copy_count=%zu copy_count_same=%d copy_props_same=%d browser_not_copy=%d",
+                        (int)result, holds ? 1 : 0, routerList(rolesIndex(run->browser)).count,
+                        copy != SIZE_MAX ? routerList(copy).count : 0, copyCount ? 1 : 0, copyProps ? 1 : 0,
+                        notCopy ? 1 : 0));
+}
+
+void rolesStepRemove(RolesRunPtr run) {
+    auto manager = playlist_manager::get();
+    const std::vector<uint32_t> idsBefore = rolesRecyclerIds();
+    const size_t browser = rolesIndex(run->browser);
+    const bool hadLock = rolesOurLockOn(browser);
+    run->removedBrowser = run->browser;
+    const bool removed = browser != SIZE_MAX && manager->remove_playlist(browser);
+    const std::vector<uint32_t> idsAfter = rolesRecyclerIds();
+    size_t fresh = 0;
+    for (uint32_t id : idsAfter) {
+        if (std::find(idsBefore.begin(), idsBefore.end(), id) != idsBefore.end()) continue;
+        fresh++;
+        run->recyclerId = id;
+    }
+    const bool gone = rolesIndex(run->removedBrowser) == SIZE_MAX;
+    const bool lockGone = !simplaylist::routerProbeInstance().installedLock().is_valid() && rolesOurLocks() == 0;
+    const std::optional<size_t> found = simplaylist::routerProbeInstance().router().find(jl_router::Role::Browser);
+    const bool ownerKept = rolesOwner(jl_router::kOwnerBrowserKey) == run->removedBrowser;
+    const bool ok = hadLock && removed && gone && lockGone && !found && ownerKept && fresh == 1;
+    rolesDone(run, "remove", ok, !removed ? "not_removed" : "",
+              formatted("had_lock=%d removed=%d gone=%d lock_gone=%d found=%d owner_kept=%d recycler_new=%zu", hadLock ? 1 : 0,
+                        removed ? 1 : 0, gone ? 1 : 0, lockGone ? 1 : 0, found ? 1 : 0, ownerKept ? 1 : 0, fresh));
+}
+
+// The recycler's entry for the removed Browser: the one id the removal added (recycler_get_id before and after it).
+// Restored by that id.
+void rolesStepRestore(RolesRunPtr run) {
+    playlist_manager_v5::ptr manager;
+    if (!playlist_manager_v5::tryGet(manager) || !run->recyclerId || manager->recycler_find_by_id(*run->recyclerId) == SIZE_MAX) {
+        rolesDone(run, "restore", false, "no_entry", "restored=0");
+        return;
+    }
+    const size_t before = manager->get_playlist_count();
+    manager->recycler_restore_by_id(*run->recyclerId);
+    const size_t after = manager->get_playlist_count();
+    const std::optional<GUID> restored = after == before + 1 ? rolesGuidAt(after - 1) : std::nullopt;
+    const bool newGuid = restored && run->removedBrowser && *restored != *run->removedBrowser;
+    const bool tagKept = restored && routerTag(after - 1) == jl_router::Role::Browser;
+    const size_t count = restored ? routerList(after - 1).count : 0;
+    // The router's refresh, a hop after the creation, re-links it and puts the lock on it in one go.
+    rolesWait(run, nowNs(), kRolesHopWaitNs, ^bool {
+        return restored && rolesOwner(jl_router::kOwnerBrowserKey) == restored;
+    }, ^(bool ownerUpdated) {
+        const std::optional<size_t> found = simplaylist::routerProbeInstance().router().find(jl_router::Role::Browser);
+        const bool relinked = found && restored && rolesGuidAt(*found) == restored;
+        if (relinked) run->browser = restored;
+        const bool lock = relinked && rolesOurLockOn(*found);
+        const size_t copy = rolesIndex(run->copy1);
+        const bool copyStays = copy != SIZE_MAX && simplaylist::roleOfIndex(copy) == jl_router::Role::None &&
+                               rolesRecorded(run->copy1) && !rolesOurLockOn(copy);
+        const bool ok = restored && newGuid && tagKept && ownerUpdated && relinked && lock && copyStays;
+        rolesDone(run, "restore", ok, !restored ? "not_restored" : !tagKept ? "restored_untagged" : !relinked ? "not_relinked" : "",
+                  formatted("restored=%d new_guid=%d restored_tag=%d count=%zu owner_updated=%d relinked=%d lock=%d copy_stays=%d",
+                            restored ? 1 : 0, newGuid ? 1 : 0, tagKept ? 1 : 0, count, ownerUpdated ? 1 : 0, relinked ? 1 : 0,
+                            lock ? 1 : 0, copyStays ? 1 : 0));
+    });
+}
+
+void rolesStepRoles(RolesRunPtr run) {
+    const size_t copies = rolesLiveCopies().size();
+    rolesNoteRoles(*run, copies);
+    const bool found = rolesIndex(run->browser) != SIZE_MAX && rolesIndex(run->nowPlaying) != SIZE_MAX &&
+                       rolesIndex(run->copy1) != SIZE_MAX;
+    const bool propsSame = rolesProps(rolesIndex(run->copy1)) == run->copy1Props;
+    rolesDone(run, "roles", found && copies == 1 && propsSame, found ? "" : "missing",
+              formatted("found=%d copies=%zu copy_props_same=%d", found ? 1 : 0, copies, propsSame ? 1 : 0));
+}
+
+// Part 2: what the router's start hop found, before the trial did anything.
+void rolesStepScan(RolesRunPtr run) {
+    auto &router = simplaylist::routerProbeInstance().router();
+    const std::optional<size_t> browser = router.find(jl_router::Role::Browser);
+    const std::optional<size_t> nowPlaying = router.find(jl_router::Role::NowPlaying);
+    run->browser = browser ? rolesGuidAt(*browser) : std::nullopt;
+    run->nowPlaying = nowPlaying ? rolesGuidAt(*nowPlaying) : std::nullopt;
+    const std::vector<GUID> copies = rolesLiveCopies();
+    if (copies.size() == 1) run->copy1 = copies.front();
+    const size_t copy = rolesIndex(run->copy1);
+    run->copy1Props = rolesProps(copy);
+    run->copy1Count = routerList(copy).count;
+    const bool tags = browser && nowPlaying && routerTag(*browser) == jl_router::Role::Browser &&
+                      routerTag(*nowPlaying) == jl_router::Role::NowPlaying;
+    const bool copyTagged = routerTag(copy) == jl_router::Role::Browser;
+    const bool copyNone = copy != SIZE_MAX && simplaylist::roleOfIndex(copy) == jl_router::Role::None;
+    const bool lock = browser && rolesOurLockOn(*browser);
+    const bool copyLock = copy != SIZE_MAX && rolesOurLockOn(copy);
+    const bool startHopLock = run->lockInstallsAtStart >= 1;
+    rolesNoteRoles(*run, copies.size());
+    const bool ok = tags && copies.size() == 1 && copyTagged && copyNone && lock && !copyLock && startHopLock;
+    rolesDone(run, "scan", ok, !browser ? "no_browser" : copies.size() != 1 ? "copies" : !lock ? "no_lock" : "",
+              formatted("browser=%s nowplaying=%s copy=%s tags=%d copies=%zu copy_tagged=%d copy_role_none=%d lock=%d "
+                        "copy_lock=%d lock_installs=%u browser_count=%zu",
+                        rolesHash(run->browser).c_str(), rolesHash(run->nowPlaying).c_str(), rolesHash(run->copy1).c_str(),
+                        tags ? 1 : 0, copies.size(), copyTagged ? 1 : 0, copyNone ? 1 : 0, lock ? 1 : 0, copyLock ? 1 : 0,
+                        run->lockInstallsAtStart, browser ? routerList(*browser).count : 0));
+}
+
+// K3 in mode 0: a duplicate made while Browsing is off, and the owner removed.
+void rolesStepK3Off(RolesRunPtr run) {
+    const std::string copiesBefore = simplaylist_config::getSharedConfigString(jl_router::kOwnerCopiesKey, "");
+    const std::optional<GUID> ownerBefore = rolesOwner(jl_router::kOwnerBrowserKey);
+    rolesSetMode(run, 0, ^(bool came) {
+        const unsigned writesBefore = simplaylist::routerProbeCounts().propertyWrites;
+        const bool off = came && !simplaylist::browsingOn() && rolesOurLocks() == 0;
+        const size_t browser = rolesIndex(run->browser);
+        run->copy2 = rolesDuplicate(browser);
+        const size_t copy = rolesIndex(run->copy2);
+        run->copy2Props = rolesProps(copy);
+        run->copy2Count = routerList(copy).count;
+        const bool tagged = routerTag(copy) == jl_router::Role::Browser;
+        run->removedBrowser = run->browser;
+        const size_t browserNow = rolesIndex(run->browser);
+        const bool removed = browserNow != SIZE_MAX && playlist_manager::get()->remove_playlist(browserNow);
+        const bool noWrite = simplaylist::routerProbeCounts().propertyWrites == writesBefore;
+        const bool keysSame = simplaylist_config::getSharedConfigString(jl_router::kOwnerCopiesKey, "") == copiesBefore &&
+                              rolesOwner(jl_router::kOwnerBrowserKey) == ownerBefore;
+        const bool ok = off && run->copy2 && tagged && removed && noWrite && keysSame;
+        rolesDone(run, "k3_off", ok, !came ? "no_event" : !run->copy2 ? "not_made" : "",
+                  formatted("event=%d off=%d copy=%s count=%zu tagged=%d removed=%d no_write=%d keys_same=%d", came ? 1 : 0,
+                            off ? 1 : 0, rolesHash(run->copy2).c_str(), run->copy2Count, tagged ? 1 : 0, removed ? 1 : 0,
+                            noWrite ? 1 : 0, keysSame ? 1 : 0));
+    });
+}
+
+// K3 back in mode 1: nothing re-linked.
+void rolesStepK3On(RolesRunPtr run) {
+    rolesSetMode(run, 1, ^(bool came) {
+        const bool on = came && simplaylist::browsingOn();
+        const std::optional<size_t> found = simplaylist::routerProbeInstance().router().find(jl_router::Role::Browser);
+        const bool ownerKept = rolesOwner(jl_router::kOwnerBrowserKey) == run->removedBrowser;
+        const bool recorded = rolesRecorded(run->copy2) && rolesRecorded(run->copy1);
+        const size_t copy1 = rolesIndex(run->copy1);
+        const size_t copy2 = rolesIndex(run->copy2);
+        const bool rolesNone = copy1 != SIZE_MAX && copy2 != SIZE_MAX &&
+                               simplaylist::roleOfIndex(copy1) == jl_router::Role::None &&
+                               simplaylist::roleOfIndex(copy2) == jl_router::Role::None;
+        const size_t ours = rolesOurLocks();
+        const bool ok = on && !found && ownerKept && recorded && rolesNone && ours == 0 &&
+                        !simplaylist::routerProbeInstance().installedLock().is_valid();
+        rolesDone(run, "k3_on", ok, !came ? "no_event" : found ? "relinked" : "",
+                  formatted("event=%d on=%d found=%d owner_kept=%d recorded=%d roles_none=%d ours=%zu", came ? 1 : 0,
+                            on ? 1 : 0, found ? 1 : 0, ownerKept ? 1 : 0, recorded ? 1 : 0, rolesNone ? 1 : 0, ours));
+    });
+}
+
+// K3: the next need makes a fresh Browser; the copies stay as they were.
+void rolesStepK3Show(RolesRunPtr run) {
+    const size_t before = playlist_manager::get()->get_playlist_count();
+    jl_router::Result result = jl_router::Result::Refused;
+    const bool holds = rolesShow(*run, run->f10k, kRolesLabel1, &result);
+    const size_t browser = rolesIndex(run->browser);
+    const bool fresh = run->browser && *run->browser != run->copy1.value_or(GUID{}) &&
+                       *run->browser != run->copy2.value_or(GUID{}) && *run->browser != run->removedBrowser.value_or(GUID{});
+    const bool atEnd = browser != SIZE_MAX && browser == before && playlist_manager::get()->get_playlist_count() == before + 1;
+    const bool tagged = routerTag(browser) == jl_router::Role::Browser;
+    const bool owner = run->browser && rolesOwner(jl_router::kOwnerBrowserKey) == run->browser;
+    rolesWait(run, nowNs(), kRolesHopWaitNs, ^bool {
+        return rolesOurLockOn(rolesIndex(run->browser));
+    }, ^(bool lock) {
+        const size_t copy1 = rolesIndex(run->copy1);
+        const size_t copy2 = rolesIndex(run->copy2);
+        const bool copy1Same = copy1 != SIZE_MAX && routerList(copy1).count == run->copy1Count && rolesProps(copy1) == run->copy1Props;
+        const bool copy2Same = copy2 != SIZE_MAX && routerList(copy2).count == run->copy2Count && rolesProps(copy2) == run->copy2Props;
+        const bool ok = holds && fresh && atEnd && tagged && owner && lock && copy1Same && copy2Same;
+        rolesDone(run, "k3_show", ok, !holds ? "not_shown" : !fresh ? "not_fresh" : "",
+                  formatted("result=%d holds=%d fresh=%d at_end=%d tagged=%d owner=%d lock=%d copy1_same=%d copy2_same=%d",
+                            (int)result, holds ? 1 : 0, fresh ? 1 : 0, atEnd ? 1 : 0, tagged ? 1 : 0, owner ? 1 : 0,
+                            lock ? 1 : 0, copy1Same ? 1 : 0, copy2Same ? 1 : 0));
+    });
+}
+
+// What one Finder-like replace saw: the policy's detects, role skips and acts, and whether the list is as it was.
+struct RolesFinderSeen {
+    uint64_t detects = 0;
+    uint64_t skips = 0;
+    uint64_t acts = 0;
+    bool same = false;
+    bool undo = false;
+};
+
+// The playlist made active, then cleared and filled with its own tracks, as a Finder open replaces the active playlist.
+void rolesFinderReplace(RolesRunPtr run, size_t playlist, void (^then)(RolesFinderSeen seen)) {
+    auto manager = playlist_manager::get();
+    if (playlist == SIZE_MAX) {
+        then(RolesFinderSeen{});
+        return;
+    }
+    const uint64_t detectsBefore = g_finderDetects.load(std::memory_order_relaxed);
+    const uint64_t skipsBefore = g_finderRoleSkips.load(std::memory_order_relaxed);
+    const uint64_t actsBefore = g_finderActs.load(std::memory_order_relaxed);
+    const RouterList before = routerList(playlist);
+    const GUID guid = rolesGuidAt(playlist).value_or(GUID{});
+    manager->set_active_playlist(playlist);
+    const bool undo = manager->playlist_is_undo_available(playlist);
+    metadb_handle_list items;
+    manager->playlist_get_all_items(playlist, items);
+    manager->playlist_clear(playlist);
+    manager->playlist_add_items(playlist, items, pfc::bit_array_false());
+    afterMs(kRolesFinderWaitMs, ^{
+        RolesFinderSeen seen;
+        seen.detects = g_finderDetects.load(std::memory_order_relaxed) - detectsBefore;
+        seen.skips = g_finderRoleSkips.load(std::memory_order_relaxed) - skipsBefore;
+        seen.acts = g_finderActs.load(std::memory_order_relaxed) - actsBefore;
+        seen.same = sameList(routerList(playlistByGuid(guid)), before);
+        seen.undo = undo;
+        then(seen);
+    });
+}
+
+// K15: the Finder-open policy skips the role's owner, never a playlist that only carries the tag.
+void rolesStepCopyFinder(RolesRunPtr run) {
+    configOverlay().setOn(true);
+    run->overlaySet = true;
+    configOverlay().writeInt(simplaylist_config::kFinderOpenBehavior, 1);
+    rolesFinderReplace(run, rolesIndex(run->copy2), ^(RolesFinderSeen copy) {
+        rolesFinderReplace(run, rolesIndex(run->browser), ^(RolesFinderSeen owner) {
+            configOverlay().remove(simplaylist_config::kFinderOpenBehavior);
+            configOverlay().setOn(false);
+            run->overlaySet = false;
+            const bool copyRead = copy.detects >= 1 && copy.skips == 0;
+            const bool ownerSkipped = owner.skips >= 1 && owner.detects == 0 && owner.acts == 0;
+            const bool ok = copyRead && ownerSkipped && copy.same && owner.same;
+            rolesDone(run, "copy_finder", ok, !copyRead ? "copy_skipped" : !ownerSkipped ? "owner_read" : "",
+                      formatted("copy_detects=%llu copy_skips=%llu copy_acts=%llu copy_undo=%d copy_same=%d owner_detects=%llu "
+                                "owner_skips=%llu owner_acts=%llu owner_same=%d",
+                                (unsigned long long)copy.detects, (unsigned long long)copy.skips,
+                                (unsigned long long)copy.acts, copy.undo ? 1 : 0, copy.same ? 1 : 0,
+                                (unsigned long long)owner.detects, (unsigned long long)owner.skips,
+                                (unsigned long long)owner.acts, owner.same ? 1 : 0));
+        });
+    });
+}
+
+// Whatever the steps before did or didn't, in part 2 on every way out: the overlay off, mode 0, the playlist active at the
+// start active again, every playlist the trial knows of removed, the queue flushed. Counts what it removed.
+size_t rolesPutBack(RolesRun &run) {
+    if (run.overlaySet) {
+        configOverlay().remove(simplaylist_config::kFinderOpenBehavior);
+        configOverlay().setOn(false);
+        run.overlaySet = false;
+    }
+    configOverlay().pinInt(jl_router::kModeKey, 0);
+    simplaylist::browsingChanged();
+    auto manager = playlist_manager::get();
+    if (run.hadActive) {
+        const size_t active = playlistByGuid(run.activeAtStart);
+        if (active != SIZE_MAX) manager->set_active_playlist(active);
+    }
+    const size_t count = manager->get_playlist_count();
+    pfc::bit_array_bittable mask(count);
+    size_t removing = 0;
+    for (const std::optional<GUID> &guid : {run.browser, run.nowPlaying, run.copy1, run.copy2, run.removedBrowser}) {
+        const size_t at = rolesIndex(guid);
+        if (at != SIZE_MAX && at < count && !mask.get(at)) {
+            mask.set(at, true);
+            removing++;
+        }
+    }
+    if (removing > 0) manager->remove_playlists(mask);
+    manager->queue_flush();
+    return removing;
+}
+
+void rolesStepCleanup(RolesRunPtr run) {
+    const size_t removed = rolesPutBack(*run);
+    auto manager = playlist_manager::get();
+    // At part 2's start the copy held part 1's Browser, Now Playing and copy; the steps added a copy and a Browser and
+    // removed a Browser.
+    const bool countBack = manager->get_playlist_count() + 3 == run->playlistsAtStart;
+    const bool activeBack = !run->hadActive || manager->get_active_playlist() == playlistByGuid(run->activeAtStart);
+    rolesDone(run, "cleanup", removed == 4 && countBack && activeBack, "",
+              formatted("removed=%zu count=%zu count_back=%d active_back=%d queue=%zu", removed, manager->get_playlist_count(),
+                        countBack ? 1 : 0, activeBack ? 1 : 0, manager->queue_get_count()));
+}
+
+const std::pair<const char *, void (*)(RolesRunPtr)> kRolesPart1[] = {
+    {"start", rolesStepStart},         {"census", rolesStepCensus},   {"ensure", rolesStepEnsure},
+    {"show1", rolesStepShow1},         {"duplicate", rolesStepDuplicate}, {"show2", rolesStepShow2},
+    {"remove", rolesStepRemove},       {"restore", rolesStepRestore}, {"roles", rolesStepRoles},
+};
+const std::pair<const char *, void (*)(RolesRunPtr)> kRolesPart2[] = {
+    {"start", rolesStepStart},   {"scan", rolesStepScan},        {"k3_off", rolesStepK3Off},
+    {"k3_on", rolesStepK3On},    {"k3_show", rolesStepK3Show},   {"copy_finder", rolesStepCopyFinder},
+    {"cleanup", rolesStepCleanup},
+};
+
+size_t rolesStepCount(const RolesRun &run) {
+    return run.part == 1 ? sizeof(kRolesPart1) / sizeof(kRolesPart1[0]) : sizeof(kRolesPart2) / sizeof(kRolesPart2[0]);
+}
+
+void rolesFinish(const RolesRunPtr &run, const char *status) {
+    note("trial_end", "index=%lu kind=roles part=%d status=%s elapsed_ms=%llu steps=%zu passed=%u guard_stops=%u",
+         (unsigned long)run->index, run->part, status, (nowNs() - run->startNs) / NSEC_PER_MSEC, run->step, run->passed,
+         g_guardStops);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) next();
+}
+
+void rolesRunStep(RolesRunPtr run) {
+    if (run->step >= rolesStepCount(*run)) {
+        rolesFinish(run, "done");
+        return;
+    }
+    const auto &step = run->part == 1 ? kRolesPart1[run->step] : kRolesPart2[run->step];
+    try {
+        step.second(run);
+    } catch (const std::exception &) {
+        note("roles_step", "index=%lu part=%d step=%s ok=0 why=exception", (unsigned long)run->index, run->part, step.first);
+        if (run->part == 2) rolesPutBack(*run);
+        rolesFinish(run, "exception");
+    }
+}
+
+void startRoles(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<RolesRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    run->lockInstallsAtStart = simplaylist::routerProbeCounts().lockInstalls;
+    NSInteger part = 0;
+    integerField(spec, @"part", &part);
+    run->part = (int)part;
+    auto manager = playlist_manager::get();
+    std::string resolvedBy;
+    const id f10kSpec = spec[@"f10k"];
+    const id f50kSpec = spec[@"f50k"];
+    const size_t f10k = [f10kSpec isKindOfClass:[NSDictionary class]] ? resolvePlaylist(f10kSpec, &resolvedBy) : SIZE_MAX;
+    const size_t f50k = [f50kSpec isKindOfClass:[NSDictionary class]] ? resolvePlaylist(f50kSpec, &resolvedBy) : SIZE_MAX;
+    playlist_manager_v5::ptr manager5;
+    const bool guids = playlist_manager_v5::tryGet(manager5);
+    if (guids && f10k != SIZE_MAX) run->f10k = manager5->playlist_get_guid(f10k);
+    if (guids && f50k != SIZE_MAX) run->f50k = manager5->playlist_get_guid(f50k);
+    run->playlistsAtStart = manager->get_playlist_count();
+    const size_t active = manager->get_active_playlist();
+    run->hadActive = guids && active != SIZE_MAX;
+    if (run->hadActive) run->activeAtStart = manager5->playlist_get_guid(active);
+    note("trial_begin", "index=%lu kind=roles part=%d f10k=%d f50k=%d playlists=%zu mode=%lld lock_installs=%u",
+         (unsigned long)index, run->part, f10k != SIZE_MAX ? 1 : 0, f50k != SIZE_MAX ? 1 : 0, run->playlistsAtStart,
+         (long long)simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0), run->lockInstallsAtStart);
+    if (run->part != 1 && run->part != 2) {
+        note("trial_error", "index=%lu reason=no_part", (unsigned long)index);
+        rolesFinish(run, "error");
+        return;
+    }
+    if (!guids || f10k == SIZE_MAX || f50k == SIZE_MAX) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)index, guids ? "no_fixtures" : "no_playlist_guids");
+        rolesFinish(run, "error");
+        return;
+    }
+    rolesRunStep(run);
+}
+
+void runRolesTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        try {
+            startRoles(index, spec, next);
         } catch (const std::exception &e) {
             note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
             next();
@@ -9498,6 +10227,8 @@ void runNextTrial() {
         runStylesTrial(index, trial, next);
     } else if ([name isEqualToString:@"router"]) {
         runRouterTrial(index, trial, next);
+    } else if ([name isEqualToString:@"roles"]) {
+        runRolesTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();
@@ -9820,6 +10551,12 @@ void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
             break;
         case finder_exit:
             if (a == finder_acted || a == finder_cleared) g_finderActs.fetch_add(1, std::memory_order_relaxed);
+            break;
+        case finder_detect:
+            if (a == 1) g_finderDetects.fetch_add(1, std::memory_order_relaxed);
+            break;
+        case finder_role_skip:
+            g_finderRoleSkips.fetch_add(1, std::memory_order_relaxed);
             break;
         case move_readback:
             (a != 0 ? g_readbacksFound : g_readbacksMissing).fetch_add(1, std::memory_order_relaxed);
