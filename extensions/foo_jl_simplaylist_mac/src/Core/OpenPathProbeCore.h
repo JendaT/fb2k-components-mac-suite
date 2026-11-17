@@ -656,6 +656,24 @@ inline bool isPanelsStepSettled(bool ready, uint64_t readyForNs, uint64_t sinceL
     return ready && readyForNs >= kPanelsQuietNs && sinceLastDrawNs >= kPanelsQuietNs;
 }
 
+// The panels trial's role steps (W14, K4, "Role panels"): a step that pinned the mode and called browsingChanged waits for
+// the router's event for it, then for every role panel to show what that mode gives: in mode 1 its role's playlist, with
+// our lock on the Browser; in mode 0 none, and no lock of ours. Only then do the panel quiet's rules start
+// (isPanelsStepReady and isPanelsStepSettled, as for any step). A layout with no role panel is never ready.
+struct RoleStepProgress {
+    bool eventCame = false;   // the router's "browsing changed" since the step began
+    bool wantOn = false;      // the mode the step pinned is 1
+    uint64_t rolePanels = 0;  // panels with jl_bind=role:...
+    uint64_t showing = 0;     // of those, the ones with a playlist on screen
+    bool lockOn = false;      // our lock is on a playlist
+};
+
+inline bool isRoleStepReady(const RoleStepProgress &p) {
+    if (!p.eventCame || p.rolePanels == 0) return false;
+    if (p.wantOn) return p.showing == p.rolePanels && p.lockOn;
+    return p.showing == 0 && !p.lockOn;
+}
+
 // What a panel's jl_bind text looks like, with no GUID in it, for the panels trial's bind_form (W2): "-" with none,
 // "braces" for guid:{8-4-4-4-12} as the bound layouts write it, "bare" for guid:8-4-4-4-12, which is that with the braces
 // taken off on the way, "guid" for any other guid: text, "role" for role:..., "active", and "other". guid:, role: and

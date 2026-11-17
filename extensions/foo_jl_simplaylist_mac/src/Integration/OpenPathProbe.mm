@@ -2669,13 +2669,22 @@ bool sameGuidText(const std::string &a, const std::string &b) {
     return !a.empty() && a.size() == b.size() && strcasecmp(a.c_str(), b.c_str()) == 0;
 }
 
-// What a playlist is to the bound steps: f10k, f50k, S (scratch), another one, or none. browser and nowplaying, the
-// design's other two, come with the router's role property (W12): until then such a playlist reads other.
+// What a playlist is to the bound steps: f10k, f50k, S (scratch), another one, or none. From W14 browser and nowplaying,
+// the play router's role playlists by its resolved owner (K15): a tagged copy reads other, and in mode 0 every playlist
+// does, with nothing read.
 const char *boundRefClass(const BoundRefs &refs, const std::string &guidText) {
     if (guidText.empty()) return "none";
     if (sameGuidText(guidText, refs.f10k)) return "f10k";
     if (sameGuidText(guidText, refs.f50k)) return "f50k";
     if (sameGuidText(guidText, refs.scratch)) return "scratch";
+    const size_t index = playlistIndexOfGuidText(guidText);
+    if (index != SIZE_MAX) {
+        switch (simplaylist::roleOfIndex(index)) {
+            case jl_router::Role::Browser: return "browser";
+            case jl_router::Role::NowPlaying: return "nowplaying";
+            case jl_router::Role::None: break;
+        }
+    }
     return "other";
 }
 
@@ -4363,6 +4372,19 @@ struct BoundRun {
     std::string dragActive = "-";
 };
 
+// W14's role steps (K4, "Role panels"): the mode pinned in turn to 1, 0 and 1, each with browsingChanged.
+constexpr const char *kRoleSteps[] = {"role_on", "role_off", "role_on_again"};
+constexpr int kRoleStepModes[] = {1, 0, 1};
+constexpr size_t kRoleStepCount = sizeof(kRoleSteps) / sizeof(kRoleSteps[0]);
+
+struct RoleStepsRun {
+    bool on = false;             // the plan's role_steps
+    size_t step = 0;
+    unsigned eventsAtStep = 0;   // the router's events when the step pinned its mode
+    size_t playlistsAtTrial = 0; // the playlist count at trial_begin
+    unsigned propsAtTrial = 0;   // router_prop marks at trial_begin
+};
+
 struct PanelsRun {
     NSUInteger index = 0;
     NSInteger holdS = 0;
@@ -4378,6 +4400,7 @@ struct PanelsRun {
     bool menuPreview = false;    // the plan's menu_preview: the live style preview in a real menu, after the steps (Y14)
     BoundRefs refs;              // from the plan's f10k and f50k, and S once the bound steps make it
     BoundRun bound;
+    RoleStepsRun roles;
     dispatch_block_t next = nil;
 };
 using PanelsRunPtr = std::shared_ptr<PanelsRun>;
@@ -4386,19 +4409,41 @@ void panelsStartStep(PanelsRunPtr run);
 void panelsMenuPreview(PanelsRunPtr run);
 void panelsFinish(PanelsRunPtr run);
 void boundStartStep(PanelsRunPtr run);
+void roleStepsStart(PanelsRunPtr run);
 
-// The playlist a panel's jl_bind names, by class: f10k, f50k, other, or "-" with no GUID in it.
+// A role bind's role (W14): role:browser and role:nowplaying in any ASCII case, as PanelHostParams.h's parse takes them.
+jl_router::Role bindRole(const std::string &bindText) {
+    std::string lower = bindText;
+    for (char &c : lower) c = (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+    if (lower == "role:browser") return jl_router::Role::Browser;
+    if (lower == "role:nowplaying") return jl_router::Role::NowPlaying;
+    return jl_router::Role::None;
+}
+
+// The playlist a panel's jl_bind names, by class: f10k, f50k, other, browser or nowplaying for a role bind (W14), or "-"
+// with neither a GUID nor a role in it.
 std::string panelBindRef(NSDictionary<NSString *, id> *summary, const BoundRefs &refs) {
-    const std::string guid = bindGuidText([summary[@"bind_text"] UTF8String] ?: "");
+    const std::string bindText = [summary[@"bind_text"] UTF8String] ?: "";
+    switch (bindRole(bindText)) {
+        case jl_router::Role::Browser: return "browser";
+        case jl_router::Role::NowPlaying: return "nowplaying";
+        case jl_router::Role::None: break;
+    }
+    const std::string guid = bindGuidText(bindText);
     if (guid.empty()) return "-";
     if (sameGuidText(guid, refs.f10k)) return "f10k";
     if (sameGuidText(guid, refs.f50k)) return "f50k";
     return "other";
 }
 
-// The playlist a panel should show: the one its jl_bind names, or the active one.
+// The playlist a panel should show: the one its jl_bind names, a role panel's the one on screen (the router's, W14, which
+// the line's ref= names by class), or the active one.
 size_t panelOwnPlaylist(NSDictionary<NSString *, id> *summary) {
-    const std::string guid = bindGuidText([summary[@"bind_text"] UTF8String] ?: "");
+    const std::string bindText = [summary[@"bind_text"] UTF8String] ?: "";
+    if (bindRole(bindText) != jl_router::Role::None) {
+        return playlistIndexOfGuidText([summary[@"current"] UTF8String] ?: "");
+    }
+    const std::string guid = bindGuidText(bindText);
     if (!guid.empty()) return playlistIndexOfGuidText(guid);
     return playlist_manager::get()->get_active_playlist();
 }
@@ -4577,9 +4622,10 @@ void notePanel(const PanelsRun &run, const char *step, NSUInteger i, SimPlaylist
 }
 
 void panelsEnd(const PanelsRunPtr &run) {
-    note("trial_end", "index=%lu kind=panels status=%s elapsed_ms=%llu steps=%zu timeouts=%u panels=%lu bound_steps=%zu",
+    note("trial_end",
+         "index=%lu kind=panels status=%s elapsed_ms=%llu steps=%zu timeouts=%u panels=%lu bound_steps=%zu role_steps=%zu",
          (unsigned long)run->index, run->timeouts == 0 ? "ok" : "timeout", (nowNs() - run->startNs) / NSEC_PER_MSEC,
-         run->step, run->timeouts, (unsigned long)run->panels, run->bound.step);
+         run->step, run->timeouts, (unsigned long)run->panels, run->bound.step, run->roles.step);
     flush(nullptr);
     afterMs(kBetweenTrialsMs, run->next);
 }
@@ -4611,8 +4657,15 @@ void panelsRecordLines(PanelsRun &run, const char *step) {
     }
 }
 
-// After the four steps, and the bound steps if the plan has them: the menu trial if it has that, else the hold and the end.
+// After the four steps, and the bound steps if the plan has them: the role steps if it has those (W14), then the menu
+// trial if it has that, else the hold and the end.
 void panelsAfterSteps(PanelsRunPtr run) {
+    if (run->roles.on && run->roles.step < kRoleStepCount) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            roleStepsStart(run);
+        });
+        return;
+    }
     if (run->menuPreview) {
         dispatch_async(dispatch_get_main_queue(), ^{
             panelsMenuPreview(run);
@@ -4783,9 +4836,16 @@ void startPanels(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     if ([f50k isKindOfClass:[NSDictionary class]]) run->refs.f50k = playlistGuidText(resolvePlaylist(f50k, &resolvedBy));
     NSInteger boundSteps = 0;
     run->bound.on = integerField(spec, @"bound_steps", &boundSteps) && boundSteps == 1;
-    note("trial_begin", "index=%lu kind=panels label=- hold_s=%ld panels=%lu menu_preview=%d bound=%d f10k=%d f50k=%d",
+    // W14: the role steps, and what they're held against.
+    NSInteger roleSteps = 0;
+    run->roles.on = integerField(spec, @"role_steps", &roleSteps) && roleSteps == 1;
+    run->roles.playlistsAtTrial = playlist_manager::get()->get_playlist_count();
+    run->roles.propsAtTrial = simplaylist::routerProbeCounts().propertyWrites;
+    note("trial_begin",
+         "index=%lu kind=panels label=- hold_s=%ld panels=%lu menu_preview=%d bound=%d f10k=%d f50k=%d role=%d playlists=%zu mode=%lld",
          (unsigned long)index, (long)run->holdS, (unsigned long)panels.count, run->menuPreview ? 1 : 0,
-         run->bound.on ? 1 : 0, run->refs.f10k.empty() ? 0 : 1, run->refs.f50k.empty() ? 0 : 1);
+         run->bound.on ? 1 : 0, run->refs.f10k.empty() ? 0 : 1, run->refs.f50k.empty() ? 0 : 1, run->roles.on ? 1 : 0,
+         run->roles.playlistsAtTrial, (long long)simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0));
     // On before the first step's settings, and on to the end of the process.
     configOverlay().setOn(true);
     panelsStartStep(run);
@@ -7480,6 +7540,187 @@ bool rolesOurLockOn(size_t playlist) {
     return routerLockOn(playlist, &mask, &named) && named && mask == playlist_lock::filter_default_action;
 }
 
+// --- Role panels (W14): what the role:browser and role:nowplaying panels show. ---
+
+// The role panels of the layout, and the playlist each shows by GUID, none for none: for the panels trial's role steps
+// and the roles trial's scan. The last panel of a role wins; a role layout has one of each.
+struct RolePanelsSeen {
+    uint64_t rolePanels = 0;
+    uint64_t showing = 0;
+    std::optional<GUID> browser;
+    std::optional<GUID> nowPlaying;
+};
+
+RolePanelsSeen rolePanelsSeen() {
+    RolePanelsSeen seen;
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        NSDictionary<NSString *, id> *summary = [controller probePanelSummary];
+        const jl_router::Role role = bindRole([summary[@"bind_text"] UTF8String] ?: "");
+        if (role == jl_router::Role::None) continue;
+        seen.rolePanels++;
+        const std::string current = [summary[@"current"] UTF8String] ?: "";
+        std::optional<GUID> guid;
+        if (isGuidText(current)) guid = pfc::GUID_from_text(current.c_str());
+        if (guid) seen.showing++;
+        if (role == jl_router::Role::Browser) {
+            seen.browser = guid;
+        } else {
+            seen.nowPlaying = guid;
+        }
+    }
+    return seen;
+}
+
+// The playlists carrying the role tag, whatever the mode (the router's reads go by the mode, this doesn't): how many of
+// each role, and the last of each.
+struct RoleTagged {
+    size_t browsers = 0;
+    size_t nowPlayings = 0;
+    std::optional<GUID> browser;
+    std::optional<GUID> nowPlaying;
+};
+
+RoleTagged roleTagged() {
+    RoleTagged tagged;
+    auto manager = playlist_manager::get();
+    for (size_t i = 0; i < manager->get_playlist_count(); i++) {
+        const jl_router::Role role = routerTag(i);
+        if (role == jl_router::Role::Browser) {
+            tagged.browsers++;
+            tagged.browser = rolesGuidAt(i);
+        } else if (role == jl_router::Role::NowPlaying) {
+            tagged.nowPlayings++;
+            tagged.nowPlaying = rolesGuidAt(i);
+        }
+    }
+    return tagged;
+}
+
+// --- The panels trial's role steps (W14, K4): role panels across the switch. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Role panels". With the plan's role_steps, after the four steps (role-pair.txt asks for no
+// bound steps) and before the menu preview: the mode pinned in turn to 1, 0 and 1 again, each followed by browsingChanged,
+// as Preferences' Browsing box does it. Each step waits for the router's event, then for every role panel to show what the
+// mode gives and our lock to be where it should (isRoleStepReady), then the panel quiet as any step does; then
+// "# panels_step", "# role_step" and a "# panel" line per panel. Nothing starts playback.
+//
+//   role_on        mode 1. In a copy that never had Browsing on, each panel's ensure (PanelOpen, a hop after the event,
+//                  K17) makes its role's playlist at the end, and the router's refresh puts our lock on the Browser
+//   role_off       mode 0: both panels "Browsing is off" over an empty list, our lock off; the two playlists stay
+//   role_on_again  mode 1: the same two playlists again, none made, as their owners are recorded and found
+//
+// The config overlay the trial turned on keeps the router's owner keys in the process (the overlay holds every write),
+// so the copy's config.sqlite never gets them; the playlists themselves, and their properties, are the host's to save.
+
+void roleStepsWait(PanelsRunPtr run);
+void roleStepsRecord(PanelsRunPtr run, const char *settle);
+
+void roleStepsStart(PanelsRunPtr run) {
+    try {
+        NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+        run->stepStartNs = nowNs();
+        run->readySinceNs = 0;
+        run->drawsAtStart.clear();
+        for (SimPlaylistController *controller in panels) {
+            run->drawsAtStart[(__bridge const void *)controller.playlistView] = panelDraws(controller.playlistView);
+        }
+        RoleStepsRun &roles = run->roles;
+        roles.eventsAtStep = simplaylist::routerProbeCounts().events;
+        configOverlay().pinInt(jl_router::kModeKey, kRoleStepModes[roles.step]);
+        simplaylist::browsingChanged();
+        afterMs(kPanelsPollMs, ^{
+            roleStepsWait(run);
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        run->next();
+    }
+}
+
+void roleStepsWait(PanelsRunPtr run) {
+    try {
+        RoleStepsRun &roles = run->roles;
+        const RolePanelsSeen seen = rolePanelsSeen();
+        RoleStepProgress role;
+        role.eventCame = simplaylist::routerProbeCounts().events > roles.eventsAtStep;
+        role.wantOn = kRoleStepModes[roles.step] == 1;
+        role.rolePanels = seen.rolePanels;
+        role.showing = seen.showing;
+        role.lockOn = rolesOurLocks() > 0;
+        NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+        PanelsStepProgress progress;
+        progress.panels = panels.count;
+        progress.artRedrawPending = g_artRedrawAwaitingDraw;
+        progress.changesPending = SimPlaylistCallbackManager::instance().changesPending();
+        for (SimPlaylistController *controller in panels) {
+            if ([controller probeEditWorkPending]) progress.workPending = true;
+            if (panelHidden(controller)) continue;
+            if ([controller probeArtRedrawScheduled]) progress.artRedrawPending = true;
+            progress.unanswered += (uint64_t)panelArtOf(controller).unanswered;
+        }
+        const uint64_t now = nowNs();
+        const bool ready = isRoleStepReady(role) && isPanelsStepReady(progress);
+        if (!ready) {
+            run->readySinceNs = 0;
+        } else if (run->readySinceNs == 0) {
+            run->readySinceNs = now;
+        }
+        if (isPanelsStepSettled(ready, ready ? now - run->readySinceNs : 0, now - g_lastDrawNs)) {
+            roleStepsRecord(run, "ok");
+            return;
+        }
+        if (now - run->stepStartNs >= kPanelsStepCapNs) {
+            run->timeouts++;
+            roleStepsRecord(run, "timeout");
+            return;
+        }
+        afterMs(kPanelsPollMs, ^{
+            roleStepsWait(run);
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        run->next();
+    }
+}
+
+// The step's records: "# panels_step", "# role_step" (counts, 0 or 1, playlists by their GUIDs' census hash, never a
+// name), then the panel lines; then the next role step, or what follows the steps.
+void roleStepsRecord(PanelsRunPtr run, const char *settle) {
+    RoleStepsRun &roles = run->roles;
+    const char *step = kRoleSteps[roles.step];
+    NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+    run->panels = MAX(run->panels, panels.count);
+    note("panels_step", "step=%s settle=%s waited_ms=%llu panels=%lu", step, settle,
+         (nowNs() - run->stepStartNs) / NSEC_PER_MSEC, (unsigned long)panels.count);
+    const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+    const RolePanelsSeen seen = rolePanelsSeen();
+    const RoleTagged tagged = roleTagged();
+    const size_t playlists = playlist_manager::get()->get_playlist_count();
+    const size_t browser = rolesIndex(tagged.browser);
+    const size_t nowPlaying = rolesIndex(tagged.nowPlaying);
+    note("role_step",
+         "index=%lu step=%s mode=%d event=%d browsing_on=%d playlists=%zu added=%lld tagged_browser=%zu tagged_np=%zu "
+         "browser=%s nowplaying=%s lock=%zu lock_browser=%d lock_np=%d panel_browser=%s panel_nowplaying=%s "
+         "role_panels=%llu props=%u playing=%d guard_stops=%u",
+         (unsigned long)run->index, step, kRoleStepModes[roles.step], counts.events > roles.eventsAtStep ? 1 : 0,
+         simplaylist::browsingOn() ? 1 : 0, playlists, (long long)playlists - (long long)roles.playlistsAtTrial,
+         tagged.browsers, tagged.nowPlayings, rolesHash(tagged.browser).c_str(), rolesHash(tagged.nowPlaying).c_str(),
+         rolesOurLocks(), browser != SIZE_MAX && rolesOurLockOn(browser) ? 1 : 0,
+         nowPlaying != SIZE_MAX && rolesOurLockOn(nowPlaying) ? 1 : 0, rolesHash(seen.browser).c_str(),
+         rolesHash(seen.nowPlaying).c_str(), (unsigned long long)seen.rolePanels,
+         counts.propertyWrites - roles.propsAtTrial, routerPlaying() ? 1 : 0, g_guardStops);
+    panelsRecordLines(*run, step);
+    flush(nullptr);
+    roles.step++;
+    if (roles.step < kRoleStepCount) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            roleStepsStart(run);
+        });
+        return;
+    }
+    panelsAfterSteps(run);
+}
+
 void rolesDone(RolesRunPtr run, const char *step, bool ok, const char *why, const std::string &fields) {
     if (ok) run->passed++;
     note("roles_step", "index=%lu part=%d step=%s ok=%d why=%s playing=%d guard_stops=%u %s", (unsigned long)run->index,
@@ -7704,7 +7945,20 @@ void rolesStepRoles(RolesRunPtr run) {
 }
 
 // Part 2: what the router's start hop found, before the trial did anything.
+// From W14 part 2 runs with role-pair.txt: the role panels, which resolve on the router's start-hop event and a hop after
+// it, are waited for (each showing a playlist, or kRolesHopWaitNs), and what they show is part of the scan.
+void rolesStepScanNow(RolesRunPtr run);
+
 void rolesStepScan(RolesRunPtr run) {
+    rolesWait(run, nowNs(), kRolesHopWaitNs, ^bool {
+        const RolePanelsSeen seen = rolePanelsSeen();
+        return seen.showing == seen.rolePanels;
+    }, ^(bool) {
+        rolesStepScanNow(run);
+    });
+}
+
+void rolesStepScanNow(RolesRunPtr run) {
     auto &router = simplaylist::routerProbeInstance().router();
     const std::optional<size_t> browser = router.find(jl_router::Role::Browser);
     const std::optional<size_t> nowPlaying = router.find(jl_router::Role::NowPlaying);
@@ -7722,14 +7976,22 @@ void rolesStepScan(RolesRunPtr run) {
     const bool lock = browser && rolesOurLockOn(*browser);
     const bool copyLock = copy != SIZE_MAX && rolesOurLockOn(copy);
     const bool startHopLock = run->lockInstallsAtStart >= 1;
+    // W14: role-pair's panels show what the scan found (their refs by GUID hash).
+    const RolePanelsSeen seen = rolePanelsSeen();
+    const bool panels = seen.rolePanels == 2 && run->browser && run->nowPlaying && seen.browser == run->browser &&
+                        seen.nowPlaying == run->nowPlaying;
     rolesNoteRoles(*run, copies.size());
-    const bool ok = tags && copies.size() == 1 && copyTagged && copyNone && lock && !copyLock && startHopLock;
-    rolesDone(run, "scan", ok, !browser ? "no_browser" : copies.size() != 1 ? "copies" : !lock ? "no_lock" : "",
+    const bool ok = tags && copies.size() == 1 && copyTagged && copyNone && lock && !copyLock && startHopLock && panels;
+    rolesDone(run, "scan", ok,
+              !browser ? "no_browser" : copies.size() != 1 ? "copies" : !lock ? "no_lock" : !panels ? "panels" : "",
               formatted("browser=%s nowplaying=%s copy=%s tags=%d copies=%zu copy_tagged=%d copy_role_none=%d lock=%d "
-                        "copy_lock=%d lock_installs=%u browser_count=%zu",
+                        "copy_lock=%d lock_installs=%u browser_count=%zu role_panels=%llu panel_browser=%s "
+                        "panel_nowplaying=%s",
                         rolesHash(run->browser).c_str(), rolesHash(run->nowPlaying).c_str(), rolesHash(run->copy1).c_str(),
                         tags ? 1 : 0, copies.size(), copyTagged ? 1 : 0, copyNone ? 1 : 0, lock ? 1 : 0, copyLock ? 1 : 0,
-                        run->lockInstallsAtStart, browser ? routerList(*browser).count : 0));
+                        run->lockInstallsAtStart, browser ? routerList(*browser).count : 0,
+                        (unsigned long long)seen.rolePanels, rolesHash(seen.browser).c_str(),
+                        rolesHash(seen.nowPlaying).c_str()));
 }
 
 // K3 in mode 0: a duplicate made while Browsing is off, and the owner removed.

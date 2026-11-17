@@ -23,6 +23,7 @@
 namespace {
 
 std::atomic<bool> g_browsingOn{false};
+std::atomic<bool> g_routerApplied{false};
 
 #if SIMPLAYLIST_PROBE
 simplaylist::RouterProbeCounts g_probeCounts;
@@ -39,6 +40,10 @@ const char *roleWord(jl_router::Role role) {
 #endif
 
 jl_router::Instance &instance();
+
+jl_router::Role routerRole(simplaylist::PanelRole role) {
+    return role == simplaylist::PanelRole::Browser ? jl_router::Role::Browser : jl_router::Role::NowPlaying;
+}
 
 // The router's config through SimPlaylist's shared keys (overlay and pin aware in a probe build), its console lines under
 // SimPlaylist's name, its marks as the probe's, and its changes as an event panels can hear (K4).
@@ -112,6 +117,7 @@ jl_router::Hooks makeHooks() {
     // On main, from the start hop and every browsingChanged: the cached mode, then the event role panels hear (W14).
     hooks.changed = [](bool on) {
         g_browsingOn.store(on, std::memory_order_relaxed);
+        g_routerApplied.store(true, std::memory_order_relaxed);
 #if SIMPLAYLIST_PROBE
         g_probeCounts.events++;
         g_probeCounts.lastEventOn = on;
@@ -145,6 +151,10 @@ bool browsingOn() {
     return g_browsingOn.load(std::memory_order_relaxed);
 }
 
+bool routerApplied() {
+    return g_routerApplied.load(std::memory_order_relaxed);
+}
+
 void browsingChanged() {
     instance().browsingChanged();
 }
@@ -157,6 +167,41 @@ jl_router::Role roleOfIndex(size_t playlist) {
 std::optional<jl_router::Origin> originOfIndex(size_t playlist) {
     if (!browsingOn()) return std::nullopt;
     return instance().router().origin(playlist);
+}
+
+std::optional<size_t> findRole(PanelRole role) {
+    if (!browsingOn()) return std::nullopt;
+    return instance().router().find(routerRole(role));
+}
+
+std::optional<size_t> ensureRole(PanelRole role, RoleEnsure why) {
+    if (!browsingOn()) return std::nullopt;
+    const jl_router::CreateWhy createWhy =
+        why == RoleEnsure::UserAsked ? jl_router::CreateWhy::UserAsked : jl_router::CreateWhy::PanelOpen;
+    return instance().router().ensure(routerRole(role), createWhy);
+}
+
+bool roleOwnerRecorded(PanelRole role) {
+    if (!browsingOn()) return false;
+    return simplaylist_config::getSharedConfigGuid(jl_router::ownerKey(routerRole(role))).has_value();
+}
+
+std::string heldOriginLabel(size_t playlist) {
+    const std::optional<jl_router::Origin> origin = originOfIndex(playlist);
+    if (!origin || !origin->hasList) return std::string();
+    auto manager = playlist_manager::get();
+    if (playlist >= manager->get_playlist_count()) return std::string();
+    if (manager->playlist_get_item_count(playlist) != origin->count) return std::string();
+    metadb_handle_list items;
+    manager->playlist_get_all_items(playlist, items);
+    uint64_t order = jl_router::kOrderHashEmpty;
+    for (size_t i = 0; i < items.get_count(); i++) {
+        const playable_location &location = items[i]->get_location();
+        const char *path = location.get_path();
+        order = jl_router::orderHashAdd(order, jl_router::trackKey(path ? std::string_view(path) : std::string_view(),
+                                                                   location.get_subsong()));
+    }
+    return jl_router::holdsList(*origin, items.get_count(), order) ? origin->label : std::string();
 }
 
 #if SIMPLAYLIST_PROBE

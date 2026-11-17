@@ -4,8 +4,8 @@
 //
 //  The band (p7-design D224, 3.9): one line at the column header's height above it, which says what a bound panel shows
 //  (Core/RoleBandText.h), with an optional button at its right end. The controller makes it for a panel that shows a
-//  playlist by jl_bind=guid, unless jl_chrome=none (Core/PanelHostParams.h, showsBand), and sets its text and button
-//  (SimPlaylistController+Binding.mm); every other panel has none. Drawn as the column header's background is, glass and
+//  playlist by jl_bind=guid or a role (W14), unless jl_chrome=none (Core/PanelHostParams.h, showsBand), and sets its text
+//  and button (SimPlaylistController+Binding.mm); every other panel has none. Drawn as the column header's background is, glass and
 //  accent included, so the two read as one strip.
 //
 //  And the panel's stack, SimPlaylistLayoutPanelStack: the band, the column header and the scroll view from the root's
@@ -32,7 +32,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) fb2k_ui::AccentMode accentMode;
 @property (nonatomic, assign) BOOL glassBackground;
 // The button at the right end: shown with a title, hidden with nil or an empty one. A click calls action once, on main.
-// W7's states have none (RoleBandText.h): the role states' buttons come with W14 and W17.
+// A guid panel's states have none; a role panel's [Turn On...] and [Create] (W14, RoleBandText.h), and [Save] with W17.
 - (void)setButtonTitle:(nullable NSString *)title action:(nullable void (^)(void))action;
 // The button itself, for the tests: hidden while there's none.
 @property (nonatomic, readonly) NSButton *button;

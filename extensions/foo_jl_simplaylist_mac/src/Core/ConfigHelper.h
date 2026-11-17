@@ -352,6 +352,21 @@ inline int64_t getSharedConfigInt(const char* key, int64_t defaultValue) {
     return defaultValue;
 }
 
+// Preferences' Browsing box writes jl.browsing.mode through this, and only when its checkbox is clicked (W14).
+inline void setSharedConfigInt(const char* key, int64_t value) {
+#if SIMPLAYLIST_PROBE
+    if (spl_probe::configOverlayWriteInt(key, value)) return;
+#endif
+    try {
+        auto store = fb2k::configStore::get();
+        if (store.is_valid()) store->setConfigInt(key, value);
+    } catch (const std::exception& e) {
+        FB2K_console_formatter() << "[SimPlaylist] Config write error for key: " << key << ": " << e.what();
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Config write error for key: " << key;
+    }
+}
+
 inline std::string getSharedConfigString(const char* key, const char* defaultValue) {
     const std::string fallback = defaultValue ? defaultValue : "";
 #if SIMPLAYLIST_PROBE

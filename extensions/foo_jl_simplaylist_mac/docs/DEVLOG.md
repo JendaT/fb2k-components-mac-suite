@@ -4499,3 +4499,77 @@ one cached flag and does what it did. Untested in the app.
   failed; `measure_open_path.sh --roles --dry-run` prints the two launches and writes nothing. No model or drawing code
   changed: the benchmark and the shot sets weren't run. Not run (the orchestrator's): any launch, so the `--router` Finder
   step, its negative control on W12's archive and the `--roles` pair are untested in the host.
+
+## 2026-11-17: The Browsing switch and role panels (W14)
+
+p7-design W14 (3.12, D210, D211, D224, D226; K4, K15, K17). Browsing gets its switch in Preferences, and layout lines
+`simplaylist jl_bind=role:browser` and `role:nowplaying` get panels that show the play router's two playlists. With Browsing
+off, every install's state in phase 7, a role panel shows an empty list under "Browsing is off" with [Turn On…], and nothing
+is made, written or read but the router's cached mode. Untested in the app.
+
+- **Preferences › SimPlaylist, Browsing** (`Core/BrowsingPrefs.h`, `SimPlaylistPreferences.mm`): 3.12's checkbox and note,
+  Copy Browser Panel Line and Copy Now Playing Panel Line. The checkbox reads `jl.browsing.mode` when the page opens and on
+  the router's event (checked at 1 only, as the router reads it); a click writes 1 or 0
+  (`simplaylist_config::setSharedConfigInt`, new) and calls `browsingChanged`. Opening the page writes nothing.
+- **RoleTarget** (`Integration/PanelTargets.h`): the router's `find` for the role as a ref, none in mode 0 with nothing read;
+  kept until `invalidate()`, as the session asks its target at every open and flush and `find` reads every playlist's role
+  property. Invalidated on a playlist created, removed or moved (`-handlePlaylistSetChanged`), on the router's event (K4),
+  and after the panel's own ensure. `-bindTarget` gives it to role binds, so they register as bound with the callbacks
+  (`SimPlaylistPanelSide::bind` goes by `followsActive`), as guid panels do.
+- **What a role panel shows** (`Core/RolePanelPlan.h`, the binding table): before the router's start hop `waiting` (an empty
+  band: the mode isn't known, and the start hop's event follows, K4); mode 0 `browsing_off` and no ensure; mode 1 with the
+  role's playlist found, "Browser" or "Now Playing" with the label of the list it holds (K18's count and order check,
+  `simplaylist::heldOriginLabel`, the order hash read only when the count matches); mode 1 with none found and no owner
+  ever recorded, `waiting` and an ensure (PanelOpen); mode 1 with the owner recorded and gone, "Browser was removed" or "Now
+  Playing was removed" with [Create] and no ensure (D211). The router's own `mayCreate` answers the same for PanelOpen; the
+  table says when the panel asks at all, so mode 0 asks nothing.
+- **K4, K17**: the router's event (`SimPlaylistBrowsingChangedNotification`, its start hop and every change) makes each role
+  panel invalidate its target, `openIfDifferent`, read its band, and one main-queue hop later ensure (PanelOpen) where the
+  table says so, then invalidate and `openIfDifferent` again. `-loadView` schedules the same hop after the first open.
+  Never from `RoleTarget::resolve()`, which runs inside the session's open and flush.
+- **The band** (`Core/RoleBandText.h`): the states above with their texts and buttons; [Turn On…] opens Preferences at
+  SimPlaylist's page (`SimPlaylistShowPreferencesPage`, `ui_control::show_preferences`), [Create] calls `ensure(UserAsked)`.
+  `showsBand` now holds for a role bind too (not under `jl_chrome=none`). It reads again on every open (`showing`), on the
+  event, after a flush with a delta for its playlist (an origin written after a Show's add), and on a rename. "Playing from",
+  Save and the echo wait for W17.
+- **Router service** (`PlayRouterService`): `routerApplied`, `findRole`, `ensureRole`, `roleOwnerRecorded`, `heldOriginLabel`;
+  each answers none, false or empty with Browsing off without reading anything. They take SimPlaylist's own `PanelRole` and
+  `RoleEnsure` (`Core/RolePanelPlan.h`), never a `jl_router` type: a parameter of one would put the router's namespace in an
+  exported symbol's mangled name, and D218's `nm -gU -C` gate holds those to none (a first build with `jl_router::Role`
+  parameters showed 4).
+- **Tests**: `RoleBandTextTests` (each role state, its button, labels kept to one line, every probe name a token of its own),
+  `RolePanelPlanTests` (new: the binding table, mode 0 never ensures in any combination, `RoleTarget`'s cache),
+  `BrowsingPrefsTests` (new: the box reflects the key, a click writes 0 or 1, a round trip, 3.12's texts, the two lines),
+  `PanelHostParamsTests` (`showsBand` for role binds, the role lines parse back to their roles), `OpenPathProbeCoreTests`
+  (`isRoleStepReady`).
+- **Probe**: `ref=` names `browser` and `nowplaying` by the router's resolved owner (K15); a role panel's `bind_ref` is its
+  role and its own playlist (for `text_ok`) the one on screen. The panels trial's role steps (plan `role_steps`, "Role
+  panels" in OPEN_PATH_PROBE.md): mode pinned to 1, 0 and 1 with `browsingChanged`, each settled by `isRoleStepReady` and the
+  panel quiet, then `# role_step` and the panel lines. The roles trial's part 2 waits for the role panels and records what
+  they show in its scan.
+- **Scripts**: `Scripts/layouts/role-pair.txt`; `measure_open_path.sh --panels --layout role-pair.txt [--role-steps]` with
+  `probe_report.py --role-panels-verdict`; `--roles` runs part 2 with role-pair.txt and a launch 3 (fresh copy, role-pair,
+  Browsing off), and `--roles-verdict` takes the three. The report has a "Role panels" section.
+- **Tests (tooling)**: `probe_report_check.py`: fixtures `roleoff` and `roleon` and rolesok's launch 3, with failing copies
+  for each check (a band of another state, a playlist shown with Browsing off, a missing panel, a census changed, K11's mark,
+  the pin, a step unsettled, a guard stop, each role step's record and lines, the census's two new GUIDs, the lock at the
+  plan's end), the roles scan's panel fields (a W13-shaped record fails), launch 3 missing or failing. The self-test: the
+  fake app's role-pair panel lines and scan fields, `--role-steps` refusals and dry run, role-pair with Browsing off passing
+  and with a bad band failing (exit 2, flagged), `--roles` with three launches.
+- **Deviations from the design**: the design's `note=browsing_off` is the panel line's existing `band=` field
+  (`band=browsing_off`); no new field. A `waiting` state the design doesn't name: a role panel before the router's first
+  apply, and while its playlist is being made, shows an empty band rather than "Browsing is off". The mode-1 check runs as
+  the panels trial's role steps (0 -> 1 -> 0 -> 1 in one launch: K4's toggle, then once more to show none is made again and
+  to leave the lock for the census at the plan's end) rather than a separate mode-1 launch; the owner keys stay in the
+  config overlay that trial turns on, so its census sees the two playlists but no jl.browsing row. Launch 3 is the panels
+  trial on role-pair.txt with Browsing off.
+- **Not verified in the host**: what a role panel shows between `loadView` and the router's start hop; [Turn On…] and
+  [Create]; the Preferences box itself (texts tested, the controller not); a two-line checkbox title in the box.
+- **Checked**: `build.sh --regenerate` 74 suites PASS (72 plus `RolePanelPlanTests` 90 checks and `BrowsingPrefsTests` 31;
+  `RoleBandTextTests` 58, `PanelHostParamsTests` 270, `OpenPathProbeCoreTests` 641, `probe_report_check` 1733), BUILD
+  SUCCEEDED; `build_probe.sh` BUILD SUCCEEDED; `nm` 0 `spl_probe`, `nm -gU -C` 0 `jl_router`/`jl_pb` on the normal binary;
+  `probe_sandbox.sh --self-test` 2534 passed, 0 failed; `capture_refshots.sh --identity` 1fb6b587a552 and `--set styles`
+  47bf50e3c049, unchanged; `measure_open_path.sh --panels --layout role-pair.txt --role-steps --dry-run` and `--roles
+  --dry-run` print their launches (three for `--roles`) and write nothing. No model or drawing code changed, so the
+  benchmark wasn't run. Not run (the orchestrator's): any launch, so the role panels in mode 0 and through the role steps,
+  the roles trial's part 2 panels and launch 3 are untested in the host.

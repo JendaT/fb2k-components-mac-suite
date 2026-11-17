@@ -16,10 +16,12 @@
 #pragma once
 
 #include "../../../../shared/JLPlayRouterCore.h"
+#include "../Core/RolePanelPlan.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 
 #if SIMPLAYLIST_PROBE
 #include "../../../../shared/JLPlayRouter.h"
@@ -36,6 +38,10 @@ void stopPlayRouter();
 // The mode as the router last applied it: false until its start hop, and in mode 0. Any thread; set on main.
 bool browsingOn();
 
+// Whether the router has applied the mode at least once: its start hop has run (D230). Until then a role panel doesn't
+// know the mode and waits (Core/RolePanelPlan.h). Any thread; set on main.
+bool routerApplied();
+
 // The mode may have changed (K4): the router applies it one hop later. The configStore notify calls this; so does
 // whatever writes the mode in process.
 void browsingChanged();
@@ -45,6 +51,28 @@ jl_router::Role roleOfIndex(size_t playlist);
 
 // p's origin when it has one that reads back; none in mode 0, with nothing read. Main.
 std::optional<jl_router::Origin> originOfIndex(size_t playlist);
+
+// W14's role panels take SimPlaylist's own types here, never the router's: a parameter of a jl_router type would put the
+// router's namespace into an exported symbol's mangled name, which D218's nm gate holds to none.
+
+// The role's playlist now, the router's find (W14's role panels, through Integration/PanelTargets.h's RoleTarget): none in
+// mode 0, with nothing read; in mode 1 it reads every playlist's role property, and may write the owner record (a K3
+// re-link, a copy met), as the router's own refresh would. Main.
+std::optional<size_t> findRole(PanelRole role);
+
+// The router's ensure: the role's playlist, made at the end if none is found and the reason allows it (D211,
+// jl_router::mayCreate: PanelOpen only while no owner was ever recorded; UserAsked always). None in mode 0, with nothing
+// read or made. Main, never from inside a playlist_manager call or a session's open (K17).
+std::optional<size_t> ensureRole(PanelRole role, RoleEnsure why);
+
+// Whether the role's owner key holds a GUID: a role playlist was made once and is recorded (D211). False in mode 0, with
+// nothing read. Main.
+bool roleOwnerRecorded(PanelRole role);
+
+// The label a role panel's band shows for the playlist: its origin's, while the playlist still holds the list that origin
+// was written with (K18, jl_router::holdsList: its count, then, only when that matches, its order hash over every track);
+// empty with no origin, one that records no list, or another list held. Empty in mode 0, with nothing read. Main.
+std::string heldOriginLabel(size_t playlist);
 
 #if SIMPLAYLIST_PROBE
 // What the probe's router trial reads of the router (docs/OPEN_PATH_PROBE.md, "Router"). Main thread.

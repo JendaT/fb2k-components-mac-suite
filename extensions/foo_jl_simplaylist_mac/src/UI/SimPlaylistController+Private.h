@@ -10,7 +10,7 @@
 //
 //  SDK-free, as SimPlaylistController.h is: check_sdk_free compiles it alone, plain and as the probe build. The
 //  host is only forward-declared here; both .mm files include its header. The binding category
-//  (SimPlaylistController+Binding.mm) sets the band through these too.
+//  (SimPlaylistController+Binding.mm) sets the band and asks a role panel's target through these too.
 //
 //  Import order matters. SimPlaylistController.mm imports this before its own class extension, and clang lays a
 //  later extension's ivars out first, so these come after the .mm's and are destroyed before them: the session goes
@@ -23,11 +23,13 @@
 #import "SimPlaylistController.h"
 #include "../Core/PanelHostParams.h"
 #include "../Core/RoleBandText.h"
+#include "../Core/RolePanelPlan.h"
 
 #include <memory>
 
 namespace simplaylist {
 class PlaylistViewportSession;
+class RoleTarget;
 class SdkPlaylistHost;
 }  // namespace simplaylist
 
@@ -58,11 +60,16 @@ class SdkPlaylistHost;
     SimPlaylistHeaderBar *_headerBar;
     NSScrollView *_scrollView;
     SimPlaylistRowProvider *_rows;
-    // The band above the column header (W7, D224): made in -loadView for a panel that shows a playlist by jl_bind=guid,
-    // unless jl_chrome=none (Core/PanelHostParams.h, showsBand), and never changed; nil for every other panel, whose
-    // frames are as before. _bandState is what it says (-refreshBand), which the probe's "# panel" line names.
+    // The band above the column header (W7, D224): made in -loadView for a panel that shows a playlist by jl_bind=guid or
+    // a role (W14), unless jl_chrome=none (Core/PanelHostParams.h, showsBand), and never changed; nil for every other
+    // panel, whose frames are as before. _bandState is what it says (-refreshBand), which the probe's "# panel" line names.
     SimPlaylistRoleBand *_band;
     simplaylist::RoleBandState _bandState;
+    // A role panel's (jl_bind=role:browser, role:nowplaying, W14): its target, the router's playlist for the role
+    // (Integration/PanelTargets.h), which the binding category invalidates; null for every other panel. Not owned: the
+    // controller's _target holds it, set in -initWithParameters: and never changed. _panelRole is which role.
+    simplaylist::RoleTarget *_roleTarget;
+    simplaylist::PanelRole _panelRole;
 }
 
 @end

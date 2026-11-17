@@ -18,7 +18,7 @@
 #   ./Scripts/measure_open_path.sh --builder-switch --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --builder-inflight --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --panels --layout <file> --label <name> [--add-component <name>] [--no-art-store]
-#       [--hold <seconds>] [--menu-preview] [--component <archived .component>] [--dry-run] [--no-daily-ok]
+#       [--hold <seconds>] [--menu-preview] [--role-steps] [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --styles --label <name> [--first-visit] [--no-art-store] [--art-slots <loads>,<background>]
 #       [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --edits --bound --label <name> [--component <archived .component>] [--dry-run]
@@ -79,11 +79,20 @@
 #                  responder moved, two drags read back (W5), then all put back. The driver then prints the verdict, bound
 #                  for bound-pair and mixed for bound-mixed (probe_report.py --bound-verdict, --mixed-verdict), and exits 2
 #                  if it fails. See "Bound panels" in docs/OPEN_PATH_PROBE.md.
+#                  A role layout (Scripts/layouts/role-pair.txt: jl_bind=role:browser beside role:nowplaying, W14) runs
+#                  with Browsing off, as every run is pinned unless its plan says otherwise (D230): both panels must say
+#                  "Browsing is off" over an empty list, and the census must read untouched. With --role-steps, after the
+#                  four steps, the mode is pinned to 1, 0 and 1 again, each with browsingChanged (K4): the panels make and
+#                  show Browser and Now Playing (2 new playlists, our lock on the Browser), go back to "Browsing is off",
+#                  and show the same two again. That run makes two playlists, so its copy is this label's and its census
+#                  reads changed. The driver prints probe_report.py --role-panels-verdict and exits 2 if it fails. See
+#                  "Role panels" in docs/OPEN_PATH_PROBE.md.
 #   --layout       --panels: the run copy's UI-Layout.txt, one of Scripts/layouts/. prepare-run checks it.
 #   --add-component
 #                  --panels: a component prepare-run clones from the daily profile into the run copy only, foo_jl_shell.
 #   --hold         --panels: seconds, up to 600, the window stays up after the last step, for a capture from outside.
 #                  The probe notes "# panels_hold window=<number> s=<seconds>" as it starts. Default 0.
+#   --role-steps   --panels with a role layout: the role steps above (W14, K4).
 #   --menu-preview --panels: after the four steps, the live style preview in a real menu (Y14): the track menu popped on
 #                  the right-click path of the resize step's panel, Grid highlighted in its Display Style menu 300 ms in,
 #                  the tracking cancelled 700 ms later. The probe's "# menu_preview" line says whether the panel drew
@@ -191,14 +200,18 @@
 #                  verdict is probe_report.py --router-verdict, and the driver exits 2 if it fails. A label, --component,
 #                  --dry-run and --no-daily-ok, nothing else. See "Router" in docs/OPEN_PATH_PROBE.md.
 #   --roles        The router's role playlists across a restart (W13), with no playback: two launches on one run copy, the
-#                  first on a fresh one, each with the 10k fixture active and jl.browsing.mode pinned to 1. Part 1 makes
+#                  first on a fresh one, each with the 10k fixture active and jl.browsing.mode pinned to 1, then a third on a
+#                  fresh copy with Browsing off (W14). Part 1 makes
 #                  Browser and Now Playing, a copy of the Browser as a user's duplicate is made, removes the Browser and
 #                  restores it from the recycler (K3's re-link), and quits with all of it in the copy. Part 2 checks what
 #                  the router's startup scan found, K3's copy made with Browsing off (no re-link, a new Browser on the next
 #                  Show), K15's Finder rule (a tagged copy keeps the Finder-open override, the Browser doesn't), and
-#                  removes what the trial made. The run copy keeps the owner keys, so it is this label's and no
-#                  --reuse-run runs on it. The verdict is probe_report.py --roles-verdict on the two launches, with the
-#                  census between them, and the driver exits 2 if it fails. A failed launch runs both again. A label,
+#                  removes what the trial made; from W14 it runs with role-pair.txt, and its role panels must show what the
+#                  startup scan found. Launch 3, on a fresh copy with role-pair.txt and Browsing off, is the panels trial:
+#                  both panels say "Browsing is off" and the census reads untouched. The run copy keeps the owner keys, so
+#                  it is this label's and no --reuse-run runs on it. The verdict is probe_report.py --roles-verdict on the
+#                  three launches, with the census between the first two, and the driver exits 2 if it fails. A failed
+#                  launch of the pair runs both again; a failed launch 3 runs again on its own. A label,
 #                  --component, --dry-run and --no-daily-ok, nothing else. See "Roles" in docs/OPEN_PATH_PROBE.md.
 #   --style        The display style every launch of the run draws in (D183, Y7): list, the default, rows (light group
 #                  headers) or grid (medium tiles), which a build from before Y9 reads as list. Each plan gets pin_settings
@@ -346,6 +359,9 @@ PANELS_HOLD=""
 PANELS_MENU_PREVIEW=0
 # A bound layout's (W2): pair, mixed or one, from its name, empty for any other layout.
 PANELS_BOUND=""
+# A role layout's (W14): pair, from its name, empty for any other layout; and --role-steps.
+PANELS_ROLE=""
+PANELS_ROLE_STEPS=0
 # --edits --bound (W2).
 BOUND_EDITS=0
 # --router (W12).
@@ -1794,8 +1810,8 @@ panels_attempt() {
     sandbox prepare-run "${prepare[@]}" || return $?
     set_run_owner "$LABEL.panels"
     # The fixtures by name, for every panel line's ref (W2), and the bound steps for a bound layout.
-    TRIALS_JSON="{\"kind\": \"panels\", \"hold_s\": $PANELS_HOLD$([ "$PANELS_MENU_PREVIEW" = 0 ] || printf ', \"menu_preview\": 1'), \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}$([ -z "$PANELS_BOUND" ] || printf ', \"bound_steps\": 1, \"bound_layout\": \"%s\"' "$PANELS_BOUND")}"
-    TRIALS_TEXT="panels, held $PANELS_HOLD s$([ -z "$PANELS_BOUND" ] || printf ', then the bound steps')$([ "$PANELS_MENU_PREVIEW" = 0 ] || printf ', then the menu preview')"
+    TRIALS_JSON="{\"kind\": \"panels\", \"hold_s\": $PANELS_HOLD$([ "$PANELS_MENU_PREVIEW" = 0 ] || printf ', \"menu_preview\": 1'), \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}$([ -z "$PANELS_BOUND" ] || printf ', \"bound_steps\": 1, \"bound_layout\": \"%s\"' "$PANELS_BOUND")$([ -z "$PANELS_ROLE" ] || printf ', \"role_panels\": 1')$([ "$PANELS_ROLE_STEPS" = 0 ] || printf ', \"role_steps\": 1')}"
+    TRIALS_TEXT="panels, held $PANELS_HOLD s$([ -z "$PANELS_BOUND" ] || printf ', then the bound steps')$([ -z "$PANELS_ROLE" ] || printf ', role panels with Browsing off')$([ "$PANELS_ROLE_STEPS" = 0 ] || printf ', then the role steps (mode 1, 0, 1)')$([ "$PANELS_MENU_PREVIEW" = 0 ] || printf ', then the menu preview')"
     ART_EXPECT=any
     QUIT_CHECK=1
     LAUNCH_EXTRA_WAIT="$PANELS_HOLD"
@@ -1816,6 +1832,15 @@ bound_verdict() {
     for dir in "$OUTS/$1".a*/; do
         [ -f "${dir}measure.done" ] || continue
         "$REPORT" "--$2-verdict" "${dir%/}" || fail_exit "the report couldn't read $dir"
+    done
+}
+
+# What a finished launch's role panels came to (W14): pass, or fail and which checks.
+role_panels_verdict() {
+    local dir
+    for dir in "$OUTS/$1".a*/; do
+        [ -f "${dir}measure.done" ] || continue
+        "$REPORT" --role-panels-verdict "${dir%/}" || fail_exit "the report couldn't read $dir"
     done
 }
 
@@ -1844,6 +1869,7 @@ run_panels() {
     run_report
     if [ "$DRY_RUN" = 1 ]; then
         say "  The window's images land in $OUTS/$LABEL.panels.r1.app.a<n>/panels-<step>.png"
+        [ -z "$PANELS_ROLE" ] || say "  probe_report.py --role-panels-verdict $OUTS/$LABEL.panels.r1.app.a<n>"
         return 0
     fi
     say "Panels: $(panels_summary "$LABEL.panels.r1.app")"
@@ -1865,6 +1891,12 @@ run_panels() {
             [ "${bound%%:*}" = pass ] || failed="${failed:+$failed }a check of the $which verdict failed. See the report's \"Bound panels\"."
             ;;
     esac
+    if [ -n "$PANELS_ROLE" ]; then
+        local roles
+        roles="$(role_panels_verdict "$LABEL.panels.r1.app")"
+        say "Role panels: $roles"
+        [ "${roles%%:*}" = pass ] || failed="${failed:+$failed }a check of the role panels failed. See the report's \"Role panels\"."
+    fi
     [ -z "$failed" ] || fail_exit "$failed"
 }
 
@@ -1963,20 +1995,38 @@ run_router() {
 # ---------------------------------------------------------------------------------- the roles
 
 # W13: the router's role playlists across a restart, with no playback. Each launch has the 10k fixture active and pins
-# jl.browsing.mode to 1 through pin_settings (D230); the plan's part says which half of the trial it runs.
+# jl.browsing.mode to 1 through pin_settings (D230); the plan's part says which half of the trial it runs. From W14 part 2
+# has role-pair.txt as its layout, so its role panels show what the startup scan found.
 roles_launch() {
     local part="$1" index
+    local -a prepare=()
     index="$(target_index 10k)"
-    sandbox prepare-run --active "${index:-0}" || return $?
+    [ "$part" = 1 ] || prepare=(--layout "$SCRIPT_DIR/layouts/role-pair.txt")
+    sandbox prepare-run ${prepare[@]+"${prepare[@]}"} --active "${index:-0}" || return $?
     ART_EXPECT=any
     STYLE_PIN_JSON='{"jl.browsing.mode": 1}'
     TRIALS_JSON="{\"kind\": \"roles\", \"part\": $part, \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
     if [ "$part" = 1 ]; then
         TRIALS_TEXT="roles, part 1: ensure, show, a copy of the Browser, the Browser removed and restored from the recycler, then quit with them"
     else
-        TRIALS_TEXT="roles, part 2: the startup scan, K3's copy made with Browsing off, K15's Finder rule, cleanup"
+        TRIALS_TEXT="roles, part 2 with role-pair.txt: the startup scan and its panels, K3's copy made with Browsing off, K15's Finder rule, cleanup"
     fi
     run_launch "$LABEL.roles.r$part.app" roles "$part" app
+}
+
+# W14: launch 3, on a fresh copy with role-pair.txt and nothing pinned but what every run pins, so Browsing is off: the
+# panels trial, whose role panels must say "Browsing is off", and the census, which must read untouched.
+roles_third_attempt() {
+    reset_run || return $?
+    sandbox prepare-run --layout "$SCRIPT_DIR/layouts/role-pair.txt" || return $?
+    set_run_owner "$LABEL.roles"
+    STYLE_PIN_JSON=""
+    TRIALS_JSON="{\"kind\": \"panels\", \"hold_s\": 0, \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}, \"role_panels\": 1}"
+    TRIALS_TEXT="roles, launch 3: a fresh copy with role-pair.txt and Browsing off, the panels trial"
+    ART_EXPECT=any
+    QUIT_CHECK=1
+    LAUNCH_EXTRA_WAIT=0
+    run_launch "$LABEL.roles.r3.app" panels 3 app
 }
 
 # Both launches, the first on a fresh copy, owned at once: part 2 reads what part 1 left in it, so a failed launch of
@@ -1998,28 +2048,35 @@ roles_latest() {
 }
 
 run_roles() {
-    local first second verdict
+    local first second third verdict
     preflight
-    LAUNCHES_LEFT=2
+    LAUNCHES_LEFT=3
     if [ "$DRY_RUN" = 0 ]; then
         mkdir -p "$OUTS" || die "can't create $OUTS"
         LOG="$OUTS/$LABEL.log"
     fi
     if launch_done "$LABEL.roles.r1.app" && launch_done "$LABEL.roles.r2.app"; then
-        say "Nothing to run."
+        say "The pair: nothing to run."
     else
         say "Two launches on one run copy, the first fresh, each with the 10k fixture active and Browsing pinned on. Estimate: about 2 min each, not measured yet."
         with_retry roles_attempt
     fi
+    if launch_done "$LABEL.roles.r3.app"; then
+        say "Launch 3: nothing to run."
+    else
+        say "Launch 3 on a fresh run copy with role-pair.txt and Browsing off. Estimate: about 2 min, not measured yet."
+        with_retry roles_third_attempt
+    fi
     run_report
     if [ "$DRY_RUN" = 1 ]; then
-        say "  probe_report.py --roles-verdict $OUTS/$LABEL.roles.r1.app.a<n> $OUTS/$LABEL.roles.r2.app.a<n>"
+        say "  probe_report.py --roles-verdict $OUTS/$LABEL.roles.r1.app.a<n> $OUTS/$LABEL.roles.r2.app.a<n> $OUTS/$LABEL.roles.r3.app.a<n>"
         return 0
     fi
     first="$(roles_latest "$LABEL.roles.r1.app")"
     second="$(roles_latest "$LABEL.roles.r2.app")"
-    [ -n "$first" ] && [ -n "$second" ] || fail_exit "no finished pair of roles launches for $LABEL"
-    verdict="$("$REPORT" --roles-verdict "$first" "$second")" || fail_exit "the report couldn't read $first and $second"
+    third="$(roles_latest "$LABEL.roles.r3.app")"
+    [ -n "$first" ] && [ -n "$second" ] && [ -n "$third" ] || fail_exit "no finished set of three roles launches for $LABEL"
+    verdict="$("$REPORT" --roles-verdict "$first" "$second" "$third")" || fail_exit "the report couldn't read $first, $second and $third"
     say "Roles: $verdict"
     [ "${verdict%%:*}" = pass ] || fail_exit "a check of the roles trial failed. See the report's \"Roles\"."
 }
@@ -2310,6 +2367,7 @@ main() {
                 ;;
             --hold) [ $# -ge 2 ] || die "--hold needs seconds"; PANELS_HOLD="$2"; shift ;;
             --menu-preview) PANELS_MENU_PREVIEW=1 ;;
+            --role-steps) PANELS_ROLE_STEPS=1 ;;
             --bound) BOUND_EDITS=1 ;;
             --router) ROUTER=1 ;;
             --roles) ROLES=1 ;;
@@ -2351,7 +2409,7 @@ main() {
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
             [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
             [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
-            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
             die "--roles takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
         case "$LABEL" in
             ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
@@ -2368,7 +2426,7 @@ main() {
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] &&
             [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
             [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
-            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
             die "--router takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
         case "$LABEL" in
             ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
@@ -2385,7 +2443,7 @@ main() {
         [ "$EDITS_TRIAL" = 1 ] || die "--bound goes with --edits"
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
             [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
-            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
             die "--edits --bound takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
         case "$LABEL" in
             ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
@@ -2411,8 +2469,8 @@ main() {
         say "Display style: $STYLE, in every launch's plan as pin_settings $STYLE_PIN_JSON."
     fi
     if [ "$PANELS" = 0 ]; then
-        [ -z "$PANELS_LAYOUT$PANELS_HOLD" ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] \
-            || die "--layout, --add-component, --hold and --menu-preview go with --panels"
+        [ -z "$PANELS_LAYOUT$PANELS_HOLD" ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] \
+            || die "--layout, --add-component, --hold, --menu-preview and --role-steps go with --panels"
     fi
     if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
         [ "$FIXTURES" = 0 ] || die "--fixtures takes no --component: the fixtures come from the tree's build"
@@ -2441,6 +2499,16 @@ main() {
                     *) die "a layout with the fixtures' placeholders is bound-pair.txt, bound-mixed.txt or bound-one.txt: '$PANELS_LAYOUT'" ;;
                 esac
             fi
+            # A layout with role binds is the role layout, by its name (W14).
+            if [ -f "$PANELS_LAYOUT" ] && grep -qi 'jl_bind=role:' "$PANELS_LAYOUT"; then
+                case "$(basename "$PANELS_LAYOUT")" in
+                    role-pair.txt) PANELS_ROLE=pair ;;
+                    *) die "a layout with role binds is role-pair.txt: '$PANELS_LAYOUT'" ;;
+                esac
+            fi
+            [ "$PANELS_ROLE_STEPS" = 0 ] || [ -n "$PANELS_ROLE" ] || die "--role-steps goes with a role layout: Scripts/layouts/role-pair.txt"
+            [ -z "$PANELS_ROLE" ] || [ -z "$PANELS_BOUND" ] || die "a layout is a bound layout or a role layout, not both"
+            [ "$PANELS_ROLE_STEPS" = 0 ] || [ "$PANELS_MENU_PREVIEW" = 0 ] || die "--role-steps with --menu-preview: give each its own label"
             case "${PANELS_HOLD:-0}" in
                 *[!0-9]*) die "--hold takes whole seconds: '$PANELS_HOLD'" ;;
             esac

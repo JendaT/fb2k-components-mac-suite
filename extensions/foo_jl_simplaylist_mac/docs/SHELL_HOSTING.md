@@ -29,7 +29,7 @@ jl_slot=main`), or what the shell passes. foobar2000 wraps them as an `NSDiction
 | `jl_host` | `shell` | The background (below) and the column fill (below). Anything else, or no key: classic |
 | `jl_slot` | any text, kept verbatim | Parsed and kept; nothing reads it yet |
 | `jl_chrome` | `full`, `minimal`, `none` | The column header (below). Any other value: `full` |
-| `jl_bind` | `active`, `role:browser`, `role:nowplaying`, `guid:{8-4-4-4-12 hex}` | `guid:{…}` shows that playlist whichever one is active, and selection, focus, edits, drags, ⌘Z and the panel's commands act on it; once it's removed the panel shows an empty list (phase 7 W5, D205, D206). Selection Properties shows its selection while its list has focus (W6, D209). `active`, the role binds (until W14) and anything else follow the active playlist. A malformed `guid:`, a bare GUID with no braces among them (the host keeps the braces, p7-design K1), gives Unknown, which follows the active playlist and logs one console line; any other value Active |
+| `jl_bind` | `active`, `role:browser`, `role:nowplaying`, `guid:{8-4-4-4-12 hex}` | `guid:{…}` shows that playlist whichever one is active, and selection, focus, edits, drags, ⌘Z and the panel's commands act on it; once it's removed the panel shows an empty list (phase 7 W5, D205, D206). Selection Properties shows its selection while its list has focus (W6, D209). `role:browser` and `role:nowplaying` (W14) show the play router's Browser or Now Playing with Browsing on, made the first time a panel needs one (D211), and an empty list under "Browsing is off" with it off (D226); they are bound panels too. `active` and anything else follow the active playlist. A malformed `guid:`, a bare GUID with no braces among them (the host keeps the braces, p7-design K1), gives Unknown, which follows the active playlist and logs one console line; any other value Active |
 
 - Anything that isn't a dictionary gives the defaults: a classic panel.
 - Keys match exactly; unknown keys are ignored. A key or value that isn't a string is skipped.
@@ -176,8 +176,8 @@ and the list starts at the panel's top.
 A panel bound by `jl_bind=guid:{…}` has a band above the column header (p7-design D224, `UI/SimPlaylistRoleBand.h`): one line
 at the header's height, drawn with the header's background, accent and glass, which names the playlist, or says "Playlist
 not found" once it's gone (`Core/RoleBandText.h`). `showsBand` in `Core/PanelHostParams.h` decides it: a guid bind, unless
-`jl_chrome=none`, which hides the band as it hides the header. Every panel that shows the active playlist (no `jl_bind`,
-`active`, a role bind until W14, a malformed bind) has none, so its frames are as before.
+`jl_chrome=none`, which hides the band as it hides the header. From W14 a role bind has one too (below). Every panel that
+shows the active playlist (no `jl_bind`, `active`, a malformed bind) has none, so its frames are as before.
 
 - **The stack.** `-layoutHeaderAndScrollView` lays out through `SimPlaylistLayoutPanelStack`: band, header, scroll view
   from the top. The band shows in every style, so in Rows and Grid the hidden header sits under it and the list starts under
@@ -194,6 +194,36 @@ not found" once it's gone (`Core/RoleBandText.h`). `showsBand` in `Core/PanelHos
 
 Untested in the app: nothing was launched; the probe's bound verdicts check `band=name` and `scroll_top` as band plus header.
 
+### Role panels (W14)
+
+`jl_bind=role:browser` and `role:nowplaying` panels get a `RoleTarget` (`Integration/PanelTargets.h`): the play router's
+playlist for the role, its resolved owner (K15), with Browsing on, and none with it off. What the band says and whether the
+panel asks the router for its playlist is `Core/RolePanelPlan.h`'s table (tests in `RolePanelPlanTests`):
+
+| Browsing | The role's playlist | Band | The panel asks for it (ensure, PanelOpen) |
+|---|---|---|---|
+| not known yet (before the router's start hop) | - | empty | no |
+| off | - | "Browsing is off" [Turn On…] | no: nothing is read or made (D226) |
+| on | found | "Browser" or "Now Playing", with the label of the list it holds (K18) | no |
+| on | none, no owner ever recorded | empty, while it's made | yes, one hop later (K17) |
+| on | none, its owner recorded and gone | "Browser was removed" or "Now Playing was removed" [Create] | no: a panel open never makes it again (D211) |
+
+- **When it asks again.** The target keeps the router's answer, as the session asks it at every open and flush; it asks
+  again on a playlist created, removed or moved (`-handlePlaylistSetChanged`), on the router's "browsing changed" event
+  (K4: its start hop and every change of `jl.browsing.mode`), and after its own ensure. On the event every role panel opens
+  what the mode gives, reads its band, and one hop later makes its playlist where the table says so.
+- **What it reads.** In mode 0 only the router's cached mode. In mode 1 the router's `find` (every playlist's role property;
+  it may write the owner record, as the router's own refresh would), and for the band one origin read, its count, and its
+  order hash over the list when the count matches.
+- **The buttons.** [Turn On…] opens Preferences at SimPlaylist's page (`ui_control::show_preferences`). [Create] calls
+  `ensure(UserAsked)`, which makes the role's playlist at the end whatever was recorded.
+- **The switch.** Preferences › SimPlaylist, Browsing (`Core/BrowsingPrefs.h`): the checkbox reads `jl.browsing.mode`
+  (checked at 1 only, as the router reads it) and writes 1 or 0 only when clicked, then tells the router; Copy Browser
+  Panel Line and Copy Now Playing Panel Line put `simplaylist jl_bind=role:browser` and `role:nowplaying` on the clipboard.
+
+Untested in the app: nothing was launched; the probe's role panels verdict (Browsing off, and the role steps 1, 0, 1) and
+the roles trial's part 2 and launch 3 check what the panels show ("Role panels" and "Roles" in OPEN_PATH_PROBE.md).
+
 ## A typed jl_host=shell in a classic layout
 
 The layout editor passes whatever the line says, so `simplaylist jl_host=shell` works without the shell. It is harmless
@@ -206,8 +236,8 @@ panel.
 
 - `jl_slot`: parsed, no presentation per slot.
 - `jl_bind`: `guid:{…}` binds a panel (W5), and from W7 a band above its column header names the playlist ("The band"
-  below); Preferences' Layout Lines box copies a playlist's line. The role binds follow the active playlist until W14, with
-  no band.
+  above); Preferences' Layout Lines box copies a playlist's line. From W14 the role binds show the play router's playlists
+  ("Role panels" above); "Playing from …", Save and the echo come with W17.
 - `jl_theme`: no theme service exists. When one lands, the title and subgroup text attribute dictionaries in
   `SimPlaylistView.mm`, static today and correct because they hold dynamic system colours, have to be rebuilt per view on
   a palette change (KB 15 §5 has the theme owner's notes).

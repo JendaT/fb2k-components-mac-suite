@@ -632,6 +632,11 @@ for index, trial in enumerate(plan["trials"]):
         passed = 0
         for step in steps:
             fields = ""
+            if step == "scan":
+                # W14: part 2 runs with role-pair.txt, whose panels show what the scan found.
+                fields = ("browser=%s nowplaying=%s role_panels=2 panel_browser=%s panel_nowplaying=%s"
+                          % (roles_hash(roles_guids[2]), roles_hash(roles_guids[0]), roles_hash(roles_guids[2]),
+                             roles_hash(roles_guids[0])))
             if step == "restore":
                 for number, guid in enumerate(roles_guids):
                     with open(index_path, "ab") as f:
@@ -791,10 +796,14 @@ for index, trial in enumerate(plan["trials"]):
         continue
     if kind == "panels":
         # Two panels, a classic one and one the shell's parameters reached, through the four steps. panels_timeout: the
-        # header step runs out of time.
+        # header step runs out of time. A role layout's plan (W14, role_panels): role:browser beside role:nowplaying, both
+        # "Browsing is off" over an empty list; role_band_bad: the second one's band waits instead.
         now += 1000000
         lines.append("# trial_begin\t%d\tindex=%d kind=panels label=- hold_s=%d panels=2" % (now, index, trial["hold_s"]))
         timeout = mode == "panels_timeout"
+        role_layout = trial.get("role_panels") == 1
+        panel_hosts = (("host=0 slot=- chrome=full bind=browser", "host=0 slot=- chrome=full bind=nowplaying") if role_layout
+                       else ("host=0 slot=- chrome=full bind=active", "host=1 slot=main chrome=full bind=active"))
         for number, step in enumerate(("glass0", "glass1", "header", "resize")):
             if step == "resize":
                 now += 1000000
@@ -802,9 +811,14 @@ for index, trial in enumerate(plan["trials"]):
             now += 1000000
             settle = "timeout" if timeout and step == "header" else "ok"
             lines.append("# panels_step\t%d\tstep=%s settle=%s waited_ms=%d panels=2" % (now, step, settle, 30000 if settle == "timeout" else 1200))
-            for i, host in enumerate(("host=0 slot=- chrome=full bind=active", "host=1 slot=main chrome=full bind=active")):
-                lines.append("# panel\t%d\tstep=%s i=%d %s hidden=0 frame_px=0,%d,8,4 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=28.00 scroll_h=602.00 clip_w=2056.00 content_w=1968.00 band_pt=88.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=4 art_held=4 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=1"
-                             % (now, step, i, host, i * 4))
+            for i, host in enumerate(panel_hosts):
+                role_fields = ""
+                if role_layout:
+                    band = "waiting" if mode == "role_band_bad" and i == 1 else "browsing_off"
+                    role_fields = (" style=0 ref=none count=0 top_index=-1 active=0 sel=0 focus=-1 opens=1 rows_hash=- text_ok=- band=%s band_h=28.00 header_h=28.00 bind_form=role bind_ref=%s s_differs=-"
+                                   % (band, ("browser", "nowplaying")[i]))
+                lines.append("# panel\t%d\tstep=%s i=%d %s hidden=0 frame_px=0,%d,8,4 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=28.00 scroll_h=602.00 clip_w=2056.00 content_w=1968.00 band_pt=88.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=4 art_held=4 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=1%s"
+                             % (now, step, i, host, i * 4, role_fields))
             name = "panels-%s.png" % step
             write_png(os.path.join(os.path.dirname(plan_path), name), 10 + number)
             lines.append("# panels_png\t%d\tstatus=ok file=%s w=4 h=3" % (now, name))
@@ -3690,7 +3704,7 @@ output_has "says which" "Router: fail: The Finder-open policy left the role play
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 
-section "measure_open_path.sh: the roles trial (W13)"
+section "measure_open_path.sh: the roles trial (W13, W14)"
 expect_measure "not with a matrix" 1 -- --roles --matrix hit --label rl0
 output_has "says so" "--roles takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
 expect_measure "nor the router" 1 -- --roles --router --label rl0
@@ -3699,28 +3713,68 @@ expect_measure "nor a style" 1 -- --roles --style grid --label rl0
 expect_measure "it needs a label" 1 -- --roles
 expect_measure "a dry run" 0 -- --roles --label rldry --dry-run
 output_has "two launches" "Two launches on one run copy, the first fresh, each with the 10k fixture active and Browsing pinned on"
-output_has "the 10k fixture made active, and nothing else prepared" "probe_sandbox.sh prepare-run --active"
-if printf '%s\n' "$OUTPUT" | grep -q -e '--anchor' -e '--layout'; then bad "no anchor and no layout for the roles trial"; else ok; fi
+output_has "then a third" "Launch 3 on a fresh run copy with role-pair.txt and Browsing off"
+output_has "part 1: the 10k fixture made active, and nothing else prepared" "probe_sandbox.sh prepare-run --active"
+output_has "part 2 and launch 3 with role-pair.txt (W14)" "probe_sandbox.sh prepare-run --layout $PL/role-pair.txt"
+if printf '%s\n' "$OUTPUT" | grep -q -e '--anchor'; then bad "no anchor for the roles trial"; else ok; fi
+same "role-pair.txt twice: part 2's and launch 3's" "$(printf '%s\n' "$OUTPUT" | grep -c "prepare-run --layout $PL/role-pair.txt")" "2"
 output_has "part 1" "rldry.roles.r1.app.a1: roles, part 1: ensure, show, a copy of the Browser"
-output_has "part 2" "rldry.roles.r2.app.a1: roles, part 2: the startup scan"
-output_has "the verdict to come" "probe_report.py --roles-verdict"
+output_has "part 2" "rldry.roles.r2.app.a1: roles, part 2 with role-pair.txt: the startup scan"
+output_has "launch 3" "rldry.roles.r3.app.a1: roles, launch 3: a fresh copy with role-pair.txt and Browsing off"
+output_has "the verdict to come, on the three" "rldry.roles.r3.app.a<n>"
 same "it writes nothing" "$(launch_folders rldry)" "0"
-expect_measure "the two launches" 0 -- --roles --label rl1
+expect_measure "the three launches" 0 -- --roles --label rl1
 same "the plans: each the roles trial with its part, the fixtures by name, Browsing pinned on and nothing else pinned" \
     "$(for part in 1 2; do python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print([x["kind"] for x in t], t[0]["part"], t[0]["f10k"], t[0]["f50k"], p["pin_settings"], p["matrix"])' "$ROOT/out/rl1.roles.r$part.app.a1/plan.json"; done)" \
     "$(printf "%s\n%s" "['roles'] 1 {'name': 'probe 10k'} {'name': 'probe 50k'} {'jl.browsing.mode': 1} roles" "['roles'] 2 {'name': 'probe 10k'} {'name': 'probe 50k'} {'jl.browsing.mode': 1} roles")"
+same "launch 3's plan: the panels trial with role panels, nothing pinned" \
+    "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print([x["kind"] for x in t], t[0].get("role_panels"), t[0].get("role_steps"), p.get("pin_settings"), p["matrix"])' "$ROOT/out/rl1.roles.r3.app.a1/plan.json")" \
+    "['panels'] 1 None None roles"
 output_has "its verdict" "Roles: pass"
+same "launch 3 checked in the report" "$(report_of rl1 | grep -c '| Launch 3: The census: profile untouched, so nothing made, no property, no lock, no jl.browsing key (3.12) | pass |')" "1"
+same "and the scan's panels" "$(report_of rl1 | grep -c "| Part 2: role-pair's panels show what the startup scan found")" "1"
 if report_of rl1 | grep -q '^The roles verdict: pass\.$'; then ok; else bad "no roles verdict in the report"; fi
 same "the census between them saw part 1's three playlists" \
     "$(report_of rl1 | grep -c '| Between the launches: index.txt has 3 new GUIDs, the Browser.s, Now Playing.s and the copy.s, each with its props file | pass |')" "1"
 same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "rl1.roles"
 expect_measure "a rerun has nothing to do" 0 -- --roles --label rl1
-same "no third launch" "$(launch_folders rl1)" "2"
+same "no fourth launch" "$(launch_folders rl1)" "3"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label rl1x --reuse-run
 echo roles_bad > "$FAKE/app_mode"
 expect_measure "K3 re-linking fails it" 2 -- --roles --label rl2
 output_has "says which" "Roles: fail: Part 2: Browsing on again re-linked nothing"
 output_has "and exits" "a check of the roles trial failed"
+echo role_band_bad > "$FAKE/app_mode"
+expect_measure "a role panel in launch 3 that isn't the placeholder fails it (W14)" 2 -- --roles --label rl3
+output_has "says which" "Launch 3: At each of the four steps both role panels say Browsing is off over an empty list (D226)"
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: role panels (W14)"
+plan_role() { python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][0]; print(t.get("role_panels"), t.get("role_steps"), t.get("bound_steps"), p.get("pin_settings"))' "$1"; }
+expect_measure "--role-steps alone" 1 -- --role-steps --label pr0
+output_has "says so" "--layout, --add-component, --hold, --menu-preview and --role-steps go with --panels"
+expect_measure "--role-steps with a layout that has no role panel" 1 -- --panels --role-steps --label pr0 --layout "$PL/shell-typed.txt"
+output_has "says so" "--role-steps goes with a role layout"
+expect_measure "nor with the menu preview" 1 -- --panels --role-steps --menu-preview --label pr0 --layout "$PL/role-pair.txt"
+expect_measure "nor with the roles trial" 1 -- --roles --role-steps --label pr0
+cp "$PL/role-pair.txt" "$FAKE/role-other.txt"
+expect_measure "a layout with role binds under another name" 1 -- --panels --label pr0 --layout "$FAKE/role-other.txt"
+output_has "says so" "a layout with role binds is role-pair.txt"
+expect_measure "a dry run of the role steps" 0 -- --panels --role-steps --label prdry --layout "$PL/role-pair.txt" --dry-run
+output_has "the role steps in its line" "prdry.panels.r1.app.a1: panels, held 0 s, role panels with Browsing off, then the role steps (mode 1, 0, 1)"
+output_has "the verdict to come" "probe_report.py --role-panels-verdict"
+same "it writes nothing" "$(launch_folders prdry)" "0"
+expect_measure "role-pair with Browsing off" 0 -- --panels --label pr1 --layout "$PL/role-pair.txt"
+same "the plan: role panels, no role steps, nothing pinned" "$(plan_role "$ROOT/out/pr1.panels.r1.app.a1/plan.json")" "1 None None None"
+same "the run copy's layout is role-pair's" "$(grep -c 'jl_bind=role:' "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt")" "2"
+output_has "its verdict" "Role panels: pass"
+if report_of pr1 | grep -q '^panels r1 app, Browsing off: pass\.$'; then ok; else bad "no role panels verdict in the report"; fi
+echo role_band_bad > "$FAKE/app_mode"
+expect_measure "a role panel that isn't the placeholder fails it" 2 -- --panels --label pr2 --layout "$PL/role-pair.txt"
+output_has "says which" "Role panels: fail: At each of the four steps both role panels say Browsing is off over an empty list (D226)"
+output_has "and exits" "a check of the role panels failed"
+if report_of pr2 | grep -q '^- the role panels, panels r1 app: '; then ok; else bad "the report doesn't flag the failed role panels"; fi
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 

@@ -10,7 +10,8 @@
 //    jl_host   shell                                              hosted by the shell; absent is the layout editor
 //    jl_slot   any text, kept verbatim                            where in the shell; nothing reads it yet
 //    jl_chrome none, minimal, full                                the panel's own header and borders
-//    jl_bind   active, role:browser, role:nowplaying, guid:{...}  which playlist: guid:{...} shows that one (W5)
+//    jl_bind   active, role:browser, role:nowplaying, guid:{...}  which playlist: guid:{...} shows that one (W5), a role
+//                                                                 the router's playlist for it (W14)
 //
 //  Parsing:
 //  - Anything that isn't an NSDictionary gives the defaults.
@@ -22,8 +23,8 @@
 //
 //  What the panel does with them: panelBackground and settingsForView below (jl_host), showsHeader and headerAccent
 //  (jl_chrome), and bindRef (jl_bind=guid), the playlist the panel shows whichever is active (p7-design D205, D206), with
-//  showsBand its band above the header (D224). The role binds and Unknown show the active playlist, as with no jl_bind
-//  (role panels come with W14).
+//  showsBand its band above the header (D224). A role bind shows the play router's Browser or Now Playing with Browsing on,
+//  and an empty list with "Browsing is off" with it off (W14, D226). Unknown shows the active playlist, as with no jl_bind.
 //
 //  No SDK here: the parse is under __OBJC__ and needs only Foundation, and SimPlaylistSettings.h is SDK-free too.
 //  Tested by Tests/PanelHostParamsTests.mm.
@@ -88,11 +89,13 @@ bool showsHeader(const PanelHostParams &host);
 long headerAccent(long accentSetting, const PanelHostParams &host);
 
 // The band (p7-design D224, UI/SimPlaylistRoleBand.h): one line above the column header, naming the playlist a guid bind
-// shows. Hidden under jl_chrome=none, as the header is, and on every panel that shows the active playlist (no jl_bind,
-// active, a role bind until W14, Unknown), so those panels' frames are as before.
+// shows, or saying what a role panel shows (W14). Hidden under jl_chrome=none, as the header is, and on every panel that
+// shows the active playlist (no jl_bind, active, Unknown), so those panels' frames are as before.
 //   bind     chrome         band
 //   guid     full, minimal  yes
+//   role     full, minimal  yes
 //   guid     none           no
+//   role     none           no
 //   other    any            no
 bool showsBand(const PanelHostParams &host);
 

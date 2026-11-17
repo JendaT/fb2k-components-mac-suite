@@ -10,6 +10,7 @@
 
 #import "SimPlaylistController.h"
 #import "SimPlaylistController+Private.h"
+#import "SimPlaylistController+Binding.h"
 #import "SimPlaylistController+Styles.h"
 #include "../fb2k_sdk.h"
 #import "SimPlaylistView.h"
@@ -42,6 +43,7 @@
 #import "../Integration/DecorationCoordinator.h"
 #include "../Integration/PanelTargets.h"
 #import "../Integration/PlaylistCallbacks.h"
+#include "../Integration/PlayRouterService.h"
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SdkPlaylistHost.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
@@ -91,9 +93,10 @@
     // the context menu's sort, reverse and randomize, and a drag's capture and its drop in this process. Made in
     // -initWithParameters:, after the session it asks for the playlist.
     PlaylistCommands *_commands;
-    // The playlist a jl_bind=guid panel shows whichever is active (D205, Integration/PanelTargets.h), set on the session in
-    // -initWithParameters: and never changed; null for every other panel, which shows the active playlist as before. The
-    // session holds it by pointer and goes first (SimPlaylistController+Private.h's ivars are destroyed before these).
+    // The playlist a jl_bind=guid panel shows whichever is active (D205), or a role panel the router's playlist for its role
+    // (W14), Integration/PanelTargets.h; set on the session in -initWithParameters: and never changed; null for every other
+    // panel, which shows the active playlist as before. The session holds it by pointer and goes first
+    // (SimPlaylistController+Private.h's ivars, _roleTarget among them, are destroyed before these).
     std::unique_ptr<simplaylist::PlaylistTarget> _target;
 }
 @property (nonatomic, strong) SimPlaylistView *playlistView;
@@ -153,11 +156,28 @@
 }
 
 // jl_bind's playlist (D205): a guid bind gets a GuidTarget, so the panel shows that playlist whichever is active, and an
-// empty list once it's gone. A role bind shows the active playlist until the router's role panels (W14). One that doesn't
-// parse (Unknown) shows the active playlist too, as before, and says so once, here. Before the first open.
+// empty list once it's gone. A role bind gets a RoleTarget (W14): the play router's playlist for the role with Browsing
+// on, none with it off, so the panel shows an empty list under "Browsing is off" (D226) and nothing is read. Either way
+// the panel is bound: it registers as one with the callbacks (SimPlaylistPanelSide::showing). One that doesn't parse
+// (Unknown) shows the active playlist, as before, and says so once, here. Before the first open.
 - (void)bindTarget {
     if (_hostParams.bind == simplaylist::PanelBindKind::Guid && _hostParams.bindRef) {
         _target = std::make_unique<simplaylist::GuidTarget>(*_host, *_hostParams.bindRef);
+        _session->setTarget(_target.get());
+    } else if (_hostParams.bind == simplaylist::PanelBindKind::Browser ||
+               _hostParams.bind == simplaylist::PanelBindKind::NowPlaying) {
+        _panelRole = _hostParams.bind == simplaylist::PanelBindKind::Browser ? simplaylist::PanelRole::Browser
+                                                                              : simplaylist::PanelRole::NowPlaying;
+        const simplaylist::PanelRole role = _panelRole;
+        // The host is stateless and the controller's for its lifetime; the target goes with the controller.
+        const std::shared_ptr<simplaylist::SdkPlaylistHost> host = _host;
+        auto target = std::make_unique<simplaylist::RoleTarget>([host, role]() -> std::optional<simplaylist::PlaylistRef> {
+            const std::optional<size_t> index = simplaylist::findRole(role);
+            if (!index) return std::nullopt;
+            return host->refAt(*index);
+        });
+        _roleTarget = target.get();
+        _target = std::move(target);
         _session->setTarget(_target.get());
     } else if (_hostParams.bind == simplaylist::PanelBindKind::Unknown) {
         // What was typed, cut short at a character's start: a layout line is the user's own text.
@@ -280,8 +300,14 @@
     // Register for callbacks
     SimPlaylistCallbackManager_registerController(self);
 
+    // A role panel hears the router's "browsing changed" (K4) from before its first open, and asks for its playlist one
+    // hop after it (K17). Nothing for any other panel.
+    [self roleBindWillLoad];
+
     // Initial data load
     [self rebuildFromPlaylist];
+
+    [self roleBindDidLoad];
 
     // Start selection tracking so Selection Properties (sections=metadata) reflects this view; a bound panel's holder
     // waits for its view to become first responder (D209, K10).
@@ -560,6 +586,8 @@
 // before the switch: by now both have happened. Both events open it through the session, so
 // whichever comes first opens the playlist and the other finds nothing to do.
 - (void)handlePlaylistSetChanged {
+    // A role panel's playlist may have come or gone: its target asks the router again (W14).
+    [self roleTargetInvalidate];
     _session->openIfDifferent();
 }
 
@@ -620,6 +648,8 @@
     }
     _session->applyChanges(*changes, changedTracks);
     if (removed) [CATransaction commit];
+    // A role panel's band reads its playlist's origin again after an edit of it (W14, K18).
+    [self refreshRoleBandForChanges:*changes];
 }
 
 // A panel on the active playlist takes every change the panels' own callback reports, as it always has, and none of the

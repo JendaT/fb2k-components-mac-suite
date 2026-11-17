@@ -15,4 +15,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+// Opens the preferences window at SimPlaylist's page (ui_control::show_preferences): a role panel's [Turn On...] (W14,
+// p7-design D226). Main thread.
+void SimPlaylistShowPreferencesPage(void);
+
 NS_ASSUME_NONNULL_END

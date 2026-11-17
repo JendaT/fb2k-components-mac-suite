@@ -16,10 +16,13 @@
 #import "../Core/TitleFormatHelper.h"
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
+#include "../Core/BrowsingPrefs.h"
 #include "../Core/PanelHostParams.h"
 #include "../Core/PlaylistRef.h"
 #include "../Integration/ComponentInfo.h"
 #include "../Integration/LibrarySelectionSort.h"
+#include "../Integration/PlayRouterService.h"
+#include "../Integration/SDKGuard.h"
 #include "../Integration/SdkPlaylistHost.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
 
@@ -78,6 +81,7 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, weak)   NSView *finderOpenTargetPopupParent;
 @property (nonatomic, strong) NSPopUpButton *layoutLinePlaylistPopup;  // every playlist, its GUID as each item's object
 @property (nonatomic, strong) NSButton *layoutLineCopyButton;
+@property (nonatomic, strong) NSButton *browsingCheckbox;  // jl.browsing.mode (W14, Core/BrowsingPrefs.h)
 @property (nonatomic, strong) NSArray<GroupPreset *> *presets;
 @property (nonatomic, assign) NSInteger currentPresetIndex;
 @property (nonatomic, assign) double artDragBaseColumnWidth;  // From before the slider drag, kNoArtDrag between drags
@@ -89,6 +93,7 @@ static const double kNoArtDrag = -1;
     // performSelector:afterDelay: keeps a pending save or preview alive on the
     // run loop; firing it after the page closes would touch dead fields.
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
 - (void)loadView {
@@ -661,7 +666,57 @@ static const double kNoArtDrag = -1;
         _layoutLineCopyButton = [NSButton buttonWithTitle:@"Copy Line" target:self action:@selector(copyLayoutLine:)];
         _layoutLineCopyButton.frame = NSMakeRect(sMargin + sW - copyW, ly, copyW, 26);
         [linesContent addSubview:_layoutLineCopyButton];
+
+        // ==================== BROWSING (side box, under Layout Lines) ====================
+        // W14 (p7-design 3.12, D210): the suite switch jl.browsing.mode, off unless the user turns it on here, and the
+        // layout lines of the two role panels. Reads the key when the page opens (-loadSettings) and when the play router
+        // applies a change (-browsingModeApplied:); writes it only on a click of the checkbox, so opening the page writes
+        // nothing. Texts from Core/BrowsingPrefs.h.
+        CGFloat browsingBoxY = linesBoxY + 112 + 12;  // below the Layout Lines box
+        NSBox *browsingBox = [[NSBox alloc] initWithFrame:NSMakeRect(styleX, browsingBoxY, styleW, 208)];
+        browsingBox.title = @(simplaylist::kBrowsingBoxTitle);
+        browsingBox.titlePosition = NSAtTop;
+        [container addSubview:browsingBox];
+
+        NSView *browsingContent = [[SimPlaylistFlippedView alloc] initWithFrame:NSMakeRect(0, 0, styleW - 20, 188)];
+        browsingBox.contentView = browsingContent;
+
+        CGFloat by = 8;
+        _browsingCheckbox = [NSButton checkboxWithTitle:@(simplaylist::kBrowsingCheckboxTitle)
+                                                 target:self
+                                                 action:@selector(browsingCheckboxChanged:)];
+        _browsingCheckbox.cell.wraps = YES;
+        _browsingCheckbox.cell.lineBreakMode = NSLineBreakByWordWrapping;
+        _browsingCheckbox.frame = NSMakeRect(sMargin, by, sW, 32);
+        [browsingContent addSubview:_browsingCheckbox];
+        by += 36;
+
+        NSTextField *browsingNote = [NSTextField wrappingLabelWithString:@(simplaylist::kBrowsingNote)];
+        browsingNote.frame = NSMakeRect(sMargin, by, sW, 70);
+        browsingNote.font = [NSFont systemFontOfSize:10];
+        browsingNote.textColor = [NSColor secondaryLabelColor];
+        [browsingContent addSubview:browsingNote];
+        by += 76;
+
+        NSButton *copyBrowser = [NSButton buttonWithTitle:@(simplaylist::kCopyBrowserLineTitle)
+                                                   target:self
+                                                   action:@selector(copyBrowserPanelLine:)];
+        copyBrowser.frame = NSMakeRect(sMargin, by, sW, 26);
+        [browsingContent addSubview:copyBrowser];
+        by += 30;
+
+        NSButton *copyNowPlaying = [NSButton buttonWithTitle:@(simplaylist::kCopyNowPlayingLineTitle)
+                                                      target:self
+                                                      action:@selector(copyNowPlayingPanelLine:)];
+        copyNowPlaying.frame = NSMakeRect(sMargin, by, sW, 26);
+        [browsingContent addSubview:copyNowPlaying];
     }
+
+    // The play router's event (p7-design K4): the switch as it is now, whoever changed it.
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(browsingModeApplied:)
+                                                 name:SimPlaylistBrowsingChangedNotification
+                                               object:nil];
 
     // Load current settings
     [self loadSettings];
@@ -847,6 +902,39 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
     [self refreshPatternWarnings];
 
     [self reloadLayoutLinePlaylists];
+    [self refreshBrowsingCheckbox];
+}
+
+// The checkbox as the key reads (Core/BrowsingPrefs.h: checked at 1 only). Reads; writes nothing.
+- (void)refreshBrowsingCheckbox {
+    const int64_t mode = simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0);
+    _browsingCheckbox.state = simplaylist::browsingBoxChecked(mode) ? NSControlStateValueOn : NSControlStateValueOff;
+}
+
+- (void)browsingModeApplied:(NSNotification *)notification {
+    [self refreshBrowsingCheckbox];
+}
+
+// A click: 1 or 0 into jl.browsing.mode, then the router applies it, one hop later (K4). configStore's notify for a write
+// in process isn't documented, so the router is told directly; it's idempotent.
+- (void)browsingCheckboxChanged:(id)sender {
+    const bool checked = _browsingCheckbox.state == NSControlStateValueOn;
+    simplaylist_config::setSharedConfigInt(jl_router::kModeKey, simplaylist::browsingModeOfBox(checked));
+    simplaylist::browsingChanged();
+}
+
+- (void)copyRoleLine:(simplaylist::PanelRole)role {
+    NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
+    [pasteboard clearContents];
+    [pasteboard setString:@(simplaylist::roleLayoutLine(role).c_str()) forType:NSPasteboardTypeString];
+}
+
+- (void)copyBrowserPanelLine:(id)sender {
+    [self copyRoleLine:simplaylist::PanelRole::Browser];
+}
+
+- (void)copyNowPlayingPanelLine:(id)sender {
+    [self copyRoleLine:simplaylist::PanelRole::NowPlaying];
 }
 
 // Every playlist in tab order, by name, with its GUID as the item's object, the active one selected. Items go through the
@@ -1492,3 +1580,10 @@ public:
 FB2K_SERVICE_FACTORY(simplaylist_preferences_page);
 
 } // namespace
+
+void SimPlaylistShowPreferencesPage(void) {
+    simplaylist::runGuarded("Opening SimPlaylist's preferences", ^{
+        auto uiControl = ui_control::get();
+        if (uiControl.is_valid()) uiControl->show_preferences(guid_simplaylist_preferences);
+    });
+}

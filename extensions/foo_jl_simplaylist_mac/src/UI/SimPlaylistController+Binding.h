@@ -3,7 +3,9 @@
 //  foo_simplaylist_mac
 //
 //  The controller's binding glue (p7-design 3.1, 3.9), in SimPlaylistController+Binding.mm: from W7 the band of a panel
-//  that shows a playlist by jl_bind=guid (UI/SimPlaylistRoleBand.h, D224). The band itself, made in -loadView where
+//  that shows a playlist by jl_bind=guid (UI/SimPlaylistRoleBand.h, D224), and from W14 a role panel's (jl_bind=role:browser,
+//  role:nowplaying): its band's states (Core/RolePanelPlan.h), its target's invalidation, the router's "browsing changed"
+//  event (K4), the ensure one hop after its open (K17), and its band's buttons. The band itself, made in -loadView where
 //  Core/PanelHostParams.h's showsBand holds, and the state the probe reads, are SimPlaylistController+Private.h's ivars.
 //
 //  SDK-free, as SimPlaylistController.h is: check_sdk_free compiles it alone, plain and as the probe build.
@@ -12,20 +14,38 @@
 #pragma once
 
 #import "SimPlaylistController.h"
+#include "../Core/PlaylistChangeFlush.h"
 #include "../Core/PlaylistRef.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
 @interface SimPlaylistController (Binding)
 
-// The band says what the panel shows now (Core/RoleBandText.h): the playlist on screen by its name, one playlist_get_name,
-// or "Playlist not found" when there's none or it's gone (D205). Nothing for a panel with no band. From the panel side's
-// showing(), which every open reaches, an empty playlist's and a gone one's included, and from a rename. Main thread.
+// The band says what the panel shows now (Core/RoleBandText.h). A guid panel's: the playlist on screen by its name, one
+// playlist_get_name, or "Playlist not found" when there's none or it's gone (D205). A role panel's: Core/RolePanelPlan.h's
+// state, with the label of the list its playlist holds (one origin read, and K18's count and order check), and the
+// state's button. Nothing for a panel with no band. From the panel side's showing(), which every open reaches, an empty
+// playlist's and a gone one's included, from a rename, and for a role panel from the events below. Main thread.
 - (void)refreshBand;
 
 // A playlist a bound panel shows was renamed (the bound callback's, PlaylistCallbacks.mm): this panel's band reads the
 // name again if that's the playlist on screen. Main thread.
 - (void)handlePlaylistRenamed:(const simplaylist::PlaylistRef &)ref;
+
+// From -loadView, before the first open: a role panel starts hearing the router's "browsing changed" event (K4). Nothing
+// for any other panel.
+- (void)roleBindWillLoad;
+
+// From -loadView, after the first open: a role panel asks for its playlist one hop later (ensure, PanelOpen, where D211
+// allows: Core/RolePanelPlan.h), never from inside the open (K17). Nothing for any other panel.
+- (void)roleBindDidLoad;
+
+// A playlist was created, removed or moved (-handlePlaylistSetChanged): a role panel's target asks the router again at
+// its next resolve. Nothing for any other panel.
+- (void)roleTargetInvalidate;
+
+// After a flush: a role panel whose playlist is in it reads its band again (its origin, K18). Nothing for any other panel.
+- (void)refreshRoleBandForChanges:(const simplaylist::PlaylistChanges &)changes;
 
 @end
 

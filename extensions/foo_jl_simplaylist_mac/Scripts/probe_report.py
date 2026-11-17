@@ -12,7 +12,8 @@ Usage:
     probe_report.py --menu-preview-verdict <a launch's folder>
     probe_report.py --census-verdict <a launch's folder> [--host-deltas <file>]
     probe_report.py --router-verdict <a launch's folder>
-    probe_report.py --roles-verdict <part 1's folder> <part 2's folder>
+    probe_report.py --roles-verdict <part 1's folder> <part 2's folder> <launch 3's folder>
+    probe_report.py --role-panels-verdict <a launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -68,9 +69,17 @@ is gated (the Finder-open policy keeps off the role playlists); on W12's archive
 
 The roles trial (W13, measure_open_path.sh --roles) checks the role playlists across a restart, two launches on one run copy:
 --roles-verdict prints the pair's, pass or fail and which, for the driver, with the census between them; the report's "Roles"
-section holds its steps.
+section holds its steps. From W14 part 2 runs with role-pair.txt, its scan holds the role panels to what it found, and a third
+launch on a fresh copy with Browsing off holds them to "Browsing is off" and the census to untouched.
 
-Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles) fails a launch with a
+Role panels (W14, measure_open_path.sh --panels --layout role-pair.txt [--role-steps]): --role-panels-verdict prints one
+launch's, pass or fail and which: with Browsing off both panels say so over an empty list at every step and the census reads
+untouched; with the role steps, the mode pinned to 1, 0 and 1 again (K4), the panels make and show Browser and Now Playing
+(two new GUIDs, one lock, ours, on the Browser), say "Browsing is off" again, and show the same two. The report's "Role
+panels" section holds the checks.
+
+Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels) fails a
+launch with a
 "# guard" line, whatever its own checks say: K2's guard_stops == 0, in every trial (D233). measure_open_path.sh fails any
 launch with one before its verdict, and the report flags it.
 
@@ -473,6 +482,7 @@ class Launch:
         self.router_steps = []        # the fields of each "# router_step", in order (W12)
         self.roles_steps = []         # of each "# roles_step", in order (W13)
         self.roles_lines = []         # of each "# roles", in order (W13)
+        self.role_steps = []          # of each "# role_step", in order (W14)
         self.first_state = None       # of the first "# state", written at on_init: the playlists the host had loaded then
         self.recorded = []            # each recorder's line, (tag, its fields): router_start, default_action, play_pause (K2)
 
@@ -623,6 +633,8 @@ def read_events(launch):
                     trial_at(to_int(fields.get("index"), -1)).edits_bound.append(fields)
                 elif tag == "bound_step" and len(parts) > 2:
                     launch.bound_steps.append(key_values(parts[2]))
+                elif tag == "role_step" and len(parts) > 2:
+                    launch.role_steps.append(key_values(parts[2]))
                 elif tag == "builder_at_switch" and len(parts) > 2:
                     fields = key_values(parts[2])
                     trial_at(to_int(fields.get("index"), -1)).builder_at_switch = fields
@@ -5633,7 +5645,7 @@ ROLES_STEP_CHECKS = {
     (1, "roles"): "Part 1: the roles line: the Browser, Now Playing and one copy, the copy's properties as made",
     (2, "start"): "Part 2: the router started at its hop with Browsing on; both fixtures found",
     (2, "scan"): "Part 2: the startup scan found a tagged Browser and Now Playing, one copy that is still a copy, and the start "
-                 "hop put the lock (0x40) on the Browser",
+                 "hop put the lock (0x40) on the Browser; role-pair's panels show the two it found (W14)",
     (2, "k3_off"): "Part 2: with Browsing off, a duplicate of the Browser made and the Browser removed, with no router write "
                    "and no key written (K3)",
     (2, "k3_on"): "Part 2: Browsing on again re-linked nothing: no Browser found, the owner key unchanged, both copies "
@@ -5742,9 +5754,30 @@ def roles_census_between(first, second):
     return new, kept
 
 
-def roles_checks(first, second):
-    """The roles trial's checks over its two launches: (what, passed, what it rests on)."""
+ROLES_SCAN_PANELS = ("Part 2: role-pair's panels show what the startup scan found: the role:browser panel the Browser, the "
+                     "role:nowplaying panel Now Playing (W14)")
+
+
+def roles_scan_panels(second):
+    """Part 2's role panels against its scan (W14): (passed, what it rests on). A scan record from before W14 has no panel
+    fields, and fails."""
+    scan = roles_records(second).get("scan")
+    if scan is None:
+        return False, "no scan record"
+    browser, nowplaying = scan.get("browser", "-"), scan.get("nowplaying", "-")
+    shown = scan.get("panel_browser"), scan.get("panel_nowplaying")
+    if shown == (None, None):
+        return False, "the scan record has no panel fields: a probe build from before W14, or no role-pair.txt"
+    passed = (scan.get("role_panels") == "2" and browser != "-" and nowplaying != "-" and shown == (browser, nowplaying))
+    return passed, "%s role panels; browser panel %s, scan %s; nowplaying panel %s, scan %s" % (
+        scan.get("role_panels", "-"), shown[0] or "-", browser, shown[1] or "-", nowplaying)
+
+
+def roles_checks(first, second, third=None):
+    """The roles trial's checks over its launches, the pair and launch 3: (what, passed, what it rests on)."""
     checks = roles_launch_checks(first, 1) + roles_launch_checks(second, 2)
+    scan_panels = roles_scan_panels(second)
+    checks.append((ROLES_SCAN_PANELS, scan_panels[0], scan_panels[1]))
     new, kept = roles_census_between(first, second)
     checks.append(("Between the launches: index.txt has 3 new GUIDs, the Browser's, Now Playing's and the copy's, each with "
                    "its props file", new[0], new[1]))
@@ -5762,6 +5795,10 @@ def roles_checks(first, second):
     checks.append(("Part 2's cleanup left the playlist count part 1 started with",
                    start_count is not None and cleanup.get("count") == start_count,
                    "%s at part 1's start, %s after the cleanup" % (start_count or "-", cleanup.get("count", "-"))))
+    if third is None:
+        checks.append((ROLES_THIRD_RAN, False, "no launch 3"))
+    else:
+        checks.extend(("Launch 3: " + what, passed, evidence) for what, passed, evidence in role_panels_checks(third))
     return checks
 
 
@@ -5781,6 +5818,9 @@ def roles_notes(first, second):
     return notes
 
 
+ROLES_THIRD_RAN = "Launch 3 ran: a fresh copy with role-pair.txt and Browsing off (W14)"
+
+
 def roles_pair(launches):
     """The label's two roles launches, part 1's and part 2's, each None when missing."""
     parts = {}
@@ -5791,21 +5831,28 @@ def roles_pair(launches):
     return parts.get(1), parts.get(2)
 
 
-def roles_failures(first, second):
+def roles_third(launches):
+    """The label's launch 3 (W14): the roles row's third launch, the panels trial; None when missing."""
+    return next((l for l in launches if l.row == "roles" and l.rep == 3 and panels_trial_of(l) is not None), None)
+
+
+def roles_failures(first, second, third=None):
     if first is None or second is None:
         return ["The roles trial ran in both launches"]
-    return [what for what, passed, _ in roles_checks(first, second) if not passed]
+    return [what for what, passed, _ in roles_checks(first, second, third) if not passed]
 
 
-def roles_verdict(first_folder, second_folder):
-    """The two roles launches: pass, or fail and which checks."""
-    failed = roles_failures(verdict_launch(first_folder), verdict_launch(second_folder))
+def roles_verdict(first_folder, second_folder, third_folder=None):
+    """The roles launches, the pair and launch 3: pass, or fail and which checks."""
+    third = verdict_launch(third_folder) if third_folder else None
+    failed = roles_failures(verdict_launch(first_folder), verdict_launch(second_folder), third)
     return "pass" if not failed else "fail: " + "; ".join(failed)
 
 
 def roles_lines(launches):
     """The roles trial, or nothing for a label with none."""
     first, second = roles_pair(launches)
+    third = roles_third(launches)
     if first is None and second is None:
         return []
     lines = ["## Roles", "",
@@ -5816,7 +5863,7 @@ def roles_lines(launches):
     if first is None or second is None:
         lines.extend(["Only part %d ran, so there's no verdict." % (1 if second is None else 2), ""])
         return lines
-    checks = roles_checks(first, second)
+    checks = roles_checks(first, second, third)
     failed = [what for what, passed, _ in checks if not passed]
     lines.extend(["The roles verdict: %s." % ("FAIL" if failed else "pass"), "",
                   "| Check | Result | What it rests on |", "|---|---|---|"])
@@ -5834,8 +5881,192 @@ def roles_flags(launches):
     first, second = roles_pair(launches)
     if first is None and second is None:
         return []
-    failed = roles_failures(first, second)
+    failed = roles_failures(first, second, roles_third(launches))
     return ["the roles verdict fails: %s" % "; ".join(failed)] if failed else []
+
+
+# Role panels (W14, measure_open_path.sh --panels --layout role-pair.txt [--role-steps], and the roles trial's launch 3):
+# role:browser beside role:nowplaying. With Browsing off, as every run is pinned unless its plan says otherwise (D230), both
+# say "Browsing is off" over an empty list (D226) and the census reads untouched. The role steps pin the mode to 1, 0 and 1
+# again with browsingChanged (K4), and hold the panels, the router's two playlists and its lock to each.
+ROLE_STEPS = ("role_on", "role_off", "role_on_again")
+ROLE_PANEL_BINDS = ("browser", "nowplaying")
+ROLE_STEP_CHECKS = {
+    "role_on": "role_on (mode 1): the panels made Browser and Now Playing at the end (2 new playlists, tagged), show them "
+               "under their names, and our lock is on the Browser alone",
+    "role_off": "role_off (mode 0): both panels say Browsing is off over an empty list, our lock is off, the two playlists stay",
+    "role_on_again": "role_on_again (mode 1): the same two playlists again, none made, our lock back on the Browser alone",
+}
+
+
+def role_panels_plan(launch):
+    trial = panels_trial_of(launch)
+    return plan_trial(launch, trial) if trial is not None else {}
+
+
+def role_panel_lines(launch, step):
+    """The role panels' "# panel" lines at a step, by their bind."""
+    return {line.get("bind"): line for line in launch.panel_lines
+            if line.get("step") == step and line.get("bind") in ROLE_PANEL_BINDS}
+
+
+def role_off_problems(lines):
+    """What isn't the placeholder at a step with Browsing off: each role panel band=browsing_off, ref=none, count=0."""
+    problems = []
+    for bind in ROLE_PANEL_BINDS:
+        line = lines.get(bind)
+        if line is None:
+            problems.append("no %s panel" % bind)
+        elif (line.get("band"), line.get("ref"), line.get("count")) != ("browsing_off", "none", "0"):
+            problems.append("the %s panel band=%s ref=%s count=%s" % (bind, line.get("band", "-"), line.get("ref", "-"),
+                                                                       line.get("count", "-")))
+    return problems
+
+
+def role_on_problems(lines):
+    """What isn't the role's playlist at a step with Browsing on: each role panel band and ref its role's."""
+    problems = []
+    for bind in ROLE_PANEL_BINDS:
+        line = lines.get(bind)
+        if line is None:
+            problems.append("no %s panel" % bind)
+        elif (line.get("band"), line.get("ref")) != (bind, bind):
+            problems.append("the %s panel band=%s ref=%s" % (bind, line.get("band", "-"), line.get("ref", "-")))
+    return problems
+
+
+def role_step_problems(step, record, first):
+    """A role step's record against what its mode gives; first is role_on's record, for the steps after it."""
+    if record is None:
+        return ["no record"]
+    want = {"event": "1", "added": "2", "tagged_browser": "1", "tagged_np": "1", "playing": "0", "guard_stops": "0",
+            "settle_ok": "1"}
+    if step == "role_off":
+        want.update({"browsing_on": "0", "lock": "0", "lock_browser": "0", "lock_np": "0", "panel_browser": "-",
+                     "panel_nowplaying": "-", "role_panels": "2"})
+    else:
+        want.update({"browsing_on": "1", "lock": "1", "lock_browser": "1", "lock_np": "0", "role_panels": "2"})
+    problems = ["%s=%s" % (key, record.get(key, "-")) for key, value in want.items() if record.get(key) != value]
+    browser, nowplaying = record.get("browser", "-"), record.get("nowplaying", "-")
+    if browser == "-" or nowplaying == "-":
+        problems.append("no tagged Browser or Now Playing")
+    if step != "role_off" and (record.get("panel_browser"), record.get("panel_nowplaying")) != (browser, nowplaying):
+        problems.append("the panels show %s and %s, not the two playlists" % (record.get("panel_browser", "-"),
+                                                                            record.get("panel_nowplaying", "-")))
+    if step != "role_on" and first is not None and (browser, nowplaying) != (first.get("browser"), first.get("nowplaying")):
+        problems.append("not role_on's two playlists")
+    return problems
+
+
+def role_panels_checks(launch):
+    """A role layout's checks (W14): (what, passed, what it rests on)."""
+    trial = panels_trial_of(launch)
+    if trial is None:
+        return [("The panels trial ran", False, "no panels trial in this launch")]
+    plan = plan_trial(launch, trial)
+    with_steps = plan.get("role_steps") == 1
+    checks = []
+    mode = census_mode(launch)
+    checks.append(("The probe pinned Browsing off at launch (jl.browsing.mode 0)", mode == "0",
+                   "the probe pinned %s" % (mode if mode is not None else "no jl.browsing.mode")))
+    steps = {fields.get("step"): fields for fields in launch.panels_steps}
+    wanted = list(PANELS_STEPS) + (list(ROLE_STEPS) if with_steps else [])
+    unsettled = [step for step in wanted if (steps.get(step) or {}).get("settle") != "ok"]
+    status = trial.end_fields.get("status")
+    checks.append(("The trial ran to its end, every step settled", status == "ok" and not unsettled,
+                   "ended %s%s" % (status or "unfinished", "; not settled: %s" % ", ".join(unsettled) if unsettled else "")))
+    off = []
+    for step in PANELS_STEPS:
+        off.extend("%s: %s" % (step, problem) for problem in role_off_problems(role_panel_lines(launch, step)))
+    checks.append(("At each of the four steps both role panels say Browsing is off over an empty list (D226)", not off,
+                   "; ".join(off[:4]) if off else "%d lines" % (2 * len(PANELS_STEPS))))
+    if not with_steps:
+        census = census_verdict_of(launch, read_host_deltas(DEFAULT_HOST_DELTAS))
+        checks.append(("The census: profile untouched, so nothing made, no property, no lock, no jl.browsing key (3.12)",
+                       census["word"] == "untouched", census["text"]))
+    else:
+        records = {record.get("step"): dict(record) for record in launch.role_steps}
+        for step, record in records.items():
+            record["settle_ok"] = "1" if (steps.get(step) or {}).get("settle") == "ok" else "0"
+        first = records.get("role_on")
+        for step in ROLE_STEPS:
+            problems = role_step_problems(step, records.get(step), first)
+            lines = role_panel_lines(launch, step)
+            problems += role_off_problems(lines) if step == "role_off" else role_on_problems(lines)
+            checks.append((ROLE_STEP_CHECKS[step], not problems, "; ".join(problems[:4]) if problems else
+                           "browser %s, nowplaying %s" % ((records.get(step) or {}).get("browser", "-"),
+                                                          (records.get(step) or {}).get("nowplaying", "-"))))
+        made = [(first or {}).get("browser", "-"), (first or {}).get("nowplaying", "-")]
+        before = read_census(os.path.join(launch.folder, CENSUS_BEFORE))
+        after = read_census(os.path.join(launch.folder, CENSUS_AFTER))
+        if before is None or after is None:
+            new = (False, "no census %s" % ("before" if before is None else "after"))
+        else:
+            added = [gh for gh in after["order"] if gh not in before["playlists"]]
+            removed = [gh for gh in before["order"] if gh not in after["playlists"]]
+            count = (to_int(after["index"].get("guids"), 0) or 0) - (to_int(before["index"].get("guids"), 0) or 0)
+            new = (count == 2 and not removed and sorted(added) == sorted(made) and "-" not in made,
+                   "index.txt %+d GUIDs; %d new, %d of them role_on's, %d gone" % (
+                       count, len(added), len([gh for gh in added if gh in made]), len(removed)))
+        checks.append(("The census: exactly 2 new GUIDs, the Browser and Now Playing role_on made, none gone", new[0], new[1]))
+        locked = [line for line in launch.census_pl if line.get("lock") == "1"]
+        browser = made[0]
+        checks.append(("At the plan's end exactly 1 lock, ours, on the Browser",
+                       len(locked) == 1 and locked[0].get("gh") == browser and locked[0].get("mask") == "0x40",
+                       "no in-process census" if launch.census_cfg is None and not launch.census_pl else
+                       "%d locks%s" % (len(locked), ": " + ", ".join("%s %s" % (l.get("gh", "-"), l.get("mask", "-"))
+                                                                     for l in locked[:3]) if locked else "")))
+    playing = [r.get("step", "-") for r in launch.role_steps if r.get("playing") != "0" or r.get("guard_stops") != "0"]
+    checks.append(("Nothing played: no guard stop, nothing playing at a role step (K2)", launch.guard_stops == 0 and not playing,
+                   "%d guard stops%s" % (launch.guard_stops, "; playing at %s" % ", ".join(playing) if playing else "")))
+    return checks
+
+
+def role_panels_failures(launch):
+    return [what for what, passed, _ in role_panels_checks(launch) if not passed]
+
+
+def role_panels_verdict(folder):
+    """One role layout's launch: pass, or fail and which checks."""
+    launch = verdict_launch(folder)
+    if panels_trial_of(launch) is None:
+        return "fail: no panels trial in this launch"
+    # K2's gate is its own last check, as the router's is: the roles trial's launch 3 is held to it the same way.
+    failed = role_panels_failures(launch)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def role_panels_launches(launches):
+    """The label's role layout launches, but the roles trial's launch 3, which "Roles" holds."""
+    return [l for l in launches if role_panels_plan(l).get("role_panels") == 1 and l.row != "roles"]
+
+
+def role_panels_lines(launches):
+    """The role panels, launch by launch, or nothing for a label with none."""
+    taken = role_panels_launches(launches)
+    if not taken:
+        return []
+    lines = ["## Role panels", "",
+             "role:browser beside role:nowplaying (W14, \"Role panels\" in docs/OPEN_PATH_PROBE.md): with Browsing off both "
+             "say so over an empty list and the census reads untouched; the role steps pin the mode to 1, 0 and 1 again "
+             "(K4).", ""]
+    for launch in taken:
+        checks = role_panels_checks(launch)
+        failed = [what for what, passed, _ in checks if not passed]
+        lines.extend(["%s, %s: %s." % (launch.describe(), "with the role steps" if role_panels_plan(launch).get("role_steps") == 1
+                                       else "Browsing off", "FAIL" if failed else "pass"), "",
+                      "| Check | Result | What it rests on |", "|---|---|---|"])
+        for what, passed, evidence in checks:
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+        lines.append("")
+    return lines
+
+
+def role_panels_flags(launches):
+    flags = []
+    for launch in role_panels_launches(launches):
+        flags.extend("the role panels, %s: %s" % (launch.describe(), what) for what in role_panels_failures(launch))
+    return flags
 
 
 # The profile census (W1): what the run copy held before a launch and after it (probe_sandbox.sh census), and what the
@@ -6306,11 +6537,12 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(builder_switch_lines(launches))
     lines.extend(router_lines(launches))
     lines.extend(roles_lines(launches))
+    lines.extend(role_panels_lines(launches))
     lines.extend(census_lines(all_launches, host_deltas))
 
     flags = (shadow_flags(launches) + miss_flags(launches) + cold_hit_flags(launches) + estimated_flags(launches) +
              knob_flags(launches) + listops_flags(launches, compared) + panels_flags(launches) + bound_flags(launches) +
-             styles_flags(launches) + router_flags(launches) + roles_flags(launches) +
+             styles_flags(launches) + router_flags(launches) + roles_flags(launches) + role_panels_flags(launches) +
              builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
     if 0 < cut_count < len(launches):
@@ -6388,8 +6620,10 @@ def main():
                         "incomplete, and what")
     parser.add_argument("--router-verdict", metavar="FOLDER", help="prints what one --router launch came to (W12): pass, or fail "
                         "and which")
-    parser.add_argument("--roles-verdict", metavar="FOLDER", nargs=2, help="prints what a --roles pair of launches came to "
-                        "(W13), part 1's folder then part 2's: pass, or fail and which")
+    parser.add_argument("--roles-verdict", metavar="FOLDER", nargs="+", help="prints what a --roles set of launches came to "
+                        "(W13, W14), part 1's folder, part 2's, then launch 3's: pass, or fail and which")
+    parser.add_argument("--role-panels-verdict", metavar="FOLDER", help="prints what one role layout's panels launch came to "
+                        "(W14): pass, or fail and which")
     parser.add_argument("--host-deltas", metavar="FILE", default=DEFAULT_HOST_DELTAS,
                         help="the host deltas a control run showed (default: census_host_deltas.txt beside this script)")
     parser.add_argument("--compare", metavar="LABEL", help="holds the label's list-operations record against this label's, field for field: "
@@ -6455,10 +6689,17 @@ def main():
         print(router_verdict(args.router_verdict))
         return
     if args.roles_verdict:
+        if len(args.roles_verdict) not in (2, 3):
+            parser.error("--roles-verdict takes part 1's folder, part 2's and launch 3's")
         for folder in args.roles_verdict:
             if not os.path.isdir(folder):
                 sys.exit("no such folder: " + folder)
         print(roles_verdict(*args.roles_verdict))
+        return
+    if args.role_panels_verdict:
+        if not os.path.isdir(args.role_panels_verdict):
+            sys.exit("no such folder: " + args.role_panels_verdict)
+        print(role_panels_verdict(args.role_panels_verdict))
         return
     if not args.out or not args.label:
         parser.error("an out folder and --label are required")

@@ -3801,22 +3801,24 @@ for arguments, wanted in ((["--router-verdict", os.path.join(FIXTURES, ROUTER_OK
     check("the command line: %s %s" % (arguments[0], arguments[1][-24:]), (done.returncode, done.stdout.strip()), wanted)
 
 # The roles trial (W13, measure_open_path.sh --roles): rolesok is a passing pair, part 1 then part 2, with the census
-# between them. Each failing case is a copy of the pair with one thing broken in one of the two.
-ROLES_FIRST, ROLES_SECOND = "rolesok.roles.r1.app.a1", "rolesok.roles.r2.app.a1"
+# between them, and from W14 launch 3 (a fresh copy with role-pair.txt and Browsing off, the panels trial). Each failing
+# case is a copy of the three with one thing broken in one of them.
+ROLES_FIRST, ROLES_SECOND, ROLES_THIRD = "rolesok.roles.r1.app.a1", "rolesok.roles.r2.app.a1", "rolesok.roles.r3.app.a1"
 
 
-def roles_case(first_change=None, second_change=None, swap=False):
-    """The roles verdict of a copy of rolesok after the changes."""
+def roles_case(first_change=None, second_change=None, swap=False, third_change=None, third=True):
+    """The roles verdict of a copy of rolesok after the changes; third False leaves launch 3 out."""
     with tempfile.TemporaryDirectory() as folder:
         copies = []
-        for name, change in ((ROLES_FIRST, first_change), (ROLES_SECOND, second_change)):
+        names = ((ROLES_FIRST, first_change), (ROLES_SECOND, second_change)) + (((ROLES_THIRD, third_change),) if third else ())
+        for name, change in names:
             copied = os.path.join(folder, name)
             shutil.copytree(os.path.join(FIXTURES, name), copied)
             if change:
                 change(copied)
             copies.append(copied)
         if swap:
-            copies.reverse()
+            copies[0], copies[1] = copies[1], copies[0]
         return report.roles_verdict(*copies)
 
 
@@ -3834,11 +3836,34 @@ def roles_check_text(part, step):
 
 roles_first = report.verdict_launch(os.path.join(FIXTURES, ROLES_FIRST))
 roles_second = report.verdict_launch(os.path.join(FIXTURES, ROLES_SECOND))
-roles_results = report.roles_checks(roles_first, roles_second)
+roles_third = report.verdict_launch(os.path.join(FIXTURES, ROLES_THIRD))
+roles_results = report.roles_checks(roles_first, roles_second, roles_third)
 check("roles: the verdict", roles_case(), "pass")
 check("roles: every check passes", [what for what, passed, _ in roles_results if not passed], [])
-check("roles: the checks, both parts' steps and the four across them", len(roles_results),
-      4 * 2 + len(report.ROLES_STEPS[1]) + len(report.ROLES_STEPS[2]) + 4)
+check("roles: the checks, both parts' steps, the four across them, the scan's panels and launch 3's five", len(roles_results),
+      4 * 2 + len(report.ROLES_STEPS[1]) + len(report.ROLES_STEPS[2]) + 4 + 1 + 5)
+check("roles: launch 3's checks are the role panels' with Browsing off", [what for what, _, _ in roles_results][-5:],
+      ["Launch 3: " + what for what, _, _ in report.role_panels_checks(roles_third)])
+check("roles: with no launch 3 it fails on that alone", roles_case(third=False), "fail: " + report.ROLES_THIRD_RAN)
+check("roles: a scan record from before W14, with no panel fields", roles_case(second_change=edit_file(
+    "events-1.tsv", lambda lines: [l.split(" role_panels=")[0] if "step=scan " in l else l for l in lines])),
+      "fail: " + report.ROLES_SCAN_PANELS)
+check("roles: the Browser panel showing another playlist", roles_case(second_change=roles_step_field(
+    "scan", "panel_browser", "9" * 16)), "fail: " + report.ROLES_SCAN_PANELS)
+check("roles: or no Now Playing panel", roles_case(second_change=roles_step_field("scan", "panel_nowplaying", "-")),
+      "fail: " + report.ROLES_SCAN_PANELS)
+check("roles: or one role panel", roles_case(second_change=roles_step_field("scan", "role_panels", "1")),
+      "fail: " + report.ROLES_SCAN_PANELS)
+check("roles: launch 3 with a panel showing a playlist", roles_case(third_change=edit_file(
+    "events-1.tsv", lambda lines: [l.replace("band=browsing_off", "band=browser") if "step=header i=0 " in l else l
+                                   for l in lines])),
+      "fail: Launch 3: At each of the four steps both role panels say Browsing is off over an empty list (D226)")
+check("roles: launch 3 whose census changed", roles_case(third_change=edit_after(
+    lambda lines: [l.replace("markers=" + "99" * 32, "markers=" + "98" * 32) for l in lines])).startswith(
+    "fail: Launch 3: The census: profile untouched"), True)
+check("roles: launch 3 with Browsing pinned on", roles_case(third_change=edit_file(
+    "events-1.tsv", lambda lines: [l.replace("jl.browsing.mode=0", "jl.browsing.mode=1") for l in lines])).startswith(
+    "fail: Launch 3: The probe pinned Browsing off at launch (jl.browsing.mode 0)"), True)
 check("roles: each part's records read", ([r.get("step") for r in roles_first.roles_steps],
                                            [r.get("step") for r in roles_second.roles_steps]),
       (list(report.ROLES_STEPS[1]), list(report.ROLES_STEPS[2])))
@@ -3881,7 +3906,8 @@ check("roles: part 2's pin not Browsing on", roles_case(second_change=edit_file(
       "fail: Part 2: the plan pinned Browsing on (jl.browsing.mode 1)")
 check("roles: the launches the other way round", roles_case(swap=True).split("; ")[:2],
       ["fail: Part 1: the roles trial ran", "Part 2: the roles trial ran"])
-check("roles: a launch with no roles trial", report.roles_verdict(os.path.join(FIXTURES, ROUTER_OK), os.path.join(FIXTURES, ROLES_SECOND)).split("; ")[0],
+check("roles: a launch with no roles trial", report.roles_verdict(os.path.join(FIXTURES, ROUTER_OK), os.path.join(FIXTURES, ROLES_SECOND),
+                                                                    os.path.join(FIXTURES, ROLES_THIRD)).split("; ")[0],
       "fail: Part 1: the roles trial ran")
 check("roles: the startup scan found another Browser", roles_case(second_change=edit_file(
     "events-1.tsv", lambda lines: [l.replace("browser=b2b2b2b2b2b2b2b2 nowplaying", "browser=b3b3b3b3b3b3b3b3 nowplaying")
@@ -3922,22 +3948,158 @@ check_true("roles: the report's section", "## Roles" in roles_text and "The role
 check_true("roles: its notes", "Playlists loaded at on_init in part 2 (p7-design 11 item 5): yes" in roles_text)
 check_true("roles: no flag for a passing pair", "the roles verdict fails" not in roles_text)
 check("roles: the pair from the label's launches", [l.name for l in report.roles_pair(roles_launches)], [ROLES_FIRST, ROLES_SECOND])
+check("roles: and launch 3", report.roles_third(roles_launches).name, ROLES_THIRD)
+check_true("roles: launch 3 in the section", "Launch 3: The census: profile untouched" in roles_text)
+check("roles: launch 3 isn't a role panels section of its own", report.role_panels_lines(roles_launches), [])
 check("roles: a label with none has no section", report.roles_lines(router_launches), [])
 check("roles: nor a flag", report.roles_flags(router_launches), [])
 check("roles: only part 1 has no verdict", report.roles_lines([roles_first])[-2], "Only part 1 ran, so there's no verdict.")
 check("roles: and is flagged", report.roles_flags([roles_first]), ["the roles verdict fails: The roles trial ran in both launches"])
 with tempfile.TemporaryDirectory() as folder:
-    for name in (ROLES_FIRST, ROLES_SECOND):
+    for name in (ROLES_FIRST, ROLES_SECOND, ROLES_THIRD):
         shutil.copytree(os.path.join(FIXTURES, name), os.path.join(folder, name))
     roles_step_field("k3_show", "ok", "0")(os.path.join(folder, ROLES_SECOND))
-    failing = [report.verdict_launch(os.path.join(folder, name)) for name in (ROLES_FIRST, ROLES_SECOND)]
-    check("roles: a failing pair is flagged", report.roles_flags(failing),
+    failing = report.load_launches(folder, "rolesok")[0]
+    check("roles: a failing set is flagged", report.roles_flags(failing),
           ["the roles verdict fails: " + roles_check_text(2, "k3_show")])
-for arguments, wanted in ((["--roles-verdict", os.path.join(FIXTURES, ROLES_FIRST), os.path.join(FIXTURES, ROLES_SECOND)], (0, "pass")),
-                          (["--roles-verdict", os.path.join(FIXTURES, ROLES_FIRST), os.path.join(FIXTURES, "nothing-here")], (1, ""))):
+for arguments, wanted in ((["--roles-verdict", os.path.join(FIXTURES, ROLES_FIRST), os.path.join(FIXTURES, ROLES_SECOND),
+                            os.path.join(FIXTURES, ROLES_THIRD)], (0, "pass")),
+                          (["--roles-verdict", os.path.join(FIXTURES, ROLES_FIRST), os.path.join(FIXTURES, ROLES_SECOND)],
+                           (0, "fail: " + report.ROLES_THIRD_RAN)),
+                          (["--roles-verdict", os.path.join(FIXTURES, ROLES_FIRST), os.path.join(FIXTURES, ROLES_SECOND),
+                            os.path.join(FIXTURES, "nothing-here")], (1, ""))):
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           universal_newlines=True)
-    check("the command line: %s %s" % (arguments[0], arguments[2][-24:]), (done.returncode, done.stdout.strip()), wanted)
+    check("the command line: %s %s" % (arguments[0], arguments[-1][-24:]), (done.returncode, done.stdout.strip()), wanted)
+
+# Role panels (W14, measure_open_path.sh --panels --layout role-pair.txt [--role-steps]): roleoff passes with Browsing off,
+# roleon with the role steps (mode 1, 0, 1). Each failing case is a copy with one thing broken.
+ROLE_OFF, ROLE_ON = "roleoff.panels.r1.app.a1", "roleon.panels.r1.app.a1"
+
+
+def role_case(name, change=None):
+    """The role panels verdict of a copy of the fixture name after the change."""
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, name)
+        shutil.copytree(os.path.join(FIXTURES, name), copied)
+        if change:
+            change(copied)
+        return report.role_panels_verdict(copied)
+
+
+def role_step_field(step, field, value):
+    """A role steps launch with field= set to value on that step's record."""
+    def edit(lines):
+        return [" ".join(field + "=" + value if word.startswith(field + "=") else word for word in line.split(" "))
+                if line.startswith("# role_step") and ("step=%s " % step) in line else line for line in lines]
+    return edit_file("events-1.tsv", edit)
+
+
+def role_panel_field(step, i, old, new):
+    """A role panel's "# panel" line at a step with old replaced by new."""
+    return edit_file("events-1.tsv", lambda lines: [l.replace(old, new) if l.startswith("# panel\t") and
+                                                    ("step=%s i=%d " % (step, i)) in l else l for l in lines])
+
+
+role_off_launch = report.verdict_launch(os.path.join(FIXTURES, ROLE_OFF))
+role_on_launch = report.verdict_launch(os.path.join(FIXTURES, ROLE_ON))
+ROLE_FOUR = "At each of the four steps both role panels say Browsing is off over an empty list (D226)"
+ROLE_CENSUS_OFF = "The census: profile untouched, so nothing made, no property, no lock, no jl.browsing key (3.12)"
+ROLE_CENSUS_ON = "The census: exactly 2 new GUIDs, the Browser and Now Playing role_on made, none gone"
+ROLE_LOCK = "At the plan's end exactly 1 lock, ours, on the Browser"
+check("role panels: Browsing off passes", role_case(ROLE_OFF), "pass")
+check("role panels: its checks", [what for what, _, _ in report.role_panels_checks(role_off_launch)],
+      ["The probe pinned Browsing off at launch (jl.browsing.mode 0)", "The trial ran to its end, every step settled", ROLE_FOUR,
+       ROLE_CENSUS_OFF, "Nothing played: no guard stop, nothing playing at a role step (K2)"])
+check("role panels: the role steps pass", role_case(ROLE_ON), "pass")
+check("role panels: their checks", [what for what, _, _ in report.role_panels_checks(role_on_launch)][3:-1],
+      [report.ROLE_STEP_CHECKS[step] for step in report.ROLE_STEPS] + [ROLE_CENSUS_ON, ROLE_LOCK])
+check("role panels: each role step read", [r.get("step") for r in role_on_launch.role_steps], list(report.ROLE_STEPS))
+check("role panels: a panel with a band of another state", role_case(ROLE_OFF, role_panel_field(
+    "glass1", 1, "band=browsing_off", "band=waiting")), "fail: " + ROLE_FOUR)
+check("role panels: a panel showing a playlist with Browsing off", role_case(ROLE_OFF, role_panel_field(
+    "resize", 0, "ref=none count=0", "ref=other count=20")), "fail: " + ROLE_FOUR)
+check("role panels: one role panel missing", role_case(ROLE_OFF, edit_file(
+    "events-1.tsv", lambda lines: [l for l in lines if not (l.startswith("# panel\t") and "step=header i=1 " in l)])),
+      "fail: " + ROLE_FOUR)
+check("role panels: the census changed with Browsing off", role_case(ROLE_OFF, edit_after(
+    lambda lines: [l.replace("markers=" + "99" * 32, "markers=" + "98" * 32) for l in lines])).startswith(
+    "fail: " + ROLE_CENSUS_OFF), True)
+check("role panels: a router write with Browsing off changes the census (K11)", role_case(ROLE_OFF, edit_file(
+    "events-1.tsv", lambda lines: lines + ["3000000000\trouter_prop\t259\t0\t4\t0"])).startswith("fail: " + ROLE_CENSUS_OFF),
+      True)
+check("role panels: Browsing pinned on at launch", role_case(ROLE_OFF, edit_file(
+    "events-1.tsv", lambda lines: [l.replace("jl.browsing.mode=0", "jl.browsing.mode=1") for l in lines])),
+      "fail: The probe pinned Browsing off at launch (jl.browsing.mode 0)")
+check("role panels: a step that didn't settle", role_case(ROLE_OFF, edit_file(
+    "events-1.tsv", lambda lines: [l.replace("step=glass0 settle=ok", "step=glass0 settle=timeout") for l in lines])),
+      "fail: The trial ran to its end, every step settled")
+check("role panels: a guard stop, through its own check as the router's (K2)", role_case(ROLE_OFF, edit_file(
+    "events-1.tsv", lambda lines: lines + ["# guard\t8000000000\tstop why=starting"])),
+      "fail: Nothing played: no guard stop, nothing playing at a role step (K2)")
+check("role panels: role_on made a third playlist", role_case(ROLE_ON, role_step_field("role_on", "added", "3")),
+      "fail: " + report.ROLE_STEP_CHECKS["role_on"])
+check("role panels: role_on with the lock on Now Playing too", role_case(ROLE_ON, role_step_field("role_on", "lock_np", "1")),
+      "fail: " + report.ROLE_STEP_CHECKS["role_on"])
+check("role panels: role_on's Browser panel showing another playlist", role_case(ROLE_ON, role_step_field(
+    "role_on", "panel_browser", "9" * 16)), "fail: " + report.ROLE_STEP_CHECKS["role_on"])
+check("role panels: role_on's line for the Now Playing panel naming another class", role_case(ROLE_ON, role_panel_field(
+    "role_on", 1, "ref=nowplaying", "ref=other")), "fail: " + report.ROLE_STEP_CHECKS["role_on"])
+check("role panels: role_off with the lock still on", role_case(ROLE_ON, role_step_field("role_off", "lock", "1")),
+      "fail: " + report.ROLE_STEP_CHECKS["role_off"])
+check("role panels: role_off with a panel still showing its playlist", role_case(ROLE_ON, role_panel_field(
+    "role_off", 0, "band=browsing_off", "band=browser")), "fail: " + report.ROLE_STEP_CHECKS["role_off"])
+check("role panels: role_off with no event", role_case(ROLE_ON, role_step_field("role_off", "event", "0")),
+      "fail: " + report.ROLE_STEP_CHECKS["role_off"])
+check("role panels: role_on_again made another Browser", role_case(ROLE_ON, edit_file(
+    "events-1.tsv", lambda lines: [l.replace("browser=e1e1e1e1e1e1e1e1 nowplaying", "browser=e9e9e9e9e9e9e9e9 nowplaying")
+                                   .replace("panel_browser=e1e1e1e1e1e1e1e1", "panel_browser=e9e9e9e9e9e9e9e9")
+                                   if l.startswith("# role_step") and "step=role_on_again " in l else l for l in lines])),
+      "fail: " + report.ROLE_STEP_CHECKS["role_on_again"])
+check("role panels: a role step that didn't settle", role_case(ROLE_ON, edit_file(
+    "events-1.tsv", lambda lines: [l.replace("step=role_off settle=ok", "step=role_off settle=timeout") for l in lines])),
+      "fail: The trial ran to its end, every step settled; " + report.ROLE_STEP_CHECKS["role_off"])
+check("role panels: a role step with no record", role_case(ROLE_ON, edit_file(
+    "events-1.tsv", lambda lines: [l for l in lines if not (l.startswith("# role_step") and "step=role_on_again " in l)])),
+      "fail: " + report.ROLE_STEP_CHECKS["role_on_again"])
+check("role panels: something playing at a role step", role_case(ROLE_ON, role_step_field("role_on", "playing", "1")),
+      "fail: " + report.ROLE_STEP_CHECKS["role_on"] + "; Nothing played: no guard stop, nothing playing at a role step (K2)")
+check("role panels: a third new GUID in the census", role_case(ROLE_ON, edit_after(
+    lambda lines: [l.replace("guids=6", "guids=7") for l in lines])), "fail: " + ROLE_CENSUS_ON)
+check("role panels: a new GUID role_on didn't name", role_case(ROLE_ON, edit_after(
+    lambda lines: [l.replace("gh=e2e2e2e2e2e2e2e2", "gh=9999999999999999") for l in lines])), "fail: " + ROLE_CENSUS_ON)
+check("role panels: no census after", role_case(ROLE_ON, lambda folder: os.remove(os.path.join(folder, "census-after.txt"))),
+      "fail: " + ROLE_CENSUS_ON)
+check("role panels: two locks at the plan's end", role_case(ROLE_ON, edit_file(
+    "events-1.tsv", lambda lines: [l.replace("gh=e2e2e2e2e2e2e2e2 lock=0 mask=0x0", "gh=e2e2e2e2e2e2e2e2 lock=1 mask=0x40")
+                                   for l in lines])), "fail: " + ROLE_LOCK)
+check("role panels: the lock on Now Playing instead", role_case(ROLE_ON, edit_file(
+    "events-1.tsv", lambda lines: [l.replace("gh=e1e1e1e1e1e1e1e1 lock=1 mask=0x40", "gh=e1e1e1e1e1e1e1e1 lock=0 mask=0x0")
+                                   .replace("gh=e2e2e2e2e2e2e2e2 lock=0 mask=0x0", "gh=e2e2e2e2e2e2e2e2 lock=1 mask=0x40")
+                                   for l in lines])), "fail: " + ROLE_LOCK)
+check("role panels: no panels trial", report.role_panels_verdict(os.path.join(FIXTURES, ROUTER_OK)),
+      "fail: no panels trial in this launch")
+roleoff_launches, roleoff_text = label_report("roleoff")
+check_true("role panels: the report's section", "## Role panels" in roleoff_text and "Browsing off: pass." in roleoff_text)
+check("role panels: no flag for a passing launch", report.role_panels_flags(roleoff_launches), [])
+roleon_launches, roleon_text = label_report("roleon")
+check_true("role panels: the role steps' section", "with the role steps: pass." in roleon_text)
+check_true("role panels: the role steps' census is the trial's own, and flagged", "## Profile census" in roleon_text)
+with tempfile.TemporaryDirectory() as folder:
+    shutil.copytree(os.path.join(FIXTURES, ROLE_ON), os.path.join(folder, ROLE_ON))
+    role_step_field("role_off", "lock", "1")(os.path.join(folder, ROLE_ON))
+    failing = report.load_launches(folder, "roleon")[0]
+    check("role panels: a failing launch is flagged", report.role_panels_flags(failing),
+          ["the role panels, panels r1 app: " + report.ROLE_STEP_CHECKS["role_off"]])
+check("role panels: a label with none has no section", report.role_panels_lines(router_launches), [])
+for arguments, wanted in ((["--role-panels-verdict", os.path.join(FIXTURES, ROLE_OFF)], (0, "pass")),
+                          (["--role-panels-verdict", os.path.join(FIXTURES, ROLE_ON)], (0, "pass")),
+                          (["--role-panels-verdict", os.path.join(FIXTURES, "nothing-here")], (1, ""))):
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT] + arguments, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          universal_newlines=True)
+    check("the command line: %s %s" % (arguments[0], arguments[-1][-24:]), (done.returncode, done.stdout.strip()), wanted)
+for marker in ("SENTINEL", "/Users/", "playlist-", "probe 10k"):
+    check_true("role panels: the report doesn't hold '%s'" % marker, marker not in roleoff_text and marker not in roleon_text)
 for marker in ("SENTINEL", "/Users/", "playlist-", "probe 10k"):
     check_true("roles: the report doesn't hold '%s'" % marker, marker not in roles_text)
 

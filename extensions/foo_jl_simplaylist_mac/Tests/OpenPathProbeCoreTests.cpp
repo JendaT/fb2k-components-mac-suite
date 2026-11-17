@@ -39,6 +39,8 @@ using spl_probe::isShotLayoutSettled;
 using spl_probe::isStylesStepSettled;
 using spl_probe::isPanelsStepReady;
 using spl_probe::isPanelsStepSettled;
+using spl_probe::isRoleStepReady;
+using spl_probe::RoleStepProgress;
 using spl_probe::bindForm;
 using spl_probe::bindGuidText;
 using spl_probe::scratchDiffersOf;
@@ -885,6 +887,39 @@ void testPanelsStepSettled() {
     CHECK(isPanelsStepReady(bound), "neither");
 }
 
+// W14's role steps: the router's event first, then every role panel as the mode gives (a playlist each and our lock in
+// mode 1, none and no lock in mode 0); a layout with no role panel never.
+void testRoleStepReady() {
+    g_context = "role step";
+    RoleStepProgress on;
+    on.wantOn = true;
+    on.rolePanels = 2;
+    on.showing = 2;
+    on.lockOn = true;
+    CHECK(!isRoleStepReady(on), "no event yet: the panels may still show the mode before");
+    on.eventCame = true;
+    CHECK(isRoleStepReady(on), "mode 1: both panels show their playlist, our lock on");
+    on.showing = 1;
+    CHECK(!isRoleStepReady(on), "one panel still waiting for its playlist (the ensure's hop)");
+    on.showing = 2;
+    on.lockOn = false;
+    CHECK(!isRoleStepReady(on), "no lock yet (the router's refresh hop)");
+    RoleStepProgress off;
+    off.eventCame = true;
+    off.rolePanels = 2;
+    CHECK(isRoleStepReady(off), "mode 0: none shown, no lock");
+    off.showing = 1;
+    CHECK(!isRoleStepReady(off), "a panel still showing its playlist");
+    off.showing = 0;
+    off.lockOn = true;
+    CHECK(!isRoleStepReady(off), "our lock still on");
+    RoleStepProgress none;
+    none.eventCame = true;
+    CHECK(!isRoleStepReady(none), "no role panel: never ready, so the step times out");
+    none.wantOn = true;
+    CHECK(!isRoleStepReady(none), "nor in mode 1");
+}
+
 // W2: what a panel's jl_bind text looks like, and the GUID in it, with or without its braces.
 void testBindForm() {
     g_context = "bind form";
@@ -1460,6 +1495,7 @@ int main() {
     testConfigOverlay();
     testConfigOverlayPin();
     testPanelsStepSettled();
+    testRoleStepReady();
     testBindForm();
     testTextOk();
     testScratchDiffers();

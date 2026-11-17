@@ -1,0 +1,60 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# state	900000000	playlists=4	is_playing=0
+t_ns	event	thread	a	b	c
+# pin_settings	500000000	from=default display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.mode=0
+1000000000	instantiate	259	0	0	0
+1001000000	instantiate	259	0	0	0
+# trial	index=0 kind=panels	loadavg=1.00 1.00 1.00
+# trial_begin	2000000000	index=0 kind=panels label=- hold_s=0 panels=2 menu_preview=0 bound=0 f10k=1 f50k=1 role=1 playlists=4 mode=0
+# panels_step	4500000000	step=glass0 settle=ok waited_ms=1200 panels=2
+# panel	4500000000	step=glass0 i=0 host=0 slot=- chrome=full bind=browser hidden=0 frame_px=0,56,2056,2544 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=56.00 scroll_h=1216.00 clip_w=1028.00 content_w=1000.00 band_pt=28.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=0 art_held=0 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=0 style=0 ref=none count=0 top_index=-1 active=0 sel=0 focus=-1 opens=1 rows_hash=- text_ok=- band=browsing_off band_h=28.00 header_h=28.00 bind_form=role bind_ref=browser s_differs=-
+# panel	4501000000	step=glass0 i=1 host=0 slot=- chrome=full bind=nowplaying hidden=0 frame_px=2056,56,2056,2544 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=56.00 scroll_h=1216.00 clip_w=1028.00 content_w=1000.00 band_pt=28.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=0 art_held=0 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=0 style=0 ref=none count=0 top_index=-1 active=0 sel=0 focus=-1 opens=1 rows_hash=- text_ok=- band=browsing_off band_h=28.00 header_h=28.00 bind_form=role bind_ref=nowplaying s_differs=-
+# panels_png	4502000000	status=ok file=panels-glass0.png w=4112 h=2600
+# panels_step	6500000000	step=glass1 settle=ok waited_ms=1200 panels=2
+# panel	6500000000	step=glass1 i=0 host=0 slot=- chrome=full bind=browser hidden=0 frame_px=0,56,2056,2544 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=56.00 scroll_h=1216.00 clip_w=1028.00 content_w=1000.00 band_pt=28.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=0 art_held=0 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=0 style=0 ref=none count=0 top_index=-1 active=0 sel=0 focus=-1 opens=1 rows_hash=- text_ok=- band=browsing_off band_h=28.00 header_h=28.00 bind_form=role bind_ref=browser s_differs=-
+# panel	6501000000	step=glass1 i=1 host=0 slot=- chrome=full bind=nowplaying hidden=0 frame_px=2056,56,2056,2544 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=56.00 scroll_h=1216.00 clip_w=1028.00 content_w=1000.00 band_pt=28.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=0 art_held=0 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=0 style=0 ref=none count=0 top_index=-1 active=0 sel=0 focus=-1 opens=1 rows_hash=- text_ok=- band=browsing_off band_h=28.00 header_h=28.00 bind_form=role bind_ref=nowplaying s_differs=-
+# panels_png	6502000000	status=ok file=panels-glass1.png w=4112 h=2600
+# panels_step	8500000000	step=header settle=ok waited_ms=1200 panels=2
+# panel	8500000000	step=header i=0 host=0 slot=- chrome=full bind=browser hidden=0 frame_px=0,56,2056,2544 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=56.00 scroll_h=1216.00 clip_w=1028.00 content_w=1000.00 band_pt=28.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=0 art_held=0 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=0 style=0 ref=none count=0 top_index=-1 active=0 sel=0 focus=-1 opens=1 rows_hash=- text_ok=- band=browsing_off band_h=28.00 header_h=28.00 bind_form=role bind_ref=browser s_differs=-
+# panel	8501000000	step=header i=1 host=0 slot=- chrome=full bind=nowplaying hidden=0 frame_px=2056,56,2056,2544 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=56.00 scroll_h=1216.00 clip_w=1028.00 content_w=1000.00 band_pt=28.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=0 art_held=0 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=0 style=0 ref=none count=0 top_index=-1 active=0 sel=0 focus=-1 opens=1 rows_hash=- text_ok=- band=browsing_off band_h=28.00 header_h=28.00 bind_form=role bind_ref=nowplaying s_differs=-
+# panels_png	8502000000	status=ok file=panels-header.png w=4112 h=2600
+# panels_resize	10499999000	step=resize i=0 column=0 width_before=120.00 width_after=160.00 stored_before=120.00 stored_after=160.00 ticks=4 points=40
+# panels_step	10500000000	step=resize settle=ok waited_ms=1200 panels=2
+# panel	10500000000	step=resize i=0 host=0 slot=- chrome=full bind=browser hidden=0 frame_px=0,56,2056,2544 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=56.00 scroll_h=1216.00 clip_w=1028.00 content_w=1000.00 band_pt=28.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=0 art_held=0 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=0 style=0 ref=none count=0 top_index=-1 active=0 sel=0 focus=-1 opens=1 rows_hash=- text_ok=- band=browsing_off band_h=28.00 header_h=28.00 bind_form=role bind_ref=browser s_differs=-
+# panel	10501000000	step=resize i=1 host=0 slot=- chrome=full bind=nowplaying hidden=0 frame_px=2056,56,2056,2544 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=56.00 scroll_h=1216.00 clip_w=1028.00 content_w=1000.00 band_pt=28.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=0 art_held=0 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=0 style=0 ref=none count=0 top_index=-1 active=0 sel=0 focus=-1 opens=1 rows_hash=- text_ok=- band=browsing_off band_h=28.00 header_h=28.00 bind_form=role bind_ref=nowplaying s_differs=-
+# panels_png	10502000000	status=ok file=panels-resize.png w=4112 h=2600
+12500000000	router_prop	259	0	4	0
+12501000000	router_prop	259	0	5	0
+12600000000	router_lock	259	1	1	4
+# panels_step	13000000000	step=role_on settle=ok waited_ms=1500 panels=2
+# role_step	13000000000	index=0 step=role_on mode=1 event=1 browsing_on=1 playlists=6 added=2 tagged_browser=1 tagged_np=1 browser=e1e1e1e1e1e1e1e1 nowplaying=e2e2e2e2e2e2e2e2 lock=1 lock_browser=1 lock_np=0 panel_browser=e1e1e1e1e1e1e1e1 panel_nowplaying=e2e2e2e2e2e2e2e2 role_panels=2 props=2 playing=0 guard_stops=0
+# panel	13000000000	step=role_on i=0 host=0 slot=- chrome=full bind=browser hidden=0 frame_px=0,56,2056,2544 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=56.00 scroll_h=1216.00 clip_w=1028.00 content_w=1000.00 band_pt=28.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=0 art_held=0 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=0 style=0 ref=browser count=0 top_index=-1 active=0 sel=0 focus=-1 opens=1 rows_hash=- text_ok=- band=browser band_h=28.00 header_h=28.00 bind_form=role bind_ref=browser s_differs=-
+# panel	13001000000	step=role_on i=1 host=0 slot=- chrome=full bind=nowplaying hidden=0 frame_px=2056,56,2056,2544 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=56.00 scroll_h=1216.00 clip_w=1028.00 content_w=1000.00 band_pt=28.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=0 art_held=0 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=0 style=0 ref=nowplaying count=0 top_index=-1 active=0 sel=0 focus=-1 opens=1 rows_hash=- text_ok=- band=nowplaying band_h=28.00 header_h=28.00 bind_form=role bind_ref=nowplaying s_differs=-
+# panels_png	13002000000	status=ok file=panels-role_on.png w=4112 h=2600
+14600000000	router_lock	259	2	1	4
+# panels_step	15000000000	step=role_off settle=ok waited_ms=1500 panels=2
+# role_step	15000000000	index=0 step=role_off mode=0 event=1 browsing_on=0 playlists=6 added=2 tagged_browser=1 tagged_np=1 browser=e1e1e1e1e1e1e1e1 nowplaying=e2e2e2e2e2e2e2e2 lock=0 lock_browser=0 lock_np=0 panel_browser=- panel_nowplaying=- role_panels=2 props=2 playing=0 guard_stops=0
+# panel	15000000000	step=role_off i=0 host=0 slot=- chrome=full bind=browser hidden=0 frame_px=0,56,2056,2544 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=56.00 scroll_h=1216.00 clip_w=1028.00 content_w=1000.00 band_pt=28.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=0 art_held=0 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=0 style=0 ref=none count=0 top_index=-1 active=0 sel=0 focus=-1 opens=1 rows_hash=- text_ok=- band=browsing_off band_h=28.00 header_h=28.00 bind_form=role bind_ref=browser s_differs=-
+# panel	15001000000	step=role_off i=1 host=0 slot=- chrome=full bind=nowplaying hidden=0 frame_px=2056,56,2056,2544 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=56.00 scroll_h=1216.00 clip_w=1028.00 content_w=1000.00 band_pt=28.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=0 art_held=0 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=0 style=0 ref=none count=0 top_index=-1 active=0 sel=0 focus=-1 opens=1 rows_hash=- text_ok=- band=browsing_off band_h=28.00 header_h=28.00 bind_form=role bind_ref=nowplaying s_differs=-
+# panels_png	15002000000	status=ok file=panels-role_off.png w=4112 h=2600
+16600000000	router_lock	259	1	1	4
+# panels_step	17000000000	step=role_on_again settle=ok waited_ms=1500 panels=2
+# role_step	17000000000	index=0 step=role_on_again mode=1 event=1 browsing_on=1 playlists=6 added=2 tagged_browser=1 tagged_np=1 browser=e1e1e1e1e1e1e1e1 nowplaying=e2e2e2e2e2e2e2e2 lock=1 lock_browser=1 lock_np=0 panel_browser=e1e1e1e1e1e1e1e1 panel_nowplaying=e2e2e2e2e2e2e2e2 role_panels=2 props=2 playing=0 guard_stops=0
+# panel	17000000000	step=role_on_again i=0 host=0 slot=- chrome=full bind=browser hidden=0 frame_px=0,56,2056,2544 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=56.00 scroll_h=1216.00 clip_w=1028.00 content_w=1000.00 band_pt=28.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=0 art_held=0 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=0 style=0 ref=browser count=0 top_index=-1 active=0 sel=0 focus=-1 opens=1 rows_hash=- text_ok=- band=browser band_h=28.00 header_h=28.00 bind_form=role bind_ref=browser s_differs=-
+# panel	17001000000	step=role_on_again i=1 host=0 slot=- chrome=full bind=nowplaying hidden=0 frame_px=2056,56,2056,2544 fill=1 blur=0 header_hidden=0 header_accent=0 scroll_top=56.00 scroll_h=1216.00 clip_w=1028.00 content_w=1000.00 band_pt=28.00 fill_index=-1 stored_fill_w=-1 alpha0_pct=0.0 bg_rgb=30,30,30 art_in_view=0 art_held=0 art_noart=0 art_unanswered=0 art_held_placeholder=0 draws=0 style=0 ref=nowplaying count=0 top_index=-1 active=0 sel=0 focus=-1 opens=1 rows_hash=- text_ok=- band=nowplaying band_h=28.00 header_h=28.00 bind_form=role bind_ref=nowplaying s_differs=-
+# panels_png	17002000000	status=ok file=panels-role_on_again.png w=4112 h=2600
+# trial_end	20000000000	index=0 kind=panels status=ok elapsed_ms=21000 steps=4 timeouts=0 panels=2 bound_steps=0 role_steps=3
+# census_pl	20000000001	i=0 gh=1111111111111111 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	20000000002	i=1 gh=2222222222222222 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	20000000003	i=2 gh=aaaaaaaaaaaaaaaa lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	20000000004	i=3 gh=bbbbbbbbbbbbbbbb lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	20000000005	i=4 gh=e1e1e1e1e1e1e1e1 lock=1 mask=0x40 lockname_hash=7a7a7a7a7a7a7a7a role=1 origin=0
+# census_pl	20000000006	i=5 gh=e2e2e2e2e2e2e2e2 lock=0 mask=0x0 lockname_hash=- role=1 origin=0
+# census_cfg	20000000020	jl_browsing=0 playlists=6 us=180
+# loads_wait	20000000021	status=back out=0 waited_ms=1
+# recheck_wait	20000000022	status=back out=0 waited_ms=1
+# plan_done	20000000023	trials=1 then=quit

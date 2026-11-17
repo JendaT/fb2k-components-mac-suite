@@ -8,12 +8,14 @@
 //  probe's describe line. A guid bind's bindRef, the playlist it names (W5), set for that form alone: a bare GUID with no
 //  braces stays Unknown, as the host keeps the braces (p7-design K1 outcomes). Then what jl_host does: panelBackground's
 //  table and the view's settings, settingsForView. And what jl_chrome does: showsHeader and headerAccent. The band
-//  (W7): showsBand for a guid bind unless jl_chrome=none, and bindLayoutLine, which parses back to its playlist.
+//  (W7): showsBand for a guid bind unless jl_chrome=none, and bindLayoutLine, which parses back to its playlist; from W14
+//  for a role bind too, and Preferences' role lines (Core/BrowsingPrefs.h) parse back to their roles.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/SimPlaylistSettings.mm
 
 #import <Foundation/Foundation.h>
+#include "../src/Core/BrowsingPrefs.h"
 #include "../src/Core/PanelHostParams.h"
 #import "TestHarness.h"
 
@@ -368,8 +370,10 @@ int main() {
                 {guidBind, @"none", false, "guid, none: hidden, as the header is"},
                 {nil, nil, false, "no jl_bind: the active playlist, no band"},
                 {@"active", nil, false, "active"},
-                {@"role:browser", nil, false, "a role bind shows the active playlist until W14: no band"},
-                {@"role:nowplaying", @"full", false, "role:nowplaying"},
+                {@"role:browser", nil, true, "a role bind (W14): a band, whatever the mode"},
+                {@"role:nowplaying", @"full", true, "role:nowplaying, full"},
+                {@"Role:NowPlaying", @"minimal", true, "role:nowplaying, minimal"},
+                {@"role:browser", @"none", false, "a role bind under none: hidden, as the header is"},
                 {@"guid:4FA6D2C1-0B3E-4C5D-8E7F-112233445566", nil, false, "Unknown (a bare guid) acts as Active"},
                 {@"guid:{nonsense}", @"full", false, "Unknown"},
             };
@@ -403,6 +407,30 @@ int main() {
             // A lower-case GUID comes out upper case, as index.txt and pfc::print_guid have it.
             const std::optional<PlaylistRef> lower = PlaylistRef::parse("4fa6d2c1-0b3e-4c5d-8e7f-112233445566");
             CHECK(lower && ref && bindLayoutLine(*lower) == bindLayoutLine(*ref), "upper case whatever it was parsed from");
+        }
+
+        {
+            g_context = "roleLayoutLine";
+            // Preferences' Copy Browser Panel Line and Copy Now Playing Panel Line (W14): the value after "jl_bind=" reads
+            // back as that role, with a band and no GUID.
+            const std::string prefix = "simplaylist jl_bind=";
+            const struct {
+                PanelRole role;
+                PanelBindKind kind;
+                const char *line;
+            } roles[] = {
+                {PanelRole::Browser, PanelBindKind::Browser, "simplaylist jl_bind=role:browser"},
+                {PanelRole::NowPlaying, PanelBindKind::NowPlaying, "simplaylist jl_bind=role:nowplaying"},
+            };
+            for (const auto &row : roles) {
+                const std::string line = roleLayoutLine(row.role);
+                CHECK_STR(line, row.line, "the line");
+                CHECK(line.compare(0, prefix.size(), prefix) == 0, "starts with the element and the key");
+                const PanelHostParams parsed = parseOne(@"jl_bind", @(line.substr(prefix.size()).c_str()));
+                CHECK(parsed.bind == row.kind, "reads back as the role");
+                CHECK(!parsed.bindRef.has_value(), "no GUID");
+                CHECK(showsBand(parsed), "and its panel has the band");
+            }
         }
     }
     TEST_MAIN_END();

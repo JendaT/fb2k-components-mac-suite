@@ -839,7 +839,7 @@ void testPanelStackWithBand() {
     CHECK_RECT(stack.scrollView.frame, 0, 0, 400, 300 - 34, "the header gone (a style switch): the scroll view to the band");
 }
 
-// The band's text and its optional button (W7's states have none; the role states' come with W14 and W17).
+// The band's text and its optional button (a guid panel's states have none; a role panel's have, W14).
 void testRoleBandButton() {
     g_context = "band: text and button";
     SimPlaylistRoleBand *band = [[SimPlaylistRoleBand alloc] initWithFrame:NSMakeRect(0, 0, 400, 28)];

@@ -3,12 +3,13 @@
 //  foo_simplaylist_mac
 //
 //  The PlaylistTargets a layout's jl_bind gives a panel (p7-design 3.1, D205): GuidTarget for jl_bind=guid:{...}, the
-//  playlist with that GUID whichever one is active. A role bind's RoleTarget comes with the router (W14). A panel with no
-//  jl_bind, jl_bind=active, a role bind until then, or a jl_bind that doesn't parse (Unknown) has no target and shows the
-//  active playlist, which is today's code path.
+//  playlist with that GUID whichever one is active; RoleTarget for jl_bind=role:browser and role:nowplaying (W14), the
+//  play router's playlist for that role. A panel with no jl_bind, jl_bind=active, or a jl_bind that doesn't parse
+//  (Unknown) has no target and shows the active playlist, which is today's code path.
 //
-//  No SDK: GuidTarget asks the panel's PlaylistHost, so Tests/PlaylistViewportSessionTests.mm drives it on the fake host.
-//  Main thread only, as the session that asks it is.
+//  No SDK: GuidTarget asks the panel's PlaylistHost, so Tests/PlaylistViewportSessionTests.mm drives it on the fake host;
+//  RoleTarget asks a function the controller gives it, the router's find (Tests/RolePanelPlanTests.cpp gives a fake).
+//  Main thread only, as the session that asks them is.
 //
 
 #pragma once
@@ -17,7 +18,9 @@
 #include "../Core/PlaylistRef.h"
 #include "../Core/PlaylistTarget.h"
 
+#include <functional>
 #include <optional>
+#include <utility>
 
 namespace simplaylist {
 
@@ -39,6 +42,36 @@ public:
 private:
     PlaylistHost &m_host;
     const PlaylistRef m_ref;
+};
+
+// The play router's playlist for one role (D211, D212 as K3 has it, K15): what find gives, the role's resolved owner, in
+// mode 1; none in mode 0, with nothing read (D226), and none with no owner found. The router's find reads every playlist's
+// role property, and the session asks its target at every open, switch and flush, so the answer is kept until
+// invalidate(): the controller calls it on a playlist created, removed or moved (-handlePlaylistSetChanged), on the
+// router's "browsing changed" event (K4), and after its own ensure. resolve() only reads: the panel's ensure(PanelOpen)
+// comes from the controller one hop after its open, never from here (K17).
+class RoleTarget final : public PlaylistTarget {
+public:
+    // The role's playlist now: the router's find in mode 1 as a ref, none in mode 0 or with none found.
+    using Find = std::function<std::optional<PlaylistRef>()>;
+
+    explicit RoleTarget(Find find) : m_find(std::move(find)) {}
+
+    std::optional<PlaylistRef> resolve() override {
+        if (!m_known) {
+            m_ref = m_find ? m_find() : std::nullopt;
+            m_known = true;
+        }
+        return m_ref;
+    }
+
+    // The next resolve() asks find again.
+    void invalidate() { m_known = false; }
+
+private:
+    const Find m_find;
+    bool m_known = false;
+    std::optional<PlaylistRef> m_ref;
 };
 
 }  // namespace simplaylist

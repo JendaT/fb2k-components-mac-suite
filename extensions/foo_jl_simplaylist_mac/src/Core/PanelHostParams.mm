@@ -133,7 +133,9 @@ long headerAccent(long accentSetting, const PanelHostParams &host) {
 }
 
 bool showsBand(const PanelHostParams &host) {
-    return host.bind == PanelBindKind::Guid && host.bindRef && host.chrome != PanelChrome::None;
+    if (host.chrome == PanelChrome::None) return false;
+    if (host.bind == PanelBindKind::Guid) return host.bindRef.has_value();
+    return host.bind == PanelBindKind::Browser || host.bind == PanelBindKind::NowPlaying;
 }
 
 std::string bindLayoutLine(const PlaylistRef &ref) {

@@ -12,7 +12,7 @@ t_ns	event	thread	a	b	c
 # trial_begin	2000000000	index=0 kind=roles part=2 f10k=1 f50k=1 playlists=7 mode=1 lock_installs=1
 # roles_step	2000000001	index=0 part=2 step=start ok=1 why=- playing=0 guard_stops=0 browsing_on=1 events=1 last_on=1 fixtures=1 playlists=7
 # roles	2100000000	index=0 part=2 browser=b2b2b2b2b2b2b2b2 nowplaying=dddddddddddddddd copy=cccccccccccccccc copies=1 playlists=7 browser_count=50000 copy_props=0123456789abcdef
-# roles_step	2100000001	index=0 part=2 step=scan ok=1 why=- playing=0 guard_stops=0 browser=b2b2b2b2b2b2b2b2 nowplaying=dddddddddddddddd copy=cccccccccccccccc tags=1 copies=1 copy_tagged=1 copy_role_none=1 lock=1 copy_lock=0 lock_installs=1 browser_count=50000
+# roles_step	2100000001	index=0 part=2 step=scan ok=1 why=- playing=0 guard_stops=0 browser=b2b2b2b2b2b2b2b2 nowplaying=dddddddddddddddd copy=cccccccccccccccc tags=1 copies=1 copy_tagged=1 copy_role_none=1 lock=1 copy_lock=0 lock_installs=1 browser_count=50000 role_panels=2 panel_browser=b2b2b2b2b2b2b2b2 panel_nowplaying=dddddddddddddddd
 2200000000	router_lock	259	2	1	6
 # roles_step	2300000000	index=0 part=2 step=k3_off ok=1 why=- playing=0 guard_stops=0 event=1 off=1 copy=c2c2c2c2c2c2c2c2 count=50000 tagged=1 removed=1 no_write=1 keys_same=1
 # roles_step	2400000000	index=0 part=2 step=k3_on ok=1 why=- playing=0 guard_stops=0 event=1 on=1 found=0 owner_kept=1 recorded=1 roles_none=1 ours=0

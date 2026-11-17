@@ -1692,9 +1692,9 @@ library and stays in the launch's folder (`# panels_png`). After the last step, 
 window=<number> s=<n>`, then the wait. Then `trial_end`.
 
 ```
-# trial_begin    <t_ns>  index= kind=panels label=- hold_s= panels= menu_preview=0|1 bound=0|1 f10k=0|1 f50k=0|1
+# trial_begin    <t_ns>  index= kind=panels label=- hold_s= panels= menu_preview=0|1 bound=0|1 f10k=0|1 f50k=0|1 role=0|1 playlists= mode=
 # panels_resize  <t_ns>  step=resize i= column= width_before= width_after= stored_before= stored_after= ticks=4 points=40
-# panels_step    <t_ns>  step=glass0|glass1|header|resize|<a bound step> settle=ok|timeout waited_ms= panels=
+# panels_step    <t_ns>  step=glass0|glass1|header|resize|<a bound step>|<a role step> settle=ok|timeout waited_ms= panels=
 # panel          <t_ns>  step= i= host= slot= chrome= bind= hidden= frame_px= fill= blur= header_hidden= header_accent=
                          scroll_top= scroll_h= clip_w= content_w= band_pt= fill_index= stored_fill_w= alpha0_pct= bg_rgb=
                          art_in_view= art_held= art_noart= art_unanswered= art_held_placeholder= draws= style=
@@ -1702,12 +1702,14 @@ window=<number> s=<n>`, then the wait. Then `trial_end`.
                          band_h= header_h= bind_form= bind_ref= s_differs=0|1|-
 # panels_png     <t_ns>  status=ok file=panels-<step>.png w= h= | status=failed reason=no_window|no_function|no_image|no_file
 # panels_hold    <t_ns>  window= s=
-# trial_end      <t_ns>  index= kind=panels status=ok|timeout elapsed_ms= steps= timeouts= panels= bound_steps=
+# trial_end      <t_ns>  index= kind=panels status=ok|timeout elapsed_ms= steps= timeouts= panels= bound_steps= role_steps=
 ```
 
 From W2 (`code-reviews/2026-11-05-v2/p7-design.md`), the trial_begin says whether the plan asked for the bound steps and named
 each fixture, the trial_end how many bound steps it recorded, and each `# panel` line has what "Bound panels" below reads, in
-every step: the fields after `style=`, and the bound steps' lines take the same form.
+every step: the fields after `style=`, and the bound steps' lines take the same form. From W14 the trial_begin also says
+whether the plan asked for the role steps (`role`), the playlist count and `jl.browsing.mode` as the probe reads it then, and
+the trial_end how many role steps it recorded ("Role panels" below).
 
 | Field | What |
 |---|---|
@@ -1837,16 +1839,16 @@ GUIDs take over 64 KiB, is refused, and the file goes with the refusal. A refusa
 
 | Field | What |
 |---|---|
-| `ref` | The playlist the panel shows (the session's current), by class: `f10k`, `f50k`, `scratch` (S, below), `other`, `none`. `browser` and `nowplaying` come with the router's role property (W12): until then such a playlist reads `other` |
+| `ref` | The playlist the panel shows (the session's current), by class: `f10k`, `f50k`, `scratch` (S, below), `browser`, `nowplaying`, `other`, `none`. `browser` and `nowplaying` (W14) are the play router's role playlists by its resolved owner (K15): a tagged copy reads `other`, and with Browsing off every playlist does, with nothing read. A probe from before W14 prints `other` for them |
 | `count`, `top_index`, `sel`, `focus` | The view's tracks, the anchor's index (-1 for none), its selected count and its focus |
 | `active` | 1 if the playlist it shows is the active one |
 | `opens` | The session's opens so far (`Counts::opens`): an edit applied as an edit leaves it, a reopen adds one |
 | `rows_hash` | FNV over the location hashes of the rows in view, from the playlist it shows; `-` with none |
-| `text_ok` | For each row in view, the data source's text in every column that's a title format with something in its pattern against `playlist_item_format_title` with that pattern on the panel's own playlist: the one its jl_bind names, or the active one. Not the queue column, nor Playing, whose empty pattern formats to "" for every track, so compared alone any playlist passed. 0 on a cell not the same or a row past the own playlist's end; `-` with no row in view, no such column, or no compared cell with any text, which fails like 0 |
-| `band` | The band's state (W7, `Core/RoleBandText.h`, D224), never its text: `name` (the playlist's name) or `not_found` ("Playlist not found", the playlist gone); `-` for a panel with no band (one that shows the active playlist, or `jl_chrome=none`). W14 and W17 add the role states. A probe from before W7 prints `-` |
+| `text_ok` | For each row in view, the data source's text in every column that's a title format with something in its pattern against `playlist_item_format_title` with that pattern on the panel's own playlist: the one its jl_bind names, a role panel's the one on screen (W14), or the active one. Not the queue column, nor Playing, whose empty pattern formats to "" for every track, so compared alone any playlist passed. 0 on a cell not the same or a row past the own playlist's end; `-` with no row in view, no such column, or no compared cell with any text, which fails like 0 |
+| `band` | The band's state (W7, `Core/RoleBandText.h`, D224), never its text: `name` (the playlist's name) or `not_found` ("Playlist not found", the playlist gone); from W14 a role panel's (`Core/RolePanelPlan.h`): `waiting` (before the router has applied the mode, or while its playlist is being made), `browsing_off` ("Browsing is off" with [Turn On…], D226), `browser_removed` and `nowplaying_removed` (the owner recorded and gone, [Create]), `browser` and `nowplaying` (the role's playlist, with its list's label while it holds it, K18); `-` for a panel with no band (one that shows the active playlist, or `jl_chrome=none`). W17 adds "Playing from". A probe from before W7 prints `-` |
 | `band_h`, `header_h` | The band's height and the column header's, in points, each 0 where there's none or it's hidden, so `scroll_top` is `band_h` plus `header_h`. A probe from before W7 prints `band_h=-` and no `header_h` |
 | `bind_form` | jl_bind's text as the host passed it, with no GUID: `braces` (`guid:{…}`), `bare` (`guid:…`, the braces lost on the way), `guid` (other `guid:` text), `role`, `active`, `other`, `-` for none. `bind=` (the parse) says only `guid` or `unknown` |
-| `bind_ref` | What jl_bind's GUID names: `f10k`, `f50k`, `other`, `-` with no GUID. A panel plays its part in the steps by this, read from the text, so the steps hold on a build that doesn't act on jl_bind |
+| `bind_ref` | What jl_bind's GUID names: `f10k`, `f50k`, `other`, `-` with no GUID; from W14 a role bind's role, `browser` or `nowplaying`. A panel plays its part in the steps by this, read from the text, so the steps hold on a build that doesn't act on jl_bind |
 | `s_differs` | K7: 1 if S has another track than the panel's own playlist at one of the rows in view at least (so `text_ok` can fail when a panel shows S). Only an index both lists have is compared, as S has 20 tracks and a view of more rows isn't a difference by itself; `-` with no S or no index both have, which fails |
 
 **The bound steps**, with the plan's `"bound_steps": 1`, after glass0, glass1, header and resize and before the menu preview,
@@ -1975,6 +1977,72 @@ The outcome goes into `docs/DEVLOG.md`.
 only the braced form; bound-pair's two panels lay out side by side. **Not verified in the host:** whether a splitter with
 one child (bound-one) lays out as the template means; whether `ui_selection_manager` follows a panel that isn't the active
 playlist's; how long the steps take (about 20 s more a launch, a guess).
+
+## Role panels
+
+Panels bound to a role, `jl_bind=role:browser` beside `jl_bind=role:nowplaying` (W14, `code-reviews/2026-11-05-v2/p7-design.md`
+section 4 W14, 3.12, D210, D211, D224, D226, K4, K15, K17). With Browsing off, every install's state in phase 7 and every run's
+unless its plan pins the mode (D230), a role panel shows an empty list under "Browsing is off" with [Turn On…], and nothing is
+made, written or read but the router's cached mode. With Browsing on it shows the play router's Browser or Now Playing (the
+role's resolved owner, K15), which its open makes one hop later if no owner was ever recorded (D211, K17), and a removed one
+stays removed, with [Create] in the band.
+
+```bash
+M=./Scripts/measure_open_path.sh
+L=./Scripts/layouts
+A=~/Projects/Foobar2000-probe/components/<commit>.component
+$M --panels --layout $L/role-pair.txt --label <name> --component $A                 # Browsing off
+$M --panels --layout $L/role-pair.txt --role-steps --label <name> --component $A    # mode 1, 0, 1 (K4)
+```
+
+`Scripts/layouts/role-pair.txt` holds no GUID and no placeholder; the driver knows it by its name and by its `jl_bind=role:`
+lines, and refuses a layout with role binds under another name, `--role-steps` with any other layout, and `--role-steps` with
+`--menu-preview`. The plan's panels trial gets `"role_panels": 1`, and with `--role-steps` also `"role_steps": 1`.
+
+**Browsing off** (no `--role-steps`): the panels trial's four steps as for any layout. The verdict holds both role panels'
+lines at each step to `band=browsing_off ref=none count=0`, and the census to untouched: no playlist made, no property, no
+lock, no jl.browsing key, and no `router_lock` or `router_prop` mark (K11).
+
+**The role steps** (`--role-steps`), after the four steps, each pinning `jl.browsing.mode` through the probe's pin and calling
+`browsingChanged`, as Preferences' Browsing box does with the real key:
+
+| Step | Mode | What it shows |
+|---|---|---|
+| `role_on` | 1 | In a copy that never had Browsing on, each panel's ensure (PanelOpen, a hop after the router's event, K17) makes its role's playlist at the end; the router's refresh puts our lock on the Browser. Both panels show their playlist (`band=browser ref=browser`, `band=nowplaying ref=nowplaying`) |
+| `role_off` | 0 | Both panels `band=browsing_off ref=none count=0`; our lock off; the two playlists stay, tagged, as ordinary playlists |
+| `role_on_again` | 1 | The same two playlists again: their owners are recorded and found, so none is made; our lock back on the Browser |
+
+A step settles once the router's event for it has come, every role panel shows what the mode gives and our lock is where it
+should be (`isRoleStepReady` in `OpenPathProbeCore.h`, with table tests), and then the panel quiet as any step
+(`isPanelsStepReady`, `isPanelsStepSettled`); or after 30 s, `settle=timeout`. Then `# panels_step`, `# role_step` and a
+`# panel` line per panel:
+
+```
+# role_step  <t_ns>  index= step=role_on|role_off|role_on_again mode=0|1 event=0|1 browsing_on=0|1 playlists= added=
+                     tagged_browser= tagged_np= browser=<gh>|- nowplaying=<gh>|- lock= lock_browser=0|1 lock_np=0|1
+                     panel_browser=<gh>|- panel_nowplaying=<gh>|- role_panels= props= playing=0|1 guard_stops=
+```
+
+`added` is the playlist count against `trial_begin`'s; `tagged_*` count the playlists carrying the role tag, whatever the
+mode; `browser` and `nowplaying` are the tagged ones and `panel_*` what the two panels show, each by its GUID's census hash
+(`gh`, as `# census_pl` names it); `lock` counts our locks anywhere; `props` the `router_prop` marks since `trial_begin`. The
+config overlay the panels trial turns on holds the router's owner keys in the process, so the copy's config.sqlite never gets
+them; the two playlists and their properties are the host's to save. The run ends in mode 1, so the census at the plan's end
+reads our lock while the router holds it.
+
+**The verdict**, `probe_report.py --role-panels-verdict <launch folder>`, pass or fail and which: the probe pinned mode 0 at
+launch; the trial ended and every step settled; both role panels say Browsing is off at each of the four steps; then, without
+the role steps, the census untouched, and with them each role step's record and lines as the table says (event, mode,
+`added=2`, one tagged Browser and Now Playing, our lock on the Browser alone in mode 1 and nowhere in mode 0, the panels on the
+two playlists in mode 1 and on none in mode 0, `role_on_again` on `role_on`'s two), index.txt with exactly 2 new GUIDs,
+`role_on`'s, and none gone, and at the plan's end exactly 1 lock, mask 0x40, on the Browser; and nothing played (no guard
+stop, `playing=0` at every role step: K2's gate is this verdict's own last check, as the router's is). The census verdict of
+the role steps' launch reads changed (the two playlists, and K11's marks: its probe pinned mode 0 at launch), which is the
+trial's own, and the report flags it as it flags the router trial's. The report's "Role panels" section has the checks, a
+launch at a time; a failing launch is flagged; the driver exits 2.
+
+**Not verified in the host** (W14: nothing here has run in the app): what a role panel shows between `loadView` and the
+router's start hop (`waiting`, an empty band); [Turn On…] opening the preferences window at SimPlaylist's page; [Create].
 
 ## Trial kind styles
 
@@ -2856,7 +2924,10 @@ D211, D212 as K3 replaces it, D217, K15). Two launches on one run copy:
 
 Each launch has the 10k fixture active (`prepare-run --active`) and its plan `{"kind": "roles", "part": 1|2, "f10k": {...},
 "f50k": {...}}` with `pin_settings` `{"jl.browsing.mode": 1}`. Part 1 runs on a fresh copy and quits with what it made in
-it; part 2 runs on the same copy and removes it. A failed launch of either runs the pair again from a fresh copy. Only
+it; part 2 runs on the same copy and removes it. A failed launch of either runs the pair again from a fresh copy. From W14
+part 2's copy gets `Scripts/layouts/role-pair.txt` as its layout (`prepare-run --layout`), so its role panels open on what
+the startup scan finds; and a third launch, on a fresh copy with role-pair.txt and nothing pinned but what every run pins
+(Browsing off), runs the panels trial with `"role_panels": 1` ("Role panels" above). A failed launch 3 runs again on its own. Only
 playlists the trial makes are written: Browser and Now Playing (`ensure`, and in part 2 the Browser a Show makes), two
 copies of the Browser made as a user's duplicate is (`playlist_get_sideinfo`, then `create_playlist_ex` with it, which
 copies the properties: TIDAL's GUID findings of 2026-11-05), named `spl roles copy`, and the recycler's restore of the
@@ -2880,7 +2951,7 @@ playlists= browser_count= copy_props=` is what part 2 and the census between the
 | 1 | `restore` | that entry restored by its id (`recycler_restore_by_id`), then a hop | a new GUID at the end with the role tag (`restored_tag`, p7-design 11 item 7); the router re-linked it (K3: created after the owner's removal, in this session and mode): `find` and the owner key name it, our lock on it (0x40); the copy still a copy |
 | 1 | `roles` | `# roles` | the three found, one live recorded copy, its side info as made |
 | 2 | `start` | as part 1's | as part 1's |
-| 2 | `scan` | what the router's start hop found; `# roles` again | our lock on the Browser before the trial began (`lock_installs` at `trial_begin`), a tagged Browser and Now Playing, one live recorded copy, tagged, `roleOfIndex` none, no lock |
+| 2 | `scan` | what the router's start hop found; `# roles` again; from W14 first waits (up to 3 s) for every role panel to show a playlist | our lock on the Browser before the trial began (`lock_installs` at `trial_begin`), a tagged Browser and Now Playing, one live recorded copy, tagged, `roleOfIndex` none, no lock; from W14 two role panels, the role:browser one on the Browser found and the role:nowplaying one on Now Playing (`role_panels`, `panel_browser`, `panel_nowplaying`, by census hash) |
 | 2 | `k3_off` | K3: mode 0 pinned and `browsingChanged`; the Browser duplicated (a second copy, made with Browsing off) and removed | the event with `on=0`, no lock of ours; the copy tagged; no `router_prop`; the copies and owner keys as they were |
 | 2 | `k3_on` | mode 1 pinned and `browsingChanged` | no re-link: `find` names no Browser, the owner key still the removed one; both copies recorded, `roleOfIndex` none for both; no lock of ours anywhere |
 | 2 | `k3_show` | `show` the 10k fixture's tracks, then a hop | a fresh Browser at the end, tagged, the owner key naming it, our lock on it; both copies' counts and side info as they were |
@@ -2889,13 +2960,17 @@ playlists= browser_count= copy_props=` is what part 2 and the census between the
 
 Then `# trial_end index= kind=roles part= status= elapsed_ms= steps= passed= guard_stops=`.
 
-**The verdict**, `probe_report.py --roles-verdict <part 1's folder> <part 2's folder>`, pass or fail and which: for each part,
+**The verdict**, `probe_report.py --roles-verdict <part 1's folder> <part 2's folder> <launch 3's folder>`, pass or fail and
+which: for each part,
 the pin, every step and its `ok` (`copy_finder` also on its marks: a `finder_role_skip`, a `finder_detect` with a = 1, no
 `finder_exit` acted or cleared), nothing played (no `# guard`, `playing=0 guard_stops=0` everywhere) and nothing recorded (no
 `# router_start`, `# default_action` or `# play_pause`); then across the two: part 1's census after holds 3 GUIDs more than
 before, the roles line's three, each with its props file; the copy's props file is the same after part 1 and before part 2;
 part 2's roles line equals part 1's (`browser`, `nowplaying`, `copy`, `copies`, `playlists`, `browser_count`, `copy_props`);
-part 2's cleanup leaves the count part 1 began with. Reported, not gated: whether the recycler kept the role tag (11 item 7)
+part 2's cleanup leaves the count part 1 began with; from W14 part 2's scan record has the role panels on what it found
+(a record from before W14, with no panel fields, fails), and launch 3 passes the role panels' checks with Browsing off (both
+panels "Browsing is off" at each step, the census untouched, nothing played), each named "Launch 3: ...". With no launch 3
+the verdict fails on that. Reported, not gated: whether the recycler kept the role tag (11 item 7)
 and whether the playlists were loaded at `on_init` in part 2 (11 item 5: part 2's first `# state` line against the scan's
 count). The report's "Roles" section holds the checks and those two notes; a failing pair is flagged; the driver exits 2.
 
