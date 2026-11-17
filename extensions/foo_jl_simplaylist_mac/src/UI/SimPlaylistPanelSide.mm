@@ -157,6 +157,13 @@ static std::vector<const SimPlaylistPanelSide *> &boundPanelSides() {
     return *sides;
 }
 
+// The other panels' sides, those on the active playlist, which a bound panel's set tells to let go of tracking
+// (setOwnSelection). Kept as the bound ones are; with no bound panel nothing reads it.
+static std::vector<SimPlaylistPanelSide *> &activePanelSides() {
+    static auto *sides = new std::vector<SimPlaylistPanelSide *>();
+    return *sides;
+}
+
 void SimPlaylistPanelSide::bind(SimPlaylistController *controller, simplaylist::PlaylistViewportSession *session,
                                 simplaylist::SdkPlaylistHost *host, PlaylistCommands *commands,
                                 SimPlaylistKnobWatcher *knobWatcher, const simplaylist::SimPlaylistSettings *settings,
@@ -170,7 +177,11 @@ void SimPlaylistPanelSide::bind(SimPlaylistController *controller, simplaylist::
     m_selectionHolder = selectionHolder;
     // The controller sets a bound panel's target on the session before this (-bindTarget), and never changes it.
     m_bound = !session->followsActive();
-    if (m_bound) boundPanelSides().push_back(this);
+    if (m_bound) {
+        boundPanelSides().push_back(this);
+    } else {
+        activePanelSides().push_back(this);
+    }
 }
 
 void SimPlaylistPanelSide::attach(SimPlaylistView *view, SimPlaylistRowProvider *rows) {
@@ -184,6 +195,9 @@ void SimPlaylistPanelSide::detach() {
         std::vector<const SimPlaylistPanelSide *> &sides = boundPanelSides();
         sides.erase(std::remove(sides.begin(), sides.end(), this), sides.end());
         m_bound = false;
+    } else {
+        std::vector<SimPlaylistPanelSide *> &sides = activePanelSides();
+        sides.erase(std::remove(sides.begin(), sides.end(), this), sides.end());
     }
 }
 
@@ -435,6 +449,7 @@ void SimPlaylistPanelSide::trackPlaylistSelection() {
     ui_selection_holder::ptr &selectionHolder = acquiredSelectionHolder(*m_selectionHolder);
     if (selectionHolder.is_valid()) {
         selectionHolder->set_playlist_selection_tracking();
+        m_tracks = true;
     }
 }
 
@@ -450,11 +465,28 @@ void SimPlaylistPanelSide::trackPlaylistSelectionAnew() {
     if (!fresh.is_valid()) return;
     fresh->set_playlist_selection_tracking();
     *m_selectionHolder = fresh;
+    m_tracks = true;
+}
+
+// The let-go when a bound panel sets its tracks (D209, W6f): while any holder tracks, the core stores the active
+// playlist's selection again after every change in the active playlist and every switch, over the bound panel's set, and
+// only a holder's last release clears its flag. So a holder acquired now, which doesn't track, takes this panel's place,
+// and the old one goes after, so a holder is held throughout and the core never clears the selection. Tracking comes back
+// at a take-back (trackPlaylistSelectionAnew) or a Track on the new holder, whose first call stores the selection.
+void SimPlaylistPanelSide::letGoOfTracking() {
+    if (!m_tracks) return;
+    auto mgr = ui_selection_manager::tryGet();
+    if (!mgr.is_valid()) return;
+    ui_selection_holder::ptr quiet = mgr->acquire();
+    if (!quiet.is_valid()) return;
+    *m_selectionHolder = quiet;
+    m_tracks = false;
 }
 
 // A bound panel's own tracks (D209): those selected in the playlist on screen while it's the panel's target, none
 // selected included, as tracking shows an empty selection. Nothing while it shows no playlist, or another one for a
-// moment before its reopen.
+// moment before its reopen. Then the panels on the active playlist let go of tracking (W6f), or the core would put the
+// active playlist's selection over these tracks at its next change there.
 void SimPlaylistPanelSide::setOwnSelection() {
     const std::optional<simplaylist::PlaylistRef> &current = m_session->current();
     if (!current || m_session->target() != current) return;
@@ -463,9 +495,10 @@ void SimPlaylistPanelSide::setOwnSelection() {
     metadb_handle_list selected;
     playlist_manager::get()->playlist_get_selected_items(index, selected);
     ui_selection_holder::ptr &selectionHolder = acquiredSelectionHolder(*m_selectionHolder);
-    if (selectionHolder.is_valid()) {
-        selectionHolder->set_selection(selected);
-    }
+    if (!selectionHolder.is_valid()) return;
+    selectionHolder->set_selection(selected);
+    const std::vector<SimPlaylistPanelSide *> others = activePanelSides();
+    for (SimPlaylistPanelSide *side : others) side->followSelection(simplaylist::SelectionMoment::BoundPanelSet);
 }
 
 bool SimPlaylistPanelSide::viewIsFirstResponder() const {

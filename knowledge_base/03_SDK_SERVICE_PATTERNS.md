@@ -760,6 +760,11 @@ W6f) doesn't do everything `ui.h` says:
 - So calling `set_playlist_selection_tracking()` again on the same holder to "take tracking back" does nothing. To take it
   back, acquire a new holder, call it on that one, then let the old one go (in that order, so some holder is always held
   and the core never clears the selection).
+- While any holder tracks, the core's own callback on the active playlist (items added, reordered, removed or replaced, a
+  selection change, a switch) posts a refresh, and the refresh stores the active playlist's selection again, over
+  whatever a `set_selection()` put there. Changes in other playlists don't trigger it. Only a holder's last release
+  clears its flag, so to keep a set in place, every tracking holder has to go. Swap each one for a newly acquired holder
+  that doesn't track, so some holder is still held. A refresh already posted re-checks when it runs and then does nothing.
 
 SimPlaylist's `Core/SelectionHolderPolicy.h` and `docs/DEVLOG.md` (2026-11-17) have the details.
 

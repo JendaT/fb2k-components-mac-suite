@@ -3967,7 +3967,8 @@ so neither the wiring nor the probe's timing is the cause. The core is: it doesn
   whose flag is set it returns at once and stores nothing. `set_selection` and `set_selection_ex` store what they get and
   clear no holder's flag, so "tracking ends when a set method is called on any holder" doesn't happen. A flag goes only
   with its holder's last release. The core also has its own playlist callback (items added, reordered, removed, selection
-  changed, replaced, in any playlist, and a switch) that posts a refresh of the stored selection while any holder tracks.
+  changed, replaced, and a switch) that posts a refresh of the stored selection while any holder tracks. Corrected in the
+  W6f review entry below: that callback hears the active playlist only, not any playlist.
 - **So**: the Active panel's holder has tracked since its load. W6's take-back at first responder called
   `set_playlist_selection_tracking()` on that same holder: it returned at once, and Properties kept what the bound panel
   had set. The run shows it twice: `focus_active` (5, not 3), and `focus_bound`'s `pre_selection` (0), read after the
@@ -3983,12 +3984,11 @@ so neither the wiring nor the probe's timing is the cause. The core is: it doesn
   run now goes against a fake core that keeps flags as the core does (a second call on a flagged holder stores nothing, a
   set clears no flag), with a second round of focus changes, which needs a second new holder. With the policy's old
   answer (Track) in a scratch copy: 9 failures, the two rows and the run's checks from P's first take-back on.
-- **Not settled**: the core's posted refresh. If it ran as read, the selection change `focus_bound` makes in the 10k
-  fixture (with the Active panel's holder tracking) would have stored S's 3 before `pre_selection` was read, and the same
-  refresh would put the active playlist's selection back over a bound panel's set after any edit or selection in another
-  playlist. The run shows 0 there, so either the refresh didn't run or this reading of it is wrong somewhere. The mixed
-  run doesn't tell which, and nothing in phase 7 depends on it yet: a bound panel sets its tracks again on every change
-  in its own playlist while first responder. A probe read for it is a question for the orchestrator.
+- **The core's posted refresh** (this bullet first called it unsettled, on a misreading of the run; the W6f review entry
+  below has the corrected reading and the fix): the refresh runs on the active playlist's events only. `focus_bound`'s 0
+  comes from a selection change in the 10k fixture, which isn't active, so it doesn't show the refresh failing to run.
+  A2's own data shows it running on the active playlist: `select_active` stored S's 3 in bound-mixed and 0 in bound-pair,
+  where no holder tracks, and `put_back`'s switch stored 1 against 5.
 - **Classic**: unchanged. The new call never happens without a bound panel. Untested in the host: nothing was launched;
   the bound-mixed run at the run's tip is the check.
 
@@ -4041,3 +4041,46 @@ scripts only.
   at 0 or showing 3, A's selection not grown or grown by two, Properties already at the count or unread, no `pre_*` at
   `edit_bound`, the step not driven), and the probe-before-the-poll case now fails three checks. The self-test's fake
   writes the fields. Docs: OPEN_PATH_PROBE.md, the step table, the fields and the mixed verdict.
+
+## 2026-11-17: a panel on the active playlist lets go of tracking when a bound panel sets (W6f review)
+
+The review's finding: the W6f entry above read A2's data wrongly, and called the core's posted refresh unsettled. It runs,
+on the active playlist's events. Since a panel on the active playlist holds a tracking holder for its whole life (its
+original one, then the one W6f's take-back acquires), any selection, edit or switch in the active playlist put the
+active playlist's selection over a bound panel's set while the bound view was first responder, against D209 ("Properties
+would show the active playlist's selection while the user selects elsewhere"). The bound panel never hears those
+changes, so it can't set its tracks again. Nothing gated it.
+
+- **The corrected reading** (the same arm64 slice, `otool -tV`; nothing launched). The callback is a
+  `playlist_callback_single_static`, so it hears the active playlist only, with flags `0x51b`: items added, reordered,
+  removed, a selection change, items replaced, and a playlist switch. Each posts one refresh (one pending at a time), and
+  only while some holder tracks the selection or the playlist. When it runs, the refresh checks the counts again: it
+  stores the active playlist's selected tracks while a holder tracks the selection, and does nothing when none does.
+  A holder's last release takes its flag off the count. When the core's last holder goes, it posts its clear. This
+  matches all of A2's data: `select_active` stored S's 3 in bound-mixed and 0 in bound-pair (no Active panel, so no
+  holder tracks); `put_back`'s switch stored 1 against 5; `focus_bound`'s selection change in the 10k fixture, which isn't
+  active, stored nothing (0).
+- **Fix**: after a bound panel's set (`SimPlaylistPanelSide::setOwnSelection`), every panel on the active playlist hears
+  `SelectionMoment::BoundPanelSet`, and the policy answers `LetGo`. `letGoOfTracking` acquires a holder, puts it in place
+  of the panel's tracking one and lets the old one go, so the tracking count falls to 0 (only SimPlaylist's holders
+  track in the sandbox: bound-pair's 0 shows that). Some holder is held throughout, so the core never posts its clear.
+  A refresh already pending finds no tracking holder and does nothing. Tracking comes back as before. At the panel's own
+  first responder, `TrackAnew` stores the active playlist's selection at once. With no bound view first responder, a
+  load, a switch or a new track makes a `Track` on the holder it let go to, which has no flag, so this time the call
+  takes tracking back (D209's per-track reclaim). Before, that call did nothing on this core. The side keeps `m_tracks`,
+  so a set that finds nothing tracking acquires nothing. The panels on the active playlist go in a second list next to
+  the bound ones. Only a bound panel's set reads it.
+- **Tests**: `SelectionHolderPolicyTests` (107 checks). Table rows: "let go" at `BoundPanelSet` in the three scenes an
+  Active panel can be in then (inside a bound view's `-becomeFirstResponder` the window still holds the previous first
+  responder), nothing for a bound panel, and nothing with no bound panel (in the no-bound sweep). The fake core now
+  keeps the refresh (`activeChanged`: while a holder's flag is set, the active playlist's selection is stored again) and
+  the flag going with the release. The two-panel run checks that Properties stays B's after a selection, a selection
+  change and a switch in the active playlist while B is first responder. It checks that P lets go at each of B's sets,
+  and that a new track with neither view first responder takes tracking back on P's own holder. With the policy
+  answering nothing at `BoundPanelSet` in a scratch copy: 16 failures, among them each "leaves it B's" check after a
+  change in the active playlist.
+- **Classic**: unchanged. Only a bound panel's set tells anyone, and with no bound panel the policy answers nothing at
+  `BoundPanelSet`. The new list and `m_tracks` are written in classic and never read. Untested in the host: nothing was
+  launched. The mixed verdict's new check (next commit) is the gate, on the bound-mixed run at the run's tip.
+- **Not covered**: another component's tracking holder, outside SimPlaylist, would keep the core refreshing. No component
+  in this repo tracks. The sandbox shows none (bound-pair's 0).

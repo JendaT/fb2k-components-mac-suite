@@ -116,10 +116,12 @@ public:
     void watchKnobRelease() override;
 
     // SelectionHolderPort: the panel's selection holder, acquired at its first call, and acquired again for a take-back
-    // at first responder while a bound panel exists (trackPlaylistSelectionAnew).
+    // at first responder while a bound panel exists (trackPlaylistSelectionAnew) and for a let-go when a bound panel sets
+    // its tracks (letGoOfTracking).
     void trackPlaylistSelection() override;
     void trackPlaylistSelectionAnew() override;
     void setOwnSelection() override;
+    void letGoOfTracking() override;
 
     // What the controller's handlers call too.
     NSInteger currentPlaylistIndex();
@@ -145,6 +147,10 @@ private:
     // What a block queued for a later turn checks before it reaches this: reset by detach().
     std::shared_ptr<char> m_alive = std::make_shared<char>(0);
     // This panel shows a playlist by jl_bind (its session has a target): set by bind(), which then counts it among the
-    // bound panels every panel's selectionScene() reads, until detach().
+    // bound panels every panel's selectionScene() reads, until detach(). Otherwise bind() counts it among the panels on
+    // the active playlist, which a bound panel's set tells (setOwnSelection).
     bool m_bound = false;
+    // The holder in *m_selectionHolder was told to track: set by trackPlaylistSelection() and trackPlaylistSelectionAnew(),
+    // cleared by letGoOfTracking(), which does nothing without it.
+    bool m_tracks = false;
 };
