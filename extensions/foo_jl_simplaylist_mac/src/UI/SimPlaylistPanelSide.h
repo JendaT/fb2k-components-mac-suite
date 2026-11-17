@@ -115,8 +115,10 @@ public:
     void flushNoted() override;
     void watchKnobRelease() override;
 
-    // SelectionHolderPort: the panel's selection holder, acquired at its first call.
+    // SelectionHolderPort: the panel's selection holder, acquired at its first call, and acquired again for a take-back
+    // at first responder while a bound panel exists (trackPlaylistSelectionAnew).
     void trackPlaylistSelection() override;
+    void trackPlaylistSelectionAnew() override;
     void setOwnSelection() override;
 
     // What the controller's handlers call too.

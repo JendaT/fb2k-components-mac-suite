@@ -4,12 +4,20 @@
 //
 //  What a panel tells its selection holder, which is what Selection Properties shows (D209, K10; p7-design 3.4). A
 //  panel on the active playlist tells it to track that playlist's selection (set_playlist_selection_tracking), as it
-//  always has: at its load, at a switch and at every new track, which takes back tracking another component's set ended.
+//  always has: at its load, at a switch and at every new track, meant to take back tracking another component's set ended
+//  (on the core a call after the first does nothing; see below).
 //  A bound panel never tracks, as tracking follows the active playlist: it sets its own playlist's selected tracks
 //  (set_selection) when its view becomes first responder, and again on a change of its selection or a new track while it
-//  is. A set on any holder ends tracking (SDK ui.h), so while a bound panel exists a panel on the active playlist takes
-//  tracking back when its view becomes first responder, and while a bound panel's view is first responder the others
-//  leave Properties to it. With no bound panel every answer is today's.
+//  is. While a bound panel exists a panel on the active playlist takes tracking back when its view becomes first
+//  responder, and while a bound panel's view is first responder the others leave Properties to it. With no bound panel
+//  every answer is today's.
+//
+//  The take-back goes to a holder acquired then (TrackAnew), not the panel's own (W6f, docs/DEVLOG.md 2026-11-17). The SDK
+//  says a set on any holder ends tracking and set_playlist_selection_tracking stores the playlist's selection at once
+//  (ui.h). The core (2.26, read from its code) keeps a tracking flag on each holder instead: the first call sets it and
+//  stores the selection, a call on a holder whose flag is set returns at once, and a set on another holder clears no flag.
+//  A panel on the active playlist has tracked since its load, so a second call on its own holder changed nothing and
+//  Properties kept the bound panel's tracks. A new holder has no flag, so its first call stores the selection.
 //
 //  SimPlaylistPanelSide reads the scene and is the holder (UI/SimPlaylistPanelSide.h). Pure C++, no SDK; unit tested
 //  over a fake holder in Tests/SelectionHolderPolicyTests.cpp. Main thread only.
@@ -37,9 +45,10 @@ struct SelectionScene {
     bool boundFirstResponder = false;  // a bound panel's view is its window's first responder, this one included
 };
 
-// What the holder hears: nothing, set_playlist_selection_tracking, or set_selection with the tracks selected in the
-// playlist the panel shows.
-enum class SelectionHolderCall { None, Track, Set };
+// What the holder hears: nothing, set_playlist_selection_tracking, set_playlist_selection_tracking on a holder acquired
+// now that then takes the panel's holder's place, or set_selection with the tracks selected in the playlist the panel
+// shows.
+enum class SelectionHolderCall { None, Track, TrackAnew, Set };
 
 constexpr SelectionHolderCall selectionHolderCall(SelectionMoment moment, const SelectionScene &scene) {
     if (scene.bound) {
@@ -62,7 +71,8 @@ constexpr SelectionHolderCall selectionHolderCall(SelectionMoment moment, const 
         case SelectionMoment::NewTrack:
             return scene.boundFirstResponder ? SelectionHolderCall::None : SelectionHolderCall::Track;
         case SelectionMoment::BecameFirstResponder:
-            return scene.boundPanels ? SelectionHolderCall::Track : SelectionHolderCall::None;
+            // On a holder of its own: the core ignores the call on one that already tracks (see the top).
+            return scene.boundPanels ? SelectionHolderCall::TrackAnew : SelectionHolderCall::None;
         case SelectionMoment::SelectionChanged:
             // Tracking follows it by itself.
             return SelectionHolderCall::None;
@@ -76,6 +86,9 @@ public:
     virtual ~SelectionHolderPort() = default;
     // set_playlist_selection_tracking.
     virtual void trackPlaylistSelection() = 0;
+    // set_playlist_selection_tracking on a holder acquired now, which then takes the place of the panel's holder: the old
+    // one is let go after the call, so a holder is held throughout.
+    virtual void trackPlaylistSelectionAnew() = 0;
     // set_selection with the tracks selected in the playlist the panel shows; nothing when it shows none.
     virtual void setOwnSelection() = 0;
 };
@@ -84,6 +97,9 @@ inline void followSelection(SelectionMoment moment, const SelectionScene &scene,
     switch (selectionHolderCall(moment, scene)) {
         case SelectionHolderCall::Track:
             holder.trackPlaylistSelection();
+            break;
+        case SelectionHolderCall::TrackAnew:
+            holder.trackPlaylistSelectionAnew();
             break;
         case SelectionHolderCall::Set:
             holder.setOwnSelection();

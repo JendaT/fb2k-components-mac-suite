@@ -748,6 +748,21 @@ class my_abort_callback : public abort_callback_impl {
 abort_callback_dummy aborter;
 ```
 
+## 12. ui_selection_holder on the macOS core
+
+What Selection Properties shows comes from `ui_selection_manager`. The core 2.26 (read from its code, 2026-11-17, SimPlaylist
+W6f) doesn't do everything `ui.h` says:
+
+- Each holder has its own tracking flag, clear when `acquire()` makes it. `set_playlist_selection_tracking()` on a holder
+  whose flag is clear sets it and stores the active playlist's selection at once. On a holder whose flag is already set it
+  returns at once and stores nothing.
+- `set_selection()` stores what it gets but clears no holder's flag: tracking doesn't end when another holder sets.
+- So calling `set_playlist_selection_tracking()` again on the same holder to "take tracking back" does nothing. To take it
+  back, acquire a new holder, call it on that one, then let the old one go (in that order, so some holder is always held
+  and the core never clears the selection).
+
+SimPlaylist's `Core/SelectionHolderPolicy.h` and `docs/DEVLOG.md` (2026-11-17) have the details.
+
 ## Best Practices
 
 1. **Always use anonymous namespaces** for service implementations

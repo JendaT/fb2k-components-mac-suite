@@ -430,11 +430,26 @@ void SimPlaylistPanelSide::trackPlaylistSelection() {
     // set_playlist_selection_tracking() auto-follows the active playlist's selection,
     // keeping Selection Properties (sections=metadata) in sync after playlist switches.
     // Tracking can end if another component calls a set method on its own holder, so we
-    // re-call here on every playlist switch and new-track event to reclaim it.
+    // re-call here on every playlist switch and new-track event to reclaim it. (On the core 2.26 a re-call on a holder
+    // that already tracks does nothing, so this takes nothing back: classic keeps it as it was; see below.)
     ui_selection_holder::ptr &selectionHolder = acquiredSelectionHolder(*m_selectionHolder);
     if (selectionHolder.is_valid()) {
         selectionHolder->set_playlist_selection_tracking();
     }
+}
+
+// The take-back at first responder while a bound panel exists (D209, W6f): tracking on a holder acquired now, which then
+// takes the place of the panel's. The core ignores set_playlist_selection_tracking on a holder that already tracks, and
+// this panel's has since its load; a bound panel's set_selection on its own holder ends nothing (Core/
+// SelectionHolderPolicy.h, docs/DEVLOG.md 2026-11-17). A new holder's first call stores the active playlist's selection
+// at once. The old one goes only after it, so a holder is held throughout and the core never clears the selection.
+void SimPlaylistPanelSide::trackPlaylistSelectionAnew() {
+    auto mgr = ui_selection_manager::tryGet();
+    if (!mgr.is_valid()) return;
+    ui_selection_holder::ptr fresh = mgr->acquire();
+    if (!fresh.is_valid()) return;
+    fresh->set_playlist_selection_tracking();
+    *m_selectionHolder = fresh;
 }
 
 // A bound panel's own tracks (D209): those selected in the playlist on screen while it's the panel's target, none

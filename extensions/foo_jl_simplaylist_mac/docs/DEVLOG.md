@@ -3951,3 +3951,43 @@ or in `editFinished` passed every gate. Probe and scripts only; the normal build
   self-test's fake writes them.
 - **For the orchestrator**: the mixed verdict at the batch tip now covers the click path in the app's order. Before this
   commit's archive, the click check fails (no `pre_selection` at `select_bound`).
+
+## 2026-11-17: an Active panel takes Properties back on first responder (W6f)
+
+A2's gate failure (D245): in bound-mixed, at `focus_active` Properties kept the bound panel's 5 after the Active panel's
+view became first responder, where the Active playlist's 3 was due. The first-responder path is wired (the view's
+`-becomeFirstResponder` calls the delegate, the policy answers Track for a panel on the active playlist while a bound
+panel exists, and no skip rule applies at that moment) and the probe reads a settled step (over 1.1 s after the change),
+so neither the wiring nor the probe's timing is the cause. The core is: it doesn't do what ui.h says.
+
+- **What the core does** (foobar2000 2.26, the arm64 slice of the installed app, read with `otool -tV`; the holder's
+  vtable is found through its RTTI name `N12_GLOBAL__N_124ui_selection_holder_implE`; nothing was launched). One stored
+  selection. Each holder has a tracking flag, clear when `acquire()` makes it. `set_playlist_selection_tracking()` on a
+  holder whose flag is clear sets it, counts it, and stores the active playlist's selected tracks at once; on a holder
+  whose flag is set it returns at once and stores nothing. `set_selection` and `set_selection_ex` store what they get and
+  clear no holder's flag, so "tracking ends when a set method is called on any holder" doesn't happen. A flag goes only
+  with its holder's last release. The core also has its own playlist callback (items added, reordered, removed, selection
+  changed, replaced, in any playlist, and a switch) that posts a refresh of the stored selection while any holder tracks.
+- **So**: the Active panel's holder has tracked since its load. W6's take-back at first responder called
+  `set_playlist_selection_tracking()` on that same holder: it returned at once, and Properties kept what the bound panel
+  had set. The run shows it twice: `focus_active` (5, not 3), and `focus_bound`'s `pre_selection` (0), read after the
+  Active panel became first responder there too, where 3 was due.
+- **Fix**: the take-back goes to a holder acquired then (`SelectionHolderCall::TrackAnew`,
+  `SimPlaylistPanelSide::trackPlaylistSelectionAnew`): acquire, `set_playlist_selection_tracking()` on the new holder
+  (flag clear, so it stores the active playlist's selection at once), then the new one takes the old one's place, which
+  releases the old one after the call, so a holder is held throughout and the core never posts its clear. Only at
+  first responder and only while a bound panel exists, as before; with no bound panel the policy still answers nothing
+  there, and load, switch and new track stay Track on the panel's own holder, today's calls.
+- **Tests**: `SelectionHolderPolicyTests` (81 checks): the take-back row reads "track anew", also with the window still
+  holding the bound view as first responder (inside `-becomeFirstResponder`, AppKit hasn't moved it yet); the two-panel
+  run now goes against a fake core that keeps flags as the core does (a second call on a flagged holder stores nothing, a
+  set clears no flag), with a second round of focus changes, which needs a second new holder. With the policy's old
+  answer (Track) in a scratch copy: 9 failures, the two rows and the run's checks from P's first take-back on.
+- **Not settled**: the core's posted refresh. If it ran as read, the selection change `focus_bound` makes in the 10k
+  fixture (with the Active panel's holder tracking) would have stored S's 3 before `pre_selection` was read, and the same
+  refresh would put the active playlist's selection back over a bound panel's set after any edit or selection in another
+  playlist. The run shows 0 there, so either the refresh didn't run or this reading of it is wrong somewhere. The mixed
+  run doesn't tell which, and nothing in phase 7 depends on it yet: a bound panel sets its tracks again on every change
+  in its own playlist while first responder. A probe read for it is a question for the orchestrator.
+- **Classic**: unchanged. The new call never happens without a bound panel. Untested in the host: nothing was launched;
+  the bound-mixed run at the run's tip is the check.

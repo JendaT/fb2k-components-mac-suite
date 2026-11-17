@@ -5,8 +5,9 @@
 //  What a panel tells its selection holder (Core/SelectionHolderPolicy.h; D209, K10), over a fake holder that logs each
 //  call: a table of moments and scenes, with K10's new-track rows; every scene with no bound panel against today's calls;
 //  every bound scene for no tracking; and two panels, one on the active playlist and one bound, through a run of focus
-//  changes and new tracks against a fake Properties, where a set ends tracking as the SDK says (ui.h). Pure C++,
-//  compiled standalone; run by Scripts/build.sh.
+//  changes and new tracks against a fake core that keeps Properties as the core 2.26 does (W6f): a tracking flag on each
+//  holder, a second tracking call on a flagged holder doing nothing, and a set clearing no flag. Pure C++, compiled
+//  standalone; run by Scripts/build.sh.
 //
 
 #include "../src/Core/SelectionHolderPolicy.h"
@@ -26,6 +27,7 @@ class FakeHolder : public SelectionHolderPort {
 public:
     std::string log;
     void trackPlaylistSelection() override { log += log.empty() ? "track" : " track"; }
+    void trackPlaylistSelectionAnew() override { log += log.empty() ? "track anew" : " track anew"; }
     void setOwnSelection() override { log += log.empty() ? "set" : " set"; }
 };
 
@@ -76,8 +78,10 @@ const Row kRows[] = {
     {"classic: first responder already changes nothing at a new track", SelectionMoment::NewTrack, kClassicFocused, "track"},
 
     // A panel on the active playlist beside a bound panel (D209).
-    {"active beside bound: tracking taken back at first responder", SelectionMoment::BecameFirstResponder,
-     kActiveBesideBound, "track"},
+    {"active beside bound: tracking taken back at first responder, on a holder acquired then, as the core ignores a "
+     "second call on one that tracks (W6f)", SelectionMoment::BecameFirstResponder, kActiveBesideBound, "track anew"},
+    {"active beside bound: the same while the window still holds a bound view as its first responder",
+     SelectionMoment::BecameFirstResponder, kActiveBesideFocusedBound, "track anew"},
     {"active beside bound: at a new track while no bound view is first responder", SelectionMoment::NewTrack,
      kActiveFocusedBesideBound, "track"},
     {"active beside bound: none at a new track while a bound view is first responder (K10)", SelectionMoment::NewTrack,
@@ -143,33 +147,62 @@ void testBoundNeverTracks() {
     }
 }
 
-// Selection Properties as the SDK keeps it (ui.h): tracking shows the active playlist's selection until a set on any
-// holder ends it; a set shows what it set.
-struct FakeProperties {
-    bool tracking = false;
+// Selection Properties as the core 2.26 keeps it, read from its code (W6f, docs/DEVLOG.md 2026-11-17), where the SDK
+// (ui.h) says a set on any holder ends tracking: one stored selection; a tracking flag on each holder, clear on a new
+// one; set_playlist_selection_tracking on a holder with its flag clear sets it and stores the active playlist's
+// selection, and on one with its flag set does nothing; set_selection stores what it sets and clears no flag. What the
+// core's own playlist callback does on later events while a holder tracks isn't modelled (the sandbox's mixed run showed
+// no refresh after a selection change in a bound playlist, docs/DEVLOG.md): here the active playlist's selection reaches
+// Properties only through a tracking call.
+struct FakeCore {
     std::string shown = "nothing";
     std::string activeSelection = "active's";
+    int acquired = 0;
 };
 
+// A panel's holder in the fake core: acquired at its first call, and again for a take-back anew.
 class PanelHolder : public SelectionHolderPort {
 public:
-    PanelHolder(FakeProperties &properties, std::string own) : m_properties(properties), m_own(std::move(own)) {}
+    PanelHolder(FakeCore &core, std::string own) : m_core(core), m_own(std::move(own)) {}
     void trackPlaylistSelection() override {
-        m_properties.tracking = true;
-        m_properties.shown = m_properties.activeSelection;
         tracks++;
+        acquireOnce();
+        track();
+    }
+    void trackPlaylistSelectionAnew() override {
+        tracks++;
+        anew++;
+        // The new holder, flag clear, takes the old one's place after its call.
+        m_core.acquired++;
+        m_held = true;
+        m_tracking = false;
+        track();
     }
     void setOwnSelection() override {
-        m_properties.tracking = false;
-        m_properties.shown = m_own;
         sets++;
+        acquireOnce();
+        m_core.shown = m_own;
     }
+    bool tracking() const { return m_tracking; }
     int tracks = 0;
+    int anew = 0;
     int sets = 0;
 
 private:
-    FakeProperties &m_properties;
+    void acquireOnce() {
+        if (m_held) return;
+        m_held = true;
+        m_core.acquired++;
+    }
+    void track() {
+        if (m_tracking) return;  // the core returns at once: nothing stored
+        m_tracking = true;
+        m_core.shown = m_core.activeSelection;
+    }
+    FakeCore &m_core;
     std::string m_own;
+    bool m_held = false;
+    bool m_tracking = false;
 };
 
 // A panel on the active playlist (P) and one bound (B), in one window, through what a user does: Properties follows
@@ -177,7 +210,7 @@ private:
 // selection changing reaches Properties only through tracking.
 void testTwoPanels() {
     g_context = "two panels";
-    FakeProperties properties;
+    FakeCore properties;
     PanelHolder active(properties, "-"), bound(properties, "bound's");
     bool activeFocused = false, boundFocused = false;
     auto scene = [&](bool isBound) {
@@ -196,11 +229,12 @@ void testTwoPanels() {
     };
 
     both(SelectionMoment::Loaded);
-    CHECK(properties.tracking && properties.shown == "active's", "at load the active playlist's selection, tracked");
+    CHECK(active.tracking() && properties.shown == "active's", "at load the active playlist's selection, tracked");
     CHECK_EQ(bound.tracks + bound.sets, 0, "the bound panel told its holder nothing");
 
     focus(true);
-    CHECK(!properties.tracking && properties.shown == "bound's", "B first responder: its selection");
+    CHECK(properties.shown == "bound's", "B first responder: its selection");
+    CHECK(active.tracking(), "and P's holder still tracks, as the core clears no flag on a set");
     CHECK_EQ(bound.sets, 1, "set once");
 
     both(SelectionMoment::NewTrack);
@@ -215,17 +249,29 @@ void testTwoPanels() {
     CHECK_EQ(bound.sets, 3, "B's own changing, first responder, sets it again");
 
     focus(false);
-    CHECK(properties.tracking && properties.shown == "active's, changed", "P first responder: tracking again");
+    CHECK(properties.shown == "active's, changed", "P first responder: the active playlist's selection again (W6f)");
     CHECK_EQ(active.tracks, 2, "taken back once");
+    CHECK_EQ(active.anew, 1, "on a holder acquired then, as a second call on its own would do nothing");
+    CHECK_EQ(properties.acquired, 3, "P's holder, B's, and P's new one");
+
+    // Again, after B had the focus a second time: P's new holder tracks, so the take-back needs another one.
+    focus(true);
+    CHECK(properties.shown == "bound's", "B first responder again: its selection");
+    CHECK_EQ(bound.sets, 4, "set at becoming it");
+    properties.activeSelection = "active's, changed again";
+    focus(false);
+    CHECK(properties.shown == "active's, changed again", "P first responder again: the active playlist's selection");
+    CHECK_EQ(active.anew, 2, "on another new holder");
 
     both(SelectionMoment::SelectionChanged);
-    CHECK_EQ(bound.sets, 3, "B's selection changing while not first responder sets nothing");
-    CHECK(properties.shown == "active's, changed", "Properties still P's");
+    CHECK_EQ(bound.sets, 4, "B's selection changing while not first responder sets nothing");
+    CHECK(properties.shown == "active's, changed again", "Properties still P's");
 
     both(SelectionMoment::NewTrack);
-    CHECK_EQ(active.tracks, 3, "a new track with P first responder takes tracking back, as today");
+    CHECK_EQ(active.tracks, 4, "a new track with P first responder takes tracking back, as today");
+    CHECK_EQ(active.anew, 2, "on its own holder, as today");
     CHECK_EQ(bound.tracks, 0, "B never tracked");
-    CHECK_EQ(bound.sets, 3, "and set nothing at it");
+    CHECK_EQ(bound.sets, 4, "and set nothing at it");
 }
 
 }  // namespace
