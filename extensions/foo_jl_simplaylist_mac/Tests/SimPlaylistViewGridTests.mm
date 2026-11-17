@@ -8,7 +8,8 @@
 //  groups and -grid_metrics, so these check the view against GridLayout.h, which Tests/GridLayoutTests.cpp checks.
 //  Pixel probes, not an image compare: a solid fake cover in each detected tile's cover rect and none, only an outline,
 //  for an estimated tile; covers looked up only for detected tiles whose cover a slice meets; caption ink; the
-//  selection ring, 3 points for a whole group and 1 for part of one; the play badge. Geometry: the document as tall as
+//  selection ring, 3 points for a whole group and 1 for part of one; the play badge; the echo's outlined badge (W17), none
+//  at -1, unlike the play badge, which wins on its own group. Geometry: the document as tall as
 //  GridLayout says at clip widths of 400, 800 and 1,600 and always the clip's width; a width change across a column
 //  threshold keeps the anchor's item at its screen y, one within a threshold keeps the height; a Grid anchor read, left
 //  and applied comes back exactly, and so does the hint; a List anchor lands on its track's tile row; a point's row is a
@@ -529,6 +530,50 @@ void testPlayBadge() {
     const NSRect other = rectOf(grid.coverRect(0));
     CHECK(sameRGB(bitmap.at(NSMinX(other) + 9.5, NSMaxY(other) - 18.5), kMagenta, 2), "no badge on another cover");
     CHECK(coverShown(bitmap, other), "which shows its cover alone");
+}
+
+// The echo (p7-design W17, D225): -1 draws what a view that never had one draws; at a track, its group's cover carries an
+// outlined badge where the play badge goes: the accent ring at the disc's edge, a dark wash inside it where the play
+// badge is solid accent, the cover elsewhere; no other cover changes; and on the playing group the play badge wins.
+void testEchoBadge() {
+    g_context = "echo badge";
+    HostedView plain = gridView(NSMakeSize(400, 500), gridSettings(), rawGroups(6, 5));
+    plain.source.artImage = solidCover();
+    CHECK_EQ(plain.view.echoIndex, -1, "none by default");
+    const Bitmap before = drawSlice(plain.view, plain.view.bounds, kLight);
+
+    HostedView host = gridView(NSMakeSize(400, 500), gridSettings(), rawGroups(6, 5));
+    host.source.artImage = solidCover();
+    host.view.echoIndex = 7;  // group 1
+    const GridLayout grid = expectedGrid(host.view, 400);
+    const Bitmap bitmap = drawSlice(host.view, host.view.bounds, kLight);
+    host.view.echoIndex = -1;
+    CHECK(drawSlice(host.view, host.view.bounds, kLight).bytes == before.bytes, "-1, set back, draws today's bytes");
+
+    const RGBA accent = resolved([NSColor controlAccentColor], kLight);
+    const NSRect echoed = rectOf(grid.coverRect(1));
+    // The disc is 24 points, 6 in from the corner, its centre 18 in: the ring 2 points wide at its edge, 10 to 12 out.
+    CHECK(sameRGB(bitmap.at(NSMinX(echoed) + 7.5, NSMaxY(echoed) - 18.5), accent, 8), "the accent ring at the disc's edge");
+    const RGBA inside = bitmap.at(NSMinX(echoed) + 9.5, NSMaxY(echoed) - 18.5);
+    CHECK(!sameRGB(inside, accent, 30), "inside it, where the play badge is solid accent, no accent fill");
+    CHECK(!sameRGB(inside, kMagenta, 30), "but a wash over the cover");
+    CHECK(sameRGB(bitmap.at(NSMinX(echoed) + 2, NSMinY(echoed) + 2), kMagenta, 2) &&
+              sameRGB(bitmap.at(NSMidX(echoed), NSMidY(echoed)), kMagenta, 2),
+          "the cover elsewhere as it was");
+    for (long g = 0; g < 6; g++) {
+        if (g == 1) continue;
+        const NSRect other = rectOf(grid.coverRect(g));
+        if (!NSIntersectsRect(other, host.view.bounds)) continue;
+        CHECK(sameRGB(bitmap.at(NSMinX(other) + 9.5, NSMaxY(other) - 18.5), kMagenta, 2), "no badge on another cover");
+    }
+
+    host.view.playingIndex = 6;  // group 1 too
+    host.view.echoIndex = 7;
+    const Bitmap both = drawSlice(host.view, host.view.bounds, kLight);
+    CHECK(sameRGB(both.at(NSMinX(echoed) + 9.5, NSMaxY(echoed) - 18.5), accent, 2),
+          "the playing group's own badge wins over the echo's");
+    host.view.echoIndex = -1;
+    CHECK(drawSlice(host.view, host.view.bounds, kLight).bytes == both.bytes, "the same bytes as the play badge alone");
 }
 
 // The document is as tall as GridLayout says, and as wide as the clip, whatever the columns and the gutter.
@@ -2400,6 +2445,7 @@ int main() {
         testArtAskedForDetectedTilesInTheSlice();
         testSelectionRing();
         testPlayBadge();
+        testEchoBadge();
         testDocumentSizeAtWidths();
         testWidthChangeKeepsTheAnchor();
         testGridAnchorRoundTrip();

@@ -10,8 +10,9 @@
 //  values asked, and Rows text only for the rows a 300-point slice meets; a light header 28 points tall with its rule,
 //  and with none the first track at 0; the selection and the playing row filled from x 0; the art plan with no group
 //  column to gate it; the cell column a cover's arrival redraws and marks, and a draw inside it that lays out no text;
-//  and List's bytes the same after a round trip through Rows in the same process. Art is at scale 1, as a view with no
-//  window has it. Run by Scripts/build.sh.
+//  and List's bytes the same after a round trip through Rows in the same process; the echo (W17): -1 draws as before it
+//  existed, a row from x 0 in the playing tint at half its alpha with the title's mark, unlike a plain or the playing row.
+//  Art is at scale 1, as a view with no window has it. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
@@ -359,6 +360,60 @@ void testSelectionFromZero() {
     }
 }
 
+// Whether two draws of one slice have the same bytes in [x0, x1) x [y0, y1), view coordinates.
+bool sameRegion(const Bitmap &a, const Bitmap &b, CGFloat x0, CGFloat y0, CGFloat x1, CGFloat y1) {
+    for (CGFloat y = y0; y < y1; y++) {
+        for (CGFloat x = x0; x < x1; x++) {
+            const RGBA p = a.at(x, y);
+            const RGBA q = b.at(x, y);
+            if (p.r != q.r || p.g != q.g || p.b != q.b || p.a != q.a) return false;
+        }
+    }
+    return true;
+}
+
+// The echo (p7-design W17, D225) in Rows: -1 draws what a view that never had one draws; at track 4 the row from x 0 holds
+// the playing tint at half its alpha, the cover over it, and the title "\u25B7 " in front, every other row as before;
+// the playing row's fill and mark differ from it, and the playing row wins on its own row.
+void testEcho() {
+    for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        g_context = std::string("echo, ") + ([appearance isEqualToString:kLight] ? "light" : "dark");
+        HostedView plain = rowsView(rowsSettings(1), rawGrouped());
+        plain.source.artImage = solidCover();
+        CHECK_EQ(plain.view.echoIndex, -1, "none by default");
+        const Bitmap before = drawSlice(plain.view, kSlice, appearance);
+
+        HostedView host = rowsView(rowsSettings(1), rawGrouped());
+        host.source.artImage = solidCover();
+        host.view.echoIndex = 4;
+        const Bitmap echo = drawSlice(host.view, kSlice, appearance);
+        host.view.echoIndex = -1;
+        CHECK(drawSlice(host.view, kSlice, appearance).bytes == before.bytes, "-1, set back, draws today's bytes");
+
+        const RGBA yellow = resolved([NSColor systemYellowColor], appearance);
+        const RGBA half = {(int)std::lround(yellow.r * 0.075), (int)std::lround(yellow.g * 0.075),
+                           (int)std::lround(yellow.b * 0.075), (int)std::lround(255 * 0.075)};
+        const NSRect row = trackRect(host, 4);
+        const RGBA tinted = echo.at(1, NSMidY(row));
+        CHECK(sameRGB(tinted, half, 2) && std::abs(tinted.a - half.a) <= 2, "the row from x 0: half the playing tint");
+        CHECK(coverInCell(echo, row), "with its cover over it");
+        CHECK(!sameRegion(echo, before, kTextX, NSMinY(row), kTextX + 40, NSMidY(row)), "the title's start: the mark");
+        CHECK(sameRegion(echo, before, 0, 0, NSWidth(kSlice), NSMinY(row)) &&
+                  sameRegion(echo, before, 0, NSMaxY(row), NSWidth(kSlice), NSHeight(kSlice)),
+              "every other row as before");
+
+        HostedView playingHost = rowsView(rowsSettings(1), rawGrouped());
+        playingHost.source.artImage = solidCover();
+        playingHost.view.playingIndex = 4;
+        const Bitmap playing = drawSlice(playingHost.view, kSlice, appearance);
+        CHECK(std::abs(playing.at(1, NSMidY(row)).a - tinted.a) > 10, "the echo's fill isn't the playing row's");
+        CHECK(!sameRegion(echo, playing, kTextX, NSMinY(row), kTextX + 40, NSMidY(row)), "nor its mark");
+        playingHost.view.echoIndex = 4;
+        CHECK(drawSlice(playingHost.view, kSlice, appearance).bytes == playing.bytes,
+              "the playing row wins on the same row");
+    }
+}
+
 // Rows plans art with no group column to gate it: List's plan sends nothing at a group column of 0.
 void testArtPlanWithNoGroupColumn() {
     g_context = "art plan";
@@ -450,6 +505,7 @@ int main() {
         testRowsTextFitsTheRect();
         testHeaderGeometry();
         testSelectionFromZero();
+        testEcho();
         testArtPlanWithNoGroupColumn();
         testCellColumn();
         testRoundTripThroughRows();

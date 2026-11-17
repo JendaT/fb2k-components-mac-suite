@@ -4479,7 +4479,7 @@ same "Rows' 9, then Grid's 10, by name" "$(tr '\n' ' ' <<< "$OUTPUT")" "$STYLES_
 expect_capture "--list --set classic" 0 -- --list --set classic
 same "the 29" "$(grep -c . <<< "$OUTPUT")" "29"
 expect_capture "a set there isn't" 1 -- --label x --set tiles
-output_has "says so" "--set: a set is classic or styles: 'tiles'"
+output_has "says so" "--set: a set is classic, styles or roles: 'tiles'"
 expect_capture "--set with no value" 1 -- --label x --set
 expect_capture "--list takes only --set" 1 -- --list --label x
 output_has "says so" "--list takes only --set"
@@ -4488,6 +4488,20 @@ output_has "the count" "19 shots, one launch"
 output_has "the set" "Set: styles."
 same "three launches" "$(grep -c 'probe_sandbox.sh launch ' <<< "$OUTPUT")" "3"
 absent "and no set" "$SETS_DIR/drys"
+
+# The roles set (W17): the band's states and the echo, one panel bound to guid_cached, with its own names and identity.
+ROLES_SHOTS="cached-saved-band-name cached-saved-band-browser cached-saved-band-browser-plain cached-saved-band-nowplaying cached-saved-band-playing-from cached-saved-band-saved cached-saved-band-not-found cached-saved-band-browsing-off cached-saved-band-browser-removed cached-saved-band-aqua cached-saved-echo cached-saved-echo-aqua cached-saved-rows-echo cached-saved-grid-echo"
+expect_capture "--list --set roles" 0 -- --list --set roles
+same "14, by name" "$(tr '\n' ' ' <<< "$OUTPUT")" "$ROLES_SHOTS "
+expect_capture "--set roles takes no --params" 1 -- --label x --set roles --params jl_host=shell
+output_has "says so" "--set roles takes no --params"
+absent "and stores nothing" "$SETS_DIR/x"
+expect_capture "nor does its identity" 1 -- --identity --set roles --params jl_host=shell
+expect_capture "a roles dry run" 0 -- --label dryr --set roles --stability --dry-run
+output_has "the count" "14 shots, one launch"
+output_has "the set" "Set: roles."
+same "two launches" "$(grep -c 'probe_sandbox.sh launch ' <<< "$OUTPUT")" "2"
+absent "and no set" "$SETS_DIR/dryr"
 
 expect_capture "the identity" 0 -- --identity
 DEFAULT_ID="$OUTPUT"
@@ -4501,6 +4515,10 @@ if [ "$STYLES_ID" != "$DEFAULT_ID" ]; then ok; else bad "the styles identity is 
 expect_capture "with params" 0 -- --identity --set styles --params jl_host=shell,jl_slot=main
 if [ "$OUTPUT" != "$STYLES_ID" ] && [ "$OUTPUT" != "$DEFAULT_ID" ]; then ok; else bad "the styles identity with params is another's: $OUTPUT"; fi
 # Grid's shots come after Rows' and change none of them: Rows' alone have the identity a styles set had before Y10.
+expect_capture "the roles set's identity" 0 -- --identity --set roles
+ROLES_ID="$OUTPUT"
+same "is a hash too" "$(grep -cE '^[0-9a-f]{12}$' <<< "$ROLES_ID")" "1"
+if [ "$ROLES_ID" != "$DEFAULT_ID" ] && [ "$ROLES_ID" != "$STYLES_ID" ]; then ok; else bad "the roles identity is another set's: $ROLES_ID"; fi
 expect_capture "the identity of Rows' shots alone" 0 -- --identity --set styles --only "$(tr ' ' ',' <<< "$ROWS_SHOTS")"
 ROWS_ID="$OUTPUT"
 if [ "$ROWS_ID" != "$STYLES_ID" ]; then ok; else bad "Rows' shots alone have the whole set's identity: $ROWS_ID"; fi
@@ -4593,6 +4611,22 @@ OUTPUT="$("$COMPARE_SCRIPT" "$SETS_DIR/ssr" "$SETS_DIR/ss1" "$FAKE/ssr-ss1" 2>&1
 same "against the 19, Grid's 10 are extra" "$?|$(grep -c 'missing 0, extra 10' <<< "$OUTPUT")" "2|1"
 OUTPUT="$("$COMPARE_SCRIPT" "$SETS_DIR/ssr" "$SETS_DIR/ss1" "$FAKE/ssr-ss1-only" --only "$(awk -F'\t' 'NR > 1 { print $1 }' "$SETS_DIR/ssr/manifest.tsv" | paste -sd, -)" 2>&1)"
 same "--only the reference's names: Rows' 9 compared, Grid's left out" "$?|$(grep -c 'COMPARE: same 9, differs 0, retry 0, skipped 0, missing 0, extra 0, errors 0' <<< "$OUTPUT")" "0|1"
+
+expect_capture "a roles set" 0 -- --label sr1 --set roles
+same "14 PNGs" "$(find "$SETS_DIR/sr1" -name '*.png' | wc -l | tr -d ' ')" "14"
+same "by name" "$(cut -f1 "$SETS_DIR/sr1/manifest.tsv" | tail -n +2 | tr '\n' ' ')" "$ROLES_SHOTS "
+same "one panel bound by jl_bind=guid to the cached playlist, every shot on it, the classic base settings" \
+    "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"][0]; g = t["shots"][0]["guid"]; print(t["panel_params"] == {"jl_bind": "guid:{%s}" % g}, {s["guid"] for s in t["shots"]} == {g}, {s["position"] for s in t["shots"]}, t["base_settings"])' "$ROOT/out/shots.sr1.a1/plan.json")" \
+    "True True {'saved'} {'glass_background': 0, 'display_style': 0}"
+same "each shot's band state, echo, style and appearance" \
+    "$(python3 -I -c 'import json, sys; print(" ".join("%s:%s:%d:%d:%s" % (s["name"].replace("cached-saved-", ""), s.get("band", {}).get("state", "-"), "echo" in s, s["settings"]["display_style"], s.get("appearance", "dark")) for s in json.load(open(sys.argv[1]))["trials"][0]["shots"]))' "$ROOT/out/shots.sr1.a1/plan.json")" \
+    "band-name:-:0:0:dark band-browser:browser:0:0:dark band-browser-plain:browser:0:0:dark band-nowplaying:nowplaying:0:0:dark band-playing-from:playing_from:0:0:dark band-saved:saved:0:0:dark band-not-found:not_found:0:0:dark band-browsing-off:browsing_off:0:0:dark band-browser-removed:browser_removed:0:0:dark band-aqua:browser:0:0:aqua echo:browser:1:0:dark echo-aqua:browser:1:0:aqua rows-echo:browser:1:1:dark grid-echo:browser:1:2:dark"
+same "the echo where the playing shots put the playing row, a placeholder label" \
+    "$(python3 -I -c 'import json, sys; shots = json.load(open(sys.argv[1]))["trials"][0]["shots"]; print({json.dumps(s["echo"]) for s in shots if "echo" in s}, sorted({s["band"]["text"] for s in shots if "band" in s}))' "$ROOT/out/shots.sr1.a1/plan.json")" \
+    "{'{\"offset\": 8}'} ['', 'Test Album']"
+same "provenance names the set, and no params" "$(sed -n 's/^set //p' "$SETS_DIR/sr1/provenance.txt")|$(grep -c '^params ' "$SETS_DIR/sr1/provenance.txt")" "roles|0"
+same "its identity is the hash of the set's name, its panel_params and its shots" "$ROLES_ID" \
+    "$(python3 -I -c 'import hashlib, json, sys; t = json.load(open(sys.argv[1]))["trials"][0]; print(hashlib.sha256(json.dumps({"set": "roles", "panel_params": t["panel_params"], "shots": t["shots"]}, sort_keys=True).encode("utf-8")).hexdigest()[:12])' "$ROOT/out/shots.sr1.a1/plan.json")"
 
 expect_capture "a capture with params" 0 -- --label sp1 --params "$SHELL_PARAMS" --only "$ONE_SHOT,cached-saved-queue"
 same "the classic shots' names" "$(cut -f1 "$SETS_DIR/sp1/manifest.tsv" | tail -n +2 | sort | tr '\n' ' ')" "cached-saved-queue $ONE_SHOT "

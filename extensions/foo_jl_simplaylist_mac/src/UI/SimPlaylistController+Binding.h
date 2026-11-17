@@ -5,7 +5,8 @@
 //  The controller's binding glue (p7-design 3.1, 3.9), in SimPlaylistController+Binding.mm: from W7 the band of a panel
 //  that shows a playlist by jl_bind=guid (UI/SimPlaylistRoleBand.h, D224), and from W14 a role panel's (jl_bind=role:browser,
 //  role:nowplaying): its band's states (Core/RolePanelPlan.h), its target's invalidation, the router's "browsing changed"
-//  event (K4), the ensure one hop after its open (K17), and its band's buttons. The band itself, made in -loadView where
+//  event (K4), the ensure one hop after its open (K17), and its band's buttons. From W17 Now Playing's "Playing from" and
+//  the band's [Save] with its "Saved as ..." note (D224). The band itself, made in -loadView where
 //  Core/PanelHostParams.h's showsBand holds, and the state the probe reads, are SimPlaylistController+Private.h's ivars.
 //
 //  SDK-free, as SimPlaylistController.h is: check_sdk_free compiles it alone, plain and as the probe build.
@@ -46,6 +47,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 // After a flush: a role panel whose playlist is in it reads its band again (its origin, K18). Nothing for any other panel.
 - (void)refreshRoleBandForChanges:(const simplaylist::PlaylistChanges &)changes;
+
+// A new track or a stop (W17): a Now Playing role panel reads its band again, "Playing from" while its playlist plays and
+// "Now Playing" once it doesn't (D224). Nothing for any other panel.
+- (void)refreshBandForPlayback;
 
 @end
 

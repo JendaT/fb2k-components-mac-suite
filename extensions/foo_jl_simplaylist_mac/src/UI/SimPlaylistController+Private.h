@@ -26,6 +26,7 @@
 #include "../Core/RolePanelPlan.h"
 
 #include <memory>
+#include <string>
 
 namespace simplaylist {
 class PlaylistViewportSession;
@@ -70,6 +71,10 @@ class SdkPlaylistHost;
     // controller's _target holds it, set in -initWithParameters: and never changed. _panelRole is which role.
     simplaylist::RoleTarget *_roleTarget;
     simplaylist::PanelRole _panelRole;
+    // The band's note after [Save] (W17): the new playlist's name, which the band says as "Saved as ..." until the timer
+    // that _bandNoteSerial names clears it 3 s later; empty for none. A later Save's note takes its place and its timer.
+    std::string _bandNote;
+    unsigned _bandNoteSerial;
 }
 
 @end

@@ -149,15 +149,19 @@ NSArray<NSString *> *rowsTextForIndex(SimPlaylistView *view, NSInteger playlistI
 }
 
 // Title over artist from text.textX, the length right-aligned 8 points in from the right, each line cut where the next
-// thing starts. The title carries the playing mark and List's dimmed parentheses; a decoration's strikethrough strikes
-// all three, as List's strikes every cell. With no artist the title is centred alone.
+// thing starts. The title carries the playing mark, or the echo's (W17), and List's dimmed parentheses; a decoration's
+// strikethrough strikes all three, as List's strikes every cell. With no artist the title is centred alone.
 void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect rect, BOOL selected, BOOL playing,
-                   RowDecoration *decoration, const RowsText &text) {
+                   BOOL echo, RowDecoration *decoration, const RowsText &text) {
     const int s = selected ? 1 : 0;
     NSString *title = values.count > 0 ? values[0] : @"";
     NSString *artist = values.count > 1 ? values[1] : @"";
     NSString *length = values.count > 2 ? values[2] : @"";
-    if (playing) title = [@"▶ " stringByAppendingString:title];  // Play triangle, as List's first column
+    if (playing) {
+        title = [@"▶ " stringByAppendingString:title];  // Play triangle, as List's first column
+    } else if (echo) {
+        title = [simplaylist::drawing::echoMark() stringByAppendingString:title];  // and the echo's, as List's
+    }
     const BOOL strike = decoration.strikethrough;
 
     const CGFloat right = NSMaxX(rect) - kRowsTextInset;
@@ -233,6 +237,7 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
                                                   grouped ? cellWidth + kRowsCellTextGap : kRowsTextInset);
     NSIndexSet *selected = self.selectedIndices;
     const NSInteger playingIndex = self.playingIndex;
+    const NSInteger echoIndex = self.echoIndex;
     const BOOL shading = self.showNowPlayingShading;
     const BOOL decorations = self.decorationsEnabled;
 
@@ -248,6 +253,8 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
 
         const BOOL isSelected = [selected containsIndex:index];
         const BOOL isPlaying = index == playingIndex;
+        // The echo (W17, D225): as List's, never at -1, and the playing row wins on the same row.
+        const BOOL isEcho = !isPlaying && index == echoIndex;
         // A decoration's tint goes under the selection and the playing row's, as in List.
         RowDecoration *decoration = nil;
         if (decorations) {
@@ -261,10 +268,13 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
         if (isSelected || (isPlaying && shading)) {
             [(isSelected ? fb2k_ui::selectedBackgroundColor() : fb2k_ui::nowPlayingBackgroundColor()) setFill];
             NSRectFill(rect);
+        } else if (isEcho && shading) {
+            [simplaylist::drawing::echoBackgroundColor() setFill];
+            NSRectFill(rect);
         }
         if (onlyCell) continue;
         NSArray<NSString *> *values = rowsTextForIndex(self, index);
-        if (values) drawTrackText(self, values, rect, isSelected, isPlaying, decoration, text);
+        if (values) drawTrackText(self, values, rect, isSelected, isPlaying, isEcho, decoration, text);
     }
 
     // The covers, over the rows' backgrounds: each track row of a detected group shows its group's, looked up once.

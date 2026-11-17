@@ -21,6 +21,7 @@
 //    Grid's model has no header rows for the row ranges to name.
 //  - Selection: a 3-point accent ring around the cover when all of the group is selected, 1 point when part of it is.
 //    The playing group's cover carries a play badge, and the focused track's tile a focus ring inside its cover's edge.
+//    The echo's group (W17, D225), in a panel showing the Browser, an outlined one in the same place, unless it plays too.
 //  - Anchors (D177, section 2.4): a capture gives the hint, the place -scrollToPlaylistIndex:pixelOffset: last put the
 //    viewport, while nothing has moved since (the top, the hint's item, the width, the open group; a reload that moves
 //    nothing isn't a move, so a correction keeps the anchored track) and its index still gives its track across a change
@@ -477,6 +478,8 @@ constexpr unichar kEscapeCharacter = 0x1B;
     NSIndexSet *selected = self.selectedIndices;
     const NSInteger playing = self.playingIndex;
     const long playingGroup = playing >= 0 && playing < grid->itemCount() ? grid->groupOf(playing) : -1;
+    const NSInteger echo = self.echoIndex;
+    const long echoGroup = echo >= 0 && echo < grid->itemCount() ? grid->groupOf(echo) : -1;
     NSArray<NSString *> *headers = self.groupHeaders;
     NSDictionary *captionAttributes = nil;  // made for the first caption the rect meets
     for (long g = tiles.begin; g < tiles.end; g++) {
@@ -499,7 +502,11 @@ constexpr unichar kEscapeCharacter = 0x1B;
         }
         if (!grid->isDetected(g)) continue;
 
-        if (g == playingGroup && NSIntersectsRect(artRect, dirtyRect)) [self grid_drawPlayBadgeOnCover:artRect];
+        if (g == playingGroup && NSIntersectsRect(artRect, dirtyRect)) {
+            [self grid_drawPlayBadgeOnCover:artRect];
+        } else if (g == echoGroup && NSIntersectsRect(artRect, dirtyRect)) {
+            [self grid_drawEchoBadgeOnCover:artRect];
+        }
 
         const NSRect caption = rectOf(grid->captionRect(g));
         if (!NSIntersectsRect(caption, dirtyRect) || g >= (long)headers.count) continue;
@@ -634,6 +641,31 @@ constexpr unichar kEscapeCharacter = 0x1B;
     [triangle closePath];
     [[NSColor whiteColor] setFill];
     [triangle fill];
+}
+
+// The echo's badge (W17, D225): the play badge's disc and triangle in outline, the disc's ring in the accent colour over a
+// dark wash so it reads on any cover, the triangle a white line.
+- (void)grid_drawEchoBadgeOnCover:(NSRect)cover {
+    const NSRect disc = NSMakeRect(NSMinX(cover) + kGridBadgeInset, NSMaxY(cover) - kGridBadgeInset - kGridBadgeSide,
+                                   kGridBadgeSide, kGridBadgeSide);
+    const CGFloat ring = 2;
+    NSBezierPath *circle = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(disc, ring / 2, ring / 2)];
+    [[NSColor colorWithWhite:0 alpha:0.45] setFill];
+    [circle fill];
+    [fb2k_ui::accentColor() setStroke];
+    circle.lineWidth = ring;
+    [circle stroke];
+    const CGFloat height = kGridBadgeSide * 0.42;
+    const CGFloat width = height * 0.87;
+    NSBezierPath *triangle = [NSBezierPath bezierPath];
+    [triangle moveToPoint:NSMakePoint(NSMidX(disc) - width / 3, NSMidY(disc) - height / 2)];
+    [triangle lineToPoint:NSMakePoint(NSMidX(disc) + width * 2 / 3, NSMidY(disc))];
+    [triangle lineToPoint:NSMakePoint(NSMidX(disc) - width / 3, NSMidY(disc) + height / 2)];
+    [triangle closePath];
+    triangle.lineWidth = 1.5;
+    triangle.lineJoinStyle = NSLineJoinStyleRound;
+    [[NSColor whiteColor] setStroke];
+    [triangle stroke];
 }
 
 // No groups: every track as a List row across the width, as List draws an ungrouped list with no group column. Here a

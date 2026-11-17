@@ -22,6 +22,9 @@
 #include <optional>
 #include <string>
 
+// How long the band says "Saved as ..." after [Save] (W17).
+static const int64_t kBandNoteSeconds = 3;
+
 @implementation SimPlaylistController (Binding)
 
 - (void)refreshBand {
@@ -50,40 +53,66 @@
 
 #pragma mark - Role panels (W14)
 
+// The number the host has for the playlist on screen, SIZE_MAX for none or gone.
+- (t_size)bandPlaylistIndex {
+    const std::optional<simplaylist::PlaylistRef> &current = _session->current();
+    return current ? _host->indexOf(*current) : SIZE_MAX;
+}
+
 // What the role panel shows and does now (Core/RolePanelPlan.h), each fact read only when the ones before ask for it: in
-// mode 0 nothing but the router's cached mode is read (D226, 3.12).
+// mode 0 nothing but the router's cached mode is read (D226, 3.12). With its playlist found, W17's two reads of the
+// playlist on screen: its count, and for Now Playing where the playing item is.
 - (simplaylist::RolePanelPlan)rolePanelPlan {
     simplaylist::RolePanelFacts facts;
     facts.routerApplied = simplaylist::routerApplied();
     if (facts.routerApplied) facts.browsingOn = simplaylist::browsingOn();
     if (facts.browsingOn) facts.found = _roleTarget->resolve().has_value();
     if (facts.browsingOn && !facts.found) facts.ownerRecorded = simplaylist::roleOwnerRecorded(_panelRole);
+    const t_size index = facts.found ? [self bandPlaylistIndex] : SIZE_MAX;
+    if (index != SIZE_MAX) {
+        auto manager = playlist_manager::get();
+        facts.hasTracks = manager->playlist_get_item_count(index) > 0;
+        if (_panelRole == simplaylist::PanelRole::NowPlaying) {
+            t_size playingPlaylist = SIZE_MAX, playingItem = SIZE_MAX;
+            facts.playingHere =
+                manager->get_playing_item_location(&playingPlaylist, &playingItem) && playingPlaylist == index;
+        }
+    }
     return simplaylist::rolePanelPlan(_panelRole, facts);
 }
 
 // The band of a role panel: its state, the label of the list on screen while the playlist still holds it (K18: plain
-// "Browser" or "Now Playing" once it holds another), and the state's button.
+// "Browser" or "Now Playing" once it holds another, and "Now Playing" rather than "Playing from" while it plays), and the
+// state's button, [Save] while the playlist has tracks (W17). For 3 s after a Save the note "Saved as ..." in its place,
+// while the band would still offer [Save]; a state that wouldn't drops the note.
 - (void)refreshRoleBand {
     const simplaylist::RolePanelPlan plan = [self rolePanelPlan];
+    const bool holdsList = simplaylist::roleBandSaves(plan.band);
     std::string label;
-    if (plan.band == simplaylist::RoleBandState::Browser || plan.band == simplaylist::RoleBandState::NowPlaying) {
-        const std::optional<simplaylist::PlaylistRef> &current = _session->current();
-        const t_size index = current ? _host->indexOf(*current) : SIZE_MAX;
+    if (holdsList) {
+        const t_size index = [self bandPlaylistIndex];
         if (index != SIZE_MAX) label = simplaylist::heldOriginLabel(index);
     }
-    const simplaylist::RoleBandText said = simplaylist::roleBandText(plan.band, label);
+    simplaylist::RoleBandState state = plan.band;
+    if (!holdsList) _bandNote.clear();
+    if (!_bandNote.empty()) {
+        state = simplaylist::RoleBandState::Saved;
+        label = _bandNote;
+    }
+    const simplaylist::RoleBandText said = simplaylist::roleBandText(state, label, plan.save);
     // A label that isn't UTF-8 would give nil: the band then reads the plain role name rather than keep another list's.
     NSString *text = [NSString stringWithUTF8String:said.text.c_str()];
-    if (!text) text = [NSString stringWithUTF8String:simplaylist::roleBandText(plan.band, "").text.c_str()];
+    if (!text) text = [NSString stringWithUTF8String:simplaylist::roleBandText(state, "", plan.save).text.c_str()];
     _band.text = text ?: @"";
-    if (plan.band != _bandState || said.button.empty() != _band.button.hidden) {
-        [self setRoleBandButton:said.button forState:plan.band];
+    if (state != _bandState || said.button.empty() != _band.button.hidden) {
+        [self setRoleBandButton:said.button forState:state];
     }
-    _bandState = plan.band;
+    _bandState = state;
 }
 
 // [Turn On...] opens SimPlaylist's Preferences, where the switch is (D226); [Create] asks the router for the role's
-// playlist as the user's own request (ensure, UserAsked), which makes one whether or not one was recorded before.
+// playlist as the user's own request (ensure, UserAsked), which makes one whether or not one was recorded before; [Save]
+// copies the playlist into a new one (W17).
 - (void)setRoleBandButton:(const std::string &)title forState:(simplaylist::RoleBandState)state {
     if (title.empty()) {
         [_band setButtonTitle:nil action:nil];
@@ -95,6 +124,11 @@
         action = ^{
             SimPlaylistShowPreferencesPage();
         };
+    } else if (simplaylist::roleBandSaves(state)) {
+        action = ^{
+            typeof(self) strongSelf = weakSelf;
+            if (strongSelf) [strongSelf saveRolePlaylist];
+        };
     } else {
         action = ^{
             typeof(self) strongSelf = weakSelf;
@@ -102,6 +136,29 @@
         };
     }
     [_band setButtonTitle:@(title.c_str()) action:action];
+}
+
+// [Save] (W17, D224): the playlist on screen into a new playlist at the end, named after the label the band shows, or
+// "Browser copy" or "Now Playing copy" with none (Core/RoleBandText.h, roleSaveName); untagged and never activated (the
+// router's save). Then "Saved as ..." for 3 s. Nothing in mode 0, or once the band no longer offers it.
+- (void)saveRolePlaylist {
+    if (!_roleTarget || !_band || simplaylist::hostIsShuttingDown()) return;
+    const simplaylist::RolePanelPlan plan = [self rolePanelPlan];
+    if (!plan.save) return;
+    const t_size index = [self bandPlaylistIndex];
+    if (index == SIZE_MAX) return;
+    const std::string name = simplaylist::roleSaveName(plan.band, simplaylist::heldOriginLabel(index));
+    if (!simplaylist::saveRolePlaylistAt(index, name)) return;
+    _bandNote = name;
+    const unsigned serial = ++_bandNoteSerial;
+    [self refreshBand];
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kBandNoteSeconds * (int64_t)NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        typeof(self) strongSelf = weakSelf;
+        if (!strongSelf || strongSelf->_bandNoteSerial != serial || simplaylist::hostIsShuttingDown()) return;
+        strongSelf->_bandNote.clear();
+        [strongSelf refreshBand];
+    });
 }
 
 - (void)createRolePlaylist {
@@ -161,6 +218,11 @@
 
 - (void)roleTargetInvalidate {
     if (_roleTarget) _roleTarget->invalidate();
+}
+
+- (void)refreshBandForPlayback {
+    if (!_roleTarget || _panelRole != simplaylist::PanelRole::NowPlaying) return;
+    [self refreshBand];
 }
 
 - (void)refreshRoleBandForChanges:(const simplaylist::PlaylistChanges &)changes {

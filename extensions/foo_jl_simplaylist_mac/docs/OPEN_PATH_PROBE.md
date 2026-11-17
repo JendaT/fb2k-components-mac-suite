@@ -2491,6 +2491,58 @@ $C --identity --set styles                                  # what bisect names 
 - **Grid's art rects** (`.art.tsv`) are the tiles' cover rects as the draw notes them, one a tile, so `--masked` leaves out
   each cover.
 
+### Roles sets
+
+The band's states and the echo (p7-design W17, D224, D225): `--set roles`, 14 shots of one panel bound to the cached
+playlist by `jl_bind=guid:{<guid_cached>}`, so it has a band above its column header and shows that playlist whichever is
+active. The sandbox makes no role playlist and plays nothing (Browsing is pinned off, K2), so each shot sets what it shows
+itself: the band through `-probeSetBandText:state:` (the state by the probe name `band=` uses, and the text that state says,
+as the panel's own `-refreshBand` would show them, the button by its title), the echo row through `-probeSetEchoIndex:`, as
+the playing shots set the playing row. The list under every band is the cached playlist's, not what that state would show
+in the app (an empty list under "Browsing is off", say): the set is about the band's and the echo's drawing. The label is a
+placeholder, "Test Album".
+
+```bash
+$C --list --set roles
+$C --label p7-d-roles --set roles --stability     # two launches, compared: the gate
+$C --identity --set roles                          # what bisect names its sets by
+```
+
+| Shot | Style, appearance | Band (state, text) | Echo |
+|---|---|---|---|
+| `cached-saved-band-name` | List | the panel's own: the playlist's name | |
+| `cached-saved-band-browser` | List | `browser`, the label: "Browser · Test Album" [Save] | |
+| `cached-saved-band-browser-plain` | List | `browser`, none: "Browser" [Save] (K18's stale label) | |
+| `cached-saved-band-nowplaying` | List | `nowplaying`: "Now Playing · Test Album" [Save] | |
+| `cached-saved-band-playing-from` | List | `playing_from`: "Playing from Test Album" [Save] | |
+| `cached-saved-band-saved` | List | `saved`: "Saved as Test Album" | |
+| `cached-saved-band-not-found` | List | `not_found`: "Playlist not found" (a guid panel's playlist gone) | |
+| `cached-saved-band-browsing-off` | List | `browsing_off`: "Browsing is off" [Turn On…] | |
+| `cached-saved-band-browser-removed` | List | `browser_removed`: "Browser was removed" [Create] (a role missing) | |
+| `cached-saved-band-aqua` | List, light | `browser`, the label | |
+| `cached-saved-echo` | List | `browser`, the label | offset 8 |
+| `cached-saved-echo-aqua` | List, light | `browser`, the label | offset 8 |
+| `cached-saved-rows-echo` | Rows | `browser`, the label | offset 8 |
+| `cached-saved-grid-echo` | Grid, medium tiles | `browser`, the label | offset 8: the outlined badge on its group's tile |
+
+- **`band={"state": s, "text": t}`**, a state like `select`: once the position is applied, the band says state `s`
+  (`Core/RoleBandText.h`'s probe names) with text `t`, [Save] on the states that have it. `bad_band` for a panel with no band
+  or a name no state has. The shot's end reads the band again (`-refreshBand`), so the next shot starts with the panel's own.
+- **`echo={"offset": n}`**, likewise: the view's `echoIndex` at the track `n` after the first in view, as `playing` sets the
+  playing row; `bad_echo` past the end. The shot's end sets it back to -1.
+- **The bound panel.** The trial's `panel_params` are `{"jl_bind": "guid:{<guid_cached>}"}`, from `local.conf` at run time,
+  never in the repo. A bound shot panel shows its own playlist, so the trial switches nothing for it: a shot on any other
+  playlist ends `bound_elsewhere` (`-probeFollowsActive`, `-probeShownPlaylistIndex`). `# shots host_params=` says
+  `bind=guid`. The set takes no `--params`: its panel's are its own.
+- **Settings.** Every style key in each shot, as the styles set's: `display_style` 0, 1 or 2, `rows_group_headers` 1,
+  `grid_tile_size` 1, `header_display_style` 0.
+- **Identity.** The hash of `{"set": "roles", "panel_params": ..., "shots": ...}`: `851bfd36b0aa` on this machine's
+  `local.conf` at W17. The classic and styles identities are unchanged (`1fb6b587a552`, `47bf50e3c049`).
+- **Provenance** has `set roles`, and no `params` line. Bisect takes the set from it, as for a styles set.
+- **Comparing.** Against a classic or styles set every shot is missing or extra, exit 2: compare a roles set with a roles
+  set. The manifest is the classic one: the band's state and the echo row aren't columns, and a shot whose band or echo
+  couldn't be set isn't `ok`.
+
 ### What a shot does
 
 `shots` is one trial, after the panel has drawn and gone quiet. The real panels are detached first
@@ -2512,8 +2564,8 @@ Each shot says its whole state, so any subset can run alone. Each step waits for
    deferred restore run. A settings change with no detection in it, which is any that doesn't change
    the groups, begins no rebuild: it ends with the panel's `settings_applied` instead. There is no
    draw in it, because nothing draws by itself in a window that's never shown.
-2. **Position and state:** scroll, then set the selection, playing row or queue entry, then a hop for
-   the host's callbacks.
+2. **Position and state:** scroll, then set the selection, playing row or queue entry (and in a roles set the band and
+   the echo row), then a hop for the host's callbacks.
 3. **Art** (`isShotArtSettled`, with table tests): only a render asks for art, so it renders, waits
    while a key in view is waiting, and renders again, until no group in a render is still on the
    placeholder with nothing pending. Overscan isn't waited for: it draws nothing in the shot. A panel whose
@@ -2595,7 +2647,7 @@ that finds nothing to compare is an error, or bisect would read a broken commit 
 manifest.tsv      One line per shot, from its "# shot" line. A set from Y1 on has classes, rebuilds and style
                   after elapsed_ms, and one from Y11 on grid_open last; compare_shots.sh reads columns by the
                   header's names, so a set from before them compares with one after them, either way round.
-provenance.txt    Commit, binary hash, OS version; params under --params, and "set styles" for a styles set.
+provenance.txt    Commit, binary hash, OS version; params under --params, and "set styles" or "set roles" for those sets.
 STABLE            Passed the gate, when.
 unstable.txt      Failed it: the shots comparisons skip.
 ```

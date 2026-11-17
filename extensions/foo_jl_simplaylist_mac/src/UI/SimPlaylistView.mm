@@ -7,6 +7,7 @@
 
 #import "SimPlaylistView.h"
 #import "SimPlaylistView+Styles.h"
+#import "SimPlaylistViewDrawing.h"
 #import <QuartzCore/QuartzCore.h>
 #import "SimPlaylistDragItem.h"
 #import "AlbumArtPlaceholder.h"
@@ -210,6 +211,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     // read it directly, selectedIndices hands it out, -applySelection: writes into it.
     _selectedIndices = _selection.selectedIndices;
     _playingIndex = -1;
+    _echoIndex = -1;
     _isDragging = NO;
     _dropTargetRow = -1;
 #if SIMPLAYLIST_PROBE
@@ -864,6 +866,8 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     // Check selection and playing state
     BOOL isSelected = (playlistIndex >= 0 && [_selectedIndices containsIndex:playlistIndex]);
     BOOL isPlaying = (playlistIndex >= 0 && playlistIndex == _playingIndex);
+    // The echo (W17, D225): never at -1, and the playing row wins on the same row.
+    const BOOL isEcho = !isPlaying && playlistIndex >= 0 && playlistIndex == _echoIndex;
 
     // Row decoration (decorator providers): cache-only lookup, tint drawn
     // UNDER the selection/playing background.
@@ -890,6 +894,10 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
             [fb2k_ui::nowPlayingBackgroundColor() setFill];
         }
         NSRectFill(contentRect);
+    } else if (isEcho && _showNowPlayingShading) {
+        // The playing row's fill at half its alpha, where the playing row's would go, and with the same setting.
+        [simplaylist::drawing::echoBackgroundColor() setFill];
+        NSRectFill(NSMakeRect(_groupColumnWidth, rect.origin.y, rect.size.width - _groupColumnWidth, rect.size.height));
     }
 
     if (isHeader) {
@@ -1208,6 +1216,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 - (void)drawSparseTrackRow:(NSInteger)playlistIndex inRect:(NSRect)rect selected:(BOOL)selected playing:(BOOL)playing
                 decoration:(RowDecoration *)decoration {
     if (playlistIndex < 0) return;
+    // The echo (W17): its mark before the first column's text, unless the row is the playing one.
+    const BOOL echo = !playing && playlistIndex == _echoIndex;
 
     // Get cached column values or request from the data source
     NSNumber *indexKey = @(playlistIndex);
@@ -1278,6 +1288,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         // For first column, prepend play indicator if this is the playing track
         if (colIndex == 0 && playing) {
             value = [NSString stringWithFormat:@"\u25B6 %@", value];  // Play triangle
+        } else if (colIndex == 0 && echo) {
+            value = [simplaylist::drawing::echoMark() stringByAppendingString:value];  // The echo's open triangle (W17)
         }
 
         NSParagraphStyle *style = paragraphStyleForAlignment(col.alignment);
@@ -1749,6 +1761,12 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
 - (void)setPlayingIndex:(NSInteger)index {
     _playingIndex = index;
+    [self setNeedsDisplay:YES];
+}
+
+- (void)setEchoIndex:(NSInteger)index {
+    if (index == _echoIndex) return;
+    _echoIndex = index;
     [self setNeedsDisplay:YES];
 }
 
@@ -2353,6 +2371,14 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
 - (void)probeSetPlayingIndex:(NSInteger)index {
     self.playingIndex = index;
+}
+
+- (NSInteger)probeEchoIndex {
+    return self.echoIndex;
+}
+
+- (void)probeSetEchoIndex:(NSInteger)index {
+    self.echoIndex = index;
 }
 
 - (void)probeSetArtScale:(CGFloat)scale {

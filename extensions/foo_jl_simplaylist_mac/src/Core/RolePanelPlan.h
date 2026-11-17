@@ -9,7 +9,8 @@
 //  - Before the router has applied the mode (its start hop, a hop after on_init, D230) the panel waits, empty, with an
 //    empty band: it doesn't know the mode yet. The router's event then comes (K4) and the panel asks again.
 //  - Browsing off (mode 0): "Browsing is off" over an empty list, and nothing is made or read (D226, 3.12).
-//  - Browsing on with the role's playlist found: that playlist, under "Browser" or "Now Playing".
+//  - Browsing on with the role's playlist found: that playlist, under "Browser" or "Now Playing", and for Now Playing while
+//    it is the playlist playing "Playing from" (W17, D224). [Save] while the playlist has tracks.
 //  - Browsing on with none found and no owner ever recorded: the panel's open is a need (D211), so the router makes it;
 //    the band waits for it.
 //  - Browsing on with the owner recorded and gone: the user removed it, and a panel open doesn't make it again (D211,
@@ -37,11 +38,16 @@ struct RolePanelFacts {
     bool browsingOn = false;     // mode 1, as the router last applied it; read once routerApplied
     bool found = false;          // the role's playlist resolved (the router's find); read only in mode 1
     bool ownerRecorded = false;  // the role's owner key holds a GUID; read only in mode 1 with none found
+    // W17's, read only with the playlist found and on screen: it has tracks; and for a Now Playing panel, it is the
+    // playlist playing (the playing item's place is in it, paused included).
+    bool hasTracks = false;
+    bool playingHere = false;
 };
 
 struct RolePanelPlan {
     RoleBandState band = RoleBandState::Waiting;
     bool ensurePanelOpen = false;  // ask the router for the role's playlist (ensure, PanelOpen), one hop later
+    bool save = false;             // the band offers [Save] (W17): its playlist found, with tracks
 };
 
 inline RoleBandState roleBandFound(PanelRole role) {
@@ -55,7 +61,10 @@ inline RoleBandState roleBandRemoved(PanelRole role) {
 inline RolePanelPlan rolePanelPlan(PanelRole role, const RolePanelFacts &facts) {
     if (!facts.routerApplied) return RolePanelPlan{RoleBandState::Waiting, false};
     if (!facts.browsingOn) return RolePanelPlan{RoleBandState::BrowsingOff, false};
-    if (facts.found) return RolePanelPlan{roleBandFound(role), false};
+    if (facts.found) {
+        const bool playing = role == PanelRole::NowPlaying && facts.playingHere;
+        return RolePanelPlan{playing ? RoleBandState::PlayingFrom : roleBandFound(role), false, facts.hasTracks};
+    }
     if (!facts.ownerRecorded) return RolePanelPlan{RoleBandState::Waiting, true};
     return RolePanelPlan{roleBandRemoved(role), false};
 }

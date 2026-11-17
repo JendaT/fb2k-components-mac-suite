@@ -157,6 +157,15 @@ NS_ASSUME_NONNULL_BEGIN
 // The router trial's Q step (W15): the queue column's map for the playlist on screen, row to 1-based queue position, as
 // the columns controller builds it now (SimPlaylistColumnsController's probeQueueMap).
 - (NSDictionary<NSNumber *, NSNumber *> *)probeQueueMap;
+// The roles shots (W17): the band as it says the state Core/RoleBandText.h names state (its probe name, "browser" say) with
+// text as that state's text (a label, a name), with the state's button by its title, [Save] on the states that have it, as
+// -refreshBand would show them (a click on it does nothing); the state is what the "# panel" line's band= then says. nil for state reads the band again
+// (-refreshBand), as the shot's end does. NO, with nothing changed, for a panel with no band or a name no state has. And
+// whether the panel follows the active playlist (no jl_bind target), and the host's number for the playlist on screen,
+// -1 for none, by which the shots take a bound panel's playlist as it is rather than switch to it.
+- (BOOL)probeSetBandText:(nullable NSString *)text state:(nullable NSString *)state;
+- (BOOL)probeFollowsActive;
+- (NSInteger)probeShownPlaylistIndex;
 @end
 #endif
 

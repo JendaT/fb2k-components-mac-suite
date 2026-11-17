@@ -8,7 +8,9 @@
 //  versions: the group column, a selected row and the playing row in light and dark, each header style and one with
 //  glass, an empty playlist's text with no fill, the drop indicator set through -draggingUpdated:, how many rows the
 //  data source is asked for, that List asks for no Rows text and the cache clear empties Rows' text cache, and the
-//  same bytes twice. A host-side selection write (-applySelection:) tells the delegate nothing. Written before B8b
+//  same bytes twice. A host-side selection write (-applySelection:) tells the delegate nothing. The echo (W17): -1 draws
+//  as before it existed; at a row the playing fill at half its alpha and the first column's mark, unlike a plain row and
+//  unlike the playing row, which wins on its own row; with shading off the mark alone. Written before B8b
 //  split the view's one protocol into a data source and a delegate: each now has its own fake, and the assertions are
 //  as they were. No focus ring: it needs the view to be its window's first responder. Art is at scale 1, as a view with
 //  no window has it. Run by Scripts/build.sh.
@@ -81,6 +83,99 @@ void testGroupColumnSelectionAndPlaying() {
         CHECK(sameRGB(playing, tint, 2) && std::abs(playing.a - tint.a) <= 2,
               "the playing track's content area carries the yellow tint");
         CHECK(sameRGB(bitmap.at(2, trackMidY(4)), background, 1), "and its group column doesn't");
+    }
+}
+
+// Whether two draws of one slice have the same bytes in [x0, x1) x [y0, y1), view coordinates.
+bool sameRegion(const Bitmap &a, const Bitmap &b, CGFloat x0, CGFloat y0, CGFloat x1, CGFloat y1) {
+    for (CGFloat y = y0; y < y1; y++) {
+        for (CGFloat x = x0; x < x1; x++) {
+            const RGBA p = a.at(x, y);
+            const RGBA q = b.at(x, y);
+            if (p.r != q.r || p.g != q.g || p.b != q.b || p.a != q.a) return false;
+        }
+    }
+    return true;
+}
+
+// The echo (p7-design W17, D225), as the panel side writes it: none by default, and -1 draws exactly what a view that
+// never had one draws; at track 4 its content area holds the playing row's tint at half its alpha and its first column
+// "\u25B7 " before the text, every other row as before; that differs from the playing row, which wins on the same row;
+// with Now Playing shading off only the mark shows; and a write of the same index asks for no redraw.
+void testEcho() {
+    for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+        g_context = std::string("echo, ") + appearanceLabel(appearance);
+        const RGBA background = resolved([NSColor controlBackgroundColor], appearance);
+        HostedView plain = hostedView(kVisible);
+        [plain.view applyDisplayLayout:groupedLayout(40, 8)];
+        CHECK_EQ(plain.view.echoIndex, -1, "none by default");
+        const Bitmap before = drawSlice(plain.view, kSlice, appearance);
+
+        HostedView host = hostedView(kVisible);
+        [host.view applyDisplayLayout:groupedLayout(40, 8)];
+        host.view.echoIndex = 4;
+        const Bitmap echo = drawSlice(host.view, kSlice, appearance);
+        host.view.echoIndex = -1;
+        CHECK(drawSlice(host.view, kSlice, appearance).bytes == before.bytes, "-1, set back, draws today's bytes");
+
+        const RGBA yellow = resolved([NSColor systemYellowColor], appearance);
+        const RGBA half = {(int)std::lround(yellow.r * 0.075), (int)std::lround(yellow.g * 0.075),
+                           (int)std::lround(yellow.b * 0.075), (int)std::lround(255 * 0.075)};
+        const RGBA tinted = echo.at(kEmptyX, trackMidY(4));
+        CHECK(sameRGB(tinted, half, 2) && std::abs(tinted.a - half.a) <= 2,
+              "the echo's content area: the playing row's tint at half its alpha");
+        CHECK(sameRGB(echo.at(2, trackMidY(4)), background, 1), "and its group column doesn't carry it");
+        const CGFloat top = kHeader + kRow * 4;
+        CHECK(!sameRegion(echo, before, kGroupColumn, top, kGroupColumn + 40, top + kRow),
+              "the first column's start differs from the plain row's: the mark");
+        CHECK(sameRegion(echo, before, 0, 0, NSWidth(kSlice), top) &&
+                  sameRegion(echo, before, 0, top + kRow, NSWidth(kSlice), NSHeight(kSlice)),
+              "and every other row is as before");
+
+        HostedView playingHost = hostedView(kVisible);
+        [playingHost.view applyDisplayLayout:groupedLayout(40, 8)];
+        playingHost.view.playingIndex = 4;
+        const Bitmap playing = drawSlice(playingHost.view, kSlice, appearance);
+        const RGBA playingTint = playing.at(kEmptyX, trackMidY(4));
+        CHECK(std::abs(playingTint.a - tinted.a) > 10, "the echo's fill isn't the playing row's");
+        CHECK(!sameRegion(echo, playing, kGroupColumn, top, kGroupColumn + 40, top + kRow),
+              "nor its mark the playing row's");
+        playingHost.view.echoIndex = 4;
+        CHECK(drawSlice(playingHost.view, kSlice, appearance).bytes == playing.bytes,
+              "the playing row wins on the same row: the playing row's bytes");
+        playingHost.view.echoIndex = 5;
+        const Bitmap both = drawSlice(playingHost.view, kSlice, appearance);
+        CHECK(sameRegion(both, playing, 0, 0, NSWidth(kSlice), top + kRow), "beside it the playing row is as it was");
+        CHECK(!sameRegion(both, playing, 0, top + kRow, NSWidth(kSlice), top + 2 * kRow), "and the next row echoes");
+    }
+
+    g_context = "echo, shading off";
+    {
+        simplaylist::SimPlaylistSettings noShading = settings();
+        noShading.nowPlayingShading = false;
+        const NSAppearanceName appearance = NSAppearanceNameAqua;
+        HostedView host = hostedView(kVisible, noShading);
+        [host.view applyDisplayLayout:groupedLayout(40, 8)];
+        const Bitmap before = drawSlice(host.view, kSlice, appearance);
+        host.view.echoIndex = 4;
+        const Bitmap echo = drawSlice(host.view, kSlice, appearance);
+        CHECK(sameRGB(echo.at(kEmptyX, trackMidY(4)), resolved([NSColor controlBackgroundColor], appearance), 1),
+              "no fill, as the playing row has none");
+        const CGFloat top = kHeader + kRow * 4;
+        CHECK(!sameRegion(echo, before, kGroupColumn, top, kGroupColumn + 40, top + kRow), "the mark alone");
+    }
+
+    g_context = "echo, redraw";
+    {
+        HostedView host = hostedView(kVisible);
+        [host.view applyDisplayLayout:groupedLayout(40, 8)];
+        [host.view resetCounts];
+        host.view.echoIndex = -1;
+        CHECK_EQ(host.view.redrawRequests, 0, "-1 again, as with Browsing off at every event: no redraw");
+        host.view.echoIndex = 3;
+        CHECK_EQ(host.view.redrawRequests, 1, "a change redraws");
+        host.view.echoIndex = 3;
+        CHECK_EQ(host.view.redrawRequests, 1, "the same index again doesn't");
     }
 }
 
@@ -326,6 +421,7 @@ int main() {
     @autoreleasepool {
         startAppKitWithNoWindow();
         testGroupColumnSelectionAndPlaying();
+        testEcho();
         testHeaderStyles();
         testEmptyPlaylistNoFill();
         testDropIndicator();

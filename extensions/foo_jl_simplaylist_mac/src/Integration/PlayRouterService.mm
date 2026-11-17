@@ -10,6 +10,7 @@
 #include "../../../../shared/JLPlayRouter.h"
 #include "../Core/ConfigHelper.h"
 #include "../Core/OpenPathTimers.h"
+#include "../Core/RoleReads.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "ComponentInfo.h"
 #if SIMPLAYLIST_PROBE
@@ -19,7 +20,9 @@
 #import <Foundation/Foundation.h>
 
 #include <atomic>
+#include <optional>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -138,6 +141,40 @@ jl_router::Instance &instance() {
     static jl_router::Instance *router = new jl_router::Instance(makeHooks());
     return *router;
 }
+
+// What Core/RoleReads.h reads, from the SDK and the router. In this file's anonymous namespace, so heldLabel's and
+// browserEcho's instantiations with it stay here (D218).
+struct SdkRoleReads {
+    bool browsingOn() { return g_browsingOn.load(std::memory_order_relaxed); }
+    std::optional<std::pair<size_t, size_t>> playingItem() {
+        t_size playlist = SIZE_MAX, item = SIZE_MAX;
+        if (!playlist_manager::get()->get_playing_item_location(&playlist, &item)) return std::nullopt;
+        return std::make_pair((size_t)playlist, (size_t)item);
+    }
+    std::optional<size_t> find(jl_router::Role role) { return instance().router().find(role); }
+    std::optional<jl_router::Origin> origin(size_t playlist) { return instance().router().origin(playlist); }
+    size_t itemCount(size_t playlist) { return playlist_manager::get()->playlist_get_item_count(playlist); }
+    // Every track's path and subsong, in order, as the router records a list (JLPlayRouterCore.h's trackKey).
+    uint64_t orderHash(size_t playlist) {
+        metadb_handle_list items;
+        playlist_manager::get()->playlist_get_all_items(playlist, items);
+        uint64_t order = jl_router::kOrderHashEmpty;
+        for (size_t i = 0; i < items.get_count(); i++) {
+            const playable_location &location = items[i]->get_location();
+            const char *path = location.get_path();
+            order = jl_router::orderHashAdd(order, jl_router::trackKey(path ? std::string_view(path) : std::string_view(),
+                                                                       location.get_subsong()));
+        }
+        return order;
+    }
+    // One handle each; a metadb handle is one object per location, so equal pointers are the same track.
+    bool sameTrack(size_t a, size_t b, size_t item) {
+        auto manager = playlist_manager::get();
+        metadb_handle_ptr first, second;
+        return manager->playlist_get_item_handle(first, a, item) && manager->playlist_get_item_handle(second, b, item) &&
+               first == second;
+    }
+};
 
 }  // namespace
 
@@ -262,21 +299,20 @@ bool roleOwnerRecorded(PanelRole role) {
 }
 
 std::string heldOriginLabel(size_t playlist) {
-    const std::optional<jl_router::Origin> origin = originOfIndex(playlist);
-    if (!origin || !origin->hasList) return std::string();
-    auto manager = playlist_manager::get();
-    if (playlist >= manager->get_playlist_count()) return std::string();
-    if (manager->playlist_get_item_count(playlist) != origin->count) return std::string();
-    metadb_handle_list items;
-    manager->playlist_get_all_items(playlist, items);
-    uint64_t order = jl_router::kOrderHashEmpty;
-    for (size_t i = 0; i < items.get_count(); i++) {
-        const playable_location &location = items[i]->get_location();
-        const char *path = location.get_path();
-        order = jl_router::orderHashAdd(order, jl_router::trackKey(path ? std::string_view(path) : std::string_view(),
-                                                                   location.get_subsong()));
-    }
-    return jl_router::holdsList(*origin, items.get_count(), order) ? origin->label : std::string();
+    SdkRoleReads reads;
+    return heldLabel(reads, playlist);
+}
+
+std::optional<size_t> browserEchoAt(size_t playlist) {
+    SdkRoleReads reads;
+    return browserEcho(reads, playlist);
+}
+
+std::optional<size_t> saveRolePlaylistAt(size_t playlist, const std::string &name) {
+    if (!browsingOn() || name.empty()) return std::nullopt;
+    auto &router = instance().router();
+    if (router.roleOf(playlist) == jl_router::Role::None) return std::nullopt;
+    return router.save(playlist, name);
 }
 
 #if SIMPLAYLIST_PROBE

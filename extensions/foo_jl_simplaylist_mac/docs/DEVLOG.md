@@ -4757,3 +4757,84 @@ Playlist, the menu section's Save and Shift+Return stay in the router core with 
   two launches, launch 1 with Option+Return's Show; `capture_refshots.sh --identity` 1fb6b587a552 and `--set styles`
   47bf50e3c049, unchanged. No model or drawing code changed, so the benchmark wasn't run. Not run (the orchestrator's): any
   launch, so `key_show`, the menu's key equivalents and the classic gates at this tip are untested in the host.
+
+## 2026-11-17: Now Playing's band and the echo (W17)
+
+p7-design W17 (3.9, D224, D225; K15, K18). With Browsing on, a Now Playing panel's band says "Playing from <label>" while
+Now Playing plays and "Now Playing · <label>" otherwise; the Browser's and Now Playing's bands get [Save]; and a panel
+showing the Browser marks the row Now Playing is playing (the echo). With Browsing off, every install's state in phase 7,
+nothing new is read, drawn or written: the echo stays -1 and every draw path is as before. Untested in the app.
+
+- **The band** (`Core/RoleBandText.h`, `Core/RolePanelPlan.h`): two states. `PlayingFrom` (`playing_from`): a Now Playing
+  panel whose playlist is the playing one (the playing item's place is in it, paused included): "Playing from" and the held
+  label, plain "Now Playing" with none (K18: never "from" a list it no longer holds). `Saved` (`saved`): "Saved as <name>",
+  no button, for 3 s after a Save. [Save] goes with Browser, NowPlaying and PlayingFrom (`roleBandSaves`), shown only while
+  the playlist has tracks (`RolePanelPlan.save`). The facts W17 adds, `hasTracks` and `playingHere`, are read only with the
+  playlist found and on screen: one item count, and for Now Playing one `get_playing_item_location`.
+  `roleBandStateNamed` reads a state back from its probe name.
+- **[Save]** (`-saveRolePlaylist`, `PlayRouterService::saveRolePlaylistAt`): the router's `save` of the playlist on screen,
+  a new playlist at the end, untagged, no origin, never activated, named after the label the band shows or, with none,
+  "Browser copy" or "Now Playing copy" (`roleSaveName`). Refused in mode 0, for a playlist that isn't a role's resolved owner
+  (K15), with an empty name, and once the band no longer offers it. The note "Saved as …" holds 3 s: a serial names the
+  timer that may clear it, so a second Save's note gets its own 3 s; a state without [Save] (Browsing off, say) drops it.
+- **When the band reads again for playback**: a Now Playing role panel on every new track and stop
+  (`-refreshBandForPlayback`); any other panel does nothing there.
+- **The echo** (`SimPlaylistView.echoIndex`, default -1; a set redraws only a change): List draws the playing row's fill at
+  half its alpha (`SimPlaylistViewDrawing.h`'s `echoBackgroundColor`, local to SimPlaylist as D225 has it) where the playing
+  fill goes, with Now Playing shading on as the playing row's is, and "▷ " before the first column's text; Rows the same from
+  x 0 and before the title; Grid an outlined play badge on its group's cover (the accent ring at the disc's edge over a dark
+  wash, the triangle a white line), and the open group's rows as List's. The playing row wins on the same row. The view
+  stays SDK-free; `SimPlaylistView.mm` imports `SimPlaylistViewDrawing.h` now that phase 6's List guard is retired.
+- **Which row** (`Core/RoleReads.h`, `browserEcho`): with Browsing on, something playing in another playlist that is the
+  router's Now Playing, a panel showing the router's Browser (each the role's resolved owner, K15), both origins, and
+  `jl_router::echoIndex` (the same non-zero generation, Now Playing filled `via` the Browser, the Browser's count as its
+  origin records it) and then the same track at that item in both (`metadb_handle_ptr` equality): that item. Reads stop at
+  the first no: in mode 0 only the cached mode, with nothing playing only the playing item's place, the two handle reads
+  last. `SimPlaylistPanelSide::updateEchoIndicator` runs after `updatePlayingIndicator` in `landed()` and `editFinished()`
+  and on a new track; a stop sets -1 as it does the playing row; and a flush with a delta naming another playlist than the
+  panel's own (`-refreshEchoForChanges:`, Now Playing's edits in a Browser panel) reads it again.
+- **The label rule moved**: W14's `heldOriginLabel` is now `Core/RoleReads.h`'s `heldLabel` over the same reads (origin,
+  count, the order hash only at a matching count), so K18's stale-label rule has its tests.
+- **Tests**: `RoleBandTextTests` (the two states, [Save] on exactly its three states and only when it can save, canSave
+  changes no text, the save names, the probe names read back); `RolePanelPlanTests` (Playing from for Now Playing only,
+  [Save] with tracks, neither without the playlist found); new `RoleReadsTests` (the band's label: held, mode 0, no origin,
+  no list, another count without an order read, another order, no label; the echo's rows, each with its read log: the echo,
+  first and last rows, mode 0, nothing playing, the panel's own playlist playing, a user playlist playing, no Now Playing,
+  not the Browser, a copy, no origins, another generation, not via the Browser, generation 0, the Browser's count changed,
+  past the end, another track there); `SimPlaylistViewDrawTests` (List: -1 draws a never-set view's bytes, set back too; the
+  half tint and the group column untouched; the mark; every other row as before; unlike the playing row's fill and mark; the
+  playing row wins; shading off leaves the mark; a set to the same index asks no redraw); `SimPlaylistViewRowsTests` (the
+  same in Rows, from x 0 with the cover over it); `SimPlaylistViewGridTests` (the outlined badge: the ring, the wash where
+  the play badge is solid, the cover elsewhere, no other cover touched, the play badge winning on its group).
+  `SimPlaylistViewListGoldenTests` is unchanged and passes.
+- **Probe**: `-[SimPlaylistView probeEchoIndex]`/`probeSetEchoIndex:`; the controller's `-probeSetBandText:state:` (the
+  state by its probe name, the text that state says, the button by title, `_bandState` set so `band=` follows; nil reads the
+  band again), `-probeFollowsActive` and `-probeShownPlaylistIndex`. The shots trial takes `band={"state", "text"}` and
+  `echo={"offset"}` (`bad_band`, `bad_echo`), undone at the shot's end, and for a bound shot panel switches nothing: the shot's
+  playlist has to be the one it shows, or `bound_elsewhere`.
+- **Scripts**: `capture_refshots.sh --set roles`: 14 shots of one panel bound to `guid_cached` by `jl_bind=guid:{…}` from
+  `local.conf` at run time (bands: name, Browser with and without a label, Now Playing, Playing from, Saved, not found,
+  Browsing off, Browser removed, one light; the echo in List, List light, Rows and Grid), its own identity
+  (`{"set": "roles", "panel_params", "shots"}`, `851bfd36b0aa` here), "set roles" in provenance, no `--params`. The
+  self-test: the list, the refusal of `--params`, a dry run with the gate, the identity unlike the others, a capture with its
+  plan's panel, states and identity checked.
+- **Deviations from the design**: [Save] shows only while the role playlist has tracks (an empty Browser would save an empty
+  playlist). "Playing from" with no held label reads plain "Now Playing" (K18's rule carried over). A save with no label
+  names the playlist "Browser copy" or "Now Playing copy" (section 12 item 11 names only the labelled case). The echo's fill
+  follows the Now Playing shading setting, as the playing row's does; with it off only the mark shows. The flush that
+  re-reads the echo is any naming another playlist than the panel's, since naming Now Playing would need the router's
+  `find` first; it reads nothing more while nothing plays. `probeSetBandText` takes a state and its text, not a raw text, so
+  the shots draw what `roleBandText` gives. The roles set's band states are set by the probe over the cached playlist's
+  list, since the sandbox makes no role playlist and plays nothing; the list under "Browsing is off" or "Playlist not found"
+  is therefore not the empty one the app shows. W14's label rule moved to Core to be tested, unchanged.
+- **Decided here**: the save names above; the Grid echo badge's look (provisional, as Grid's look values are); `saved` and
+  `playing_from` as probe names.
+- **Not verified in the host**: the live echo and "Playing from" (playback is blocked in the sandbox, K2), [Save] and its
+  note, the band's refresh on a new track or stop. The roles shot set is the orchestrator's to capture.
+- **Checked**: `build.sh --regenerate` 76 suites PASS (75 plus `RoleReadsTests` 42 checks; `RoleBandTextTests` 153,
+  `RolePanelPlanTests` 162, `SimPlaylistViewDrawTests` 141, `SimPlaylistViewRowsTests` 121, `SimPlaylistViewGridTests` 657,
+  `SimPlaylistViewListGoldenTests` 1349 unchanged and passing), BUILD SUCCEEDED; `build_probe.sh` BUILD SUCCEEDED; `nm` 0
+  `spl_probe`, `nm -gU -C` 0 `jl_router`/`jl_pb` on the normal binary; `probe_sandbox.sh --self-test` 2572 passed, 0
+  failed; `run_benchmark.sh` checksum 4419639474 (no model change; run anyway); `capture_refshots.sh --identity`
+  1fb6b587a552 and `--set styles` 47bf50e3c049, unchanged, `--set roles` 851bfd36b0aa. Not run (the orchestrator's): any
+  launch, so the roles shot set, its stability and the classic sets at this tip are untested in the host.

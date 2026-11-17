@@ -127,6 +127,10 @@ public:
     NSInteger currentPlaylistIndex();
     void syncSelectionFromPlaylist();
     void updatePlayingIndicator();
+    // The echo (W17, D225): the Browser row Now Playing is playing, in a panel showing the Browser
+    // (Integration/PlayRouterService.h's browserEchoAt); -1 everywhere else. With Browsing off nothing is read, and the
+    // view's echoIndex stays -1. Wherever updatePlayingIndicator() runs, and on a flush that names another playlist.
+    void updateEchoIndicator();
     // What the selection holder is told at this moment (Core/SelectionHolderPolicy.h, D209, K10), from what this panel
     // and the bound panels read now.
     void followSelection(simplaylist::SelectionMoment moment);

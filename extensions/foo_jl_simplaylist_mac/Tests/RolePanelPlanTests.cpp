@@ -4,7 +4,8 @@
 //
 //  A role panel's binding (p7-design W14, D211, D226, K4, K17): Core/RolePanelPlan.h's table, what the panel's band says
 //  and whether it asks the router for its playlist, for each mode and what was found; above all that mode 0 gives the
-//  "Browsing is off" placeholder and never an ensure. Then Integration/PanelTargets.h's RoleTarget: it asks its find once
+//  "Browsing is off" placeholder and never an ensure; W17's "Playing from" for a Now Playing panel whose playlist plays,
+//  and [Save] while the playlist found has tracks. Then Integration/PanelTargets.h's RoleTarget: it asks its find once
 //  and keeps the answer until invalidate(), and a find in mode 0 answers none. Pure C++, compiled standalone; run by
 //  Scripts/build.sh.
 //
@@ -82,6 +83,37 @@ int main() {
             CHECK(plan.band == RoleBandState::BrowsingOff, "the placeholder in mode 0");
             const RoleBandText said = roleBandText(plan.band, "");
             CHECK(said.text == "Browsing is off" && said.button == kBandTurnOnTitle, "its text and [Turn On...]");
+        }
+    }
+
+    g_context = "W17: playing from, and save";
+    {
+        RolePanelFacts found = facts(true, true, true, true);
+        found.hasTracks = true;
+        RolePanelPlan plan = rolePanelPlan(PanelRole::NowPlaying, found);
+        CHECK(plan.band == RoleBandState::NowPlaying && plan.save, "Now Playing with tracks, not playing: [Save]");
+        found.playingHere = true;
+        plan = rolePanelPlan(PanelRole::NowPlaying, found);
+        CHECK(plan.band == RoleBandState::PlayingFrom, "Now Playing playing: Playing from (D224)");
+        CHECK(plan.save && !plan.ensurePanelOpen, "with [Save], and no ensure");
+        plan = rolePanelPlan(PanelRole::Browser, found);
+        CHECK(plan.band == RoleBandState::Browser, "a Browser panel never reads Playing from (it never plays, D206)");
+        CHECK(plan.save, "and saves with tracks");
+        found.hasTracks = false;
+        CHECK(!rolePanelPlan(PanelRole::Browser, found).save, "an empty Browser: no [Save]");
+        CHECK(!rolePanelPlan(PanelRole::NowPlaying, found).save, "an empty Now Playing: none");
+        CHECK(rolePanelPlan(PanelRole::NowPlaying, found).band == RoleBandState::PlayingFrom, "though it still plays");
+    }
+    for (PanelRole role : {PanelRole::Browser, PanelRole::NowPlaying}) {
+        // Only a found playlist saves or plays: a stale fact from before (the controller reads them only when found)
+        // never puts [Save] or Playing from on another state.
+        for (int bits = 0; bits < 16; bits++) {
+            RolePanelFacts f = facts(bits & 1, bits & 2, false, bits & 4);
+            f.hasTracks = true;
+            f.playingHere = bits & 8;
+            const RolePanelPlan plan = rolePanelPlan(role, f);
+            CHECK(!plan.save, "no [Save] without the playlist found");
+            CHECK(plan.band != RoleBandState::PlayingFrom, "nor Playing from");
         }
     }
 

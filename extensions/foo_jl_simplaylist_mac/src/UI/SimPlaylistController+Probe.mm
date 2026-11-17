@@ -12,6 +12,7 @@
 #if SIMPLAYLIST_PROBE
 
 #import "SimPlaylistController+Private.h"
+#import "SimPlaylistController+Binding.h"
 #import "SimPlaylistController+Styles.h"
 #import "SimPlaylistColumnsController.h"
 #import "SimPlaylistHeaderBar.h"
@@ -251,6 +252,34 @@
 
 - (NSDictionary<NSNumber *, NSNumber *> *)probeQueueMap {
     return [_columnsController probeQueueMap];
+}
+
+- (BOOL)probeSetBandText:(NSString *)text state:(NSString *)state {
+    if (!_band) return NO;
+    if (!state) {
+        [self refreshBand];
+        return YES;
+    }
+    const std::optional<simplaylist::RoleBandState> named = simplaylist::roleBandStateNamed(state.UTF8String ?: "");
+    if (!named) return NO;
+    const simplaylist::RoleBandText said = simplaylist::roleBandText(*named, (text ?: @"").UTF8String ?: "", true);
+    _band.text = [NSString stringWithUTF8String:said.text.c_str()] ?: @"";
+    [_band setButtonTitle:said.button.empty() ? nil : @(said.button.c_str())
+                   action:^{
+                   }];
+    _bandState = *named;
+    return YES;
+}
+
+- (BOOL)probeFollowsActive {
+    return _session->followsActive();
+}
+
+- (NSInteger)probeShownPlaylistIndex {
+    const std::optional<simplaylist::PlaylistRef> &current = _session->current();
+    if (!current) return -1;
+    const t_size index = _host->indexOf(*current);
+    return index == SIZE_MAX ? -1 : (NSInteger)index;
 }
 
 @end

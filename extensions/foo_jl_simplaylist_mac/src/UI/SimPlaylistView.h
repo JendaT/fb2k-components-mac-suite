@@ -78,6 +78,12 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 @property (nonatomic, readonly) NSIndexSet *selectedIndices;
 @property (nonatomic, assign) NSInteger focusIndex;
 @property (nonatomic, assign) NSInteger playingIndex;  // -1 if not playing
+// The echo (p7-design D225, W17): in a panel showing the Browser, the row Now Playing is playing, which it was filled with
+// from there. -1 for none, the default, and then every draw is as before it existed. List and Rows draw the playing row's
+// fill at half its alpha (with Now Playing shading on, as the playing row's) and "\u25B7 " before the first column's or the
+// title's text; Grid an outlined play badge on its group's cover. The playing row wins on the same row. Setting it redraws,
+// unless it's unchanged.
+@property (nonatomic, assign) NSInteger echoIndex;
 // Names the playlist the rows are from, opaque to the view. Changes only on a switch.
 @property (nonatomic, copy, nullable) NSString *playlistToken;
 @property (nonatomic, readonly) BOOL isDragging;  // True during active drag operation
@@ -328,6 +334,9 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // Playback is never allowed in the sandbox, so a shot of the playing row sets this. Any
 // rebuild takes it back.
 - (void)probeSetPlayingIndex:(NSInteger)index;
+// The echo, likewise (W17): with nothing playing the panel never sets one, so the roles shots set it.
+- (NSInteger)probeEchoIndex;
+- (void)probeSetEchoIndex:(NSInteger)index;
 // The shots render at 2x whatever the display, so the art has to be decoded for that and not for the
 // window's scale. 0 is the window's.
 - (void)probeSetArtScale:(CGFloat)scale;

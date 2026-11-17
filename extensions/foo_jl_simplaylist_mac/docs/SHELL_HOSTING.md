@@ -204,7 +204,7 @@ panel asks the router for its playlist is `Core/RolePanelPlan.h`'s table (tests 
 |---|---|---|---|
 | not known yet (before the router's start hop) | - | empty | no |
 | off | - | "Browsing is off" [Turn On…] | no: nothing is read or made (D226) |
-| on | found | "Browser" or "Now Playing", with the label of the list it holds (K18) | no |
+| on | found | "Browser" or "Now Playing", with the label of the list it holds (K18); for Now Playing while it plays "Playing from" and the label, plain "Now Playing" with none (W17, D224); [Save] while it has tracks | no |
 | on | none, no owner ever recorded | empty, while it's made | yes, one hop later (K17) |
 | on | none, its owner recorded and gone | "Browser was removed" or "Now Playing was removed" [Create] | no: a panel open never makes it again (D211) |
 
@@ -216,7 +216,16 @@ panel asks the router for its playlist is `Core/RolePanelPlan.h`'s table (tests 
   it may write the owner record, as the router's own refresh would), and for the band one origin read, its count, and its
   order hash over the list when the count matches.
 - **The buttons.** [Turn On…] opens Preferences at SimPlaylist's page (`ui_control::show_preferences`). [Create] calls
-  `ensure(UserAsked)`, which makes the role's playlist at the end whatever was recorded.
+  `ensure(UserAsked)`, which makes the role's playlist at the end whatever was recorded. [Save] (W17) copies the playlist
+  into a new one at the end, named after the label the band shows, or "Browser copy" or "Now Playing copy" with none
+  (`roleSaveName`), untagged and never activated (the router's `save`), and the band says "Saved as …" for 3 s.
+- **When it reads again for playback (W17).** A Now Playing panel reads its band on every new track and stop, for
+  "Playing from"; one more read then, where the playing item is.
+- **The echo (W17, D225).** Any panel showing the Browser, a role panel or an Active one on it, marks the Browser's row Now
+  Playing is playing: the playing row's fill at half its alpha and "▷ " in List and Rows, an outlined play badge in Grid.
+  `Core/RoleReads.h` decides it with the router's `echoIndex`: Now Playing came through the Browser from the Show it still
+  has (the same generation, its count), and holds the same track at that item. Read where the playing row is read and on a
+  flush naming another playlist; with Browsing off nothing is read.
 - **The switch.** Preferences › SimPlaylist, Browsing (`Core/BrowsingPrefs.h`): the checkbox reads `jl.browsing.mode`
   (checked at 1 only, as the router reads it) and writes 1 or 0 only when clicked, then tells the router; Copy Browser
   Panel Line and Copy Now Playing Panel Line put `simplaylist jl_bind=role:browser` and `role:nowplaying` on the clipboard.

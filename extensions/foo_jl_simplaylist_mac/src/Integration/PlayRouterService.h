@@ -6,7 +6,8 @@
 //  (shared/JLPlayRouter.h), started a main-queue hop after on_init and stopped first in on_quit. Its config goes through
 //  simplaylist_config's shared keys (ConfigHelper.h), so the probe's overlay and pin reach it. In mode 0 the router
 //  registers one configStore notify and reads the mode, and does nothing else (3.12); W14's Preferences switch writes the
-//  mode, and W15's Play and Q in the role playlists and W16's Show in Browser go through the verbs below.
+//  mode, and W15's Play and Q in the role playlists and W16's Show in Browser go through the verbs below, as do W17's echo
+//  and the band's [Save].
 //
 //  In a probe build the router's start hook is a recorder, "# router_start playlist=<role|other> item=", so the sandbox
 //  never starts playback through it (D230, K2). The lock's install and every property write mark router_lock and
@@ -97,8 +98,19 @@ bool roleOwnerRecorded(PanelRole role);
 
 // The label a role panel's band shows for the playlist: its origin's, while the playlist still holds the list that origin
 // was written with (K18, jl_router::holdsList: its count, then, only when that matches, its order hash over every track);
-// empty with no origin, one that records no list, or another list held. Empty in mode 0, with nothing read. Main.
+// empty with no origin, one that records no list, or another list held. Empty in mode 0, with nothing read. Main. The rule
+// is Core/RoleReads.h's heldLabel, from W17, with tests.
 std::string heldOriginLabel(size_t playlist);
+
+// W17's. The Browser row a panel showing this playlist marks while Now Playing plays (the echo, D225, Core/RoleReads.h):
+// Now Playing's playing item, while Now Playing came from the Browser's current Show and holds the same track there. None
+// in mode 0 with nothing read but the mode, and with nothing playing nothing more read than where. Main.
+std::optional<size_t> browserEchoAt(size_t playlist);
+
+// The band's [Save] (W17, D224): the role playlist's tracks into a new playlist at the end named name, untagged and not
+// activated (the router's save). Its number; none in mode 0 with nothing read, for a playlist that isn't a role's resolved
+// owner (K15), for an empty name, or when the host makes none. Main, never from inside a playlist_manager call.
+std::optional<size_t> saveRolePlaylistAt(size_t playlist, const std::string &name);
 
 #if SIMPLAYLIST_PROBE
 // What the probe's router trial reads of the router (docs/OPEN_PATH_PROBE.md, "Router"). Main thread.

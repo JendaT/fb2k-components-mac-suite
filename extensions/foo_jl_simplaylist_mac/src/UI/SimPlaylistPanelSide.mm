@@ -18,6 +18,7 @@
 #include "../Integration/ConfigAnchorStore.h"
 #include "../Integration/LayoutCache.h"
 #import "../Integration/PlaylistCallbacks.h"
+#include "../Integration/PlayRouterService.h"
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SdkPlaylistHost.h"
 
@@ -345,6 +346,7 @@ void SimPlaylistPanelSide::landed() {
     SPL_BEGIN(playing);
     updatePlayingIndicator();
     SPL_END(playing);
+    updateEchoIndicator();
 
     followSelection(simplaylist::SelectionMoment::SelectionChanged);
 }
@@ -384,6 +386,7 @@ void SimPlaylistPanelSide::editFinished() {
     syncSelectionFromPlaylist();
     m_view.focusIndex = [m_commands hostFocus];
     updatePlayingIndicator();
+    updateEchoIndicator();
     [m_view reloadData];
     followSelection(simplaylist::SelectionMoment::SelectionChanged);
 }
@@ -432,6 +435,19 @@ void SimPlaylistPanelSide::updatePlayingIndicator() {
             m_view.playingIndex = (NSInteger)playingItem;
         }
     }
+}
+
+// With Browsing off, every install's state in phase 7, nothing is read and the view's -1 stays (its setter redraws only a
+// change). With it on, the router's answer for the playlist on screen, which reads nothing past the playing item's place
+// while nothing plays.
+void SimPlaylistPanelSide::updateEchoIndicator() {
+    if (!simplaylist::browsingOn()) {
+        m_view.echoIndex = -1;
+        return;
+    }
+    const NSInteger current = currentPlaylistIndex();
+    const std::optional<size_t> echo = current >= 0 ? simplaylist::browserEchoAt((size_t)current) : std::nullopt;
+    m_view.echoIndex = echo ? (NSInteger)*echo : -1;
 }
 
 // The holder, acquired at its first call and kept for the panel's life.

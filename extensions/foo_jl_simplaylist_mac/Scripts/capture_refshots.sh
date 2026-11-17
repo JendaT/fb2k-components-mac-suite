@@ -4,18 +4,21 @@
 # probe_sandbox.sh, and keep them under <probe root>/refshots/<label>/, outside the repo.
 #
 # Usage:
-#   ./Scripts/capture_refshots.sh --label <name> [--set classic|styles] [--stability] [--prime] [--component <commit>]
+#   ./Scripts/capture_refshots.sh --label <name> [--set classic|styles|roles] [--stability] [--prime] [--component <commit>]
 #       [--only <shot,shot>] [--params <k=v,k=v>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/capture_refshots.sh bisect --ref <label> --good <commit> --bad <commit>
 #       [--only <shot,shot>] [--dry-run] [--no-daily-ok]
-#   ./Scripts/capture_refshots.sh --identity [--set classic|styles] [--only <shot,shot>] [--params <k=v,k=v>]
-#   ./Scripts/capture_refshots.sh --list [--set classic|styles]
+#   ./Scripts/capture_refshots.sh --identity [--set classic|styles|roles] [--only <shot,shot>] [--params <k=v,k=v>]
+#   ./Scripts/capture_refshots.sh --list [--set classic|styles|roles]
 #
 #   --label        Names the set. Letters, digits, '_' and '-'. A set is never overwritten.
 #   --set          Which shots: classic, the default, the 29 that say List is unchanged; or styles, the display
 #                  styles' own (D183): Rows' 9 (Y7), then Grid's 10 (Y10, Y11's open group last). A styles set has its
 #                  own names and identity, and says "set styles" in its provenance.txt; compare it with another styles
 #                  set, or a set with fewer shots (before Y10, or Y11) with compare_shots.sh --only and its shots' names.
+#                  Or roles (W17): the band's states and the echo, 14 shots of one panel bound to guid_cached by
+#                  jl_bind=guid:{...}, its band set by the probe, with its own names, identity and "set roles". It
+#                  takes no --params: its panel's are its own.
 #   --stability    The stability gate: capture twice, as <label> and <label>.check, and compare. It
 #                  writes <label>/STABLE if every shot matches, otherwise <label>/unstable.txt, which
 #                  compare_shots.sh then skips (D22).
@@ -36,7 +39,8 @@
 #   --list         Print the shots' names, of the classic set or --set's.
 #   --identity     Print the hash that names these shots, with these params, in bisect's sets. Without
 #                  --params it is the hash of the shots alone, as it was before --params existed. A
-#                  styles set's is the hash of {"set": "styles", "shots": ...}, with its panel_params if any.
+#                  styles set's is the hash of {"set": "styles", "shots": ...}, with its panel_params if any; a
+#                  roles set's {"set": "roles", "panel_params": ..., "shots": ...}, with its own panel_params.
 #
 #   bisect         D20: after a batch's tip differs from --ref, find the commit. It takes the commits
 #                  after --good up to --bad, keeps those with an archived build, and captures from
@@ -113,7 +117,7 @@ SHOTS_ID=""
 PARAMS=""
 IDENTITY=0
 LIST=0
-# --set: classic, or styles (D183): which shots a capture, --list or --identity is of.
+# --set: classic, styles (D183) or roles (W17): which shots a capture, --list or --identity is of.
 SET=classic
 
 usage() {
@@ -130,8 +134,8 @@ check_label() {
 # A set's name, or refuses naming $2.
 check_set() {
     case "$1" in
-        classic|styles) ;;
-        *) die "$2: a set is classic or styles: '$1'" ;;
+        classic|styles|roles) ;;
+        *) die "$2: a set is classic, styles or roles: '$1'" ;;
     esac
 }
 
@@ -251,7 +255,7 @@ import hashlib, json, sys
 target, only, cached_guid, cached_index, p4_guid, p4_index, sub_label, sub_guid, sub_index = sys.argv[1:10]
 # --params, or None. Without them nothing below differs from before they existed.
 params = json.loads(sys.argv[10]) if sys.argv[10] else None
-# --set: classic, whose shots and identity are as they were before sets existed, or styles.
+# --set: classic, whose shots and identity are as they were before sets existed, styles, or roles.
 shot_set = sys.argv[11]
 
 def where(guid, index):
@@ -312,7 +316,7 @@ if shot_set == "classic":
     shot("cached", "saved", "queue", dict(STYLE0, columns=QUEUE_COLUMNS), queue={"offset": 4})
     shot(sub_label, "subgroup", "hidesingleoff",
          {"header_display_style": 0, "hide_single_subgroup": 0, "show_first_subgroup_header": 1})
-else:
+elif shot_set == "styles":
     # The styles set (Y7, Y10): the display styles' own shots, on the classic base settings (List, glass off). Each shot's
     # settings hold the style keys, in the overlay, which a pinned key gives way to (D183): the plan's pin_settings is one
     # value for the whole run, and the base's display_style 0 in the overlay would win over it anyway. The header style
@@ -346,6 +350,34 @@ else:
     shot("cached", "saved", "grid-playing", GRID_M, playing={"offset": 8})
     shot("cached", "saved", "grid-aqua", GRID_M, appearance="aqua")
     shot("cached", "saved", "grid-open", GRID_M, grid_open={"offset": 0})
+elif shot_set == "roles":
+    # The roles set (W17): the band's states and the echo. One panel bound to the cached playlist by jl_bind=guid, so it
+    # has a band and shows that playlist whichever is active (the trial switches nothing for it). The band's state and
+    # text are set by the probe (band: its probe name, Core/RoleBandText.h, and the text that state says), as the panel
+    # would set them, since the sandbox makes no role playlist and plays nothing: the list under every band is the cached
+    # playlist's, not what that state would show. Without band, the panel's own: the playlist's name. The echo row is a
+    # fake index, as the playing row's is, offset 8 as the playing shots'. Every style key in each, as the styles set's.
+    # The label is a placeholder. 14.
+    params = {"jl_bind": "guid:{%s}" % cached_guid}
+    LIST = {"header_display_style": 0, "display_style": 0, "rows_group_headers": 1, "grid_tile_size": 1}
+    ROWS = dict(LIST, display_style=1)
+    GRID = dict(LIST, display_style=2)
+    LABEL = "Test Album"
+    BROWSER = {"state": "browser", "text": LABEL}
+    shot("cached", "saved", "band-name", LIST)
+    shot("cached", "saved", "band-browser", LIST, band=BROWSER)
+    shot("cached", "saved", "band-browser-plain", LIST, band={"state": "browser", "text": ""})
+    shot("cached", "saved", "band-nowplaying", LIST, band={"state": "nowplaying", "text": LABEL})
+    shot("cached", "saved", "band-playing-from", LIST, band={"state": "playing_from", "text": LABEL})
+    shot("cached", "saved", "band-saved", LIST, band={"state": "saved", "text": LABEL})
+    shot("cached", "saved", "band-not-found", LIST, band={"state": "not_found", "text": ""})
+    shot("cached", "saved", "band-browsing-off", LIST, band={"state": "browsing_off", "text": ""})
+    shot("cached", "saved", "band-browser-removed", LIST, band={"state": "browser_removed", "text": ""})
+    shot("cached", "saved", "band-aqua", LIST, band=BROWSER, appearance="aqua")
+    shot("cached", "saved", "echo", LIST, band=BROWSER, echo={"offset": 8})
+    shot("cached", "saved", "echo-aqua", LIST, band=BROWSER, echo={"offset": 8}, appearance="aqua")
+    shot("cached", "saved", "rows-echo", ROWS, band=BROWSER, echo={"offset": 8})
+    shot("cached", "saved", "grid-echo", GRID, band=BROWSER, echo={"offset": 8})
 
 if only:
     wanted = only.split(",")
@@ -356,8 +388,8 @@ if only:
     shots = [s for s in shots if s["name"] in wanted]
 
 if target == "--identity":
-    # The classic shots alone without params, so the classic sets' names stay what they were. A styles set's says so, so
-    # its names are never a classic set's.
+    # The classic shots alone without params, so the classic sets' names stay what they were. A styles or roles set's
+    # says so, so its names are never a classic set's; a roles set's panel_params are always there, its own.
     if shot_set == "classic":
         named = shots if params is None else {"panel_params": params, "shots": shots}
     else:
@@ -369,8 +401,8 @@ if target == "--identity":
 
 if target != "-":
     # Glass off unless a shot says so: behind glass a shot would show nothing the window doesn't.
-    # List unless a shot says so (D183), on top of the probe's run-wide pin: the classic shots are List's. The styles
-    # set's shots each say so.
+    # List unless a shot says so (D183), on top of the probe's run-wide pin: the classic shots are List's. The styles and
+    # roles sets' shots each say so.
     trial = {"kind": "shots", "base_settings": {"glass_background": 0, "display_style": 0}}
     if params is not None:
         trial["panel_params"] = params
@@ -849,7 +881,7 @@ main() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --list) LIST=1 ;;
-            --set) [ $# -ge 2 ] || die "--set needs classic or styles"; check_set "$2" --set; SET="$2"; shift ;;
+            --set) [ $# -ge 2 ] || die "--set needs classic, styles or roles"; check_set "$2" --set; SET="$2"; shift ;;
             --label) [ $# -ge 2 ] || die "--label needs a value"; LABEL="$2"; shift ;;
             --stability) STABILITY=1 ;;
             --prime) PRIME=1 ;;
@@ -863,6 +895,8 @@ main() {
         esac
         shift
     done
+    # The roles set's panel is bound by its own params (W17), which --params would replace.
+    [ "$SET" != roles ] || [ -z "$PARAMS" ] || die "--set roles takes no --params: its panel's are its own, jl_bind to guid_cached"
     if [ "$LIST" = 1 ]; then
         [ "$IDENTITY" = 0 ] && [ -z "$LABEL$ONLY$PARAMS$COMPONENT_COMMIT" ] && [ "$STABILITY$PRIME$DRY_RUN" = 000 ] \
             && [ "${#DAILY_OK[@]}" = 0 ] || die "--list takes only --set"

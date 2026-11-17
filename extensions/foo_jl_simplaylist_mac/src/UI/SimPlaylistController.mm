@@ -650,6 +650,23 @@
     if (removed) [CATransaction commit];
     // A role panel's band reads its playlist's origin again after an edit of it (W14, K18).
     [self refreshRoleBandForChanges:*changes];
+    // And with Browsing on, a panel showing the Browser its echo after an edit of another playlist, Now Playing (W17).
+    [self refreshEchoForChanges:*changes];
+}
+
+// After a flush, with Browsing on (W17, D225): a panel whose flush names a playlist other than its own, Now Playing when it
+// shows the Browser, reads its echo again (SimPlaylistPanelSide::updateEchoIndicator, which reads nothing more while
+// nothing plays). Its own playlist's edits reach it through the session's refresh. With Browsing off nothing is read but
+// the cached mode.
+- (void)refreshEchoForChanges:(const simplaylist::PlaylistChanges &)changes {
+    if (!simplaylist::browsingOn()) return;
+    const std::optional<simplaylist::PlaylistRef> &current = _session->current();
+    for (const simplaylist::PlaylistDelta &delta : changes.deltas) {
+        if (!current || delta.ref != *current) {
+            _panel.updateEchoIndicator();
+            return;
+        }
+    }
 }
 
 // A panel on the active playlist takes every change the panels' own callback reports, as it always has, and none of the
@@ -709,6 +726,9 @@
     // column) are re-evaluated for the new track rather than showing stale results.
     [_playlistView clearFormattedValuesCache];
     _panel.updatePlayingIndicator();
+    // The echo and Now Playing's band follow the new track (W17); with Browsing off neither reads anything.
+    _panel.updateEchoIndicator();
+    [self refreshBandForPlayback];
     // Tracking taken back, as another component's set may have ended it; not by a bound panel, nor while a bound panel's
     // view is first responder, which sets its own tracks again then (K10).
     _panel.followSelection(simplaylist::SelectionMoment::NewTrack);
@@ -717,6 +737,9 @@
 - (void)handlePlaybackStopped {
     [_playlistView clearFormattedValuesCache];
     _playlistView.playingIndex = -1;
+    // As the playing row: no echo once nothing plays, and Now Playing's band no longer says "Playing from" (W17).
+    _playlistView.echoIndex = -1;
+    [self refreshBandForPlayback];
 }
 
 #pragma mark - Queue Event Handlers

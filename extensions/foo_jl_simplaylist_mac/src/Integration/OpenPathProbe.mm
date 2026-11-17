@@ -3514,18 +3514,20 @@ void runFixturesTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t nex
 // docs/OPEN_PATH_PROBE.md, "Reference shots".
 //
 // Each shot says what it wants, in full: a playlist, settings, an appearance, a position, and
-// perhaps a selection, a playing row or a queue entry. So any subset of a set can run alone. Its
-// steps, each only once the one before has settled:
-//   1. Switch to the playlist, if it isn't active. Wait for the layout.
+// perhaps a selection, a playing row or a queue entry, and from W17 a band or an echo row. So any subset of a set can
+// run alone. Its steps, each only once the one before has settled:
+//   1. Switch to the playlist, if it isn't active. Wait for the layout. A shot panel bound by jl_bind (the roles set's,
+//      W17) shows its own playlist whichever is active: the shot's has to be that one, and nothing is switched.
 //   2. Apply settings and appearance, if they differ from the last shot's. Wait for the layout: a
 //      change with no detection in it ends with the panel's settings_applied, one with detection
 //      with its groups_complete.
-//   3. Scroll to the position, and set the selection, playing row or queue entry.
+//   3. Scroll to the position, and set the selection, playing row or queue entry, the band's state and text
+//      (-probeSetBandText:state:) and the echo row (-probeSetEchoIndex:).
 //   4. Render until the art is in: a render asks for art, and a render with no group still loading
 //      and no load pending says it has arrived (isShotArtSettled).
 //   5. Render, and again 500 ms later. They must match byte for byte, or the shot is "unstable".
 //      Write the second one, with its art rects.
-//   6. Undo the selection, playing row and queue entry, and log the "# shot" line.
+//   6. Undo the selection, playing row, queue entry, band and echo, and log the "# shot" line.
 //
 // The real panels are detached first (probeDetachFromHost), so the shot panel is the only one that
 // rebuilds: the settled tests read process-wide counts, the real panels would pay for every step,
@@ -3601,6 +3603,9 @@ struct Shot {
     size_t queueIndex = 0;
     // grid_open (Y11): the shot opened a Grid group, which its end closes again.
     bool gridOpened = false;
+    // band and echo (W17): the shot set the band or the echo row, which its end reads again or clears.
+    bool bandSet = false;
+    bool echoSet = false;
     // From its settings step on, for classes= and rebuilds=: a playlist switch before it isn't counted.
     bool settingsStepReached = false;
     uint64_t rebuildsAtSettings = 0;
@@ -3716,6 +3721,8 @@ void finishShot(ShotsRunPtr run, ShotPtr shot, const char *status, bool written 
         if (shot->queued) manager->queue_remove_mask(pfc::bit_array_one(shot->queueIndex));
         // A tile's click again on the group that's open closes it, so the next shot starts with none.
         if (shot->gridOpened && [view probeGridOpenStart] >= 0) [view probeGridToggleGroupAt:[view probeGridOpenStart]];
+        if (shot->echoSet) [view probeSetEchoIndex:-1];
+        if (shot->bandSet) [run->controller probeSetBandText:nil state:nil];
     } catch (const std::exception &e) {
         note("shot_error", "name=%s undo_error=%s", shot->name.c_str(), e.what());
     }
@@ -3891,6 +3898,29 @@ bool applyShotState(const ShotsRunPtr &run, const ShotPtr &shot) {
         }
         shot->gridOpened = true;
     }
+
+    // W17's roles set: the band as it says a state (its probe name) with a text, as the panel would set it, which needs a
+    // panel with a band (a jl_bind panel's); and the echo row, as the playing row is set, since nothing plays here.
+    id band = shot->spec[@"band"];
+    if (band) {
+        NSString *state = [band isKindOfClass:[NSDictionary class]] ? stringField(band, @"state") : nil;
+        NSString *text = [band isKindOfClass:[NSDictionary class]] ? stringField(band, @"text") : nil;
+        if (!state || !text || ![run->controller probeSetBandText:text state:state]) {
+            finishShot(run, shot, "bad_band");
+            return false;
+        }
+        shot->bandSet = true;
+    }
+    id echo = shot->spec[@"echo"];
+    if (echo) {
+        const size_t item = shotItem(*shot, echo, items, &ok);
+        if (!ok) {
+            finishShot(run, shot, "bad_echo");
+            return false;
+        }
+        shot->echoSet = true;
+        [run->controller.playlistView probeSetEchoIndex:(NSInteger)item];
+    }
     return true;
 }
 
@@ -3993,6 +4023,16 @@ void shotStepPlaylist(const ShotsRunPtr &run, const ShotPtr &shot) {
     shot->playlist = resolvePlaylist(shot->spec, &resolvedBy);
     if (shot->playlist == SIZE_MAX) {
         finishShot(run, shot, "no_playlist");
+        return;
+    }
+    // A bound shot panel (the roles set's jl_bind=guid, W17) shows its own playlist whichever is active, and a switch
+    // would rebuild nothing: the shot's playlist has to be the one it shows.
+    if (![run->controller probeFollowsActive]) {
+        if ([run->controller probeShownPlaylistIndex] != (NSInteger)shot->playlist) {
+            finishShot(run, shot, "bound_elsewhere");
+            return;
+        }
+        shotStepSettings(run, shot);
         return;
     }
     if (shot->playlist == playlist_manager::get()->get_active_playlist()) {

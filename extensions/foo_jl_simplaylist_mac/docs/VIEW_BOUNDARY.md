@@ -89,7 +89,8 @@ method left out of any of them, or added to a protocol without them, fails the b
 
 **State the controller writes into the view:** `-applyDisplayLayout:` (the rows, once per push), `-applySettings:`, `columns` and
 `groupColumnWidth` (the columns controller is their one writer), `-applySelection:` and `focusIndex` from the host,
-`playingIndex`, `playlistToken` (the playlist's ref as text, opaque to the view, changed only on a switch), `decorationsEnabled`
+`playingIndex`, `echoIndex` (W17: the Browser's row Now Playing plays, -1 for none), `playlistToken` (the playlist's ref as text,
+opaque to the view, changed only on a switch), `decorationsEnabled`
 and `decorationGutterWidth`, and `-tracksMayHaveChanged` and `-dropPress` for the press it holds.
 
 **`glassBackground` means no fill of its own**, on the view and on the header bar: glass on in classic, or the shell
@@ -309,7 +310,8 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
   `SimPlaylistView+Grid.mm` in its `TEST_DEPS`.
 - **`SimPlaylistViewDrawTests`**: a model slice drawn into a bitmap with the fake data source and no window: the group column, a
   selected row and the playing row in light and dark, each header style and glass, an empty playlist's text with no fill, the
-  drop indicator, how many rows the data source is asked for, the same bytes twice.
+  drop indicator, how many rows the data source is asked for, the same bytes twice; the echo (W17): -1 as before it existed,
+  a row's half tint and mark unlike a plain or the playing row, which wins on its own row.
 - **`SimPlaylistHeaderBarTests`**: the column header bar drawn the same way, in light and dark, glass off and on: a cell's
   interior, the dividers, the bottom border, the first cell's text and a hovered cell; and a table of `-resizeHandleAtX:`.
 - **`SimPlaylistColourRolesTests`**: each `shared/UIStyles.h` colour role SimPlaylist draws with is today's catalog colour, by
@@ -327,10 +329,11 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
   artist bands and the length in the right 60 points; no column values, and Rows text only for the rows a 300-point slice
   meets; a light header 28 points tall with its rule, none at the top; the selection and the playing row from x 0; the art
   plan with no group column to gate it; the cell column a cover's arrival redraws and marks, and a draw inside it that lays
-  out no text; List's bytes the same after a round trip through Rows in one process.
+  out no text; List's bytes the same after a round trip through Rows in one process; the echo from x 0 (W17).
 - **`SimPlaylistViewGridTests`** (phase 6, Y9-Y12), against `GridLayout`, which `GridLayoutTests` checks on its own: covers in
   the detected tiles' cover rects and an outline for estimated ones, covers looked up only for detected tiles a slice meets,
-  captions, the selection ring and the play badge; the document as tall as `GridLayout` says and as wide as the clip; Grid's two
+  captions, the selection ring, the play badge and the echo's outlined badge (W17); the document as tall as `GridLayout` says
+  and as wide as the clip; Grid's two
   height triggers (a width across a column threshold keeps the anchor's item at its screen y, one within a threshold keeps the
   height; an open grows the document by the block and keeps the tile row's y); the anchor and the hint; the art plan, its
   arrival rect and marks and the detection window's points per track; the open group and the input; the captions' badges;
@@ -372,7 +375,8 @@ ivars it needs, SDK-free and checked by `check_sdk_free`. Since BX1 one of them 
 - **The view** includes `Integration/OpenPathProbe.h` only under `SIMPLAYLIST_PROBE`. That header has no SDK, which
   `check_sdk_free`'s probe variant holds. Its draw calls `SPL_ON_DRAW`, `SPL_NOTE_ART` and `SPL_NOTE_ART_RECT`, and the probe finds
   the drawing panel in `SimPlaylistCallbackManager_probeControllers()` by `playlistView`, not by the view's delegate.
-- **Reads:** rows in a rect, groups and subgroups, estimated groups in view, the selection count, the playing index, the layout
+- **Reads:** rows in a rect, groups and subgroups, estimated groups in view, the selection count, the playing index (and from
+  W17 the echo index, which the roles shots set as the playing shots set the playing index), the layout
   generation, art rects, padding rows, and the decorations a draw would take, from where the draw takes them.
 - **Drags** (BT3): `-probeBeginDrag:` does what `-mouseDragged:` does past its threshold with no session or event, through
   `-buildDragStart:` and its install; `-probeEndDrag` what the session's end does but for the pasteboard; `-probeSetOptionHeld:`

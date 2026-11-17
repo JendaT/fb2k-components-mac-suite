@@ -1,0 +1,82 @@
+//
+//  RoleReads.h
+//  foo_simplaylist_mac
+//
+//  What a panel reads of the play router's two playlists, decided here from what it is given (p7-design 3.9):
+//
+//  - heldLabel (K18, D238; W14's rule, moved here at W17 to be tested): the label a role panel's band shows for its
+//    playlist, the origin's, only while the playlist holds the list that origin was written with: its count, then, only
+//    when that matches, its order hash over every track (jl_router::holdsList). Empty with no origin, one that records no
+//    list, or another list held (after the Browser's undo or any edit): the band then says plain "Browser" or "Now
+//    Playing", never a label naming a list it no longer holds.
+//  - browserEcho (W17, D225): while Now Playing plays a track it was filled with from the Browser's current Show, the
+//    row a panel showing the Browser marks. For a panel showing playlist shown: the playing item, when the playing
+//    playlist is the router's Now Playing and shown is its Browser (each the role's resolved owner, K15), and
+//    jl_router::echoIndex says yes to both origins and the Browser's count, and the two playlists hold the same track at
+//    that item (the same-handle check, which also catches a sorted Now Playing); none otherwise.
+//
+//  Each read comes only when the ones before leave the answer open: with Browsing off nothing but the mode, the echo with
+//  nothing playing nothing more than the playing item's place, the label's order hash only at a matching count.
+//  Integration/PlayRouterService.mm gives the SDK's and the router's reads (heldOriginLabel, browserEchoAt);
+//  Tests/RoleReadsTests.cpp a fake that logs them. Reads:
+//    bool browsingOn()                                          the mode as the router last applied it
+//    std::optional<std::pair<size_t, size_t>> playingItem()     the playing playlist and item, none with nothing playing
+//    std::optional<size_t> find(jl_router::Role)                the role's resolved owner, none without one
+//    std::optional<jl_router::Origin> origin(size_t playlist)   its origin, none without one that reads back
+//    size_t itemCount(size_t playlist)
+//    uint64_t orderHash(size_t playlist)                        jl_router::orderHashAdd over every track's trackKey
+//    bool sameTrack(size_t a, size_t b, size_t item)            the same track at item in both playlists
+//  heldLabel reads only browsingOn, origin, itemCount and orderHash.
+//
+//  Pure C++, as the router's core. Hidden visibility, as that header's body is (D218): nothing here is exported, and an
+//  instantiation with a type of one .mm stays in it.
+//
+
+#pragma once
+
+#include "../../../../shared/JLPlayRouterCore.h"
+
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <utility>
+
+#pragma GCC visibility push(hidden)
+
+namespace simplaylist {
+
+template <class Reads>
+std::string heldLabel(Reads &reads, size_t playlist) {
+    if (!reads.browsingOn()) return std::string();
+    const std::optional<jl_router::Origin> origin = reads.origin(playlist);
+    if (!origin || !origin->hasList) return std::string();
+    const size_t count = reads.itemCount(playlist);
+    if (count != origin->count) return std::string();
+    return jl_router::holdsList(*origin, count, reads.orderHash(playlist)) ? origin->label : std::string();
+}
+
+template <class Reads>
+std::optional<size_t> browserEcho(Reads &reads, size_t shown) {
+    if (!reads.browsingOn()) return std::nullopt;
+    const std::optional<std::pair<size_t, size_t>> playing = reads.playingItem();
+    // The Browser never plays (D206): a panel whose own playlist plays shows the playing row, not an echo.
+    if (!playing || playing->first == shown) return std::nullopt;
+    const std::optional<size_t> nowPlaying = reads.find(jl_router::Role::NowPlaying);
+    if (!nowPlaying || *nowPlaying != playing->first) return std::nullopt;
+    const std::optional<size_t> browser = reads.find(jl_router::Role::Browser);
+    if (!browser || *browser != shown) return std::nullopt;
+    const std::optional<jl_router::Origin> nowPlayingOrigin = reads.origin(*nowPlaying);
+    if (!nowPlayingOrigin) return std::nullopt;
+    const std::optional<jl_router::Origin> browserOrigin = reads.origin(shown);
+    if (!browserOrigin) return std::nullopt;
+    const size_t item = playing->second;
+    const size_t count = reads.itemCount(shown);
+    // Everything but the track itself first, so the two handle reads come only when they decide it.
+    if (!jl_router::echoIndex(&*nowPlayingOrigin, &*browserOrigin, item, count, true)) return std::nullopt;
+    if (!reads.sameTrack(shown, *nowPlaying, item)) return std::nullopt;
+    return item;
+}
+
+}  // namespace simplaylist
+
+#pragma GCC visibility pop
