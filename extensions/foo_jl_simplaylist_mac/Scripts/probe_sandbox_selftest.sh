@@ -333,11 +333,17 @@ def bound_lines(trial):
         # Properties has the 5, then what undo_bound put back.
         if mixed and not follow and step in ("undo_bound", "queue_bound"):
             selection = 0
+        # W6f: edit_bound makes A first responder, then adds a track selected, which its set after the edit gives
+        # Properties; A stays first responder through select_active.
+        if not follow and step in ("edit_bound", "select_active"):
+            selection = 1
         pre = ("-", "-")
         if mixed and step == "focus_bound":
             pre = ("3" if follow else "5", "3")
         elif step == "select_bound":
-            pre = ("3", "3") if follow else ("0", "0")
+            pre = ("3", "3") if follow else ("1", "1") if mixed else ("0", "0")
+        elif step == "edit_bound":
+            pre = ("0", "0")
         drag = ("-",) * 5
         if step in DRAG_STEPS:
             first = step == "drag_bound"
@@ -355,6 +361,9 @@ def bound_lines(trial):
             tens = (mixed and i == 1) or (not mixed and i == 0)
             count = 10001 if tens and edited else (10000 if tens else 50000)
             sel = 5 if step in ("select_bound", "undo_bound", "queue_bound", "focus_bound", "focus_active") + DRAG_STEPS and not mixed and i == 1 else 0
+            # W6f: A's track added selected at edit_bound, until undo_bound (in mixed, select_bound's click) takes it back.
+            if tens and not follow and step in ("edit_bound", "select_active", "select_bound"):
+                sel = 1
             # In mixed, B is A: undo_bound takes select_bound's 5 back and focus_bound selects them again.
             if mixed and i == 1 and step in ("select_bound", "focus_bound", "focus_active"):
                 sel = 5

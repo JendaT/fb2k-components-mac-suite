@@ -4340,7 +4340,7 @@ struct BoundRun {
     // focus_bound where B is A: the panel to make first responder once a poll has passed since the selection, nil for none;
     // and what it held then, before the focus change, for the step's line: its selected count (whether the host's
     // selection had reached it) and Properties' count. At select_bound the same two once B is first responder, before
-    // its click. "-" at every other step.
+    // its click; at edit_bound once A is, before its edit (W6f). "-" at every other step.
     SimPlaylistController *focusAfterTurn = nil;
     std::string preSel = "-";
     std::string preSelection = "-";
@@ -4806,7 +4806,8 @@ void runPanelsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
 //   bound_start    nothing: what each panel shows before, the fixtures' selection and focus kept for put_back
 //   switch         S made from the 50k fixture's last 20 tracks, reversed (K7), and made active
 //   edit_active    S's last track added at its top
-//   edit_bound     playlist_undo_backup on the 10k fixture, then its first track added at its top
+//   edit_bound     A first responder (pre_sel, pre_selection), playlist_undo_backup on the 10k fixture, then its first
+//                  track added at its top, selected: D209's set after an edit of A's own playlist (W6f)
 //   select_active  rows 0-2 of S selected, through the host
 //   select_bound   B to its top and first responder, as -[NSWindow sendEvent:] makes a clicked view before its mouseDown:
 //                  (pre_sel, pre_selection), then a click on row 0 and a shift-click on row 4
@@ -5093,11 +5094,22 @@ std::string boundRunStep(PanelsRun &run, NSArray<SimPlaylistController *> *panel
         return "";
     }
     if (name == "edit_bound") {
+        // W6f: A first responder first, which sets its selection (D209), then the track added selected, so A's selection
+        // grows by one through an edit the session builds on: what reaches Properties then is editFinished's set, with
+        // Properties before it in pre_selection. Its checks come before it does anything.
         if (f10k == SIZE_MAX) return "no_fixture";
+        SimPlaylistController *controller = boundPanelAt(panels, parts.a);
+        if (!controller) return "no_panel";
         metadb_handle_ptr handle;
         if (!manager->playlist_get_item_handle(handle, f10k, 0)) return "no_track";
+        bound.via = parts.a;
+        SimPlaylistView *view = controller.playlistView;
+        const std::string why = boundFirstResponder(bound, view);
+        if (!why.empty()) return why;
+        bound.preSel = formatted("%lu", (unsigned long)view.selectedIndices.count);
+        bound.preSelection = boundSelectionCount();
         manager->playlist_undo_backup(f10k);
-        manager->playlist_insert_items(f10k, 0, pfc::list_single_ref_t<metadb_handle_ptr>(handle), pfc::bit_array_false());
+        manager->playlist_insert_items(f10k, 0, pfc::list_single_ref_t<metadb_handle_ptr>(handle), pfc::bit_array_true());
         return "";
     }
     if (name == "select_active") {
@@ -5119,7 +5131,7 @@ std::string boundRunStep(PanelsRun &run, NSArray<SimPlaylistController *> *panel
         // The order a click has in the app: -[NSWindow sendEvent:] makes the view first responder before its mouseDown:,
         // so D209's set at becoming first responder has what B held before the click (pre_sel, and Properties then,
         // pre_selection), and the clicked rows reach Properties only through the selection change that follows (the
-        // mixed verdict's click check).
+        // mixed verdict's click check). Where B is A (bound-mixed) it already is, since edit_bound (W6f).
         why = boundFirstResponder(bound, view);
         if (!why.empty()) return why;
         bound.preSel = formatted("%lu", (unsigned long)view.selectedIndices.count);

@@ -3213,6 +3213,7 @@ M_REOPEN = "The Active panel never reopens on bound edits"
 M_PROPERTIES = "Properties follow first responder (W6)"
 M_CLICK = "Properties follow a click in the bound panel, its view first responder (W6)"
 M_UNDO_PROPERTIES = "Properties follow the selection Cmd+Z puts back in the bound panel (W6)"
+M_EDIT = "Properties follow an edit of the bound panel's own playlist, its view first responder (W6)"
 
 
 def bound_failing(folder, kind, change):
@@ -3335,7 +3336,7 @@ check_true("bound: the negative control fails on what the panels show", B_SHOWN 
 check_true("bound: on the switch, and the edit's", B_EDIT in negative and B_UNDO in negative)
 check("mixed: the verdict", report.bound_verdict(os.path.join(FIXTURES, MIXED_OK), "mixed"), "pass")
 check("mixed: every check is there", [w for w, _, _ in report.mixed_checks(report.verdict_launch(os.path.join(FIXTURES, MIXED_OK)))],
-      [M_LAYOUT, B_RAN, M_SHOWN, M_REOPEN, M_PROPERTIES, M_CLICK, M_UNDO_PROPERTIES])
+      [M_LAYOUT, B_RAN, M_SHOWN, M_REOPEN, M_PROPERTIES, M_CLICK, M_UNDO_PROPERTIES, M_EDIT])
 check("mixed: both panels bound", bound_failing(MIXED_OK, "mixed", panel_set("bound_start", 0, bind_ref="f10k"))[:1], [M_LAYOUT])
 check("mixed: the Active panel not following the switch", bound_failing(MIXED_OK, "mixed", panel_set("switch", 0, ref="other")),
       [M_SHOWN])
@@ -3373,9 +3374,9 @@ check("mixed: Properties showing the 5 before the focus change (set while not fi
     MIXED_OK, "mixed", bound_set("focus_bound", pre_selection="5")), [M_PROPERTIES])
 check("mixed: Properties before the focus change unread", bound_failing(MIXED_OK, "mixed", bound_set(
     "focus_bound", pre_selection="-")), [M_PROPERTIES])
-check("mixed: a probe from before the poll, with neither recorded (nor at select_bound)", bound_failing(
+check("mixed: a probe from before the poll, with neither recorded (nor at select_bound or edit_bound)", bound_failing(
     MIXED_OK, "mixed", lambda launch: [r.pop(k, None) for r in launch.bound_steps for k in ("pre_sel", "pre_selection")]),
-      [M_PROPERTIES, M_CLICK])
+      [M_PROPERTIES, M_CLICK, M_EDIT])
 # D209's other half (the W6 review): the bound panel's own selection changing while its view is first responder. The
 # click: select_bound makes the panel first responder before it, as the app's -[NSWindow sendEvent:] does, so the clicked
 # 5 reach Properties only through the selection change (SimPlaylistController's -handleSelectionChangedInPlaylist:bound:).
@@ -3405,6 +3406,26 @@ check("mixed: Properties not read at undo_bound", bound_failing(MIXED_OK, "mixed
     "undo_bound", selection="-")), [M_UNDO_PROPERTIES])
 check("mixed: Cmd+Z not driven", bound_failing(MIXED_OK, "mixed", bound_set(
     "undo_bound", driven="0", why="key_not_taken")), [B_RAN, M_UNDO_PROPERTIES])
+# W6f: edit_bound makes the bound panel first responder, then adds a track at its top, selected: the panel's set after an
+# edit the session builds on (SimPlaylistPanelSide::editFinished) moves Properties from pre_selection to its selection.
+check("mixed: Properties left where becoming first responder put them, after the edit", bound_failing(
+    MIXED_OK, "mixed", bound_set("edit_bound", selection="0")), [M_EDIT])
+check("mixed: which is every check that fails then", mixed_failing_all(bound_set("edit_bound", selection="0")), [M_EDIT])
+check("mixed: Properties showing another count after the edit", bound_failing(
+    MIXED_OK, "mixed", bound_set("edit_bound", selection="3")), [M_EDIT])
+check("mixed: an edit that didn't grow the bound panel's selection tells nothing", bound_failing(MIXED_OK, "mixed", both(
+    panel_set("edit_bound", 1, sel="0"), bound_set("edit_bound", selection="0"))), [M_EDIT])
+check("mixed: nor one that grew it by two", bound_failing(MIXED_OK, "mixed", both(
+    panel_set("edit_bound", 1, sel="2"), bound_set("edit_bound", selection="2"))), [M_EDIT])
+check("mixed: Properties already showing the count after the edit before it tells nothing", bound_failing(
+    MIXED_OK, "mixed", bound_set("edit_bound", pre_selection="1")), [M_EDIT])
+check("mixed: Properties before the edit unread", bound_failing(MIXED_OK, "mixed", bound_set(
+    "edit_bound", pre_selection="-")), [M_EDIT])
+check("mixed: a probe from before W6f, with neither recorded at edit_bound", bound_failing(
+    MIXED_OK, "mixed", lambda launch: [report.bound_step_record(launch, "edit_bound").pop(k, None)
+                                       for k in ("pre_sel", "pre_selection")]), [M_EDIT])
+check("mixed: the edit not driven", bound_failing(MIXED_OK, "mixed", bound_set(
+    "edit_bound", driven="0", why="not_first_responder")), [B_RAN, M_REOPEN, M_EDIT])
 check("mixed: a drag step not driven fails the steps' check", bound_failing(MIXED_OK, "mixed", bound_set(
     "drag_bound_active", driven="0", why="no_window")), [B_RAN])
 check("mixed: the negative control fails on what the panels show",
@@ -3435,7 +3456,7 @@ check_true("bound: the steps table has what each drag read back",
 check_true("mixed: the steps table has what the bound panel and Properties held before the focus change",
            "| focus_bound | ok | 1 | - | 1 | scratch | 21 | 10000 | 50000 | 1010101010101010 | 5050505050505050 | 0 | 0 | 0 | 0 | "
            "0 | 5 | 0 | 5 | 3 | - | - | - | - | - |" in label_report("mixedok")[1])
-check_true("bound: the panels table", "| edit_bound | 0 | guid | braces | f10k | f10k | 10001 | 8001 | 0 | 0 | -1 | 1 | "
+check_true("bound: the panels table", "| edit_bound | 0 | guid | braces | f10k | f10k | 10001 | 8001 | 0 | 1 | -1 | 1 | "
            "a0a0a0a0a0a0a0a0 | 1 | 1 | 1 | - | - |" in bound_text)
 check_true("bound: the panels trial's own flags have none for the bound steps", "## Flags\n\nNone." in bound_text)
 broken = bound_launches[0]
@@ -3443,6 +3464,9 @@ panel_set("switch", 0, ref="scratch")(broken)
 check_true("bound: a failing check is flagged", "the bound verdict, panels r1 app: %s" % B_SHOWN in
            report.build_report("boundok", [broken], 0).split("## Flags")[1])
 check_true("mixed: the section", "The mixed verdict: pass." in label_report("mixedok")[1])
+check_true("the legend says where pre_sel and pre_selection are (W6f)", "pre_sel and pre_selection are what a panel and "
+           "Properties held before the step acted: at edit_bound (both layouts)" in bound_text and
+           "at select_bound (both layouts)" in bound_text)
 mixed_broken = label_report("mixedok")[0][0]
 bound_set("focus_bound", selection="3")(mixed_broken)
 mixed_broken_text = report.build_report("mixedok", [mixed_broken], 0)

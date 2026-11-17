@@ -4009,3 +4009,35 @@ the focus marker at quit; the bound steps' put_back sets a fixture's focus back 
   user playlist's fail on both (alone and beside an allowed fixture's), a fixture's content fails on the bound plan, and
   `census_kinds` for five plans. With the scope taken out in a scratch copy: 2 failures.
 - **Docs**: OPEN_PATH_PROBE.md, "Census".
+
+## 2026-11-17: the mixed verdict checks Properties after an edit in the bound panel (W6f)
+
+A2's recheck left one D209 path with no gate: a bound panel whose view is first responder sets its tracks again after an
+edit of its own playlist (`SimPlaylistPanelSide::editFinished`). A Delete in a bound panel needs it unless the host sends
+a selection change for a removal, which isn't measured: without it Properties could keep the removed tracks. Probe and
+scripts only.
+
+- **No new step**: a 14th would shift the step list, the self-test fake's slices and both fixtures. `edit_bound` does it:
+  it makes A first responder first (`pre_sel`, `pre_selection` then), then takes its undo point and adds the 10k fixture's
+  first track at the top as before, now selected. A's selection grows by one through an edit the session builds on, so
+  what moves Properties from `pre_selection` to A's new count is the set after the edit. Every later step is unchanged:
+  Cmd+Z still takes the edit back (and its selection, the undo point's), put_back still has nothing to take out, the drags
+  take rows 0-4 by index, and focus_bound selects rows 0-4 with the whole list affected. In bound-mixed A stays first
+  responder from `edit_bound` on, so `select_bound` no longer changes the first responder there (the click check holds:
+  `pre_selection` isn't the clicked 5).
+- **The check** (mixed verdict): "Properties follow an edit of the bound panel's own playlist, its view first responder
+  (W6)": at `edit_bound` A's `sel` is `pre_sel` + 1, `selection` equals it, and `pre_selection` was another count. Whether
+  the host also sends a selection change for a track added selected isn't measured; either way it's the panel's set after
+  the edit that Properties shows. A probe from before this commit has no `pre_sel` there and fails it, so the gate needs
+  this commit's archive.
+- **Free evidence for the open question** (the previous entries): with A first responder from `edit_bound` on,
+  `select_active`'s `selection` in both layouts says whether the core's posted refresh puts the active playlist's
+  selection over a bound panel's set: A's count there (1 with the fixture's usual empty selection) means no, S's 3 means
+  yes. No check reads it.
+- **Legend** (W6f item 4): the Bound panels legend now says `pre_sel` and `pre_selection` appear at `edit_bound` and
+  `select_bound` in both layouts, and at bound-mixed's `focus_bound`.
+- **Tests**: `probe_report_check.py` (1536 checks): boundok and mixedok carry the step's new fields (A's 1 through
+  `select_active`, and in bound-pair `select_bound`); mixedok passes; a failing case for each condition (Properties left
+  at 0 or showing 3, A's selection not grown or grown by two, Properties already at the count or unread, no `pre_*` at
+  `edit_bound`, the step not driven), and the probe-before-the-poll case now fails three checks. The self-test's fake
+  writes the fields. Docs: OPEN_PATH_PROBE.md, the step table, the fields and the mixed verdict.

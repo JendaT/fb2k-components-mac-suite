@@ -3637,7 +3637,8 @@ def mixed_checks(launch):
     Properties not showing them yet (pre_selection), so it's the first responder change that moved Properties, not the
     selection's arrival. D209's other half, the bound panel's own selection changing while its view is first responder:
     select_bound's click, made after the panel became first responder as in the app (Properties then in pre_selection),
-    and undo_bound's Cmd+Z, which puts back the undo point's selection."""
+    undo_bound's Cmd+Z, which puts back the undo point's selection, and (W6f) edit_bound's track added selected with the
+    panel first responder, an edit the session builds on (editFinished)."""
     if not launch.bound_steps:
         return [("The bound steps ran", False, "no bound_step line: a probe build from before W2, or no bound_steps in "
                                                "the plan")]
@@ -3735,6 +3736,30 @@ def mixed_checks(launch):
                    "before Cmd+Z, the bound panel's selection %s and Properties %s; after it, %s and %s%s" % (
                        click_sel or "-", clicked.get("selection", "-"), undo_sel or "-", undone.get("selection", "-"),
                        caveat)))
+    # W6f: an edit of the bound panel's own playlist while its view is first responder. edit_bound makes the panel first
+    # responder (pre_sel and pre_selection then), then adds a track at the top, selected: the panel's selection grows by
+    # one through an edit the session builds on, and its set after the edit (SimPlaylistPanelSide::editFinished) is what
+    # moves Properties from pre_selection to it. Whether the host also sends a selection change for a track added selected
+    # isn't measured; either way it's the panel's set after the edit that Properties shows.
+    edit = bound_step_record(launch, "edit_bound")
+    before_edit, shown_before_edit = edit.get("pre_sel", "-"), edit.get("pre_selection", "-")
+    edit_sel = field("edit_bound", a, "sel") or "-"
+    grew = before_edit.isdigit() and edit_sel.isdigit() and int(edit_sel) == int(before_edit) + 1
+    moved_edit = shown_before_edit.isdigit() and shown_before_edit != edit_sel
+    follows_edit = edit.get("driven") == "1" and grew and moved_edit and edit.get("selection") == edit_sel
+    if not before_edit.isdigit():
+        caveat = "; the bound panel's selection before the edit wasn't read (a probe from before W6f), so this tells nothing"
+    elif not grew:
+        caveat = "; the bound panel's selection didn't grow by the one track edit_bound adds selected, so this tells nothing"
+    elif not moved_edit:
+        caveat = ("; Properties already showed %s before the edit, so the edit didn't move it" % shown_before_edit
+                  if shown_before_edit.isdigit() else "; Properties before the edit wasn't read")
+    else:
+        caveat = ""
+    checks.append(("Properties follow an edit of the bound panel's own playlist, its view first responder (W6)", follows_edit,
+                   "with the bound panel first responder, before the edit its selection %s and Properties %s; after it, its "
+                   "selection %s and Properties %s%s" % (before_edit, shown_before_edit, edit_sel, edit.get("selection", "-"),
+                                                        caveat)))
     return checks
 
 
@@ -3825,8 +3850,10 @@ def bound_lines(launches):
              "host passed (bind_form: braces kept, or bare). ref is the playlist it shows, by class; text_ok its columns' "
              "text (each title format with something in its pattern) against the title format on its own playlist, - with "
              "no text compared; s_differs whether S has other tracks than its own at the rows in view both have (K7), - "
-             "with none. pre_sel and pre_selection, at bound-mixed's focus_bound, are what the bound panel and Properties "
-             "held before the focus change. drag_* are drag_bound's and drag_bound_active's: what the drag's archived "
+             "with none. pre_sel and pre_selection are what a panel and Properties held before the step acted: at "
+             "edit_bound (both layouts) with the 10k fixture's panel first responder, before the edit (W6f); at select_bound "
+             "(both layouts) with the clicked panel first responder, before the click; and at bound-mixed's focus_bound "
+             "before the focus change. drag_* are drag_bound's and drag_bound_active's: what the drag's archived "
              "payload read back as (D220, K6). band and band_h are W7's. A check marked \"fail, not gated yet\" is "
              "shown and left out of the verdict until the step it waits for (none now: W6 gates K6's Properties half).", ""]
     for launch in panels:
