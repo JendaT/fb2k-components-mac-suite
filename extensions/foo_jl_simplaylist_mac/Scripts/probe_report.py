@@ -3635,7 +3635,9 @@ def mixed_checks(launch):
     to the 5 rows the probe selected before it, so a bound panel that sets an empty selection can't pass on an empty one,
     and (A1) holds the step's line to those 5 having reached the bound panel a poll before the focus change (pre_sel) with
     Properties not showing them yet (pre_selection), so it's the first responder change that moved Properties, not the
-    selection's arrival."""
+    selection's arrival. D209's other half, the bound panel's own selection changing while its view is first responder:
+    select_bound's click, made after the panel became first responder as in the app (Properties then in pre_selection),
+    and undo_bound's Cmd+Z, which puts back the undo point's selection."""
     if not launch.bound_steps:
         return [("The bound steps ran", False, "no bound_step line: a probe build from before W2, or no bound_steps in "
                                                "the plan")]
@@ -3692,6 +3694,47 @@ def mixed_checks(launch):
                    "responder, Properties %s and its selection %s; with the Active one, %s and %s%s" % (
                        pre_sel, pre_selection, bound_focus.get("selection", "-"), bound_sel,
                        active_focus.get("selection", "-"), active_sel, caveat)))
+    # D209's other half: a bound panel whose view is first responder sets its tracks again as its selection changes.
+    # select_bound makes the panel first responder before its click, as -[NSWindow sendEvent:] does, so the set at
+    # becoming first responder has what it held before (Properties then: pre_selection), and the clicked 5 reach
+    # Properties only through the selection change that follows. B is A here, still first responder at undo_bound, whose
+    # Cmd+Z puts back the undo point's selection (edit_bound's, from before the click), which reaches Properties through
+    # the list's reopen. That one tells something only with Properties showing the 5 before it: with the click's set
+    # missing too, Properties would still show the undo point's count from becoming first responder.
+    clicked, undone = bound_step_record(launch, "select_bound"), bound_step_record(launch, "undo_bound")
+    click_sel, undo_sel = field("select_bound", a, "sel"), field("undo_bound", a, "sel")
+    before_click = clicked.get("pre_selection", "-")
+    known_click = click_sel == str(BOUND_SELECTED)
+    moved_click = before_click.isdigit() and before_click != click_sel
+    follows_click = clicked.get("driven") == "1" and known_click and moved_click and clicked.get("selection") == click_sel
+    if not known_click:
+        caveat = "; the bound panel's selection isn't the %d rows select_bound clicks, so this tells nothing" % BOUND_SELECTED
+    elif not moved_click:
+        caveat = ("; Properties already showed %s before the click, so the click didn't move it" % before_click
+                  if before_click.isdigit() else "; Properties before the click wasn't read")
+    else:
+        caveat = ""
+    checks.append(("Properties follow a click in the bound panel, its view first responder (W6)", follows_click,
+                   "with the bound panel first responder, before the click its selection %s and Properties %s; after it, "
+                   "its selection %s and Properties %s%s" % (clicked.get("pre_sel", "-"), before_click, click_sel,
+                                                            clicked.get("selection", "-"), caveat)))
+    shown_before = clicked.get("selection") == click_sel
+    moved_undo = undo_sel is not None and undo_sel.isdigit() and undo_sel != click_sel
+    follows_undo = undone.get("driven") == "1" and known_click and shown_before and moved_undo and \
+        undone.get("selection") == undo_sel
+    if not known_click:
+        caveat = "; the bound panel's selection before it isn't the %d rows select_bound clicked, so this tells nothing" % (
+            BOUND_SELECTED)
+    elif not shown_before:
+        caveat = "; Properties didn't show the clicked %s before Cmd+Z, so this tells nothing" % click_sel
+    elif not moved_undo:
+        caveat = "; Cmd+Z left the bound panel's selection at %s, so this tells nothing" % (undo_sel or "-")
+    else:
+        caveat = ""
+    checks.append(("Properties follow the selection Cmd+Z puts back in the bound panel (W6)", follows_undo,
+                   "before Cmd+Z, the bound panel's selection %s and Properties %s; after it, %s and %s%s" % (
+                       click_sel or "-", clicked.get("selection", "-"), undo_sel or "-", undone.get("selection", "-"),
+                       caveat)))
     return checks
 
 

@@ -3926,3 +3926,28 @@ responder, Properties kept the tracks selected before the undo while the panel s
   the fix rests on: one open, one landing, no `edit` in the log. Seen to fail in a scratch copy with the facts inverted.
 - **Classic**: unchanged by construction, as above. Untested in the host: nothing was launched; the mixed verdict's
   undo_bound check (next commit) is what shows it.
+
+## 2026-11-17: the mixed verdict checks Properties after the bound panel's own selection changes (W6 review)
+
+The review's finding: D209's second half (a bound panel sets its tracks again after its own selection changes, while its
+view is first responder) had no check. The mixed verdict read Properties only at `focus_bound` and `focus_active`, which
+measure the set at becoming first responder, and `select_bound` clicked through `mouseDown:` without the first responder
+change the app's `-[NSWindow sendEvent:]` makes first. So deleting the set in `-handleSelectionChangedInPlaylist:bound:`
+or in `editFinished` passed every gate. Probe and scripts only; the normal build doesn't compile any of it.
+
+- **The probe**: `select_bound` makes B first responder before its click, as the app does, and records `pre_sel` and
+  `pre_selection` (B's selected count and Properties' count then). The set at becoming first responder has what B held
+  before the click; the clicked 5 reach Properties only through the selection change that follows. In bound-pair B is the
+  50k fixture's panel and nothing else moves: undo_bound still makes A first responder and focus_bound B. In bound-mixed
+  A stays first responder through queue_bound, as undo_bound made it before; focus_bound is as it was.
+- **The verdict**: two checks in `mixed`. "Properties follow a click in the bound panel, its view first responder (W6)":
+  at `select_bound` the panel's `sel` and Properties' `selection` are 5 and `pre_selection` was another count. "Properties
+  follow the selection Cmd+Z puts back in the bound panel (W6)": with Properties at the clicked 5 before it, `undo_bound`'s
+  `selection` equals the panel's `sel`, which isn't 5 (the undo point's, from edit_bound, before the click). That one needs
+  the previous commit: in a grouped list Cmd+Z reaches the panel through a reopen, not `editFinished`. Either check reads
+  "tells nothing" (and fails) when the counts can't tell, as the focus check does: a fixture saved with 5 selected would.
+- **Tests**: `probe_report_check.py` (1514 checks): mixedok has the new fields and passes; a failing case for each condition
+  of both checks, and the pre-A1 case now fails the click check too. boundok's select_bound line has the new fields. The
+  self-test's fake writes them.
+- **For the orchestrator**: the mixed verdict at the batch tip now covers the click path in the app's order. Before this
+  commit's archive, the click check fails (no `pre_selection` at `select_bound`).

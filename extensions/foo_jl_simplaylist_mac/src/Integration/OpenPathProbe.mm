@@ -4339,7 +4339,8 @@ struct BoundRun {
     bool restored10k = false;  // put_back took the edit_bound track out itself: no undo had
     // focus_bound where B is A: the panel to make first responder once a poll has passed since the selection, nil for none;
     // and what it held then, before the focus change, for the step's line: its selected count (whether the host's
-    // selection had reached it) and Properties' count, "-" at every other step.
+    // selection had reached it) and Properties' count. At select_bound the same two once B is first responder, before
+    // its click. "-" at every other step.
     SimPlaylistController *focusAfterTurn = nil;
     std::string preSel = "-";
     std::string preSelection = "-";
@@ -4807,7 +4808,8 @@ void runPanelsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
 //   edit_active    S's last track added at its top
 //   edit_bound     playlist_undo_backup on the 10k fixture, then its first track added at its top
 //   select_active  rows 0-2 of S selected, through the host
-//   select_bound   B to its top, then a click on row 0 and a shift-click on row 4
+//   select_bound   B to its top and first responder, as -[NSWindow sendEvent:] makes a clicked view before its mouseDown:
+//                  (pre_sel, pre_selection), then a click on row 0 and a shift-click on row 4
 //   undo_bound     Cmd+Z through A's performKeyEquivalent:, A first responder
 //   queue_bound    Q through B's keyDown:, with B's rows 0-4 selected (where B is A, with what undo_bound restored)
 //   focus_bound    B first responder; where B is A (bound-mixed), the Active panel first responder and the 10k
@@ -5031,6 +5033,17 @@ std::string boundReadDrag(PanelsRun &run, SimPlaylistView *view) {
     return "";
 }
 
+// ui_selection_manager's selection, what Properties shows, as a count: "-" if it can't be read.
+std::string boundSelectionCount() {
+    try {
+        metadb_handle_list selection;
+        ui_selection_manager::get()->get_selection(selection);
+        return formatted("%lu", (unsigned long)selection.get_count());
+    } catch (const std::exception &) {
+        return "-";
+    }
+}
+
 // What the step does: empty once it has done it, or why it couldn't, and then it has done nothing.
 std::string boundRunStep(PanelsRun &run, NSArray<SimPlaylistController *> *panels) {
     auto manager = playlist_manager::get();
@@ -5103,6 +5116,14 @@ std::string boundRunStep(PanelsRun &run, NSArray<SimPlaylistController *> *panel
         std::string why = listopsTrackPoint(view, 0, false, &unused);
         if (why.empty()) why = listopsTrackPoint(view, kBoundSelectLast, false, &unused);
         if (!why.empty()) return why;
+        // The order a click has in the app: -[NSWindow sendEvent:] makes the view first responder before its mouseDown:,
+        // so D209's set at becoming first responder has what B held before the click (pre_sel, and Properties then,
+        // pre_selection), and the clicked rows reach Properties only through the selection change that follows (the
+        // mixed verdict's click check).
+        why = boundFirstResponder(bound, view);
+        if (!why.empty()) return why;
+        bound.preSel = formatted("%lu", (unsigned long)view.selectedIndices.count);
+        bound.preSelection = boundSelectionCount();
         boundClick(bound, view, 0, 0);
         return boundClick(bound, view, kBoundSelectLast, NSEventModifierFlagShift);
     }
@@ -5161,17 +5182,6 @@ std::string boundRunStep(PanelsRun &run, NSArray<SimPlaylistController *> *panel
         return "";
     }
     return "unknown_step";
-}
-
-// ui_selection_manager's selection, what Properties shows, as a count: "-" if it can't be read.
-std::string boundSelectionCount() {
-    try {
-        metadb_handle_list selection;
-        ui_selection_manager::get()->get_selection(selection);
-        return formatted("%lu", (unsigned long)selection.get_count());
-    } catch (const std::exception &) {
-        return "-";
-    }
 }
 
 std::string boundFixtureFields(const char *prefix, size_t playlist) {

@@ -328,8 +328,16 @@ def bound_lines(trial):
         record = dict(host, f10k_count=10001 if edited else 10000, f10k_order="1011101110111011" if edited else "1010101010101010")
         queued = 5 if step in ("queue_bound", "focus_bound", "focus_active") + DRAG_STEPS and not mixed else 0
         driven, why = (0, "no_panel") if step == "focus_active" and not mixed else (1, "-")
-        selection = {"focus_bound": 5, "focus_active": 3 if mixed else 5}.get(step, 3 if active == "scratch" and step not in ("switch", "edit_active", "edit_bound") else 0)
-        pre = ("3" if follow else "5", "3") if mixed and step == "focus_bound" else ("-", "-")
+        selection = {"focus_bound": 5, "focus_active": 3 if mixed else 5, "select_bound": 5}.get(step, 3 if active == "scratch" and step not in ("switch", "edit_active", "edit_bound") else 0)
+        # select_bound makes B first responder before its click, and in mixed (B is A) it stays so through queue_bound:
+        # Properties has the 5, then what undo_bound put back.
+        if mixed and not follow and step in ("undo_bound", "queue_bound"):
+            selection = 0
+        pre = ("-", "-")
+        if mixed and step == "focus_bound":
+            pre = ("3" if follow else "5", "3")
+        elif step == "select_bound":
+            pre = ("3", "3") if follow else ("0", "0")
         drag = ("-",) * 5
         if step in DRAG_STEPS:
             first = step == "drag_bound"

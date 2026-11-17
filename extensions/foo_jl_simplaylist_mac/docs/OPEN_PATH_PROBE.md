@@ -1815,7 +1815,7 @@ in its jl_bind.
 | `edit_active` | S's last track added at its top, through the host |
 | `edit_bound` | `playlist_undo_backup` on the 10k fixture, then its first track added at its top |
 | `select_active` | S's rows 0-2 selected through the host: 3, so `focus_*` can tell it from B's 5 |
-| `select_bound` | B scrolled to its top, then a click on row 0 and a shift-click on row 4, through the view's own `mouseDown:` and `mouseUp:` |
+| `select_bound` | B scrolled to its top and made first responder, as `-[NSWindow sendEvent:]` makes a clicked view before its `mouseDown:` (`pre_sel` and `pre_selection` then: B's selected count and Properties' count), then a click on row 0 and a shift-click on row 4, through the view's own `mouseDown:` and `mouseUp:` |
 | `undo_bound` | A first responder, then ⌘Z through its `performKeyEquivalent:` |
 | `queue_bound` | Q through B's `keyDown:`, with its rows 0-4 selected (in bound-mixed, where B is A, with what undo_bound restored) |
 | `focus_bound` | B first responder. Where B is A (bound-mixed), undo_bound restored the undo point's selection and left A first responder, so first the Active panel is made first responder and the 10k fixture's rows 0-4 are selected through the host. A selection reaches a panel a main-queue hop later (`dispatchToControllers`), so A becomes first responder only a poll (100 ms) after that, once it has heard the 5 while not first responder: `pre_sel` and `pre_selection` on the step's line are A's selected count and Properties' count just before the focus change |
@@ -1838,8 +1838,9 @@ Each settles as a panels step does (`isPanelsStepReady`), with no note waiting f
 
 `active` is the active playlist's class; `*_order` an order hash over each fixture's tracks (FNV, as listops'); `queue_*` the
 queue's entries by the playlist each names (`m_playlist`); `selection` what Properties would show, as a count; `pre_sel` and
-`pre_selection` only at bound-mixed's `focus_bound`, `-` elsewhere: the bound panel's selected count and Properties' count
-before the focus change, a poll after the selection. `drag_*` only at the two drag steps, `-` elsewhere (and absent from a
+`pre_selection` only at `select_bound` and bound-mixed's `focus_bound`, `-` elsewhere: the panel's selected count and
+Properties' count, at `select_bound` once B is first responder and before its click, at `focus_bound` before the focus change,
+a poll after the selection. `drag_*` only at the two drag steps, `-` elsewhere (and absent from a
 probe before W5): the payload's `indices` count (`none` with no array), the playlists its `sourcePlaylist` and `sourceRef`
 name by class (`none` with neither), its `paths` count, and the active playlist's class when the drag was taken.
 
@@ -1863,10 +1864,16 @@ failure):
   panel's `sel`, which is 5 (the rows focus_bound selected, so an empty selection can't pass as 0 and 0), at `focus_active`
   the Active one's, and the two differ; and at `focus_bound` the 5 had reached the bound panel before the focus change
   (`pre_sel=5`) while Properties didn't show them yet (`pre_selection` a count, not 5), so it was the first responder change
-  that moved Properties, not the selection's arrival. K6: W5 gated the checks before the last, W6 the last. From W5 to W6
-  the report showed that check's row as `fail, not gated yet` when it failed (`UNGATED_CHECKS` in `probe_report.py`), and the
-  verdict, the driver's exit and the Flags left it out; from W6 every check gates, and `UNGATED_CHECKS` is empty, kept for a
-  later step's check that waits for its step.
+  that moved Properties, not the selection's arrival. D209's other half, the bound panel's own selection changing while its
+  view is first responder (the W6 review): "Properties follow a click in the bound panel, its view first responder (W6)":
+  at `select_bound` the bound panel's `sel` is 5, Properties' `selection` is 5 too, and `pre_selection` was a count other
+  than 5 (Properties as the panel became first responder, before the click), so the clicked rows reached Properties through
+  the selection change; and "Properties follow the selection Cmd+Z puts back in the bound panel (W6)": with Properties at the
+  clicked 5 at `select_bound`, `undo_bound`'s `selection` equals the bound panel's `sel` there, which isn't 5 (the undo
+  point's selection, edit_bound's, through the list's reopen). K6: W5 gated the checks before the Properties ones, W6 those.
+  From W5 to W6 the report showed the first Properties check's row as `fail, not gated yet` when it failed
+  (`UNGATED_CHECKS` in `probe_report.py`), and the verdict, the driver's exit and the Flags left it out; from W6 every check
+  gates, and `UNGATED_CHECKS` is empty, kept for a later step's check that waits for its step.
 
 **`--edits --bound`**: one launch on a fresh run copy with `bound-one.txt`, the 50k fixture active (`prepare-run --active`)
 and both fixtures at their deep anchors; a quiet trial, then the edits trial with `"bound": 1`, its target the 10k fixture by
