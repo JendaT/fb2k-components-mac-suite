@@ -2796,7 +2796,9 @@ at the plan's end, the verdict) and flags every launch that isn't untouched. A l
 before W1, has no such section. `probe_report.py --census-verdict <launch folder> [--host-deltas <file>]` prints one launch's.
 
 **Host deltas.** `Scripts/census_host_deltas.txt`, one per line, `<trial kind or *> <delta> [why]`: a launch whose plan has a
-trial of that kind may differ that way, and the verdict says it did. What a control may allow: `order`, `orphans`,
+trial of that kind may differ that way, and the verdict says it did. Beside the trial kinds, the first word may be a scope
+(`CENSUS_SCOPES` in `probe_report.py`): `panels_bound`, a panels trial with the bound steps (`bound_steps` 1), and no
+other panels run. What a control may allow: `order`, `orphans`,
 `values:fixture`, `values:user`, `markers:fixture`, `markers:user`, `markers:active`, `rest:fixture`, `rest:user`,
 `content:fixture`, `content:user`, `content:active`, and `lock:<16 hex>:0x<mask>`. Never a playlist added or removed, a
 property GUID, index.txt's other lines, or a jl.browsing row or
@@ -2806,9 +2808,12 @@ control run, by hand, with the reason. If the props dumps churn at quit, allowin
 `markers:<class>` (and `rest:<class>` if the schema moves) is the fallback to the set of property GUIDs per playlist, which
 stays held.
 
-What it holds, from K1's controls (W2d): `* markers:active`, `* content:active` and `* orphans`, and nothing else
-(`probe_report_check.py` holds it to those three). A blanket `content:user` would hide the very write K11 is there to
-catch, a write to any other user playlist, so the host's own write is allowed on the playlist active at launch alone.
+What it holds, from K1's controls (W2d): `* markers:active`, `* content:active` and `* orphans`; and from A2's gates (W6f):
+`estimated markers:fixture` and `panels_bound markers:fixture`, as those trials click in a probe fixture, which moves its
+focus, and the host saves the focus marker at quit (the bound steps' put_back sets a focus back only where the fixture had
+one). Nothing else: `probe_report_check.py` holds it to those five, and holds `markers:user` a failure on both trials. A
+blanket `content:user` would hide the very write K11 is there to catch, a write to any other user playlist, so the host's
+own write is allowed on the playlist active at launch alone.
 
 **The control runs** (orchestrator; agents never launch), K1's two, across smoke, listops, panels with `shell-typed`,
 `shell-chrome` and `shell-tabs`, and styles:

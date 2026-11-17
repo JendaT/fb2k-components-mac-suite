@@ -3,7 +3,8 @@
 # anything else that differs is "changed". Empty, it lets nothing through.
 #
 # One per line: <trial kind, or * for any> <delta> [why, in a few words]. A trial kind applies to a launch whose plan has a
-# trial of that kind: listops, panels, styles, smoke, cold, switch and the rest.
+# trial of that kind: listops, panels, styles, smoke, cold, switch and the rest. panels_bound applies to one whose plan has
+# a panels trial with the bound steps (bound_steps 1), and no other (probe_report.py's CENSUS_SCOPES).
 #
 # The deltas a control may allow:
 #   order              index.txt names the same playlists in another order
@@ -31,3 +32,10 @@
 * markers:active  the host saves the focus marker of the playlist active at launch at quit, every run kind (K1)
 * content:active  and that playlist's file, every run kind (K1)
 * orphans  the first launch on a fresh copy removes the two files base has that index.txt doesn't name, 2 -> 0 (K1)
+#
+# From A2's gates at e85d877 (D245, W6f): markers:fixture on one probe fixture in the estimated run's first launch and in
+# bound-pair. Each trial clicks in a fixture, which moves its focus, and the host saves the focus marker at quit (the
+# bound steps' put_back sets a fixture's focus back only when it had one at bound_start). Only on those trials, and only
+# on a fixture: markers:user stays a failure there, as on every other trial.
+estimated  markers:fixture  the trial's clicks move a probe fixture's focus, which the host saves at quit (W6f)
+panels_bound  markers:fixture  the bound steps' clicks and selections move a probe fixture's focus, saved at quit (W6f)

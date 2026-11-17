@@ -3046,8 +3046,10 @@ ACTIVE_LINE = "active index=0 gh=1111111111111111 from=base base=0 config=0"
 ALLOW_ACTIVE = "* markers:active\n* content:active\n* orphans\n"
 with open(report.DEFAULT_HOST_DELTAS, encoding="utf-8") as f:
     REPO_DELTAS = f.read()
-check("the repo's host deltas file holds K1's three and nothing else",
-      report.read_host_deltas(report.DEFAULT_HOST_DELTAS), ([("*", "markers:active"), ("*", "content:active"), ("*", "orphans")], []))
+check("the repo's host deltas file holds K1's three, W6f's two and nothing else",
+      report.read_host_deltas(report.DEFAULT_HOST_DELTAS), ([("*", "markers:active"), ("*", "content:active"), ("*", "orphans"),
+                                                            ("estimated", "markers:fixture"),
+                                                            ("panels_bound", "markers:fixture")], []))
 
 
 def edit_before(edit):
@@ -3112,6 +3114,59 @@ check("unknown, its content is the user class and no active line allows it",
 check("unknown, with only allowed deltas, still incomplete",
       census_case(lambda folder: (active_is("active index=- gh=- from=no_row base=- config=-")(folder), ORPHANS_GONE(folder)), REPO_DELTAS),
       UNKNOWN + "(from=no_row) (host deltas allowed: orphans (2 before, 0 after))")
+
+# W6f: markers:fixture allowed on the estimated trial and on panels runs with the bound steps (the scope panels_bound),
+# whose clicks move a probe fixture's focus, which the host saves at quit. censusok's plan is listops; these copies give it
+# another, and hold every case against the repo's file.
+
+
+def plan_is(trials):
+    """censusok with its plan's trials replaced."""
+    def change(folder):
+        path = os.path.join(folder, "plan.json")
+        with open(path, encoding="utf-8") as f:
+            plan = json.load(f)
+        plan["trials"] = trials
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(plan, f)
+    return change
+
+
+ESTIMATED_PLAN = plan_is([{"kind": "quiet", "label": "10k"}, {"kind": "estimated", "label": "50k"}])
+BOUND_PLAN = plan_is([{"kind": "panels", "bound_steps": 1, "bound_layout": "pair"}])
+PANELS_PLAN = plan_is([{"kind": "panels"}])
+ALLOWED_FIXTURE = "untouched (host deltas allowed: markers:fixture on 1 playlist)"
+check("the estimated trial: a fixture's markers allowed by the repo's file", census_case(
+    lambda folder: (ESTIMATED_PLAN(folder), MARKERS(folder)), REPO_DELTAS), ALLOWED_FIXTURE)
+check("but a user playlist's markers still fail there", census_case(
+    lambda folder: (ESTIMATED_PLAN(folder), OTHER_MARKERS(folder)), REPO_DELTAS), "changed: markers:user on 1 playlist")
+check("and beside an allowed fixture's", census_case(
+    lambda folder: (ESTIMATED_PLAN(folder), MARKERS(folder), OTHER_MARKERS(folder)), REPO_DELTAS),
+      "changed: markers:user on 1 playlist (host deltas allowed: markers:fixture on 1 playlist)")
+check("a panels run with the bound steps: a fixture's markers allowed", census_case(
+    lambda folder: (BOUND_PLAN(folder), MARKERS(folder)), REPO_DELTAS), ALLOWED_FIXTURE)
+check("but a user playlist's markers still fail there", census_case(
+    lambda folder: (BOUND_PLAN(folder), OTHER_MARKERS(folder)), REPO_DELTAS), "changed: markers:user on 1 playlist")
+check("nor does it allow a fixture's content", census_case(
+    lambda folder: (BOUND_PLAN(folder), edit_after(lambda lines: set_field(lines, FIXTURE_1, "content", "0" * 64))(folder)),
+    REPO_DELTAS), "changed: content:fixture on 1 playlist")
+check("a panels run without them: a fixture's markers fail", census_case(
+    lambda folder: (PANELS_PLAN(folder), MARKERS(folder)), REPO_DELTAS), "changed: markers:fixture on 1 playlist")
+check("bound_steps 0 isn't the bound steps", census_case(
+    lambda folder: (plan_is([{"kind": "panels", "bound_steps": 0}])(folder), MARKERS(folder)), REPO_DELTAS),
+      "changed: markers:fixture on 1 playlist")
+check("listops (censusok's own plan): a fixture's markers fail", census_case(MARKERS, REPO_DELTAS),
+      "changed: markers:fixture on 1 playlist")
+check("a plain panels line would reach every panels run", census_case(
+    lambda folder: (PANELS_PLAN(folder), MARKERS(folder)), "panels markers:fixture\n"), ALLOWED_FIXTURE)
+check("panels_bound reaches no panels run without the bound steps", census_case(
+    lambda folder: (PANELS_PLAN(folder), MARKERS(folder)), "panels_bound markers:fixture\n"),
+      "changed: markers:fixture on 1 playlist")
+check("what census_kinds gives", [sorted(report.census_kinds(plan)) for plan in (
+    {"trials": [{"kind": "panels", "bound_steps": 1}]}, {"trials": [{"kind": "panels"}, {"kind": "smoke"}]},
+    {"trials": [{"kind": "listops", "bound_steps": 1}]}, {"trials": "x"}, None)],
+      [["panels", "panels_bound"], ["panels", "smoke"], ["listops"], [], []])
+
 check("what census_active reads", report.census_active(report.read_census(os.path.join(FIXTURES, CENSUS_OK, "census-before.txt"))),
       ("1111111111111111", ""))
 

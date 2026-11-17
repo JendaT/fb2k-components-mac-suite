@@ -3991,3 +3991,21 @@ so neither the wiring nor the probe's timing is the cause. The core is: it doesn
   in its own playlist while first responder. A probe read for it is a question for the orchestrator.
 - **Classic**: unchanged. The new call never happens without a bound panel. Untested in the host: nothing was launched;
   the bound-mixed run at the run's tip is the check.
+
+## 2026-11-17: census allowances for the trials' own fixture focus (W6f)
+
+A2's gates (D245): the census read `changed: markers:fixture on 1 playlist` in the estimated run's first launch and in
+bound-pair, nowhere else in 40 launches. Both trials click in a probe fixture, which moves its focus, and the host saves
+the focus marker at quit; the bound steps' put_back sets a fixture's focus back only where it had one at bound_start
+(bound-mixed came out untouched, as its Cmd+Z put the 10k fixture's focus back). Probe and scripts only.
+
+- **Scope**: `census_host_deltas.txt`'s first word may now name a scope beside the trial kinds (`CENSUS_SCOPES` in
+  `probe_report.py`, read by `census_kinds`): `panels_bound`, a panels trial with `bound_steps` 1. A plain `panels` line
+  would have allowed it on the typed, chrome and tabs runs too, which click in no fixture.
+- **Lines**: `estimated markers:fixture` and `panels_bound markers:fixture`, each with why. `markers:user` stays a failure
+  on both, as everywhere; so do a fixture's content and the rest.
+- **Tests**: `probe_report_check.py` (1526 checks): the repo's file holds the five lines; on censusok given an estimated
+  plan, a bound panels plan, a plain panels plan and `bound_steps` 0: a fixture's markers pass only on the first two, a
+  user playlist's fail on both (alone and beside an allowed fixture's), a fixture's content fails on the bound plan, and
+  `census_kinds` for five plans. With the scope taken out in a scratch copy: 2 failures.
+- **Docs**: OPEN_PATH_PROBE.md, "Census".

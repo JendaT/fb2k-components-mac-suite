@@ -5241,6 +5241,21 @@ def census_named(plan):
     return hashes, fixtures[0]
 
 
+# A scope census_host_deltas.txt may name beside the plan's trial kinds (W6f): a panels trial with the bound steps (W2),
+# whose clicks and selections in the fixtures the host saves at quit, as no other panels run makes any.
+CENSUS_SCOPES = {"panels_bound": lambda trial: trial.get("kind") == "panels" and trial.get("bound_steps") == 1}
+
+
+def census_kinds(plan):
+    """What a host deltas line's first word may name for a launch: its plan's trial kinds, and each scope in CENSUS_SCOPES
+    one of its trials falls in."""
+    trials = plan.get("trials") if isinstance(plan, dict) else None
+    trials = [t for t in trials or [] if isinstance(t, dict)]
+    kinds = {t.get("kind") for t in trials}
+    kinds.update(scope for scope, falls_in in CENSUS_SCOPES.items() if any(falls_in(t) for t in trials))
+    return kinds
+
+
 def read_census(path):
     """A census file: "head", "index", "orphans", "config" and "active" as fields, "playlists" by GUID hash and "order" of
     them, or None with no file."""
@@ -5423,8 +5438,7 @@ def census_verdict_of(launch, host_deltas):
     entries, problems = host_deltas
     before = read_census(os.path.join(launch.folder, CENSUS_BEFORE))
     after = read_census(os.path.join(launch.folder, CENSUS_AFTER))
-    trials = launch.plan.get("trials") if isinstance(launch.plan, dict) else None
-    kinds = {t.get("kind") for t in trials or [] if isinstance(t, dict)}
+    kinds = census_kinds(launch.plan)
     out_deltas, unread, rewritten = census_out_of_process(before, after, census_named(launch.plan))
     in_deltas, in_unread, locks = census_in_process(launch, before, kinds)
     unread += in_unread + ["the host deltas file's " + problem for problem in problems]
