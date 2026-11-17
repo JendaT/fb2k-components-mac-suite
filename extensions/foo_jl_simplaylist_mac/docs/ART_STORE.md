@@ -62,7 +62,7 @@ view comes over the network again. With the volume away those stay on placeholde
 |---|---|---|---|
 | Main | n/a | Memory lookups, the request queue, delivery, the notification | No |
 | Store lane: serial | 1, user-initiated | Every `ArtStore` call, hit decode, `decideArtAction`, `_checked`, `_coversRead`, `_seenThisSession`, `_rechecksWaiting` | No. It never calls the host for art |
-| `_loadQueue` | 4, user-initiated | First-sight fetch, encode, decode | Yes |
+| `_loadQueue` | 8, user-initiated (`kArtLoadSlots.total`; no more than 4 for keys not in view) | First-sight fetch, encode, decode | Yes |
 | `_recheckQueue` | 1, utility | Recheck | Yes |
 | `ArtStore`'s deletes | any, utility | A clear's trash, a sweep's trash and evictions, polling the quit flag | No. It has no host call |
 
@@ -142,10 +142,13 @@ never changes a row. Unseen covers wait 60 s between tries while they're drawn.
 their tickets. There's no flush: a cut-off write leaves a temp file, which the sweep removes. `on_quit` then waits up to 1 s for whoever is still in
 the host. The wait ends when the last one is out, so a quit with nothing out pays nothing. After the layout store's own wait of up to 300 ms, that's about 1.3 s on main at worst.
 
-A worker stuck in the kernel past that 1 s is the same risk as before, with 5 threads where there were 4, and it's a wider one: a settled panel used to
-have no worker out, and now has one in the host for as long as rechecks are queued. That backlog is about 18 s after unchecked covers come into view, and
-can reach about 36 s after a tag edit, with the 64 places a change has of its own. A recheck takes 143 ms on average and up to 547 ms at p90, hence
-the 1 s (D70). How often a quit in that window outlasts the wait, or crashes, isn't measured: 8 clean quit trials of 8 say little at a crash rate of 1 in about 70.
+A worker stuck in the kernel past that 1 s is the same risk as before, with at most 9 threads in the host: 8 loads (G2; 4 before it) plus 1 recheck,
+as suspending the recheck queue when a load starts doesn't stop the one running. A host call leaves at its next abort check, so only a kernel wait
+outlives the abort, and a stalled share stalls them all alike. It's also a wider risk than before the store: a settled panel used to have no worker
+out, and now has one in the host for as long as rechecks are queued. That backlog is about 18 s after unchecked covers come into view, and can reach
+about 36 s after a tag edit, with the 64 places a change has of its own. A recheck takes 143 ms on average and up to 547 ms at p90, hence the 1 s
+(D70). How often a quit in that window outlasts the wait, or crashes, isn't measured: 8 clean quit trials of 8 say little at a crash rate of 1 in
+about 70.
 
 The `quit_wait` span has how long the wait took and how many were still in. `smoke-check` prints it, and a label's report has a line, with a flag for any left. A
 label or shot launch stops its rechecks at the plan's end (`docs/OPEN_PATH_PROBE.md`). A smoke launch doesn't, so one after `reset --keep-art-store` is how

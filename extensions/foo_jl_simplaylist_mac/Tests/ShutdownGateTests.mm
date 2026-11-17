@@ -8,6 +8,7 @@
 //  Foundation's behaviour and nothing this code controls. Run by Scripts/build.sh.
 //
 
+#include "../src/Core/ArtRequestQueue.h"
 #include "../src/Core/ShutdownGate.h"
 #include "TestHarness.h"
 
@@ -345,16 +346,18 @@ void testPlaceFromBeforeTheCloseCoversABlockedTask() {
 }
 
 // As AlbumArtCache does at quit: the operations running stop on the flag, those
-// still queued are cancelled, and every block's capture goes.
+// still queued are cancelled, and every block's capture goes. As wide as its load
+// queue, so with every slot taken at the close.
 void testOperationQueueDrains() {
     g_context = "operation queue drains";
     const int kQueued = 500;
+    const int kWidth = (int)simplaylist::art::kArtLoadSlots.total;
     QueueState stateStorage;
     QueueState *state = &stateStorage;
 
     @autoreleasepool {
         NSOperationQueue *queue = [[NSOperationQueue alloc] init];
-        queue.maxConcurrentOperationCount = 4;
+        queue.maxConcurrentOperationCount = kWidth;
         queue.qualityOfService = NSQualityOfServiceUserInitiated;
         for (int i = 0; i < kQueued; i++) {
             auto ticket = std::make_shared<Ticket>(state->gate, &state->released);
@@ -371,7 +374,11 @@ void testOperationQueueDrains() {
                 }];
             }
         }
-        while (state->started.load() < 4) std::this_thread::yield();
+        // Bounded, so a machine that can't run them all at once fails here instead of hanging.
+        const auto filling = Clock::now();
+        while (state->running.load() < kWidth && elapsedMs(filling) < kLongWait.count()) std::this_thread::yield();
+        CHECK_EQ(state->running.load(), kWidth, "every slot running");
+        CHECK_EQ(state->started.load(), kWidth, "and the rest queued");
         CHECK_EQ(state->gate.waitForDrain(milliseconds(0)), kQueued, "every queued load holds a place");
 
         const auto start = Clock::now();
@@ -387,7 +394,7 @@ void testOperationQueueDrains() {
         CHECK(took < kLongWait.count(), "woken, not timed out");
         CHECK_EQ(state->released.load(), kQueued, "every block gave up its capture");
         CHECK_EQ(state->running.load(), 0, "none running");
-        printf("%d queued operations drained in %lld ms\n", kQueued, took);
+        printf("%d queued operations, %d running, drained in %lld ms\n", kQueued, kWidth, took);
     }
 }
 

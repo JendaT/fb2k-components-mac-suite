@@ -58,9 +58,12 @@ struct ArtLoadSlots {
     size_t background;
 };
 
-// Four at once, whatever they're for: background can't reach four before the total does, so only the order
-// says what goes first. AlbumArtCache's pumpLoads and its load queue's width go by this.
-inline constexpr ArtLoadSlots kArtLoadSlots{4, 4};
+// Eight at once, and no more than four of those background, so a new view has four free whenever only overscan
+// runs. A cover's fetch is round trips more than bandwidth: up to five at once measured no slower each than one,
+// and eight halves the waves of a cold Grid view (code-reviews/2026-11-05-v2/grid-art-design.md, D242). Loads for a
+// view that's been left still run to their end, and can hold all eight for up to one fetch after a far flick.
+// AlbumArtCache's pumpLoads and its load queue's width go by this.
+inline constexpr ArtLoadSlots kArtLoadSlots{8, 4};
 
 template <typename Payload>
 class ArtRequestQueue {

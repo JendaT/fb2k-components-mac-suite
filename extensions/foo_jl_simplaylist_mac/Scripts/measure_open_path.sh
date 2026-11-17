@@ -263,7 +263,8 @@ readonly EST_EDITS_SECONDS=20
 # Much longer than leaving a place takes, and it's what makes a return's covers land while it's away.
 readonly RETURN_DELAY_MS=1000
 # What overscan from the visits before it gets to finish in before a return starts, with that delay: 4 at a
-# time, so 60 keys. A slot still taken when it starts leaves one of R's covers to be withdrawn and not to land.
+# time, as overscan never holds more than 4 slots (kArtLoadSlots' background, and under --art-slots 4,4), so 60
+# keys. A slot still taken when it starts leaves one of R's covers to be withdrawn and not to land.
 readonly RETURN_SETTLE_MS=15000
 # How many launches an in-flight trial may take to show a quit overlapping a query.
 readonly INFLIGHT_TRIES=3

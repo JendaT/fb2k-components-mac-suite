@@ -659,10 +659,11 @@ $M --matrix hit --label art-empty --reuse-run --no-art-store
   once, and of those how many for keys no panel has in view (overscan, or a key that left the view while its load ran;
   `ArtLoadSlots` in `Core/ArtRequestQueue.h`). Whole numbers, `1 <= background <= loads <= 16`; the driver and the probe
   both refuse anything else, and the probe then runs the build's own slots and says so (`# art_slots_error`, flagged). The
-  probe applies it at the plan's start, before anything asks for art, as `art_fault`, and sets the load queue's width to
-  it. Without it the build's own slots run (`kArtLoadSlots`). With `--matrix` or `--styles`. For an A/B of two slot counts
-  on one build, run each arm under its own label, alternated. `--styles --no-art-store` is the store-empty Grid: each
-  styles launch's copy loses `simplaylist_layout/art` first, so the Grid steps fetch their covers again.
+  probe applies it at the plan's start, before anything asks for art, as `art_fault`, and sets the load queue's width to it.
+  Without it the build's own slots run (`kArtLoadSlots`: 8 and 4 from G2, 4 and 4 before). With `--matrix` or `--styles`.
+  For an A/B of two slot counts on one build, run each arm under its own label, alternated. `--styles --no-art-store` is the
+  store-empty Grid: each styles launch's copy loses `simplaylist_layout/art` first, so the Grid steps fetch their covers
+  again.
 - **`--art-fault`** is a plan-file `art_fault`, for the samples and not a first visiting launch. A comma list:
   `delay_ms=<n>` waits at the start of each fetch, polling the abort and the flag. `answer=io` fails the fetch
   and `answer=noart` has it find no art, and a not-found then checks the track as usual. `answer=hang` waits for
@@ -1145,7 +1146,8 @@ With the volume cut the rule's other half holds: the final screen needs a cover 
 or there's no number and no flag. With no `draw_r4` that's a read from the store for a key in view, anywhere in the trial, as
 such a label can't say where it was.
 
-A load that has started holds one of the four slots until it's back. That cost shows up here as a longer
+A load that has started holds one of the eight load slots until it's back (four before G2), and once its key has left the view one of
+the four that overscan has too. That cost shows up here as a longer
 wait after the last step, for covers the store hasn't got. Scrolling through
 `-probeScrollBy:` isn't the same as a trackpad: no momentum, and it doesn't hold the run loop in
 event tracking mode. Art landing while the knob is held needs a hand check. A flick moves one way, so it brings in rows not yet
@@ -1175,20 +1177,22 @@ $M --matrix hit --label ret --rows 10k-deep,50k-deep --no-art-store --return
   couldn't be trusted to be new. `--flick` and `--no-volume` are refused with it as well.
 - **Slower than leaving.** It adds `delay_ms=1000` to `--art-fault` unless that has a delay already, on every fetch of the samples, so the
   launch's first sights take longer too.
-- **A wait first.** Overscan from the visits before it would hold the four load slots, and none of R's covers would start, so all of them
-  would be withdrawn and none would land. So the driver puts a flick that goes nowhere before it: `"visit": "settle"`, one step of
-  0 pt lasting 15 s, room for 60 keys at that delay. The report reads nothing from it. It's in the plan and not the probe, so a build
+- **A wait first.** Overscan from the visits before it would hold load slots, four of the eight (all four under `--art-slots 4,4`, as
+  before G2), so fewer of R's covers would start (none at 4,4), and the rest would be withdrawn and not land. So the driver puts a
+  flick that goes nowhere before it: `"visit": "settle"`, one step of 0 pt lasting 15 s, room for 60 keys at that delay, as overscan
+  goes 4 at a time either way. The report reads nothing from it. It's in the plan and not the probe, so a build
   from before the fix runs the same plan. No archive from before fab0367 can finish a return trial, as its waits read dead memory, so the
   red run is the trial's commit plus that fix: 7df7117 and fab0367, built in a temporary worktree as e625c4c, flagged in every sample (D87).
-- **So what gets withdrawn.** With the slots free the first 4 keys in view start, and those land. What's withdrawn is all of R's overscan,
-  and a cover in view only past the 4th. The flick samples at these rows have at most 5 in view per place, so expect 0 or 1 of those. That's
-  why the report reads what's asked for again from the plan after the return, which overscan shows in any case.
-- **The steps.** `ret_b`, `-probeScrollBy:` to R, and one draw lands, with R's placeholders. It holds for `hold_ms`, 30 by default, which
-  gives the store's reads time to come back and up to 4 loads time to start, and none of them time to answer. `ret_left`, and to S, 4
-  screens further on, so that S's plan can't want R's covers. It waits until S has drawn and all that's out has come back and been drawn,
-  overscan's too (`isReturnAwayDone`), which takes in what R started. `ret_back`, and exactly back to R. It settles when no key in view
-  is waiting, no answer is waiting for its draw, nothing has drawn for 300 ms and the scroll is at least 1 s old (`isReturnSettled`), as no
-  draw may ever come. Each of the three waits has the 60 s timeout. `ret_e`.
+- **So what gets withdrawn.** With the slots free the first 8 keys in view start (`kArtLoadSlots.total`; 4 under `--art-slots 4,4`, as
+  before G2), and those land. What's withdrawn is all of R's overscan, and a cover in view only past the 8th. The flick samples at these
+  rows have at most 5 in view per place, so expect none of those (0 or 1 at 4 slots). That's why the report reads what's asked for again
+  from the plan after the return, which overscan shows in any case.
+- **The steps.** `ret_b`, `-probeScrollBy:` to R, and one draw lands, with R's placeholders. It holds for `hold_ms`, 30 by default,
+  which gives the store's reads time to come back and up to 8 loads time to start (4 at 4,4), and none of them time to answer.
+  `ret_left`, and to S, 4 screens further on, so that S's plan can't want R's covers. It waits until S has drawn and all that's out has
+  come back and been drawn, overscan's too (`isReturnAwayDone`), which takes in what R started. `ret_back`, and exactly back to R. It
+  settles when no key in view is waiting, no answer is waiting for its draw, nothing has drawn for 300 ms and the scroll is at least 1 s
+  old (`isReturnSettled`), as no draw may ever come. Each of the three waits has the 60 s timeout. `ret_e`.
 - **What it reads at the end.** There may be no draw to read, so it goes by what the draws so far have painted (`ArtRectShown`, as
   `draw_r4`), against what memory has for each cover (`returnRectVerdict`, with a table). Last painted with a cover is fine. A cover with
   no art is exempt, as a placeholder and "no art" look the same, as in Visible art. A cover in memory with something else on the layer

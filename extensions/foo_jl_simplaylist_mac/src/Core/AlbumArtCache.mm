@@ -56,7 +56,7 @@ constexpr int kMaxRechecksQueuedForAChange = 2 * kMaxRechecksQueued;
 // waits for the next launch's recheck.
 constexpr t_size kMaxChangedTracksWalked = 2000;
 
-// The largest cover file read. It's read whole, and four workers can do that at once.
+// The largest cover file read. It's read whole, and eight workers can do that at once (kArtLoadSlots.total).
 constexpr off_t kMaxCoverFileBytes = 128 * 1024 * 1024;
 
 // What a load or a recheck holds for its length, in its place in the shutdown gate: the track, and an

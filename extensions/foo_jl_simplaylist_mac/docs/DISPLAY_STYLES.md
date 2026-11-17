@@ -299,9 +299,13 @@ From the design (§6):
 
 From the batches:
 
-- **Grid cold covers load serially** (D195, `BACKLOG.md`, a user decision): the first switch into Grid takes 1-11 s until
-  every cover in view is drawn when many were never fetched; from the store 0.16-0.2 s. The remedy (decode off the serial
-  lane) is shared with List's art path.
+- **Grid cold covers wait for the network** (D195, D242): the first switch into Grid took 1-11 s until every cover in view
+  was drawn when many were never fetched; from the store 0.16-0.2 s. They didn't load serially, as this said before: the
+  host's fetches ran 4 at a time and were 96-99% of the time, 0.3-4 s each over the share, while the serial store lane cost
+  22-56 ms a switch (`code-reviews/2026-11-05-v2/grid-art-design.md`). From G2 8 cover loads go at once, overscan held to 4,
+  on List's art path too (`docs/ART_LOADING.md`); the A/B is in `docs/DEVLOG.md`, 2026-11-17. A cover never fetched can't
+  show sooner than its own fetch, so a cold Grid can't meet 300 ms over the share. Decoding store hits off the lane waits
+  until a full-screen Grid from the store misses 300 ms.
 - **Grid drops have no in-host step** (D193): unit-tested only; the host path after the drop row is List's, which
   `--listops` drives.
 - **The look values** of Rows (cell, text positions, header) and Grid (caption, ring, badge, focus ring) wait for the

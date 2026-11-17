@@ -19,7 +19,10 @@ How a cover gets from the track to the screen. Code: `Core/AlbumArtCache.mm`, `C
    in its own order, panels taking turns.
 4. **The store's lane reads each key first,** up to 8 out at once, with nothing touching the network. A hit is done
    here. A worker can be stuck in a host call and hold no read up.
-5. **Only what the store hasn't got is fetched,** up to 4 at once, and what's fetched goes into the store.
+5. **Only what the store hasn't got is fetched,** up to 8 at once, and what's fetched goes into the store. Of
+   those 8, no more than 4 are background: overscan, or a key that left the view while its load ran
+   (`kArtLoadSlots` in `Core/ArtRequestQueue.h`, D242). A key in view takes any free slot. Before G2 it was 4 at
+   once, whatever they were for.
 6. **A draw only looks up.** Image at the panel's size, or the same cover at another size, or nil if
    there's none, or the placeholder while it's coming.
 7. **An answer goes out to every panel** as `SimPlaylistArtChangedNotification`, image or not, by cover. A panel
@@ -144,7 +147,11 @@ in Rows and Grid is the style's own and ignores Album Art Size and Header Style.
 - **A switch changes the panel's decode size.** The 150 ms hold shows covers held at other sizes as stand-ins, then the plan
   reads the new size from the store, about 2.8 ms a cover on the serial lane. Measured in the sandbox at the P6-C tip (D195):
   Grid's covers in view after a switch were all drawn 0.16-0.2 s after the post when the store had them; when many groups'
-  covers had never been fetched, 1-11 s, as each is a fetch on the serial lane (`BACKLOG.md`, a user decision).
+  covers had never been fetched, 1-11 s. That was the host's fetches, not the lane: they ran 4 at a time, 0.3-4 s each over
+  the share, and were 96-99% of the time, while the serial lane's reads and writes cost 22-56 ms a switch (D242,
+  `code-reviews/2026-11-05-v2/grid-art-design.md`). From G2 8 go at once; the A/B is in `docs/DEVLOG.md`, 2026-11-17. A
+  cover never fetched can't be on screen sooner than its own fetch, so a cold Grid can't meet 300 ms over the share; from
+  the store it does.
 - **Rows looks a group's cover up once a draw**, however many of its track rows show it, and never for an estimated group or
   an ungrouped playlist, which has no cells. One key per group in view (the design counted 2-3 a screen at 48 pt rows). At
   64 and 80 px the
@@ -222,19 +229,24 @@ on_quit's wait covers it. A lane block returns at once on the flag, which gives 
 
 ## What it costs
 
-- **A load can't be stopped once it's started.** It keeps its slot until it's back, so a fast flick over a slow mount can delay
-  the first sight of what's in view. Store hits don't use a slot. The flick trial shows how much.
-- **Overscan is real network reads** the first time: up to two more screens of covers, last in line. Nothing here keeps
-  them away from playback on a slow route, and that hasn't been checked. After that they're store reads.
+- **A load can't be stopped once it's started** (D64). It keeps its slot until it's back, so a fast flick over a slow mount can
+  delay the first sight of what's in view. Once its key has left the view it counts as background, as overscan does, so it holds
+  one of the 4 background slots and keeps further overscan back. After a far flick up to 8 such loads can still fill every slot,
+  for up to one fetch: the same kind of wait as with 4 slots, and twice as many start once they're back. Store hits don't use a
+  slot. The flick trial shows how much.
+- **Overscan is real network reads** the first time: up to two more screens of covers, last in line, and never more than 4
+  at a time, as before G2. Nothing here keeps them away from playback on a slow route, and that hasn't been checked. After
+  that they're store reads.
 - **A recheck is a network read**, once a cover per session, for what's been read from the store. One at a time, after
   any load. Nothing here keeps it from waking a NAS, and that hasn't been checked.
 - **A change of size is store reads**, for every cover in view and near it, once the size has held. What's held at
   another size is what shows until then, so it doesn't blink. On the way down it's memory the read saves, and the read isn't
   skipped: if a larger size could stay, what a shot shows would depend on what came before it.
-- **Overscan can delay the next view's first sight.** Once what's in view has started it can hold all four slots, and
-  none frees until its load is back. Switching or scrolling while it runs makes the new view's keys beyond the free slots
-  wait, each for up to the rest of a load. No slot is kept back for keys in view, and that choice is still open. In a probe
-  run this lands in the next trial's art rows: `docs/DEVLOG.md`, 2026-11-06.
+- **Overscan leaves the next view room** (G2, D242). It starts only once everything in view has, and never holds more
+  than 4 of the 8 slots, so a switch or a scroll while only overscan runs has at least 4 free for its keys in view. Before
+  G2 overscan could hold all four slots, and the new view's keys waited for up to the rest of a load (`docs/DEVLOG.md`,
+  2026-11-06, the choice that was open then). Up to 8 at once is also up to 8 host calls at quit: see "Quit" in
+  `docs/ART_STORE.md`.
 
 ## Estimated groups
 

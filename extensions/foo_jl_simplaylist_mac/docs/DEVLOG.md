@@ -4164,3 +4164,54 @@ Commit 1 of `code-reviews/2026-11-05-v2/grid-art-design.md` (D242), no change in
 - **Classic:** the same starts, the same images, the same pixels. Untested in the host: nothing was launched. The shots,
   primed and smoke at the run's tip are the gate. `check_list_paths.sh` (by hand since Y16) fails on three files phase 7's
   binding changed, none of them G1's.
+
+## 2026-11-17: eight cover loads at once, overscan held to four (G2)
+
+Commit 2 of `code-reviews/2026-11-05-v2/grid-art-design.md` (D242), on G1's mechanism. `kArtLoadSlots` goes from `{4, 4}`
+to `{8, 4}`: up to 8 cover loads out at once, and of those no more than 4 background (overscan, or a key that left the view
+while its load ran). A key in view takes any free slot; overscan starts only once everything in view has started, as
+before. Only timing changes: the plan, the keys, the fetch, `artEncode`, `artDecode`, the store, the negatives, the abort
+and quit rules, D64 (a started load runs to its end) and Grid's 48 MiB and the 128 MB / 4,096 budget are as they were, so
+List, Rows and Grid draw the same pixels once their art is in.
+
+- **Why 8:** per-fetch host time measured flat up to 5 in flight (G1's design, section 2: 5,355 fetches at 4); a replay of
+  the measured fetches halves the waves of a cold Grid view (11 covers in 2 waves instead of 3, 7 in 1). Predicted, not
+  measured: 10k cold `grid-m` 3.7-4.1 s to 2.2-2.7 s, 50k 1.0 s to 0.8-0.9 s. `ArtRequestQueueTests`' fake fetcher on
+  p6-c-styles-2's step: 3,676 ms at `{4, 4}`, 2,202 ms at `{8, 4}`.
+- **Overscan and a new view:** overscan never holds more than 4 slots, so a switch or a scroll while only overscan runs has
+  at least 4 free. That settles the choice the 2026-11-06 entry left open ("No slot is kept back for keys in view"). After a
+  far flick up to 8 loads for the view that was left can still fill every slot for up to one fetch, as 4 could before.
+- **Quit:** up to 9 threads in the host at once (8 loads plus 1 recheck) where there were 5. The gate, the aborts off main
+  and on_quit's 1 s wait are unchanged.
+- **Memory:** a load holds the source bytes and a full-size decode while it renders; up to 8 at once instead of 4. Cover
+  files beside a track (file:// only) are read whole up to 128 MiB, so the worst case is 1 GiB across 8 workers, 512 MiB
+  before. Held images stay within the unchanged budget.
+- **Code and docs:** `kArtLoadSlots{8, 4}`; comments in `ArtRequestQueue.h`, the `AlbumArtCache.h` header, `kMaxCoverFileBytes`
+  ("eight workers") and the return trial's hold in `OpenPathProbe.mm`; `ShutdownGateTests`' "operation queue drains" is as
+  wide as `kArtLoadSlots.total` (8 running, the other 492 queued, cancelled and closed, drained to 0 well within the wait;
+  a queue one wider fails "every slot running" and "and the rest queued", checked in scratch). ART_LOADING (flow step 5,
+  sizes per style, "What it costs"), ART_STORE (threads, quit), DISPLAY_STYLES and OPEN_PATH_PROBE (the return trial's
+  slots, `--art-slots`' default). The backlog's and DISPLAY_STYLES' "serial lane" were wrong: fetches already ran 4 at a
+  time, and the serial store lane is 22-56 ms of a cold switch.
+- **The A/B in the sandbox** (one build, `--art-slots 4,4` against the build's own `{8, 4}`, alternated ABBA; filled in
+  by the orchestrator):
+
+  | Check | 4 slots (A) | 8 slots (B) | B / A | Pass |
+  |---|---|---|---|---|
+  | 10k `grid-m` post to art settled, median, cold | [A/B pending] | [A/B pending] | [A/B pending] | B at most 0.75 A |
+  | 50k `grid-m` post to art settled, median, cold | [A/B pending] | [A/B pending] | [A/B pending] | expected about 0.85 |
+  | `grid-l`, `grid-s` post to art settled, medians | [A/B pending] | [A/B pending] | [A/B pending] | no worse |
+  | First cover in view, median | [A/B pending] | [A/B pending] | [A/B pending] | no worse |
+  | Host part of a fetch (`art_host`), median at the arm's in-flight count | [A/B pending] | [A/B pending] | [A/B pending] | B within 1.25 A |
+  | B's settle against a replay of A's fetches on 8 slots | n/a | [A/B pending] | n/a | close to the replay |
+  | Return: R's covers in view withdrawn; art after the return | [A/B pending] | [A/B pending] | n/a | fewer; same or shorter |
+  | Flick, cold: last step to all art; longest draw (List, Grid) | [A/B pending] | [A/B pending] | n/a | shorter; unchanged |
+
+  Not A/B, at the tip: shots 29 of 29 unmasked and primed, byte for byte [pending]; styles set identity 47bf50e3c049
+  [pending]; hit matrix Visible art on a store hit, 29-46 ms before [pending]; quit, smoke x8 under `delay_ms=5000`:
+  quit_wait near 0, none still in [pending]; hang fault: the wait ends at 1,000 ms with up to 9 still in, no crash
+  [pending]; crash count unchanged [pending]; listops the same as p4-base [pending]; benchmark checksum 4419639474 (the
+  model didn't change).
+- **Fallback:** if the contention check fails (the route limited by bandwidth), the slots go to `{6, 4}` or back to
+  `{4, 4}`, one constant, with the mechanism kept. Playback from the same share during a cold flick can't be measured in the
+  sandbox, where playback is blocked: a hand check after install.
