@@ -150,8 +150,9 @@ typedef NS_ENUM(NSInteger, PlaylistSortMenu) {
 
 // Space (D222). With Browsing on, the playlist on screen the router's Browser (passing the gate) and playback stopped
 // (not playing and not paused): the Browser's track played as a double click plays it (-activateIndex:preserveQueue:),
-// the view's focus if it names a track, else the first selected one, else the first. Otherwise the host's play/pause
-// toggle, with no gate, as Space always did; in mode 0 that's all, with nothing more read.
+// the view's focus if it names a track, else the first selected one, else the first. Otherwise, an empty Browser
+// included (it has no first track), the host's play/pause toggle, with no gate, as Space always did; in mode 0 that's
+// all, with nothing more read.
 - (void)playPauseWithFocus:(NSInteger)focus
                  selection:(nullable NSIndexSet *)selection
              preserveQueue:(BOOL)preserveQueue;

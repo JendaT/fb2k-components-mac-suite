@@ -1367,6 +1367,43 @@ int main(void) {
     }
 
     {
+        g_context = "browsing: Space in an empty Browser toggles, as today, and leaves the queue alone (D222)";
+        Rig rig;
+        const PlaylistRef empty = rig.host->createPlaylist("E");
+        rig.host->browsing = true;
+        rig.host->roles = {{empty, PlaylistRole::Browser}, {rig.b, PlaylistRole::NowPlaying}};
+        rig.host->queueItem(rig.b, 0);
+        rig.host->queueItem(rig.a, 2);
+        showActive(rig, empty);
+        for (int press = 0; press < 3; press++) {
+            [rig.commands playPauseWithFocus:-1 selection:nil preserveQueue:YES];
+            pumped(*rig.host);
+        }
+        CHECK_STR(rig.host->callLog(), "togglePlayPause; togglePlayPause; togglePlayPause",
+                  "no first track: the toggle each time, with no queue save and no fork");
+        rig.host->calls.clear();
+        [rig.commands playPauseWithFocus:0 selection:indicesOf({0, 1}) preserveQueue:YES];
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "togglePlayPause", "a stale focus and selection: the toggle");
+
+        const auto onEmpty = std::make_shared<PanelState>();
+        onEmpty->showing = empty;
+        onEmpty->target = empty;
+        PlaylistCommands *bound = makeTargetCommands(rig.host, onEmpty);
+        rig.host->activate(rig.a);
+        pumped(*rig.host);
+        rig.host->calls.clear();
+        [bound playPauseWithFocus:-1 selection:nil preserveQueue:YES];
+        pumped(*rig.host);
+        CHECK_STR(rig.host->callLog(), "togglePlayPause", "a panel bound to the empty Browser, with A active: the toggle");
+
+        CHECK_EQ(rig.host->playPauseToggles, 5, "five toggles");
+        CHECK(rig.host->browserPlays.empty() && rig.host->defaultActions.empty(), "nothing played through the commands");
+        CHECK_EQ(rig.host->queueCount(), 2, "the queue as it was");
+        CHECK(rig.state->logged.empty() && onEmpty->logged.empty(), "nothing logged");
+    }
+
+    {
         g_context = "browsing off: every call as today, whatever roles the host would give (mode 0)";
         Rig rig;
         rig.host->roles = {{rig.a, PlaylistRole::Browser}, {rig.b, PlaylistRole::NowPlaying}};

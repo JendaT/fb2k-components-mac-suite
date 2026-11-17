@@ -4667,3 +4667,24 @@ press. Mode 1 only; Browsing is off for every install in phase 7.
   with the queue saved and no replay, the two entries once each at their places; then a fork that runs, replayed as before
   (10 checks fail on W15's `PlaylistCommands.mm`, the queue reaching 64 entries). `FakePlaylistHost::playFromBrowser` returns
   its verdict, logs `-> refused`, and takes `refuseBrowserPlays` for the router's `NoRole` and `Locked`.
+
+## 2026-11-17: Space in an empty Browser toggles (W15 review)
+
+Review finding on W15 (D222). With Browsing on and playback stopped, Space in a Browser panel fell back to the Browser's
+track 0 even when the Browser was empty, which is its state from W14's panel open until W16's Show fills it. Nothing could
+play, so Space did nothing where it used to start playback (`play_or_unpause`, from the queue among others). The design's
+"else 0" assumes a track 0.
+
+- **Fix**: `-playPauseWithFocus:selection:preserveQueue:` plays from the Browser only when it holds a track; an empty
+  Browser takes the toggle, as Space always did (the design's "Otherwise toggles, as today"). No queue save. An empty
+  Browser can't play its own tracks, so the toggle can't make the Browser play. A refused fork in a Browser with tracks
+  stays a Play that starts nothing, not a toggle: the toggle could start the Browser itself.
+- **Tests**: `PlaylistCommandsTests`: Space three times in an empty Browser panel, a stale focus and selection, and a panel
+  bound to the empty Browser while another playlist is active, each the toggle with no save or fork and the queue as it
+  was (4 checks fail on the previous commit's `PlaylistCommands.mm`).
+- **Not verified in the host**: what `play_or_unpause` starts with an empty Browser active and nothing queued (today's
+  behaviour, unchanged from before W15).
+- **Checked** (both W15 review commits): `build.sh` 74 suites PASS (`PlaylistCommandsTests` 570 checks after the first,
+  577 after this), BUILD SUCCEEDED; `build_probe.sh` BUILD SUCCEEDED; `nm` 0 `spl_probe`, `nm -gU -C` 0 `jl_router`/`jl_pb`
+  on the normal binary; `capture_refshots.sh --identity` 1fb6b587a552 and `--set styles` 47bf50e3c049, unchanged. No model
+  or drawing code changed, so the benchmark wasn't run. Not run (the orchestrator's): any launch.

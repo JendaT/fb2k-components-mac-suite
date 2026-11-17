@@ -347,14 +347,17 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
         // Read in this order, each only when the one before holds: the role reads every playlist's tag.
         if (gated && _host->roleOf(*gated) == simplaylist::PlaylistRole::Browser && !_host->isPlaying()) {
             const size_t count = _host->itemCount(*gated);
-            size_t index = 0;
-            if (focus >= 0 && (size_t)focus < count) {
-                index = (size_t)focus;
-            } else if (selection.count > 0 && selection.firstIndex < count) {
-                index = selection.firstIndex;
+            // An empty Browser has no first track to play: the toggle, as Space always was.
+            if (count > 0) {
+                size_t index = 0;
+                if (focus >= 0 && (size_t)focus < count) {
+                    index = (size_t)focus;
+                } else if (selection.count > 0 && selection.firstIndex < count) {
+                    index = selection.firstIndex;
+                }
+                [self play:index in:*gated fromBrowser:true preserveQueue:preserveQueue];
+                return;
             }
-            [self play:index in:*gated fromBrowser:true preserveQueue:preserveQueue];
-            return;
         }
     }
     _host->togglePlayPause();
