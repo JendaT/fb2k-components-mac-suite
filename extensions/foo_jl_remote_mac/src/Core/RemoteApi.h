@@ -26,9 +26,12 @@
 //                                                so a changed playlist is reloaded
 //                                                instead of playing the wrong track.
 //
-//  POST requests must carry the X-Fb2k-Remote header. Browsers only send a
-//  custom header cross-origin after a CORS preflight, which this server never
-//  approves, so other web pages cannot drive the player.
+//  Every /api/ request, GET or POST, must carry the pairing token in the
+//  X-Fb2k-Remote header, or it is answered 401 before routing. The phone gets
+//  the token from the #k= fragment of the link in the preferences' QR code.
+//  "/" (the page itself, no player data) needs no token. A custom header also
+//  keeps other web pages out: browsers only send one cross-origin after a CORS
+//  preflight, which this server never approves.
 //
 
 #pragma once
@@ -41,7 +44,8 @@
 
 namespace remote_api {
 
-// Header every POST must carry (lower-case for Request::header lookups).
+// Header every /api/ request carries the pairing token in (lower-case for
+// Request::header lookups).
 static const char* const kClientHeader = "x-fb2k-remote";
 
 enum class Route {
@@ -66,8 +70,28 @@ struct Decision {
     Route route = Route::State;
 };
 
-// Access checks (client address, Host, client header) and routing.
-Decision decide(const remote_http::Request& request, const std::string& clientIp);
+// Access checks (client address, Host, pairing token) and routing. An empty
+// expectedToken refuses every /api/ request.
+Decision decide(const remote_http::Request& request, const std::string& clientIp,
+                const std::string& expectedToken);
+
+// --- Pairing token ---
+constexpr size_t kTokenBytes = 16;          // 128 random bits
+constexpr size_t kMaxTokenLength = 64;
+
+// Base64url (RFC 4648 section 5) without padding.
+std::string encodeBase64Url(const unsigned char* data, size_t size);
+
+// kTokenBytes from arc4random_buf (the system CSPRNG), base64url: 22 characters.
+std::string generateToken();
+
+// 1...kMaxTokenLength characters of the base64url alphabet. Stored tokens are
+// user-editable; anything else would not survive the URL fragment or header.
+bool isWellFormedToken(const std::string& token);
+
+// Equality whose running time does not depend on where the strings differ.
+// Only the length can leak, and the token length is no secret.
+bool constantTimeEquals(const std::string& a, const std::string& b);
 
 // --- Volume ---
 constexpr double kMinVolumeDb = -100.0;     // foobar2000's mute level

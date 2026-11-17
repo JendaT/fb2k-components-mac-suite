@@ -32,6 +32,13 @@ constexpr uint32_t kMaxReceiveChunk = 64 * 1024;
 // Set at shutdown so queued main-thread work stops touching playback services.
 std::atomic<bool> g_shuttingDown{false};
 
+// State shared by the listener and its connections. Only read and written on
+// the server queue.
+struct QueueState {
+    std::string token;          // Pairing token every /api/ request must carry
+};
+using QueueStatePtr = std::shared_ptr<QueueState>;
+
 std::string remoteAddress(nw_connection_t connection) {
     nw_endpoint_t endpoint = nw_connection_copy_endpoint(connection);
     if (!endpoint || nw_endpoint_get_type(endpoint) != nw_endpoint_type_address) return {};
@@ -81,8 +88,8 @@ void sendAndClose(nw_connection_t connection, const remote_http::Response& respo
 }
 
 void handleRequest(nw_connection_t connection, const remote_http::Request& request,
-                   const std::string& clientIp, dispatch_queue_t queue) {
-    const remote_api::Decision decision = remote_api::decide(request, clientIp);
+                   const std::string& clientIp, dispatch_queue_t queue, const QueueState& state) {
+    const remote_api::Decision decision = remote_api::decide(request, clientIp, state.token);
     if (decision.errorStatus != 0) {
         sendAndClose(connection, errorResponse(decision.errorStatus));
         return;
@@ -105,7 +112,7 @@ void handleRequest(nw_connection_t connection, const remote_http::Request& reque
 }
 
 void receive(nw_connection_t connection, std::shared_ptr<std::string> buffer,
-             std::string clientIp, dispatch_queue_t queue) {
+             std::string clientIp, dispatch_queue_t queue, QueueStatePtr state) {
     nw_connection_receive(connection, 1, kMaxReceiveChunk,
         ^(dispatch_data_t content, nw_content_context_t, bool isComplete, nw_error_t error) {
             if (content) {
@@ -123,19 +130,19 @@ void receive(nw_connection_t connection, std::shared_ptr<std::string> buffer,
             switch (parsed.status) {
                 case remote_http::ParseStatus::Incomplete:
                     if (isComplete) nw_connection_cancel(connection);
-                    else receive(connection, buffer, clientIp, queue);
+                    else receive(connection, buffer, clientIp, queue, state);
                     break;
                 case remote_http::ParseStatus::Error:
                     sendAndClose(connection, errorResponse(parsed.errorStatus));
                     break;
                 case remote_http::ParseStatus::Complete:
-                    handleRequest(connection, parsed.request, clientIp, queue);
+                    handleRequest(connection, parsed.request, clientIp, queue, *state);
                     break;
             }
         });
 }
 
-void acceptConnection(nw_connection_t connection, dispatch_queue_t queue) {
+void acceptConnection(nw_connection_t connection, dispatch_queue_t queue, QueueStatePtr state) {
     const std::string clientIp = remoteAddress(connection);
     // Drop outsiders before reading a byte; decide() checks again per request.
     if (!remote_policy::isLocalNetworkAddress(clientIp)) {
@@ -154,13 +161,14 @@ void acceptConnection(nw_connection_t connection, dispatch_queue_t queue) {
         nw_connection_cancel(connection);
     });
 
-    receive(connection, std::make_shared<std::string>(), clientIp, queue);
+    receive(connection, std::make_shared<std::string>(), clientIp, queue, state);
 }
 
 } // namespace
 
 @interface RemoteServer () {
     dispatch_queue_t _queue;
+    QueueStatePtr _state;       // Server queue only
     nw_listener_t _listener;
     int _port;
 }
@@ -180,6 +188,7 @@ void acceptConnection(nw_connection_t connection, dispatch_queue_t queue) {
 - (instancetype)init {
     if ((self = [super init])) {
         _queue = dispatch_queue_create("foo_jl_remote.server", DISPATCH_QUEUE_SERIAL);
+        _state = std::make_shared<QueueState>();
         _statusText = @"Off";
     }
     return self;
@@ -213,6 +222,7 @@ void acceptConnection(nw_connection_t connection, dispatch_queue_t queue) {
     }
 
     dispatch_queue_t queue = _queue;
+    QueueStatePtr state = _state;
     __weak RemoteServer* weakSelf = self;
     nw_listener_set_queue(listener, queue);
     nw_listener_set_state_changed_handler(listener, ^(nw_listener_state_t state, nw_error_t error) {
@@ -222,13 +232,27 @@ void acceptConnection(nw_connection_t connection, dispatch_queue_t queue) {
         });
     });
     nw_listener_set_new_connection_handler(listener, ^(nw_connection_t connection) {
-        acceptConnection(connection, queue);
+        acceptConnection(connection, queue, state);
     });
 
     _listener = listener;
     _port = port;
     [self setStatus:[NSString stringWithFormat:@"Starting on port %d…", port]];
+    // Queued ahead of the listener's first connection on the same serial queue.
+    [self loadPairingToken];
     nw_listener_start(listener);
+}
+
+// Copies the stored pairing token (created when missing) to the server queue.
+- (void)loadPairingToken {
+    const std::string token = remote_config::pairingToken();
+    QueueStatePtr state = _state;
+    dispatch_async(_queue, ^{ state->token = token; });
+}
+
+- (void)resetPairingToken {
+    remote_config::newPairingToken();
+    [self loadPairingToken];
 }
 
 - (void)listener:(nw_listener_t)listener changedState:(nw_listener_state_t)state
@@ -279,6 +303,7 @@ void acceptConnection(nw_connection_t connection, dispatch_queue_t queue) {
     NSMutableArray<NSString *>* urls = [NSMutableArray array];
     struct ifaddrs* list = nullptr;
     if (getifaddrs(&list) != 0) return urls;
+    const std::string token = remote_config::pairingToken();
 
     for (struct ifaddrs* ifa = list; ifa; ifa = ifa->ifa_next) {
         if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET) continue;
@@ -291,7 +316,8 @@ void acceptConnection(nw_connection_t connection, dispatch_queue_t queue) {
         // Self-assigned 169.254.x.x addresses are not reachable from a phone.
         if (!remote_policy::isLocalNetworkAddress(ip) || ip.rfind("169.254.", 0) == 0) continue;
 
-        NSString* url = [NSString stringWithFormat:@"http://%s:%d/", buf, remote_config::port()];
+        NSString* url = [NSString stringWithFormat:@"http://%s:%d/#k=%s", buf, remote_config::port(),
+                                                   token.c_str()];
         if (![urls containsObject:url]) [urls addObject:url];
     }
     freeifaddrs(list);

@@ -89,6 +89,9 @@ static void testSerialize() {
     CHECK(s.find("Connection: close\r\n") != std::string::npos, "connection close");
     CHECK(s.find("Cache-Control: no-store\r\n") != std::string::npos, "extra header");
     CHECK(s.size() >= 8 && s.compare(s.size() - 8, 8, "\r\n\r\nnope") == 0, "body after blank line");
+
+    r.status = 401;
+    CHECK(serialize(r).rfind("HTTP/1.1 401 Unauthorized\r\n", 0) == 0, "401 status line");
 }
 
 int main() {

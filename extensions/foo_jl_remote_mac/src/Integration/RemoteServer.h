@@ -37,9 +37,14 @@ extern NSString* const RemoteServerStatusChangedNotification;
 // True while the listener is accepting connections.
 @property (nonatomic, readonly) BOOL isListening;
 
-// http:// URLs a phone on the local network can open, one per active
-// private IPv4 interface address of this Mac.
+// Links a phone on the local network can open, one per active private IPv4
+// interface address of this Mac: http://<ip>:<port>/#k=<pairing token>.
+// Creates the pairing token when there is none yet. Main thread only.
 - (NSArray<NSString *> *)localURLs;
+
+// Stores a new random pairing token and applies it at once: every paired
+// phone has to scan the QR code again. Main thread only.
+- (void)resetPairingToken;
 
 @end
 
