@@ -64,6 +64,7 @@ what the Command Line Tools have.
 """
 
 import argparse
+import bisect
 import json
 import math
 import os
@@ -208,8 +209,9 @@ REDRAWS_WHOLE_VIEW = tuple(name for name in PERTURBING if name != "orphan_sweep"
 ENDS_AT_CACHE_E = ("cache_get", "cache_parse", "cache_valid", "cache_apply")
 
 # Runs on several threads at once, so a begin pairs with an end on its own thread. Every other
-# span runs one at a time, and may end on another thread than it began on.
-PER_THREAD_SPANS = ("art_mgr", "art_mgr_over")
+# span runs one at a time, and may end on another thread than it began on. art_host from G1: the host's part of a load
+# or a recheck, inside it on its thread.
+PER_THREAD_SPANS = ("art_mgr", "art_mgr_over", "art_host")
 
 # A frame callback's refit can set off another, so these pair by depth, and the outermost is the span.
 NESTING_SPANS = ("frame_cb",)
@@ -444,6 +446,7 @@ class Launch:
         self.census_pl = []           # the fields of each "# census_pl", the probe's census at the plan's end (W1)
         self.census_cfg = None        # of "# census_cfg", None with none: a probe build from before W1
         self.census_errors = []       # the text of each "# census_error"
+        self.art_slots = None         # the fields of "# art_slots", the plan's (G1), None for the build's own
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -534,6 +537,10 @@ def read_events(launch):
                     launch.census_cfg = key_values(parts[2])
                 elif tag == "census_error":
                     launch.census_errors.append(parts[2] if len(parts) > 2 else "")
+                elif tag == "art_slots" and len(parts) > 2:
+                    launch.art_slots = key_values(parts[2])
+                elif tag == "art_slots_error" and len(parts) > 2:
+                    launch.errors.append("the probe refused the plan's art_slots, %s: the build's own slots ran" % parts[2])
                 elif tag == "pin_error" and len(parts) > 2:
                     # D183: that key kept List's value, not what the plan asked, whatever the launch's trials.
                     launch.errors.append("the probe refused the plan's pin_settings, %s: that key kept List's value" % parts[2])
@@ -1955,6 +1962,112 @@ def art_fetch_lines(launches):
     return ["Art fetched is all of a load on its worker: the cover file beside the track, the host's manager, the encode for "
             "the store, the decode and, after a not-found, the check that the track is there. Before S28 (608fe26) it was "
             "the manager and the decode alone, so a row from a label before that doesn't compare with one after."]
+
+
+def host_calls_out(intervals):
+    """How much host-call time [low, high] holds, every interval's overlap with it summed: from a step function of how many
+    are out, so a label's thousands of loads cost a sort and not a pair each."""
+    points = sorted({t for interval in intervals for t in interval})
+    change = Counter()
+    for low, high in intervals:
+        change[low] += 1
+        change[high] -= 1
+    levels, area_at = [], [0]
+    level = 0
+    for i in range(len(points) - 1):
+        level += change[points[i]]
+        levels.append(level)
+        area_at.append(area_at[-1] + level * (points[i + 1] - points[i]))
+
+    def area(t):
+        i = bisect.bisect_right(points, t) - 1
+        if i < 0:
+            return 0
+        if i >= len(levels):
+            return area_at[-1]
+        return area_at[i] + levels[i] * (t - points[i])
+
+    return lambda low, high: area(high) - area(low)
+
+
+def art_host_parts(events):
+    """Each load's host part against the rest (G1), as (in flight, host ms, rest ms), for every art_mgr or art_mgr_over span
+    with an art_host inside it on its thread; and how many art_host spans were a recheck's. In flight is how many host calls
+    were out over the load's host part, on average and itself included: every art_host, a load's or a recheck's."""
+    hosts = spans_of(events, "art_host")
+    if not hosts:
+        return [], 0
+    by_thread = defaultdict(list)
+    for begin, end in hosts:
+        by_thread[begin.thread].append((begin.t, end.t))
+    for intervals in by_thread.values():
+        intervals.sort()
+    out_over = host_calls_out([(begin.t, end.t) for begin, end in hosts])
+
+    def inside(begin, end):
+        intervals = by_thread.get(begin.thread, [])
+        first = bisect.bisect_left(intervals, (begin.t,))
+        return [(low, high) for low, high in intervals[first:bisect.bisect_right(intervals, (end.t, end.t))] if high <= end.t]
+
+    rows = []
+    for begin, end in spans_of(events, "art_mgr") + spans_of(events, "art_mgr_over"):
+        mine = inside(begin, end)
+        if not mine:
+            continue
+        host_ns = sum(high - low for low, high in mine)
+        overlap = sum(out_over(low, high) for low, high in mine)
+        rows.append((int(overlap / max(host_ns, 1) + 0.5), host_ns / 1e6, (end.t - begin.t - host_ns) / 1e6))
+    rechecks = sum(len(inside(begin, end)) for begin, end in spans_of(events, "art_recheck"))
+    return rows, rechecks
+
+
+def art_host_lines(launches):
+    """The host's part of a load against the rest, by host calls in flight (G1's art_host), over every launch of the label.
+    Nothing for a label from before it."""
+    rows, rechecks = [], 0
+    for launch in launches:
+        launch_rows, launch_rechecks = art_host_parts(launch.events)
+        rows.extend(launch_rows)
+        rechecks += launch_rechecks
+    if not rows:
+        return []
+    by_count = defaultdict(list)
+    for count, host_ms, rest_ms in rows:
+        by_count[count].append((host_ms, rest_ms))
+    parts = ["%d in flight (n=%d): host %.1f, rest %.1f" % (count, len(by_count[count]),
+                                                            statistics.median(h for h, _ in by_count[count]),
+                                                            statistics.median(r for _, r in by_count[count]))
+             for count in sorted(by_count)]
+    return ["Art loads, the host's part (art_host: the cover file and the manager, and after a not-found the check of the track) "
+            "against the rest (the hash, the render and encode for the store, the decode), medians in ms by host calls in "
+            "flight: %s. Rechecks' host parts left out: %d." % ("; ".join(parts), rechecks)]
+
+
+def art_slots_lines(launches):
+    """Which load slots ran (G1): a plan's art_slots, or the build's own."""
+    given = [l.art_slots for l in launches if l.art_slots is not None]
+    if not given:
+        return []
+    kinds = sorted({"%s at once, %s background" % (f.get("loads", "?"), f.get("background", "?")) for f in given})
+    return ["Art load slots from the plans (art_slots): %s, in %d of %d launches; the rest ran the build's own."
+            % (" and ".join(kinds), len(given), len(launches))]
+
+
+def mount_lines(launches):
+    """The mount census (K19): the music share's smbfs mounts after each launch against before it."""
+    noted = [l.done.get("mounts") for l in launches if l.done.get("mounts")]
+    if not noted:
+        return []
+    new = sum(1 for status in noted if status.startswith("new:"))
+    unknown = sum(1 for status in noted if status == "unknown")
+    return ["Mount census: the music share's smbfs mounts were the same after as before in %d of %d launches; a new one "
+            "after %d, unknown for %d." % (noted.count("same"), len(noted), new, unknown)]
+
+
+def mount_flags(launches):
+    """A launch that left a mount of the music share it didn't find (K19). Nothing unmounts it."""
+    return ["%s: mounts=%s, a mount of the music share that wasn't there before the launch" % (l.describe(), l.done["mounts"])
+            for l in launches if l.done.get("mounts", "").startswith("new:")]
 
 
 def quit_wait_lines(launches):
@@ -5611,7 +5724,10 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
         lines.append("The music mount didn't answer a stat in time before %d launches: their art rows may have run with it "
                      "not answering." % no_answer)
     lines.extend(volume_cut_lines(launches))
+    lines.extend(mount_lines(all_launches))
+    lines.extend(art_slots_lines(launches))
     lines.extend(art_fetch_lines(launches))
+    lines.extend(art_host_lines(launches))
     lines.extend(detection_read_lines(launches))
     lines.extend(window_lines(launches))
     lines.extend(recheck_lines(launches))
@@ -5682,6 +5798,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     flags.extend(screen_flags(launches))
     flags.extend(build_flags(launches))
     flags.extend(census_flags(all_launches, host_deltas))
+    flags.extend(mount_flags(all_launches))
     for launch in all_launches:
         where = launch.describe()
         if launch.sampled:

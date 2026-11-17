@@ -7,7 +7,8 @@
 #   ./Scripts/measure_open_path.sh --fixtures [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --matrix full|hit|reduced|miss|cold-hit --label <name>
 #       [--reuse-run | --component <archived .component>] [--rows <row,row>] [--no-volume] [--no-art-store]
-#       [--art-fault <fault>] [--flick] [--return] [--edits] [--sample-load-view] [--dry-run] [--no-daily-ok]
+#       [--art-fault <fault>] [--art-slots <loads>,<background>] [--flick] [--return] [--edits] [--sample-load-view]
+#       [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --shadow --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --inflight --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --estimated --label <name> [--dry-run] [--no-daily-ok]
@@ -18,8 +19,8 @@
 #   ./Scripts/measure_open_path.sh --builder-inflight --label <name> [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --panels --layout <file> --label <name> [--add-component <name>] [--no-art-store]
 #       [--hold <seconds>] [--menu-preview] [--component <archived .component>] [--dry-run] [--no-daily-ok]
-#   ./Scripts/measure_open_path.sh --styles --label <name> [--first-visit] [--component <archived .component>] [--dry-run]
-#       [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --styles --label <name> [--first-visit] [--no-art-store] [--art-slots <loads>,<background>]
+#       [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --edits --bound --label <name> [--component <archived .component>] [--dry-run]
 #       [--no-daily-ok]
 #
@@ -101,7 +102,9 @@
 #   --first-visit  --styles with no layout file, as the miss matrix: before each launch the copy loses the files in
 #                  simplaylist_layout/, so the styles trial's switch is a first visit, whose detection job is the only one
 #                  the whole trial may have. Its launches' rows are first-10k and first-50k, the others' styles-10k and
-#                  styles-50k, so the two can share a label; a label of its own reads more easily.
+#                  styles-50k, so the two can share a label; a label of its own reads more easily. With --no-art-store each
+#                  styles launch's copy loses simplaylist_layout/art first, so the covers its Grid steps show are fetched
+#                  again (G1's cold Grid), and the first visiting launch keeps its own.
 #   --matrix       Which rows. See docs/OPEN_PATH_PROBE.md for what each one is for.
 #                    full     10k and 50k at none, mid and deep, and three real playlists at
 #                             their saved positions. Each sample is two launches on one fresh
@@ -141,9 +144,15 @@
 #                  difference is the remote share. Give it its own label. The real mount and the
 #                  daily profile stay as they are. See "Volume cut" in docs/OPEN_PATH_PROBE.md.
 #   --no-art-store The run copy loses simplaylist_layout/art before every sample, so the rows are the
-#                  store-empty ones, with layouts still hitting. Give it its own label. With --panels, before its launch.
+#                  store-empty ones, with layouts still hitting. Give it its own label. With --panels, before its launch;
+#                  with --styles, before each styles launch.
 #   --art-fault    What a fetch does in the samples, not in a first visiting launch. A comma list of
 #                  delay_ms=<n>, answer=io|noart|hang and recheck=false. See "Art store" in
+#                  docs/OPEN_PATH_PROBE.md.
+#   --art-slots    <loads>,<background>: how many cover loads go out at once, and of those how many for keys no panel
+#                  has in view (G1), for every launch of the run, its first visiting one too: the plans' art_slots. Whole
+#                  numbers, 1 <= background <= loads <= 16. Without it the build's own slots run. With --matrix or
+#                  --styles. For an A/B of slots on one build: give each arm its own label. See "Art store" in
 #                  docs/OPEN_PATH_PROBE.md.
 #   --flick        On an app-cold launch of a fixture row, a flick trial follows the last revisit: the
 #                  list scrolls by steps from where it is, and the report says what art did. See
@@ -196,6 +205,11 @@
 # prepare-run is done, and after, once its process is down, whatever happened to it. Its verdict, from probe_report.py
 # --census-verdict, goes into measure.done as census=untouched|changed|incomplete and onto the launch's line; it fails no
 # launch, and the report's "Profile census" holds the details ("Census" in docs/OPEN_PATH_PROBE.md).
+#
+# Every launch also has probe_sandbox.sh's mount census (K19): the music share's smbfs mounts before the launch and after
+# its process has gone. Its mounts.status goes into measure.done as mounts=same|new:<point>|unknown, and onto the launch's
+# line when it isn't same: mounts=new:<point> for a mount that wasn't there before (on a failed launch's line too). It fails
+# no launch, and nothing is unmounted.
 #
 # Exit codes: 0 ok; 1 refused; 2 the test failed; 3 stop launches.
 #
@@ -259,6 +273,8 @@ readonly BUILDER_WAIT_SECONDS=900
 readonly PANELS_HOLD_MAX=600
 # What a styles launch waits on top for each of its steps: the probe gives a step 60 s to settle.
 readonly STYLES_STEP_WAIT_SECONDS=60
+# The most loads --art-slots asks for, as the probe takes it (kArtSlotsMax).
+readonly ART_SLOTS_MAX=16
 readonly BUILDER_SWITCH_REPS=3
 
 readonly PROFILE_REL="Library/foobar2000-v2"
@@ -316,6 +332,9 @@ NO_VOLUME=0
 NO_ART_STORE=0
 ART_FAULT=""
 ART_FAULT_JSON=""
+# --art-slots (G1): what was given, and the plans' art_slots for it.
+ART_SLOTS=""
+ART_SLOTS_JSON=""
 ART_EXPECT=any
 FLICK=0
 RETURN_TRIAL=0
@@ -681,6 +700,23 @@ parse_art_fault() {
     ART_FAULT_JSON="{$json}"
 }
 
+# Sets ART_SLOTS_JSON from <loads>,<background>, and refuses what isn't that (G1).
+parse_art_slots() {
+    local loads background
+    [ -n "$ART_SLOTS" ] || return 0
+    loads="${ART_SLOTS%%,*}"
+    background="${ART_SLOTS#*,}"
+    case "$ART_SLOTS" in *,*) ;; *) loads="" ;; esac
+    case "$loads" in ""|*[!0-9]*) die "--art-slots is <loads>,<background>, two whole numbers: '$ART_SLOTS'" ;; esac
+    case "$background" in ""|*[!0-9]*) die "--art-slots is <loads>,<background>, two whole numbers: '$ART_SLOTS'" ;; esac
+    loads=$((10#$loads))
+    background=$((10#$background))
+    [ "$background" -ge 1 ] && [ "$background" -le "$loads" ] && [ "$loads" -le "$ART_SLOTS_MAX" ] ||
+        die "--art-slots: 1 <= background <= loads <= $ART_SLOTS_MAX: '$ART_SLOTS'"
+    ART_SLOTS_JSON="{\"loads\": $loads, \"background\": $background}"
+    say "Art load slots: $loads at once, $background of them for keys not in view, in every launch's plan as art_slots."
+}
+
 # Sets SEED: what prepare-run gets for a row.
 build_seed() {
     local target="${1%-*}" anchor="${1##*-}" index guid_10k guid_50k
@@ -860,7 +896,7 @@ check_volume_cut() {
 # run_launch <name prefix> <row or "-"> <rep or 0> <phase>, with TRIALS_JSON and TRIALS_TEXT set.
 run_launch() {
     local prefix="$1" row="$2" rep="$3" phase="$4" name started load stat_ms status=0 check prefs manifest elapsed bookmarks stat_text
-    local census
+    local census mounts failed_mounts=""
     name="$(next_name "$prefix")"
     LAUNCH_NUMBER=$((LAUNCH_NUMBER + 1))
     if [ "$DRY_RUN" = 1 ]; then
@@ -879,7 +915,7 @@ run_launch() {
         printf '{"matrix": "%s", "label": "%s", "row": "%s", "rep": %s, "phase": "%s", "reuse_run": %s, "launch": %s,%s%s\n "trials": [%s],\n "then": "quit"}\n' \
             "${MATRIX:-fixtures}" "${LABEL:-fixtures}" "$row" "$rep" "$phase" \
             "$([ "$REUSE" = 1 ] && say true || say false)" "$LAUNCH_NUMBER" \
-            "$([ "$row" = prime ] || [ -z "$ART_FAULT_JSON" ] || printf '\n "art_fault": %s,' "$ART_FAULT_JSON")$([ -z "$STYLE_PIN_JSON" ] || printf '\n "pin_settings": %s,' "$STYLE_PIN_JSON")" \
+            "$([ "$row" = prime ] || [ -z "$ART_FAULT_JSON" ] || printf '\n "art_fault": %s,' "$ART_FAULT_JSON")$([ -z "$STYLE_PIN_JSON" ] || printf '\n "pin_settings": %s,' "$STYLE_PIN_JSON")$([ -z "$ART_SLOTS_JSON" ] || printf '\n "art_slots": %s,' "$ART_SLOTS_JSON")" \
             "$([ "$row" = prime ] || [ "$SAMPLE_LOAD_VIEW" = 0 ] || printf '\n "sample_load_view": true,')$([ -z "$BUILDER_PLAN" ] || printf '\n "background_builder": %s,' "$BUILDER_PLAN")" \
             "$TRIALS_JSON" \
             > "$OUTS/$name/plan-input.json" || fail_exit "can't write the plan: $name"
@@ -910,8 +946,13 @@ run_launch() {
         return 0
     fi
     elapsed=$(($(date +%s) - started))
+    # The mount census (K19), from wait: whatever happened to the launch.
+    mounts="$(cat "$OUTS/$name/mounts.status" 2>/dev/null)"
+    mounts="${mounts:-unknown}"
     if [ "$status" != 0 ]; then
-        say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: FAILED with exit $status, after $elapsed s. See $LOG"
+        # A launch refused before it started has no census, so only a new mount goes on this line.
+        [ "${mounts#new:}" = "$mounts" ] || failed_mounts=", mounts=$mounts"
+        say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: FAILED with exit $status, after $elapsed s$failed_mounts. See $LOG"
         return "$status"
     fi
     check_trials "$name" || return $?
@@ -929,13 +970,14 @@ run_launch() {
         say "volume_bookmarks=$bookmarks"
         say "component=$(launch_component)"
         say "census=${census%%[ :]*}"
+        say "mounts=$mounts"
         [ "$QUIT_CHECK" = 0 ] || say "quit=clean"
     } > "$OUTS/$name/measure.done" || fail_exit "can't write measure.done: $name"
     case "$stat_ms" in
         [0-9]*) stat_text="$stat_ms ms" ;;
         *) stat_text="$stat_ms" ;;
     esac
-    say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: ok, $elapsed s, load $load, mount stat $stat_text, prefs $prefs, manifest $manifest, census ${census%%[ :]*}$([ "$bookmarks" = 0 ] && say ", volume cut")"
+    say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: ok, $elapsed s, load $load, mount stat $stat_text, prefs $prefs, manifest $manifest, census ${census%%[ :]*}$([ "$bookmarks" = 0 ] && say ", volume cut")$([ "$mounts" = same ] || printf ', mounts=%s' "$mounts")"
     [ "${census%%[ :]*}" = untouched ] || say "  census: $census"
 }
 
@@ -2043,6 +2085,7 @@ styles_attempt() {
     row="$(styles_row "$target")"
     build_seed "$other-deep"
     [ "$FIRST_VISIT" = 0 ] || SEED+=(--no-layouts)
+    [ "$NO_ART_STORE" = 0 ] || SEED+=(--no-art-store)
     sandbox prepare-run "${SEED[@]}" || return $?
     build_styles_trials "$target" "$other"
     LAUNCH_EXTRA_WAIT=$((${#STYLES_STEPS[@]} * STYLES_STEP_WAIT_SECONDS))
@@ -2138,6 +2181,7 @@ main() {
             --no-volume) NO_VOLUME=1 ;;
             --no-art-store) NO_ART_STORE=1 ;;
             --art-fault) [ $# -ge 2 ] || die "--art-fault needs a value"; ART_FAULT="$2"; shift ;;
+            --art-slots) [ $# -ge 2 ] || die "--art-slots needs <loads>,<background>"; ART_SLOTS="$2"; shift ;;
             --flick) FLICK=1 ;;
             --return) RETURN_TRIAL=1 ;;
             --edits) EDITS_TRIAL=1 ;;
@@ -2155,7 +2199,7 @@ main() {
     # --edits --bound (W2) is a mode of its own: a label and nothing else.
     if [ "$BOUND_EDITS" = 1 ]; then
         [ "$EDITS_TRIAL" = 1 ] || die "--bound goes with --edits"
-        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
             [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
             [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
             die "--edits --bound takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
@@ -2192,8 +2236,8 @@ main() {
         [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
     fi
     if [ "$FIXTURES" = 1 ]; then
-        [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "$own_modes" = 0 ] ||
-            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits, --sample-load-view, --shadow, --inflight, --estimated, --knob, --listops, --background-builder, --builder-switch, --builder-inflight or --panels, and no --styles"
+        [ -z "$MATRIX$LABEL$ROWS_FILTER$ART_FAULT$ART_SLOTS" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "$own_modes" = 0 ] ||
+            die "--fixtures takes no matrix, label, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --art-slots, --flick, --return, --edits, --sample-load-view, --shadow, --inflight, --estimated, --knob, --listops, --background-builder, --builder-switch, --builder-inflight or --panels, and no --styles"
         run_fixtures
         return
     fi
@@ -2201,8 +2245,8 @@ main() {
         [ "$own_modes" = 1 ] || die "--shadow, --inflight, --estimated, --knob, --listops, --background-builder, --builder-switch, --builder-inflight, --panels or --styles, not both: give each its own label"
         [ "$LISTOPS" = 0 ] || [ "$REUSE" = 0 ] || die "--listops with --reuse-run: it always runs on a fresh copy, as each step's state rests on base's lists, queue and undo history"
         if [ "$PANELS" = 1 ]; then
-            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
-                die "--panels takes a label, --layout, --add-component, --no-art-store and --hold, and no matrix, rows, --reuse-run, --no-volume, --art-fault, --flick, --return, --edits or --sample-load-view"
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
+                die "--panels takes a label, --layout, --add-component, --no-art-store and --hold, and no matrix, rows, --reuse-run, --no-volume, --art-fault, --art-slots, --flick, --return, --edits or --sample-load-view"
             [ -n "$PANELS_LAYOUT" ] || die "--panels needs --layout <file>: one of Scripts/layouts/"
             # A layout with the fixtures' placeholders is one of the bound layouts, by its name (W2).
             if [ -f "$PANELS_LAYOUT" ] && grep -q -e '@F10K@' -e '@F50K@' "$PANELS_LAYOUT"; then
@@ -2219,8 +2263,10 @@ main() {
             PANELS_HOLD=$((10#${PANELS_HOLD:-0}))
             [ "$PANELS_HOLD" -le "$PANELS_HOLD_MAX" ] || die "--hold is at most $PANELS_HOLD_MAX s: '$PANELS_HOLD'"
         else
-            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] ||
-                die "--shadow, --inflight, --estimated, --knob, --listops, --styles and the builder's modes take a label and no matrix, rows, --reuse-run, --no-volume, --no-art-store, --art-fault, --flick, --return, --edits or --sample-load-view"
+            # --styles takes --no-art-store and --art-slots (G1); the others neither.
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT" ] && [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$SAMPLE_LOAD_VIEW" = 0 ] &&
+                { [ "$STYLES" = 1 ] || { [ "$NO_ART_STORE" = 0 ] && [ -z "$ART_SLOTS" ]; }; } ||
+                die "--shadow, --inflight, --estimated, --knob, --listops, --styles and the builder's modes take a label and no matrix, rows, --reuse-run, --no-volume, --art-fault, --flick, --return, --edits or --sample-load-view, and only --styles takes --no-art-store or --art-slots"
         fi
         case "$LABEL" in
             ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
@@ -2251,6 +2297,7 @@ main() {
             run_builder_switch
         elif [ "$STYLES" = 1 ]; then
             MATRIX=styles
+            parse_art_slots
             run_styles
         else
             MATRIX=builder-inflight
@@ -2284,6 +2331,7 @@ main() {
         esac
     fi
     parse_art_fault
+    parse_art_slots
     ART_EXPECT="$(expected_art)"
     run_matrix
 }

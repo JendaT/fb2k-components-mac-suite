@@ -5,7 +5,7 @@
 #
 # Every driver run below gets a fake HOME, so all its derived paths are in the fake tree,
 # and stubs first on PATH for every command that reaches the real world: defaults, open,
-# lsof, pgrep, ps, kill, log, ioreg. The driver refuses to run in this mode with the real
+# lsof, pgrep, ps, kill, log, ioreg, mount. The driver refuses to run in this mode with the real
 # HOME or without those stubs. It starts no foobar2000: the fake app is a script. The real
 # profile and prefs are never read or written.
 
@@ -188,6 +188,16 @@ if [ -f "$SPL_FAKE/stat_other_volume" ] && [ "$1" = "-f" ] && [ "$2" = "%d" ]; t
     case "$3" in "$SPL_FAKE/home/Library/"*) echo 1; exit 0 ;; esac
 fi
 exec /usr/bin/stat "$@"
+EOF
+
+    # Real mount, for the APFS check, with the machine's smbfs lines swapped for the fake's: mount_smb holds the fake share's
+    # mounts (K19's census), so no run here sees a real share. mount_fail makes it fail.
+    cat > "$STUBS/mount" <<'EOF'
+#!/bin/bash
+[ ! -f "$SPL_FAKE/mount_fail" ] || exit 1
+/sbin/mount "$@" | grep -v ' (smbfs[,)]'
+[ ! -f "$SPL_FAKE/mount_smb" ] || cat "$SPL_FAKE/mount_smb"
+exit 0
 EOF
 
     printf '#!/bin/bash\nexit 0\n' > "$STUBS/log"
@@ -1053,6 +1063,8 @@ case "$mode" in
         ;;
 esac
 [ "$mode" != lose_mount ] || /bin/rmdir "$SPL_FAKE/mount"
+# A mount the launch makes, for the mount census (K19).
+[ ! -f "$SPL_FAKE/app_add_mount" ] || cat "$SPL_FAKE/app_add_mount" >> "$SPL_FAKE/mount_smb"
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
 if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
@@ -1162,7 +1174,7 @@ clear_flags() {
         "$FAKE/app_quit_left" "$FAKE/app_no_quit_wait" "$FAKE/app_promise_read_back" \
         "$FAKE/shots_status" "$FAKE/shots_no_image" "$FAKE/shots_no_image_variant2" "$FAKE/second_seen" \
         "$FAKE/variant_shots" "$FAKE/mount_hang" "$FAKE/app_drag_cut" "$FAKE/app_drag_sample" "$FAKE/app_lifetime" \
-        "$FAKE/cmp_fail"
+        "$FAKE/cmp_fail" "$FAKE/app_add_mount" "$FAKE/mount_fail"
 }
 
 kill_fakes() {
@@ -1805,6 +1817,91 @@ output_has "hang" "timed out"
 if kill -0 "$PID" 2>/dev/null; then bad "the hung process is still alive"; else ok; fi
 grep -q "^$PID\$" "$FAKE/kill.log" && ok || bad "kill.log lacks the pid"
 clear_flags
+
+section "the mount census (K19)"
+# The fake share, mounted twice under two names for its host, as D241 found the real one, and another share. None of the
+# host names or the user may reach a file or a printed line.
+MOUNT_HOSTS='probehost|PROBEHOST|10\.9\.8\.7|probeuser|nas-other'
+printf '%s\n' \
+    '//probeuser@probehost.local/music on /Volumes/fakemusic (smbfs, nodev, nosuid, mounted by probeuser)' \
+    '//probeuser@10.9.8.7/Music on /Volumes/fakemusic-1 (smbfs, nodev, nosuid, quarantine, mounted by probeuser)' \
+    '//probeuser@nas-other/photos on /Volumes/fakephotos (smbfs, nodev, nosuid, mounted by probeuser)' > "$FAKE/mount_smb"
+no_host_in() {
+    local where="$1" found
+    found="$(grep -rlE "$MOUNT_HOSTS" "$ROOT/out/$where" 2>/dev/null)"
+    same "$where: no host or user in its files" "$found" ""
+    if grep -Eq "$MOUNT_HOSTS" <<< "$OUTPUT"; then bad "$where: a host or the user in what was printed"; else ok; fi
+}
+DRIVER_BODY="$(grep -v '^[[:space:]]*#' "$DRIVER")"
+same "it never unmounts" "$(grep -cE 'umount|unmount|diskutil' <<< "$DRIVER_BODY")" "0"
+
+# No music_mount in local.conf: every smbfs mount counts.
+prepare mc1
+expect "launch" 0 -- launch mc1 --trials smoke
+output_has "the launch lists the mounts" "music share mounts: /Volumes/fakemusic,/Volumes/fakemusic-1,/Volumes/fakephotos"
+no_host_in mc1
+expect "wait" 0 -- wait mc1 --timeout 30
+same "the census before: points and share paths" "$(cat "$ROOT/out/mc1/mounts-before.txt")" \
+    "$(printf '/Volumes/fakemusic\t/music\n/Volumes/fakemusic-1\t/Music\n/Volumes/fakephotos\t/photos')"
+same "nothing new: same" "$(cat "$ROOT/out/mc1/mounts.status")" "same"
+same "the launch log has both" "$(grep -E '^mounts_(before|after) ' "$ROOT/out/mc1/launch.log")" \
+    "$(printf 'mounts_before /Volumes/fakemusic,/Volumes/fakemusic-1,/Volumes/fakephotos\nmounts_after same')"
+if grep -q "mounts=" <<< "$OUTPUT"; then bad "nothing new, and wait printed a mounts line"; else ok; fi
+no_host_in mc1
+
+# music_mount names the share: its two mounts count, under either host name, and the other share doesn't.
+mkdir -p "$ROOT"
+printf 'music_mount=/Volumes/fakemusic/\n' > "$ROOT/local.conf"
+prepare mc2
+printf '%s\n' '//probeuser@PROBEHOST.local/music on /Volumes/fakemusic-2 (smbfs, nodev, nosuid, mounted by probeuser)' \
+    '//probeuser@nas-other/scans on /Volumes/fakescans (smbfs, nodev, nosuid, mounted by probeuser)' > "$FAKE/app_add_mount"
+expect "launch" 0 -- launch mc2 --trials smoke
+output_has "only the music share" "music share mounts: /Volumes/fakemusic,/Volumes/fakemusic-1"
+expect "a new mount fails nothing" 0 -- wait mc2 --timeout 30
+output_has "wait flags the new one" "mounts=new:/Volumes/fakemusic-2"
+if grep -q "fakescans" <<< "$OUTPUT"; then bad "another share's new mount was flagged"; else ok; fi
+same "the status names it" "$(cat "$ROOT/out/mc2/mounts.status")" "new:/Volumes/fakemusic-2"
+same "the census after has it" "$(cut -f1 "$ROOT/out/mc2/mounts-after.txt" | tr '\n' ' ')" \
+    "/Volumes/fakemusic /Volumes/fakemusic-1 /Volumes/fakemusic-2 "
+grep -q '/Volumes/fakemusic-2' "$FAKE/mount_smb" && ok || bad "the new mount isn't in the table any more: something unmounted it"
+no_host_in mc2
+expect "prefs-diff" 0 -- prefs-diff mc2
+expect "manifest-diff" 0 -- manifest-diff mc2
+clear_flags
+
+# The share wasn't mounted at the launch, and the launch mounted it: every smbfs mount counted before, the share's after.
+printf '%s\n' '//probeuser@nas-other/photos on /Volumes/fakephotos (smbfs, nodev, nosuid, mounted by probeuser)' > "$FAKE/mount_smb"
+printf '%s\n' '//probeuser@probehost.local/music on /Volumes/fakemusic (smbfs, nodev, nosuid, mounted by probeuser)' > "$FAKE/app_add_mount"
+prepare mc3
+expect "launch" 0 -- launch mc3 --trials smoke
+output_has "with the share away, every smbfs mount" "music share mounts: /Volumes/fakephotos"
+expect "wait" 0 -- wait mc3 --timeout 30
+same "mounted by the launch: new" "$(cat "$ROOT/out/mc3/mounts.status")" "new:/Volumes/fakemusic"
+no_host_in mc3
+clear_flags
+
+# A hang: the census after comes after the kill.
+prepare mc4
+echo hang > "$FAKE/app_mode"
+expect "launch" 0 -- launch mc4
+printf '%s\n' '//probeuser@10.9.8.7/music on /Volumes/fakemusic-3 (smbfs, nodev, nosuid, mounted by probeuser)' >> "$FAKE/mount_smb"
+expect "wait times out" 2 -- wait mc4 --timeout 2
+output_has "and flags it" "mounts=new:/Volumes/fakemusic-3"
+same "the status is written" "$(cat "$ROOT/out/mc4/mounts.status")" "new:/Volumes/fakemusic-3"
+clear_flags
+
+# mount(8) failing before the launch fails nothing, and the census after says unknown.
+prepare mc5
+touch "$FAKE/mount_fail"
+expect "a census that can't be taken: the launch still goes" 0 -- launch mc5 --trials smoke
+output_has "says so" "no mount census before the launch"
+absent "and writes no census" "$ROOT/out/mc5/mounts-before.txt"
+rm -f "$FAKE/mount_fail"
+expect "wait" 0 -- wait mc5 --timeout 30
+same "unknown" "$(cat "$ROOT/out/mc5/mounts.status")" "unknown"
+output_has "printed" "mounts=unknown"
+clear_flags
+rm -f "$ROOT/local.conf" "$FAKE/mount_smb"
 
 section "kill-run only with the lock confirmed"
 prepare l5
@@ -2693,6 +2790,22 @@ output_has "says which" "answer is io, noart or hang"
 expect_measure "a bad delay" 1 -- --matrix hit --label dry --art-fault delay_ms=soon --dry-run
 expect_measure "a key that isn't one" 1 -- --matrix hit --label dry --art-fault speed=5 --dry-run
 expect_measure "recheck only goes off" 1 -- --matrix hit --label dry --art-fault recheck=true --dry-run
+# G1's --art-slots: <loads>,<background>, 1 <= background <= loads <= 16, with a matrix or --styles.
+for slots in 4 4, ,4 4,a a,4 0,0 4,0 4,5 17,4 -1,1 4,4,4; do
+    expect_measure "--art-slots $slots is refused" 1 -- --matrix hit --label dry --art-slots "$slots" --dry-run
+done
+output_has "says what it takes" "--art-slots is <loads>,<background>, two whole numbers"
+expect_measure "background past loads" 1 -- --matrix hit --label dry --art-slots 4,5 --dry-run
+output_has "says so" "--art-slots: 1 <= background <= loads <= 16"
+expect_measure "a matrix takes it" 0 -- --matrix hit --label dry --art-slots 8,4 --dry-run
+output_has "and says so" "Art load slots: 8 at once, 4 of them for keys not in view, in every launch's plan as art_slots."
+expect_measure "as many as it may" 0 -- --matrix hit --label dry --art-slots 16,16 --dry-run
+expect_measure "--fixtures doesn't take it" 1 -- --fixtures --art-slots 8,4
+expect_measure "nor a mode of its own but --styles" 1 -- --knob --label k0 --art-slots 8,4
+output_has "says so" "only --styles takes --no-art-store or --art-slots"
+expect_measure "nor --no-art-store there" 1 -- --knob --label k0 --no-art-store
+expect_measure "nor the panels" 1 -- --panels --layout "$(dirname "$DRIVER")/layouts/shell-tabs.txt" --label p0 --art-slots 8,4
+expect_measure "nor the bound edits" 1 -- --edits --bound --label b0 --art-slots 8,4
 expect_measure "full, reusing, dry" 0 -- --matrix full --label dry --reuse-run --dry-run
 output_has "full reuse count" "27 launches to run, of 27"
 expect_measure "fixtures already there" 0 -- --fixtures --dry-run
@@ -2800,6 +2913,11 @@ expect_measure "a fault" 0 -- --matrix hit --label t3f --rows cached-saved --reu
 same "goes in the plan" \
     "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["art_fault"])' "$ROOT/out/t3f.cached-saved.r1.app.a1/plan.json")" \
     "{'delay_ms': 5000, 'answer': 'hang', 'recheck': False}"
+expect_measure "the slots" 0 -- --matrix hit --label t3s --rows cached-saved --reuse-run --art-slots 8,4
+same "go in every plan" "$(for f in "$ROOT"/out/t3s.*/plan.json; do python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["art_slots"])' "$f"; done | sort -u)" \
+    "{'loads': 8, 'background': 4}"
+same "and the mount census in measure.done" "$(sed -n 's/^mounts=//p' "$ROOT/out/t3s.cached-saved.r1.app.a1/measure.done")" "same"
+if grep -q 'mounts=' <<< "$OUTPUT"; then bad "no new mount, and a launch line says mounts="; else ok; fi
 expect_measure "the store-empty rows" 0 -- --matrix hit --label t3e --rows cached-saved --reuse-run --no-art-store
 same "say miss" \
     "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][0]["expect_art"])' "$ROOT/out/t3e.cached-saved.r1.app.a1/plan.json")" "miss"
@@ -2811,6 +2929,10 @@ same "and the art store's still there to hit" \
     "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][0]["expect_art"])' "$ROOT/out/t3m.10k-deep.r1.app.a1/plan.json")" "hit"
 same "one reset, for the warming launch" "$(resets_in t3m)" "1"
 same "and one launch per sample after it" "$(launch_folders t3m)" "4"
+expect_measure "a first visit with the slots" 0 -- --matrix hit --label t3q --rows cached-saved --art-slots 6,2
+same "has them too" \
+    "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["art_slots"])' "$ROOT/out/t3q.prime.a1/plan.json")" \
+    "{'loads': 6, 'background': 2}"
 expect_measure "a first visit with a fault" 0 -- --matrix hit --label t3p --rows cached-saved --art-fault answer=noart
 same "has none" \
     "$(python3 -I -c 'import json, sys; print("art_fault" in json.load(open(sys.argv[1])))' "$ROOT/out/t3p.prime.a1/plan.json")" "False"
@@ -3271,6 +3393,26 @@ same "the second takes base's playlist, not the seed nor what the first saved" \
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 
+section "measure_open_path.sh: the mount census (K19)"
+printf '%s\n' '//probeuser@probehost.local/music on /Volumes/fakemusic (smbfs, nodev, nosuid, mounted by probeuser)' > "$FAKE/mount_smb"
+printf '%s\n' '//probeuser@10.9.8.7/music on /Volumes/fakemusic-1 (smbfs, nodev, nosuid, quarantine, mounted by probeuser)' > "$FAKE/app_add_mount"
+expect_measure "a mount the launch left fails nothing" 0 -- --listops --label mo1
+output_has "the launch's line says so" ", mounts=new:/Volumes/fakemusic-1"
+same "and measure.done" "$(sed -n 's/^mounts=//p' "$ROOT/out/mo1.listops.r1.app.a1/measure.done")" "new:/Volumes/fakemusic-1"
+if report_of mo1 | grep -qF -- '- listops r1 app: mounts=new:/Volumes/fakemusic-1, a mount of the music share that wasn'"'"'t there before the launch'; then
+    ok
+else
+    bad "the report doesn't flag the new mount"
+fi
+if grep -rqE 'probehost|probeuser|10\.9\.8\.7' "$ROOT/out/mo1.listops.r1.app.a1" "$ROOT/out/mo1.report.md" "$ROOT/out/mo1.log" || grep -qE 'probehost|probeuser|10\.9\.8\.7' <<< "$OUTPUT"; then
+    bad "a host or the user reached a file or a line"
+else
+    ok
+fi
+grep -q '/Volumes/fakemusic-1' "$FAKE/mount_smb" && ok || bad "something unmounted the new mount"
+/bin/rm -f "${FAKE:?}/app_add_mount" "${FAKE:?}/mount_smb"
+/bin/rm -rf "${ROOT:?}/run"
+
 section "measure_open_path.sh: the panels"
 PL="$(dirname "$DRIVER")/layouts"
 expect_measure "--fixtures doesn't take it" 1 -- --fixtures --panels
@@ -3430,6 +3572,10 @@ output_has "the verdict" "probe_report.py --styles-verdict"
 same "with its layout files" "$(grep -c -- '--no-layouts' <<< "$OUTPUT")" "0"
 if printf '%s\n' "$OUTPUT" | grep -q -- '--decorator'; then bad "no provider: nothing here looks at one"; else ok; fi
 same "it writes nothing" "$(launch_folders ydry)" "0"
+expect_measure "the covers fetched again, dry (G1)" 0 -- --styles --label ydryn --no-art-store --art-slots 8,4 --dry-run
+same "each styles launch's copy loses the art store" "$(grep -c 'probe_sandbox.sh prepare-run .*--no-art-store' <<< "$OUTPUT")" "2"
+same "and the first visiting launch's keeps it" "$(grep -B1 'ydryn.prime.a1' <<< "$OUTPUT" | grep -c -- '--no-art-store')" "0"
+output_has "the slots" "Art load slots: 8 at once, 4 of them for keys not in view"
 expect_measure "a first visit, dry" 0 -- --styles --first-visit --label ydryf --dry-run
 output_has "says so" "each after its copy has lost its layout files"
 output_has "its rows" "ydryf.first-50k.r1.app.a1: quiet 10k deep quiet, styles 50k deep first, steps list preview preview-commit header2 header0 rows-light rows-none list grid-m grid-m-narrower grid-m-wider grid-l rows-light grid-s grid-s-open list-open grid-s-back list"
@@ -4129,6 +4275,13 @@ same "and the one the refusals section saw" "$OUTPUT" "$DEFAULT_ID"
 
 expect_capture "--only" 0 -- --label s2 --only "$ONE_SHOT,cached-saved-queue"
 same "two shots" "$(find "$SETS_DIR/s2" -name '*.png' | wc -l | tr -d ' ')" "2"
+if grep -q 'mounts=' <<< "$OUTPUT"; then bad "no new mount, and the capture's line says mounts="; else ok; fi
+# K19: a mount of the music share the launch left is on the capture's line, and fails nothing.
+printf '%s\n' '//probeuser@10.9.8.7/music on /Volumes/fakemusic-9 (smbfs, nodev, nosuid, mounted by probeuser)' > "$FAKE/app_add_mount"
+expect_capture "a mount the launch left (K19)" 0 -- --label s2m --only "$ONE_SHOT"
+output_has "is on the capture's line" ", mounts=new:/Volumes/fakemusic-9"
+if grep -qE 'probeuser|10\.9\.8\.7' <<< "$OUTPUT"; then bad "a host or the user on the capture's lines"; else ok; fi
+/bin/rm -f "${FAKE:?}/app_add_mount" "${FAKE:?}/mount_smb"
 
 expect_capture "a styles set" 0 -- --label ss1 --set styles
 same "19 PNGs" "$(find "$SETS_DIR/ss1" -name '*.png' | wc -l | tr -d ' ')" "19"

@@ -61,9 +61,15 @@
 #                           allows a launch with no daily instance running, for after the
 #                           smoke test has passed. --decorator registers the probe's own row
 #                           decorator provider in that process, for the estimated trial.
+#                           First it takes the mount census (K19): the music share's smbfs
+#                           mounts, into mounts-before.txt.
 #   wait <name> [--timeout seconds]
 #                           Poll lsof at 1 Hz until the process ends. Kills it, by checked
-#                           pid, on a timeout or a containment hit.
+#                           pid, on a timeout or a containment hit. Once the process has gone,
+#                           the mount census again, into mounts-after.txt, and mounts.status:
+#                           same, new:<point>[,<point>] for a mount that wasn't there before
+#                           the launch (printed as mounts=new:<point>; never unmounted here),
+#                           or unknown.
 #   prefs-diff <name> [--restore] [--allow-added-tabs]
 #                           Compare the prefs (D24). --restore puts back the frame keys the
 #                           sandbox window produced. --allow-added-tabs treats added
@@ -121,7 +127,9 @@ MOUNT_CHECK_SECONDS=5
 CRASH_REPORT_WAIT_SECONDS=5
 
 # Default deny: a component that is on neither list isn't cloned either. The probe build of
-# SimPlaylist comes in at reset.
+# SimPlaylist comes in at reset. A component joins ALLOWED_COMPONENTS only once
+# git grep -E 'NSHomeDirectory|Library/foobar2000' over its source finds nothing (K19, D241): one that builds the
+# profile's path from the home folder would read and write the daily profile from the sandbox.
 readonly ALLOWED_COMPONENTS=" foo_jl_album_art foo_jl_effects_dsp foo_jl_playback_controls foo_jl_queue_manager foo_jl_spectrum foo_jl_vectorscope foo_jl_wave_seekbar foo_input_gme foo_openmpt54 "
 readonly EXCLUDED_COMPONENTS=" foo_jl_plorg foo_jl_tidal foo_jl_scrobble foo_jl_cloud_streamer foo_jl_biography foo_jl_bpm foo_jl_shell "
 readonly EXCLUDED_PANELS="foo_plorg|artist_biography|lastfm_scrobbler|cloud_browser|tidal-browser"
@@ -174,7 +182,7 @@ apply_self_test_seam() {
     [ "$HOME" != "$(real_home)" ] || die "self-test mode with the real HOME"
     [ -n "${SPL_PROBE_STUBS:-}" ] || die "self-test mode without stubs"
     local command
-    for command in defaults open lsof pgrep ps log ioreg kill; do
+    for command in defaults open lsof pgrep ps log ioreg kill mount; do
         case "$(PATH="$SPL_PROBE_STUBS:$PATH" command -v "$command")" in
             kill) [ -x "$SPL_PROBE_STUBS/kill" ] || die "self-test mode: kill isn't stubbed" ;;
             "$SPL_PROBE_STUBS"/*) ;;
@@ -1700,6 +1708,69 @@ mount_look() {
     if [ -d "$1" ]; then say present; else say absent; fi
 }
 
+# --- The mount census (K19) ---
+
+# The music share's smbfs mounts, one "<point>\t<share path>" line each, sorted. The share is the one mounted at local.conf's
+# music_mount, by its share path and whatever the host was called: one share can be mounted twice under two names for the
+# host, as D241's second mount is. With no smbfs mount there, or no music_mount, every smbfs mount counts. mount(8) reads the
+# kernel's table and doesn't wait on a volume, so a share that has stopped answering still lists. The host and the user stay
+# inside awk: no line here, in a file or printed, has either.
+mount_census() {
+    local music_mount=""
+    [ -f "$LOCAL_CONF" ] && music_mount="$(sed -n 's/^music_mount=//p' "$LOCAL_CONF" | head -1)"
+    mount | awk -v music="${music_mount%/}" '
+        / \(smbfs[,)]/ {
+            line = $0
+            sub(/ \(smbfs[,)].*$/, "", line)
+            at = index(line, " on ")
+            if (substr(line, 1, 2) != "//" || at == 0) next
+            source = substr(line, 3, at - 3)
+            slash = index(source, "/")
+            n++
+            points[n] = substr(line, at + 4)
+            shares[n] = slash ? substr(source, slash) : "/"
+        }
+        END {
+            share = ""
+            for (i = 1; i <= n; i++) if (music != "" && points[i] == music) share = tolower(shares[i])
+            for (i = 1; i <= n; i++) if (share == "" || tolower(shares[i]) == share) printf "%s\t%s\n", points[i], shares[i]
+        }' | sort
+}
+
+# The census into a file of the launch's folder, written only once it's taken. 1 if it couldn't be.
+take_mount_census() {
+    local file="$1" lines
+    lines="$(mount_census)" || return 1
+    printf '%s' "$lines${lines:+$'\n'}" > "$file" || return 1
+}
+
+# The mount points in a census file, comma-separated, "none" for none, "unknown" with no file.
+mount_points() {
+    [ -f "$1" ] || { printf unknown; return 0; }
+    awk -F'\t' '{ printf "%s%s", (NR > 1 ? "," : ""), $1 } END { if (NR == 0) printf "none" }' "$1"
+}
+
+# Once the launch's process has gone: the census again, and what's new since the one before the launch. Once per launch.
+# A new mount is flagged, never unmounted: who made it, and whether anything still reads through it, isn't known here.
+mounts_after_quit() {
+    local status new
+    [ ! -f "$OUT/mounts.status" ] || return 0
+    if [ ! -f "$OUT/mounts-before.txt" ] || ! take_mount_census "$OUT/mounts-after.txt"; then
+        status=unknown
+    else
+        new="$(awk -F'\t' 'FILENAME == ARGV[1] { seen[$0] = 1; next } !($0 in seen) { printf "%s%s", sep, $1; sep = "," }' \
+            "$OUT/mounts-before.txt" "$OUT/mounts-after.txt")"
+        status="same"
+        [ -z "$new" ] || status="new:$new"
+    fi
+    say "$status" > "$OUT/mounts.status"
+    say "mounts_after $status" >> "$OUT/launch.log"
+    case "$status" in
+        new:*) say "mounts=$status: the music share has a mount it didn't have before the launch. Left as it is." ;;
+        unknown) say "mounts=unknown: no mount census before the launch, or none after" ;;
+    esac
+}
+
 cmd_launch() {
     set_out "${1:-}"
     shift
@@ -1745,16 +1816,20 @@ cmd_launch() {
         write_plan "$trials"
     fi
     music_mount="$(mount_state)"
+    # It fails no launch: without it the census after says unknown.
+    take_mount_census "$OUT/mounts-before.txt" || say "no mount census before the launch: mount(8) failed"
     {
         say "started $(date '+%Y-%m-%d %H:%M:%S')"
         say "free_gib $(($(free_kb) / 1024 / 1024))"
         say "music_mount $music_mount"
+        say "mounts_before $(mount_points "$OUT/mounts-before.txt")"
         say "volume_bookmarks $BOOKMARK_COUNT"
         say "daily_pid $daily_pid"
         say "trials $trials"
     } > "$OUT/launch.log"
     touch "$OUT/stamp" || die "can't write in $OUT"
     say "music mount: $music_mount"
+    say "music share mounts: $(mount_points "$OUT/mounts-before.txt")"
 
     before="$(pgrep -x "$APP_PROCESS" | sort)"
     if [ "$direct" = 1 ]; then
@@ -1782,6 +1857,7 @@ containment_stop() {
     [ ! -f "$OUT/lsof-hits.tsv" ] || cat "$OUT/lsof-hits.tsv"
     [ ! -f "$OUT/refused.txt" ] || cat "$OUT/refused.txt"
     kill_checked || say "NOT KILLED: lsof doesn't confirm this pid holds the run copy's lock. Report it to the user."
+    mounts_after_quit
     manifest_compare
     say "manifest changed: $MANIFEST_CHANGED; saved in $OUT. No repair attempted. Report to the user."
     exit "$EXIT_STOP"
@@ -1809,11 +1885,13 @@ cmd_wait() {
         [ ! -e "$OUT/refused.txt" ] || containment_stop "the probe's interlock refused"
         if [ "$(date +%s)" -ge "$deadline" ]; then
             kill_checked || say "NOT KILLED: lsof doesn't confirm this pid holds the run copy's lock."
+            mounts_after_quit
             fail_exit "timed out after $timeout s. A hang counts under the two-attempt rule."
         fi
         sleep 1
     done
 
+    mounts_after_quit
     [ ! -e "$OUT/refused.txt" ] || containment_stop "the probe's interlock refused"
     if grep -q '^# plan_done' "$OUT/events-$pid.tsv" 2>/dev/null; then
         say "pid $pid ended after its plan"

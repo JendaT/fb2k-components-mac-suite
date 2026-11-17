@@ -2747,6 +2747,70 @@ with tempfile.TemporaryDirectory() as folder:
         check_true("a refused pin is flagged: " + source, "- %s: %s" % (pinned[0].describe(), PIN_FLAG) in pinned_flags)
 check_true("and nothing else has it", PIN_FLAG not in text and PIN_FLAG not in styles_text and PIN_FLAG not in knob_text)
 
+# G1: the host's part of a load (art_host, inside its art_mgr or art_mgr_over on the same thread) against the rest, by host
+# calls in flight. A on thread 7 and B on 8 overlap; B's second host part is the check of the track; a recheck on 9 has its
+# own, which counts in flight for nobody here and is left out; C on 7 later is alone.
+# A: host 1-9 ms (8), rest 2; out over it: itself 8, B's 3-7 4, B's 7.5-8.5 1, so 13 / 8 rounds to 2.
+# B: host 3-7 and 7.5-8.5 (5), rest 10 - 5 = 5; out over them: A 4 + 1, itself 4 + 1, so 10 / 5 = 2. C: 1 in flight.
+MS = 1000000
+HOST_EVENTS = sorted([
+    report.Event(0, "art_mgr_b", 7, 0, 0, 0), report.Event(1 * MS, "art_host_b", 7, 0, 0, 0),
+    report.Event(9 * MS, "art_host_e", 7, 0, 0, 0), report.Event(10 * MS, "art_mgr_e", 7, 1, 0, 0),
+    report.Event(2 * MS, "art_mgr_over_b", 8, 0, 0, 0), report.Event(3 * MS, "art_host_b", 8, 0, 0, 0),
+    report.Event(7 * MS, "art_host_e", 8, 0, 0, 0), report.Event(int(7.5 * MS), "art_host_b", 8, 0, 0, 0),
+    report.Event(int(8.5 * MS), "art_host_e", 8, 1, 0, 0), report.Event(12 * MS, "art_mgr_over_e", 8, 0, 0, 0),
+    report.Event(20 * MS, "art_recheck_b", 9, 0, 0, 0), report.Event(21 * MS, "art_host_b", 9, 0, 0, 0),
+    report.Event(25 * MS, "art_host_e", 9, 0, 0, 0), report.Event(26 * MS, "art_recheck_e", 9, 1, 1, 0),
+    report.Event(30 * MS, "art_mgr_b", 7, 0, 0, 0), report.Event(31 * MS, "art_host_b", 7, 0, 0, 0),
+    report.Event(35 * MS, "art_host_e", 7, 0, 0, 0), report.Event(36 * MS, "art_mgr_e", 7, 1, 0, 0)], key=lambda e: e.t)
+check("art_host pairs on its own thread", report.span_ms(HOST_EVENTS, "art_host"), 21.0)
+check("each load's host part and the rest, by host calls in flight", report.art_host_parts(HOST_EVENTS),
+      ([(2, 8.0, 2.0), (1, 4.0, 2.0), (2, 5.0, 5.0)], 1))
+check("a load with no art_host inside it has no row: a build from before G1",
+      report.art_host_parts([e for e in HOST_EVENTS if not e.name.startswith("art_host")]), ([], 0))
+host_launch = report.Launch("host.10k-deep.r1.app.a1", "10k-deep", 1, "app", 1, FIXTURES)
+host_launch.events = HOST_EVENTS
+check("the line", report.art_host_lines([host_launch]),
+      ["Art loads, the host's part (art_host: the cover file and the manager, and after a not-found the check of the track) "
+       "against the rest (the hash, the render and encode for the store, the decode), medians in ms by host calls in flight: "
+       "1 in flight (n=1): host 4.0, rest 2.0; 2 in flight (n=2): host 6.5, rest 3.5. Rechecks' host parts left out: 1."])
+check_true("and none in a report from before G1", "Art loads, the host's part" not in text)
+
+# G1's art_slots, as the probe notes it, and a refusal (the build's own ran); K19's mount census, from measure.done.
+SLOTS_LINE = "# art_slots\t1000000\tloads=8 background=4\n"
+SLOTS_ERROR_LINE = "# art_slots_error\t1000000\treason=out_of_range loads=4 background=5\n"
+with tempfile.TemporaryDirectory() as folder:
+    for source, note_line, mounts in (("fixture.10k-deep.r1.app.a1", SLOTS_LINE, "same"),
+                                      ("fixture.10k-deep.r2.app.a1", SLOTS_ERROR_LINE, "new:/Volumes/fakemusic-1"),
+                                      ("fixture.10k-mid.r1.app.a1", None, "unknown")):
+        copied = os.path.join(folder, "slots." + source.split(".", 1)[1])
+        shutil.copytree(os.path.join(FIXTURES, source), copied)
+        if note_line:
+            events_file = report.events_path(copied)
+            with open(events_file, encoding="utf-8") as f:
+                event_lines = f.readlines()
+            with open(events_file, "w", encoding="utf-8") as f:
+                f.writelines(event_lines[:1] + [note_line] + event_lines[1:])
+        with open(os.path.join(copied, "measure.done"), "a", encoding="utf-8") as f:
+            f.write("mounts=%s\n" % mounts)
+    slots_launches, _ = report.load_launches(folder, "slots")
+    for launch in slots_launches:
+        report.analyse_launch(launch)
+    slots_text = report.build_report("slots", slots_launches, 0)
+check("the note's fields", [l.art_slots for l in slots_launches], [{"loads": "8", "background": "4"}, None, None])
+check_true("which slots ran", "Art load slots from the plans (art_slots): 8 at once, 4 background, in 1 of 3 launches; the "
+           "rest ran the build's own." in slots_text)
+check_true("a refusal is flagged", "- 10k-deep r2 app: the probe refused the plan's art_slots, reason=out_of_range loads=4 "
+           "background=5: the build's own slots ran" in slots_text.split("## Flags")[1])
+check_true("the mount census's line", "Mount census: the music share's smbfs mounts were the same after as before in 1 of 3 "
+           "launches; a new one after 1, unknown for 1." in slots_text)
+check_true("a new mount is flagged", "- 10k-deep r2 app: mounts=new:/Volumes/fakemusic-1, a mount of the music share that wasn't "
+           "there before the launch" in slots_text.split("## Flags")[1])
+check("and only that one", [f for f in report.mount_flags(slots_launches)],
+      ["10k-deep r2 app: mounts=new:/Volumes/fakemusic-1, a mount of the music share that wasn't there before the launch"])
+check_true("no slots line and no mount census in a report from before them",
+           "Art load slots" not in text and "Mount census" not in text)
+
 # A style pinned by the plans (Y7, measure_open_path.sh --style): copies of two launches with the plan's pin_settings and the
 # probe's "# pin_settings" note as each gives it, None for none.
 STYLE_SOURCES = ("fixture.10k-deep.r1.app.a1", "fixture.10k-deep.r2.app.a1")

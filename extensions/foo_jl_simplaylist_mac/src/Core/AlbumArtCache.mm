@@ -29,6 +29,7 @@ using simplaylist::art::ArtAnswer;
 using simplaylist::art::ArtDecision;
 using simplaylist::art::ArtEntry;
 using simplaylist::art::ArtKind;
+using simplaylist::art::ArtLoadSlots;
 using simplaylist::art::ArtStore;
 using simplaylist::art::ArtStored;
 using simplaylist::art::ArtTier;
@@ -39,9 +40,6 @@ using ArtQueue = simplaylist::art::ArtRequestQueue<metadb_handle_ptr>;
 
 static_assert(simplaylist::art::kArtMaxPixels == (int)simplaylist::art::kArtStorePixels,
               "the largest size in memory is what the store has");
-
-// How many covers load at once.
-constexpr NSInteger kMaxRunningLoads = 4;
 
 // How many reads are out on the lane at once. A new plan's keys come after these, so it's also how
 // far behind a scroll a read can be: each takes a few ms.
@@ -142,6 +140,8 @@ struct ArtFault {
     bool recheck = true;
 };
 ArtFault g_artFault;
+// A plan's art_slots, or the build's. Main thread.
+ArtLoadSlots g_artSlots = simplaylist::art::kArtLoadSlots;
 // A plan's end: see probeStopRechecks.
 std::atomic<bool> g_probeRechecksStopped{false};
 
@@ -378,7 +378,9 @@ struct ArtAsked {
 // says nothing about the art.
 ArtAsked askHostForArt(const metadb_handle_ptr &handle, abort_callback &abort, std::optional<uint64_t> skipIfHash) {
     ArtAsked asked;
+    SPL_BEGIN(art_host);
     const ArtFetch fetch = fetchArtFromHost(handle, abort, skipIfHash);
+    SPL_END(art_host, 0);
     asked.answer = fetch.answer;
     if (fetch.bytes) {
         asked.hash = simplaylist::art::artSourceHash(fetch.bytes.bytes, fetch.bytes.length);
@@ -397,10 +399,23 @@ ArtAsked askHostForArt(const metadb_handle_ptr &handle, abort_callback &abort, s
         asked.answer = ArtAnswer::Aborted;
         return asked;
     }
-    if (asked.answer == ArtAnswer::NotFound) asked.reachable = trackIsReachable(handle, abort);
+    if (asked.answer == ArtAnswer::NotFound) {
+        SPL_BEGIN(art_host);
+        asked.reachable = trackIsReachable(handle, abort);
+        SPL_END(art_host, 1);
+    }
     // Last, as the check of the track can be what the abort cuts short.
     asked.answer = simplaylist::art::answerGivenAbort(asked.answer, abort.is_aborting());
     return asked;
+}
+
+// What pumpLoads keeps to: the build's, or in a probe build a plan's art_slots.
+const ArtLoadSlots &artLoadSlots() {
+#if SIMPLAYLIST_PROBE
+    return g_artSlots;
+#else
+    return simplaylist::art::kArtLoadSlots;
+#endif
 }
 
 }  // namespace
@@ -510,7 +525,7 @@ static AlbumArtCache *g_sharedCache = nil;
     self = [super init];
     if (self) {
         _loadQueue = [[NSOperationQueue alloc] init];
-        _loadQueue.maxConcurrentOperationCount = kMaxRunningLoads;
+        _loadQueue.maxConcurrentOperationCount = (NSInteger)artLoadSlots().total;
         _loadQueue.qualityOfService = NSQualityOfServiceUserInitiated;
 
         // Rechecks only while no load runs: loads share a wait, and what's on screen goes first.
@@ -624,11 +639,7 @@ static AlbumArtCache *g_sharedCache = nil;
         if (!next) break;
         [self startRead:*next];
     }
-    while (_queue.startedCount() < (size_t)kMaxRunningLoads) {
-        const std::optional<ArtQueue::Start> next = _queue.popNext();
-        if (!next) return;
-        [self startLoad:*next];
-    }
+    while (const std::optional<ArtQueue::Start> next = _queue.popNext(artLoadSlots())) [self startLoad:*next];
 }
 
 - (void)postArtChangedForCover:(const std::string *)cover {
@@ -1225,6 +1236,14 @@ static NSUInteger EstimatedImageBytes(NSImage *image) {
     id recheck = fault[@"recheck"];
     if ([recheck isKindOfClass:[NSNumber class]]) parsed.recheck = [(NSNumber *)recheck boolValue];
     g_artFault = parsed;
+}
+
++ (void)probeSetArtSlotsTotal:(NSUInteger)total background:(NSUInteger)background {
+    dispatch_assert_queue(dispatch_get_main_queue());
+    g_artSlots = ArtLoadSlots{total, background};
+    // A cache made before the plan was read, if anything has asked for art yet. Nothing loads before the plan's start.
+    AlbumArtCache *cache = g_sharedCache;
+    if (cache) cache->_loadQueue.maxConcurrentOperationCount = (NSInteger)total;
 }
 
 @end

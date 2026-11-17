@@ -5,13 +5,18 @@
 //  Who loads next when two panels share one cache: disjoint visible ranges, scrolling one panel,
 //  closing one with the other's loads pending, and a load nobody wants any more. And the store first:
 //  a key is looked for there, and only loads if it isn't there, and a load that's stuck holds no read up.
-//  And one load for a cover, whatever sizes are wanted.
+//  And one load for a cover, whatever sizes are wanted. And the slots (G1): how many loads go out, and how
+//  many of those for keys no panel has in view, with a fake fetcher that replays a measured Grid view.
 //
 
 #include "TestHarness.h"
 #include "../src/Core/ArtRequestQueue.h"
 
 #include <cstdlib>
+#include <functional>
+#include <queue>
+#include <set>
+#include <tuple>
 
 using namespace simplaylist::art;
 
@@ -26,6 +31,10 @@ public:
     std::optional<Start> popNext() {
         while (const auto read = popNextRead()) readFinished(read->key, false);
         return Plain::popNext();
+    }
+    std::optional<Start> popNext(const ArtLoadSlots &slots) {
+        while (const auto read = popNextRead()) readFinished(read->key, false);
+        return Plain::popNext(slots);
     }
 };
 
@@ -48,6 +57,126 @@ Names drain(Queue &queue, size_t atMost = 1000) {
     }
     return keys;
 }
+
+// The slots of commit 2's design (grid-art-design.md), and today's.
+const ArtLoadSlots kEight{8, 4};
+const ArtLoadSlots kFour{4, 4};
+
+// What starts within these slots, as AlbumArtCache's pumpLoads starts it.
+Names drainSlots(Queue &queue, const ArtLoadSlots &slots) {
+    Names keys;
+    while (const auto next = queue.popNext(slots)) keys.push_back(next->key);
+    return keys;
+}
+
+// prefix1 .. prefixN.
+Names numbered(const char *prefix, int from, int to) {
+    Names keys;
+    for (int i = from; i <= to; i++) keys.push_back(prefix + std::to_string(i));
+    return keys;
+}
+
+// The same random numbers on every platform, so a failing seed fails everywhere.
+uint64_t nextRandom(uint64_t &state) {
+    uint64_t z = (state += 0x9E3779B97F4A7C15ull);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+    return z ^ (z >> 31);
+}
+
+size_t below(uint64_t &state, size_t n) { return n == 0 ? 0 : (size_t)(nextRandom(state) % n); }
+
+// A key for the fake fetcher: in view or near it, when the store's read of it answers that it's missing, and how
+// long its load takes. In microseconds.
+struct FakeKey {
+    bool visible;
+    int64_t missedAt;
+    int64_t loadUs;
+};
+
+struct Replayed {
+    int64_t lastVisibleUs = 0;     // the last answer for a key in view
+    int64_t lastUs = 0;            // the last answer of all
+    size_t starts = 0;
+    size_t overscanStarts = 0;
+    size_t pastTotal = 0;          // pumps that left more than total out
+    size_t overscanPastBackground = 0;  // overscan starts with background already full
+    size_t visibleWaitedFree = 0;  // pumps that ended with a slot free and a key in view ready to load
+    size_t backgroundMiscounted = 0;  // pumps where the queue's backgroundCount wasn't the overscan loads running
+};
+
+// One panel, one plan, every key its own cover. Every read goes out at 0 and answers a miss at its missedAt; a load
+// answers loadUs after it starts. Each answer is a hop to main and runs the pump, as AlbumArtCache does.
+Replayed replayFetches(const std::vector<FakeKey> &keys, const ArtLoadSlots &slots) {
+    Plain queue;
+    std::vector<Plain::Want> visible, overscan;
+    for (size_t i = 0; i < keys.size(); i++) {
+        (keys[i].visible ? visible : overscan).push_back(Plain::Want{"k" + std::to_string(i), (int)i});
+    }
+    queue.setWanted(kA, visible, overscan);
+
+    // (when, sequence, key, a load's answer and not a read's), earliest first, in the order they were queued.
+    using Event = std::tuple<int64_t, uint64_t, size_t, bool>;
+    std::priority_queue<Event, std::vector<Event>, std::greater<Event>> events;
+    uint64_t sequence = 0;
+    while (const auto read = queue.popNextRead()) {
+        const size_t i = (size_t)read->payload;
+        events.push(Event{keys[i].missedAt, sequence++, i, false});
+    }
+
+    Replayed out;
+    std::set<size_t> ready;     // missed, wanted in view, not started
+    size_t overscanRunning = 0;  // the plan doesn't move, so these are the background loads
+    while (!events.empty()) {
+        const auto [now, order, i, load] = events.top();
+        (void)order;
+        events.pop();
+        const std::string key = "k" + std::to_string(i);
+        if (load) {
+            if (!keys[i].visible) overscanRunning--;
+            queue.finished(key);
+            out.lastUs = std::max(out.lastUs, now);
+            if (keys[i].visible) out.lastVisibleUs = std::max(out.lastVisibleUs, now);
+        } else {
+            queue.readFinished(key, false);
+            if (keys[i].visible) ready.insert(i);
+        }
+        while (true) {
+            if (queue.backgroundCount() != overscanRunning) out.backgroundMiscounted++;
+            const auto next = queue.popNext(slots);
+            if (!next) break;
+            const size_t started = (size_t)next->payload;
+            out.starts++;
+            if (next->tier == ArtTier::Overscan) {
+                out.overscanStarts++;
+                if (overscanRunning >= slots.background) out.overscanPastBackground++;
+                overscanRunning++;
+            }
+            ready.erase(started);
+            events.push(Event{now + keys[started].loadUs, sequence++, started, true});
+        }
+        if (queue.startedCount() > slots.total) out.pastTotal++;
+        if (queue.startedCount() < slots.total && !ready.empty()) out.visibleWaitedFree++;
+    }
+    return out;
+}
+
+// p6-c-styles-2's 10k grid-m step (grid-art-design.md, section 2): the 11 covers in view the step fetched, in the order
+// they started, each with how long its load took and when the store's read of it had missed (the first three at the
+// step's first load, the rest at its fourth). Microseconds from the step's settings_applied.
+std::vector<FakeKey> measuredGridStep() {
+    const int64_t loadUs[] = {1307604, 1068683, 735840, 935453, 1806673, 1269548,
+                              1138626, 1719047, 1045337, 1055755, 978590};
+    std::vector<FakeKey> keys;
+    for (size_t i = 0; i < sizeof(loadUs) / sizeof(loadUs[0]); i++) {
+        keys.push_back(FakeKey{true, i < 3 ? 154688 : 175954, loadUs[i]});
+    }
+    // Its 16 overscan keys missed with the last of those. The one the step fetched took 810.9 ms.
+    for (int i = 0; i < 16; i++) keys.push_back(FakeKey{false, 175954, 810900});
+    return keys;
+}
+
+int64_t roundedMs(int64_t us) { return (us + 500) / 1000; }
 
 }  // namespace
 
@@ -574,6 +703,243 @@ int main() {
         CHECK_EQ(queue.startedCount(), 0, "a load from before it comes back to nothing");
         queue.setWanted(kA, wants({"a1"}), {});
         CHECK(drain(queue) == Names{"a1"}, "and the key can start again");
+    }
+
+    {
+        g_context = "in view first at 8";
+        Queue queue;
+        queue.setWanted(kA, wants(numbered("v", 1, 12)), wants(numbered("o", 1, 6)));
+        CHECK(drainSlots(queue, kEight) == numbered("v", 1, 8), "the first eight in view start, in order, and no overscan");
+        CHECK_EQ(queue.startedCount(), 8, "every slot");
+        CHECK_EQ(queue.backgroundCount(), 0, "none of them background");
+        queue.finished("v1");
+        CHECK(drainSlots(queue, kEight) == Names{"v9"}, "one back, and the next in view takes it");
+    }
+
+    {
+        g_context = "overscan only while fewer than 4 are background";
+        Queue queue;
+        queue.setWanted(kA, {}, wants(numbered("o", 1, 10)));
+        CHECK(drainSlots(queue, kEight) == numbered("o", 1, 4), "four start");
+        CHECK_EQ(queue.startedCount(), 4, "with four of the eight free");
+        CHECK_EQ(queue.backgroundCount(), 4, "all four background");
+        CHECK(!queue.popNext(kEight), "and the fifth is refused");
+        queue.finished("o1");
+        CHECK(drainSlots(queue, kEight) == Names{"o5"}, "one back, one more starts");
+        CHECK(!queue.popNext(kEight), "and no more");
+    }
+
+    {
+        g_context = "a key that leaves the view counts as background";
+        Queue queue;
+        queue.setWanted(kA, wants(numbered("a", 1, 8)), {});
+        CHECK(drainSlots(queue, kEight) == numbered("a", 1, 8), "eight in view start");
+        queue.setWanted(kA, wants(numbered("b", 1, 8)), wants(numbered("bo", 1, 4)));
+        CHECK_EQ(queue.backgroundCount(), 8, "the old view's loads are background now");
+        CHECK(drainSlots(queue, kEight).empty(), "and the new view starts none");
+        Names started;
+        bool overscanPastFour = false;
+        for (const std::string &old : numbered("a", 1, 8)) {
+            queue.finished(old);
+            const size_t background = queue.backgroundCount();
+            for (const std::string &key : drainSlots(queue, kEight)) {
+                started.push_back(key);
+                if (key.rfind("bo", 0) == 0 && background >= 4) overscanPastFour = true;
+            }
+        }
+        CHECK(started == numbered("b", 1, 8), "as the old ones finish, the new view's keys start in order");
+        CHECK(!overscanPastFour, "and no overscan with four background or more");
+        CHECK_EQ(queue.backgroundCount(), 0, "the old ones are all back");
+
+        // A new view with fewer keys than the old one left, so slots come free while the old ones still run.
+        Queue fewer;
+        fewer.setWanted(kA, wants(numbered("a", 1, 8)), {});
+        (void)drainSlots(fewer, kEight);
+        fewer.setWanted(kA, wants({"b1", "b2"}), wants(numbered("bo", 1, 4)));
+        Names afterEach;
+        for (const std::string &old : numbered("a", 1, 6)) {
+            fewer.finished(old);
+            const Names keys = drainSlots(fewer, kEight);
+            afterEach.push_back(keys.empty() ? "-" : keys.front());
+            CHECK(keys.size() <= 1, "one slot, one start");
+        }
+        CHECK((afterEach == Names{"b1", "b2", "-", "-", "bo1", "bo2"}),
+              "the view first, then nothing while the old view's background is four or more, then overscan");
+        CHECK_EQ(fewer.backgroundCount(), 4, "two of the old view's and two overscan");
+    }
+
+    {
+        g_context = "overscan alone leaves room";
+        Queue queue;
+        queue.setWanted(kA, {}, wants(numbered("o", 1, 6)));
+        CHECK(drainSlots(queue, kEight) == numbered("o", 1, 4), "four overscan running");
+        queue.setWanted(kA, wants(numbered("v", 1, 4)), wants(numbered("o", 1, 6)));
+        CHECK(drainSlots(queue, kEight) == numbered("v", 1, 4), "four new keys in view start at once");
+        CHECK_EQ(queue.startedCount(), 8, "eight out");
+    }
+
+    {
+        g_context = "two panels share the slots by rank";
+        Queue queue;
+        queue.setWanted(kA, wants(numbered("a", 1, 6)), {});
+        queue.setWanted(kB, wants(numbered("b", 1, 6)), {});
+        CHECK((drainSlots(queue, kEight) == Names{"a1", "b1", "a2", "b2", "a3", "b3", "a4", "b4"}),
+              "they take turns, eight at once");
+
+        Queue covers;
+        covers.setWanted(kA, wants({"c#128", "d#128"}), {});
+        covers.setWanted(kB, wants({"c#308", "d#308", "e#308"}), {});
+        CHECK((drainSlots(covers, kEight) == Names{"c#128", "d#128", "e#308"}),
+              "one load per cover still holds, with slots to spare");
+        covers.finished("c#128");
+        const auto again = covers.popNextRead();
+        CHECK(again && again->key == "c#308", "and once it's back, another size goes back to the store first");
+    }
+
+    {
+        g_context = "{4, 4} equals today";
+        // Today's pumpLoads: popNext() while fewer than four are out. Two queues take the same random wants, answers and
+        // closes, and start the same keys at every pump, or this counts where they part.
+        size_t parted = 0, starts = 0, overscanStarts = 0, capped = 0;
+        for (uint64_t seed = 1; seed <= 60; seed++) {
+            uint64_t rng = seed;
+            Plain today, slotted;
+            Names readsOut, loadsOut;
+            bool apart = false;
+            const auto pump = [&]() {
+                while (!apart) {
+                    const auto a = today.popNextRead();
+                    const auto b = slotted.popNextRead();
+                    if (a.has_value() != b.has_value() || (a && (a->key != b->key || a->tier != b->tier))) apart = true;
+                    if (!a || apart) break;
+                    readsOut.push_back(a->key);
+                }
+                while (!apart) {
+                    std::optional<Plain::Start> a;
+                    if (today.startedCount() < 4) {
+                        a = today.popNext();
+                    } else {
+                        capped++;
+                    }
+                    const auto b = slotted.popNext(kFour);
+                    if (a.has_value() != b.has_value() || (a && (a->key != b->key || a->tier != b->tier))) apart = true;
+                    if (!a || apart) break;
+                    starts++;
+                    if (a->tier == ArtTier::Overscan) overscanStarts++;
+                    loadsOut.push_back(a->key);
+                }
+            };
+            const auto randomKeys = [&]() {
+                Names keys;
+                const size_t count = below(rng, 9);
+                for (size_t i = 0; i < count; i++) {
+                    keys.push_back("c" + std::to_string(below(rng, 14)) + (below(rng, 4) == 0 ? "#256" : "#128"));
+                }
+                return keys;
+            };
+            for (int op = 0; op < 300 && !apart; op++) {
+                switch (below(rng, 8)) {
+                    case 0:
+                    case 1: {
+                        const Queue::PanelId panel = below(rng, 2) == 0 ? kA : kB;
+                        const Names visible = randomKeys();
+                        const Names overscan = randomKeys();
+                        today.setWanted(panel, wants(visible), wants(overscan));
+                        slotted.setWanted(panel, wants(visible), wants(overscan));
+                        break;
+                    }
+                    case 2:
+                    case 3:
+                    case 4:
+                        if (!readsOut.empty()) {
+                            const size_t at = below(rng, readsOut.size());
+                            const std::string key = readsOut[at];
+                            readsOut.erase(readsOut.begin() + (long)at);
+                            const bool found = below(rng, 3) == 0;
+                            today.readFinished(key, found);
+                            slotted.readFinished(key, found);
+                        }
+                        break;
+                    case 5:
+                        if (!loadsOut.empty()) {
+                            const size_t at = below(rng, loadsOut.size());
+                            const std::string key = loadsOut[at];
+                            loadsOut.erase(loadsOut.begin() + (long)at);
+                            if (below(rng, 4) == 0) {
+                                today.finishedWithNoImage(key);
+                                slotted.finishedWithNoImage(key);
+                            } else {
+                                today.finished(key);
+                                slotted.finished(key);
+                            }
+                        }
+                        break;
+                    case 6:
+                        if (below(rng, 4) == 0) {
+                            const Queue::PanelId panel = below(rng, 2) == 0 ? kA : kB;
+                            today.removePanel(panel);
+                            slotted.removePanel(panel);
+                        }
+                        break;
+                    default:
+                        if (!readsOut.empty()) {
+                            const std::string key = readsOut[below(rng, readsOut.size())];
+                            today.readDropped(key);
+                            slotted.readDropped(key);
+                        }
+                        break;
+                }
+                pump();
+            }
+            if (apart) parted++;
+        }
+        CHECK_EQ(parted, 0, "seeds where the two started different keys");
+        CHECK(starts > 1000, "and they started plenty");
+        CHECK(overscanStarts > 100, "overscan among them");
+        CHECK(capped > 100, "with all four slots taken often");
+    }
+
+    {
+        g_context = "fake fetcher";
+        const std::vector<FakeKey> step = measuredGridStep();
+        const Replayed four = replayFetches(step, kFour);
+        const Replayed eight = replayFetches(step, kEight);
+        CHECK_EQ(roundedMs(four.lastVisibleUs), 3676, "the measured Grid view's last cover in view, at {4, 4}");
+        CHECK_EQ(roundedMs(eight.lastVisibleUs), 2202, "and at {8, 4}");
+        for (const Replayed *run : {&four, &eight}) {
+            CHECK_EQ(run->starts, step.size(), "every key loads");
+            CHECK_EQ(run->pastTotal, 0, "never more than total out");
+            CHECK_EQ(run->overscanPastBackground, 0, "every overscan start had fewer than background");
+            CHECK_EQ(run->visibleWaitedFree, 0, "no key in view waited with a slot free");
+            CHECK_EQ(run->backgroundMiscounted, 0, "and the queue's background is the overscan running");
+        }
+
+        // Random views at other widths: the same rules hold whatever the durations.
+        size_t pastTotal = 0, overscanPast = 0, waited = 0, miscounted = 0, starts = 0, overscanStarts = 0;
+        const ArtLoadSlots widths[] = {{4, 4}, {8, 4}, {6, 2}, {8, 8}, {3, 1}, {1, 1}};
+        for (uint64_t seed = 1; seed <= 40; seed++) {
+            uint64_t rng = seed * 7919;
+            std::vector<FakeKey> keys;
+            const size_t visible = 1 + below(rng, 30), overscan = below(rng, 30);
+            for (size_t i = 0; i < visible + overscan; i++) {
+                keys.push_back(FakeKey{i < visible, (int64_t)below(rng, 200000), 30000 + (int64_t)below(rng, 4000000)});
+            }
+            for (const ArtLoadSlots &slots : widths) {
+                const Replayed run = replayFetches(keys, slots);
+                pastTotal += run.pastTotal;
+                overscanPast += run.overscanPastBackground;
+                waited += run.visibleWaitedFree;
+                miscounted += run.backgroundMiscounted;
+                starts += run.starts;
+                overscanStarts += run.overscanStarts;
+                if (run.starts != keys.size()) pastTotal++;
+            }
+        }
+        CHECK_EQ(pastTotal, 0, "random views: never more than total out, and every key loads");
+        CHECK_EQ(overscanPast, 0, "random views: every overscan start had fewer than background");
+        CHECK_EQ(waited, 0, "random views: no key in view waited with a slot free");
+        CHECK_EQ(miscounted, 0, "random views: the queue's background is the overscan running");
+        CHECK(starts > 1000 && overscanStarts > 300, "random views: plenty of starts, overscan among them");
     }
 
     TEST_MAIN_END();

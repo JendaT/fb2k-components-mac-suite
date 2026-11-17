@@ -11,6 +11,10 @@
 //  queue position of their own, so a load that's stuck holds no read up: a load can wait for the
 //  network, and a read can't.
 //
+//  The queue also says how many loads go out (ArtLoadSlots): no more than a total, and of those no more
+//  than so many for keys no panel has in view, so overscan, or a load whose key has left the view, can't
+//  take every slot from a new view.
+//
 //  A key that hasn't started and that nobody wants any more is just gone. One that has started runs to
 //  its end, as what it finds is kept for next time, and an abort can't cut a kernel wait anyway. A key
 //  that got an answer leaves every list, whatever the answer was.
@@ -47,6 +51,17 @@ enum class ArtTier {
     Overscan,  // Within a screen of the view
 };
 
+// How many loads go out at once, and how many of those may be for keys no panel has in view: started near
+// the view, or whose key has left it while they run (background). A key in view takes any free slot.
+struct ArtLoadSlots {
+    size_t total;
+    size_t background;
+};
+
+// Four at once, whatever they're for: background can't reach four before the total does, so only the order
+// says what goes first. AlbumArtCache's pumpLoads and its load queue's width go by this.
+inline constexpr ArtLoadSlots kArtLoadSlots{4, 4};
+
 template <typename Payload>
 class ArtRequestQueue {
 public:
@@ -82,9 +97,9 @@ public:
     // The next key to look for in the store, or nothing if all that's wanted has been looked for or
     // is out loading. In the order popNext has.
     std::optional<Start> popNextRead() {
-        const std::optional<Start> next = firstWanted([this](const std::string &key) {
-            return m_reads.count(key) == 0 && m_started.count(key) == 0;
-        });
+        const auto unread = [this](const std::string &key) { return m_reads.count(key) == 0 && m_started.count(key) == 0; };
+        std::optional<Start> next = firstWanted(ArtTier::Visible, unread);
+        if (!next) next = firstWanted(ArtTier::Overscan, unread);
         if (next) m_reads[next->key] = Read::Reading;
         return next;
     }
@@ -111,14 +126,31 @@ public:
     // The next key to load, or nothing if all that's wanted has started, hasn't been looked for in the
     // store, or has its cover out loading at another size. It counts as started from here. Only rank
     // decides between panels, so one with a long list can't hold another's first key back, and a panel's
-    // own order always holds.
+    // own order always holds. No slots: the caller counts them, with startedCount.
     std::optional<Start> popNext() {
-        const std::optional<Start> next = firstWanted([this](const std::string &key) {
-            const auto read = m_reads.find(key);
-            return read != m_reads.end() && read->second == Read::Missed && m_started.count(key) == 0 && !coverIsOut(key);
-        });
+        const auto loadable = [this](const std::string &key) { return isLoadable(key); };
+        std::optional<Start> next = firstWanted(ArtTier::Visible, loadable);
+        if (!next) next = firstWanted(ArtTier::Overscan, loadable);
         if (next) m_started.insert(next->key);
         return next;
+    }
+
+    // The same, within the slots: nothing once slots.total loads are out, a key in view in any slot that's
+    // free, and a key near the view only while fewer than slots.background loads are background.
+    std::optional<Start> popNext(const ArtLoadSlots &slots) {
+        if (m_started.size() >= slots.total) return std::nullopt;
+        const auto loadable = [this](const std::string &key) { return isLoadable(key); };
+        std::optional<Start> next = firstWanted(ArtTier::Visible, loadable);
+        if (!next && backgroundCount() < slots.background) next = firstWanted(ArtTier::Overscan, loadable);
+        if (next) m_started.insert(next->key);
+        return next;
+    }
+
+    // Loads out that no panel wants in view: started near the view, or their key has left it since. Asked
+    // again at each pump, so one a scroll brings into view counts as in view from then on.
+    size_t backgroundCount() const {
+        return (size_t)std::count_if(m_started.begin(), m_started.end(),
+                                     [this](const std::string &key) { return !isWantedVisible(key); });
     }
 
     // A started load has come back with an image, so nobody's asking any more. The store has it now, so
@@ -198,21 +230,26 @@ private:
         Missed,   // The store had nothing, so it's one to load
     };
 
+    // The first eligible key of this tier, panels taking turns by rank.
     template <typename Eligible>
-    std::optional<Start> firstWanted(Eligible eligible) const {
-        for (const ArtTier tier : {ArtTier::Visible, ArtTier::Overscan}) {
-            size_t longest = 0;
-            for (const Panel &panel : m_panels) longest = std::max(longest, panel.list(tier).size());
-            for (size_t rank = 0; rank < longest; rank++) {
-                for (const Panel &panel : m_panels) {
-                    const std::vector<Want> &list = panel.list(tier);
-                    if (rank >= list.size()) continue;
-                    const Want &want = list[rank];
-                    if (eligible(want.key)) return Start{want.key, want.payload, tier};
-                }
+    std::optional<Start> firstWanted(ArtTier tier, Eligible eligible) const {
+        size_t longest = 0;
+        for (const Panel &panel : m_panels) longest = std::max(longest, panel.list(tier).size());
+        for (size_t rank = 0; rank < longest; rank++) {
+            for (const Panel &panel : m_panels) {
+                const std::vector<Want> &list = panel.list(tier);
+                if (rank >= list.size()) continue;
+                const Want &want = list[rank];
+                if (eligible(want.key)) return Start{want.key, want.payload, tier};
             }
         }
         return std::nullopt;
+    }
+
+    // Found missing in the store, not started, and no other size of its cover out loading.
+    bool isLoadable(const std::string &key) const {
+        const auto read = m_reads.find(key);
+        return read != m_reads.end() && read->second == Read::Missed && m_started.count(key) == 0 && !coverIsOut(key);
     }
 
     void eraseEverywhere(const std::string &key) {

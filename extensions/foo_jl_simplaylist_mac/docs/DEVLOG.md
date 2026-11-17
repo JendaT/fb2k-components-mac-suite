@@ -4110,3 +4110,57 @@ The previous entry's fix needs a gate. `select_active` already does the case: th
   tracks. Before the fix, the next change in the active playlist refreshed it. Whether the host ever closes one panel
   and keeps another (rather than rebuilding the layout) isn't known here. Telling the panels from `detach()` would add a
   host call on the way out, so it waits for a decision.
+
+## 2026-11-17: the art queue says how many loads go out; a mount census (G1)
+
+Commit 1 of `code-reviews/2026-11-05-v2/grid-art-design.md` (D242), no change in behaviour, and K19 of the phase 7 design
+(D241). Commit 2 (G2) sets the slots to eight, overscan held to four.
+
+- **The slots** (`Core/ArtRequestQueue.h`): `ArtLoadSlots {total, background}` and `kArtLoadSlots{4, 4}`. `popNext(slots)`
+  starts nothing once `total` loads are out, a key in view in any free slot, and a key near the view only while
+  `backgroundCount()` is under `background`. Background is a started load whose key no panel wants in view: overscan, or a
+  key that left the view while its load ran, asked again at each pump. `firstWanted` takes the tier, so the queue can ask
+  for a key in view first and for overscan only when the slots allow it; `popNextRead` and the no-argument `popNext` ask
+  both tiers in the same order as before. `AlbumArtCache`'s `pumpLoads` is `while (next = popNext(slots)) startLoad`, and
+  the load queue's width is `slots.total`; `kMaxRunningLoads` is gone. At `{4, 4}` background can't reach 4 before total
+  does, so the starts are today's: `popNext()` while fewer than four are out.
+- **Probe only:** an `art_host` span around the host's part of `askHostForArt` (the fetch, `a = 0`; the check of the track
+  after a not-found, `a = 1`), inside `art_mgr`, `art_mgr_over` or `art_recheck` on the same thread; a plan field
+  `art_slots` (`{"loads": n, "background": m}`, 1 <= m <= n <= 16, applied at the plan's start as `art_fault` is, with the
+  queue's width set to it; `# art_slots` or `# art_slots_error`); `probe_report.py`'s line of the host's part against the
+  rest by host calls in flight, the slots that ran, and `art_host` paired per thread; `measure_open_path.sh --art-slots`
+  (with `--matrix` or `--styles`, every launch's plan) and `--styles --no-art-store` (each styles launch's copy loses the
+  store). `--styles` refused `--no-art-store` before.
+- **Tests:** `ArtRequestQueueTests` 241 checks (190 before; the old blocks as they were). In view first at 8; overscan only
+  while fewer than 4 are background; a key that leaves the view counts as background (eight new keys start in order as the
+  old eight finish, and with a view of two the slots that come free stay empty while four or more old loads run, then go to
+  overscan); overscan alone leaves room; two panels share eight by rank, one load per cover. `{4, 4}` against today's loop:
+  60 seeded random runs of wants, answers, drops and closes, 1,691 starts (702 overscan), all four slots full at 2,855
+  pumps, no difference. The fake fetcher replays p6-c-styles-2's 10k `grid-m` (the 11 loads in view in start order, their
+  measured durations, the reads' misses at 154.688 and 175.954 ms, and the step's 16 overscan keys at its one measured
+  overscan fetch, 810.9 ms): last cover in view at 3,676 ms at `{4, 4}` and 2,202 ms at `{8, 4}`, as the design's replay.
+  At every pump in that and 40 random views at six widths: never more than total out, no overscan start with background
+  full (counted by the test, not by the queue), no key in view waiting with a slot free, and the queue's background equal
+  to the overscan running. Negative controls in scratch: without the background check 10 checks fail (the fake fetcher's
+  overscan count among them); with `total` off by one, 16 (the `{4, 4}` comparison parts in 45 of 60 seeds, the replay
+  reads 3,139 ms); with background never counted, 14. `probe_report_check.py` 1556 checks (1544 before): `art_host`
+  pairing, each load's parts and in-flight count by hand, the line, a launch from before G1 with none, the slots line and a
+  refused `art_slots` flagged.
+- **The mount census (K19):** `probe_sandbox.sh launch` lists the music share's smbfs mounts into `mounts-before.txt`, and
+  `wait` lists them again once the process has gone (and after a kill on a timeout, and at a containment stop), into
+  `mounts-after.txt` and `mounts.status` (`same`, `new:<point>`, `unknown`). A line is the point and the share's path; the
+  host and the user stay inside awk. Nothing unmounts. `measure_open_path.sh` writes `mounts=` into `measure.done` and onto
+  the launch's line when it isn't `same`, `capture_refshots.sh` a new one onto its line; the report counts it and flags each
+  new one. K19's rule for `ALLOWED_COMPONENTS` (none joins while `git grep -E 'NSHomeDirectory|Library/foobar2000'` finds
+  anything in its source) is a comment beside the list and a line in OPEN_PATH_PROBE.md; the seven of this repo on it are
+  clean today, and the two others have no source here. Found on the way, read-only on this machine: the share's two mounts
+  (D241) reach it under two different names for the host, so matching by host and share missed the second one. The census matches by the share's path alone (case aside), and lists both today. Self-test cases
+  in "the mount census (K19)" and "measure_open_path.sh: the mount census (K19)": a stub `mount` swaps the machine's smbfs
+  lines for fake ones, so no self-test run reads a real share; no host or user in any file or line; a duplicate under
+  another host name flagged, another share's new mount not; the share mounted by the launch; a hang; `mount` failing
+  before the launch (the launch goes on, `unknown`); the flag on measure's and a capture's line, and in the report. Also
+  `--art-slots` refusals, plans and the styles dry run. Self-test 2438 passed, 0 failed; `compare_shots.sh --self-test`
+  94 passed.
+- **Classic:** the same starts, the same images, the same pixels. Untested in the host: nothing was launched. The shots,
+  primed and smoke at the run's tip are the gate. `check_list_paths.sh` (by hand since Y16) fails on three files phase 7's
+  binding changed, none of them G1's.

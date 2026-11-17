@@ -164,6 +164,10 @@
 //                      b = 1 for a key only near the view
 //   art_recheck        a stored cover asked about again, in the background. a = the answer code,
 //                      b = 1 if its bytes are the ones stored. Not in art_mgr, and nothing waits for it
+//   art_host           the host's part of a fetch (G1), inside an art_mgr, art_mgr_over or art_recheck on the
+//                      same thread: a = 0 the cover file beside the track and the host's manager, 1 the check
+//                      that the track is there after a not-found. The rest of art_mgr is the hash, the
+//                      render and encode for the store and the decode. Several at once, each on its own thread
 //   art_sweep          the art store's sweep, on its lane: the walk, temp files and what to evict. The
 //                      deletes of trash and evicted entries are after it, off the lane. Inside the
 //                      orphan sweep's 30 s
@@ -219,6 +223,7 @@
     X(job_compile) X(dur_handles) X(dur_walk) X(restore_deferred) X(open_restore)  \
     X(draw) X(draw_art) X(art_plan) X(art_mark)                                    \
     X(art_mgr) X(art_mgr_over) X(art_store) X(art_recheck) X(art_sweep)            \
+    X(art_host)                                                                    \
     X(quit_wait)                                                                   \
     X(delta) X(delta_handles) X(span_sync) X(span_bg) X(span_hop)                  \
     X(delta_plan) X(delta_store) X(delta_finish) X(span_compile) X(span_print)     \

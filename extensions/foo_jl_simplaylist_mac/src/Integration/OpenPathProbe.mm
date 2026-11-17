@@ -8828,6 +8828,36 @@ void pinStyleSettings(id field) {
     note("pin_settings", "from=%s%s", given ? "plan" : "default", pinned.c_str());
 }
 
+// A plan's art_slots (G1): {"loads": n, "background": m}, whole numbers with 1 <= m <= n <= kArtSlotsMax. What it refuses
+// keeps the build's slots, with a line that says why. Without the field the build's slots run, and nothing is noted.
+constexpr long long kArtSlotsMax = 16;
+
+void applyArtSlots(id field) {
+    if (!field) return;
+    NSDictionary *given = [field isKindOfClass:[NSDictionary class]] ? (NSDictionary *)field : nil;
+    if (!given) {
+        note("art_slots_error", "reason=not_a_dictionary");
+        return;
+    }
+    auto whole = [](id value, long long *out) {
+        NSNumber *number = [value isKindOfClass:[NSNumber class]] ? (NSNumber *)value : nil;
+        if (!number || number.doubleValue != (double)number.longLongValue) return false;
+        *out = number.longLongValue;
+        return true;
+    };
+    long long loads = 0, background = 0;
+    if (!whole(given[@"loads"], &loads) || !whole(given[@"background"], &background)) {
+        note("art_slots_error", "reason=not_whole_numbers");
+        return;
+    }
+    if (background < 1 || background > loads || loads > kArtSlotsMax) {
+        note("art_slots_error", "reason=out_of_range loads=%lld background=%lld", loads, background);
+        return;
+    }
+    [AlbumArtCache probeSetArtSlotsTotal:(NSUInteger)loads background:(NSUInteger)background];
+    note("art_slots", "loads=%lld background=%lld", loads, background);
+}
+
 void startPlan() {
     NSDictionary *plan = readPlan(g_planPath);
     // First, before any panel reads its settings: on_init comes before any panel (D19).
@@ -8854,6 +8884,7 @@ void startPlan() {
         [AlbumArtCache probeSetArtFault:artFault];
         note("art_fault", "%s", [[artFault description] stringByReplacingOccurrencesOfString:@"\n" withString:@" "].UTF8String ?: "");
     }
+    applyArtSlots(plan[@"art_slots"]);
     // Here, not when the trial starts: that is a main-queue hop away, and the host's switch can
     // get in first.
     id firstTrial = g_trials.firstObject;

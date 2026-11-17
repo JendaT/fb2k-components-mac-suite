@@ -128,6 +128,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSUInteger)probeStopRechecks;
 // Plan-file art_fault, from before anything asks for art. See docs/OPEN_PATH_PROBE.md.
 + (void)probeSetArtFault:(NSDictionary *)fault;
+// Plan-file art_slots, from before anything asks for art, already checked: how many loads go out at once, and of those
+// how many for keys no panel has in view (ArtRequestQueue.h's ArtLoadSlots). Main thread.
++ (void)probeSetArtSlotsTotal:(NSUInteger)total background:(NSUInteger)background;
 @end
 #endif
 

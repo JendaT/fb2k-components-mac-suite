@@ -86,8 +86,25 @@ local.conf   Untracked key=value lines, for what doesn't belong in a public scri
 
 `local.conf` keys are under "Timing". A launch logs whether `music_mount` is there, or `no answer in 5 s`.
 
+**The mount census (K19, G1).** Every launch lists the music share's smbfs mounts before it starts the process, into
+`mounts-before.txt` in its folder, and `wait` lists them again once the process has gone (at its end, after a kill on a
+timeout, or at a containment stop), into `mounts-after.txt`. A line is the mount point and the share's path, with a tab
+between: the host and the user never reach a file or a printed line. The share is the one mounted at `music_mount`, by its
+path whatever the host was called: one share can be mounted twice under two names for its host, which is how D241 found a
+second mount of it, its point the first one's with `-1` after it. With no smbfs mount at `music_mount` (it's away, or not configured), every smbfs
+mount counts. `mount(8)` reads the kernel's table and doesn't wait on a volume. `mounts.status` says what came of it: `same`;
+`new:<point>[,<point>]` for a mount after that wasn't there before, which `wait` prints as `mounts=new:<point>`; or `unknown`
+with no census before (`mount` failed then: the launch goes on) or none after. `launch.log` has `mounts_before <points>` and
+`mounts_after <status>`. Nothing is ever unmounted: who made a new mount, and what still reads through it, isn't known here.
+A new mount fails no launch. `measure_open_path.sh` puts the status into `measure.done` as `mounts=` and onto the launch's
+line when it isn't `same` (`mounts=new:<point>`, on a failed launch's line too), and the report counts it and flags each new
+one ("Report"). `capture_refshots.sh` puts `mounts=new:<point>` on its launch's line. In the self-test, `mount` is a stub
+that swaps the machine's smbfs lines for the fake ones, so no self-test run sees a real share.
+
 Excluded from `base`: plorg, tidal, scrobble, cloud_streamer, biography, bpm, shell. A
-component on neither of the script's two lists isn't cloned either, and the script says so. The shell
+component on neither of the script's two lists isn't cloned either, and the script says so. A component joins the allowed
+list only once `git grep -E 'NSHomeDirectory|Library/foobar2000'` over its source finds nothing (K19, D241): plorg and TIDAL
+build the profile's path from the home folder, so in the sandbox they would read and write the daily profile. The shell
 comes into a run copy only, by `prepare-run --add-component` ("Shell run copy").
 
 ### Prefs overlay
@@ -183,6 +200,8 @@ domain during a run.
 - `reclone` replaces the run copy by a clone of itself, with no process holding it: the same `cp -c` and
   the same 1 GiB check as a capture, into `run.reclone` beside it, and the old copy goes only once the new
   one is whole. A clone that fails leaves the run copy as it was. It touches nothing outside the run copy.
+- The mount census only reads the mount table, and nothing in the script unmounts (the self-test holds it to no
+  `umount`, `unmount` or `diskutil`).
 
 Exit codes: 0 ok; 1 refused, nothing done; 2 the test failed; 3 stop launches.
 
@@ -635,6 +654,15 @@ $M --matrix hit --label art-empty --reuse-run --no-art-store
   says `any`.
 - **`--no-art-store` is the store-empty row:** `prepare-run` removes the copy's `simplaylist_layout/art` before
   every sample, so layouts still hit and art doesn't. Keys in view are expected to miss.
+- **`--art-slots <loads>,<background>`** (G1, `code-reviews/2026-11-05-v2/grid-art-design.md`) is a plan-file `art_slots`,
+  `{"loads": n, "background": m}`, in every launch of the run, its first visiting one too: how many cover loads go out at
+  once, and of those how many for keys no panel has in view (overscan, or a key that left the view while its load ran;
+  `ArtLoadSlots` in `Core/ArtRequestQueue.h`). Whole numbers, `1 <= background <= loads <= 16`; the driver and the probe
+  both refuse anything else, and the probe then runs the build's own slots and says so (`# art_slots_error`, flagged). The
+  probe applies it at the plan's start, before anything asks for art, as `art_fault`, and sets the load queue's width to
+  it. Without it the build's own slots run (`kArtLoadSlots`). With `--matrix` or `--styles`. For an A/B of two slot counts
+  on one build, run each arm under its own label, alternated. `--styles --no-art-store` is the store-empty Grid: each
+  styles launch's copy loses `simplaylist_layout/art` first, so the Grid steps fetch their covers again.
 - **`--art-fault`** is a plan-file `art_fault`, for the samples and not a first visiting launch. A comma list:
   `delay_ms=<n>` waits at the start of each fetch, polling the abort and the flag. `answer=io` fails the fetch
   and `answer=noart` has it find no art, and a not-found then checks the track as usual. `answer=hang` waits for
@@ -646,6 +674,14 @@ $M --matrix hit --label art-empty --reuse-run --no-art-store
   `Rechecks` is one line over the label's launches: rechecks that found other bytes on a library nobody touched
   mean the host's bytes aren't stable. `The wait at quit` is another, from `quit_wait`, and a launch that left a
   worker in at its end is flagged. A label's plan stops its rechecks first, so `smoke-check` is the one that sees it under load.
+- **The host's part of a fetch (G1).** `art_host` spans the host's part of `askHostForArt`, on the worker, inside the
+  load's `art_mgr` or `art_mgr_over`, or a recheck's `art_recheck`: `a = 0` the cover file beside the track and the host's
+  manager (`fetchArtFromHost`, with an `art_fault` delay inside it), `a = 1` the check that the track is there after a
+  not-found (`trackIsReachable`). The rest of `art_mgr` is the hash, the render and encode for the store and the panel's
+  decode, all CPU. The report's line `Art loads, the host's part ... against the rest` gives each load's host part and the
+  rest, medians in ms, grouped by host calls in flight: how many `art_host` spans were out over the load's own, on average,
+  itself included, rounded (a recheck's count as host calls). Rechecks' own host parts are left out and counted. A label from
+  before G1 has no `art_host`, and no line. `Art load slots from the plans` says which launches ran a plan's `art_slots`.
 
 ### Fixtures
 
@@ -928,6 +964,10 @@ answer, and those with a cover. A group with rows in view and its art rect out o
 A label whose launches all had no volume bookmarks says `, volume cut` in its title. Any cut launch
 adds a line saying how many and what that means, and one with a fetch's time per request. A
 label that mixes the two is flagged, since its medians mean nothing.
+
+The mount census (K19, under "The sandbox") adds `Mount census: the music share's smbfs mounts were the same after as before
+in N of M launches; a new one after K, unknown for U.`, from each launch's `mounts=` in `measure.done`, and Flags lists each
+launch with a new one as `mounts=new:<point>`. A label from before has no `mounts=`, and no line.
 
 **The screen (X1).** A draw waits for its screen's next refresh, up to 16.7 ms at 60 fps and 8.3 at 120, so a first paint
 depends on the screen as well as the code: cold-app first paint read 15-20 ms higher in an afternoon gate than in the morning's,
@@ -1947,8 +1987,10 @@ That launch marks the copy as the label's (`<label>.prime`), and a rerun with th
 per fixture: `prepare-run` with both deep anchors and the other fixture active, then a `quiet` trial on the other fixture for
 the host's own switch (D46), then the `styles` trial on this one. With `--first-visit` each of those two launches' `prepare-run`
 adds `--no-layouts`, as the miss matrix's samples do, so the trial's switch is a first visit; the first visiting launch then only
-warms the OS cache. Rows are `styles-10k` and `styles-50k`, or `first-10k` and `first-50k`. Every check of a launch applies. The
-wait grows by 60 s a step. A crash or hang gets one retry, as anywhere.
+warms the OS cache. With `--no-art-store` (G1) each of the two adds `--no-art-store`, so the covers its Grid steps show are
+fetched again: the cold Grid of `grid-art-design.md`. The first visiting launch keeps its store, which the next `prepare-run`
+removes. `--art-slots` goes into every plan ("Art store"). Rows are `styles-10k` and `styles-50k`, or `first-10k` and
+`first-50k`. Every check of a launch applies. The wait grows by 60 s a step. A crash or hang gets one retry, as anywhere.
 
 **The plan.** The driver's `STYLES_STEPS` lists the steps: a name and the settings it writes, `key=<whole number>`, under the key
 without `foo_simplaylist_mac.`, or from Y10 a width step, a name and `width=<points>` alone, or from Y11 an open step, a name
@@ -2514,11 +2556,15 @@ unstable.txt      Failed it: the shots comparisons skip.
 ```json
 { "sandbox": "<probe root>/run", "out": "<probe root>/out/<name>", "launch": 1,
   "art_fault": {"delay_ms": 5000, "answer": "hang", "recheck": false},
+  "art_slots": {"loads": 8, "background": 4},
   "sample_load_view": true,
   "trials": [{"kind": "smoke"}], "then": "quit" }
 ```
 
-`art_fault` is optional, and under "Art store". The probe logs it as `# art_fault`. `pin_settings` is optional, a dictionary of
+`art_fault` is optional, and under "Art store". The probe logs it as `# art_fault`. `art_slots` is optional, `{"loads": n,
+"background": m}` (G1), under "Art store": the probe logs `# art_slots loads= background=` once applied, and
+`# art_slots_error reason=not_a_dictionary|not_whole_numbers|out_of_range` for what it refused, with the build's own slots
+kept; the report flags that. `pin_settings` is optional, a dictionary of
 `display_style`, `rows_group_headers` and `grid_tile_size` to whole numbers, under "Settings: the config overlay" (the style
 pin): any key it leaves out keeps List's value. The probe logs `# pin_settings from=plan|default display_style= rows_group_headers=
 grid_tile_size=` at the plan's start, in every armed launch, and `# pin_error reason=not_a_dictionary|unknown_key|not_a_whole_number
@@ -2611,7 +2657,8 @@ noted: `# state` (playlist count and `is_playing`, when they change), `# smoke`
 (`key=value`), `# probe`, `# guard`, `# occlusion`, `# window` and `# split` (autosave name
 and what this process's window and split views hold, which `prefs-diff` compares with),
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
-`# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# shots`, `# shot`,
+`# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# art_slots`,
+`# art_slots_error`, `# shots`, `# shot`,
 `# shot_error`, `# pin_settings`, `# pin_error`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, `# census_pl`, `# census_cfg`, `# census_error`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 

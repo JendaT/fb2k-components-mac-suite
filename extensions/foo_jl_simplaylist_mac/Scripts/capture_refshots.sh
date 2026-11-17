@@ -486,6 +486,14 @@ warn_plan_end() {
     fi
 }
 
+# The mount census's flag for a launch's line (K19, from probe_sandbox.sh's wait): a mount of the music share after the
+# launch that wasn't there before it. Empty otherwise.
+mounts_flag() {
+    local status
+    status="$(cat "$OUTS/$1/mounts.status" 2>/dev/null)"
+    case "$status" in new:*) printf ', mounts=%s' "$status" ;; esac
+}
+
 # One attempt. Sets BAD_SHOTS, and moves the shots into the set. Non-zero if it's worth a retry.
 capture_attempt() {
     local label="$1" name folder="$SETS/$1" status=0 check component events pid bad commit
@@ -526,7 +534,7 @@ capture_attempt() {
     check=$?
     [ "$status" != 0 ] || status="$check"
     if [ "$status" != 0 ]; then
-        say "$name: FAILED with exit $status. See $LOG"
+        say "$name: FAILED with exit $status$(mounts_flag "$name"). See $LOG"
         return "$status"
     fi
 
@@ -550,7 +558,7 @@ capture_attempt() {
     [ ! -e "$folder" ] || die "a set exists: $folder"
     mv "$OUTS/$name/shots" "$folder" || fail_exit "can't move the shots to $folder"
     BAD_SHOTS="$bad"
-    say "$name: $(($(wc -l < "$folder/manifest.tsv") - 1)) shots in $folder, load $(load_now), $bad not ok"
+    say "$name: $(($(wc -l < "$folder/manifest.tsv") - 1)) shots in $folder, load $(load_now), $bad not ok$(mounts_flag "$name")"
     if [ "$bad" != 0 ]; then
         awk -F'\t' 'NR > 1 && $2 != "ok" { printf "    %s: %s\n", $1, $2 }' "$folder/manifest.tsv"
     fi
