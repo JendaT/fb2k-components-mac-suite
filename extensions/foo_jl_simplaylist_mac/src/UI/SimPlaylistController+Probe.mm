@@ -125,9 +125,9 @@
     // the host passed it, which the probe reads for its form and which playlist it names and writes neither.
     const std::optional<simplaylist::PlaylistRef> &current = _session->current();
     NSString *bindText = [NSString stringWithUTF8String:_hostParams.bindText.c_str()] ?: @"";
-    // W7's: the band's state by name, never its text, "-" with no band; its height and the shown column header's, 0 for
-    // none, so the list's top (scroll_top) reads as band plus header.
-    NSString *band = _band ? @(simplaylist::roleBandStateName(_bandState)) : @"-";
+    // W7's: the band's state by name, never its text, "-" with no band or one -refreshBand never set (BC-F); its height and
+    // the shown column header's, 0 for none, so the list's top (scroll_top) reads as band plus header.
+    NSString *band = _band && _bandState ? @(simplaylist::roleBandStateName(*_bandState)) : @"-";
     const double bandHeight = _band && !_band.hidden ? NSHeight(_band.frame) : 0;
     const double headerHeight = _headerBar.hidden ? 0 : NSHeight(_headerBar.frame);
     return @{

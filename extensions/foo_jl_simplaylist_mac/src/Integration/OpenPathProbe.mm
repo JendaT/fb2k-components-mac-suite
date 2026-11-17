@@ -6682,7 +6682,9 @@ void panelsMenuPreview(PanelsRunPtr run) {
 //   census        no playlist carries the role property (tagged), nor the origin (origins), nor our lock (ours)
 //   ensure        ensure(Browser) and ensure(NowPlaying), UserAsked: 2 playlists more, at the end, named as the router
 //                 names them, tags read back, owner keys written; then, a hop later, our lock on the Browser (mask 0x40,
-//                 a name with "router 1"), and none on Now Playing
+//                 a name with "router 1"), and none on Now Playing; and the K11 marks fired for those writes, at least
+//                 one router_lock install and one router_prop (installs=, prop_writes=), so the mode-0 census that
+//                 holds both to none is known to see them (BC-F)
 //   show1         show(the 10k fixture's tracks): the Browser holds them (count, order), its origin has a generation and
 //                 the label, holds its list, and the Browser has an undo point (K18)
 //   fork1         3 tracks queued by handle, then the lock's execute_default_action(37): it says it forks; a hop later the
@@ -6694,9 +6696,10 @@ void panelsMenuPreview(PanelsRunPtr run) {
 //   fork2         show(the 50k fixture's tracks), a new generation, and the lock's call at 7: Now Playing holds the 50k list
 //                 at that generation; then its undo gives show1's 10k list and redo the 50k one (master phase A's undo)
 //   browser_undo  K18: the Browser made active, a panel showing it first responder, Cmd+Z through its
-//                 performKeyEquivalent: gives the first Show's list back while the origin still names the second, which
-//                 no longer holds (so the band reads plain "Browser", never the second's label); Cmd+Shift+Z gives the
-//                 second list back, which its origin holds again
+//                 performKeyEquivalent: gives the first Show's list back, and the band reads plain "Browser" (the origin
+//                 no longer holds the list) or the first Show's label (an origin that holds it and names the first),
+//                 never the second's (band=plain|first|second|other; label_second says whether the origin still names
+//                 the second, reported, not gated, BC-F); Cmd+Shift+Z gives the second list back, which its origin holds
 //   key_show      W16: "# menu_keys" first, the main menu's items bound to Option+Return (K14), none expected. Then the
 //                 10k fixture made active, a panel showing it first responder, its rows 2-4 selected (a click and a
 //                 shift-click) and Option+Return through its keyDown:: SimPlaylist's own Show (shows=1) puts those 3
@@ -7008,9 +7011,11 @@ void routerStepEnsure(RouterRunPtr run) {
         const bool lock = routerLockOn(routerBrowser(*run), &mask, &named);
         const bool npLock = routerLockOn(routerNowPlaying(*run), &npMask, &npNamed);
         const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+        // K11's marks for the writes just made (BC-F): the census holds both to none in mode 0, so they have to fire here.
+        const bool marks = counts.lockInstalls >= 1 && counts.propertyWrites >= 1;
         const bool ok = added == 2 && atEnd && names && browserTag && nowPlayingTag && ownersOk && lock && mask == 0x40 &&
-                        named && !npLock;
-        routerDone(run, "ensure", ok, !browser || !nowPlaying ? "not_made" : !lock ? "no_lock" : "",
+                        named && !npLock && marks;
+        routerDone(run, "ensure", ok, !browser || !nowPlaying ? "not_made" : !lock ? "no_lock" : !marks ? "no_marks" : "",
                    formatted("added=%ld at_end=%d names=%d browser_tag=%d np_tag=%d owners=%d lock=%d mask=0x%x lock_name=%d "
                              "np_lock=%d installs=%u prop_writes=%u",
                              added, atEnd ? 1 : 0, names ? 1 : 0, browserTag ? 1 : 0, nowPlayingTag ? 1 : 0, ownersOk ? 1 : 0,
@@ -7218,18 +7223,25 @@ void routerStepBrowserUndo(RouterRunPtr run) {
         const bool undoFirst = sameList(afterUndo, routerList(playlistByGuid(run->f10k)));
         const bool labelSecond = originUndo && originUndo->label == kRouterLabel2 && originUndo->gen == run->g2;
         const bool holdsUndo = routerHolds(originUndo, afterUndo);
+        // What the band reads after the undo (K18, BC-F): plain while the origin doesn't hold the list, its label while it
+        // does. Plain or the first Show's label pass; the second's never.
+        const char *band = !holdsUndo                                        ? "plain"
+                           : originUndo && originUndo->label == kRouterLabel1 ? "first"
+                           : originUndo && originUndo->label == kRouterLabel2 ? "second"
+                                                                             : "other";
+        const bool bandOk = strcmp(band, "plain") == 0 || strcmp(band, "first") == 0;
         const bool keyRedo = routerUndoKey(*run, panel.playlistView, true);
         const RouterList afterRedo = routerList(at);
         const std::optional<jl_router::Origin> originRedo = routerOrigin(at);
         const bool redoSecond = sameList(afterRedo, routerList(playlistByGuid(run->f50k)));
         const bool holdsRedo = routerHolds(originRedo, afterRedo);
         routerRestoreResponder(*run);
-        const bool ok = keyUndo && undoFirst && labelSecond && !holdsUndo && keyRedo && redoSecond && holdsRedo;
-        routerDone(run, "browser_undo", ok, !keyUndo ? "key_not_taken" : "",
+        const bool ok = keyUndo && undoFirst && bandOk && keyRedo && redoSecond && holdsRedo;
+        routerDone(run, "browser_undo", ok, !keyUndo ? "key_not_taken" : !bandOk ? "band_second" : "",
                    formatted("panel=1 key_undo=%d undo_first=%d label_second=%d holds_after_undo=%d band=%s key_redo=%d "
                              "redo_second=%d holds_after_redo=%d",
-                             keyUndo ? 1 : 0, undoFirst ? 1 : 0, labelSecond ? 1 : 0, holdsUndo ? 1 : 0,
-                             holdsUndo ? "label" : "plain", keyRedo ? 1 : 0, redoSecond ? 1 : 0, holdsRedo ? 1 : 0));
+                             keyUndo ? 1 : 0, undoFirst ? 1 : 0, labelSecond ? 1 : 0, holdsUndo ? 1 : 0, band,
+                             keyRedo ? 1 : 0, redoSecond ? 1 : 0, holdsRedo ? 1 : 0));
     });
 }
 

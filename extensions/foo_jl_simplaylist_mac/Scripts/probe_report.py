@@ -5476,14 +5476,14 @@ ROUTER_STEP_CHECKS = {
     "start": "The router started at its hop with Browsing on, and said so (K4)",
     "census": "Before: no playlist carried the role or origin property, nor the router's lock",
     "ensure": "ensure made Browser and Now Playing at the end, tagged, owner keys written; the lock on the Browser only "
-              "(mask 0x40, router 1)",
+              "(mask 0x40, router 1); the writes marked (installs, prop_writes: BC-F)",
     "show1": "show filled the Browser with the 10k fixture, with a generation and an undo point (K18)",
     "fork1": "The lock's default action forked a hop later: recorder at (nowplaying, 37), Now Playing the Browser's list "
              "via the Browser, undo there, the Browser and the fixture unchanged (K2)",
     "start_only": "The same call again started only: one undo empties Now Playing, redo puts the list back",
     "fork2": "A second Show and a fork at 7: Now Playing's undo gives the first list, redo the second (phase A's undo)",
-    "browser_undo": "Cmd+Z in a panel showing the Browser gave the first Show's list, whose origin no longer holds (plain band); "
-                    "Cmd+Shift+Z the second (K18)",
+    "browser_undo": "Cmd+Z in a panel showing the Browser gave the first Show's list, the band plain or the first Show's label, "
+                    "never the second's; Cmd+Shift+Z the second (K18)",
     "key_show": "Option+Return in a panel showing the fixture: SimPlaylist's own Show put the 3 selected tracks in the Browser, "
                 "labelled with the fixture's name, with one undo point, the Browser not made active; no main-menu item bound "
                 "to Option+Return (W16, K12, K14, K18)",
@@ -5510,14 +5510,26 @@ ROUTER_PANEL_STEP_CHECKS = {
     "key_space": "Space in the Browser panel, stopped: the same Play again, which only started; Now Playing as it was (D222)",
     "key_return2": "A second Show, then Return on row 7: Now Playing holds the 50k list at the new generation",
     "np_undo": "Cmd+Z in the Now Playing panel gave the first Show's list back, Cmd+Shift+Z the second's",
-    "browser_undo": "Cmd+Z in the Browser panel gave the first Show's list, whose origin no longer holds (plain band); "
-                    "Cmd+Shift+Z the second (K18)",
+    "browser_undo": "Cmd+Z in the Browser panel gave the first Show's list, the band plain or the first Show's label, never "
+                    "the second's; Cmd+Shift+Z the second (K18)",
     "key_queue": "Q in the Browser panel queued rows 0-4 by handle, the queue column's map naming them 1-5 (queue_map); Q in "
                  "the Now Playing panel 2 more by handle (D223)",
     "cleanup": ROUTER_STEP_CHECKS["cleanup"],
 }
 # key_queue's queue_map mark: the Browser's 5 tracks queued by handle, each found on a row.
 ROUTER_QUEUE_MAP_TRACKS = 5
+# browser_undo's band after Cmd+Z that K18 allows (BC-F): plain "Browser", or the first Show's label; never the second's.
+ROUTER_UNDO_BANDS = ("plain", "first")
+# The check that the router's writes were marked in mode 1, which the mode-0 census gate (census_router_marks) rests on.
+ROUTER_MARKS_CHECK = ("The router's writes were marked in mode 1: its lock's install (router_lock) and a property write "
+                      "(router_prop), which every mode-0 launch's census holds to none (K11, BC-F)")
+
+
+def router_write_marks_of(launch):
+    """The launch's router_lock marks of an install (a = 1) and its router_prop marks."""
+    installs = sum(1 for e in launch.events if e.name == "router_lock" and e.a == 1)
+    props = sum(1 for e in launch.events if e.name == "router_prop")
+    return installs, props
 
 
 def router_trial_of(launch):
@@ -5583,11 +5595,17 @@ def router_checks(launch):
         elif step == "key_show":
             # W16: the step's record, which must also say no main-menu item is bound to Option+Return (K14).
             passed = passed and record.get("menu_keys") == "0"
+        elif step == "browser_undo":
+            # K18 (BC-F): the record's band after the undo, plain or the first Show's label, whatever its ok says.
+            passed = passed and record.get("band") in ROUTER_UNDO_BANDS
         elif step == "mode_off":
             # BC-F: the record must also say every panel let go of its echo at the event; one with no echoes= is from
             # before the echo was cleared there.
             passed = passed and record.get("echoes") == "0"
         checks.append((texts[step], passed, evidence))
+    installs, props = router_write_marks_of(launch)
+    checks.append((ROUTER_MARKS_CHECK, installs >= 1 and props >= 1,
+                   "%d router_lock installs, %d router_prop" % (installs, props)))
     playing = [r.get("step", "-") for r in launch.router_steps if r.get("playing") != "0" or r.get("guard_stops") != "0"]
     checks.append(("Nothing played: no guard stop, nothing playing at any step (K2)",
                    launch.guard_stops == 0 and not playing and trial.end_fields.get("guard_stops") == "0",

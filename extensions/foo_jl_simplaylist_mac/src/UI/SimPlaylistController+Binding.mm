@@ -40,8 +40,9 @@ static const int64_t kBandNoteSeconds = 3;
         pfc::string8 read;
         if (index != SIZE_MAX && playlist_manager::get()->playlist_get_name(index, read)) name = std::string(read.c_str());
     }
-    _bandState = name ? simplaylist::RoleBandState::Name : simplaylist::RoleBandState::NotFound;
-    const simplaylist::RoleBandText said = simplaylist::roleBandText(_bandState, name ? *name : std::string());
+    const simplaylist::RoleBandState state = name ? simplaylist::RoleBandState::Name : simplaylist::RoleBandState::NotFound;
+    _bandState = state;
+    const simplaylist::RoleBandText said = simplaylist::roleBandText(state, name ? *name : std::string());
     // A name that isn't UTF-8 would give nil: the band then reads empty rather than keep another playlist's name.
     _band.text = [NSString stringWithUTF8String:said.text.c_str()] ?: @"";
 }
@@ -104,7 +105,9 @@ static const int64_t kBandNoteSeconds = 3;
     NSString *text = [NSString stringWithUTF8String:said.text.c_str()];
     if (!text) text = [NSString stringWithUTF8String:simplaylist::roleBandText(state, "", plan.save).text.c_str()];
     _band.text = text ?: @"";
-    if (state != _bandState || said.button.empty() != _band.button.hidden) {
+    // Unset at the first refresh, so the button is set then, whatever the state (as it was: no role state is Name, the
+    // zero the ivar held before BC-F).
+    if (_bandState != state || said.button.empty() != _band.button.hidden) {
         [self setRoleBandButton:said.button forState:state];
     }
     _bandState = state;

@@ -26,6 +26,7 @@
 #include "../Core/RolePanelPlan.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace simplaylist {
@@ -63,9 +64,10 @@ class SdkPlaylistHost;
     SimPlaylistRowProvider *_rows;
     // The band above the column header (W7, D224): made in -loadView for a panel that shows a playlist by jl_bind=guid or
     // a role (W14), unless jl_chrome=none (Core/PanelHostParams.h, showsBand), and never changed; nil for every other
-    // panel, whose frames are as before. _bandState is what it says (-refreshBand), which the probe's "# panel" line names.
+    // panel, whose frames are as before. _bandState is what it says (-refreshBand), which the probe's "# panel" line names:
+    // none until -refreshBand first sets it (BC-F), so a band never refreshed reads band=- there, never a state.
     SimPlaylistRoleBand *_band;
-    simplaylist::RoleBandState _bandState;
+    std::optional<simplaylist::RoleBandState> _bandState;
     // A role panel's (jl_bind=role:browser, role:nowplaying, W14): its target, the router's playlist for the role
     // (Integration/PanelTargets.h), which the binding category invalidates; null for every other panel. Not owned: the
     // controller's _target holds it, set in -initWithParameters: and never changed. _panelRole is which role.

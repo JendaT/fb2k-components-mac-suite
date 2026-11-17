@@ -604,6 +604,11 @@ for index, trial in enumerate(plan["trials"]):
                 ev("router_fork_e", 0, item)
             if step == "key_queue":
                 ev("queue_map", 5, 5, 6)
+            # K11's marks where the router writes (BC-F): the role tags, then the lock on the Browser.
+            if step in ("ensure", "panels") and mode != "router_no_marks":
+                ev("router_prop", 0, 6)
+                ev("router_prop", 0, 7)
+                ev("router_lock", 1, 1, 6)
             finder_acts = step == "finder" and mode == "router_finder"
             if step == "finder":
                 for part in range(4):
@@ -620,7 +625,8 @@ for index, trial in enumerate(plan["trials"]):
             lines.append("# router_step\t%d\tindex=%d step=%s ok=%d why=%s playing=0 guard_stops=0%s"
                          % (now, index, step, ok, "policy_acted" if finder_acts else "menu_keys" if menu_bound else "-",
                             (" menu_keys=%d" % (1 if menu_bound else 0)) if step == "key_show" else
-                            " panels=1 echoes=0" if step == "mode_off" else ""))
+                            " panels=1 echoes=0" if step == "mode_off" else
+                            " label_second=1 holds_after_undo=0 band=plain" if step == "browser_undo" else ""))
         now += 1000000
         lines.append("# trial_end\t%d\tindex=%d kind=router status=done elapsed_ms=1 steps=%d passed=%d guard_stops=0"
                      % (now, index, len(router_steps), passed))
@@ -1150,6 +1156,14 @@ case "$mode" in
     refuse) echo "reason outside" > "$out/refused.txt"; exec sleep 300 ;;
     crash) printf '# spl_probe\t1\n' > "$events"; exit 1 ;;
     crash_once) rm -f "$SPL_FAKE/app_mode"; printf '# spl_probe\t1\n' > "$events"; exit 1 ;;
+    # The playback guard stepping in, then a crash: a failed attempt with a guard line, once (K2, BC-F). It lives a second,
+    # so the launch sees its process and writes its pid: an attempt that started.
+    guard_crash_once)
+        rm -f "$SPL_FAKE/app_mode"
+        printf '# spl_probe\t1\n# guard\t9000000000\tstop why=starting\n' > "$events"
+        sleep 1
+        exit 1
+        ;;
     host_first_once) rm -f "$SPL_FAKE/app_mode" ;;
     # The same two, in the first launch with a cold trial: a cold-hit sample's first visit has none.
     crash_cold_once|host_first_cold_once)
@@ -3499,6 +3513,16 @@ same "no second try" "$(launch_folders l4)" "1"
 /bin/rm -f "${FAKE:?}/app_guard"
 /bin/rm -rf "${ROOT:?}/run"
 
+echo guard_crash_once > "$FAKE/app_mode"
+expect_measure "a guard stop in a launch that then failed ends the run, no retry (K2, BC-F)" 2 -- --listops --label l4c
+output_has "the failed launch's line" "l4c.listops.r1.app.a1: FAILED with exit"
+output_has "then the guard" "the playback guard stopped playback in the sandbox: l4c.listops.r1.app.a1"
+output_has "with its line" "stop why=starting"
+if grep -q "Retrying once" <<< "$OUTPUT"; then bad "a failed launch with a guard line was retried"; else ok; fi
+same "one attempt" "$(launch_folders l4c)" "1"
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+
 section "measure_open_path.sh: the census"
 census_done() { sed -n 's/^census=//p' "$ROOT/out/$1.listops.r1.app.a1/measure.done"; }
 echo census_prop > "$FAKE/app_mode"
@@ -4683,6 +4707,15 @@ output_has "says so" "the playback guard stopped playback in the sandbox: shots.
 output_has "with its line" "stop why=starting"
 same "no retry" "$(shot_launches s4g)" "1"
 absent "nothing stored" "$SETS_DIR/s4g"
+clear_flags
+
+echo guard_crash_once > "$FAKE/app_mode"
+expect_capture "a guard stop in an attempt that then failed fails the capture, no retry (K2, BC-F)" 2 -- --label s4c --only "$ONE_SHOT"
+output_has "the failed attempt's line" "shots.s4c.a1: FAILED with exit"
+output_has "then the guard" "the playback guard stopped playback in the sandbox: shots.s4c.a1"
+if grep -q "Retrying once" <<< "$OUTPUT"; then bad "a failed attempt with a guard line was retried"; else ok; fi
+same "one attempt" "$(shot_launches s4c)" "1"
+absent "nothing stored" "$SETS_DIR/s4c"
 clear_flags
 
 echo crash > "$FAKE/app_mode"

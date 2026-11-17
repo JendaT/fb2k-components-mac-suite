@@ -4896,3 +4896,30 @@ the app: nothing was launched, and the sandbox re-gates are the orchestrator's.
   the report also holds the step to `echoes=0`, so a record without it (a probe from before) fails. `probe_report_check`:
   routerok passes; `echoes=1` and no `echoes=` fail (both pass with the report's check taken out, scratch). Without the
   controller change, the step's `echoes` is 1 in the host: a sandbox re-gate (`--router`) shows it.
+- **Probe checks that can fail** (W7, W12). Four checks that passed whatever happened:
+  - *The band* (W7): `band=` printed `_bandState`, an ivar `alloc` zeroes, and `RoleBandState::Name` is the zero
+    enumerator, so a band `-refreshBand` never touched read `band=name`. The state is now `std::optional`, unset until the
+    first refresh, and the panel line prints `-` for it, as for no band; the bound and mixed verdicts already require
+    `band=name`. A role panel's first refresh sets its button as before (no role state is `Name`, so the old comparison was
+    always true there). `probe_report_check`: a band with its height but `band=-`, in bound and in mixed, fails.
+  - *The guard on failed attempts* (W12 review's recheck): `run_launch` and `capture_attempt` returned a failed launch's
+    status before the guard check, so `with_retry` and `capture_set` retried it and a second attempt that didn't repeat the
+    start hid the first one's stop. Both scripts now have `guard_gate`, called on a failed launch before it returns and in
+    place of the old check after: any started attempt with a `# guard` line ends the run with exit 2 and no retry. Self-test
+    (`guard_crash_once`, a guard line and then a crash): measure `--listops` and a capture each exit 2 after one attempt, the
+    FAILED line and then the guard's, no "Retrying once".
+  - *The router's marks in mode 1* (W12): the mode-0 census gate counts `router_lock` and `router_prop`, but nothing showed
+    they fire when the router writes. The `ensure` step now needs `installs` and `prop_writes` of at least 1 (`why=no_marks`),
+    and the report checks every router launch for at least one `router_lock` install (a = 1) and one `router_prop` in its
+    events, the marks the census reads. The self-test's fake router writes them at `ensure` and `panels` (none in its
+    `router_no_marks` mode). `probe_report_check`: no `router_lock`, an uninstall only, and no `router_prop` each fail.
+  - *browser_undo as K18 says* (W12): the step required the origin to still name the second Show after Cmd+Z; K18 allows the
+    band plain or the first Show's label, never the second's. Now `band=plain|first|second|other` from the origin after the
+    undo (its label while it holds the list), `plain` or `first` pass, and `label_second` is reported only; the report also
+    holds the record's band to those two. `probe_report_check`: `band=first` with `label_second=0 holds_after_undo=1` passes;
+    `second`, and the old probe's `label`, fail. At the BC gates the host's undo left the origin alone (`label_second=1`,
+    `band=plain`), so that run passes either way.
+  - Self-test 2584 passed, 0 failed (`guard_crash_once` lives a second before its crash, so the launch sees its process:
+    the first run, without it, failed the capture case on "no new foobar2000 process appeared", an attempt that never
+    started); `probe_report_check` 1772 checks, the new router checks each seen to fail with their piece of the report
+    taken out (scratch).

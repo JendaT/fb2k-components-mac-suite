@@ -54,8 +54,8 @@
 #                  refused, as the comparison would count it as extra.
 #
 # Before the launch it checks local.conf and the music mount, and after it the prefs, the daily
-# files and the playback guard (K2: a stop exits 2 at once), as measure_open_path.sh does. A crash or
-# hang gets one retry, then exits 2 (the two-attempt rule). A lost mount, or one that has stopped
+# files and the playback guard (K2: a stop exits 2 at once, a failed attempt's included, with no retry: BC-F), as
+# measure_open_path.sh does. A crash or hang gets one retry, then exits 2 (the two-attempt rule). A lost mount, or one that has stopped
 # answering, is a retry for the caller, not a result: it
 # exits 2 and stores nothing.
 #
@@ -527,6 +527,21 @@ mounts_flag() {
     case "$status" in new:*) printf ', mounts=%s' "$status" ;; esac
 }
 
+# K2 (D233), as measure_open_path.sh holds every launch to it: a "# guard" line, the playback guard stopping playback at
+# arming or a later start, fails the capture. For every attempt that started, a failed one included, before capture_set
+# could retry it (BC-F); nothing for one with no pid or no events, which never ran.
+guard_gate() {
+    local name="$1" pid events
+    pid="$(cat "$OUTS/$name/launch.pid" 2>/dev/null)"
+    [ -n "$pid" ] || return 0
+    events="$OUTS/$name/events-$pid.tsv"
+    [ -f "$events" ] || return 0
+    if grep -q $'^# guard\t' "$events"; then
+        grep $'^# guard\t' "$events"
+        fail_exit "the playback guard stopped playback in the sandbox: $name. Nothing in a probe build may start it (K2)."
+    fi
+}
+
 # One attempt. Sets BAD_SHOTS, and moves the shots into the set. Non-zero if it's worth a retry.
 capture_attempt() {
     local label="$1" name folder="$SETS/$1" status=0 check component events pid bad commit
@@ -568,18 +583,14 @@ capture_attempt() {
     [ "$status" != 0 ] || status="$check"
     if [ "$status" != 0 ]; then
         say "$name: FAILED with exit $status$(mounts_flag "$name"). See $LOG"
+        guard_gate "$name"
         return "$status"
     fi
 
     pid="$(cat "$OUTS/$name/launch.pid")"
     events="$OUTS/$name/events-$pid.tsv"
     warn_plan_end "$events" "$name"
-    # K2 (D233), as measure_open_path.sh holds every launch to it: a "# guard" line, the playback guard stopping playback
-    # at arming or a later start, fails the capture.
-    if grep -q $'^# guard\t' "$events"; then
-        grep $'^# guard\t' "$events"
-        fail_exit "the playback guard stopped playback in the sandbox: $name. Nothing in a probe build may start it (K2)."
-    fi
+    guard_gate "$name"
     if grep -q '^# trial_error' "$events"; then
         grep '^# trial_error' "$events"
         if grep -q 'unknown_kind=shots' "$events"; then

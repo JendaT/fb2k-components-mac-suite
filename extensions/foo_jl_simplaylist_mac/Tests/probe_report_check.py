@@ -3388,6 +3388,12 @@ check("bound: a probe from before W2", bound_failing(BOUND_OK, "bound", lambda l
 # W7's band (D224): each bound panel's names its playlist, and the list starts under band and column header.
 check("bound: a panel with no band at one step", bound_failing(BOUND_OK, "bound", panel_set("switch", 1, band="-", band_h="0.00",
                                                                                              scroll_top="28.00")), [B_BAND])
+# BC-F: a band -refreshBand never set prints band=- with its height, as the state starts unset (not Name, the zero).
+check("bound: a band that was never refreshed (band=-, its height there)", bound_failing(BOUND_OK, "bound",
+                                                                                         panel_set("switch", 1, band="-")),
+      [B_BAND])
+check("mixed: the bound panel's band never refreshed", bound_failing(MIXED_OK, "mixed", panel_set("queue_bound", 1, band="-")),
+      [M_BAND])
 check("bound: a band with no height", bound_failing(BOUND_OK, "bound", panel_set("edit_bound", 0, band_h="0.00",
                                                                                  scroll_top="28.00")), [B_BAND])
 check("bound: the band over the list (scroll_top the header's alone)", bound_failing(BOUND_OK, "bound",
@@ -3791,6 +3797,27 @@ check("router: a key_show record with no menu_keys fails it", router_case(router
 check("router: no key_show record", router_case(router_events(
     lambda lines: [l for l in lines if not (l.startswith("# router_step") and "step=key_show " in l)])),
       "fail: The trial ran each of its steps; " + ROUTER_KEY_SHOW)
+# BC-F: K11's marks in mode 1, which the mode-0 census gate rests on; the router launch must show them.
+check("router: the marks counted in routerok", report.router_write_marks_of(router_launch), (1, 13))
+check("router: the marks check passes in routerok", router_results[report.ROUTER_MARKS_CHECK], True)
+check("router: no router_lock install marked", router_case(router_events(
+    lambda lines: [l for l in lines if "\trouter_lock\t" not in l])), "fail: " + report.ROUTER_MARKS_CHECK)
+check("router: an uninstall alone isn't an install", router_case(router_events(
+    lambda lines: [l.replace("\trouter_lock\t259\t1\t", "\trouter_lock\t259\t2\t") for l in lines])),
+    "fail: " + report.ROUTER_MARKS_CHECK)
+check("router: no router_prop marked", router_case(router_events(
+    lambda lines: [l for l in lines if "\trouter_prop\t" not in l])), "fail: " + report.ROUTER_MARKS_CHECK)
+# BC-F: browser_undo as K18 has it: the band plain or the first Show's label after Cmd+Z, never the second's.
+ROUTER_UNDO = report.ROUTER_STEP_CHECKS["browser_undo"]
+check("router: browser_undo passes with the first Show's label (the host's undo restored the origin too)",
+      router_case(router_events(lambda lines: [
+          l.replace("label_second=1 holds_after_undo=0 band=plain", "label_second=0 holds_after_undo=1 band=first")
+          if l.startswith("# router_step") and "step=browser_undo " in l else l for l in lines])), "pass")
+check("router: browser_undo with the second Show's label fails, whatever its record says",
+      router_case(router_step_field("browser_undo", "band", "second")), "fail: " + ROUTER_UNDO)
+check("router: a browser_undo band from before BC-F (label) fails", router_case(router_step_field("browser_undo", "band", "label")),
+      "fail: " + ROUTER_UNDO)
+
 # BC-F: mode_off's record must say no panel kept its echo when Browsing went off.
 ROUTER_MODE_OFF = report.ROUTER_STEP_CHECKS["mode_off"]
 check("router: mode_off passes in routerok, its echoes=0 read", router_results[ROUTER_MODE_OFF], True)

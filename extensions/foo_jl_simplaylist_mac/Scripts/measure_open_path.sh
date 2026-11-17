@@ -252,8 +252,10 @@
 # no launch, and nothing is unmounted.
 #
 # Every launch, of every mode, fails on the playback guard (K2, D233): a "# guard" line in its events, a stop at arming or
-# of a later start, prints that line and exits 2 before any verdict, and the launch doesn't count. Each pass-or-fail verdict
-# of probe_report.py holds a launch to the same, for a folder read on its own.
+# of a later start, prints that line and exits 2 before any verdict, and the launch doesn't count. That holds for a launch
+# that failed too (a crash, a hang, a wait timeout, a prefs or manifest diff): its guard line ends the run with exit 2
+# before the two-attempt rule could retry it, so a second attempt that doesn't repeat the start can't hide it (BC-F). Each
+# pass-or-fail verdict of probe_report.py holds a launch to the same, for a folder read on its own.
 #
 # Exit codes: 0 ok; 1 refused; 2 the test failed; 3 stop launches.
 #
@@ -887,6 +889,22 @@ except OSError:
 print("%.2f" % ((time.perf_counter() - start) * 1000))' "$1"
 }
 
+# K2 (D233): nothing in the sandbox plays, so a launch the playback guard had to step in on ends the run, with or without a
+# verdict of its own. The probe writes a "# guard" line for each stop, at arming or a later start, and for a guard that
+# couldn't check or stop. Called for every launch that started, the failed ones included, before the two-attempt rule or a
+# host-first rerun could hide it (BC-F); nothing for one with no pid or no events, which never ran.
+guard_gate() {
+    local name="$1" pid events
+    pid="$(cat "$OUTS/$name/launch.pid" 2>/dev/null)"
+    [ -n "$pid" ] || return 0
+    events="$OUTS/$name/events-$pid.tsv"
+    [ -f "$events" ] || return 0
+    if grep -q $'^# guard\t' "$events"; then
+        grep $'^# guard\t' "$events"
+        fail_exit "the playback guard stopped playback in the sandbox: $name. Nothing in a probe build may start it (K2)."
+    fi
+}
+
 # Stops here for what a retry wouldn't change: the host not doing what the plan rests on. A cold
 # trial's active_ok=0 isn't that, because the host switching away by itself is normal (D46), and
 # nor is its switch getting ahead of the panel, which a rerun may well not repeat.
@@ -894,13 +912,7 @@ check_trials() {
     local name="$1" events pid timed
     pid="$(cat "$OUTS/$name/launch.pid")"
     events="$OUTS/$name/events-$pid.tsv"
-    # K2 (D233): nothing in the sandbox plays, so any trial the playback guard had to step in on fails, with or without a
-    # verdict of its own, and before a host-first rerun could hide it. The probe writes a "# guard" line for each stop, at
-    # arming or a later start, and for a guard that couldn't check or stop.
-    if grep -q $'^# guard\t' "$events"; then
-        grep $'^# guard\t' "$events"
-        fail_exit "the playback guard stopped playback in the sandbox: $name. Nothing in a probe build may start it (K2)."
-    fi
+    guard_gate "$name"
     if grep -q '^# trial_error' "$events"; then
         grep '^# trial_error' "$events"
         fail_exit "a trial couldn't run: $name. Check local.conf and the plan."
@@ -1012,6 +1024,8 @@ run_launch() {
         # A launch refused before it started has no census, so only a new mount goes on this line.
         [ "${mounts#new:}" = "$mounts" ] || failed_mounts=", mounts=$mounts"
         say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: FAILED with exit $status, after $elapsed s$failed_mounts. See $LOG"
+        # A guard line in a failed launch ends the run here, before with_retry gives it a second go (K2, BC-F).
+        guard_gate "$name"
         return "$status"
     fi
     check_trials "$name" || return $?
