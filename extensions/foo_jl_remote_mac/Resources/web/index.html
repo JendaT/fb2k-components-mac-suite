@@ -789,12 +789,12 @@ async function jumpTo(item, block) {
   if (row) row.scrollIntoView({ block: block || "center" });
 }
 
-// Plays an item; count is the playlist size the caller saw. Returns false
-// when the playlist changed on the Mac (409), so the caller reloads its list
-// rather than guessing.
-async function playAt(playlist, item, count) {
+// Plays an item; key is the item's key from playlist_items. Returns false
+// when the playlist changed on the Mac (409: another track at that position,
+// or the playlist is gone), so the caller reloads its list rather than guessing.
+async function playAt(playlist, item, key) {
   try {
-    applyState(await api(`/api/play_item?playlist=${playlist}&item=${item}&count=${count}`, "POST"));
+    applyState(await api(`/api/play_item?playlist=${playlist}&item=${item}&key=${encodeURIComponent(key || "")}`, "POST"));
   } catch (e) {
     onError(e);
     if (e.status === 409) return false;
@@ -805,7 +805,9 @@ async function playAt(playlist, item, count) {
 async function playItem(item) {
   const pl = browser.playlist;
   if (!pl) return;
-  if (!(await playAt(pl.index, item, pl.total)) && pl === browser.playlist) showPlaylist(pl.index);
+  const it = pl.items[item];
+  if (!it) return;
+  if (!(await playAt(pl.index, item, it.key)) && pl === browser.playlist) showPlaylist(pl.index);
 }
 
 // Highlights the playing playlist (list view) or track (playlist view).
@@ -842,7 +844,7 @@ if (history.state && history.state.playlist !== undefined) history.replaceState(
 // ---------- Playing playlist (Now Playing tab) ----------
 // Shows a few tracks before the playing one and more after it.
 const UPNEXT_BEFORE = 2, UPNEXT_COUNT = 22;
-const upNext = { key: "", playlist: -1, offset: 0, total: 0, gen: 0 };
+const upNext = { key: "", playlist: -1, offset: 0, gen: 0 };
 
 function upNextKey(p) { return p && p.item >= 0 ? p.playlist + ":" + p.item : ""; }
 
@@ -858,7 +860,7 @@ async function loadUpNext(force) {
   try {
     const r = await api(`/api/playlist_items?playlist=${p.playlist}&offset=${offset}&limit=${UPNEXT_COUNT}`);
     if (gen !== upNext.gen) return;     // A newer track started meanwhile
-    Object.assign(upNext, { playlist: p.playlist, offset: r.offset, total: r.total });
+    Object.assign(upNext, { playlist: p.playlist, offset: r.offset });
     $("upNextTitle").textContent = r.name || "Playlist";
     const list = $("upNextList");
     list.replaceChildren();
@@ -868,7 +870,7 @@ async function loadUpNext(force) {
       const row = makeRow(it.title || "Untitled", sub, it.length > 0 ? fmtTime(it.length) : "");
       if (item === r.playingItem) row.classList.add("playing");
       row.onclick = async () => {
-        if (!(await playAt(upNext.playlist, item, upNext.total))) loadUpNext(true);
+        if (!(await playAt(upNext.playlist, item, it.key))) loadUpNext(true);
       };
       list.append(row);
     });
