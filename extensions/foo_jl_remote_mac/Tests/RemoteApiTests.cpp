@@ -251,16 +251,52 @@ static void testItemsQuery() {
 
 static void testItemRef() {
     g_context = "parseItemRef";
-    ItemRef ref = parseItemRef({{"playlist", "2"}, {"item", "17"}});
-    CHECK(ref.valid && ref.playlist == 2 && ref.item == 17 && !ref.hasCount, "without count");
+    const std::string key = "8e1b1f24f9e47224";
+    ItemRef ref = parseItemRef({{"playlist", "2"}, {"item", "17"}, {"key", key}});
+    CHECK(ref.valid && ref.playlist == 2 && ref.item == 17, "with key");
+    CHECK(ref.key == 0x8e1b1f24f9e47224ULL, "key value");
 
-    ref = parseItemRef({{"playlist", "2"}, {"item", "17"}, {"count", "340"}});
-    CHECK(ref.valid && ref.hasCount && ref.count == 340, "with count");
+    CHECK(!parseItemRef({{"playlist", "2"}, {"item", "17"}}).valid, "missing key");
+    CHECK(!parseItemRef({{"playlist", "2"}, {"item", "17"}, {"key", ""}}).valid, "empty key");
+    CHECK(!parseItemRef({{"playlist", "2"}, {"item", "17"}, {"key", "8e1b1f24"}}).valid, "short key");
+    CHECK(!parseItemRef({{"playlist", "2"}, {"item", "17"}, {"key", "zz1b1f24f9e47224"}}).valid, "not hex");
+    CHECK(!parseItemRef({{"playlist", "2"}, {"item", "17"}, {"count", "340"}}).valid, "count no longer enough");
+    CHECK(!parseItemRef({{"playlist", "2"}, {"key", key}}).valid, "missing item");
+    CHECK(!parseItemRef({{"item", "2"}, {"key", key}}).valid, "missing playlist");
+    CHECK(!parseItemRef({{"playlist", "2"}, {"item", "-1"}, {"key", key}}).valid, "negative item");
+}
 
-    CHECK(!parseItemRef({{"playlist", "2"}}).valid, "missing item");
-    CHECK(!parseItemRef({{"item", "2"}}).valid, "missing playlist");
-    CHECK(!parseItemRef({{"playlist", "2"}, {"item", "-1"}}).valid, "negative item");
-    CHECK(!parseItemRef({{"playlist", "2"}, {"item", "1"}, {"count", "many"}}).valid, "bad count");
+static void testItemKey() {
+    g_context = "fnv1a64";
+    // Reference vectors from the FNV specification.
+    CHECK(fnv1a64("", 0) == 0xcbf29ce484222325ULL, "empty input is the offset basis");
+    CHECK(fnv1a64("a", 1) == 0xaf63dc4c8601ec8cULL, "a");
+    CHECK(fnv1a64("foobar", 6) == 0x85944171f73967e8ULL, "foobar");
+    CHECK(fnv1a64("bar", 3, fnv1a64("foo", 3)) == fnv1a64("foobar", 6), "continues from a hash");
+
+    g_context = "itemKey";
+    // FNV-1a over "a", 0x00, then subsong 0 as 4 little-endian bytes.
+    CHECK(itemKey("a", 0) == 0x8e1b1f24f9e47224ULL, "known vector");
+    CHECK(itemKey("/Music/x.flac", 3) == 0x9221a064dc56ad7dULL, "known vector with subsong");
+    CHECK(itemKey("/Music/x.cue", 1) != itemKey("/Music/x.cue", 2), "subsongs differ");
+    CHECK(itemKey("/Music/a.flac", 0) != itemKey("/Music/b.flac", 0), "paths differ");
+    CHECK(itemKey(std::string("a\0", 2), 0) != itemKey("a", 0), "separator is not part of the path");
+
+    g_context = "formatItemKey";
+    CHECK(formatItemKey(0x8e1b1f24f9e47224ULL) == "8e1b1f24f9e47224", "lowercase hex");
+    CHECK(formatItemKey(1) == "0000000000000001", "zero padded");
+    CHECK(formatItemKey(UINT64_MAX) == "ffffffffffffffff", "max");
+
+    g_context = "parseItemKey";
+    uint64_t v = 0;
+    CHECK(parseItemKey("8e1b1f24f9e47224", v) && v == 0x8e1b1f24f9e47224ULL, "parse");
+    CHECK(parseItemKey(formatItemKey(itemKey("/x", 7)), v) && v == itemKey("/x", 7), "round trip");
+    CHECK(parseItemKey("0000000000000000", v) && v == 0, "zero");
+    CHECK(!parseItemKey("8E1B1F24F9E47224", v), "uppercase");
+    CHECK(!parseItemKey("8e1b1f24f9e4722", v), "15 digits");
+    CHECK(!parseItemKey("8e1b1f24f9e472240", v), "17 digits");
+    CHECK(!parseItemKey("8e1b1f24f9e4722g", v), "not hex");
+    CHECK(!parseItemKey("", v), "empty");
 }
 
 static void testPageRange() {
@@ -291,6 +327,7 @@ int main() {
     testParseIndex();
     testItemsQuery();
     testItemRef();
+    testItemKey();
     testPageRange();
     TEST_MAIN_END();
 }
